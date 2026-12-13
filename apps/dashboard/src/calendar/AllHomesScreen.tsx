@@ -18,7 +18,9 @@ import type { CalendarRow, CalendarStay } from './data'
 import { Backdrop } from '../Backdrop'
 import { SearchField, SelectField } from '../FormControls'
 import { EmptyPanel } from '../catalog/Chrome'
+import { FailureCard } from '../FailureCard'
 import { fontStyle } from '../fonts'
+import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
 
 type Document = ReturnType<typeof homeCalendarViewportSchema.parse>
 type ModeID = CalendarCapabilities['modes'][number]['id'] | 'places'
@@ -239,7 +241,8 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
   const say = useMessage(undefined, host)
   const { viewport, presentation: p, labels, booking_search: bookingSearch } = document
   const systemScheme = useColorScheme()
-  const colors = p.theme[(colorScheme ?? systemScheme) === 'dark' ? 'dark' : 'light']
+  const theme = (colorScheme ?? systemScheme) === 'dark' ? 'dark' : 'light'
+  const colors = p.theme[theme]
   const routeSearch = webRoute === undefined ? undefined : new URL(webRoute, host.apiBaseUrl).searchParams.get('q') ?? ''
   const documentDay = webRoute === undefined ? undefined : new URL(documentPath, host.apiBaseUrl).searchParams.get('from')
   const [restored] = useState(() => returnTo?.scope === scope
@@ -373,13 +376,9 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
   const count = Math.max(1, Math.ceil(column + viewportColumns) - first)
   const firstDay = useMemo(() => addLocalDays(origin, first), [origin, first])
   const window = useMemo(() => bodyWidth > 0 ? { from: firstDay, to: addLocalDays(firstDay, count) } : null, [bodyWidth, firstDay, count])
-  // Once the reader scrolls, a page beyond each side of the visible dates is read so nights are loaded before they scroll into view.
-  const [moved, setMoved] = useState(false)
-  const page = Math.floor(first / dayCount) * dayCount
-  const readWindow = useMemo(() => ({ from: addLocalDays(origin, page - dayCount), to: addLocalDays(origin, page + 3 * dayCount) }),
-    [origin, page, dayCount])
   const read = useCallback((path: string, signal: AbortSignal) => host.request(path, 'GET', undefined, signal), [host])
-  const data = useHomeCalendar({ scope, operation: viewport, viewport: refreshing ? null : window, prefetch: moved ? readWindow : null, read, say, revision, first: firstDates })
+  const paged = Boolean(firstDates?.pagination) || new URLSearchParams(viewport.endpoint.split('?')[1]).get('view') === 'homes_page'
+  const data = useHomeCalendar({ scope, operation: viewport, viewport: refreshing ? null : window, read, say, revision, first: firstDates, search: searchQuery, initialSearch: document.search ?? '' })
   // The panel saved: its dates are read again, so the cells it changed redraw and nothing else does. A failed read is the grid's to show.
   const { reread } = data
   useEffect(() => host.subscribeBeside?.(() => {
@@ -387,8 +386,8 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
   }), [host, reread, routedKey])
   const rows = useMemo(() => {
     const term = search.trim().toLocaleLowerCase(document.locale)
-    return term ? data.rows.filter(({ home }) => [home.internal_name, home.name, home.address?.address, home.address?.city].join(' ').toLocaleLowerCase(document.locale).includes(term)) : data.rows
-  }, [data.rows, search, document.locale])
+    return term && !paged ? data.rows.filter(({ home }) => [home.internal_name, home.name, home.address?.address, home.address?.city].join(' ').toLocaleLowerCase(document.locale).includes(term)) : data.rows
+  }, [data.rows, search, document.locale, paged])
   const selectedRows = selected ? data.rows.filter(row => selected.ids.includes(row.home.product_id) && row.night_editor) : []
   const gap = selected?.ids.length === 1 ? selectedRows[0]?.nights.get(selected.start)?.minimum_gap : undefined
   const selectedGap = gap && selected && selected.end < gap.to ? gap : undefined
@@ -455,7 +454,6 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
         return
       }
       const previous = liveColumn.current
-      if (next !== previous) setMoved(true)
       liveColumn.current = next
       if (Math.floor(previous) !== index || Math.ceil(previous + viewportColumns) !== Math.ceil(next + viewportColumns)) setColumn(next)
     },
@@ -483,13 +481,20 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
     const { viewport, content } = listSize.current
     if (!anchor || !list.current || viewport <= 0 || content <= 0) return
     const index = rows.findIndex(row => row.home.product_id === anchor.home)
+    if (index < 0 && data.hasMore) return
+    if (content + 1 < rows.length * rowHeight) return
     pendingRow.current = undefined
     const maxOffset = Math.max(0, content - viewport)
     // Keep the last homes in view when the selection footer changes the viewport height.
     const y = index < 0 ? 0 : anchor.atEnd ? maxOffset : Math.min(maxOffset, (index + anchor.fraction) * rowHeight)
     list.current.scrollToOffset({ offset: y, animated: false })
     rememberRow(y, maxOffset)
-  }, [rememberRow, rows, rowHeight])
+  }, [data.hasMore, rememberRow, rows, rowHeight])
+  useEffect(() => {
+    const pending = pendingRow.current
+    if (pending && data.hasMore && !rows.some(row => row.home.product_id === pending.home)) data.more()
+    else restoreRow()
+  }, [data.hasMore, data.more, restoreRow, rows])
   const resizeRows = useCallback((axis: 'viewport' | 'content', size: number) => {
     const measurement = listSize.current
     if (size <= 0 || measurement[axis] === size) return
@@ -677,7 +682,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
   const addStay = !refreshing && document.add_stay_to
   // The booking search stays mounted while the calendar's document is read again; its results are replaced when the new read lands.
   const searchingBookings = Boolean(searchQuery)
-  const bookingOnly = searchingBookings && !refreshing && !rows.length
+  const bookingOnly = searchingBookings && !refreshing && !data.loading && !data.error && !rows.length
   const updateSearch = (text: string) => {
     if (text.trim() !== searchQuery) setSearchWriteError(undefined)
     setSearch(text)
@@ -705,6 +710,11 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
   const dismissPicker = () => setPicker(undefined)
   function pickDate(day: string) {
     dismissPicker()
+    if (paged && day !== firstDay) {
+      pendingRow.current = rowPosition.current = undefined
+      list.current?.scrollToOffset({ offset: 0, animated: false })
+      data.start()
+    }
     jump(day)
   }
   async function pickMode(mode: ModeID) {
@@ -798,10 +808,9 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
         </View>
       </View>
     </Modal>}
-    {(scopeError || data.error || data.savedReadFailure || actionError || searchWriteError) && <View style={styles.notice}>
-      <Text accessibilityRole="alert" style={{ color: colors.text }}>{scopeError || data.error || data.savedReadFailure?.message || actionError || searchWriteError?.message}</Text>
-      {(scopeError || data.error || data.savedReadFailure) && <Control label={labels.retry} colors={colors}
-        action={scopeError && retryScope ? retryScope : data.error ? data.reload : () => { void data.reread(data.savedReadFailure!.window) }} />}
+    {(scopeError || data.error || actionError || searchWriteError) && <View style={styles.notice}>
+      <Text accessibilityRole="alert" style={{ color: colors.text }}>{scopeError || data.error || actionError || searchWriteError?.message}</Text>
+      {(scopeError || data.error) && <Control label={labels.retry} colors={colors} action={scopeError && retryScope ? retryScope : data.reload} />}
     </View>}
     {searchingBookings && <BookingSearch key={JSON.stringify([bookingSearch.endpoint, document.locale, searchQuery])}
       query={searchQuery} revision={revision} operation={bookingSearch} colors={colors} read={read} retry={labels.retry}
@@ -841,6 +850,10 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
             getItemLayout={rowLayout}
             initialNumToRender={Math.max(1, Math.ceil(layout.height / rowHeight))}
             windowSize={3} keyExtractor={homeKey} onScroll={onRowScroll} scrollEventThrottle={16}
+            onEndReached={data.hasMore ? data.more : undefined} onEndReachedThreshold={0.5}
+            ListFooterComponent={data.moreError ? <FailureCard origin={host.apiBaseUrl} ink={dashboardPresentation[theme]} failure={{
+              title: labels.load_error, message: labels.load_error, image: labels.empty_image!, retry_label: labels.retry, retry: data.reload,
+            }} /> : data.loadingMore ? <ActivityIndicator accessibilityLabel={labels.loading} /> : undefined}
             onLayout={({ nativeEvent: { layout: box } }) => resizeRows('viewport', box.height)}
             onContentSizeChange={updateRows} renderItem={renderRow}
           />}

@@ -1,6 +1,8 @@
 import { parseDate } from '@internationalized/date'
-import { presentProductSql, type BatchQuery } from '~/server/db'
+import { presentProductSql, withCte, type BatchQuery } from '~/server/db'
 import { HTTPError, type H3Event } from 'nitro'
+import { mediaPlacementsJsonSql } from '~/server/utils/media-asset-manager'
+import { ownerPicturesFromRows } from '~/server/notifications/hero'
 import { calendarMonthCells } from '~/shared/account-calendar'
 import { BUSINESS_CALENDAR_ENDPOINT, BUSINESS_CALENDAR_QUERY, businessCalendarLink } from '~/shared/business-calendar'
 import { calendarSettingsLink } from '~/shared/calendar-settings'
@@ -44,7 +46,7 @@ const shortWeekdays = (locale: string) => Array.from({ length: 7 }, (_, index) =
 const dateLabel = { weekday: 'long', month: 'long', day: 'numeric' } as const
 
 interface CalendarLocation {
-  id: string; title: string; status: string; updated_at: string; opening_hours: string | null; special_hours: string | null; can_edit_hours: number
+  id: string; title: string; status: string; updated_at: string; opening_hours: string | null; special_hours: string | null; can_edit_hours: number; pictures: string
 }
 interface CalendarProduct { id: string; kind: 'stay' | 'experience' | 'service'; name: string }
 
@@ -147,11 +149,11 @@ export async function readCalendarDocument(event: H3Event, query: Record<string,
     if (typeof query.path !== 'string') throw new HTTPError({ statusCode: 400, message: 'A calendar settings path is required' })
     return (await readDashboardCalendarSettings(event, query.path, query.org)).document
   }
-  return query.view === 'screen' ? readMemberPane(event, businessCalendarPane(event, query.path, query.org)) : undefined
+  return query.view === 'screen' ? readMemberPane(event, businessCalendarPane(event, query.path, query.org, query.pagination === 'grid')) : undefined
 }
 
 /** The calendar screen's statements, read under the viewer's membership, and what reading them needs. */
-function prepareBusinessCalendar(event: H3Event, path: unknown, requestedOrg?: unknown) {
+function prepareBusinessCalendar(event: H3Event, path: unknown, requestedOrg: unknown, paged: boolean) {
   const { slug, day, params, view: requestedView, kinds } = readRoute(path, requestedOrg)
   const locale = applicationLocale(event)
   const text = (key: string, values: Record<string, string | number> = {}) => platformText(locale, `cms.${key}`, values)
@@ -173,9 +175,14 @@ function prepareBusinessCalendar(event: H3Event, path: unknown, requestedOrg?: u
     to: requestedView === 'list' ? parseDate(latestMonth.slice(0, 4) + '-01-01').add({ years: 1 }).toString() : addLocalDays(last, 1),
   }) : null
   const calendar = prepareCalendarCapabilities({ query: member.organization, params: [] }, { sql: member.user }, locale)
-  const itemsWhen = !day && requestedView === undefined
+  // An unqualified URL still decides its default from membership in this batch.
+  const itemsWhen = !params.product_id && !day && requestedView === undefined
     ? { query: `SELECT 1 WHERE NOT EXISTS (${calendar.homesDefault.query})`, params: calendar.homesDefault.params } : undefined
-  const agenda = !params.product_id && (day || params.location_id || !['availability', 'homes', 'places'].includes(requestedView ?? '')) ? prepareAgenda({ organizationId: organizationScope }, {
+  const onlyWithAgenda = (statement: BatchQuery) => itemsWhen ? withCte('calendar_agenda', itemsWhen, {
+    query: `SELECT detail.* FROM calendar_agenda CROSS JOIN (${statement.query}) detail`, params: statement.params,
+  }, true) : statement
+  const gridOnly = !day && requestedView === 'homes' && !params.product_id
+  const agenda = !params.product_id && !gridOnly && (day || params.location_id || !['availability', 'homes', 'places'].includes(requestedView ?? '')) ? prepareAgenda({ organizationId: organizationScope }, {
     from: day ?? params.week ?? first, to: day ?? (params.week ? addLocalDays(params.week, 6) : last),
     organizationSlug: slug, locationId: params.location_id, assignedMemberId: params.assigned_member_id, kinds, spanningStays: Boolean(params.week),
   }, null, { itemsWhen, calendarStays: requestedView === 'month' || requestedView === 'year' || requestedView === undefined }) : null
@@ -189,8 +196,8 @@ function prepareBusinessCalendar(event: H3Event, path: unknown, requestedOrg?: u
   // Whether the page draws the homes grid is known once the batch has read the capabilities and the offering, so the grid's scope and
   // first window ride in the same batch whenever the page may draw it.
   const homes = !homeView && (params.product_id || !day && (requestedView === undefined || requestedView === 'homes')) ? prepareCalendarPlacePresence(event, {
-    org: slug, product_id: params.product_id, from: params.from ?? params.date, location_id: params.location_id,
-  }, slug) : null
+    org: slug, product_id: params.product_id, from: params.from ?? params.date, location_id: params.location_id, q: params.q,
+  }, slug, paged) : null
   // An offering's scheduled times over every window the page may draw; a stay's calendar is its homes grid instead.
   const slots = params.product_id ? {
     organization: { query: member.organization, params: [] }, scope: 'editor' as const, now: now.toISOString(),
@@ -198,13 +205,18 @@ function prepareBusinessCalendar(event: H3Event, path: unknown, requestedOrg?: u
     fromInstant: addLocalDays(first, -1) + 'T00:00:00.000Z', toInstant: addLocalDays(last, 2) + 'T00:00:00.000Z',
   } : null
   const slotStatements = slots ? slotReadQueries(slots) : []
+  const locationPictures = mediaPlacementsJsonSql({ organizationId: { sql: member.organization }, ownerType: { sql: "'business_location'" },
+    owners: { sql: 'SELECT l.id' }, includeOrganizationFallback: true })
   const page: BatchQuery[] = [
     calendar.query,
-    { query: `SELECT l.id, l.title, l.status, l.updated_at, l.opening_hours, l.special_hours, ${locationAccessSql(member, 'l')} AS can_edit_hours
+    // Each location's picture placements ride its own row, so the filter shows them whether or not the agenda is read.
+    { query: `SELECT l.id, l.title, l.status, l.updated_at, l.opening_hours, l.special_hours, ${locationAccessSql(member, 'l')} AS can_edit_hours,
+        ${locationPictures.query} AS pictures
       FROM business_locations l WHERE l.organization_id = ${member.organization} AND ${calendarLocationAccessSql('l', member.user)}
-      ORDER BY l.title, l.id` },
+      ORDER BY l.title, l.id`, params: locationPictures.params },
     ...(params.product_id ? [productScope(params.product_id), ...productPlacement(params.product_id)] : []),
-    ...(agenda?.queries ?? []), ...(people?.queries ?? []), ...(search ? [search.query] : []), ...(operations?.queries ?? []),
+    ...(agenda?.queries.map((statement, index) => index < 2 ? onlyWithAgenda(statement) : statement) ?? []),
+    ...(people?.queries.map(onlyWithAgenda) ?? []), ...(search ? [search.query] : []), ...(operations?.queries ?? []),
   ]
   return { slug, day, params, requestedView, kinds, locale, text, now, agenda, calendar, operations, search, people, homes, homeView, slots, pages: page.length, slotCount: slotStatements.length,
     // The grid's last statement is the calendar's capabilities, which the page reads first; the batch reads them once.
@@ -212,8 +224,8 @@ function prepareBusinessCalendar(event: H3Event, path: unknown, requestedOrg?: u
 }
 
 /** The calendar screen as a pane: the dashboard page's batch carries its statements. */
-export function businessCalendarPane(event: H3Event, path: unknown, requestedOrg?: unknown): MemberPane<CatalogScreenDocument> {
-  const prepared = prepareBusinessCalendar(event, path, requestedOrg)
+export function businessCalendarPane(event: H3Event, path: unknown, requestedOrg?: unknown, paged = false): MemberPane<CatalogScreenDocument> {
+  const prepared = prepareBusinessCalendar(event, path, requestedOrg, paged)
   return { slug: prepared.slug, statements: prepared.statements, read: source => presentBusinessCalendar(event, prepared, source) }
 }
 
@@ -252,7 +264,8 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
     const from = addLocalDays(window.from, -1) + 'T00:00:00.000Z', to = addLocalDays(window.to, 2) + 'T00:00:00.000Z'
     return scheduleSessions(offering, offering.places(), { now: slots!.now }).filter(session => session.starts_at >= from && session.starts_at < to)
   }
-  const payload = agenda ? await agenda.read(take(agenda.queries.length), Boolean(staff)) : null
+  const agendaRows = agenda ? take(agenda.queries.length) : []
+  const payload = agenda && view !== 'homes' ? await agenda.read(agendaRows, Boolean(staff)) : null
   const sessions = product && product.kind !== 'stay' ? offeringSessions(product.id) : null
   const team = people ? people.read(take(people.queries.length)).members : []
   const found = search ? search.read(rows[cursor++]!, { manage: (await stayAccessFor(principal)).manage, slug, locale }) : null
@@ -260,7 +273,8 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
   const offeringChoices = operations?.read(rows.slice(cursor)).products ?? []
   const calendarLocations = (rows[1]!.results as CalendarLocation[]).filter(row => !placement || placement.locations.has(row.id))
   const availableLocations = [...new Map<string, { id: string; title: string; image_url: string | null }>([
-    ...calendarLocations.map(({ id, title }) => [id, { id, title, image_url: null }] as const),
+    ...calendarLocations.map(({ id, title, pictures }) => [id, { id, title,
+      image_url: ownerPicturesFromRows(organization.id, 'business_location', [id], JSON.parse(pictures) as unknown[]).get(id)?.imageUrl ?? null }] as const),
     ...(payload?.locations ?? []).map(location => [location.id, location] as const),
   ]).values()]
   const selected = params.location_id ?? sentinel

@@ -1,3 +1,4 @@
+import { matchesSearch } from '~/shared/search'
 import { uploadLimit } from '~/server/utils/media-mime'
 import { applicationLocale, translationControl } from '~/server/utils/localization'
 import { platformText } from '~/shared/platform-locales'
@@ -27,7 +28,8 @@ import { readStayHomeSetupScreen } from '~/server/utils/stay-setup-screen'
 import { readOfferingSetupScreen } from '~/server/utils/offering-setup-screen'
 import { prepareDashboardCatalogHomes } from '~/server/utils/dashboard-stay-homes'
 import { listingGrantSql } from '~/server/domain/listing-access'
-import { presentProductSql, type BatchQuery } from '~/server/db'
+import { prepareStayHomeDraftTargets } from '~/server/domain/stays'
+import { presentProductSql, withCte, type BatchQuery } from '~/server/db'
 import { HTTPError, type H3Event } from 'nitro'
 import { getQuery } from 'nitro/h3'
 import { dashboardOrgQueryParam, readDashboardMemberResources, prepareDashboardLocations, readMemberPane, type DashboardOrganizationRow, type MemberPane } from '~/server/utils/dashboard-context'
@@ -53,6 +55,24 @@ const kinds = [
 ]
 
 type CatalogData = ReturnType<ReturnType<typeof prepareDashboardCatalog>['read']>
+// At 1440 px the grid draws four cards across and opens on two rows.
+const CATALOG_CARD_PAGE_SIZE = 8
+type CatalogPage = { size: number; search: string; after?: [string, string]; menuAfter?: string }
+
+function catalogPage(query: Record<string, unknown>, isMenu: boolean): CatalogPage | undefined {
+  if (query.document !== 'true' || query.pagination !== 'grid' || isMenu) return undefined
+  const invalid = () => new HTTPError({ statusCode: 422, message: 'Choose a valid catalog page' })
+  if (query.q !== undefined && (typeof query.q !== 'string' || query.q.length > 200)) throw invalid()
+  const search = typeof query.q === 'string' ? query.q.trim() : ''
+  if (query.cursor === undefined) return { size: CATALOG_CARD_PAGE_SIZE, search }
+  if (typeof query.cursor !== 'string' || query.cursor.length > 2000) throw invalid()
+  let cursor: unknown
+  try { cursor = JSON.parse(query.cursor) } catch { throw invalid() }
+  if (!Array.isArray(cursor) || cursor.length !== 3 || !cursor.every(key => typeof key === 'string' && key.length > 0)) throw invalid()
+  if (cursor[0] === 'menu') return { size: CATALOG_CARD_PAGE_SIZE, menuAfter: cursor[2], search }
+  if (cursor[0] !== 'product') throw invalid()
+  return { size: CATALOG_CARD_PAGE_SIZE, after: [cursor[1], cursor[2]], search }
+}
 
 export function prepareCatalogDocumentContext(event: H3Event, slug: string, data: CatalogData) {
   event.context.dashboardCatalogData = { slug, data }
@@ -196,8 +216,6 @@ export function finishCatalogDocument<T extends CatalogScreenDocument | Agreemen
 async function readDashboardCatalog(event: H3Event, organizationSlug?: string, preloaded?: CatalogData, query: Record<string, unknown> = getQuery(event)) {
   const slug = organizationSlug ?? dashboardOrgQueryParam(event)
   if (!slug) throw new HTTPError({ statusCode: 400, message: 'Organization context is required', data: { code: 'ORGANIZATION_REQUIRED', field: 'org' } })
-  const locale = applicationLocale(event)
-  const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   // A document that is a pane reads as the page's batch reads it: its statements under the viewer's membership, in one round trip.
   const pane = catalogDocumentPane(event, slug, query, 'standalone')
   if (pane) return { document: await readMemberPane(event, pane) }
@@ -236,6 +254,12 @@ async function readDashboardCatalog(event: H3Event, organizationSlug?: string, p
     organization = context.organization
     data = plan.read(context.rows, organization.id)
   }
+  return presentDashboardCatalog(event, slug, query, organization, data)
+}
+
+export async function presentDashboardCatalog(event: H3Event, slug: string, query: Record<string, unknown>, organization: DashboardOrganizationRow, data: CatalogData) {
+  const locale = applicationLocale(event)
+  const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   if (await roleAllows({ ...organization, permissions: { menu: ['read'] } })) {
     if (query.location_id !== undefined && !data.kitchenLocations.some(row => row.location_id === query.location_id)) throw new HTTPError({ statusCode: 404, message: 'Location not found', data: { code: 'LOCATION_NOT_FOUND', field: 'location_id' } })
     const screen: CatalogScreen = { title: t('menu'), fields: [], empty_title: t('no_dishes'),
@@ -249,10 +273,12 @@ async function readDashboardCatalog(event: H3Event, organizationSlug?: string, p
   const kind = query.kind === undefined || query.kind === 'all' ? 'all' : kinds.find(item => item.value === query.kind)?.value
   if (!kind) throw new HTTPError({ statusCode: 400, message: 'Choose a valid catalog kind', data: { code: 'INVALID_CATALOG_FILTER', field: 'kind' } })
   const isMenu = query.view === 'menu' || query.view === 'section'
+  const page = catalogPage(query, isMenu)
   const { identities, collections, locations, offerings } = data
   const location = locations.find(item => item.id === query.location_id)
   if (query.location_id !== undefined && !location) throw new HTTPError({ statusCode: 404, message: 'Location not found' })
   const products = identities.map(product => {
+    if (!PRODUCT_KINDS.includes(product.kind)) throw new Error('The catalog contains an invalid offering kind')
     const memberships = JSON.parse(product.memberships) as { id: string; position: number }[]
     return { ...product, memberships, collection_ids: memberships.map(membership => membership.id) }
   })
@@ -405,11 +431,11 @@ async function readDashboardCatalog(event: H3Event, organizationSlug?: string, p
     }
   } else {
     if (wide && can_create && query.native === '1') screen.rows.push(createOffering())
-    if ((kind === 'all' || kind === 'menu') && offers('menu')) {
+    if (!page?.after && (kind === 'all' || kind === 'menu') && offers('menu')) {
       const hasSharedMenu = menu.some(section => section.location_id === null)
         || products.some(product => product.kind === 'dish' && !product.has_location)
       const menuLocations = location ? [location] : [...(hasSharedMenu || !locations.length ? [null] : []), ...locations]
-      screen.rows.push(...menuLocations.map((place): CatalogRow => {
+      const menus = menuLocations.map((place): CatalogRow => {
         const count = menu.filter(section => section.location_id === null || section.location_id === place?.id).length
         return {
           id: place ? `menu-${place.id}` : 'menu', label: place?.title ?? t(locations.length ? 'shared_menu' : 'menu'),
@@ -418,7 +444,11 @@ async function readDashboardCatalog(event: H3Event, organizationSlug?: string, p
           to: `${base}/menu${place ? `?location_id=${encodeURIComponent(place.id)}` : ''}`,
           native: 'menu', query: place ? { location_id: place.id } : {},
         }
-      }))
+      })
+      const visibleMenus = page?.search ? menus.filter(menu => matchesSearch(page.search, [menu.label, menu.summary, menu.eyebrow])) : menus
+      const menuStart = page?.menuAfter ? visibleMenus.findIndex(menu => menu.id === page.menuAfter) + 1 : 0
+      if (page?.menuAfter && menuStart === 0) throw new HTTPError({ statusCode: 422, message: 'Choose a valid catalog page' })
+      screen.rows.push(...visibleMenus.slice(menuStart))
     }
     screen.rows.push(...offerings.filter(({ product }) => product.kind !== 'dish' && (kind === 'all' || product.kind === kind)).map(({ product, internalName, image }) => ({
       ...item(product, location?.id, internalName), image: mediaStillUrl(image),
@@ -455,7 +485,7 @@ async function readDashboardCatalog(event: H3Event, organizationSlug?: string, p
     if (kind !== 'stay' || !listings?.manage) document.toolbar!.push(add)
   }
   if (settings && !isMenu) document.toolbar!.push({ ...settings, id: 'settings', icon: 'i-lucide-settings', symbol: 'gearshape', native: 'shipping-pickup' })
-  const setup = location ? undefined : listing_context?.first_home_setup
+  const setup = location || page?.search ? undefined : listing_context?.first_home_setup
   if (listings && setup) {
     document.intro = { title: setup.title, rows: [
       { ...addHome, label: setup.manual.label, summary: setup.manual.detail, to: setup.manual.to },
@@ -488,15 +518,34 @@ async function readDashboardCatalog(event: H3Event, organizationSlug?: string, p
           image: home.photos[0]?.url ?? null, image_fit: 'cover', to: `${base}/${encodeURIComponent(home.product_id)}?kind=stay`, native: 'stay', query: { product_id: home.product_id },
           badge: { label: status, tone: home.live ? 'success' : 'neutral' } }
       })
-      if (document.cards.length > 1) document.search = { label: t('search_listings'), empty_label: t('no_listings_match_your_search') }
-      const drafts = listings.homes.filter(home => !home.live && (!ids || ids.has(home.product_id)))
+      if (document.cards.length > 1 || page?.search) document.search = { label: t('search_listings'), empty_label: t('no_listings_match_your_search') }
+      const drafts = page ? data.drafts : listings.homes.filter(home => !home.live && (!ids || ids.has(home.product_id)))
+        .map(home => {
+          if (!('airbnb_listings' in home)) throw new Error('The full listings read is missing its activation targets')
+          return { product_id: home.product_id, label: home.internal_name, airbnb_listing_ids: home.airbnb_listings.map(listing => listing.listing_id) }
+        })
       if (listings.manage && drafts.length > 1) {
         const label = t('turn_on_value_1_drafts', { value_1: drafts.length })
         document.toolbar!.push({ id: 'activate-drafts', label, action: { kind: 'review_home_activation', label,
           quote_path: `/api/organizations/${encodeURIComponent(organization.id)}/billing/homes?adding=${drafts.length}&view=activation`,
           submit_path: '/api/dashboard/stay-homes/activate?' + new URLSearchParams({ org: slug }), billing_to: dashboard + '/billing', airbnb_to: dashboard + '/integrations/airbnb',
-          targets: drafts.map(home => ({ product_id: home.product_id, label: home.internal_name, airbnb_listing_ids: home.airbnb_listings.map(listing => listing.listing_id) })) } })
+          targets: drafts } })
       }
+    }
+    if (page) {
+      document.search ??= { label: t('search'), empty_label: t('no_value_1_match_your_search', { value_1: t('offerings') }) }
+      const more = document.cards.length > page.size
+      document.cards = document.cards.slice(0, page.size)
+      const last = document.cards.at(-1)
+      const next = last && [last.native === 'menu' ? 'menu' : 'product', last.label, last.id]
+      const params = new URLSearchParams({ org: slug, document: 'true', pagination: 'grid', kind })
+      if (typeof query.location_id === 'string') params.set('location_id', query.location_id)
+      const endpoint = '/api/dashboard/catalog?'
+      const first = endpoint + params
+      if (page.search) params.set('q', page.search)
+      if (more && next) params.set('cursor', JSON.stringify(next))
+      document.card_page = { first, next: more && next ? endpoint + params : null, counts: data.counts,
+        failed_label: t('value_1_could_not_be_loaded', { value_1: screen.title }), retry_label: t('try_again'), loading_label: t('loading') }
     }
   } else {
     const collectionMembers = new Map(collections.map(section => [section.id, products.flatMap(product => {
@@ -621,19 +670,44 @@ export function prepareDashboardCatalog(scope: { organizationId: string | { sql:
   const kind = query.kind === undefined || query.kind === 'all' ? 'all' : kinds.find(item => item.value === query.kind)?.value
   if (!kind) throw new HTTPError({ statusCode: 400, message: 'Choose a valid catalog kind', data: { code: 'INVALID_CATALOG_FILTER', field: 'kind' } })
   const isMenu = query.view === 'menu' || query.view === 'section'
-  const offeringRead = isMenu || kind !== 'menu' ? prepareCatalogOfferings({
-    ...scope, kind: isMenu || kind === 'all' ? undefined : kind as Product['kind'], includeDishes: isMenu,
-    locationId: !isMenu && typeof query.location_id === 'string' ? query.location_id : undefined,
-  }) : null
-  const collectionRead = prepareCollectionList(scope)
-  const locationRead = prepareDashboardLocations(scope.organizationId, scope.assignedUserId, true)
+  const page = catalogPage(query, isMenu)
   const assignment = scope.assignedUserId ? assignedOfferingCondition(scope.assignedUserId) : null
   const org = typeof scope.organizationId === 'string' ? '?' : scope.organizationId.sql
-  const homes = prepareDashboardCatalogHomes(query.document === 'true')
+  const orgParams = typeof scope.organizationId === 'string' ? [scope.organizationId] : []
+  const productsInScope = `p.organization_id = ${org} AND ${presentProductSql('p')}${assignment ? ` AND (${assignment.unrestricted} OR (${assignment.sql}))` : ''}`
+  const scopeParams = [...orgParams, ...assignment?.params ?? []]
+  const otherKinds = PRODUCT_KINDS.filter(value => value !== 'stay').map(value => `'${value}'`).join(', ')
+  // The lodging document replaces the standard offering cards with listing cards.
+  const offeringGate = query.document === 'true' && !isMenu && (kind === 'all' || kind === 'stay') ? {
+    query: `SELECT ${org} AS organization_id WHERE (SELECT vertical FROM organization WHERE id = ${org}) IS NOT 'lodging'
+      ${kind === 'all' ? `OR EXISTS (SELECT 1 FROM products p WHERE ${productsInScope} AND p.kind IN (${otherKinds}))` : ''}`,
+    params: [...orgParams, ...orgParams, ...kind === 'all' ? scopeParams : []],
+  } : null
+  const offeringRead = isMenu || kind !== 'menu' ? prepareCatalogOfferings({
+    ...scope, organizationId: offeringGate ? { sql: '(SELECT organization_id FROM offering_cards_visible)' } : scope.organizationId,
+    kind: isMenu || kind === 'all' ? undefined : kind as Product['kind'], includeDishes: isMenu,
+    locationId: !isMenu && typeof query.location_id === 'string' ? query.location_id : undefined,
+    page,
+  }) : null
+  const offeringQueries = offeringRead?.queries.map(statement => offeringGate
+    ? withCte('offering_cards_visible', offeringGate, statement, true) : statement) ?? []
+  const collectionRead = prepareCollectionList(scope)
+  const locationGate = query.location_id === undefined ? offeringGate : null
+  const locationRead = prepareDashboardLocations(locationGate ? { sql: '(SELECT organization_id FROM offering_cards_visible)' } : scope.organizationId, scope.assignedUserId, true)
+  const locationQueries = locationRead.queries.map(statement => locationGate
+    ? withCte('offering_cards_visible', locationGate, statement, true) : statement)
+  const selected = typeof query.location_id === 'string' ? query.location_id : undefined
+  const homes = prepareDashboardCatalogHomes(query.document === 'true', page && { ...page, locationId: selected }, query.cursor === undefined && !page?.search && (!page || !selected))
+  const firstPage = page && query.cursor === undefined
+  const counts = page ? {
+    query: `SELECT p.kind, count(*) AS total FROM products p WHERE ${productsInScope}
+      ${selected ? 'AND EXISTS (SELECT 1 FROM product_locations pl WHERE pl.organization_id = p.organization_id AND pl.product_id = p.id AND pl.location_id = ?)' : ''}
+      GROUP BY p.kind`, params: [...scopeParams, ...selected ? [selected] : []],
+  } : null
+  const drafts = firstPage && !page.search && (kind === 'all' || kind === 'stay') ? prepareStayHomeDraftTargets(selected) : null
   const kitchenOrganization = `CASE WHEN ${roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ menu: ['read'] }))} THEN ${BATCH_VIEWER.organization} END`
   const kitchenPlaces = `SELECT DISTINCT pl.location_id FROM product_locations pl JOIN products p ON p.organization_id = pl.organization_id AND p.id = pl.product_id
     WHERE pl.organization_id = ${kitchenOrganization} AND p.kind = 'table' AND ${listingGrantSql('pl.organization_id', 'pl.product_id', BATCH_VIEWER.member, 'task')}`
-  const selected = typeof query.location_id === 'string' ? query.location_id : null
   const queries: BatchQuery[] = [
     { query: kitchenPlaces, params: [] },
     { query: `SELECT p.id, p.name, p.description FROM products p JOIN product_publications pub ON pub.product_id = p.id AND pub.organization_id = p.organization_id
@@ -641,18 +715,20 @@ export function prepareDashboardCatalog(scope: { organizationId: string | { sql:
         AND EXISTS (SELECT 1 FROM (${kitchenPlaces}) place WHERE (? IS NULL OR place.location_id = ?)
           AND (NOT EXISTS (SELECT 1 FROM product_locations pl WHERE pl.organization_id = p.organization_id AND pl.product_id = p.id)
             OR EXISTS (SELECT 1 FROM product_locations pl WHERE pl.organization_id = p.organization_id AND pl.product_id = p.id AND pl.location_id = place.location_id)))
-      ORDER BY p.name, p.id`, params: [selected, selected] },
+      ORDER BY p.name, p.id`, params: [selected ?? null, selected ?? null] },
     { query: `
       SELECT p.id, p.kind,
         EXISTS (SELECT 1 FROM product_locations pl WHERE pl.organization_id = p.organization_id AND pl.product_id = p.id) AS has_location,
         EXISTS (SELECT 1 FROM product_locations pl WHERE pl.organization_id = p.organization_id AND pl.product_id = p.id AND pl.location_id = ?) AS at_location,
         (SELECT json_group_array(json_object('id', cp.collection_id, 'position', cp.sort_order)) FROM collection_products cp WHERE cp.organization_id = p.organization_id AND cp.product_id = p.id) AS memberships
-      FROM products p WHERE p.organization_id = ${org} AND ${presentProductSql('p')}${assignment ? ` AND (${assignment.unrestricted} OR (${assignment.sql}))` : ''}`,
-    params: [typeof query.location_id === 'string' ? query.location_id : null, ...(typeof scope.organizationId === 'string' ? [scope.organizationId] : []), ...assignment?.params ?? []] },
+      FROM products p WHERE ${productsInScope}`,
+    params: [typeof query.location_id === 'string' ? query.location_id : null, ...scopeParams] },
     ...collectionRead.queries,
-    ...locationRead.queries,
-    ...offeringRead?.queries ?? [],
+    ...locationQueries,
+    ...offeringQueries,
     ...homes.queries,
+    ...(drafts ? [drafts] : []),
+    ...(counts ? [counts] : []),
   ]
   return { queries, read }
 
@@ -662,8 +738,12 @@ export function prepareDashboardCatalog(scope: { organizationId: string | { sql:
     const offeringStart = collectionRead.queries.length + locationRead.queries.length
     const { locations } = locationRead.read(catalogRows.slice(collectionRead.queries.length, offeringStart), organizationId)
     const offerings = offeringRead?.read(catalogRows.slice(offeringStart, offeringStart + offeringRead.queries.length)) ?? []
+    const homeStart = offeringStart + (offeringRead?.queries.length ?? 0)
+    const draftRows = drafts ? catalogRows[homeStart + homes.queries.length]!.results as Array<{ product_id: string; label: string; airbnb_listing_ids: string }> : []
     return { identities, collections, locations, offerings,
-      listingContext: (organization: DashboardOrganizationRow) => homes.read(catalogRows.slice(offeringStart + (offeringRead?.queries.length ?? 0)), organization),
+      drafts: draftRows.map(draft => ({ ...draft, airbnb_listing_ids: JSON.parse(draft.airbnb_listing_ids) as string[] })),
+      counts: counts ? Object.fromEntries((catalogRows.at(-1)!.results as Array<{ kind: string; total: number }>).map(row => [row.kind, row.total])) : undefined,
+      listingContext: (organization: DashboardOrganizationRow) => homes.read(catalogRows.slice(homeStart, homeStart + homes.queries.length), organization),
       kitchenLocations: kitchenLocationRows!.results as Array<{ location_id: string }>,
       kitchenDishes: kitchenDishRows!.results as Array<{ id: string; name: string; description: string }> }
   }

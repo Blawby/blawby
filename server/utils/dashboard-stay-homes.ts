@@ -42,16 +42,19 @@ export function prepareDashboardStayHomes({ calendar = false, locale = 'en' }: {
   } }
 }
 
-export function prepareDashboardCatalogHomes(cardsOnly: boolean) {
-  return prepareDashboardHomeSetup(cardsOnly ? prepareStayHomeCards() : prepareStayHomesDocument(null))
+export function prepareDashboardCatalogHomes(cardsOnly: boolean, page?: Parameters<typeof prepareStayHomeCards>[0], showSetup = true) {
+  const homes = cardsOnly ? prepareStayHomeCards(page) : prepareStayHomesDocument(null)
+  return prepareDashboardHomeSetup<ReturnType<typeof homes.read>[number]>(homes, showSetup)
 }
 
-function prepareDashboardHomeSetup<T>(homes: { queries: BatchQuery[]; read(rows: D1Result[]): T[] }) {
-  const draft = prepareStayHomeSetupDraft({ sql: BATCH_VIEWER.organization }, { sql: BATCH_VIEWER.member })
-  const plan = prepareOrganizationPlan({ sql: BATCH_VIEWER.organization })
-  return { queries: [...homes.queries, draft.query, plan.query], async read(rows: D1Result[], organization: DashboardOrganizationRow, _context?: { env: CloudflareEnv; userId: string }) {
+function prepareDashboardHomeSetup<T>(homes: { queries: BatchQuery[]; read(rows: D1Result[]): T[] }, showSetup = true) {
+  const draft = showSetup ? prepareStayHomeSetupDraft({ sql: BATCH_VIEWER.organization }, { sql: BATCH_VIEWER.member }) : null
+  const plan = showSetup ? prepareOrganizationPlan({ sql: BATCH_VIEWER.organization }) : null
+  return { queries: [...homes.queries, ...draft && plan ? [draft.query, plan.query] : []], async read(rows: D1Result[], organization: DashboardOrganizationRow, _context?: { env: CloudflareEnv; userId: string }) {
     const manage = await roleAllows({ ...organization, permissions: { operations: ['update'] } })
-    return stayHomeSetup(organization, homes.read(rows), manage, manage ? draft.read(rows[homes.queries.length]!) : null,
+    const listed = homes.read(rows)
+    if (!draft || !plan) return { homes: listed, manage, first_home_setup: null, resume_home_setup: null }
+    return stayHomeSetup(organization, listed, manage, manage ? draft.read(rows[homes.queries.length]!) : null,
       manage && getPlanEntitlements(plan.read(rows[homes.queries.length + 1]!, organization.id)).channel_sync === true)
   } }
 }

@@ -393,6 +393,15 @@ type MediaPlacementRow = MediaAsset & {
   presentation_json: string | null
 }
 
+/** The active product cover, or the first active gallery placement, sought in slot order. */
+export function productCoverPlacementIdSql(organization: string, product: string) {
+  const first = (slot: 'image' | 'gallery') => `(SELECT p.id FROM media_placements p
+    JOIN media_assets asset ON asset.organization_id = p.organization_id AND asset.id = p.asset_id AND asset.status = 'active'
+    WHERE p.owner_type = 'product' AND p.owner_id = ${product} AND p.organization_id = ${organization}
+      AND p.slot = '${slot}' AND p.status = 'active' ORDER BY p.sort_order LIMIT 1)`
+  return `COALESCE(${first('image')}, ${first('gallery')})`
+}
+
 /**
  * The active placements of these owners, as one statement: `owners` is a list
  * of ids, or a subquery a batch reads them from. `groupMediaPlacements` reads
@@ -403,12 +412,13 @@ export function mediaPlacementsQuery(input: {
   organizationId: string | { sql: string }
   ownerType: MediaPlacementOwnerType | { sql: string }
   /** Owner ids, a subquery naming them, or the placements themselves by id (a SQL term over media_placements.id). */
-  owners: string[] | { sql: string; params?: unknown[] } | { placementIds: string; params?: unknown[] }
+  owners: string[] | { sql: string; params?: unknown[] } | { placementIds: string; params?: unknown[]; driveFromIds?: boolean }
   /** One slot, or several: rows come back in slot name order. */
   slot?: string | string[]
   includePendingSocialCard?: boolean
   includeOrganizationFallback?: boolean
 }): BatchQuery {
+  const fromIds = 'placementIds' in input.owners && input.owners.driveFromIds ? input.owners : null
   const owners = Array.isArray(input.owners) ? { sql: 'mp.owner_id IN (SELECT value FROM json_each(?))', params: [d1JsonStringSet([...new Set(input.owners)].filter(Boolean))] }
     : 'placementIds' in input.owners ? { sql: `mp.id IN (${input.owners.placementIds})`, params: input.owners.params ?? [] }
     : { sql: `mp.owner_id IN (${input.owners.sql})`, params: input.owners.params ?? [] }
@@ -418,11 +428,11 @@ export function mediaPlacementsQuery(input: {
     query: `
     SELECT mp.id AS placement_id, mp.owner_type, mp.owner_id, mp.slot, mp.sort_order, mp.presentation_json,
            ${tableColumnsSql(schema.media_assets, 'ma')}
-      FROM media_placements mp
+      FROM ${fromIds ? `(${fromIds.placementIds}) placements CROSS JOIN media_placements mp ON mp.id = placements.id` : 'media_placements mp'}
       JOIN media_assets ma ON ma.id = mp.asset_id AND ma.organization_id = mp.organization_id
      -- A named owner type reads by owner, so the business's other placements are not walked.
      WHERE ${typeof input.ownerType === 'string' ? '+' : ''}mp.organization_id = ${organization}
-       AND ((mp.owner_type = ${typeof input.ownerType === 'string' ? '?' : input.ownerType.sql} AND ${owners.sql})
+       AND ((mp.owner_type = ${typeof input.ownerType === 'string' ? '?' : input.ownerType.sql} AND ${fromIds ? '1' : owners.sql})
          ${input.includeOrganizationFallback ? `OR (mp.owner_type = 'organization' AND mp.owner_id = ${organization} AND mp.slot = 'social_share')` : ''})
        -- A turnover checklist's reference photos are read only by the checklist (server/domain/turnover-checklists.ts).
        ${input.slot ? 'AND mp.slot IN (SELECT value FROM json_each(?))' : "AND mp.slot NOT GLOB 'turnover_checklist.*'"}
@@ -431,9 +441,18 @@ export function mediaPlacementsQuery(input: {
        AND NOT ${privateMediaPlacementSql('mp')}
      ORDER BY mp.owner_id, mp.slot, mp.sort_order
   `,
-    params: [...organizationParams, ...(typeof input.ownerType === 'string' ? [input.ownerType] : []), ...owners.params,
+    params: [...fromIds?.params ?? [], ...organizationParams, ...(typeof input.ownerType === 'string' ? [input.ownerType] : []), ...fromIds ? [] : owners.params,
       ...(input.includeOrganizationFallback ? organizationParams : []), ...(input.slot ? [d1JsonStringSet([input.slot].flat())] : [])],
   }
+}
+
+/** `mediaPlacementsQuery`'s rows as one JSON column, for a statement that already reads their owner. */
+export function mediaPlacementsJsonSql(input: Parameters<typeof mediaPlacementsQuery>[0]): BatchQuery {
+  const placements = mediaPlacementsQuery(input)
+  const columns = ['placed.placement_id', 'placed.owner_type', 'placed.owner_id', 'placed.slot', 'placed.sort_order', 'placed.presentation_json',
+    ...tableColumnsSql(schema.media_assets, 'placed').split(', ')]
+  return { query: `(SELECT json_group_array(json_object(${columns.map(column => `'${column.slice(7)}', ${column}`).join(', ')})) FROM (${placements.query}) placed)`,
+    params: placements.params }
 }
 
 /** `mediaPlacementsQuery`'s rows by owner, every named owner present. */

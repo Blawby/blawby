@@ -584,9 +584,9 @@ export function guestConversationMemberSql(conversation: string, member: string,
 }
 
 /** Workspace access for a trusted SQL expression naming the authenticated user. */
-export function conversationMemberSql(conversation: string, userExpression: string): string {
+export function conversationMemberSql(conversation: string, userExpression: string, kind?: 'team'): string {
   return `EXISTS (SELECT 1 FROM member staff WHERE staff.organizationId = ${conversation}.organization_id AND staff.userId = ${userExpression}
-    AND (${guestConversationMemberSql(conversation, 'staff')} OR (${conversation}.kind = 'team'
+    AND (${kind === 'team' ? '' : guestConversationMemberSql(conversation, 'staff') + ' OR '}(${conversation}.kind = 'team'
       AND EXISTS (SELECT 1 FROM conversation_participants seat
         WHERE seat.conversation_id = ${conversation}.id AND seat.organization_id = staff.organizationId
           AND seat.user_id = staff.userId AND seat.role = 'member'))))`

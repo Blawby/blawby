@@ -134,7 +134,7 @@ function memberPaneOf(event: H3Event, level: DashboardLevel, opened?: DashboardL
   if (target.pathname === '/api/messages' && query.view === 'screen') return inboxScreenPane(event, query)
   const conversation = /^\/api\/messages\/([^/]+)\/screen$/.exec(target.pathname)
   if (conversation) return threadScreenPane(event, level.org, decodeURIComponent(conversation[1]!), target.searchParams)
-  if (target.pathname === '/api/dashboard/bookings/calendar' && query.view === 'screen') return businessCalendarPane(event, query.path, query.org)
+  if (target.pathname === '/api/dashboard/bookings/calendar' && query.view === 'screen') return businessCalendarPane(event, query.path, query.org, query.pagination === 'grid')
   if (target.pathname === '/api/dashboard/bookings/calendar' && query.view === 'settings' && query.path) return calendarSettingsPane(event, query.path, query.org)
   if (target.pathname === '/api/dashboard/menu' && query.view === 'screen') {
     const menu = dashboardMenuPane(event, level.org, query.native === '1')

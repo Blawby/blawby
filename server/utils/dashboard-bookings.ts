@@ -1,6 +1,6 @@
 import { currencyFractionDigits } from '../../shared/currencies.ts'
 import { formatMinorAmount } from '~/shared/prices'
-import { parseCalendarEditorHomeIds, type HomeCalendarViewport, type HomeCalendarWindow, ALL_HOMES_FIRST_WINDOW_DAYS, ALL_HOMES_PHONE_FIRST_WINDOW_DAYS } from '~/shared/home-calendar-viewport'
+import { parseCalendarEditorHomeIds, type HomeCalendarViewport, type HomeCalendarWindow, ALL_HOMES_FIRST_WINDOW_DAYS, ALL_HOMES_PHONE_FIRST_WINDOW_DAYS, ALL_HOMES_PAGE_SIZE, ALL_HOMES_VISIBLE_DESKTOP_DAYS, ALL_HOMES_VISIBLE_PHONE_DAYS } from '~/shared/home-calendar-viewport'
 import { platformText } from '~/shared/platform-locales'
 import { calendarReservationPath } from '~/shared/messages-contract'
 import { applicationLocale } from '~/server/utils/localization'
@@ -261,8 +261,8 @@ export async function dashboardBookingDetailsFrom(
     may_overbook: !access.operationalOnly }
 }
 
-interface CalendarScopeQuery { org?: unknown; location_id?: unknown; product_id?: unknown; from?: unknown; q?: unknown }
-interface BookingListQuery extends CalendarScopeQuery { unit?: unknown; to?: unknown; include_cancelled?: unknown; product_ids?: unknown }
+interface CalendarScopeQuery { org?: unknown; location_id?: unknown; product_id?: unknown; from?: unknown; q?: unknown; pagination?: unknown }
+interface BookingListQuery extends CalendarScopeQuery { unit?: unknown; to?: unknown; include_cancelled?: unknown; product_ids?: unknown; cursor?: unknown }
 
 function calendarScope(query: CalendarScopeQuery) {
   const productId = query.product_id
@@ -296,6 +296,23 @@ function calendarLocationQuery(locationId: string): BatchQuery {
 }
 
 type BookingWindow = ReturnType<typeof bookingListWindow>
+type HomesWindow = BookingWindow & { coverPhotoOnly: boolean; page?: { after?: [string, string]; size: number }; search?: string }
+
+function homesCursor(value: unknown): [string, string] | undefined {
+  if (value === undefined) return undefined
+  const invalid = () => new HTTPError({ statusCode: 422, message: 'Choose a valid calendar cursor' })
+  if (typeof value !== 'string' || value.length > 2000) throw invalid()
+  let cursor: unknown
+  try { cursor = JSON.parse(value) } catch { throw invalid() }
+  if (!Array.isArray(cursor) || cursor.length !== 2 || !cursor.every(key => typeof key === 'string' && key.length > 0)) throw invalid()
+  return [cursor[0], cursor[1]]
+}
+
+function homeSearch(value: unknown) {
+  if (value === undefined) return ''
+  if (typeof value !== 'string' || value.length > 200) throw new HTTPError({ statusCode: 422, message: 'Search for up to 200 characters' })
+  return value.trim()
+}
 
 /** A visit's booking as the bookings list and the host Calendar show it, from the one read of booked records. */
 function timedBookings(records: BookedRecordInRange[], { productId, from, to }: BookingWindow) {
@@ -393,7 +410,7 @@ async function dashboardPlacesCalendar(event: H3Event, window: BookingWindow, or
 }
 
 /** The calendar's records, optional full home context and Better Auth session share one batch. */
-async function dashboardHomesCalendar(event: H3Event, window: BookingWindow & { coverPhotoOnly: boolean }, orgSlug?: string, includeHomes = false) {
+async function dashboardHomesCalendar(event: H3Event, window: HomesWindow, orgSlug?: string, includeHomes = false) {
   const slug = orgSlug ?? dashboardOrgQueryParam(event)
   if (!slug) throw new HTTPError({ statusCode: 400, message: 'Organization is required', data: { code: 'ORGANIZATION_REQUIRED', field: 'org' } })
   const homes = prepareHomesCalendar(event, window, slug, includeHomes)
@@ -402,14 +419,16 @@ async function dashboardHomesCalendar(event: H3Event, window: BookingWindow & { 
 }
 
 /** A window of the homes calendar as statements for the caller's batch and the reader of their rows. */
-function prepareHomesCalendar(event: H3Event, window: BookingWindow & { coverPhotoOnly: boolean }, slug: string, includeHomes = false) {
+function prepareHomesCalendar(event: H3Event, window: HomesWindow, slug: string, includeHomes = false) {
   const plan = prepareStayCalendar({ ...window, productId: window.productId ?? null,
     cancelled: window.unit !== 'nights' && window.includeCancelled, includeTimed: window.unit !== 'nights', explainMinimumGaps: window.unit === 'nights' })
   const context = includeHomes ? prepareStayHomesDocument(plan.homes) : null
   const connection = includeHomes && !window.productId && !window.productIds && !window.locationId ? prepareChannexStatus({ sql: `CASE WHEN ${BATCH_VIEWER.organizationWide} = 1 THEN ${BATCH_VIEWER.organization} END` }) : null
   const capabilities = prepareCalendarCapabilities({ query: BATCH_VIEWER.organization, params: [] }, { sql: BATCH_VIEWER.user }, applicationLocale(event))
   const location = window.locationId ? calendarLocationQuery(window.locationId) : null
-  const queries = [...plan.queries, ...(context?.queries ?? []), ...(connection?.queries ?? []), ...(location ? [location] : []), capabilities.query]
+  const totalHomes = window.page && !window.page.after ? stayCalendarHomeIds({ ...window, productId: window.productId ?? null, page: undefined }) : null
+  const pagination = totalHomes ? { query: `SELECT count(*) AS total FROM (${totalHomes.query})`, params: totalHomes.params } : null
+  const queries = [...plan.queries, ...(pagination ? [pagination] : []), ...(context?.queries ?? []), ...(connection?.queries ?? []), ...(location ? [location] : []), capabilities.query]
   return { queries, capabilities, read: async (rows: MemberResources['rows'], { env, organization, userId }: Pick<MemberResources, 'env' | 'organization' | 'userId'>) => {
     const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
     const calendar = plan.read(rows.slice(0, plan.queries.length), access.manage)
@@ -419,7 +438,7 @@ function prepareHomesCalendar(event: H3Event, window: BookingWindow & { coverPho
     if (window.productIds && window.productIds.length !== calendar.homes.length) {
       throw new HTTPError({ statusCode: 404, message: 'A selected home is not available in this workspace calendar', data: { code: 'PRODUCT_NOT_FOUND' } })
     }
-    if (window.productId && !calendar.homes.length) throw new HTTPError({ statusCode: 404, message: 'That place to stay is not in this organization', data: { code: 'PRODUCT_NOT_FOUND' } })
+    if (window.productId && !calendar.homes.length && !window.search) throw new HTTPError({ statusCode: 404, message: 'That place to stay is not in this organization', data: { code: 'PRODUCT_NOT_FOUND' } })
     const airbnb = connection && access.manage && organization.vertical === 'lodging' && calendar.homes.length === 0
       ? await new ChannexConnection(env.DB, env, organization.id, userId).status(connection.read(rows.slice(plan.queries.length + context!.queries.length, -1))) : null
     const locale = applicationLocale(event)
@@ -447,7 +466,12 @@ function prepareHomesCalendar(event: H3Event, window: BookingWindow & { coverPho
       ...(context ? { home_context: { homes: context.read(rows.slice(plan.queries.length, plan.queries.length + context.queries.length)), manage: access.manage, airbnb } } : {}),
     }
     if (window.unit === 'nights') {
-      const viewport = { ...inventory, bookings: stays }
+      const pageInfo = pagination ? rows[plan.queries.length]!.results[0] as { total: number } : undefined
+      const last = homes.at(-1)?.home
+      const viewport = { ...inventory, bookings: stays, ...(window.page ? { pagination: {
+        next_cursor: calendar.hasNextHome && last ? JSON.stringify([last.internal_name, last.product_id]) : null,
+        ...pageInfo,
+      } } : {}) }
       if (!window.coverPhotoOnly) return viewport
       return { ...viewport, price_labels: calendarPriceLabels(homes, locale) } satisfies HomeCalendarWindow
     }
@@ -472,6 +496,10 @@ function calendarPriceLabels(homes: HomeCalendarWindow['homes'], locale: string)
 export async function dashboardBookingCalendar(event: H3Event, query: BookingListQuery & { view?: unknown; include_homes?: unknown; place_kind?: unknown; q?: unknown }, orgSlug?: string) {
   if (orgSlug && query.org !== undefined && query.org !== orgSlug) throw new HTTPError({ statusCode: 400, message: 'Choose one calendar workspace' })
   const window = bookingListWindow(query)
+  const paged = query.view === 'homes_page'
+  if (paged && (window.unit !== 'nights' || window.productIds || query.include_homes !== undefined) || (!paged && query.cursor !== undefined)) {
+    throw new HTTPError({ statusCode: 422, message: 'Choose a valid calendar page' })
+  }
   if (window.to > addLocalDays(window.from, STAY_CALENDAR_DAYS)) {
     throw new HTTPError({ statusCode: 422, message: `Choose at most ${STAY_CALENDAR_DAYS} calendar days`, data: { code: 'INVALID_BOOKING_FILTER', field: 'to' } })
   }
@@ -479,9 +507,11 @@ export async function dashboardBookingCalendar(event: H3Event, query: BookingLis
   if (query.place_kind !== undefined && (query.place_kind !== 'location' || window.unit !== 'slot' || !window.locationId || window.productId)) {
     throw new HTTPError({ statusCode: 422, message: 'Choose a calendar location', data: { code: 'INVALID_BOOKING_FILTER', field: 'place_kind' } })
   }
-  if (query.q !== undefined && (typeof query.q !== 'string' || window.unit !== 'slot')) throw new HTTPError({ statusCode: 422, message: 'Search places by one text', data: { code: 'INVALID_SEARCH', field: 'q' } })
+  if (query.q !== undefined && (typeof query.q !== 'string' || window.unit !== 'slot' && !paged)) throw new HTTPError({ statusCode: 422, message: 'Search places by one text', data: { code: 'INVALID_SEARCH', field: 'q' } })
   if (window.unit === 'slot') return dashboardPlacesCalendar(event, window, orgSlug, query.place_kind === 'location' ? window.locationId : undefined, query.q)
-  return dashboardHomesCalendar(event, { ...window, coverPhotoOnly: query.view === 'all_homes' }, orgSlug, query.include_homes === 'true')
+  return dashboardHomesCalendar(event, { ...window, coverPhotoOnly: paged || query.view === 'all_homes',
+    ...(paged ? { page: { after: homesCursor(query.cursor), size: ALL_HOMES_PAGE_SIZE }, search: homeSearch(query.q) } : {}) },
+  orgSlug, query.include_homes === 'true')
 }
 
 /** The All Homes Airbnb setup link reads the stored connection state; Airbnb Integrations verifies the channel. */
@@ -501,12 +531,12 @@ export function calendarAirbnbSetupQuery(): BatchQuery {
 }
 
 export async function readCalendarPlacePresence(event: H3Event, query: CalendarScopeQuery, orgSlug?: string) {
-  const scope = prepareCalendarPlacePresence(event, query, orgSlug)
+  const scope = prepareCalendarPlacePresence(event, query, orgSlug, query.pagination === 'grid')
   return scope.read(await readDashboardMemberResources(event, { slug: scope.slug }, scope.statements))
 }
 
 /** The homes grid's scope and first window as statements of the caller's membership batch; the calendar page's batch carries them too. */
-export function prepareCalendarPlacePresence(event: H3Event, query: CalendarScopeQuery, orgSlug?: string) {
+export function prepareCalendarPlacePresence(event: H3Event, query: CalendarScopeQuery, orgSlug?: string, paged = false) {
   const slug = orgSlug ?? dashboardOrgQueryParam(event)
   if (!slug) throw new HTTPError({ statusCode: 400, message: 'Choose a workspace', data: { code: 'ORGANIZATION_REQUIRED', field: 'org' } })
   if (orgSlug && query.org !== undefined && query.org !== orgSlug) throw new HTTPError({ statusCode: 400, message: 'Choose one calendar workspace' })
@@ -521,9 +551,12 @@ export function prepareCalendarPlacePresence(event: H3Event, query: CalendarScop
   // The grid's first dates come in the same batch. The workspace's today is known only once the batch is read, so the dates start a day before
   // UTC's today, which covers today in every timezone, and run past the request's initial grid.
   const firstFrom = from ?? addLocalDays(localDateAt(new Date(), 'UTC'), -1)
-  const firstDays = desktopDashboardRequest(event) ? ALL_HOMES_FIRST_WINDOW_DAYS : ALL_HOMES_PHONE_FIRST_WINDOW_DAYS
+  const desktop = desktopDashboardRequest(event)
+  const visibleDays = desktop ? ALL_HOMES_VISIBLE_DESKTOP_DAYS : ALL_HOMES_VISIBLE_PHONE_DAYS
+  const firstDays = paged ? visibleDays + (from ? 0 : 2) : desktop ? ALL_HOMES_FIRST_WINDOW_DAYS : ALL_HOMES_PHONE_FIRST_WINDOW_DAYS
   const first = prepareHomesCalendar(event, { unit: 'nights', from: firstFrom, to: addLocalDays(firstFrom, firstDays), productId, locationId,
-    productIds: undefined, includeCancelled: false, coverPhotoOnly: true }, slug)
+    productIds: undefined, includeCancelled: false, coverPhotoOnly: true,
+    ...(paged ? { page: { size: ALL_HOMES_PAGE_SIZE }, search } : {}) }, slug)
   const scopeQueries = [
     ...(ids ? [{ query: `SELECT 1 FROM (${ids.query}) LIMIT 1`, params: ids.params }] : []),
     ...(location ? [location] : []),
@@ -564,9 +597,9 @@ export function prepareCalendarPlacePresence(event: H3Event, query: CalendarScop
       ...(airbnbSetup ? { airbnb_setup: { to: `/dashboard/${encodeURIComponent(slug)}/integrations/airbnb`,
         label: text(airbnbSetup.started === 1 ? 'airbnb_sync' : 'continue_with_airbnb') } } : {}),
       viewport: {
-        endpoint: BUSINESS_CALENDAR_ENDPOINT + '?' + new URLSearchParams({ org: slug, unit: 'nights', view: 'all_homes', ...filters }),
+        endpoint: BUSINESS_CALENDAR_ENDPOINT + '?' + new URLSearchParams({ org: slug, unit: 'nights', view: paged ? 'homes_page' : 'all_homes', ...filters }),
         anchor: from ?? today,
-        max_days: STAY_CALENDAR_DAYS,
+        max_days: paged ? visibleDays : STAY_CALENDAR_DAYS,
       },
       presentation: localizedCalendarPresentation(locale),
       labels: {

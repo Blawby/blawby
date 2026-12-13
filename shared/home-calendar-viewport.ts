@@ -100,8 +100,8 @@ export const homeCalendarWindowSchema = z.extend(calendarWindow, {
 export const ALL_HOMES_FIRST_WINDOW_DAYS = 42
 /** A phone draws about six days in portrait and uses the same range reader as it scrolls. */
 export const ALL_HOMES_PHONE_FIRST_WINDOW_DAYS = 18
-/** At 1440 × 900, the 48 px grid fits 16 visible or partially visible homes. */
-export const ALL_HOMES_PAGE_SIZE = 32
+/** At 1440 × 900, the grid fits 16 visible or partially visible homes, with eight more in the opening page. */
+export const ALL_HOMES_PAGE_SIZE = 24
 export const ALL_HOMES_VISIBLE_DESKTOP_DAYS = 20
 export const ALL_HOMES_VISIBLE_PHONE_DAYS = 6
 

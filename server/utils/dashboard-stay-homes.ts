@@ -43,7 +43,8 @@ export function prepareDashboardStayHomes({ calendar = false, locale = 'en' }: {
 }
 
 export function prepareDashboardCatalogHomes(cardsOnly: boolean, page?: Parameters<typeof prepareStayHomeCards>[0], showSetup = true) {
-  return prepareDashboardHomeSetup(cardsOnly ? prepareStayHomeCards(page) : prepareStayHomesDocument(null), showSetup)
+  const homes = cardsOnly ? prepareStayHomeCards(page) : prepareStayHomesDocument(null)
+  return prepareDashboardHomeSetup<ReturnType<typeof homes.read>[number]>(homes, showSetup)
 }
 
 function prepareDashboardHomeSetup<T>(homes: { queries: BatchQuery[]; read(rows: D1Result[]): T[] }, showSetup = true) {

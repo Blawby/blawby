@@ -139,16 +139,26 @@ test('All Homes draws its first dates from the calendar document and returns to 
     const continuation = new URL(operation.scope.all_homes.viewport.endpoint, baseURL)
     continuation.searchParams.set('from', from)
     continuation.searchParams.set('to', to)
-    continuation.searchParams.set('cursor', payload.pagination!.next_cursor!)
-    const later = await page.request.get(continuation.href)
-    expect(later.status(), await later.text()).toBe(200)
-    expect(later.headers()['x-d1-round-trip-count']).toBe('1')
-    const second = homeCalendarWindowSchema.parse(await later.json())
-    expect(second.homes).toHaveLength(ALL_HOMES_PAGE_SIZE)
-    expect(second.pagination?.next_cursor).toBeNull()
-    const ordered = [...payload.homes, ...second.homes].map(row => row.home.product_id)
+    const laterPages: Array<typeof payload> = []
+    const cursors: string[] = []
+    let nextCursor = payload.pagination!.next_cursor
+    for (let count = payload.homes.length; count < 64; count += ALL_HOMES_PAGE_SIZE) {
+      if (!nextCursor) throw new Error('The calendar did not return its next home cursor')
+      cursors.push(nextCursor)
+      continuation.searchParams.set('cursor', nextCursor)
+      const later = await page.request.get(continuation.href)
+      expect(later.status(), await later.text()).toBe(200)
+      expect(later.headers()['x-d1-round-trip-count']).toBe('1')
+      const laterPage = homeCalendarWindowSchema.parse(await later.json())
+      expect(laterPage.homes).toHaveLength(Math.min(ALL_HOMES_PAGE_SIZE, 64 - count))
+      expect(laterPage.pagination?.total).toBeUndefined()
+      laterPages.push(laterPage)
+      nextCursor = laterPage.pagination!.next_cursor
+    }
+    expect(nextCursor).toBeNull()
+    const ordered = [payload, ...laterPages].flatMap(grid => grid.homes.map(row => row.home.product_id))
     expect(ordered).toEqual(Array.from({ length: 64 }, (_, index) => tenant.products[`cabin-${String(index + 1).padStart(2, '0')}`]?.id))
-    return { from, to, days, payload, second }
+    return { from, to, days, payload, last: laterPages.at(-1)!, cursors }
   }
 
   const requested: Array<{ from: string; to: string; cursor: string | null }> = []
@@ -197,16 +207,20 @@ test('All Homes draws its first dates from the calendar document and returns to 
     if (!gridBox) throw new Error('The calendar scroller did not have a visible viewport')
     await page.mouse.move(gridBox.x + gridBox.width / 2, gridBox.y + gridBox.height / 2)
     await measureFrames('vertical', async () => {
-      const next = page.waitForResponse(response => new URL(response.url()).searchParams.has('cursor') && response.url().includes('/api/dashboard/bookings/calendar'))
-      await page.mouse.wheel(0, 6_000)
-      expect((await next).status()).toBe(200)
+      for (const [index, cursor] of opening.cursors.entries()) {
+        const next = page.waitForResponse(response => response.url().includes('/api/dashboard/bookings/calendar') && new URL(response.url()).searchParams.get('cursor') === cursor)
+        await page.mouse.wheel(0, 6_000)
+        expect((await next).status()).toBe(200)
+        const firstOnPage = (index + 1) * ALL_HOMES_PAGE_SIZE + 1
+        await vertical.getByRole('button', { name: `Cabin ${String(firstOnPage).padStart(2, '0')}`, exact: true }).waitFor({ state: 'attached' })
+      }
       await page.mouse.wheel(0, 6_000)
       await expect(page.getByRole('button', { name: 'Cabin 64', exact: true })).toBeInViewport()
     })
     const original = await vertical.evaluate(element => element.scrollTop)
     viewport.top = original
     expect(original).toBeGreaterThan(0)
-    expect(requested).toEqual([{ from: expect.any(String), to: expect.any(String), cursor: opening.payload.pagination!.next_cursor }])
+    expect(requested.map(read => read.cursor)).toEqual(opening.cursors)
     const startX = await horizontal.evaluate(element => element.scrollLeft)
     const requestsBeforeScroll = requested.length
     // The first night past the right edge (scrolling down left the dates where they were), which the scroll brings in from the first dates.
@@ -222,7 +236,7 @@ test('All Homes draws its first dates from the calendar document and returns to 
     })
     await expect.poll(() => requested.length).toBeGreaterThan(requestsBeforeScroll)
 
-    const june = opening.second.bookings.find(stay => stay.product_id === cabin.id && stay.guest_name === 'June Park')
+    const june = opening.last.bookings.find(stay => stay.product_id === cabin.id && stay.guest_name === 'June Park')
     if (!june?.to) throw new Error('The signed Calendar data did not authorize the Cabin 64 reservation')
     const stay = vertical.getByRole('button', { name: /^Cabin 64,.*June Park/ })
     await expect(stay).toBeInViewport()
@@ -262,7 +276,7 @@ test('All Homes draws its first dates from the calendar document and returns to 
     await page.keyboard.press('Shift+ArrowLeft')
     // The selection names its days, the home as its row does, and its length.
     const shortDay = (date: string) => new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(Date.parse(date))
-    const cabin63Name = opening.second.homes.find(row => row.home.product_id === adjacentHome.id)?.home.internal_name
+    const cabin63Name = opening.last.homes.find(row => row.home.product_id === adjacentHome.id)?.home.internal_name
     if (!cabin63Name) throw new Error('The signed calendar did not include Cabin 63')
     await expect(page.getByText(`${shortDay(addLocalDays(lastNight, -2))} – ${shortDay(lastNight)} · ${cabin63Name} · 3 days`, { exact: true })).toBeVisible()
 
@@ -282,7 +296,7 @@ test('All Homes draws its first dates from the calendar document and returns to 
     const bothHomes = await listBookings({ product_ids: JSON.stringify([cabin.id, niran.product_id]) })
     expect(bothHomes.map(stay => stay.booking_id).sort()).toEqual([june.booking_id, niran.booking_id].sort())
 
-    const cabinInventory = opening.second.homes.find(row => row.home.product_id === cabin.id)
+    const cabinInventory = opening.last.homes.find(row => row.home.product_id === cabin.id)
     if (!cabinInventory?.night_editor) throw new Error('The signed calendar did not authorize editing Cabin 64')
     const cabinToday = localDateAt(new Date(), cabinInventory.home.timezone)
     const pastRange = { from: addLocalDays(cabinToday, -1), to: cabinToday }

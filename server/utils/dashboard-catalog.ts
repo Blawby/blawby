@@ -513,7 +513,10 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
       })
       if (document.cards.length > 1 || page?.search) document.search = { label: t('search_listings'), empty_label: t('no_listings_match_your_search') }
       const drafts = page ? data.drafts : listings.homes.filter(home => !home.live)
-        .map(home => ({ product_id: home.product_id, label: home.internal_name, airbnb_listing_ids: home.airbnb_listings.map(listing => listing.listing_id) }))
+        .map(home => {
+          if (!('airbnb_listings' in home)) throw new Error('The full listings read is missing its activation targets')
+          return { product_id: home.product_id, label: home.internal_name, airbnb_listing_ids: home.airbnb_listings.map(listing => listing.listing_id) }
+        })
       if (listings.manage && drafts.length > 1) {
         const label = t('turn_on_value_1_drafts', { value_1: drafts.length })
         document.toolbar!.push({ id: 'activate-drafts', label, action: { kind: 'review_home_activation', label,

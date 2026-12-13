@@ -1,5 +1,5 @@
 import { parseDate } from '@internationalized/date'
-import { presentProductSql, type BatchQuery } from '~/server/db'
+import { presentProductSql, withCte, type BatchQuery } from '~/server/db'
 import { HTTPError, type H3Event } from 'nitro'
 import { calendarMonthCells } from '~/shared/account-calendar'
 import { BUSINESS_CALENDAR_ENDPOINT, BUSINESS_CALENDAR_QUERY, businessCalendarLink } from '~/shared/business-calendar'
@@ -170,7 +170,9 @@ function prepareBusinessCalendar(event: H3Event, path: unknown, requestedOrg?: u
       FROM business_locations l WHERE l.organization_id = ${member.organization} AND ${calendarLocationAccessSql('l', member.user)}
       ORDER BY l.title, l.id` },
     ...(params.product_id ? [productScope(params.product_id), ...productPlacement(params.product_id)] : []),
-    ...(agenda?.queries ?? []), ...(people?.queries ?? []), ...(search ? [search.query] : []), ...(operations?.queries ?? []),
+    ...(agenda?.queries ?? []), ...(people?.queries.map(statement => itemsWhen ? withCte('calendar_agenda', itemsWhen, {
+      query: `SELECT person.* FROM calendar_agenda CROSS JOIN (${statement.query}) person`, params: statement.params,
+    }, true) : statement) ?? []), ...(search ? [search.query] : []), ...(operations?.queries ?? []),
   ]
   return { slug, day, params, requestedView, kinds, locale, text, now, agenda, calendar, operations, search, people, homes, homeView, slots, pages: page.length, slotCount: slotStatements.length,
     // The grid's last statement is the calendar's capabilities, which the page reads first; the batch reads them once.

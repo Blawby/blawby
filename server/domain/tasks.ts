@@ -442,30 +442,34 @@ export function taskClaimRoleChoices(vertical: string | null, locale = 'en') {
 /** A clean offered to a home's cleaners that nobody has accepted: its host holds it, any of them may take it. */
 const OFFERED_SQL = (task: string) => `OR (${task}.kind = 'turnover' AND ${task}.status = 'open' AND ${task}.accepted_member_id IS NULL)`
 
-function claimAudienceSql(task: string, member: string) {
+function claimAudienceSql(task: string, member: string, eligible = roleMatchesSql(`${member}.role`, claimRoles), roles = `',' || replace(${member}.role, ' ', '') || ','`) {
   // Work someone added, or a home's clean offered to all its cleaners (#2091).
   return `${task}.kind IN ('custom', 'turnover') AND ${task}.claim_role IS NOT NULL
-    AND ${roleMatchesSql(`${member}.role`, claimRoles)}
-    AND instr(',' || replace(${member}.role, ' ', '') || ',', ',' || ${task}.claim_role || ',') > 0
+    AND ${eligible}
+    AND instr(${roles}, ',' || ${task}.claim_role || ',') > 0
     AND ${listingGrantSql(`${task}.organization_id`, `${task}.product_id`, `${member}.id`, 'task')}`
 }
 
-export function taskScopeSql(alias: string, who: () => ViewerTerms): string {
-  return `${alias}.kind IN (SELECT value FROM json_each('${SUPPORTED_TASK_KINDS}')) AND EXISTS (
-    SELECT 1 FROM member m WHERE m.id = ${who().member} AND m.organizationId = ${who().organization} AND m.userId = ${who().user}
-    AND (${who().organizationWide} = 1
+function taskMemberScopeSql(alias: string, assign: string, maintenance: string, assignedOperations: string, claimAudience: string): string {
+  return `(${assign} = 1
       OR (${alias}.claim_role IS NULL AND ${alias}.assigned_member_id = m.id
         AND ${alias}.kind NOT IN ('message_delivery', 'booking_change', 'booking_review')
-        AND (${alias}.kind <> 'maintenance' OR ${roleMatchesSql('m.role', ['maintenance'])}))
+        AND (${alias}.kind <> 'maintenance' OR ${maintenance}))
       OR ((${alias}.assigned_member_id = m.id OR (${alias}.assigned_member_id IS NULL AND ${alias}.status = 'open') ${OFFERED_SQL(alias)})
-        AND ${claimAudienceSql(alias, 'm')})
-      OR (${alias}.claim_role IS NULL AND ${alias}.kind <> 'maintenance' AND ${roleMatchesSql('m.role', assignedOperationsRoles)}
+        AND ${claimAudience})
+      OR (${alias}.claim_role IS NULL AND ${alias}.kind <> 'maintenance' AND ${assignedOperations}
         AND NOT (${alias}.kind = 'booking_review' AND EXISTS (SELECT 1 FROM bookings b WHERE b.id = ${alias}.subject_id
           AND b.organization_id = ${alias}.organization_id AND b.product_session_id IS NULL))
         AND (${alias}.assigned_member_id = m.id
           OR EXISTS (SELECT 1 FROM product_booking_configs c WHERE c.organization_id = ${alias}.organization_id
             AND c.product_id = ${alias}.product_id AND c.assigned_member_id = m.id)
-          OR (${alias}.product_id IS NULL AND ${alias}.location_id IS NOT NULL AND ${locationMemberSql(`${alias}.organization_id`, `${alias}.location_id`, 'm.userId')})))))`
+          OR (${alias}.product_id IS NULL AND ${alias}.location_id IS NOT NULL AND ${locationMemberSql(`${alias}.organization_id`, `${alias}.location_id`, 'm.userId')}))))`
+}
+
+export function taskScopeSql(alias: string, who: () => ViewerTerms): string {
+  return `${alias}.kind IN (SELECT value FROM json_each('${SUPPORTED_TASK_KINDS}')) AND EXISTS (
+    SELECT 1 FROM member m WHERE m.id = ${who().member} AND m.organizationId = ${who().organization} AND m.userId = ${who().user}
+    AND ${taskMemberScopeSql(alias, who().organizationWide, roleMatchesSql('m.role', ['maintenance']), roleMatchesSql('m.role', assignedOperationsRoles), claimAudienceSql(alias, 'm'))})`
 }
 
 /** `taskScopeSql` for a resolved viewer: every term is bound, in the order the SQL reads it. */
@@ -1124,9 +1128,19 @@ export function prepareTaskList(query: TaskListQuery, now = new Date(), { includ
       params.push(...taskHistoryCursor(query.after))
     }
   }
-  const listed = { sql: `SELECT t.*, COALESCE(s.actual_check_out_date, s.ends_at) AS checkout_at, s.timezone AS checkout_timezone FROM tasks t
+  const listed = { sql: `WITH task_access AS MATERIALIZED (
+      SELECT organization_id, member_id AS id, user_id AS userId,
+        ${roleMatchesSql('role', rolesAllowing({ task: ['assign'] }))} AS can_assign,
+        ${roleMatchesSql('role', ['maintenance'])} AS maintenance,
+        ${roleMatchesSql('role', assignedOperationsRoles)} AS assigned_operations,
+        ${roleMatchesSql('role', claimRoles)} AS can_claim, ',' || replace(role, ' ', '') || ',' AS claim_roles
+      FROM viewer
+    ) SELECT t.*, COALESCE(s.actual_check_out_date, s.ends_at) AS checkout_at, s.timezone AS checkout_timezone
+    FROM task_access m CROSS JOIN tasks t ON t.organization_id = m.organization_id
     LEFT JOIN bookings s ON t.kind = 'turnover' AND t.starts_at IS NULL AND s.organization_id = t.organization_id AND s.id = t.subject_id
-    WHERE t.organization_id = ${organization} AND ${taskScopeSql('t', () => ({ ...BATCH_VIEWER, organizationWide: roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ task: ['assign'] })) }))} AND ${statusSql}${filters.map(sql => ` AND ${sql}`).join('')}
+    WHERE t.kind IN (SELECT value FROM json_each('${SUPPORTED_TASK_KINDS}'))
+      AND ${taskMemberScopeSql('t', 'm.can_assign', 'm.maintenance', 'm.assigned_operations', claimAudienceSql('t', 'm', 'm.can_claim', 'm.claim_roles'))}
+      AND ${statusSql}${filters.map(sql => ` AND ${sql}`).join('')}
     ${history ? 'ORDER BY t.closed_at DESC, t.id DESC LIMIT ?' : ''}`, params: [...statusParams, ...params, ...history ? [TASK_HISTORY_PAGE_SIZE + 1] : []] }
   const queries = [
     { query: history ? listed.sql : `${listed.sql} ORDER BY COALESCE(t.starts_at, t.due_at, t.created_at), t.id`, params: listed.params },

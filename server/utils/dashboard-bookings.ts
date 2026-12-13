@@ -425,13 +425,8 @@ function prepareHomesCalendar(event: H3Event, window: HomesWindow, slug: string,
   const connection = includeHomes && !window.productId && !window.productIds && !window.locationId ? prepareChannexStatus({ sql: `CASE WHEN ${BATCH_VIEWER.organizationWide} = 1 THEN ${BATCH_VIEWER.organization} END` }) : null
   const capabilities = prepareCalendarCapabilities({ query: BATCH_VIEWER.organization, params: [] }, { sql: BATCH_VIEWER.user }, applicationLocale(event))
   const location = window.locationId ? calendarLocationQuery(window.locationId) : null
-  const nextHome = window.page ? stayCalendarHomeIds({ ...window, productId: window.productId ?? null, page: { ...window.page, size: window.page.size + 1 } }) : null
   const totalHomes = window.page && !window.page.after ? stayCalendarHomeIds({ ...window, productId: window.productId ?? null, page: undefined }) : null
-  const pagination = nextHome ? {
-    query: `SELECT (SELECT count(*) FROM (${nextHome.query})) AS page_count
-      ${totalHomes ? `, (SELECT count(*) FROM (${totalHomes.query})) AS total` : ''}`,
-    params: [...nextHome.params ?? [], ...totalHomes?.params ?? []],
-  } : null
+  const pagination = totalHomes ? { query: `SELECT count(*) AS total FROM (${totalHomes.query})`, params: totalHomes.params } : null
   const queries = [...plan.queries, ...(pagination ? [pagination] : []), ...(context?.queries ?? []), ...(connection?.queries ?? []), ...(location ? [location] : []), capabilities.query]
   return { queries, capabilities, read: async (rows: MemberResources['rows'], { env, organization, userId }: Pick<MemberResources, 'env' | 'organization' | 'userId'>) => {
     const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
@@ -462,7 +457,8 @@ function prepareHomesCalendar(event: H3Event, window: HomesWindow, slug: string,
     })
     const stays = calendar.stays.map(stay => {
       const count = stay.adults + stay.children
-      return { ...stay, guest_count_label: platformText(locale, 'cms_metadata.stay.value_guest_value_guests', { count, value: count }),
+      const { conversation_id: _conversation, total_minor: _total, paid_minor: _paid, ...bar } = stay
+      return { ...(window.page ? bar : stay), guest_count_label: platformText(locale, 'cms_metadata.stay.value_guest_value_guests', { count, value: count }),
         ...(readable.has(stay.booking_id) ? { to: calendarReservationPath(slug, stay.booking_id) } : {}) }
     })
     const inventory = { calendar: capabilities.read(rows.at(-1)!), from: window.from, to: window.to, homes, places: [],
@@ -470,11 +466,11 @@ function prepareHomesCalendar(event: H3Event, window: HomesWindow, slug: string,
       ...(context ? { home_context: { homes: context.read(rows.slice(plan.queries.length, plan.queries.length + context.queries.length)), manage: access.manage, airbnb } } : {}),
     }
     if (window.unit === 'nights') {
-      const pageInfo = pagination ? rows[plan.queries.length]!.results[0] as { page_count: number; total?: number } : undefined
+      const pageInfo = pagination ? rows[plan.queries.length]!.results[0] as { total: number } : undefined
       const last = homes.at(-1)?.home
-      const viewport = { ...inventory, bookings: stays, ...(pageInfo ? { pagination: {
-        next_cursor: pageInfo.page_count > homes.length && last ? JSON.stringify([last.internal_name, last.product_id]) : null,
-        ...(pageInfo.total !== undefined ? { total: pageInfo.total } : {}),
+      const viewport = { ...inventory, bookings: stays, ...(window.page ? { pagination: {
+        next_cursor: calendar.hasNextHome && last ? JSON.stringify([last.internal_name, last.product_id]) : null,
+        ...pageInfo,
       } } : {}) }
       if (!window.coverPhotoOnly) return viewport
       return { ...viewport, price_labels: calendarPriceLabels(homes, locale) } satisfies HomeCalendarWindow

@@ -51,6 +51,11 @@ export default function SignIn({ callbackURL = '/' }: { callbackURL?: string }) 
     if (typing.current && room.current && action.current) scroll.current?.scrollTo({ y: Math.max(0, action.current + 24 + 12 - room.current), animated: true })
   }
   const focused = () => { typing.current = true; reveal() }
+  // The form can scroll that far only once the keyboard has taken its room.
+  useEffect(() => {
+    const shown = Keyboard.addListener('keyboardDidShow', reveal)
+    return () => shown.remove()
+  }, [])
   const blurred = () => { typing.current = false }
   function load() {
     setLoadError(undefined)

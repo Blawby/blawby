@@ -25,10 +25,9 @@ import { SaveBar, TextStep } from '../SaveBar'
 import { DocumentSheet } from '../DocumentSheet'
 import { FieldError, FieldLabel, IconButton, NumberStepper, OutlineButton, SectionHeading, type Problem, SelectField, TextField, ToggleRow, fieldFrame, focusRing, problemProps } from '../FormControls'
 import { Button } from '../agreement/ui'
-import { Avatar } from './Rows'
+import { Avatar, RowButton } from './Rows'
 import type { ValuesWaiting } from './RowsFrom'
 import { useLink } from './link'
-import { RowButton } from './Rows'
 import { fontStyle } from '../fonts'
 
 // TipTap is its own chunk: only a screen with a rich text field loads it.

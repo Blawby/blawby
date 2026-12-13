@@ -1,6 +1,8 @@
 {
   "cms.account_availability_field_unavailable": "Trường hồ sơ hoặc lịch rảnh này không khả dụng.",
   "cms.account_bookings_overlap_busy_time": "Lượt đặt trùng với giờ bận của bạn ({count})",
+  "cms.account_calendar_view": "Chế độ xem lịch",
+  "cms.account_choose_screen_path": "Chọn đường dẫn đến màn hình tài khoản",
   "cms.account_calendar_conflicts": "Xung đột lịch ({count})",
   "cms.account_calendar_no_timezone": "Lịch đã liên kết chưa lưu múi giờ.",
   "cms.account_calendar_not_in_plan": "Gói của bạn không bao gồm kết nối này.",

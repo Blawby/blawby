@@ -183,6 +183,8 @@
   "cms.account": "帳戶",
   "cms.account_availability_field_unavailable": "此個人資料或可用時間欄位無法使用。",
   "cms.account_bookings_overlap_busy_time": "與忙碌時段重疊的預訂（{count}）",
+  "cms.account_calendar_view": "日曆檢視",
+  "cms.account_choose_screen_path": "請選擇帳戶頁面路徑",
   "cms.account_calendar_conflicts": "日曆衝突（{count}）",
   "cms.account_calendar_no_timezone": "連結的日曆沒有儲存時區。",
   "cms.account_calendar_not_in_plan": "你的方案不包含此連線。",

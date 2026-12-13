@@ -183,6 +183,8 @@
   "cms.account": "Compte",
   "cms.account_availability_field_unavailable": "Ce champ de profil ou de disponibilité est indisponible.",
   "cms.account_bookings_overlap_busy_time": "Réservations sur vos créneaux occupés ({count})",
+  "cms.account_calendar_view": "Vue du calendrier",
+  "cms.account_choose_screen_path": "Choisissez un chemin d’accès à un écran du compte",
   "cms.account_calendar_conflicts": "Conflits d’agenda ({count})",
   "cms.account_calendar_no_timezone": "Aucun fuseau horaire n’est enregistré pour l’agenda associé.",
   "cms.account_calendar_not_in_plan": "Votre forfait ne comprend pas cette connexion.",

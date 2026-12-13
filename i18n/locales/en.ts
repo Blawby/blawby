@@ -3879,6 +3879,8 @@ export default {
     "account_no_workspaces_allow_editing_availability": "No workspaces allow you to edit availability.",
     "account_join_workspace_to_set_availability": "Join a workspace to set your availability.",
     "account_calendar_no_timezone": "The linked calendar has no saved timezone.",
+    "account_calendar_view": "Calendar view",
+    "account_choose_screen_path": "Choose an account screen path",
     "account_calendar_conflicts": "Calendar conflicts ({count})",
     "account_bookings_overlap_busy_time": "Bookings overlapping your busy time ({count})",
     "account_join_with_invitation": "Join with an invitation",

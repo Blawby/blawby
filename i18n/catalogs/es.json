@@ -183,6 +183,8 @@
   "cms.account": "Cuenta",
   "cms.account_availability_field_unavailable": "Este campo del perfil o de disponibilidad no está disponible.",
   "cms.account_bookings_overlap_busy_time": "Reservas que coinciden con tu tiempo ocupado ({count})",
+  "cms.account_calendar_view": "Vista del calendario",
+  "cms.account_choose_screen_path": "Elige una ruta a una pantalla de la cuenta",
   "cms.account_calendar_conflicts": "Conflictos de calendario ({count})",
   "cms.account_calendar_no_timezone": "El calendario vinculado no tiene una zona horaria guardada.",
   "cms.account_calendar_not_in_plan": "Tu plan no incluye esta conexión.",

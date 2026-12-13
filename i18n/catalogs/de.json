@@ -183,6 +183,8 @@
   "cms.account": "Konto",
   "cms.account_availability_field_unavailable": "Dieses Profil- oder Verfügbarkeitsfeld ist nicht verfügbar.",
   "cms.account_bookings_overlap_busy_time": "Buchungen, die sich mit belegten Zeiten überschneiden ({count})",
+  "cms.account_calendar_view": "Kalenderansicht",
+  "cms.account_choose_screen_path": "Wähle einen Pfad zu einer Kontoseite aus",
   "cms.account_calendar_conflicts": "Kalenderkonflikte ({count})",
   "cms.account_calendar_no_timezone": "Für den verknüpften Kalender ist keine Zeitzone gespeichert.",
   "cms.account_calendar_not_in_plan": "Dein Tarif umfasst diese Verbindung nicht.",

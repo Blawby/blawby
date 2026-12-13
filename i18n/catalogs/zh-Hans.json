@@ -183,6 +183,8 @@
   "cms.account": "账户",
   "cms.account_availability_field_unavailable": "此资料或可用时间字段不可用。",
   "cms.account_bookings_overlap_busy_time": "与忙碌时段重叠的预订（{count}）",
+  "cms.account_calendar_view": "日历视图",
+  "cms.account_choose_screen_path": "请选择账户页面路径",
   "cms.account_calendar_conflicts": "日历冲突（{count}）",
   "cms.account_calendar_no_timezone": "关联的日历没有保存时区。",
   "cms.account_calendar_not_in_plan": "你的套餐不包含此连接。",

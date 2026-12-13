@@ -1,6 +1,8 @@
 {
   "cms.account_availability_field_unavailable": "ไม่สามารถใช้ช่องโปรไฟล์หรือเวลาว่างนี้ได้",
   "cms.account_bookings_overlap_busy_time": "การจองที่ทับซ้อนกับเวลาที่คุณไม่ว่าง ({count})",
+  "cms.account_calendar_view": "มุมมองปฏิทิน",
+  "cms.account_choose_screen_path": "เลือกเส้นทางไปยังหน้าบัญชี",
   "cms.account_calendar_conflicts": "เวลาที่ซ้อนกันในปฏิทิน ({count})",
   "cms.account_calendar_no_timezone": "ปฏิทินที่เชื่อมโยงไม่มีเขตเวลาที่บันทึกไว้",
   "cms.account_calendar_not_in_plan": "แพ็กเกจของคุณไม่รวมการเชื่อมต่อนี้",

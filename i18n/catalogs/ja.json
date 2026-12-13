@@ -1,6 +1,8 @@
 {
   "cms.account_availability_field_unavailable": "このプロフィールまたは空き時間の項目は利用できません。",
   "cms.account_bookings_overlap_busy_time": "予定と重複する予約（{count}件）",
+  "cms.account_calendar_view": "カレンダーの表示",
+  "cms.account_choose_screen_path": "アカウント画面のパスを選択してください",
   "cms.account_calendar_conflicts": "カレンダーの重複（{count}件）",
   "cms.account_calendar_no_timezone": "連携したカレンダーにタイムゾーンが保存されていません。",
   "cms.account_calendar_not_in_plan": "この連携はご利用のプランに含まれていません。",

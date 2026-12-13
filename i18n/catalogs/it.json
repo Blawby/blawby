@@ -183,6 +183,8 @@
   "cms.account": "Account",
   "cms.account_availability_field_unavailable": "Questo campo del profilo o della disponibilità non è disponibile.",
   "cms.account_bookings_overlap_busy_time": "Prenotazioni sovrapposte ai tuoi impegni ({count})",
+  "cms.account_calendar_view": "Vista del calendario",
+  "cms.account_choose_screen_path": "Scegli un percorso per una schermata dell’account",
   "cms.account_calendar_conflicts": "Conflitti di calendario ({count})",
   "cms.account_calendar_no_timezone": "Il calendario collegato non ha un fuso orario salvato.",
   "cms.account_calendar_not_in_plan": "Il tuo piano non include questa connessione.",

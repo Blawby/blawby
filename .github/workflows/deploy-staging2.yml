@@ -189,7 +189,7 @@ jobs:
     needs: reload-v32g
     if: ${{ inputs.measure_cold_paint && !cancelled() && (needs.reload-v32g.result == 'success' || needs.reload-v32g.result == 'skipped') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     environment: staging
     env:
       NUXT_PUBLIC_PLATFORM_DOMAIN: https://staging2.blawby.com
@@ -282,6 +282,14 @@ jobs:
           CANARY_LOGIN_PASSWORD: ${{ secrets.CANARY_LOGIN_PASSWORD }}
           DASHBOARD_PROFILE_MAPS: ${{ runner.temp }}/candidate-maps
         run: node scripts/measure-dashboard-cold-paint.mjs "$BENCHMARK_HOST" "$BENCHMARK_WORKSPACE" "$RUNNER_TEMP/candidate.jsonl"
+      - *deploy-baseline
+      - *measure-baseline
+      - *deploy-candidate
+      - *measure-candidate
+      - *deploy-baseline
+      - *measure-baseline
+      - *deploy-candidate
+      - *measure-candidate
       - *deploy-baseline
       - *measure-baseline
       - *deploy-candidate

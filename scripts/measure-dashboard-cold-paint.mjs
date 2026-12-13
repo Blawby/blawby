@@ -148,12 +148,15 @@ if (summary.length) print(summary)
 
 function reportComparison(baselineFile, candidateFile) {
   const read = file => readFileSync(file, 'utf8').trim().split('\n').map(line => JSON.parse(line))
+  const arms = [['Baseline', read(baselineFile)], ['Candidate', read(candidateFile)]]
+  const contexts = arms[0][1].length / (profiles.length * screens.length)
+  if (contexts < 40) throw new Error(`Each arm needs at least 40 contexts per cell, found ${contexts}`)
   print([
     '## Interleaved cold-paint results',
     '',
-    'Baseline and candidate each used two blocks of 20 fresh contexts per cell on this runner.',
+    `Baseline and candidate alternated on this runner in blocks of 20 fresh contexts per cell, ${contexts} per cell in each arm.`,
     '',
-    ...timingsTable([['Baseline', read(baselineFile)], ['Candidate', read(candidateFile)]], 40),
+    ...timingsTable(arms, contexts),
   ])
 }
 

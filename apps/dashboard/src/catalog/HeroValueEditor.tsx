@@ -25,7 +25,8 @@ export function HeroValueEditor({ field, value, draft, change, check, disabled, 
   const minor = currency && amount !== undefined ? Math.round(amount * 10 ** currencyFractionDigits(currency)) : undefined
   const formatted = money && currency && minor !== undefined && Number.isSafeInteger(minor) && minor >= 0
     ? formatMinorAmount(minor, currency, money.locale, 'omit_whole_fraction', 'narrowSymbol') : undefined
-  const display = money ? { value: formatted, style: figureType } : undefined
+  const display = money ? { value: formatted, style: figureType }
+    : range && field.suffix === '%' ? { value: value.trim() ? `${value}%` : undefined, style: figureType } : undefined
   let detail = money?.caption && formatted ? money.caption.replace('{amount}', formatted) : undefined
   if (consequence && isCurrencyCode(consequence.currency) &&
     amount !== undefined && Number.isInteger(amount) && (!range || amount >= range.min && amount <= range.max)) {
@@ -36,7 +37,7 @@ export function HeroValueEditor({ field, value, draft, change, check, disabled, 
       if (Number.isSafeInteger(total)) detail = consequence.label.replace('{amount}', formatMinorAmount(total, consequence.currency, consequence.locale, 'omit_whole_fraction', 'narrowSymbol'))
     }
   }
-  const unit = !money && field.suffix && value.trim() ? <Text aria-hidden style={{ color: ink.secondary, fontSize: 18, lineHeight: 26 }}>{field.suffix}</Text> : null
+  const unit = !display && field.suffix && value.trim() ? <Text aria-hidden style={{ color: ink.secondary, fontSize: 18, lineHeight: 26 }}>{field.suffix}</Text> : null
   return <View style={{ alignItems: 'center', gap: 12, paddingVertical: 16 }}>
     {titled ? null : <Text style={{ color: ink.secondary, textAlign: 'center', fontSize: 14, lineHeight: 20 }}>{field.label}</Text>}
     {field.kind === 'number' && step && !range
@@ -46,7 +47,7 @@ export function HeroValueEditor({ field, value, draft, change, check, disabled, 
       : <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, width: '100%' }}>
         <TextField ink={ink} frame="plain" accessibilityLabel={label} aria-required={!field.optional} inputMode="decimal" value={value} display={display}
           placeholder={field.placeholder} editable={!disabled} onChangeText={change} onBlur={check} problem={problem}
-          style={{ ...figureType, flexShrink: 1, width: money ? 292 : undefined, minWidth: 56, maxWidth: '100%', paddingHorizontal: 4, paddingVertical: 0, textAlign: 'center',
+          style={{ ...figureType, flexShrink: 1, width: display ? 292 : undefined, minWidth: 56, maxWidth: '100%', paddingHorizontal: 4, paddingVertical: 0, textAlign: 'center',
             ...(!value && field.placeholder && { fontSize: 18, lineHeight: 28 }) }} />
         {unit}
       </View>}

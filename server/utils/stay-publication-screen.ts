@@ -78,7 +78,7 @@ export function stayPublicationLeaf(event: H3Event, slug: string, productId: str
         key: 'published', label: t('listing_status'), kind: 'radio', value: published ? 'listed' : 'unlisted',
         choices: [
           { value: 'listed', label: t('listed'), icon: 'i-lucide-circle-check', description: t('your_listing_is_visible_on_your_website'), body: { published: true } },
-          { value: 'unlisted', label: t('unlisted'), icon: 'i-lucide-circle-minus', description: t('your_listing_is_hidden_from_your_website'), body: { published: false } },
+          { value: 'unlisted', label: t('unlisted'), icon: 'i-lucide-circle', description: t('your_listing_is_hidden_from_your_website'), body: { published: false } },
         ],
         per_choice: { field: 'published', values: { unlisted: { note: t('unlisting_keeps_existing_reservations') } } },
       }], `/api/editor/organizations/${org}/products/${encodeURIComponent(productId)}/publication`, 'PUT', {}), allow_unchanged: false }

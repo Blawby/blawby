@@ -3,7 +3,9 @@ import { readFileSync } from 'node:fs'
 import { appendMessage } from '../../server/domain/conversations.ts'
 import test from 'node:test'
 import { Miniflare } from 'miniflare'
+import { H3Event } from 'nitro/h3'
 import { createProduct } from '../../server/utils/product-management.ts'
+import { createProductBooking } from '../../server/domain/product-bookings.ts'
 import { cancelStay, createStay, type StayAccess } from '../../server/domain/stays.ts'
 import { cancelScheduledGuestMessage, deleteMessageTemplate, listMessageTemplates, saveMessageTemplate } from '../../server/domain/guest-messaging.ts'
 import { guestMessageDueAt } from '../../server/domain/guest-message-schedule.ts'
@@ -27,7 +29,7 @@ const OWNER = 'owner-user'
 const manager: StayAccess = { organizationId: ORG, actorId: OWNER, manage: true }
 const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10)
 
-test('the business outbox sends due messages, leaves future ones pending and records failures and review outcomes', async () => {
+test('the business outbox sends due messages, leaves future ones pending and records failures and review outcomes', async t => {
   const runtime = new Miniflare({ workers: [{ config: {
     name: 'scheduled-messages-proof', compatibilityDate: '2024-11-01',
     manifest: { mainModule: 'index.mjs', modules: { 'index.mjs': { type: 'esm', contents: `export class Hub {
@@ -316,6 +318,59 @@ test('the business outbox sends due messages, leaves future ones pending and rec
     const missingClock = { date: '2026-03-09', instant: '2026-03-09T08:30:00.000Z' }
     assert.throws(() => guestMessageDueAt(relativeDay, { check_in: missingClock, check_out: missingClock }, zone),
       (error: unknown) => (error as { data?: { code?: string } }).data?.code === 'SCHEDULE_TIME_DOES_NOT_EXIST')
+
+    await t.test('switching a pending check-in plan to a new-reservation rule skips prior bookings', async () => {
+      const activated = cutoff(1)
+      const { id, title, body, version } = await saveMessageTemplate(db, env, manager, null, {
+        title: 'Booking information', body: 'Here is how to reach your host.',
+        schedule: { trigger: 'check_in', offset_days: 0, product_ids: [cabin.id] },
+      }, cutoff(0))
+      assert.equal((await planned(fresh.id, id))?.status, 'pending')
+      await saveMessageTemplate(db, env, manager, id, {
+        title, body, version, schedule: { trigger: 'booking_received', delay_minutes: 5, product_ids: [cabin.id] },
+      }, activated)
+      await planSourceMessages(db, ORG, fresh.id, activated)
+      const row = await planned(fresh.id, id)
+      assert.deepEqual([row?.status, row?.due_at], ['skipped', null])
+    })
+
+    await t.test('a guest receives one copy when an individually sent template becomes shared', async () => {
+      const studio = await createProduct(db, { env, organizationId: ORG, actor: { actorId: OWNER }, product: {
+        kind: 'experience', name: 'Pottery class', variants: [{ name: 'Seat', prices: [{ unit_amount: 0, currency: 'USD' }] }],
+      } })
+      const starts = localDateTimeToInstant(day(80), '12:00', zone).toISOString()
+      const ends = localDateTimeToInstant(day(80), '13:00', zone).toISOString()
+      await db.batch([
+        db.prepare('INSERT INTO product_publications (organization_id, product_id, published, created_by, updated_by) VALUES (?, ?, 1, ?, ?)').bind(ORG, studio.id, OWNER, OWNER),
+        db.prepare("INSERT INTO product_locations (organization_id, product_id, location_id, active, published, created_by, updated_by) VALUES (?, ?, 'cabin-site', 1, 1, ?, ?)").bind(ORG, studio.id, OWNER, OWNER),
+        db.prepare("INSERT INTO product_booking_configs (product_id, organization_id, unit, duration_minutes, default_capacity, scheduling_mode, assigned_member_id, created_by, updated_by) VALUES (?, ?, 'slot', 60, 4, 'business', 'm-owner', ?, ?)").bind(studio.id, ORG, OWNER, OWNER),
+        db.prepare("INSERT INTO product_sessions (id, organization_id, product_id, location_id, timezone, starts_at, ends_at, capacity, status, created_by, updated_by) VALUES ('pottery', ?, ?, 'cabin-site', ?, ?, ?, 4, 'scheduled', ?, ?)").bind(ORG, studio.id, zone, starts, ends, OWNER, OWNER),
+        db.prepare("UPDATE business_locations SET opening_hours = ? WHERE id = 'cabin-site'").bind(JSON.stringify({ periods: [{ open: { day: 0, hour: 0, minute: 0 } }] })),
+      ])
+      const event = new H3Event(Object.assign(new Request('https://proof.example/api/mcp'), { runtime: { cloudflare: { env } } }))
+      const visit = await createProductBooking(event, {
+        organizationId: ORG, slug: studio.slug, financialWritesAllowed: false,
+        operator: { userId: OWNER, idempotencyKey: 'pottery-visit', source: 'operator', externalReference: null, guestAcknowledgement: false },
+        body: { guest_name: 'Class Guest', guest_email: 'class@example.test', product_session_id: 'pottery', party_size: 1 },
+      })
+      assert.equal(visit.status, 201, JSON.stringify(visit.body))
+      const booking = String(visit.body.booking_id)
+      const template = await saveMessageTemplate(db, env, manager, null, {
+        title: 'Class information', body: 'Aprons are provided.',
+        schedule: { trigger: 'check_in', offset_hours: 0, product_ids: [studio.id], channels: ['direct'] },
+      })
+      await planSourceMessages(db, ORG, booking)
+      assert.deepEqual([(await planned(booking, template.id))?.status, (await planned(booking, template.id))?.due_at], ['pending', starts])
+      await sendDueOutbox(db, env, ORG, starts)
+      assert.equal((await planned(booking, template.id))?.status, 'sent')
+      await saveMessageTemplate(db, env, manager, template.id, {
+        title: template.title, body: template.body, version: template.version,
+        schedule: { trigger: 'check_out', offset_hours: 0, product_ids: [studio.id] },
+      }, new Date(Date.parse(starts) + 1).toISOString())
+      await sendDueOutbox(db, env, ORG, ends)
+      const sent = await db.prepare("SELECT message_id FROM scheduled_guest_messages WHERE template_id = ? AND status = 'sent'").bind(template.id).all()
+      assert.deepEqual(sent.results, [{ message_id: (await planned(booking, template.id))?.message_id }])
+    })
 
   } finally {
     await runtime.dispose()

@@ -3,12 +3,12 @@ import * as z from 'zod/mini'
 import { newRequestId } from '../requestId'
 import { AccessibilityInfo, ActivityIndicator, findNodeHandle, Image, Platform, Pressable, Text, TextInput, View, ScrollView } from 'react-native'
 import { catalogStepsSchema, type CatalogField, type CatalogScreenDocument } from '../../../../shared/catalog-screen'
+import { errorFromTelemetry } from '../../../../shared/error-telemetry'
 import { approvalRoute, refusal, refusedField, type DashboardHost, type PickedPhoto } from '../host'
 import { paletteContrast, type SitePalette } from '../../../../shared/site-palette'
 import { getOptimalForeground } from '../../../../utils/color-utils'
 import { localDateTimeToInstant, localNow } from '../../../../utils/timezone'
-import { reportBrowserError } from '../../../../utils/browser-error-reporter'
-import { message, Said, type CatalogInk } from './ink'
+import { responseRefusal, useMessage, Said, type CatalogInk } from './ink'
 import { Picture } from '../Picture'
 import { WebsitePreview } from '../WebsitePreview'
 import { OptionsControl } from './Options'
@@ -43,10 +43,10 @@ const RichText = lazy(() => import('./RichText.dom'))
 const PhoneControl = lazy(() => import('./Phone'))
 
 /** A rich text field whose editor could not load: the field says so in its place. */
-class EditorBoundary extends React.Component<{ children: React.ReactNode; failed(message: string): void }, { failed: boolean }> {
+class EditorBoundary extends React.Component<{ children: React.ReactNode; failed(cause: unknown): void }, { failed: boolean }> {
   state = { failed: false }
   static getDerivedStateFromError() { return { failed: true } }
-  componentDidCatch(cause: Error) { this.props.failed(String(cause)) }
+  componentDidCatch(cause: Error) { this.props.failed(cause) }
   render() { return this.state.failed ? null : this.props.children }
 }
 
@@ -171,6 +171,7 @@ function ChoicePicker({ field, values, setValues, disabled, ink }: { field: Cata
 
 /** A photo or PDF chosen on the device: it is posted when chosen, and the field holds the asset id the upload answers with. */
 function UploadControl({ field, value, setValue, host, disabled, ink }: { field: CatalogField; value: string; setValue(next: string): void; host: DashboardHost; disabled: boolean; ink: CatalogInk }) {
+  const say = useMessage()
   const upload = field.upload!
   const [shown, setShown] = useState<{ url: string | null; name: string | null } | null>(null)
   const [busy, setBusy] = useState(false)
@@ -180,11 +181,11 @@ function UploadControl({ field, value, setValue, host, disabled, ink }: { field:
   async function choose() {
     setBusy(true); setFailure('')
     try {
-      const response = await host.upload!(upload.path, upload.field, upload.max_bytes, upload.accept) as { asset_id: string; thumbnail_url?: string; url?: string; file_name?: string } | undefined
+      const response = await host.upload!(upload.path, upload.field, upload, upload.accept) as { asset_id: string; thumbnail_url?: string; url?: string; file_name?: string } | undefined
       if (response === undefined) return
       setValue(response.asset_id)
       setShown({ url: response.thumbnail_url ?? response.url ?? null, name: response.file_name ?? null })
-    } catch (cause) { setFailure(message(cause)) } finally { setBusy(false) }
+    } catch (cause) { setFailure(say(cause)) } finally { setBusy(false) }
   }
   const button = (label: string, onPress: () => void) => <OutlineButton label={label} onPress={onPress} disabled={disabled || busy} ink={ink} />
   return <View style={{ gap: 8 }}>
@@ -319,7 +320,8 @@ function ChoiceGroups({ field, value, disabled, problem, choose, ink }: { field:
 }
 
 /** An editable catalog record — a section or a product's field — saved as one change and read back before it is reported saved. */
-export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsaved, waiting, reveal, render }: { reveal(target: React.ComponentRef<typeof View>): void; doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; saved(): Promise<void>; go(to: string, replace?: boolean): void; announce(response: unknown, next: () => void): boolean; retitle?(title: string | undefined): void; unsaved?(unsaved: boolean): void; waiting?: ValuesWaiting; render(fields?: React.ReactNode, footer?: React.ReactNode): React.ReactNode }) {
+export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsaved, waiting, reveal, render }: { reveal(target: React.ComponentRef<typeof View>): void; doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; saved(change?: import('../../../../shared/dashboard-document-change').DocumentChange): Promise<void>; go(to: string, replace?: boolean): void; announce(response: unknown, next: () => void): boolean; retitle?(title: string | undefined): void; unsaved?(unsaved: boolean): void; waiting?: ValuesWaiting; render(fields?: React.ReactNode, footer?: React.ReactNode): React.ReactNode }) {
+  const say = useMessage()
   const link = useLink()
   const commit = doc.commit?.kind === 'save_catalog_fields' || doc.commit?.kind === 'save_organization_settings' || doc.commit?.kind === 'submit_request' || doc.commit?.kind === 'start_checkout' ? doc.commit : undefined
   const photoParts = commit?.kind === 'submit_request' ? commit.photo_parts : undefined
@@ -372,7 +374,11 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
   const refusalView = useRef<React.ComponentRef<typeof View>>(null)
   // Rich text fields kept as their Markdown source, and those whose editor failed to start, by key.
   const [source, setSource] = useState<Set<string>>(new Set())
-  const [broken, setBroken] = useState<Record<string, string>>({})
+  const [broken, setBroken] = useState<Record<string, true>>({})
+  function editorFailed(key: string, cause: unknown) {
+    void host.reportError(cause, 'Rich text editor')
+    setBroken(current => ({ ...current, [key]: true }))
+  }
   // Each document read afresh gets fresh editors: what one document's editor found says nothing about the next one's.
   const [editors, setEditors] = useState(0)
   // What the server said of a field it refused, with the values it refused, shown until the reader changes any of them: another stay holding these nights
@@ -473,7 +479,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
     // A set of options says what is wrong inside itself.
     if (field.kind === 'options') return undefined
     // The editor that could not start says why.
-    if (field.key in broken) return [field.rich_text?.labels.unavailable, broken[field.key]].filter(Boolean).join(' ')
+    if (field.key in broken) return field.rich_text?.labels.unavailable
     const refusal = refused[field.key]
     if (refusal && refusal.sent === submission()) return refusal.message
     const base = step?.controls?.find(entry => entry.key === field.key) ?? baseline.fields.find(entry => entry.key === field.key)
@@ -492,12 +498,12 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
     setBusy(true)
     setFailure('')
     try {
-      const picked = await host.photos.pick(photoParts.max_bytes, remaining)
+      const picked = await host.photos.pick(photoParts, remaining)
       if (activePhotoPath.current !== photoPath) return
       if (picked.photos.length) setPhotoDraft({ path: photoPath, photos: [...pendingPhotos, ...picked.photos.slice(0, remaining)] })
       setFailure([...picked.refused, ...picked.photos.length > remaining ? [photoParts.limit_label] : []].join(' '))
     } catch (cause) {
-      if (activePhotoPath.current === photoPath) setFailure(message(cause, doc.unreachable_label))
+      if (activePhotoPath.current === photoPath) setFailure(say(cause))
     } finally { setBusy(false) }
   }
   /** A saved name leaves the social cards to regenerate; they are run to their end, and a failure keeps the retry in view. */
@@ -515,7 +521,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
     try {
       await host.request(control.path, 'PATCH', { palette: null })
       await saved()
-    } catch (cause) { setFailure(message(cause)) } finally { setBusy(false) }
+    } catch (cause) { setFailure(say(cause)) } finally { setBusy(false) }
   }
   // A request-sending form is a step the reader answers as shown, so it needs no edit unless the document says it sends changes; leaving a guide sends what is filled in.
   /** Resolves true when the change was saved; a failure is said on the form and resolves false. */
@@ -626,7 +632,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
         }
         // The block is saved: the field holds the text before the cursor from here, whether or not the reload below succeeds.
         if (split) setDraft(current => ({ ...current, [split.field.key]: split.before }))
-        await saved()
+        await saved(commit.refresh_documents && { documents: commit.refresh_documents })
         // A record this request created is named in the response; its screen's path says where with `{id}`.
         const created = isRecord(response) ? commit.id_key ? getPath(response, commit.id_key) : isRecord(response.product) ? response.product.id : response.id : undefined
         const named = commit.return_key && isRecord(response) ? response[commit.return_key] : undefined
@@ -669,7 +675,14 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
       if (approval) { go(approval); return false }
       // A refusal the document lets the reader override is said with its own lines, beside the button that overrides it.
       const refused = refusal(cause)
-      if (commit.kind === 'submit_request' && commit.override && refused?.code === commit.override.code) {
+      if (commit.kind === 'submit_request' && commit.completion_failed_label && refused?.data.committed === true
+        && ['POST_WRITE_COMPLETION_FAILED', 'CHANNEL_PUSH_FAILED'].includes(refused.code)) {
+        void host.reportError(cause, 'Saved form completion')
+        host.changed?.()
+        setFailure(commit.completion_failed_label)
+        return false
+      }
+      if (commit.kind === 'submit_request' && commit.override && refused?.code === commit.override.code && responseRefusal(cause)) {
         const items = refused.data[commit.override.items_key]
         const { item_name: name, item_dates: dates } = commit.override
         const day = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' })
@@ -683,8 +696,8 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
       }
       const key = refusedField(cause)
       const field = key ? baseline.fields.find(entry => (entry.key === key || entry.submit?.key === key) && shown(entry)) : undefined
-      if (field) setRefused(previous => ({ ...previous, [field.key]: { message: message(cause, doc.unreachable_label), sent: submission() } }))
-      else setFailure(message(cause, doc.unreachable_label))
+      if (field) setRefused(previous => ({ ...previous, [field.key]: { message: say(cause), sent: submission() } }))
+      else setFailure(say(cause))
       return false
     } finally { setBusy(false) }
   }
@@ -766,13 +779,13 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
         check={() => check(field.key)} disabled={busy || Boolean(field.disabled)} problem={problem} ink={ink} />
         : field.figure ? <HeroValueEditor field={field} value={draft[field.key] ?? ''} draft={draft} change={next => change(field, next)} check={() => check(field.key)}
           disabled={busy || Boolean(field.disabled)} problem={problem} ink={ink} go={go} titled={!step && field.label === doc.title} />
-        : field.kind === 'rich_text' && field.rich_text && !source.has(field.key) ? field.key in broken ? null : <EditorBoundary key={editors} failed={cause => setBroken(current => ({ ...current, [field.key]: cause }))}>
+        : field.kind === 'rich_text' && field.rich_text && !source.has(field.key) ? field.key in broken ? null : <EditorBoundary key={editors} failed={cause => editorFailed(field.key, cause)}>
         <Suspense fallback={<ActivityIndicator style={{ minHeight: 170 }} />}>
           <RichText label={field.label} canvas={field.canvas === 'body'} invalid={Boolean(problem)} required={!field.optional} describedBy={problem?.id} value={draft[field.key] ?? ''} placeholder={field.placeholder ?? ''} editable={!busy && !field.disabled} labels={field.rich_text.labels}
             ink={{ text: ink.text, secondary: ink.secondary, border: ink.field_border, accent: ink.accent, muted: ink.muted, card: ink.card }}
             inserts={field.rich_text.split_insert?.choices.map(({ value, label }) => ({ value, label })) ?? []}
             onChange={async next => change(field, next)} onSplit={async (type, before, after) => { await save(false, { field, type, before, after }) }}
-            onSource={async () => setSource(current => new Set(current).add(field.key))} onFailure={async cause => setBroken(current => ({ ...current, [field.key]: cause }))}
+            onSource={async () => setSource(current => new Set(current).add(field.key))} onFailure={async cause => editorFailed(field.key, errorFromTelemetry(cause))}
             dom={{ matchContents: true, scrollEnabled: false }} />
         </Suspense></EditorBoundary>
         : field.kind === 'navigation' && field.navigation ? <NavigationControl field={field} value={draft[field.key] ?? field.value} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} />
@@ -782,14 +795,13 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
         : field.kind === 'text_file' && field.text_file ? <View style={{ gap: 6 }}>
           <OutlineButton label={field.text_file.choose_label} disabled={busy || !host.pickTextFile} ink={ink} onPress={() => {
             setFailure('')
-            void host.pickTextFile!(field.text_file!.max_bytes).then(file => {
+            void host.pickTextFile!({ max_bytes: field.text_file!.max_bytes, too_large_label: field.text_file!.failure_label }).then(file => {
               if (!file) return
               setFileNames(current => ({ ...current, [field.key]: file.name }))
               change(field, file.text)
             }).catch(cause => {
               setFailure(field.text_file!.failure_label)
-              if (Platform.OS === 'web') reportBrowserError(cause, 'browser_error', 'pick CSV file')
-              else globalThis.reportError?.(cause)
+              void host.reportError(cause, 'CSV file picker')
             })
           }} />
           {fileNames[field.key] ? <Text style={{ color: ink.secondary }}>{fileNames[field.key]}</Text> : null}
@@ -917,7 +929,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
     </View> : null}
     {unfinishedRefresh && commit.kind === 'save_organization_settings' && commit.social_cards ? <View style={{ gap: 8 }}>
       <Text style={{ color: ink.secondary }}>{busy ? commit.social_cards.updating_label : commit.social_cards.label_failed}</Text>
-      <Pressable accessibilityRole="button" disabled={busy} onPress={() => { setBusy(true); setFailure(''); finishSocialCards(commit.social_cards!.path, unfinishedRefresh).then(() => { setUnfinishedRefresh(''); return saved() }).catch(cause => setFailure(message(cause))).finally(() => setBusy(false)) }}
+      <Pressable accessibilityRole="button" disabled={busy} onPress={() => { setBusy(true); setFailure(''); finishSocialCards(commit.social_cards!.path, unfinishedRefresh).then(() => { setUnfinishedRefresh(''); return saved() }).catch(cause => setFailure(say(cause))).finally(() => setBusy(false)) }}
         style={{ alignSelf: 'flex-start', padding: 12, borderRadius: 8, borderWidth: 1, borderColor: ink.border }}><Text style={{ color: ink.text }}>{commit.social_cards.retry_label}</Text></Pressable>
     </View> : null}
   </View>, saveLabel && !headerSave ? <SheetFooter ink={ink} progress={stepShell ? <SetupStepProgress label={doc.setup_progress_label!}

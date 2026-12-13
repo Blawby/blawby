@@ -1,3 +1,4 @@
+import { ReadFailure } from '../ReadFailure'
 import React, { useCallback, useEffect, useMemo, useRef, useState, useContext } from 'react'
 import { Pressable, ScrollView, Text, useColorScheme, View } from 'react-native'
 import { catalogScreenDocumentSchema, type ActivationReview, type CatalogListEdit, type CatalogRow, type CatalogScreenAction, type CatalogScreenDocument, type DeleteCatalogSection } from '../../../../shared/catalog-screen'
@@ -5,6 +6,7 @@ import { approvalRoute, type DashboardHost } from '../host'
 import { CatalogReadPlaceholder } from './CatalogReadPlaceholder'
 import { useCatalogDocument, type CatalogDocumentProps } from './useCatalogDocument'
 import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
+import { resolveDashboardLevels } from '../../../../shared/dashboard-route'
 import { BusinessCalendarControls, calendarMain, useDateSelection } from './BusinessCalendar'
 import { ActivationPanel, InvitationPanel, parseActivationReview, useConfirm } from './Actions'
 import { AirbnbNotice, unsyncedOf, type Unsynced } from './Airbnb'
@@ -24,7 +26,7 @@ import { DateGrid } from './DateGrid'
 import { DeviceNotifications } from './DeviceNotifications'
 import { FieldEdits } from './Fields'
 import { oauthErrorMessage } from '../../../../shared/oauth-error'
-import { message, Said, type CatalogInk } from './ink'
+import { useMessage, Said, type CatalogInk } from './ink'
 import { CloseLabel, LinkOrigin } from './link'
 import { RowGroups } from './Rows'
 import { RowsFromState, useRowsFrom, useValuesFrom, withRowsFrom, withValuesFrom } from './RowsFrom'
@@ -54,7 +56,9 @@ export function CatalogScreen({ read, ...props }: CatalogScreenProps) {
 
 export function CatalogDocumentView({ host, endpoint, route, colorScheme, unreadable, document, headless = !host.titled }:
   CatalogViewProps & { document: ReturnType<typeof useCatalogDocument> }) {
+  const say = useMessage(undefined, host)
   const { raw, revision, unread, reload, saved, edit } = document
+  const [failedRead, setFailedRead] = useState<{ message: string; retry(): void }>()
   const [failure, setFailure] = useState('')
   // What a request said once it succeeded, until the next action.
   const [succeeded, setSucceeded] = useState('')
@@ -77,7 +81,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
     const into = scrolled.current, scroll = scroller.current
     // A screen with no scroller has nothing to scroll: what to show is already on it.
     if (!into || !scroll) return
-    target.measureLayout(into, (_x, y) => scroll.scrollTo({ y, animated: true }), () => { throw new Error('measureLayout failed for a view inside its own screen') })
+    target.measureLayout(into, (_x, y) => scroll.scrollTo({ y, animated: true }))
   }
 
   const scrolled = useRef<React.ComponentRef<typeof View>>(null)
@@ -92,7 +96,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   const ink = doc?.presentation[scheme === 'dark' ? 'dark' : 'light']
   const asking = useConfirm(ink)
   // Another document starts clean: nothing open on the last one can act on this one.
-  useEffect(() => { setRetitled(undefined); setFailure('') }, [endpoint])
+  useEffect(() => { setRetitled(undefined); setFailure(''); setFailedRead(undefined) }, [endpoint])
   useEffect(() => { setActivation(undefined) }, [revision])
   useEffect(() => { setConfirmation(undefined); setTargets(undefined); setActivation(undefined); setInvitation(undefined); setEditing(false) }, [endpoint])
   useEffect(() => { setQuery(''); setShown(doc?.page_size ?? Number.POSITIVE_INFINITY) }, [doc?.page_size, endpoint])
@@ -105,12 +109,13 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
     if (busy) return
     setBusy(true)
     setFailure('')
+    setFailedRead(undefined)
     setSucceeded('')
     try { await run() } catch (cause) {
       // A request refused until its refund is approved opens the screen that approves it.
       const approval = approvalRoute(cause)
-      if (approval) await host.openRoute({ to: approval, presentation: 'page' }).catch((opening: unknown) => setFailure(message(opening)))
-      else setFailure(message(cause, raw?.unreachable_label))
+      if (approval) await host.openRoute({ to: approval, presentation: 'page' }).catch((opening: unknown) => setFailure(say(opening)))
+      else setFailure(say(cause, 'write'))
     } finally { setBusy(false) }
   }
   // A save Airbnb does not receive keeps its screen until the owner has read where to make the same change.
@@ -168,7 +173,9 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
         else if (row.append && row.append_group && row.document) {
           // Show more appends the next page's rows under this page's, in place, and takes that page's own Show more; the rest of the screen stays as read.
           const group = row.append_group
-          const page = catalogScreenDocumentSchema.parse(await host.request(row.document.endpoint))
+          const response = await host.request(row.document.endpoint).catch(cause => { setFailedRead({ message: say(cause, 'read'), retry: () => void press(row) }); return undefined })
+          if (response === undefined) return
+          const page = catalogScreenDocumentSchema.parse(response)
           edit(previous => {
             const rows = previous.rows.filter(entry => entry.id !== row.id)
             const seen = new Set(rows.map(entry => entry.id))
@@ -189,7 +196,10 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
       else if (action.kind === 'join_invitation') setInvitation(action)
       else if (action.kind === 'enter_organization') await account().enterOrganization(action.organization_id, { plan: action.plan, redirect: action.redirect })
       else if (action.kind === 'switch_workspace') await account().switchWorkspace(action.organization_id, action.to)
-      else if (action.kind === 'review_home_activation') setActivation({ action, review: parseActivationReview(await host.request(action.quote_path)) })
+      else if (action.kind === 'review_home_activation') {
+        const response = await host.request(action.quote_path).catch(cause => { setFailedRead({ message: say(cause, 'read'), retry: () => void press(row) }); return undefined })
+        if (response !== undefined) setActivation({ action, review: parseActivationReview(response) })
+      }
       else if (action.kind === 'catalog_list_edit') {
         if (!action.selected_ids?.length) throw new Error('The product to edit was not supplied.')
         if (action.mode === 'remove') {
@@ -208,7 +218,11 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
           return
         }
         const to = action.return_to
-        const leave = async () => { if (to) { host.changed?.(); await host.openRoute({ to, presentation: 'page', replace: true }) } else await saved() }
+        const leave = async () => {
+          if (!to || resolveDashboardLevels(to).some(level => level.documentPath === endpoint)) await saved()
+          else host.changed?.()
+          if (to) await host.openRoute({ to, presentation: 'page', replace: true })
+        }
         if (!announce(response, () => void act(leave))) await leave()
         if (action.success_label) setSucceeded(action.success_label)
       } else if (action.kind === 'start_checkout') await billing().startCheckout(action.plan, action.service)
@@ -246,7 +260,9 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   const selectedTo = search.get('to')
   const selectedNights = search.has('product_ids') && selectedFrom && selectedTo ? { from: selectedFrom, to: selectedTo } : undefined
   const content = (doc: CatalogScreenDocument, ink: CatalogInk, form?: React.ReactNode) => <>
-      {!!(failure || unread || oauth) && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure || unread || oauth}</Text>}
+      {!!(failure || oauth) && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure || oauth}</Text>}
+      {unread ? <ReadFailure message={unread} retry={() => void reload()} color={ink.accent} /> : null}
+      {failedRead ? <ReadFailure {...failedRead} color={ink.accent} /> : null}
       {!!succeeded && !(failure || unread || oauth) && <Text accessibilityRole="alert" testID="catalog-succeeded" style={{ color: ink.success_accent }}>{succeeded}</Text>}
       {doc.date_chip && !doc.compact_sheet ? <View style={{ alignSelf: 'flex-start', borderRadius: 999, paddingHorizontal: 12, paddingVertical: 5, backgroundColor: ink.muted }}>
         <Text style={{ color: ink.text }}>{doc.date_chip}</Text>
@@ -310,8 +326,8 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   const inset = useContext(SurfaceInset)
   // A conversation whose read failed stays on what it showed and says so, with the read to try again.
   if (raw?.thread && ink) return <LinkOrigin.Provider value={host.apiBaseUrl}><View style={{ flex: 1, minHeight: 0, backgroundColor: ink.background }}>
-    {unread ? <CatalogReadPlaceholder unread={unreadable?.title ?? unread} unreadable={unreadable} retry={() => void reload()} scheme={scheme} origin={host.apiBaseUrl} /> : null}
-    <Thread doc={raw} host={host} ink={ink} route={route} unreadable={unreadable} /></View></LinkOrigin.Provider>
+    {unread ? <ReadFailure message={unread} retry={() => void reload()} color={ink.accent} label={unreadable?.retry_label} /> : null}
+    <Thread doc={raw} host={host} ink={ink} route={route} /></View></LinkOrigin.Provider>
   return <LinkOrigin.Provider value={host.apiBaseUrl}><MediaLibraryLabels.Provider value={doc?.media_library}><View style={{ flex: fit ? undefined : 1, minHeight: 0, backgroundColor: ink?.background }}>
     {doc && ink ? <CatalogForm doc={doc} host={host} ink={ink} saved={saved} go={go} announce={announce} retitle={setRetitled} unsaved={setUnsaved} waiting={valued?.waiting} reveal={reveal}
       render={(form, footer) => <>
@@ -334,6 +350,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
  * and if it never does, the sheet keeps the platform's close. While a save is being sent the sheet cannot be dismissed, and a sheet closes once.
  */
 export function FormSheet({ host, endpoint, colorScheme, close }: { host: DashboardHost; endpoint: string; colorScheme?: 'light' | 'dark'; close(to?: string, saved?: boolean): Promise<void> }) {
+  const say = useMessage()
   const [title, setTitle] = useState<string>()
   const [loaded, setLoaded] = useState(false)
   const [failure, setFailure] = useState('')
@@ -347,7 +364,7 @@ export function FormSheet({ host, endpoint, colorScheme, close }: { host: Dashbo
   const shut = useCallback((to?: string, saved?: boolean) => {
     if (closed.current) return Promise.resolve()
     closed.current = true
-    return close(to, saved).catch((cause: unknown) => { closed.current = false; setFailure(message(cause)) })
+    return close(to, saved).catch((cause: unknown) => { closed.current = false; setFailure(say(cause)) })
   }, [close])
   const dismiss = useCallback(() => { if (!sending.current) void shut(returnTo.current) }, [shut])
   const read = useCallback((doc: CatalogScreenDocument) => { returnTo.current = doc.commit?.kind === 'submit_request' ? doc.commit.return_to : undefined; setLoaded(true) }, [])

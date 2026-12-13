@@ -1,3 +1,4 @@
+import { uploadLimit } from '~/server/utils/media-mime'
 import { HTTPError, type H3Event } from 'nitro'
 import { cloudflareEnv } from '~/server/utils/api-response'
 import type { MemberPane } from '~/server/utils/dashboard-context'
@@ -63,7 +64,7 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
     const brand = `${website}/brand`
     const image = (title: string, back: string, slot: 'favicon' | 'social_share' | 'announcement', upload: string): CatalogScreenDocument => {
       const item = settings.media.find(entry => entry.slot === slot)
-      const photo = { path: `/api/editor/organizations/${encodeURIComponent(settings.id)}/media/upload`, field: 'image' as const, accept: 'image' as const, max_bytes: 20 * 1024 * 1024,
+      const photo = { path: `/api/editor/organizations/${encodeURIComponent(settings.id)}/media/upload`, field: 'image' as const, accept: 'image' as const, ...uploadLimit(locale, 20 * 1024 * 1024),
         choose_label: upload, replace_label: upload, remove_label: t('remove_photo') }
       return { title, presentation: dashboardPresentation, rows: [], back_to: back, save_label: t('save'),
         fields: [{ key: 'media.0.asset_id', label: title, kind: 'upload', value: item?.asset_id ?? '', display_url: item?.kind === 'image' ? item.public_url : null, optional: true, empty_as_null: true, upload: photo }],
@@ -208,7 +209,7 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
           const item = settings.media.find(entry => entry.slot === slot)
           return { slot, title, hint, picker_title: picker, asset_id: item?.asset_id ?? null, preview_url: item?.kind === 'image' ? item.public_url : null, presentation: item?.presentation ?? ORIGINAL_LOGO_PRESENTATION }
         }
-        return { title: t('logo'), presentation: dashboardPresentation, rows: [], fields: [], back_to: brand, logo_edit: { organization_id: settings.id, path: settingsPath, labels, upload: { path: `/api/editor/organizations/${settings.id}/media/upload`, field: 'image', max_bytes: 20 * 1024 * 1024 },
+        return { title: t('logo'), presentation: dashboardPresentation, rows: [], fields: [], back_to: brand, logo_edit: { organization_id: settings.id, path: settingsPath, labels, upload: { path: `/api/editor/organizations/${settings.id}/media/upload`, field: 'image', ...uploadLimit(locale, 20 * 1024 * 1024 )},
           logos: [logo('logo', t('logo'), t('shown_in_the_header_and_footer'), t('logo')), logo('logo_dark', t('logo_for_dark_backgrounds'), t('optional_shown_instead_in_dark_mode_for_a_logo_that_is_dark'), t('logo_for_dark_backgrounds'))] } }
       }
       case 'preferences/reviews': return form(t('review_settings'), preferences, [

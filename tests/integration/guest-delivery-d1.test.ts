@@ -498,6 +498,7 @@ test('a guest-cancelled stay alerts owners with the whole stay and the member lo
     const androidMessage = {
       fid,
       data: { organization_id: access.organizationId, user_id: 'cleaner-turnover', kind: 'guest', conversation_id: stay.conversation_id,
+        path: `/dashboard/turnover/messages/${stay.conversation_id}`,
         title: 'Blawby', body: 'You have new activity in your workspace.' },
       android: { priority: 'HIGH', restricted_package_name: 'com.blawby.app' },
     }
@@ -514,6 +515,7 @@ test('a guest-cancelled stay alerts owners with the whole stay and the member lo
     assert.deepEqual(pushes[0]!.body, {
       aps: { alert: { title: memberSubject, body: `Turnover Cabin · ${checkInLabel} – ${checkOutLabel}` }, sound: 'default', badge: 1, 'thread-id': stay.conversation_id },
       organization_id: access.organizationId, user_id: 'cleaner-turnover', kind: 'guest', conversation_id: stay.conversation_id,
+      path: `/dashboard/turnover/messages/${stay.conversation_id}`,
     })
   } finally {
     await runtime.dispose()

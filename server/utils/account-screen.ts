@@ -38,7 +38,7 @@ import { isNewSalePlan } from '~/shared/billing-model'
 import { organizationRoleLabel, roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { describeWorkspace, personalWorkspace } from '~/server/utils/workspace-description'
 import { finishCatalogDocument } from '~/server/utils/dashboard-catalog'
-import { MAX_IMAGE_BYTES } from '~/server/utils/media-mime'
+import { uploadLimit, MAX_IMAGE_BYTES } from '~/server/utils/media-mime'
 
 /** Where the account settings open their personal information, beside them on a wide screen. */
 const ACCOUNT_PERSONAL_PATH = `${ACCOUNT_SETTINGS_DESTINATION.to}/personal`
@@ -98,8 +98,8 @@ export function accountAvailabilityScreen(
   }
   const base = `/api/organizations/${encodeURIComponent(context.organization_id)}/members/${encodeURIComponent(context.member_id)}`
   const timezoneWarning = t('choose_your_timezone_in_hours_first')
-  const common = { retry: t('retry'), use_saved: t('use_saved_values'), changed: t('account_scheduling_changed'), timezone_required: timezoneWarning, not_set: t('not_set') }
-  const control = (title: string, kind: ScheduleControl['kind'], labels: ScheduleControl['labels'], options: Partial<ScheduleControl> = {}): CatalogScreenDocument => ({
+  const common = { retry: t('retry'), load_saved: t('load_saved_hours'), timezone_required: timezoneWarning, not_set: t('not_set'), different_account: t('that_is_a_different_google_account_reconnect_using_the_account_already_selected') }
+  const control = (title: string, kind: ScheduleControl['kind'], labels: Record<string, string>, options: Omit<Partial<ScheduleControl>, 'labels'> = {}): CatalogScreenDocument => ({
     ...document, title, device_control: 'member_schedule', schedule_control: {
       kind, labels: { ...common, ...labels }, save_label: t('save'), cancel_label: t('cancel'), scheduling_path: `${base}/scheduling`, ...options,
     },
@@ -130,6 +130,7 @@ export function accountAvailabilityScreen(
     const lead = t('account_profile_approval_after_edit')
     if (concern === 'name' || concern === 'bio') return control(profileLabels[concern], concern, {
       input: profileLabels[concern],
+      characters_available: platformText(locale, 'cms.value_1_characters_available', { value_1: '{value_1}' }),
     }, { lead, max_length: concern === 'name' ? 100 : 2000 })
     if (concern === 'photo') return { ...control(profileLabels.photo, 'photo', {
       use_account: t('use_your_account_photo'), choose: t('select_profile_photo'), change: t('change_photo'), add: t('add_a_photo'), remove: t('remove_photo'),
@@ -137,7 +138,7 @@ export function accountAvailabilityScreen(
       failed: platformText(locale, 'cms.the_photo_could_not_be_uploaded'),
       not_ready: platformText(locale, 'cms.this_photo_is_not_ready_yet'),
     }, { lead, ...organization.own ? { account_photo: true } : { media_upload: {
-      path: `/api/editor/organizations/${encodeURIComponent(context.organization_id)}/media/upload`, max_bytes: MAX_IMAGE_BYTES,
+      path: `/api/editor/organizations/${encodeURIComponent(context.organization_id)}/media/upload`, ...uploadLimit(locale, MAX_IMAGE_BYTES),
     } } }), image_size: 64 }
     if (concern === 'published' && context.can_manage) return control(profileLabels.published, 'published', { input: profileLabels.published }, {
       lead: platformText(locale, 'cms.publish_this_name_photo_and_bio_on_the_offerings_you_host'),
@@ -151,7 +152,6 @@ export function accountAvailabilityScreen(
     locked: t('account_calendar_not_in_plan'),
     billing: offerActionLabel(offer('calendar_sync'), locale),
     locked_detail: t('an_owner_of_value_1_can_turn_this_on_from_plan_and', { value_1: organization.name }),
-    different_account: t('that_is_a_different_google_account_reconnect_using_the_account_already_selected'),
   }, {
     lead: t('busy_on_your_calendar_booked_out_on_your_website_new_bookings_show'),
     calendar_path: `${base}/calendar`, authorization_path: `/api/dashboard/connection-authorization?${new URLSearchParams({ org: organization.slug })}`,
@@ -577,7 +577,7 @@ function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareE
     return { title: text('personal_information'), presentation: dashboardPresentation, rows: [], image_size: 96, fields: [
       { key: 'image', kind: 'photo', label: text('photo'), value: user.image ?? '', hint: text('a_familiar_face_for_your_account'),
         edit: { kind: 'upload_avatar', label: text('edit'), cancel_label: text('cancel'), method: 'POST', path: '/api/user/avatar',
-          field: 'file', max_bytes: ACCOUNT_AVATAR_MAX_BYTES,
+          field: 'file', ...uploadLimit(locale, ACCOUNT_AVATAR_MAX_BYTES),
           ...(user.image ? { remove: { label: text('remove_photo'), path: '/api/auth/update-user', field: 'image' } } : {}) } },
       { key: 'name', kind: 'text', label: text('display_name'), value: user.name, empty_label: text('not_provided'),
         edit: { kind: 'update_profile_name', label: user.name ? text('edit') : text('add'), cancel_label: text('cancel'), save_label: text('save'),

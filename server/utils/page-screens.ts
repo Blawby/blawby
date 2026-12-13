@@ -1,3 +1,4 @@
+import { uploadLimit } from '~/server/utils/media-mime'
 import { HTTPError, type H3Event } from 'nitro'
 import { prepareOrganizationLocations, type MemberPane, type MemberResources } from '~/server/utils/dashboard-context'
 import { blockFields, blockMediaSlots, recordFields, requestBlock, type BlockReferences, type EditorBlock } from '~/server/utils/block-fields'
@@ -126,8 +127,8 @@ function prepareEditor(variantId: string, references: ReadonlyArray<keyof BlockR
 type Editor = Awaited<ReturnType<ReturnType<typeof prepareEditor>['read']>>
 type SavedPage = NonNullable<Editor['page']>
 
-const upload = (organizationId: string, t: (key: string) => string): NonNullable<CatalogField['upload']> => ({
-  path: `/api/editor/organizations/${encodeURIComponent(organizationId)}/media/upload`, field: 'image', accept: 'image', max_bytes: 20 * 1024 * 1024,
+const upload = (organizationId: string, locale: string, t: (key: string) => string): NonNullable<CatalogField['upload']> => ({
+  path: `/api/editor/organizations/${encodeURIComponent(organizationId)}/media/upload`, field: 'image', accept: 'image', ...uploadLimit(locale, 20 * 1024 * 1024),
   choose_label: t('add_photos'), replace_label: t('add_more_photos'), remove_label: t('remove_photo'), move_earlier_label: t('move_photo_earlier'),
   unavailable_label: t('this_device_cannot_choose_a_file_here'), unverified_label: t('the_upload_could_not_be_verified') })
 
@@ -241,7 +242,7 @@ function sectionDocument(event: H3Event, slug: string, editor: Editor, blockId: 
   const sent = [...blocks.slice(0, index), requestBlock(block, slot => own.has(slot)) as PageBlock, ...blocks.slice(creating ? index : index + 1)]
   const body = (next: PageBlock[]) => pageBody(page, next)
   const patch = (next: PageBlock[]) => ({ path: api, method: 'PATCH' as const, body: body(next) })
-  const fields = blockFields(locale, block, prefix, null, upload(editor.organization.id, t), platform, { references: editor.references, recordScreens: true,
+  const fields = blockFields(locale, block, prefix, null, upload(editor.organization.id, locale, t), platform, { references: editor.references, recordScreens: true,
     split: { list: 'blocks', index, rest: createTenantPageBlock('markdown', createTenantPageEditorData('markdown')) as unknown as Record<string, unknown>, to: type => `${base}/sections/new?${new URLSearchParams({ type, after: block.id })}` } })
 
   const lists = Object.entries(definition.fields).flatMap(([name, field]) => field.kind === 'list' && field.of
@@ -311,7 +312,7 @@ function recordDocument(event: H3Event, slug: string, editor: Editor, blockId: s
   }
   const remaining = records.map((_, position) => position).filter(position => position !== at)
   return { title: creating ? nouns.add : tenantPageRecordTitle(records[at]!, saved.type as TenantPageBlockType, collection as TenantPageBlockCollection, at, locale), presentation: dashboardPresentation, back_to: section,
-    fields: recordFields(locale, saved, collection, at, prefix, upload(editor.organization.id, t)),
+    fields: recordFields(locale, saved, collection, at, prefix, upload(editor.organization.id, locale, t)),
     groups: [{ id: 'order', label: '' }],
     rows: [...reorder(-1), ...reorder(1), ...creating ? [] : [{ id: 'remove', group: 'order', label: t('remove'), action: { kind: 'request' as const, label: t('remove'), return_to: section,
       requests: [{ path: api, method: 'PATCH' as const, body: pageBody(page, next(block => reorderTenantPageRecords(block as never, collection as TenantPageBlockCollection, remaining))) }] } }]],

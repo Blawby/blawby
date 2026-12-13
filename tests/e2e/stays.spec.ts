@@ -434,7 +434,8 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
     const failedAvailabilityResponse = await committedFailure
     expect(failedAvailabilityResponse.status()).toBe(503)
     expect(await failedAvailabilityResponse.json()).toMatchObject({ data: { committed: true, reason: availabilityFailure } })
-    await expect(availability.getByText(availabilityFailure, { exact: true })).toBeVisible()
+    await expect(availability.getByText('Availability was saved, but the editor couldn’t finish updating.', { exact: true })).toBeVisible()
+    await expect(availability.getByText(availabilityFailure, { exact: true })).toHaveCount(0)
     await expect(acceptBookings).not.toBeChecked()
     await expect(availability.getByRole('button', { name: 'Save', exact: true })).toBeEnabled()
     const pausedProduct = await call<{ product: Product }>('get_product', { product_id: productId })

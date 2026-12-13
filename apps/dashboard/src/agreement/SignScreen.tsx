@@ -3,7 +3,7 @@ import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 
 import { PageSheet } from '../FormControls'
 import type { AgreementScreen } from '../../../../shared/booking-agreement-screen'
 import type { DashboardProps } from '../host'
-import { leave, message, useAgreementScreen, useInk, words } from './common'
+import { leave, useAgreementScreen, useInk, useMessage, words } from './common'
 import { Button, Failure, paper, type Ink } from './ui'
 
 // pdf.js is large: it is read when a PDF is first shown, not with the dashboard.
@@ -22,6 +22,7 @@ export function AgreementSignScreen({ host, documentPath, colorScheme }: Dashboa
 }
 
 function Sign({ host, screen, agreement, defaultName, ink }: { host: DashboardProps['host']; screen: AgreementScreen; agreement: Agreement; defaultName: string; ink: Ink }) {
+  const say = useMessage()
   const t = useMemo(() => words(screen), [screen])
   const [name, setName] = useState(defaultName)
   const [consent, setConsent] = useState(false)
@@ -35,7 +36,7 @@ function Sign({ host, screen, agreement, defaultName, ink }: { host: DashboardPr
   const signer = (key: string) => agreement.signers.find(entry => entry.key === key)
   const typed = name.trim()
   const ready = consent && typed.length >= 2
-  const shown = useCallback((detail: string) => { setLoading(false); setError(`${t('agreement_show_failed', { agreement: agreement.label })} ${detail}`) }, [t, agreement.label])
+  const shown = useCallback((detail: string) => { setLoading(false); setError(detail) }, [])
   const counted = useCallback(() => setLoading(false), [])
   const finish = async () => {
     if (!adopted) { setDialog(true); return }
@@ -44,7 +45,7 @@ function Sign({ host, screen, agreement, defaultName, ink }: { host: DashboardPr
     try {
       await host.request(screen.endpoints.sign, 'POST', { typed_name: typed, consent, document_id: agreement.document_id })
       await leave(host, screen.back_to)
-    } catch (cause) { setError(`${t('signature_save_failed')} ${message(cause)}`) } finally { setSaving(false) }
+    } catch (cause) { setError(`${t('signature_save_failed')} ${say(cause)}`) } finally { setSaving(false) }
   }
   const stamp = (field: Agreement['fields'][number]) => {
     const box = { position: 'absolute' as const, left: `${field.x * 100}%` as const, top: `${field.y * 100}%` as const, width: `${field.width * 100}%` as const, height: `${field.height * 100}%` as const, alignItems: 'center' as const, justifyContent: 'center' as const, borderWidth: 2, borderRadius: 4 }
@@ -74,7 +75,7 @@ function Sign({ host, screen, agreement, defaultName, ink }: { host: DashboardPr
     {error && !dialog ? <View style={{ padding: 12 }}><Failure ink={ink} message={error} dismiss={() => setError('')} label={t('dismiss_error')} /></View> : null}
     <ScrollView style={{ flex: 1, backgroundColor: ink.border }} contentContainerStyle={{ padding: 16, gap: 16 }}>
       {loading ? <View style={{ alignItems: 'center', gap: 12, paddingVertical: 48 }}><ActivityIndicator /><Text style={{ color: ink.secondary }}>{t('loading_document_review')}</Text></View> : null}
-      <Suspense fallback={null}><PdfPages source={source} onCount={counted} onError={shown}
+      <Suspense fallback={null}><PdfPages source={source} reportError={host.reportError} failureLabel={t('document_open_failed')} onCount={counted} onError={shown}
         overlay={page => agreement.fields.filter(field => field.page === page).map(stamp)} /></Suspense>
     </ScrollView>
     <View style={{ padding: 16, gap: 12, borderTopWidth: 1, borderTopColor: ink.border }}>
@@ -92,7 +93,7 @@ function Sign({ host, screen, agreement, defaultName, ink }: { host: DashboardPr
             <Text numberOfLines={1} style={{ color: ink.text, fontSize: 13, fontWeight: '700' }}>{agreement.file_name}</Text>
             <Text style={{ color: ink.secondary, fontSize: 12 }}>{t('prepared_for_booking')}</Text>
           </View>
-          <Pressable accessibilityRole="link" onPress={() => void host.openRoute({ to: agreement.url, presentation: 'external' }).catch(cause => setError(message(cause)))}><Text style={{ color: ink.text, fontSize: 13, fontWeight: '600', textDecorationLine: 'underline' }}>{t('review_pdf')}</Text></Pressable>
+          <Pressable accessibilityRole="link" onPress={() => void host.openRoute({ to: agreement.url, presentation: 'external' }).catch(cause => setError(say(cause)))}><Text style={{ color: ink.text, fontSize: 13, fontWeight: '600', textDecorationLine: 'underline' }}>{t('review_pdf')}</Text></Pressable>
         </View>
         <View style={{ gap: 6 }}>
           <Text style={{ color: ink.text, fontSize: 13, fontWeight: '700' }}>{t('full_legal_name')}</Text>

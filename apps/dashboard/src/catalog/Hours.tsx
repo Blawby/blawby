@@ -3,7 +3,7 @@ import { Text, View } from 'react-native'
 import { isFullDayOpeningPeriod, parseOpeningHours, TIME_PATTERN, toMinutes, toTimeString, type OpeningHours, type WeekPoint } from '../../../../shared/reservation-hours'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
-import { message, type CatalogInk } from './ink'
+import { useMessage, type CatalogInk } from './ink'
 import { IconButton, OutlineButton, SelectField, ToggleRow } from '../FormControls'
 import { DateTimeField } from '../DateTimeField'
 import { Plus, Trash2 } from '../Glyphs'
@@ -17,6 +17,7 @@ const pointTime = (point: WeekPoint) => toTimeString(point.hour * 60 + point.min
 
 /** A location's regular hours written through its own update, one concern at a time: its time zone, or one weekday's opening periods. */
 export function Hours({ doc, control, host, ink, saved, close }: Props) {
+  const say = useMessage()
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState('')
   const [timezone, setTimezone] = useState(control.timezone)
@@ -29,7 +30,11 @@ export function Hours({ doc, control, host, ink, saved, close }: Props) {
   const overnight = periods.some(entry => entry.value.close && entry.value.close.day !== entry.value.open.day && !isFullDayOpeningPeriod(entry.value))
   const invalid = Object.values(drafts).some(text => !TIME_PATTERN.test(text))
   const changed = control.kind === 'timezone' ? timezone !== control.timezone : JSON.stringify(hours) !== JSON.stringify(control.opening_hours) || closed !== (control.opening_hours !== null && !periods.length)
-  const label = (key: string) => control.labels[key] ?? ''
+  const label = (key: string) => {
+    const value = control.labels[key]
+    if (!value?.trim()) throw new Error(`The hours control is missing its ${key} label`)
+    return value
+  }
 
   const edit = (change: (next: NonNullable<OpeningHours>) => void) => setHours(current => { const next = structuredClone(current ?? { periods: [] }); change(next); return next })
   const point = (day: number, time: string) => ({ day, hour: Math.floor(toMinutes(time) / 60), minute: toMinutes(time) % 60 })
@@ -72,7 +77,7 @@ export function Hours({ doc, control, host, ink, saved, close }: Props) {
       await host.request(control.path, 'PATCH', { opening_hours: parseOpeningHours(hours), special_hours: control.special_hours, timezone, updated_at: control.updated_at })
       await saved()
       close()
-    } catch (cause) { setFailure(message(cause)) } finally { setBusy(false) }
+    } catch (cause) { setFailure(say(cause)) } finally { setBusy(false) }
   }
 
   const body = control.kind === 'timezone'

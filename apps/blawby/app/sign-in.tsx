@@ -4,6 +4,8 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import * as AppleAuthentication from 'expo-apple-authentication'
 import { authClient } from '../src/auth'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
+import { isUnreachable, message } from '@blawby/dashboard/host'
+import { appWords, OfflineScreen } from '../src/AppStateScreen'
 import { api } from '../src/api'
 
 interface SignInScreen {
@@ -29,6 +31,7 @@ export default function SignIn({ callbackURL = '/' }: { callbackURL?: string }) 
   const dark = useColorScheme() === 'dark'
   const [screen, setScreen] = useState<SignInScreen>()
   const [error, setError] = useState('')
+  const [loadError, setLoadError] = useState<{ cause: unknown }>()
   const [busy, setBusy] = useState(false)
   const [signUp, setSignUp] = useState(false)
   const [notice, setNotice] = useState('')
@@ -36,8 +39,8 @@ export default function SignIn({ callbackURL = '/' }: { callbackURL?: string }) 
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   function load() {
-    setError('')
-    api('/api/public/sign-in').then(value => setScreen(value as SignInScreen), (reason: Error) => setError(reason.message))
+    setLoadError(undefined)
+    api('/api/public/sign-in').then(value => setScreen(value as SignInScreen), (cause: unknown) => setLoadError({ cause }))
   }
   useEffect(load, [])
 
@@ -71,7 +74,9 @@ export default function SignIn({ callbackURL = '/' }: { callbackURL?: string }) 
     return result
   }
 
-  if (!screen) return <SafeAreaView style={styles.page}>{error ? <Pressable accessibilityRole="button" onPress={load}><Text accessibilityRole="alert" style={styles.error}>{error}</Text></Pressable> : <ActivityIndicator />}</SafeAreaView>
+  if (isUnreachable(loadError?.cause)) return <OfflineScreen retry={load} />
+  if (loadError) return <SafeAreaView style={styles.page}><Text accessibilityRole="alert" style={styles.error}>{message(loadError.cause, appWords().unreachable)}</Text></SafeAreaView>
+  if (!screen) return <SafeAreaView style={styles.page}><ActivityIndicator /></SafeAreaView>
   const theme = screen.presentation[dark ? 'dark' : 'light']
   const ink = { backgroundColor: theme.background, color: theme.text, borderColor: theme.border }
   const accent = { backgroundColor: theme.accent, borderRadius: screen.presentation.corner_radius }
@@ -131,3 +136,5 @@ const styles = StyleSheet.create({
   error: { fontFamily: 'Poppins-400' },
   link: { textAlign: 'center', fontFamily: 'Poppins-600' },
 })
+
+export { FailureScreen as ErrorBoundary } from '../src/AppStateScreen'

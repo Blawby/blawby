@@ -1,3 +1,4 @@
+import { uploadLimit, MAX_IMAGE_BYTES } from '~/server/utils/media-mime'
 import type { H3Event } from 'nitro'
 import { loadConversationPage, prepareConversationPage } from '~/server/domain/conversation-history'
 import type { BatchQuery } from '~/server/db'
@@ -63,6 +64,6 @@ function threadDocument(locale: string, query: URLSearchParams, page: Conversati
   const scheduled = !personal && conversation.kind !== 'team' ? guestConversationPath(slug, conversationId) + '/scheduled' : undefined
   return {
     title, rows: [], fields: [], presentation: dashboardPresentation, ...(reservation && !(personal && query.get('intent') === 'booking-change') ? { auto_open: reservation } : {}),
-    thread: { conversation_id: conversationId, api_path: `/api/messages/${encodeURIComponent(conversationId)}`, personal, org_slug: personal ? null : slug, viewer_user_id: viewerUserId, party: vertical === 'service' ? 'clients' : 'guests', party_label: party.guestsLabelPlural, locale, labels, page, scheduled_to: scheduled, quick_replies_to: scheduled ? quickRepliesLink(slug, conversationId).to : undefined, reservation_to: reservation },
+    thread: { conversation_id: conversationId, api_path: `/api/messages/${encodeURIComponent(conversationId)}`, personal, org_slug: personal ? null : slug, viewer_user_id: viewerUserId, party: vertical === 'service' ? 'clients' : 'guests', party_label: party.guestsLabelPlural, locale, labels, page, scheduled_to: scheduled, quick_replies_to: scheduled ? quickRepliesLink(slug, conversationId).to : undefined, reservation_to: reservation, photo_upload: { ...uploadLimit(locale, MAX_IMAGE_BYTES), unreadable_label: platformText(locale, 'cms.the_photo_could_not_be_read') } },
   }
 }

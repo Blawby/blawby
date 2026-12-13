@@ -13,6 +13,10 @@ import { readLocalTenant } from './test-env'
 import { addLocalDays, calendarDayOffset } from '../../shared/calendar-date'
 import { ALL_HOMES_FIRST_WINDOW_DAYS, homeCalendarWindowSchema, placesCalendarWindowSchema } from '../../shared/home-calendar-viewport'
 import { formatCalendarDate, localDateAt, localDateTimeToInstant } from '../../utils/timezone'
+import { BROWSER_ERROR_PATH, errorChainForTelemetry, type ExpoErrorReport } from '../../shared/error-telemetry'
+import { taskCollectionPath } from '../../shared/task-form'
+import { agreementScreenEndpoint } from '../../shared/booking-agreement-screen'
+import { bookingEditorPath } from '../../shared/messages-contract'
 const WIDE = { width: 1440, height: 900 }
 const PHONE = { width: 390, height: 844 }
 const homeCalendarSelectionSchema = pick(homeCalendarWindowSchema, { homes: true })
@@ -66,15 +70,221 @@ test('Today hydrates its agenda and retains the task draft when a background rea
   await description.fill('Keep this unsaved task')
   await page.route('**/api/dashboard/today?**', route => route.fulfill({ status: 503, json: { message: 'Agenda unavailable' } }), { times: 1 })
   const refresh = page.waitForResponse(response => new URL(response.url()).pathname === '/api/dashboard/today' && response.status() === 503)
+  const reportedRefresh = page.waitForResponse(response =>
+    new URL(response.url()).pathname === BROWSER_ERROR_PATH && response.request().postDataJSON().context === 'Dashboard background refresh')
   await page.evaluate(() => { window.dispatchEvent(new Event('blur')); window.dispatchEvent(new Event('focus')) })
   await refresh
-  await expect(page.getByText('Agenda unavailable', { exact: true })).toBeAttached()
+  expect((await reportedRefresh).status()).toBe(200)
+  await expect(page.getByText('Agenda unavailable', { exact: true })).toHaveCount(0)
+  await expect(page.getByTestId('app-failure')).toHaveCount(0)
+  expect(await title.evaluate((current, original) => current === original, drawnTitle)).toBe(true)
   await expect(description).toHaveValue('Keep this unsaved task')
+  await page.route('**/api/dashboard/today?**', route => route.fulfill({ status: 429, body: 'Gateway throttling diagnostic' }), { times: 1 })
+  const throttled = page.waitForResponse(response => new URL(response.url()).pathname === '/api/dashboard/today' && response.status() === 429)
+  const reportedThrottle = page.waitForResponse(response =>
+    new URL(response.url()).pathname === BROWSER_ERROR_PATH && response.request().postDataJSON().context === 'Dashboard background refresh')
+  await page.evaluate(() => { window.dispatchEvent(new Event('blur')); window.dispatchEvent(new Event('focus')) })
+  await throttled
+  expect((await reportedThrottle).status()).toBe(200)
+  await expect(page.getByText('Page could not be loaded', { exact: true })).toBeVisible()
+  await expect(page.getByText('Gateway throttling diagnostic', { exact: true })).toHaveCount(0)
+  await expect(page.getByTestId('app-failure')).toHaveCount(0)
+  await expect(description).toHaveValue('Keep this unsaved task')
+  const task = page.getByRole('dialog', { name: 'Add a task', exact: true })
+  const save = task.getByTestId('catalog-save')
+  await page.route(url => url.pathname === taskCollectionPath(tenant.organizationId), route => {
+    if (route.request().method() !== 'POST') return route.continue()
+    return route.fulfill({ status: 503, json: { message: 'Task write diagnostic', field: 'title' } })
+  })
+  const reportedWrite = page.waitForResponse(response =>
+    new URL(response.url()).pathname === BROWSER_ERROR_PATH && response.request().postDataJSON().context === 'Dashboard write')
+  await save.click()
+  await expect(task.getByRole('alert')).toHaveText('That didn’t save. Try again.')
+  expect((await reportedWrite).status()).toBe(200)
+  await expect(description).toHaveValue('Keep this unsaved task')
+  await expect(save).toBeEnabled()
   await page.route('**/api/dashboard/today?**', route => route.fulfill({ status: 403, json: { message: 'Workspace access ended' } }), { times: 1 })
   await page.evaluate(() => { window.dispatchEvent(new Event('blur')); window.dispatchEvent(new Event('focus')) })
   await expect(page.getByText('Workspace access ended', { exact: true })).toBeVisible()
   await expect(description).toHaveCount(0)
   await expect(title).toHaveCount(0)
+})
+
+test('cold start shows the offline screen and Retry reaches the not-found page', async ({ page, baseURL }, testInfo) => {
+  await loginAs(page.request, baseURL!)
+  const session = '**/api/auth/get-session?**'
+  await page.route(session, route => route.abort('internetdisconnected'))
+  const response = await page.goto('/dashboard/account/unknown-screen')
+  expect(response?.status()).toBe(404)
+  const offline = page.getByTestId('dashboard-offline-state')
+  await expect(offline.getByRole('heading')).toHaveText('No internet connection')
+  await expect(offline).toContainText('It reconnects as soon as you’re back online.')
+  await expect(page.getByTestId('app-failure')).toHaveCount(0)
+  await page.screenshot({ path: testInfo.outputPath('offline-cold-start.png') })
+  await page.unroute(session)
+  await offline.getByRole('button', { name: 'Try again', exact: true }).click()
+  await expect(page.getByTestId('dashboard-not-found').getByRole('heading')).toHaveText('Page not found')
+})
+
+test('the failure screen reports a render defect and Try again remounts Today', async ({ page, baseURL }, testInfo) => {
+  const tenant = seededTenant('lodging')
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  await page.addLocatorHandler(page.getByTestId('notification-offer'), () => page.getByTestId('notification-dismiss').click())
+  await open(page, `/dashboard/${tenant.slug}`)
+  const title = page.getByTestId('today-title')
+  const previous = await title.elementHandle()
+  expect(previous).not.toBeNull()
+  await page.route('**/api/dashboard/today?**', route => route.fulfill({ json: { document: 'diagnostic-only' } }), { times: 1 })
+  const reportIds: string[] = []
+  page.on('request', request => {
+    if (new URL(request.url()).pathname === BROWSER_ERROR_PATH) reportIds.push(request.postDataJSON().event_id)
+  })
+  const report = page.waitForResponse(response => new URL(response.url()).pathname === BROWSER_ERROR_PATH)
+  await page.evaluate(() => { window.dispatchEvent(new Event('blur')); window.dispatchEvent(new Event('focus')) })
+  const failure = page.getByTestId('app-failure')
+  await expect(failure.getByRole('heading')).toHaveText('Page could not be loaded')
+  await expect(failure).toContainText('Try reopening this screen to continue.')
+  await expect(failure).not.toContainText(/invalid|diagnostic-only|ZodError/i)
+  const recorded = await report
+  expect(recorded.request().postDataJSON()).toMatchObject({
+    source: 'app_error', platform: 'web', app_version: expect.stringMatching(/^\d+\.\d+\.\d+$/),
+    page_path: '/dashboard', context: 'Expo Router error boundary',
+    error_chain: [{ name: '$ZodError', message: '' }],
+  })
+  expect(await recorded.json()).toEqual({ recorded: true, event_id: recorded.request().postDataJSON().event_id })
+  await page.screenshot({ path: testInfo.outputPath('app-failure.png') })
+  await failure.getByRole('button', { name: 'Try again', exact: true }).click()
+  await expect(title).toBeVisible()
+  expect(await title.evaluate((current, original) => current === original, previous)).toBe(false)
+  expect(reportIds).toEqual([recorded.request().postDataJSON().event_id])
+})
+
+test('the Worker records a native Expo report with the app session', async ({ page, request, baseURL }) => {
+  test.skip(!['localhost', '127.0.0.1'].includes(new URL(baseURL!).hostname), 'Synthetic telemetry is recorded on the local Worker only')
+  const payload: ExpoErrorReport = {
+    event_id: crypto.randomUUID(), source: 'app_error', platform: 'ios', app_version: '2.0.0',
+    page_path: '/dashboard', context: 'Expo Router error boundary',
+    error_chain: errorChainForTelemetry(new TypeError('Synthetic render error'), 'expo'),
+  }
+  expect((await request.post(BROWSER_ERROR_PATH, { data: payload })).status()).toBe(401)
+  await loginAs(page.request, baseURL!)
+  const recorded = await page.request.post(BROWSER_ERROR_PATH, { data: payload })
+  expect(recorded.status()).toBe(200)
+  expect(await recorded.json()).toEqual({ recorded: true, event_id: payload.event_id })
+  // The dashboard hosted in the native app states no version: its requests carry the host app's.
+  const { app_version: _, ...hosted } = { ...payload, event_id: crypto.randomUUID() }
+  expect((await page.request.post(BROWSER_ERROR_PATH, { data: hosted })).status()).toBe(400)
+  const fromHost = await page.request.post(BROWSER_ERROR_PATH, { data: hosted, headers: { 'X-Blawby-App-Version': '99.0.0 (1)' } })
+  expect(fromHost.status()).toBe(200)
+  expect(await fromHost.json()).toEqual({ recorded: true, event_id: hosted.event_id })
+  expect((await page.request.post(BROWSER_ERROR_PATH, { data: { ...payload, event_id: crypto.randomUUID() }, headers: { 'X-Blawby-App-Version': '99.0.0 (1)' } })).status()).toBe(400)
+  const unsafe = { ...payload, event_id: crypto.randomUUID(), error_chain: [{ name: 'TypeError', message: 'private conversation text' }] }
+  expect((await page.request.post(BROWSER_ERROR_PATH, { data: unsafe })).status()).toBe(400)
+})
+
+test('an unreadable agreement PDF shows its catalog sentence and reports the cause', async ({ page, baseURL }) => {
+  test.skip(!['localhost', '127.0.0.1'].includes(new URL(baseURL!).hostname), 'Damaged PDF and diagnostic reporting use the local Worker')
+  const tenant = seededTenant('lodging')
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  const calendar = await page.request.get('/api/dashboard/bookings/calendar', { params: { view: 'screen', path: `/dashboard/${tenant.slug}/calendar` } })
+  expect(calendar.status()).toBe(200)
+  const operation = catalogScreenDocumentSchema.parse(await calendar.json()).business_calendar?.operation
+  if (operation?.kind !== 'inventory') throw new Error('The calendar has no homes grid')
+  const booking = operation.scope?.all_homes_window.bookings.find(stay => stay.product_id === tenant.products['cabin-64']?.id)
+  if (!booking) throw new Error('The lodging fixture has no reservation to use for the agreement')
+  const agreement = await page.request.get(agreementScreenEndpoint(tenant.slug, booking.booking_id, 'prepare'))
+  expect(agreement.status()).toBe(200)
+  expect(await agreement.json()).toMatchObject({ mode: 'prepare', labels: { document_open_failed: 'This document could not be opened.' } })
+
+  await open(page, bookingEditorPath(tenant.slug, booking.booking_id) + '/agreement/prepare')
+  const choosing = page.waitForEvent('filechooser')
+  await page.getByTestId('card-document').click()
+  await (await choosing).setFiles({ name: 'damaged.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.7\nDamaged test document') })
+  await page.getByTestId('card-signers').click()
+  await page.getByTestId('invite-name').fill('PDF review signer')
+  await page.getByTestId('invite-email').fill('pdf-review@playwright.example')
+  await page.getByRole('button', { name: 'Add', exact: true }).click()
+  await page.getByRole('button', { name: 'Done', exact: true }).click()
+  const report = page.waitForResponse(response =>
+    new URL(response.url()).pathname === BROWSER_ERROR_PATH && response.request().postDataJSON().context === 'PDF viewer')
+  await page.getByTestId('booking-agreement-prepare').click()
+  const workspace = page.getByTestId('fullscreen-field-workspace')
+  await expect(workspace.getByRole('alert')).toHaveText('This document could not be opened.')
+  await expect(workspace.getByRole('button', { name: 'Request signatures', exact: true })).toBeDisabled()
+  const recorded = await report
+  expect(recorded.status()).toBe(200)
+  expect(recorded.request().postDataJSON()).toMatchObject({ error_chain: [{ name: 'InvalidPDFException', message: '' }] })
+})
+
+test('Calendar shows its connection failure and opens after Retry', async ({ page, baseURL }, testInfo) => {
+  const tenant = seededTenant('lodging')
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  await page.addLocatorHandler(page.getByTestId('notification-offer'), () => page.getByTestId('notification-dismiss').click())
+  const errors: string[] = []
+  page.on('pageerror', error => errors.push(error.message))
+  const endpoint = '**/api/dashboard/bookings/calendar?**'
+  await page.route(endpoint, route => route.abort('internetdisconnected'))
+  await open(page, `/dashboard/${tenant.slug}`)
+  await page.getByRole('link', { name: 'Calendar', exact: true }).click()
+  const card = page.getByRole('alert').filter({ has: page.getByRole('button', { name: 'Try again', exact: true }) })
+  await expect(card.getByRole('heading')).toHaveText('Page could not be loaded')
+  await expect(card).toContainText('Blawby couldn’t be reached. Check your connection, then try again.')
+  await card.screenshot({ path: testInfo.outputPath('calendar-connection-failure.png') })
+  await page.unroute(endpoint)
+  await card.getByRole('button', { name: 'Try again', exact: true }).click()
+  await expect(page.getByTestId('all-homes-grid')).toBeVisible()
+  expect(errors).toEqual([])
+})
+
+test('member hours keep the draft and Save when PUT cannot reach the server', async ({ page, baseURL }, testInfo) => {
+  const tenant = seededTenant('legal')
+  await loginAs(page.request, baseURL!, 'user-e2e-ncls-owner', tenant.organizationId)
+  const path = `/dashboard/account/profile/calendar/${tenant.organizationId}/hours/monday`
+  await open(page, path)
+  const field = page.getByRole('button', { name: 'Starts at', exact: true })
+  await expect(field).toHaveText('9:00 AM')
+  await field.click()
+  await page.getByRole('button', { name: '10:00 AM', exact: true }).click()
+  await page.route('**/api/organizations/*/members/*/scheduling', route =>
+    route.request().method() === 'PUT' ? route.abort('internetdisconnected') : route.continue())
+  const save = page.getByTestId('catalog-save')
+  await save.click()
+  const pane = page.locator('#dashboard-panel-member-hours-field')
+  await expect(pane.getByRole('alert')).toHaveText('Blawby couldn’t be reached. Check your connection, then try again.')
+  await expect(field).toHaveText('10:00 AM')
+  await expect(save).toBeEnabled()
+  await expect(pane.getByRole('button', { name: 'Retry', exact: true })).toHaveCount(0)
+  await pane.screenshot({ path: testInfo.outputPath('member-hours-save-failure.png') })
+})
+
+test('member hours conflict loads the saved hours and discards the draft', async ({ page, baseURL }) => {
+  const tenant = seededTenant('legal')
+  await loginAs(page.request, baseURL!, 'user-e2e-ncls-owner', tenant.organizationId)
+  const path = `/dashboard/account/profile/calendar/${tenant.organizationId}/hours/monday`
+  const response = await page.goto(path)
+  expect(response?.status()).toBe(200)
+  const opened = await embeddedDashboardDocument(page, await response?.text(), path, 'member-hours-field', tenant.organizationId)
+  const { updated_at, weekly } = opened.availability_context!.scheduling!
+  const pane = page.locator('#dashboard-panel-member-hours-field')
+  const field = pane.getByRole('button', { name: 'Starts at', exact: true })
+  await expect(field).toHaveText('9:00 AM')
+  await field.click()
+  await page.getByRole('button', { name: '10:00 AM', exact: true }).click()
+  const advanced = await page.request.put(opened.schedule_control!.scheduling_path, {
+    headers: { origin: baseURL! },
+    data: { updated_at, weekly },
+  })
+  expect(advanced.status()).toBe(200)
+  expect((await advanced.json()).scheduling.updated_at).not.toBe(updated_at)
+  const conflict = page.waitForResponse(response => response.request().method() === 'PUT' && new URL(response.url()).pathname.endsWith('/scheduling'))
+  await pane.getByTestId('catalog-save').click()
+  expect((await conflict).status()).toBe(409)
+  await expect(pane.getByRole('alert')).toHaveText('Member settings changed; reload before saving')
+  await expect(field).toHaveText('10:00 AM')
+  await expect(pane.getByTestId('catalog-save')).toBeDisabled()
+  await pane.getByRole('button', { name: 'Load saved hours and discard edits', exact: true }).click()
+  await expect(field).toHaveText('9:00 AM')
+  await expect(pane.getByRole('alert')).toHaveCount(0)
 })
 
 test('All Homes draws its first dates from the calendar document and returns to Cabin 64 after opening its stay', async ({ page, baseURL }, testInfo) => {

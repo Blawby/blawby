@@ -1,3 +1,4 @@
+import { uploadLimit } from '~/server/utils/media-mime'
 import { HTTPError, type H3Event } from 'nitro'
 import { stayAccessFor } from '~/server/domain/stays'
 import { dashboardOrganizationRequired, dashboardOrgQueryParam, readDashboardMemberResources } from '~/server/utils/dashboard-context'
@@ -35,7 +36,7 @@ export async function readStayHomeSetupScreen(event: H3Event): Promise<CatalogSc
   const number = (name: string, label: string, min: number, max: number, extra: Partial<CatalogField> = {}): CatalogField => ({ key: key(name), label, kind: 'number', value: String(answers[name] ?? min), min, max, ...extra })
   const toggle = (name: string, label: string, extra: Partial<CatalogField> = {}): CatalogField => ({ key: key(name), label, kind: 'toggle', value: String(answers[name] === 1), ...extra })
   const when = (name: string) => ({ visible_when: [{ field: key(name), values: ['true'] }] })
-  const upload = { path: `/api/editor/organizations/${encodeURIComponent(organization.id)}/media/upload`, field: 'image' as const, accept: 'image' as const, max_bytes: 20 * 1024 * 1024, choose_label: t('add_photos'), replace_label: t('add_more_photos'), remove_label: t('remove_photo'),
+  const upload = { path: `/api/editor/organizations/${encodeURIComponent(organization.id)}/media/upload`, field: 'image' as const, accept: 'image' as const, ...uploadLimit(locale, 20 * 1024 * 1024), choose_label: t('add_photos'), replace_label: t('add_more_photos'), remove_label: t('remove_photo'),
     move_earlier_label: t('move_photo_earlier'), unavailable_label: t('this_device_cannot_choose_a_file_here'), unverified_label: t('the_upload_could_not_be_verified') }
   const pin = (interactive: boolean, extra: Partial<NonNullable<CatalogField['pin']>> = {}): CatalogField['pin'] => ({ target: 'answers', interactive, city_key: key('city'), region_key: key('state'), country_key: key('country'), style_url: MAP_STYLE,
     move_label: t('map_move_it_to_place_the_pin'), loading_label: t('loading_map'), failed_label: t('the_map_could_not_load'), lookup_failed_label: t('could_not_locate_the_town'), ...extra })

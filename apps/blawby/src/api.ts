@@ -1,4 +1,5 @@
 import { apiPath } from '@blawby/dashboard/host'
+import { networkFetch } from './network'
 import { apiBaseUrl, requestInit } from './auth'
 
 /** The events this device's writes announced, until the platform takes them as read (`changed`). */
@@ -27,17 +28,19 @@ export async function send(path: string, method: string, body: BodyInit | undefi
 async function answer(path: string, method: string, body: BodyInit | undefined, json: boolean, signal?: AbortSignal): Promise<unknown> {
   const init = await requestInit()
   // A request that never reached the server is marked so, in this one place: the dashboard says it in the document's own words.
-  const response = await fetch(apiBaseUrl + apiPath(path, apiBaseUrl), {
+  const response = await networkFetch(apiBaseUrl + apiPath(path, apiBaseUrl), {
     method, signal, body, credentials: init.credentials,
     headers: { accept: 'application/json', ...init.headers, ...(json && { 'content-type': 'application/json' }) },
-  }).catch((cause: unknown) => { throw signal?.aborted ? cause : Object.assign(new Error('The request did not reach the server', { cause }), { unreachable: true }) })
+  })
   const isJson = response.headers.get('content-type')?.includes('application/json')
   if (!response.ok) {
-    const failure: Error & { statusCode: number; requestId: string | null; field?: string; financial_approval_url?: string; code?: string; data?: Record<string, unknown> } = Object.assign(new Error(response.statusText || `HTTP ${response.status}`), { statusCode: response.status, requestId: response.headers.get('x-request-id') })
+    const failure: Error & { statusCode: number; requestId: string | null; worded: boolean; writeResponse: boolean; field?: string; financial_approval_url?: string; code?: string; data?: Record<string, unknown> } = Object.assign(new Error(`No refusal sentence in HTTP ${response.status}`), {
+      statusCode: response.status, requestId: response.headers.get('x-request-id'), worded: false, writeResponse: method !== 'GET',
+    })
     if (isJson) {
-      const value = await response.json() as { message?: unknown; error?: unknown; field?: unknown; data?: { code?: unknown; field?: unknown; financial_approval_url?: unknown } & Record<string, unknown> } | null
+      const value = await response.json().catch((cause: unknown) => { throw Object.assign(failure, { cause }) }) as { message?: unknown; error?: unknown; field?: unknown; data?: { code?: unknown; field?: unknown; financial_approval_url?: unknown } & Record<string, unknown> } | null
       const message = value?.message ?? value?.error
-      if (typeof message === 'string' && message) failure.message = message
+      if (typeof message === 'string' && message.trim()) { failure.message = message; failure.worded = true }
       // An HTTPError names the field in its data; a JSON response names it beside its error.
       const field = value?.data?.field ?? value?.field
       if (typeof field === 'string' && field) failure.field = field

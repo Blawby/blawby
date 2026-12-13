@@ -7,7 +7,7 @@ import type { DashboardHost } from '../host'
 import { icons } from '../icons'
 import { Picture } from '../Picture'
 import { fontStyle } from '../fonts'
-import { message, type CatalogInk } from './ink'
+import { useMessage, type CatalogInk } from './ink'
 import { TileGrid } from './OverviewCards'
 import { useConfirm } from './Actions'
 
@@ -20,6 +20,7 @@ type BulkAction = Bulk['actions'][number]
  */
 export function BulkEdit({ doc, bulk, host, ink, close, saved, announce }: { doc: CatalogScreenDocument; bulk: Bulk; host: DashboardHost; ink: CatalogInk; close(): Promise<void>; saved(): Promise<void>
   announce(response: unknown, next: () => void): boolean }) {
+  const say = useMessage()
   const [selected, setSelected] = useState<string[]>([])
   const [asking, setAsking] = useState<BulkAction>()
   const [choice, setChoice] = useState('')
@@ -33,7 +34,7 @@ export function BulkEdit({ doc, bulk, host, ink, close, saved, announce }: { doc
   const tiles = doc.rows.filter(row => row.image)
   const count = (text: string) => text.replace('{value_1}', String(selected.length))
   async function leave() {
-    try { await close() } catch (cause) { setFailure(message(cause)) }
+    try { await close() } catch (cause) { setFailure(say(cause)) }
   }
   async function run(action: BulkAction, body: Record<string, unknown> = {}) {
     if (locked.current) return
@@ -44,7 +45,7 @@ export function BulkEdit({ doc, bulk, host, ink, close, saved, announce }: { doc
       setFailure('')
       let response: unknown
       try { response = await host.request(action.path, action.method, { ...body, [action.key]: selected.map(id => action.items?.[id] ?? id) }) }
-      catch (cause) { setFailure(message(cause)); return }
+      catch (cause) { setFailure(say(cause)); return }
       // The write is done: its picks are moved or gone, so none stays picked to be sent again. Reading the photos again is the screen's own read,
       // which shows its own failure; leaving the takeover reports a failed navigation here.
       setSelected([])

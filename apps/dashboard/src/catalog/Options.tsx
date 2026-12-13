@@ -1,7 +1,7 @@
 import React, { useState } from 'react'
 import { Image, Pressable, Text, View } from 'react-native'
 import type { CatalogField } from '../../../../shared/catalog-screen'
-import { optionCombinations, variantTitle, type ProductOption } from '../../../../shared/goods'
+import { optionCombinations, TooManyVariants, variantTitle, type ProductOption } from '../../../../shared/goods'
 import { DEFAULT_SITE_PALETTE, STARTER_PALETTES } from '../../../../shared/site-palette'
 import type { CatalogInk } from './ink'
 import { TextField, ToggleRow } from '../FormControls'
@@ -47,6 +47,8 @@ export function OptionsControl({ field, setValue, disabled, ink }: { field: Cata
     return (parsed.length ? optionCombinations(parsed) : [[]]).map(values => saved(values, linked[0]?.id ?? null))
   })
   const [problem, setProblem] = useState('')
+  const [defect, setDefect] = useState<{ cause: unknown }>()
+  if (defect) throw defect.cause
 
   const parse = (drafts: OptionDraft[]): ProductOption[] => drafts.map(option => {
     const values = valuesOf(option)
@@ -58,10 +60,10 @@ export function OptionsControl({ field, setValue, disabled, ink }: { field: Cata
     const parsed = parse(next.options)
     const fail = (text: string) => { setProblem(text); setValue('invalid') }
     for (const row of next.rows) {
-      if (row.price.trim() ? minor(row.price.trim(), control.minor_digits) === null : saved(row.option_values, next.stockLocation).price) return fail(`Enter a price for ${row.title}`)
-      if (next.tracked && (!/^-?\d+$/u.test(row.available.trim()) || Number(row.available) < -100000 || Number(row.available) > 1000000)) return fail(`Enter how many ${row.title} are in stock, up to 1,000,000`)
+      if (row.price.trim() ? minor(row.price.trim(), control.minor_digits) === null : saved(row.option_values, next.stockLocation).price) return fail(l.valid_price!)
+      if (next.tracked && (!/^-?\d+$/u.test(row.available.trim()) || Number(row.available) < -100000 || Number(row.available) > 1000000)) return fail(l.valid_stock!)
     }
-    for (const option of next.options) for (const [value, colors] of Object.entries(option.swatches)) if (valuesOf(option).includes(value) && !colors.every(color => HEX.test(color))) return fail('Use a colour such as #1f4e8c')
+    for (const option of next.options) for (const [value, colors] of Object.entries(option.swatches)) if (valuesOf(option).includes(value) && !colors.every(color => HEX.test(color))) return fail(l.valid_colour!)
     const switched = next.tracked !== opened.tracked || next.madeToOrder !== opened.madeToOrder
     const variants = next.rows.map((row, index) => {
       const before = row.id ? control.variants.find(variant => variant.id === row.id) : undefined
@@ -83,7 +85,13 @@ export function OptionsControl({ field, setValue, disabled, ink }: { field: Cata
         const combinations = optionCombinations(parse(patch.options))
         const typed = new Map(rows.map(row => [row.key, row]))
         next.rows = (combinations.length ? combinations : [[]]).map(values => typed.get(JSON.stringify(values)) ?? saved(values, next.stockLocation))
-      } catch (cause) { setOptions(patch.options); setProblem(cause instanceof Error ? cause.message : l.too_many_variants!); setValue('invalid'); return }
+      } catch (cause) {
+        if (!(cause instanceof TooManyVariants)) { setDefect({ cause }); return }
+        setOptions(patch.options)
+        setProblem(l.too_many_variants!)
+        setValue('invalid')
+        return
+      }
     }
     if (patch.stockLocation !== undefined) next.rows = next.rows.map(row => ({ ...row, available: saved(row.option_values, patch.stockLocation!).available }))
     setOptions(next.options); setRows(next.rows); setTracked(next.tracked); setMadeToOrder(next.madeToOrder); setStockLocation(next.stockLocation)

@@ -2,7 +2,7 @@ import React, { useState } from 'react'
 import { ActivityIndicator, Image, Pressable, Text, View, useWindowDimensions } from 'react-native'
 import type { CatalogField } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
-import { message, Said, type CatalogInk } from './ink'
+import { useMessage, Said, type CatalogInk } from './ink'
 import { LibraryButton, VideoMark } from './MediaLibrary'
 import { IconButton, OutlineButton, SelectField } from '../FormControls'
 import { ArrowLeft, ArrowUp, Check, Images, X } from '../Glyphs'
@@ -14,6 +14,7 @@ import { mediaStillUrl } from '../../../../shared/media-placement-contract'
 
 /** Photos chosen on the device and posted one at a time: the field holds their asset ids in order, the first being the cover. */
 export function PhotosControl({ field, values, setValues, host, disabled, ink }: { field: CatalogField; values: string[]; setValues(next: string[]): void; host: DashboardHost; disabled: boolean; ink: CatalogInk }) {
+  const say = useMessage()
   const upload = field.upload!
   const gallery = field.gallery
   const videoUpload = gallery?.video
@@ -49,15 +50,15 @@ export function PhotosControl({ field, values, setValues, host, disabled, ink }:
     try {
       const category = gallery && (gallery.categories.some(choice => choice.value === filter && choice.writable) ? filter! : gallery.default_category)
       const path = category ? `${upload.path}?${new URLSearchParams({ category })}` : upload.path
-      const uploadFile = video && videoUpload && host.uploadVideo ? () => host.uploadVideo!(path, videoUpload.max_bytes, videoUpload.poster_bytes)
-        : !video && host.upload ? () => host.upload!(path, upload.field, upload.max_bytes, upload.accept) : undefined
+      const uploadFile = video && videoUpload && host.uploadVideo ? () => host.uploadVideo!(path, videoUpload, { max_bytes: videoUpload.poster_bytes, too_large_label: videoUpload.poster_too_large_label })
+        : !video && host.upload ? () => host.upload!(path, upload.field, upload, upload.accept) : undefined
       if (!uploadFile) throw new Said(upload.unavailable_label ?? upload.choose_label)
       const response = await uploadFile()
       if (response === undefined) return
       if (typeof response !== 'object' || response === null || typeof (response as { asset_id?: unknown }).asset_id !== 'string') throw new Said(upload.unverified_label ?? upload.choose_label)
       const asset = response as { asset_id: string; kind?: string; thumbnail_url?: string; public_url?: string; url?: string }
       append(asset.asset_id, mediaStillUrl(asset) ?? asset.thumbnail_url ?? asset.url, category, asset.kind)
-    } catch (cause) { setFailure(message(cause)) } finally { setBusy(false) }
+    } catch (cause) { setFailure(say(cause)) } finally { setBusy(false) }
   }
   const closeCategory = () => { if (!busy) { setEditing(undefined); setFailure('') } }
   async function saveCategory() {
@@ -70,7 +71,7 @@ export function PhotosControl({ field, values, setValues, host, disabled, ink }:
       if (typeof response !== 'object' || response === null || !('updated' in response) || response.updated !== true) throw new Said(gallery.labels.category_failed)
       setCategories(current => ({ ...current, [id]: category }))
       setEditing(undefined)
-    } catch (cause) { setFailure(message(cause)) } finally { setBusy(false) }
+    } catch (cause) { setFailure(say(cause)) } finally { setBusy(false) }
   }
   return <View style={{ gap: 20 }}>
     {gallery ? <View style={{ gap: 12 }}>

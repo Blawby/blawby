@@ -1,3 +1,4 @@
+import { uploadLimit } from '~/server/utils/media-mime'
 import type { H3Event } from 'nitro'
 import { getQuery } from 'nitro/h3'
 import { runOfferingSetup } from '~/server/utils/offering-setup-flow'
@@ -19,7 +20,7 @@ export async function readOfferingSetupScreen(event: H3Event, query: Record<stri
   const { step } = response
   const address = step.fields.some(field => field.kind === 'country')
   const textOnly = step.fields.length === 1 && (step.fields[0]?.kind === 'text' || step.fields[0]?.kind === 'textarea')
-  const upload = { path: `/api/editor/organizations/${encodeURIComponent(organization.id)}/media/upload`, field: 'image' as const, accept: 'image' as const, max_bytes: 20 * 1024 * 1024, choose_label: t('add_a_photo'), replace_label: t('change_photo'), remove_label: t('remove_photo') }
+  const upload = { path: `/api/editor/organizations/${encodeURIComponent(organization.id)}/media/upload`, field: 'image' as const, accept: 'image' as const, ...uploadLimit(locale, 20 * 1024 * 1024), choose_label: t('add_a_photo'), replace_label: t('change_photo'), remove_label: t('remove_photo') }
   const field = (source: OfferingSetupField): CatalogField => ({
     key: `values.${source.key}`, label: source.label, kind: kinds[source.kind], value: source.value, trim: true,
     ...(source.optional ? { optional: true } : {}), ...(source.max_length ? { max_length: source.max_length } : {}),

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useSyncExternalStore } from 'react'
-import { ActivityIndicator, Platform, Text } from 'react-native'
+import { ActivityIndicator, Platform } from 'react-native'
 import { useFonts } from 'expo-font'
 import { Jost_400Regular } from '@expo-google-fonts/jost/400Regular'
 import { Jost_600SemiBold } from '@expo-google-fonts/jost/600SemiBold'
@@ -8,6 +8,8 @@ import { Poppins_400Regular } from '@expo-google-fonts/poppins/400Regular'
 import { Poppins_500Medium } from '@expo-google-fonts/poppins/500Medium'
 import { Poppins_600SemiBold } from '@expo-google-fonts/poppins/600SemiBold'
 import * as Brownfield from 'expo-brownfield'
+import { uuid } from 'expo'
+import { BROWSER_ERROR_PATH, confirmErrorReport, expoErrorReport } from '../../../shared/error-telemetry'
 import { Dashboard } from './Dashboard'
 import { newRequestId } from './requestId'
 import { apiPath, handRouteDraft, type DashboardHost, type DashboardProps, type DeviceSnapshot } from './host'
@@ -56,6 +58,13 @@ function connect({ hostId, apiBaseUrl, calendarModeSelection }: NativeProps) {
   }
   const host: DashboardHost = {
     apiBaseUrl,
+    // The shared report, posted to the collector through the native app's own requests, which carry the host app's version; a report that cannot be delivered is said on the console, as the app's own reporter does.
+    async reportError(error, context) {
+      const report = expoErrorReport(error, context, { event_id: uuid.v4(), platform: Platform.OS, path: '/dashboard' })
+      await rpc('request', { path: apiPath(BROWSER_ERROR_PATH, apiBaseUrl), method: 'POST', body: report }).then(result => confirmErrorReport(result, report.event_id)).then(undefined, (cause: unknown) => {
+        console.error('Expo error report delivery failed', report.event_id, cause instanceof Error ? cause.name : 'transport')
+      })
+    },
     ...(Platform.OS === 'ios' && { async rendered() { await rpc('rendered') } }),
     request: (path, method = 'GET', body, signal) => rpc('request', { path: apiPath(path, apiBaseUrl), method, ...(body && { body }) }, signal),
     // The draft also rides in the action, for a destination the native app draws itself; a navigation that failed hands nothing over.
@@ -97,7 +106,7 @@ function NativeToday(props: DashboardProps) {
     'Jost-400': Jost_400Regular, 'Jost-600': Jost_600SemiBold, 'Jost-700': Jost_700Bold,
     'Poppins-400': Poppins_400Regular, 'Poppins-500': Poppins_500Medium, 'Poppins-600': Poppins_600SemiBold,
   })
-  if (fontError) return <Text accessibilityRole="alert">{fontError.message}</Text>
+  if (fontError) throw fontError
   if (!fontsReady) return <ActivityIndicator />
   return <Dashboard {...props} />
 }

@@ -1,11 +1,15 @@
+import type { DocumentChange } from '../../../shared/dashboard-document-change'
 import type { DeviceNotificationState } from '../../../shared/device-notifications'
 import type { DashboardLayoutAction, LayoutDocument } from '../../../shared/dashboard-layout'
-import type { CatalogItinerary, CatalogScreenDocument } from '../../../shared/catalog-screen'
+import type { CatalogItinerary, CatalogScreenDocument, PhotoUploadLimit, UploadLimit } from '../../../shared/catalog-screen'
 import type { CalendarCapabilities } from '../../../shared/calendar-capabilities'
 import type { DashboardLevel } from '../../../shared/dashboard-route'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
+import type { ExpoErrorReport } from '../../../shared/error-telemetry'
+import { responseRefusal } from './catalog/ink'
 
-export { Said } from './catalog/ink'
+export { isUnreachable, message, Said } from './catalog/ink'
+export { changeDocuments } from './shell/documents'
 
 /** What the pane around a screen draws from its document: its title and lead, where Back leads, what it opens first, and its header's actions. A screen that draws its own header says so. */
 export type CatalogHead = Pick<CatalogScreenDocument, 'title' | 'lead' | 'compact_sheet' | 'date_chip' | 'auto_open' | 'back_to' | 'back_style' | 'create_open' | 'header_actions' | 'palette'> & { owns_header?: boolean
@@ -22,9 +26,10 @@ export interface DeviceSnapshot {
   status: DeviceNotificationState
   dismissed: boolean
   registered: boolean
-  error?: string
 }
 export interface DashboardHost {
+  reportError(error: unknown, context: ExpoErrorReport['context']): Promise<void>
+  organizationId?: string | null
   apiBaseUrl: string
   embeddingOrigin?: string
   /** A refusal rejects with an Error carrying the server's message, its `statusCode` and, when the server names the body key it refused, that key as `field`; a request that never reached the server rejects with `unreachable: true`. */
@@ -41,9 +46,8 @@ export interface DashboardHost {
   printItinerary?(itinerary: CatalogItinerary): void
   /** Each layout document the screen shows: its title, the row it opens first and whether a conversation is unread. */
   loaded?(document: Pick<LayoutDocument, 'screen' | 'has_unread'>): void
-  /** A catalog screen saved a change another screen of this host may show. `beside` is a panel's save that the screen beside it redraws
-   * itself (`subscribeBeside`): the host takes the business's echo of it as its own and reads nothing again. */
-  changed?(scope?: 'beside'): void
+  /** A write invalidates the named documents. The shell supplies a pane's scope. */
+  changed?(scope?: DocumentChange): void
   /** A panel beside this screen saved: the screen redraws what the panel changed. Only a screen with a panel beside it is told. */
   subscribeBeside?(listener: () => void): () => void
   /** A catalog screen's title and the route it opens first or returns to, for a host that titles its panel. */
@@ -79,29 +83,29 @@ export interface DashboardHost {
   /** Saves a file on this device: its text, or what the endpoint at `path` answers with. */
   download?(filename: string, source: { path: string } | { text: string }): Promise<void>
   /** Selects a CSV and reads it into the unsaved form. */
-  pickTextFile?(maxBytes: number): Promise<{ name: string; text: string } | undefined>
+  pickTextFile?(limit: UploadLimit): Promise<{ name: string; text: string } | undefined>
   /** The device's photo or PDF chooser: the chosen file is posted as `field` to `path`; nothing chosen resolves undefined. */
-  upload?(path: string, field: string, maxBytes: number, accept?: 'image' | 'pdf', fields?: Record<string, string>): Promise<unknown | undefined>
+  upload?(path: string, field: string, limit: UploadLimit, accept?: 'image' | 'pdf', fields?: Record<string, string>): Promise<unknown | undefined>
   /** A video and its poster sent together to the media upload operation. */
-  uploadVideo?(path: string, videoBytes: number, posterBytes: number): Promise<unknown | undefined>
+  uploadVideo?(path: string, video: UploadLimit, poster: UploadLimit): Promise<unknown | undefined>
   /**
    * Photos chosen on this device, up to `count` at once, or pasted where the device pastes them (`pasted`, given the paste event), made small enough to
    * send, then posted together with other form parts (a checklist's answers beside its photos). Nothing chosen is none.
    */
   /** Each chooses, captures or pastes photos, and names each file it could not use. */
   photos?: {
-    pick(maxBytes: number, count: number): Promise<PickedPhotos>
-    capture?(maxBytes: number, errors: CameraPhotoErrors): Promise<PickedPhotos>
-    pasted?(event: unknown, maxBytes: number): Promise<PickedPhotos>
+    pick(limit: PhotoUploadLimit, count: number): Promise<PickedPhotos>
+    capture?(limit: PhotoUploadLimit, errors: CameraPhotoErrors): Promise<PickedPhotos>
+    pasted?(event: unknown, limit: PhotoUploadLimit): Promise<PickedPhotos>
     post(path: string, fields: Record<string, string>, files: Array<[field: string, photo: PickedPhoto]>): Promise<unknown>
   }
   /** A PDF the reader chooses on this device, held to be drawn and marked, then posted as the `file` of a form with its other parts. */
-  pdf?: { pick(maxBytes: number): Promise<PickedPdf | undefined>; post(path: string, file: PickedPdf, fields: Record<string, string>): Promise<unknown> }
+  pdf?: { pick(limit: UploadLimit): Promise<PickedPdf | undefined>; post(path: string, file: PickedPdf, fields: Record<string, string>): Promise<unknown> }
   /** The reader's appearance preference on this device. */
   appearance?: { read(): 'system' | 'light' | 'dark'; write(value: 'system' | 'light' | 'dark'): void }
   /** The reader's suggested-replies preference on this device. */
   suggestedReplies?: { read(): boolean; write(value: boolean): void }
-  subscribeRefresh(listener: () => void): () => void
+  subscribeRefresh(listener: (reason?: 'document') => void): () => void
   /** Whether the device reaches the internet, told as soon as the host knows it and at each change: the shell's one offline state reads it. A host inside another app's own offline state (the frozen apps' screens) leaves it out. */
   connectivity?: { subscribe(listener: (online: boolean) => void): () => void }
   /** A message in this conversation was written or changed, or the live connection came back: read it again. A host without a live connection leaves this out and reads on return. */
@@ -146,7 +150,7 @@ export interface WorkspaceTabsDescription {
 export interface ShellWorkspace extends WorkspaceTabsDescription {
   organization_name?: string
   chrome: { wordmark: string; home_label: string; back_label: string; close_label: string; search_label: string; account_label: string; account_to: string; account_menu: string; mark: string
-    retry_label: string; impersonating_label: string; stop_impersonating_label: string; load_failure_label: string; page_failure_label: string; load_failure_image: string; offline: { status: string; title: string; detail: string; image: string }; screen_names: Record<string, string> }
+    retry_label: string; impersonating_label: string; stop_impersonating_label: string; load_failure_label: string; page_failure_label: string; unreachable_label: string; write_failure_label: string; load_failure_image: string; offline: { status: string; title: string; detail: string; image: string }; screen_names: Record<string, string> }
   sections: Array<WorkspaceTabsDescription['sections'][number] & { document: { endpoint: string } }>
 }
 export interface ShellProps {
@@ -172,8 +176,6 @@ export interface ShellProps {
   /** A background read of the shell failed while what it had is still on screen. */
   /** The shell could not be read at all. */
   failure?: Failure
-  /** The address names no screen: said where its panes would be, under the workspace's own tabs. */
-  missing?: string
   /** A refused change of workspace stays on screen: the session did not move. */
   alert?: { message: string; dismiss(): void }
   colorScheme?: 'light' | 'dark'
@@ -206,9 +208,9 @@ export function receiveRouteDraft(route: string | undefined, take: (draft: strin
 export function settleRouteDraft(route: string | undefined) { if (route !== undefined && handed && handed.path !== pathOf(route)) handed = null }
 
 /** The screen that approves the refund a refused request needs, when the server names one. */
-export const approvalRoute = (cause: unknown) => cause instanceof Error && 'financial_approval_url' in cause && typeof cause.financial_approval_url === 'string' ? cause.financial_approval_url : undefined
+export const approvalRoute = (cause: unknown) => responseRefusal(cause) && cause instanceof Error && 'financial_approval_url' in cause && typeof cause.financial_approval_url === 'string' ? cause.financial_approval_url : undefined
 /** A refused request's code and the details the server gave with it. */
 export const refusal = (cause: unknown) => cause instanceof Error && 'code' in cause && typeof cause.code === 'string' && 'data' in cause && cause.data && typeof cause.data === 'object'
   ? { code: cause.code, data: cause.data as Record<string, unknown> } : undefined
 /** The body key a refused request names, which the form shows its message under. */
-export const refusedField = (cause: unknown) => cause instanceof Error && 'field' in cause && typeof cause.field === 'string' ? cause.field : undefined
+export const refusedField = (cause: unknown) => responseRefusal(cause) && cause instanceof Error && 'field' in cause && typeof cause.field === 'string' ? cause.field : undefined

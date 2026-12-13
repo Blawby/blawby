@@ -25,6 +25,7 @@ import * as ImagePicker from 'expo-image-picker'
 import * as WebBrowser from 'expo-web-browser'
 import { router, type Href } from 'expo-router'
 import { Said, type DeviceSnapshot } from '@blawby/dashboard/host'
+import type { UploadLimit } from '../../../shared/catalog-screen'
 import { classifyStripePlanChange } from '../../../shared/stripe-ga4'
 import { announced, api } from './api'
 import { apiBaseUrl, authClient } from './auth'
@@ -103,53 +104,53 @@ async function hosted(url: string | null | undefined) {
 /** Whether the internet is reachable: a network the device joined but that reaches nothing is offline. */
 const reachable = (state: Network.NetworkState) => Boolean(state.isConnected && state.isInternetReachable !== false)
 
-function pickedFile(file: { uri: string; name: string; type: string }) {
+function pickedFile(file: { uri: string; name?: string | null; type?: string | null }) {
   const part = new File(file.uri)
+  const name = file.name ?? part.name
   // Expo fetch reads this file's bytes and uses the picker's metadata instead of the cache filename.
-  Object.defineProperties(part, { name: { value: file.name }, type: { value: file.type } })
-  return { name: file.name, preview: file.uri, part, bytes: () => part.bytes() }
+  Object.defineProperties(part, { name: { value: name }, type: { value: file.type ?? part.type } })
+  return { name, preview: file.uri, part, bytes: () => part.bytes() }
 }
 
-function pickedImages(result: ImagePicker.ImagePickerResult, maxBytes: number) {
+function pickedImages(result: ImagePicker.ImagePickerResult, limit: UploadLimit) {
   if (result.canceled) return { files: [], refused: [] }
-  // A photo over the limit is named; the others are kept.
-  const limit = `Images must be ${maxBytes / 1024 / 1024}MB or smaller.`
-  const over = (asset: ImagePicker.ImagePickerAsset) => asset.fileSize !== undefined && asset.fileSize > maxBytes
-  return {
-    files: result.assets.filter(asset => !over(asset)).map(asset => pickedFile({ uri: asset.uri, name: asset.fileName ?? 'photo.jpg', type: asset.mimeType ?? 'image/jpeg' })),
-    refused: result.assets.filter(over).map(asset => `${asset.fileName ?? 'photo.jpg'}: ${limit}`),
+  const files = [], refused = []
+  for (const asset of result.assets) {
+    const file = pickedFile({ uri: asset.uri, name: asset.fileName, type: asset.mimeType })
+    if ((asset.fileSize ?? file.part.size) > limit.max_bytes) refused.push(asset.fileName ? `${asset.fileName}: ${limit.too_large_label}` : limit.too_large_label)
+    else files.push(file)
   }
+  return { files, refused }
 }
 
 export const platform: Platform = {
-  async pickTextFile(maxBytes) {
+  async pickTextFile(limit) {
     const { assets } = await DocumentPicker.getDocumentAsync({ type: ['text/csv', 'text/comma-separated-values', 'application/vnd.ms-excel'], copyToCacheDirectory: true })
     const asset = assets?.[0]
     if (!asset) return undefined
     const file = new File(asset.uri)
     try {
-      if (file.size > maxBytes) throw new Error('File exceeds size limit')
+      if (file.size > limit.max_bytes) throw new Said(limit.too_large_label)
       return { name: asset.name, text: await file.text() }
     } finally { file.delete() }
   },
-  async pick(kind, maxBytes, photo, count = 1) {
+  async pick(kind, limit, count = 1, unreadable) {
     if (kind === 'image') {
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images'], quality: 0.8, allowsMultipleSelection: count > 1, selectionLimit: count,
-        ...(photo && System.OS === 'ios' && { preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible }),
+        ...(unreadable && System.OS === 'ios' && { preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible }),
       })
-      return pickedImages(result, maxBytes)
+      return pickedImages(result, limit)
     }
     const type = kind === 'pdf' ? 'application/pdf' : 'video/*'
     const result = await DocumentPicker.getDocumentAsync({ type, copyToCacheDirectory: true })
     const asset = result.assets?.[0]
     if (result.canceled || !asset) return { files: [], refused: [] }
-    const limit = `${kind === 'pdf' ? 'PDFs' : 'Videos'} must be ${maxBytes / 1024 / 1024}MB or smaller.`
-    if (asset.size !== undefined && asset.size > maxBytes) return { files: [], refused: [`${asset.name}: ${limit}`] }
-    const file = pickedFile({ uri: asset.uri, name: asset.name, type: asset.mimeType ?? (kind === 'pdf' ? type : 'application/octet-stream') })
+    const file = pickedFile({ uri: asset.uri, name: asset.name, type: asset.mimeType })
+    if ((asset.size ?? file.part.size) > limit.max_bytes) return { files: [], refused: [`${asset.name}: ${limit.too_large_label}`] }
     return { files: [file], refused: [] }
   },
-  async capturePhoto(maxBytes, errors) {
+  async capturePhoto(limit, errors) {
     try {
       // ImagePicker sets the iOS camera source directly; the simulator has no camera.
       if (System.OS === 'ios' && await getIosApplicationReleaseTypeAsync() === ApplicationReleaseType.SIMULATOR) {
@@ -158,7 +159,7 @@ export const platform: Platform = {
       const permission = await ImagePicker.requestCameraPermissionsAsync()
       if (!permission.granted) throw new Said(errors.permissionDenied)
       const result = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.8 })
-      return pickedImages(result, maxBytes)
+      return pickedImages(result, limit)
     } catch (cause) {
       if (cause instanceof Said) throw cause
       throw new Said(errors.unavailable, { cause })

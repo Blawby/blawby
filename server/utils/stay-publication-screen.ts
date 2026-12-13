@@ -31,7 +31,8 @@ export function stayPublicationLeaf(event: H3Event, slug: string, productId: str
     const hasPrice = product.variants.some(variant => variant.active && selectPrice(variant.prices, { currency, location_id: product.stay!.location_id }))
     const form = (title: string, fields: CatalogScreenDocument['fields'], path: string, method: 'PUT' | 'PATCH', baseBody: Record<string, unknown>, lead?: string): CatalogScreenDocument => ({
       title, presentation: dashboardPresentation, rows: [], fields, save_label: t('save'), cancel_label: t('cancel'), desktop_cancel: true, ...(lead ? { lead } : {}),
-      commit: { kind: 'submit_request', path, method, return_to: `${base}/publication`, base: baseBody },
+      commit: { kind: 'submit_request', path, method, return_to: `${base}/publication`, base: baseBody,
+        ...(screen === 'publication/availability' && { completion_failed_label: t('availability_saved_update_failed') }) },
     })
 
     if (screen === 'publication') {

@@ -1,5 +1,5 @@
-import React from 'react'
-import { Text, View } from 'react-native'
+import React, { useState } from 'react'
+import { Platform, Text, View } from 'react-native'
 import type { CatalogField } from '../../../../shared/catalog-screen'
 import { TextField, type Problem } from '../FormControls'
 import { fontStyle } from '../fonts'
@@ -9,16 +9,25 @@ export function TextLeafEditor({ field, value, change, check, disabled, problem,
   field: CatalogField; value: string; change(value: string): void; check(): void; disabled: boolean; problem?: Problem; ink: CatalogInk
 }) {
   const multiline = field.kind === 'textarea'
+  // A title is one stored line shown whole: its box grows and shrinks a line at a time as the words wrap, and Return ends the edit instead of breaking the line.
+  // The apps report the height of what is typed; a browser's box only ever reports growing, so there the same words are measured in a hidden copy.
+  const [height, setHeight] = useState(0)
+  const web = Platform.OS === 'web'
+  const type = { fontSize: multiline ? 20 : 26, lineHeight: multiline ? 30 : 36, ...fontStyle('Poppins', multiline ? 400 : 500) }
   const counter = field.max_length === undefined ? undefined : field.text_editor?.counter
     ?.replace('{remaining}', String(field.max_length - value.length)).replace('{limit}', String(field.max_length))
   const label = field.accessible_label ?? field.label
   return <View style={{ gap: 8 }}>
     {field.hint ? <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{field.hint}</Text> : null}
     {counter ? <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{counter}</Text> : null}
-    <TextField ink={ink} accessibilityLabel={label} accessibilityHint={field.hint} aria-required={!field.optional}
-      value={value} editable={!disabled} multiline={multiline} rows={5} maxLength={field.max_length} placeholder={field.placeholder}
-      onChangeText={change} onBlur={check} problem={problem} frame="plain"
-      style={{ paddingHorizontal: 0, paddingVertical: 8, fontSize: multiline ? 20 : 26, lineHeight: multiline ? 30 : 36,
-        minHeight: multiline ? 160 : 52, ...fontStyle('Poppins', multiline ? 400 : 500) }} />
+    <View>
+      {web && !multiline ? <Text aria-hidden onLayout={event => setHeight(event.nativeEvent.layout.height)}
+        style={{ position: 'absolute', left: 0, right: 0, opacity: 0, pointerEvents: 'none', ...type }}>{value || ' '}</Text> : null}
+      <TextField ink={ink} accessibilityLabel={label} accessibilityHint={field.hint} aria-required={!field.optional}
+        value={value} editable={!disabled} multiline rows={multiline ? 5 : 1} submitBehavior={multiline ? 'newline' : 'blurAndSubmit'} scrollEnabled={multiline}
+        onContentSizeChange={web ? undefined : event => setHeight(event.nativeEvent.contentSize.height)} maxLength={field.max_length} placeholder={field.placeholder}
+        onChangeText={next => change(multiline ? next : next.replace(/[\r\n]+/g, ' '))} onBlur={check} problem={problem} frame="plain"
+        style={{ paddingHorizontal: 0, paddingVertical: 8, minHeight: multiline ? 160 : Math.max(52, height + 16), ...type }} />
+    </View>
   </View>
 }

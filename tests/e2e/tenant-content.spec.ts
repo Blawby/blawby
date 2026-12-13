@@ -359,6 +359,20 @@ test('dashboard search opens the signed-in business’s record', async ({ page, 
     params: { org: seededTenant('restaurant').slug, q: 'seasonal dishes' },
   })
   expect(otherSite.status(), await otherSite.text()).toBe(404)
+
+  // Log out asks in a dialog over the Menu, on screen where it was tapped; Cancel keeps the session and Log out ends it.
+  await page.goto(`/dashboard/${tenant.slug}/menu`)
+  await page.getByRole('button', { name: 'Log out', exact: true }).click()
+  const asked = page.getByRole('dialog', { name: 'Log out', exact: true })
+  await expect(asked.getByText('Are you sure you want to log out?', { exact: true })).toBeInViewport()
+  await asked.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(asked).toHaveCount(0)
+  await expect(page).toHaveURL(`/dashboard/${tenant.slug}/menu`)
+  await page.getByRole('button', { name: 'Log out', exact: true }).click()
+  await asked.getByTestId('catalog-confirm').click()
+  await expect(page).toHaveURL(/\/login(\?|$)/)
+  expect((await page.request.get('/api/auth/get-session')).status()).toBe(200)
+  expect(await (await page.request.get('/api/auth/get-session')).json()).toBeNull()
 })
 
 test('Blawby Support uses Blawby’s domain setup guidance to answer a paraphrased question', async ({ page }) => {

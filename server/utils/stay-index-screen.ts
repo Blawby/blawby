@@ -12,7 +12,7 @@ import { stayArrivalSummary } from '~/shared/stay-arrival'
 import { stayPhotoTourTasks } from '~/shared/stay-photos'
 import { automaticMessagesLink } from '~/shared/inbox-screen'
 import { agreementLabel } from '~/shared/agreements'
-import { minorAmountToMajor } from '~/shared/prices'
+import { formatMinorAmount } from '~/shared/prices'
 import { isCurrencyCode } from '~/shared/currencies'
 import { uniqueMediaAssets, mediaStillUrl } from '~/shared/media-placement-contract'
 import { formatProductPriceRange, summarizeProductPrices } from '~/utils/product-money'
@@ -162,7 +162,7 @@ async function stayIndexScreen(event: H3Event, slug: string, productId: string, 
     { ...row('agreement', agreementLabel('stay', false, locale), product.agreement_template ? t('your_template') : product.agreement?.file_name ?? platformText(locale, 'cms_semantics.no_agreement'), { placeholder: !product.agreement && !product.agreement_template }) },
     row('availability', t('availability'), t('value_1_value_2_minimum', { value_1: stay.min_nights, value_2: stay.min_nights === 1 ? t('night') : t('nights') })),
     row('guests', t('number_of_guests'), `${stay.max_guests} ${stay.max_guests === 1 ? t('guest_84983c') : t('guests_21d1f8')}`, { summary_style: 'title' }),
-    row('security-deposit', t('security_deposit'), stay.deposit_minor === null ? platformText(locale, 'cms_semantics.no_deposit') : `${minorAmountToMajor(stay.deposit_minor, currency)} ${currency}`, { placeholder: stay.deposit_minor === null }),
+    row('security-deposit', t('security_deposit'), stay.deposit_minor === null ? platformText(locale, 'cms_semantics.no_deposit') : formatMinorAmount(stay.deposit_minor, currency), { placeholder: stay.deposit_minor === null }),
     row('house-rules', t('house_rules'), houseRuleSummary),
     row('guest-safety', t('guest_safety'), safety.join('\n') || t('add_details'), { placeholder: !safety.length }),
     row('location', t('location'), place ? formatPostalAddress(place.address) || t('add_address') : t('the_listing_s_saved_location_could_not_be_found'), { placeholder: !place?.address }),

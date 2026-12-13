@@ -12,6 +12,7 @@ import { alpha } from './catalog/ink'
 import { WebsitePreview } from './WebsitePreview'
 import { MenuPopover } from './MenuPopover'
 import { useBreakpoints } from './shell/breakpoints'
+import { ChipRow, chipStyle } from './Chips'
 
 type Ink = DashboardPresentation['light'] & { error: string }
 type OpenMenu = (focus: () => void) => void
@@ -91,8 +92,10 @@ export function Layout(props: Props) {
   const s = node.style ? styles[node.style] : {}
   if (!s) throw new Error('Missing dashboard style ' + node.style)
   const open = node.role === 'listitem' && props.here !== undefined && opensHere(node, props.here, props.origin)
-  const frame = open ? { ...nativeStyle(s, ink), backgroundColor: ink.muted, borderRadius: 12 } : nativeStyle(s, ink)
-  const label = textStyle(s, ink)
+  // Words that are chosen or not, and change that when pressed, are a filter chip: the one chip every screen draws.
+  const chip = node.kind === 'text' && node.action && node.selected !== undefined ? chipStyle(ink, node.selected) : undefined
+  const frame = chip ? chip.box : open ? { ...nativeStyle(s, ink), backgroundColor: ink.muted, borderRadius: 12 } : nativeStyle(s, ink)
+  const label = chip ? chip.label : textStyle(s, ink)
   const current = device && deviceStates?.[device.status]
   const detail = current?.show_offer_detail ? current.detail : undefined
   if (node.condition === 'device_detail' && !detail) return null
@@ -224,6 +227,9 @@ export function Layout(props: Props) {
     keyedTab = tabs[next]!.id
     props.action(tabs[next]!.action!, tabs[next]!.id, item)
   } } : undefined
+  // A row of nothing but chips is one line that scrolls sideways, never a second line.
+  const chips = node.kind === 'row' && node.children?.length && node.children.every(child => child.kind === 'text' && child.action && child.selected !== undefined)
+  if (chips) return <ChipRow {...aria} {...keys} gap={frame.gap as number | undefined} style={{ width: frame.width, maxWidth: frame.maxWidth }}>{children}</ChipRow>
   // On the web the scrollbar stays, so a mouse without a sideways wheel can still reach what overflows; a touch screen swipes.
   if (s.scroll_x) return <ScrollView {...aria} {...keys} horizontal showsHorizontalScrollIndicator={Platform.OS === 'web'} style={{ flexGrow: 0, width: frame.width, maxWidth: frame.maxWidth }}
     contentContainerStyle={[frame, { flexDirection: 'row', width: undefined }]}>{children}</ScrollView>

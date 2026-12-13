@@ -4,7 +4,8 @@ import type { CatalogRow, CatalogScreenDocument } from '../../../../shared/catal
 import { fontStyle } from '../fonts'
 import { Picture } from '../Picture'
 import { SelectField } from '../FormControls'
-import { useLink } from './link'
+import { Chip, ChipRow } from '../Chips'
+import { useImage, useLink } from './link'
 import type { CatalogInk } from './ink'
 
 type Go = (to: string, replace?: boolean) => void
@@ -79,19 +80,23 @@ export function Filters({ doc, ink, go }: { doc: CatalogScreenDocument; ink: Cat
     </View>)}
   </View>
   if (!doc.filter_label || !linked.length) return null
-  // Segmented: the choices share one muted track and the chosen one is raised in it. Otherwise each is a button and the chosen one is filled.
+  // Segmented: the choices share one muted track and the chosen one is raised in it. Pills are a calendar's small ones. Otherwise each is the shared chip, in one row that scrolls.
   const segmented = doc.filter_style === 'segmented'
   const pills = doc.filter_style === 'pills'
+  if (!segmented && !pills) return <ChipRow accessibilityRole="tablist" accessibilityLabel={doc.filter_label}>
+    {linked.map(filter => <Chip key={filter.value} accessibilityRole="tab" aria-selected={doc.active_filter === filter.value} label={filter.label}
+      selected={doc.active_filter === filter.value} ink={ink} onPress={() => go(filter.to!)} />)}
+  </ChipRow>
   return <View accessibilityRole="tablist" accessibilityLabel={doc.filter_label} style={segmented
     ? { flexDirection: 'row', gap: 8, padding: 4, borderRadius: 999, backgroundColor: ink.muted, marginBottom: 28 } : { flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}>
     {linked.map(filter => {
       const active = doc.active_filter === filter.value
       return <Pressable key={filter.value} accessibilityRole="tab" aria-selected={active} onPress={() => go(filter.to!)}
-        style={({ hovered }: { hovered?: boolean }) => segmented ? { flex: 1, height: 40, borderRadius: 999, alignItems: 'center', justifyContent: 'center',
+        style={segmented ? { flex: 1, height: 40, borderRadius: 999, alignItems: 'center', justifyContent: 'center',
           ...(active ? { backgroundColor: ink.card, shadowColor: ink.shadow, shadowOpacity: 0.06, shadowRadius: 3, shadowOffset: { width: 0, height: 1 }, elevation: 1 } : {}) }
-          : { height: 40, paddingHorizontal: pills ? 9 : 12, borderRadius: pills ? 20 : 8, justifyContent: 'center', backgroundColor: active ? ink.text : hovered || pills ? ink.muted : undefined }}>
+          : { height: 40, paddingHorizontal: 9, borderRadius: 20, justifyContent: 'center', backgroundColor: active ? ink.text : ink.muted }}>
         <Text style={segmented ? { color: active ? ink.text : ink.secondary, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 600) }
-          : { color: active ? ink.background : ink.text, fontSize: pills ? 13 : 16, lineHeight: 24, ...fontStyle('Poppins', 500) }}>{filter.label}</Text></Pressable>
+          : { color: active ? ink.background : ink.text, fontSize: 13, lineHeight: 24, ...fontStyle('Poppins', 500) }}>{filter.label}</Text></Pressable>
     })}
   </View>
 }
@@ -112,9 +117,10 @@ export function EmptyPanel({ title, detail, action, illustration, size = 112, in
 }) {
   const { width } = useWindowDimensions()
   const link = useLink()
+  const image = useImage()
   return <View testID={testID} style={{ alignItems: 'center', justifyContent: 'center', gap: 16, padding: width >= 1024 ? 32 : width >= 640 ? 24 : 16,
     borderRadius: 16, borderWidth: 1, borderColor: ink.border, backgroundColor: ink.background }}>
-    {illustration ? <Image accessibilityIgnoresInvertColors source={typeof illustration === 'string' ? { uri: illustration } : illustration} resizeMode="contain" style={{ width: size, height: size }} /> : null}
+    {illustration ? <Image accessibilityIgnoresInvertColors source={typeof illustration === 'string' ? image(illustration) : illustration} resizeMode="contain" style={{ width: size, height: size }} /> : null}
     <View style={{ alignItems: 'center', gap: 4 }}>
       <Text accessibilityRole="header" style={{ maxWidth: 384, textAlign: 'center', color: ink.text, fontSize: 16, lineHeight: 24, ...fontStyle('Poppins', 500) }}>{title}</Text>
       {detail ? <Text style={{ maxWidth: 384, textAlign: 'center', color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{detail}</Text> : null}

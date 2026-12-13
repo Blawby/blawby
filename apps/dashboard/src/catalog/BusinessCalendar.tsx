@@ -7,7 +7,7 @@ import type { DashboardHost } from '../host'
 import { useMessage, type CatalogInk } from './ink'
 import { useLink } from './link'
 import { Popover, SearchField, SelectField } from '../FormControls'
-import { ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronRight, LayoutGrid, MapPin, Menu } from '../Glyphs'
+import { ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronRight, LayoutGrid, MapPin, SlidersHorizontal } from '../Glyphs'
 import { Picture } from '../Picture'
 import { fontStyle } from '../fonts'
 import { ActionButton, EmptyPanel, Steps, toolbarActions } from './Chrome'
@@ -204,7 +204,7 @@ export function BusinessCalendarControls({ doc, host, ink, go, saved, selection,
           </Popover>
         </View> : null}
         {filters.length || control.search || control.home_picker ? <View ref={filtersAnchor}>
-          <HeaderButton label={header.filters_label} icon={Menu} ink={ink} expanded={picker === 'filters'} onPress={() => setPicker('filters')} />
+          <HeaderButton label={header.filters_label} icon={SlidersHorizontal} ink={ink} expanded={picker === 'filters'} onPress={() => setPicker('filters')} />
           <Popover anchor={filtersAnchor} open={picker === 'filters'} close={closePicker} width={300} ink={ink}>{filterContents}</Popover>
         </View> : null}
         {toolbarActions(doc, true).map(item => scopedPhone && item.icon && item.to

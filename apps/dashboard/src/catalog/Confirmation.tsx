@@ -7,11 +7,11 @@ import { TextField } from '../FormControls'
 import { SaveBar, SurfaceInset, TextStep } from '../SaveBar'
 import { Button } from '../agreement/ui'
 
-export type ConfirmationAction = Extract<CatalogScreenAction, { kind: 'sign_out' | 'delete_account' | 'delete_workspace' }>
+export type ConfirmationAction = Extract<CatalogScreenAction, { kind: 'delete_account' | 'delete_workspace' }>
 export const isConfirmation = (action: CatalogScreenAction): action is ConfirmationAction =>
-  action.kind === 'sign_out' || action.kind === 'delete_account' || action.kind === 'delete_workspace'
+  action.kind === 'delete_account' || action.kind === 'delete_workspace'
 
-/** Sign out, delete the account, delete the workspace: the host's session owner performs each, the password check stays Better Auth's. */
+/** Delete the account, delete the workspace: the host's session owner performs each, the password check stays Better Auth's. */
 export function Confirmation({ action, host, ink, cancel }: { action: ConfirmationAction; host: DashboardHost; ink: CatalogInk; cancel(): void }) {
   const say = useMessage()
   const [typed, setTyped] = useState('')
@@ -19,15 +19,14 @@ export function Confirmation({ action, host, ink, cancel }: { action: Confirmati
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState('')
   const needsPassword = action.kind === 'delete_account' && action.requires_password
-  const ready = action.kind === 'sign_out' || typed === action.confirmation_value && (!needsPassword || Boolean(password))
+  const ready = typed === action.confirmation_value && (!needsPassword || Boolean(password))
   async function confirm() {
     if (busy || !ready) return
     setBusy(true)
     setFailure('')
     try {
       const account = host.account!
-      if (action.kind === 'sign_out') await account.signOut()
-      else if (action.kind === 'delete_workspace') {
+      if (action.kind === 'delete_workspace') {
         await account.deleteWorkspace(action.organization_id)
         await host.openRoute({ to: action.return_path, presentation: 'page', replace: true })
       } else await account.deleteAccount(needsPassword ? password : undefined)
@@ -36,8 +35,7 @@ export function Confirmation({ action, host, ink, cancel }: { action: Confirmati
     finally { setBusy(false) }
   }
   return <View accessibilityLabel={action.label} role="group" style={{ gap: 12, padding: 16, borderWidth: 1, borderColor: ink.border, borderRadius: 12 }}>
-    <Text accessibilityRole="header" style={{ color: ink.text, fontWeight: '600' }}>{action.kind === 'sign_out' ? action.confirmation : action.label}</Text>
-    {action.kind !== 'sign_out' && <>
+    <Text accessibilityRole="header" style={{ color: ink.text, fontWeight: '600' }}>{action.label}</Text>
       <Text style={{ color: ink.secondary }}>{action.confirmation}</Text>
       {action.kind === 'delete_account' && action.apple_help && <Pressable accessibilityRole="link"
         onPress={() => void host.openRoute({ to: action.apple_help!.to, presentation: 'external' })}>
@@ -51,10 +49,9 @@ export function Confirmation({ action, host, ink, cancel }: { action: Confirmati
         <Text style={{ color: ink.text }}>{action.confirmation_label}</Text>
         <TextField accessibilityLabel={action.confirmation_label} editable={!busy} value={typed} onChangeText={setTyped} ink={ink} />
       </View>
-    </>}
     {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
     {/* The confirmation is a card inside the pane, so its bar keeps to the card. */}
-    <SurfaceInset.Provider value={0}><SaveBar ink={ink} save={<Button ink={ink} primary danger={action.kind !== 'sign_out'} commit disabled={!ready} busy={busy} label={action.label} onPress={() => void confirm()} />}>
+    <SurfaceInset.Provider value={0}><SaveBar ink={ink} save={<Button ink={ink} primary danger commit disabled={!ready} busy={busy} label={action.label} onPress={() => void confirm()} />}>
       <TextStep ink={ink} disabled={busy} label={action.cancel_label} onPress={cancel} />
     </SaveBar></SurfaceInset.Provider>
   </View>

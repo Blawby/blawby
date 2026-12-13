@@ -3,7 +3,7 @@ import { ActivityIndicator, Image, Pressable, ScrollView, Text, TextInput, View 
 import type { ThreadScreen } from '../../../../shared/catalog-screen'
 import type { ConversationDetails, ConversationPage, ConversationParticipant } from '../../../../shared/messages-contract'
 import type { DashboardHost } from '../host'
-import { message, Said, type CatalogInk } from './ink'
+import { message, useUnreachable, Said, type CatalogInk } from './ink'
 import { Avatar, type ThreadWords } from './Thread'
 import { SectionHeading } from '../FormControls'
 
@@ -17,6 +17,7 @@ export function ThreadSheet({ manageFirst, data, page, host, ink, L, close, chan
   /** Opens the gallery's photos in the thread's own viewer, as Vue's, at the one pressed. */
   view(photos: string[], at: number): void
   close(): void; changed(): Promise<void>; left(): void; reservationTo: string | null }) {
+  const unreachable = useUnreachable()
   const conversation = page.conversation
   const [details, setDetails] = useState<ConversationDetails | null>(null)
   const [error, setError] = useState('')
@@ -45,14 +46,14 @@ export function ThreadSheet({ manageFirst, data, page, host, ink, L, close, chan
       if (!current) return
       if (!isRecord(answer) || !Array.isArray(answer.photos) || !isRecord(answer.actions)) throw new Said(L('cms.conversation_details_request_failed'))
       setDetails(answer as unknown as ConversationDetails)
-    }).catch(cause => { if (current) setError(message(cause) || L('cms.conversation_details_request_failed')) })
+    }).catch(cause => { if (current) setError(message(cause, unreachable)) })
     return () => { current = false }
   }, [host, data.api_path])
 
-  const run = async (work: () => Promise<void>, fallback: string) => {
+  const run = async (work: () => Promise<void>) => {
     if (busy) return
     setBusy(true); setError('')
-    try { await work() } catch (cause) { setError(message(cause) || fallback) } finally { setBusy(false) }
+    try { await work() } catch (cause) { setError(message(cause, unreachable)) } finally { setBusy(false) }
   }
   const operate = (operation: Group) => run(async () => {
     const identity = JSON.stringify(operation)
@@ -62,7 +63,7 @@ export function ThreadSheet({ manageFirst, data, page, host, ink, L, close, chan
     if (operation.action === 'leave') { left(); return }
     setSelected([]); setRemoving(null)
     await changed()
-  }, L('cms.the_conversation_could_not_be_updated'))
+  })
 
   const participants = conversation.booking_id ? [...conversation.participants].sort((a, b) => order.indexOf(a.title) - order.indexOf(b.title)) : conversation.participants
   const target = (person: ConversationParticipant) => person.invitation_id ?? person.id
@@ -76,7 +77,7 @@ export function ThreadSheet({ manageFirst, data, page, host, ink, L, close, chan
       if (!isRecord(result) || result.removed !== true) throw new Said(L('cms.the_guest_could_not_be_removed'))
       setRemoving(null)
       await changed()
-    }, L('cms.the_guest_could_not_be_removed'))
+    })
   }
   const move = (transition: Move, why?: string) => run(async () => {
     if (transition === 'archive' || transition === 'unarchive') {
@@ -90,28 +91,28 @@ export function ThreadSheet({ manageFirst, data, page, host, ink, L, close, chan
     if (transition === 'archive' || transition === 'block') { left(); return }
     close()
     await changed()
-  }, transition === 'report' || transition === 'block' ? L('cms.the_report_could_not_be_sent') : L('cms.the_conversation_could_not_be_moved'))
+  })
   const markUnread = () => run(async () => {
     const result = await host.request(`${data.api_path}/unread`, 'POST')
     if (!isRecord(result) || result.read !== false) throw new Said(L('cms.the_conversation_could_not_be_marked_as_unread'))
     left()
-  }, L('cms.the_conversation_could_not_be_marked_as_unread'))
+  })
   const loadMembers = () => run(async () => {
     const result = await host.request('/api/dashboard/team/members')
     if (!isRecord(result) || !Array.isArray(result.members)) throw new Said(L('cms.workspace_members_could_not_be_loaded'))
     setPicking((result.members as Array<{ id: string; name: string; email: string }>).filter(person => !conversation.participants.some(participant => participant.id === person.id)))
-  }, L('cms.workspace_members_could_not_be_loaded'))
+  })
   const invite = () => run(async () => {
     setUrl(''); setCopied(false)
     const result = await host.request(`${data.api_path}/invite`, 'POST', { email: email.trim() })
     if (!isRecord(result) || typeof result.url !== 'string') throw new Said(L('cms.the_invitation_link_could_not_be_created'))
     setUrl(result.url)
-  }, L('cms.the_invitation_link_could_not_be_created'))
+  })
   const copy = () => run(async () => {
     if (!host.clipboard) throw new Said(L('cms.the_invitation_link_could_not_be_copied'))
     await host.clipboard.write(url)
     setCopied(true)
-  }, L('cms.the_invitation_link_could_not_be_copied'))
+  })
 
   const text = { color: ink.text } as const
   const row = (label: string, onPress: () => void, danger = false) => <Pressable key={label} accessibilityRole="button" disabled={busy} onPress={onPress} style={{ paddingVertical: 14 }}>

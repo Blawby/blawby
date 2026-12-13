@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react'
 import { ActivityIndicator, Text, View } from 'react-native'
 import { Camera, Map } from '@maplibre/maplibre-react-native'
-import { message } from './ink'
+import { message, useUnreachable } from './ink'
 import { findTown, startingView, writePin, type PinProps } from './pinShared'
 
 /** The place a home sits: the map moves under a fixed marker, and where it stops is the pin. */
 export function PinControl({ field, value, setValue, draft, ink }: PinProps) {
+  const unreachable = useUnreachable()
   const config = field.pin!
   const [view, setView] = useState<{ center: [number, number]; zoom: number } | null>(null)
   const [failure, setFailure] = useState('')
@@ -15,7 +16,7 @@ export function PinControl({ field, value, setValue, draft, ink }: PinProps) {
     if (start.pin) { setView({ center: [start.pin.longitude, start.pin.latitude], zoom: start.approximate ? 12 : 16 }); return }
     findTown(start.town.city, start.town.region, start.town.country, config.lookup_failed_label)
       .then(town => { if (live) setView(town ? { center: town, zoom: 13 } : { center: [0, 20], zoom: 2 }) })
-      .catch((cause: unknown) => { if (live) { setFailure(message(cause)); setView({ center: [0, 20], zoom: 2 }) } })
+      .catch((cause: unknown) => { if (live) { setFailure(message(cause, unreachable)); setView({ center: [0, 20], zoom: 2 }) } })
     return () => { live = false }
   }, [])
   return <View accessibilityLabel={config.interactive ? config.move_label : field.label} style={{ height: config.interactive ? 400 : 240, borderRadius: 12, overflow: 'hidden', borderWidth: 1, borderColor: ink.border }}>

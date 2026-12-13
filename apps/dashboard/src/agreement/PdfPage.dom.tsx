@@ -1,6 +1,6 @@
 'use dom'
 import { useEffect, useRef } from 'react'
-import { message } from '../catalog/ink'
+import { message, useUnreachable } from '../catalog/ink'
 import type { DOMProps } from 'expo/dom'
 import type { PDFDocumentLoadingTask, RenderTask } from 'pdfjs-dist'
 
@@ -17,6 +17,7 @@ export default function PdfPage({ base64, url, page, scale, onLoaded, onFailed }
   onFailed(reason: string): Promise<void>
   dom?: DOMProps
 }) {
+  const unreachable = useUnreachable()
   const canvas = useRef<HTMLCanvasElement>(null)
   useEffect(() => {
     let live = true
@@ -47,7 +48,7 @@ export default function PdfPage({ base64, url, page, scale, onLoaded, onFailed }
         if (live) await onLoaded(document.numPages, viewport.height / viewport.width)
       } catch (cause) {
         // A render cancelled because the page changed is how pdf.js stops; it is not a failure.
-        if (live && !(cause instanceof Error && cause.name === 'RenderingCancelledException')) await onFailed(message(cause))
+        if (live && !(cause instanceof Error && cause.name === 'RenderingCancelledException')) await onFailed(message(cause, unreachable))
       }
     })()
     return () => { live = false; rendering?.cancel(); void loading?.destroy() }

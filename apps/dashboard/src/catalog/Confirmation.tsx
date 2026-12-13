@@ -2,7 +2,7 @@ import React, { useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import type { CatalogScreenAction } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
-import { message, type CatalogInk } from './ink'
+import { message, useUnreachable, type CatalogInk } from './ink'
 import { TextField } from '../FormControls'
 import { SaveBar, SurfaceInset, TextStep } from '../SaveBar'
 import { Button } from '../agreement/ui'
@@ -13,6 +13,7 @@ export const isConfirmation = (action: CatalogScreenAction): action is Confirmat
 
 /** Sign out, delete the account, delete the workspace: the host's session owner performs each, the password check stays Better Auth's. */
 export function Confirmation({ action, host, ink, cancel }: { action: ConfirmationAction; host: DashboardHost; ink: CatalogInk; cancel(): void }) {
+  const unreachable = useUnreachable()
   const [typed, setTyped] = useState('')
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
@@ -31,7 +32,7 @@ export function Confirmation({ action, host, ink, cancel }: { action: Confirmati
         await host.openRoute({ to: action.return_path, presentation: 'page', replace: true })
       } else await account.deleteAccount(needsPassword ? password : undefined)
       cancel()
-    } catch (cause) { setFailure(message(cause)) }
+    } catch (cause) { setFailure(message(cause, unreachable)) }
     finally { setBusy(false) }
   }
   return <View accessibilityLabel={action.label} role="group" style={{ gap: 12, padding: 16, borderWidth: 1, borderColor: ink.border, borderRadius: 12 }}>

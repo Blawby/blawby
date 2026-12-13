@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { message } from '../catalog/ink'
+import { message, useUnreachable } from '../catalog/ink'
 import { Image, Platform, Pressable, Text, View } from 'react-native'
 import { Modal, dialogOpen } from '../Dialog'
 import { dashboardAutoOpens, isLeafLevel, resolveDashboardRoute, shownLevels, type DashboardLevel } from '../../../../shared/dashboard-route'
@@ -105,6 +105,7 @@ interface PaneProps {
 
 /** One level of the chain: its header from the document it reads, and the screen itself. */
 function Pane({ level, fromList, mode, leaf, sheet, aside, away, first, last, basis, up, exit, held, besideEditor, head, bp, host, url, ink, labels, colorScheme, initialDocument, revalidate, arrivingDocument, titled, changed, beside, openSearch }: PaneProps) {
+  const unreachable = useUnreachable()
   const [failure, setFailure] = useState('')
   // A pane opens on the document it had when it opened, for the path it was read for; its screen reads from there.
   const [seed] = useState(() => ({ path: level.documentPath, document: initialDocument, revalidate }))
@@ -115,7 +116,7 @@ function Pane({ level, fromList, mode, leaf, sheet, aside, away, first, last, ba
   // The head kept from an earlier visit of this level is the earlier document's: no row opens from it until this pane's screen reports its own.
   const reported = useRef(false)
   const title = useRef<React.ComponentRef<typeof Text>>(null)
-  const report = (cause: unknown) => setFailure(message(cause))
+  const report = (cause: unknown) => setFailure(message(cause, unreachable))
   const current = useRef({ leaf, exit })
   current.current = { leaf, exit }
   const key = keyOf(level)
@@ -303,6 +304,7 @@ export function Panes({ host, url, levels: every, bp, ink, labels, colorScheme, 
   menuTo?: string
   openSearch(): void
 }) {
+  const unreachable = useUnreachable()
   const [heads, setHeads] = useState<Record<string, Head>>({})
   const titled = useCallback((id: string, head: Head) => setHeads(all => ({ ...all, [id]: head })), [])
   // Every other pane's head was read before this change; it is not one to open a row from until it has read again.
@@ -351,7 +353,7 @@ export function Panes({ host, url, levels: every, bp, ink, labels, colorScheme, 
       initialDocument={served ?? earlier} revalidate={earlier !== undefined} arrivingDocument={arrivingDocument} titled={titled} changed={changed} beside={beside} openSearch={openSearch} />
   }
   const [failure, setFailure] = useState('')
-  const leave = (to: string | null) => { if (to) host.dismiss(to).catch((cause: unknown) => setFailure(message(cause))) }
+  const leave = (to: string | null) => { if (to) host.dismiss(to).catch((cause: unknown) => setFailure(message(cause, unreachable))) }
   const overlays = <>
     {failure ? <Text accessibilityRole="alert" style={{ position: 'absolute', top: 0, left: 0, right: 0, padding: 12, color: ink.accent, backgroundColor: ink.background }}>{failure}</Text> : null}
     {forms.map(level => <FormOverlay key={keyOf(level)} level={level} host={host} url={url} colorScheme={colorScheme} changed={changed} />)}

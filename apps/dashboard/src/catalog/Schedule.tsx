@@ -4,7 +4,7 @@ import { memberSchedulingResponseSchema, type MemberSchedulingSettings, type Wor
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { localDateTimeToInstant, localPartsAt } from '../../../../utils/timezone'
 import type { DashboardHost } from '../host'
-import { message, type CatalogInk } from './ink'
+import { message, useUnreachable, type CatalogInk } from './ink'
 import { LibraryButton } from './MediaLibrary'
 import { IconButton, OutlineButton, SelectField, TextField, ToggleRow } from '../FormControls'
 import { DateTimeField } from '../DateTimeField'
@@ -21,6 +21,7 @@ type Recovery = { attempt: Attempt } | { conflict: true }
 
 /** A member's schedule written through its own scheduling endpoint, one concern at a time, as the server's document names it. */
 export function Schedule(props: Props) {
+  const unreachable = useUnreachable()
   const { control, context, host, ink, saved, readSchedule } = props
   const [baseline, setBaseline] = useState<Context['scheduling']>()
   const record = baseline === undefined ? context.scheduling : baseline
@@ -36,7 +37,7 @@ export function Schedule(props: Props) {
     if (busy) return
     setBusy(true)
     setFailure('')
-    try { await action() } catch (cause) { setFailure(message(cause)); throw cause } finally { setBusy(false) }
+    try { await action() } catch (cause) { setFailure(message(cause, unreachable)); throw cause } finally { setBusy(false) }
   }
   function received(schedule: Context['scheduling']) {
     readSchedule(schedule)
@@ -167,6 +168,7 @@ function Published({ control, record, ink, save, put, begin }: Part) {
 }
 
 function TimeOff({ control, record, ink, put, begin, busy, recovering, setFailure, discard }: Part & { busy: boolean; recovering: boolean; setFailure(value: string): void; discard(): void }) {
+  const unreachable = useUnreachable()
   const zone = record?.timezone
   const [editing, setEditing] = useState<number | null | undefined>()
   const [start, setStart] = useState('')
@@ -206,7 +208,7 @@ function TimeOff({ control, record, ink, put, begin, busy, recovering, setFailur
         try {
           const interval = { start: instant(start), end: instant(end) }
           commit(editing === null ? [...list, interval] : list.map((item, at) => at === editing ? interval : item))
-        } catch (cause) { setFailure(message(cause)) }
+        } catch (cause) { setFailure(message(cause, unreachable)) }
       }} />}>
         <TextStep ink={ink} disabled={busy} label={control.cancel_label} onPress={() => { setEditing(undefined); discard() }} />
         {editing !== null ? <TextStep ink={ink} disabled={busy || recovering} label={control.labels.remove!} onPress={() => commit(list.filter((_, at) => at !== editing))} /> : null}
@@ -216,6 +218,7 @@ function TimeOff({ control, record, ink, put, begin, busy, recovering, setFailur
 }
 
 function GoogleCalendar({ control, context, record, host, ink, route, close, write, busy, setFailure }: Base & { write(path: string, method: 'POST', body: Record<string, unknown>): Promise<void>; busy: boolean; setFailure(value: string): void }) {
+  const unreachable = useUnreachable()
   const query = new URLSearchParams((route ?? '').split('?')[1] ?? '')
   const callbackAccount = query.get('account_id') ?? undefined
   const [enabled, setEnabled] = useState(Boolean(record?.calendar_ids.length) || Boolean(callbackAccount && !record?.calendar_account_id))
@@ -226,7 +229,7 @@ function GoogleCalendar({ control, context, record, host, ink, route, close, wri
   const connect = async () => {
     if (!record?.timezone) { setFailure(control.labels.timezone_required ?? ''); return }
     setLinking(true)
-    try { await host.account!.connectCalendar(linked) } catch (cause) { setFailure(message(cause)); setLinking(false) }
+    try { await host.account!.connectCalendar(linked) } catch (cause) { setFailure(message(cause, unreachable)); setLinking(false) }
   }
   const clear = () => host.openRoute({ to: (route ?? '').split('?')[0]! + (query.get('calendar_return') ? `?calendar_return=${encodeURIComponent(query.get('calendar_return')!)}` : ''), presentation: 'page', replace: true })
   const commit = async () => {

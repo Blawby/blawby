@@ -2,7 +2,7 @@ import React, { useState } from 'react'
 import { ActivityIndicator, Image, Pressable, Text, View } from 'react-native'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
-import { message, Said, type CatalogInk } from './ink'
+import { message, useUnreachable, Said, type CatalogInk } from './ink'
 import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { LibraryButton } from './MediaLibrary'
 
@@ -15,6 +15,7 @@ const comparable = (logos: Draft[]) => JSON.stringify(logos.map(({ asset_id, pre
 
 /** The logo and its dark-background variant: the picked image, its shape and its focus point, saved through the one website settings operation. */
 export function LogoEditor({ doc, host, ink, saved }: { doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; saved(): Promise<void> }) {
+  const unreachable = useUnreachable()
   const edit = doc.logo_edit
   const [drafts, setDrafts] = useState<Draft[]>(() => snapshot(edit?.logos ?? []))
   const [busy, setBusy] = useState(false)
@@ -33,7 +34,7 @@ export function LogoEditor({ doc, host, ink, saved }: { doc: CatalogScreenDocume
       if (typeof asset.asset_id !== 'string') throw new Said(logo.picker_title)
       const url = typeof asset.url === 'string' ? asset.url : typeof asset.thumbnail_url === 'string' ? asset.thumbnail_url : null
       change(logo.slot, current => ({ ...current, asset_id: asset.asset_id as string, preview_url: url }))
-    } catch (cause) { setFailure(message(cause)) } finally { setBusy(false) }
+    } catch (cause) { setFailure(message(cause, unreachable)) } finally { setBusy(false) }
   }
   async function save() {
     setBusy(true); setFailure('')
@@ -41,7 +42,7 @@ export function LogoEditor({ doc, host, ink, saved }: { doc: CatalogScreenDocume
       const media = drafts.map(logo => ({ asset_id: logo.asset_id, slot: logo.slot, presentation: logo.asset_id ? logo.presentation : null }))
       await host.request(edit!.path, 'PATCH', { media })
       await saved()
-    } catch (cause) { setFailure(message(cause)) } finally { setBusy(false) }
+    } catch (cause) { setFailure(message(cause, unreachable)) } finally { setBusy(false) }
   }
   const button = (label: string, onPress: () => void, options: { off?: boolean; selected?: boolean; role?: 'button' | 'radio' } = {}) =>
     <Pressable key={label} accessibilityRole={options.role ?? 'button'} accessibilityState={{ selected: options.selected, disabled: busy || options.off }} disabled={busy || options.off} onPress={onPress}

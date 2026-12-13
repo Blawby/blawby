@@ -630,8 +630,6 @@ const catalogScreenSchema = z.object({
   media_library: z.optional(z.object({ label: z.string(), empty: z.string(), failed: z.string(), close: z.string() })),
   /** The words under a required field left empty, shared by every field of the screen. */
   required_label: z.optional(z.string()),
-  /** What a failure line says when a save or read never reached the server. */
-  unreachable_label: z.optional(z.string()),
   allow_unchanged: z.optional(z.boolean()),
   /** Run once when the screen opens, as a plan chosen on the pricing page starts its checkout. */
   auto_action: z.optional(catalogScreenActionSchema),

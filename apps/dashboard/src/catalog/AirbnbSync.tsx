@@ -3,7 +3,7 @@ import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-nativ
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { DETAIL_FIELD_TITLES, importStageTitle, isInterruptedStage, type DetailField, type ImportStage } from '../../../../shared/airbnb-import'
 import type { DashboardHost } from '../host'
-import { message, Said, type CatalogInk } from './ink'
+import { message, useUnreachable, Said, type CatalogInk } from './ink'
 import { Badge } from './Rows'
 import { SectionHeading } from '../FormControls'
 
@@ -34,6 +34,7 @@ const DETAIL_GROUPS: Array<{ title: 'location' | 'contact' | 'team'; fields: Det
 /** The Airbnb sync checklist: every listing on the connected account, checked when it syncs; changes apply together and run on the server. */
 export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; route: string | undefined; saved(): Promise<void>
   confirm(question: { title: string; description: string; confirmLabel: string; cancelLabel: string }): Promise<boolean> }) {
+  const unreachable = useUnreachable()
   const control = doc.airbnb_sync
   const [workspace, setWorkspace] = useState<Workspace>()
   const [changes, setChanges] = useState<Change[]>()
@@ -76,7 +77,7 @@ export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: Cat
   const run = useCallback(async (work: () => Promise<void>) => {
     setBusy(true)
     setFailure('')
-    try { await work() } catch (cause) { setFailure(message(cause)) } finally { setBusy(false) }
+    try { await work() } catch (cause) { setFailure(message(cause, unreachable)) } finally { setBusy(false) }
   }, [])
   useEffect(() => { void run(read) }, [read, run])
 
@@ -92,7 +93,7 @@ export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: Cat
         await read()
         await saved()
         setEntered(current => Object.fromEntries(Object.entries(current).filter(([id]) => !listings.some(listing => listing.id === id && syncing(listing)))))
-      } catch (cause) { setFailure(message(cause)) }
+      } catch (cause) { setFailure(message(cause, unreachable)) }
     }, delay)
   }, [host, api, read, saved, listings])
   useEffect(() => { if (pending) follow(); return () => clearTimeout(timer.current) }, [pending])

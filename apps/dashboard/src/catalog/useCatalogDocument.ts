@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { catalogScreenDocumentSchema, type CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardProps } from '../host'
-import { message } from './ink'
+import { message, useUnreachable } from './ink'
 
 export type CatalogDocumentProps = Pick<DashboardProps, 'host' | 'initialDocument' | 'revalidate' | 'unreadable'> & { endpoint: string }
 
 /** Read the current catalog document once, including when another screen provides its renderer. */
-export function useCatalogDocument({ host, endpoint, initialDocument, revalidate, unreadable }: CatalogDocumentProps) {
+export function useCatalogDocument({ host, endpoint, initialDocument, revalidate }: CatalogDocumentProps) {
+  const unreachable = useUnreachable()
   const [current, setCurrent] = useState<{ endpoint: string; document: CatalogScreenDocument; revision: number } | undefined>(() =>
     initialDocument === undefined ? undefined : { endpoint, document: catalogScreenDocumentSchema.parse(initialDocument), revision: 0 })
   const [failure, setFailure] = useState<{ endpoint: string; cause: unknown }>()
@@ -59,5 +60,5 @@ export function useCatalogDocument({ host, endpoint, initialDocument, revalidate
     return () => clearInterval(timer)
   }, [refreshSeconds, reload])
 
-  return { raw, revision: active?.revision, unread: failure?.endpoint === endpoint ? message(failure.cause, unreadable?.title) : '', reload, saved, edit }
+  return { raw, revision: active?.revision, unread: failure?.endpoint === endpoint ? message(failure.cause, unreachable) : '', reload, saved, edit }
 }

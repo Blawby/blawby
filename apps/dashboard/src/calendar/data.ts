@@ -216,7 +216,7 @@ export function useHomeCalendar({ scope, operation, viewport, prefetch, read, re
   const pending = useRef<{ window: CalendarWindow; controller: AbortController } | null>(null)
   const savedReads = useRef<{ key: string; controller: AbortController; done: Promise<void> } | undefined>(undefined)
   const [readingSavedDates, setReadingSavedDates] = useState<string>()
-  const [savedReadFailure, setSavedReadFailure] = useState<{ key: string; cause: unknown }>()
+  const [savedReadFailure, setSavedReadFailure] = useState<{ key: string; cause: unknown; window: CalendarWindow }>()
 
   useEffect(() => () => {
     pending.current?.controller.abort()
@@ -281,7 +281,7 @@ export function useHomeCalendar({ scope, operation, viewport, prefetch, read, re
         })
         setSavedReadFailure(undefined)
       } catch (cause) {
-        if (!controller.signal.aborted) setSavedReadFailure({ key, cause })
+        if (!controller.signal.aborted) setSavedReadFailure({ key, cause, window })
       }
     }
     const done = previous ? previous.done.then(load) : load()

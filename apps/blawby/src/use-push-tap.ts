@@ -1,15 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
-import { Alert, Platform } from 'react-native'
+import { Platform } from 'react-native'
 import * as Notifications from 'expo-notifications'
 import { router, useRootNavigationState, type Href } from 'expo-router'
-import { api } from './api'
-import { apiBaseUrl, authClient } from './auth'
-import { pushDestination, type PushWorkspace } from './push-destination'
 
-export function usePushTap(userId: string | undefined, sessionId: string | undefined, ready: boolean) {
+/**
+ * A tapped push opens the dashboard route its payload names. The route authorizes the reader as it loads, so the app opens it as it is. A push
+ * that names no route is a defect, thrown to the framework's error boundary.
+ */
+export function usePushTap(ready: boolean) {
   const [response, setResponse] = useState<Notifications.NotificationResponse | null>(null)
+  const [defect, setDefect] = useState<Error>()
   const handled = useRef<string | null>(null)
   const navigationKey = useRootNavigationState()?.key
+  if (defect) throw defect
 
   useEffect(() => {
     const receive = (tap: Notifications.NotificationResponse) => {
@@ -24,35 +27,15 @@ export function usePushTap(userId: string | undefined, sessionId: string | undef
   }, [])
 
   useEffect(() => {
-    if (!ready || !userId || !sessionId || !navigationKey || !response) return
+    if (!ready || !navigationKey || !response) return
     const { identifier, content, trigger } = response.notification.request
     if (handled.current === identifier) return
-    const request = new AbortController()
-    const current = () => !request.signal.aborted && authClient.$store.atoms.session.get()?.data?.session.id === sessionId
-    const finish = () => {
-      handled.current = identifier
-      if (Notifications.getLastNotificationResponse()?.notification.request.identifier === identifier) {
-        Notifications.clearLastNotificationResponse()
-      }
-    }
-    const open = async () => {
-      try {
-        // Expo puts direct APNs userInfo in the push trigger. Its iOS content.data reads the Expo Push Service's body envelope.
-        const apns = trigger && 'type' in trigger && trigger.type === 'push' ? trigger.payload : undefined
-        const data = Platform.OS === 'ios' ? apns : content.data
-        if (!data) throw new Error('The notification has no destination data.')
-        const { organizations } = await api('/api/account/organizations', 'GET', undefined, request.signal) as { organizations: PushWorkspace[] }
-        if (!current()) return
-        const path = pushDestination(data, userId, organizations, apiBaseUrl)
-        finish()
-        router.navigate(path as Href)
-      } catch (error) {
-        if (!current()) return
-        finish()
-        Alert.alert('Blawby', error instanceof Error ? error.message : String(error))
-      }
-    }
-    void open()
-    return () => request.abort()
-  }, [navigationKey, ready, response, sessionId, userId])
+    handled.current = identifier
+    if (Notifications.getLastNotificationResponse()?.notification.request.identifier === identifier) Notifications.clearLastNotificationResponse()
+    // Expo puts direct APNs userInfo in the push trigger. Its iOS content.data reads the Expo Push Service's body envelope.
+    const data = Platform.OS === 'ios' && trigger && 'type' in trigger && trigger.type === 'push' ? trigger.payload : content.data
+    const path = data?.path
+    if (typeof path !== 'string' || !path.startsWith('/dashboard/')) { setDefect(new Error('A push named no dashboard route')); return }
+    router.navigate(path as Href)
+  }, [navigationKey, ready, response])
 }

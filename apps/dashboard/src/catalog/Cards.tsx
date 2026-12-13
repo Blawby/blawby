@@ -6,7 +6,7 @@ import type { CatalogRow, CatalogScreenDocument } from '../../../../shared/catal
 import type { DashboardHost } from '../host'
 import { Picture } from '../Picture'
 import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, Images } from '../Glyphs'
-import { alpha, message, type CatalogInk } from './ink'
+import { alpha, message, useUnreachable, type CatalogInk } from './ink'
 import { useLink } from './link'
 import { fontStyle } from '../fonts'
 import { Badge } from './Rows'
@@ -323,6 +323,7 @@ export function Cards({ doc, ink, go, showTable, toggleTable }: { doc: CatalogSc
 
 /** The prompt to install the web app, shown only while the browser can install it. */
 export function InstallPrompt({ doc, host, ink }: { doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk }) {
+  const unreachable = useUnreachable()
   const prompt = doc.install_prompt
   const [available, setAvailable] = useState(false)
   const [failure, setFailure] = useState('')
@@ -339,7 +340,7 @@ export function InstallPrompt({ doc, host, ink }: { doc: CatalogScreenDocument; 
       <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{prompt.detail}</Text>
       {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
     </View>
-    <Pressable testID="pwa-install-button" accessibilityRole="button" onPress={() => host.install!.prompt().catch(cause => setFailure(message(cause)))}
+    <Pressable testID="pwa-install-button" accessibilityRole="button" onPress={() => host.install!.prompt().catch(cause => setFailure(message(cause, unreachable)))}
       style={{ padding: 12, borderRadius: 8, backgroundColor: ink.text }}><Text style={{ color: ink.background }}>{prompt.button_label}</Text></Pressable>
   </View>
 }

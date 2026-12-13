@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react'
 import { ActivityIndicator, Pressable, Text, View } from 'react-native'
 import { catalogRowsFromSchema, catalogValuesFromSchema, type CatalogRowsFrom, type CatalogScreenDocument, type CatalogValuesFrom } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
-import { message, type CatalogInk } from './ink'
+import { message, useUnreachable, type CatalogInk } from './ink'
 
 type Reading<T> = { document: CatalogScreenDocument; result?: T; failure?: string }
 
@@ -11,6 +11,7 @@ type Reading<T> = { document: CatalogScreenDocument; result?: T; failure?: strin
  * Each read of the document reads it again, so a choice made on the screen is answered by the read after it.
  */
 function useAfterPaint<T>(host: DashboardHost, document: CatalogScreenDocument | undefined, request: { path: string; loading_label: string } | undefined, parse: (value: unknown) => T) {
+  const unreachable = useUnreachable()
   const [reading, setReading] = useState<Reading<T>>()
   const [attempt, setAttempt] = useState(0)
   const path = request?.path
@@ -20,7 +21,7 @@ function useAfterPaint<T>(host: DashboardHost, document: CatalogScreenDocument |
     setReading({ document })
     host.request(path, 'GET', undefined, controller.signal)
       .then(value => { if (!controller.signal.aborted) setReading({ document, result: parse(value) }) })
-      .catch(cause => { if (!controller.signal.aborted) setReading({ document, failure: message(cause) }) })
+      .catch(cause => { if (!controller.signal.aborted) setReading({ document, failure: message(cause, unreachable) }) })
     return () => controller.abort()
   }, [host, document, path, attempt, parse])
   const current = reading?.document === document ? reading : undefined

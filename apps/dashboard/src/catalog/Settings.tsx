@@ -3,12 +3,13 @@ import { ActivityIndicator, Pressable, Text, View } from 'react-native'
 import { ToggleRow } from '../FormControls'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
-import { message, type CatalogInk } from './ink'
+import { message, useUnreachable, type CatalogInk } from './ink'
 
 type Appearance = 'system' | 'light' | 'dark'
 
 /** A settings leaf saved as one change: this device's appearance, or a notification category's channels. */
 export function Settings({ doc, host, ink, saved, closed }: { doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; saved(): Promise<void>; closed(): void }) {
+  const unreachable = useUnreachable()
   // A host that can't keep an appearance draws no appearance choices.
   const appearance = host.appearance && doc.selection === 'single' ? doc.rows.flatMap(row => row.action?.kind === 'set_device_appearance' ? [{ ...row, value: row.action.value }] : []) : []
   const toggles = doc.commit?.kind === 'save_notification_preferences' ? doc.fields.filter(field => field.kind === 'toggle') : []
@@ -34,7 +35,7 @@ export function Settings({ doc, host, ink, saved, closed }: { doc: CatalogScreen
       }
       await saved()
       if (doc.close_on_save) closed()
-    } catch (cause) { setFailure(message(cause)) } finally { setBusy(false) }
+    } catch (cause) { setFailure(message(cause, unreachable)) } finally { setBusy(false) }
   }
   function cancel() {
     setChoice(stored)

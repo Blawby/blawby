@@ -4,7 +4,7 @@ import { ActivityIndicator, Image, Pressable, ScrollView, Text, View } from 'rea
 import { Modal } from '../Dialog'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
-import { message, Said, type CatalogInk } from './ink'
+import { message, useUnreachable, Said, type CatalogInk } from './ink'
 import { Backdrop } from '../Backdrop'
 
 /** The words of the media library, from the document the control sits in. */
@@ -18,6 +18,7 @@ const isAssets = (value: unknown): value is { media: Asset[] } => typeof value =
 
 /** Choose a photo already in the business's library, through the media list the upload beside it adds to: shared by every photo field. */
 export function LibraryButton({ host, uploadPath, upload, accept, includeVideo, disabled, ink, pick }: { host: DashboardHost; uploadPath: string; upload?: LibraryUpload; accept: 'image' | 'pdf'; includeVideo?: boolean; disabled: boolean; ink: CatalogInk; pick(choice: LibraryChoice): void }) {
+  const unreachable = useUnreachable()
   const labels = useContext(MediaLibraryLabels)
   const [open, setOpen] = useState(false)
   const [assets, setAssets] = useState<Asset[]>()
@@ -31,7 +32,7 @@ export function LibraryButton({ host, uploadPath, upload, accept, includeVideo, 
     host.request(`${listPath}?limit=100${includeVideo ? '' : '&kind=image'}`).then(value => {
       if (!isAssets(value)) throw new Said(labels?.failed)
       if (current) setAssets(value.media.filter(asset => asset.kind === 'image' || includeVideo && asset.kind === 'video'))
-    }).catch(cause => { if (current) { setAssets([]); setFailure(message(cause)) } })
+    }).catch(cause => { if (current) { setAssets([]); setFailure(message(cause, unreachable)) } })
     return () => { current = false }
   }, [open, host, listPath, labels?.failed, includeVideo])
   if (!labels || !listPath || accept !== 'image') return null
@@ -51,7 +52,7 @@ export function LibraryButton({ host, uploadPath, upload, accept, includeVideo, 
       const uploaded = response as { asset_id?: unknown; public_url?: unknown; thumbnail_url?: unknown } | null
       if (typeof uploaded?.asset_id !== 'string' || typeof uploaded.public_url !== 'string') throw new Error(config.failed)
       choose({ asset_id: uploaded.asset_id, public_url: uploaded.public_url, url: typeof uploaded.thumbnail_url === 'string' ? uploaded.thumbnail_url : uploaded.public_url })
-    } catch (cause) { setFailure(message(cause)) } finally { setUploading(false) }
+    } catch (cause) { setFailure(message(cause, unreachable)) } finally { setUploading(false) }
   }
   return <>
     <OutlineButton label={labels.label} disabled={disabled} onPress={() => setOpen(true)} ink={ink} />

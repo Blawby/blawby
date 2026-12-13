@@ -3,7 +3,7 @@ import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-nativ
 import type { CatalogField } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
 import { newRequestId } from '../requestId'
-import { message, Said, type CatalogInk } from './ink'
+import { message, useUnreachable, Said, type CatalogInk } from './ink'
 
 type Suggestion = { google_place_id: string; name: string; address_label: string }
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -13,6 +13,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
  * details of the chosen prediction; choosing a place fills the address fields the document names.
  */
 export function PlaceControl({ field, value, host, setValues, disabled, ink }: { field: CatalogField; value: string; host: DashboardHost; setValues(next: Record<string, string>): void; disabled: boolean; ink: CatalogInk }) {
+  const unreachable = useUnreachable()
   const place = field.place!
   const [text, setText] = useState(value)
   const [suggestions, setSuggestions] = useState<Suggestion[]>([])
@@ -41,7 +42,7 @@ export function PlaceControl({ field, value, host, setValues, disabled, ink }: {
       const response = await host.request(place.autocomplete_path, 'POST', { input, session_token: token.current, purpose: place.purpose })
       if (!isRecord(response) || !Array.isArray(response.suggestions)) throw new Said(place.search_failed_label)
       if (request === latest.current) setSuggestions(response.suggestions as Suggestion[])
-    } catch (cause) { if (request === latest.current) setFailure(message(cause)) } finally { if (request === latest.current) setBusy(false) }
+    } catch (cause) { if (request === latest.current) setFailure(message(cause, unreachable)) } finally { if (request === latest.current) setBusy(false) }
   }
   async function choose(suggestion: Suggestion) {
     const session = token.current ?? newRequestId()
@@ -67,7 +68,7 @@ export function PlaceControl({ field, value, host, setValues, disabled, ink }: {
       if (t.zip_code) fill[t.zip_code] = typeof address.postalCode === 'string' ? address.postalCode : ''
       if (t.timezone && typeof details.timezone === 'string') fill[t.timezone] = details.timezone
       if (request === latest.current) setValues(fill)
-    } catch (cause) { chosen.current = null; if (request === latest.current) setFailure(message(cause)) } finally { if (request === latest.current) setBusy(false) }
+    } catch (cause) { chosen.current = null; if (request === latest.current) setFailure(message(cause, unreachable)) } finally { if (request === latest.current) setBusy(false) }
   }
   return <View style={{ gap: 8 }}>
     <TextInput accessibilityLabel={field.label} placeholder={field.placeholder} editable={!disabled} value={text} onChangeText={type} autoFocus={!place.targets.place_id}

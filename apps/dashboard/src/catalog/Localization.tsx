@@ -3,7 +3,7 @@ import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 
 import { Modal } from '../Dialog'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
-import { message, Said, type CatalogInk } from './ink'
+import { message, useUnreachable, Said, type CatalogInk } from './ink'
 import { Backdrop } from '../Backdrop'
 
 interface Language { locale: string; label: string | null; status: string; is_source: boolean | number }
@@ -18,6 +18,7 @@ const show = (value: string | string[] | undefined) => Array.isArray(value) ? va
 export function Localization({ doc, host, ink, route, saved, header }: { doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; route?: string; saved(): Promise<void>
   /** The pane's header draws the button that opens the translations. */
   header: boolean }) {
+  const unreachable = useUnreachable()
   const control = doc.localization
   const [path, query] = (route ?? '').split('?') as [string, string | undefined]
   const search = new URLSearchParams(query)
@@ -50,7 +51,7 @@ export function Localization({ doc, host, ink, route, saved, header }: { doc: Ca
       const sources = value.languages.filter(item => Boolean(item.is_source) && item.status === 'published')
       if (sources.length !== 1 || !sources[0]!.label || value.languages.some(item => !item.is_source && !item.label)) throw new Said(labels?.failed_languages)
       if (current) setLanguages(value.languages)
-    }).catch(cause => { if (current) { setLanguages([]); setFailure(message(cause)) } })
+    }).catch(cause => { if (current) { setLanguages([]); setFailure(message(cause, unreachable)) } })
     return () => { current = false }
   }, [open, host, control, labels])
   const load = useCallback(async () => {
@@ -65,14 +66,14 @@ export function Localization({ doc, host, ink, route, saved, header }: { doc: Ca
       if (read !== latest.current) return
       const values = Object.fromEntries(control.fields.map(field => [field.key, field.kind === 'string-list' ? response.values[field.key] ?? [] : response.values[field.key] ?? '']))
       setDraft(values); setBaseline(values); setRevision(response.revision); setLoaded(true)
-    } catch (cause) { if (read === latest.current) setFailure(message(cause)) } finally { if (read === latest.current) setLoading(false) }
+    } catch (cause) { if (read === latest.current) setFailure(message(cause, unreachable)) } finally { if (read === latest.current) setLoading(false) }
   }, [locale, languages, control, host, request, labels])
   useEffect(() => { void load() }, [load])
   if (!control) return null
   const source = languages?.find(item => item.is_source)?.label ?? ''
   const options = languages?.filter(item => !item.is_source) ?? []
   const dirty = control.fields.some(field => show(draft[field.key]) !== show(baseline[field.key]))
-  const close = () => { if (!saving) void mode({}, true).catch(cause => setFailure(message(cause))) }
+  const close = () => { if (!saving) void mode({}, true).catch(cause => setFailure(message(cause, unreachable))) }
   async function save() {
     setSaving(true); setFailure('')
     try {
@@ -81,7 +82,7 @@ export function Localization({ doc, host, ink, route, saved, header }: { doc: Ca
       host.changed?.()
       await mode({}, true)
       await saved()
-    } catch (cause) { setFailure(message(cause)) } finally { setSaving(false) }
+    } catch (cause) { setFailure(message(cause, unreachable)) } finally { setSaving(false) }
   }
   const button = (label: string, onPress: () => void, off = false, primary = false) => <Pressable key={label} accessibilityRole="button" disabled={off} onPress={onPress}
     style={{ padding: 12, borderRadius: 8, borderWidth: primary ? 0 : 1, borderColor: off ? ink.disabled_fill : ink.border, backgroundColor: primary ? off ? ink.disabled_fill : ink.text : undefined }}>

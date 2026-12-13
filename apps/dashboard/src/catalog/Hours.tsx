@@ -3,7 +3,7 @@ import { Text, View } from 'react-native'
 import { isFullDayOpeningPeriod, parseOpeningHours, TIME_PATTERN, toMinutes, toTimeString, type OpeningHours, type WeekPoint } from '../../../../shared/reservation-hours'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
-import { message, type CatalogInk } from './ink'
+import { message, useUnreachable, type CatalogInk } from './ink'
 import { IconButton, OutlineButton, SelectField, ToggleRow } from '../FormControls'
 import { DateTimeField } from '../DateTimeField'
 import { Plus, Trash2 } from '../Glyphs'
@@ -17,6 +17,7 @@ const pointTime = (point: WeekPoint) => toTimeString(point.hour * 60 + point.min
 
 /** A location's regular hours written through its own update, one concern at a time: its time zone, or one weekday's opening periods. */
 export function Hours({ doc, control, host, ink, saved, close }: Props) {
+  const unreachable = useUnreachable()
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState('')
   const [timezone, setTimezone] = useState(control.timezone)
@@ -72,7 +73,7 @@ export function Hours({ doc, control, host, ink, saved, close }: Props) {
       await host.request(control.path, 'PATCH', { opening_hours: parseOpeningHours(hours), special_hours: control.special_hours, timezone, updated_at: control.updated_at })
       await saved()
       close()
-    } catch (cause) { setFailure(message(cause)) } finally { setBusy(false) }
+    } catch (cause) { setFailure(message(cause, unreachable)) } finally { setBusy(false) }
   }
 
   const body = control.kind === 'timezone'

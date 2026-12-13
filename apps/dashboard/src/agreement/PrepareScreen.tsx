@@ -3,7 +3,7 @@ import { ActivityIndicator, PanResponder, Pressable, ScrollView, Text, View, use
 import type { AgreementPlacedField, AgreementScreen } from '../../../../shared/booking-agreement-screen'
 import type { DashboardProps, PickedPdf } from '../host'
 import { bytesFromBase64 } from './pdf'
-import { leave, message, useAgreementScreen, useInk, words } from './common'
+import { leave, message, useAgreementScreen, useInk, useUnreachable, words } from './common'
 import { Button, Card, Failure, paper, type Ink } from './ui'
 import { Checkbox, PageSheet, TextField } from '../FormControls'
 import { Said } from '../catalog/ink'
@@ -29,6 +29,7 @@ type Parts = { host: DashboardProps['host']; screen: AgreementScreen; ink: Ink }
 
 /** Adding a copy that was already signed: the picker, then back to the booking's agreement. */
 function StoreCopy({ host, screen, ink }: Parts) {
+  const unreachable = useUnreachable()
   const t = words(screen)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -38,7 +39,7 @@ function StoreCopy({ host, screen, ink }: Parts) {
     try {
       if (!host.upload) throw new Said(t('the_signed_copy_could_not_be_added'))
       if (await host.upload(screen.endpoints.store, 'file', screen.max_bytes, 'pdf') !== undefined) await leave(host, screen.back_to)
-    } catch (cause) { setError(message(cause)) } finally { setBusy(false) }
+    } catch (cause) { setError(message(cause, unreachable)) } finally { setBusy(false) }
   }
   return <ScrollView style={{ flex: 1, backgroundColor: ink.background }} contentContainerStyle={{ padding: 16, gap: 16 }}>
     <Text style={{ color: ink.text, fontSize: 22, fontWeight: '700' }}>{t('add_a_signed_copy')}</Text>
@@ -49,6 +50,7 @@ function StoreCopy({ host, screen, ink }: Parts) {
 }
 
 function Prepare({ host, screen, ink }: Parts) {
+  const unreachable = useUnreachable()
   const t = useMemo(() => words(screen), [screen])
   const prepare = screen.prepare!
   const [file, setFile] = useState<PickedPdf>()
@@ -63,7 +65,7 @@ function Prepare({ host, screen, ink }: Parts) {
   const chosen = useMemo(() => [...signers.filter(signer => signer.role === 'guest'), ...signers.filter(signer => signer.role === 'host')], [signers])
   const hasGuest = chosen.some(signer => signer.role === 'guest')
   const summary = new Intl.ListFormat(screen.locale, { type: 'conjunction' }).format(chosen.map(signer => signer.role === 'host' ? t('agreement_host_last', { name: signer.name }) : signer.name))
-  const fail = useCallback((cause: unknown) => setError(message(cause)), [])
+  const fail = useCallback((cause: unknown) => setError(message(cause, unreachable)), [])
 
   const choose = async () => {
     setError('')

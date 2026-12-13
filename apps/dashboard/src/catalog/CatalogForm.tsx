@@ -7,7 +7,7 @@ import { approvalRoute, refusal, refusedField, type DashboardHost, type PickedPh
 import { paletteContrast, type SitePalette } from '../../../../shared/site-palette'
 import { getOptimalForeground } from '../../../../utils/color-utils'
 import { localDateTimeToInstant, localNow } from '../../../../utils/timezone'
-import { message, Said, type CatalogInk } from './ink'
+import { message, useUnreachable, Said, type CatalogInk } from './ink'
 import { Picture } from '../Picture'
 import { WebsitePreview } from '../WebsitePreview'
 import { OptionsControl } from './Options'
@@ -159,6 +159,7 @@ function ChoicePicker({ field, values, setValues, disabled, ink }: { field: Cata
 
 /** A photo or PDF chosen on the device: it is posted when chosen, and the field holds the asset id the upload answers with. */
 function UploadControl({ field, value, setValue, host, disabled, ink }: { field: CatalogField; value: string; setValue(next: string): void; host: DashboardHost; disabled: boolean; ink: CatalogInk }) {
+  const unreachable = useUnreachable()
   const upload = field.upload!
   const [shown, setShown] = useState<{ url: string | null; name: string | null } | null>(null)
   const [busy, setBusy] = useState(false)
@@ -172,7 +173,7 @@ function UploadControl({ field, value, setValue, host, disabled, ink }: { field:
       if (response === undefined) return
       setValue(response.asset_id)
       setShown({ url: response.thumbnail_url ?? response.url ?? null, name: response.file_name ?? null })
-    } catch (cause) { setFailure(message(cause)) } finally { setBusy(false) }
+    } catch (cause) { setFailure(message(cause, unreachable)) } finally { setBusy(false) }
   }
   const button = (label: string, onPress: () => void) => <OutlineButton label={label} onPress={onPress} disabled={disabled || busy} ink={ink} />
   return <View style={{ gap: 8 }}>
@@ -312,6 +313,7 @@ function ChoiceGroups({ field, value, disabled, problem, choose, ink }: { field:
 
 /** An editable catalog record — a section or a product's field — saved as one change and read back before it is reported saved. */
 export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsaved, waiting, reveal }: { reveal(target: React.ComponentRef<typeof View>): void; doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; saved(): Promise<void>; go(to: string, replace?: boolean): void; announce(response: unknown, next: () => void): boolean; retitle?(title: string | undefined): void; unsaved?(unsaved: boolean): void; waiting?: ValuesWaiting }) {
+  const unreachable = useUnreachable()
   const link = useLink()
   const commit = doc.commit?.kind === 'save_catalog_fields' || doc.commit?.kind === 'save_organization_settings' || doc.commit?.kind === 'submit_request' || doc.commit?.kind === 'start_checkout' ? doc.commit : undefined
   const photoParts = commit?.kind === 'submit_request' ? commit.photo_parts : undefined
@@ -461,7 +463,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
       if (picked.photos.length) setPhotoDraft({ path: photoPath, photos: [...pendingPhotos, ...picked.photos.slice(0, remaining)] })
       setFailure([...picked.refused, ...picked.photos.length > remaining ? [photoParts.limit_label] : []].join(' '))
     } catch (cause) {
-      if (activePhotoPath.current === photoPath) setFailure(message(cause, doc.unreachable_label))
+      if (activePhotoPath.current === photoPath) setFailure(message(cause, unreachable))
     } finally { setBusy(false) }
   }
   /** A saved name leaves the social cards to regenerate; they are run to their end, and a failure keeps the retry in view. */
@@ -479,7 +481,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
     try {
       await host.request(control.path, 'PATCH', { palette: null })
       await saved()
-    } catch (cause) { setFailure(message(cause)) } finally { setBusy(false) }
+    } catch (cause) { setFailure(message(cause, unreachable)) } finally { setBusy(false) }
   }
   // A request-sending form is a step the reader answers as shown, so it needs no edit unless the document says it sends changes; leaving a guide sends what is filled in.
   const sends = commit.kind === 'submit_request' && doc.allow_unchanged !== false || commit.kind === 'start_checkout'
@@ -640,8 +642,8 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
       }
       const key = refusedField(cause)
       const field = key ? baseline.fields.find(entry => (entry.key === key || entry.submit?.key === key) && shown(entry)) : undefined
-      if (field) setRefused(previous => ({ ...previous, [field.key]: { message: message(cause, doc.unreachable_label), sent: submission() } }))
-      else setFailure(message(cause, doc.unreachable_label))
+      if (field) setRefused(previous => ({ ...previous, [field.key]: { message: message(cause, unreachable), sent: submission() } }))
+      else setFailure(message(cause, unreachable))
       return false
     } finally { setBusy(false) }
   }
@@ -804,7 +806,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
     </View> : null}
     {unfinishedRefresh && commit.kind === 'save_organization_settings' && commit.social_cards ? <View style={{ gap: 8 }}>
       <Text style={{ color: ink.secondary }}>{busy ? commit.social_cards.updating_label : commit.social_cards.label_failed}</Text>
-      <Pressable accessibilityRole="button" disabled={busy} onPress={() => { setBusy(true); setFailure(''); finishSocialCards(commit.social_cards!.path, unfinishedRefresh).then(() => { setUnfinishedRefresh(''); return saved() }).catch(cause => setFailure(message(cause))).finally(() => setBusy(false)) }}
+      <Pressable accessibilityRole="button" disabled={busy} onPress={() => { setBusy(true); setFailure(''); finishSocialCards(commit.social_cards!.path, unfinishedRefresh).then(() => { setUnfinishedRefresh(''); return saved() }).catch(cause => setFailure(message(cause, unreachable))).finally(() => setBusy(false)) }}
         style={{ alignSelf: 'flex-start', padding: 12, borderRadius: 8, borderWidth: 1, borderColor: ink.border }}><Text style={{ color: ink.text }}>{commit.social_cards.retry_label}</Text></Pressable>
     </View> : null}
     {doc.save_label ? <SaveBar ink={ink} sticky save={<Button testID="catalog-save" ink={ink} primary danger={doc.save_destructive} commit disabled={Boolean(waiting) || !sends && !dirty && !failure || Boolean(Object.keys(broken).length)} busy={busy} onPress={() => void save()}

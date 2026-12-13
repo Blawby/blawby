@@ -1,9 +1,10 @@
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { message } from '../catalog/ink'
+import { message, useUnreachable } from '../catalog/ink'
 import { ActivityIndicator, Animated, FlatList, Image, Platform, Pressable, ScrollView, StyleSheet, Text, View, useColorScheme, useWindowDimensions,  } from 'react-native'
 import { Modal, dialogOpen } from '../Dialog'
 import type { ListRenderItem, NativeScrollEvent, NativeSyntheticEvent } from 'react-native'
-import type { DashboardHost } from '../host'
+import type { DashboardHost, DashboardProps } from '../host'
+import { CatalogReadPlaceholder } from '../catalog/CatalogReadPlaceholder'
 import { ArrowLeft, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, List, Plus, Search, Settings, TriangleAlert, X } from '../Glyphs'
 import { homeCalendarScopeSchema, type homeCalendarViewportSchema, type HomeCalendarWindow } from '../../../../shared/home-calendar-viewport'
 import type { CalendarCapabilities } from '../../../../shared/calendar-capabilities'
@@ -21,7 +22,7 @@ import { fontStyle } from '../fonts'
 type Document = ReturnType<typeof homeCalendarViewportSchema.parse>
 type ModeID = CalendarCapabilities['modes'][number]['id'] | 'places'
 type Colors = Document['presentation']['theme']['light']
-type Props = { host: DashboardHost; documentPath: string; initialDocument?: unknown; colorScheme?: 'light' | 'dark'; route?: string
+type Props = { host: DashboardHost; documentPath: string; initialDocument?: unknown; colorScheme?: 'light' | 'dark'; route?: string; unreadable?: DashboardProps['unreadable']
   /** The scope as the calendar's own document carries it: that document reads it again, so this screen does not. */
   scope?: unknown
   /** The calendar document's failed read, shown on the grid that hides it. */
@@ -55,7 +56,8 @@ function CarriedAllHomes({ host, documentPath, colorScheme, route, scope, failur
     first={calendar.first} revision={reads.revision} refreshing={false} scopeError={failure?.message} retryScope={failure?.retry} colorScheme={colorScheme} webRoute={Platform.OS === 'web' ? route : undefined} route={route} views={views} />
 }
 
-function ReadAllHomes({ host, documentPath, initialDocument, colorScheme, route }: Props) {
+function ReadAllHomes({ host, documentPath, initialDocument, colorScheme, route, unreadable }: Props) {
+  const unreachable = useUnreachable()
   const [document, setDocument] = useState<ReturnType<typeof descriptor> & {
     host: DashboardHost; path: string; revision: number
   }>()
@@ -80,9 +82,9 @@ function ReadAllHomes({ host, documentPath, initialDocument, colorScheme, route 
     return () => controller.abort()
   }, [host, documentPath, attempt, initialDocument])
   const error = failure?.host === host && failure.path === documentPath && failure.revision === attempt
-    ? message(failure.cause) : undefined
+    ? message(failure.cause, unreachable) : undefined
   if (document?.host !== host || document.path !== documentPath) {
-    return error ? <View style={styles.notice}><Text accessibilityRole="alert">{error}</Text><Pressable accessibilityRole="button" accessibilityLabel="Retry" onPress={retry}><Text>↻</Text></Pressable></View> : <ActivityIndicator />
+    return <CatalogReadPlaceholder unread={error ?? ''} unreadable={unreadable} retry={retry} scheme={colorScheme} origin={host.apiBaseUrl} />
   }
   const scope = JSON.stringify([host.apiBaseUrl, document.session_id, document.value.organization_id, document.value.viewport.endpoint])
   const webRoute = Platform.OS === 'web' ? route : undefined
@@ -229,6 +231,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
   host: DashboardHost; document: Document; capabilities: CalendarCapabilities; scope: string; first?: HomeCalendarWindow; revision: number; refreshing: boolean;
   scopeError?: string; retryScope?: () => void; colorScheme?: Props['colorScheme']; webRoute?: string; route?: string; documentPath: string; views?: Props['views']
 }) {
+  const unreachable = useUnreachable()
   const { viewport, presentation: p, labels, booking_search: bookingSearch } = document
   const systemScheme = useColorScheme()
   const colors = p.theme[(colorScheme ?? systemScheme) === 'dark' ? 'dark' : 'light']
@@ -295,7 +298,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
         if (committedSearch.current === write) {
           committedSearch.current = undefined
           if (mounted.current && !openingResult.current) {
-            setSearchWriteError({ to, message: message(cause) })
+            setSearchWriteError({ to, message: message(cause, unreachable) })
           }
         }
       }
@@ -531,7 +534,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
       }
     } catch (cause) {
       if (returnTo === saved) returnTo = undefined
-      if (mounted.current) setActionError(message(cause))
+      if (mounted.current) setActionError(message(cause, unreachable))
     } finally {
       if (reveal) openingResult.current = false
     }
@@ -616,7 +619,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
     if (!shiftKey || key === 'Escape' || key === 'Tab') selectionAnchor.current = undefined
     if (key === 'Tab' || key === 'Escape') focused.current = undefined
     // Escape closes the panel when one is open, and otherwise clears the selection.
-    if (key === 'Escape') { if (calendarTo) void host.dismiss(calendarTo).catch((cause: unknown) => setActionError(message(cause))); else select(null); return }
+    if (key === 'Escape') { if (calendarTo) void host.dismiss(calendarTo).catch((cause: unknown) => setActionError(message(cause, unreachable))); else select(null); return }
     const directions: Record<string, [number, number]> = { ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0] }
     const direction = directions[key]
     if (!direction) return
@@ -700,7 +703,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
     try {
       await host.selectCalendarMode(mode, firstDay)
     } catch (cause) {
-      if (mounted.current) setActionError(message(cause))
+      if (mounted.current) setActionError(message(cause, unreachable))
     }
   }
   const monthPickerStart = String(pickerYear).padStart(4, '0')
@@ -787,8 +790,9 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
       </View>
     </Modal>}
     {(scopeError || data.error || data.savedReadFailure || actionError || searchWriteError) && <View style={styles.notice}>
-      <Text accessibilityRole="alert" style={{ color: colors.text }}>{scopeError || (data.error && message(data.error)) || (data.savedReadFailure && message(data.savedReadFailure.cause)) || actionError || searchWriteError?.message}</Text>
-      {(scopeError || data.error) && <Control label={labels.retry} colors={colors} action={scopeError && retryScope ? retryScope : data.reload} />}
+      <Text accessibilityRole="alert" style={{ color: colors.text }}>{scopeError || (data.error && message(data.error, unreachable)) || (data.savedReadFailure && message(data.savedReadFailure.cause, unreachable)) || actionError || searchWriteError?.message}</Text>
+      {(scopeError || data.error || data.savedReadFailure) && <Control label={labels.retry} colors={colors}
+        action={scopeError && retryScope ? retryScope : data.error ? data.reload : () => { void data.reread(data.savedReadFailure!.window) }} />}
     </View>}
     {searchingBookings && <BookingSearch key={JSON.stringify([bookingSearch.endpoint, document.locale, searchQuery])}
       query={searchQuery} revision={revision} operation={bookingSearch} colors={colors} read={read} retry={labels.retry}

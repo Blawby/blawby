@@ -1,5 +1,5 @@
 import React, { startTransition, useEffect, useMemo, useRef, useState } from 'react'
-import { message } from '../catalog/ink'
+import { message, Unreachable } from '../catalog/ink'
 import { ActivityIndicator, Image, Platform, Pressable, Text, useColorScheme, View } from 'react-native'
 import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { dashboardAutoOpens, resolveDashboardLevels, type DashboardLevel } from '../../../../shared/dashboard-route'
@@ -55,6 +55,7 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
   const [navigationError, setNavigationError] = useState('')
   const path = url.split('?')[0]!
   const chrome = workspace?.chrome
+  const unreachable = chrome?.unreachable_label
   const hideContent = offline && Boolean(chrome)
   // The tabs' documents, read ahead so opening a tab draws its content at once.
   const latestHost = useRef(host)
@@ -137,7 +138,7 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
     return () => clearTimeout(timer)
   }, [tabDocuments, store, opensBeside, bp.wide, active])
   const arrivingDocument = useMemo(() => (path: string) => store.arriving(path, FRESH_MS), [store])
-  const go = (to: string) => { host.openRoute({ to, presentation: 'page' }).then(() => setNavigationError(''), (cause: unknown) => setNavigationError(message(cause))) }
+  const go = (to: string) => { host.openRoute({ to, presentation: 'page' }).then(() => setNavigationError(''), (cause: unknown) => setNavigationError(message(cause, unreachable))) }
   // Search reads the Menu of the workspace the reader is in; account screens are the personal one, even inside a business's shell.
   const searchDocument = chrome && (personal || path.startsWith('/dashboard/account') || !menu) ? chrome.account_menu : menu?.document.endpoint
   const searchHost = useMemo<DashboardHost>(() => ({ ...host, closed: () => setSearchOpen(false) }), [host])
@@ -194,7 +195,7 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
     </View>
   </View> : null
 
-  return <LinkOrigin.Provider value={host.apiBaseUrl}><CloseLabel.Provider value={chrome?.close_label}><DialogsHidden.Provider value={hideContent}><View {...data({ shell: 'root' })} style={{ flex: 1, minHeight: 0, backgroundColor: ink.background }}>
+  return <LinkOrigin.Provider value={host.apiBaseUrl}><CloseLabel.Provider value={chrome?.close_label}><Unreachable.Provider value={unreachable}><DialogsHidden.Provider value={hideContent}><View {...data({ shell: 'root' })} style={{ flex: 1, minHeight: 0, backgroundColor: ink.background }}>
     {/* The one offline state, as Bumble's: a dark bar over the app while the device cannot reach the internet; the content under it is one centred state. */}
     {offline && chrome ? <View testID="dashboard-offline" accessibilityRole="alert" style={{ minHeight: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingHorizontal: gutter, paddingVertical: 8, backgroundColor: ink.text }}>
       <Text numberOfLines={1} style={{ color: ink.background, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 600) }}>{chrome.offline.status}</Text>
@@ -220,11 +221,9 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
         <Text numberOfLines={1} style={{ color: ink.text, fontSize: 14, fontWeight: '600', flexShrink: 1 }}>{chrome.impersonating_label.replace('{name}', impersonating)}</Text>
         {stopError ? <Text accessibilityRole="alert" style={{ color: ink.accent, fontSize: 12 }}>{stopError}</Text> : null}
         <Pressable accessibilityRole="button" disabled={stopping} onPress={() => {
-          const account = host.account
-          if (!account) { setStopError('This host cannot change the account.'); return }
           setStopping(true)
           setStopError('')
-          account.stopImpersonating().catch((cause: unknown) => setStopError(message(cause))).finally(() => setStopping(false))
+          host.account!.stopImpersonating().catch((cause: unknown) => setStopError(message(cause, unreachable))).finally(() => setStopping(false))
         }} style={{ flexDirection: 'row', gap: 6, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 6, backgroundColor: ink.card, borderWidth: 1, borderColor: ink.border }}>
           {stopping ? <ActivityIndicator size="small" /> : null}
           <Text style={{ color: ink.text, fontSize: 12, fontWeight: '600' }}>{chrome.stop_impersonating_label}</Text></Pressable>
@@ -246,5 +245,5 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
       {drawingAhead.map(({ level, document }) => <Dashboard key={level.documentPath} screen={level.screen} documentPath={level.documentPath} host={aheadHost}
         initialDocument={document} colorScheme={scheme} />)}
     </View> : null}
-  </View></DialogsHidden.Provider></CloseLabel.Provider></LinkOrigin.Provider>
+  </View></DialogsHidden.Provider></Unreachable.Provider></CloseLabel.Provider></LinkOrigin.Provider>
 }

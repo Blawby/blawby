@@ -21,7 +21,7 @@ export default function Layout() {
   useEffect(() => {
     if (!session.isPending) sessionRestored.current = true
   }, [session.isPending])
-  usePushTap(session.data?.user.id, session.data?.session.id, fontsReady && !session.isPending && !session.error)
+  usePushTap(Boolean(session.data) && fontsReady && !session.isPending && !session.error)
   // The browser signs in on Blawby's own sign-in page, which returns to the address it was sent from.
   const signedOut = web && !session.isPending && !session.error && !signedIn
   useEffect(() => {

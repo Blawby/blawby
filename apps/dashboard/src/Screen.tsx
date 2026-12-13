@@ -1,5 +1,5 @@
 import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react'
-import { message, Said } from './catalog/ink'
+import { message, useUnreachable, Said } from './catalog/ink'
 import { ActivityIndicator, AppState, Platform, Pressable, ScrollView, Text, useColorScheme, View } from 'react-native'
 import { todayScreenResponseSchema, type TodayScreenResponse } from '../../../shared/today-screen'
 import { appendLayoutPage, layoutDocumentSchema, matchesExpectedFields, nextLayoutPage, type DashboardLayoutAction, type DashboardLayoutNode, type LayoutDocument } from '../../../shared/dashboard-layout'
@@ -30,6 +30,7 @@ function findDialog(node: DashboardLayoutNode, route: string, origin: string): R
 }
 /** One server layout document: Today, the Inbox and the screens they open, with its dialogs, actions and paging. */
 export function Screen({ host, screen: kind, documentPath, route, initialDocument, revalidate, colorScheme, dismiss }: DashboardProps & { dismiss?(): void }) {
+  const unreachable = useUnreachable()
   const [path, setPath] = useState(documentPath)
   const [document, setDocument] = useState<ScreenDocument | undefined>(() =>
     initialDocument === undefined ? undefined : parse(kind, initialDocument))
@@ -134,7 +135,7 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     else setActionError(null)
     try { await run() }
     catch (cause) {
-      const detail = message(cause)
+      const detail = message(cause, unreachable)
       if (failure) setFailures(current => new Map(current).set(failure.item, { title: failure.title, detail, dismiss: failure.dismiss }))
       else setActionError({ detail })
     }
@@ -204,16 +205,16 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
   function onPaint(_width: number, height: number) {
     if (height <= 0 || painted.current) return
     painted.current = true
-    host.rendered?.().catch(cause => setActionError({ detail: message(cause) }))
+    host.rendered?.().catch(cause => setActionError({ detail: message(cause, unreachable) }))
   }
   const showSheet = available && !dialog && sheet && device && !device.dismissed && !device.registered && sheet.states[device.status].show_in_offer
   const alertStyle = { color: ink?.text, padding: 16 }
   const alerts = <>
     {documentError !== null && <Pressable accessibilityRole="button" onPress={() => void refresh()}>
-      <Text accessibilityRole="alert" style={alertStyle}>{message(documentError)}</Text>
+      <Text accessibilityRole="alert" style={alertStyle}>{message(documentError, unreachable)}</Text>
     </Pressable>}
     {deviceError !== null && <Pressable accessibilityRole="button" onPress={() => void readDevice(true)}>
-      <Text accessibilityRole="alert" style={alertStyle}>{message(deviceError)}</Text>
+      <Text accessibilityRole="alert" style={alertStyle}>{message(deviceError, unreachable)}</Text>
     </Pressable>}
     {!!actionError && <Text accessibilityRole="alert" style={alertStyle}>{actionError.detail}</Text>}
   </>

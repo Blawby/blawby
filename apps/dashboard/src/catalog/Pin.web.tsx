@@ -1,7 +1,7 @@
 import { Asset } from 'expo-asset'
 import React, { useEffect, useRef, useState } from 'react'
 import { Text, View } from 'react-native'
-import { message } from './ink'
+import { message, useUnreachable } from './ink'
 import { findTown, startingView, writePin, type PinProps } from './pinShared'
 
 // MapLibre GL JS draws its canvas and controls with its own stylesheet, a Metro asset (apps/blawby/metro.config.js) the page links with the first map.
@@ -15,6 +15,7 @@ const linkStylesheet = () => stylesheet ??= new Promise((resolve, reject) => {
 
 /** The place a home sits: the map moves under a fixed marker, and where it stops is the pin. */
 export function PinControl({ field, value, setValue, draft, ink }: PinProps) {
+  const unreachable = useUnreachable()
   const config = field.pin!
   const container = useRef<HTMLDivElement>(null)
   const [ready, setReady] = useState(false)
@@ -48,7 +49,7 @@ export function PinControl({ field, value, setValue, draft, ink }: PinProps) {
           try {
             const town = await findTown(start.town.city, start.town.region, start.town.country, config.lookup_failed_label)
             if (town && live && instance.getZoom() === 2) instance.jumpTo({ center: town, zoom: 13 })
-          } catch (cause) { if (live) setFailure(message(cause)) }
+          } catch (cause) { if (live) setFailure(message(cause, unreachable)) }
         }
       } catch { if (live) setFailure(config.failed_label) }
     })()

@@ -6,7 +6,7 @@ import { accountReservationPath, bookingEditorPath, conversationDeliveryFailed, 
 import { threadLabel, type ThreadLabelKey } from '../../../../shared/thread-labels'
 import { receiveRouteDraft, type DashboardHost, type PickedPhoto, type PickedPhotos } from '../host'
 import { DateTimeField } from '../DateTimeField'
-import { message, Said, type CatalogInk } from './ink'
+import { message, useUnreachable, Said, type CatalogInk } from './ink'
 import { Badge } from './Rows'
 import { CalendarDays, ChevronRight, Clock } from '../Glyphs'
 import type { ChecklistPhoto, TaskChecklist } from '../../../../shared/turnover-checklist-types'
@@ -89,6 +89,7 @@ export function Avatar({ name, image, ink, size = 32, support = false }: { name:
 
 /** A conversation: its transcript, its composer, and the sheet of who is in it. Every word is the document's; every read and write is the messages API's. */
 export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; route: string | undefined }) {
+  const unreachable = useUnreachable()
   const data = doc.thread!
   const L: ThreadWords = useCallback((key, values) => threadLabel(data.labels, key, values), [data.labels])
   const [page, setPage] = useState<ConversationPage>(data.page)
@@ -179,7 +180,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
       if (latest.current !== read) return
       const status = isRecord(cause) && typeof cause.statusCode === 'number' ? cause.statusCode : undefined
       if (status === 401 || status === 403 || status === 404) setGone(true)
-      else setFailure(message(cause))
+      else setFailure(message(cause, unreachable))
     }
   }, [host, data.api_path, L])
 
@@ -200,7 +201,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
       nearEnd.current = false
       olderCount.current += 1
       setOlder(current => [previous, ...current])
-    } catch (cause) { setFailure(message(cause) || L('cms.older_messages_could_not_be_loaded')) } finally { setLoadingOlder(false) }
+    } catch (cause) { setFailure(message(cause, unreachable)) } finally { setLoadingOlder(false) }
   }
 
   const pending: ConversationMessage | null = sending && attempt.current ? {
@@ -224,7 +225,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
       const result = await host.request(`${data.api_path}/read`, 'POST', { message_id: newest.id })
       if (!isRecord(result) || result.read !== true) throw new Said(L('cms.message_read_state_could_not_be_saved'))
       setReadError('')
-    } catch (cause) { readThrough.current = null; setReadError(message(cause) || L('cms.message_read_state_could_not_be_saved')) }
+    } catch (cause) { readThrough.current = null; setReadError(message(cause, unreachable)) }
   }, [newest?.id, page.page.read_through, host, data.api_path, data.viewer_user_id, L, visible])
   useEffect(() => { void readNewest() }, [readNewest])
   // A message arriving while someone reads back leaves them where they were; one at the end follows.
@@ -258,7 +259,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
     if (!photosAllowed || !pasted || typeof node?.addEventListener !== 'function') return
     const onPaste = (event: Event) => {
       // The photos join the composer as it is when they are ready, not as it was when the paste began.
-      void pasted(event, 10 * 1024 * 1024).then(picked => attach.current(picked), (cause: unknown) => setFailure(message(cause)))
+      void pasted(event, 10 * 1024 * 1024).then(picked => attach.current(picked), (cause: unknown) => setFailure(message(cause, unreachable)))
     }
     node.addEventListener('paste', onPaste)
     return () => node.removeEventListener('paste', onPaste)
@@ -271,7 +272,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
       const result = await host.request(`${guestPath}/suggested-reply`, 'POST')
       if (!isRecord(result) || typeof result.generation_id !== 'string' || !Array.isArray(result.suggestions) || !result.suggestions.every(option => typeof option === 'string')) throw new Said(L('cms.suggested_replies_could_not_be_generated'))
       setGenerationId(result.generation_id); setSuggestions(result.suggestions as string[])
-    } catch (cause) { setSuggestFailure(message(cause) || L('cms.suggested_replies_could_not_be_generated')) } finally { setSuggesting(false) }
+    } catch (cause) { setSuggestFailure(message(cause, unreachable)) } finally { setSuggesting(false) }
   }
   const useSuggestion = (option: string, index: number) => { setDraft(option); setUsedSuggestion(generationId ? { generation_id: generationId, index } : null); setSuggestions([]) }
   const addPhoto = async () => {
@@ -281,7 +282,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
       if (photos.length >= maxPhotos) throw new Said(photoLimit)
       const picked = await host.photos.pick(10 * 1024 * 1024, maxPhotos - photos.length)
       attach.current(picked)
-    } catch (cause) { setFailure(message(cause)) }
+    } catch (cause) { setFailure(message(cause, unreachable)) }
   }
   const schedule = () => {
     const instant = new Date(scheduling ?? '')
@@ -314,7 +315,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
       setDraft(''); setPhotos(current => current.filter(photo => !sentPhotos.has(photo))); setUsedSuggestion(null)
       if (requestingChange) setChangeSent(true)
       await refresh()
-    } catch (cause) { setFailure(message(cause) || L('cms.failed_to_send_reply')) } finally { setSending(false) }
+    } catch (cause) { setFailure(message(cause, unreachable)) } finally { setSending(false) }
   }
 
   const reportKeys = useRef(new Map<string, string>())
@@ -330,14 +331,14 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
       if (!isRecord(result) || !isRecord(result.report)) throw new Said(L('cms.the_report_could_not_be_sent'))
       reportKeys.current.delete(reporting.id)
       setReporting(null); setReportReason('')
-    } catch (cause) { setFailure(message(cause) || L('cms.the_report_could_not_be_sent')) } finally { setReportBusy(false) }
+    } catch (cause) { setFailure(message(cause, unreachable)) } finally { setReportBusy(false) }
   }
 
   const retry = async (messageId: string) => {
     try {
       await host.request(`/api/dashboard/organizations/${encodeURIComponent(conversation.organization_id)}/guest-threads/${encodeURIComponent(data.conversation_id)}/operations/retry`, 'POST', { message_id: messageId, idempotency_key: messageId })
       await refresh()
-    } catch (cause) { setFailure(message(cause) || L('cms.the_reply_could_not_be_sent_again')) }
+    } catch (cause) { setFailure(message(cause, unreachable)) }
   }
 
   // A job done, accepted or handed on: the task API's own call, then the transcript again.
@@ -356,7 +357,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
       if (task.checklist) { setChecklist({ checklist: task.checklist as unknown as TaskChecklist, path: `${path}/complete` }); return }
       await host.request(`${path}/complete`, 'POST', {})
       await refresh()
-    } catch (cause) { setFailure(message(cause) || L('cms.done_could_not_be_saved')) } finally { setClosing(false) }
+    } catch (cause) { setFailure(message(cause, unreachable)) } finally { setClosing(false) }
   }
   const respond = async (messageId: string, action: 'accept' | 'decline', reason?: string | null) => {
     const job = page.job_responses?.[messageId]
@@ -366,7 +367,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
       await host.request(`/api/organizations/${encodeURIComponent(conversation.organization_id)}/tasks/${encodeURIComponent(job.task_id)}/${action}`, 'POST', { version: job.version, ...(action === 'decline' ? { reason: reason ?? null } : {}) })
       setDeclining(null)
       await refresh()
-    } catch (cause) { setFailure(message(cause) || L('cms.the_clean_could_not_be_handed_on')) } finally { setClosing(false) }
+    } catch (cause) { setFailure(message(cause, unreachable)) } finally { setClosing(false) }
   }
 
   if (gone) return <View style={{ padding: 16 }}><Text accessibilityRole="alert" style={{ color: ink.text, fontWeight: '600' }}>{L('cms.this_conversation_is_no_longer_available')}</Text>

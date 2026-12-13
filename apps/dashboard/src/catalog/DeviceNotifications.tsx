@@ -3,10 +3,11 @@ import { Pressable, Text, View } from 'react-native'
 import type { NotificationControl } from '../../../../shared/device-notifications'
 import type { DashboardHost, DeviceCommand, DeviceSnapshot } from '../host'
 import { commands } from '../Layout'
-import { message, type CatalogInk } from './ink'
+import { message, useUnreachable, type CatalogInk } from './ink'
 
 /** This device's notification state and the actions the server names for it, read and driven through the host. */
 export function DeviceNotifications({ control, host, ink }: { control: NotificationControl; host: DashboardHost; ink: CatalogInk }) {
+  const unreachable = useUnreachable()
   const [device, setDevice] = useState<DeviceSnapshot>()
   const [failure, setFailure] = useState('')
   const [busy, setBusy] = useState(false)
@@ -16,7 +17,7 @@ export function DeviceNotifications({ control, host, ink }: { control: Notificat
     try {
       const snapshot = await host.device(command, retry)
       if (mine === revision.current) { setDevice(snapshot); setFailure('') }
-    } catch (cause) { if (mine === revision.current) setFailure(message(cause)) }
+    } catch (cause) { if (mine === revision.current) setFailure(message(cause, unreachable)) }
   }, [host])
   useEffect(() => {
     void read('notificationState')

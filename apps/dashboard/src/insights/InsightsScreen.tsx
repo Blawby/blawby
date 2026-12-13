@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { alpha, message } from '../catalog/ink'
+import { alpha, message, useUnreachable } from '../catalog/ink'
 import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View, useColorScheme, useWindowDimensions } from 'react-native'
 import type { DashboardHost } from '../host'
 import { ChevronRight } from '../Glyphs'
@@ -16,6 +16,7 @@ const RANGES = [7, 30, 365] as const
 
 /** Performance: the overview of every Insights page and each metric page, read from the server's one contract. */
 export function InsightsScreen({ host, documentPath, colorScheme, route, initialDocument }: Props) {
+  const unreachable = useUnreachable()
   const system = useColorScheme()
   const mode = (colorScheme ?? system) === 'dark' ? 'dark' : 'light'
   const url = useMemo(() => new URL(documentPath, host.apiBaseUrl), [documentPath, host.apiBaseUrl])
@@ -60,7 +61,7 @@ export function InsightsScreen({ host, documentPath, colorScheme, route, initial
     return () => controller.abort()
   }, [host, values, numbersAttempt])
   const read = values && numbers?.path === values ? numbers : values ? { path: values } : undefined
-  const error = failure?.path === path ? message(failure.cause) : undefined
+  const error = failure?.path === path ? message(failure.cause, unreachable) : undefined
   useEffect(() => {
     if ((!shown && !error) || rendered.current) return
     rendered.current = true
@@ -89,7 +90,7 @@ export function InsightsScreen({ host, documentPath, colorScheme, route, initial
       in shown ? <Overview data={shown.overview} days={days}
         setDays={next => { if (next !== days) void host.openRoute({ to: next === 7 ? base : `${base}?days=${next}`, presentation: 'page', replace: true }) }}
         open={open} pageLink={pageLink} colors={colors} />
-        : <PageView key={path} data={read?.page ?? shown.page} numbers={read && !read.page ? { failure: read.failure === undefined ? undefined : message(read.failure), retry: () => setNumbersAttempt(count => count + 1) } : undefined}
+        : <PageView key={path} data={read?.page ?? shown.page} numbers={read && !read.page ? { failure: read.failure === undefined ? undefined : message(read.failure, unreachable), retry: () => setNumbersAttempt(count => count + 1) } : undefined}
           url={url} base={base} route={route} open={open} pageLink={pageLink} colors={colors} back={() => host.dismiss(overviewTo)} />}
   </ScrollView>
 }

@@ -32,7 +32,7 @@ export function HeroValueEditor({ field, value, draft, change, check, disabled, 
   const currency = money && isCurrencyCode(money.currency) ? money.currency : undefined
   const entered = enteredFigureAmount(field, value)
   const formatted = money && currency && entered !== null && entered >= 0
-    ? formatMinorAmount(field.kind === 'number' ? majorAmountToMinor(String(entered), currency) : entered, currency, money.locale, 'omit_whole_fraction', 'narrowSymbol') : undefined
+    ? formatMinorAmount(field.kind === 'number' ? majorAmountToMinor(String(entered), currency) : entered, currency, money.locale, 'omit_whole_fraction') : undefined
   const display = money ? { value: formatted, style: figureType }
     : range && field.suffix === '%' ? { value: value.trim() ? `${value}%` : undefined, style: figureType } : undefined
   let detail = money?.caption && formatted ? money.caption.replace('{amount}', formatted) : undefined
@@ -42,7 +42,7 @@ export function HeroValueEditor({ field, value, draft, change, check, disabled, 
       : minorAmount((draft[consequence.base_field] ?? '').trim(), currencyFractionDigits(consequence.currency), false, false, consequence.locale)
     if (base !== null && base > 0) {
       const total = changeNightPrice(base, consequence.discount ? -amount : amount) * consequence.nights
-      if (Number.isSafeInteger(total)) detail = consequence.label.replace('{amount}', formatMinorAmount(total, consequence.currency, consequence.locale, 'omit_whole_fraction', 'narrowSymbol'))
+      if (Number.isSafeInteger(total)) detail = consequence.label.replace('{amount}', formatMinorAmount(total, consequence.currency, consequence.locale, 'omit_whole_fraction'))
     }
   }
   const unit = !display && field.suffix && value.trim() ? <Text aria-hidden style={{ color: ink.secondary, fontSize: 18, lineHeight: 26 }}>{field.suffix}</Text> : null

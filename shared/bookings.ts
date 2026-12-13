@@ -145,15 +145,16 @@ export function parseStayCalendarRules(value: unknown): StayCalendarRules | null
     })
     if (!result.pricing_rules.length) delete result.pricing_rules
   }
-  const option = (field: 'booking_lead_time' | 'max_days_notice' | 'turnover_days', allowed: readonly number[]) => {
+  // Stored rules include imported values between the editor's preset choices.
+  const duration = (field: 'booking_lead_time' | 'max_days_notice' | 'turnover_days', min: number) => {
     const value = rules[field]
     if (value === undefined || value === null) return
-    if (typeof value !== 'number' || !allowed.includes(value)) invalid(`${field} must be one of ${allowed.join(', ')}`)
+    if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < min) invalid(`${field} must be a whole number of at least ${min}`)
     result[field] = value as number
   }
-  option('booking_lead_time', STAY_BOOKING_LEAD_TIMES)
-  option('max_days_notice', STAY_AVAILABILITY_WINDOWS)
-  option('turnover_days', STAY_TURNOVER_DAYS)
+  duration('booking_lead_time', 0)
+  duration('max_days_notice', -1)
+  duration('turnover_days', 0)
   const whole = (value: unknown, min: number, max: number): value is number => typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max
   if (rules.default_max_nights !== undefined && rules.default_max_nights !== null) {
     if (!minimum(rules.default_max_nights)) invalid(`default_max_nights must be a whole number from 1 to ${MAX_STAY_NIGHTS}`)

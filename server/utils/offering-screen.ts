@@ -46,7 +46,7 @@ export function offeringScreenPane(event: H3Event, slug: string, productId: stri
           ({ id, label, summary, summary_style: 'title', to, document: { kind: 'catalog_screen', endpoint: listingScreenEndpoint(slug, productId, leaf) } })
         const summary = (variant: (typeof product.variants)[number], locationId: string | null) => {
           const price = offer(variant, locationId)
-          if (price) return `${formatMinorAmount(price.unit_amount, currency, locale, 'omit_whole_fraction', 'narrowSymbol')}${price.type === 'recurring' ? ` / ${billingCadence(price)}` : ''}`
+          if (price) return `${formatMinorAmount(price.unit_amount, currency, locale, 'omit_whole_fraction')}${price.type === 'recurring' ? ` / ${billingCadence(price)}` : ''}`
           // Priced in words, such as "Price on request", is a price the merchant set, and the public page shows it.
           const wording = product.variants.length === 1 ? product.details[PRICING_NOTE_HANDLE] : null
           return typeof wording === 'string' && wording.trim() ? wording : t('no_price_set')

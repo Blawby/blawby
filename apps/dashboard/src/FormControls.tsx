@@ -217,10 +217,10 @@ export function Toggle({ label, value, setValue, disabled, problem, ink, testID 
  * One setting answered by a switch on the right, Vue's `SettingRow`: the 16 px label and a 14 px line under it, 24 px above and below, and a rule
  * between rows but not after the last. Pressing the label flips the switch too.
  */
-export function ToggleRow({ label, hint, value, setValue, disabled, last, problem, ink, testID }: {
-  label: string; hint?: string; value: boolean; setValue(next: boolean): void; disabled?: boolean; last?: boolean; problem?: Problem; ink: Ink; testID?: string
+export function ToggleRow({ label, hint, value, setValue, disabled, last, problem, ink, testID, compact }: {
+  label: string; hint?: string; value: boolean; setValue(next: boolean): void; disabled?: boolean; last?: boolean; problem?: Problem; ink: Ink; testID?: string; compact?: boolean
 }) {
-  return <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 16, paddingVertical: 24, ...!last && { borderBottomWidth: 1, borderBottomColor: ink.border } }}>
+  return <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 16, paddingVertical: compact ? 10 : 24, ...!last && { borderBottomWidth: 1, borderBottomColor: ink.border } }}>
     <Pressable accessible={false} disabled={disabled} onPress={() => setValue(!value)} style={{ flex: 1, minWidth: 0 }}>
       <Text style={{ color: ink.text, fontSize: 16, lineHeight: 24 }}>{label}</Text>
       {hint ? <Text style={{ marginTop: 4, color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{hint}</Text> : null}

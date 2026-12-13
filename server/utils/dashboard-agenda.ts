@@ -7,6 +7,7 @@ import { ownerPicturesFromRows } from '~/server/notifications/hero'
 import { mediaPlacementsQuery } from '~/server/utils/media-asset-manager'
 import { bookingDay } from '~/server/domain/requests'
 import { bookedRecordsInRange, type BookedRecordInRange } from '~/server/domain/product-bookings'
+import type { ProductKind } from '~/shared/product-details'
 import { CURRENT_GUEST_SQL } from '~/server/domain/conversations'
 import { postEditorPath } from '~/server/utils/dashboard-links'
 import type { AccountPane } from '~/server/utils/dashboard-context'
@@ -27,8 +28,9 @@ export interface AgendaItem {
   conversation_id: string | null
   booking_id: string | null
   product_id: string | null
+  product_kind?: ProductKind
   stay_channel: Stay['channel'] | null
-  /** Current stays appear only on a manager's Today, never as another cleaning. */
+  /** A current stay is already in progress at the start of the window. */
   stay_moment: 'arrival' | 'departure' | 'turnover' | 'current' | null
   kind: AgendaKind
   starts_at: string
@@ -84,6 +86,8 @@ export interface AgendaQuery {
   organizationSlug?: string
   /** Today alone includes currently hosted guests for managers. Calendar keeps dated moments. */
   currentStaysAt?: Date
+  /** A week opened from the month includes stays spanning the entire week. */
+  spanningStays?: boolean
 }
 
 export interface AgendaLocation {
@@ -97,6 +101,8 @@ export interface AgendaPayload {
   items: AgendaItem[]
   available_kinds: AgendaKind[]
   locations: AgendaLocation[]
+  stays?: Array<{ id: string; product_id: string; product_name: string; guest_name: string | null; guest_image_url: string | null;
+    check_in_date: string; check_out_date: string; viewer_can_read_details: boolean }>
 }
 
 interface SourceRow {
@@ -105,6 +111,7 @@ interface SourceRow {
   id: string
   operational_id: string | null
   product_id: string | null
+  product_kind?: ProductKind
   kind: AgendaKind
   starts_at: string | null
   ends_at: string | null
@@ -182,7 +189,7 @@ export function prepareAgenda(
   scope: AgendaPlanScope,
   query: AgendaQuery,
   staff: ResolvedMembership | null,
-  document?: { membership?: BatchQuery; itemsWhen?: BatchQuery },
+  document?: { membership?: BatchQuery; itemsWhen?: BatchQuery; calendarStays?: boolean },
 ) {
   assertCalendarDate(query.from)
   assertCalendarDate(query.to)
@@ -295,7 +302,7 @@ export function prepareAgenda(
       const table = record.product_kind === 'table'
       return {
         assigned_member_id: record.assigned_member_id, assigned_member_name: record.assigned_member_name, id: record.conversation_id!, operational_id: record.id,
-        product_id: record.product_id, kind: 'booking', starts_at: record.starts_at, ends_at: record.ends_at, title: record.guest_name ?? '',
+        product_id: record.product_id, product_kind: record.product_kind, kind: 'booking', starts_at: record.starts_at, ends_at: record.ends_at, title: record.guest_name ?? '',
         party_size_is_minimum: record.party_size_is_minimum, party_size: record.party_size, status: record.status, organization_id: record.organization_id, viewer_seated: record.viewer_seated,
         viewer_can_read_details: record.viewer_can_read_details,
         organization_name: record.organization_name, vertical: record.vertical, location_id: record.location_id, location_title: record.location_title, timezone: record.timezone,
@@ -315,8 +322,8 @@ export function prepareAgenda(
     // narrows by instants a day wider either side and each stay's days decide.
     const stays = !requestedKinds.has('stay') || query.assignedMemberId ? [] : visible.filter(record => record.unit === 'nights')
       .map(record => ({ ...record, conversation_id: record.conversation_id!, guest_image_url: isStaff || scope.buyerUserId ? null : record.guest_image_url,
-        check_in_date: bookingDay(record.starts_at, record.timezone), check_out_date: bookingDay(record.ends_at, record.timezone) }))
-      .filter(row => scope.buyerUserId || query.currentStaysAt && !isStaff ? row.check_in_date <= query.to && row.check_out_date >= query.from
+        check_in_date: bookingDay(record.starts_at, record.timezone), check_out_date: (query.spanningStays ? record.actual_check_out_date : null) ?? bookingDay(record.ends_at, record.timezone) }))
+      .filter(row => scope.buyerUserId || query.spanningStays || query.currentStaysAt && !isStaff ? row.check_in_date <= query.to && row.check_out_date >= query.from
         : (row.check_in_date >= query.from && row.check_in_date <= query.to) || (row.check_out_date >= query.from && row.check_out_date <= query.to))
 
     const owners = new Map<string, { organizationId: string; ownerType: PictureOwnerType; ids: Set<string> }>()
@@ -359,6 +366,7 @@ export function prepareAgenda(
         assigned_member_id:row.assigned_member_id,assigned_member_name:row.assigned_member_name,
         id: `${row.kind}:${row.kind === 'booking' && !row.viewer_can_read_details ? row.operational_id : row.id}`,
         conversation_id: scope.buyerUserId || row.viewer_can_read_details ? row.id : null, booking_id: row.kind === 'booking' ? row.operational_id : null, product_id: row.product_id, stay_channel: null, stay_moment: null, kind: row.kind, starts_at,
+        ...(row.kind === 'booking' ? { product_kind: row.product_kind } : {}),
         ends_at: row.ends_at === null ? null : instantDate(row.ends_at).toISOString(),
         day_key, timezone, show_time_zone: false,
         title: scope.buyerUserId || (row.kind === 'booking' && !row.viewer_can_read_details) ? row.resource_title ?? row.title : row.title,
@@ -389,6 +397,9 @@ export function prepareAgenda(
         const today = localDateAt(query.currentStaysAt, stay.timezone)
         if (stay.check_in_date < today && today < stay.check_out_date) moments.push(['current', today, stay.starts_at])
       }
+      if (query.spanningStays && stay.check_in_date < query.from && stay.check_out_date > query.to) {
+        moments.push(['current', query.from, stay.starts_at])
+      }
       const turnover = sameDayArrival(stay)
       for (const [moment, day, instant] of moments) {
         if (!scope.buyerUserId && (day < query.from || day > query.to)) continue
@@ -407,6 +418,16 @@ export function prepareAgenda(
 
     return {
       items, available_kinds: availableKinds,
+      ...(document?.calendarStays && requestedKinds.has('stay') && !query.assignedMemberId ? {
+        stays: visible.filter(record => record.unit === 'nights').map(record => ({
+          id: record.id, product_id: record.product_id, product_name: record.product_name,
+          guest_name: isStaff ? stayGuestFirstName(record.guest_name) : record.guest_name,
+          guest_image_url: isStaff ? null : record.guest_image_url,
+          check_in_date: bookingDay(record.starts_at, record.timezone),
+          check_out_date: record.actual_check_out_date ?? bookingDay(record.ends_at, record.timezone),
+          viewer_can_read_details: Boolean(record.viewer_can_read_details),
+        })),
+      } : {}),
       locations: locations.map(location => ({ id: location.id, organization_id: location.organization_id, title: location.title, image_url: pictures.get(`${location.organization_id}\nbusiness_location\n${location.id}`) ?? null })),
     }
   }

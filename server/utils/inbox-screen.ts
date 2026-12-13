@@ -348,6 +348,7 @@ const scheduledReasons: Record<string, string> = {
   CHANNEL_PHOTO_MESSAGE_INVALID: 'scheduled_failure_channel_photo',
   CHANNEL_REPLY_INTENT_INVALID: 'scheduled_failure_channel_state',
   DELIVERY_FAILED: 'scheduled_failure_delivery',
+  SESSION_EMAIL_FAILED: 'scheduled_failure_session_email',
 }
 const scheduledStatus = { pending: 'cms.scheduled', sending: 'cms_metadata.messages.sending', sent: 'cms_metadata.messages.sent', failed: 'cms.failed', needs_review: 'cms.needs_review', cancelled: 'cms.cancelled', skipped: 'cms.skipped' } as const
 
@@ -546,14 +547,24 @@ export async function readMessageTemplateForm(event: H3Event, slug: string, temp
     }),
   ]
   if (quick) {
-    const timingField = field('quick_schedule', text('when_to_send'), 'select', template?.schedule ? 'custom' : 'none', {
-      display_only: true, choices: [{ value: 'none', label: text('quick_reply_not_scheduled') }, { value: 'custom', label: text('quick_reply_custom_schedule') }],
+    const received = choices.triggers.find(choice => choice.value === messageScheduleTriggerValue({ trigger: 'booking_received', delay_minutes: 0 }))!
+    const timingField = field('quick_schedule', text('when_to_send'), 'radio', template?.schedule
+      ? template.schedule.trigger === 'booking_received' && template.schedule.delay_minutes === 0 ? 'received' : 'custom'
+      : 'none', {
+      display_only: true, choices: [
+        { value: 'none', label: text('quick_reply_not_scheduled') },
+        { ...received, value: 'received' },
+        { value: 'custom', label: text('quick_reply_custom_schedule') },
+      ],
     })
     const scheduling = fields.slice(writing.length).map(control => ({ ...control,
-      visible_when: [{ field: timingField.key, values: ['custom'] }, ...(control.visible_when ?? [])],
+      visible_when: [{ field: timingField.key, values: control.key === 'schedule.product_ids' || control.key === 'schedule.channels' ? ['received', 'custom'] : ['custom'] },
+        ...(control.visible_when ?? [])],
     }))
     return finishCatalogDocument(event, { ...common, fields: [...writing, timingField, ...scheduling],
-      field_summary: { label: text('automatic_schedule_preview'), fields: ['trigger', 'timing', 'day_clock', 'schedule.local_time'],
+      field_sheet: { title: text('scheduling'), fields: [timingField.key, ...scheduling.map(field => field.key)],
+        summary_field: timingField.key, apply_label: text('apply'), cancel_label: text('cancel') },
+      field_summary: { label: text('automatic_schedule_preview'), fields: [timingField.key, 'trigger', 'timing', 'day_clock', 'schedule.local_time'],
         separator: ' · ', before: 'schedule.product_ids', note: text('automatic_delivery_help') },
     })
   }

@@ -380,7 +380,7 @@ export function prepareScheduledGuestMessages(query: MessageListQuery, conversat
     LEFT JOIN bookings b ON b.organization_id = scheduled.organization_id AND b.id = COALESCE(scheduled.booking_id, c.booking_id)
     LEFT JOIN product_sessions ps ON ps.organization_id = scheduled.organization_id AND ps.id = COALESCE(b.product_session_id, c.product_session_id)
     LEFT JOIN business_locations l ON l.organization_id = scheduled.organization_id AND l.id = COALESCE(b.location_id, ps.location_id, c.location_id)
-    JOIN organization o ON o.id = scheduled.organization_id
+    LEFT JOIN organization o ON o.id = scheduled.organization_id
     ORDER BY scheduled.created_at DESC, scheduled.id DESC`, params: [...(conversationId === null ? [] : [conversationId]), ...(productId === null ? [] : [productId]), query.limit + 1, query.offset] },
     read(result: D1Result) {
       const rows = result.results as unknown as (ScheduledGuestMessageRow & { display_timezone: string | null })[]

@@ -2995,6 +2995,7 @@ export default {
     "scheduled_failure_channel_photo": "This channel does not accept this attachment. Open the conversation and send a text message.",
     "scheduled_failure_channel_state": "The reply could not start on this channel. Check the conversation on that channel before trying again.",
     "scheduled_failure_delivery": "The message could not be delivered. Check the recipient’s contact details before trying again.",
+    "scheduled_failure_session_email": "The message is in the conversation, but some emails failed. Check the recipients’ email addresses before sending again.",
     "automatic_check_sent_and_upcoming": "Review the conversation before sending the message by hand.",
     "automatic_offering_unavailable": "Offering unavailable",
     "suggested_replies_edit_before_sending": "Review and edit a suggested reply before sending it.",

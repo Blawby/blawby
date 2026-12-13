@@ -2306,6 +2306,7 @@
   "cms.scheduled_failure_channel_photo": "此渠道不支持该附件。请打开对话并发送文字消息。",
   "cms.scheduled_failure_channel_state": "无法通过此渠道开始回复。请先查看该渠道中的对话，再重试。",
   "cms.scheduled_failure_delivery": "消息无法送达。请先检查收件人的联系方式，再重试。",
+  "cms.scheduled_failure_session_email": "消息已写入对话，但部分邮件发送失败。请检查收件人的邮件地址再重发。",
   "cms.automatic_check_sent_and_upcoming": "手动发送消息前，请先查看对话。",
   "cms.automatic_offering_unavailable": "项目不可用",
   "cms.suggested_replies_edit_before_sending": "发送前，请先查看并编辑建议回复。",

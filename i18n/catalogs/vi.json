@@ -2336,6 +2336,7 @@
   "cms.scheduled_failure_channel_photo": "Kênh này không nhận tệp đính kèm. Hãy mở cuộc trò chuyện và gửi tin nhắn văn bản.",
   "cms.scheduled_failure_channel_state": "Không thể bắt đầu trả lời trên kênh này. Hãy kiểm tra cuộc trò chuyện trên kênh đó trước khi thử lại.",
   "cms.scheduled_failure_delivery": "Không gửi được tin nhắn. Hãy kiểm tra thông tin liên hệ của người nhận trước khi thử lại.",
+  "cms.scheduled_failure_session_email": "Tin nhắn đã có trong cuộc trò chuyện nhưng một số email chưa gửi được. Hãy kiểm tra địa chỉ email trước khi gửi lại.",
   "cms.automatic_check_sent_and_upcoming": "Xem lại cuộc trò chuyện trước khi gửi tin nhắn theo cách thủ công.",
   "cms.automatic_offering_unavailable": "Dịch vụ không khả dụng",
   "cms.suggested_replies_edit_before_sending": "Xem lại và chỉnh sửa câu trả lời gợi ý trước khi gửi.",

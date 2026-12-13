@@ -646,6 +646,11 @@ const catalogScreenSchema = z.object({
   unreachable_label: z.optional(z.string()),
   allow_unchanged: z.optional(z.boolean()),
   require_valid_save: z.optional(z.literal(true)),
+  /** Edit related fields together before applying them to the current form draft. */
+  field_sheet: z.optional(z.object({
+    title: z.string(), fields: z.array(z.string()).check(z.minLength(1)),
+    summary_field: z.string(), apply_label: z.string(), cancel_label: z.string(),
+  })),
   field_summary: z.optional(z.object({
     label: z.string(), fields: z.array(z.string()), before: z.string(), separator: z.string(),
     note: z.optional(z.string()),

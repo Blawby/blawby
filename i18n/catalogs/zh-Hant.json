@@ -2306,6 +2306,7 @@
   "cms.scheduled_failure_channel_photo": "此管道不支援該附件。請開啟對話並傳送文字訊息。",
   "cms.scheduled_failure_channel_state": "無法透過此管道開始回覆。請先查看該管道中的對話，再重試。",
   "cms.scheduled_failure_delivery": "訊息無法送達。請先檢查收件人的聯絡資料，再重試。",
+  "cms.scheduled_failure_session_email": "訊息已寫入對話，但部分電子郵件傳送失敗。請檢查收件人的電子郵件地址後再重新傳送。",
   "cms.automatic_check_sent_and_upcoming": "手動傳送訊息前，請先查看對話。",
   "cms.automatic_offering_unavailable": "項目無法使用",
   "cms.suggested_replies_edit_before_sending": "傳送前，請先查看並編輯建議回覆。",

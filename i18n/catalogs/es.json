@@ -2306,6 +2306,7 @@
   "cms.scheduled_failure_channel_photo": "Este canal no admite el archivo adjunto. Abre la conversación y envía un mensaje de texto.",
   "cms.scheduled_failure_channel_state": "No se pudo iniciar la respuesta en este canal. Revisa allí la conversación antes de volver a intentarlo.",
   "cms.scheduled_failure_delivery": "No se pudo entregar el mensaje. Revisa los datos de contacto de la persona antes de volver a intentarlo.",
+  "cms.scheduled_failure_session_email": "El mensaje está en la conversación, pero algunos correos no se enviaron. Comprueba las direcciones antes de volver a enviarlo.",
   "cms.automatic_check_sent_and_upcoming": "Revisa la conversación antes de enviar el mensaje manualmente.",
   "cms.automatic_offering_unavailable": "Oferta no disponible",
   "cms.suggested_replies_edit_before_sending": "Revisa y edita la respuesta sugerida antes de enviarla.",

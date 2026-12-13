@@ -21,7 +21,7 @@ import { RecordsControl, recordsValid, recordsValue } from './Records'
 import { DateTimeField, dateKind, dateTimeValid } from '../DateTimeField'
 import { Check, Plus, Search, X } from '../Glyphs'
 import { SaveBar, TextStep } from '../SaveBar'
-import { FieldError, FieldLabel, IconButton, NumberStepper, OutlineButton, SectionHeading, type Problem, SelectField, TextField, ToggleRow, fieldFrame, focusRing, problemProps } from '../FormControls'
+import { FieldError, FieldLabel, IconButton, NumberStepper, OutlineButton, PageSheet, SectionHeading, type Problem, SelectField, TextField, ToggleRow, fieldFrame, focusRing, problemProps } from '../FormControls'
 import { Button } from '../agreement/ui'
 import { Avatar } from './Rows'
 import type { ValuesWaiting } from './RowsFrom'
@@ -334,6 +334,14 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
   // A radio choice may name the screen it opens: the title, the Save label and the labels of its fields follow it.
   const chosen = doc.fields.flatMap(field => field.kind === 'radio' ? field.choices?.filter(choice => choice.value === draft[field.key]) ?? [] : []).find(choice => choice.title || choice.save_label || choice.labels)
   const [lists, setLists] = useState<Record<string, string[]>>(() => initialLists(doc))
+  const fieldSheet = doc.field_sheet
+  const [sheetDraft, setSheetDraft] = useState<{ draft: typeof draft; lists: typeof lists } | null>(null)
+  const cancelFieldSheet = () => {
+    if (!sheetDraft) return
+    setDraft(sheetDraft.draft)
+    setLists(sheetDraft.lists)
+    setSheetDraft(null)
+  }
   const [steps, setSteps] = useState(doc.steps)
   const [stepId, setStepId] = useState(doc.active_step ?? doc.steps?.[0]?.id)
   // The steps the reader came through: Back returns to them, so a step the server skipped is skipped again.
@@ -462,7 +470,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
     return empty && !field.optional ? doc.required_label : field.invalid_label
   }
   const problemOf = (field: CatalogField): Problem | undefined => { const words = fieldMessage(field); return words ? { id: `${formId}-${field.key}-error`, message: words } : undefined }
-  const reset = () => { setBaseline(doc); setDraft(initial(doc)); resetDateFields(doc); setLists(initialLists(doc)); setPhotoDraft(null); setFailure(''); setRefused({}); setChecked(new Set()) }
+  const reset = () => { setSheetDraft(null); setBaseline(doc); setDraft(initial(doc)); resetDateFields(doc); setLists(initialLists(doc)); setPhotoDraft(null); setFailure(''); setRefused({}); setChecked(new Set()) }
   async function pickPhotos() {
     if (!photoPath || !photoParts || !host.photos || busy) return
     const remaining = photoParts.max_files - pendingPhotos.length
@@ -696,12 +704,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
       return field.kind === 'date' ? { ...values, ...outrun(field, values) } : values
     })
   }
-  // A form that is the whole screen keeps its footer at the foot of the pane, however few its fields. Its fields stand 24 px apart, each label 4 px above its control, as Vue's.
-  return <View style={{ gap: 24, flexGrow: doc.save_label && !doc.rows.length ? 1 : 0 }}>
-    {step && (step.progress || step.detail) ? <Text style={{ color: ink.secondary }}>{step.progress + (step.detail ? ` · ${step.detail}` : '')}</Text> : null}
-    {toggles.length ? <View>{toggles.map((field, index) => <ToggleRow key={field.key} label={field.label} hint={field.hint} last={index === toggles.length - 1} disabled={busy || field.disabled} problem={problemOf(field)}
-      value={draft[field.key] === 'true'} setValue={on => setDraft(current => ({ ...current, [field.key]: String(on) }))} ink={ink} />)}</View> : null}
-    {fields.map(field => { const problem = problemOf(field); const example = field.choice_preview && (field.choice_preview.previews[draft[field.key] ?? ''] ?? field.choice_preview.empty)
+  const renderField = (field: CatalogField) => { const problem = problemOf(field); const example = field.choice_preview && (field.choice_preview.previews[draft[field.key] ?? ''] ?? field.choice_preview.empty)
       const choiceLink = following(field)?.link
       if (field.kind === 'toggle') return <ToggleRow key={field.key} label={field.label} hint={field.hint} last
         disabled={busy || field.disabled} problem={problem} value={draft[field.key] === 'true'} setValue={on => change(field, String(on))} ink={ink} />
@@ -826,7 +829,32 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
       </Pressable> : null}
       <FieldError problem={problem} ink={ink} />
       {waiting?.failure && waiting.fields.includes(field.key) ? <View style={{ alignSelf: 'flex-start' }}><OutlineButton label={waiting.retry_label} onPress={waiting.retry} ink={ink} /></View> : null}
-    </View> })}
+    </View>
+  }
+  // A form that is the whole screen keeps its footer at the foot of the pane, however few its fields. Its fields stand 24 px apart, each label 4 px above its control, as Vue's.
+  return <View style={{ gap: 24, flexGrow: doc.save_label && !doc.rows.length ? 1 : 0 }}>
+    {step && (step.progress || step.detail) ? <Text style={{ color: ink.secondary }}>{step.progress + (step.detail ? ` · ${step.detail}` : '')}</Text> : null}
+    {toggles.length ? <View>{toggles.map((field, index) => <ToggleRow key={field.key} label={field.label} hint={field.hint} last={index === toggles.length - 1} disabled={busy || field.disabled} problem={problemOf(field)}
+      value={draft[field.key] === 'true'} setValue={on => setDraft(current => ({ ...current, [field.key]: String(on) }))} ink={ink} />)}</View> : null}
+    {fields.filter(field => !fieldSheet?.fields.includes(field.key)).map(renderField)}
+    {fieldSheet ? (() => {
+      const summary = doc.fields.find(field => field.key === fieldSheet.summary_field)
+      const value = summary?.choices?.find(choice => choice.value === draft[summary.key])?.label
+      const sheetFields = fields.filter(field => fieldSheet.fields.includes(field.key))
+      return <>
+        <OutlineButton ink={ink} label={value ? `${fieldSheet.title} · ${value}` : fieldSheet.title} disabled={busy} onPress={() => setSheetDraft({ draft, lists })} />
+        {sheetDraft ? <PageSheet label={fieldSheet.title} background={ink.background} close={cancelFieldSheet}>
+          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ width: '100%', maxWidth: 600, alignSelf: 'center', padding: 24, gap: 24 }}>
+            <SectionHeading ink={ink} label={fieldSheet.title} />
+            {sheetFields.map(renderField)}
+          </ScrollView>
+          <SaveBar ink={ink} save={<Button ink={ink} primary label={fieldSheet.apply_label}
+            disabled={sheetFields.some(field => !fieldValid(field))} onPress={() => setSheetDraft(null)} />}>
+            <TextStep ink={ink} label={fieldSheet.cancel_label} onPress={cancelFieldSheet} />
+          </SaveBar>
+        </PageSheet> : null}
+      </>
+    })() : null}
     {photoParts && host.photos ? <>
       {pendingPhotos.length > 0 && <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         {pendingPhotos.map((photo, index) => <View key={photo.preview + index} style={{ gap: 4 }}>

@@ -2306,6 +2306,7 @@
   "cms.scheduled_failure_channel_photo": "Ce canal n’accepte pas cette pièce jointe. Ouvrez la conversation et envoyez un message texte.",
   "cms.scheduled_failure_channel_state": "La réponse n’a pas pu démarrer sur ce canal. Vérifiez la conversation sur ce canal avant de réessayer.",
   "cms.scheduled_failure_delivery": "Le message n’a pas été livré. Vérifiez les coordonnées de la personne avant de réessayer.",
+  "cms.scheduled_failure_session_email": "Le message figure dans la conversation, mais certains e-mails n’ont pas été envoyés. Vérifiez les adresses avant de réessayer.",
   "cms.automatic_check_sent_and_upcoming": "Consultez la conversation avant d’envoyer le message manuellement.",
   "cms.automatic_offering_unavailable": "Offre indisponible",
   "cms.suggested_replies_edit_before_sending": "Vérifiez et modifiez la réponse suggérée avant de l’envoyer.",

@@ -163,8 +163,8 @@ export async function postJobs(env: CloudflareEnv, db: DbClient, organizationId:
     [organizationId, d1JsonStringSet([...threads.keys()])])) seatUsers.set(seat.thread_id, [...seatUsers.get(seat.thread_id) ?? [], seat.user_id])
   }
   const hostUsers = members.filter(member => isOrganizationWideRole(member.role)).map(member => member.userId)
-  const post = async (task: TaskRow, subject: JobSubject, seats: readonly string[], key: string, body: string, alertUserIds: readonly string[], threadId?: string, photoAssetIds?: readonly string[]) => {
-    const result = await postAutomaticTeamMessage(env, db, { organizationId, subject, seatMemberIds: seats, body, idempotencyKey: key, alertUserIds: quiet ? [] : alertUserIds, senderName: organization.name, threadId, photoAssetIds, guard: { sql: 'EXISTS (SELECT 1 FROM tasks current_task WHERE current_task.organization_id = c.organization_id AND current_task.id = ? AND current_task.version = ?)', params: [task.id, task.version] } })
+  const post = async (task: TaskRow, subject: JobSubject, seats: readonly string[], key: string, body: string, alertUserIds: readonly string[], threadId?: string, delivery?: { photoAssetIds?: readonly string[]; criticalEmail?: boolean }) => {
+    const result = await postAutomaticTeamMessage(env, db, { organizationId, subject, seatMemberIds: seats, body, idempotencyKey: key, alertUserIds: quiet ? [] : alertUserIds, senderName: organization.name, threadId, ...delivery, guard: { sql: 'EXISTS (SELECT 1 FROM tasks current_task WHERE current_task.organization_id = c.organization_id AND current_task.id = ? AND current_task.version = ?)', params: [task.id, task.version] } })
     postsByThread.set(result.threadId, (postsByThread.get(result.threadId) ?? new Map()).set(key, result.messageId))
     return result
   }
@@ -246,7 +246,9 @@ export async function postJobs(env: CloudflareEnv, db: DbClient, organizationId:
       // keyed by that message, so retries still announce it once.
       const postedForAssignment = last && (last[0] === baseKey || last[0].startsWith(`${baseKey}:after:`))
       if (!postedForAssignment) {
-        const result = await post(task, subject, roster.seats, jobKey(task, last?.[1]), lines(view), roster.cleaners, heldIn ?? undefined, JSON.parse(task.report_photo_ids) as string[])
+        const result = await post(task, subject, roster.seats, jobKey(task, last?.[1]), lines(view), roster.cleaners, heldIn ?? undefined, {
+          photoAssetIds: JSON.parse(task.report_photo_ids) as string[], criticalEmail: true,
+        })
         threads.set(result.threadId, { subject_id: subject.id, participants_key: targetKey! })
         heldIn = result.threadId
       }
@@ -313,7 +315,8 @@ export async function sendTaskSend(env: CloudflareEnv, db: DbClient, row: { id: 
       WHERE c.organization_id = ? AND c.id = ? AND (c.booking_id IS NULL) = (b.id IS NULL) AND COALESCE(c.booking_id, c.location_id) IS NOT NULL`, [row.organization_id, send.conversation_id])
   if (!conversation) throw new Error(`Job conversation ${send.conversation_id} of send ${row.id} is missing`)
   const posted = await postAutomaticTeamMessage(env, db, { organizationId: row.organization_id, subject: conversation, seatMemberIds: [], body: send.body,
-    idempotencyKey: row.id, alertUserIds: row.id.startsWith('warning:') ? hosts : doing, senderName: organization.name, threadId: send.conversation_id })
+    idempotencyKey: row.id, alertUserIds: reminder.kind === 'warning' ? hosts : doing, criticalEmail: reminder.kind === 'warning',
+    senderName: organization.name, threadId: send.conversation_id })
   await finish('sent', posted.messageId)
   return 'sent'
 }

@@ -1963,6 +1963,7 @@ export interface TeamMessageNotificationInput {
   messagePreview: string
   /** The conversation's other members, as users. */
   recipientUserIds: string[]
+  criticalEmail?: boolean
 }
 
 /** Team participants use the ordinary channel preferences and recorded delivery paths. */
@@ -1979,6 +1980,7 @@ export async function notifyTeamMessage(env: NotificationEnv, db: DbClient, inpu
     organizationLogoUrl: await organizationLogo(db, input.organizationId) }
   const recipients = (await resolveOwnerRecipients(env, db, {
     organizationId: input.organizationId, category: message.category, emailPurpose: message.emailPurpose,
+    criticalEmail: input.criticalEmail,
     memberIds: members.filter(member => recipientIds.has(member.userId)).map(member => member.id),
   })).filter(recipient => recipientIds.has(recipient.userId))
   // The caller publishes one event after all initial notification receipts are saved.

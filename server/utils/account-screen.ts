@@ -43,6 +43,10 @@ import { MAX_IMAGE_BYTES } from '~/server/utils/media-mime'
 /** Where the account settings open their personal information, beside them on a wide screen. */
 const ACCOUNT_PERSONAL_PATH = `${ACCOUNT_SETTINGS_DESTINATION.to}/personal`
 
+function accountText(locale: string) {
+  return (key: string, values: Record<string, string | number> = {}) => platformText(locale, `cms.${key}`, values)
+}
+
 /** The row an availability screen opens beside it on a wide screen, as a suffix of its path: hours, then their timezone; a profile, its name. */
 export function availabilityOpens(section?: string, concern?: string) {
   return !section ? '/hours' : concern ? undefined : section === 'hours' ? '/hours/timezone' : section === 'profile' ? '/profile/name' : undefined
@@ -53,6 +57,7 @@ export function accountAvailabilityScreen(
   organization: { slug: string; name: string; canManageBilling: boolean; own: boolean }, locale: string, section?: string, concern?: string, calendarReturn?: string,
   reference: (path: string, calendarReturn?: string) => CatalogRow['document'] = accountScreenReference,
 ): CatalogScreenDocument {
+  const t = accountText(locale)
   type ScheduleControl = NonNullable<CatalogScreenDocument['schedule_control']>
   const schedule = context.scheduling
   const document: CatalogScreenDocument = { title: platformText(locale, 'cms_metadata.account.profile_availability'), presentation: dashboardPresentation, availability_context: context, fields: [], rows: [] }
@@ -60,60 +65,60 @@ export function accountAvailabilityScreen(
   const row = (id: string, label: string, to: string, summary?: string, icon?: string, symbol?: string, group?: string): CatalogRow => ({
     id, label, summary, icon, symbol, group, to: destination(to), document: reference(path + to, calendarReturn),
   })
-  const profileLabels = { name: 'Name', photo: 'Photo', bio: 'About you', published: 'Publish profile' } as const
+  const profileLabels = { name: t('name'), photo: t('photo'), bio: t('about_you'), published: t('publish_profile') } as const
   const week = [1, 2, 3, 4, 5, 6, 0].map(weekday => {
     const id = WEEKDAYS[weekday]!
-    return { weekday, id, label: id[0]!.toUpperCase() + id.slice(1) }
+    return { weekday, id, label: t(id) }
   })
   if (!section) {
     return { ...document, back_to: calendarReturn, auto_open: destination(availabilityOpens()!),
-      groups: [{ id: 'availability', label: 'Availability' }, { id: 'profile', label: 'Profile' }, { id: 'connect', label: 'Calendar' }],
+      groups: [{ id: 'availability', label: t('availability') }, { id: 'profile', label: t('account_profile') }, { id: 'connect', label: t('calendar') }],
       rows: [
-        row('hours', 'Hours', '/hours', schedule?.timezone ? timezoneLabel(schedule.timezone) : 'Not set', 'i-lucide-clock', 'clock', 'availability'),
-        row('time-off', 'Time off', '/time-off', schedule?.time_off ? `${schedule.time_off.length} dates` : 'Not set', 'i-lucide-calendar-off', 'calendar.badge.minus', 'availability'),
-        row('profile', 'Public profile', '/profile', !schedule ? 'Not set' : schedule.public_approved ? 'Published' : 'Not published', 'i-lucide-contact-round', 'person.crop.rectangle', 'profile'),
-        row('google-calendar', 'Google Calendar sync', '/google-calendar', schedule?.calendar_account_id ? 'Connected' : 'Not connected', 'i-logos-google-calendar', 'calendar.badge.clock', 'connect'),
+        row('hours', t('hours'), '/hours', schedule?.timezone ? timezoneLabel(schedule.timezone) : t('not_set'), 'i-lucide-clock', 'clock', 'availability'),
+        row('time-off', t('time_off'), '/time-off', schedule?.time_off ? t('account_time_off_dates', { count: schedule.time_off.length }) : t('not_set'), 'i-lucide-calendar-off', 'calendar.badge.minus', 'availability'),
+        row('profile', t('public_profile'), '/profile', !schedule ? t('not_set') : schedule.public_approved ? t('published') : t('not_published'), 'i-lucide-contact-round', 'person.crop.rectangle', 'profile'),
+        row('google-calendar', t('google_calendar_sync'), '/google-calendar', schedule?.calendar_account_id ? t('connected') : t('not_connected'), 'i-logos-google-calendar', 'calendar.badge.clock', 'connect'),
       ],
     }
   }
   if (section === 'hours' && !concern) {
-    return { ...document, title: 'Hours', auto_open: destination(availabilityOpens(section)!), rows: [
-      row('timezone', 'Timezone', '/hours/timezone', schedule?.timezone ? timezoneLabel(schedule.timezone) : 'Not set', 'i-lucide-globe-2', 'globe'),
+    return { ...document, title: t('hours'), auto_open: destination(availabilityOpens(section)!), rows: [
+      row('timezone', t('timezone'), '/hours/timezone', schedule?.timezone ? timezoneLabel(schedule.timezone) : t('not_set'), 'i-lucide-globe-2', 'globe'),
       ...week.map(day => row(day.id, day.label, `/hours/${day.id}`, schedule?.weekly
-        ? schedule.weekly.filter(slot => slot.weekday === day.weekday).map(slot => `${slot.start}–${slot.end}`).join(', ') || 'Unavailable' : 'Not set')),
+        ? schedule.weekly.filter(slot => slot.weekday === day.weekday).map(slot => `${slot.start}–${slot.end}`).join(', ') || t('unavailable') : t('not_set'))),
     ] }
   }
   if (section === 'profile' && !concern) {
-    return { ...document, title: 'Public profile', auto_open: destination(availabilityOpens(section)!),
+    return { ...document, title: t('public_profile'), auto_open: destination(availabilityOpens(section)!),
       rows: AVAILABILITY_PROFILE_CONCERNS.filter(id => id !== 'published' || context.can_manage).map(id => row(id, profileLabels[id], `/profile/${id}`, {
         name: schedule?.public_name ?? undefined, photo: undefined, bio: schedule?.public_bio ?? undefined,
-        published: schedule?.public_approved ? 'Published' : 'Not published',
+        published: schedule?.public_approved ? t('published') : t('not_published'),
       }[id])),
     }
   }
   const base = `/api/organizations/${encodeURIComponent(context.organization_id)}/members/${encodeURIComponent(context.member_id)}`
-  const timezoneWarning = 'Choose your timezone in Hours first.'
-  const common = { retry: 'Retry', use_saved: 'Use saved values', changed: 'These settings changed after your edit. Use the saved values before editing again.', timezone_required: timezoneWarning, not_set: 'Not set' }
+  const timezoneWarning = t('choose_your_timezone_in_hours_first')
+  const common = { retry: t('retry'), use_saved: t('use_saved_values'), changed: t('account_scheduling_changed'), timezone_required: timezoneWarning, not_set: t('not_set') }
   const control = (title: string, kind: ScheduleControl['kind'], labels: ScheduleControl['labels'], options: Partial<ScheduleControl> = {}): CatalogScreenDocument => ({
     ...document, title, device_control: 'member_schedule', schedule_control: {
-      kind, labels: { ...common, ...labels }, save_label: 'Save', cancel_label: 'Cancel', scheduling_path: `${base}/scheduling`, ...options,
+      kind, labels: { ...common, ...labels }, save_label: t('save'), cancel_label: t('cancel'), scheduling_path: `${base}/scheduling`, ...options,
     },
   })
-  if (section === 'hours' && concern === 'timezone') return control('Timezone', 'timezone', { input: 'Timezone', search: 'Search timezones' }, {
-    lead: schedule?.timezone ? undefined : 'Choose a timezone before adding working hours and time off.',
+  if (section === 'hours' && concern === 'timezone') return control(t('timezone'), 'timezone', { input: t('timezone'), search: platformText(locale, 'booking.search_timezones') }, {
+    lead: schedule?.timezone ? undefined : t('account_set_timezone_before_working_hours_and_time_off'),
     options: [...new Set([...(schedule?.timezone ? [schedule.timezone] : []), ...TIMEZONE_OPTIONS])].map(value => ({ value, label: `${timezoneLabel(value)} (${value})` })),
   })
   if (section === 'hours') {
     const day = week.find(day => day.id === concern)
-    if (day) return control(day.label, 'weekly', { available: 'Available', start: 'Starts at', end: 'Ends at', add: 'Add hours', remove: 'Remove hours' }, {
-      weekday: day.weekday, default_start: '09:00', default_end: '17:00', lead: schedule?.timezone ? undefined : 'Choose your timezone in Hours before adding working hours.',
+    if (day) return control(day.label, 'weekly', { available: t('available'), start: t('starts_at'), end: t('ends_at'), add: t('add_hours'), remove: t('remove_hours') }, {
+      weekday: day.weekday, default_start: '09:00', default_end: '17:00', lead: schedule?.timezone ? undefined : t('account_set_timezone_before_working_hours'),
     })
   }
   if (section === 'time-off') {
     const timezone = schedule?.timezone
     const date = timezone ? addLocalDays(localDateAt(new Date(), timezone), 1) : undefined
-    return control('Time off', 'time_off', { start: 'Starts', end: 'Ends', time: 'Time', add: 'Add time off', remove: 'Remove' }, {
-      lead: timezone ? 'Block dates when you’re away.' : 'Choose your timezone in Hours before adding time off.',
+    return control(t('time_off'), 'time_off', { start: t('starts'), end: t('ends'), time: t('time'), add: t('add_time_off'), remove: t('remove') }, {
+      lead: timezone ? t('block_dates_when_you_re_away') : t('choose_your_timezone_in_hours_before_adding_time_off'),
       ...(date && timezone ? {
         today: localDateAt(new Date(), timezone),
         default_start: localDateTimeToInstant(date, '09:00', timezone).toISOString(),
@@ -122,12 +127,12 @@ export function accountAvailabilityScreen(
     })
   }
   if (section === 'profile') {
-    const lead = 'Saving changes removes approval until an owner or admin publishes the profile again.'
+    const lead = t('account_profile_approval_after_edit')
     if (concern === 'name' || concern === 'bio') return control(profileLabels[concern], concern, {
-      input: profileLabels[concern], available: 'available',
+      input: profileLabels[concern],
     }, { lead, max_length: concern === 'name' ? 100 : 2000 })
     if (concern === 'photo') return { ...control(profileLabels.photo, 'photo', {
-      use_account: 'Use your account photo', choose: 'Select profile photo', change: 'Change photo', add: 'Add a photo', remove: 'Remove photo',
+      use_account: t('use_your_account_photo'), choose: t('select_profile_photo'), change: t('change_photo'), add: t('add_a_photo'), remove: t('remove_photo'),
       unavailable: platformText(locale, 'cms.this_device_cannot_choose_a_file_here'),
       failed: platformText(locale, 'cms.the_photo_could_not_be_uploaded'),
       not_ready: platformText(locale, 'cms.this_photo_is_not_ready_yet'),
@@ -138,21 +143,21 @@ export function accountAvailabilityScreen(
       lead: platformText(locale, 'cms.publish_this_name_photo_and_bio_on_the_offerings_you_host'),
     })
   }
-  if (section === 'google-calendar') return control('Google Calendar sync', 'google_calendar', {
-    provider: 'Google Calendar', linked: 'Connected', reconnect: 'Reconnect Google Calendar', connect: 'Connect Google Calendar',
-    enabled: 'Check my calendar for conflicts',
-    enabled_detail: 'Clients can’t book you when Google Calendar shows you busy. Only busy times are read, never what an event is.',
-    timezone_required: 'Choose your timezone in Hours before connecting Google Calendar.',
-    locked: 'Your plan does not include this connection.',
-    billing: offerActionLabel(offer('calendar_sync')),
-    locked_detail: `An owner of ${organization.name} can turn this on from Plan and billing.`,
-    different_account: 'That is a different Google account. Reconnect using the account already selected for this calendar.',
+  if (section === 'google-calendar') return control(t('google_calendar_sync'), 'google_calendar', {
+    provider: t('google_calendar'), linked: t('connected'), reconnect: t('reconnect_google_calendar'), connect: t('connect_google_calendar'),
+    enabled: t('check_my_calendar_for_conflicts'),
+    enabled_detail: t('clients_can_t_book_you_when_google_calendar_shows_you_busy_only'),
+    timezone_required: t('choose_your_timezone_in_hours_before_connecting_google_calendar'),
+    locked: t('account_calendar_not_in_plan'),
+    billing: offerActionLabel(offer('calendar_sync'), locale),
+    locked_detail: t('an_owner_of_value_1_can_turn_this_on_from_plan_and', { value_1: organization.name }),
+    different_account: t('that_is_a_different_google_account_reconnect_using_the_account_already_selected'),
   }, {
-    lead: 'Busy on your calendar? Booked out on your website. New bookings show up on your calendar.',
+    lead: t('busy_on_your_calendar_booked_out_on_your_website_new_bookings_show'),
     calendar_path: `${base}/calendar`, authorization_path: `/api/dashboard/connection-authorization?${new URLSearchParams({ org: organization.slug })}`,
     ...(organization.canManageBilling ? { billing_to: offerDestination(offer('calendar_sync'), `/dashboard/${encodeURIComponent(organization.slug)}`) } : {}),
   })
-  throw new HTTPError({ statusCode: 404, message: 'This profile or availability field is unavailable.' })
+  throw new HTTPError({ statusCode: 404, message: t('account_availability_field_unavailable') })
 }
 
 const NOTIFICATION_SYMBOLS = {
@@ -161,7 +166,7 @@ const NOTIFICATION_SYMBOLS = {
   product_news: 'megaphone',
 } as const
 const PAYMENT_ART = '/images/empty-states/payments.webp'
-const CHANNEL_LABELS = { email: 'Email', whatsapp: 'WhatsApp', push: 'Push' } as const
+const CHANNELS = ['email', 'whatsapp', 'push'] as const
 
 
 /** The installed Better Auth adapter owns the session and linked account reads. */
@@ -190,7 +195,7 @@ export async function readLoginMethods(event: H3Event, current: string, timezone
     if (!isAPIError(error)) throw error
     throw new HTTPError({
       statusCode: error.statusCode,
-      message: error.body?.code === 'SESSION_NOT_FRESH' ? 'Sign in again to view your sign-in methods and device history.' : error.message,
+      message: error.body?.code === 'SESSION_NOT_FRESH' ? platformText(locale, 'cms.sign_in_again_to_view_your_sign_in_methods_and_device_history') : error.message,
       data: error.body, cause: error,
     })
   }
@@ -198,13 +203,14 @@ export async function readLoginMethods(event: H3Event, current: string, timezone
 
 async function readLoginScreen(event: H3Event, session: AccountSession): Promise<CatalogScreenDocument> {
   const locale = applicationLocale(event)
+  const t = accountText(locale)
   const { email, emailVerified } = session.user
-  const groups = [{ id: 'login', label: 'Login' }, { id: 'devices', label: 'Device history' }, { id: 'delete', label: 'Delete account' }]
+  const groups = [{ id: 'login', label: t('login') }, { id: 'devices', label: t('device_history') }, { id: 'delete', label: t('delete_account') }]
   const rows: CatalogRow[] = [
-    { id: 'email', group: 'login', label: 'Email', summary: email,
-      badge: { label: emailVerified ? 'Verified' : 'Not verified', tone: emailVerified ? 'success' : 'warning' } },
-    { id: 'password', group: 'login', label: 'Password', summary: 'Sent to your email as a reset link.',
-      action: { kind: 'request_password_reset', label: 'Update', to: '/forgot-password', email, notice: 'Check your email for a password reset link.' } },
+    { id: 'email', group: 'login', label: t('email'), summary: email,
+      badge: { label: emailVerified ? t('verified') : t('not_verified'), tone: emailVerified ? 'success' : 'warning' } },
+    { id: 'password', group: 'login', label: t('password'), summary: t('sent_to_your_email_as_a_reset_link'),
+      action: { kind: 'request_password_reset', label: t('update'), to: '/forgot-password', email, notice: t('account_password_reset_check_email') } },
   ]
   const screen = { title: platformText(locale, 'cms.login_security'), presentation: dashboardPresentation, rows, fields: [], groups }
   let methods: Awaited<ReturnType<typeof readLoginMethods>>
@@ -212,7 +218,7 @@ async function readLoginScreen(event: H3Event, session: AccountSession): Promise
     methods = await readLoginMethods(event, session.session.token, undefined, true)
   } catch (error) {
     if (!(error instanceof HTTPError) || error.data?.code !== 'SESSION_NOT_FRESH') throw error
-    const label = 'Sign in again'
+    const label = t('sign_in_again')
     rows.push({ id: 'sign-in-again', group: 'devices', label, summary: error.message,
       action: { kind: 'reauthenticate', label, return_path: ACCOUNT_LOGIN_PATH } })
     return screen
@@ -220,21 +226,21 @@ async function readLoginScreen(event: H3Event, session: AccountSession): Promise
   const providers = new Set(methods.linked_accounts?.map(account => account.providerId))
   for (const provider of [{ id: 'google', label: 'Google', symbol: 'g.circle' }, { id: 'apple', label: 'Apple', symbol: 'apple.logo' }] as const) {
     const connected = providers.has(provider.id)
-    rows.push({ id: provider.id, group: 'login', label: provider.label, symbol: provider.symbol, summary: connected ? 'Connected' : 'Not connected',
-      ...(connected ? {} : { action: { kind: 'link_login_provider', label: `Connect ${provider.label}`, provider: provider.id, return_path: ACCOUNT_LOGIN_PATH } }) })
+    rows.push({ id: provider.id, group: 'login', label: provider.label, symbol: provider.symbol, summary: connected ? t('connected') : t('not_connected'),
+      ...(connected ? {} : { action: { kind: 'link_login_provider', label: t('connect_value_1', { value_1: provider.label }), provider: provider.id, return_path: ACCOUNT_LOGIN_PATH } }) })
   }
   for (const { query, ...device } of methods.devices.rows) {
     rows.push({ ...device, group: 'devices', ...(query?.token
-      ? { action: { kind: 'revoke_login_session', label: 'Log out this device', token: query.token } }
+      ? { action: { kind: 'revoke_login_session', label: t('account_log_out_device'), token: query.token } }
       : {}) })
   }
   const linkedApple = providers.has('apple')
-  rows.push({ id: 'delete', group: 'delete', label: 'Delete account',
-    action: { kind: 'delete_account', label: 'Delete account',
-      confirmation: 'This permanently deletes your account and saved cards and signs you out on every device. Businesses keep their payment records. If you are the only owner of a workspace, transfer ownership or delete that workspace first.',
-      confirmation_label: 'Type DELETE to confirm', confirmation_value: 'DELETE', cancel_label: 'Cancel',
-      requires_password: providers.has('credential'), password_label: 'Password', linked_apple: linkedApple,
-      ...(linkedApple ? { apple_help: { label: 'Manage Sign in with Apple', to: 'https://support.apple.com/en-us/102571' } } : {}) },
+  rows.push({ id: 'delete', group: 'delete', label: t('delete_account'),
+    action: { kind: 'delete_account', label: t('delete_account'),
+      confirmation: t('account_delete_confirmation'),
+      confirmation_label: t('type_delete_to_confirm'), confirmation_value: t('delete_65daeb'), cancel_label: t('cancel'),
+      requires_password: providers.has('credential'), password_label: t('password'), linked_apple: linkedApple,
+      ...(linkedApple ? { apple_help: { label: t('account_manage_sign_in_with_apple'), to: 'https://support.apple.com/en-us/102571' } } : {}) },
   })
   return screen
 }
@@ -271,12 +277,12 @@ function accountActivityScreen(activities: AccountActivityItem[], range: Account
   }
   return {
     title: platformText(locale, range === 'past' ? 'cms.past_activity' : range === 'cancelled' ? 'cms.cancelled' : 'cms.upcoming'),
-    filter_label: 'Bookings', active_filter: range,
-    filters: ACCOUNT_ACTIVITY_FILTERS.map(filter => ({ ...filter, document: accountScreenReference(filter.to) })),
+    filter_label: platformText(locale, 'cms.bookings_4e5f81'), active_filter: range,
+    filters: ACCOUNT_ACTIVITY_FILTERS.map(filter => ({ ...filter, label: platformText(locale, `cms.${filter.value}`), document: accountScreenReference(filter.to) })),
     presentation: dashboardPresentation, image_size: 96, fields: [], row_style: 'cards',
     empty_illustration: '/images/empty-states/calendar.webp', empty_image_size: 112,
-    empty_title: range === 'past' ? 'No past activity yet' : range === 'cancelled' ? 'No cancelled visits' : 'No upcoming visits',
-    groups: range === 'past' ? [{ id: 'visits', label: 'Past' }, { id: 'purchases', label: platformText(locale, 'cms.purchases') }] : undefined,
+    empty_title: platformText(locale, range === 'past' ? 'cms.no_past_activity_yet' : range === 'cancelled' ? 'cms.no_cancelled_visits' : 'cms.no_upcoming_bookings'),
+    groups: range === 'past' ? [{ id: 'visits', label: platformText(locale, 'cms.past') }, { id: 'purchases', label: platformText(locale, 'cms.purchases') }] : undefined,
     rows: [
       ...selected.map(item => row(item, 'visits')),
       ...(range === 'past' ? activities.filter(item => item.kind === 'payment').map(item => row(item, 'purchases')) : []),
@@ -288,28 +294,29 @@ function accountPurchaseScreen(record: DashboardBookingDetails, locale: string):
   const receipt = record.payments?.[0]
   if (!receipt) throw new Error('Purchase document requires its payment')
   const { payment, refunds } = receipt
+  const date = formatTimestamp(record.created_at, locale, 'UTC')
   const pickup = record.order ? pickupOrderStatus(record.order) : null
   const pickupStatus = pickup ? platformText(locale, pickup) : null
   const rows: CatalogRow[] = [{
     id: 'purchase', group: 'purchase', label: record.name, image: record.resource_photo_urls[0], image_fit: 'cover',
     icon: 'i-lucide-receipt', symbol: 'receipt',
-    lines: [record.organization_name, `${payment.captured_amount > 0 ? 'Paid' : 'Created'} ${formatTimestamp(record.created_at, locale, 'UTC')}`],
+    lines: [record.organization_name, platformText(locale, payment.captured_amount > 0 ? 'cms_metadata.account.paid_on' : 'cms.account_purchase_created_on', { date })],
   }]
   if (record.guest_name) rows.push({ id: 'buyer', group: 'purchase', label: platformText(locale, 'cms.buyer'), summary: record.guest_name })
-  if (record.contact_phone) rows.push({ id: 'call', group: 'purchase', label: 'Call host', icon: 'i-lucide-phone',
+  if (record.contact_phone) rows.push({ id: 'call', group: 'purchase', label: platformText(locale, 'cms.account_call_host'), icon: 'i-lucide-phone',
     symbol: 'phone', external_url: `tel:${record.contact_phone}` })
   if (pickupStatus) rows.push({ id: 'pickup', group: 'purchase', label: platformText(locale, 'shop.pickup'),
     summary: `${record.location_title} · ${pickupStatus}` })
   rows.push(...paymentRows({ payment, refunds }, locale, { group: 'payment', own: true }))
   return {
-    title: record.status, presentation: dashboardPresentation, fields: [], rows,
-    image_size: 96, groups: [{ id: 'purchase', label: 'Purchase' }, { id: 'payment', label: platformText(locale, 'cms.payment_info') }],
+    title: paymentStateLabel(payment, locale), presentation: dashboardPresentation, fields: [], rows,
+    image_size: 96, groups: [{ id: 'purchase', label: platformText(locale, 'cms_metadata.stay.purchase') }, { id: 'payment', label: platformText(locale, 'cms.payment_info') }],
   }
 }
 
 function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareEnv>, view: AccountScreenView, user: string | BatchQuery, includeMemberships: boolean, params: URLSearchParams) {
   const locale = applicationLocale(event)
-  const text = (key: string, values: Record<string, string | number> = {}) => platformText(locale, `cms.${key}`, values)
+  const text = accountText(locale)
   if (view === 'account') {
     const preferences = prepareNotificationPreferences(user)
     const member = typeof user === 'string' ? { query: '?', params: [user] } : user
@@ -350,7 +357,7 @@ function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareE
           rows.push({ id: 'switch-organization', label, icon: 'i-lucide-repeat-2', symbol: 'arrow.left.arrow.right',
             action: { kind: 'switch_workspace', label, organization_id: organization.id, to } })
         } else {
-          rows.push({ id: 'website-setup', label: onboarding.label,
+          rows.push({ id: 'website-setup', label: text(onboarding === WEBSITE_ONBOARDING_RESUME_ACTION ? 'account_continue_website_setup' : 'account_set_up_website'),
             icon: onboarding === WEBSITE_ONBOARDING_RESUME_ACTION ? 'i-lucide-arrow-right' : 'i-lucide-plus',
             symbol: onboarding === WEBSITE_ONBOARDING_RESUME_ACTION ? 'arrow.right' : 'plus',
             to: `${onboarding.to}?${new URLSearchParams({ returnTo: ACCOUNT_MENU_PATH })}`, native: 'website-onboarding' })
@@ -396,7 +403,7 @@ function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareE
       })))
       return {
         title: platformText(locale, 'cms_metadata.account.profile_availability'), presentation: dashboardPresentation, fields: [], image_size: 48,
-        empty_title: organizations.length ? 'No workspaces allow you to edit availability.' : 'Join a workspace to set your availability.', empty_illustration: '/images/empty-states/calendar.webp', empty_image_size: 112,
+        empty_title: text(organizations.length ? 'account_no_workspaces_allow_editing_availability' : 'account_join_workspace_to_set_availability'), empty_illustration: '/images/empty-states/calendar.webp', empty_image_size: 112,
         rows: organizations.filter((_, index) => eligible[index]).map((organization): CatalogRow => ({
           id: organization.id, label: organization.name, image: organization.image_url, image_fit: 'contain', avatar: true,
           to: accountAvailabilityPath(organization.id), native: 'account-profile',
@@ -425,7 +432,7 @@ function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareE
         ...(conflicts ? [conflicts.query] : [])],
       async read(_session: AccountSession, [memberResult, scheduleResult, subscription, candidates]: D1Result[]): Promise<CatalogScreenDocument> {
         const member = memberResult!.results[0] as { id: string; role: string; slug: string; name: string } | undefined
-        if (!member) throw new HTTPError({ statusCode: 403, message: 'You are not a member of this organization.' })
+        if (!member) throw new HTTPError({ statusCode: 403, message: text('you_are_not_a_member_of_this_organization') })
         await assertRoleAllows({ organizationId, role: member.role, permissions: { scheduling: ['own'] } })
         const canManage = await roleAllows({ organizationId, role: member.role, permissions: { members: ['update'] } })
         const schedule = settings.read(scheduleResult!)
@@ -435,15 +442,15 @@ function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareE
         const canManageBilling = section === 'google-calendar' && await roleAllows({ organizationId, role: member.role, permissions: { billing: ['update'] } })
         const document = accountAvailabilityScreen(path, context, { slug: member.slug, name: member.name, canManageBilling, own: true }, locale, section, concern, scopedAvailabilityReturn(params.get('calendar_return'), member.slug))
         if (!conflicts || !calendarSync || !schedule || schedule.calendar_status !== 'ready') return document
-        if (!schedule.timezone) throw new HTTPError({ statusCode: 409, message: 'The linked calendar has no saved timezone.' })
+        if (!schedule.timezone) throw new HTTPError({ statusCode: 409, message: text('account_calendar_no_timezone') })
         const timezone = schedule.timezone
         const result = conflicts.read(schedule, candidates!)
         if (!result.calendar_conflict_count) return document
-        return { ...document, groups: [{ id: 'conflicts', label: `Calendar conflicts (${result.calendar_conflict_count})` }],
+        return { ...document, groups: [{ id: 'conflicts', label: text('account_calendar_conflicts', { count: result.calendar_conflict_count }) }],
           rows: result.calendar_conflicts.map(conflict => ({
             id: conflict.session_id, group: 'conflicts',
-            label: `${conflict.booking_count} ${conflict.booking_count === 1 ? 'booking' : 'bookings'} overlap your busy time`,
-            summary: `${formatTimestamp(conflict.starts_at, 'en', timezone, { dateStyle: 'medium', timeStyle: 'short' })} – ${formatTimestamp(conflict.ends_at, 'en', timezone, { timeStyle: 'short' })}`,
+            label: text('account_bookings_overlap_busy_time', { count: conflict.booking_count }),
+            summary: `${formatTimestamp(conflict.starts_at, locale, timezone, { dateStyle: 'medium', timeStyle: 'short' })} – ${formatTimestamp(conflict.ends_at, locale, timezone, { timeStyle: 'short' })}`,
             icon: 'i-lucide-calendar-x', symbol: 'calendar.badge.exclamationmark',
           })),
         }
@@ -503,17 +510,17 @@ function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareE
       rows.push(
         { id: 'personal', group: 'other', label: workspace.label, icon: personal.icon, symbol: personal.symbol,
           ...(session.session.activeOrganizationId ? { action: { kind: 'switch_workspace', label: workspace.label, organization_id: null, to: personal.to } } : { to: personal.to }) },
-        { id: 'join', group: 'other', label: 'Join with an invitation', icon: 'i-lucide-mail-plus', symbol: 'envelope.badge',
-          action: { kind: 'join_invitation', to: '/dashboard/account/invitations/{id}', label: 'Join with an invitation', input_label: text('invitation_link'), submit_label: text('continue'),
-            cancel_label: text('cancel'), error: 'Enter a valid Blawby invitation link.' } },
+        { id: 'join', group: 'other', label: text('account_join_with_invitation'), icon: 'i-lucide-mail-plus', symbol: 'envelope.badge',
+          action: { kind: 'join_invitation', to: '/dashboard/account/invitations/{id}', label: text('account_join_with_invitation'), input_label: text('invitation_link'), submit_label: text('continue'),
+            cancel_label: text('cancel'), error: text('account_valid_invitation_link') } },
       )
       return {
         title: platformText(locale, 'cms_metadata.account.organizations'), presentation: dashboardPresentation, fields: [], rows,
-        groups: [{ id: 'setup', label: text('setup_needed') }, { id: 'organizations', label: 'Your organizations' }, { id: 'other', label: text('more_options') }],
+        groups: [{ id: 'setup', label: text('setup_needed') }, { id: 'organizations', label: text('account_your_organizations') }, { id: 'other', label: text('more_options') }],
         empty_group: 'organizations', empty_title: text('no_organizations_yet'), empty_illustration: '/images/empty-states/homes.webp',
         image_size: 48, empty_image_size: 112,
         ...(rows.some(row => row.remove) ? { edit_label: text('edit'), done_label: text('done') } : {}),
-        ...(website_setup_action ? { primary_action: { id: 'website-setup', label: website_setup_action.label,
+        ...(website_setup_action ? { primary_action: { id: 'website-setup', label: text(website_setup_action.kind === 'resume' ? 'account_continue_website_setup' : 'account_set_up_website'),
           icon: website_setup_action.kind === 'resume' ? 'i-lucide-arrow-right' : 'i-lucide-plus',
           symbol: website_setup_action.kind === 'resume' ? 'arrow.right' : 'plus',
           to: `${website_setup_action.to}?${new URLSearchParams({ returnTo: ACCOUNT_WORKSPACE_PICKER.to })}`, native: 'website-onboarding' } } : {}),
@@ -552,13 +559,13 @@ function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareE
     }], async read(_session: AccountSession, [membership]: D1Result[]): Promise<CatalogScreenDocument> {
       const target = membership!.results[0] as { name: string; role: string } | undefined
       if (!target || !await roleAllows({ organizationId, role: target.role, permissions: { organization: ['delete'] } })) {
-        throw new HTTPError({ statusCode: 403, message: 'Only an owner can delete this organization', data: { code: 'ORGANIZATION_DELETE_FORBIDDEN' } })
+        throw new HTTPError({ statusCode: 403, message: text('only_an_owner_can_delete_this_organization'), data: { code: 'ORGANIZATION_DELETE_FORBIDDEN' } })
       }
       return { title: text('delete_organization'), presentation: dashboardPresentation, fields: [], rows: [{
         id: organizationId, label: target.name, icon: 'i-lucide-trash-2', symbol: 'trash',
-        action: { kind: 'delete_workspace', label: 'Delete permanently',
-          confirmation: 'Permanently deletes this organization, its site, locations, content and media, and removes access for its other members. Your Stripe account stays open so you can still manage payments already taken in Stripe; no new payments are accepted. This cannot be undone.',
-          confirmation_label: 'Type DELETE to confirm', confirmation_value: 'DELETE', cancel_label: text('cancel'),
+        action: { kind: 'delete_workspace', label: text('delete_permanently'),
+          confirmation: text('permanently_deletes_this_organization_its_site_locations_content_and_media_and_removes'),
+          confirmation_label: text('type_delete_to_confirm'), confirmation_value: text('delete_65daeb'), cancel_label: text('cancel'),
           organization_id: organizationId, return_path: ACCOUNT_WORKSPACE_PICKER.to },
       }] }
     } }
@@ -609,17 +616,20 @@ function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareE
             to: `${ACCOUNT_NOTIFICATIONS_PATH}/${category}`, screen: true as const,
           }))
           return { title: platformText(locale, 'cms_metadata.account.notifications'), presentation: dashboardPresentation, fields: [], rows, auto_open: `${ACCOUNT_NOTIFICATIONS_PATH}/${NOTIFICATION_CATEGORIES[0]}`, device_control: 'notifications', notification_control: deviceNotificationControl(locale),
-            ...(bounced ? { issues: [{ group: 'email', title: `Alerts to ${bounced.address} are bouncing`,
-              detail: `The last one bounced ${formatTimestamp(bounced.failed_at, locale, 'UTC', { dateStyle: 'medium', timeStyle: 'short' })}${bounced.error ? `: ${bounced.error}` : '.'}` }] } : {}) }
+            ...(bounced ? { issues: [{ group: 'email', title: text('alerts_to_value_1_are_bouncing', { value_1: bounced.address }),
+              detail: text('the_last_one_bounced_value_1_value_2', {
+                value_1: formatTimestamp(bounced.failed_at, locale, 'UTC', { dateStyle: 'medium', timeStyle: 'short' }),
+                value_2: bounced.error ? `: ${bounced.error}` : '.',
+              }) }] } : {}) }
         }
         const category = view.slice('notification:'.length)
-        if (!isNotificationCategory(category)) throw new HTTPError({ statusCode: 404, message: 'Notification category not found' })
+        if (!isNotificationCategory(category)) throw new HTTPError({ statusCode: 404, message: text('account_notification_category_unavailable') })
         const phoneVerified = Boolean((session.user as { phoneNumberVerified?: boolean }).phoneNumberVerified)
         return { title: names[category], presentation: dashboardPresentation, save_label: text('save'), cancel_label: text('cancel'),
           commit: { kind: 'save_notification_preferences', path: '/api/user/notification-preferences', method: 'PATCH', body: { category } },
-          fields: (Object.keys(CHANNEL_LABELS) as (keyof typeof CHANNEL_LABELS)[]).map(key => ({ key, label: CHANNEL_LABELS[key], kind: 'toggle',
+          fields: CHANNELS.map(key => ({ key, label: text(key), kind: 'toggle',
             value: String(settings[category][key]), disabled: key === 'email' ? isMandatoryEmailCategory(category) : key === 'whatsapp' && !phoneVerified })),
-          rows: phoneVerified ? [] : [{ id: 'add-whatsapp', label: 'Add a WhatsApp number', icon: 'i-lucide-phone', symbol: 'phone',
+          rows: phoneVerified ? [] : [{ id: 'add-whatsapp', label: text('add_a_whatsapp_number'), icon: 'i-lucide-phone', symbol: 'phone',
             to: `${ACCOUNT_SETTINGS_DESTINATION.to}/personal` }],
         }
       },
@@ -669,7 +679,7 @@ function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareE
 export function accountScreenPane(event: H3Event, view: AccountScreenView, includeMemberships = true, params = event.url.searchParams): AccountPane<CatalogScreenDocument> {
   const env = cloudflareEnv(event)
   return {
-    refuse: () => new HTTPError({ statusCode: 401, message: 'Sign in to view your account', data: { code: 'AUTHENTICATION_REQUIRED' } }),
+    refuse: () => new HTTPError({ statusCode: 401, message: platformText(applicationLocale(event), 'cms.account_sign_in_required'), data: { code: 'AUTHENTICATION_REQUIRED' } }),
     prepare(user) {
       const plan = prepareAccountScreen(event, env, view, user, includeMemberships, params)
       return { queries: plan.queries, ...'opens' in plan && plan.opens ? { opens: plan.opens } : {}, async read(session, rows) {

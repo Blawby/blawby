@@ -2791,6 +2791,14 @@ export async function updateStay(db: DbClient, env: StayMutationEnv, inputAccess
   if (fields.check_in_date !== before.check_in_date || fields.check_out_date !== before.check_out_date) {
     assertStayCheckoutHorizon(fields.check_out_date, homeToday(home.timezone))
   }
+  // A guest moved here stays from the move: the stay cannot end before they arrived at the home it is at.
+  if (fields.check_out_date < before.check_out_date) {
+    const movedIn = await queryFirst<{ moved_in: string | null }>(db, `SELECT date(MAX(date), '+1 day') AS moved_in FROM stay_nights
+      WHERE organization_id = ? AND booking_id = ? AND product_id <> ?`, [access.organizationId, stayId, current.product_id])
+    if (movedIn?.moved_in && fields.check_out_date <= movedIn.moved_in) {
+      fail(409, 'STAY_ENDS_BEFORE_MOVE', `The guest moved to this home on ${formatCalendarDate(movedIn.moved_in, 'en', { month: 'short', day: 'numeric' })}. Choose a checkout after that, or move them back first.`, 'check_out_date')
+    }
+  }
   if (!Object.entries(fields).some(([field, value]) => value !== before[field as keyof StayFields])) fail(422, 'INVALID_STAY_FIELD', 'Provide at least one changed stay field', 'stay')
   const window = stayWindow(fields, home)
   const next = current.version + 1

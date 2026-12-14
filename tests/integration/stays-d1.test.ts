@@ -1899,14 +1899,15 @@ test('a guest moved partway through a stay keeps the nights slept where they sle
   }
 })
 
-test('a moved stay has one move-out turnover per home and move date: a move back the same day cancels it, a done one stays done, and cancelling the stay closes every open one', { timeout: 120_000 }, async t => {
+test('a moved stay has one move-out turnover per home and move date: a move back the same day cancels it, a done one stays done, the stay cannot end before its last move, and cancelling it closes every open one', { timeout: 120_000 }, async t => {
   const { runtime, db, env } = await boot()
   try {
     t.mock.timers.enable({ apis: ['Date'], now: new Date('2027-02-01T18:00:00.000Z') })
     const cabin = await home(db, env, { name: 'Cabin', location: 'cabin-site' })
     const lake = await home(db, env, { name: 'Lake', location: 'lake-site' })
     const stay = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'moving-about', check_in_date: '2027-03-01', check_out_date: '2027-03-08', ...guest })
-    const jobs = async () => (await db.prepare("SELECT dedupe_key, product_id, status FROM tasks WHERE kind = 'turnover' AND subject_id = ? ORDER BY dedupe_key").bind(stay.id).all()).results
+    // The checkout turnover first, then the move-out ones by move date.
+    const jobs = async () => (await db.prepare("SELECT dedupe_key, product_id, status FROM tasks WHERE kind = 'turnover' AND subject_id = ? ORDER BY length(dedupe_key), substr(dedupe_key, -10)").bind(stay.id).all()).results
     const move = async (to: string) => moveStay(db, env, manager, stay.id, { version: (await getStay(db, manager, stay.id)).version, product_id: to }, 'en')
     const job = (productId: string, date: string, status: string) => ({ dedupe_key: `turnover:${stay.id}:${productId}:${date}`, product_id: productId, status })
     // Mar 2, 6 PM at the homes: A to B.
@@ -1928,15 +1929,15 @@ test('a moved stay has one move-out turnover per home and move date: a move back
     await move(cabin.id)
     t.mock.timers.setTime(Date.parse('2027-03-05T01:00:00.000Z'))
     await move(lake.id)
-    assert.deepEqual((await jobs()).slice(1), [job(cabin.id, '2027-03-02', 'done'), job(cabin.id, '2027-03-04', 'open'), job(lake.id, '2027-03-03', 'open')])
-    // A date change that ends the stay before the last move drops that move's turnover; the earlier ones stand.
-    const shortened = await updateStay(db, env, manager, stay.id, { version: (await getStay(db, manager, stay.id)).version, check_out_date: '2027-03-04' })
-    assert.equal(shortened.check_out_date, '2027-03-04')
-    assert.deepEqual((await jobs()).slice(1), [job(cabin.id, '2027-03-02', 'done'), job(cabin.id, '2027-03-04', 'cancelled'), job(lake.id, '2027-03-03', 'open')])
+    assert.deepEqual((await jobs()).slice(1), [job(cabin.id, '2027-03-02', 'done'), job(lake.id, '2027-03-03', 'open'), job(cabin.id, '2027-03-04', 'open')])
+    // The stay cannot end before the guest moved to the home it is at; a date change that keeps every move keeps their turnovers.
+    await assert.rejects(updateStay(db, env, manager, stay.id, { version: (await getStay(db, manager, stay.id)).version, check_out_date: '2027-03-04' }), code('STAY_ENDS_BEFORE_MOVE'))
+    const shortened = await updateStay(db, env, manager, stay.id, { version: (await getStay(db, manager, stay.id)).version, check_out_date: '2027-03-06' })
+    assert.deepEqual((await jobs()).slice(1), [job(cabin.id, '2027-03-02', 'done'), job(lake.id, '2027-03-03', 'open'), job(cabin.id, '2027-03-04', 'open')])
     // Cancelling the stay closes every turnover still open; the one done stays done.
     await cancelStay(db, env, manager, stay.id, { version: shortened.version, reason: 'Guest left', actorRole: 'owner' })
     assert.deepEqual(await jobs(), [{ dedupe_key: `turnover:${stay.id}`, product_id: lake.id, status: 'cancelled' },
-      job(cabin.id, '2027-03-02', 'done'), job(cabin.id, '2027-03-04', 'cancelled'), job(lake.id, '2027-03-03', 'cancelled')])
+      job(cabin.id, '2027-03-02', 'done'), job(lake.id, '2027-03-03', 'cancelled'), job(cabin.id, '2027-03-04', 'cancelled')])
   } finally {
     await runtime.dispose()
   }

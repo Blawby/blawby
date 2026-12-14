@@ -11,6 +11,7 @@
       :edit-label="t('site.experience_detail.change')"
       @edit="controller.openBooking(1)"
     />
+    <StayRateChoice :controller="controller" class="mb-4" />
     <StayGuestFields :controller="controller" class="mb-4" />
     <UAlert v-if="bookingError" role="alert" class="mb-4" color="error" variant="soft" :description="bookingError" />
     <p v-if="needsApproval" class="mb-4 text-sm text-muted">{{ t('stay.pay_after_approval') }}</p>
@@ -22,6 +23,7 @@
 import BookingRecap from '~/components/booking/BookingRecap.vue'
 import BookingContactForm from '~/components/booking/BookingContactForm.vue'
 import StayGuestFields from '~/components/booking/StayGuestFields.vue'
+import StayRateChoice from '~/components/booking/StayRateChoice.vue'
 import type { StayBookingController } from '~/composables/useStayBooking'
 
 const props = defineProps<{ controller: StayBookingController }>()

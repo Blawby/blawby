@@ -24,12 +24,12 @@ export function useBreakpoints(): Breakpoints {
   return useSyncExternalStore(subscribe, read)
 }
 
-const css = (value: unknown) => value === undefined ? 'initial' : typeof value === 'number' ? `${value}px` : String(value)
+const css = (value: unknown, unitless?: boolean) => value === undefined ? 'initial' : typeof value === 'number' && !unitless ? `${value}px` : String(value)
 /**
  * A style's value below a width and from it, chosen by the page's CSS: of the two properties one is empty and the other unset at every width
- * (shared/dashboard-web-css.ts), so the value is the fallback of the unset one. A value that takes no unit is given as a string.
+ * (shared/dashboard-web-css.ts), so the value is the fallback of the unset one.
  */
-const at: At = <T>(from: DashboardWidth, below: T, above: T): T => `var(--below-${from},${css(below)}) var(--from-${from},${css(above)})` as T
+const at: At = <T>(from: DashboardWidth, below: T, above: T, unitless?: boolean): T => `var(--below-${from},${css(below, unitless)}) var(--from-${from},${css(above, unitless)})` as T
 /** The shell's values for the width: the same at every width on the web, where the page's CSS resolves them. */
 export const useAt = (): At => at
 

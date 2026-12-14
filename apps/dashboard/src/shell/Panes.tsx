@@ -401,7 +401,7 @@ export function Panes({ host, url, levels: every, ink, labels, colorScheme, init
     lg: { inline: shownLevels(levels, true, false).inline, third: false }, wide: { inline: shownLevels(levels, true, true).inline, third: levels[end]?.thirdPane === true } }
   const modes = shownLevels(levels, true, true).modes
   type Arrangement = typeof arrangements.phone
-  const across = <T,>(value: (arrangement: Arrangement) => T): T => at('lg', value(arrangements.phone), at('wide', value(arrangements.lg), value(arrangements.wide)))
+  const across = <T,>(value: (arrangement: Arrangement) => T, unitless?: boolean): T => at('lg', value(arrangements.phone), at('wide', value(arrangements.lg), value(arrangements.wide), unitless), unitless)
   /** A pane's place in an arrangement: whether it shows, its share of the row (three panes share the width; a pair halves it) and its edge. */
   const place = (index: number, { inline, third }: Arrangement): ViewStyle => {
     const level = levels[index]!
@@ -415,7 +415,7 @@ export function Panes({ host, url, levels: every, ink, labels, colorScheme, init
   const frameOf = (index: number): ViewStyle => {
     const styles = Object.values(arrangements).map(arrangement => place(index, arrangement))
     const keys = [...new Set(styles.flatMap(style => Object.keys(style)))] as (keyof ViewStyle)[]
-    return Object.fromEntries(keys.map(key => [key, across(arrangement => place(index, arrangement)[key])]))
+    return Object.fromEntries(keys.map(key => [key, across(arrangement => place(index, arrangement)[key], key === 'flexGrow' || key === 'flexShrink')]))
   }
   function pane(index: number, sheet: boolean) {
     const level = levels[index]!

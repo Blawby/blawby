@@ -16,8 +16,8 @@ export function useBreakpoints(): Breakpoints {
   return { sm: width >= widths.sm, md: width >= widths.md, lg: width >= widths.lg, wide: width >= widths.wide }
 }
 
-/** A style's value below a width and from it. */
-export type At = <T>(from: DashboardWidth, below: T, above: T) => T
+/** A style's value below a width and from it. A number is a length unless `unitless` says it is a count, as a flex grow is. */
+export type At = <T>(from: DashboardWidth, below: T, above: T, unitless?: boolean) => T
 /** The shell's values for the width: the apps read the window's width. */
 export function useAt(): At {
   const bp = useBreakpoints()

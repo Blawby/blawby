@@ -33,7 +33,7 @@ export function ShellNav({ workspace, tabs, active, unread, ink, account, origin
   const web = Platform.OS === 'web'
   const { navigation: nav, chrome } = workspace
   // With no tabs there is no bottom bar: the top bar at every width.
-  const pick = <T,>(bottom: T, top: T): T => tabs.length ? at('md', bottom, top) : top
+  const pick = <T,>(bottom: T, top: T, unitless?: boolean): T => tabs.length ? at('md', bottom, top, unitless) : top
   const shown = (bottom: boolean, top: boolean) => pick<ViewStyle['display']>(bottom ? 'flex' : 'none', top ? 'flex' : 'none')
   // In the apps a phone's bar is a tab bar to assistive technology; `at` gives the apps their width's own value.
   const tabBar = !web && pick(true, false)
@@ -62,7 +62,7 @@ export function ShellNav({ workspace, tabs, active, unread, ink, account, origin
     </View>
   }
   // A cell of the bottom bar shares its width with every other; in the top bar a tab is its label with a line under it while it is open.
-  const cell = { flexGrow: pick(1, 0), flexBasis: pick<number | 'auto'>(0, 'auto'), minWidth: 0, alignItems: 'center' as const, justifyContent: 'center' as const }
+  const cell = { flexGrow: pick(1, 0, true), flexBasis: pick<number | 'auto'>(0, 'auto'), minWidth: 0, alignItems: 'center' as const, justifyContent: 'center' as const }
   return <View testID="dashboard-nav" {...data({ shell: 'nav' })} {...(web ? { role: 'navigation' as const, 'aria-label': nav.label } : tabBar ? { accessibilityRole: 'tablist' as const } : {})}
     // On the web the bar is first in the page and the CSS sets it under the panes below the tablet width; the apps draw it where it stands.
     style={{ ...web && { order: pick('1', '0') }, flexDirection: 'row', alignItems: 'center', gap: pick(0, 16), height: pick(nav.height, 72), paddingHorizontal: pick(0, gutter),
@@ -73,7 +73,7 @@ export function ShellNav({ workspace, tabs, active, unread, ink, account, origin
         <Text style={{ display: at('lg', 'none', 'flex'), color: ink.body, fontSize: 20, lineHeight: 28, letterSpacing: -0.2, ...fontStyle('Jost', 400) }}>{chrome.wordmark}</Text>
       </Pressable>
     </View>
-    {others.length ? <View style={{ flexGrow: pick(others.length, 0), flexBasis: pick<number | 'auto'>(0, 'auto'), alignSelf: 'stretch', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: pick(0, 24) }}>
+    {others.length ? <View style={{ flexGrow: pick(others.length, 0, true), flexBasis: pick<number | 'auto'>(0, 'auto'), alignSelf: 'stretch', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: pick(0, 24) }}>
       {others.map(section => {
         const selected = section.id === active
         return <Pressable key={section.id} {...linkProps(section, selected)} accessibilityLabel={section.label} onHoverIn={() => intent(section.to)} onPressIn={() => intent(section.to)}
@@ -85,7 +85,7 @@ export function ShellNav({ workspace, tabs, active, unread, ink, account, origin
         </Pressable>
       })}
     </View> : null}
-    <View style={{ flexGrow: pick(menu ? 1 : 0, 1), flexShrink: 1, flexBasis: 0, alignSelf: 'stretch', flexDirection: 'row', alignItems: 'center', justifyContent: pick('center', 'flex-end'), gap: 12 }}>
+    <View style={{ flexGrow: pick(menu ? 1 : 0, 1, true), flexShrink: 1, flexBasis: 0, alignSelf: 'stretch', flexDirection: 'row', alignItems: 'center', justifyContent: pick('center', 'flex-end'), gap: 12 }}>
       {account ? <Pressable testID="dashboard-account-link" accessibilityLabel={chrome.account_label.replace('{name}', account.name)} {...link(chrome.account_to, () => go(chrome.account_to))} style={{ display: shown(false, true) }}>
         <Avatar name={account.name} image={account.image} ink={ink} /></Pressable> : null}
       {/* The Menu is a page, as the bottom bar's Menu is: its link shows it beside nothing, read ahead like every tab. */}

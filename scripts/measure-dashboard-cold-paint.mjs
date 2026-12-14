@@ -52,8 +52,13 @@ for (let check = 0, served = 0; served < 5; check++) {
   // is the script that tells a page of one version from the other.
   const scripts = [...new Set([...(await page.text()).matchAll(/<(?:script src|link rel="preload" as="script" href)="(\/_expo\/static\/js\/web\/[^"]+)"/g)].map(([, src]) => src))].map(src => new URL(src, origin))
   if (!scripts.length) throw new Error('The dashboard page names no scripts')
-  const answers = await Promise.all(scripts.map(src => fetch(src, { method: 'HEAD' })))
-  served = answers.every(answer => answer.status === 200 && answer.headers.get('content-type')?.includes('javascript')) ? served + 1 : 0
+  // Those scripts name the chunks a screen loads later; a page drawn before they are served fails on the first one it opens.
+  const answers = await Promise.all(scripts.map(src => fetch(src)))
+  const bodies = await Promise.all(answers.map(answer => answer.text()))
+  const chunks = [...new Set(bodies.flatMap(body => [...body.matchAll(/\/_expo\/static\/js\/web\/[^"']+\.js/g)].map(([path]) => path)))]
+    .map(path => new URL(path, origin)).filter(chunk => !scripts.some(src => src.href === chunk.href))
+  const later = await Promise.all(chunks.map(chunk => fetch(chunk, { method: 'HEAD' })))
+  served = [...answers, ...later].every(answer => answer.status === 200 && answer.headers.get('content-type')?.includes('javascript')) ? served + 1 : 0
   if (!served) await new Promise(resolve => setTimeout(resolve, 1000))
 }
 const cookies = cookie.split('; ').map(value => ({name:value.slice(0,value.indexOf('=')),value:value.slice(value.indexOf('=')+1),url:origin}))

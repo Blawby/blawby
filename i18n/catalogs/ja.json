@@ -38,16 +38,13 @@
   "cms.dates_value_1": "日付 {value_1}",
   "cms.device_platform_browser": "{platform}・{browser}",
   "cms.get_value_1_ready": "{value_1}の準備",
-  "cms.homes_free_value_1_the_total_stays_the_same_and_value_2_is_not_sent_a_message": "{value_1}に空いている宿泊先です。合計金額は変わらず、{value_2}さんにメッセージは送信されません。",
   "cms.move_guest": "ゲストを移動",
-  "cms.no_other_home_is_free_on_these_nights": "この期間に空いているほかの宿泊先はありません。",
   "cms.select_nights_by_dates": "日付で泊数を選択",
   "cms.the_guest_is_already_staying_in_this_home": "ゲストはすでにこの宿泊先に滞在しています。",
   "cms.this_stay_has_already_ended": "この滞在はすでに終了しています。",
   "cms.value_1_is_not_free_for_every_night_of_this_stay": "{value_1}はこの滞在のすべての泊で空いていません。",
   "cms.value_1_is_not_free_on_value_2": "{value_1}は{value_2}に空いていません。",
   "cms.value_1_is_priced_in_another_currency": "{value_1}は別の通貨で料金設定されています。",
-  "cms.value_1_sleeps_fewer_than_value_2_guests": "{value_1}の定員は{value_2}人未満です。",
   "cms.value_1_was_moved_here_and_arrives_value_2": "{value_1}さんはこちらに移動し、{value_2}に到着します。",
   "cms_metadata.messages.moved_to_home": "{home}に移動",
   "email.reason.reservation": "{organization}でご予約いただいたため、このメールをお送りしています。",
@@ -6807,5 +6804,8 @@
   "cms.at_check_in_value_1": "チェックイン時 · {value_1}",
   "cms.you_need_access_to_both_homes_to_move_this_stay": "この滞在を移すには、両方の宿泊施設へのアクセス権が必要です。",
   "cms.this_stay_is_cancelled": "この滞在はキャンセルされています。",
-  "cms.this_stay_changed_since_you_opened_it": "この滞在は開いた後に変更されました。再読み込みしてもう一度お試しください。"
+  "cms.this_stay_changed_since_you_opened_it": "この滞在は開いた後に変更されました。再読み込みしてもう一度お試しください。",
+  "cms.this_business_has_no_other_home": "ゲストを移せる別の宿泊施設がありません。",
+  "cms.sleeps_value_1_this_stay_has_value_2_guests": "定員{value_1}名・この滞在のゲストは{value_2}名",
+  "cms.move_value_2_for_value_1_the_total_stays_the_same_and_they_are_not_sent_a_message": "{value_1}の{value_2}さんを別の宿泊施設に移します。合計金額は変わらず、メッセージは送信されません。"
 }

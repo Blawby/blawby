@@ -2813,8 +2813,11 @@ export interface StayMoveOption {
   internal_name: string
   /** The [from, to) ranges of the stay's nights another stay holds here or the host closed; empty when the home is free for the whole stay. */
   taken: Array<{ from: string; to: string }>
-  /** Why the home cannot take the stay whatever its nights: its prices are in another currency, or it sleeps fewer than the party. */
-  refusal: 'currency' | 'capacity' | null
+  /** Why the home cannot take the stay whatever its nights: its prices are in another currency. A home sleeping fewer than the party still takes it: the host decides who sleeps where. */
+  refusal: 'currency' | null
+  /** How many the home sleeps, and the stay's party, for the host to weigh. */
+  max_guests: number
+  party: number
 }
 
 /**
@@ -2860,16 +2863,15 @@ export function stayMoveOptionsFrom(rows: unknown[], now = new Date()): StayMove
       else taken.push({ from: date, to: addLocalDays(date, 1) })
     }
     return { product_id: row.product_id, internal_name: row.internal_name, taken,
-      refusal: row.currency !== row.stay_currency ? 'currency' : row.party > row.max_guests ? 'capacity' : null }
+      refusal: row.currency !== row.stay_currency ? 'currency' : null, max_guests: row.max_guests, party: row.party }
   })
   const blocked = (option: StayMoveOption) => Number(option.taken.length > 0 || option.refusal !== null)
   return options.sort((a, b) => blocked(a) - blocked(b))
 }
 
 /** Why a home cannot take a stay, in the reader's words: the nights it does not have free, or the reason it cannot take it at all. */
-export function stayMoveRefusal(option: StayMoveOption, locale: string, party: number): string | null {
+export function stayMoveRefusal(option: StayMoveOption, locale: string): string | null {
   if (option.refusal === 'currency') return platformText(locale, 'cms.value_1_is_priced_in_another_currency', { value_1: option.internal_name })
-  if (option.refusal === 'capacity') return platformText(locale, 'cms.value_1_sleeps_fewer_than_value_2_guests', { value_1: option.internal_name, value_2: party })
   if (!option.taken.length) return null
   return platformText(locale, 'cms.value_1_is_not_free_on_value_2', { value_1: option.internal_name,
     value_2: new Intl.ListFormat(locale, { style: 'long', type: 'conjunction' }).format(option.taken.map(range => range.to === addLocalDays(range.from, 1)
@@ -2907,7 +2909,7 @@ export async function moveStay(db: DbClient, env: StayMutationEnv, inputAccess: 
   if (target === current.product_id) fail(422, 'STAY_MOVE_SAME_HOME', platformText(locale, 'cms.the_guest_is_already_staying_in_this_home'), 'product_id')
   const [option] = stayMoveOptionsFrom(optionRead?.results ?? [])
   if (!option) fail(404, 'PRODUCT_NOT_FOUND', platformText(locale, 'cms.that_home_is_not_available_in_this_organization'), 'product_id')
-  const refusal = stayMoveRefusal(option, locale, current.adults + current.children)
+  const refusal = stayMoveRefusal(option, locale)
   if (refusal) fail(option.refusal ? 422 : 409, option.refusal ? 'STAY_MOVE_REFUSED' : 'STAY_MOVE_NIGHTS_TAKEN', refusal, 'product_id')
   const unscoped = { ...access, listingId: undefined }
   const [from, to] = await Promise.all([readStayHome(db, unscoped, current.product_id), readStayHome(db, unscoped, target)])
@@ -2978,7 +2980,7 @@ export async function moveStay(db: DbClient, env: StayMutationEnv, inputAccess: 
   } catch (error) {
     if (bookingBatchWriteRefused(error)) {
       const [latest] = stayMoveOptionsFrom(await queryAll(db, options.query, options.params))
-      fail(409, 'STAY_MOVE_NIGHTS_TAKEN', (latest && stayMoveRefusal(latest, locale, current.adults + current.children)) ?? platformText(locale, 'cms.value_1_is_not_free_for_every_night_of_this_stay', { value_1: to.internal_name }), 'product_id')
+      fail(409, 'STAY_MOVE_NIGHTS_TAKEN', (latest && stayMoveRefusal(latest, locale)) ?? platformText(locale, 'cms.value_1_is_not_free_for_every_night_of_this_stay', { value_1: to.internal_name }), 'product_id')
     }
     throw error
   }

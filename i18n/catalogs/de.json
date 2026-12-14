@@ -648,7 +648,6 @@
   "cms.dates_value_1": "Termine {value_1}",
   "cms.document_open_failed": "Dieses Dokument konnte nicht geöffnet werden.",
   "cms.get_value_1_ready": "{value_1} vorbereiten",
-  "cms.homes_free_value_1_the_total_stays_the_same_and_value_2_is_not_sent_a_message": "Freie Unterkünfte {value_1}. Der Gesamtbetrag bleibt gleich, und {value_2} erhält keine Nachricht.",
   "cms.load_saved_hours": "Gespeicherte Zeiten laden und Änderungen verwerfen",
   "cms.create_catalog_dish": "Gericht erstellen",
   "cms.create_catalog_experience": "Erlebnis erstellen",
@@ -675,7 +674,6 @@
   "cms.new_catalog_product": "Neues Produkt",
   "cms.new_catalog_table": "Neue Tischreservierung",
   "cms.new_practice_area": "Neues Rechtsgebiet",
-  "cms.no_other_home_is_free_on_these_nights": "Keine andere Unterkunft ist in diesen Nächten frei.",
   "cms.no_practice_areas_or_consultations_yet": "Noch keine Rechtsgebiete oder Beratungen.",
   "cms.no_video_upload": "Videos können derzeit nicht hochgeladen werden.",
   "cms.practice_areas_and_consultations": "Rechtsgebiete und Beratungen",
@@ -1036,7 +1034,6 @@
   "cms.value_1_is_not_free_for_every_night_of_this_stay": "{value_1} ist nicht in jeder Nacht dieses Aufenthalts frei.",
   "cms.value_1_is_not_free_on_value_2": "{value_1} ist am {value_2} nicht frei.",
   "cms.value_1_is_priced_in_another_currency": "{value_1} hat Preise in einer anderen Währung.",
-  "cms.value_1_sleeps_fewer_than_value_2_guests": "{value_1} bietet Platz für weniger als {value_2} Gäste.",
   "cms.value_1_was_moved_here_and_arrives_value_2": "{value_1} wurde hierher verlegt und reist am {value_2} an.",
   "cms.verification_code": "Bestätigungscode",
   "cms.waiting_to_sync": "Wartet auf Synchronisierung",
@@ -6807,5 +6804,8 @@
   "cms.at_check_in_value_1": "Zum Check-in · {value_1}",
   "cms.you_need_access_to_both_homes_to_move_this_stay": "Du brauchst Zugriff auf beide Unterkünfte, um diesen Aufenthalt zu verschieben.",
   "cms.this_stay_is_cancelled": "Dieser Aufenthalt wurde storniert.",
-  "cms.this_stay_changed_since_you_opened_it": "Dieser Aufenthalt hat sich geändert, seit du ihn geöffnet hast. Lade ihn neu und versuche es noch einmal."
+  "cms.this_stay_changed_since_you_opened_it": "Dieser Aufenthalt hat sich geändert, seit du ihn geöffnet hast. Lade ihn neu und versuche es noch einmal.",
+  "cms.this_business_has_no_other_home": "Dieses Unternehmen hat keine andere Unterkunft, in die der Gast umziehen kann.",
+  "cms.sleeps_value_1_this_stay_has_value_2_guests": "Für {value_1} Personen · dieser Aufenthalt hat {value_2} Gäste",
+  "cms.move_value_2_for_value_1_the_total_stays_the_same_and_they_are_not_sent_a_message": "Verlege {value_2} für {value_1} in eine andere Unterkunft. Der Gesamtbetrag bleibt gleich, und es wird keine Nachricht gesendet."
 }

@@ -3,7 +3,7 @@ import { getQuery } from 'nitro/h3'
 import { bookingEditorPath } from '~/shared/messages-contract'
 import { applicationLocale } from '~/server/utils/localization'
 import { bookingChangeSessionsFrom, bookingChangeSlotRead, type BookingChangeFacts, type BookingChangeSlots } from '~/server/utils/dashboard-booking-details'
-import { prepareStayHomeCores, stayAccessFor, stayMoveOptionsFrom, stayMoveOptionsQuery, type StayHomeCore, type StayMoveOption } from '~/server/domain/stays'
+import { prepareStayHomeCores, stayAccessFor, stayMoveOptionsFrom, stayMoveOptionsQuery, stayMoveRefusal, type StayHomeCore, type StayMoveOption } from '~/server/domain/stays'
 import { listingGrantSql } from '~/server/domain/listing-access'
 import { phoneFieldWords, platformText } from '~/shared/platform-locales'
 import { isValidCalendarDate } from '~/shared/calendar-date'
@@ -157,16 +157,19 @@ function bookingLeafDocument(event: H3Event, slug: string, bookingId: string, le
   const night = record.unit === 'nights' && 'available_actions' in record && 'version' in record ? record : null
   const timed = record.unit === 'slot' && record.type === 'booking' ? record : null
 
-  // Another of the business's homes for the guest: only those free for every night of the stay are offered.
+  // Every other home of the business: one that can take the stay is chosen; one that cannot says why, and a smaller one says how many it sleeps.
   if (leaf === 'home') {
     if (!night || !homes || !night.available_actions.includes('move_home')) throw notFound('This stay cannot move to another home')
-    const free = homes.filter(home => !home.taken.length && home.refusal === null)
     const guest = stayGuestFirstName(night.guest_name)
-    return form(t('change_home'), [{ key: 'product_id', label: t('home'), kind: 'radio', value: '', choice_layout: 'cards', empty_label: t('no_other_home_is_free_on_these_nights'),
-      choices: free.map(home => ({ value: home.product_id, label: home.internal_name })) }],
+    return form(t('change_home'), [{ key: 'product_id', label: t('home'), kind: 'radio', value: '', choice_layout: 'cards', empty_label: t('this_business_has_no_other_home'),
+      choices: homes.map(home => {
+        const refusal = stayMoveRefusal(home, locale)
+        return { value: home.product_id, label: home.internal_name, ...refusal ? { description: refusal, disabled: true as const }
+          : home.max_guests < home.party ? { description: t('sleeps_value_1_this_stay_has_value_2_guests', { value_1: home.max_guests, value_2: home.party }) } : {} }
+      }) }],
     { kind: 'submit_request', path: `${path}/home?org=${org}`, method: 'POST', base: { version: night.version }, return_to: back },
     { save_label: t('move_guest'), allow_unchanged: false, require_valid_save: true,
-      lead: t('homes_free_value_1_the_total_stays_the_same_and_value_2_is_not_sent_a_message', { value_1: formatCalendarRange(night.check_in_date, night.check_out_date, locale),
+      lead: t('move_value_2_for_value_1_the_total_stays_the_same_and_they_are_not_sent_a_message', { value_1: formatCalendarRange(night.check_in_date, night.check_out_date, locale),
         value_2: guest ?? platformText(locale, 'cms_metadata.today.the_guest') }) })
   }
 

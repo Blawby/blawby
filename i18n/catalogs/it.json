@@ -648,7 +648,6 @@
   "cms.dates_value_1": "Date {value_1}",
   "cms.document_open_failed": "Impossibile aprire questo documento.",
   "cms.get_value_1_ready": "Prepara {value_1}",
-  "cms.homes_free_value_1_the_total_stays_the_same_and_value_2_is_not_sent_a_message": "Alloggi liberi dal {value_1}. Il totale resta invariato e {value_2} non riceve alcun messaggio.",
   "cms.load_saved_hours": "Carica gli orari salvati e scarta le modifiche",
   "cms.create_catalog_dish": "Crea piatto",
   "cms.create_catalog_experience": "Crea esperienza",
@@ -675,7 +674,6 @@
   "cms.new_catalog_product": "Nuovo prodotto",
   "cms.new_catalog_table": "Nuova prenotazione di un tavolo",
   "cms.new_practice_area": "Nuova area di attività",
-  "cms.no_other_home_is_free_on_these_nights": "Nessun altro alloggio è libero in queste notti.",
   "cms.no_practice_areas_or_consultations_yet": "Ancora nessuna area di attività o consulenza.",
   "cms.no_video_upload": "Il caricamento dei video non è disponibile.",
   "cms.practice_areas_and_consultations": "Aree di attività e consulenze",
@@ -1036,7 +1034,6 @@
   "cms.value_1_is_not_free_for_every_night_of_this_stay": "{value_1} non è libero per tutte le notti di questo soggiorno.",
   "cms.value_1_is_not_free_on_value_2": "{value_1} non è libero il {value_2}.",
   "cms.value_1_is_priced_in_another_currency": "{value_1} ha prezzi in un’altra valuta.",
-  "cms.value_1_sleeps_fewer_than_value_2_guests": "{value_1} ospita meno di {value_2} persone.",
   "cms.value_1_was_moved_here_and_arrives_value_2": "{value_1} è stato spostato qui e arriva il {value_2}.",
   "cms.verification_code": "Codice di verifica",
   "cms.waiting_to_sync": "In attesa di sincronizzazione",
@@ -6807,5 +6804,8 @@
   "cms.at_check_in_value_1": "Al check-in · {value_1}",
   "cms.you_need_access_to_both_homes_to_move_this_stay": "Ti serve l’accesso a entrambi gli alloggi per spostare questo soggiorno.",
   "cms.this_stay_is_cancelled": "Questo soggiorno è stato cancellato.",
-  "cms.this_stay_changed_since_you_opened_it": "Questo soggiorno è cambiato da quando l’hai aperto. Ricaricalo e riprova."
+  "cms.this_stay_changed_since_you_opened_it": "Questo soggiorno è cambiato da quando l’hai aperto. Ricaricalo e riprova.",
+  "cms.this_business_has_no_other_home": "Questa attività non ha un altro alloggio in cui spostare l’ospite.",
+  "cms.sleeps_value_1_this_stay_has_value_2_guests": "Posti letto: {value_1} · questo soggiorno ha {value_2} ospiti",
+  "cms.move_value_2_for_value_1_the_total_stays_the_same_and_they_are_not_sent_a_message": "Sposta {value_2} in un altro alloggio per {value_1}. Il totale resta invariato e non riceve alcun messaggio."
 }

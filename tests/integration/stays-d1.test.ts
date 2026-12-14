@@ -129,11 +129,11 @@ async function boot() {
   }
 }
 
-async function home(db: D1Database, env: CloudflareEnv, input: { name: string; location: string; member?: string }) {
+async function home(db: D1Database, env: CloudflareEnv, input: { name: string; location: string; member?: string; sleeps?: number }) {
   return createProduct(db, { env, organizationId: ORG, actor: { actorId: OWNER }, product: {
     kind: 'stay', name: input.name,
     variants: [{ name: input.name, prices: [{ unit_amount: 15_000, currency: 'USD' }] }],
-    stay: { location_id: input.location, check_in_time: '16:00', check_out_time: '10:00', max_guests: 4, min_nights: 2, assigned_member_id: input.member ?? `m-${OWNER}` },
+    stay: { location_id: input.location, check_in_time: '16:00', check_out_time: '10:00', max_guests: input.sleeps ?? 4, min_nights: 2, assigned_member_id: input.member ?? `m-${OWNER}` },
   } })
 }
 
@@ -1687,11 +1687,12 @@ test('a guest moved partway through a stay keeps the nights slept where they sle
   try {
     t.mock.timers.enable({ apis: ['Date'], now: new Date('2027-02-01T18:00:00.000Z') })
     const cabin = await home(db, env, { name: 'Cabin', location: 'cabin-site' })
-    const lake = await home(db, env, { name: 'Lake', location: 'lake-site' })
+    // The lake sleeps one; the party is two. The host decides who sleeps where, so it is offered and takes them.
+    const lake = await home(db, env, { name: 'Lake', location: 'lake-site', sleeps: 1 })
     const pond = await home(db, env, { name: 'Pond', location: 'lake-site' })
     const stay = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'staying', check_in_date: '2027-03-01', check_out_date: '2027-03-04', ...guest })
     // Another guest slept at the lake on Mar 1, the first night of this stay.
-    await createStay(db, env, manager, { product_id: lake.id, idempotency_key: 'lake-guest', check_in_date: '2027-02-27', check_out_date: '2027-03-02', ...guest, guest_name: 'Bo' })
+    await createStay(db, env, manager, { product_id: lake.id, idempotency_key: 'lake-guest', check_in_date: '2027-02-27', check_out_date: '2027-03-02', ...guest, adults: 1, guest_name: 'Bo' })
     // Mar 2, 6 PM at the homes: the guest has slept one night.
     t.mock.timers.setTime(Date.parse('2027-03-03T01:00:00.000Z'))
     const state = async () => ({
@@ -1703,6 +1704,7 @@ test('a guest moved partway through a stay keeps the nights slept where they sle
     const options = stayMoveOptionsQuery({ query: '?', params: [ORG] }, stay.id, { sql: '1 = 1', params: [] })
     const offered = stayMoveOptionsFrom(await db.prepare(options.query).bind(...options.params).all().then(rows => rows.results))
     assert.deepEqual(offered.filter(home => !home.taken.length && home.refusal === null).map(home => home.product_id).sort(), [lake.id, pond.id].sort())
+    assert.deepEqual(offered.filter(home => home.product_id === lake.id).map(home => [home.max_guests, home.party]), [[1, 2]])
     const moved = await moveStay(db, env, manager, stay.id, { version: stay.version, product_id: lake.id }, 'en')
     assert.equal(moved.product_id, lake.id)
     // Mar 1 was slept at the cabin and stays there; the nights from Mar 2 are the lake's.

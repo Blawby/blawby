@@ -648,7 +648,6 @@
   "cms.dates_value_1": "Fechas {value_1}",
   "cms.document_open_failed": "No se pudo abrir este documento.",
   "cms.get_value_1_ready": "Preparar {value_1}",
-  "cms.homes_free_value_1_the_total_stays_the_same_and_value_2_is_not_sent_a_message": "Alojamientos libres del {value_1}. El total no cambia y {value_2} no recibe ningún mensaje.",
   "cms.load_saved_hours": "Cargar el horario guardado y descartar los cambios",
   "cms.create_catalog_dish": "Crear plato",
   "cms.create_catalog_experience": "Crear experiencia",
@@ -675,7 +674,6 @@
   "cms.new_catalog_product": "Nuevo producto",
   "cms.new_catalog_table": "Nueva reserva de mesa",
   "cms.new_practice_area": "Nueva área de práctica",
-  "cms.no_other_home_is_free_on_these_nights": "Ningún otro alojamiento está libre esas noches.",
   "cms.no_practice_areas_or_consultations_yet": "Todavía no hay áreas de práctica ni consultas.",
   "cms.no_video_upload": "La subida de vídeos no está disponible.",
   "cms.practice_areas_and_consultations": "Áreas de práctica y consultas",
@@ -1036,7 +1034,6 @@
   "cms.value_1_is_not_free_for_every_night_of_this_stay": "{value_1} no está libre todas las noches de esta estancia.",
   "cms.value_1_is_not_free_on_value_2": "{value_1} no está libre el {value_2}.",
   "cms.value_1_is_priced_in_another_currency": "{value_1} tiene precios en otra moneda.",
-  "cms.value_1_sleeps_fewer_than_value_2_guests": "{value_1} admite menos de {value_2} huéspedes.",
   "cms.value_1_was_moved_here_and_arrives_value_2": "{value_1} se ha trasladado aquí y llega el {value_2}.",
   "cms.verification_code": "Código de verificación",
   "cms.waiting_to_sync": "Esperando para sincronizar",
@@ -6807,5 +6804,8 @@
   "cms.at_check_in_value_1": "A la llegada · {value_1}",
   "cms.you_need_access_to_both_homes_to_move_this_stay": "Necesitas acceso a ambos alojamientos para mover esta estancia.",
   "cms.this_stay_is_cancelled": "Esta estancia está cancelada.",
-  "cms.this_stay_changed_since_you_opened_it": "Esta estancia cambió desde que la abriste. Vuelve a cargarla e inténtalo de nuevo."
+  "cms.this_stay_changed_since_you_opened_it": "Esta estancia cambió desde que la abriste. Vuelve a cargarla e inténtalo de nuevo.",
+  "cms.this_business_has_no_other_home": "Este negocio no tiene otro alojamiento al que mover al huésped.",
+  "cms.sleeps_value_1_this_stay_has_value_2_guests": "Para {value_1} personas · esta estancia tiene {value_2} huéspedes",
+  "cms.move_value_2_for_value_1_the_total_stays_the_same_and_they_are_not_sent_a_message": "Mueve a {value_2} a otro alojamiento para {value_1}. El total no cambia y no se le envía ningún mensaje."
 }

@@ -21,6 +21,8 @@ export function ChoiceCards({ field, value, disabled, problem, choose, ink, orig
     <View style={tiles ? { flexDirection: 'row', flexWrap: 'wrap', gap: 10 } : { gap: 10 }}>
       {choices.map((choice, index) => {
         const checked = value === choice.value
+        // A choice that cannot be taken is read with its reason, in the palette's disabled colours, and skipped by the arrow keys.
+        const off = disabled || Boolean(choice.disabled)
         const press = () => choose(choice.value)
         const consequence = checked && field.per_choice?.field === field.key ? field.per_choice.values[choice.value] : undefined
         const choiceLink = consequence?.link
@@ -33,20 +35,22 @@ export function ChoiceCards({ field, value, disabled, problem, choose, ink, orig
         return <React.Fragment key={choice.value}><Pressable ref={view => { if (view) cards.current.set(index, view); else cards.current.delete(index) }}
           accessibilityRole="radio" accessibilityLabel={choice.label} accessibilityHint={description || undefined}
           aria-describedby={describedBy || undefined}
-          aria-checked={checked} disabled={disabled} onPress={press}
-          {...(Platform.OS === 'web' ? { tabIndex: disabled || selected !== index ? -1 : 0, onKeyDown(event: Parameters<NonNullable<React.ComponentProps<typeof Pressable>['onKeyDown']>>[0]) {
+          aria-checked={checked} aria-disabled={off} disabled={off} onPress={press}
+          {...(Platform.OS === 'web' ? { tabIndex: off || selected !== index ? -1 : 0, onKeyDown(event: Parameters<NonNullable<React.ComponentProps<typeof Pressable>['onKeyDown']>>[0]) {
             const key = event.nativeEvent.key
-            if (key === ' ') { spacePresses(press, disabled).onKeyDown?.(event); return }
+            if (key === ' ') { spacePresses(press, off).onKeyDown?.(event); return }
             const direction = key === 'ArrowDown' || key === 'ArrowRight' ? 1 : key === 'ArrowUp' || key === 'ArrowLeft' ? -1 : 0
             if (!direction || disabled) return
             event.preventDefault()
-            const next = (index + direction + choices.length) % choices.length
+            let next = (index + direction + choices.length) % choices.length
+            while (choices[next]!.disabled && next !== index) next = (next + direction + choices.length) % choices.length
+            if (next === index) return
             choose(choices[next]!.value)
             ;(cards.current.get(next) as unknown as HTMLElement | undefined)?.focus()
           } } : {})}
           style={({ hovered, focused }: { pressed: boolean; hovered?: boolean; focused?: boolean }) => ({ flexDirection: tiles ? 'column' : 'row', alignItems: 'flex-start', gap: 12, padding: 14,
             ...(tiles ? { flexBasis: '29%', flexGrow: 1, maxWidth: '32%', minHeight: 92 } : {}),
-            borderRadius: 12, borderWidth: 2, borderColor: checked || focused ? ink.text : problem ? ink.accent : hovered ? ink.secondary : ink.border,
+            borderRadius: 12, borderWidth: 2, borderColor: checked || focused ? ink.text : problem ? ink.accent : hovered && !off ? ink.secondary : ink.border,
             backgroundColor: checked ? ink.muted : ink.background, opacity: disabled ? 0.65 : 1 })}>
           {choice.icon || (choice.image && !choice.price) ? <View aria-hidden style={{ width: 28, height: 28 }}>
             {choice.image && !choice.price ? <Image source={{ uri: new URL(choice.image, origin).href }} resizeMode="contain" style={{ width: 28, height: 28 }} />
@@ -54,7 +58,7 @@ export function ChoiceCards({ field, value, disabled, problem, choose, ink, orig
           </View> : null}
           <View style={{ flex: tiles ? undefined : 1, alignSelf: tiles ? 'stretch' : undefined, gap: 3 }}>
             <View style={{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 }}>
-              <Text style={{ flexShrink: 1, color: ink.text, fontSize: tiles ? 13 : choice.price ? 20 : 16, lineHeight: tiles ? 18 : 24, ...fontStyle('Poppins', 600) }}>{choice.label}</Text>
+              <Text style={{ flexShrink: 1, color: choice.disabled ? ink.disabled : ink.text, fontSize: tiles ? 13 : choice.price ? 20 : 16, lineHeight: tiles ? 18 : 24, ...fontStyle('Poppins', 600) }}>{choice.label}</Text>
               {choice.price ? <Text nativeID={priceId} style={{ color: ink.text, fontSize: 16, ...fontStyle('Poppins', 600) }}>{choice.price}</Text> : null}
             </View>
             {choice.description ? <Text nativeID={descriptionId} style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{choice.description}</Text> : null}

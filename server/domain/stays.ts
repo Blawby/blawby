@@ -2918,7 +2918,8 @@ export async function moveStay(db: DbClient, env: StayMutationEnv, inputAccess: 
       }]),
       ...ari,
       ...event.queries,
-      stayDetailQuery(access, stayId),
+      // The stay is read back where it now is: a member who moved it may look after both homes but read it only through the new one.
+      stayDetailQuery(targetAccess, stayId),
     ], { operation: 'Move stay' })
   } catch (error) {
     if (bookingBatchWriteRefused(error)) {
@@ -2928,7 +2929,7 @@ export async function moveStay(db: DbClient, env: StayMutationEnv, inputAccess: 
     throw error
   }
   if (results[1]?.meta.changes !== 1) fail(409, 'STAY_VERSION_CONFLICT', 'This stay changed since you opened it; reload it and try again', 'version')
-  const stay = stayDetailFrom(access, results.at(-1)?.results[0])
+  const stay = stayDetailFrom(targetAccess, results.at(-1)?.results[0])
   try {
     await publishStayChange(env, access.organizationId, stay, dates.length ? [[dates[0]!, occupiedCheckout]] : [], true, changedTaskIds(results), false, undefined,
       [{ product_id: from.product_id, location_id: from.location_id }])
@@ -3966,6 +3967,9 @@ export async function applyChannelBooking(db: DbClient, env: GuestInboxPublicati
   }
   const [home] = await stayHomesWhere(db, organizationId, landing, { sql: '1 = 1', params: [] })
   if (!home) fail(404, 'STAY_PRODUCT_NOT_FOUND', 'The channel booking home was not found', 'product_id')
+  // A moved guest's booked listing holds the reservation's nights on the channel: each revision frees, moves or keeps them there too.
+  const [bookedHome] = bookedProductId === null ? [] : await stayHomesWhere(db, organizationId, bookedProductId, { sql: '1 = 1', params: [] })
+  if (bookedProductId !== null && !bookedHome) fail(404, 'STAY_PRODUCT_NOT_FOUND', 'The channel booking listing was not found', 'product_id')
   if (booking.currency !== home.currency) fail(409, 'CURRENCY_MISMATCH', `The channel booking is in ${booking.currency} and the business is in ${home.currency}`, 'currency')
   // The channel's conversation about this reservation is its booking's one conversation: a booking that opened its own joins it.
   const joinChannelConversation = async (bookingId: string, from: string, into: string) => executeBatch(db,
@@ -4016,6 +4020,9 @@ export async function applyChannelBooking(db: DbClient, env: GuestInboxPublicati
       }
     } else if (currentRevisionId === booking.revision_id) {
       throw new HTTPError({ statusCode: 503, message: 'The saved channel revision has no audit identifying its affected homes', data: { code: 'CHANNEL_REVISION_AUDIT_REQUIRED', field: 'revision_id', committed: true, revision_id: booking.revision_id, booking_id: stored.id, product_id: stored.product_id, version: stored.version } })
+    }
+    if (bookedHome && bookedHome.product_id !== stored.product_id && !priorHomes.some(prior => prior.product_id === bookedHome.product_id)) {
+      priorHomes.push({ product_id: bookedHome.product_id, location_id: bookedHome.location_id })
     }
     // Channex closes a night its booking takes and never reopens it: a cancelled or moved booking's nights
     // open again only when their availability is sent (docs.channex.io, availability auto-update on
@@ -4145,9 +4152,9 @@ export async function applyChannelBooking(db: DbClient, env: GuestInboxPublicati
     query: `UPDATE channel_night_pushes SET sent_json = json_remove(sent_json, '$.availability'),
         updated_at = CASE WHEN ? > updated_at THEN ? ELSE strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '+0.001 seconds') END
       WHERE organization_id = ? AND provider = 'channex'
-      AND ((product_id = ? AND date >= ? AND date < ?) OR (product_id = ? AND date >= ? AND date < ?))
+      AND ((product_id IN (?, ?) AND date >= ? AND date < ?) OR (product_id = ? AND date >= ? AND date < ?))
       AND EXISTS (SELECT 1 FROM bookings WHERE organization_id = ? AND id = ? AND version = ?)`,
-    params: [now, now, organizationId, landing, booking.check_in_date, booking.check_out_date,
+    params: [now, now, organizationId, landing, productId, booking.check_in_date, booking.check_out_date,
       previous?.product_id ?? null, previous?.check_in_date ?? null, previous?.check_out_date ?? null, organizationId, id, version],
   },
   publicResourceCacheInvalidationQuery(organizationId, 'guest-thread-create'),

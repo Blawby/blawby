@@ -1,4 +1,6 @@
-import { platformText } from '~/shared/platform-locales'
+import { negotiatePlatformLocale, platformText } from '~/shared/platform-locales'
+import { applicationLocale } from '~/server/utils/localization'
+import { getSourceLocale } from '~/server/utils/organization-locales'
 import { AIRBNB_ONLY_FIELD_KEYS } from '~/shared/catalog-screen'
 import { queryFirst, type DbClient } from '~/server/db'
 import { STAY_ARRIVAL_TEXT_LIMITS, STAY_CHECKOUT_DETAILS_LIMIT } from '~/shared/stay-arrival'
@@ -304,7 +306,9 @@ export async function handleStaysTools(ctx: McpExecutorContext): Promise<unknown
       const stay = await deleteStayPayment(db, env, access, bookingId, paymentId)
       return { booking_id: stay.id, deleted_payment_id: paymentId, currency: stay.currency, paid_minor: stay.paid_minor, payment_status: stay.payment_status }
     }
-    case 'move_stay': return nightBookingMutation(await moveStay(db, env, access, requiredString(args, 'booking_id'), { version: args.version, product_id: args.product_id }, 'en'))
+    case 'move_stay': return nightBookingMutation(await moveStay(db, env, access, requiredString(args, 'booking_id'), { version: args.version, product_id: args.product_id },
+      // The caller's application language, as the dashboard reads it; a call with no request speaks the business's language.
+      ctx.event ? applicationLocale(ctx.event) : negotiatePlatformLocale(await getSourceLocale(db, organization.organizationId))))
     case 'set_stay_nights': return setStayNights(db, env, access, { ...args, product_id: requiredString(args, 'product_id'), from: args.from, to: args.to })
     default: return NOT_HANDLED
   }

@@ -278,6 +278,8 @@ export async function writeStayNights(event: H3Event) {
 export async function selectStayNightDates(event: H3Event) {
   const body = await readRequiredBody<Record<string, unknown>>(event)
   const locale = applicationLocale(event)
+  // Only a member of the business chooses its nights.
+  await readDashboardMemberResources(event)
   const ranges = Array.isArray(body.ranges) ? body.ranges.map(pair => Array.isArray(pair) && pair.length === 2 && isValidCalendarDate(pair[1]) ? [pair[0], addLocalDays(pair[1], 1)] : pair) : body.ranges
   const chosen = selection({ ...getQuery(event), product_ids: JSON.stringify(body.product_ids), calendar: body.calendar, ranges,
     weekdays: Array.isArray(body.weekdays) && body.weekdays.length ? body.weekdays.join(',') : undefined }, locale)

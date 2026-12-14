@@ -3,6 +3,8 @@ import { verifyFileLink } from '../../server/utils/private-media.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Miniflare } from 'miniflare'
+import { H3 } from 'h3'
+import { hashPassword } from 'better-auth/crypto'
 import sharp from 'sharp'
 import { captureEvents } from './support/events.ts'
 import { createProduct } from '../../server/utils/product-management.ts'
@@ -16,7 +18,9 @@ import { setListingAccess } from '../../server/domain/conversation-participants.
 import { createDeliveryReceipt } from '../../server/domain/guest-threads/deliveries.ts'
 import { getGuestRequest } from '../../server/domain/requests.ts'
 import { registerDevice } from '../../server/domain/devices.ts'
-import type { CloudflareEnv } from '../../server/utils/auth.ts'
+import { createAuth, type CloudflareEnv } from '../../server/utils/auth.ts'
+import moveStayRoute from '../../server/api/dashboard/bookings/[booking_id]/home.post.ts'
+import selectNightDatesRoute from '../../server/api/dashboard/stay-homes/nights/dates.post.ts'
 import { joinedMemberPrincipal, memberAccessPrincipal } from '../../server/utils/member-access.ts'
 import { applySchema } from './support/schema.ts'
 
@@ -150,7 +154,8 @@ async function boot() {
     await db.prepare("INSERT INTO member (id, organizationId, userId, role, createdAt) VALUES ('owner-member', ?, ?, 'owner', 0)").bind(ORG, OWNER).run()
     await db.prepare(`INSERT INTO business_locations (id, organization_id, slug, title, status, timezone, created_at, updated_at)
       VALUES ('location', ?, 'cabin', 'Cabin', 'active', 'America/Denver', ?, ?)`).bind(ORG, NOW, NOW).run()
-    const env = { ...await runtime.getBindings<CloudflareEnv>(), EVENTS: captureEvents().binding, MEDIA_BASE_URL: 'https://media.example.test', CHANNEX_BASE_URL: 'https://channex.test/api/v1', CHANNEX_API_KEY: 'test-provider-key', BETTER_AUTH_SECRET: 'stay-billing-proof-secret-long-enough-for-auth', BETTER_AUTH_URL: 'https://proof.example', NUXT_PUBLIC_PLATFORM_DOMAIN: 'https://proof.example', STRIPE_SECRET_KEY: 'sk_test_no_provider_requests', EMAIL_REPLY_DOMAIN: 'reply.proof.example', EMAIL_REPLY_SECRET: 'member-reply-proof', EMAIL_DELIVERY_MODE: 'log_only', WHATSAPP_DELIVERY_MODE: 'log_only' } as CloudflareEnv
+    const queue = captureEvents()
+    const env = { ...await runtime.getBindings<CloudflareEnv>(), EVENTS: queue.binding, MEDIA_BASE_URL: 'https://media.example.test', CHANNEX_BASE_URL: 'https://channex.test/api/v1', CHANNEX_API_KEY: 'test-provider-key', BETTER_AUTH_SECRET: 'stay-billing-proof-secret-long-enough-for-auth', BETTER_AUTH_URL: 'https://proof.example', NUXT_PUBLIC_PLATFORM_DOMAIN: 'https://proof.example', STRIPE_SECRET_KEY: 'sk_test_no_provider_requests', EMAIL_REPLY_DOMAIN: 'reply.proof.example', EMAIL_REPLY_SECRET: 'member-reply-proof', EMAIL_DELIVERY_MODE: 'log_only', WHATSAPP_DELIVERY_MODE: 'log_only' } as CloudflareEnv
     const home = await createProduct(db, { env, organizationId: ORG, actor: { actorId: OWNER }, product: {
       kind: 'stay', name: 'Cabin', variants: [{ name: 'Cabin', prices: [{ unit_amount: 15_000, currency: 'USD' }] }],
       stay: { location_id: 'location', check_in_time: '16:00', check_out_time: '10:00', max_guests: 4, min_nights: 1, assigned_member_id: 'owner-member' },
@@ -159,7 +164,7 @@ async function boot() {
       VALUES (?, ?, 'channex', 'property', 'room', 'rate', 'complete', 1)`).bind(ORG, home.id).run()
     await db.prepare(`INSERT INTO product_airbnb_listings (organization_id, product_id, listing_id, channel_id, import_stage, enabled)
       VALUES (?, ?, 'listing', 'channel', 'complete', 1)`).bind(ORG, home.id).run()
-    return { runtime, db, env, productId: home.id }
+    return { runtime, db, env, queue, productId: home.id }
   } catch (error) { await runtime.dispose(); throw error }
 }
 
@@ -291,7 +296,28 @@ test('an Airbnb reservation moved to another home keeps its listing: both stay c
     const conversation = await db.prepare('SELECT conversation_id FROM channel_threads').first<string>('conversation_id')
     assert.equal(conversation, stay.conversation_id)
 
-    const moved = await moveStay(db, env, { organizationId: ORG, actorId: OWNER, manage: true }, stay.id, { version: stay.version, product_id: lake.id }, 'en')
+    // The host moves the channel's reservation from the dashboard, signed in, as the reservation screen does.
+    await db.prepare("INSERT INTO account (id, accountId, providerId, userId, password, createdAt, updatedAt) VALUES ('owner-credential', ?, 'credential', ?, ?, 0, 0)").bind(OWNER, OWNER, await hashPassword('MoveStayProof123!')).run()
+    const login = await createAuth(env).api.signInEmail({ body: { email: 'owner@example.test', password: 'MoveStayProof123!' }, asResponse: true })
+    assert.equal(login.status, 200)
+    const app = new H3()
+    app.post('/api/dashboard/bookings/:booking_id/home', moveStayRoute)
+    app.post('/api/dashboard/stay-homes/nights/dates', selectNightDatesRoute)
+    const post = (path: string, body: Record<string, unknown>, signedIn = true) => app.request(Object.assign(new Request(`https://proof.example${path}?org=org`, {
+      method: 'POST', body: JSON.stringify(body),
+      headers: { 'content-type': 'application/json', 'accept-language': 'en', ...(signedIn ? { authorization: `Bearer ${login.headers.get('set-auth-token')}` } : {}) },
+    }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+    // Choosing nights by dates is a member's: someone signed out is refused, the host is sent to the selection.
+    const dates = { product_ids: [productId], ranges: [['2027-02-01', '2027-02-02'], ['2027-02-10', '2027-02-11']] }
+    assert.equal((await post('/api/dashboard/stay-homes/nights/dates', dates, false)).status, 401)
+    const chosen = await post('/api/dashboard/stay-homes/nights/dates', dates)
+    assert.equal(chosen.status, 200, await chosen.clone().text())
+    // Each start and last night chosen is a range of nights, its end the morning after the last.
+    assert.deepEqual(JSON.parse(new URL((await chosen.json() as { to: string }).to, 'https://proof.example').searchParams.get('ranges')!), [['2027-02-01', '2027-02-03'], ['2027-02-10', '2027-02-12']])
+    const response = await post(`/api/dashboard/bookings/${stay.id}/home`, { version: stay.version, product_id: lake.id })
+    assert.equal(response.status, 200, await response.clone().text())
+    assert.equal((await response.json() as { booking: { booking_id: string } }).booking.booking_id, stay.id)
+    const moved = (await db.prepare('SELECT product_id, booked_product_id FROM bookings WHERE id = ?').bind(stay.id).first<{ product_id: string; booked_product_id: string | null }>())!
     // The guest sleeps at the lake; the reservation stays on the cabin's listing, which Airbnb booked.
     assert.deepEqual([moved.product_id, moved.booked_product_id], [lake.id, productId])
     const nights = ['2027-01-01', '2027-01-02']
@@ -314,6 +340,48 @@ test('an Airbnb reservation moved to another home keeps its listing: both stay c
     await mirrorChannexThread(db, env, 'thread', 'property')
     assert.ok((await recordedMessages(db, stay.conversation_id)).some(entry => entry.body === 'Is there parking at the lake?'))
     assert.equal(await db.prepare('SELECT count(*) FROM conversations').first('count(*)'), 1)
+  } finally { globalThis.fetch = realFetch; await runtime.dispose() }
+})
+
+test('Airbnb\'s revisions of a moved reservation reach the listing it was booked on: new dates close both homes, a cancellation frees both', async () => {
+  const { runtime, db, env, queue, productId } = await boot()
+  const provider = new Provider(), realFetch = globalThis.fetch
+  globalThis.fetch = provider.fetch as typeof fetch
+  try {
+    const lake = await createProduct(db, { env, organizationId: ORG, actor: { actorId: OWNER }, product: {
+      kind: 'stay', name: 'Lake', variants: [{ name: 'Lake', prices: [{ unit_amount: 15_000, currency: 'USD' }] }],
+      stay: { location_id: 'location', check_in_time: '16:00', check_out_time: '10:00', max_guests: 4, min_nights: 1, assigned_member_id: 'owner-member' },
+    } })
+    await db.prepare(`INSERT INTO product_channel_mappings (organization_id, product_id, provider, property_id, room_type_id, rate_plan_id, import_stage, enabled)
+      VALUES (?, ?, 'channex', 'lake-property', 'lake-room', 'lake-rate', 'complete', 1)`).bind(ORG, lake.id).run()
+    const stay = await applyChannelBooking(db, env, ORG, productId, booking())
+    await moveStay(db, env, { organizationId: ORG, actorId: OWNER, manage: true }, stay.id, { version: stay.version, product_id: lake.id }, 'en')
+    await queue.drain(env, 'stay.changed')
+    const occupied = async (home: string) => (await db.prepare('SELECT date FROM occupied_stay_nights WHERE organization_id = ? AND product_id = ? ORDER BY date').bind(ORG, home).all()).results.map(row => row.date)
+    // What each home's channel was last told about each night, once the revision's change is delivered.
+    const told = async (home: string) => Object.fromEntries((await db.prepare("SELECT date, state, json_extract(sent_json, '$.availability') AS availability FROM channel_night_pushes WHERE product_id = ? AND date BETWEEN '2027-01-01' AND '2027-01-05' ORDER BY date")
+      .bind(home).all<{ date: string; state: string; availability: number }>()).results.map(row => [row.date, `${row.state}:${row.availability}`]))
+
+    // Airbnb moves the reservation to Jan 2-5 on the cabin's listing: the guest stays at the lake, and both homes hold the new nights and free Jan 1.
+    const changed = await applyChannelBooking(db, env, ORG, productId, { ...booking(), revision_id: 'revision-2', provider_updated_at: '2026-10-17T00:00:00Z', check_in_date: '2027-01-02', check_out_date: '2027-01-05' })
+    assert.deepEqual([changed.product_id, changed.booked_product_id], [lake.id, productId])
+    const event = queue.pending.find(item => item.body.type === 'stay.changed')?.body
+    assert(event?.type === 'stay.changed')
+    assert.deepEqual([event.product_id, event.prior_homes?.map(home => home.product_id)], [lake.id, [productId]])
+    await queue.drain(env, 'stay.changed')
+    const held = ['2027-01-02', '2027-01-03', '2027-01-04']
+    for (const home of [productId, lake.id]) {
+      assert.deepEqual(await occupied(home), held, home)
+      assert.deepEqual(await told(home), { '2027-01-01': 'pushed:1', '2027-01-02': 'pushed:0', '2027-01-03': 'pushed:0', '2027-01-04': 'pushed:0' }, home)
+    }
+
+    // The guest cancels on Airbnb: both the lake and the cabin's listing are free again and told so.
+    await applyChannelBooking(db, env, ORG, productId, { ...booking(), revision_id: 'revision-3', provider_updated_at: '2026-10-18T00:00:00Z', check_in_date: '2027-01-02', check_out_date: '2027-01-05', cancelled: true })
+    await queue.drain(env, 'stay.changed')
+    for (const home of [productId, lake.id]) {
+      assert.deepEqual(await occupied(home), [], home)
+      assert.deepEqual(await told(home), { '2027-01-01': 'pushed:1', '2027-01-02': 'pushed:1', '2027-01-03': 'pushed:1', '2027-01-04': 'pushed:1' }, home)
+    }
   } finally { globalThis.fetch = realFetch; await runtime.dispose() }
 })
 

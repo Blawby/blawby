@@ -1733,6 +1733,18 @@ test('the host moves a guest to another home free every night: its nights, jobs,
     assert.equal(back.product_id, cabin.id)
     assert.equal(await db.prepare('SELECT status FROM tasks WHERE dedupe_key = ?').bind(`stay_ready:${stay.id}:${lake.id}`).first('status'), 'cancelled')
     assert.equal(await db.prepare('SELECT status FROM tasks WHERE dedupe_key = ?').bind(`stay_ready:${stay.id}:${cabin.id}`).first('status'), 'open')
+    await queue.drain(env, 'stay.changed')
+
+    // A member who looks after both homes moves the guest and is answered with the stay where it now is, and the move is published.
+    const ownerMembership = await resolveOrganizationMembership(env, { organizationId: ORG, userId: OWNER })
+    assert(ownerMembership)
+    for (const listingId of [cabin.id, lake.id]) await setListingAccess(db, env, memberAccessPrincipal(ownerMembership, { env }), { listingId, memberId: `m-${OUTSIDER}`, access: 'operations' })
+    const byMember = await moveStay(db, env, outsider, stay.id, { version: back.version, product_id: lake.id }, 'en')
+    assert.deepEqual([byMember.id, byMember.product_id, byMember.version], [stay.id, lake.id, back.version + 1])
+    const published = queue.pending.filter(item => item.body.type === 'stay.changed').map(item => item.body)
+    assert.deepEqual(published.map(event => event.type === 'stay.changed' && [event.product_id, event.version, event.prior_homes?.map(home => home.product_id)]), [[lake.id, back.version + 1, [cabin.id]]])
+    await queue.drain(env, 'stay.changed')
+    assert.deepEqual((await state()).messages, [{ product_id: lake.id }])
   } finally {
     await runtime.dispose()
   }

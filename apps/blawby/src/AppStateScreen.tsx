@@ -38,30 +38,32 @@ function StateScreen({ title, detail, label, action, testID }: { title: string; 
 }
 
 /**
- * What a route that failed shows. A read the server refused (already reported where it was read) opens its status's screen, with no Try again:
- * 401 the app's sign-in, 403 (or a business the person is no longer in) the business that can't be opened, 404 not found. Anything else is
- * reported here and offers Try again.
+ * The dashboard route's boundary. A screen's document read the server refused (already reported where it was read) opens its status's screen,
+ * with no Try again: 401 the app's sign-in, 403 (or a business the person is no longer in) the business that can't be opened, 404 not found.
+ * Anything else is the failure screen, as on every other route.
  */
-export function FailureScreen(props: ErrorBoundaryProps) {
+export function DashboardFailureScreen(props: ErrorBoundaryProps) {
   const refused = readRefused(props.error)
-  if (refused === 401) return <SessionEnded />
-  if (refused === 403 || (refused === 404 && (props.error as { code?: unknown }).code === 'ORGANIZATION_NOT_FOUND')) return <BusinessUnavailableScreen />
-  if (refused === 404) return <NotFoundScreen />
-  return <RouteFailure {...props} />
+  if (refused?.status === 401) return <SessionEnded retry={props.retry} />
+  if (refused?.status === 403 || (refused?.status === 404 && refused.code === 'ORGANIZATION_NOT_FOUND')) return <BusinessUnavailableScreen />
+  if (refused?.status === 404) return <NotFoundScreen />
+  return <FailureScreen {...props} />
 }
 
-/** The session ended: it is signed out here too, and sign-in returns to this address. */
-function SessionEnded() {
+/** The session ended: it is signed out here too, and sign-in returns to this address. A sign-out that fails says so once, here. */
+function SessionEnded({ retry }: Pick<ErrorBoundaryProps, 'retry'>) {
   const pathname = usePathname()
-  const [failure, setFailure] = useState<{ cause: unknown }>()
+  const [failure, setFailure] = useState<Error>()
   useEffect(() => {
-    authClient.signOut(undefined, { throw: true }).then(() => platform.ended(buildLoginUrl({ redirect: pathname }))).catch((cause: unknown) => setFailure({ cause }))
+    authClient.signOut(undefined, { throw: true }).then(() => platform.ended(buildLoginUrl({ redirect: pathname })))
+      .catch((cause: unknown) => setFailure(cause instanceof Error ? cause : new Error('Sign-out failed', { cause })))
   }, [pathname])
-  if (failure) throw failure.cause
+  if (failure) return <FailureScreen error={failure} retry={retry} />
   return <View style={{ flex: 1 }} />
 }
 
-function RouteFailure({ error, retry }: ErrorBoundaryProps) {
+/** What a route that failed shows: reported here, with Try again. */
+export function FailureScreen({ error, retry }: ErrorBoundaryProps) {
   const words = appWords()
   const pathname = usePathname()
   const reported = useRef<Error>(undefined)

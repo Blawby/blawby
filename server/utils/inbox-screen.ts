@@ -9,7 +9,7 @@ import type { InboxListPage } from '~/server/domain/guest-threads/types'
 import { messageTemplate, messageTemplateQuery, messageOfferingsQuery, prepareMessageTemplates, readMessageOfferings, requireMessageTemplate, type MessageTemplateRow, type MessageOfferingRow, type MessageTemplateKind } from '~/server/domain/guest-messaging'
 import { conversationMessageVariablesQuery, GUEST_MESSAGE_VARIABLES, hasGuestMessageVariables, labelGuestMessageVariables, renderQuickReply, type ConversationMessageVariablesRow } from '~/server/domain/guest-message-variables'
 import { STAY_CHANNELS, STAY_CHANNEL_LABELS, type StayChannel } from '~/shared/stay-channels'
-import { SCHEDULED_FAILURE_REASONS, messagingError, parseMessageListQuery, scheduledFailureRemedy } from '~/server/domain/guest-message-schedule'
+import { SCHEDULED_FAILURE_REASONS, messagingError, parseMessageListQuery, scheduledFailureFix, scheduledFailureRemedy } from '~/server/domain/guest-message-schedule'
 import { prepareScheduledGuestMessages } from '~/server/domain/guest-messaging'
 import { conversationAccessDenied, conversationAccessQuery, type ConversationAccessRow } from '~/server/domain/conversations'
 import { messageScheduleLabel, messageScheduleTriggerValue, scheduleChoices } from '~/utils/message-schedule-presentation'
@@ -392,8 +392,10 @@ export async function readScheduledMessagesScreen(event: H3Event, path: unknown)
     const cancellable = message.status === 'pending' && (message.author_user_id === null ? access.manage : message.author_user_id === userId)
     // A message that failed when it was sent can be sent again, by whoever could have cancelled it; one that failed while planned is fixed at its cause.
     const remedy = message.status === 'failed' && message.message_id === null && message.error_code !== null
-      ? scheduledFailureRemedy({ started_at: message.started_at, conversation_id: message.conversation_id, error_code: message.error_code, template_changed: message.template_changed }) : null
-    if (remedy === 'fix' && access.manage && !message.template_id && message.product_id) controls.push({ ...label('scheduled-listing:' + id, t('open_listing'), 'action'), action: link(`/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(message.product_id)}`, 'product') })
+      ? scheduledFailureRemedy({ ...message, error_code: message.error_code }) : null
+    // Edit automatic message is offered above whenever there is one; any other fix for the cause joins it.
+    const fix = remedy && remedy !== 'edit_automatic_message' && (message.author_user_id === null ? access.manage : message.author_user_id === userId) ? scheduledFailureFix(locale, slug, remedy, message) : undefined
+    if (fix) controls.push({ ...label('scheduled-fix:' + id, fix.label, 'action'), action: link(fix.to, 'scheduled_fix') })
     const resendable = remedy === 'resend' && (message.author_user_id === null ? access.manage : message.author_user_id === userId)
     if (resendable) controls.push({ ...label('scheduled-resend:' + id, t('resend'), 'action'), action: { kind: 'submit', method: 'POST', endpoint: '/api/dashboard/scheduled-guest-messages/' + encodeURIComponent(id) + '/resend?' + new URLSearchParams({ org: slug }), body: {}, expect: { message: { id, status: 'sent' } }, failure: { title: platformText(locale, 'cms.not_sent'), unconfirmed: platformText(locale, 'cms.the_request_failed'), dismiss: platformText(locale, 'cms.dismiss') } } })
     if (cancellable) controls.push({ ...label('scheduled-cancel:' + id, t('cancel_scheduled_message'), 'action'), action: { kind: 'submit', method: 'POST', endpoint: '/api/dashboard/scheduled-guest-messages/' + encodeURIComponent(id) + '/cancel?' + new URLSearchParams({ org: slug }), body: {}, expect: { message: { id, status: 'cancelled' } }, failure: { title: platformText(locale, 'cms.the_request_could_not_be_cancelled'), unconfirmed: platformText(locale, 'cms.the_request_failed'), dismiss: platformText(locale, 'cms.dismiss') } } })

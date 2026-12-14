@@ -38,7 +38,7 @@ export function useCatalogDocument({ host, endpoint, initialDocument, served, re
           const document = catalogScreenDocumentSchema.parse(await currentHost.current.request(endpoint))
           if (latest.current === read) { drawn.current = endpoint; setCurrent({ endpoint, document, revision: read }); setFailure(undefined) }
         } catch (cause) {
-          if (latest.current === read) setFailure({ endpoint, message: say(cause, 'read') })
+          if (latest.current === read) setFailure({ endpoint, message: say(cause, 'document') })
         }
       } while (entry.again && reading.current === entry)
       if (reading.current === entry) reading.current = undefined

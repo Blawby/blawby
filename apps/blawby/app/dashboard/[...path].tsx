@@ -63,4 +63,4 @@ export function DashboardScreen() {
 // The browser's history moves through this route while the root layout's one screen draws each address.
 export default web ? () => null : DashboardScreen
 
-export { FailureScreen as ErrorBoundary } from '../../src/AppStateScreen'
+export { DashboardFailureScreen as ErrorBoundary } from '../../src/AppStateScreen'

@@ -501,7 +501,7 @@ async function deliverClaimed(db: DbClient, env: SendEnv, sending: ScheduledGues
 }
 
 /**
- * Resend: a message that failed when it was sent, sent again now as it was
+ * Resend: a message whose provider call or delivery failed, sent again now as it was
  * saved, by whoever could cancel it (scheduledFailureRemedy). The claim lets one
  * Resend of a row run at a time; nothing retries it.
  */
@@ -513,8 +513,8 @@ export async function resendScheduledGuestMessage(db: DbClient, env: SendEnv, ac
   const { template_changed, ...found } = read
   const row = scheduledGuestMessage(found)
   if (row.status !== 'failed' || row.message_id !== null || row.error_code === null
-    || scheduledFailureRemedy({ started_at: row.started_at, conversation_id: row.conversation_id, error_code: row.error_code, template_changed: template_changed === 1 }) !== 'resend') {
-    messagingError(409, 'SCHEDULED_MESSAGE_NOT_RESENDABLE', 'Only a message that failed when it was sent can be sent again; one that failed while planned is fixed at its cause', 'status')
+    || scheduledFailureRemedy({ ...row, error_code: row.error_code, template_changed: template_changed === 1 }) !== 'resend') {
+    messagingError(409, 'SCHEDULED_MESSAGE_NOT_RESENDABLE', 'Only a message whose provider call or delivery failed can be sent again; any other failure is fixed at its cause', 'status')
   }
   // The same guard as the outbox's claim: an automatic message whose template changed since it was planned is not sent as it was.
   const claim = await execute(db, `UPDATE scheduled_guest_messages SET status = 'sending', started_at = ?, updated_at = ? WHERE organization_id = ? AND id = ? AND status = 'failed' AND message_id IS NULL AND updated_at = ?

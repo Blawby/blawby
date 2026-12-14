@@ -11,7 +11,8 @@ import { isUnreachable } from '@blawby/dashboard/host'
 import { OfflineScreen } from '../src/AppStateScreen'
 import { DashboardScreen } from './dashboard/[...path]'
 
-export { FailureScreen as ErrorBoundary } from '../src/AppStateScreen'
+// The browser draws the dashboard inside this layout, so its boundary is the dashboard's.
+export { DashboardFailureScreen as ErrorBoundary } from '../src/AppStateScreen'
 
 const web = Platform.OS === 'web'
 

@@ -77,7 +77,7 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
       }
       if (latest.current === read) { loadedPath.current = path; setDocument(parsed); setDocumentError(null) }
     } catch (cause) {
-      if (latest.current === read) setDocumentError(say(cause, 'read'))
+      if (latest.current === read) setDocumentError(say(cause, 'document'))
     } finally { if (refreshing.current === read) refreshing.current = 0 }
   }, [kind, path, say])
   useEffect(() => {

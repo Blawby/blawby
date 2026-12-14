@@ -46,7 +46,7 @@ export function InsightsScreen({ host, documentPath, colorScheme, route, initial
       })
       .catch(cause => {
         if (controller.signal.aborted) return
-        setFailure({ path, message: say(cause, 'read') })
+        setFailure({ path, message: say(cause, 'document') })
       })
     return () => controller.abort()
   }, [host, path, overview, attempt, say])

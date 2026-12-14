@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:9085ff11965dca6a6caeaab69664d8d2aa7c643d592ae8a11115120997a1c4f8",
-  "documentationFingerprint": "sha256:5410a4b6a7e790a33f91d41c6dc5e151dec58e9340aa627492d70bea5c86cab6",
+  "fingerprint": "sha256:d8dc21d6861122d458e3c32f3c313d9f0c46ef731b4462f40956f61483c50726",
+  "documentationFingerprint": "sha256:2632cb1fa74d4edb0ff0e896c8d78db6c9573053a6c4669f148e308e85ca5326",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -113511,7 +113511,7 @@
     {
       "name": "resend_scheduled_guest_message",
       "title": "Resend scheduled guest message",
-      "description": "Send a failed outbox message now, as it was saved: one of your own send-later replies, or, for a workspace manager, an automatic guest message. Only a message that failed as it was sent can be resent; one that never reached a send (it never started, has no conversation, its template or time is invalid, or its automatic message changed since it was planned) is fixed at its cause instead. The returned message is sent, or failed again with its new reason.",
+      "description": "Send a failed outbox message now, as it was saved: one of your own send-later replies, or, for a workspace manager, an automatic guest message. Only a message whose provider call or delivery failed can be resent; any other failure (its plan or template, the message itself, the guest’s contact details, access or configuration) is fixed at its cause instead. The returned message is sent, or failed again with its new reason.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {

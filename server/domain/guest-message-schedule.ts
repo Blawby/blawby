@@ -1,5 +1,8 @@
 import { HTTPError } from 'nitro'
 import { STAY_CHANNELS, type StayChannel } from '~/shared/stay-channels'
+import { platformText } from '~/shared/platform-locales'
+import { automaticMessagesLink } from '~/shared/inbox-screen'
+import { bookingEditorPath } from '~/shared/messages-contract'
 import { addLocalDays, isValidCalendarDate, isValidInstant, isValidTimezone, localDateAt, localDateTimeToInstant, localPartsAt, MINUTE_TIME_PATTERN } from '~/utils/timezone'
 
 /**
@@ -105,24 +108,57 @@ export const SCHEDULED_FAILURE_REASONS: Record<ScheduledFailureCode, string> = {
   SCHEDULED_MESSAGE_DELIVERY_FAILED: 'automatic_check_sent_and_upcoming',
 }
 
-// Failures of the plan itself: its template or its time could not be turned into a message. Sending it again cannot fix them.
-const PLANNING_FAILURES: ReadonlySet<ScheduledFailureCode> = new Set<ScheduledFailureCode>([
-  'INVALID_MESSAGING_DATA', 'CHECK_IN_TIME_REQUIRED', 'CHECK_OUT_TIME_REQUIRED', 'INVALID_BOOKING_TIME', 'INVALID_STAY_DATE', 'INVALID_HOME_TIMEZONE',
-  'SCHEDULE_TIME_IS_AMBIGUOUS', 'SCHEDULE_TIME_DOES_NOT_EXIST', 'MESSAGE_VARIABLE_BOOKING_REQUIRED', 'MESSAGE_VARIABLE_VALUE_REQUIRED', 'UNKNOWN_MESSAGE_VARIABLE', 'INVALID_MESSAGE_TEMPLATE',
-])
+/**
+ * What caused each failure. `delivery`: the provider call or the delivery itself failed, so sending the same message again can succeed.
+ * `plan`: its template or time could not be turned into a message. `message`: the message itself cannot go. `recipient`: the guest's contact
+ * details. `configuration`: the channel is not set up. `state`: the conversation, booking, sender's access or send record no longer allows it.
+ */
+const FAILURE_CAUSES: Record<ScheduledFailureCode, 'delivery' | 'plan' | 'message' | 'recipient' | 'configuration' | 'state'> = {
+  INVALID_DELIVERY_RESPONSE: 'delivery', INVALID_PROVIDER_RESPONSE: 'delivery', CHANNEX_REQUEST_FAILED: 'delivery', CHANNEL_RECEIPT_INVALID: 'delivery',
+  CHANNEL_REPLY_FAILED: 'delivery', CHANNEL_REPLY_INTENT_INVALID: 'delivery', DELIVERY_FAILED: 'delivery', SESSION_EMAIL_FAILED: 'delivery',
+  SCHEDULED_MESSAGE_DELIVERY_FAILED: 'delivery',
+  INVALID_MESSAGING_DATA: 'plan', CHECK_IN_TIME_REQUIRED: 'plan', CHECK_OUT_TIME_REQUIRED: 'plan', INVALID_BOOKING_TIME: 'plan', INVALID_STAY_DATE: 'plan',
+  INVALID_HOME_TIMEZONE: 'plan', SCHEDULE_TIME_IS_AMBIGUOUS: 'plan', SCHEDULE_TIME_DOES_NOT_EXIST: 'plan', MESSAGE_VARIABLE_BOOKING_REQUIRED: 'plan',
+  MESSAGE_VARIABLE_VALUE_REQUIRED: 'plan', UNKNOWN_MESSAGE_VARIABLE: 'plan', INVALID_MESSAGE_TEMPLATE: 'plan',
+  EMPTY_MESSAGE: 'message', INVALID_PHOTO: 'message', CHANNEL_PHOTO_MESSAGE_INVALID: 'message',
+  GUEST_UNREACHABLE: 'recipient', GUEST_EMAIL_REQUIRED: 'recipient',
+  CHANNEX_NOT_CONFIGURED: 'configuration',
+  THREAD_NOT_FOUND: 'state', SOURCE_NOT_FOUND: 'state', INVALID_MESSAGE_SOURCE: 'state', CONVERSATION_REQUIRED: 'state', SEND_LATER_ACCESS_REVOKED: 'state',
+  MISSING_IDEMPOTENCY_KEY: 'state', IDEMPOTENCY_CONFLICT: 'state',
+}
 
 /** True when a row's automatic message changed or was deleted since the row was planned; m is the scheduled_guest_messages alias. */
 export function scheduledTemplateChangedSql(alias: string): string {
   return `(${alias}.template_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM message_templates t WHERE t.id = ${alias}.template_id AND t.version = ${alias}.template_version))`
 }
 
+export type ScheduledFailureRemedy = 'resend' | 'edit_automatic_message' | 'open_listing' | 'open_booking' | 'open_connections' | 'reason'
+
 /**
- * What a failed message offers, wherever it is shown or resent. One that never reached a send (it never started, has
- * no conversation, its template or time is invalid, or its automatic message changed since it was planned) is fixed at
- * its cause. One that failed as it was sent is sent again by its host: Resend.
+ * What a failed message offers, wherever it is shown or resent, by what caused it. A message whose provider call or delivery failed is
+ * sent again by its host: Resend. Any other failure shows its reason and the action that fixes its cause where there is one: its
+ * automatic message (an invalid plan, a changed template, an empty message), its listing, the booking with the guest's contact details,
+ * or Connections. Otherwise the reason alone.
  */
-export function scheduledFailureRemedy(row: { started_at: string | null; conversation_id: string | null; error_code: ScheduledFailureCode; template_changed: boolean }): 'resend' | 'fix' {
-  return row.started_at === null || row.conversation_id === null || row.template_changed || PLANNING_FAILURES.has(row.error_code) ? 'fix' : 'resend'
+export function scheduledFailureRemedy(row: { started_at: string | null; conversation_id: string | null; error_code: ScheduledFailureCode; template_changed: boolean
+  template_id: string | null; product_id: string | null; booking_id: string | null }): ScheduledFailureRemedy {
+  const cause = FAILURE_CAUSES[row.error_code]
+  if (cause === 'delivery' && row.started_at !== null && row.conversation_id !== null && !row.template_changed) return 'resend'
+  if (row.template_changed || cause === 'plan') return row.template_id ? 'edit_automatic_message' : row.product_id ? 'open_listing' : 'reason'
+  if (cause === 'message') return row.template_id ? 'edit_automatic_message' : 'reason'
+  if (cause === 'recipient') return row.booking_id ? 'open_booking' : 'reason'
+  if (cause === 'configuration') return 'open_connections'
+  return 'reason'
+}
+
+/** The control that fixes a failed message's cause, in the reader's words, or none when its reason is all there is. */
+export function scheduledFailureFix(locale: string, slug: string, remedy: ScheduledFailureRemedy, row: { template_id: string | null; product_id: string | null; booking_id: string | null }): { label: string; to: string } | undefined {
+  const org = encodeURIComponent(slug)
+  if (remedy === 'edit_automatic_message' && row.template_id) return { label: platformText(locale, 'cms.edit_automatic_message'), to: `${automaticMessagesLink(slug).to}/${encodeURIComponent(row.template_id)}` }
+  if (remedy === 'open_listing' && row.product_id) return { label: platformText(locale, 'cms.open_listing'), to: `/dashboard/${org}/products/${encodeURIComponent(row.product_id)}` }
+  if (remedy === 'open_booking' && row.booking_id) return { label: platformText(locale, 'cms_metadata.today.open_booking'), to: bookingEditorPath(slug, row.booking_id) }
+  if (remedy === 'open_connections') return { label: platformText(locale, 'cms.connections'), to: `/dashboard/${org}/integrations/airbnb` }
+  return undefined
 }
 
 export function isScheduledFailureCode(value: unknown): value is ScheduledFailureCode {

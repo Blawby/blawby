@@ -191,7 +191,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
       } while (olderCount.current !== count)
       setPage(head); setOlder(pages); setRefreshFailure('')
     } catch (cause) {
-      if (latest.current === read) setRefreshFailure(say(cause, 'read', L('cms.loaded_messages_could_not_be_refreshed')))
+      if (latest.current === read) setRefreshFailure(say(cause, 'document', L('cms.loaded_messages_could_not_be_refreshed')))
     }
   }, [host, data.api_path, L, say])
 
@@ -287,7 +287,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
       const result = await host.request(`${guestPath}/suggested-reply`, 'POST')
       if (!isRecord(result) || typeof result.generation_id !== 'string' || !Array.isArray(result.suggestions) || !result.suggestions.every(option => typeof option === 'string')) throw new Error('Invalid suggested replies response')
       setGenerationId(result.generation_id); setSuggestions(result.suggestions as string[])
-    } catch (cause) { setSuggestFailure(say(cause, 'read', L('cms.suggested_replies_could_not_be_generated'))) } finally { setSuggesting(false) }
+    } catch (cause) { setSuggestFailure(say(cause, 'write', L('cms.suggested_replies_could_not_be_generated'))) } finally { setSuggesting(false) }
   }
   const useSuggestion = (option: string, index: number) => { setDraft(option); setUsedSuggestion(generationId ? { generation_id: generationId, index } : null); setSuggestions([]) }
   const addPhoto = async () => {

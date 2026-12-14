@@ -173,7 +173,7 @@ export interface ConversationPage extends Omit<ConversationEntriesPage, 'convers
   maintenance?: { product_id: string | null; location_id: string | null; guest: string }
   /** For a member: the newest scheduled messages to this conversation that failed before any of it reached the thread, in place at the time they were to go, with why and what to do. */
   failed_sends?: Array<{ id: string; title: string; body: string; reason: string; sent_at: string
-    /** Resend when it failed as it was sent; fix the cause when it failed while planned. */
+    /** Resend when its provider call or delivery failed; otherwise its reason, with the control that fixes its cause where there is one. */
     remedy: 'resend' | 'fix'; fix?: { label: string; to: string } }>
   /** When more failed than failed_sends shows: the line that opens the outbox, which lists them all. */
   failed_sends_outbox?: { label: string; to: string }

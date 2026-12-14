@@ -22,7 +22,7 @@ execFileSync('npx', ['expo', 'export', '--platform', 'web', '--source-maps', '--
 const consentScript = `<script>(${initZarazGoogleConsentMode.toString()})(window.zaraz,document.cookie,'${ZARAZ_CONSENT_COOKIE_NAME}','${ZARAZ_ANALYTICS_PURPOSE_ID}')</script>`
 const exportedHtml = readFileSync(resolve(publicDir, 'index.html'), 'utf8')
 const bootstrap = [...exportedHtml.matchAll(/<script src="\/_expo\/static\/js\/web\/[^"<>]+" defer><\/script>/g)].map(match => match[0])
-if (!bootstrap.length || !exportedHtml.includes('<title>')) throw new Error('The Expo web export is missing its deferred bootstrap or title')
+if (!bootstrap.length || !exportedHtml.includes('<title>') || !exportedHtml.includes('</head>')) throw new Error('The Expo web export is missing its deferred bootstrap, title or head')
 // Keep Expo's bootstrap order and let the browser discover the active chunks alongside it.
 const html = bootstrap.reduce((page, script) => page.replace(script, ''), exportedHtml)
   .replace('<title>', () => bootstrap.join('') + '<title>')

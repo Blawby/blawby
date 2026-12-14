@@ -1,4 +1,4 @@
-import { DASHBOARD_THREE_PANE_WIDTH, type DashboardPresentation } from './dashboard-presentation'
+import { dashboardWidths, type DashboardPresentation, type DashboardWidth } from './dashboard-presentation'
 import { PLATFORM_THEME_STORAGE_KEY } from './platform-theme'
 
 type Ink = DashboardPresentation['light']
@@ -43,15 +43,14 @@ export const dashboardInkCss = ({ light: lightInk, dark: darkInk }: Pick<Dashboa
 }
 
 /**
- * Run in the page's head before anything is drawn: the mode the reader chose on this browser, as the root's class. A browser that refuses the page
- * its storage (cookies or site data blocked, which makes reading it throw) has no choice to read, and the page draws the system's mode: that is
- * the whole of the catch.
+ * The mode the reader chose on this browser, as the root's class: the last script of the page's head, and nothing depends on it having run. A
+ * browser that refuses the page its storage throws on the read; this script stops there, and the page draws the system's mode.
  */
-export const dashboardThemeScript = `try{var t=localStorage.getItem(${JSON.stringify(PLATFORM_THEME_STORAGE_KEY)});if(t==='dark'||t==='light')document.documentElement.classList.add(t)}catch(e){}`
+export const dashboardThemeScript = `var t=localStorage.getItem(${JSON.stringify(PLATFORM_THEME_STORAGE_KEY)});if(t==='dark'||t==='light')document.documentElement.classList.add(t)`
 
-/** The widths the shell changes at: the theme's own `sm`, `md` and `lg`, and the one that admits a third pane. */
-export const dashboardWidthQueries = { sm: '(min-width: 40rem)', md: '(min-width: 48rem)', lg: '(min-width: 64rem)', wide: `(min-width: ${DASHBOARD_THREE_PANE_WIDTH}px)` } as const
-export type DashboardWidth = keyof typeof dashboardWidthQueries
+/** The media query of each width the shell changes at, in the pixels the apps read. */
+export const dashboardWidthQueries = Object.fromEntries(Object.entries(dashboardWidths).map(([name, px]) => [name, `(min-width: ${px}px)`])) as Record<DashboardWidth, string>
+export type { DashboardWidth }
 
 const widths = Object.entries(dashboardWidthQueries)
 /**

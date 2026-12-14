@@ -54,10 +54,8 @@ export default defineHandler(async (event) => {
     // before the page's CSS, so the browser finds every one of them in the page's first bytes.
     ...[...new Set([...expo.route, ...paneScripts])].map(src => `<link rel="preload" as="script" href="${src}">`),
     '<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="apple-mobile-web-app-title" content="Blawby">',
-    // The mode the reader chose is on the root before anything is drawn, and the page's CSS holds each mode's colours, the shell's arrangement for
-    // the width and the fonts. The body has no margin from the start, as React Native Web's reset leaves it once the scripts run, so nothing moves
-    // then. Text is drawn with grayscale smoothing, as on every other Blawby page.
-    `<script>${dashboardThemeScript}</script>`,
+    // The page's CSS holds each mode's colours, the shell's arrangement for the width and the fonts. The body has no margin from the start, as React
+    // Native Web's reset leaves it once the scripts run, so nothing moves then. Text is drawn with grayscale smoothing, as on every other Blawby page.
     `<style id="${DASHBOARD_INK_STYLE}">${dashboardInkCss(presentation)}</style>`,
     `<style>body{margin:0;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}${dashboardWidthCss}${expo.fonts}</style>`,
     '<link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/platform/blawby-180.png">',
@@ -65,6 +63,9 @@ export default defineHandler(async (event) => {
   return new Response(expo.html
     .replace('<html lang="en">', `<html lang="${locale}">`)
     .replace(/<title>[^<]*<\/title>/, () => head)
+    // The mode the reader chose, on the root before anything is drawn: the head's last element, alone, so a browser that refuses storage stops
+    // only this script.
+    .replace('</head>', () => `<script>${dashboardThemeScript}</script></head>`)
     .replace('</body>', () => `<script type="application/json" id="${DASHBOARD_PAYLOAD_ELEMENT}">${JSON.stringify(payload).replace(/</g, '\\u003c')}</script></body>`), {
     status: 'notFound' in answer ? 404 : 200,
     headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'private, no-store' },

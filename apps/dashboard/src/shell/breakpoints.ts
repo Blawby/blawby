@@ -1,9 +1,6 @@
 import type React from 'react'
-import { DASHBOARD_THREE_PANE_WIDTH } from '../../../../shared/dashboard-presentation'
-import type { DashboardWidth } from '../../../../shared/dashboard-web-css'
+import { dashboardWidths as widths, type DashboardWidth } from '../../../../shared/dashboard-presentation'
 import { Dimensions, useWindowDimensions } from 'react-native'
-
-const widths: Record<DashboardWidth, number> = { sm: 640, md: 768, lg: 1024, wide: DASHBOARD_THREE_PANE_WIDTH }
 
 /** The widths a screen changes at, and the one that admits a third pane. */
 export type Breakpoints = Record<DashboardWidth, boolean>

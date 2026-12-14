@@ -1,4 +1,4 @@
-import React, { useEffect, useImperativeHandle, useInsertionEffect, useRef, useState } from 'react'
+import React, { createContext, memo, useContext, useEffect, useImperativeHandle, useInsertionEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Image, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View, type LayoutChangeEvent, type TextStyle, type ViewStyle } from 'react-native'
 import { Modal } from './Dialog'
 import { Toggle } from './FormControls'
@@ -23,8 +23,6 @@ interface Props {
   ink: Ink
   origin: string
   embeddingOrigin?: string
-  deviceStates?: NotificationSheet['states']
-  device?: DeviceSnapshot
   /** The controls whose action is running: each is disabled and its own icon turns to a spinner, while the rest of the screen stays usable. */
   acting: ReadonlySet<string>
   /** An icon of a control whose action is running. */
@@ -97,7 +95,20 @@ function opensHere(node: DashboardLayoutNode, here: string, origin: string): boo
 }
 
 export type ItemFailure = { title: string; detail: string; dismiss: string }
-export function Layout(props: Props) {
+/** The device's notification state and what the offer says in each: read by the nodes bound to it, so a new reading draws only those. */
+export const DeviceView = createContext<{ device?: DeviceSnapshot; states?: NotificationSheet['states'] }>({})
+const deviceBound = (node: DashboardLayoutNode) => /^device_/.test(node.condition ?? '') || /^device_/.test(node.binding ?? '')
+
+/** One node of a server layout. It draws again only for props of its own: a screen's state that a node does not show leaves it as drawn. */
+export const Layout = memo(function Layout(props: Props) {
+  return deviceBound(props.node) ? <DeviceNode {...props} /> : <LayoutNode {...props} />
+})
+function DeviceNode(props: Props) {
+  const { device, states } = useContext(DeviceView)
+  return <LayoutNode {...props} device={device} deviceStates={states} />
+}
+
+function LayoutNode(props: Props & { device?: DeviceSnapshot; deviceStates?: NotificationSheet['states'] }) {
   const { node, styles, ink, device, deviceStates, acting } = props
   const busy = acting.has(node.id)
   const item = node.role === 'listitem' ? node.id : props.item

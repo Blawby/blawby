@@ -62,6 +62,8 @@ export interface ListingDetails {
    */
   cancellation_policy: StayCancellationPolicy | null
   long_term_cancellation_policy: StayLongTermCancellationPolicy | null
+  /** Airbnb's non-refundable option (`non_refundable_price_factor`, 0.9 when offered, null when not). */
+  non_refundable_option: boolean
 }
 
 /** The organization's guest contact details, which every imported home carries. */
@@ -254,6 +256,7 @@ export async function listingDetails(env: ChannexEnv, channelId: string, listing
       listed: isListed(listing),
       cancellation_policy: airbnbPolicy<StayCancellationPolicy>(AIRBNB_CANCELLATION_CATEGORIES, cancellation.cancellation_policy_category),
       long_term_cancellation_policy: airbnbPolicy<StayLongTermCancellationPolicy>(AIRBNB_LONG_TERM_CANCELLATION_IDS, cancellation.lts_cancellation_policy_id),
+      non_refundable_option: cancellation.non_refundable_price_factor !== undefined && cancellation.non_refundable_price_factor !== null,
     }
   })
 }

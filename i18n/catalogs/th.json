@@ -6811,5 +6811,9 @@
   "cms_metadata.today.group_moves_to_home": "{group}ย้ายไป{home}",
   "cms_metadata.today.group_moves_in_from_home": "{group}ย้ายมาจาก{home}",
   "cms.not_free_on_value_1": "ไม่ว่างในวันที่ {value_1}",
-  "cms.priced_in_another_currency": "ตั้งราคาเป็นสกุลเงินอื่น"
+  "cms.priced_in_another_currency": "ตั้งราคาเป็นสกุลเงินอื่น",
+  "cms.additional_policy_options": "ตัวเลือกนโยบายเพิ่มเติม",
+  "cms.non_refundable": "ไม่สามารถขอคืนเงินได้",
+  "cms.don_t_offer_an_additional_policy_option": "ไม่เสนอตัวเลือกนโยบายเพิ่มเติม",
+  "cms.allow_guests_to_pay_you_10_less_for_a_non_refundable_reservation_you_ll_keep_your_payout_no_matter_when_they_cancel": "ให้ผู้เข้าพักจ่ายน้อยลง 10% สำหรับการจองที่ไม่สามารถขอคืนเงินได้ คุณจะได้รับเงินโอนไม่ว่าพวกเขาจะยกเลิกเมื่อใด"
 }

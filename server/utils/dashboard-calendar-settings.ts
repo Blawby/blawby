@@ -5,7 +5,7 @@ import type { CatalogField, CatalogRow, CatalogScreenDocument } from '~/shared/c
 import { businessCalendarLink } from '~/shared/business-calendar'
 import { MAX_STAY_NIGHTS, STAY_AVAILABILITY_WINDOWS, STAY_BOOKING_LEAD_TIMES, STAY_TURNOVER_DAYS } from '~/shared/bookings'
 import { formatMinorAmount } from '~/shared/prices'
-import { stayCancellationPolicies, stayLongTermCancellationPolicies } from '~/shared/stay-listing'
+import { stayCancellationPolicies, stayAdditionalCancellationOptions, stayLongTermCancellationPolicies } from '~/shared/stay-listing'
 import { prepareStayHomeCore, stayAccessFor } from '~/server/domain/stays'
 import { finishCatalogDocument } from './dashboard-catalog'
 import { stayHomeForm, stayPriceScreen } from './stay-home-screen'
@@ -228,6 +228,7 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
       cancellations: () => [
         row('short-term', text('short_term_stays'), home.cancellation_policy ? policies[home.cancellation_policy].label : text('not_set'), `${listing}/cancellation/standard`),
         row('long-term', text('long_term_stays'), home.long_term_cancellation_policy ? longPolicies[home.long_term_cancellation_policy].label : text('not_set'), `${listing}/cancellation/long-term`),
+        row('additional', text('additional_policy_options'), stayAdditionalCancellationOptions(locale)[home.non_refundable_option ? 'non_refundable' : 'none'].label, `${listing}/cancellation/additional`),
       ],
     }
     return {

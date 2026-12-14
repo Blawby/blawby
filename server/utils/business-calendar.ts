@@ -470,7 +470,8 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
         ...calendarSettingsLink(slug, { ...params, view, month }, '/stay') })
       const listing = `${route}/products/${encodeURIComponent(home.product_id)}`
       const cancellations = [home.cancellation_policy && stayCancellationPolicies(locale)[home.cancellation_policy].label,
-        home.long_term_cancellation_policy && stayLongTermCancellationPolicies(locale)[home.long_term_cancellation_policy].label].filter(Boolean).join(' · ')
+        home.long_term_cancellation_policy && stayLongTermCancellationPolicies(locale)[home.long_term_cancellation_policy].label,
+        home.non_refundable_option && text('non_refundable')].filter(Boolean).join(' · ')
       if (view === 'year') screen.intro = { layout: 'aside', rows: [
         { id: 'pricing', label: text('pricing'), summary: home.base_price_minor === null ? text('no_base_nightly_price_set') : formatMinorAmount(home.base_price_minor, home.currency, locale), to: `${listing}/price` },
         { id: 'availability', label: text('availability'), summary: text('value_1_night_minimum', { value_1: home.min_nights }), to: `${listing}/availability` },

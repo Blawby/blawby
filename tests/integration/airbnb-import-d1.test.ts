@@ -522,10 +522,14 @@ test('a listing imports through every stage into a home Channex and Blawby agree
     assert.deepEqual(channex.settings, [
       { booking: { channel_rate_plan_id: 'map-1', data: { check_in_time_start: '17', check_in_time_end: '25', check_out_time: 10,
         // The listing's children, infant and pet-capacity controls are restated under ours.
-        guest_controls: { allows_children_as_host: true, allows_infants_as_host: true, allows_pets_as_host: true, allows_events_as_host: false, allows_smoking_as_host: false, children_not_allowed_details: null, pet_capacity: 1 }, cancellation_policy_settings: { cancellation_policy_category: 'firm_14', lts_cancellation_policy_id: 'CANCEL_LONG_TERM_WITH_GRACE_PERIOD' }, instant_booking_allowed_category: 'everyone', listing_expectations_for_guests: [{ type: 'requires_stairs', added_details: null }] } } },
+        guest_controls: { allows_children_as_host: true, allows_infants_as_host: true, allows_pets_as_host: true, allows_events_as_host: false, allows_smoking_as_host: false, children_not_allowed_details: null, pet_capacity: 1 }, cancellation_policy_settings: { cancellation_policy_category: 'firm_14', lts_cancellation_policy_id: 'CANCEL_LONG_TERM_WITH_GRACE_PERIOD', non_refundable_price_factor: null }, instant_booking_allowed_category: 'everyone', listing_expectations_for_guests: [{ type: 'requires_stairs', added_details: null }] } } },
     ])
     assert.deepEqual([channex.availabilityRules.default_min_nights, channex.ratePlans.get(channex.ratePlan)!.min_stay_arrival], [5, 3])
     assert.equal(channex.restrictions[today()]!.min_stay_arrival, 2)
+    // Offering the non-refundable rate sets Airbnb's own: 10% less.
+    channex.settings = []
+    await updateStayHome(env, db, manager, productId, { non_refundable_option: true })
+    assert.equal(((channex.settings[0] as { booking: { data: { cancellation_policy_settings: Record<string, unknown> } } }).booking.data.cancellation_policy_settings).non_refundable_price_factor, 0.9)
     // A value Airbnb cannot take is refused before the home changes.
     await assert.rejects(updateStayHome(env, db, manager, productId, { check_in_time: '16:30' }), (error: { status?: number; data?: Record<string, unknown> }) =>
       error.status === 422 && error.data?.code === 'AIRBNB_UNSUPPORTED_VALUE' && error.data.field === 'check_in_time' && !Object.hasOwn(error.data, 'committed'))

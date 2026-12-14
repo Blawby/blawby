@@ -199,6 +199,16 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
   expect(pricedProduct.data!.product.active).toBe(true)
   expect(pricedProduct.data!.product.stay!.cancellation_policy).toBe('flexible')
   expect(pricedProduct.data!.product.publications.find(item => item.organization_id === organizationId)!.published).toBe(false)
+  // Airbnb's additional policy option: the host lets guests pay 10% less for a non-refundable stay.
+  expect(pricedProduct.data!.product.stay!.non_refundable_option).toBe(false)
+  await page.goto(`/dashboard/${slug}/products/${productId}/cancellation`)
+  await page.getByRole('link', { name: /^Additional policy options/ }).click()
+  await page.getByRole('radio', { name: /^Non-refundable/ }).click()
+  const optionSaved = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === `/api/editor/organizations/${organizationId}/products/${productId}`)
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expectStatus(await optionSaved, 200)
+  await expect(page.getByRole('link', { name: /^Additional policy options.*Non-refundable/ })).toBeVisible()
+  expect((await call<{ product: Product }>('get_product', { product_id: productId })).data!.product.stay!.non_refundable_option).toBe(true)
   const publicationPath = `/dashboard/${slug}/products/${productId}/publication`
   const publicationEndpoint = `/api/editor/organizations/${organizationId}/products/${productId}/publication`
   // Guests see who looks after a home, so it is listed only with a host whose profile is published.
@@ -412,6 +422,18 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
     await expect(priceDetails.getByText('2 nights x THB 150.00', { exact: true })).toBeVisible()
     await expect(priceDetails.getByText(/discount|monthly payments/i)).toHaveCount(0)
     await priceDetails.getByRole('button', { name: 'Close', exact: true }).click()
+    // The booking card offers both rates with their totals; choosing non-refundable prices the stay 10% less, under its own terms.
+    expect(quote.rates).toEqual([{ rate: 'refundable', cancellation_policy: 'flexible', total_minor: 300_00 }, { rate: 'non_refundable', cancellation_policy: 'non_refundable', total_minor: 270_00 }])
+    const rates = guest.getByTestId('stay-rate-choice')
+    await expect(rates.getByRole('radio', { name: /^Flexible.*THB 300\.00$/ })).toHaveAttribute('aria-checked', 'true')
+    const nonRefundableQuoted = guest.waitForResponse(response => new URL(response.url()).pathname === `/api/public/products/${pricedProduct.data!.product.slug}/quote` && new URL(response.url()).searchParams.get('rate') === 'non_refundable')
+    await rates.getByRole('radio', { name: /^Non-refundable.*THB 270\.00$/ }).click()
+    const nonRefundableRead = await nonRefundableQuoted
+    await expectStatus(nonRefundableRead, 200)
+    expect((await nonRefundableRead.json() as { quote: StayQuote }).quote).toMatchObject({ rate: 'non_refundable', cancellation_policy: 'non_refundable', total_minor: 270_00 })
+    await expect(rates.getByRole('radio', { name: /^Non-refundable/ })).toHaveAttribute('aria-checked', 'true')
+    await expect(guest.getByRole('button', { name: 'THB 270 for 2 nights', exact: true })).toBeVisible()
+    await expect(guest.getByText('This booking is non-refundable.', { exact: true }).first()).toBeVisible()
     await page.goto(`${publicationPath}/availability`)
     const availability = page.locator('#dashboard-panel-product-availability')
     const acceptBookings = availability.getByRole('switch', { name: 'Accept bookings', exact: true })

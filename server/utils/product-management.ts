@@ -315,7 +315,7 @@ function productHydrationQueries(organizationId: string | { sql: string }, selec
     // How a home is booked is its booking configuration, presented here with what the home is.
     { query: `SELECT c.product_id, c.internal_name, c.location_id, b.check_in_time, b.check_in_end_time, b.check_out_time, b.default_capacity AS max_guests, b.min_nights, b.calendar_rules, ${stayWeekendPriceSql('c')} AS weekend_price_minor, c.property_type_group, c.property_type,
         c.listing_type, c.total_floors, c.listing_floor, c.year_built, c.property_size, c.property_size_unit, c.bedrooms, c.beds, c.bathrooms, c.amenities,
-        b.cancellation_policy, b.long_term_cancellation_policy, b.assigned_member_id, b.questions, b.deposit_minor, ${liveHomeSql('p')} AS live
+        b.cancellation_policy, b.long_term_cancellation_policy, b.non_refundable_option, b.assigned_member_id, b.questions, b.deposit_minor, ${liveHomeSql('p')} AS live
       FROM product_stay_configs c CROSS JOIN products p ON p.organization_id = c.organization_id AND p.id = c.product_id
       CROSS JOIN product_booking_configs b ON b.organization_id = c.organization_id AND b.product_id = c.product_id AND b.unit = 'nights'
       WHERE c.organization_id = ${org} AND c.product_id IN (${selection.query})`, params },
@@ -1154,6 +1154,8 @@ export function planStayListing(stay: Record<string, unknown>): Pick<ProductStay
     amenity_answers: answers,
     cancellation_policy: stayPolicy(stay, 'cancellation_policy', stayCodes(stayCancellationPolicies())),
     long_term_cancellation_policy: stayPolicy(stay, 'long_term_cancellation_policy', stayCodes(stayLongTermCancellationPolicies())),
+    non_refundable_option: stay.non_refundable_option === undefined ? false
+      : typeof stay.non_refundable_option === 'boolean' ? stay.non_refundable_option : invalidStayField('non_refundable_option', 'stay.non_refundable_option must be true or false'),
   }
 }
 
@@ -1187,6 +1189,7 @@ function storedStayListing(row: Row): Pick<ProductStayConfig, StayListingField> 
     amenity_answers: answers,
     cancellation_policy: row.cancellation_policy === null ? null : String(row.cancellation_policy) as StayCancellationPolicy,
     long_term_cancellation_policy: row.long_term_cancellation_policy === null ? null : String(row.long_term_cancellation_policy) as StayLongTermCancellationPolicy,
+    non_refundable_option: Number(row.non_refundable_option) === 1,
   }
 }
 
@@ -1357,7 +1360,7 @@ async function planProduct(
 }
 
 /** A home's stay settings that are how it is booked: its booking configuration's, unit nights. */
-const STAY_BOOKING_FIELDS = ['check_in_time', 'check_in_end_time', 'check_out_time', 'max_guests', 'min_nights', 'calendar_rules', 'cancellation_policy', 'long_term_cancellation_policy', 'assigned_member_id', 'questions', 'deposit_minor'] as const
+const STAY_BOOKING_FIELDS = ['check_in_time', 'check_in_end_time', 'check_out_time', 'max_guests', 'min_nights', 'calendar_rules', 'cancellation_policy', 'long_term_cancellation_policy', 'non_refundable_option', 'assigned_member_id', 'questions', 'deposit_minor'] as const
 
 /**
  * A home's booking settings, through the one booking-configuration writer, in

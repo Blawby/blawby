@@ -100,6 +100,7 @@ export const STAY_LISTING_SCHEMA = {
   amenity_answers: { type: 'array', items: { type: 'object', properties: { code: { type: 'string', enum: Object.keys(stayAmenities()) }, available: { type: 'boolean' } }, required: ['code', 'available'], additionalProperties: false }, description: 'Explicit amenity reports, each code once, in catalog order. Missing codes are unknown. amenities is the true-only projection.' },
   cancellation_policy: nullableCode(stayCancellationPolicies(), 'Policy shown to guests for stays under 28 nights. Null when the provider has not supplied one. New authored homes start on Flexible. It does not refund by itself.'),
   long_term_cancellation_policy: nullableCode(stayLongTermCancellationPolicies(), 'Policy shown to guests for stays of 28 nights or more. Null when the provider has not supplied one. New authored homes start on Firm Long Term.'),
+  non_refundable_option: { type: 'boolean', description: 'Airbnb’s additional policy option for stays under 28 nights: true lets guests choose to pay 10% less for a non-refundable reservation, and the host keeps the payout whenever they cancel. False offers only cancellation_policy. Syncs with Airbnb.' },
 }
 export const STAY_LISTING_WRITE_SCHEMA = { ...STAY_LISTING_SCHEMA,
   property_type_group: { ...STAY_LISTING_SCHEMA.property_type_group, description: `${STAY_LISTING_SCHEMA.property_type_group.description} Supply property_type with it; both are set or both null.` },
@@ -181,7 +182,7 @@ const night = { type: 'object', properties: { date: day, available: { type: 'boo
 // The home's calendar as the host Calendar reads it: the home's name, clock, price, minimum nights, rules, address and cancellation terms, and its stays.
 const calendarHomeProperties = { product_id: text, name: text, internal_name: text, timezone: text, currency: text, photos: stayHomeObject.properties.photos, base_price_minor: stayHomeObject.properties.base_price_minor,
   min_nights: { type: 'integer' }, calendar_rules: STAY_CALENDAR_RULES_SCHEMA, address: stayHomeObject.properties.address,
-  cancellation_policy: STAY_LISTING_SCHEMA.cancellation_policy, long_term_cancellation_policy: STAY_LISTING_SCHEMA.long_term_cancellation_policy }
+  cancellation_policy: STAY_LISTING_SCHEMA.cancellation_policy, long_term_cancellation_policy: STAY_LISTING_SCHEMA.long_term_cancellation_policy, non_refundable_option: STAY_LISTING_SCHEMA.non_refundable_option }
 const calendarHome = { type: 'object', properties: calendarHomeProperties, required: Object.keys(calendarHomeProperties), additionalProperties: false }
 const calendarStayProperties = { unit: { const: 'nights' }, booking_id: text, conversation_id: { ...nullableText, description: 'The reservation conversation if the caller has access to it.' }, product_id: text, status: stayProperties.status,
   guest_name: { ...nullableText, description: 'The guest as their conversation names them; a member reads the first name.' }, adults: { type: 'integer' }, children: { type: 'integer' },

@@ -609,7 +609,7 @@ export class ChannexConnection {
       name: details.title, timezone: values.timezone, address: values.address, city: values.city, state: values.state, country: values.country,
       zip_code: values.zipCode, phone: values.phone, email: values.email, check_in_time: details.check_in_time, check_in_end_time: details.check_in_end_time, check_out_time: details.check_out_time,
       max_guests: details.max_guests, min_nights: details.minimum_nights, calendar_rules: details.calendar_rules, base_price_minor: provided(() => minorUnits(details.nightly_rate, organization.default_currency)),
-      cancellation_policy: details.cancellation_policy, long_term_cancellation_policy: details.long_term_cancellation_policy, assigned_member_id: memberId,
+      cancellation_policy: details.cancellation_policy, long_term_cancellation_policy: details.long_term_cancellation_policy, non_refundable_option: details.non_refundable_option, assigned_member_id: memberId,
     }), key)
     // The nights land before the mapping: until the mapping exists a retry
     // runs this whole step again (the location and product replay by their

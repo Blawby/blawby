@@ -34,7 +34,7 @@ import { visitRefundPaymentQuery, visitRefundQueries } from '~/server/domain/pay
 import { cancelStayInstallments, settleInstallmentOutside } from '~/server/domain/payments/installments'
 import { enteredStayInstallments, monthlyRatePeriods, monthlyRateTotal } from '~/shared/stay-installments'
 import { bookingDues, closedBookingPaymentTasksQuery, readStayMoney, type StayMoney, receiptsAre, stayMoneyTaskQueries, receiptsChanged, depositTaskQuery, stayMoney, stayMoneyColumns, stayPaymentTaskQueries, type StayMoneyRow } from '~/server/domain/unpaid'
-import { bookedPolicyFor, LONG_TERM_STAY_NIGHTS, stayCancellationRefund, type StayBookedPolicy, type StayCancellationInput } from '~/shared/stay-cancellation'
+import { bookedPolicyFor, LONG_TERM_STAY_NIGHTS, NON_REFUNDABLE_PRICE_FACTOR, nonRefundableNightPrice, nonRefundableOffered, stayCancellationRefund, type StayBookedPolicy, type StayCancellationInput } from '~/shared/stay-cancellation'
 import { executeRefund, requirePayment, type Payment } from '~/server/domain/payments'
 import { paymentsStripe } from '~/server/utils/stripe-connect'
 import { isRecord } from '~/server/utils/type-guards'
@@ -285,6 +285,8 @@ export interface StayHome {
   carbon_monoxide_detector_details: string | null
   cancellation_policy: StayCancellationPolicy | null
   long_term_cancellation_policy: StayLongTermCancellationPolicy | null
+  /** Guests may choose a non-refundable rate, 10% less, for a stay under 28 nights. */
+  non_refundable_option: boolean
   /**
    * The arrival guide. Private: only managers and the home's assigned members
    * read it here; no public page or payload carries it.
@@ -724,7 +726,7 @@ function stayHomeQueries(
     query: `
     SELECT p.id AS product_id, (SELECT json_group_array(v.id) FROM product_variants v WHERE v.organization_id = c.organization_id AND v.product_id = c.product_id) AS variant_ids,
            p.name, ${homeDisplayNameSql} AS internal_name, c.location_id, l.timezone, l.address, o.default_currency,
-           b.min_nights, b.calendar_rules, ${stayWeekendPriceSql('c')} AS weekend_price_minor, b.cancellation_policy, b.long_term_cancellation_policy
+           b.min_nights, b.calendar_rules, ${stayWeekendPriceSql('c')} AS weekend_price_minor, b.cancellation_policy, b.long_term_cancellation_policy, b.non_refundable_option
            ${full ? `, p.updated_at, p.description, p.details_json, l.latitude, l.longitude, l.stay_map_sharing,
            b.check_in_time, b.check_in_end_time, b.check_out_time, b.default_capacity AS max_guests,
            c.property_type_group, c.property_type, c.listing_type, c.total_floors, c.listing_floor, c.year_built, c.property_size, c.property_size_unit, c.bedrooms, c.beds, c.bathrooms, c.amenities,
@@ -794,6 +796,7 @@ function stayHomesFrom<T extends StayHomeSelection>(
       address: stayAddress(row.address),
       cancellation_policy: nullableText(row.cancellation_policy) as StayCancellationPolicy | null,
       long_term_cancellation_policy: nullableText(row.long_term_cancellation_policy) as StayLongTermCancellationPolicy | null,
+      non_refundable_option: Number(row.non_refundable_option) === 1,
     }, row)
   })
 }
@@ -1012,6 +1015,8 @@ export interface NewStayHome {
   /** Left out, a new home starts on Airbnb's own: NEW_HOME_CANCELLATION_POLICIES. */
   cancellation_policy?: StayCancellationPolicy | null
   long_term_cancellation_policy?: StayLongTermCancellationPolicy | null
+  /** Airbnb's non-refundable option, as the listing has it; left out, a new home offers none. */
+  non_refundable_option?: boolean
   /** The member (member.id) who looks after the home and handles its stays. */
   assigned_member_id: string
 }
@@ -1078,6 +1083,8 @@ export function stayHomeInput(body: Record<string, unknown>): NewStayHome {
     // Left out, the product writer gives a new home Airbnb's own; an empty one is refused before the location is made.
     ...policy('cancellation_policy', stayCancellationPolicies()),
     ...policy('long_term_cancellation_policy', stayLongTermCancellationPolicies()),
+    ...(body.non_refundable_option === undefined ? {} : typeof body.non_refundable_option === 'boolean' ? { non_refundable_option: body.non_refundable_option }
+      : fail(422, 'INVALID_DETAIL', 'non_refundable_option must be true or false', 'non_refundable_option')),
     assigned_member_id: text('assigned_member_id', 200, true)!,
   }
   if (home.email !== null && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(home.email)) fail(422, 'INVALID_DETAIL', 'Enter a valid contact email', 'email')
@@ -1117,7 +1124,7 @@ function homeAddress(body: Record<string, unknown>, prefix = ''): Pick<NewStayHo
 }
 
 /** What the home is and offers: product stay settings, checked by the product writer. */
-const LISTING_FIELDS = ['property_type_group', 'property_type', 'listing_type', 'total_floors', 'listing_floor', 'year_built', 'property_size', 'property_size_unit', 'bedrooms', 'beds', 'bathrooms', 'amenities', 'amenity_answers', 'cancellation_policy', 'long_term_cancellation_policy'] as const
+const LISTING_FIELDS = ['property_type_group', 'property_type', 'listing_type', 'total_floors', 'listing_floor', 'year_built', 'property_size', 'property_size_unit', 'bedrooms', 'beds', 'bathrooms', 'amenities', 'amenity_answers', 'cancellation_policy', 'long_term_cancellation_policy', 'non_refundable_option'] as const
 /** The arrival guide: private columns only this module reads and writes. */
 const ARRIVAL_FIELDS = [...Object.keys(STAY_ARRIVAL_TEXT_LIMITS) as Array<keyof typeof STAY_ARRIVAL_TEXT_LIMITS>, 'check_in_method', 'checkout_instructions'] as const
 const LOCATION_FIELDS = ['address', 'latitude', 'longitude', 'stay_map_sharing'] as const
@@ -1317,7 +1324,8 @@ export async function createStayHome(env: Parameters<typeof createLocation>[0], 
       ...(home.base_price_minor === null ? {} : { variants: [{ name: home.name, prices: [{ unit_amount: home.base_price_minor, location_id: locationId }] }] }),
       stay: { ...home.listing, ...(home.internal_name === undefined ? {} : { internal_name: home.internal_name }), location_id: locationId, check_in_time: home.check_in_time, check_in_end_time: home.check_in_end_time, check_out_time: home.check_out_time, max_guests: home.max_guests, min_nights: home.min_nights, calendar_rules: home.calendar_rules, assigned_member_id: home.assigned_member_id,
         ...(home.cancellation_policy === undefined ? {} : { cancellation_policy: home.cancellation_policy }),
-        ...(home.long_term_cancellation_policy === undefined ? {} : { long_term_cancellation_policy: home.long_term_cancellation_policy }) },
+        ...(home.long_term_cancellation_policy === undefined ? {} : { long_term_cancellation_policy: home.long_term_cancellation_policy }),
+        ...(home.non_refundable_option === undefined ? {} : { non_refundable_option: home.non_refundable_option }) },
     },
   })
   return await readStayHome(db, access, product.id)
@@ -1736,7 +1744,7 @@ export async function readHomeCalendar(db: DbClient, access: StayAccess, input: 
 }
 
 /** What of a home the host calendar draws. */
-export const STAY_CALENDAR_HOME_FIELDS = ['product_id', 'name', 'internal_name', 'timezone', 'currency', 'base_price_minor', 'min_nights', 'calendar_rules', 'address', 'cancellation_policy', 'long_term_cancellation_policy', 'photos'] as const
+export const STAY_CALENDAR_HOME_FIELDS = ['product_id', 'name', 'internal_name', 'timezone', 'currency', 'base_price_minor', 'min_nights', 'calendar_rules', 'address', 'cancellation_policy', 'long_term_cancellation_policy', 'non_refundable_option', 'photos'] as const
 export type StayCalendarHome = Pick<StayHome, typeof STAY_CALENDAR_HOME_FIELDS[number]>
 
 /** A stay as the host calendar draws it; a member reads the guest's first name and no channel. */
@@ -2285,7 +2293,7 @@ export type AirbnbSettingSections = { booking: boolean; cancellation: boolean; a
 
 /** Compare complete normalized snapshots to select the sections this write changes. */
 export function touchesAirbnbSettings(patch: UpdateProductInput, previous: UpdateProductInput): AirbnbSettingSections | null {
-  const changed = (field: 'check_in_time' | 'check_in_end_time' | 'check_out_time' | 'cancellation_policy' | 'long_term_cancellation_policy') => patch.stay?.[field] !== undefined && patch.stay[field] !== previous.stay?.[field]
+  const changed = (field: 'check_in_time' | 'check_in_end_time' | 'check_out_time' | 'cancellation_policy' | 'long_term_cancellation_policy' | 'non_refundable_option') => patch.stay?.[field] !== undefined && patch.stay[field] !== previous.stay?.[field]
   // The listing's own settings are sent whole whenever the home's rules are saved, so Airbnb equals the home. A home
   // that never held discounts leaves Airbnb's as they are; discounts a write removes are cleared there.
   const listing = patch.stay?.calendar_rules !== undefined && (Object.keys(stayListingRules(patch.stay.calendar_rules)).length > 0
@@ -2294,7 +2302,7 @@ export function touchesAirbnbSettings(patch: UpdateProductInput, previous: Updat
     // Hours and house rules go with the listing's settings: Airbnb takes a pet fee only on a listing that allows pets.
     booking: listing || (['check_in_time', 'check_in_end_time', 'check_out_time'] as const).some(changed)
       || (Object.keys(AIRBNB_GUEST_CONTROLS) as Array<keyof typeof AIRBNB_GUEST_CONTROLS>).some(key => patch.details?.[key] !== previous.details?.[key]),
-    cancellation: (['cancellation_policy', 'long_term_cancellation_policy'] as const).some(changed),
+    cancellation: (['cancellation_policy', 'long_term_cancellation_policy', 'non_refundable_option'] as const).some(changed),
     availability: (patch.stay?.min_nights !== undefined && patch.stay.min_nights !== previous.stay?.min_nights)
       || (patch.stay?.calendar_rules !== undefined && JSON.stringify(stayPushedCalendarRules(patch.stay.calendar_rules)) !== JSON.stringify(stayPushedCalendarRules(previous.stay?.calendar_rules))),
     discounts: patch.stay?.calendar_rules !== undefined && JSON.stringify(stayListingRules(patch.stay.calendar_rules).pricing_rules) !== JSON.stringify(stayListingRules(previous.stay?.calendar_rules).pricing_rules),
@@ -2303,7 +2311,7 @@ export function touchesAirbnbSettings(patch: UpdateProductInput, previous: Updat
   return sections.booking || sections.cancellation || sections.availability || sections.discounts || sections.listing ? sections : null
 }
 
-type AirbnbHomeSettings = Pick<StayHome, 'check_in_time' | 'check_in_end_time' | 'check_out_time' | 'cancellation_policy' | 'long_term_cancellation_policy' | 'calendar_rules'>
+type AirbnbHomeSettings = Pick<StayHome, 'check_in_time' | 'check_in_end_time' | 'check_out_time' | 'cancellation_policy' | 'long_term_cancellation_policy' | 'non_refundable_option' | 'calendar_rules'>
 
 /**
  * A home's Airbnb listing settings, or why one of its values cannot be one.
@@ -2368,6 +2376,8 @@ function airbnbCancellationSettings(home: AirbnbHomeSettings): Record<string, un
   const settings = {
     ...(category ? { cancellation_policy_category: category } : {}),
     ...(home.long_term_cancellation_policy ? { lts_cancellation_policy_id: AIRBNB_LONG_TERM_CANCELLATION_IDS[home.long_term_cancellation_policy] } : {}),
+    // Airbnb fixes the non-refundable rate at 10% less; null offers none.
+    non_refundable_price_factor: home.non_refundable_option ? NON_REFUNDABLE_PRICE_FACTOR : null,
   }
   return Object.keys(settings).length ? { cancellation_policy_settings: settings } : {}
 }
@@ -4439,11 +4449,18 @@ export interface StayQuote {
   nightly_groups: Array<{ price_minor: number; nights: number; total_minor: number }>
   /** Guest comparison amounts derived from this quote; total_minor remains the booking amount. */
   price_summary: { basis: 'stay' | 'month'; amount_minor: number; display_amount_minor: number }
-  /** The home's policy for a stay this long; the guest books under it. */
+  /** The home's policy for a stay this long, or the non-refundable rate the guest chose; the guest books under it. */
   cancellation_policy: StayBookedPolicy
+  /** The rate this quote prices: the home's policy (refundable) or its non-refundable rate. */
+  rate: StayRate
+  /** Each rate the guest can choose, with the policy it books under and its total, where the home offers a non-refundable rate for a stay this long; null otherwise. */
+  rates: Array<{ rate: StayRate; cancellation_policy: StayBookedPolicy; total_minor: number }> | null
 }
 
-export interface StayQuoteInput { check_in_date: unknown; check_out_date: unknown; adults: unknown; children?: unknown; infants?: unknown }
+export const STAY_RATES = ['refundable', 'non_refundable'] as const
+export type StayRate = typeof STAY_RATES[number]
+
+export interface StayQuoteInput { check_in_date: unknown; check_out_date: unknown; adults: unknown; children?: unknown; infants?: unknown; rate?: unknown }
 
 /**
  * Quote a stay at this home, or refuse it with the rule it breaks: the dates,
@@ -4502,8 +4519,16 @@ export function quoteStayAvailability(home: StayHomeCore, input: StayQuoteInput,
   if (restriction) fail(restriction.statusCode, restriction.code, restriction.message, restriction.field, restriction.detail)
   if (home.base_price_tax_behavior === null) fail(409, 'STAY_BASE_PRICE_REQUIRED', 'This home has no base nightly price', 'base_price_minor')
   const discount = stayPricingDiscount(home.calendar_rules?.pricing_rules, count_, days(today, checkIn))
-  const nightly = stayed.map(night => ({ date: night.date, price_minor: discount ? changeNightPrice(night.price_minor!, -discount) : night.price_minor! }))
-  const total = nightly.reduce((sum, night) => sum + night.price_minor, 0)
+  const refundable = stayed.map(night => ({ date: night.date, price_minor: discount ? changeNightPrice(night.price_minor!, -discount) : night.price_minor! }))
+  // A home that offers Airbnb's non-refundable option lets the guest pay 10% less for a stay under 28 nights, with no refund.
+  const offered = nonRefundableOffered(count_, home)
+  const rate: StayRate = input.rate === undefined || input.rate === null ? 'refundable'
+    : STAY_RATES.includes(input.rate as StayRate) ? input.rate as StayRate : fail(422, 'INVALID_STAY_RATE', 'rate must be refundable or non_refundable', 'rate')
+  if (rate === 'non_refundable' && !offered) fail(409, 'STAY_NON_REFUNDABLE_UNAVAILABLE', 'This home has no non-refundable rate for this stay', 'rate')
+  const nonRefundable = refundable.map(night => ({ date: night.date, price_minor: nonRefundableNightPrice(night.price_minor) }))
+  const nightly = rate === 'non_refundable' ? nonRefundable : refundable
+  const sumOf = (nights: typeof nightly) => nights.reduce((sum, night) => sum + night.price_minor, 0)
+  const total = sumOf(nightly)
   if (!Number.isSafeInteger(total) || total < 1) fail(409, 'STAY_TOTAL_INVALID', 'These nights have no amount to pay', 'check_in_date')
   const monthly = count_ >= LONG_TERM_STAY_NIGHTS
   // Airbnb's average monthly comparison is a 30-night equivalent, independent of payment timing.
@@ -4518,7 +4543,11 @@ export function quoteStayAvailability(home: StayHomeCore, input: StayQuoteInput,
   return {
     product_id: home.product_id, name: home.name, location_id: home.location_id, timezone: home.timezone, currency: home.currency, tax_behavior: home.base_price_tax_behavior,
     check_in_date: checkIn, check_out_date: checkOut, check_in_time: home.check_in_time, check_out_time: home.check_out_time,
-    nights: count_, adults, children, infants, nightly, total_minor: total, cancellation_policy: cancellationPolicy,
+    nights: count_, adults, children, infants, nightly, total_minor: total, cancellation_policy: rate === 'non_refundable' ? 'non_refundable' : cancellationPolicy,
+    rate, rates: offered ? [
+      { rate: 'refundable', cancellation_policy: cancellationPolicy, total_minor: sumOf(refundable) },
+      { rate: 'non_refundable', cancellation_policy: 'non_refundable', total_minor: sumOf(nonRefundable) },
+    ] : null,
     nightly_groups: stayNightlyGroups(nightly.map(night => night.price_minor)).map(group => ({ price_minor: group.price, nights: group.nights, total_minor: group.price * group.nights })),
     price_summary: { basis: monthly ? 'month' : 'stay', amount_minor: amount, display_amount_minor: displayAmount },
   }

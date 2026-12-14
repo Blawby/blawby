@@ -6811,5 +6811,9 @@
   "cms_metadata.today.group_moves_to_home": "{group}이(가) {home}(으)로 이동합니다",
   "cms_metadata.today.group_moves_in_from_home": "{group}이(가) {home}에서 옮겨 옵니다",
   "cms.not_free_on_value_1": "{value_1}에 예약할 수 없음",
-  "cms.priced_in_another_currency": "다른 통화로 요금 책정"
+  "cms.priced_in_another_currency": "다른 통화로 요금 책정",
+  "cms.additional_policy_options": "추가 정책 옵션",
+  "cms.non_refundable": "환불 불가",
+  "cms.don_t_offer_an_additional_policy_option": "추가 정책 옵션을 제공하지 않습니다.",
+  "cms.allow_guests_to_pay_you_10_less_for_a_non_refundable_reservation_you_ll_keep_your_payout_no_matter_when_they_cancel": "게스트가 환불 불가 예약에 대해 10% 적게 결제할 수 있습니다. 게스트가 언제 취소하든 대금은 그대로 받습니다."
 }

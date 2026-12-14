@@ -677,7 +677,7 @@ async function createNightBooking(event: H3Event, env: CloudflareEnv, db: DbClie
     ...stayQuoteNightQueries(organizationId, productId, dates, quoteOptions),
   ], { operation: 'Read stay checkout terms and saved purchase' })
   const home = publicStayHomeFrom(homes!, prices!)
-  const request = { product_id: home.product_id, ...dates, adults: body.adults, children: body.children ?? 0, infants: body.infants ?? 0 }
+  const request = { product_id: home.product_id, ...dates, adults: body.adults, children: body.children ?? 0, infants: body.infants ?? 0, ...(body.rate === undefined ? {} : { rate: body.rate }) }
   const fingerprint = await hashIdentifier(JSON.stringify({ slug, ...request, guest: { name, email, phone, notes }, answers: formAnswersFingerprint(body.answers) }))
 
   const requestResult = async (bookingId: string, conversationId: string, followupsCompleted: boolean, replayed: boolean) => {

@@ -415,6 +415,27 @@ test('a stay on held nights is refused naming the stays there, saved overbooked 
       return (await rows(`SELECT ${free.query} AS free`, ...free.params))[0]
     }
     assert.deepEqual([await heldFirst(request!.id), await heldFirst(second.id)], [{ free: 1 }, { free: 0 }])
+
+    // Airbnb's non-refundable option: once the host offers it, a stay under 28 nights is quoted both ways and the guest books the one they chose.
+    assert.equal(listing.non_refundable_option, false)
+    assert.equal((await quoteStay(db, ORG, listing, { check_in_date: day(70), check_out_date: day(72), adults: 2 })).rates, null)
+    await updateStayHome(env, db, manager, cabin.id, { non_refundable_option: true })
+    assert.equal((await readStayHome(db, manager, cabin.id)).non_refundable_option, true)
+    const offering = await readPublicStayHome(db, ORG, cabin.id)
+    const refundable = await quoteStay(db, ORG, offering, { check_in_date: day(70), check_out_date: day(72), adults: 2 })
+    const nonRefundable = await quoteStay(db, ORG, offering, { check_in_date: day(70), check_out_date: day(72), adults: 2, rate: 'non_refundable' })
+    assert.deepEqual([refundable.rate, refundable.cancellation_policy, nonRefundable.rate, nonRefundable.cancellation_policy], ['refundable', 'moderate', 'non_refundable', 'non_refundable'])
+    assert.deepEqual(nonRefundable.nightly.map(night => night.price_minor), refundable.nightly.map(night => Math.round(night.price_minor * 0.9)))
+    assert.deepEqual(refundable.rates, nonRefundable.rates)
+    assert.deepEqual(refundable.rates, [{ rate: 'refundable', cancellation_policy: 'moderate', total_minor: refundable.total_minor }, { rate: 'non_refundable', cancellation_policy: 'non_refundable', total_minor: nonRefundable.total_minor }])
+    // The stay freezes the terms the guest chose.
+    await createStayRequest(db, env, { organizationId: ORG, buyerUserId: OUTSIDER, key: 'guest-nonrefundable', fingerprint: 'guest-nonrefundable', home: offering, quote: nonRefundable, policy: stayCheckoutPolicy(offering.guestTerms, nonRefundable),
+      guest: { name: 'Hal', email: 'hal@example.com', phone: null, notes: null }, locale: 'en', ipHash: 'proof', websiteSource: 'Direct' })
+    const [chosen] = await rows("SELECT total_minor, policy_json FROM bookings WHERE idempotency_key = 'guest-nonrefundable'") as Array<{ total_minor: number; policy_json: string }>
+    assert.deepEqual([chosen!.total_minor, JSON.parse(chosen!.policy_json).cancellation], [nonRefundable.total_minor, 'non_refundable'])
+    // A stay of 28 nights or more has no non-refundable rate.
+    assert.equal((await quoteStay(db, ORG, offering, { check_in_date: day(100), check_out_date: day(128), adults: 2 })).rates, null)
+    await assert.rejects(quoteStay(db, ORG, offering, { check_in_date: day(100), check_out_date: day(128), adults: 2, rate: 'non_refundable' }), code('STAY_NON_REFUNDABLE_UNAVAILABLE'))
   } finally {
     await runtime.dispose()
   }

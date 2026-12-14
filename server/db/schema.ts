@@ -989,6 +989,8 @@ export const product_booking_configs = sqliteTable("product_booking_configs", {
 	// Nights only: for stays shorter than 28 nights, and for 28 or more.
 	cancellation_policy: text(),
 	long_term_cancellation_policy: text(),
+	// Nights only: 1 when guests may choose a non-refundable rate, 10% less, for a stay under 28 nights (Airbnb's additional policy option).
+	non_refundable_option: integer().default(0).notNull(),
 	created_at: text().default(sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`).notNull(),
 	updated_at: text().default(sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`).notNull(),
 	created_by: text().notNull(),

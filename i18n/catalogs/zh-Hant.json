@@ -6811,5 +6811,9 @@
   "cms_metadata.today.group_moves_to_home": "{group}搬到{home}",
   "cms_metadata.today.group_moves_in_from_home": "{group}從{home}搬來",
   "cms.not_free_on_value_1": "{value_1} 沒有空",
-  "cms.priced_in_another_currency": "以另一種貨幣定價"
+  "cms.priced_in_another_currency": "以另一種貨幣定價",
+  "cms.additional_policy_options": "其他政策選項",
+  "cms.non_refundable": "不可退款",
+  "cms.don_t_offer_an_additional_policy_option": "不提供其他政策選項。",
+  "cms.allow_guests_to_pay_you_10_less_for_a_non_refundable_reservation_you_ll_keep_your_payout_no_matter_when_they_cancel": "允許房客為不可退款的預訂少付 10%。無論房客何時取消，您都會保留收款。"
 }

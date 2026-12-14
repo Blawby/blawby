@@ -6811,5 +6811,9 @@
   "cms_metadata.today.group_moves_to_home": "{group}が{home}へ移動します",
   "cms_metadata.today.group_moves_in_from_home": "{group}が{home}から移ってきます",
   "cms.not_free_on_value_1": "{value_1}は空いていません",
-  "cms.priced_in_another_currency": "別の通貨で料金設定"
+  "cms.priced_in_another_currency": "別の通貨で料金設定",
+  "cms.additional_policy_options": "追加のポリシーオプション",
+  "cms.non_refundable": "返金不可",
+  "cms.don_t_offer_an_additional_policy_option": "追加のポリシーオプションを提供しない。",
+  "cms.allow_guests_to_pay_you_10_less_for_a_non_refundable_reservation_you_ll_keep_your_payout_no_matter_when_they_cancel": "返金不可の予約ではゲストの支払いが10%安くなります。ゲストがいつキャンセルしても、受取金はそのまま受け取れます。"
 }

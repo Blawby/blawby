@@ -54,7 +54,7 @@ export type BookingUnit = 'slot' | 'nights'
 const BOOKING_UNITS: Record<string, BookingUnit> = { experience: 'slot', service: 'slot', table: 'slot', stay: 'nights' }
 
 /** A home's night settings, null on every slot unit. */
-export const NIGHTS_BOOKING_FIELDS = ['check_in_time', 'check_in_end_time', 'check_out_time', 'min_nights', 'calendar_rules', 'cancellation_policy', 'long_term_cancellation_policy'] as const
+export const NIGHTS_BOOKING_FIELDS = ['check_in_time', 'check_in_end_time', 'check_out_time', 'min_nights', 'calendar_rules', 'cancellation_policy', 'long_term_cancellation_policy', 'non_refundable_option'] as const
 export interface NightsBookingSettings {
   check_in_time: string | null
   /** Null is a flexible end. */
@@ -64,6 +64,8 @@ export interface NightsBookingSettings {
   calendar_rules: Omit<StayCalendarRules, 'weekend_price_minor'> | null
   cancellation_policy: StayCancellationPolicy | null
   long_term_cancellation_policy: StayLongTermCancellationPolicy | null
+  /** Guests may choose a non-refundable rate, 10% less, for a stay under 28 nights; false on every slot unit. */
+  non_refundable_option: boolean
 }
 
 export interface ProductBookingConfigRecord extends NightsBookingSettings {
@@ -191,7 +193,7 @@ export async function requireBookingConfig(
 /** The booking terms any offering may set, beside its schedule. */
 const GUEST_TERMS_FIELDS = ['party_size_min', 'party_size_max', 'minimum_guest_age', 'accessibility_contact_required', 'payment_basis', 'payment_min_party_size', 'deposit_minor', 'prepayment_minor', 'prepayment_basis', 'prepayment_refundable'] as const
 const BOOKING_CONFIG_COLUMNS = ['product_id', 'organization_id', 'unit', 'duration_minutes', 'seating_interval_minutes', 'default_capacity', 'confirmation_mode', 'online_payment_required', 'held_online', 'scheduling_mode', 'assigned_member_id', 'advance_notice_minutes', 'questions', ...GUEST_TERMS_FIELDS, ...NIGHTS_BOOKING_FIELDS] as const
-type StoredBookingConfig = Omit<ProductBookingConfigRecord, 'online_payment_required' | 'held_online' | 'accessibility_contact_required' | 'prepayment_refundable' | 'questions' | 'questions_revision' | 'calendar_rules'> & { online_payment_required: number; held_online: number; accessibility_contact_required: number; prepayment_refundable: number | null; questions: string; calendar_rules: string | null }
+type StoredBookingConfig = Omit<ProductBookingConfigRecord, 'online_payment_required' | 'held_online' | 'accessibility_contact_required' | 'prepayment_refundable' | 'questions' | 'questions_revision' | 'calendar_rules' | 'non_refundable_option'> & { online_payment_required: number; held_online: number; accessibility_contact_required: number; prepayment_refundable: number | null; questions: string; calendar_rules: string | null; non_refundable_option: number }
 
 /** A stored configuration row as its record; a unit outside the known set is a corrupt row, not a default. */
 export function bookingConfigRecord(row: StoredBookingConfig): ProductBookingConfigRecord {
@@ -204,6 +206,7 @@ export function bookingConfigRecord(row: StoredBookingConfig): ProductBookingCon
   return {
     ...row, online_payment_required: Number(row.online_payment_required) === 1, held_online: Number(row.held_online) === 1,
     accessibility_contact_required: Number(row.accessibility_contact_required) === 1,
+    non_refundable_option: Number(row.non_refundable_option) === 1,
     prepayment_refundable: row.prepayment_refundable === null ? null : Number(row.prepayment_refundable) === 1,
     min_nights: row.min_nights === null ? null : Number(row.min_nights),
     calendar_rules: readStayCalendarRules(row.calendar_rules, null),
@@ -339,9 +342,10 @@ export async function prepareProductBookingConfig(db: DbClient, input: {
     questions, questions_revision: formQuestionsRevision(questions), ...guestTerms,
     check_in_time: night('check_in_time'), check_in_end_time: night('check_in_end_time'), check_out_time: night('check_out_time'), min_nights: night('min_nights'),
     calendar_rules: night('calendar_rules'), cancellation_policy: night('cancellation_policy'), long_term_cancellation_policy: night('long_term_cancellation_policy'),
+    non_refundable_option: patch.non_refundable_option ?? (saved ? saved.non_refundable_option : false),
   } : {
     product_id: input.productId, organization_id: input.organizationId, unit,
-    check_in_time: null, check_in_end_time: null, check_out_time: null, min_nights: null, calendar_rules: null, cancellation_policy: null, long_term_cancellation_policy: null,
+    check_in_time: null, check_in_end_time: null, check_out_time: null, min_nights: null, calendar_rules: null, cancellation_policy: null, long_term_cancellation_policy: null, non_refundable_option: false,
     duration_minutes: patch.duration_minutes === undefined ? current?.duration_minutes ?? null : patch.duration_minutes as number | null,
     seating_interval_minutes: patch.seating_interval_minutes === undefined ? current?.seating_interval_minutes ?? null : patch.seating_interval_minutes as number | null,
     default_capacity: patch.default_capacity === undefined ? current?.default_capacity ?? null : patch.default_capacity as number | null,

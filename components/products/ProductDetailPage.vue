@@ -349,6 +349,7 @@
                 <template #content><StayGuestFields :controller="stayBooking" class="w-80 p-4 text-default" /></template>
               </UPopover>
             </div>
+            <StayRateChoice v-if="isStay && canBook" :controller="stayBooking" />
 
             <div v-if="!cardListsSessions" class="pt-1">
               <TenantButton v-if="canOrderExternally" block :href="product.order_url!" target="_blank" rel="noopener noreferrer" @click="recordExternalOrderClick">{{ externalActionLabel }}</TenantButton>
@@ -531,6 +532,7 @@ import StayBookingSteps from '~/components/booking/StayBookingSteps.vue'
 import StayDatePicker from '~/components/booking/StayDatePicker.vue'
 import StayGuestFields from '~/components/booking/StayGuestFields.vue'
 import StayPriceSummary from '~/components/booking/StayPriceSummary.vue'
+import StayRateChoice from '~/components/booking/StayRateChoice.vue'
 import StayDatesStep from '~/components/booking/StayDatesStep.vue'
 import { useStayBooking } from '~/composables/useStayBooking'
 import BookingTimezoneSelect from '~/components/booking/BookingTimezoneSelect.vue'

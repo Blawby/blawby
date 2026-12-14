@@ -6811,5 +6811,9 @@
   "cms_metadata.today.group_moves_to_home": "{group} se muda a {home}",
   "cms_metadata.today.group_moves_in_from_home": "{group} llega desde {home}",
   "cms.not_free_on_value_1": "No está libre el {value_1}",
-  "cms.priced_in_another_currency": "Precios en otra moneda"
+  "cms.priced_in_another_currency": "Precios en otra moneda",
+  "cms.additional_policy_options": "Opciones de política adicionales",
+  "cms.non_refundable": "No reembolsable",
+  "cms.don_t_offer_an_additional_policy_option": "No ofrecer una opción de política adicional.",
+  "cms.allow_guests_to_pay_you_10_less_for_a_non_refundable_reservation_you_ll_keep_your_payout_no_matter_when_they_cancel": "Permite que los huéspedes paguen un 10 % menos por una reserva no reembolsable. Recibirás tu pago independientemente de cuándo cancelen."
 }

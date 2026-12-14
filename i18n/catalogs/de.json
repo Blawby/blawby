@@ -6815,5 +6815,7 @@
   "cms.additional_policy_options": "Zusätzliche Richtlinienoptionen",
   "cms.non_refundable": "Nicht erstattungsfähig",
   "cms.don_t_offer_an_additional_policy_option": "Keine zusätzliche Richtlinienoption anbieten.",
-  "cms.allow_guests_to_pay_you_10_less_for_a_non_refundable_reservation_you_ll_keep_your_payout_no_matter_when_they_cancel": "Gäste können 10 % weniger für eine nicht erstattungsfähige Buchung zahlen. Du behältst deine Auszahlung, egal wann sie stornieren."
+  "cms.allow_guests_to_pay_you_10_less_for_a_non_refundable_reservation_you_ll_keep_your_payout_no_matter_when_they_cancel": "Gäste können 10 % weniger für eine nicht erstattungsfähige Buchung zahlen. Du behältst deine Auszahlung, egal wann sie stornieren.",
+  "cms.the_guest_moved_to_this_home_on_value_1_choose_a_checkout_after_that_or_move_them_back_first": "Der Gast ist am {value_1} in diese Unterkunft umgezogen. Wähle einen späteren Check-out oder ziehe ihn zuerst zurück um.",
+  "stay.non_refundable_no_longer_offered": "Der nicht erstattungsfähige Tarif wird für diesen Aufenthalt nicht mehr angeboten. Der angezeigte Preis ist jetzt der Standardtarif."
 }

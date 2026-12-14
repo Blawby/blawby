@@ -119,8 +119,13 @@ function Control({ label, icon: Icon, action, colors, size = 44, round = false, 
   </Pressable>
 }
 
+/** Each stay's bars by booking: the stay itself, or the parts of one moved partway through. */
+type StayParts = Map<string, CalendarStay[]>
+const stayAt = (stays: StayParts, bookingId: string, productId: string, date: string) =>
+  stays.get(bookingId)?.some(stay => stayCoversNight(stay, productId, date)) ?? false
+
 type RowProps = {
-  row: CalendarRow; columns: Column[]; bookings: ReadonlyMap<string, CalendarStay>; bars?: VisibleStay[]
+  row: CalendarRow; columns: Column[]; stays: StayParts; bars?: VisibleStay[]
   left: number; homeWidth: number; cellWidth: number; rowHeight: number; trackWidth: number
   offset: Animated.Value; colors: Colors; labels: Document['labels']; selected: Pick<Selected, 'start' | 'end' | 'ranges'> | null
   press: (row: CalendarRow, day?: string, stay?: CalendarStay) => void
@@ -144,7 +149,7 @@ function NightValue({ value, minimum, strike, active, colors, inset }: {
   </View>
 }
 
-type NightProps = Pick<RowProps, 'row' | 'bookings' | 'cellWidth' | 'rowHeight' | 'colors' | 'labels' | 'press' | 'drag' | 'keyDown'> & {
+type NightProps = Pick<RowProps, 'row' | 'stays' | 'cellWidth' | 'rowHeight' | 'colors' | 'labels' | 'press' | 'drag' | 'keyDown'> & {
   date: string; label: string; today: boolean; active: boolean
   /** A stay leaves this morning: its bar takes the cell's first third, so the night's value sits in the rest. */
   departure: boolean
@@ -152,11 +157,10 @@ type NightProps = Pick<RowProps, 'row' | 'bookings' | 'cellWidth' | 'rowHeight' 
 // A date entering the viewport mounts its own cells; the other dates' cells keep their props and skip rendering.
 const COMPACT_HOME_COLUMN = 126
 
-const NightCell = memo(function NightCell({ row, bookings, date, label, today, active, departure, cellWidth, rowHeight, colors, labels, press, drag, keyDown }: NightProps) {
+const NightCell = memo(function NightCell({ row, stays, date, label, today, active, departure, cellWidth, rowHeight, colors, labels, press, drag, keyDown }: NightProps) {
   const { home, nights } = row
   const night = nights.get(date)
-  const booking = night?.booking_id ? bookings.get(night.booking_id) : undefined
-  if (stayCoversNight(booking, home.product_id, date)) {
+  if (night?.booking_id && stayAt(stays, night.booking_id, home.product_id, date)) {
     return <View style={[styles.night, { width: cellWidth, height: rowHeight, borderColor: colors.border }]}>
       {today && <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.today_fill }]} />}
     </View>
@@ -194,11 +198,11 @@ const NightCell = memo(function NightCell({ row, bookings, date, label, today, a
   </Pressable>
 })
 
-const HomeRow = memo(function HomeRow({ row, columns, bookings, bars, left, homeWidth, cellWidth, rowHeight, trackWidth, offset, colors, labels, selected, press, drag, keyDown, blurStay }: RowProps) {
+const HomeRow = memo(function HomeRow({ row, columns, stays, bars, left, homeWidth, cellWidth, rowHeight, trackWidth, offset, colors, labels, selected, press, drag, keyDown, blurStay }: RowProps) {
   const { home } = row
   const picked = selected !== null
   const homeMinimum = labels.minimum_nights.replace('{value_1}', String(home.min_nights))
-  const cells = columns.map(column => <NightCell key={column.date} row={row} bookings={bookings} date={column.date} label={column.label}
+  const cells = columns.map(column => <NightCell key={column.date} row={row} stays={stays} date={column.date} label={column.label}
     today={column.today} active={selected !== null && picks(selected, column.date)}
     departure={Boolean(bars?.some(bar => bar.endsHere && bar.stay.check_out_date === column.date))}
     cellWidth={cellWidth} rowHeight={rowHeight} colors={colors} labels={labels} press={press} drag={drag} keyDown={keyDown} />)
@@ -430,10 +434,16 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
   }), [firstDay, count, format, document.today])
   const left = homeWidth + first * cellWidth
   // A stay moved partway through is drawn as its parts on each home it was at; every other stay as itself.
-  const bars = useMemo(() => {
+  // Each part carries its own reservation, so a part draws and opens whether or not the home the guest is at now is loaded.
+  const stays = useMemo(() => {
     const moved = new Set([...data.segments.values()].map(part => part.booking_id))
-    return staysInView([...[...data.bookings.values()].filter(stay => !moved.has(stay.booking_id)), ...data.segments.values()], columns, cellWidth)
-  }, [data.bookings, data.segments, columns, cellWidth])
+    const parts: StayParts = new Map()
+    for (const stay of [...[...data.bookings.values()].filter(stay => !moved.has(stay.booking_id)), ...data.segments.values()]) {
+      parts.set(stay.booking_id, [...parts.get(stay.booking_id) ?? [], stay])
+    }
+    return parts
+  }, [data.bookings, data.segments])
+  const bars = useMemo(() => staysInView([...stays.values()].flat(), columns, cellWidth), [stays, columns, cellWidth])
 
   const jump = useCallback((day: string, fraction = 0) => {
     liveColumn.current = runway + fraction
@@ -612,8 +622,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
     const row = rows.find(entry => entry.home.product_id === target.home)
     const night = row?.nights.get(target.date)
     if (!night) return
-    const stay = night.booking_id ? data.bookings.get(night.booking_id) : undefined
-    const bookingId = stayCoversNight(stay, target.home, target.date) ? stay.booking_id : undefined
+    const bookingId = night.booking_id && stayAt(stays, night.booking_id, target.home, target.date) ? night.booking_id : undefined
     const id = bookingId ? 'stay-' + bookingId : nightId(target.home, target.date)
     const element = globalThis.document?.getElementById(id)
     element?.focus({ preventScroll: true })
@@ -621,7 +630,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
       stayFocus.current = bookingId ? { bookingId, date: target.date } : undefined
       focused.current = undefined
     }
-  }, [data.bookings, rows])
+  }, [stays, rows])
   useEffect(() => { focusCell() }, [focusCell, window])
   // Focus returns to the grid when the panel closes, at the selection's first night.
   const wasEditing = useRef(editing)
@@ -668,11 +677,11 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
     focusCell()
   }, [resizeRows, focusCell])
   const renderRow = useCallback<ListRenderItem<CalendarRow>>(({ item }) => (
-    <HomeRow row={item} columns={columns} bookings={data.bookings} bars={bars.get(item.home.product_id)} left={left}
+    <HomeRow row={item} columns={columns} stays={stays} bars={bars.get(item.home.product_id)} left={left}
       homeWidth={homeWidth} cellWidth={cellWidth} rowHeight={rowHeight} trackWidth={width}
       offset={offset} colors={colors} labels={labels} selected={selected?.ids.includes(item.home.product_id) ? selected : null}
       press={press} drag={drag} keyDown={keyDown} blurStay={blurStay} />
-  ), [columns, data.bookings, bars, left, homeWidth, cellWidth, rowHeight, width, offset, colors, labels, selected, press, drag, keyDown, blurStay])
+  ), [columns, stays, bars, left, homeWidth, cellWidth, rowHeight, width, offset, colors, labels, selected, press, drag, keyDown, blurStay])
   const monthDate = new Date(firstDay + 'T00:00:00Z')
   const controlSize = p.filter_control_height
   const modes: Array<{ id: ModeID; label: string }> = [

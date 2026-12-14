@@ -315,6 +315,7 @@ export function useStayBooking(input: MaybeRefOrGetter<StayBookingContext>) {
       case 'STAY_CLOSED_TO_ARRIVAL': return t('stay.error_no_check_in')
       case 'STAY_CLOSED_TO_DEPARTURE': return t('stay.error_no_check_out')
       case 'STAY_TOO_MANY_GUESTS': return count === null ? failure.message : t('stay.max_guests', { count })
+      case 'STAY_NON_REFUNDABLE_UNAVAILABLE': return t('stay.non_refundable_no_longer_offered')
       default: return failure.message
     }
   }
@@ -423,6 +424,15 @@ export function useStayBooking(input: MaybeRefOrGetter<StayBookingContext>) {
       await navigateTo({ path: response.pay_path, hash: `#${response.purchase_claim}` })
     } catch (error) {
       const failure = normalizeApiError(error)
+      // The home stopped offering the non-refundable rate since it was quoted: the stay is priced at the standard rate again.
+      if (failure.code === 'STAY_NON_REFUNDABLE_UNAVAILABLE') {
+        rate.value = 'refundable'
+        // The re-quote has started, clearing the last message; this one says why the price changed.
+        await nextTick()
+        bookingError.value = refusal(error)
+        bookingStep.value = 1
+        return
+      }
       if (failure.code === 'checkout_expired' || failure.code === 'checkout_failed') requestFingerprint = null
       // Changed questions are a review of what was entered, not a failure to retype.
       bookingError.value = formQuestions.handleRefusal(failure) && formQuestions.notice.value ? '' : refusal(error)

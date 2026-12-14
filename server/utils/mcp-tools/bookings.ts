@@ -1,3 +1,6 @@
+import { negotiatePlatformLocale } from '~/shared/platform-locales'
+import { applicationLocale } from '~/server/utils/localization'
+import { getSourceLocale } from '~/server/utils/organization-locales'
 import { listingGrantSql } from '~/server/domain/listing-access'
 import { fileInput, paginationInputSchema, pageInfoObject, organizationTool, type McpToolDefinition } from './shared'
 import { PRODUCT_KINDS } from '~/shared/product-kinds'
@@ -178,6 +181,8 @@ export async function handleBookingsTools(ctx: McpExecutorContext): Promise<unkn
   const { db, env, organizationId } = organization
   const principal = memberAccessPrincipal(organization.membership, { env })
   const managesBookings = await roleAllows({ ...principal, permissions: { operations: ['update'] } })
+  // The caller's application language, as the dashboard reads it; a call with no request speaks the business's language.
+  const callerLocale = async () => event ? applicationLocale(event) : negotiatePlatformLocale(await getSourceLocale(db, organizationId))
   if (toolName === 'create_product_session' || toolName === 'update_product_session') {
     const productId = requiredString(args, 'product_id')
     await assertProductAccess(db, { ...principal, productId })
@@ -327,7 +332,7 @@ export async function handleBookingsTools(ctx: McpExecutorContext): Promise<unkn
   const access = row.unit === 'nights' ? await stayAccessFor(principal) : undefined
   if (toolName === 'update_product_booking') {
     const { booking_id: _bookingId, ...patch } = args
-    if (access) return nightBookingMutation(await updateStay(db, env, access, id, { ...patch, version: args.version }))
+    if (access) return nightBookingMutation(await updateStay(db, env, access, id, { ...patch, version: args.version }, await callerLocale()))
     if (Object.keys(patch).some(field => field !== 'version' && field !== 'private_notes')) throw new HTTPError({ statusCode: 422, message: 'Use request_product_booking_change to update a timed booking' })
     const booking = await setBookingNote(db, { organizationId, bookingId: id }, { ...patch, private_notes: patch.private_notes ?? '' })
     await publishConversationEvent(env, db, { conversationId: row.conversation_id, type: 'MESSAGE_UPDATE' })
@@ -377,7 +382,7 @@ export async function handleBookingsTools(ctx: McpExecutorContext): Promise<unkn
   if (toolName === 'request_product_booking_change') {
     const proposal = await changeBooking(db, env, {
       organizationId, bookingId: id, actorUserId: organization.userId, body: args, apply: args.apply === true, idempotencyKey: key, stayAccess: access,
-    })
+    }, await callerLocale())
     if (proposal.kind === 'stay') return nightBookingMutation(proposal.stay)
     operationalRecord = await getThreadOperationalRecord(db, proposal.conversationId)
     if (!operationalRecord || operationalRecord.id !== id || operationalRecord.organization_id !== organizationId) throw new HTTPError({ statusCode: 404, message: 'Operational booking record not found in this organization' })

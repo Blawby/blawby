@@ -6815,5 +6815,7 @@
   "cms.additional_policy_options": "追加のポリシーオプション",
   "cms.non_refundable": "返金不可",
   "cms.don_t_offer_an_additional_policy_option": "追加のポリシーオプションを提供しない。",
-  "cms.allow_guests_to_pay_you_10_less_for_a_non_refundable_reservation_you_ll_keep_your_payout_no_matter_when_they_cancel": "返金不可の予約ではゲストの支払いが10%安くなります。ゲストがいつキャンセルしても、受取金はそのまま受け取れます。"
+  "cms.allow_guests_to_pay_you_10_less_for_a_non_refundable_reservation_you_ll_keep_your_payout_no_matter_when_they_cancel": "返金不可の予約ではゲストの支払いが10%安くなります。ゲストがいつキャンセルしても、受取金はそのまま受け取れます。",
+  "cms.the_guest_moved_to_this_home_on_value_1_choose_a_checkout_after_that_or_move_them_back_first": "ゲストは{value_1}にこの物件へ移動しました。それ以降のチェックアウトを選ぶか、先に元の物件へ戻してください。",
+  "stay.non_refundable_no_longer_offered": "この滞在では返金不可の料金は提供されなくなりました。表示されている料金は通常料金です。"
 }

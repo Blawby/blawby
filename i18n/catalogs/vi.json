@@ -6815,5 +6815,7 @@
   "cms.additional_policy_options": "Tùy chọn chính sách bổ sung",
   "cms.non_refundable": "Không hoàn tiền",
   "cms.don_t_offer_an_additional_policy_option": "Không cung cấp tùy chọn chính sách bổ sung.",
-  "cms.allow_guests_to_pay_you_10_less_for_a_non_refundable_reservation_you_ll_keep_your_payout_no_matter_when_they_cancel": "Cho phép khách trả ít hơn 10% cho đặt phòng không hoàn tiền. Bạn vẫn giữ khoản thanh toán dù khách hủy lúc nào."
+  "cms.allow_guests_to_pay_you_10_less_for_a_non_refundable_reservation_you_ll_keep_your_payout_no_matter_when_they_cancel": "Cho phép khách trả ít hơn 10% cho đặt phòng không hoàn tiền. Bạn vẫn giữ khoản thanh toán dù khách hủy lúc nào.",
+  "cms.the_guest_moved_to_this_home_on_value_1_choose_a_checkout_after_that_or_move_them_back_first": "Khách đã chuyển đến chỗ ở này vào {value_1}. Hãy chọn ngày trả phòng sau đó, hoặc chuyển khách về trước.",
+  "stay.non_refundable_no_longer_offered": "Giá không hoàn tiền không còn được cung cấp cho kỳ lưu trú này. Giá hiển thị hiện là giá tiêu chuẩn."
 }

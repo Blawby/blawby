@@ -2763,7 +2763,7 @@ export function dashboardStayEditQueries(organization: BatchQuery, stayId: strin
   ]
 }
 
-export async function updateStay(db: DbClient, env: StayMutationEnv, inputAccess: StayAccess, stayId: string, input: Record<string, unknown> & { version: unknown }, prepared?: { current: unknown; home: unknown }): Promise<StayDetail> {
+export async function updateStay(db: DbClient, env: StayMutationEnv, inputAccess: StayAccess, stayId: string, input: Record<string, unknown> & { version: unknown }, locale: string, prepared?: { current: unknown; home: unknown }): Promise<StayDetail> {
   const access = await stayOperationAccess(db, inputAccess, { bookingId: stayId })
   const [currentResult, homeResult] = prepared ? [] : await executeBatch(db, [
     stayDetailQuery(access, stayId),
@@ -2796,7 +2796,8 @@ export async function updateStay(db: DbClient, env: StayMutationEnv, inputAccess
     const movedIn = await queryFirst<{ moved_in: string | null }>(db, `SELECT date(MAX(date), '+1 day') AS moved_in FROM stay_nights
       WHERE organization_id = ? AND booking_id = ? AND product_id <> ?`, [access.organizationId, stayId, current.product_id])
     if (movedIn?.moved_in && fields.check_out_date <= movedIn.moved_in) {
-      fail(409, 'STAY_ENDS_BEFORE_MOVE', `The guest moved to this home on ${formatCalendarDate(movedIn.moved_in, 'en', { month: 'short', day: 'numeric' })}. Choose a checkout after that, or move them back first.`, 'check_out_date')
+      fail(409, 'STAY_ENDS_BEFORE_MOVE', platformText(locale, 'cms.the_guest_moved_to_this_home_on_value_1_choose_a_checkout_after_that_or_move_them_back_first',
+        { value_1: formatCalendarDate(movedIn.moved_in, locale, { month: 'short', day: 'numeric' }) }), 'check_out_date')
     }
   }
   if (!Object.entries(fields).some(([field, value]) => value !== before[field as keyof StayFields])) fail(422, 'INVALID_STAY_FIELD', 'Provide at least one changed stay field', 'stay')

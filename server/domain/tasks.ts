@@ -355,8 +355,8 @@ export function turnoverTaskQueries(input: TurnoverChange & { after: StayWindow;
 /**
  * A guest moved partway through a stay leaves the home they slept at on the move date: that home's turnover, the
  * stay's own at that home on that date (`turnover:<stay>:<home>:<date>`), starts at the move and is due by its next
- * arrival. The stay's checkout turnover is at the home it ends at, as turnoverTaskQueries keeps it. A move back the
- * same day reopens a job its first move-back cancelled, never one already done.
+ * arrival. The stay's checkout turnover is at the home it ends at, as turnoverTaskQueries keeps it. Moving out again the
+ * same day reopens a job the system cancelled on the move back, never one a person closed.
  */
 export function moveOutTurnoverQueries(input: { organizationId: string; stayId: string; home: TurnoverHome; moveDate: string; now: string; guard: BatchQuery }): BatchQuery[] {
   const { organizationId, stayId, home, moveDate, now, guard } = input

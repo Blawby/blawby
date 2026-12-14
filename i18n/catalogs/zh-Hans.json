@@ -6815,5 +6815,7 @@
   "cms.additional_policy_options": "其他政策选项",
   "cms.non_refundable": "不可退款",
   "cms.don_t_offer_an_additional_policy_option": "不提供其他政策选项。",
-  "cms.allow_guests_to_pay_you_10_less_for_a_non_refundable_reservation_you_ll_keep_your_payout_no_matter_when_they_cancel": "允许房客为不可退款的预订少付 10%。无论房客何时取消，您都会保留收款。"
+  "cms.allow_guests_to_pay_you_10_less_for_a_non_refundable_reservation_you_ll_keep_your_payout_no_matter_when_they_cancel": "允许房客为不可退款的预订少付 10%。无论房客何时取消，您都会保留收款。",
+  "cms.the_guest_moved_to_this_home_on_value_1_choose_a_checkout_after_that_or_move_them_back_first": "房客已于{value_1}搬到此房源。请选择之后的退房日期，或先将其搬回。",
+  "stay.non_refundable_no_longer_offered": "此住宿不再提供不可退款价格。现在显示的是标准价格。"
 }

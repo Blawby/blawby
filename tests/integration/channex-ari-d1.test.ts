@@ -416,7 +416,7 @@ test('night changes on a connected home reach Channex, and what it took is on ea
     channex.take()
     const after = Date.now()
     await assert.rejects(updateStay(db, { ...env, EVENTS: { async send() { throw new Error('Event send refused') } } }, manager, original.id,
-      { version: original.version, check_in_date: day(53), check_out_date: day(55) }), /Event send refused/)
+      { version: original.version, check_in_date: day(53), check_out_date: day(55) }, 'en'), /Event send refused/)
     const changes = await readHomeCalendar(db, manager, { productId: connected, from: day(50), to: day(55) })
     assert.deepEqual(changes.nights.filter(night => night.channel?.state === 'pending').map(night => [night.date, night.booking_id]),
       [[day(50), null], [day(51), null], [day(53), original.id], [day(54), original.id]])

@@ -429,7 +429,8 @@ export default {
     "error_min_nights": "Stays on these dates are at least {count} nights.",
     "error_max_nights": "Stays on these dates are at most {count} nights.",
     "error_no_check_in": "Check-in isn't available on that day.",
-    "error_no_check_out": "Checkout isn't available on that day."
+    "error_no_check_out": "Checkout isn't available on that day.",
+    "non_refundable_no_longer_offered": "The non-refundable rate is no longer offered for this stay. The price shown is now the standard rate."
   },
   "dates": {
     "date_unavailable": "Date unavailable",
@@ -6961,6 +6962,7 @@ export default {
     "the_guest_is_already_staying_in_this_home": "The guest is already staying in this home.",
     "this_stay_has_already_ended": "This stay has already ended.",
     "value_1_is_not_free_for_every_night_of_this_stay": "{value_1} isn’t free for every night of this stay.",
+    "the_guest_moved_to_this_home_on_value_1_choose_a_checkout_after_that_or_move_them_back_first": "The guest moved to this home on {value_1}. Choose a checkout after that, or move them back first.",
     "value_1_is_not_free_on_value_2": "{value_1} isn’t free on {value_2}.",
     "value_1_is_priced_in_another_currency": "{value_1} is priced in another currency.",
     "not_free_on_value_1": "Not free on {value_1}",

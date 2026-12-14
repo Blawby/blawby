@@ -6815,5 +6815,7 @@
   "cms.additional_policy_options": "Options de conditions supplémentaires",
   "cms.non_refundable": "Non remboursable",
   "cms.don_t_offer_an_additional_policy_option": "Ne pas proposer d’option de conditions supplémentaire.",
-  "cms.allow_guests_to_pay_you_10_less_for_a_non_refundable_reservation_you_ll_keep_your_payout_no_matter_when_they_cancel": "Permettez aux voyageurs de payer 10 % de moins pour une réservation non remboursable. Vous conservez votre versement, quel que soit le moment de l’annulation."
+  "cms.allow_guests_to_pay_you_10_less_for_a_non_refundable_reservation_you_ll_keep_your_payout_no_matter_when_they_cancel": "Permettez aux voyageurs de payer 10 % de moins pour une réservation non remboursable. Vous conservez votre versement, quel que soit le moment de l’annulation.",
+  "cms.the_guest_moved_to_this_home_on_value_1_choose_a_checkout_after_that_or_move_them_back_first": "Le voyageur a été déplacé dans ce logement le {value_1}. Choisissez un départ après cette date ou ramenez-le d’abord.",
+  "stay.non_refundable_no_longer_offered": "Le tarif non remboursable n’est plus proposé pour ce séjour. Le prix affiché est désormais le tarif standard."
 }

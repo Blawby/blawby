@@ -121,6 +121,8 @@ export interface ProductStayConfig {
   cancellation_policy: StayCancellationPolicy | null
   /** For stays of 28 nights or more. */
   long_term_cancellation_policy: StayLongTermCancellationPolicy | null
+  /** Guests may choose a non-refundable rate, 10% less, for a stay under 28 nights (Airbnb's additional policy option). */
+  non_refundable_option: boolean
   /** Who looks after the home: their stays are what an assigned member sees. */
   assigned_member_id: string | null
   /** Whether the home is live, so billed: active at its active location, and published or syncing with Airbnb. Read only. */
@@ -131,7 +133,7 @@ export interface ProductStayConfig {
 }
 
 /** What a home is and offers; unsaid when a home is created without them. */
-export type StayListingField = 'property_type_group' | 'property_type' | 'listing_type' | 'total_floors' | 'listing_floor' | 'year_built' | 'property_size' | 'property_size_unit' | 'bedrooms' | 'beds' | 'bathrooms' | 'amenities' | 'amenity_answers' | 'cancellation_policy' | 'long_term_cancellation_policy'
+export type StayListingField = 'property_type_group' | 'property_type' | 'listing_type' | 'total_floors' | 'listing_floor' | 'year_built' | 'property_size' | 'property_size_unit' | 'bedrooms' | 'beds' | 'bathrooms' | 'amenities' | 'amenity_answers' | 'cancellation_policy' | 'long_term_cancellation_policy' | 'non_refundable_option'
 export type ProductStayConfigInput = Omit<ProductStayConfig, StayListingField | 'internal_name' | 'photo_rooms' | 'accessibility' | 'check_in_end_time' | 'calendar_rules' | 'live' | 'questions' | 'questions_revision' | 'deposit_minor'> & Partial<Pick<ProductStayConfig, Exclude<StayListingField, 'amenity_answers'> | 'internal_name' | 'check_in_end_time' | 'calendar_rules' | 'deposit_minor'>> & { amenity_answers?: import('~/shared/stay-listing').StayAmenityAnswerPatch[] }
 
 /** Who looks after a product: workspace state the public site never carries. */

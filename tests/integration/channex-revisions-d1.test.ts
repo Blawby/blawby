@@ -234,7 +234,7 @@ test('a channel booking lands, repeats and stale deliveries change nothing, an o
     await queue.drain(env, 'stay.changed')
     channex.availability = []
     const manager = { organizationId: ORG, actorId: OWNER, manage: true }
-    await updateStay(db, env, manager, host.id, { version: host.version, private_notes: 'Called the guest' })
+    await updateStay(db, env, manager, host.id, { version: host.version, private_notes: 'Called the guest' }, 'en')
     const updatedHost = await getStay(db, manager, host.id)
     assert.equal(updatedHost.private_notes, 'Called the guest')
     await cancelStay(db, env, manager, host.id, { version: updatedHost.version, actorRole: 'owner' })

@@ -311,6 +311,12 @@ export interface ListingContent {
   wifiNetwork: string | null
   wifiPassword: string | null
   checkInOption: { category: string; instruction: string | null } | null
+  /**
+   * `booking_settings.cancellation_policy_settings.non_refundable_price_factor`
+   * (https://docs.channex.io/api-v.1-documentation/airbnb-api.md, Airbnb.CancellationPolicySettings):
+   * the factor the price is multiplied by for the non-refundable rate, between 0 and 1; null when the listing offers none.
+   */
+  nonRefundablePriceFactor: number | null
 }
 
 /** A text Airbnb may leave out or leave blank: null for both; anything else must be a string. */
@@ -419,8 +425,17 @@ export async function listingContent(env: ChannexEnv, channelId: string, listing
       bedrooms: count(listing, 'bedrooms', 'bedrooms', 1), beds: count(listing, 'beds', 'beds', 1), bathrooms: count(listing, 'bathrooms', 'bathrooms', 0.5),
       houseManual: text(listing, 'house_manual', 'house_manual'), directions: text(listing, 'directions', 'directions'),
       wifiNetwork: text(listing, 'wifi_network', 'wifi_network'), wifiPassword: text(listing, 'wifi_password', 'wifi_password'),
+      nonRefundablePriceFactor: priceFactor(booking.cancellation_policy_settings),
     }
   })
+}
+
+function priceFactor(value: unknown): number | null {
+  if (value === undefined || value === null) return null
+  const factor = object(value, 'Cancellation policy settings').non_refundable_price_factor
+  if (factor === undefined || factor === null) return null
+  if (typeof factor !== 'number' || !Number.isFinite(factor)) throw new ChannexDataError(`cancellation_policy_settings.non_refundable_price_factor must be a number or null (got ${received(factor)})`)
+  return factor
 }
 
 function localToday(timezone: string): string {

@@ -21,7 +21,7 @@ export default defineHandler(async (event) => {
   const quote = result.unit === 'nights'
     ? { unit: 'nights' as const, ...await quoteStay(db, organizationId, await readPublicStayHome(db, organizationId, result.productId), {
       check_in_date: query.check_in_date, check_out_date: query.check_out_date,
-      adults: whole(query.adults), children: query.children === undefined ? 0 : whole(query.children), infants: query.infants === undefined ? 0 : whole(query.infants),
+      adults: whole(query.adults), children: query.children === undefined ? 0 : whole(query.children), infants: query.infants === undefined ? 0 : whole(query.infants), rate: query.rate,
     }) }
     : result
   return jsonResponse({ quote }, { headers: { 'cache-control': 'private, no-store' } })

@@ -3,7 +3,7 @@ import type { useMessage } from '../catalog/ink'
 import { addLocalDays, calendarDayOffset } from '../../../../shared/calendar-date'
 import {
   homeCalendarWindowSchema,
-  type CalendarNight, type CalendarPresentation, type CalendarPriceLabel, type CalendarStay, type CalendarWindow,
+  type CalendarNight, type CalendarPresentation, type CalendarPriceLabel, type CalendarStay, type CalendarStaySegment, type CalendarWindow,
   type HomeCalendarOperation, type HomeCalendarWindow,
 } from '../../../../shared/home-calendar-viewport'
 
@@ -23,6 +23,8 @@ export type CalendarRow = Omit<HomeCalendarWindow['homes'][number], 'nights'> & 
 interface CalendarData {
   rows: readonly CalendarRow[]
   bookings: ReadonlyMap<string, CalendarStay>
+  /** The parts of stays moved partway through, by their segment keys: each home's bar for them. */
+  segments: ReadonlyMap<string, CalendarStaySegment>
   manage?: boolean
   can_create_stay?: boolean
   presentation?: CalendarPresentation
@@ -34,7 +36,7 @@ interface CalendarCache extends CalendarData {
   next_cursor?: string | null
 }
 
-const emptyData: CalendarData = { rows: [], bookings: new Map() }
+const emptyData: CalendarData = { rows: [], bookings: new Map(), segments: new Map() }
 
 export function stayCoversNight(stay: CalendarStay | undefined, productId: string, date: string): stay is CalendarStay {
   return stay?.product_id === productId && stay.check_in_date <= date && date < stay.check_out_date
@@ -95,6 +97,13 @@ function checkCalendarPayload(payload: HomeCalendarWindow, window: CalendarWindo
     }
     bookings.add(stay.booking_id)
   }
+  const segments = new Set<string>()
+  for (const part of payload.segments ?? []) {
+    if (segments.has(part.segment_key) || !homes.has(part.product_id) || part.check_in_date >= window.to || part.check_out_date < window.from) {
+      throw new Error('Unexpected calendar stay.')
+    }
+    segments.add(part.segment_key)
+  }
   return payload
 }
 
@@ -119,6 +128,16 @@ function extendCache(key: string, previous: CalendarCache | undefined, payload: 
       else if (before.check_in_date < limit.to && before.check_out_date >= limit.from) bookings.set(before.booking_id, before)
     }
   }
+
+  // A moved stay's parts read now replace the ones kept from before; parts of other stays outside this response are kept as its stays are.
+  const incomingParts = payload.segments ?? []
+  const restated = new Set([...incoming.keys(), ...incomingParts.map(part => part.booking_id)])
+  const segments = new Map<string, CalendarStaySegment>()
+  for (const before of trusted?.segments.values() ?? []) {
+    if (restated.has(before.booking_id) || (productIds.has(before.product_id) && reportedInWindow(before))) continue
+    if (before.check_in_date < limit.to && before.check_out_date >= limit.from) segments.set(before.segment_key, before)
+  }
+  for (const part of incomingParts) segments.set(part.segment_key, part)
 
   // A stay record can describe dates beyond the nights returned in the same response.
   const retainedDate = (date: string) => date >= limit.from && date < limit.to && (date < payload.from || date >= payload.to)
@@ -180,7 +199,7 @@ function extendCache(key: string, previous: CalendarCache | undefined, payload: 
     }
     cover(from, to)
   }
-  return { key, rows, bookings, windows, manage: payload.manage,
+  return { key, rows, bookings, segments, windows, manage: payload.manage,
     can_create_stay: payload.calendar.can_create_stay, presentation: payload.presentation, next_cursor: payload.pagination?.next_cursor }
 }
 
@@ -278,9 +297,10 @@ export function useHomeCalendar({ scope, operation, viewport, read, say, revisio
 
   const rows = useMemo(() => [...new Map(pages.flatMap(page => page.rows.map(row => [row.home.product_id, row] as const))).values()], [pages])
   const bookings = useMemo(() => new Map(pages.flatMap(page => [...page.bookings])), [pages])
+  const segments = useMemo(() => new Map(pages.flatMap(page => [...page.segments])), [pages])
   const { manage, can_create_stay, presentation } = pages[0] ?? emptyData
   return {
-    rows, bookings, manage, can_create_stay, presentation, error: error && (!pages.length || error.index < pages.length) ? error.message : null,
+    rows, bookings, segments, manage, can_create_stay, presentation, error: error && (!pages.length || error.index < pages.length) ? error.message : null,
     moreError: Boolean(error && pages.length && error.index === pages.length), hasMore: Boolean(nextCursor),
     loading: Boolean(viewport && !error && (!pages.length || pages.some(page => firstMissingWindow(viewport, page.windows, maxDays)))),
     loadingMore: Boolean(!error && wanted?.key === key && wanted.count > pages.length && nextCursor), more, reload, start, reread,

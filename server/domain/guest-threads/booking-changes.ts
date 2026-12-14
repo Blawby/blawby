@@ -265,7 +265,7 @@ async function proposalLocation(db: DbClient, thread: GuestThreadRow, proposal: 
 export async function changeBooking(db: DbClient, env: CloudflareEnv, input: {
   organizationId: string; bookingId: string; actorUserId: string; body: Record<string, unknown>; apply: boolean
   idempotencyKey?: string; stayAccess?: StayAccess
-}) {
+}, locale: string) {
   const record = await readBookedRecord(db, input.organizationId, input.bookingId)
   if (!record) throw new HTTPError({ statusCode: 404, message: 'Booking not found' })
   if (record.unit === 'nights') {
@@ -279,7 +279,7 @@ export async function changeBooking(db: DbClient, env: CloudflareEnv, input: {
     if (input.body.check_in_date === undefined && input.body.check_out_date === undefined) {
       throw new HTTPError({ statusCode: 422, message: 'Choose new dates' })
     }
-    const stay = await updateStay(db, env, input.stayAccess, input.bookingId, { ...input.body, version: input.body.version })
+    const stay = await updateStay(db, env, input.stayAccess, input.bookingId, { ...input.body, version: input.body.version }, locale)
     return { kind: 'stay' as const, stay }
   }
   const key = input.idempotencyKey?.trim()

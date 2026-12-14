@@ -2,7 +2,7 @@ import type { MaybeRefOrGetter } from 'vue'
 import type { LodgingConfirmationMode } from '~/shared/lodging-booking'
 import type { PublicProduct } from '~/server/types/products'
 import type { PublicProductLocation } from '~/server/utils/public-products'
-import type { PublicStayCalendar, PublicStayNight, StayQuote } from '~/server/domain/stays'
+import type { PublicStayCalendar, PublicStayNight, StayQuote, StayRate } from '~/server/domain/stays'
 import { formatMinorAmount } from '~/shared/prices'
 import { isCurrencyCode } from '~/shared/currencies'
 import { AVAILABILITY_PAGE_DAYS, MAX_STAY_NIGHTS, STAY_CALENDAR_DAYS } from '~/shared/bookings'
@@ -53,6 +53,8 @@ export function useStayBooking(input: MaybeRefOrGetter<StayBookingContext>) {
   const adults = ref(1)
   const children = ref(0)
   const infants = ref(0)
+  /** The rate the guest chose where the home offers a non-refundable one; the quote prices it. */
+  const rate = ref<StayRate>('refundable')
   const quote = ref<StayQuote | null>(null)
   const quotePending = ref(false)
   const bookingError = ref('')
@@ -164,6 +166,7 @@ export function useStayBooking(input: MaybeRefOrGetter<StayBookingContext>) {
     adults.value = party[0]!
     children.value = party[1]!
     infants.value = party[2]!
+    if (query.rate === 'non_refundable') rate.value = 'non_refundable'
     dateField.value = 'checkIn'
   }
 
@@ -312,6 +315,7 @@ export function useStayBooking(input: MaybeRefOrGetter<StayBookingContext>) {
       case 'STAY_CLOSED_TO_ARRIVAL': return t('stay.error_no_check_in')
       case 'STAY_CLOSED_TO_DEPARTURE': return t('stay.error_no_check_out')
       case 'STAY_TOO_MANY_GUESTS': return count === null ? failure.message : t('stay.max_guests', { count })
+      case 'STAY_NON_REFUNDABLE_UNAVAILABLE': return t('stay.non_refundable_no_longer_offered')
       default: return failure.message
     }
   }
@@ -327,7 +331,7 @@ export function useStayBooking(input: MaybeRefOrGetter<StayBookingContext>) {
     bookingError.value = ''
     try {
       const response = await publicApiRequest<{ quote: StayQuote }>(`/api/public/products/${encodeURIComponent(context.value.product.slug)}/quote`, {
-        query: { check_in_date: checkIn.value, check_out_date: checkOut.value, adults: adults.value, children: children.value, infants: infants.value },
+        query: { check_in_date: checkIn.value, check_out_date: checkOut.value, adults: adults.value, children: children.value, infants: infants.value, rate: rate.value },
         validate: (value): value is { quote: StayQuote } => isRecord(value) && isRecord(value.quote) && Number.isSafeInteger(value.quote.total_minor) && Array.isArray(value.quote.nightly)
           && Array.isArray(value.quote.nightly_groups) && isRecord(value.quote.price_summary) && ['stay', 'month'].includes(String(value.quote.price_summary.basis))
           && Number.isSafeInteger(value.quote.price_summary.amount_minor) && Number.isSafeInteger(value.quote.price_summary.display_amount_minor),
@@ -335,12 +339,15 @@ export function useStayBooking(input: MaybeRefOrGetter<StayBookingContext>) {
       // A later choice replaced this one while it was in flight.
       if (run === quoteRun) quote.value = response.quote
     } catch (error) {
-      if (run === quoteRun) bookingError.value = refusal(error)
+      if (run !== quoteRun) return
+      // Dates the home has no non-refundable rate for are priced on its own policy again.
+      if (normalizeApiError(error).code === 'STAY_NON_REFUNDABLE_UNAVAILABLE') rate.value = 'refundable'
+      else bookingError.value = refusal(error)
     } finally {
       if (run === quoteRun) quotePending.value = false
     }
   }
-  watch([checkIn, checkOut, adults, children, infants], () => { void refreshQuote() })
+  watch([checkIn, checkOut, adults, children, infants, rate], () => { void refreshQuote() })
 
   function money(minor: number, whole = false): string {
     if (!currency.value) throw new Error('The home has no currency')
@@ -385,7 +392,7 @@ export function useStayBooking(input: MaybeRefOrGetter<StayBookingContext>) {
       const guest = { name: contact.name.trim(), email: contact.email.trim(), phone: contact.phone?.trim() || null, notes: contact.notes?.trim() || null }
       const confirmationMode = context.value.confirmationMode
       if (!confirmationMode) throw new Error('The home has no booking policy')
-      const fingerprint = JSON.stringify([context.value.product.id, confirmationMode, checkIn.value, checkOut.value, adults.value, children.value, infants.value, guest.name, guest.email, guest.phone, guest.notes, formQuestions.submission()])
+      const fingerprint = JSON.stringify([context.value.product.id, confirmationMode, checkIn.value, checkOut.value, adults.value, children.value, infants.value, rate.value, guest.name, guest.email, guest.phone, guest.notes, formQuestions.submission()])
       if (fingerprint !== requestFingerprint) {
         requestKey = crypto.randomUUID()
         requestFingerprint = fingerprint
@@ -396,7 +403,7 @@ export function useStayBooking(input: MaybeRefOrGetter<StayBookingContext>) {
         method: 'POST',
         body: {
           idempotency_key: requestKey, check_in_date: checkIn.value, check_out_date: checkOut.value,
-          adults: adults.value, children: children.value, infants: infants.value,
+          adults: adults.value, children: children.value, infants: infants.value, rate: rate.value,
           guest_name: guest.name, guest_email: guest.email, guest_phone: guest.phone, notes: guest.notes, ...formQuestions.submission(), locale: locale.value,
           confirmation_mode: confirmationMode,
           page_event_id: await pageEventId(),
@@ -417,6 +424,15 @@ export function useStayBooking(input: MaybeRefOrGetter<StayBookingContext>) {
       await navigateTo({ path: response.pay_path, hash: `#${response.purchase_claim}` })
     } catch (error) {
       const failure = normalizeApiError(error)
+      // The home stopped offering the non-refundable rate since it was quoted: the stay is priced at the standard rate again.
+      if (failure.code === 'STAY_NON_REFUNDABLE_UNAVAILABLE') {
+        rate.value = 'refundable'
+        // The re-quote has started, clearing the last message; this one says why the price changed.
+        await nextTick()
+        bookingError.value = refusal(error)
+        bookingStep.value = 1
+        return
+      }
       if (failure.code === 'checkout_expired' || failure.code === 'checkout_failed') requestFingerprint = null
       // Changed questions are a review of what was entered, not a failure to retype.
       bookingError.value = formQuestions.handleRefusal(failure) && formQuestions.notice.value ? '' : refusal(error)
@@ -441,7 +457,7 @@ export function useStayBooking(input: MaybeRefOrGetter<StayBookingContext>) {
 
   return {
     checkout, enquiryPath, needsApproval, actionLabel, submittedRequest,
-    bookingOpen, bookingStep, contactForm, formQuestions, defaultPhoneCountry, calendar, calendarPending, calendarError, checkIn, checkOut, dateField, adults, children, infants, maxGuests,
+    bookingOpen, bookingStep, contactForm, formQuestions, defaultPhoneCountry, calendar, calendarPending, calendarError, checkIn, checkOut, dateField, adults, children, infants, rate, maxGuests,
     quote, quotePending, bookingError, submitting, breakdown, priceSummary, rangeLabel, guestsLabel, nightCount,
     openCalendar, loadCalendar, horizon, night, canCheckIn, canCheckOut, checkInHint, checkOutHint, firstCheckIn, earliestCheckOut, selectDay, setCheckIn, setCheckOut, clearDates, clearCheckOut, openBooking, submitBooking, money, nightsLabel, dateLabel,
   }

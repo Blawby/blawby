@@ -5,12 +5,13 @@ import { assertStayRequestEditable, updateStay } from '~/server/domain/stays'
 import { setBookingNote } from '~/server/domain/bookings'
 import { publishConversationEvent } from '~/server/cloudflare/guest-inbox-events'
 import { timeRequestPhase } from '~/server/utils/request-metrics'
+import { applicationLocale } from '~/server/utils/localization'
 
 export default defineHandler(async event => {
   const { db, env, access, organization, bookingId, booking, patchBody: body, stayEdit } = await dashboardBookingContext(event, 'update', true)
   if (!body) throw new HTTPError({ statusCode: 400, message: 'Request body is required', data: { code: 'INVALID_BODY', field: 'body' } })
   if (booking.unit === 'nights' && stayEdit) {
-    return jsonResponse({ booking: nightBooking(await updateStay(db, env, access, bookingId, { ...body, version: body.version }, stayEdit)) })
+    return jsonResponse({ booking: nightBooking(await updateStay(db, env, access, bookingId, { ...body, version: body.version }, applicationLocale(event), stayEdit)) })
   }
   if (booking.unit === 'nights') {
     if (!access.manage) throw new HTTPError({ statusCode: 403, message: 'Booking update access is required' })

@@ -85,6 +85,9 @@ const calendarStay = z.object({
   guest_count_label: z.string(), channel: z.optional(z.enum(STAY_CHANNELS)), overbooked: z.optional(z.literal(true)), owed_minor: z.optional(amount), to: z.optional(path),
 })
 
+/** One home's part of a stay the host moved partway through: drawn on that home's row, with a continuation edge where the stay goes on at another home. */
+const calendarStaySegment = z.extend(calendarStay, { segment_key: z.string().check(z.minLength(1)), continues_from: z.boolean(), continues_to: z.boolean() })
+
 const calendarHomeRow = z.object({
   home: calendarHome, currency_fraction_digits: z.int().check(z.gte(0)).check(z.lte(3)), nights: z.array(calendarNight), to: path, night_editor: z.optional(nightEditor),
 })
@@ -92,7 +95,7 @@ const calendarHomeRow = z.object({
 const calendarPriceLabel = z.object({ visible: z.string().check(z.minLength(1)), spoken: z.string().check(z.minLength(1)) })
 
 export const homeCalendarWindowSchema = z.extend(calendarWindow, {
-  homes: z.array(calendarHomeRow), bookings: z.array(calendarStay), manage: z.boolean(),
+  homes: z.array(calendarHomeRow), bookings: z.array(calendarStay), segments: z.optional(z.array(calendarStaySegment)), manage: z.boolean(),
   calendar: z.object({ can_create_stay: z.boolean() }), presentation: calendarPresentationSchema,
   price_labels: z.record(z.string().check(z.regex(/^[A-Z]{3}$/)), z.record(z.string().check(z.regex(/^\d+$/)), calendarPriceLabel)),
   pagination: z.optional(z.object({ next_cursor: z.nullable(z.string()), total: z.optional(amount) })),
@@ -122,6 +125,7 @@ export type CalendarHome = z.infer<typeof calendarHome>
 export type CalendarNight = z.infer<typeof calendarNight>
 export type CalendarPriceLabel = z.infer<typeof calendarPriceLabel>
 export type CalendarStay = z.infer<typeof calendarStay>
+export type CalendarStaySegment = z.infer<typeof calendarStaySegment>
 export type CalendarPresentation = z.infer<typeof calendarPresentationSchema>
 export type NightEditor = z.infer<typeof nightEditor>
 

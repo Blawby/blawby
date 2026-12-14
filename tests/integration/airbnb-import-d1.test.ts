@@ -435,7 +435,7 @@ test('a listing imports through every stage into a home Channex and Blawby agree
         const report = result.content!
         assert.deepEqual(report, {
           photos_imported: [PHOTOS[1]!.id, PHOTOS[2]!.id], photos_skipped: [PHOTOS[0]!.id], photos_upgraded: [], photos_removed: [], photos_unplaced: [], unmatched_amenities: ['HOVERBOARD_DOCK'],
-          unmapped_check_in_category: null, truncated_fields: [], photo_rooms_skipped: 2, kept_host_edits: [],
+          unmapped_check_in_category: null, truncated_fields: [], photo_rooms_skipped: 2, kept_host_edits: [], unsupported_non_refundable_price_factor: null,
         } satisfies ImportContentReport)
         // A draft: built, not mapped, not synced, not live. Advancing it again changes nothing.
         assert.deepEqual(channex.channel.ratePlans, [])
@@ -526,6 +526,17 @@ test('a listing imports through every stage into a home Channex and Blawby agree
     ])
     assert.deepEqual([channex.availabilityRules.default_min_nights, channex.ratePlans.get(channex.ratePlan)!.min_stay_arrival], [5, 3])
     assert.equal(channex.restrictions[today()]!.min_stay_arrival, 2)
+    // Offering the non-refundable rate sets Airbnb's own, 10% less, in Channex's documented request
+    // (PUT /channels/{channel_id}/execute/update_booking_setting, Airbnb.CancellationPolicySettings.non_refundable_price_factor).
+    channex.settings = []
+    await updateStayHome(env, db, manager, productId, { non_refundable_option: true })
+    const sentPolicies = () => channex.settings.map(sent => { const { channel_rate_plan_id, data } = (sent as { booking: { channel_rate_plan_id: string; data: Record<string, unknown> } }).booking; return [channel_rate_plan_id, data.cancellation_policy_settings] })
+    assert.deepEqual(sentPolicies(), [['map-1', { cancellation_policy_category: 'firm_14', lts_cancellation_policy_id: 'CANCEL_LONG_TERM_WITH_GRACE_PERIOD', non_refundable_price_factor: 0.9 }]])
+    // Any other push leaves the factor as Airbnb has it.
+    channex.settings = []
+    await updateStayHome(env, db, manager, productId, { cancellation_policy: 'moderate' })
+    assert.deepEqual(sentPolicies(), [['map-1', { cancellation_policy_category: 'moderate', lts_cancellation_policy_id: 'CANCEL_LONG_TERM_WITH_GRACE_PERIOD' }]])
+    await updateStayHome(env, db, manager, productId, { cancellation_policy: 'limited' })
     // A value Airbnb cannot take is refused before the home changes.
     await assert.rejects(updateStayHome(env, db, manager, productId, { check_in_time: '16:30' }), (error: { status?: number; data?: Record<string, unknown> }) =>
       error.status === 422 && error.data?.code === 'AIRBNB_UNSUPPORTED_VALUE' && error.data.field === 'check_in_time' && !Object.hasOwn(error.data, 'committed'))
@@ -629,6 +640,14 @@ test('a listing imports through every stage into a home Channex and Blawby agree
     assert.deepEqual((await readStayHome(db, manager, productId)).calendar_rules?.pricing_rules, airbnbDiscounts)
     assert.equal(await nightPrice(), ownPrice)
     assert.equal((await readStayHome(db, manager, productId)).description, 'Our own words, again.')
+    // A factor other than Airbnb's own 10% less cannot be offered here: the refresh reports it and the home keeps its option.
+    channex.booking = { ...channex.booking, cancellation_policy_settings: { ...channex.booking.cancellation_policy_settings as Record<string, unknown>, non_refundable_price_factor: 0.8 } }
+    channex.settings = []
+    const unsupported = await connection.refreshContent(LISTING)
+    assert.equal(unsupported.content!.unsupported_non_refundable_price_factor, 0.8)
+    assert.equal((await readStayHome(db, manager, productId)).non_refundable_option, true)
+    // Reading Airbnb's value back never sends the factor.
+    assert(channex.settings.every(sent => !JSON.stringify(sent).includes('non_refundable_price_factor')))
 
     // Disconnect: a mapping Airbnb fails to remove leaves its home syncing and the connection connected with the reason.
     const enabled = () => db.prepare('SELECT enabled FROM product_channel_mappings WHERE product_id = ?').bind(productId).first('enabled')
@@ -918,7 +937,8 @@ test('the import asks only for required contact details and preserves provider b
     const untranslated = await connection.details(LISTING)
     assert.equal(untranslated.cancellation_policy, null)
     assert.equal(untranslated.long_term_cancellation_policy, 'firm')
-    channex.booking = { ...channex.booking, cancellation_policy_settings: policies }
+    // A listing offering Airbnb's non-refundable rate (factor 0.9) imports as a home that offers it.
+    channex.booking = { ...channex.booking, cancellation_policy_settings: { ...policies as Record<string, unknown>, non_refundable_price_factor: 0.9 } }
     // A flexible end is a home whose check-in window has no end; an hour after midnight is that hour.
     channex.booking = { ...channex.booking, check_in_time_start: '16', check_in_time_end: 'FLEXIBLE', check_out_time: 10 }
     assert.equal((await connection.details(LISTING)).check_in_end_time, null)
@@ -933,6 +953,7 @@ test('the import asks only for required contact details and preserves provider b
     const property = JSON.parse(String(await db.prepare('SELECT import_property FROM product_channel_mappings WHERE product_id = ?').bind(started.product_id).first('import_property'))) as Record<string, unknown>
     assert.deepEqual(['child_beds', 'infant_cots'].filter(key => key in property), [])
     await advanceTo(connection, db, channex, started.product_id, 'draft')
+    assert.equal(await db.prepare('SELECT non_refundable_option FROM product_booking_configs WHERE product_id = ?').bind(started.product_id).first('non_refundable_option'), 1)
   } finally {
     globalThis.fetch = realFetch
     await runtime.dispose()

@@ -13,7 +13,7 @@ import { postEditorPath } from '~/server/utils/dashboard-links'
 import type { AccountPane } from '~/server/utils/dashboard-context'
 import { agendaToTodayCard, todayFeedSchema, type TodayFeedPayload } from '~/shared/dashboard-today'
 import { bookingConversationOrRecordPath, guestConversationPath } from '~/shared/messages-contract'
-import type { Stay } from '~/server/domain/stays'
+import { staySegmentsFrom, type Stay } from '~/server/domain/stays'
 import { STAY_CHANNEL_LABELS, stayGuestFirstName } from '~/shared/bookings'
 import { getVerticalCopy } from '~/utils/vertical-copy'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
@@ -102,7 +102,9 @@ export interface AgendaPayload {
   available_kinds: AgendaKind[]
   locations: AgendaLocation[]
   stays?: Array<{ id: string; product_id: string; product_name: string; guest_name: string | null; guest_image_url: string | null;
-    check_in_date: string; check_out_date: string; viewer_can_read_details: boolean }>
+    check_in_date: string; check_out_date: string; viewer_can_read_details: boolean
+    /** One home's part of a stay moved partway through: the stay goes on at, or came from, another home. */
+    segment_key?: string; continues_from?: boolean; continues_to?: boolean }>
 }
 
 interface SourceRow {
@@ -337,7 +339,7 @@ export function prepareAgenda(
     }
     for (const location of locations) addOwner(location.organization_id, 'business_location', location.id)
     for (const row of rows) addOwner(row.organization_id, row.picture_owner_type, row.picture_owner_id)
-    for (const stay of stays) addOwner(stay.organization_id, 'product', stay.product_id)
+    for (const stay of stays) for (const home of [stay.product_id, ...(staySegmentsFrom(stay.segments_json) ?? []).map(part => part.product_id)]) addOwner(stay.organization_id, 'product', home)
     const groups = [...owners.values()]
     const pictures = new Map<string, string | null>()
     const applyPictures = ({ organizationId, ownerType, ids }: typeof groups[number], rows: unknown[]) => {
@@ -403,14 +405,17 @@ export function prepareAgenda(
         moments.push(['current', query.from, stay.starts_at])
       }
       const turnover = sameDayArrival(stay)
+      // A guest moved partway through a stay arrived at the home of its first part.
+      const arrivedAt = staySegmentsFrom(stay.segments_json)?.[0]
       for (const [moment, day, instant] of moments) {
         if (!scope.buyerUserId && (day < query.from || day > query.to)) continue
+        const home = moment === 'arrival' && arrivedAt ? { product_id: arrivedAt.product_id, product_name: arrivedAt.name } : stay
         items.push({
-          assigned_member_id: null, assigned_member_name: null, id: scope.buyerUserId ? `stay:${stay.id}` : `stay:${stay.id}:${moment}`, conversation_id: isStaff ? null : stay.conversation_id, booking_id: stay.id, product_id: stay.product_id, stay_channel: stay.channel, stay_moment: moment === 'departure' && turnover ? 'turnover' : moment, kind: 'stay', starts_at: instant, ends_at: scope.buyerUserId || moment === 'current' ? stay.ends_at : null, day_key: day, timezone: stay.timezone, show_time_zone: false,
-          title: scope.buyerUserId || !stay.viewer_can_read_details ? stay.product_name : title, subtitle: scope.buyerUserId ? stay.organization_name : [moment === 'arrival' ? 'Checking in' : moment === 'departure' ? 'Checking out' : 'Currently hosting', partyLabel(stay.vertical, stay.party_size, false), moment === 'departure' && turnover ? 'Next guests arrive the same day' : null].filter(Boolean).join(' · '),
+          assigned_member_id: null, assigned_member_name: null, id: scope.buyerUserId ? `stay:${stay.id}` : `stay:${stay.id}:${moment}`, conversation_id: isStaff ? null : stay.conversation_id, booking_id: stay.id, product_id: home.product_id, stay_channel: stay.channel, stay_moment: moment === 'departure' && turnover ? 'turnover' : moment, kind: 'stay', starts_at: instant, ends_at: scope.buyerUserId || moment === 'current' ? stay.ends_at : null, day_key: day, timezone: stay.timezone, show_time_zone: false,
+          title: scope.buyerUserId || !stay.viewer_can_read_details ? home.product_name : title, subtitle: scope.buyerUserId ? stay.organization_name : [moment === 'arrival' ? 'Checking in' : moment === 'departure' ? 'Checking out' : 'Currently hosting', partyLabel(stay.vertical, stay.party_size, false), moment === 'departure' && turnover ? 'Next guests arrive the same day' : null].filter(Boolean).join(' · '),
           status: stay.status, organization_id: stay.organization_id, location_id: stay.location_id, location_title: stay.location_title,
           guest_image_url: stay.guest_image_url, guest_first_name: scope.buyerUserId ? null : stayGuestFirstName(stay.guest_name), overbooked: !isStaff && Number(stay.overbooked) === 1, check_out_date: stay.check_out_date,
-          resource_image_url: pictures.get(`${stay.organization_id}\nproduct\n${stay.product_id}`) ?? null, name: stay.product_name, party_size: stay.party_size,
+          resource_image_url: pictures.get(`${stay.organization_id}\nproduct\n${home.product_id}`) ?? null, name: home.product_name, party_size: stay.party_size,
           to: scope.buyerUserId ? guestConversationPath('account', stay.conversation_id)
             : stay.viewer_can_read_details ? bookingConversationOrRecordPath(organizationPath!, stay.id, stay.viewer_seated ? stay.conversation_id : null) : null,
         })
@@ -421,14 +426,21 @@ export function prepareAgenda(
     return {
       items, available_kinds: availableKinds,
       ...(document?.calendarStays && requestedKinds.has('stay') && !query.assignedMemberId ? {
-        stays: visible.filter(record => record.unit === 'nights').map(record => ({
-          id: record.id, product_id: record.product_id, product_name: record.product_name,
-          guest_name: isStaff ? stayGuestFirstName(record.guest_name) : record.guest_name,
-          guest_image_url: isStaff ? null : record.guest_image_url,
-          check_in_date: bookingDay(record.starts_at, record.timezone),
-          check_out_date: record.actual_check_out_date ?? bookingDay(record.ends_at, record.timezone),
-          viewer_can_read_details: Boolean(record.viewer_can_read_details),
-        })),
+        stays: visible.filter(record => record.unit === 'nights').flatMap(record => {
+          const stay = {
+            id: record.id, product_id: record.product_id, product_name: record.product_name,
+            guest_name: isStaff ? stayGuestFirstName(record.guest_name) : record.guest_name,
+            guest_image_url: isStaff ? null : record.guest_image_url,
+            check_in_date: bookingDay(record.starts_at, record.timezone),
+            check_out_date: record.actual_check_out_date ?? bookingDay(record.ends_at, record.timezone),
+            viewer_can_read_details: Boolean(record.viewer_can_read_details),
+          }
+          // A guest moved partway through a stay is drawn at each home they slept at, as that home's part of the stay.
+          const parts = staySegmentsFrom(record.segments_json)
+          return parts ? parts.map((part, index) => ({ ...stay, product_id: part.product_id, product_name: part.name, check_in_date: part.from,
+            check_out_date: index === parts.length - 1 ? stay.check_out_date : part.to,
+            segment_key: `${record.id}:${index}`, continues_from: index > 0, continues_to: index < parts.length - 1 })) : [stay]
+        }),
       } : {}),
       locations: locations.map(location => ({ id: location.id, organization_id: location.organization_id, title: location.title, image_url: pictures.get(`${location.organization_id}\nbusiness_location\n${location.id}`) ?? null })),
     }

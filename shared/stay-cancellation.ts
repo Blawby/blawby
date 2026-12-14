@@ -1,4 +1,4 @@
-import { stayCancellationPolicies, stayLongTermCancellationPolicies, type StayCancellationPolicy, type StayLongTermCancellationPolicy } from './stay-listing.ts'
+import { stayCancellationPolicies, stayLongTermCancellationPolicies, stayNonRefundableTerms, type StayCancellationPolicy, type StayLongTermCancellationPolicy } from './stay-listing.ts'
 import { localDateTimeToInstant } from '../utils/timezone.ts'
 
 /**
@@ -11,21 +11,35 @@ import { localDateTimeToInstant } from '../utils/timezone.ts'
 /** Stays of this many nights or more take the home's long-term policy. */
 export const LONG_TERM_STAY_NIGHTS = 28
 
-/** The policy a stay was booked under: one of the home's two, chosen by the stay's length. */
-export type StayBookedPolicy = StayCancellationPolicy | `long_term_${StayLongTermCancellationPolicy}`
-export const STAY_BOOKED_POLICIES = ['flexible', 'moderate', 'limited', 'firm', 'strict', 'long_term_firm', 'long_term_strict'] as const satisfies readonly StayBookedPolicy[]
+/**
+ * The policy a stay was booked under: one of the home's two, chosen by the stay's length, or the
+ * non-refundable rate a guest chose instead for a stay under 28 nights where the home offers it.
+ */
+export type StayBookedPolicy = StayCancellationPolicy | `long_term_${StayLongTermCancellationPolicy}` | 'non_refundable'
+export const STAY_BOOKED_POLICIES = ['flexible', 'moderate', 'limited', 'firm', 'strict', 'long_term_firm', 'long_term_strict', 'non_refundable'] as const satisfies readonly StayBookedPolicy[]
+
+/** Airbnb's non-refundable option: the guest pays 10% less and nothing is refunded (Airbnb's listing editor, Additional policy options). */
+export const NON_REFUNDABLE_PRICE_FACTOR = 0.9
+
+/** A night's price on the non-refundable rate, in whole minor units. */
+export const nonRefundableNightPrice = (price: number) => Math.round(price * NON_REFUNDABLE_PRICE_FACTOR)
 
 /** The terms of the policy a stay was booked under, in Airbnb's words. */
 export function bookedPolicyTerms(policy: StayBookedPolicy, locale: string = 'en') {
+  if (policy === 'non_refundable') return stayNonRefundableTerms(locale)
   return policy.startsWith('long_term_')
     ? stayLongTermCancellationPolicies(locale)[policy.slice('long_term_'.length) as StayLongTermCancellationPolicy]
     : stayCancellationPolicies(locale)[policy as StayCancellationPolicy]
 }
 
+/** The rates a guest can choose for a stay this long: the home's policy, and its non-refundable rate where it offers one. */
 export function bookedPolicyFor(nights: number, home: { cancellation_policy: StayCancellationPolicy | null; long_term_cancellation_policy: StayLongTermCancellationPolicy | null }): StayBookedPolicy | null {
   if (nights >= LONG_TERM_STAY_NIGHTS) return home.long_term_cancellation_policy === null ? null : `long_term_${home.long_term_cancellation_policy}`
   return home.cancellation_policy
 }
+
+/** Whether a guest may choose the non-refundable rate: the home offers it and the stay is under 28 nights. */
+export const nonRefundableOffered = (nights: number, home: { non_refundable_option: boolean }) => home.non_refundable_option && nights < LONG_TERM_STAY_NIGHTS
 
 const HOUR = 3_600_000
 const DAY = 24 * HOUR
@@ -45,6 +59,8 @@ export interface StayCancellationInput {
 
 /** The minor amount a guest's own cancellation refunds; 0 when the policy returns nothing. */
 export function stayCancellationRefund(input: StayCancellationInput): number {
+  // A guest who chose the non-refundable rate is refunded nothing, whenever they cancel.
+  if (input.policy === 'non_refundable') return 0
   const nightStarts = input.nightly.map(night => localDateTimeToInstant(night.date, input.check_in_time, input.timezone, 'compatible').getTime())
   const now = Date.parse(input.now)
   const booked = Date.parse(input.booked_at)

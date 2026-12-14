@@ -461,11 +461,15 @@ function prepareHomesCalendar(event: H3Event, window: HomesWindow, slug: string,
         } } : {}),
       }
     })
-    const stays = calendar.stays.filter(stay => stay.check_in_date < shown.to && stay.check_out_date > shown.from).map(stay => {
+    const labelled = <T extends (typeof calendar.stays)[number]>(stay: T) => {
       const count = stay.adults + stay.children
       return { ...stay, guest_count_label: platformText(locale, 'cms_metadata.stay.value_guest_value_guests', { count, value: count }),
         ...(readable.has(stay.booking_id) ? { to: calendarReservationPath(slug, stay.booking_id) } : {}) }
-    })
+    }
+    const inWindow = (stay: { check_in_date: string; check_out_date: string }) => stay.check_in_date < shown.to && stay.check_out_date > shown.from
+    const stays = calendar.stays.filter(inWindow).map(labelled)
+    // A guest moved partway through a stay is drawn on each home they slept at; `bookings` keeps one row per stay for the released apps.
+    const segments = calendar.segments.filter(inWindow).map(labelled)
     const inventory = { calendar: capabilities.read(rows.at(-1)!), from: shown.from, to: shown.to, homes, places: [],
       manage: access.manage, presentation: localizedCalendarPresentation(locale),
       ...(context ? { home_context: { homes: context.read(rows.slice(plan.queries.length, plan.queries.length + context.queries.length)), manage: access.manage, airbnb } } : {}),
@@ -473,7 +477,7 @@ function prepareHomesCalendar(event: H3Event, window: HomesWindow, slug: string,
     if (window.unit === 'nights') {
       const pageInfo = pagination ? rows[plan.queries.length]!.results[0] as { total: number } : undefined
       const last = homes.at(-1)?.home
-      const viewport = { ...inventory, bookings: stays, ...(window.page ? { pagination: {
+      const viewport = { ...inventory, bookings: stays, ...(segments.length ? { segments } : {}), ...(window.page ? { pagination: {
         next_cursor: calendar.hasNextHome && last ? JSON.stringify([last.internal_name, last.product_id]) : null,
         ...pageInfo,
       } } : {}) }

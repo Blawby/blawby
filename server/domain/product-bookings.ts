@@ -39,7 +39,7 @@ import { paidOnline } from '~/server/domain/payments'
 import { checkoutSellerFromRows, checkoutSellerQuery, prepareOrganizationPlan } from '~/server/utils/billing-access'
 import { getPlanEntitlements } from '~/server/utils/billing-entitlements'
 import { isRecord } from '~/server/utils/type-guards'
-import { createStay, createStayRequest, overbookedStaySql, publicStayHomeFrom, publicStayHomeQueries, publishStayRequest, quoteStayAvailability, stayAccessFor, stayCheckoutPolicy, stayCreationHomeQuery, stayQuoteNightQueries, type StayCreationHome } from '~/server/domain/stays'
+import { createStay, createStayRequest, overbookedStaySql, staySegmentsSql, publicStayHomeFrom, publicStayHomeQueries, publishStayRequest, quoteStayAvailability, stayAccessFor, stayCheckoutPolicy, stayCreationHomeQuery, stayQuoteNightQueries, type StayCreationHome } from '~/server/domain/stays'
 import { LODGING_BOOKING_POLICY_COLUMNS, lodgingBookingPolicy } from '~/server/utils/lodging-booking-policy'
 import { requireStripeCheckoutAcceptance } from '~/server/utils/stripe-connect'
 import { accountActivityPath } from '~/shared/account-activity'
@@ -761,6 +761,8 @@ async function createNightBooking(event: H3Event, env: CloudflareEnv, db: DbClie
 /** One booked record as `bookedRecordsInRange` reads it, with what was paid and whether the viewer has a seat in its guest conversation. */
 export interface BookedRecordInRange {
   id: string
+  /** A stay moved partway through: its runs of nights per home (staySegmentsSql); null for every other booking. */
+  segments_json?: string | null
   organization_id: string
   organization_name: string
   vertical: string
@@ -847,19 +849,28 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string
     const first = `${addLocalDays(range.from, -1)}T00:00:00.000Z`
     const last = `${addLocalDays(range.to, 1)}T23:59:59.999Z`
     const tracksMoney = 'b.total_minor IS NOT NULL'
-    return {
-      query: `WITH grid_bookings AS MATERIALIZED (
-        SELECT b.id, b.product_id, b.status, b.starts_at, b.ends_at, b.actual_check_out_date, b.timezone,
+    const gridColumns = `b.id, b.product_id, b.status, b.starts_at, b.ends_at, b.actual_check_out_date, b.timezone,
           b.adults, b.children, b.channel, b.owner, b.total_minor, b.monthly_rate_minor, b.created_at, b.deposit_minor, b.organization_id,
           ${privateColumn("json_extract(r.payload_json, '$.guest.name')")} AS guest_name, r.id AS conversation_id,
-          ${conversationMemberSql('r', viewer.user)} AS viewer_seated, ${known} AS viewer_can_read_details
+          ${conversationMemberSql('r', viewer.user)} AS viewer_seated, ${known} AS viewer_can_read_details`
+    const gridJoins = `LEFT JOIN product_booking_configs c ON c.organization_id = b.organization_id AND c.product_id = b.product_id
+        JOIN conversations r ON r.organization_id = b.organization_id AND r.booking_id = b.id AND r.kind = 'booking'
+        WHERE b.organization_id = ${viewer.organization} AND b.product_session_id IS NULL AND b.status <> 'cancelled'
+          AND (${known} OR ${calendar})`
+    return {
+      query: `WITH grid_bookings AS MATERIALIZED (
+        SELECT ${gridColumns}
         FROM (${homes.query}) page_home
         CROSS JOIN bookings b INDEXED BY bookings_product_window_idx ON b.product_id = page_home.product_id
           AND b.starts_at >= ? AND b.starts_at <= ? AND b.ends_at >= ?
-        LEFT JOIN product_booking_configs c ON c.organization_id = b.organization_id AND c.product_id = b.product_id
-        JOIN conversations r ON r.organization_id = b.organization_id AND r.booking_id = b.id AND r.kind = 'booking'
-        WHERE b.organization_id = ${viewer.organization} AND b.product_session_id IS NULL AND b.status <> 'cancelled'
-          AND (${known} OR ${calendar})
+        ${gridJoins}
+        UNION
+        -- A guest moved off a page home partway through a stay left their slept nights on it.
+        SELECT ${gridColumns}
+        FROM (${homes.query}) page_home
+        JOIN stay_nights moved_night ON moved_night.product_id = page_home.product_id AND moved_night.date >= ? AND moved_night.date < ?
+        JOIN bookings b ON b.id = moved_night.booking_id AND b.product_id <> moved_night.product_id
+        ${gridJoins}
       ), grid_receipts AS (
         SELECT subject_id, json_extract(price_snapshot_json, '$.installment.period_start') AS period_start, captured_amount, refunded_amount,
           CASE WHEN row_number() OVER (PARTITION BY subject_id ORDER BY created_at, id) = 1
@@ -877,11 +888,11 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string
       ) SELECT b.id, b.product_id, 'stay' AS product_kind, 'nights' AS unit, b.status, b.starts_at, b.ends_at,
         b.actual_check_out_date, b.timezone, b.adults, b.children, b.channel, b.owner, b.guest_name, b.conversation_id,
         b.viewer_seated, b.viewer_can_read_details, b.total_minor, b.monthly_rate_minor, b.created_at, b.deposit_minor,
-        ${overbookedStaySql('b')} AS overbooked,
+        ${overbookedStaySql('b')} AS overbooked, ${staySegmentsSql('b')} AS segments_json,
         ${stayCalendarMoneySql('b', 'grid_payments', `${management} AND ${tracksMoney}`)} AS calendar_money,
         ${management} AS viewer_manages_money
       FROM grid_bookings b LEFT JOIN grid_payments ON grid_payments.subject_id = b.id ORDER BY b.starts_at, b.id`,
-      params: [...homes.params ?? [], earliest, last, first],
+      params: [...homes.params ?? [], earliest, last, first, ...homes.params ?? [], range.from, range.to],
     }
   }
   const paid = management ? `CASE WHEN ${management} THEN
@@ -902,7 +913,7 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string
         ${range.guest ? 'p.name' : 'COALESCE(sc.internal_name, p.name)'} AS product_name, b.product_session_id, COALESCE(b.location_id, sc.location_id) AS location_id, l.title AS location_title,
         b.starts_at, b.ends_at, b.actual_check_out_date, b.timezone, b.party_size, b.adults, b.children, b.party_size_is_minimum, ${privateColumn("json_extract(r.payload_json, '$.guest.name')")} AS guest_name,
         ${privateColumn('(SELECT u.image FROM user u WHERE u.id = r.user_id)')} AS guest_image_url, b.owner, b.channel,
-        ${range.includeOverbooking ? `${overbookedStaySql('b')} AS overbooked, ` : ''}b.total_minor, b.monthly_rate_minor,
+        ${range.includeOverbooking ? `${overbookedStaySql('b')} AS overbooked, ` : ''}CASE WHEN b.product_session_id IS NULL THEN ${staySegmentsSql('b')} END AS segments_json, b.total_minor, b.monthly_rate_minor,
         CASE WHEN b.total_minor IS NULL THEN org.default_currency ELSE b.currency END AS currency,
         ${paid} AS paid_minor${owed},
         c.assigned_member_id, (SELECT ${MEMBER_NAME_SQL} FROM member m JOIN user u ON u.id = m.userId LEFT JOIN member_scheduling ms ON ms.member_id = m.id AND ms.organization_id = m.organizationId

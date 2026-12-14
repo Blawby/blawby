@@ -205,8 +205,8 @@ const HomeRow = memo(function HomeRow({ row, columns, bookings, bars, left, home
   const shared = useMemo(() => bars && barParts(bars, rowHeight), [bars, rowHeight])
   return <View style={{ height: rowHeight, width: trackWidth, borderBottomColor: colors.border, borderBottomWidth: StyleSheet.hairlineWidth }}>
     <View style={[styles.cells, { left }]}>{cells}{bars?.map((bar) => {
-      const parts = shared!.parts.get(bar.stay.booking_id)
-      return parts ? <ReservationBar key={bar.stay.booking_id}
+      const parts = shared!.parts.get(bar.key)
+      return parts ? <ReservationBar key={bar.key}
         bar={bar} parts={parts} offset={offset} start={left - homeWidth + bar.left} cellWidth={cellWidth}
         home={home.internal_name} reserved={labels.held} overbooked={labels.overbooked} colors={colors}
         open={() => press(row, bar.day.date, bar.stay)} onKeyDown={event => keyDown(event, row, bar.day.date, bar.stay)}
@@ -429,7 +429,11 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
     }
   }), [firstDay, count, format, document.today])
   const left = homeWidth + first * cellWidth
-  const bars = useMemo(() => staysInView(data.bookings, columns, cellWidth), [data.bookings, columns, cellWidth])
+  // A stay moved partway through is drawn as its parts on each home it was at; every other stay as itself.
+  const bars = useMemo(() => {
+    const moved = new Set([...data.segments.values()].map(part => part.booking_id))
+    return staysInView([...[...data.bookings.values()].filter(stay => !moved.has(stay.booking_id)), ...data.segments.values()], columns, cellWidth)
+  }, [data.bookings, data.segments, columns, cellWidth])
 
   const jump = useCallback((day: string, fraction = 0) => {
     liveColumn.current = runway + fraction

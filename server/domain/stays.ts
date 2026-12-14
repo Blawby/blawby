@@ -444,6 +444,27 @@ function amount(value: unknown, field: string, allowNegative = false): number {
   return value
 }
 
+/**
+ * The one reading of where a stay was on each date: its segments, contiguous runs of its nights at one home in date
+ * order, as a JSON array of { product_id, from, to } ([from, to) days). A stay with no night off its current home has
+ * one segment, its own dates at that home, and this reads NULL for it after one probe of its claims: readers keep the
+ * booking's own home and dates.
+ */
+export const staySegmentsSql = (stay: string) => `CASE WHEN EXISTS (SELECT 1 FROM stay_nights moved_night
+    WHERE moved_night.booking_id = ${stay}.id AND moved_night.product_id <> ${stay}.product_id)
+  THEN (SELECT json_group_array(json_object('product_id', run.product_id, 'from', run.first_night, 'to', date(run.last_night, '+1 day')))
+    FROM (SELECT product_id, MIN(date) AS first_night, MAX(date) AS last_night FROM (
+        SELECT product_id, date, julianday(date) - ROW_NUMBER() OVER (PARTITION BY product_id ORDER BY date) AS run_key
+        FROM stay_nights WHERE booking_id = ${stay}.id)
+      GROUP BY product_id, run_key ORDER BY first_night) run) END`
+
+/** A stay's segments as `staySegmentsSql` reads them; null for a stay that never left its home. */
+export function staySegmentsFrom(value: unknown): Array<{ product_id: string; from: string; to: string }> | null {
+  if (value === null || value === undefined) return null
+  if (typeof value !== 'string') throw new Error('A stay\'s segments were not read as JSON')
+  return JSON.parse(value) as Array<{ product_id: string; from: string; to: string }>
+}
+
 /** Which claim on a shared night came first, by booking id when a historical timestamp ties. */
 const heldNightBeforeSql = (held: string, mine: string) => `(${held}.held_order, ${held}.booking_id) < (${mine}.held_order, ${mine}.booking_id)`
 
@@ -1785,9 +1806,10 @@ export function prepareStayCalendar(
       // The first morning includes the end of a stay that checks out that day.
       const stays = calendarStays(records, manage, { from: addLocalDays(input.from, -1), to: input.to },
         record => shown.has(record.product_id)).map(({ name: _name, ...stay }) => stay)
+      const segments = calendarStaySegments(records, manage, { from: addLocalDays(input.from, -1), to: input.to }, productId => shown.has(productId))
       return {
         homes: listed.map((home, index) => ({ home: Object.fromEntries(STAY_CALENDAR_HOME_FIELDS.map(field => [field, home[field]])) as StayCalendarHome, nights: nights[index]!, can_edit_nights: home.can_edit_nights })),
-        stays, records: records as BookedRecordInRange[],
+        stays, segments, records: records as BookedRecordInRange[],
         hasNextHome: input.page ? Number((rows.at(-1)!.results[0] as { page_count: number }).page_count) > input.page.size : false,
       }
     },
@@ -1807,6 +1829,28 @@ export function calendarStays(records: CalendarBookedRecord[], manage: boolean, 
       ...stayMoneyOnCalendar(record, now) }
     return staysOverlap(stay, window.from, window.to) ? [stay] : []
   }).sort((a, b) => a.check_in_date.localeCompare(b.check_in_date) || a.booking_id.localeCompare(b.booking_id))
+}
+
+/** One home's part of a stay moved partway through: its own bar, joined to the stay's other parts by `continues_from` and `continues_to`. */
+export type StayCalendarSegment = StayCalendarStay & { segment_key: string; continues_from: boolean; continues_to: boolean }
+
+/**
+ * The parts of moved stays at the homes `keep` keeps that hold a night of [from, to): one per home the guest slept at in
+ * turn. A stay that never left its home has none, and is drawn by `calendarStays` alone.
+ */
+export function calendarStaySegments(records: CalendarBookedRecord[], manage: boolean, window: { from: string; to: string }, keep: (productId: string) => boolean, now = new Date()): StayCalendarSegment[] {
+  return records.flatMap(record => {
+    const segments = staySegmentsFrom(record.segments_json)
+    if (!segments || record.unit !== 'nights' || record.conversation_id === null) return []
+    const [stay] = calendarStays([record], manage, { from: '0000-01-01', to: '9999-12-31' }, () => true, now)
+    if (!stay) return []
+    const { name: _name, ...shown } = stay
+    return segments.flatMap((segment, index): StayCalendarSegment[] => {
+      const part = { ...shown, product_id: segment.product_id, check_in_date: segment.from, check_out_date: segment.to,
+        segment_key: `${record.id}:${index}`, continues_from: index > 0, continues_to: index < segments.length - 1 }
+      return keep(segment.product_id) && staysOverlap(part, window.from, window.to) ? [part] : []
+    })
+  })
 }
 
 /** What the people who manage the business read of a stay's money on the calendar: its total, what was paid and what it owes now. */

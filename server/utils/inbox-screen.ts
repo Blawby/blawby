@@ -189,7 +189,12 @@ export function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page:
   if (scope) {
     const kinds = [{ label: t('all'), value: undefined }, { label: scope.vertical === 'agency' ? copy!.guestsLabelPlural : t(scope.vertical === 'service' ? 'clients' : 'guests'), value: 'guests' },
       ...(scope.hosts_stays ? [{ label: t('airbnb_support'), value: 'support' }] : []), { label: t('team'), value: 'team' }]
-    const filter = ({value, label: name}: typeof kinds[number]) => ({ ...label('inbox-filter-' + (value ?? 'all'), name, value === values.kind ? 'selected' : 'action'), selected: value === values.kind, action: target({kind:value}) })
+    // All is chosen only while no filter is, and choosing it clears them all; a kind keeps Unread or Starred beside it.
+    const unfiltered = !values.kind && values.unread !== '1' && values.starred !== '1'
+    const filter = ({value, label: name}: typeof kinds[number]) => {
+      const chosen = value === undefined ? unfiltered : value === values.kind
+      return { ...label('inbox-filter-' + (value ?? 'all'), name, chosen ? 'selected' : 'action'), selected: chosen, action: target(value === undefined ? { kind: undefined, unread: undefined, starred: undefined } : { kind: value }) }
+    }
     header.push(group('row', 'inbox-filters', 'filters', [
       ...kinds.slice(0, 1).map(filter),
       { ...label('inbox-unread', t('unread'), values.unread === '1' ? 'selected' : 'action'), selected: values.unread === '1', action: target({unread: values.unread === '1' ? undefined : '1'}) },

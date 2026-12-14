@@ -230,4 +230,22 @@ test('an older-messages read can fail and retry without losing the draft reply',
   await page.getByRole('button', { name: 'Try again', exact: true }).click()
   await expect(page.getByText(firstMessage, { exact: true })).toBeVisible()
   await expect(composer).toHaveValue('Keep my unsent reply')
+
+  // Starring from In this conversation flips the row in place: the thread keeps its header and title, and the sheet does not move.
+  await page.getByRole('button', { name: 'In this conversation', exact: true }).click()
+  const sheet = page.getByTestId('conversation-sheet')
+  await expect(sheet.getByRole('button', { name: 'Mark as unread', exact: true })).toBeVisible()
+  await expect(page).toHaveTitle(new RegExp(name))
+  const before = (await sheet.boundingBox())!
+  await sheet.getByRole('button', { name: 'Star', exact: true }).click()
+  await expect(sheet.getByRole('button', { name: 'Unstar', exact: true })).toBeVisible()
+  await expect(page).toHaveTitle(new RegExp(name))
+  expect((await sheet.boundingBox())!.y).toBe(before.y)
+  // Read back through the list: the conversation is in Starred.
+  const starred = await page.request.get('/api/messages', { params: { organization_id: tenant.organizationId, starred: '1', q: name } })
+  await expectStatus(starred, 200)
+  expect((await starred.json() as { threads: Array<{ id: string; starred_at: string | null }> }).threads.map(thread => thread.id)).toEqual([conversation])
+  await sheet.getByRole('button', { name: 'Unstar', exact: true }).click()
+  await expect(sheet.getByRole('button', { name: 'Star', exact: true })).toBeVisible()
+  await expect(page).toHaveTitle(new RegExp(name))
 })

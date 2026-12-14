@@ -17,6 +17,7 @@ import { data, useBreakpoints } from './breakpoints'
 import { Panes, type Ink } from './Panes'
 import { changeDocuments, createDocuments, subscribeChanges } from './documents'
 import { affectedDocument } from '../../../../shared/dashboard-document-change'
+import { EmptyDateLabel } from '../DateTimeField'
 
 /** How long a tab's document read ahead stays current enough not to read again on the next hover or press. */
 const FRESH_MS = 10_000
@@ -233,7 +234,7 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
     </View>
   </View> : null
 
-  return <LinkOrigin.Provider value={host.apiBaseUrl}><CloseLabel.Provider value={chrome?.close_label}><Unreachable.Provider value={failureWords}><DialogsHidden.Provider value={hideContent}><View {...data({ shell: 'root' })} style={{ flex: 1, minHeight: 0, backgroundColor: ink.background }}>
+  return <LinkOrigin.Provider value={host.apiBaseUrl}><CloseLabel.Provider value={chrome?.close_label}><Unreachable.Provider value={failureWords}><EmptyDateLabel.Provider value={chrome?.empty_date_label}><DialogsHidden.Provider value={hideContent}><View {...data({ shell: 'root' })} style={{ flex: 1, minHeight: 0, backgroundColor: ink.background }}>
     {offline && chrome ? <OfflineBanner status={chrome.offline.status} ink={ink} /> : null}
     {topNav}
     {navigationError ? <Text accessibilityRole="alert" style={{ color: ink.accent, padding: 12 }}>{navigationError}</Text> : null}
@@ -277,5 +278,5 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
       {drawingAhead.map(({ level, document }) => <Dashboard key={level.documentPath} screen={level.screen} documentPath={level.documentPath} host={aheadHost}
         initialDocument={document} colorScheme={scheme} />)}
     </View> : null}
-  </View></DialogsHidden.Provider></Unreachable.Provider></CloseLabel.Provider></LinkOrigin.Provider>
+  </View></DialogsHidden.Provider></EmptyDateLabel.Provider></Unreachable.Provider></CloseLabel.Provider></LinkOrigin.Provider>
 }

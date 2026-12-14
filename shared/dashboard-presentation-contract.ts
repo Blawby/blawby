@@ -1,3 +1,4 @@
+import { DASHBOARD_COLOR } from './dashboard-web-css'
 import { z } from 'zod/mini'
 import './zod'
 
@@ -12,24 +13,26 @@ export const dashboardButtonSchema = z.object({
   horizontal_padding: z.number().check(z.nonnegative()), label_size: z.number().check(z.positive()),
 })
 
-const palette = z.object({ background: z.string(), card: z.string(), text: z.string(), body: z.string(), secondary: z.string(), border: z.string(), muted: z.string(), card_border: z.string(), field_border: z.string(), accent: z.string(), comparison_accent: z.string(), rating_accent: z.string(),
+/** A colour, in the one grammar the page writes into its style element (DASHBOARD_COLOR). */
+const color = z.string().check(z.regex(DASHBOARD_COLOR))
+export const dashboardPaletteSchema = z.object({ background: color, card: color, text: color, body: color, secondary: color, border: color, muted: color, card_border: color, field_border: color, accent: color, comparison_accent: color, rating_accent: color,
   /** Vue's amber warning: a shortage before a stay, pages with tasks waiting, a booking still pending. */
-  warning_accent: z.string(),
+  warning_accent: color,
   /** A finished or signed state, green as Vue's success. */
-  success_accent: z.string(),
+  success_accent: color,
   /** Words and glyphs on an accent fill: a primary or destructive button, a direct stay's bar. */
-  on_accent: z.string(),
+  on_accent: color,
   /** A control that can't be used yet: its words, and the fill of a filled one. Dimming is a colour, never an opacity. */
-  disabled: z.string(), disabled_fill: z.string(),
+  disabled: color, disabled_fill: color,
   /** A night that can't be booked, and today's column, as solid fills under their words. */
-  closed_fill: z.string(), today_fill: z.string(),
+  closed_fill: color, today_fill: color,
   /** The veil behind a sheet or over a photo, the words and glyphs drawn on it, and every shadow. */
-  scrim: z.string(), on_scrim: z.string(), shadow: z.string() })
+  scrim: color, on_scrim: color, shadow: color })
 /** Native dashboard presentation is composed by the platform; iOS applies accessibility scaling. */
 export const dashboardPresentationSchema = z.object({
   gap: z.number(), minimum_card_width: z.number(), card_padding: z.number(), card_height: z.number(), corner_radius: z.number(),
   title_size: z.number(), body_size: z.number(), value_size: z.number(), shadow_radius: z.number(), shadow_opacity: z.number(), shadow_offset_y: z.number(), card_border_width: z.number(),
-  light: palette, dark: palette,
+  light: dashboardPaletteSchema, dark: dashboardPaletteSchema,
 })
 
 const positiveDimension = z.int().check(z.positive())

@@ -28,7 +28,7 @@ test('the deployed dashboard reconnects and refreshes its inbox without a global
   const document = await page.goto('/dashboard/saltleaf-stays-demo/messages')
   expect(document?.status()).toBe(200)
   await heartbeat
-  await expect(page.getByTestId('dashboard-top-nav')).toBeVisible()
+  await expect(page.getByTestId('dashboard-nav')).toBeVisible()
   const closed = (await connected).waitForEvent('close')
   await page.context().setOffline(true)
   await closed

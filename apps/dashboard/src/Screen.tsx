@@ -12,6 +12,7 @@ import { DocumentSheet } from './DocumentSheet'
 import { FormSheet } from './screens'
 import { PageSheet } from './FormControls'
 import { SurfaceBack } from './SaveBar'
+import { inkOf } from './ink'
 
 type ScreenDocument = TodayScreenResponse | LayoutDocument
 const parse = (screen: DashboardProps['screen'], value: unknown): ScreenDocument =>
@@ -206,7 +207,7 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     } else setNativeDialogRoute(undefined)
     if (saved) await refresh()
   }
-  const ink = screen?.presentation[scheme === 'dark' ? 'dark' : 'light']
+  const ink = screen && inkOf(screen.presentation, scheme === 'dark' ? 'dark' : 'light')
   const header = screen?.layout.header
   const refreshControl = screen?.refresh_control
   const head = header && (refreshControl ? { ...header, children: [...(header.children ?? []), refreshControl] } : header)

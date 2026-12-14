@@ -1,10 +1,25 @@
 import { createContext, useCallback, useContext, useState } from 'react'
 import type { DashboardPresentation } from '../../../../shared/dashboard-presentation'
+import { dashboardInkAlphaVariables, inkAtAlpha } from '../../../../shared/dashboard-web-css'
 
 export type CatalogInk = DashboardPresentation['light']
 export const tones = (ink: CatalogInk) => ({ success: ink.rating_accent, neutral: ink.secondary, warning: ink.warning_accent, error: ink.accent })
-/** A palette colour at an alpha, for a shadow or a photo's page dots: never for words, which take a token as it is. */
-export const alpha = (hex: string, amount: number) => hex.slice(0, 7) + Math.round(amount * 255).toString(16).padStart(2, '0')
+/** A palette colour at an alpha, for a shadow or a photo's page dots: never for words, which take a token as it is. On the web a colour that changes
+ * with the mode is its page's custom property, and its alphas are properties of their own (shared/dashboard-web-css.ts). */
+export function alpha(color: string, amount: number) {
+  const variable = /^var\((--ink-[a-z-]+)\)$/.exec(color)
+  if (!variable) return inkAtAlpha(color, amount)
+  const name = `${variable[1]}-${Math.round(amount * 100)}`
+  if (!dashboardInkAlphaVariables.has(name)) throw new Error(`${name} is not one of the page's colours: add it to shared/dashboard-web-css.ts`)
+  return `var(${name})`
+}
+/** The mode the screen draws in, for a document's own light and dark pairs (a chart's parts, a swatch). */
+export const InkScheme = createContext<'light' | 'dark' | undefined>(undefined)
+export function useInkScheme(): 'light' | 'dark' {
+  const scheme = useContext(InkScheme)
+  if (!scheme) throw new Error('A screen drawing a light and dark pair is not inside InkScheme')
+  return scheme
+}
 /** A failure said in the document's own catalog wording: the only text of the dashboard's own that may reach a failure line. */
 export class Said extends Error {}
 

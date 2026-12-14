@@ -2,7 +2,7 @@ import { ReadFailure } from '../ReadFailure'
 import React, { useEffect, useState } from 'react'
 import { ActivityIndicator, Text, View } from 'react-native'
 import { Camera, Map } from '@maplibre/maplibre-react-native'
-import { useMessage } from './ink'
+import { alpha, useMessage } from './ink'
 import { findTown, startingView, writePin, type PinProps } from './pinShared'
 
 /** The place a home sits: the map moves under a fixed marker, and where it stops is the pin. */
@@ -31,7 +31,7 @@ export function PinControl({ field, value, setValue, draft, ink }: PinProps) {
       <Camera initialViewState={view} />
     </Map> : failure ? null : <ActivityIndicator style={{ flex: 1 }} />}
     {view ? <View pointerEvents="none" style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, alignItems: 'center', justifyContent: 'center' }}>
-      {start.approximate ? <View style={{ width: 112, height: 112, borderRadius: 56, borderWidth: 1, borderColor: ink.accent, backgroundColor: ink.accent + '26' }} />
+      {start.approximate ? <View style={{ width: 112, height: 112, borderRadius: 56, borderWidth: 1, borderColor: ink.accent, backgroundColor: alpha(ink.accent, 0.15) }} />
         : <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: ink.shadow, alignItems: 'center', justifyContent: 'center' }}><Text style={{ color: ink.on_scrim }}>⌂</Text></View>}
     </View> : null}
     {failure ? <View style={{ padding: 12 }}><ReadFailure message={failure} retry={() => setAttempt(count => count + 1)} color={ink.accent} /></View> : null}

@@ -5,6 +5,7 @@ import { dashboardPresentation } from '../../../../shared/dashboard-presentation
 import type { DashboardHost } from '../host'
 
 import { useMessage } from '../catalog/ink'
+import { inkOf } from '../ink'
 export { useMessage }
 
 /** The words a label holds are the server's: a missing one is a contract failure shown to the reader, never a fallback. */
@@ -18,7 +19,7 @@ export function words(screen: AgreementScreen) {
 
 export function useInk(colorScheme?: 'light' | 'dark') {
   const system = useColorScheme()
-  return dashboardPresentation[(colorScheme ?? system) === 'dark' ? 'dark' : 'light']
+  return inkOf(dashboardPresentation, (colorScheme ?? system) === 'dark' ? 'dark' : 'light')
 }
 
 /** The screen's server contract, read once and again whenever the host says something changed. */

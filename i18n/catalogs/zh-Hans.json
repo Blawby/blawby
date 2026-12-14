@@ -3880,7 +3880,6 @@
   "cms.untitled_post": "无标题动态",
   "cms.up_to_value_1_can_be_refunded_it_comes_from_your_stripe": "最多可退{value_1}，从您的 Stripe 余额中扣除；Blawby Payments 费用不予退还。",
   "cms.upcoming": "即将到账",
-  "cms.view_all_upcoming": "查看全部即将到来",
   "cms.update": "更新",
   "cms.updated_value_1": "已更新 {value_1}",
   "cms.updating": "正在更新…",

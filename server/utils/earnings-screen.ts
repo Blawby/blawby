@@ -43,12 +43,12 @@ export function earningsScreenPane(event: H3Event, slug: string, leaf: EarningsL
     const month = query(event, 'month') ?? monthKey(now)
     const year = Number(month.slice(0, 4))
     const plan = prepareDashboardEarnings({ month, year: String(year), ...(leaf === 'performance' && year > 2000 ? { comparison: 'previous_year' } : {}) }, locale)
-    // Earnings leads with what is still to come in, as Airbnb's Upcoming: the balances its reservations owe, read in the same batch for the people who see who owes.
+    // Earnings leads with the payments still to collect: the balances its reservations owe, read in the same batch for the people who see who owes.
     const owed = leaf === 'index' ? [unpaidQuery({ sql: `CASE WHEN ${roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ settings: ['update'] }))} THEN ${BATCH_VIEWER.organization} END` })] : []
     return { slug, statements: [...plan.queries, ...owed], read: async resources => {
       const performance = await plan.read({ ...resources, rows: resources.rows.slice(0, plan.queries.length) })
-      const upcoming = owed.length ? unpaidBookings(resources.rows.at(-1)!.results as UnpaidRow[], now) : []
-      return readEarningsScreen(event, slug, leaf, async () => leaf === 'index' ? { presentation: dashboardPresentation, month, performance, payouts: null } satisfies EarningsOverview : performance, now, resources.organization.vertical === 'agency', upcoming)
+      const toCollect = owed.length ? unpaidBookings(resources.rows.at(-1)!.results as UnpaidRow[], now) : []
+      return readEarningsScreen(event, slug, leaf, async () => leaf === 'index' ? { presentation: dashboardPresentation, month, performance, payouts: null } satisfies EarningsOverview : performance, now, resources.organization.vertical === 'agency', toCollect)
     } }
   }
   if (leaf === 'booking-value') {
@@ -91,7 +91,7 @@ function transactionsPeriod(event: H3Event, now: Date) {
 }
 
 /** `views` answers the screen's one view, from the rows its pane read in the page's batch. */
-async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLeaf, views: () => Promise<unknown>, now: Date, agency = false, upcoming: UnpaidBooking[] = []): Promise<CatalogScreenDocument> {
+async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLeaf, views: () => Promise<unknown>, now: Date, agency = false, toCollect: UnpaidBooking[] = []): Promise<CatalogScreenDocument> {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, key, values)
   const money = (amount: number, currency: string) => paymentMoney(amount, currency.toUpperCase(), locale)
@@ -131,14 +131,14 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
         // Vue's month surface: the chosen month's one bar, each source it holds named beside its amount, and a button to the year.
         card_style: 'summary', ...(earningsParts(selected).length ? { chart: earningsChart([selected], 144) } : {}), open_label: t('cms.view_all_details'), ...route('performance'),
         columns: performance.breakdown.filter(row => row.key !== 'net').map(row => ({ label: row.label, value: row.display, ...earningsSourceColor(sourceKey(row.key)) })) }],
-      // Airbnb's order under the month: Upcoming, then what came in, each a few entries and View all; then payouts, which are Stripe's, and the reports.
-      groups: [{ id: 'upcoming', label: t('cms.upcoming') }, { id: 'activity', label: t('cms.payments_and_refunds'), empty_label: t('cms.no_payments_recorded') },
+      // Under the month: the payments still to collect, a few and Show all, then what came in, payouts (Stripe's) and the reports. With nothing owed, or for someone who may not see who owes, the group is absent.
+      groups: [...toCollect.length ? [{ id: 'to-collect', label: t('cms.payments_to_collect') }] : [], { id: 'activity', label: t('cms.payments_and_refunds'), empty_label: t('cms.no_payments_recorded') },
         { id: 'payouts', label: '' }, { id: 'reports', label: t('cms.reports') }],
       rows: [
-        ...upcoming.slice(0, 3).map(row => ({ id: `upcoming-${row.booking_id}`, group: 'upcoming', label: row.guest_name ?? t('cms.no_name_recorded'), icon: 'i-lucide-calendar-clock', image_size: 48,
+        ...toCollect.slice(0, 3).map(row => ({ id: `to-collect-${row.booking_id}`, group: 'to-collect', label: row.guest_name ?? t('cms.no_name_recorded'), icon: 'i-lucide-calendar-clock', image_size: 48,
           summary: `${row.product_name} · ${t('cms.value_1_since_value_2', { value_1: row.items.map(item => item.label).join(', '), value_2: formatCalendarDate(row.owed_since, locale, { month: 'short', day: 'numeric' }) })}`,
           status: 'warning' as const, value_align: 'end' as const, value: money(row.owed_minor, row.currency), to: bookingConversationOrRecordPath(slug, row.booking_id, row.conversation_id) })),
-        ...upcoming.length > 3 ? [{ id: 'upcoming-all', group: 'upcoming', label: t('cms.view_all_upcoming'), to: `/dashboard/${encodeURIComponent(slug)}/payments/unpaid` }] : [],
+        ...toCollect.length > 3 ? [{ id: 'to-collect-all', group: 'to-collect', label: t('cms.show_all'), to: `/dashboard/${encodeURIComponent(slug)}/payments/unpaid` }] : [],
         ...performance.recent_payments.map(row => ({ id: row.id, group: 'activity', label: row.title,
           summary: `${paymentStateLabel(row, locale)} · ${formatTimestamp(row.created_at, locale, 'UTC', { month: 'short', day: 'numeric' })}`,
           image: row.image_url, image_size: 48, icon: 'i-lucide-receipt', value_align: 'end' as const,

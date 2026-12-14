@@ -3880,7 +3880,6 @@
   "cms.untitled_post": "제목 없는 게시물",
   "cms.up_to_value_1_can_be_refunded_it_comes_from_your_stripe": "최대 {value_1}까지 환불할 수 있습니다. Stripe 잔액에서 차감되며 Blawby Payments 수수료는 반환되지 않습니다.",
   "cms.upcoming": "예정",
-  "cms.view_all_upcoming": "예정된 항목 모두 보기",
   "cms.update": "업데이트",
   "cms.updated_value_1": "업데이트 {value_1}",
   "cms.updating": "업데이트 중…",

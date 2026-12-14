@@ -3880,7 +3880,6 @@
   "cms.untitled_post": "Publication sans titre",
   "cms.up_to_value_1_can_be_refunded_it_comes_from_your_stripe": "Vous pouvez rembourser jusqu'à {value_1}. Le montant provient de votre solde Stripe ; les frais Blawby Payments ne sont pas restitués.",
   "cms.upcoming": "À venir",
-  "cms.view_all_upcoming": "Tout voir à venir",
   "cms.update": "Mettre à jour",
   "cms.updated_value_1": "Mis à jour {value_1}",
   "cms.updating": "Mise à jour…",

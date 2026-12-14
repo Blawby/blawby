@@ -3880,7 +3880,6 @@
   "cms.untitled_post": "Publicación sin título",
   "cms.up_to_value_1_can_be_refunded_it_comes_from_your_stripe": "Se pueden reembolsar hasta {value_1}. Se descontarán de tu saldo de Stripe; las comisiones de Blawby Payments no se devuelven.",
   "cms.upcoming": "Próximas",
-  "cms.view_all_upcoming": "Ver todos los próximos",
   "cms.update": "Actualizar",
   "cms.updated_value_1": "Actualizado {value_1}",
   "cms.updating": "Actualizando…",

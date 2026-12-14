@@ -3911,7 +3911,6 @@
   "cms.untitled_post": "無題の投稿",
   "cms.up_to_value_1_can_be_refunded_it_comes_from_your_stripe": "最大{value_1}を返金できます。Stripe残高から支払われ、Blawby Paymentsの手数料は返却されません。",
   "cms.upcoming": "今後の予定",
-  "cms.view_all_upcoming": "今後の項目をすべて表示",
   "cms.update": "更新",
   "cms.updated_value_1": "更新：{value_1}",
   "cms.updating": "更新中…",

@@ -12,6 +12,7 @@ import calendarRoute from '../../server/api/dashboard/bookings/calendar.get.ts'
 import integrationRowsRoute from '../../server/api/dashboard/integrations/rows.get.ts'
 import discardDraftRoute from '../../server/api/dashboard/onboarding/drafts/active.delete.ts'
 import { applySchema } from './support/schema.ts'
+import { OPEN_TERMS_JSON } from './support/booking-terms.ts'
 
 const BASE = 'https://proof.example'
 const PASSWORD = 'org-wide-readers-proof-password'
@@ -121,6 +122,29 @@ test('a member whose role reaches only their own work is refused the workspace-w
       if (asOwner.status === 200) shown[path] = asOwner.body
     }
     assert.deepEqual(answered, ANSWERED)
+
+    // With nothing owed, Earnings has no Payments to collect group at all.
+    assert.equal((shown[catalog('view=earnings&leaf=index')]!.groups as Array<{ id: string }>).some(group => group.id === 'to-collect'), false)
+    // A stay that began ten days ago with nothing paid owes its total: Earnings lists it under Payments to collect for the owner,
+    // and a cleaner, who may not see who owes, is refused Earnings itself.
+    const began = new Date(Date.now() - 10 * 86_400_000).toISOString().slice(0, 10)
+    await run("INSERT INTO business_locations (id, organization_id, slug, title, timezone, status) VALUES ('home-place', 'org-a', 'home-place', 'Home place', 'UTC', 'active')")
+    await run("INSERT INTO products (kind, id, organization_id, name, slug, created_by, updated_by) VALUES ('stay', 'home', 'org-a', 'Garden house', 'garden-house', 'owner', 'owner')")
+    await run("INSERT INTO product_locations (organization_id, product_id, location_id, active, published, created_by, updated_by) VALUES ('org-a', 'home', 'home-place', 1, 1, 'owner', 'owner')")
+    await run("INSERT INTO product_stay_configs (product_id, organization_id, location_id, internal_name, created_by, updated_by) VALUES ('home', 'org-a', 'home-place', 'Garden house', 'owner', 'owner')")
+    await run("INSERT INTO product_booking_configs (product_id, organization_id, unit, default_capacity, min_nights, check_in_time, held_online, scheduling_mode, confirmation_mode, created_by, updated_by) VALUES ('home', 'org-a', 'nights', 4, 1, '15:00', 0, 'business', 'instant', 'owner', 'owner')")
+    await run("INSERT INTO product_variants (id, organization_id, product_id, name, created_by, updated_by) VALUES ('home-night', 'org-a', 'home', 'Night', 'owner', 'owner')")
+    await run(`INSERT INTO bookings (id, organization_id, product_id, product_variant_id, location_id, starts_at, ends_at, timezone, party_size, adults, children, infants, status, policy_json, total_minor, currency)
+      VALUES ('owed-stay', 'org-a', 'home', 'home-night', 'home-place', ?, ?, 'UTC', 1, 1, 0, 0, 'confirmed', ?, 45000, 'USD')`, `${began}T15:00:00.000Z`, new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10), OPEN_TERMS_JSON)
+    await run('INSERT INTO user (id, name, email, emailVerified, createdAt, updatedAt) VALUES (\'cleaner\', \'cleaner\', \'cleaner@proof.example\', 1, 0, 0)')
+    await run("INSERT INTO account (id, accountId, providerId, userId, password, createdAt, updatedAt) VALUES ('cleaner-credential', 'cleaner', 'credential', 'cleaner', ?, 0, 0)", await hashPassword(PASSWORD))
+    await run("INSERT INTO member (id, organizationId, userId, role) VALUES ('member-cleaner', 'org-a', 'cleaner', 'cleaner')")
+    const earnings = await read(catalog('view=earnings&leaf=index'), owner)
+    assert.equal(earnings.status, 200)
+    const page = earnings.body as { groups: Array<{ id: string; label: string }>; rows: Array<{ id: string; group?: string; value?: string; to?: string }> }
+    assert.deepEqual(page.groups.find(group => group.id === 'to-collect'), { id: 'to-collect', label: 'Payments to collect' })
+    assert.deepEqual(page.rows.filter(row => row.group === 'to-collect').map(row => [row.id, row.value, row.to]), [['to-collect-owed-stay', '$450.00', '/dashboard/org-a/bookings/owed-stay']])
+    assert.equal((await read(catalog('view=earnings&leaf=index'), await bearer('cleaner@proof.example'))).status, 403)
     // What the owner is answered is the page itself: its title and a line it shows, or its empty state.
     for (const [path, body] of Object.entries(shown)) {
       // A provider's rows for a workspace that has not connected it are none; the list itself is the answer.

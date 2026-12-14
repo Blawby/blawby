@@ -2745,7 +2745,6 @@ export default {
     "details": "Details",
     "payouts": "Payouts",
     "upcoming": "Upcoming",
-    "view_all_upcoming": "View all upcoming",
     "paid": "Paid",
     "failed": "Failed",
     "arrival_from": "Arrival from",

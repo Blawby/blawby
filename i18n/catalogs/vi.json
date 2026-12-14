@@ -3911,7 +3911,6 @@
   "cms.untitled_post": "Bài đăng chưa có tiêu đề",
   "cms.up_to_value_1_can_be_refunded_it_comes_from_your_stripe": "Có thể hoàn tối đa {value_1} từ số dư Stripe của bạn; phí Blawby Payments không được hoàn.",
   "cms.upcoming": "Sắp tới",
-  "cms.view_all_upcoming": "Xem tất cả sắp tới",
   "cms.update": "Cập nhật",
   "cms.updated_value_1": "Cập nhật {value_1}",
   "cms.updating": "Đang cập nhật…",

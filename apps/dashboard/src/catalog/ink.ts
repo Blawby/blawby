@@ -33,9 +33,20 @@ export function responseStatus(cause: unknown): number | undefined {
   return typeof status === 'number' ? status : undefined
 }
 
-export function accessLost(cause: unknown): boolean {
-  const status = responseStatus(cause)
-  return status === 401 || status === 403 || status === 404
+/**
+ * A screen's own document read that the server refused for this reader, which Try again cannot change: 401 (the session ended), 403 (not
+ * theirs to open) or 404 (not there). Thrown to the dashboard route's boundary, which draws the status's screen with its way back. Only the
+ * document read raises it; any other read says its failure in place.
+ */
+export class RefusedRead extends Error {
+  constructor(readonly status: 401 | 403 | 404, readonly code: string | undefined, cause: unknown) {
+    super(`Dashboard document read refused (${status})`, { cause })
+  }
+}
+
+/** The status of a refused document read, for the dashboard route's boundary; anything else is not one. */
+export function readRefused(cause: unknown): RefusedRead | undefined {
+  return cause instanceof RefusedRead ? cause : undefined
 }
 
 export function useRetryLabel() { return useContext(Unreachable)?.retry }
@@ -74,19 +85,35 @@ export function useMessage(supplied?: FailureWords, host?: Pick<import('../host'
   const report = host?.reportError ?? words?.report
   const [defect, setDefect] = useState<{ cause: unknown }>()
   if (defect) throw defect.cause
-  return useCallback((cause: unknown, action?: 'write' | 'read', fallback?: string) => {
-    if (action === 'read' && (responseStatus(cause) !== undefined || isUnreachable(cause))) {
+  /**
+   * `document`: the screen's own document read; a refused status opens its screen, anything else says the catalog sentence. `read`: any other
+   * read, said in place in the catalog's words and never replacing the screen. Both report and never show the server's message, code or status.
+   * `write`: a change, which may say the server's refusal sentence; with none, its own catalog sentence (fallback) or the shell's.
+   */
+  return useCallback((cause: unknown, action?: 'write' | 'read' | 'document', fallback?: string) => {
+    if ((action === 'read' || action === 'document') && (responseStatus(cause) !== undefined || isUnreachable(cause))) {
       if (!report) throw new Error('Dashboard read failures require a reporter', { cause })
       void report(cause, 'Dashboard background refresh')
-      return (isUnreachable(cause) && unreachable) || fallback || read || responseRefusal(cause) || message(cause, unreachable)
+      const status = responseStatus(cause)
+      if (action === 'document' && (status === 401 || status === 403 || status === 404)) {
+        const code = (cause as { code?: unknown }).code
+        setDefect({ cause: new RefusedRead(status, typeof code === 'string' ? code : undefined, cause) })
+        return ''
+      }
+      const said = (isUnreachable(cause) && unreachable) || fallback || read
+      if (said) return said
+      setDefect({ cause: new Error('A dashboard read failed with no catalog sentence to say it', { cause }) })
+      return ''
     }
     try { return message(cause, unreachable) } catch (reason) {
       const writeResponse = reason instanceof Error && 'writeResponse' in reason
         ? reason.writeResponse === true : action === 'write' && responseStatus(reason) !== undefined
-      if (write && writeResponse) {
+      // A change that failed with no refusal sentence says its own catalog sentence, else the shell's.
+      const said = fallback || write
+      if (said && writeResponse) {
         if (!report) throw new Error('Dashboard write failures require a reporter', { cause: reason })
         void report(reason, 'Dashboard write')
-        return write
+        return said
       }
       setDefect({ cause: reason })
       return ''

@@ -1,11 +1,14 @@
-import React, { useEffect, useRef } from 'react'
-import { Pressable, Text, useColorScheme, View } from 'react-native'
+import React, { useEffect, useRef, useState } from 'react'
+import { Platform, Pressable, Text, useColorScheme, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
-import { usePathname, type ErrorBoundaryProps } from 'expo-router'
+import { router, usePathname, type ErrorBoundaryProps } from 'expo-router'
 import { inkOf, Offline, OfflineBanner } from '@blawby/dashboard/native'
+import { readRefused } from '@blawby/dashboard/host'
+import { buildLoginUrl, buildPostLoginUrl } from '../../../shared/auth/return-target'
 import { dashboardPresentation } from '../../../shared/dashboard-presentation'
 export { appWords } from './app-words'
 import { appWords } from './app-words'
+import { authClient } from './auth'
 import { reportExpoError } from './error-report'
 import { platform } from './platform'
 
@@ -34,6 +37,32 @@ function StateScreen({ title, detail, label, action, testID }: { title: string; 
   </View>
 }
 
+/**
+ * The dashboard route's boundary. A screen's document read the server refused (already reported where it was read) opens its status's screen,
+ * with no Try again: 401 the app's sign-in, 403 (or a business the person is no longer in) the business that can't be opened, 404 not found.
+ * Anything else is the failure screen, as on every other route.
+ */
+export function DashboardFailureScreen(props: ErrorBoundaryProps) {
+  const refused = readRefused(props.error)
+  if (refused?.status === 401) return <SessionEnded retry={props.retry} />
+  if (refused?.status === 403 || (refused?.status === 404 && refused.code === 'ORGANIZATION_NOT_FOUND')) return <BusinessUnavailableScreen />
+  if (refused?.status === 404) return <NotFoundScreen />
+  return <FailureScreen {...props} />
+}
+
+/** The session ended: it is signed out here too, and sign-in returns to this address. A sign-out that fails says so once, here. */
+function SessionEnded({ retry }: Pick<ErrorBoundaryProps, 'retry'>) {
+  const pathname = usePathname()
+  const [failure, setFailure] = useState<Error>()
+  useEffect(() => {
+    authClient.signOut(undefined, { throw: true }).then(() => platform.ended(buildLoginUrl({ redirect: pathname })))
+      .catch((cause: unknown) => setFailure(cause instanceof Error ? cause : new Error('Sign-out failed', { cause })))
+  }, [pathname])
+  if (failure) return <FailureScreen error={failure} retry={retry} />
+  return <View style={{ flex: 1 }} />
+}
+
+/** What a route that failed shows: reported here, with Try again. */
 export function FailureScreen({ error, retry }: ErrorBoundaryProps) {
   const words = appWords()
   const pathname = usePathname()
@@ -46,6 +75,15 @@ export function FailureScreen({ error, retry }: ErrorBoundaryProps) {
   return <StateScreen testID="app-failure" title={words.failed} detail={words.detail} label={words.retry} action={() => void retry()} />
 }
 
+/** An address naming a business the person isn't in: said plainly, with the way to the businesses they are in. */
+export function BusinessUnavailableScreen() {
+  const { title, detail, action } = appWords().businessUnavailable
+  return <StateScreen testID="dashboard-business-unavailable" title={title} detail={detail} label={action} action={() => router.replace('/dashboard/select-organization')} />
+}
+
+/** An address with nothing at it, with the way back: where the person came from, else where their session opens. */
 export function NotFoundScreen() {
-  return <StateScreen testID="dashboard-not-found" title={appWords().notFound} />
+  const { notFound, back } = appWords()
+  // With no history, the app's start (app/index.tsx) and the browser's post-login route each open the business the session belongs in.
+  return <StateScreen testID="dashboard-not-found" title={notFound} label={back} action={() => { if (router.canGoBack()) router.back(); else void platform.land(Platform.OS === 'web' ? buildPostLoginUrl() : '/') }} />
 }

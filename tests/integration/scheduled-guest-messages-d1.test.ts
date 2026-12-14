@@ -13,7 +13,8 @@ import { planSourceMessages, sendDueOutbox } from '../../server/domain/scheduled
 import { prepareToday } from '../../server/domain/today.ts'
 import { listTasks, parseTaskListQuery, taskViewer } from '../../server/domain/tasks.ts'
 import { joinedMemberPrincipal } from '../../server/utils/member-access.ts'
-import { PLATFORM_MESSAGE_AUTHOR_KIND, guestConversationPath } from '../../shared/messages-contract.ts'
+import { PLATFORM_MESSAGE_AUTHOR_KIND, bookingEditorPath, guestConversationPath, type ConversationPage } from '../../shared/messages-contract.ts'
+import { conversationPageFor } from './support/conversation-page.ts'
 import type { CloudflareEnv } from '../../server/utils/auth.ts'
 import type { DashboardInvalidation } from '../../shared/dashboard-invalidations.ts'
 import { bindDatabaseEvents, executeBatch } from '../../server/db/index.ts'
@@ -135,6 +136,27 @@ test('the business outbox sends due messages, leaves future ones pending and rec
     assert.deepEqual([review.status, review.error_code, review.error_field, review.sent_at], ['needs_review', 'IDEMPOTENCY_CONFLICT', 'idempotencyKey', null])
     assert.ok(review.reason)
     for (const stay of [ana, dee, cy, eve]) assert.equal((await planned(stay.id, arrival.id))?.status, 'pending')
+
+    // A failed message shows in its conversation with what its cause offers: Resend for a failed provider call, the booking for a guest who
+    // cannot be reached, and its automatic message once that changed since it was planned.
+    const failedSends = async (conversationId: string) => (await conversationPageFor(db, env, OWNER, conversationId) as ConversationPage)
+    assert.deepEqual((await failedSends(eve.conversation_id)).failed_sends?.map(send => [send.id, send.remedy, send.fix]), [[providerFailed.id, 'resend', undefined]])
+    assert.deepEqual((await failedSends(dee.conversation_id)).failed_sends?.map(send => [send.id, send.remedy, send.fix]),
+      [[failed.id, 'fix', { label: 'Open booking', to: bookingEditorPath('org', dee.id) }]])
+    await db.prepare('UPDATE message_templates SET version = version + 1 WHERE id = ?').bind(welcome.id).run()
+    assert.deepEqual((await failedSends(eve.conversation_id)).failed_sends?.map(send => [send.remedy, send.fix?.label]), [['fix', 'Edit automatic message']])
+    await db.prepare('UPDATE message_templates SET version = version - 1 WHERE id = ?').bind(welcome.id).run()
+    // Past twenty, the thread shows the newest twenty and its line to Sent and upcoming, which lists them all.
+    await db.prepare(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 20)
+      INSERT INTO scheduled_guest_messages (id, organization_id, conversation_id, author_user_id, body, due_at, status, reason, error_code, error_field, started_at, created_at, updated_at)
+      SELECT 'later-reply-' || i, ?, ?, ?, 'Later reply ' || i, strftime('%Y-%m-%dT%H:%M:%fZ', ?, '+' || i || ' minutes'), 'failed', 'The provider failed.', 'DELIVERY_FAILED', 'delivery',
+        strftime('%Y-%m-%dT%H:%M:%fZ', ?, '+' || i || ' minutes'), ?, ? FROM n`).bind(ORG, dee.conversation_id, OWNER, later, later, later, later).run()
+    const crowded = await failedSends(dee.conversation_id)
+    assert.equal(crowded.failed_sends?.length, 20)
+    assert.ok(!crowded.failed_sends?.some(send => send.id === failed.id), 'the oldest failed message is left to the outbox')
+    assert.deepEqual(crowded.failed_sends?.at(-1)?.id, 'later-reply-20')
+    assert.deepEqual(crowded.failed_sends_outbox, { label: 'More messages weren’t sent. See them all in Sent and upcoming.', to: `/dashboard/org/messages/scheduled?conversation_id=${encodeURIComponent(dee.conversation_id)}` })
+    await db.prepare("DELETE FROM scheduled_guest_messages WHERE id LIKE 'later-reply-%'").run()
 
     // A repeated run sends nothing again and changes no recorded outcome.
     assert.deepEqual(await sendDueOutbox(db, channexEnv, ORG, later), { sent: 0, failed: 0, needs_review: 0, next: (await planned(ana.id, arrival.id))?.due_at })

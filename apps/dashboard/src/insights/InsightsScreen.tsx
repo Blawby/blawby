@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { accessLost, alpha, useMessage, useInkScheme } from '../catalog/ink'
+import { alpha, useMessage, useInkScheme } from '../catalog/ink'
 import { CatalogReadPlaceholder } from '../catalog/CatalogReadPlaceholder'
 import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View, useColorScheme, useWindowDimensions } from 'react-native'
 import type { DashboardHost, DashboardProps } from '../host'
@@ -47,9 +47,7 @@ export function InsightsScreen({ host, documentPath, colorScheme, route, initial
       })
       .catch(cause => {
         if (controller.signal.aborted) return
-        const lost = accessLost(cause)
-        if (lost) setReading(undefined)
-        setFailure({ path, message: say(cause, !lost && drawn.current === path ? 'read' : undefined) })
+        setFailure({ path, message: say(cause, 'document') })
       })
     return () => controller.abort()
   }, [host, path, overview, attempt, say])

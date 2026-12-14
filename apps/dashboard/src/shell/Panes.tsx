@@ -1,7 +1,7 @@
 import type { createDocuments } from './documents'
 import { writeDocuments } from '../../../../shared/dashboard-document-change'
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { useMessage } from '../catalog/ink'
+import { readRefused, useMessage } from '../catalog/ink'
 import { Image, Platform, Pressable, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { Modal, dialogOpen } from '../Dialog'
@@ -29,14 +29,17 @@ type Mode = 'index' | 'pair' | 'yield'
 
 /**
  * A screen that failed to draw, in its own pane: the pane's header and the workspace's tabs stay, and the failure says so with Try again and a way back.
- * Without the workspace's words to say it in, the failure goes on to the route's own.
+ * A read the server refused goes on to the route, whose screen for its status (sign-in, a business that can't be opened, not found) replaces the
+ * workspace; so does a failure without the workspace's words to say it in.
  */
 class ScreenBoundary extends React.Component<{ children: ReactNode; failed(cause: unknown): void; fallback(retry: () => void): ReactNode | null }, { cause?: { error: unknown } }> {
   state: { cause?: { error: unknown } } = {}
   static getDerivedStateFromError(error: unknown) { return { cause: { error } } }
-  componentDidCatch(error: unknown) { this.props.failed(error) }
+  // A refused read was reported where it was read.
+  componentDidCatch(error: unknown) { if (!readRefused(error)) this.props.failed(error) }
   render() {
     if (!this.state.cause) return this.props.children
+    if (readRefused(this.state.cause.error)) throw this.state.cause.error
     const shown = this.props.fallback(() => this.setState({ cause: undefined }))
     if (shown === null) throw this.state.cause.error
     return shown

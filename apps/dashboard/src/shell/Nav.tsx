@@ -69,7 +69,7 @@ export function ShellNav({ workspace, tabs, active, unread, ink, account, origin
       borderTopWidth: pick(nav.border_width, 0), borderBottomWidth: pick(0, 1), borderColor: ink.border, backgroundColor: ink.background }}>
     <View style={{ display: shown(false, true), flex: 1, flexDirection: 'row' }}>
       <Pressable accessibilityLabel={chrome.home_label} {...link(home, () => go(home))} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-        <Image accessibilityIgnoresInvertColors source={{ uri: new URL(chrome.mark, origin).href }} style={{ width: 32, height: 32, borderRadius: 9 }} />
+        <TopBarPicture uri={new URL(chrome.mark, origin).href} size={32} radius={9} />
         <Text style={{ display: at('lg', 'none', 'flex'), color: ink.body, fontSize: 20, lineHeight: 28, letterSpacing: -0.2, ...fontStyle('Jost', 400) }}>{chrome.wordmark}</Text>
       </Pressable>
     </View>
@@ -100,8 +100,18 @@ export function ShellNav({ workspace, tabs, active, unread, ink, account, origin
   </View>
 }
 
+/**
+ * A picture only the top bar shows. On the web it is the page's background of its box, which the browser fetches only while the box is shown, so a
+ * phone never downloads the wordmark or the account's picture its bottom bar hides.
+ */
+function TopBarPicture({ uri, size, radius }: { uri: string; size: number; radius: number }) {
+  return Platform.OS === 'web'
+    ? <View style={{ width: size, height: size, borderRadius: radius, backgroundImage: `url("${uri}")`, backgroundSize: 'cover', backgroundPosition: 'center' } as ViewStyle} />
+    : <Image accessibilityIgnoresInvertColors source={{ uri }} style={{ width: size, height: size, borderRadius: radius }} />
+}
+
 function Avatar({ name, image, ink }: { name: string; image: string | null; ink: Ink }) {
-  return image ? <Image accessibilityIgnoresInvertColors source={{ uri: image }} style={{ width: 40, height: 40, borderRadius: 20 }} />
+  return image ? <TopBarPicture uri={image} size={40} radius={20} />
     : <View style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.card }}>
       <Text style={{ color: ink.secondary, fontSize: 16, lineHeight: 24, ...fontStyle('Poppins', 500) }}>{name.split(/\s+/).map(part => part.slice(0, 1)).join('').slice(0, 2).toUpperCase()}</Text></View>
 }

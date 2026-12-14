@@ -751,8 +751,10 @@ const catalogScreenSchema = z.object({
 export type CatalogScreen = z.infer<typeof catalogScreenSchema>
 
 /** The kinds whose typed value the form checks beyond its being filled in; each such field names what it says under itself when the check fails. */
-export const CHECKED_KINDS = ['money', 'url', 'number', 'time', 'datetime', 'records', 'navigation', 'palette'] as const
+export const CHECKED_KINDS = ['money', 'url', 'email', 'number', 'time', 'datetime', 'records', 'navigation', 'palette'] as const
 export type CheckedKind = typeof CHECKED_KINDS[number]
+/** An address with one @, a name before it and a dotted domain after it, as an email field takes it before the provider checks it. */
+export const emailAddressShape = (text: string) => /^[^\s@]+@[^\s@.]+(\.[^\s@.]+)+$/.test(text)
 export const isCheckedKind = (kind: string): kind is CheckedKind => (CHECKED_KINDS as readonly string[]).includes(kind)
 
 /** A screen read by the dashboard, with its presentation. The server finishes it with the words each field shows when it cannot be saved, and refuses to send one without them. */

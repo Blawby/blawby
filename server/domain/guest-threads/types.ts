@@ -90,6 +90,8 @@ export interface ListGuestThreadsOptions {
   userId: string
   type?: GuestThreadSubmissionType | null
   unreadOnly?: boolean
+  /** Only the conversations the viewer starred. */
+  starredOnly?: boolean
   /** Current or Past, as `resolveGuestThreadMailbox` defines them. Null lists both. */
   mailbox?: GuestThreadMailbox | null
   /** The inbox's kind filter; null lists both. */

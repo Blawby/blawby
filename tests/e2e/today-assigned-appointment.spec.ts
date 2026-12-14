@@ -234,7 +234,9 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     await expect(ownerDetail.getByRole('link', { name: 'Assigned attorney', exact: true })).toHaveCount(0)
     expect(initialReservationReads).toEqual([])
     page.off('request', watchInitialRead)
-    await detail.getByRole('link', { name: 'Change consultation', exact: true }).click()
+    // Changes open from the record's one Manage destination, as Airbnb's Manage reservation.
+    await detail.getByRole('link', { name: 'Manage consultation', exact: true }).click()
+    await memberPage.locator('#dashboard-panel-booking-manage').getByRole('link', { name: 'Change consultation', exact: true }).click()
     const change = memberPage.locator('#dashboard-panel-booking-change')
     await expect(change.getByRole('heading', { name: 'Consultation details', exact: true })).toBeVisible()
     const times = change.getByRole('radiogroup', { name: 'Time', exact: true }).getByRole('radio')

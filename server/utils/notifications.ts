@@ -371,12 +371,18 @@ async function resolveOwnerRecipients(
     memberIds?: string[]
     requestId?: string
     guestMessage?: boolean
+    /** A message in this conversation: the people who muted it hear nothing about it. */
+    messageConversationId?: string
   },
 ): Promise<NotificationRecipient[]> {
-  const [members, messagingEnabled] = await Promise.all([
+  const [listed, messagingEnabled, muted] = await Promise.all([
     listOrganizationNotificationMembers(env, opts.organizationId, { includeMemberIds: [...(opts.assignedMemberId ? [opts.assignedMemberId] : []), ...(opts.memberIds ?? [])], requestId: opts.requestId, guestMessage: opts.guestMessage }),
     hasOrganizationEntitlement(env, opts.organizationId, 'messaging'),
+    opts.messageConversationId ? queryAll<{ user_id: string }>(db, 'SELECT user_id FROM conversation_participants WHERE conversation_id = ? AND organization_id = ? AND muted_at IS NOT NULL',
+      [opts.messageConversationId, opts.organizationId]) : Promise.resolve([]),
   ])
+  const silenced = new Set(muted.map(row => row.user_id))
+  const members = listed.filter(member => !silenced.has(member.userId))
   const recipients = await Promise.all(members.map(async (member) => {
     const { setting, emailExplicitlyEnabled } = await resolveNotificationPreference(db, member.userId, opts.category)
     const wantsEmail = setting.email && (!opts.emailOptInOnly || emailExplicitlyEnabled)
@@ -1804,6 +1810,7 @@ export async function notifyGuestThreadReply(
     emailPurpose: ownerMessage.emailPurpose,
     requestId: opts.threadId,
     guestMessage: true,
+    messageConversationId: opts.threadId,
   })
 
   const results = await Promise.allSettled(recipients.flatMap(recipient => memberNotificationSends(env, db, recipient, {
@@ -1851,6 +1858,7 @@ export async function notifySessionGuestMessage(env: NotificationEnv, db: DbClie
   }
   const recipients = await resolveOwnerRecipients(env, db, {
     organizationId: conversation.organization_id, category: ownerMessage.category, emailPurpose: ownerMessage.emailPurpose, requestId: conversation.id, guestMessage: true,
+    messageConversationId: conversation.id,
   })
   const results = await Promise.allSettled(recipients.flatMap(recipient => memberNotificationSends(env, db, recipient, {
     organizationId: conversation.organization_id, locationId: conversation.location_id, organizationName: business,
@@ -2009,6 +2017,7 @@ export async function notifyTeamMessage(env: NotificationEnv, db: DbClient, inpu
   const recipients = (await resolveOwnerRecipients(env, db, {
     organizationId: input.organizationId, category: message.category, emailPurpose: message.emailPurpose,
     memberIds: members.filter(member => recipientIds.has(member.userId)).map(member => member.id),
+    messageConversationId: input.threadId,
   })).filter(recipient => recipientIds.has(recipient.userId))
   // The caller publishes one event after all initial notification receipts are saved.
   const context: DeliveryAnchor = { conversationId: input.threadId, subject: { messageId: input.messageId }, publishWithMessage: true }

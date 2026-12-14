@@ -656,7 +656,10 @@ test('All Homes draws its first dates from the calendar document and returns to 
     viewport.before = { x: before.x, y: before.y }
     await stay.click()
     await expect(page).toHaveURL(june.to)
-    await expect(page.locator('#dashboard-panel-booking-details').getByRole('heading', { name: cabin.name, exact: true })).toBeVisible()
+    // The record leads with its guest's group, and names the home it is in under it.
+    const juneRecord = page.locator('#dashboard-panel-booking-details')
+    await expect(juneRecord.getByRole('heading', { name: /^June(’s group of \d+)?$/ })).toBeVisible()
+    await expect(juneRecord).toContainText(cabin.name)
     await page.goBack()
     await expect(page).toHaveURL(path)
     await expect(stay).toBeInViewport()
@@ -978,7 +981,9 @@ test('A stay on held nights is refused naming the stay there, added anyway by th
     await below.click()
     await expect(page).toHaveURL(`${path}/reservation/${later.booking_id}?date=${holder.check_in_date}`)
     await expect(page.getByTestId('all-homes-grid')).toBeVisible()
-    await expect(page.locator('#dashboard-panel-booking-details').getByRole('heading', { name: home.name, exact: true })).toBeVisible()
+    const overlapRecord = page.locator('#dashboard-panel-booking-details')
+    await expect(overlapRecord.getByRole('heading', { name: /^Overlap(’s group of \d+)?$/ })).toBeVisible()
+    await expect(overlapRecord).toContainText(home.name)
   } finally {
     try {
       if (added) {
@@ -1020,7 +1025,9 @@ test('A host moves a guest to another free home from the reservation, and All Ho
     const path = `/dashboard/${tenant.slug}/calendar`
     await open(page, `${path}/reservation/${added}?date=${checkIn}`)
     const details = page.locator('#dashboard-panel-booking-details')
-    await details.getByRole('link', { name: /^Change home/ }).click()
+    await details.getByRole('link', { name: 'Manage reservation', exact: true }).click()
+    await expect(page).toHaveURL(url => url.pathname === `${path}/reservation/${added}/manage`)
+    await page.locator('#dashboard-panel-booking-manage').getByRole('link', { name: /^Change home/ }).click()
     await expect(page).toHaveURL(url => url.pathname === `${path}/reservation/${added}/home`)
     await page.getByRole('radio', { name: /^Cabin 04\b/ }).click()
     const moved = page.waitForResponse(response => new URL(response.url()).pathname === `/api/dashboard/bookings/${added}/home` && response.request().method() === 'POST')

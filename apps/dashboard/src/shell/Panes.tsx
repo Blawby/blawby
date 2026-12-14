@@ -295,7 +295,7 @@ function Pane({ level, fromList, mode, leaf, sheet, aside, away, first, last, ba
   const unreadable = labels && { title: name ? labels.load_failure_label.replace('{name}', name) : labels.page_failure_label, image: labels.load_failure_image, retry_label: labels.retry_label }
   // The way out of a screen that failed to draw: the step it came from, else the business's Today.
   const way = backTo ?? exit ?? (level.org ? `/dashboard/${encodeURIComponent(level.org)}` : '/dashboard')
-  const screenFailure = (retry: () => void) => labels && unreadable ? <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+  const screenFailure = (retry: () => void) => labels && unreadable ? <View style={{ flex: 1, alignItems: 'center', justifyContent: sheet ? 'flex-start' : 'center', ...sheet && { padding: gutter } }}>
     <FailureCard testID="dashboard-screen-failure" origin={host.apiBaseUrl} ink={ink} failure={{ ...unreadable, message: unreadable.title, retry,
       back: { label: labels.back_label, go: () => void host.dismiss(way).catch(report) } }} />
   </View> : null
@@ -318,26 +318,6 @@ function Pane({ level, fromList, mode, leaf, sheet, aside, away, first, last, ba
         </View> : null}
       </View>
     </View>
-  </View>
-}
-
-function FormOverlay({ level, host, url, colorScheme, parents, titled, store }: { level: DashboardLevel; host: DashboardHost; url: string; colorScheme: 'light' | 'dark'; parents: readonly DashboardLevel[]; titled(id: string, head: Head): void; store: ReturnType<typeof createDocuments> }) {
-  const { documentPath } = level
-  const key = keyOf(level)
-  const writer = useRef(Symbol()).current
-  const form = useMemo<DashboardHost>(() => ({ ...host,
-    request: (path, method, body, signal) => path === documentPath && (!method || method === 'GET')
-      ? store.read(path, signal) : host.request(path, method, body, signal),
-    titled: screen => titled(key, { ...screen, documentPath, generation: store.generation(documentPath) }),
-    changed: extra => host.changed?.({ ...writeDocuments(level, parents, host.organizationId, extra), writer }),
-    subscribeRefresh: listener => {
-      const stop = host.subscribeRefresh(listener)
-      const local = store.subscribe(writer, documentPath, () => listener('document'))
-      return () => { stop(); local() }
-    },
-  }), [host, level, parents, key, documentPath, store, titled, writer])
-  return <View style={{ position: 'absolute', width: 0, height: 0, overflow: 'hidden' }}>
-    <Dashboard screen="form" documentPath={level.documentPath} route={url} colorScheme={colorScheme} host={form} />
   </View>
 }
 
@@ -377,9 +357,7 @@ export function Panes({ host, url, levels: every, bp, ink, labels, colorScheme, 
     })
   }, [every])
   const [beside] = useState(() => new Set<() => void>())
-  // A form is drawn over the page that opened it and is no pane of its own.
-  const levels = useMemo(() => every.filter(level => level.screen !== 'form'), [every])
-  const forms = every.filter(level => level.screen === 'form')
+  const levels = every
   const { modes, inline, sheet: sheetLevel } = shownLevels(levels, bp.lg, bp.wide)
   const search = url.includes('?') ? url.slice(url.indexOf('?')) : ''
   // The levels on screen at the previous address, kept per address so a pane's later renders still know where its row was opened from. The
@@ -430,7 +408,6 @@ export function Panes({ host, url, levels: every, bp, ink, labels, colorScheme, 
   const leave = (to: string | null) => { if (to) host.dismiss(to).catch((cause: unknown) => setFailure(say(cause))) }
   const overlays = <>
     {failure ? <Text accessibilityRole="alert" style={{ position: 'absolute', top: 0, left: 0, right: 0, padding: 12, color: ink.accent, backgroundColor: ink.background }}>{failure}</Text> : null}
-    {forms.map(level => <FormOverlay key={keyOf(level)} level={level} host={host} url={url} colorScheme={colorScheme} parents={levels} store={store} titled={titled} />)}
   </>
   // The panes are one keyed list at every width, so a change of width keeps each screen and what it holds; a level not drawn in place stays in it, hidden.
   const exit = lastLeaf ? exitOf(end) : null

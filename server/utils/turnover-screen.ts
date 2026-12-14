@@ -13,7 +13,7 @@ import { listingScreenEndpoint, type CatalogField, type CatalogRow, type Catalog
 /** What a clean must leave done: the checklist's items in order, one leaf per item, saved whole through the checklist operation at the revision read. */
 export function turnoverScreenPane(event: H3Event, slug: string, productId: string, screen: string): MemberPane<CatalogScreenDocument> | null {
   if (screen !== 'turnover-checklist' && !screen.startsWith('turnover-checklist/')) return null
-  const [, leaf, id] = screen.split('/')
+  const [, leaf, child] = screen.split('/')
   const stored = prepareHomeChecklist(productId)
   // Copying offers the other homes the viewer can see.
   const homes = leaf === 'copy' ? prepareStayHomesDocument(null) : null
@@ -53,13 +53,13 @@ export function turnoverScreenPane(event: H3Event, slug: string, productId: stri
 
     // An item as the screen edits it, at its place in the list; a new one starts as a done-or-not item.
     const adding = leaf === 'add'
-    const at = adding ? checklist.items.length : checklist.items.findIndex(item => item.id === (leaf === 'order' ? id : leaf))
+    const at = adding ? checklist.items.length : checklist.items.findIndex(item => item.id === leaf)
     if (at < 0) throw new HTTPError({ statusCode: 404, message: 'Checklist item not found' })
     const item = checklist.items[at] ?? { id: '', title: '', instructions: null, type: 'confirm' as const, minimum: null, per_guest: false, baseline: null, photo_required: false, reference_photo: null }
-    if (leaf === 'order') {
+    if (child === 'order') {
       // One choice per position, each carrying the whole list that puts this item there.
       const others = checklist.items.filter((_, index) => index !== at)
-      return form(item.title, [{ key: 'position', label: t('turnover_checklist'), kind: 'radio', value: String(at),
+      return form(item.title, [{ key: 'position', label: t('position_in_the_checklist'), kind: 'radio', value: String(at),
         choices: checklist.items.map((_, position) => ({ value: String(position), label: String(position + 1), body: { items: written([...others.slice(0, position), item, ...others.slice(position)]) } })) }], {})
     }
     const key = (field: string) => `items.${at}.${field}`
@@ -68,7 +68,7 @@ export function turnoverScreenPane(event: H3Event, slug: string, productId: stri
     return form(adding ? t('add_item') : t('edit_item'), [
       { key: key('title'), label: t('item'), kind: 'text', value: item.title, trim: true, max_length: CHECKLIST_LIMITS.title, placeholder: t('bath_towels') },
       { key: key('instructions'), label: t('instructions'), kind: 'textarea', value: item.instructions ?? '', optional: true, empty_as_null: true, trim: true, max_length: CHECKLIST_LIMITS.instructions, placeholder: t('folded_on_the_bed_one_set_per_guest') },
-      { key: key('type'), label: t('item'), kind: 'radio', value: item.type, choices: [
+      { key: key('type'), label: t('how_it_is_checked'), kind: 'radio', value: item.type, choices: [
         { value: 'confirm', label: t('done_or_not'), body: { type: 'confirm', minimum: null, per_guest: false, baseline: null } }, { value: 'count', label: t('a_number_to_count'), body: { type: 'count' } }] },
       { key: key('per_guest'), label: t('per_arriving_guest'), kind: 'toggle', value: String(item.per_guest), hint: t('counted_against_the_guests_arriving_next'), visible_when: [count] },
       { key: key('minimum'), label: t('at_least'), kind: 'number', value: item.minimum === null ? '' : String(item.minimum), min: 0, max: CHECKLIST_LIMITS.count, visible_when: [count] },
@@ -78,7 +78,7 @@ export function turnoverScreenPane(event: H3Event, slug: string, productId: stri
         upload: { path: `/api/editor/organizations/${encodeURIComponent(organization.id)}/media/upload?checklist_product_id=${encodeURIComponent(productId)}`, field: 'image', accept: 'image', ...uploadLimit(locale, 20 * 1024 * 1024),
           choose_label: t('add_photo'), replace_label: t('replace'), remove_label: t('remove') } },
     ], { items: [...written(checklist.items), ...(adding ? [written([item])[0]] : [])] }, adding || !access.manage ? {} : { rows: [
-      { id: 'position', label: t('turnover_checklist'), summary: String(at + 1), to: `${index}/order/${encodeURIComponent(item.id)}`, document: link(`turnover-checklist/order/${item.id}`) },
+      { id: 'position', label: t('position_in_the_checklist'), summary: t('value_1_of_value_2', { value_1: at + 1, value_2: checklist.items.length }), to: `${index}/${encodeURIComponent(item.id)}/order`, document: link(`turnover-checklist/${item.id}/order`) },
       { id: 'remove', label: t('remove'), value: t('remove'), action: { kind: 'request', label: t('remove'), requests: [{ path, method: 'PUT', body: { expected_revision: checklist.revision, items: written(others) } }],
         confirm: { title: item.title, detail: t('remove'), confirm_label: t('remove'), cancel_label: t('cancel') }, return_to: index } }] })
   } }

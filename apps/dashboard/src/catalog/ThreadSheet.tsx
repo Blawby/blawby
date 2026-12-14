@@ -99,6 +99,13 @@ export function ThreadSheet({ manageFirst, data, page, host, ink, L, close, chan
     close()
     await changed()
   })
+  // Mute and Star are the reader's own: the request answers with the state it saved, and the sheet reads its details again.
+  const flag = (name: 'muted' | 'starred', on: boolean) => run(async () => {
+    const result = await host.request(`${data.api_path}/seat`, 'POST', { [name]: on })
+    if (!isRecord(result) || result[name] !== on) throw new Said(L('cms.the_conversation_could_not_be_updated'))
+    setAttempt(count => count + 1)
+    await changed()
+  })
   const markUnread = () => run(async () => {
     const result = await host.request(`${data.api_path}/unread`, 'POST')
     if (!isRecord(result) || result.read !== false) throw new Said(L('cms.the_conversation_could_not_be_marked_as_unread'))
@@ -191,6 +198,8 @@ export function ThreadSheet({ manageFirst, data, page, host, ink, L, close, chan
         </View> : null}
         {heading(L('cms.conversation_actions'))}
         {row(L('cms.mark_as_unread'), () => void markUnread())}
+        {can?.star ? row(details.starred ? L('cms.unstar') : L('cms.star'), () => void flag('starred', !details.starred)) : null}
+        {can?.mute ? row(details.muted ? L('cms.unmute_this_conversation') : L('cms.mute_this_conversation'), () => void flag('muted', !details.muted)) : null}
         {can?.archive ? row(L('cms.archive'), () => void move('archive')) : null}
         {can?.unarchive ? row(L('cms.move_to_messages'), () => void move('unarchive')) : null}
         {heading(L('cms.support'))}

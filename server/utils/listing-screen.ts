@@ -15,6 +15,7 @@ import { stayHomeAccessibilityDefinitions, isStayHomeAccessibilityFeature, stayR
 import { MAX_STAY_BEDS_PER_TYPE, stayBedTypes } from '~/shared/stay-photos'
 import { uniqueMediaAssets, mediaStillUrl } from '~/shared/media-placement-contract'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
+import { MAP_STYLE } from '~/server/utils/stay-setup-screen'
 import { platformText } from '~/shared/platform-locales'
 import { listingScreenEndpoint, locationsScreenEndpoint, type CatalogField, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
 
@@ -191,13 +192,18 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
       const place = locations?.find(entry => entry.id === stay.location_id)
       if (!place) throw new Error(t('the_listing_s_saved_location_could_not_be_found'))
       const names = (group: keyof ReturnType<typeof stayAmenityGroups>) => stay.amenities.filter(code => (stayAmenityGroups(locale)[group].amenities as readonly string[]).includes(code)).map(code => stayAmenities(locale)[code].label).join(', ')
+      const sharing = parseStayMapSharing(place.stay_map_sharing)
       return { title: t('location'), presentation: dashboardPresentation, fields: [], back_to: base, lead: platformText(locale, 'cms.every_place_to_stay_at_value_1_uses_this_address', { value_1: place.title }), rows: [
+        // The map leads, as Airbnb's: the pin or the area guests are shown, and Adjust to move the pin.
+        // Without a pin there is no map, as Airbnb shows one only once there is a location: the row says so and opens the pin editor.
+        { ...link('pin', t('saved_location_pin'), place.latitude !== null && place.longitude !== null ? `${place.latitude}, ${place.longitude}` : t('no_map_pin_set'), `${base}/location/pin`),
+          ...place.latitude !== null && place.longitude !== null ? { map: { pin: { latitude: place.latitude, longitude: place.longitude }, approximate: sharing === 'general',
+            style_url: MAP_STYLE, adjust_label: t('adjust'), loading_label: t('loading_map'), failed_label: t('the_map_could_not_load') } } : {} },
         // The address is the location's, edited in the location's one address editor with every line it keeps.
         { id: 'address', label: t('address'), summary: formatPostalAddress(place.address) || t('add_address'),
           to: `/dashboard/${encodeURIComponent(slug)}/locations/${encodeURIComponent(place.slug)}/address`,
           document: { kind: 'catalog_screen', endpoint: locationsScreenEndpoint(slug, 'address', { location_slug: place.slug }) } },
-        link('sharing', t('location_sharing'), parseStayMapSharing(place.stay_map_sharing) === 'specific' ? t('show_specific_location') : t('show_general_location'), `${base}/location/sharing`),
-        link('pin', t('saved_location_pin'), place.latitude !== null && place.longitude !== null ? `${place.latitude}, ${place.longitude}` : t('no_map_pin_set'), `${base}/location/pin`),
+        link('sharing', t('location_sharing'), sharing === 'specific' ? t('show_specific_location') : t('show_general_location'), `${base}/location/sharing`),
         // The home's time zone is its location's, edited where the location keeps it.
         { id: 'timezone', label: t('timezone'), summary: place.timezone ? timezoneLabel(place.timezone) : t('select_time_zone'),
           to: `/dashboard/${encodeURIComponent(slug)}/locations/${encodeURIComponent(place.slug)}/hours/timezone`,
@@ -263,6 +269,14 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
         { id: 'preparation-time', key: 'turnover_days', offered: STAY_TURNOVER_DAYS, label: 'stay_preparation_time', hint: 'stay_preparation_time_detail',
           choice: (nights: number) => nights === 0 ? t('none') : inNights(nights) },
       ] as const
+      // A check-in day's own minimum, kept under the minimum it departs from, as Airbnb's Customize by check-in day.
+      const days = weekdays.map((saved, day) => {
+        const weekday = new Intl.DateTimeFormat(locale, { weekday: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(2024, 0, 1 + day)))
+        const label = t('minimum_nights_when_checking_in_on_value_1', { value_1: weekday })
+        const entry = nightRule(`check-in-day/${day}`, `stay.calendar_rules.day_of_week_min_nights.${day}`, 'minimum_nights', saved > 0 ? saved : undefined, MAX_STAY_NIGHTS,
+          { placeholder: t('value_1_default', { value_1: inNights(stay.min_nights) }) })
+        return { ...entry, weekday, field: { ...entry.field, label } }
+      })
       const entries = [
         nightRule('minimum-nights', 'stay.min_nights', 'minimum_nights', stay.min_nights, MAX_STAY_NIGHTS, { optional: false, hint: t('date_specific_minimums_take_precedence_over_this_default') }),
         nightRule('maximum-nights', 'stay.calendar_rules.default_max_nights', 'maximum_nights', rules?.default_max_nights, MAX_STAY_NIGHTS),
@@ -277,18 +291,23 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
         }),
         nightRule('gap-nights', 'stay.calendar_rules.gap_nights', 'stay_gap_nights', rules?.gap_nights, STAY_GAP_NIGHTS.max, { hint: t('stay_gap_nights_detail') }),
         window, lastMinimum,
-        ...weekdays.map((saved, day) => {
-          const weekday = new Intl.DateTimeFormat(locale, { weekday: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(2024, 0, 1 + day)))
-          const label = t('minimum_nights_when_checking_in_on_value_1', { value_1: weekday })
-          const entry = nightRule(`weekday-${day}`, `stay.calendar_rules.day_of_week_min_nights.${day}`, 'minimum_nights', saved > 0 ? saved : undefined, MAX_STAY_NIGHTS, { placeholder: t('use_default') })
-          return { ...entry, field: { ...entry.field, label } }
-        }),
+        ...days,
       ]
+      const card = ({ id, field, summary }: typeof entries[number]) => ({ ...link(id, field.label, summary, `${index}/${id}`), summary_style: 'title' as const,
+        ...(field.value === '' && { badge: { label: t('add'), tone: 'neutral' as const } }) })
+      // Airbnb's three settings lead, with the calendar that customizes them by date; the home's further rules follow.
+      const leading = ['minimum-nights', 'maximum-nights', 'advance-notice']
       if (screen === 'availability') return {
-        title: t('availability'), presentation: dashboardPresentation, fields: [], back_to: base, row_style: 'cards',
-        rows: [...entries.map(({ id, field, summary }) => ({ ...link(id, field.label, summary, `${index}/${id}`), summary_style: 'title' as const,
-          ...(field.value === '' && { badge: { label: t('add'), tone: 'neutral' as const } }) })),
-          { id: 'open-nightly-calendar', label: t('open_nightly_calendar'), summary: '', icon: 'i-lucide-calendar-days', to: `/dashboard/${encodeURIComponent(slug)}/calendar?product_id=${encodeURIComponent(productId)}` }],
+        title: t('availability'), lead: t('these_settings_apply_to_all_nights_unless_you_customize_them_by_date'), presentation: dashboardPresentation, fields: [], back_to: base, row_style: 'cards',
+        groups: [{ id: 'main', label: '' }, { id: 'more', label: t('more_availability_settings') }],
+        rows: [...entries.filter(entry => leading.includes(entry.id)).map(entry => ({ ...card(entry), group: 'main' })),
+          { id: 'open-nightly-calendar', label: t('find_more_availability_settings_like_these_in_the_calendar'), summary: '', icon: 'i-lucide-calendar-days', group: 'main',
+            to: `/dashboard/${encodeURIComponent(slug)}/calendar?product_id=${encodeURIComponent(productId)}` },
+          ...entries.filter(entry => !leading.includes(entry.id) && !entry.id.startsWith('check-in-day/')).map(entry => ({ ...card(entry), group: 'more' }))],
+      }
+      if (screen === 'availability/check-in-day') return {
+        title: t('customize_by_check_in_day'), lead: t('value_1_default', { value_1: inNights(stay.min_nights) }), presentation: dashboardPresentation, fields: [], back_to: `${index}/minimum-nights`, row_style: 'cards',
+        rows: days.map(entry => ({ ...card(entry), label: entry.weekday })),
       }
       const entry = entries.find(({ id }) => screen === `availability/${id}`)
       if (!entry) throw new HTTPError({ statusCode: 404, message: 'Availability setting not found' })
@@ -297,15 +316,19 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
       // The window and shorter minimum become one rule. A host adding it must name both.
       const companion = entry === window ? lastMinimum.field : window.field
       const fields = lastMinute && companion.value === '' ? [field, { ...companion, figure: undefined }] : [field]
-      const calendarRules = { ...rules, ...(id.startsWith('weekday-') && { day_of_week_min_nights: weekdays }) }
+      const calendarRules = { ...rules, ...(id.startsWith('check-in-day/') && { day_of_week_min_nights: weekdays }) }
       const rows: CatalogRow[] = lastMinute && fields.length === 1 ? [{
         id: 'clear', label: t('clear'), action: { kind: 'request', label: t('clear'), return_to: index, requests: [{
           path: `/api/editor/organizations/${encodeURIComponent(product.organization_id)}/products/${encodeURIComponent(productId)}`, method: 'PATCH',
           body: { updated_at: product.updated_at, stay: { calendar_rules: { ...calendarRules, last_minute_days: null, last_minute_min_nights: null } } },
         }] },
       }] : []
-      return form(field.label, index, fields, field.key.startsWith('stay.calendar_rules.') ? { stay: { calendar_rules: calendarRules } } : {}, {
-        allow_unchanged: false, rows, ...(!field.figure && field.hint ? { lead: field.hint } : {}),
+      // The minimum is per stay, and opens the check-in days that depart from it.
+      const minimum = id === 'minimum-nights'
+      const returns = id.startsWith('check-in-day/') ? `${index}/check-in-day` : index
+      return form(field.label, returns, fields, field.key.startsWith('stay.calendar_rules.') ? { stay: { calendar_rules: calendarRules } } : {}, {
+        allow_unchanged: false, back_to: returns, ...(!field.figure && field.hint ? { lead: field.hint } : minimum ? { lead: t('per_stay') } : {}),
+        rows: minimum ? [{ ...link('check-in-day', t('customize_by_check_in_day'), days.some(day => day.field.value !== '') ? days.filter(day => day.field.value !== '').map(day => `${day.weekday} · ${day.summary}`).join('\n') : '', `${index}/check-in-day`) }] : rows,
       })
     }
     case 'rooms':

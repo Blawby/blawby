@@ -1874,11 +1874,9 @@ test.describe('dashboard pane hierarchy', () => {
       expect(initialReads).toEqual([])
       page.off('request', watchInitialRead)
       await page.locator('#dashboard-panel-catalog').getByTestId('catalog-add').click()
-      await expect(page).toHaveURL(`${services}/products/new`)
+      // A law firm adds only practice areas, so Add opens that form with no kind to choose.
+      await expect(page).toHaveURL(`${services}/products/new?kind=service`)
       const kind = page.locator('#dashboard-panel-product')
-      await kind.getByText('Practice area or consultation', { exact: true }).click()
-      await expect(kind.getByRole('radio', { name: 'Practice area or consultation', exact: true })).toBeChecked()
-      await expect(page).toHaveURL(`${services}/products/new`)
       // The name and introduction are written together before the one commit.
       await expect(page.locator('#dashboard-panel-product').getByRole('heading', { name: 'New practice area', level: 1, exact: true })).toBeVisible()
       await kind.getByRole('button', { name: 'Create practice area', exact: true }).click()
@@ -1896,6 +1894,10 @@ test.describe('dashboard pane hierarchy', () => {
       const createdProduct = (await response.json() as { product: Product }).product
       productId = createdProduct.id
       pageId = createdProduct.page?.id ?? null
+      // The new practice area opens on its overview, with no concern chosen yet.
+      await expect(page).toHaveURL(`${services}/products/${productId}`)
+      await expectPanes(page, ['product'])
+      await page.locator('#dashboard-panel-product').getByTestId('catalog-name').click()
       await expect(page).toHaveURL(`${services}/products/${productId}/name`)
       await expectPanes(page, ['product', 'product-name'])
       // Read back through other paths than the one that wrote it.
@@ -1910,7 +1912,7 @@ test.describe('dashboard pane hierarchy', () => {
       const { page: bound, preview_token: pagePreviewToken } = await (await page.request.get(`${editor}/pages/${pageId}`)).json() as { page: { product_id: string | null }; preview_token: string }
       expect(bound.product_id).toBe(productId)
       const cards = page.locator('#dashboard-panel-product')
-      await expect(page.locator('#dashboard-panel-product').getByRole('heading', { name: 'Legal Services editor', exact: true })).toBeVisible()
+      await expect(page.locator('#dashboard-panel-product').getByRole('heading', { name: 'Practice area editor', exact: true })).toBeVisible()
       await expect(cards.getByTestId('catalog-assignment')).toHaveCount(0)
       await expect(cards.getByTestId('catalog-booking')).toHaveCount(0)
       await expect(cards.getByTestId('catalog-price')).toHaveCount(0)
@@ -1932,8 +1934,12 @@ test.describe('dashboard pane hierarchy', () => {
       const outgoingNameInput = await nameLeaf.getByRole('textbox', { name: 'Name', exact: true }).elementHandle()
       expect(outgoingNameInput).not.toBeNull()
       await nameLeaf.getByRole('button', { name: 'Cancel', exact: true }).click()
-      // Cancel leaves this pane before the parent automatically opens Name again.
+      // Cancel closes the leaf and leaves the editor's rows, with nothing reopened in its place.
       await outgoingNameInput!.waitForElementState('hidden')
+      await expect(page).toHaveURL(`${services}/products/${productId}`)
+      await expectPanes(page, ['product'])
+      await expect(cards.getByTestId('catalog-name')).toContainText(name)
+      await cards.getByTestId('catalog-name').click()
       await expect(page).toHaveURL(`${services}/products/${productId}/name`)
       await expect(nameLeaf.getByRole('textbox', { name: 'Name', exact: true })).toBeVisible()
       await expect(nameLeaf.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue(name)
@@ -2069,12 +2075,14 @@ test.describe('dashboard pane hierarchy', () => {
       const catalogService = page.getByTestId('catalog-grid').getByTestId(`selector-item-${productId}`)
       await expect(catalogService).toHaveAttribute('href', `${services}/products/${productId}`)
       await expect(catalogService).toContainText(renamed)
-      await expect(catalogService).toContainText('No photo')
+      await expect(catalogService).toContainText('Add a photo')
+      await expect(catalogService).toContainText('Unlisted')
       await expect(catalogService).toContainText('No price set')
       await expect(catalogService).toContainText(office!.title)
       await catalogService.click()
-      // On a wide screen the editor opens its first leaf beside its rows, as it did when the service was made.
-      await expect(page).toHaveURL(`${services}/products/${productId}/name`)
+      // The editor opens on its rows, with no concern chosen, as when the service was made.
+      await expect(page).toHaveURL(`${services}/products/${productId}`)
+      await expectPanes(page, ['product'])
       // MCP reads the same pair, and the editor URL it hands an agent opens this record.
       const viaMcp = mcpData<{ product: { page: { id: string; path: string } | null; admin_edit_url: string | null } }>(await (await mcpRequest(page.request, baseURL!, {
         method: 'tools/call', toolName: 'get_product', args: { organization_id: seededTenant('legal').organizationId, product_id: productId },

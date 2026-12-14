@@ -62,10 +62,11 @@ import { listingCalendar, lockedListingAttributes } from '~/server/integrations/
 import { joinBookingConversationQueries } from '~/server/domain/guest-threads/channel-messages'
 import { toE164 } from '~/utils/phone'
 import { arrangeProductPhotos, productPhotosFromPlacements, readProductPhotos, prepareStayHomeAccessibility, prepareStayPhotoRooms, type MediaPlacementItem } from '~/server/utils/media-placement'
-import { addStayPhotoRoomPlacementsQuery, buildDeleteOwnerPlacementsQuery, deleteMediaAsset, getMediaAsset, groupMediaPlacements, mediaPlacementsQuery, productCoverPlacementIdSql, updateMediaAssetMetadata } from '~/server/utils/media-asset-manager'
+import { addStayPhotoRoomPlacementsQuery, buildDeleteOwnerPlacementsQuery, buildMediaPlacementInsertQuery, deleteMediaAsset, getMediaAsset, groupMediaPlacements, mediaPlacementsQuery, productCoverPlacementIdSql, updateMediaAssetMetadata } from '~/server/utils/media-asset-manager'
 import { sanitizeFilename, uploadResolvedMediaToAssetStore } from '~/server/utils/media-upload'
 import { MAX_IMAGE_BYTES, RESOLVED_MEDIA_IMAGE_TYPES, sniffMediaMimeType } from '~/server/utils/media-mime'
-import { mediaStillUrl, MAX_ORDERED_MEDIA_ASSETS } from '~/shared/media-placement-contract'
+import { CHECK_IN_UPLOAD_SLOT, mediaStillUrl, MAX_ORDERED_MEDIA_ASSETS } from '~/shared/media-placement-contract'
+import { mediaLinks, type LinkedMediaAsset, type MediaLinkEnv } from '~/server/utils/private-media'
 import { isStayPhotoRoomType, isStaySleepingArrangements, MAX_STAY_BEDS_PER_TYPE, type StayPhotoRoom, type StayPhotoRoomType } from '~/shared/stay-photos'
 import { isStayHomeAccessibility, isStayRoomAccessibility, stayHomeAccessibilityDefinitions, stayRoomAccessibilityDefinitions, type StayHomeAccessibility, type StayRoomAccessibility } from '~/shared/stay-accessibility'
 import { publicResourceCacheInvalidationQuery, purgePublicResourceCacheNow } from '~/server/utils/public-resource-cache'
@@ -1130,7 +1131,35 @@ const LISTING_FIELDS = ['property_type_group', 'property_type', 'listing_type', 
 const ARRIVAL_FIELDS = [...Object.keys(STAY_ARRIVAL_TEXT_LIMITS) as Array<keyof typeof STAY_ARRIVAL_TEXT_LIMITS>, 'check_in_method', 'checkout_instructions'] as const
 const LOCATION_FIELDS = ['address', 'latitude', 'longitude', 'stay_map_sharing'] as const
 const EDITABLE_HOME_FIELDS = ['internal_name', 'name', 'description', 'published', 'timezone', 'check_in_time', 'check_in_end_time', 'check_out_time', 'max_guests', 'min_nights', 'calendar_rules', 'base_price_minor',
-  'updated_at', 'assigned_member_id', 'questions', 'expected_questions_revision', ...LISTING_FIELDS, ...Object.values(STAY_ALARM_DETAIL_KEYS), ...ARRIVAL_FIELDS, ...LOCATION_FIELDS] as const
+  'updated_at', 'assigned_member_id', 'questions', 'expected_questions_revision', 'check_in_photo_ids', ...LISTING_FIELDS, ...Object.values(STAY_ALARM_DETAIL_KEYS), ...ARRIVAL_FIELDS, ...LOCATION_FIELDS] as const
+
+/**
+ * The check-in photos a save names, in order, and the saved ones it drops. Each named photo is
+ * already this home's: a saved check-in photo, or a private upload made for its check-in
+ * (home-checklists.ts storePrivateHomePhoto), so none is a public file or another home's.
+ */
+async function checkInPhotoIds(db: DbClient, organizationId: string, productId: string, value: unknown): Promise<{ ids: string[]; dropped: string[] }> {
+  if (value !== null && (!Array.isArray(value) || value.some(id => typeof id !== 'string' || !id) || new Set(value).size !== value.length || value.length > MAX_ORDERED_MEDIA_ASSETS)) {
+    fail(422, 'INVALID_DETAIL', `check_in_photo_ids must list up to ${MAX_ORDERED_MEDIA_ASSETS} different photo ids, or be null`, 'check_in_photo_ids')
+  }
+  const ids = (value ?? []) as string[]
+  const held = await queryAll<{ asset_id: string; slot: string }>(db, `SELECT mp.asset_id, mp.slot FROM media_placements mp
+    JOIN media_assets ma ON ma.organization_id = mp.organization_id AND ma.id = mp.asset_id AND ma.kind = 'image' AND ma.status = 'active'
+    WHERE mp.organization_id = ? AND mp.owner_type = 'product' AND mp.owner_id = ? AND mp.status = 'active' AND (mp.slot = 'check_in' OR mp.slot GLOB '${CHECK_IN_UPLOAD_SLOT}*')`,
+  [organizationId, productId])
+  const owned = new Set(held.map(row => row.asset_id))
+  if (ids.some(id => !owned.has(id))) fail(422, 'INVALID_DETAIL', 'Upload check-in photos from the check-in instructions editor', 'check_in_photo_ids')
+  return { ids, dropped: [...new Set(held.filter(row => row.slot === 'check_in' && !ids.includes(row.asset_id)).map(row => row.asset_id))] }
+}
+
+/** A home's check-in photos replaced by `ids`, in order; the uploads they came from are no longer pending. */
+function checkInPhotoWrites(organizationId: string, productId: string, ids: string[], now: string): BatchQuery[] {
+  return [{
+    query: `DELETE FROM media_placements WHERE organization_id = ? AND owner_type = 'product' AND owner_id = ?
+      AND (slot = 'check_in' OR (slot GLOB '${CHECK_IN_UPLOAD_SLOT}*' AND asset_id IN (SELECT value FROM json_each(?))))`,
+    params: [organizationId, productId, d1JsonStringSet(ids)],
+  }, ...ids.map((assetId, sortOrder) => buildMediaPlacementInsertQuery({ organizationId, ownerType: 'product', ownerId: productId, slot: 'check_in', assetId, sortOrder, createdAt: now, updatedAt: now }))]
+}
 
 /** The arrival guide fields a request names, checked; each problem names its field. */
 function arrivalPatch(body: Record<string, unknown>): Record<string, string | null> {
@@ -1227,6 +1256,7 @@ export async function updateStayHome(env: CloudflareEnv, db: DbClient, access: S
   if (nights !== null) stay.min_nights = nights
   if ('calendar_rules' in body) stay.calendar_rules = homeCalendarRules(body.calendar_rules)
   const arrival = arrivalPatch(body)
+  const checkInPhotos = 'check_in_photo_ids' in body ? await checkInPhotoIds(db, access.organizationId, productId, body.check_in_photo_ids) : null
   const location = locationPatch(body)
   if ('published' in body && typeof body.published !== 'boolean') fail(422, 'INVALID_DETAIL', 'published must be true or false', 'published')
   // Publication is refused until the home can take bookings; on its own, a refusal leaves nothing else half-saved.
@@ -1274,19 +1304,26 @@ export async function updateStayHome(env: CloudflareEnv, db: DbClient, access: S
     await setProductPublication(db, { organizationId: access.organizationId, productId, published: body.published as boolean, actor: { actorId: access.actorId }, env })
   }
   const columns = Object.keys(arrival)
-  const instructionsAt = columns.length ? new Date().toISOString() : null
+  const instructionsAt = columns.length || checkInPhotos ? new Date().toISOString() : null
   if (instructionsAt !== null) {
     const writes: BatchQuery[] = [{
-      query: `UPDATE product_stay_configs SET ${columns.map(column => `${column} = ?`).join(', ')}, updated_at = ?, updated_by = ? WHERE organization_id = ? AND product_id = ?`,
+      query: `UPDATE product_stay_configs SET ${columns.map(column => `${column} = ?, `).join('')}updated_at = ?, updated_by = ? WHERE organization_id = ? AND product_id = ?`,
       params: [...columns.map(column => arrival[column]!), instructionsAt, access.actorId, access.organizationId, productId],
-      ...('check_in_instructions' in arrival ? { event: { type: 'stay.guide_changed', organization_id: access.organizationId, product_id: productId } } : {}),
+      ...('check_in_instructions' in arrival || checkInPhotos ? { event: { type: 'stay.guide_changed', organization_id: access.organizationId, product_id: productId } } : {}),
     }, organizationEventQuery({ organizationId: access.organizationId, locationId: home.location_id, actorId: access.actorId, eventType: 'stay.instructions_updated', entityType: 'stay_home', entityId: productId,
-      metadata: { fields: columns.sort().join(',') }, onlyIfPreviousChangedOneRow: true })]
+      metadata: { fields: [...columns, ...checkInPhotos ? ['check_in_photo_ids'] : []].sort().join(',') }, onlyIfPreviousChangedOneRow: true }),
+    ...checkInPhotos ? checkInPhotoWrites(access.organizationId, productId, checkInPhotos.ids, instructionsAt) : []]
     const importWrittenIndex = writes.length
     if (stayImport) writes.push(stayImportWrittenQuery(access.organizationId, productId, stayImport, columns))
     const results = await executeBatch(db, writes, { operation: 'Update home arrival guide' })
     if (results[0]?.meta.changes !== 1) fail(409, 'HOME_CHANGED', 'The home changed before its arrival guide was saved; reload it', 'product_id')
     if (stayImport && (!results[importWrittenIndex] || results[importWrittenIndex].meta.changes !== 1)) fail(409, 'IMPORT_CHANGED', 'The import changed. Refresh and try again.', undefined, { committed: true, product_id: productId })
+    // A photo the host took out of the guide is no one's: its private file goes with it. Every one is
+    // attempted, so one failure leaves no later photo behind, and the failures are reported together.
+    const dropped = checkInPhotos?.dropped ?? []
+    const deletions = await Promise.allSettled(dropped.map(assetId => deleteMediaAsset(db, env, assetId, access.organizationId, access.actorId)))
+    const undeleted = deletions.flatMap((result, index) => result.status === 'rejected' ? [`${dropped[index]}: ${result.reason instanceof Error ? result.reason.message : String(result.reason)}`] : [])
+    if (undeleted.length) throw new Error(`The guide was saved, but these removed check-in photos were not deleted: ${undeleted.join('; ')}`)
   }
   const product = pushes || settings !== null ? await getProduct(db, access.organizationId, productId) : null
   const alreadyQueued = (patch.variants !== undefined || settings?.availability === true) && (zone === null || zone === home.timezone)
@@ -3355,7 +3392,7 @@ export function prepareStayReservationHome(input: {
   const product = typeof productId === 'string' ? '?' : productId.sql
   const productParams = typeof productId === 'string' ? [productId] : []
   type ReservationHomeRow = Pick<StayHome, 'name' | 'internal_name' | 'check_in_time' | 'check_in_end_time' | 'check_out_time' | 'check_in_method' | 'check_in_instructions' | 'wifi_network' | 'wifi_password' | 'directions' | 'house_manual'>
-      & { product_id: string; organization_name: string; listing_slug: string | null; subdomain: string | null; canonical_domain: string | null; contact_phone: string | null; checkout_instructions: string; amenities: string; details_json: string; address: string | null; latitude: number | null; longitude: number | null; maps_url: string | null; host_json: string | null; co_hosts_json: string }
+      & { product_id: string; organization_name: string; listing_slug: string | null; subdomain: string | null; canonical_domain: string | null; contact_phone: string | null; checkout_instructions: string; check_in_photos_json: string; amenities: string; details_json: string; address: string | null; latitude: number | null; longitude: number | null; maps_url: string | null; host_json: string | null; co_hosts_json: string }
   const queries = [
     { query: `SELECT p.id AS product_id, p.name, c.internal_name, o.name AS organization_name, b.check_in_time, b.check_in_end_time, b.check_out_time,
       c.check_in_method, c.check_in_instructions, c.wifi_network, c.wifi_password, c.directions, c.house_manual, c.checkout_instructions, c.amenities, p.details_json,
@@ -3363,6 +3400,11 @@ export function prepareStayReservationHome(input: {
       (SELECT domain FROM organization_domains WHERE organization_id = o.id AND role = 'canonical' AND status = 'active' AND type = 'custom') AS canonical_domain,
       CASE WHEN l.status = 'active' THEN l.phone END AS contact_phone,
       l.address, l.latitude, l.longitude, l.maps_url,
+      (SELECT json_group_array(json(photo)) FROM (SELECT json_object('id', ma.id, 'kind', ma.kind, 'provider', ma.provider, 'cloudflare_image_id', ma.cloudflare_image_id,
+          'public_url', ma.public_url, 'thumbnail_url', ma.thumbnail_url) AS photo
+        FROM media_placements mp JOIN media_assets ma ON ma.organization_id = mp.organization_id AND ma.id = mp.asset_id AND ma.status = 'active'
+        WHERE mp.organization_id = c.organization_id AND mp.owner_type = 'product' AND mp.owner_id = c.product_id AND mp.slot = 'check_in' AND mp.status = 'active'
+        ORDER BY mp.sort_order)) AS check_in_photos_json,
       ${RESERVATION_HOST_SQL} AS host_json,
       (SELECT json_group_array(json(profile)) FROM (
         SELECT ${PUBLIC_PROVIDER_JSON_SQL} AS profile
@@ -3385,7 +3427,8 @@ export function prepareStayReservationHome(input: {
   ]
   return { queries, read }
 
-  function read([houseRows, media]: Awaited<ReturnType<typeof executeBatch>>, { showLocation, showArrival }: { showLocation: boolean; showArrival: boolean }): StayReservationHome {
+  /** The home as its reader sees it; the check-in photos are private, so their links are signed for this read. */
+  async function read(env: MediaLinkEnv, [houseRows, media]: Awaited<ReturnType<typeof executeBatch>>, { showLocation, showArrival }: { showLocation: boolean; showArrival: boolean }): Promise<StayReservationHome> {
     const house = houseRows!.results[0] as ReservationHomeRow | undefined
     if (!house) throw new Error('The reservation has no home')
     const productId = house.product_id
@@ -3404,7 +3447,9 @@ export function prepareStayReservationHome(input: {
         maps_url: calculateMapUrl({ title: '', address, latitude: house.latitude, longitude: house.longitude, maps_url: house.maps_url }) } : null,
       arrival_guide: showArrival ? { product_id: productId, check_in_method: house.check_in_method, check_in_instructions: house.check_in_instructions,
         wifi_network: house.wifi_network, wifi_password: house.wifi_password, directions: house.directions, house_manual: house.house_manual,
-        checkout_instructions: JSON.parse(house.checkout_instructions) as StayCheckoutInstruction[] } : null,
+        checkout_instructions: JSON.parse(house.checkout_instructions) as StayCheckoutInstruction[],
+        check_in_photo_urls: await Promise.all((JSON.parse(house.check_in_photos_json) as LinkedMediaAsset[])
+          .map(async asset => (await mediaLinks(env, asset, { owner_type: 'product', slot: 'check_in' })).url)) } : null,
       house_rules: showLocation ? stayHouseRuleLines(details, value => formatTime(value, 'en')) : [],
       safety: showLocation ? [...staySafetyLines(details), ...stayAlarmLines(parseStayAmenityAnswers(JSON.parse(house.amenities)), details, { includeUnknown: true })] : [],
       host: house.host_json === null ? null : JSON.parse(house.host_json) as PublicProvider,
@@ -3464,7 +3509,7 @@ export function prepareGuestStay(account: string | BatchQuery, activityId: strin
     const confirmed = stay.status === 'confirmed'
     const showArrival = confirmed && (isBookingDay(stay.ends_at)
       ? localDateAt(now, stay.timezone) <= stay.check_out_date : now.getTime() < Date.parse(stay.ends_at))
-    const { internal_name: _internalName, ...house } = home.read(homeRows, { showLocation: confirmed, showArrival })
+    const { internal_name: _internalName, ...house } = await home.read(env, homeRows, { showLocation: confirmed, showArrival })
     const paidStay = stay.status !== 'cancelled' && owned.paid_online === 1 && house.check_in_time !== null ? paid.read(paidRows) : null
     const cancellation = paidStay ? guestStayCancellationQuote(paidStay.stay, paidStay.payments, paidStay.home, now.toISOString()) : null
     const { agreement, deposit } = await bookingAgreementFromRows(env, agreementRows, { ...viewer, canManage: false, guest: true }, null)

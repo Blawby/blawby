@@ -37,10 +37,12 @@ import { BATCH_VIEWER, assignedOfferingCondition, type OfferingReadScope, roleAl
 import { prepareCatalogOfferings, prepareCollectionList, PUBLIC_PRODUCT_SQL } from '~/server/utils/product-management'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { groupProductsByCollection } from '~/utils/product-presentation'
-import { formatProductMoney, formatProductPriceRange, summarizeProductPrices } from '~/utils/product-money'
+import { formatProductPriceRange, summarizeProductPrices } from '~/utils/product-money'
 import { isCurrencyCode } from '~/shared/currencies'
 import { PRODUCT_KINDS } from '~/shared/product-kinds'
-import { PRICING_NOTE_HANDLE, productKindLabels } from '~/shared/product-details'
+import { VERTICAL_PRODUCT_KINDS } from '~/config/cms-registry'
+import { normalizeVertical, type OrganizationVertical } from '~/utils/vertical-copy'
+import { PRICING_NOTE_HANDLE } from '~/shared/product-details'
 import { PRODUCT_LIMITS } from '~/shared/product-limits'
 import { mediaStillUrl } from '~/shared/media-placement-contract'
 import { CATALOG_NON_PRODUCT_SEGMENTS, catalogFilterLink, catalogMenuLink, listingScreenEndpoint, type CatalogListEdit, type CatalogRow, type DeleteCatalogSection, type CatalogScreen, type CatalogScreenDocument, type CheckedKind, type TeamLeaf, type BillingLeaf, type EarningsLeaf, type ShippingLeaf, isCheckedKind } from '~/shared/catalog-screen'
@@ -375,14 +377,9 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
     return { screen, document, filters: [], kind, can_create, has_stays: false, settings: null, layout: 'catalog', listing_context: null }
   }
   function createOffering(sectionId?: string): CatalogRow {
-    // All offers the generic product form. A filtered catalog opens its chosen type,
-    // including the dedicated Add home form for the stay filter.
-    const selectedKind = sectionId !== undefined || kind === 'menu' ? 'dish' : kind
-    const kinds = PRODUCT_KINDS.filter(value => selectedKind === 'all' ? value !== 'stay' : value === selectedKind)
     return {
       id: 'create-offering', native: 'create-offering', label: t(sectionId ? 'create_a_dish' : 'add_offering'),
       query: { ...(location ? { location_id: location.id } : {}), ...(sectionId ? { section_id: sectionId } : {}) },
-      kind_options: kinds.map(value => ({ value, label: productKindLabels(locale)[value] })),
     }
   }
   if (query.view === 'menu' || query.view === 'section') {
@@ -475,14 +472,17 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
     image_size: 48, card_image_size: 72,
   }
   const newOffering = createOffering()
-  const newKind = kind === 'menu' ? 'dish' : kind
+  // Add offers what the business's vertical sells: one kind opens its form, none has no Add.
+  const offered = VERTICAL_PRODUCT_KINDS[normalizeVertical(organization.vertical) as OrganizationVertical]
+  if (!offered) throw new Error(`Unsupported organization vertical: ${organization.vertical}`)
+  const newKind = kind === 'menu' ? 'dish' : kind === 'all' && offered.length === 1 ? offered[0]! : kind
   const newQuery = new URLSearchParams()
   if (newKind !== 'all') newQuery.set('kind', newKind)
   const add = { ...newOffering, id: 'add', label: t('add'), icon: 'i-lucide-plus', symbol: 'plus', to: base + '/new' + (newQuery.size ? '?' + newQuery : '') }
   const addHome: CatalogRow = { id: 'add-home', label: t('add_home'), native: 'add-home', icon: 'i-lucide-house-plus', symbol: 'house', to: base + '/new?kind=stay&setup=guided' }
   if (can_create && !isMenu) {
     if (listings?.manage) document.toolbar!.push(addHome)
-    if (kind !== 'stay' || !listings?.manage) document.toolbar!.push(add)
+    if ((kind !== 'stay' || !listings?.manage) && (kind !== 'all' || offered.length)) document.toolbar!.push(add)
   }
   if (settings && !isMenu) document.toolbar!.push({ ...settings, id: 'settings', icon: 'i-lucide-settings', symbol: 'gearshape', native: 'shipping-pickup' })
   const setup = location || page?.search ? undefined : listing_context?.first_home_setup
@@ -497,27 +497,34 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
     document.intro = { rows: [{ ...addHome, label: resume.label, summary: resume.detail, to: resume.to }] }
   }
   if (!isMenu) {
-    document.card_layout = { image_ratio: 20 / 19, missing_image_label: t('no_photo_a13be0') }
+    document.card_layout = { image_ratio: 20 / 19, missing_image_label: t('add_a_photo') }
     const images: Record<string, string> = { stay: 'homes', service: 'practice-areas', menu: 'menu', dish: 'menu', table: 'menu', experience: 'calendar', class: 'calendar', membership: 'memberships' }
     document.empty_title = t(listings ? 'no_listings_yet' : kinds.find(entry => entry.value === kind)?.empty ?? 'no_offerings_yet')
     document.empty_illustration = `/images/empty-states/${images[listings ? 'stay' : kind] ?? 'collections'}.webp`
     document.empty_image_size = 112
+    // A home's tile is Airbnb's: its status over the cover and its place under its name.
+    const homeCard = (home: NonNullable<typeof listing_context>['homes'][number]): CatalogRow => {
+      const label = home.internal_name
+      const place = [home.address?.city, home.address?.country].filter(Boolean).join(', ')
+      // Every status a channel reports has its own words; a new one fails here, not on screen.
+      const channelStatus: Record<NonNullable<typeof home.channel>['status'], string> = { importing: t('importing'), connected: t('connected'), disconnected: t('disconnected') }
+      const status = !home.live ? t('draft') : home.published ? t('listed') : home.channel ? channelStatus[home.channel.status] : t('unlisted')
+      return { id: home.product_id, label, summary: place || t('address_not_set'), search_text: [label, home.name, home.address?.address, place].filter(Boolean).join(' '),
+        image: home.photos[0]?.url ?? null, image_fit: 'cover', to: `${base}/${encodeURIComponent(home.product_id)}?kind=stay`, native: 'stay', query: { product_id: home.product_id },
+        badge: { label: status, tone: home.live && home.published ? 'success' : 'neutral' } }
+    }
+    const homes = new Map(listing_context?.homes.map(home => [home.product_id, home]))
     document.cards = screen.rows.filter(row => row.to).map(row => {
-      const to = row.native === 'stay' && row.to && !row.to.includes('?') ? row.to + '?kind=stay' : row.to
-      return { ...row, to, ...(row.native === 'menu' ? catalogMenuLink(slug, row.query?.location_id) : {}), ...(row.image ? { image_fit: 'cover' as const } : {}) }
+      const home = row.native === 'stay' ? homes.get(row.id) : undefined
+      if (home) return homeCard(home)
+      const product = offerings.find(entry => entry.product.id === row.id)?.product
+      const listed = product?.publications.some(publication => publication.organization_id === organization.id && publication.published)
+      return { ...row, ...(row.native === 'menu' ? catalogMenuLink(slug, row.query?.location_id) : {}), ...(row.image ? { image_fit: 'cover' as const } : {}),
+        ...(product ? { badge: { label: t(listed ? 'listed' : 'unlisted'), tone: listed ? 'success' as const : 'neutral' as const } } : {}) }
     })
     if (listings) {
       const ids = location ? new Set(scopedProducts.map(product => product.id)) : null
-      document.cards = listings.homes.filter(home => !ids || ids.has(home.product_id)).map(home => {
-        const label = home.internal_name
-        const address = [home.address?.address, home.address?.city, home.address?.country].filter(Boolean).join(', ')
-        const price = home.base_price_minor === null ? t('no_price_set') : formatProductMoney({ unit_amount: home.base_price_minor, currency: home.currency }, locale)
-        const summary = [price, address].filter(Boolean).join(' · ')
-        const status = !home.live ? t('draft') : home.published ? t('published') : home.channel?.status ?? t('hidden')
-        return { id: home.product_id, label, summary, search_text: [label, home.name, address].join(' '),
-          image: home.photos[0]?.url ?? null, image_fit: 'cover', to: `${base}/${encodeURIComponent(home.product_id)}?kind=stay`, native: 'stay', query: { product_id: home.product_id },
-          badge: { label: status, tone: home.live ? 'success' : 'neutral' } }
-      })
+      document.cards = listings.homes.filter(home => !ids || ids.has(home.product_id)).map(homeCard)
       if (document.cards.length > 1 || page?.search) document.search = { label: t('search_listings'), empty_label: t('no_listings_match_your_search') }
       const drafts = page ? data.drafts : listings.homes.filter(home => !home.live && (!ids || ids.has(home.product_id)))
         .map(home => {
@@ -635,10 +642,10 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
         expected_ids: sectionList(section.id),
       }))
       const choices = offerings.filter(entry => (!dishSection || entry.product.kind === 'dish') && !expected.includes(entry.product.id)).map(entry => sectionItem(entry.product.id))
-      const { native, kind_options } = dishSection ? createOffering(source.id) : createOffering()
+      const { native } = dishSection ? createOffering(source.id) : createOffering()
       const creationQuery = { ...(dishSection ? { kind: 'dish' } : {}), collection_id: source.id, ...(source.location_id ? { location_id: source.location_id } : {}) }
       const add = listAction('choose-items', 'add', 'items', t(dishSection ? 'add_dishes' : 'add_items'), itemPath, expected, choices, {
-        ...(can_create ? { create: { label: t(dishSection ? 'create_a_new_dish' : 'create_a_new_item'), native, query: creationQuery, kind_options, to: base + '/new?' + new URLSearchParams(creationQuery) } } : {}),
+        ...(can_create ? { create: { label: t(dishSection ? 'create_a_new_dish' : 'create_a_new_item'), native, query: creationQuery, to: base + '/new?' + new URLSearchParams(creationQuery) } } : {}),
         labels: { search: t(dishSection ? 'search_dishes' : 'search_items'), empty: t(dishSection ? 'every_existing_dish_is_already_in_this_section' : 'every_existing_item_is_already_in_this_collection'), use_current: t('use_current_items') },
       })
       document.groups = [{ id: 'details', label: t(dishSection ? 'section_details' : 'collection_details') }, groupList('items', t('items'), t(dishSection ? 'no_items_in_this_section_yet' : 'no_items_in_this_collection_yet'), canEdit ? {

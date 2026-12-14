@@ -239,7 +239,7 @@ export async function dashboardBookingDetailsFrom(
     return { booking: nightBooking(stayDetailFrom(access, stayRows!.results[0])), manage: false as const, home }
   }
   const stay = stayDetailFrom(access, stayRows!.results[0])
-  const home = plan.home.read([houseRows!, rows[plan.photosAt]!], { showLocation: true, showArrival: true })
+  const home = await plan.home.read(env, [houseRows!, rows[plan.photosAt]!], { showLocation: true, showArrival: true })
   const threadRow = threadRows!.results[0] as Record<string, unknown> | undefined
   if (!threadRow) throw new Error('The booking has no guest conversation')
   const thread = await validateGuestRequest(db, threadRow, Boolean(mapping!.results.length))

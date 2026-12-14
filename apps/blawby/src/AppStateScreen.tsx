@@ -39,12 +39,13 @@ function StateScreen({ title, detail, label, action, testID }: { title: string; 
 
 /**
  * What a route that failed shows. A read the server refused (already reported where it was read) opens its status's screen, with no Try again:
- * 401 the app's sign-in, 403 the business that can't be opened, 404 not found. Anything else is reported here and offers Try again.
+ * 401 the app's sign-in, 403 (or a business the person is no longer in) the business that can't be opened, 404 not found. Anything else is
+ * reported here and offers Try again.
  */
 export function FailureScreen(props: ErrorBoundaryProps) {
   const refused = readRefused(props.error)
   if (refused === 401) return <SessionEnded />
-  if (refused === 403) return <BusinessUnavailableScreen />
+  if (refused === 403 || (refused === 404 && (props.error as { code?: unknown }).code === 'ORGANIZATION_NOT_FOUND')) return <BusinessUnavailableScreen />
   if (refused === 404) return <NotFoundScreen />
   return <RouteFailure {...props} />
 }

@@ -106,24 +106,14 @@ test('a signed-in reader sees an empty inbox until a message arrives and loses w
       expect(revoked.status(), await revoked.text()).toBe(200)
       await closed
 
-      const listUrl = (url: URL) => url.pathname === '/api/messages' && url.searchParams.get('view') === 'screen' && url.searchParams.get('org') === slug
-      const releaseDenied = Promise.withResolvers<undefined>()
-      await page.route(listUrl, async route => {
-        await releaseDenied.promise
-        await route.continue()
-      }, { times: 1 })
-      try {
-        const pending = page.waitForRequest(request => request.method() === 'GET' && listUrl(new URL(request.url())))
-        await nav.getByRole('link', { name: 'Messages', exact: true }).click()
-        await pending
-        await expect.soft(listRow).toHaveCount(0, { timeout: 1500 })
-        const denied = page.waitForResponse(response => response.request().method() === 'GET' && listUrl(new URL(response.url())))
-        releaseDenied.resolve(undefined)
-        expect((await denied).status()).toBe(404)
-        await expect(listRow).toHaveCount(0)
-      } finally {
-        releaseDenied.resolve(undefined)
-      }
+      // The open screen's next read is refused: the business it belonged to can't be opened, with the way to the reader's businesses.
+      await page.evaluate(() => { window.dispatchEvent(new Event('blur')); window.dispatchEvent(new Event('focus')) })
+      const unavailable = page.getByTestId('dashboard-business-unavailable')
+      await expect(unavailable.getByRole('heading')).toHaveText("This business can't be opened")
+      await expect(unavailable.getByRole('button', { name: 'Your businesses', exact: true })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Try again', exact: true })).toHaveCount(0)
+      await expect(nav).toHaveCount(0)
+      await expect(listRow).toHaveCount(0)
     } finally {
       await page.close()
     }

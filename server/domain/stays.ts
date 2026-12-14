@@ -1262,7 +1262,8 @@ export async function updateStayHome(env: CloudflareEnv, db: DbClient, access: S
     patch: { ...patch, updated_at: updatedAt }, actor: { actorId: access.actorId }, env, deferStayNightPush: true, stayImport }) : null
   const touched = saved ? touchesAirbnbSettings({ stay: saved.stay ?? undefined }, { stay: home }) : null
   // An import writes what Airbnb's listing already has: its discounts and listing settings are not sent back.
-  const settings = touched && stayImport ? (touched.booking || touched.cancellation || touched.availability ? { ...touched, discounts: false, listing: false } : null) : touched
+  // Airbnb's own non-refundable option read in by an import is not sent back either.
+  const settings = touched && stayImport ? (touched.booking || touched.cancellation || touched.availability ? { ...touched, discounts: false, listing: false, non_refundable: false } : null) : touched
   // The product's checks are the ones a valid request can still fail, so it is written first.
   if ((zone !== null && zone !== home.timezone) || Object.keys(location).length) {
     const moved = await updateLocation(db as D1Database, access.organizationId, home.location_id, { ...location, ...(zone !== null && zone !== home.timezone ? { timezone: zone } : {}) }, access.actorId, env)
@@ -2289,7 +2290,9 @@ const AIRBNB_GUEST_CONTROLS = { pets_allowed: 'allows_pets_as_host', smoking_all
  * rules, cancellation policies, or the calendar. The separate cancellation
  * flag keeps other edits from restating Airbnb's cancellation settings.
  */
-export type AirbnbSettingSections = { booking: boolean; cancellation: boolean; availability: boolean; discounts: boolean; listing: boolean }
+export type AirbnbSettingSections = { booking: boolean; cancellation: boolean; availability: boolean; discounts: boolean; listing: boolean
+  /** The host changed the non-refundable option: only this write sends Airbnb's `non_refundable_price_factor`. */
+  non_refundable?: boolean }
 
 /** Compare complete normalized snapshots to select the sections this write changes. */
 export function touchesAirbnbSettings(patch: UpdateProductInput, previous: UpdateProductInput): AirbnbSettingSections | null {
@@ -2302,13 +2305,14 @@ export function touchesAirbnbSettings(patch: UpdateProductInput, previous: Updat
     // Hours and house rules go with the listing's settings: Airbnb takes a pet fee only on a listing that allows pets.
     booking: listing || (['check_in_time', 'check_in_end_time', 'check_out_time'] as const).some(changed)
       || (Object.keys(AIRBNB_GUEST_CONTROLS) as Array<keyof typeof AIRBNB_GUEST_CONTROLS>).some(key => patch.details?.[key] !== previous.details?.[key]),
-    cancellation: (['cancellation_policy', 'long_term_cancellation_policy', 'non_refundable_option'] as const).some(changed),
+    cancellation: (['cancellation_policy', 'long_term_cancellation_policy'] as const).some(changed),
+    non_refundable: changed('non_refundable_option'),
     availability: (patch.stay?.min_nights !== undefined && patch.stay.min_nights !== previous.stay?.min_nights)
       || (patch.stay?.calendar_rules !== undefined && JSON.stringify(stayPushedCalendarRules(patch.stay.calendar_rules)) !== JSON.stringify(stayPushedCalendarRules(previous.stay?.calendar_rules))),
     discounts: patch.stay?.calendar_rules !== undefined && JSON.stringify(stayListingRules(patch.stay.calendar_rules).pricing_rules) !== JSON.stringify(stayListingRules(previous.stay?.calendar_rules).pricing_rules),
     listing,
   }
-  return sections.booking || sections.cancellation || sections.availability || sections.discounts || sections.listing ? sections : null
+  return sections.booking || sections.cancellation || sections.non_refundable || sections.availability || sections.discounts || sections.listing ? sections : null
 }
 
 type AirbnbHomeSettings = Pick<StayHome, 'check_in_time' | 'check_in_end_time' | 'check_out_time' | 'cancellation_policy' | 'long_term_cancellation_policy' | 'non_refundable_option' | 'calendar_rules'>
@@ -2332,7 +2336,7 @@ function airbnbListingSettings(home: AirbnbHomeSettings, details: Product['detai
   }
   const hours = sections.booking ? airbnbBookingSettings(home, details) : {}
   if ('refusal' in hours) return hours as { refusal: string; field: string }
-  const cancellation = sections.cancellation ? airbnbCancellationSettings(home) : {}
+  const cancellation = sections.cancellation || sections.non_refundable ? airbnbCancellationSettings(home, sections) : {}
   if ('refusal' in cancellation) return cancellation as { refusal: string; field: string }
   return { booking: { ...hours, ...cancellation } }
 }
@@ -2369,15 +2373,18 @@ function airbnbBookingSettings(home: AirbnbHomeSettings, details: Product['detai
 }
 
 /** A home's two policies as Airbnb's own options of the same title and wording. Airbnb has no Strict to set. */
-function airbnbCancellationSettings(home: AirbnbHomeSettings): Record<string, unknown> | { refusal: string; field: string } {
+function airbnbCancellationSettings(home: AirbnbHomeSettings, sections: Pick<AirbnbSettingSections, 'cancellation' | 'non_refundable'>): Record<string, unknown> | { refusal: string; field: string } {
   const categories: Partial<Record<StayCancellationPolicy, string>> = AIRBNB_CANCELLATION_CATEGORIES
   const category = home.cancellation_policy ? categories[home.cancellation_policy] : undefined
-  if (home.cancellation_policy && !category) return { refusal: `Airbnb has no ${stayCancellationPolicies()[home.cancellation_policy].label} cancellation policy. Choose Flexible, Moderate, Limited or Firm for a home that syncs with Airbnb.`, field: 'cancellation_policy' }
+  if (sections.cancellation && home.cancellation_policy && !category) return { refusal: `Airbnb has no ${stayCancellationPolicies()[home.cancellation_policy].label} cancellation policy. Choose Flexible, Moderate, Limited or Firm for a home that syncs with Airbnb.`, field: 'cancellation_policy' }
   const settings = {
+    // The two policies travel with any change to this object, so a write of the factor never leaves Airbnb without them.
     ...(category ? { cancellation_policy_category: category } : {}),
     ...(home.long_term_cancellation_policy ? { lts_cancellation_policy_id: AIRBNB_LONG_TERM_CANCELLATION_IDS[home.long_term_cancellation_policy] } : {}),
-    // Airbnb fixes the non-refundable rate at 10% less; null offers none.
-    non_refundable_price_factor: home.non_refundable_option ? NON_REFUNDABLE_PRICE_FACTOR : null,
+    // Channex's documented `non_refundable_price_factor` (https://docs.channex.io/api-v.1-documentation/airbnb-api.md,
+    // Airbnb.CancellationPolicySettings): the price times the factor is offered as a non-refundable rate; null offers none.
+    // Sent only by the write where the host changed the option, so no other push restates it.
+    ...(sections.non_refundable ? { non_refundable_price_factor: home.non_refundable_option ? NON_REFUNDABLE_PRICE_FACTOR : null } : {}),
   }
   return Object.keys(settings).length ? { cancellation_policy_settings: settings } : {}
 }
@@ -2392,9 +2399,9 @@ export async function pushStayHomeChannel(db: DbClient, env: ChannexEnv & GuestI
   try {
     const home = await readStayHome(db, access, product.id)
     if (home.channel?.status !== 'connected') return null
-    const airbnb = changes.nights || changes.settings?.booking || changes.settings?.cancellation || changes.settings?.discounts || changes.settings?.listing
+    const airbnb = changes.nights || changes.settings?.booking || changes.settings?.cancellation || changes.settings?.non_refundable || changes.settings?.discounts || changes.settings?.listing
       ? await activeAirbnbMappings(db, access.organizationId, product.id) : []
-    if (airbnb.length && changes.settings && (changes.settings.booking || changes.settings.cancellation)) {
+    if (airbnb.length && changes.settings && (changes.settings.booking || changes.settings.cancellation || changes.settings.non_refundable)) {
       const settings = airbnbListingSettings(home, (await getProduct(db, access.organizationId, product.id)).details, changes.settings)
       const pushed: ChannelPush | null = 'refusal' in settings ? { state: 'needs_review', detail: settings.refusal } : (await Promise.all(airbnb.map(mapping => pushAirbnbBookingSettings(env, mapping, settings.booking)))).find(result => result?.state === 'needs_review') ?? null
       if (pushed) return pushed

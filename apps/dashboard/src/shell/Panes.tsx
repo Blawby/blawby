@@ -1,6 +1,6 @@
 import type { createDocuments } from './documents'
 import { writeDocuments } from '../../../../shared/dashboard-document-change'
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { readRefused, useMessage } from '../catalog/ink'
 import { Image, Platform, Pressable, Text, View, type ViewStyle } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
@@ -367,7 +367,7 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
 /** The levels the last drawn address showed, across every shell this app has mounted. */
 let lastShown: readonly string[] = []
 
-export function Panes({ host, url, levels, ink, labels, colorScheme, initialDocuments, store, arrivingDocument, covered, menuTo, organizationName, openSearch }: {
+export const Panes = memo(function Panes({ host, url, levels, ink, labels, colorScheme, initialDocuments, store, arrivingDocument, covered, menuTo, organizationName, openSearch }: {
   host: DashboardHost
   url: string
   levels: readonly DashboardLevel[]
@@ -506,4 +506,4 @@ export function Panes({ host, url, levels, ink, labels, colorScheme, initialDocu
     </Modal> : null}
     {overlays}
   </View></LinkOrigin.Provider>
-}
+})

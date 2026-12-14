@@ -1,4 +1,4 @@
-import React, { startTransition, useEffect, useMemo, useRef, useState } from 'react'
+import React, { memo, startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Unreachable, useMessage } from '../catalog/ink'
 import { ActivityIndicator, Platform, Pressable, Text, useColorScheme, View } from 'react-native'
 import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
@@ -32,9 +32,10 @@ const autoOpen = (value: unknown) => {
 /**
  * The dashboard around every screen, on the web and in the apps: the workspace's tabs (a top bar from the tablet width, a bottom bar below it), the
  * URL's panes, the Menu beside them, search, and what the shell has to say about the session. Everything it draws comes from the server's workspace
- * description and the documents the panes read.
+ * description and the documents the panes read. It draws again only for props of its own: the router and the session refreshing above it do not
+ * redraw it.
  */
-export function DashboardShell({ host, url, levels, workspace, personal, covered, scopeKnown, account, unread, impersonating, failure, alert, colorScheme, initialDocuments }: ShellProps) {
+export const DashboardShell = memo(function DashboardShell({ host, url, levels, workspace, personal, covered, scopeKnown, account, unread, impersonating, failure, alert, colorScheme, initialDocuments }: ShellProps) {
   const at = useAt()
   const systemScheme = useColorScheme()
   const scheme = (colorScheme ?? systemScheme) === 'dark' ? 'dark' : 'light'
@@ -175,6 +176,7 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
   // Search reads the Menu of the workspace the reader is in; account screens are the personal one, even inside a business's shell.
   const searchDocument = chrome && (personal || path.startsWith('/dashboard/account') || !menu) ? chrome.account_menu : menu?.document.endpoint
   const searchHost = useMemo<DashboardHost>(() => ({ ...host, closed: () => setSearchOpen(false) }), [host])
+  const openSearch = useCallback(() => setSearchOpen(true), [])
   const blocked = Boolean(failure)
   useEffect(() => {
     if (!web) return
@@ -206,7 +208,7 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
     {/* The panes stack over the bar, so a leaf's sheet covers the bottom tab bar as a dialog does; the shell's own notices stack over both. */}
     <View style={{ flex: 1, minHeight: 0, zIndex: 1, display: hideContent ? 'none' : 'flex' }}>
       {levels.length ? <Panes host={paneHost} url={url} levels={levels} ink={ink} labels={chrome} colorScheme={scheme} initialDocuments={seeded} store={store}
-        arrivingDocument={arrivingDocument} covered={covered} menuTo={menu?.to} organizationName={workspace?.organization_name} openSearch={() => setSearchOpen(true)} /> : <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
+        arrivingDocument={arrivingDocument} covered={covered} menuTo={menu?.to} organizationName={workspace?.organization_name} openSearch={openSearch} /> : <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
       </View>}
     </View>
     {navFirst ? null : nav}
@@ -243,4 +245,4 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
         initialDocument={document} colorScheme={scheme} />)}
     </View> : null}
   </View></DialogsHidden.Provider></EmptyDateLabel.Provider></Unreachable.Provider></CloseLabel.Provider></LinkOrigin.Provider>
-}
+})

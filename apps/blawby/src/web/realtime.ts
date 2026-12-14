@@ -299,6 +299,14 @@ export function createUnread(realtime: Realtime, request: (path: string) => Prom
   const inboxRoute = () => personalMessages() || (dashboardOrganizationSlug(path) !== null && path.split('/')[3] === 'messages')
   const value = (): boolean | 'unavailable' => error || realtime.status() === 'failed' ? 'unavailable'
     : ((orgId && !personalMessages() ? inboxes.get(inboxKey()) : personals.get(reader ?? '')) ?? false)
+  // A business page's HTML answers for the reader and business it was read for, so the first draw already shows its dot: scoping to them once the
+  // shell has drawn then changes nothing on screen.
+  if (initialContext) {
+    reader = initialContext.user_id
+    orgId = initialContext.organization_id
+    path = location.pathname
+    if (!inboxRoute()) inboxes.set(inboxKey(), initialContext.has_unread)
+  }
   function notify() {
     const next = value()
     if (next === shown) return

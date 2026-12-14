@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, readFileSync } from 'node:fs'
+import { appendFileSync, existsSync, readFileSync, readdirSync } from 'node:fs'
 import { lookup } from 'node:dns/promises'
 import { createConnection } from 'node:net'
 import { once } from 'node:events'
@@ -10,7 +10,7 @@ import { credentialCookie } from './utils/e2e-auth.mjs'
 
 const profiles = [['phone', 390, 844, 4], ['desktop', 1440, 900, 1]]
 const screens = ['today', 'calendar']
-const [host, workspace, resultFile] = process.argv.slice(2)
+const [host, workspace, resultFile, build] = process.argv.slice(2)
 const measurements = []
 const quantile = (values, p) => values.toSorted((a, b) => a - b)[Math.ceil(values.length * p) - 1]
 if (host === '--report') {
@@ -18,9 +18,13 @@ if (host === '--report') {
   process.exit(0)
 }
 const url = new URL(host)
-if (url.protocol !== 'https:' || url.href !== url.origin + '/' || !/^[a-z0-9][a-z0-9-]*$/.test(workspace) || !resultFile) {
-  throw new Error('Supply an HTTPS origin, workspace slug, and results file')
+if (url.protocol !== 'https:' || url.href !== url.origin + '/' || !/^[a-z0-9][a-z0-9-]*$/.test(workspace) || !resultFile || !build) {
+  throw new Error('Supply an HTTPS origin, workspace slug, results file, and the exported web build that was deployed')
 }
+// The entry script's name is the build's content hash: the page of the version just deployed names it, and the page of the version it replaced does not.
+const entries = readdirSync(join(build, '_expo/static/js/web')).filter(file => /^entry-[0-9a-f]+\.js$/.test(file))
+if (entries.length !== 1) throw new Error(`The deployed build has ${entries.length} entry scripts`)
+const entry = `/_expo/static/js/web/${entries[0]}`
 const origin = url.origin
 const hadSamples = existsSync(resultFile)
 const profileMaps = hadSamples ? undefined : process.env.DASHBOARD_PROFILE_MAPS
@@ -43,15 +47,22 @@ if (!auth.ok) throw new Error(`Session check failed with ${auth.status}`)
 const userId = (await auth.json())?.user?.id
 if (!userId) throw new Error('The canary session has no user')
 // A deploy reaches the edge over several seconds, and until it has, a page from the version it replaced names scripts the new version does not
-// serve, so that page never draws. Sampling starts once the page and every script it names have answered as one version five checks running.
+// serve, so that page never draws. Sampling starts once the deployed version's page and every script it names have answered five checks running:
+// the version it replaced answers whole too, so a check that accepted any version passed before the new one had arrived.
 for (let check = 0, served = 0; served < 5; check++) {
   if (check === 120) throw new Error('The deployed dashboard did not serve its page and the scripts it names for five checks running')
   const page = await fetch(`${origin}/dashboard/${workspace}`, { headers: { cookie } })
   if (page.status !== 200) throw new Error(`The dashboard page answered ${page.status}`)
   // Every script the page names: the entry it runs (`<script src>`) as well as the chunks it preloads. Two builds share most chunks, so the entry
   // is the script that tells a page of one version from the other.
-  const scripts = [...new Set([...(await page.text()).matchAll(/<(?:script src|link rel="preload" as="script" href)="(\/_expo\/static\/js\/web\/[^"]+)"/g)].map(([, src]) => src))].map(src => new URL(src, origin))
-  if (!scripts.length) throw new Error('The dashboard page names no scripts')
+  const named = [...new Set([...(await page.text()).matchAll(/<(?:script src|link rel="preload" as="script" href)="(\/_expo\/static\/js\/web\/[^"]+)"/g)].map(([, src]) => src))]
+  if (!named.length) throw new Error('The dashboard page names no scripts')
+  if (!named.includes(entry)) {
+    served = 0
+    await new Promise(resolve => setTimeout(resolve, 1000))
+    continue
+  }
+  const scripts = named.map(src => new URL(src, origin))
   // Those scripts name the chunks a screen loads later; a page drawn before they are served fails on the first one it opens.
   const answers = await Promise.all(scripts.map(src => fetch(src)))
   const bodies = await Promise.all(answers.map(answer => answer.text()))

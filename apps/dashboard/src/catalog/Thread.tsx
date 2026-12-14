@@ -7,7 +7,7 @@ import { accountReservationPath, bookingEditorPath, conversationDeliveryFailed, 
 import { threadLabel, type ThreadLabelKey } from '../../../../shared/thread-labels'
 import { receiveRouteDraft, type DashboardHost, type PickedPhoto, type PickedPhotos } from '../host'
 import { DateTimeField } from '../DateTimeField'
-import { accessLost, alpha, useMessage, Said, type CatalogInk } from './ink'
+import { alpha, useMessage, Said, type CatalogInk } from './ink'
 import { Badge } from './Rows'
 import { ArrowUp, CalendarDays, ChevronRight, Clock, Plus } from '../Glyphs'
 import { SurfaceBack } from '../SaveBar'
@@ -28,6 +28,7 @@ type Row =
   | { type: 'event'; key: string; text: string; agreement?: true }
   | { type: 'reservation'; key: string; to: string; text: string | null }
   | { type: 'run'; key: string; mine: boolean; runs: ConversationMessage[] }
+  | { type: 'failed_send'; key: string; send: NonNullable<ConversationPage['failed_sends']>[number] }
 
 /** The server marks the first message of each run with its time; a run continues until the next mark. The booking's own line sits where it happened. */
 function buildRows(page: ConversationPage, older: readonly ConversationEntriesPage[], before: number | null | undefined, reservationTo: string | null, viewerId: string, pending: ConversationMessage | null): Row[] {
@@ -55,7 +56,16 @@ function buildRows(page: ConversationPage, older: readonly ConversationEntriesPa
     if (day !== reservation.day.id) { day = reservation.day.id; out.push({ type: 'day', key: day, label: reservation.day.label }) }
     out.push({ type: 'reservation', key: 'reservation', to: reservationTo, text: reservation.confirmation?.text ?? null })
   }
+  // A scheduled message that never reached the thread sits where it was to go, once the history before it is read.
+  const failed = (page.failed_sends ?? []).filter(send => before == null || (oldest !== undefined && oldest.sent_at <= send.sent_at))
+  const placeFailed = (until?: string) => {
+    while (failed.length && (until === undefined || failed[0]!.sent_at < until)) {
+      const send = failed.shift()!
+      out.push({ type: 'failed_send', key: `failed:${send.id}`, send })
+    }
+  }
   for (const [index, item] of items.entries()) {
+    if (item.type !== 'day') placeFailed(item.sent_at)
     if (item.type === 'day') {
       const next = items[index + 1]
       if (reservation && item.id !== reservation.day.id && next && next.type !== 'day' && next.sent_at > reservation.at) placeReservation()
@@ -72,6 +82,7 @@ function buildRows(page: ConversationPage, older: readonly ConversationEntriesPa
     else out.push({ type: 'run', key: item.id, mine, runs: [item] })
   }
   placeReservation()
+  placeFailed()
   return out
 }
 
@@ -106,7 +117,6 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
   }
   const [older, setOlder] = useState<ConversationEntriesPage[]>([])
   const [failure, setFailure] = useState('')
-  const [gone, setGone] = useState(false)
   const [draft, setDraft] = useState('')
   const [sending, setSending] = useState(false)
   // A reservation's Manage guests/clients link arrives as ?manage=guests|clients: the people sheet opens with its management controls.
@@ -179,11 +189,9 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
         }
         if (latest.current !== read) return
       } while (olderCount.current !== count)
-      setPage(head); setOlder(pages); setRefreshFailure(''); setGone(false)
+      setPage(head); setOlder(pages); setRefreshFailure('')
     } catch (cause) {
-      if (latest.current !== read) return
-      if (accessLost(cause)) setGone(true)
-      else setRefreshFailure(say(cause, 'read', L('cms.loaded_messages_could_not_be_refreshed')))
+      if (latest.current === read) setRefreshFailure(say(cause, 'document', L('cms.loaded_messages_could_not_be_refreshed')))
     }
   }, [host, data.api_path, L, say])
 
@@ -214,7 +222,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
     photos: attempt.current.photos.map((photo, at) => ({ id: `${attempt.current!.key}:${at}`, url: photo.preview, thumbnail_url: photo.preview, width: null, height: null })), files: [], unshown_files: 0, receipt: null, retryable: false,
   } : null
   const rows = useMemo(() => buildRows(page, older, before, reservationTo, data.viewer_user_id, pending), [page, older, before, reservationTo, data.viewer_user_id, pending?.id])
-  const empty = before == null && !rows.some(row => row.type === 'run')
+  const empty = before == null && !rows.some(row => row.type === 'run' || row.type === 'failed_send')
   const bookingLine = conversation.reservation?.summary
   const title = empty && conversation.customer_name ? conversation.customer_name : conversation.title
   const newest = page.entries.findLast(entry => entry.type !== 'day')
@@ -279,7 +287,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
       const result = await host.request(`${guestPath}/suggested-reply`, 'POST')
       if (!isRecord(result) || typeof result.generation_id !== 'string' || !Array.isArray(result.suggestions) || !result.suggestions.every(option => typeof option === 'string')) throw new Error('Invalid suggested replies response')
       setGenerationId(result.generation_id); setSuggestions(result.suggestions as string[])
-    } catch (cause) { setSuggestFailure(say(cause, 'read', L('cms.suggested_replies_could_not_be_generated'))) } finally { setSuggesting(false) }
+    } catch (cause) { setSuggestFailure(say(cause, 'write', L('cms.suggested_replies_could_not_be_generated'))) } finally { setSuggesting(false) }
   }
   const useSuggestion = (option: string, index: number) => { setDraft(option); setUsedSuggestion(generationId ? { generation_id: generationId, index } : null); setSuggestions([]) }
   const addPhoto = async () => {
@@ -349,6 +357,17 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
     } catch (cause) { setFailure(say(cause)) }
   }
 
+  // Resend: the scheduled message sent now; the transcript read again shows it sent, or failed with its new reason.
+  const [resending, setResending] = useState<string | null>(null)
+  const resend = async (id: string) => {
+    if (!data.org_slug) return
+    setResending(id)
+    try {
+      await host.request(`/api/dashboard/scheduled-guest-messages/${encodeURIComponent(id)}/resend?${new URLSearchParams({ org: data.org_slug })}`, 'POST', {})
+      await refresh(true)
+    } catch (cause) { setFailure(say(cause)) } finally { setResending(null) }
+  }
+
   // A job done, accepted or handed on: the task API's own call, then the transcript again.
   const [closing, setClosing] = useState(false)
   const [checklistFailure, setChecklistFailure] = useState<{ message: string; retry(): void }>()
@@ -382,9 +401,6 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
       await refresh(true)
     } catch (cause) { setFailure(say(cause)) } finally { setClosing(false) }
   }
-
-  if (gone) return <View style={{ padding: 16 }}><Text accessibilityRole="alert" style={{ color: ink.text, fontWeight: '600' }}>{L('cms.this_conversation_is_no_longer_available')}</Text>
-    <Text style={{ color: ink.secondary }}>{L('cms.it_may_have_been_deleted_or_the_link_is_from_another_business')}</Text></View>
 
   const counterparts = conversation.participants.filter(person => person.role !== page.viewer_role).slice(0, 3)
   const headerPeople = conversation.kind !== 'guest' ? conversation.participants.slice(0, 3) : counterparts.length ? counterparts : [{ name: conversation.customer_name ?? conversation.title, image: null }]
@@ -501,6 +517,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
     <ScrollView ref={scroller} style={{ flex: 1 }} contentContainerStyle={{ padding: 16, gap: 4 }} keyboardShouldPersistTaps="handled" scrollEventThrottle={64}
       onScroll={event => { const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent; nearEnd.current = contentSize.height - contentOffset.y - layoutMeasurement.height < 120 }}>
       {before != null ? <View style={{ alignItems: 'center' }}>{loadingOlder ? <ActivityIndicator /> : olderFailure ? <ReadFailure message={olderFailure} retry={() => void loadOlder()} color={ink.accent} label={L('cms.retry')} /> : button(L('cms.earlier_messages'), () => void loadOlder())}</View> : null}
+      {page.failed_sends_outbox ? <View style={{ alignItems: 'center' }}>{button(page.failed_sends_outbox.label, () => open(page.failed_sends_outbox!.to), false, 'conversation-failed-sends-outbox')}</View> : null}
       {empty ? <View style={{ alignItems: 'center', gap: 8, paddingVertical: 24 }}>
         {bookingLine ? <Text style={{ color: ink.secondary, textAlign: 'center' }}>{bookingLine}</Text> : null}
         <Text style={{ color: ink.text, fontWeight: '600', textAlign: 'center' }}>{L('cms.start_the_conversation')}</Text>
@@ -508,6 +525,13 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
       {rows.map(row => row.type === 'day' ? <Text key={row.key} style={{ color: ink.secondary, textAlign: 'center', fontSize: 12, marginTop: 12 }}>{row.label}</Text>
         : row.type === 'event' ? <Text key={row.key} style={{ color: ink.secondary, textAlign: 'center', fontSize: 12, marginVertical: 8 }}>{row.text}{row.agreement && agreementTo ? <Text testID="conversation-open-agreement" accessibilityRole="link" style={{ ...text, fontWeight: '600', textDecorationLine: 'underline' }} onPress={() => open(agreementTo)}>{` · ${L('cms.view')}`}</Text> : null}</Text>
         : row.type === 'reservation' ? <Text key={row.key} style={{ color: ink.secondary, textAlign: 'center', fontSize: 12, marginVertical: 8 }}>{row.text ? `${row.text} ` : ''}<Text testID="conversation-show-reservation" accessibilityRole="link" style={{ ...text, fontWeight: '600', textDecorationLine: 'underline' }} onPress={() => open(row.to)}>{L('cms.show_reservation')}</Text></Text>
+        : row.type === 'failed_send' ? <View key={row.key} testID="conversation-failed-send" style={{ alignSelf: 'flex-end', alignItems: 'flex-end', maxWidth: '76%', gap: 4, marginTop: 8 }}>
+          <Text style={{ color: ink.secondary, fontSize: 12 }}><Text style={{ ...text, fontWeight: '600' }}>{row.send.title}</Text></Text>
+          <View style={{ paddingHorizontal: 14, paddingVertical: 10, borderRadius: 18, borderWidth: 1, borderColor: ink.border, backgroundColor: ink.card }}><Text selectable style={text}>{row.send.body}</Text></View>
+          <Text style={{ fontSize: 12, color: ink.accent, textAlign: 'right' }}>{L('cms.not_sent')} · {row.send.reason}</Text>
+          {row.send.remedy === 'resend' ? button(L('cms.resend'), () => void resend(row.send.id), resending !== null, 'conversation-resend')
+            : row.send.fix ? button(row.send.fix.label, () => open(row.send.fix!.to), false, 'conversation-fix-send') : null}
+        </View>
         : renderRun(row))}
     </ScrollView>
     <View style={{ padding: 12, gap: 8 }}>

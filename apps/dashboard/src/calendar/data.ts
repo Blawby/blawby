@@ -270,7 +270,7 @@ export function useHomeCalendar({ scope, operation, viewport, read, say, revisio
         })
         if (refreshNow) setRefresh(refreshNow.index + 1 < pages.length ? { ...refreshNow, index: refreshNow.index + 1 } : undefined)
       } catch (cause) {
-        if (!controller.signal.aborted) setFailure({ key, index, request: controller, message: say(cause, pages.length ? 'read' : undefined) })
+        if (!controller.signal.aborted) setFailure({ key, index, request: controller, message: say(cause, 'read') })
       }
     }
     void load()

@@ -31,7 +31,7 @@ export function SearchScreen({ host, documentPath, colorScheme }: DashboardProps
   useEffect(() => {
     let current = true
     currentHost.current.request(documentPath).then(value => catalogScreenDocumentSchema.parse(value)).then(
-      value => { if (current) { setDoc(value); setFailure('') } }, cause => { if (current) setFailure(say(cause, 'read')) })
+      value => { if (current) { setDoc(value); setFailure('') } }, cause => { if (current) setFailure(say(cause, 'document')) })
     return () => { current = false }
   }, [documentPath, attempt, say])
   const palette = doc?.palette

@@ -6,7 +6,7 @@ import { NOT_HANDLED, requiredString, type McpExecutorContext } from './executio
 import { memberAccessPrincipal } from '~/server/utils/member-access'
 import { airbnbFinish, stayAccessFor, updateStayHome } from '~/server/domain/stays'
 import { cancelScheduledGuestMessage, deleteMessageTemplate, guestThreadMessagingContext, listMessageTemplates, listScheduledGuestMessages, saveMessageTemplate } from '~/server/domain/guest-messaging'
-import { scheduleGuestReply } from '~/server/domain/scheduled-guest-messages'
+import { resendScheduledGuestMessage, scheduleGuestReply } from '~/server/domain/scheduled-guest-messages'
 import { mcpPageInfo, mcpPageWindow } from '~/server/utils/mcp-pagination'
 import { CHANNEL_PUSH_SCHEMA } from '~/shared/channel-push'
 import { AIRBNB_FINISH_SCHEMA, AIRBNB_UNSYNCED_SCHEMA, STAY_ARRIVAL_SCHEMA } from './stays'
@@ -66,6 +66,8 @@ export const GUEST_MESSAGING_TOOLS: McpToolDefinition[] = [
     inputSchema: { conversation_id: text, ...paginationInputSchema }, outputSchema: { type: 'object', properties: { messages: { type: 'array', items: messageObject }, page_info: pageInfoObject }, required: ['messages', 'page_info'] } }),
   organizationTool({ name: 'cancel_scheduled_guest_message', domain: 'guest_messaging', minimumRole: 'member', description: 'Cancel one pending outbox message: one of your own send-later replies, or, for a workspace manager, an automatic guest message. A message already sending, sent or requiring review cannot be cancelled or resent by this operation.',
     inputSchema: { scheduled_message_id: text }, required: ['scheduled_message_id'], outputSchema: { type: 'object', properties: { message: { type: 'object', properties: { id: text, status: { const: 'cancelled' } }, required: ['id', 'status'], additionalProperties: false } }, required: ['message'] } }),
+  organizationTool({ name: 'resend_scheduled_guest_message', domain: 'guest_messaging', minimumRole: 'member', description: 'Send a failed outbox message now, as it was saved: one of your own send-later replies, or, for a workspace manager, an automatic guest message. Only a message whose provider call or delivery failed can be resent; any other failure (its plan or template, the message itself, the guest’s contact details, access or configuration) is fixed at its cause instead. The returned message is sent, or failed again with its new reason.',
+    inputSchema: { scheduled_message_id: text }, required: ['scheduled_message_id'], outputSchema: { type: 'object', properties: { message: messageObject }, required: ['message'] } }),
   organizationTool({ name: 'schedule_guest_reply', domain: 'guest_messaging', minimumRole: 'member', description: 'Send your own text reply in a guest conversation later, at due_at (an ISO 8601 instant within the next year). It is sent through the conversation’s reply_channel as your reply, if you can still reach the conversation then. Only you see it pending, in list_scheduled_guest_messages; cancel it with cancel_scheduled_guest_message. Text only: send photos now with send_message.',
     inputSchema: { conversation_id: text, body: { ...text, maxLength: 5000, pattern: '^[\\s\\S]*\\S[\\s\\S]*$' }, due_at: { type: 'string', format: 'date-time' } }, required: ['conversation_id', 'body', 'due_at'], outputSchema: { type: 'object', properties: { message: messageObject }, required: ['message'] } }),
 ]
@@ -106,6 +108,7 @@ export async function handleGuestMessagingTools(ctx: McpExecutorContext): Promis
       const saved = await cancelScheduledGuestMessage(db, env, access, requiredString(args, 'scheduled_message_id'))
       return { message: { id: saved.id, status: saved.status } }
     }
+    case 'resend_scheduled_guest_message': return { message: await resendScheduledGuestMessage(db, env, access, requiredString(args, 'scheduled_message_id')) }
     case 'schedule_guest_reply': return { message: await scheduleGuestReply(db, principal, requiredString(args, 'conversation_id'), { body: args.body, due_at: args.due_at }) }
     default: return NOT_HANDLED
   }

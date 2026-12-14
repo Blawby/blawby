@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { ExpoConfig } from 'expo/config'
 import english from '../../i18n/locales/en.ts'
+import { withEarlierAppScenes } from './plugins/earlier-app-scenes.ts'
 
 // The stores read the OS permission explanations from the app bundle, so they are the one wording the app carries itself, in every catalog language.
 const catalogs = path.join(__dirname, '../../i18n/catalogs')
@@ -22,7 +23,7 @@ const locales = Object.fromEntries([
 // EAS Build supplies Firebase's Android config as the GOOGLE_SERVICES_JSON file variable; a local build without it has no FCM push.
 const googleServicesFile = process.env.GOOGLE_SERVICES_JSON
 
-export default (): ExpoConfig => ({
+export default (): ExpoConfig => withEarlierAppScenes({
   name: 'Blawby',
   slug: 'blawby',
   owner: 'blawby',

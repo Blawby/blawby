@@ -748,6 +748,15 @@ function buildAuth(env: CloudflareEnv) {
     databaseHooks: {
       session: {
         create: {
+          // A new sign-in starts in the business the person was last in: the active organization of their most recently
+          // used session that is still a member's (Better Auth's own record). With none, post-login offers the chooser.
+          before: async (session) => {
+            if (session.activeOrganizationId || session.impersonatedBy) return
+            const last = await queryFirst<{ organization_id: string }>(db, `SELECT s.activeOrganizationId AS organization_id FROM session s
+              JOIN member m ON m.organizationId = s.activeOrganizationId AND m.userId = s.userId
+              WHERE s.userId = ? AND s.activeOrganizationId IS NOT NULL AND s.impersonatedBy IS NULL ORDER BY s.updatedAt DESC LIMIT 1`, [session.userId])
+            if (last) return { data: { ...session, activeOrganizationId: last.organization_id } }
+          },
           after: async (session, context) => {
             // The anonymous endpoint creates an unverified identity, so there is no verified email to link.
             if (context?.path === '/sign-in/anonymous') return

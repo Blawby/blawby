@@ -80,8 +80,9 @@ export function BookingSearch({ query, revision, operation, read, colors, retry,
         testID={'calendar-booking-result-' + booking.booking_id}
         style={({ pressed }) => [styles.result, { borderColor: colors.border, backgroundColor: pressed ? colors.border : colors.background }]}>
         <Text style={[styles.resultTitle, { color: colors.text }]}>{booking.guest_name ?? booking.product_name}</Text>
+        {booking.guest_name ? <Text numberOfLines={1} style={{ color: colors.secondary }}>{booking.product_name}</Text> : null}
         <Text style={{ color: colors.secondary }}>
-          {[booking.guest_name ? booking.product_name : null, dayLabel(booking.day), booking.status_label].filter(Boolean).join(' · ')}
+          {[booking.end_day ? `${dayLabel(booking.day)} – ${dayLabel(booking.end_day)}` : dayLabel(booking.day), booking.status_label].filter(Boolean).join(' · ')}
         </Text>
       </Pressable>)}
       {loading && <View accessibilityLiveRegion="polite" style={styles.state}>
@@ -112,7 +113,8 @@ const styles = StyleSheet.create({
   besideHomes: { maxHeight: 210, flexShrink: 0 },
   content: { paddingHorizontal: 16, paddingBottom: 8 },
   heading: { fontWeight: '600', paddingVertical: 8 },
-  result: { minHeight: 52, justifyContent: 'center', gap: 3, paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth },
+  // Each found booking is its own card, apart from the calendar behind it.
+  result: { minHeight: 52, justifyContent: 'center', gap: 3, padding: 12, marginBottom: 8, borderWidth: 1, borderRadius: 12 },
   resultTitle: { fontWeight: '600' },
   action: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   state: { alignItems: 'center', gap: 6, paddingVertical: 12 },

@@ -1153,7 +1153,7 @@
   "cms.date_range_selection": "Auswahl des Datumsbereichs",
   "cms.date_received": "Eingangsdatum",
   "cms.date_specific_minimums_take_precedence_over_this_default": "Datumsspezifische Mindestaufenthalte haben Vorrang vor diesem Standard.",
-  "cms.dates": "Daten",
+  "cms.dates": "Termine",
   "cms.dates_still_needing_verification": "Noch zu überprüfende Daten",
   "cms.days": "Tagen",
   "cms.decline": "Ablehnen",
@@ -6776,5 +6776,7 @@
   "cms.questions_and_answers_on_your_website": "Fragen und Antworten auf deiner Website",
   "cms.applies_to_every_home_in_your_business": "Das gilt für alle Unterkünfte in deinem Unternehmen.",
   "cms.applies_to_every_home_only_owners_and_admins_can_change_it": "Das gilt für alle Unterkünfte in deinem Unternehmen. Nur Eigentümer und Administratoren können es ändern.",
-  "cms.there_was_no_room_for_the_other_photos": "Für die anderen Fotos war kein Platz mehr."
+  "cms.there_was_no_room_for_the_other_photos": "Für die anderen Fotos war kein Platz mehr.",
+  "cms.at_check_in": "Zur Check-in-Zeit",
+  "cms.at_check_in_value_1": "Zum Check-in · {value_1}"
 }

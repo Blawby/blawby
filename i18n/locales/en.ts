@@ -5363,6 +5363,8 @@ export default {
     "manage_pages_and_add_sections_guests_and_clients_will_only_see_content": "Manage pages and add sections. Guests and clients will only see content you publish.",
     "view_your_tasks_value_1": "View your tasks ({value_1})",
     "no_pages_yet": "No pages yet",
+    "at_check_in": "At check-in time",
+    "at_check_in_value_1": "At check-in · {value_1}",
     "there_was_no_room_for_the_other_photos": "There was no room for the other photos.",
     "applies_to_every_home_in_your_business": "This applies to every home in your business.",
     "applies_to_every_home_only_owners_and_admins_can_change_it": "This applies to every home in your business. Only owners and admins can change it.",

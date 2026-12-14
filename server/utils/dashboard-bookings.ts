@@ -370,6 +370,7 @@ export function prepareDashboardBookingSearch(query: { q?: unknown; limit?: unkn
         guest_name: record.unit === 'nights' && !input.manage ? stayGuestFirstName(record.guest_name) : record.guest_name,
         channel: record.channel, starts_at: record.starts_at, ends_at: record.ends_at, timezone: record.timezone,
         day: bookingDay(record.starts_at, record.timezone),
+        ...(record.unit === 'nights' ? { end_day: bookingDay(record.ends_at, record.timezone) } : {}),
         conversation_id: record.viewer_seated ? record.conversation_id : null,
       })),
       pagination,

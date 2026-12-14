@@ -6776,5 +6776,7 @@
   "cms.questions_and_answers_on_your_website": "Questions et réponses sur votre site",
   "cms.applies_to_every_home_in_your_business": "Cela s’applique à tous les hébergements de votre entreprise.",
   "cms.applies_to_every_home_only_owners_and_admins_can_change_it": "Cela s’applique à tous les hébergements de votre entreprise. Seuls les propriétaires et administrateurs peuvent le modifier.",
-  "cms.there_was_no_room_for_the_other_photos": "Il n’y avait plus de place pour les autres photos."
+  "cms.there_was_no_room_for_the_other_photos": "Il n’y avait plus de place pour les autres photos.",
+  "cms.at_check_in": "À l’heure d’arrivée",
+  "cms.at_check_in_value_1": "À l’arrivée · {value_1}"
 }

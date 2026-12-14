@@ -749,8 +749,10 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
       const cardConsequence = cards && field.per_choice?.field === field.key
       const choiceNote = (cardConsequence ? undefined : following(field)?.note) ?? field.note
       const choiceLink = cardConsequence ? undefined : following(field)?.link
-      if (field.kind === 'toggle') return <ToggleRow key={field.key} label={field.label} hint={field.hint} last
-        disabled={busy || field.disabled} problem={problem} value={draft[field.key] === 'true'} setValue={on => change(field, String(on))} ink={ink} />
+      if (field.kind === 'toggle') return <View key={field.key}>
+        {field.section_heading ? <SectionHeading label={field.section_heading} ink={ink} style={{ marginTop: 12, marginBottom: 8 }} /> : null}
+        <ToggleRow label={field.label} hint={field.hint} last disabled={busy || field.disabled} problem={problem} value={draft[field.key] === 'true'} setValue={on => change(field, String(on))} ink={ink} />
+      </View>
       return <View key={field.key} style={{ gap: 4, ...(field.separated ? { paddingBottom: 16, borderBottomWidth: 1, borderBottomColor: ink.border } : {}) }}>
       {doc.field_summary?.before === field.key ? <View style={{ paddingBottom: 12, gap: 4 }}>
         <Text style={{ color: ink.text, fontWeight: '600' }}>{doc.field_summary.label}</Text>

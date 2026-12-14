@@ -6776,5 +6776,7 @@
   "cms.questions_and_answers_on_your_website": "คำถามและคำตอบบนเว็บไซต์ของคุณ",
   "cms.applies_to_every_home_in_your_business": "ใช้กับบ้านพักทุกแห่งในธุรกิจของคุณ",
   "cms.applies_to_every_home_only_owners_and_admins_can_change_it": "ใช้กับบ้านพักทุกแห่งในธุรกิจของคุณ เฉพาะเจ้าของและผู้ดูแลระบบเท่านั้นที่เปลี่ยนได้",
-  "cms.there_was_no_room_for_the_other_photos": "ไม่มีที่ว่างสำหรับรูปภาพอื่น"
+  "cms.there_was_no_room_for_the_other_photos": "ไม่มีที่ว่างสำหรับรูปภาพอื่น",
+  "cms.at_check_in": "ตามเวลาเช็คอิน",
+  "cms.at_check_in_value_1": "เวลาเช็คอิน · {value_1}"
 }

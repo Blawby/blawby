@@ -6776,5 +6776,7 @@
   "cms.questions_and_answers_on_your_website": "您网站上的问答",
   "cms.applies_to_every_home_in_your_business": "适用于您业务中的所有房源。",
   "cms.applies_to_every_home_only_owners_and_admins_can_change_it": "适用于您业务中的所有房源。仅所有者和管理员可更改。",
-  "cms.there_was_no_room_for_the_other_photos": "没有空间容纳其他照片。"
+  "cms.there_was_no_room_for_the_other_photos": "没有空间容纳其他照片。",
+  "cms.at_check_in": "入住时间",
+  "cms.at_check_in_value_1": "入住时 · {value_1}"
 }

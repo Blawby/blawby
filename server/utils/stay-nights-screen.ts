@@ -101,7 +101,8 @@ async function stayNightsDocument(event: H3Event, { slug, ids, from, to, weekday
   const last = new Date(Date.parse(`${to}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10)
   const date_chip = formatCalendarRange(from, last, locale)
   const lead = [one ? one.internal_name : `${ids.length} ${t('homes_cd6688')}`, count(free.length),
-    ...(chosen.length > free.length ? [platformText(locale, 'cms_metadata.stay.count_booked_night_is_left_out_count_booked_nights_are_left_out', { count: chosen.length - free.length })] : []),
+    // With every night booked the summary's own row says so; the lead does not say it again.
+    ...(free.length && chosen.length > free.length ? [platformText(locale, 'cms_metadata.stay.count_booked_night_is_left_out_count_booked_nights_are_left_out', { count: chosen.length - free.length })] : []),
     ...(weekdays ? [days.map(day => platformText(locale, `cms.${WEEKDAYS[day]}`)).join(', ')] : [])].join(' · ')
   // Every screen writes the selection in one request; the nights booked when it opened are left out of it.
   const write = `${NIGHTS_PATH}?${new URLSearchParams({ org: slug })}`
@@ -184,10 +185,11 @@ async function stayNightsDocument(event: H3Event, { slug, ids, from, to, weekday
         : { id: 'availability', label: t('availability'), value: t(closed ? 'blocked' : 'available') }]
   return finishCatalogDocument(event, {
     ...page, title: t('selected_nights'), fields: [], back_to: route, compact_sheet: true, done_label: t('done'),
-    cards: [
+    // A price and a minimum describe free nights: a selection of booked nights alone has neither.
+    cards: free.length ? [
       { id: 'night-price', label: t('nightly_price'), value: priceLabel, card_style: 'tile' as const, ...(prices && editable ? { to: screen('price') } : {}) },
       { id: 'night-minimum', label: t('minimum_nights'), value: minimumLabel, summary: defaultMinimum, card_style: 'tile' as const, ...(editable ? { to: screen('minimum') } : {}) },
-    ],
+    ] : [],
     rows: [
       ...availability,
       ...[...new Set(chosen.flatMap(entry => entry.night.booking_id ? [entry.night.booking_id] : []))].map(id => ({ id: `stay:${id}`, label: t('view_stay'), to: calendarReservationPath(slug, id) })),

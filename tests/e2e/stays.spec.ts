@@ -430,8 +430,10 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
     // The rates are a radio group: the arrow key moves the choice, as on the site's other radio groups.
     await expect(rates.getByRole('radio', { name: /^Non-refundable.*THB 270\.00/ })).toBeVisible()
     await rates.getByRole('radio', { name: /^Flexible/ }).focus()
-    await guest.keyboard.press('ArrowDown')
+    // Reka checks the radio the arrow focused while the key is down, as a person's key press is.
+    await guest.keyboard.down('ArrowDown')
     const nonRefundableRead = await nonRefundableQuoted
+    await guest.keyboard.up('ArrowDown')
     await expectStatus(nonRefundableRead, 200)
     expect((await nonRefundableRead.json() as { quote: StayQuote }).quote).toMatchObject({ rate: 'non_refundable', cancellation_policy: 'non_refundable', total_minor: 270_00 })
     await expect(rates.getByRole('radio', { name: /^Non-refundable/ })).toHaveAttribute('aria-checked', 'true')
@@ -544,8 +546,10 @@ test('All Homes draws a guest moved partway through a stay ending on the home th
   expect(moved.error).toBeNull()
   expect(moved.data).toMatchObject({ product_id: lakeId, check_in_date: localDay(-2), check_out_date: localDay(2) })
   // Read back through the calendar: the slept nights stay on the cabin, the nights to come are the lake's.
-  const cabinCalendar = await call<{ stays: Array<{ booking_id: string; product_id: string; check_in_date: string; check_out_date: string; continues_to?: boolean }> }>('get_stay_calendar', { product_id: productId, from: localDay(-3), to: localDay(3) })
-  expect(cabinCalendar.data!.stays).toEqual([expect.objectContaining({ booking_id: booked.data!.booking_id, product_id: productId, check_in_date: localDay(-2), check_out_date: localDay(0), continues_from: false, continues_to: true })])
+  const cabinCalendar = await call<{ stays: Array<{ booking_id: string }>; segments: Array<{ booking_id: string; product_id: string; check_in_date: string; check_out_date: string; continues_to: boolean }> }>('get_stay_calendar', { product_id: productId, from: localDay(-3), to: localDay(3) })
+  expect(cabinCalendar.data!.segments).toEqual([expect.objectContaining({ booking_id: booked.data!.booking_id, product_id: productId, check_in_date: localDay(-2), check_out_date: localDay(0), continues_from: false, continues_to: true })])
+  // `stays` is one entry per stay at the home it is at now: the moved stay is the lake's, not the cabin's.
+  expect(cabinCalendar.data!.stays.map(stay => stay.booking_id)).not.toContain(booked.data!.booking_id)
   await page.addLocatorHandler(page.getByTestId('notification-offer'), () => page.getByTestId('notification-dismiss').click())
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto(`/dashboard/${slug}/calendar?view=homes&from=${localDay(-3)}`)

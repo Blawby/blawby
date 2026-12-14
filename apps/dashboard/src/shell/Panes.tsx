@@ -334,7 +334,7 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
   const unreadable = labels && { title: name ? labels.load_failure_label.replace('{name}', name) : labels.page_failure_label, image: labels.load_failure_image, retry_label: labels.retry_label }
   // The way out of a screen that failed to draw: the step it came from, else the business's Today.
   const way = backTo ?? exit ?? (level.org ? `/dashboard/${encodeURIComponent(level.org)}` : '/dashboard')
-  const screenFailure = (retry: () => void) => labels && unreadable ? <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+  const screenFailure = (retry: () => void) => labels && unreadable ? <View style={{ flex: 1, alignItems: 'center', justifyContent: asSheet('flex-start', 'center'), padding: asSheet(gutter, 0) }}>
     <FailureCard testID="dashboard-screen-failure" origin={host.apiBaseUrl} ink={ink} failure={{ ...unreadable, message: unreadable.title, retry,
       back: { label: labels.back_label, go: () => void host.dismiss(way).catch(report) } }} />
   </View> : null
@@ -360,26 +360,6 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
   </View>
 }
 
-function FormOverlay({ level, host, url, colorScheme, parents, titled, store }: { level: DashboardLevel; host: DashboardHost; url: string; colorScheme: 'light' | 'dark'; parents: readonly DashboardLevel[]; titled(id: string, head: Head): void; store: ReturnType<typeof createDocuments> }) {
-  const { documentPath } = level
-  const key = keyOf(level)
-  const writer = useRef(Symbol()).current
-  const form = useMemo<DashboardHost>(() => ({ ...host,
-    request: (path, method, body, signal) => path === documentPath && (!method || method === 'GET')
-      ? store.read(path, signal) : host.request(path, method, body, signal),
-    titled: screen => titled(key, { ...screen, documentPath, generation: store.generation(documentPath) }),
-    changed: extra => host.changed?.({ ...writeDocuments(level, parents, host.organizationId, extra), writer }),
-    subscribeRefresh: listener => {
-      const stop = host.subscribeRefresh(listener)
-      const local = store.subscribe(writer, documentPath, () => listener('document'))
-      return () => { stop(); local() }
-    },
-  }), [host, level, parents, key, documentPath, store, titled, writer])
-  return <View style={{ position: 'absolute', width: 0, height: 0, overflow: 'hidden' }}>
-    <Dashboard screen="form" documentPath={level.documentPath} route={url} colorScheme={colorScheme} host={form} />
-  </View>
-}
-
 /**
  * The levels of a dashboard URL as panes: an index is the whole screen with nothing open, the left column once a child is, and it steps aside when a
  * grandchild owns both columns. Below the pane width a pair is one screen at a time, and a leaf is a sheet over its index.
@@ -387,7 +367,7 @@ function FormOverlay({ level, host, url, colorScheme, parents, titled, store }: 
 /** The levels the last drawn address showed, across every shell this app has mounted. */
 let lastShown: readonly string[] = []
 
-export function Panes({ host, url, levels: every, ink, labels, colorScheme, initialDocuments, store, arrivingDocument, covered, menuTo, organizationName, openSearch }: {
+export function Panes({ host, url, levels, ink, labels, colorScheme, initialDocuments, store, arrivingDocument, covered, menuTo, organizationName, openSearch }: {
   host: DashboardHost
   url: string
   levels: readonly DashboardLevel[]
@@ -409,16 +389,13 @@ export function Panes({ host, url, levels: every, ink, labels, colorScheme, init
   const [heads, setHeads] = useState<Record<string, Head>>({})
   const titled = useCallback((id: string, head: Head) => setHeads(all => ({ ...all, [id]: head })), [])
   useLayoutEffect(() => {
-    const paths = new Map(every.map(level => [keyOf(level), level.documentPath]))
+    const paths = new Map(levels.map(level => [keyOf(level), level.documentPath]))
     setHeads(all => {
       const open = Object.entries(all).filter(([id, head]) => paths.get(id) === head.documentPath)
       return open.length === Object.keys(all).length ? all : Object.fromEntries(open)
     })
-  }, [every])
+  }, [levels])
   const [beside] = useState(() => new Set<() => void>())
-  // A form is drawn over the page that opened it and is no pane of its own.
-  const levels = useMemo(() => every.filter(level => level.screen !== 'form'), [every])
-  const forms = every.filter(level => level.screen === 'form')
   const search = url.includes('?') ? url.slice(url.indexOf('?')) : ''
   // The levels on screen at the previous address, kept per address so a pane's later renders still know where its row was opened from. The
   // record is the module's, not this shell's: the apps push a new shell for each screen, and the screen under it is where the row was chosen.
@@ -444,7 +421,7 @@ export function Panes({ host, url, levels: every, ink, labels, colorScheme, init
   }
   const exitOf = (at: number) => at > 0 && headFor(levels[at - 1]!)?.create_open ? upOf(at - 1) ?? upOf(at) : upOf(at)
   const end = levels.length - 1
-  const active = every.at(-1)
+  const active = levels.at(-1)
   const activeHead = active && headFor(active)
   const scope = active?.org ? organizationName : undefined
   const tabTitle = dashboardTabTitle(activeHead?.stale ? undefined : activeHead?.title, scope)
@@ -502,7 +479,6 @@ export function Panes({ host, url, levels: every, ink, labels, colorScheme, init
   const leave = (to: string | null) => { if (to) host.dismiss(to).catch((cause: unknown) => setFailure(say(cause))) }
   const overlays = <>
     {failure ? <Text accessibilityRole="alert" style={{ position: 'absolute', top: 0, left: 0, right: 0, padding: 12, color: ink.accent, backgroundColor: ink.background }}>{failure}</Text> : null}
-    {forms.map(level => <FormOverlay key={keyOf(level)} level={level} host={host} url={url} colorScheme={colorScheme} parents={levels} store={store} titled={titled} />)}
   </>
   // The panes are one keyed list at every width, so a change of width keeps each screen and what it holds; a level not drawn in place stays in it, hidden.
   const exit = lastLeaf ? exitOf(end) : null

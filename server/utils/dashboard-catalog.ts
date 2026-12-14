@@ -144,7 +144,7 @@ export function catalogDocumentPane(event: H3Event, slug: string, query: Record<
   event = documentEvent(event, query)
   const pane = query.view === 'website' && typeof query.screen === 'string' ? websiteScreenPane(event, slug, query.screen)
     : query.view === 'content' && typeof query.leaf === 'string' ? contentScreenPane(event, slug, query.leaf, query)
-    : query.view === 'booking' && typeof query.booking === 'string' && typeof query.leaf === 'string' ? query.leaf === 'detail' ? bookingDetailPane(event, slug, query.booking, timedBookingDetail) : bookingLeafPane(event, slug, query.booking, query.leaf, readMode)
+    : query.view === 'booking' && typeof query.booking === 'string' && typeof query.leaf === 'string' ? query.leaf === 'detail' || query.leaf === 'manage' ? bookingDetailPane(event, slug, query.booking, timedBookingDetail, query.leaf === 'detail' ? 'record' : 'manage') : bookingLeafPane(event, slug, query.booking, query.leaf, readMode)
     : query.view === 'purchase' && typeof query.booking === 'string' && typeof query.leaf === 'string'
       ? purchaseScreenPane(event, slug, query.booking, query.leaf, new URLSearchParams(Object.entries(query).flatMap(([key, value]) => typeof value === 'string' ? [[key, value]] : [])))
     : query.view === 'stay_new' ? stayNewPane(event, slug, query)
@@ -197,7 +197,7 @@ export function finishCatalogDocument<T extends CatalogScreenDocument | Agreemen
   document.media_library = { label: platformText(locale, 'cms.browse_your_media_library'), empty: platformText(locale, 'cms.no_photos_yet_upload_your_first_photo'), failed: platformText(locale, 'cms.failed_to_load_media_library'), close: platformText(locale, 'cms.close') }
   document.required_label = platformText(locale, 'cms.this_field_is_required')
   const invalid = {
-    money: platformText(locale, 'cms.enter_a_valid_amount'), url: platformText(locale, 'cms.enter_a_valid_link'), number: platformText(locale, 'cms.enter_a_valid_number'),
+    money: platformText(locale, 'cms.enter_a_valid_amount'), url: platformText(locale, 'cms.enter_a_valid_link'), email: platformText(locale, 'cms.please_enter_a_valid_email_address'), number: platformText(locale, 'cms.enter_a_valid_number'),
     time: platformText(locale, 'cms.enter_a_valid_time'), datetime: platformText(locale, 'cms.enter_a_valid_time'), records: platformText(locale, 'cms.complete_every_row'),
     navigation: platformText(locale, 'cms.give_every_menu_item_a_link'), palette: platformText(locale, 'cms.enter_every_colour_as_hex'),
   } satisfies Record<CheckedKind, string>

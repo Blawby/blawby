@@ -137,8 +137,8 @@ export async function joinBookingConversationQueries(db: DbClient, input: { orga
         payload_json = json_set(payload_json, '$.guest', json((SELECT json_extract(payload_json, '$.guest') FROM conversations WHERE id = ?)))
         WHERE id = ? AND organization_id = ? AND ${owned}`, params: [input.from, input.from, input.from, input.from, input.into, input.organizationId, ...ownedParams] },
     { query: `UPDATE messages SET conversation_id = ?, sequence = sequence + ? WHERE conversation_id = ? AND ${owned}`, params: [input.into, last.sequence, input.from, ...ownedParams] },
-    { query: `INSERT INTO conversation_participants (conversation_id, organization_id, user_id, role, host_listing_id, last_read_message_id, archived_at, created_at)
-        SELECT ?, organization_id, user_id, role, host_listing_id, last_read_message_id, archived_at, created_at
+    { query: `INSERT INTO conversation_participants (conversation_id, organization_id, user_id, role, host_listing_id, last_read_message_id, archived_at, muted_at, starred_at, created_at)
+        SELECT ?, organization_id, user_id, role, host_listing_id, last_read_message_id, archived_at, muted_at, starred_at, created_at
         FROM conversation_participants WHERE conversation_id = ? AND ${owned}
         ON CONFLICT(conversation_id,user_id) DO UPDATE SET role=excluded.role, host_listing_id=excluded.host_listing_id,
           last_read_message_id=excluded.last_read_message_id, archived_at=excluded.archived_at

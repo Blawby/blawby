@@ -4,6 +4,7 @@ export type InboxScreenQuery = {
   mailbox?: 'current' | 'past' | 'blocked'
   kind?: string
   unread?: string
+  starred?: string
   q?: string
   search?: string
   settings?: string
@@ -12,7 +13,7 @@ export type InboxScreenQuery = {
   limit?: string
 }
 
-const filterKeys = ['kind', 'unread', 'q', 'search', 'settings', 'location_id', 'offset', 'limit'] as const
+const filterKeys = ['kind', 'unread', 'starred', 'q', 'search', 'settings', 'location_id', 'offset', 'limit'] as const
 const mailboxPath = (slug: string | null) => '/dashboard/' + (slug === null ? 'account' : encodeURIComponent(slug)) + '/messages'
 
 export function inboxScreenPattern(slug: string | null) {

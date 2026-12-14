@@ -33,6 +33,7 @@ import { publishBusinessInvalidation, publishStayInvalidation } from '~/server/c
 import { requireStays, organizationFeaturesQuery, organizationFeaturesFromRow } from '~/server/utils/cms-capabilities'
 import { publishAirbnbSync } from '~/server/events'
 import { airbnbUnlistedTaskQueries } from '~/server/domain/tasks'
+import { isEmailAddress } from '~/shared/email-address'
 
 /**
  * An organization's Channex group and property inventory, including Airbnb's
@@ -527,7 +528,7 @@ export class ChannexConnection {
     const sets: string[] = []
     const params: unknown[] = []
     if (details.missing_fields.includes('email')) {
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(values.email)) fail(422, 'INVALID_DETAIL', 'Enter a valid contact email')
+      if (!isEmailAddress(values.email)) fail(422, 'INVALID_DETAIL', 'Enter a valid contact email')
       sets.push("contact_email = COALESCE(NULLIF(TRIM(contact_email), ''), ?)")
       params.push(values.email.toLowerCase())
     }

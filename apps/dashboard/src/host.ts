@@ -121,7 +121,7 @@ export interface Failure { title: string; message: string; detail?: string; imag
   back?: { label: string; go(): void } }
 
 export interface DashboardProps {
-  screen: 'today' | 'layout' | 'all_homes' | 'insights' | 'form' | 'catalog' | 'business_calendar' | 'agreement_prepare' | 'agreement_sign' | 'search' | 'preview'
+  screen: 'today' | 'layout' | 'all_homes' | 'insights' | 'catalog' | 'business_calendar' | 'agreement_prepare' | 'agreement_sign' | 'search' | 'preview'
   documentPath: string
   host: DashboardHost
   colorScheme?: 'light' | 'dark'

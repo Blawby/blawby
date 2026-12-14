@@ -175,7 +175,7 @@ export function prepareDashboardPanes(event: H3Event, slug: string, url: string)
   const panes = panesAt(url)
   // What a screen opens beside it on a wide screen is read with it, as first paint follows it: the row's own panes when its path is known, else
   // the panes of the rows the screen's rows choose. Only the URL's deepest screen opens one, and only when first paint would follow its auto_open.
-  const deepest = resolveDashboardLevels(url).filter(level => level.screen !== 'form').at(-1)
+  const deepest = resolveDashboardLevels(url).at(-1)
   const last = panes.at(-1)
   const opens = desktop && deepest && last?.level.documentPath === deepest.documentPath && dashboardAutoOpens(deepest, url) ? last.pane.opens : undefined
   const opener = panes.length - 1
@@ -206,7 +206,7 @@ export function prepareDashboardPanes(event: H3Event, slug: string, url: string)
         const target = next.length ? openedFrom(level, value, at, true, true) : undefined
         const opened = target ? resolveDashboardLevels(target).at(-1) : undefined
         // A row in another workspace is read by its own workspace's pane, not by rows this batch read under this one.
-        if (target && opened && opened.org === slug && opened.documentPath !== level.documentPath && opened.screen !== 'form') draw(opened, next[0]!, target, next.slice(1))
+        if (target && opened && opened.org === slug && opened.documentPath !== level.documentPath) draw(opened, next[0]!, target, next.slice(1))
         return value
       })
       drawn.forEach(({ level, read }, index) => draw(level, read, url, index === opener ? following : []))
@@ -274,7 +274,7 @@ export function prepareAccountPage(event: H3Event, url: string) {
   const drawn = panesAt(url)
   // A deepest screen opens a row beside it only where first paint would follow its auto_open, as many hops as first paint follows.
   const opening = (at: string, last: string | undefined) => {
-    const deepest = resolveDashboardLevels(at).filter(level => level.screen !== 'form').at(-1)
+    const deepest = resolveDashboardLevels(at).at(-1)
     return Boolean(desktop && deepest && last === deepest.documentPath && dashboardAutoOpens(deepest, at))
   }
   const shell = accountShellPane(event)

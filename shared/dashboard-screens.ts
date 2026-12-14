@@ -15,7 +15,7 @@ export interface DashboardScreen {
   screen?: string
   take?: readonly string[]
   with?: Readonly<Record<string, string>>
-  component?: 'booking' | 'layout' | 'agreement-sign' | 'agreement' | 'invite' | 'insights'
+  component?: 'booking' | 'layout' | 'agreement-sign' | 'agreement' | 'insights'
   index?: true
   /** The screen's document carries a `preview`: the guest page opens over it while the route says `editMode=preview`. */
   preview?: true
@@ -56,7 +56,7 @@ const BOOKING_LEAVES: ReadonlyArray<[path: string, leaf: string, extra?: Partial
   ['agreement', 'agreement', { index: true }], ['agreement/prepare', 'prepare', { component: 'agreement' }], ['agreement/sign', 'sign', { component: 'agreement' }],
   ['cancel', 'cancel'], ['change', 'change'], ['dates', 'dates'], ['deposit', 'deposit', { index: true }],
   ['deposit/:kind', 'deposit-entry-:kind', { validate: { param: 'kind', values: ['received', 'returned', 'withheld'] } }], ['deposit/required', 'deposit-required'],
-  ['fulfil', 'fulfil'], ['guest', 'guest'], ['home', 'home'], ['payment', 'payment'], ['private-note', 'private-note'], ['refund', 'refund'],
+  ['fulfil', 'fulfil'], ['guest', 'guest'], ['home', 'home'], ['manage', 'manage'], ['payment', 'payment'], ['private-note', 'private-note'], ['refund', 'refund'],
 ]
 /** A reservation is the same screen under every root it opens at, so its panes carry the same ids. */
 const bookingScreens = (root: string, detail: Partial<DashboardScreen>): DashboardScreen[] => [
@@ -145,7 +145,7 @@ export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
   { path: 'shipping/zones/:zone_id', id: 'shipping-zone', view: 'shipping', leaf: 'zone', take: ['zone_id', '?location_id'] },
 
   { path: 'team', id: 'organization-members', view: 'team', leaf: 'index', index: true, blank: true, meta: { tab: 'menu', back: 'menu' } },
-  { path: 'team/invite', id: 'team-invite', component: 'invite', endpoint: '/api/dashboard/members/invitations', take: ['org=@org'] },
+  { path: 'team/invite', id: 'team-invite', endpoint: '/api/dashboard/members/invitations', take: ['org=@org'] },
   { path: 'team/:member_id', id: 'team-member', view: 'team', leaf: 'member', take: ['member_id'], index: true, blank: true },
   { path: 'team/:member_id/role', id: 'team-member-role', view: 'team', leaf: 'role', take: ['member_id'] },
   member('hours', 'hours', { index: true, blank: true }),
@@ -305,9 +305,9 @@ export const PRODUCT_SCREENS: readonly ProductScreen[] = [
   { path: 'team/cleaning/:member_id', id: 'product-team-cleaner' },
   { path: 'team/host', id: 'product-team-host' },
   { path: 'turnover-checklist', id: 'product-turnover-checklist', index: true },
-  { path: 'turnover-checklist/:item_id', id: 'product-turnover-item' },
+  { path: 'turnover-checklist/:item_id', id: 'product-turnover-item', index: 'when-open' },
   { path: 'turnover-checklist/add', id: 'product-turnover-item-add' },
   { path: 'turnover-checklist/copy', id: 'product-turnover-copy' },
-  { path: 'turnover-checklist/order/:item_id', id: 'product-turnover-order' },
+  { path: 'turnover-checklist/:item_id/order', id: 'product-turnover-order' },
   { path: 'wifi', id: 'product-wifi' },
 ]

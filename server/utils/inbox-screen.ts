@@ -76,7 +76,7 @@ function inboxRequest(event: H3Event, filters: Record<string, unknown>) {
   const { view: _view, org, search, settings, ...params } = filters
   if (org !== undefined && (typeof org !== 'string' || !org.trim())) throw bad('Choose a workspace')
   if (search !== undefined && search !== '1') throw bad('Invalid search mode')
-  const allowed = ['mailbox', 'q', 'kind', 'unread', 'location_id', 'limit', 'offset']
+  const allowed = ['mailbox', 'q', 'kind', 'unread', 'starred', 'location_id', 'limit', 'offset']
   if (Object.keys(params).some(key => !allowed.includes(key))) throw bad('Invalid mailbox filter')
   const parsed = parseGuestThreadListQuery({ limit: '15', ...params })
   if (settings !== undefined) {
@@ -87,10 +87,12 @@ function inboxRequest(event: H3Event, filters: Record<string, unknown>) {
     } }
     return { pane }
   }
-  if (org === undefined && (parsed.locationId || parsed.kind || parsed.mailbox === 'blocked')) throw bad('That filter requires a workspace')
+  if (org === undefined && (parsed.locationId || parsed.kind || parsed.starredOnly || parsed.mailbox === 'blocked')) throw bad('That filter requires a workspace')
   const values = Object.fromEntries(Object.entries({ ...params, search }).filter(([,value]) => value !== undefined)) as InboxScreenQuery
   if (parsed.unreadOnly) values.unread = '1'
   else delete values.unread
+  if (parsed.starredOnly) values.starred = '1'
+  else delete values.starred
   if (!parsed.kind) delete values.kind
   if (parsed.q) values.q = parsed.q
   const options = { ...parsed, limit: (parsed.limit ?? 100) + 1, mailbox: parsed.q ? null : (parsed.mailbox ?? 'current' as const) }
@@ -157,7 +159,7 @@ function messagingSettings(slug: string, vertical: string | null, manage: boolea
       header: group('column', 'messaging-settings-header', 'header', [{ ...label('messaging-settings-title', title, 'heading'), role: 'heading' }]),
       body: group('column', 'messaging-settings-body', 'body', [
         { id: 'messaging-suggestions', kind: 'toggle', binding: 'suggested_replies', text: t('suggested_replies'), accessibility_label: t('suggested_replies'), style: 'bold' },
-        label('messaging-suggestions-detail', t('suggested_replies_edit_before_sending'), 'detail'),
+        label('messaging-suggestions-detail', t('suggested_replies_are_drafted_from'), 'detail'),
         ...links,
       ]),
     },
@@ -191,6 +193,7 @@ export function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page:
     header.push(group('row', 'inbox-filters', 'filters', [
       ...kinds.slice(0, 1).map(filter),
       { ...label('inbox-unread', t('unread'), values.unread === '1' ? 'selected' : 'action'), selected: values.unread === '1', action: target({unread: values.unread === '1' ? undefined : '1'}) },
+      { ...label('inbox-starred', t('starred'), values.starred === '1' ? 'selected' : 'action'), selected: values.starred === '1', action: target({starred: values.starred === '1' ? undefined : '1'}) },
       ...kinds.slice(1).map(filter),
     ]))
   }
@@ -226,7 +229,8 @@ export function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page:
     ]), accessibility_label: thread.unread ? t('value_1_unread', { value_1: thread.title }) : thread.title, action: open }
     const row = group('row', 'inbox-thread:' + id, 'line', [content])
     row.role = 'listitem'
-    const archived = current && !values.q
+    // Starred holds archived conversations too: one that can return to Messages offers that instead of Archive.
+    const archived = current && !values.q && !thread.can_restore
     if (scope) row.children!.push({
       kind: 'menu', id: 'inbox-actions:' + id, icon: 'i-lucide-ellipsis', symbol: 'ellipsis',
       accessibility_label: t('actions_for_value_1', { value_1: thread.title }), style: 'action', options: [
@@ -243,14 +247,14 @@ export function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page:
   })
   const body: Node[] = [{...group('column','inbox-list','list',threads), role:'list'}]
   if (!threads.length) {
-    const filtered = Boolean(values.q || values.kind || values.unread === '1')
+    const filtered = Boolean(values.q || values.kind || values.unread === '1' || values.starred === '1')
     const empty = values.q ? t('no_results_for_value_1', { value_1: values.q }) : filtered ? t('no_conversations_match') : t('no_conversations_yet')
     const detail = values.q ? null : values.mailbox === 'past' ? t('conversations_move_here_when_you_archive_them_or_once_they_have_been')
       : values.mailbox === 'blocked' ? scope?.vertical === 'service' || scope?.vertical === 'agency' ? null : t('guests_you_block_appear_here_until_you_unblock_them') : copy ? t('when_a_value_1_writes_the_conversation_appears_here', { value_1: copy.guestLabel }) : t('your_conversations_with_businesses_will_appear_here')
     body.push(group('column','inbox-empty','center',[{kind:'image', id:'inbox-empty-image', style:'empty',url: filtered ? '/images/empty-states/search-empty.webp' : '/images/empty-states/messages.webp'}, label('inbox-empty-title',empty,'bold'), ...(detail ? [label('inbox-empty-detail',detail,'detail')] : [])]))
   }
   if (page.pagination.has_more && page.pagination.next_offset !== null) body.push({...label('inbox-more',t('load_more_conversations'),'action'), action:{kind:'append', list_id:'inbox-list',control_id:'inbox-more',document:inboxScreenLink(slug,{...values,offset:String(page.pagination.next_offset)}).document}})
-  if (!values.q) body.push({...label('inbox-mailbox',t(current ? 'past_conversations' : 'current_conversations'),'action'),action:target({mailbox:current ? 'past' : 'current'})})
+  if (!values.q && values.starred !== '1') body.push({...label('inbox-mailbox',t(current ? 'past_conversations' : 'current_conversations'),'action'),action:target({mailbox:current ? 'past' : 'current'})})
   const first = threads[0]?.children?.[0]?.action
   return { title, ...(first?.kind === 'route' ? { auto_open: first.to } : {}), presentation:p, layout:{styles, header:group('column','inbox-header','header',header),body:group('column','inbox-body','body',body)} }
 }

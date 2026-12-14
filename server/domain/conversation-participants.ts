@@ -8,6 +8,7 @@ import { hashIdentifier } from '~/server/utils/hourly-rate-limit'
 import type { MemberAccessPrincipal } from '~/server/utils/member-access'
 import { rehomeTurnoversQuery } from '~/server/domain/tasks'
 import { changedTaskIds, publishChangedJobs, type EventsEnv } from '~/server/events'
+import { isEmailAddress } from '~/shared/email-address'
 
 const OWNER_ROLE = "((',' || replace(m.role, ' ', '') || ',') LIKE '%,owner,%')"
 const GUEST_THREAD = guestConversationSql('c')
@@ -184,7 +185,7 @@ function bookingGuestManagerSql(actor: string) {
 
 export async function createConversationGuestInvite(db: DbClient, principal: Pick<MemberAccessPrincipal, 'organizationId' | 'userId'>, input: { conversationId: string; email: string }) {
   const email = input.email.trim().toLowerCase()
-  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HTTPError({ statusCode: 422, message: 'A valid invite email is required' })
+  if (email.length > 254 || !isEmailAddress(email)) throw new HTTPError({ statusCode: 422, message: 'A valid invite email is required' })
   const token = crypto.randomUUID() + crypto.randomUUID()
   const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString()
   const tokenHash = await hashIdentifier(token)

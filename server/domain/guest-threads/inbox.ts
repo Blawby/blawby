@@ -49,7 +49,7 @@ export async function getConversationDetails(db: DbClient, env: MediaLinkEnv, co
   const { id, organization_id: organizationId } = conversation
   const guard = participantGuard('c', userId, role)
   const [factsResult, photosResult] = await executeBatch(db, [
-    { query: `SELECT c.blocked_at, c.last_message_at, seat.archived_at, COALESCE(b.ends_at, s.ends_at) AS ends_at, ${SUPPORT_CONVERSATION_SQL('c')} AS support
+    { query: `SELECT c.blocked_at, c.last_message_at, seat.archived_at, seat.muted_at, seat.starred_at, COALESCE(b.ends_at, s.ends_at) AS ends_at, ${SUPPORT_CONVERSATION_SQL('c')} AS support
         FROM conversations c
         LEFT JOIN conversation_participants seat ON seat.conversation_id = c.id AND seat.organization_id = c.organization_id AND seat.user_id = ?
         LEFT JOIN bookings b ON b.id = c.booking_id AND b.organization_id = c.organization_id
@@ -64,7 +64,7 @@ export async function getConversationDetails(db: DbClient, env: MediaLinkEnv, co
       'm.sequence, mp.sort_order',
     ), params: [id, organizationId, ...guard.params, ...(role === 'guest' ? [userId] : [])] },
   ], { operation: 'Read conversation details' })
-  const facts = factsResult!.results[0] as { support: number; blocked_at: string | null; archived_at: string | null; last_message_at: string; ends_at: string | null } | undefined
+  const facts = factsResult!.results[0] as { support: number; blocked_at: string | null; archived_at: string | null; muted_at: string | null; starred_at: string | null; last_message_at: string; ends_at: string | null } | undefined
   if (!facts) conversationAccessDenied()
   const photoRows = photosResult!.results as (MessagePhotoRow & Pick<MessageRow, 'author_kind' | 'event_name' | 'occurred_at'> & { provider_time: string | null })[]
   const photos = (await Promise.all(photoRows.filter(row => !isEventMessage(row)).map(async row => {
@@ -79,7 +79,12 @@ export async function getConversationDetails(db: DbClient, env: MediaLinkEnv, co
   const canModerate = role === 'member' && (conversation.kind === 'contact' || conversation.kind === 'booking') && !facts.support
   return {
     photos,
+    // A member's own Mute and Star; a guest's seat has neither.
+    muted_at: facts.muted_at,
+    starred_at: facts.starred_at,
     actions: {
+      mute: role === 'member',
+      star: role === 'member',
       archive: mailbox.canArchive,
       unarchive: mailbox.canUnarchive,
       report: canModerate,

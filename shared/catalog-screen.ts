@@ -751,7 +751,7 @@ const catalogScreenSchema = z.object({
 export type CatalogScreen = z.infer<typeof catalogScreenSchema>
 
 /** The kinds whose typed value the form checks beyond its being filled in; each such field names what it says under itself when the check fails. */
-export const CHECKED_KINDS = ['money', 'url', 'number', 'time', 'datetime', 'records', 'navigation', 'palette'] as const
+export const CHECKED_KINDS = ['money', 'url', 'email', 'number', 'time', 'datetime', 'records', 'navigation', 'palette'] as const
 export type CheckedKind = typeof CHECKED_KINDS[number]
 export const isCheckedKind = (kind: string): kind is CheckedKind => (CHECKED_KINDS as readonly string[]).includes(kind)
 

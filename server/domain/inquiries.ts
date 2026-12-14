@@ -17,6 +17,7 @@ import { toE164 } from '~/utils/phone'
 import { getPublishedCareerJob } from '~/server/domain/career-jobs'
 import { CAREER_JOB_SLUG_MAX_LENGTH } from '~/shared/career-jobs'
 import { discardMessagePhotos, MessagePhotoRejection, messagePhotoHashes, messagePhotoPlacements, uploadMessageDocuments, type MessagePhoto } from '~/server/domain/guest-threads/attachments'
+import { isEmailAddress } from '~/shared/email-address'
 
 const VALID_SUBJECTS = ['general', 'press', 'partnerships', 'catering', 'careers']
 
@@ -105,7 +106,7 @@ export async function createInquiry(event: H3Event, input: { organizationId: str
   const locationIdInput = cleanString(body.location_id, 100) || cleanString(body.locationId, 100)
 
   if (!name) return result({ error: 'Please enter your name.', code: 'NAME_REQUIRED', field: 'name' }, 400)
-  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return result({ error: 'Please enter a valid email address.', code: 'EMAIL_INVALID', field: 'email' }, 400)
+  if (!email || !isEmailAddress(email)) return result({ error: 'Please enter a valid email address.', code: 'EMAIL_INVALID', field: 'email' }, 400)
   if (enteredPhone && !phone) return result({ error: 'Please enter a valid phone number.', code: 'PHONE_INVALID', field: 'phone' }, 400)
   if (subject && !VALID_SUBJECTS.includes(subject)) return result({ error: 'Please choose a valid subject.', code: 'SUBJECT_INVALID', field: 'subject' }, 400)
   // A résumé and cover letter come with a job application, and with nothing else.

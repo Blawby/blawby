@@ -16,7 +16,7 @@ import { applicationLocale } from '~/server/utils/localization'
 import { cloudflareEnv } from '~/server/utils/api-response'
 import { createAuth } from '~/server/utils/auth'
 import type { AccountPane, AccountSession } from '~/server/utils/dashboard-context'
-import { addLocalDays, formatCalendarDate, formatTimestamp, isValidCalendarDate, localDateAt, localDateTimeToInstant, timezoneLabel, TIMEZONE_OPTIONS } from '~/utils/timezone'
+import { addLocalDays, formatCalendarDate, formatTime, formatTimestamp, isValidCalendarDate, localDateAt, localDateTimeToInstant, timezoneLabel, TIMEZONE_OPTIONS } from '~/utils/timezone'
 import type { BatchQuery } from '~/server/db'
 import { prepareNotificationBounce, prepareNotificationCategoryLabels, prepareNotificationPreferences } from '~/server/domain/notification-preferences'
 import { prepareBuyerActivities, prepareBuyerPayments } from '~/server/domain/payments/buyer'
@@ -70,11 +70,16 @@ export function accountAvailabilityScreen(
     const id = WEEKDAYS[weekday]!
     return { weekday, id, label: t(id) }
   })
+  // A day's hours as the week reads them: its ranges in the reader's clock, or unavailable once any week is saved.
+  const dayHours = (weekday: number) => schedule?.weekly
+    ? schedule.weekly.filter(slot => slot.weekday === weekday).map(slot => `${formatTime(slot.start, locale)} – ${formatTime(slot.end, locale)}`).join(', ') || t('unavailable') : t('not_set')
   if (!section) {
     return { ...document, back_to: calendarReturn, auto_open: destination(availabilityOpens()!),
       groups: [{ id: 'availability', label: t('availability') }, { id: 'profile', label: t('account_profile') }, { id: 'connect', label: t('calendar') }],
       rows: [
-        row('hours', t('hours'), '/hours', schedule?.timezone ? timezoneLabel(schedule.timezone) : t('not_set'), 'i-lucide-clock', 'clock', 'availability'),
+        // The week is read where the profile is reviewed, as each day's hours under the time zone it is kept in.
+        { ...row('hours', t('hours'), '/hours', schedule?.timezone ? timezoneLabel(schedule.timezone) : t('not_set'), 'i-lucide-clock', 'clock', 'availability'),
+          ...(schedule?.weekly ? { lines: week.map(day => `${day.label} · ${dayHours(day.weekday)}`) } : {}) },
         row('time-off', t('time_off'), '/time-off', schedule?.time_off ? t('account_time_off_dates', { count: schedule.time_off.length }) : t('not_set'), 'i-lucide-calendar-off', 'calendar.badge.minus', 'availability'),
         row('profile', t('public_profile'), '/profile', !schedule ? t('not_set') : schedule.public_approved ? t('published') : t('not_published'), 'i-lucide-contact-round', 'person.crop.rectangle', 'profile'),
         row('google-calendar', t('google_calendar_sync'), '/google-calendar', schedule?.calendar_account_id ? t('connected') : t('not_connected'), 'i-logos-google-calendar', 'calendar.badge.clock', 'connect'),
@@ -84,8 +89,7 @@ export function accountAvailabilityScreen(
   if (section === 'hours' && !concern) {
     return { ...document, title: t('hours'), auto_open: destination(availabilityOpens(section)!), rows: [
       row('timezone', t('timezone'), '/hours/timezone', schedule?.timezone ? timezoneLabel(schedule.timezone) : t('not_set'), 'i-lucide-globe-2', 'globe'),
-      ...week.map(day => row(day.id, day.label, `/hours/${day.id}`, schedule?.weekly
-        ? schedule.weekly.filter(slot => slot.weekday === day.weekday).map(slot => `${slot.start}–${slot.end}`).join(', ') || t('unavailable') : t('not_set'))),
+      ...week.map(day => row(day.id, day.label, `/hours/${day.id}`, dayHours(day.weekday))),
     ] }
   }
   if (section === 'profile' && !concern) {

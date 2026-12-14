@@ -2860,6 +2860,15 @@ export async function updateStay(db: DbClient, env: StayMutationEnv, inputAccess
   return stay
 }
 
+/**
+ * The first night a move takes to the new home: the business's today at the home the guest leaves (the stay's
+ * timezone, which every write sets to its home's), or check-in for a stay that has not begun.
+ */
+export function stayMoveDate(stay: Pick<Stay, 'check_in_date' | 'timezone'>, now = new Date()): string {
+  const today = localDateAt(now, stay.timezone)
+  return stay.check_in_date < today ? today : stay.check_in_date
+}
+
 /** A home a stay could move to, with the nights of the stay it cannot give. */
 export interface StayMoveOption {
   product_id: string
@@ -2982,12 +2991,12 @@ export async function moveStay(db: DbClient, env: StayMutationEnv, inputAccess: 
   const turnovers = turnoverTaskQueries({ ...affected, now, homes })
   const readyHome = homes.find(home => home.product_id === to.product_id)
   if (!readyHome) throw new Error(`Home ${to.product_id} has no stay settings`)
-  // One today for the move, the home the guest leaves: the nights before it stay where they were slept, and that home turns over on it.
-  const today = localDateAt(new Date(now), from.timezone)
+  // One date for the move: the nights before it stay where they were slept, and the home left turns over on it.
+  const moveDate = stayMoveDate(current, new Date(now))
   const leftHome = homes.find(home => home.product_id === from.product_id)
   if (!leftHome) throw new Error(`Home ${from.product_id} has no stay settings`)
-  const moveOut = moveOutTurnoverQueries({ organizationId: access.organizationId, stayId, home: leftHome, moveDate: today, now, guard: moved })
-  const dates = nightDates([[current.check_in_date, occupiedCheckout]]).filter(day => day >= today)
+  const moveOut = moveOutTurnoverQueries({ organizationId: access.organizationId, stayId, home: leftHome, moveDate, now, guard: moved })
+  const dates = nightDates([[current.check_in_date, occupiedCheckout]]).filter(day => day >= moveDate)
   // Both homes' channels learn their nights: the home left frees them unless it is the listing the channel booked, the new home closes them.
   const ari = dates.length ? [from.product_id, to.product_id].map(productId => pendingChannelNightsQuery(access.organizationId, productId, dates, now, {
     query: `${moved.query} AND EXISTS (SELECT 1 FROM product_channel_mappings WHERE organization_id = ? AND product_id = ? AND provider = 'channex' AND enabled = 1)`,
@@ -3012,7 +3021,7 @@ export async function moveStay(db: DbClient, env: StayMutationEnv, inputAccess: 
       organizationEventQuery({ organizationId: access.organizationId, locationId: to.location_id, actorId: access.actorId, eventType: 'stay.moved', entityType: 'stay', entityId: stayId,
         onlyIfPreviousChangedOneRow: true, context: access.audit, metadata: { from_product_id: from.product_id, to_product_id: to.product_id, booked_product_id: booked } }),
       // The nights from today are claimed at the new home, refused in this batch if another stay took one of them; the nights slept stay where they were slept.
-      ...reconcileNightsQueries(access.organizationId, stayId, { updated_at: now, version: next, product_id: to.product_id, ...window, timezone: from.timezone,
+      ...reconcileNightsQueries(access.organizationId, stayId, { updated_at: now, version: next, product_id: to.product_id, ...window, timezone: current.timezone,
         check_in_date: current.check_in_date, check_out_date: occupiedCheckout, actual_check_out_date: current.actual_check_out_date }, 'app'),
       bookingContactQuery({ organizationId: access.organizationId, bookingId: stayId, version: next, updatedAt: now, locationId: to.location_id, guest: {} }),
       ...turnovers.queries,

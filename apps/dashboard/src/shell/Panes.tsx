@@ -85,8 +85,6 @@ interface PaneProps {
   /** Where Back leads, and where dismissing this level leads. */
   up: string | null
   exit: string | null
-  /** The level below this one was a leaf, so focus returns here when it closes. */
-  held: boolean
   /** Opened beside an editor's list, so it fills its side of the pair as Vue's editor panes do. */
   besideEditor: boolean
   head?: Head
@@ -108,7 +106,7 @@ interface PaneProps {
 }
 
 /** One level of the chain: its header from the document it reads, and the screen itself. */
-function Pane({ level, fromList, mode, leaf, sheet, aside, frame, deepest, backShown, up, exit, held, besideEditor, head, host, url, ink, labels, colorScheme, initialDocument, revalidate, arrivingDocument, titled, parents, store, beside, openSearch }: PaneProps) {
+function Pane({ level, fromList, mode, leaf, sheet, aside, frame, deepest, backShown, up, exit, besideEditor, head, host, url, ink, labels, colorScheme, initialDocument, revalidate, arrivingDocument, titled, parents, store, beside, openSearch }: PaneProps) {
   const say = useMessage()
   const at = useAt()
   const frameRef = useRef<React.ComponentRef<typeof View>>(null)
@@ -190,12 +188,12 @@ function Pane({ level, fromList, mode, leaf, sheet, aside, frame, deepest, backS
   // A panel takes focus as it opens, so the keyboard is in it, and Escape closes it.
   useEffect(() => { if (Platform.OS === 'web' && aside) (title.current as unknown as { focus?(): void } | null)?.focus?.() }, [aside])
   const escape = aside && exit && Platform.OS === 'web' ? { onKeyDown: (event: { nativeEvent: { key: string } }) => { if (event.nativeEvent.key === 'Escape' && !dialogOpen()) host.dismiss(exit).catch(report) } } : {}
-  // Focus comes back to the level a sheet covered.
+  // Focus comes back to a level when what it opened closes, wherever that was drawn.
   const previous = useRef(mode)
   useEffect(() => {
     const before = previous.current
     previous.current = mode
-    if (Platform.OS === 'web' && mode === 'index' && before !== 'index' && (held || !widthNow('lg'))) (title.current as unknown as { focus?(): void } | null)?.focus?.()
+    if (Platform.OS === 'web' && mode === 'index' && before !== 'index') (title.current as unknown as { focus?(): void } | null)?.focus?.()
   }, [mode])
 
   const ownsHeader = level.screen === 'today' || level.screen === 'layout' || head?.owns_header === true
@@ -426,7 +424,7 @@ export function Panes({ host, url, levels: every, ink, labels, colorScheme, init
       frame={sheet ? { flexGrow: 1, flexShrink: 1, flexBasis: 0 } : frameOf(index)} deepest={index === end}
       backShown={sheet ? 'flex' : firsts[1] && firsts[2] ? 'flex' : at('lg', 'flex', at('wide', firsts[1] ? 'flex' : 'none', firsts[2] ? 'flex' : 'none'))}
       up={upOf(index)} exit={exitOf(index)}
-      held={index < end && isLeafLevel(levels, index + 1)} besideEditor={levels[index - 1]?.pane === 'editor'} head={headFor(level)} host={host} url={url} ink={ink} labels={labels} colorScheme={colorScheme}
+      besideEditor={levels[index - 1]?.pane === 'editor'} head={headFor(level)} host={host} url={url} ink={ink} labels={labels} colorScheme={colorScheme}
       initialDocument={served ?? earlier} revalidate={earlier !== undefined} arrivingDocument={arrivingDocument} titled={titled} parents={levels.slice(0, index)} store={store} beside={beside} openSearch={openSearch} />
   }
   const [failure, setFailure] = useState('')

@@ -42,6 +42,18 @@ const auth = await fetch(origin + '/api/auth/get-session', {headers:{cookie}})
 if (!auth.ok) throw new Error(`Session check failed with ${auth.status}`)
 const userId = (await auth.json())?.user?.id
 if (!userId) throw new Error('The canary session has no user')
+// A deploy reaches the edge over several seconds, and until it has, a page from the version it replaced names scripts the new version does not
+// serve, so that page never draws. Sampling starts once the page and every script it names have answered as one version five checks running.
+for (let check = 0, served = 0; served < 5; check++) {
+  if (check === 120) throw new Error('The deployed dashboard did not serve its page and the scripts it names for five checks running')
+  const page = await fetch(`${origin}/dashboard/${workspace}`, { headers: { cookie } })
+  if (page.status !== 200) throw new Error(`The dashboard page answered ${page.status}`)
+  const scripts = [...(await page.text()).matchAll(/<link rel="preload" as="script" href="([^"]+)">/g)].map(([, src]) => new URL(src, origin))
+  if (!scripts.length) throw new Error('The dashboard page names no scripts')
+  const answers = await Promise.all(scripts.map(src => fetch(src, { method: 'HEAD' })))
+  served = answers.every(answer => answer.status === 200 && answer.headers.get('content-type')?.includes('javascript')) ? served + 1 : 0
+  if (!served) await new Promise(resolve => setTimeout(resolve, 1000))
+}
 const cookies = cookie.split('; ').map(value => ({name:value.slice(0,value.indexOf('=')),value:value.slice(value.indexOf('=')+1),url:origin}))
 const browser=await chromium.launch({channel:'chromium'})
 try {
@@ -61,6 +73,9 @@ try {
       await session.send('Emulation.setCPUThrottlingRate',{rate:cpu})
       await session.send('Performance.enable')
       const requests=[]
+      const failed=[]
+      page.on('response', response=>{ if (response.status()>=400) failed.push(`${response.status()} ${new URL(response.url()).pathname}`) })
+      page.on('requestfailed', request=>failed.push(`${request.failure()?.errorText} ${new URL(request.url()).pathname}`))
       session.on('Network.requestWillBeSent', ({ request, wallTime })=>{
         const url=new URL(request.url)
         if(url.origin===origin && ['/api/dashboard/today','/api/dashboard/bookings/calendar','/api/dashboard/context'].includes(url.pathname)) {
@@ -102,7 +117,9 @@ try {
       }
       const nav=await page.goto(origin+path,{waitUntil:'commit'})
       if (nav?.status()!==200) throw new Error(`${screen} HTTP ${nav?.status()}`)
-      await page.waitForFunction(()=>performance.getEntriesByName('dashboard-first-content').length>0)
+      await page.waitForFunction(()=>performance.getEntriesByName('dashboard-first-content').length>0).catch(cause=>{
+        throw new Error(`${profile} ${screen} sample ${sample} drew no content; failed responses: ${failed.join(', ') || 'none'}`, { cause })
+      })
       if (!sample) continue
       if (tracing) {
         const stopped = once(tracing, 'Tracing.tracingComplete')

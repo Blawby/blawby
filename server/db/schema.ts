@@ -989,6 +989,8 @@ export const product_booking_configs = sqliteTable("product_booking_configs", {
 	// Nights only: for stays shorter than 28 nights, and for 28 or more.
 	cancellation_policy: text(),
 	long_term_cancellation_policy: text(),
+	// Nights only: 1 when guests may choose a non-refundable rate, 10% less, for a stay under 28 nights (Airbnb's additional policy option).
+	non_refundable_option: integer().default(0).notNull(),
 	created_at: text().default(sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`).notNull(),
 	updated_at: text().default(sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`).notNull(),
 	created_by: text().notNull(),
@@ -1521,8 +1523,9 @@ export const stay_nights = sqliteTable("stay_nights", {
 	held_order: integer(),
 }, (table) => [
 	primaryKey({ columns: [table.booking_id, table.date], name: "stay_nights_pk" }),
-	foreignKey({ columns: [table.organization_id, table.product_id, table.booking_id], foreignColumns: [bookings.organization_id, bookings.product_id, bookings.id], name: "stay_nights_booking_scope_fk" }).onDelete("cascade"),
-	index("stay_nights_home_date_idx").on(table.product_id, table.date),
+	// A night keeps the home it was slept in: a guest moved partway through a stay leaves their slept nights where they were.
+	foreignKey({ columns: [table.organization_id, table.booking_id], foreignColumns: [bookings.organization_id, bookings.id], name: "stay_nights_booking_scope_fk" }).onDelete("cascade"),
+	index("stay_nights_home_date_idx").on(table.product_id, table.date, table.booking_id),
 	check("stay_nights_date_check", sql`date(date, '+0 days') IS date`),
 ]);
 

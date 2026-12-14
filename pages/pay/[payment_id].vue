@@ -556,6 +556,7 @@ async function changeStay(edit: 'dates' | 'guests') {
     await navigateTo({ path: offeringPath.value, query: {
       check_in_date: value.stay.check_in_date, check_out_date: value.stay.check_out_date,
       adults: String(value.stay.adults), children: String(value.stay.children), infants: String(value.stay.infants), stay_edit: edit,
+      ...(value.stay.cancellation_policy === 'non_refundable' ? { rate: 'non_refundable' } : {}),
     } })
   } catch (cause) {
     actionError.value = getErrorMessage(cause, t('payment.unavailable'))

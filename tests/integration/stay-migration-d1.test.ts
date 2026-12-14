@@ -105,7 +105,7 @@ test('a Hostaway listing moves its rules, dated minimums, blocks and stays onto 
     // Moving again writes nothing and keeps what the host has since changed.
     const direct = moved.listings[0]!.stays.find(stay => stay.source_id === '1')!
     const stay = await getStay(db, access, direct.booking_id!)
-    await updateStay(db, env, access, stay.id, { version: stay.version, guest_name: 'Corrected by host' })
+    await updateStay(db, env, access, stay.id, { version: stay.version, guest_name: 'Corrected by host' }, 'en')
     moved = await importStayMigration(db, env, access, body)
     assert.equal(moved.remaining, 0)
     assert.deepEqual(moved.listings[0]!.stays.map(stay => stay.state), ['existing', 'existing'])

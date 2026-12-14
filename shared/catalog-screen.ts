@@ -264,6 +264,8 @@ const catalogFieldSchema = z.object({
   joined: z.optional(z.literal(true)),
   separated: z.optional(z.literal(true)),
   choices: z.optional(z.array(z.object({ value: z.string(), label: z.string(), group: z.optional(z.string()), description: z.optional(z.string()),
+    /** A choice shown for what it is but not chosen here: its description says why. */
+    disabled: z.optional(z.literal(true)),
     /** A plan card’s price and included features. */
     price: z.optional(z.string()), features: z.optional(z.array(z.string())), icon: z.optional(z.string()), image: z.optional(z.nullable(z.string())), body: z.optional(formBodySchema), title: z.optional(z.string()), save_label: z.optional(z.string()), labels: z.optional(z.record(z.string(), z.string())),
     /** Choosing this fills these other fields: a month of a ledger fills the amount still due. */
@@ -423,6 +425,8 @@ const calendarLink = { to: z.string(), document: dashboardDocumentReferenceSchem
 const calendarStayBarSchema = z.object({
   id: z.string(), label: z.string(), accessibility_label: z.string(), check_in_date: z.string(), check_out_date: z.string(),
   image: z.optional(z.nullable(z.string())), to: z.optional(z.string()),
+  /** One home's part of a stay moved partway through: it began at, or goes on to, another home. */
+  continues_from: z.optional(z.boolean()), continues_to: z.optional(z.boolean()),
 })
 const dateGridSchema = z.object({
   title: z.string(), weekdays: z.array(z.string()).check(z.length(7)),

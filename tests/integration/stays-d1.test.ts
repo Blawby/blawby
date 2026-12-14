@@ -2,6 +2,8 @@ import { createReplayableReservationCancelToken } from '~/server/utils/reservati
 import { formQuestionsRevision } from '../../shared/form-questions.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { prepareBookingValueReport } from '../../server/domain/payments/earnings.ts'
+import { prepareToday } from '../../server/domain/today.ts'
 import { accountTodayPane, listAgenda } from '../../server/utils/dashboard-agenda.ts'
 import type { AccountSession } from '../../server/utils/dashboard-context.ts'
 import type { TodayFeedPayload } from '../../shared/dashboard-today.ts'
@@ -10,8 +12,8 @@ import { Miniflare } from 'miniflare'
 import { bindDatabaseEvents, executeBatch, mergeStatements, rowsJson } from '../../server/db/index.ts'
 import { createProduct, deleteProduct, getProduct, listOrganizationProducts, removeProductLocation, setProductLocation, setProductPublication, updateProduct } from '../../server/utils/product-management.ts'
 import { deleteDepositEntry, readBookingDeposit, recordDepositEntry, setBookingDeposit } from '../../server/domain/deposits.ts'
-import { applyChannelBooking, cancelStay, createStay, deleteStayPayment, getStay, readHomeCalendar, readStayCalendar, prepareStayCalendar, readStayHome, recordStayPayment, importStayNights, moveStay, stayMoveOptionsFrom, stayMoveOptionsQuery, quoteStay, setStayNights, stayCheckoutPolicy, updateStay, updateStayHome, type GuestStay, type StayAccess, cancelStayAsGuest, createStayRequest, dispatchStayCheckoutDeadlines, readPublicStayHome, type PublicStayCalendar, stayNightsHeldFirst } from '../../server/domain/stays.ts'
-import { listTasks, parseTaskListQuery, taskViewer } from '../../server/domain/tasks.ts'
+import { applyChannelBooking, cancelStay, createStay, deleteStayPayment, getStay, readHomeCalendar, readStayCalendar, prepareStayCalendar, readStayHome, recordStayPayment, importStayNights, moveStay, stayMoveOptionsFrom, stayMoveOptionsQuery, quoteStay, setStayNights, stayCheckoutPolicy, updateStay, updateStayHome, type GuestStay, type StayAccess, type StayQuote, cancelStayAsGuest, createStayRequest, dispatchStayCheckoutDeadlines, readPublicStayHome, type PublicStayCalendar, stayNightsHeldFirst } from '../../server/domain/stays.ts'
+import { closeTask, listTasks, parseTaskListQuery, taskViewer } from '../../server/domain/tasks.ts'
 import { readUnpaid } from '../../server/domain/unpaid.ts'
 import { changeBooking } from '../../server/domain/guest-threads/booking-changes.ts'
 import { writeMemberScheduling } from '../../server/domain/member-scheduling.ts'
@@ -32,6 +34,10 @@ import paymentReviewRoute from '../../server/api/public/payments/[payment_id]/re
 import { createProductBooking, notifyProductBookingCreated } from '../../server/domain/product-bookings.ts'
 import publicAvailabilityRoute from '../../server/api/public/products/[slug]/availability.get.ts'
 import publicBookingRoute from '../../server/api/public/products/[slug]/book.post.ts'
+import publicQuoteRoute from '../../server/api/public/products/[slug]/quote.get.ts'
+import { reconcilePaymentIntent } from '../../server/domain/payments/events.ts'
+import { requirePayment } from '../../server/domain/payments/index.ts'
+import type Stripe from 'stripe'
 import { executeGuestThreadOperation } from '../../server/domain/guest-threads/operations.ts'
 import { getThreadOperationalRecord, requestActions } from '../../server/domain/requests.ts'
 import { projectStripeConnectedAccount, reserveStripeConnectedAccount } from '../../server/utils/stripe-connect.ts'
@@ -129,11 +135,11 @@ async function boot() {
   }
 }
 
-async function home(db: D1Database, env: CloudflareEnv, input: { name: string; location: string; member?: string }) {
+async function home(db: D1Database, env: CloudflareEnv, input: { name: string; location: string; member?: string; sleeps?: number }) {
   return createProduct(db, { env, organizationId: ORG, actor: { actorId: OWNER }, product: {
     kind: 'stay', name: input.name,
     variants: [{ name: input.name, prices: [{ unit_amount: 15_000, currency: 'USD' }] }],
-    stay: { location_id: input.location, check_in_time: '16:00', check_out_time: '10:00', max_guests: 4, min_nights: 2, assigned_member_id: input.member ?? `m-${OWNER}` },
+    stay: { location_id: input.location, check_in_time: '16:00', check_out_time: '10:00', max_guests: input.sleeps ?? 4, min_nights: 2, assigned_member_id: input.member ?? `m-${OWNER}` },
   } })
 }
 
@@ -239,7 +245,7 @@ test('a place to stay is a Product at exactly one location, priced per night', {
     assert.equal(cabin.unit_label, 'night')
     assert.deepEqual(cabin.stay, { internal_name: 'Cabin', location_id: 'cabin-site', check_in_time: '16:00', check_in_end_time: null, check_out_time: '10:00', max_guests: 4, min_nights: 2, calendar_rules: null, deposit_minor: null,
       property_type_group: null, property_type: null, listing_type: null, total_floors: null, listing_floor: null, year_built: null, property_size: null, property_size_unit: null,
-      bedrooms: null, beds: null, bathrooms: null, amenities: [], amenity_answers: [], cancellation_policy: 'flexible', long_term_cancellation_policy: 'firm', assigned_member_id: `m-${CLEANER}`, live: false, photo_rooms: [],
+      bedrooms: null, beds: null, bathrooms: null, amenities: [], amenity_answers: [], cancellation_policy: 'flexible', long_term_cancellation_policy: 'firm', non_refundable_option: false, assigned_member_id: `m-${CLEANER}`, live: false, photo_rooms: [],
       accessibility: Object.keys(stayHomeAccessibilityDefinitions()).map(feature => ({ feature, available: null, photo_ids: [] })),
       questions: [], questions_revision: formQuestionsRevision([]) })
     // Property classification is either one authored pair or fully unknown.
@@ -343,8 +349,8 @@ test('a stay on held nights is refused naming the stays there, saved overbooked 
     assert.equal((await rows("SELECT id FROM bookings WHERE idempotency_key LIKE 'race-%' OR idempotency_key = 'refused'")).length, 1)
     assert.deepEqual((await rows("SELECT n.date FROM stay_nights n JOIN bookings b ON b.id = n.booking_id WHERE b.idempotency_key LIKE 'race-%' OR b.idempotency_key = 'refused' ORDER BY n.date")).map(row => row.date), [day(50), day(51)])
     const laterNights = await nightsOf(later.id)
-    await assert.rejects(updateStay(db, env, manager, later.id, { version: later.version, check_in_date: day(12), check_out_date: day(14) }), code('STAY_OVERLAP'))
-    await assert.rejects(updateStay(db, env, manager, holder.id, { version: holder.version, check_out_date: day(21) }), code('STAY_OVERLAP'))
+    await assert.rejects(updateStay(db, env, manager, later.id, { version: later.version, check_in_date: day(12), check_out_date: day(14) }, 'en'), code('STAY_OVERLAP'))
+    await assert.rejects(updateStay(db, env, manager, holder.id, { version: holder.version, check_out_date: day(21) }, 'en'), code('STAY_OVERLAP'))
     assert.deepEqual([(await getStay(db, manager, later.id)).version, await nightsOf(later.id)], [later.version, laterNights])
     assert.deepEqual([(await getStay(db, manager, holder.id)).check_out_date, (await nightsOf(holder.id)).length], [day(14), 4])
 
@@ -381,7 +387,7 @@ test('a stay on held nights is refused naming the stays there, saved overbooked 
       guest_name: 'Ed', guest_surname: null, guest_email: null, guest_phone: null, total_minor: 30_000, currency: 'USD', imported: false })
     assert.equal((await getStay(db, manager, channel.id)).overbooked, true)
     const laterNow = await getStay(db, manager, later.id)
-    await updateStay(db, env, manager, later.id, { version: laterNow.version, check_in_date: day(40), check_out_date: day(42) })
+    await updateStay(db, env, manager, later.id, { version: laterNow.version, check_in_date: day(40), check_out_date: day(42) }, 'en')
     assert.equal((await getStay(db, manager, channel.id)).overbooked, false)
     assert.equal((await readStayCalendar(db, manager, window)).stays.some(stay => stay.overbooked), false)
 
@@ -413,6 +419,27 @@ test('a stay on held nights is refused naming the stays there, saved overbooked 
       return (await rows(`SELECT ${free.query} AS free`, ...free.params))[0]
     }
     assert.deepEqual([await heldFirst(request!.id), await heldFirst(second.id)], [{ free: 1 }, { free: 0 }])
+
+    // Airbnb's non-refundable option: once the host offers it, a stay under 28 nights is quoted both ways and the guest books the one they chose.
+    assert.equal(listing.non_refundable_option, false)
+    assert.equal((await quoteStay(db, ORG, listing, { check_in_date: day(70), check_out_date: day(72), adults: 2 })).rates, null)
+    await updateStayHome(env, db, manager, cabin.id, { non_refundable_option: true })
+    assert.equal((await readStayHome(db, manager, cabin.id)).non_refundable_option, true)
+    const offering = await readPublicStayHome(db, ORG, cabin.id)
+    const refundable = await quoteStay(db, ORG, offering, { check_in_date: day(70), check_out_date: day(72), adults: 2 })
+    const nonRefundable = await quoteStay(db, ORG, offering, { check_in_date: day(70), check_out_date: day(72), adults: 2, rate: 'non_refundable' })
+    assert.deepEqual([refundable.rate, refundable.cancellation_policy, nonRefundable.rate, nonRefundable.cancellation_policy], ['refundable', 'moderate', 'non_refundable', 'non_refundable'])
+    assert.deepEqual(nonRefundable.nightly.map(night => night.price_minor), refundable.nightly.map(night => Math.round(night.price_minor * 0.9)))
+    assert.deepEqual(refundable.rates, nonRefundable.rates)
+    assert.deepEqual(refundable.rates, [{ rate: 'refundable', cancellation_policy: 'moderate', total_minor: refundable.total_minor }, { rate: 'non_refundable', cancellation_policy: 'non_refundable', total_minor: nonRefundable.total_minor }])
+    // The stay freezes the terms the guest chose.
+    await createStayRequest(db, env, { organizationId: ORG, buyerUserId: OUTSIDER, key: 'guest-nonrefundable', fingerprint: 'guest-nonrefundable', home: offering, quote: nonRefundable, policy: stayCheckoutPolicy(offering.guestTerms, nonRefundable),
+      guest: { name: 'Hal', email: 'hal@example.com', phone: null, notes: null }, locale: 'en', ipHash: 'proof', websiteSource: 'Direct' })
+    const [chosen] = await rows("SELECT total_minor, policy_json FROM bookings WHERE idempotency_key = 'guest-nonrefundable'") as Array<{ total_minor: number; policy_json: string }>
+    assert.deepEqual([chosen!.total_minor, JSON.parse(chosen!.policy_json).cancellation], [nonRefundable.total_minor, 'non_refundable'])
+    // A stay of 28 nights or more has no non-refundable rate.
+    assert.equal((await quoteStay(db, ORG, offering, { check_in_date: day(100), check_out_date: day(128), adults: 2 })).rates, null)
+    await assert.rejects(quoteStay(db, ORG, offering, { check_in_date: day(100), check_out_date: day(128), adults: 2, rate: 'non_refundable' }), code('STAY_NON_REFUNDABLE_UNAVAILABLE'))
   } finally {
     await runtime.dispose()
   }
@@ -428,14 +455,14 @@ test('the stay put onto held nights is the overbooked one, whichever was created
     // The older stay is moved onto the newer one's nights: the one that moved is overbooked, and the one that stayed put is not.
     const older = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'older', check_in_date: day(10), check_out_date: day(12), ...guest })
     const newer = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'newer', check_in_date: day(20), check_out_date: day(22), ...guest })
-    const moved = await updateStay(db, env, manager, older.id, { version: older.version, check_in_date: day(20), check_out_date: day(22), overbooking: true })
+    const moved = await updateStay(db, env, manager, older.id, { version: older.version, check_in_date: day(20), check_out_date: day(22), overbooking: true }, 'en')
     assert.deepEqual(await overbooked(older.id, newer.id), [true, false])
     assert.deepEqual((await readStayCalendar(db, manager, { productId: cabin.id, from: day(18), to: day(24) })).stays.filter(stay => stay.overbooked).map(stay => stay.booking_id), [older.id])
     // Extending the holder onto a free night does not surrender the nights it already held.
-    const extended = await updateStay(db, env, manager, newer.id, { version: newer.version, check_out_date: day(23), overbooking: true })
+    const extended = await updateStay(db, env, manager, newer.id, { version: newer.version, check_out_date: day(23), overbooking: true }, 'en')
     assert.deepEqual(await overbooked(older.id, newer.id), [true, false])
     // A change that takes no new night keeps its place: shortened, it is still the one put there.
-    const shortened = await updateStay(db, env, manager, older.id, { version: moved.version, check_out_date: day(21), overbooking: true })
+    const shortened = await updateStay(db, env, manager, older.id, { version: moved.version, check_out_date: day(21), overbooking: true }, 'en')
     assert.deepEqual(await overbooked(older.id, newer.id), [true, false])
     // The holder cancelled, the moved stay holds the nights with nothing written to it.
     await cancelStay(db, env, manager, newer.id, { version: extended.version, reason: 'Guest changed plans' })
@@ -463,21 +490,21 @@ test('a long stay switches between its total and a monthly rate, and a rate keep
     // The change form sends only the fields it shows: with the rate chosen, the hidden total is not sent, and the rate
     // alone replaces the entered total (15/31 of January, February, 9/31 of March).
     const form = { check_in_date: '2027-01-17', check_out_date: '2027-03-10', adults: 2, children: 0, infants: 0, arrival_time: null }
-    const change = (body: Record<string, unknown>) => changeBooking(db, env, { organizationId: ORG, bookingId: stay.id, actorUserId: OWNER, body, apply: true, stayAccess: manager })
+    const change = (body: Record<string, unknown>) => changeBooking(db, env, { organizationId: ORG, bookingId: stay.id, actorUserId: OWNER, body, apply: true, stayAccess: manager }, 'en')
       .then(result => { assert.equal(result.kind, 'stay'); return result.stay as GuestStay })
     const rated = await change({ ...form, version: stay.version, monthly_rate_minor: 300_000 })
     assert.deepEqual([rated.monthly_rate_minor, rated.total_minor], [300_000, 145_161 + 300_000 + 87_097])
-    const moved = await updateStay(db, env, manager, stay.id, { version: rated.version, check_out_date: '2027-03-17' })
+    const moved = await updateStay(db, env, manager, stay.id, { version: rated.version, check_out_date: '2027-03-17' }, 'en')
     assert.deepEqual([moved.monthly_rate_minor, moved.total_minor], [300_000, 145_161 + 300_000 + 154_839])
-    await assert.rejects(updateStay(db, env, manager, stay.id, { version: moved.version, monthly_rate_minor: 300_000, total_minor: 1 }), code('INVALID_STAY_FIELD'))
+    await assert.rejects(updateStay(db, env, manager, stay.id, { version: moved.version, monthly_rate_minor: 300_000, total_minor: 1 }, 'en'), code('INVALID_STAY_FIELD'))
     // A rate whose part month rounds to nothing is refused on the rate, and nothing is stored.
     const field = (name: string) => (error: unknown) => { assert.deepEqual([(error as { statusCode: number }).statusCode, (error as { data: { code: string; field: string } }).data], [422, { code: 'INVALID_STAY_FIELD', field: name }]); return true }
     await assert.rejects(createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'thin-rate', check_in_date: '2028-01-31', check_out_date: '2028-03-10', ...guest, total_minor: undefined, monthly_rate_minor: 10 }), field('monthly_rate_minor'))
     assert.deepEqual((await db.prepare("SELECT id FROM bookings WHERE idempotency_key = 'thin-rate'").all()).results, [])
     // A free stay, or one for a small total, is one amount due and no monthly plan: it saves, edits and reads.
     const free = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'free', check_in_date: '2027-10-01', check_out_date: '2027-11-10', ...guest, total_minor: 0 })
-    const small = await updateStay(db, env, manager, free.id, { version: free.version, total_minor: 30 })
-    const longer = await updateStay(db, env, manager, free.id, { version: small.version, total_minor: 0, check_out_date: '2027-11-11' })
+    const small = await updateStay(db, env, manager, free.id, { version: free.version, total_minor: 30 }, 'en')
+    const longer = await updateStay(db, env, manager, free.id, { version: small.version, total_minor: 0, check_out_date: '2027-11-11' }, 'en')
     assert.deepEqual([free.total_minor, small.total_minor, longer.total_minor, longer.check_out_date], [0, 30, 0, '2027-11-11'])
     const readFree = await getStay(db, manager, free.id)
     assert.deepEqual([readFree.total_minor, readFree.check_out_date], [0, '2027-11-11'])
@@ -493,22 +520,24 @@ test('a long stay switches between its total and a monthly rate, and a rate keep
   }
 })
 
-test('editing and cancelling a stay move and free exactly its nights, under its version', { timeout: 120_000 }, async () => {
+test('editing and cancelling a stay move and free exactly its nights, under its version', { timeout: 120_000 }, async t => {
   const { runtime, db, env } = await boot()
   try {
+    // Every stay here is still to come: none of its nights has been slept.
+    t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-10-01T00:00:00.000Z') })
     const cabin = await home(db, env, { name: 'Cabin', location: 'cabin-site' })
     const stay = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'a', check_in_date: '2026-11-01', check_out_date: '2026-11-03', ...guest })
     await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'b', check_in_date: '2026-11-10', check_out_date: '2026-11-12', ...guest })
     const beforeEmptyEdit = await getStay(db, manager, stay.id)
     for (const patch of [{}, { guest_name: stay.guest_name }]) {
-      await assert.rejects(updateStay(db, env, manager, stay.id, { version: 1, ...patch }), code('INVALID_STAY_FIELD'))
+      await assert.rejects(updateStay(db, env, manager, stay.id, { version: 1, ...patch }, 'en'), code('INVALID_STAY_FIELD'))
       assert.deepEqual(await getStay(db, manager, stay.id), beforeEmptyEdit)
     }
-    await assert.rejects(updateStay(db, env, manager, stay.id, { version: 99, check_out_date: '2026-11-04' }), code('STAY_VERSION_CONFLICT'))
-    await assert.rejects(updateStay(db, env, manager, stay.id, { version: 1, check_in_date: '2026-11-09', check_out_date: '2026-11-11' }), code('STAY_OVERLAP'))
+    await assert.rejects(updateStay(db, env, manager, stay.id, { version: 99, check_out_date: '2026-11-04' }, 'en'), code('STAY_VERSION_CONFLICT'))
+    await assert.rejects(updateStay(db, env, manager, stay.id, { version: 1, check_in_date: '2026-11-09', check_out_date: '2026-11-11' }, 'en'), code('STAY_OVERLAP'))
     // A refused move leaves the stay and its nights where they were.
     assert.deepEqual((await readHomeCalendar(db, manager, { productId: cabin.id, from: '2026-11-01', to: '2026-11-03' })).nights.map(night => night.booking_id), [stay.id, stay.id])
-    const moved = await updateStay(db, env, manager, stay.id, { version: 1, check_in_date: '2026-11-05', check_out_date: '2026-11-08', guest_phone: '+61491570154' })
+    const moved = await updateStay(db, env, manager, stay.id, { version: 1, check_in_date: '2026-11-05', check_out_date: '2026-11-08', guest_phone: '+61491570154' }, 'en')
     assert.equal(moved.version, 2)
     assert.equal(moved.guest_phone, '+61491570154')
     const calendar = await readHomeCalendar(db, manager, { productId: cabin.id, from: '2026-11-01', to: '2026-11-09' })
@@ -520,8 +549,8 @@ test('editing and cancelling a stay move and free exactly its nights, under its 
     assert.equal(calendar.nights[0]!.price_minor, 15_000)
     // Two edits from the same version race; whichever wins, the nights held are the winner's.
     const racers = await Promise.allSettled([
-      updateStay(db, env, manager, stay.id, { version: 2, check_in_date: '2026-11-20', check_out_date: '2026-11-22' }),
-      updateStay(db, env, manager, stay.id, { version: 2, check_in_date: '2026-11-25', check_out_date: '2026-11-28' }),
+      updateStay(db, env, manager, stay.id, { version: 2, check_in_date: '2026-11-20', check_out_date: '2026-11-22' }, 'en'),
+      updateStay(db, env, manager, stay.id, { version: 2, check_in_date: '2026-11-25', check_out_date: '2026-11-28' }, 'en'),
     ])
     assert.equal(racers.filter(result => result.status === 'fulfilled').length, 1)
     const winner = await getStay(db, manager, stay.id)
@@ -535,7 +564,7 @@ test('editing and cancelling a stay move and free exactly its nights, under its 
     const afterCancellation = await readHomeCalendar(db, manager, { productId: cabin.id, from: '2026-11-05', to: '2026-11-30' })
     assert.equal(afterCancellation.nights.length, 25)
     assert(afterCancellation.nights.every(night => night.booking_id !== stay.id))
-    await assert.rejects(updateStay(db, env, manager, stay.id, { version: 4, adults: 1 }), code('STAY_NOT_EDITABLE'))
+    await assert.rejects(updateStay(db, env, manager, stay.id, { version: 4, adults: 1 }, 'en'), code('STAY_NOT_EDITABLE'))
     assert.equal(afterCancellation.stays.some(row => row.booking_id === stay.id), false)
     const audit = await db.prepare("SELECT event_name FROM activity_entries WHERE organization_id = ? AND event_name LIKE 'stay.%' ORDER BY occurred_at, event_name").bind(ORG).all<{ event_name: string }>()
     assert.deepEqual(audit.results.map(row => row.event_name).sort(), ['stay.cancelled', 'stay.created', 'stay.created', 'stay.updated', 'stay.updated'])
@@ -556,7 +585,7 @@ test('a channel stay is read-only here and is paid through its channel; an app s
     const airbnb = 'https://www.airbnb.com/hosting/reservations/details/HMBO1234'
     const onAirbnb = (message: string) => (error: unknown) => code('STAY_NOT_EDITABLE')(error)
       && (error as { data: { channel_booking_url: unknown } }).data.channel_booking_url === airbnb && (error as Error).message === message
-    await assert.rejects(updateStay(db, env, manager, channelStayId, { version: 1, adults: 1 }), onAirbnb(`This stay belongs to Airbnb; change it there: ${airbnb}`))
+    await assert.rejects(updateStay(db, env, manager, channelStayId, { version: 1, adults: 1 }, 'en'), onAirbnb(`This stay belongs to Airbnb; change it there: ${airbnb}`))
     await assert.rejects(cancelStay(db, env, manager, channelStayId, { version: 1 }), onAirbnb(`This stay belongs to Airbnb; change it there: ${airbnb}`))
     await assert.rejects(recordStayPayment(db, env, manager, channelStayId, { amount_minor: 100, method: 'cash', paid_on: '2026-11-20', idempotency_key: 'pay-1' }), onAirbnb(`This stay is paid through Airbnb; change it there: ${airbnb}`))
     assert.equal((await getStay(db, manager, channelStayId)).payment_status, null)
@@ -783,7 +812,7 @@ test('a member assigned to a home reads its guest conversation and the turnover 
     await assert.rejects(getStay(db, outsider, stay.id), code('STAY_NOT_FOUND'))
 
     for (const change of [
-      () => updateStay(db, env, cleaner, stay.id, { version: stay.version, adults: 1 }),
+      () => updateStay(db, env, cleaner, stay.id, { version: stay.version, adults: 1 }, 'en'),
       () => cancelStay(db, env, cleaner, stay.id, { version: stay.version }),
       () => recordStayPayment(db, env, cleaner, stay.id, { amount_minor: 100, method: 'cash', paid_on: '2026-11-01', idempotency_key: 'member-pay' }),
       () => deleteStayPayment(db, env, cleaner, stay.id, whole.payments[0]!.id),
@@ -1432,6 +1461,112 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
   }
 })
 
+test('a non-refundable stay booked through the site is charged and frozen at its quoted rate; the guest cancelling gets nothing back and the host cancelling queues a full refund, stored as a refund with no amount', { timeout: 120_000 }, async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2027-01-10T18:00:00.000Z') })
+  const { runtime, db, env: bindings } = await boot()
+  try {
+    const env = {
+      ...bindings, ...JOB_ALERT_ENV, BETTER_AUTH_URL: 'https://proof.example', NUXT_PUBLIC_PLATFORM_DOMAIN: 'https://proof.example', NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN: 'https://sites.example', EMAIL_REPLY_SECRET: 'local-stay-reply',
+      EMAIL_DELIVERY_MODE: 'log_only', WHATSAPP_DELIVERY_MODE: 'log_only', STRIPE_SECRET_KEY: 'sk_live_local_boundary',
+      STRIPE_TEST_SECRET_KEY: 'sk_test_local_boundary', STRIPE_TEST_PUBLISHABLE_KEY: 'pk_test_mock', STRIPE_TEST_PAYMENTS_METHOD_CONFIGURATION: 'pmc_parent',
+    }
+    await db.batch([
+      db.prepare("UPDATE organization SET subdomain='demo' WHERE id=?").bind(ORG),
+      db.prepare("INSERT INTO organization_locales(id,organization_id,locale,is_source,status) VALUES('org-en',?,'en',1,'published')").bind(ORG),
+      db.prepare("INSERT INTO organization_domains(id,organization_id,domain,type,role,status) VALUES('stay-origin',?,'demo.sites.example','subdomain','canonical','active')").bind(ORG),
+      db.prepare("INSERT INTO subscription(id,plan,referenceId,status,seats) VALUES('stay-plan','business',?,'active',1)").bind(ORG),
+    ])
+    const cabin = await home(db, env, { name: 'Cabin', location: 'cabin-site' })
+    await writeMemberScheduling({ env, userId: OWNER, organizationId: ORG }, `m-${OWNER}`, { updated_at: null, public_name: 'Cabin host', public_approved: true })
+    await updateStayHome(env, db, manager, cabin.id, { cancellation_policy: 'flexible', non_refundable_option: true })
+    await setProductPublication(db, { env, organizationId: ORG, productId: cabin.id, published: true, actor: { actorId: OWNER } })
+    const reserved = await reserveStripeConnectedAccount(db, { organizationId: ORG, livemode: false })
+    await projectStripeConnectedAccount(db, { reservationId: reserved.id, organizationId: ORG, stripeAccountId: 'acct_seller', country: 'US', livemode: false, cardPaymentsStatus: 'active', cardPaymentsResolutions: [], requirements: [], stripeRefreshedAt: new Date().toISOString() })
+    const intents: Array<{ id: string; amount: number; payment: string }> = []
+    const refunds: string[] = []
+    const nativeFetch = globalThis.fetch
+    t.mock.method(globalThis, 'fetch', async (request: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(request instanceof Request ? request.url : String(request))
+      if (url.origin !== 'https://api.stripe.com') return nativeFetch(request, init)
+      if (url.pathname === '/v2/core/accounts/acct_seller') return Response.json({
+        id: 'acct_seller', livemode: false, dashboard: 'express', identity: { country: 'US' },
+        defaults: { responsibilities: { fees_collector: 'application', losses_collector: 'stripe' } },
+        configuration: { merchant: { capabilities: { card_payments: { status: 'active', status_details: [] } } } }, requirements: { entries: [] },
+      })
+      if (url.pathname === '/v1/payment_method_configurations') return Response.json({ data: [{ id: 'pmc_child', parent: 'pmc_parent', active: true }], has_more: false })
+      if (url.pathname === '/v1/tax/settings') return Response.json({ status: 'pending' })
+      if (url.pathname === '/v1/tax/registrations') return Response.json({ data: [] })
+      if (url.pathname === '/v1/payment_intents' && init?.method === 'POST') {
+        const params = new URLSearchParams(String(init.body))
+        const intent = { id: `pi_${intents.length}`, amount: Number(params.get('amount')), payment: params.get('metadata[blawby_payment_id]')! }
+        intents.push(intent)
+        return Response.json({ id: intent.id, object: 'payment_intent', livemode: false, amount: intent.amount, currency: 'usd', status: 'requires_payment_method', client_secret: `${intent.id}_secret`, metadata: { blawby_payment_id: intent.payment } })
+      }
+      if (url.pathname === '/v1/refunds') refunds.push(String(init?.body))
+      throw new Error(`Unexpected Stripe request ${init?.method ?? 'GET'} ${url.pathname}`)
+    })
+    const anonymous = await createAuth(env).api.signInAnonymous({ headers: new Headers(), returnHeaders: true })
+    const cookie = anonymous.headers.getSetCookie().map(value => value.split(';')[0]).join('; ')
+    const token = anonymous.headers.get('set-auth-token')!
+    const app = new H3()
+    app.use(event => {
+      event.context.organizationId = ORG
+      event.context.tenantType = 'tenant'
+      event.context.tenantHost = 'demo.sites.example'
+    })
+    app.get('/api/public/products/:slug/quote', publicQuoteRoute)
+    app.post('/api/public/products/:slug/book', publicBookingRoute)
+    app.post('/api/account/bookings/:booking_id/cancel', accountCancelRoute)
+    const runtimeContext = { name: 'cloudflare', cloudflare: { env } }
+    const call = (path: string, body?: Record<string, unknown>, headers: Record<string, string> = { cookie, origin: 'https://proof.example' }) => app.request(Object.assign(new Request(`https://proof.example${path}`, {
+      method: body === undefined ? 'GET' : 'POST', headers: { ...headers, 'content-type': 'application/json', 'cf-connecting-ip': '192.0.2.61' },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    }), { runtime: runtimeContext }))
+
+    // The guest books each stay at the non-refundable rate the site quoted, through the site's own checkout.
+    const book = async (key: string, checkIn: string, checkOut: string) => {
+      const quoted = await call(`/api/public/products/${cabin.slug}/quote?check_in_date=${checkIn}&check_out_date=${checkOut}&adults=2&rate=non_refundable`)
+      assert.equal(quoted.status, 200, await quoted.clone().text())
+      const { quote } = await quoted.json() as { quote: StayQuote }
+      assert.deepEqual([quote.rate, quote.cancellation_policy, quote.total_minor], ['non_refundable', 'non_refundable', 27_000])
+      const booked = await call(`/api/public/products/${cabin.slug}/book`, { guest_name: 'Ana', guest_email: 'ana@example.com', guest_phone: '+12025550123',
+        check_in_date: checkIn, check_out_date: checkOut, adults: 2, rate: 'non_refundable', idempotency_key: key })
+      assert.equal(booked.status, 201, await booked.clone().text())
+      const { payment_id: paymentId } = await booked.json() as { payment_id: string }
+      // The payment is the quoted non-refundable total, and the purchase froze the non-refundable terms with it.
+      const payment = await requirePayment(db, ORG, paymentId)
+      const snapshot = JSON.parse(payment.price_snapshot_json) as { stay: { total_minor: number; cancellation_policy: string }; policy: { cancellation: string } }
+      assert.deepEqual([payment.amount, snapshot.stay.total_minor, snapshot.stay.cancellation_policy, snapshot.policy.cancellation], [quote.total_minor, quote.total_minor, 'non_refundable', 'non_refundable'])
+      assert.deepEqual(intents.at(-1), { id: payment.stripe_payment_intent_id, amount: quote.total_minor, payment: paymentId })
+      // Stripe authorizes it; the booking is saved at that total under the non-refundable policy, then captured.
+      const charge = { id: `ch_${paymentId}`, payment_intent: payment.stripe_payment_intent_id, livemode: false, amount: payment.amount, created: Math.floor(Date.now() / 1000), billing_details: { email: 'ana@example.com' }, receipt_url: null }
+      const authorized = { id: payment.stripe_payment_intent_id, livemode: false, currency: 'usd', amount: payment.amount, created: charge.created, status: 'requires_capture', metadata: { blawby_payment_id: paymentId }, latest_charge: charge } as unknown as Stripe.PaymentIntent
+      await reconcilePaymentIntent(db, { paymentIntents: { capture: async () => ({ ...authorized, status: 'succeeded', amount_received: payment.amount }) } } as unknown as Stripe, payment, authorized, env)
+      const stayId = (await requirePayment(db, ORG, paymentId)).subject_id!
+      const stored = await db.prepare('SELECT total_minor, policy_json FROM bookings WHERE id = ?').bind(stayId).first<{ total_minor: number; policy_json: string }>()
+      assert.deepEqual([stored!.total_minor, JSON.parse(stored!.policy_json).cancellation], [quote.total_minor, 'non_refundable'])
+      assert.equal((await requirePayment(db, ORG, paymentId)).captured_amount, quote.total_minor)
+      return { stayId, paymentId }
+    }
+
+    // The guest cancels a non-refundable stay: nothing is refunded and Stripe is not asked.
+    const guestStay = await book('non-refundable-guest', '2027-02-10', '2027-02-12')
+    const guestCancel = await call(`/api/account/bookings/${guestStay.stayId}/cancel`, { version: (await getStay(db, manager, guestStay.stayId)).version }, { authorization: `Bearer ${token}` })
+    assert.equal(guestCancel.status, 200, await guestCancel.clone().text())
+    assert.deepEqual(await guestCancel.json(), { success: true, status: 'cancelled', kind: 'stay', refund_minor: 0 })
+    assert.deepEqual([refunds, await db.prepare('SELECT count(*) AS n FROM payment_refunds WHERE payment_id = ?').bind(guestStay.paymentId).first('n')], [[], 0])
+
+    // The host cancels one: the whole payment is refunded, as Airbnb's host cancellation does, whatever the guest's rate.
+    const hostStay = await book('non-refundable-host', '2027-02-20', '2027-02-22')
+    await db.prepare("INSERT INTO payment_authorizations (id, organization_id, user_id, payment_id, action, amount, expires_at, approved_at) VALUES ('host-refund', ?, ?, ?, 'cancel_booking', NULL, '2027-01-11T00:00:00.000Z', '2027-01-10T18:00:00.000Z')").bind(ORG, OWNER, hostStay.paymentId).run()
+    const cancelled = await cancelStay(db, env, manager, hostStay.stayId, { version: (await getStay(db, manager, hostStay.stayId)).version, reason: 'Pipe burst', authorization_id: 'host-refund', actorRole: 'owner' })
+    assert.equal(cancelled.status, 'cancelled')
+    assert.deepEqual(await db.prepare('SELECT amount, status FROM payment_refunds WHERE payment_id = ?').bind(hostStay.paymentId).all().then(rows => rows.results), [{ amount: null, status: 'queued' }])
+  } finally {
+    await runtime.dispose()
+  }
+})
+
 test('stay request decisions and expiry reconcile the host task and the exact nights', { timeout: 120_000 }, async (t) => {
   const { runtime, db, env: bindings, queue } = await boot()
   try {
@@ -1680,16 +1815,17 @@ test('a home with past stays is removed and kept for them, one with a stay to co
   }
 })
 
-test('a guest already staying moves only onto a home free on every night of the stay, slept ones too, and the new home is made ready now', async t => {
+test('a guest moved partway through a stay keeps the nights slept where they slept them; the home left is free from the move and a later cancellation frees every night', async t => {
   const { runtime, db, env } = await boot()
   try {
     t.mock.timers.enable({ apis: ['Date'], now: new Date('2027-02-01T18:00:00.000Z') })
     const cabin = await home(db, env, { name: 'Cabin', location: 'cabin-site' })
-    const lake = await home(db, env, { name: 'Lake', location: 'lake-site' })
+    // The lake sleeps one; the party is two. The host decides who sleeps where, so it is offered and takes them.
+    const lake = await home(db, env, { name: 'Lake', location: 'lake-site', sleeps: 1 })
     const pond = await home(db, env, { name: 'Pond', location: 'lake-site' })
     const stay = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'staying', check_in_date: '2027-03-01', check_out_date: '2027-03-04', ...guest })
     // Another guest slept at the lake on Mar 1, the first night of this stay.
-    await createStay(db, env, manager, { product_id: lake.id, idempotency_key: 'lake-guest', check_in_date: '2027-02-27', check_out_date: '2027-03-02', ...guest, guest_name: 'Bo' })
+    await createStay(db, env, manager, { product_id: lake.id, idempotency_key: 'lake-guest', check_in_date: '2027-02-27', check_out_date: '2027-03-02', ...guest, adults: 1, guest_name: 'Bo' })
     // Mar 2, 6 PM at the homes: the guest has slept one night.
     t.mock.timers.setTime(Date.parse('2027-03-03T01:00:00.000Z'))
     const state = async () => ({
@@ -1697,19 +1833,117 @@ test('a guest already staying moves only onto a home free on every night of the 
       nights: (await db.prepare('SELECT product_id, date FROM stay_nights WHERE booking_id = ? ORDER BY date').bind(stay.id).all()).results,
       tasks: await db.prepare("SELECT count(*) AS n FROM tasks WHERE dedupe_key LIKE ?").bind(`stay_ready:${stay.id}:%`).first('n'),
     })
-    const before = await state()
-    // The picker offers the pond and not the lake: the same nights the move checks.
+    // The picker offers the lake as well as the pond: Bo held the lake only on nights this guest has already slept.
     const options = stayMoveOptionsQuery({ query: '?', params: [ORG] }, stay.id, { sql: '1 = 1', params: [] })
     const offered = stayMoveOptionsFrom(await db.prepare(options.query).bind(...options.params).all().then(rows => rows.results))
-    assert.deepEqual(offered.filter(home => !home.taken.length && home.refusal === null).map(home => home.product_id), [pond.id])
-    // The move onto the lake is refused as a whole, naming the slept night it cannot give, and nothing is written.
-    await assert.rejects(moveStay(db, env, manager, stay.id, { version: stay.version, product_id: lake.id }, 'en'),
-      (error: unknown) => code('STAY_MOVE_NIGHTS_TAKEN')(error) && (error as Error).message === 'Lake isn’t free on Mar 1.')
-    assert.deepEqual(await state(), before)
-    // The pond, free every night, takes the guest, and its member is asked to make it ready now, not at the arrival already past.
-    const moved = await moveStay(db, env, manager, stay.id, { version: stay.version, product_id: pond.id }, 'en')
-    assert.equal(moved.product_id, pond.id)
-    assert.equal(await db.prepare('SELECT due_at FROM tasks WHERE dedupe_key = ?').bind(`stay_ready:${stay.id}:${pond.id}`).first('due_at'), '2027-03-03T01:00:00.000Z')
+    assert.deepEqual(offered.filter(home => !home.taken.length && home.refusal === null).map(home => home.product_id).sort(), [lake.id, pond.id].sort())
+    assert.deepEqual(offered.filter(home => home.product_id === lake.id).map(home => [home.max_guests, home.party]), [[1, 2]])
+    // Bo's stay never moved: what every reader reads of it is the same after this stay moves.
+    const window = { from: '2027-02-26', to: '2027-03-05' }
+    const unmoved = async () => {
+      const bo = (stays: Array<{ booking_id: string; guest_name: string | null }>) => stays.filter(item => item.guest_name === 'Bo')
+      const grid = await calendarPage(db, { ...window, productId: null, page: { size: 10 } })
+      const report = prepareBookingValueReport(ORG, 2027)
+      const value = report.read(await executeBatch(db, report.queries), ORG, 'lodging', 'en').reports[0]!
+      return { calendar: bo((await readStayCalendar(db, manager, window)).stays), grid: bo(grid.drawn), gridBookings: bo(grid.stays),
+        value: value.items.filter(item => item.month === '2027-02'),
+        turnovers: (await db.prepare("SELECT dedupe_key, product_id, starts_at, due_at, status FROM tasks WHERE kind = 'turnover' AND product_id = ? AND dedupe_key NOT LIKE ? ORDER BY dedupe_key").bind(lake.id, `%${stay.id}%`).all()).results }
+    }
+    const beforeMove = await unmoved()
+    const moved = await moveStay(db, env, manager, stay.id, { version: stay.version, product_id: lake.id }, 'en')
+    assert.equal(moved.product_id, lake.id)
+    assert.deepEqual(await unmoved(), beforeMove)
+    // Every calendar draws the stay as its part at each home: the cabin's goes on at the lake, the lake's came from the cabin.
+    const parts = (stays: Array<{ booking_id: string; product_id: string; check_in_date: string; check_out_date: string }>) => stays.filter(item => item.booking_id === stay.id)
+      .map(item => [item.product_id, item.check_in_date, item.check_out_date, 'segment_key' in item ? [item.continues_from, item.continues_to] : null])
+    const expected = [[cabin.id, '2027-03-01', '2027-03-02', [false, true]], [lake.id, '2027-03-02', '2027-03-04', [true, false]]]
+    const homesCalendar = await readStayCalendar(db, manager, window)
+    assert.deepEqual(parts(homesCalendar.segments), expected)
+    // `stays` keeps one entry per stay, at the home it is at now, as before the move.
+    assert.deepEqual(parts(homesCalendar.stays), [[lake.id, '2027-03-01', '2027-03-04', null]])
+    const cabinCalendar = await readHomeCalendar(db, manager, { productId: cabin.id, ...window })
+    assert.deepEqual([parts(cabinCalendar.segments), parts(cabinCalendar.stays)], [[expected[0]], []])
+    assert.deepEqual(parts((await calendarPage(db, { ...window, productId: null, page: { size: 1 } })).drawn), [expected[0]])
+    const grid = await calendarPage(db, { ...window, productId: null, page: { size: 10 } })
+    assert.deepEqual(parts(grid.drawn), expected)
+    // The window's bookings keep one row per stay, at the home it is at, for the released apps.
+    assert.deepEqual(parts(grid.stays), [[lake.id, '2027-03-01', '2027-03-04', null]])
+    // Mar 1 was slept at the cabin and stays there; the nights from Mar 2 are the lake's.
+    assert.deepEqual((await state()).nights, [{ product_id: cabin.id, date: '2027-03-01' }, { product_id: lake.id, date: '2027-03-02' }, { product_id: lake.id, date: '2027-03-03' }])
+    // Today, the cabin shows the guest moving to the lake and the lake shows them moving in from the cabin.
+    const todayPlan = prepareToday({ slug: 'org', userId: OWNER, range: 'today', now: new Date() })
+    const cards = (await todayPlan.read(await executeBatch(db, todayPlan.queries))).cards.filter(card => card.id.startsWith('moves-'))
+    assert.deepEqual(cards.map(card => [card.line, card.headline.replace(/^.* moves /, 'moves ')]).sort(), [['Cabin', 'moves to Lake'], ['Lake', 'moves in from Cabin']])
+    // The cabin turns over on the move date; the stay's checkout turnover is the lake's.
+    const turnovers = await db.prepare("SELECT dedupe_key, product_id, status FROM tasks WHERE kind = 'turnover' AND subject_id = ? ORDER BY dedupe_key").bind(stay.id).all()
+    assert.deepEqual(turnovers.results, [{ dedupe_key: `turnover:${stay.id}`, product_id: lake.id, status: 'open' }, { dedupe_key: `turnover:${stay.id}:${cabin.id}:2027-03-02`, product_id: cabin.id, status: 'open' }])
+    // Booked value follows the nights: the cabin keeps the night slept there, the lake the two to come; Bo's stay, never moved, reads its whole total.
+    const report = prepareBookingValueReport(ORG, 2027)
+    const value = report.read(await executeBatch(db, report.queries), ORG, 'lodging', 'en').reports[0]!
+    assert.deepEqual(value.items.map(item => [item.month, item.product_id, item.total_minor]).sort(),
+      [['2027-02', lake.id, 45_000], ['2027-03', cabin.id, 15_000], ['2027-03', lake.id, 30_000]].sort())
+    assert.deepEqual(value.months.filter(month => month.total_minor).map(month => [month.month, month.total_minor, month.bookings]), [['2027-02', 45_000, 1], ['2027-03', 45_000, 1]])
+    // The cabin is free from the move date and takes another guest for those nights.
+    assert.deepEqual((await readHomeCalendar(db, manager, { productId: cabin.id, from: '2027-03-01', to: '2027-03-04' })).nights.map(night => night.booking_id ?? null), [stay.id, null, null])
+    await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'after-move', check_in_date: '2027-03-02', check_out_date: '2027-03-04', ...guest, guest_name: 'Cy' })
+    // The lake's member is asked to make it ready now, not at the arrival already past.
+    assert.equal(await db.prepare('SELECT due_at FROM tasks WHERE dedupe_key = ?').bind(`stay_ready:${stay.id}:${lake.id}`).first('due_at'), '2027-03-03T01:00:00.000Z')
+    // The guest in fact arrived a night earlier: that night was slept at the cabin, the stay's first home, not at the lake where Bo was.
+    const earlier = await updateStay(db, env, manager, stay.id, { version: (await getStay(db, manager, stay.id)).version, check_in_date: '2027-02-28' }, 'en')
+    assert.deepEqual((await state()).nights, [{ product_id: cabin.id, date: '2027-02-28' }, { product_id: cabin.id, date: '2027-03-01' }, { product_id: lake.id, date: '2027-03-02' }, { product_id: lake.id, date: '2027-03-03' }])
+    // Cancelling the stay frees every night it held, the ones slept at the cabin too: no calendar reads a cancelled stay.
+    await cancelStay(db, env, manager, stay.id, { version: earlier.version, reason: 'Guest left' })
+    assert.deepEqual((await state()).nights, [])
+  } finally {
+    await runtime.dispose()
+  }
+})
+
+test('a moved stay has one move-out turnover per home and move date: a move back the same day cancels it, one a person closed stays closed, the stay cannot end before its last move, and cancelling it closes every open one', { timeout: 120_000 }, async t => {
+  const { runtime, db, env } = await boot()
+  try {
+    t.mock.timers.enable({ apis: ['Date'], now: new Date('2027-02-01T18:00:00.000Z') })
+    const cabin = await home(db, env, { name: 'Cabin', location: 'cabin-site' })
+    const lake = await home(db, env, { name: 'Lake', location: 'lake-site' })
+    const stay = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'moving-about', check_in_date: '2027-03-01', check_out_date: '2027-03-08', ...guest })
+    // The checkout turnover first, then the move-out ones by move date.
+    const jobs = async () => (await db.prepare("SELECT dedupe_key, product_id, status FROM tasks WHERE kind = 'turnover' AND subject_id = ? ORDER BY length(dedupe_key), substr(dedupe_key, -10)").bind(stay.id).all()).results
+    const move = async (to: string) => moveStay(db, env, manager, stay.id, { version: (await getStay(db, manager, stay.id)).version, product_id: to }, 'en')
+    const job = (productId: string, date: string, status: string) => ({ dedupe_key: `turnover:${stay.id}:${productId}:${date}`, product_id: productId, status })
+    // Mar 2, 6 PM at the homes: A to B.
+    t.mock.timers.setTime(Date.parse('2027-03-03T01:00:00.000Z'))
+    await move(lake.id)
+    assert.deepEqual(await jobs(), [{ dedupe_key: `turnover:${stay.id}`, product_id: lake.id, status: 'open' }, job(cabin.id, '2027-03-02', 'open')])
+    // Back to A the same day: the guest never left the cabin, so it has no turnover; the lake, never slept at, has none either.
+    await move(cabin.id)
+    assert.deepEqual(await jobs(), [{ dedupe_key: `turnover:${stay.id}`, product_id: cabin.id, status: 'open' }, job(cabin.id, '2027-03-02', 'cancelled')])
+    // And to B again: the cabin's turnover for that move date is open again.
+    await move(lake.id)
+    assert.deepEqual((await jobs()).slice(1), [job(cabin.id, '2027-03-02', 'open')])
+    // The cleaner finishes it.
+    const owner = await taskViewer(memberAccessPrincipal({ userId: OWNER, role: 'owner', memberId: `m-${OWNER}`, organizationId: ORG } as never, { env }))
+    const cabinJob = await db.prepare('SELECT id FROM tasks WHERE dedupe_key = ?').bind(`turnover:${stay.id}:${cabin.id}:2027-03-02`).first<string>('id')
+    await closeTask(db, owner, cabinJob!, { status: 'done', env })
+    // Mar 3: B to A, the lake turns over on its own date. Mar 4: A to B, the cabin's second move date is its own job.
+    t.mock.timers.setTime(Date.parse('2027-03-04T01:00:00.000Z'))
+    await move(cabin.id)
+    t.mock.timers.setTime(Date.parse('2027-03-05T01:00:00.000Z'))
+    await move(lake.id)
+    assert.deepEqual((await jobs()).slice(1), [job(cabin.id, '2027-03-02', 'done'), job(lake.id, '2027-03-03', 'open'), job(cabin.id, '2027-03-04', 'open')])
+    // A person closes the cabin's turnover for that date by hand; moving the guest back and out again the same day leaves it as they closed it.
+    const secondCabinJob = await db.prepare('SELECT id FROM tasks WHERE dedupe_key = ?').bind(`turnover:${stay.id}:${cabin.id}:2027-03-04`).first<string>('id')
+    await closeTask(db, owner, secondCabinJob!, { status: 'skipped', env })
+    await move(cabin.id)
+    await move(lake.id)
+    assert.deepEqual((await jobs()).slice(1), [job(cabin.id, '2027-03-02', 'done'), job(lake.id, '2027-03-03', 'open'), job(cabin.id, '2027-03-04', 'skipped')])
+    // The stay cannot end before the guest moved to the home it is at; a date change that keeps every move keeps their turnovers.
+    await assert.rejects(updateStay(db, env, manager, stay.id, { version: (await getStay(db, manager, stay.id)).version, check_out_date: '2027-03-04' }, 'en'), code('STAY_ENDS_BEFORE_MOVE'))
+    const shortened = await updateStay(db, env, manager, stay.id, { version: (await getStay(db, manager, stay.id)).version, check_out_date: '2027-03-06' }, 'en')
+    assert.deepEqual((await jobs()).slice(1), [job(cabin.id, '2027-03-02', 'done'), job(lake.id, '2027-03-03', 'open'), job(cabin.id, '2027-03-04', 'skipped')])
+    // Cancelling the stay closes every turnover still open; the one done stays done.
+    await cancelStay(db, env, manager, stay.id, { version: shortened.version, reason: 'Guest left', actorRole: 'owner' })
+    assert.deepEqual(await jobs(), [{ dedupe_key: `turnover:${stay.id}`, product_id: lake.id, status: 'cancelled' },
+      job(cabin.id, '2027-03-02', 'done'), job(lake.id, '2027-03-03', 'cancelled'), job(cabin.id, '2027-03-04', 'skipped')])
   } finally {
     await runtime.dispose()
   }

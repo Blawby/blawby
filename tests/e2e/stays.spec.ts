@@ -199,6 +199,16 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
   expect(pricedProduct.data!.product.active).toBe(true)
   expect(pricedProduct.data!.product.stay!.cancellation_policy).toBe('flexible')
   expect(pricedProduct.data!.product.publications.find(item => item.organization_id === organizationId)!.published).toBe(false)
+  // Airbnb's additional policy option: the host lets guests pay 10% less for a non-refundable stay.
+  expect(pricedProduct.data!.product.stay!.non_refundable_option).toBe(false)
+  await page.goto(`/dashboard/${slug}/products/${productId}/cancellation`)
+  await page.getByRole('link', { name: /^Additional policy options/ }).click()
+  await page.getByRole('radio', { name: /^Non-refundable/ }).click()
+  const optionSaved = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === `/api/editor/organizations/${organizationId}/products/${productId}`)
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expectStatus(await optionSaved, 200)
+  await expect(page.getByRole('link', { name: /^Additional policy options.*Non-refundable/ })).toBeVisible()
+  expect((await call<{ product: Product }>('get_product', { product_id: productId })).data!.product.stay!.non_refundable_option).toBe(true)
   const publicationPath = `/dashboard/${slug}/products/${productId}/publication`
   const publicationEndpoint = `/api/editor/organizations/${organizationId}/products/${productId}/publication`
   // Guests see who looks after a home, so it is listed only with a host whose profile is published.
@@ -412,6 +422,23 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
     await expect(priceDetails.getByText('2 nights x THB 150.00', { exact: true })).toBeVisible()
     await expect(priceDetails.getByText(/discount|monthly payments/i)).toHaveCount(0)
     await priceDetails.getByRole('button', { name: 'Close', exact: true }).click()
+    // The booking card offers both rates with their totals; choosing non-refundable prices the stay 10% less, under its own terms.
+    expect(quote.rates).toEqual([{ rate: 'refundable', cancellation_policy: 'flexible', total_minor: 300_00 }, { rate: 'non_refundable', cancellation_policy: 'non_refundable', total_minor: 270_00 }])
+    const rates = guest.getByTestId('stay-rate-choice')
+    await expect(rates.getByRole('radio', { name: /^Flexible.*THB 300\.00/ })).toHaveAttribute('aria-checked', 'true')
+    const nonRefundableQuoted = guest.waitForResponse(response => new URL(response.url()).pathname === `/api/public/products/${pricedProduct.data!.product.slug}/quote` && new URL(response.url()).searchParams.get('rate') === 'non_refundable')
+    // The rates are a radio group: the arrow key moves the choice, as on the site's other radio groups.
+    await expect(rates.getByRole('radio', { name: /^Non-refundable.*THB 270\.00/ })).toBeVisible()
+    await rates.getByRole('radio', { name: /^Flexible/ }).focus()
+    // Reka checks the radio the arrow focused while the key is down, as a person's key press is.
+    await guest.keyboard.down('ArrowDown')
+    const nonRefundableRead = await nonRefundableQuoted
+    await guest.keyboard.up('ArrowDown')
+    await expectStatus(nonRefundableRead, 200)
+    expect((await nonRefundableRead.json() as { quote: StayQuote }).quote).toMatchObject({ rate: 'non_refundable', cancellation_policy: 'non_refundable', total_minor: 270_00 })
+    await expect(rates.getByRole('radio', { name: /^Non-refundable/ })).toHaveAttribute('aria-checked', 'true')
+    await expect(guest.getByRole('button', { name: 'THB 270 for 2 nights', exact: true })).toBeVisible()
+    await expect(guest.getByText('This booking is non-refundable.', { exact: true }).first()).toBeVisible()
     await page.goto(`${publicationPath}/availability`)
     const availability = page.locator('#dashboard-panel-product-availability')
     const acceptBookings = availability.getByRole('switch', { name: 'Accept bookings', exact: true })
@@ -499,4 +526,36 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
   } finally {
     await anonymousListing.close()
   }
+})
+
+test('All Homes draws a guest moved partway through a stay ending on the home they left and going on at the new one', async ({ page, baseURL }) => {
+  test.setTimeout(180_000)
+  test.skip(!['localhost', '127.0.0.1'].includes(new URL(baseURL!).hostname), 'Creates an organization; requires isolated local D1')
+  const { request, headers, slug, organizationId, location, call, productId, ownerMemberId } = await createStayHome(page, baseURL!)
+  const lake = await request.post(`/api/editor/organizations/${organizationId}/products`, { headers, data: {
+    kind: 'stay', name: 'Lake House', active: true, idempotency_key: `${slug}-lake`, stay: { internal_name: 'Lake House', location_id: location.id, assigned_member_id: ownerMemberId,
+      check_in_time: '15:00', check_out_time: '11:00', max_guests: 4, min_nights: 1 },
+  } })
+  await expectStatus(lake, 201)
+  const lakeId = (await lake.json() as { product: { id: string } }).product.id
+  // The guest has slept two nights at the cabin and has two to come.
+  const booked = await call<{ booking_id: string; version: number }>('create_product_booking', { product_id: productId, idempotency_key: `${slug}-moved`,
+    check_in_date: localDay(-2), check_out_date: localDay(2), adults: 2, guest_name: 'Mira Moved', total_minor: 400_00 })
+  expect(booked.error).toBeNull()
+  const moved = await call<{ product_id: string; check_in_date: string; check_out_date: string }>('move_stay', { booking_id: booked.data!.booking_id, version: booked.data!.version, product_id: lakeId })
+  expect(moved.error).toBeNull()
+  expect(moved.data).toMatchObject({ product_id: lakeId, check_in_date: localDay(-2), check_out_date: localDay(2) })
+  // Read back through the calendar: the slept nights stay on the cabin, the nights to come are the lake's.
+  const cabinCalendar = await call<{ stays: Array<{ booking_id: string }>; segments: Array<{ booking_id: string; product_id: string; check_in_date: string; check_out_date: string; continues_to: boolean }> }>('get_stay_calendar', { product_id: productId, from: localDay(-3), to: localDay(3) })
+  expect(cabinCalendar.data!.segments).toEqual([expect.objectContaining({ booking_id: booked.data!.booking_id, product_id: productId, check_in_date: localDay(-2), check_out_date: localDay(0), continues_from: false, continues_to: true })])
+  // `stays` is one entry per stay at the home it is at now: the moved stay is the lake's, not the cabin's.
+  expect(cabinCalendar.data!.stays.map(stay => stay.booking_id)).not.toContain(booked.data!.booking_id)
+  await page.addLocatorHandler(page.getByTestId('notification-offer'), () => page.getByTestId('notification-dismiss').click())
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto(`/dashboard/${slug}/calendar?view=homes&from=${localDay(-3)}`)
+  const grid = page.getByTestId('all-homes-grid')
+  // The stay's part on the cabin ends on the move date, and its part on the lake goes on from it; each names its home.
+  await expect(grid.getByTestId(`stay-${booked.data!.booking_id}:0`)).toHaveAccessibleName(/^Cliff Cabin, .*Mira Moved$/)
+  await expect(grid.getByTestId(`stay-${booked.data!.booking_id}:1`)).toHaveAccessibleName(/^Lake House, .*Mira Moved$/)
+  await expect(grid.getByTestId(`stay-${booked.data!.booking_id}`)).toHaveCount(0)
 })

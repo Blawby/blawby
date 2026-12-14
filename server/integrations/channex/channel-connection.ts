@@ -1,3 +1,4 @@
+import { NON_REFUNDABLE_PRICE_FACTOR } from '~/shared/stay-cancellation'
 import { AIRBNB_MAPPINGS } from './listing-mappings'
 import { APIError } from 'better-auth/api'
 import { HTTPError } from 'nitro'
@@ -81,6 +82,11 @@ export interface ImportContentReport {
   photo_rooms_skipped: number
   /** Fields the host changed in Blawby since Airbnb's value was last written: kept as the host has them. */
   kept_host_edits: string[]
+  /**
+   * Airbnb's non-refundable price factor when it is not the 10% less Airbnb's own editor sets (0.9): the
+   * home keeps its stored option, as nothing here can offer another discount. Absent on earlier reports.
+   */
+  unsupported_non_refundable_price_factor?: number | null
 }
 
 export interface AirbnbListing {
@@ -880,7 +886,7 @@ export class ChannexConnection {
     const earlier = mapping.import_stage === 'content' ? contentReport(mapping) : null
     const budget = { left: fetches }
     let pending = false
-    const report: ImportContentReport = { photos_imported: [], photos_skipped: [], photos_upgraded: [], photos_removed: [], photos_unplaced: [], unmatched_amenities: [], unmapped_check_in_category: null, truncated_fields: [], photo_rooms_skipped: content.rooms.length, kept_host_edits: [] }
+    const report: ImportContentReport = { photos_imported: [], photos_skipped: [], photos_upgraded: [], photos_removed: [], photos_unplaced: [], unmatched_amenities: [], unmapped_check_in_category: null, truncated_fields: [], photo_rooms_skipped: content.rooms.length, kept_host_edits: [], unsupported_non_refundable_price_factor: null }
     const access = this.manager()
     const home = await readStayHome(this.db, access, mapping.product_id)
     if (content.currency !== home.currency) fail(422, 'CURRENCY_MISMATCH', 'The Airbnb listing currency differs from the canonical home currency.')
@@ -976,6 +982,10 @@ export class ChannexConnection {
       if (text) body[field] = within(field, text, STAY_ARRIVAL_TEXT_LIMITS[field])
     }
     for (const field of ['bedrooms', 'beds', 'bathrooms'] as const) if (content[field] !== null) body[field] = content[field]
+    // Airbnb's non-refundable option: none, or its own 10% less. Any other factor is reported and the home's stored option kept.
+    const factor = content.nonRefundablePriceFactor
+    if (factor === null || factor === NON_REFUNDABLE_PRICE_FACTOR) body.non_refundable_option = factor !== null
+    else report.unsupported_non_refundable_price_factor = factor
     if (content.amenities.length) {
       const matched: StayAmenity[] = []
       for (const key of content.amenities) {

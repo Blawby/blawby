@@ -10,7 +10,7 @@ import { paymentsStripe, type StripeConnectedAccount } from '~/server/utils/stri
 import { currencyFractionDigits } from '~/shared/currencies'
 import { paymentMoney, paymentTransactionPath } from '~/shared/payment-display'
 import { platformText } from '~/shared/platform-locales'
-import { channelReservationAmountQuery, channelReservationAmounts } from '~/server/domain/stays'
+import { channelReservationAmountQuery, channelReservationAmounts, staySegmentShares, staySegmentsFrom, staySegmentsSql } from '~/server/domain/stays'
 import { addLocalDays, isValidCalendarDate } from '~/utils/timezone'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { authorizePayments, preparePaymentList, type PaymentListInput, type FinancialPrincipal, type Payment, type VisiblePayment } from './index'
@@ -412,17 +412,25 @@ export function prepareBookingValueReport(organization: string | { sql: string }
   const org = typeof organization === 'string' ? '?' : organization.sql
   const params = [...(typeof organization === 'string' ? [organization] : []), `${year-1}-12-31`, `${year+1}-01-02`]
   const selection = `FROM bookings b WHERE b.organization_id = ${org} AND b.status = 'confirmed' AND b.starts_at >= ? AND b.starts_at < ?`
-  const queries: BatchQuery[] = [{ query: `SELECT b.product_id, b.starts_at, b.timezone, b.total_minor, b.currency, (SELECT p.name FROM products p WHERE p.id = b.product_id AND p.organization_id = b.organization_id) AS title ${selection}`, params },
-    mediaPlacementsQuery({ organizationId: organization, ownerType: 'product', includeOrganizationFallback: false, owners: { sql: `SELECT DISTINCT b.product_id ${selection}`, params } })]
+  const queries: BatchQuery[] = [{ query: `SELECT b.product_id, b.starts_at, b.timezone, b.total_minor, b.currency, (SELECT p.name FROM products p WHERE p.id = b.product_id AND p.organization_id = b.organization_id) AS title,
+      CASE WHEN b.product_session_id IS NULL THEN ${staySegmentsSql('b')} END AS segments_json ${selection}`, params },
+    // The homes a moved stay was at before its current one have their pictures too.
+    mediaPlacementsQuery({ organizationId: organization, ownerType: 'product', includeOrganizationFallback: false, owners: { sql: `SELECT DISTINCT b.product_id ${selection}
+      UNION SELECT moved_night.product_id FROM stay_nights moved_night WHERE moved_night.booking_id IN (SELECT b.id ${selection})`, params: [...params, ...params] } })]
   return { queries, read(results: D1Result[], organizationId: string, vertical: string | null, locale: string): BookingValueReport {
-    const rows = (results[0]!.results as Array<{product_id:string;starts_at:string;timezone:string;total_minor:number|null;currency:string|null;title:string}>).map(row => ({ ...row, month: bookingDay(row.starts_at,row.timezone).slice(0,7) })).filter(row=>row.month.startsWith(`${year}-`))
+    const read = (results[0]!.results as Array<{product_id:string;starts_at:string;timezone:string;total_minor:number|null;currency:string|null;title:string;segments_json:string|null}>).map(row => ({ ...row, month: bookingDay(row.starts_at,row.timezone).slice(0,7) })).filter(row=>row.month.startsWith(`${year}-`))
+    // A stay moved partway through is booked value at each home it was at, by the nights slept there; every other booking at its own offering.
+    const rows = read.flatMap(row => {
+      const segments = staySegmentsFrom(row.segments_json)
+      return segments && row.total_minor !== null ? staySegmentShares(row.total_minor, segments).map((share, index) => ({ ...row, product_id: share.product_id, title: share.name, total_minor: share.amount, part: index })) : [{ ...row, part: 0 }]
+    })
     const pictures = ownerPicturesFromRows(organizationId,'product',[...new Set(rows.map(row=>row.product_id))],results[1]!.results,false)
     const currencies = [...new Set(rows.flatMap(row=>row.currency?[row.currency]:[]))].sort()
     const reports = currencies.map(currency=>{
       const priced = rows.filter(row=>row.currency===currency)
       const months = Array.from({length:12},(_,index)=>{
         const month = `${year}-${String(index+1).padStart(2,'0')}`, selected = priced.filter(row=>row.month===month)
-        return {month,total_minor:selected.reduce((sum,row)=>sum+row.total_minor!,0),bookings:selected.length}
+        return {month,total_minor:selected.reduce((sum,row)=>sum+row.total_minor!,0),bookings:selected.filter(row=>row.part===0).length}
       })
       const grouped = new Map<string,BookingValueReport['reports'][number]['items'][number]>()
       for(const row of priced){

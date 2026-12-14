@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { bookedPolicyFor, stayCancellationRefund, type StayBookedPolicy } from '../../shared/stay-cancellation.ts'
+import { bookedPolicyFor, nonRefundableNightPrice, nonRefundableOffered, stayCancellationRefund, type StayBookedPolicy } from '../../shared/stay-cancellation.ts'
 
 // Three nights from Fri Oct 23 at a Los Angeles home checking in at 15:00 (22:00Z), booked a month ahead.
 const nightly = [{ date: '2026-10-23', price_minor: 10000 }, { date: '2026-10-24', price_minor: 10000 }, { date: '2026-10-25', price_minor: 12000 }]
@@ -51,4 +51,18 @@ test('Long term: free until the cutoff, then the nights spent and the next 30 ar
   assert.equal(refund('long_term_firm', '2026-11-06T00:00:00Z', { nightly: month }), 25000)
   assert.equal(refund('long_term_strict', '2026-09-21T11:00:00Z', { nightly: month }), 200000)
   assert.equal(refund('long_term_strict', '2026-09-23T00:00:00Z', { nightly: month }), 50000)
+})
+
+test('Non-refundable: the host keeps the payout whenever the guest cancels, even right after booking', () => {
+  assert.equal(refund('non_refundable', '2026-09-20T12:00:01Z'), 0)
+  assert.equal(refund('non_refundable', '2026-10-01T00:00:00Z'), 0)
+  assert.equal(refund('non_refundable', '2026-10-24T03:00:00Z'), 0)
+})
+
+test('the non-refundable rate is offered only under 28 nights and costs 10% less a night, rounded to the minor unit', () => {
+  assert.equal(nonRefundableOffered(27, { non_refundable_option: true }), true)
+  assert.equal(nonRefundableOffered(28, { non_refundable_option: true }), false)
+  assert.equal(nonRefundableOffered(3, { non_refundable_option: false }), false)
+  assert.equal(nonRefundableNightPrice(10000), 9000)
+  assert.equal(nonRefundableNightPrice(12345), 11111)
 })

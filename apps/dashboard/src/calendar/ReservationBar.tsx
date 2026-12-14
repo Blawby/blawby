@@ -11,23 +11,29 @@ const marks: Record<'airbnb' | 'vrbo' | 'direct', ImageSourcePropType> = {
   direct: require('../../../../public/platform/blawby-192.png'),
 }
 
+/** A stay drawn on a home's row: the whole stay, or one home's part of a stay the host moved partway through. */
+export type CalendarBarStay = CalendarStay & { segment_key?: string; continues_from?: boolean; continues_to?: boolean }
+
 export type VisibleStay = {
-  stay: CalendarStay
+  stay: CalendarBarStay
+  /** The bar's own key: its stay's, or its part's when the stay went on at another home. */
+  key: string
   day: { date: string; label: string }
   left: number; right: number; startsHere: boolean; endsHere: boolean
 }
 
 // Arrivals and departures meet one third of the way through the turnover day.
-export function staysInView(bookings: ReadonlyMap<string, CalendarStay>, columns: VisibleStay['day'][], dayWidth: number) {
+export function staysInView(bookings: Iterable<CalendarBarStay>, columns: VisibleStay['day'][], dayWidth: number) {
   const rows = new Map<string, VisibleStay[]>()
   const indices = new Map(columns.map((column, index) => [column.date, index]))
   const first = columns[0]!.date
   const last = columns[columns.length - 1]!.date
-  for (const stay of bookings.values()) {
+  for (const stay of bookings) {
     if (stay.check_out_date < first || stay.check_in_date > last) continue
     const start = indices.get(stay.check_in_date)
     const end = indices.get(stay.check_out_date)
-    const bar = { stay, day: columns[start ?? 0]!, startsHere: start !== undefined, endsHere: end !== undefined,
+    // A part that goes on at another home has a straight edge there, not a check-in or checkout end.
+    const bar = { stay, key: stay.segment_key ?? stay.booking_id, day: columns[start ?? 0]!, startsHere: start !== undefined && !stay.continues_from, endsHere: end !== undefined && !stay.continues_to,
       left: start === undefined ? 0 : (start + 1 / 3) * dayWidth + 2,
       right: end === undefined ? columns.length * dayWidth : (end + 1 / 3) * dayWidth - 2 }
     const existing = rows.get(stay.product_id)
@@ -65,11 +71,11 @@ export function barParts(bars: readonly VisibleStay[], height: number) {
     const counted = fits ? 0 : Math.min(CROWD_WIDTH, (right - left) / 2)
     drawn.forEach((bar, slot) => {
       const part = { left, right: slot === drawn.length - 1 ? right - counted : right, top: drawn.length === 1 ? 4 : 2 + slot * (share + 2), height: share }
-      const own = parts.get(bar.stay.booking_id)
+      const own = parts.get(bar.key)
       const before = own?.[own.length - 1]
       if (before && before.right === part.left && before.top === part.top && before.height === part.height) before.right = part.right
       else if (own) own.push(part)
-      else parts.set(bar.stay.booking_id, [part])
+      else parts.set(bar.key, [part])
     })
     if (!fits) crowds.push({ left: right - counted, right, top: 2 + share + 2, height: share, count: here.length - 2, at: left })
   }
@@ -81,7 +87,7 @@ export function ReservationBar({ bar, parts, offset, start, cellWidth, home, res
   bar: VisibleStay; parts: readonly BarPart[]; offset: Animated.Value; start: number; cellWidth: number
   home: string; reserved: string; overbooked?: string; colors: DashboardPresentation['light']; open: () => void; onKeyDown: KeyHandler; onBlur: () => void
 }) {
-  const { stay, day, left, right, startsHere, endsHere } = bar
+  const { stay, key: barKey, day, left, right, startsHere, endsHere } = bar
   const channel = stay.channel
   const name = stay.guest_name || (channel ? STAY_CHANNEL_LABELS[channel] : reserved)
   // A channel's bar is its own colour with white words; a direct stay is the palette's text colour, and a held night its secondary, each with the background's words on it.
@@ -99,8 +105,8 @@ export function ReservationBar({ bar, parts, offset, start, cellWidth, home, res
     const round = Math.min(16, part.height / 2)
     const starts = startsHere && part.left === left, ends = endsHere && part.right === right
     // The stay is one control to a keyboard and a screen reader, its first stretch; every stretch opens it.
-    return <Pressable key={part.left} testID={index ? `stay-${stay.booking_id}-${index}` : 'stay-' + stay.booking_id}
-      {...(index ? { accessible: false, focusable: false, importantForAccessibility: 'no' as const } : { nativeID: 'stay-' + stay.booking_id, accessibilityRole: 'button' as const,
+    return <Pressable key={part.left} testID={index ? `stay-${barKey}-${index}` : 'stay-' + barKey}
+      {...(index ? { accessible: false, focusable: false, importantForAccessibility: 'no' as const } : { nativeID: 'stay-' + barKey, accessibilityRole: 'button' as const,
         accessibilityLabel: [home, day.label, name].join(', '),
         accessibilityHint: [stay.overbooked && overbooked, channel && STAY_CHANNEL_LABELS[channel], stay.guest_count_label].filter(Boolean).join(', '),
         ...(Platform.OS === 'web' ? { onKeyDown, onBlur } : {}) })}

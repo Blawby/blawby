@@ -100,6 +100,7 @@ export const STAY_LISTING_SCHEMA = {
   amenity_answers: { type: 'array', items: { type: 'object', properties: { code: { type: 'string', enum: Object.keys(stayAmenities()) }, available: { type: 'boolean' } }, required: ['code', 'available'], additionalProperties: false }, description: 'Explicit amenity reports, each code once, in catalog order. Missing codes are unknown. amenities is the true-only projection.' },
   cancellation_policy: nullableCode(stayCancellationPolicies(), 'Policy shown to guests for stays under 28 nights. Null when the provider has not supplied one. New authored homes start on Flexible. It does not refund by itself.'),
   long_term_cancellation_policy: nullableCode(stayLongTermCancellationPolicies(), 'Policy shown to guests for stays of 28 nights or more. Null when the provider has not supplied one. New authored homes start on Firm Long Term.'),
+  non_refundable_option: { type: 'boolean', description: 'Airbnb’s additional policy option for stays under 28 nights: true lets guests choose to pay 10% less for a non-refundable reservation, and the host keeps the payout whenever they cancel. False offers only cancellation_policy. Syncs with Airbnb.' },
 }
 export const STAY_LISTING_WRITE_SCHEMA = { ...STAY_LISTING_SCHEMA,
   property_type_group: { ...STAY_LISTING_SCHEMA.property_type_group, description: `${STAY_LISTING_SCHEMA.property_type_group.description} Supply property_type with it; both are set or both null.` },
@@ -181,13 +182,22 @@ const night = { type: 'object', properties: { date: day, available: { type: 'boo
 // The home's calendar as the host Calendar reads it: the home's name, clock, price, minimum nights, rules, address and cancellation terms, and its stays.
 const calendarHomeProperties = { product_id: text, name: text, internal_name: text, timezone: text, currency: text, photos: stayHomeObject.properties.photos, base_price_minor: stayHomeObject.properties.base_price_minor,
   min_nights: { type: 'integer' }, calendar_rules: STAY_CALENDAR_RULES_SCHEMA, address: stayHomeObject.properties.address,
-  cancellation_policy: STAY_LISTING_SCHEMA.cancellation_policy, long_term_cancellation_policy: STAY_LISTING_SCHEMA.long_term_cancellation_policy }
+  cancellation_policy: STAY_LISTING_SCHEMA.cancellation_policy, long_term_cancellation_policy: STAY_LISTING_SCHEMA.long_term_cancellation_policy, non_refundable_option: STAY_LISTING_SCHEMA.non_refundable_option }
 const calendarHome = { type: 'object', properties: calendarHomeProperties, required: Object.keys(calendarHomeProperties), additionalProperties: false }
 const calendarStayProperties = { unit: { const: 'nights' }, booking_id: text, conversation_id: { ...nullableText, description: 'The reservation conversation if the caller has access to it.' }, product_id: text, status: stayProperties.status,
   guest_name: { ...nullableText, description: 'The guest as their conversation names them; a member reads the first name.' }, adults: { type: 'integer' }, children: { type: 'integer' },
   check_in_date: day, check_out_date: day, channel: { ...stayProperties.channel, description: 'Where the stay was booked; owners and admins only.' } }
-const calendarStay = { type: 'object', properties: calendarStayProperties, required: ['unit', 'booking_id', 'conversation_id', 'product_id', 'status', 'guest_name', 'adults', 'children', 'check_in_date', 'check_out_date'], additionalProperties: false }
-const calendar = { type: 'object', properties: { home: calendarHome, nights: { type: 'array', items: night }, stays: { type: 'array', items: calendarStay }, channel_push: channelPush }, required: ['home', 'nights', 'stays'] }
+const calendarStayRequired = ['unit', 'booking_id', 'conversation_id', 'product_id', 'status', 'guest_name', 'adults', 'children', 'check_in_date', 'check_out_date']
+const calendarStay = { type: 'object', properties: calendarStayProperties, required: calendarStayRequired, additionalProperties: false }
+const calendarSegmentProperties = { ...calendarStayProperties, product_id: { ...text, description: 'The home the guest slept at for this part.' },
+  check_in_date: { ...day, description: 'The first night of this part.' }, check_out_date: { ...day, description: 'The morning after the last night of this part.' },
+  segment_key: text, continues_from: { type: 'boolean', description: 'This part began when the guest moved in from another home, not at check-in.' },
+  continues_to: { type: 'boolean', description: 'This part ends when the guest moves to another home, not at checkout.' } }
+const calendarSegment = { type: 'object', properties: calendarSegmentProperties, required: [...calendarStayRequired, 'segment_key', 'continues_from', 'continues_to'], additionalProperties: false }
+const calendar = { type: 'object', properties: { home: calendarHome, nights: { type: 'array', items: night },
+  stays: { type: 'array', items: calendarStay, description: 'One entry per stay holding a night of the range, at the home it is at now.' },
+  segments: { type: 'array', items: calendarSegment, description: 'A stay whose guest was moved partway through, as its part at each home they slept at in turn. Empty when no stay in the range moved.' },
+  channel_push: channelPush }, required: ['home', 'nights', 'stays', 'segments'] }
 const nightReceiptProperties = { booking_id: text, unit: { const: 'nights' }, product_id: text, conversation_id: text, status: stayProperties.status, version: stayProperties.version, updated_at: text, check_in_date: day, check_out_date: day }
 export const nightBookingReceipt = { type: 'object', properties: nightReceiptProperties, required: Object.keys(nightReceiptProperties) }
 const paymentBalanceProperties = { booking_id: text, currency: text, paid_minor: { type: 'integer' }, payment_status: stayDetail.properties.payment_status }
@@ -245,7 +255,7 @@ export const STAYS_TOOLS: McpToolDefinition[] = [
       closed_to_arrival: { type: 'boolean' }, closed_to_departure: { type: 'boolean' }, reset: { type: 'boolean', description: 'True removes all nightly overrides in the range and cannot be combined with night settings. False or omitted requires at least one night setting.' },
       allOf: [{ not: { required: ['price_minor', 'price_change_percent'] } }, { not: { required: ['reset', 'price_change_percent'], properties: { reset: { const: true } } } }] },
     required: ['product_id', 'from', 'to'], outputSchema: calendar }),
-  organizationTool({ name: 'move_stay', domain: 'stays', minimumRole: 'member', description: 'Move a guest to another of the business’s homes for the same nights, such as when their home has a problem. The new home must be free for every night of the stay, sleep the whole party and be priced in the same currency; otherwise nothing changes and the error names the nights that are taken. The stay keeps its dates and total. Its cleaning and scheduled messages follow the guest, the new home gets a job to get it ready, and the guest’s conversation shows the move; the guest is not sent a message. An Airbnb reservation stays on the listing it was booked on, which stays blocked on Airbnb, and the new home is blocked on its own channels. Use the stay’s latest version from get_product_booking.',
+  organizationTool({ name: 'move_stay', domain: 'stays', minimumRole: 'member', description: 'Move a guest to another of the business’s homes for the same nights, such as when their home has a problem. The new home must be free for every night the guest has not slept yet and be priced in the same currency; otherwise nothing changes and the error names the nights that are taken. A home that sleeps fewer than the party is allowed: the host decides who sleeps where. Nights already slept stay on the home they were slept in. The stay keeps its dates and total. Its cleaning and scheduled messages follow the guest, the new home gets a job to get it ready, and the guest’s conversation shows the move; the guest is not sent a message. An Airbnb reservation stays on the listing it was booked on, which stays blocked on Airbnb, and the new home is blocked on its own channels. Use the stay’s latest version from get_product_booking.',
     inputSchema: { booking_id: stayId, version: { type: 'integer', minimum: 1, description: 'The stay’s current version from get_product_booking → record.version.' }, product_id: { ...productId, description: 'The home to move the guest to: another place to stay of this business, from list_products.' } },
     required: ['booking_id', 'version', 'product_id'], outputSchema: nightBookingReceipt }),
 ]

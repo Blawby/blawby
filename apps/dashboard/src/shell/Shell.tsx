@@ -16,7 +16,7 @@ import { data, useAt, widthNow } from './breakpoints'
 import { Panes } from './Panes'
 import { changeDocuments, createDocuments, subscribeChanges } from './documents'
 import { affectedDocument } from '../../../../shared/dashboard-document-change'
-import { inkOf } from '../ink'
+import { inkOf, useWorkspaceInk } from '../ink'
 
 /** How long a tab's document read ahead stays current enough not to read again on the next hover or press. */
 const FRESH_MS = 10_000
@@ -37,6 +37,8 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
   const at = useAt()
   const systemScheme = useColorScheme()
   const scheme = (colorScheme ?? systemScheme) === 'dark' ? 'dark' : 'light'
+  // Before its workspace is described the page keeps the colours the Worker wrote.
+  useWorkspaceInk(workspace?.presentation)
   const ink = inkOf(workspace?.presentation ?? dashboardPresentation, scheme)
   const web = Platform.OS === 'web'
   const [searchOpen, setSearchOpen] = useState(false)
@@ -149,7 +151,7 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
     const ahead = () => { for (const to of tabDocuments.keys()) intent(to) }
     const focus = (event: FocusEvent) => {
       const link = event.target
-      if (link instanceof HTMLAnchorElement && link.closest('[data-shell="top-nav"], [data-shell="bottom-nav"]')) {
+      if (link instanceof HTMLAnchorElement && link.closest('[data-shell="nav"]')) {
         intent(link.pathname + link.search)
       }
     }

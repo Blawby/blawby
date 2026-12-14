@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useState, useSyncExternalStore, type RefObject } from 'react'
+import { useCallback, useLayoutEffect, useState, useSyncExternalStore, type RefObject } from 'react'
 import { dashboardWidthQueries, type DashboardWidth } from '../../../../shared/dashboard-web-css'
 import type { At, Breakpoints } from './breakpoints'
 export type { At, Breakpoints } from './breakpoints'
@@ -36,26 +36,38 @@ export const useAt = (): At => at
 /** Whether the window is at least `from` wide now: for a choice made as something opens, never for what is drawn. */
 export const widthNow = (from: DashboardWidth) => matchMedia(dashboardWidthQueries[from]).matches
 
-/** Whether the leaf `opened` names is a sheet over its index: decided below `lg` as it opens, and kept while it stays open. */
+/**
+ * Whether the leaf `opened` names is a sheet over its index now: below `lg`. The page's CSS draws it as one; this is only for what CSS cannot
+ * say, that it is a modal dialog (its role, the panes it makes inert, Escape and focus).
+ */
 export function useSheet(opened: string | undefined): boolean {
-  return useMemo(() => opened !== undefined && !widthNow('lg'), [opened])
+  return !useBreakpoints().lg && opened !== undefined
 }
 
+/** A pane hidden by the width: `whenShown` is undefined while it shows, or settles as it shows again. */
+export type WhenShown = () => Promise<void> | undefined
+
 /**
- * Whether a pane draws its screen, and so reads its document: the deepest pane at once, any other once the page's CSS shows it, and from then on
- * while it is held. A pane the width hides reads nothing until the reader can see it.
+ * Whether a pane draws its screen, and when its reads may go out. The deepest pane draws at once, any other once the page's CSS shows it, and
+ * keeps its screen and state from then on. While the width hides it, its reads wait (`whenShown`), so its refreshes go out once it shows again.
  */
-export function useDrawn(frame: RefObject<unknown>, active: boolean): boolean {
-  const [shown, setShown] = useState(false)
+export function useShown(frame: RefObject<unknown>, active: boolean): [drawn: boolean, whenShown: WhenShown] {
+  const [drawn, setDrawn] = useState(false)
+  const [gate] = useState(() => ({ shown: true, showing: undefined as Promise<void> | undefined, show: () => {} }))
   useLayoutEffect(() => {
-    if (shown || active) return
     const element = frame.current as Element | null
     if (!element) throw new Error('A pane is drawn without its frame')
-    const visible = () => element.getClientRects().length > 0
-    if (visible()) return setShown(true)
-    const observer = new ResizeObserver(() => { if (visible()) { observer.disconnect(); setShown(true) } })
+    const look = () => {
+      const shown = active || element.getClientRects().length > 0
+      if (shown && !gate.shown) { gate.show(); gate.showing = undefined }
+      gate.shown = shown
+      if (shown) setDrawn(true)
+    }
+    look()
+    const observer = new ResizeObserver(look)
     observer.observe(element)
     return () => observer.disconnect()
-  }, [shown, active, frame])
-  return shown || active
+  }, [active, frame, gate])
+  const whenShown = useCallback<WhenShown>(() => gate.shown ? undefined : gate.showing ??= new Promise(settle => { gate.show = settle }), [gate])
+  return [drawn || active, whenShown]
 }

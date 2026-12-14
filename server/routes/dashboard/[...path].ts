@@ -7,7 +7,7 @@ import { buildPostLoginUrl, isDashboardAppPath } from '~/shared/auth/return-targ
 import { calendarDocumentRenderers, dashboardDocumentTitle, dashboardTabTitle, DASHBOARD_PAYLOAD_ELEMENT, type DashboardPage } from '~/shared/dashboard-first-paint'
 import { resolveDashboardLevels } from '~/shared/dashboard-route'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
-import { dashboardInkCss, dashboardThemeScript, dashboardWidthCss } from '~/shared/dashboard-web-css'
+import { DASHBOARD_INK_STYLE, dashboardInkCss, dashboardThemeScript, dashboardWidthCss } from '~/shared/dashboard-web-css'
 import { cloudflareEnv } from '~/server/utils/api-response'
 import { readDashboardAnswer } from '~/server/utils/dashboard-first-paint'
 import { applicationLocale } from '~/server/utils/localization'
@@ -54,7 +54,8 @@ export default defineHandler(async (event) => {
     // The mode the reader chose is on the root before anything is drawn, and the page's CSS holds each mode's colours, the shell's arrangement for
     // the width and the fonts. Text is drawn with grayscale smoothing, as on every other Blawby page.
     `<script>${dashboardThemeScript}</script>`,
-    `<style>body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}${dashboardInkCss(presentation)}${dashboardWidthCss}${expo.fonts}</style>`,
+    `<style id="${DASHBOARD_INK_STYLE}">${dashboardInkCss(presentation)}</style>`,
+    `<style>body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}${dashboardWidthCss}${expo.fonts}</style>`,
     '<link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/platform/blawby-180.png">',
     // The scripts of the screens the page opens on download beside the app's own (a screen with no code of its own draws as Today does).
     ...[...new Set([...expo.route, ...paneScripts])].map(src => `<link rel="preload" as="script" href="${src}">`),

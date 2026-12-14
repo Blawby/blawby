@@ -1,5 +1,6 @@
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
-import { dashboardInkVariable } from '../../../shared/dashboard-web-css'
+import { useLayoutEffect } from 'react'
+import { DASHBOARD_INK_STYLE, dashboardInkCss, dashboardInkVariable } from '../../../shared/dashboard-web-css'
 
 type Ink = DashboardPresentation['light']
 type InkKey = keyof Ink
@@ -17,4 +18,18 @@ export function inkOf(presentation: { light: Ink; dark: Ink }, _scheme: 'light' 
     drawn.set(presentation, ink)
   }
   return ink
+}
+
+/**
+ * The workspace's colours on the page. The Worker wrote the first workspace's into the head; a workspace opened later in the same page (the app
+ * navigates without loading a document) writes its own over them, from the same generator.
+ */
+export function useWorkspaceInk(presentation: { light: Ink; dark: Ink } | undefined) {
+  useLayoutEffect(() => {
+    if (!presentation) return
+    const style = document.getElementById(DASHBOARD_INK_STYLE)
+    if (!style) throw new Error('The page has no style element for its colours')
+    const css = dashboardInkCss(presentation)
+    if (style.textContent !== css) style.textContent = css
+  }, [presentation])
 }

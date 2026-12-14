@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { startTransition, useEffect, useState } from 'react'
 import { Image, Platform, Pressable, Text, View, type ViewStyle } from 'react-native'
 import type { ShellWorkspace } from '../host'
 import { icons } from '../icons'
@@ -31,6 +31,10 @@ export function ShellNav({ workspace, tabs, active, unread, ink, account, origin
   const at = useAt()
   const link = useLink()
   const web = Platform.OS === 'web'
+  // On the web the top bar's own pieces (the wordmark, the account, the Menu's round button) are built after the page first draws: a phone, where
+  // CSS hides them, does none of their work before its content. Their boxes are held from the start, so nothing moves as they arrive.
+  const [top, setTop] = useState(!web)
+  useEffect(() => { if (!top) startTransition(() => setTop(true)) }, [top])
   const { navigation: nav, chrome } = workspace
   // With no tabs there is no bottom bar: the top bar at every width.
   const pick = <T,>(bottom: T, top: T, unitless?: boolean): T => tabs.length ? at('md', bottom, top, unitless) : top
@@ -67,11 +71,11 @@ export function ShellNav({ workspace, tabs, active, unread, ink, account, origin
     // On the web the bar is first in the page and the CSS sets it under the panes below the tablet width; the apps draw it where it stands.
     style={{ ...web && { order: pick('1', '0') }, flexDirection: 'row', alignItems: 'center', gap: pick(0, 16), height: pick(nav.height, 72), paddingHorizontal: pick(0, gutter),
       borderTopWidth: pick(nav.border_width, 0), borderBottomWidth: pick(0, 1), borderColor: ink.border, backgroundColor: ink.background }}>
-    <View style={{ display: shown(false, true), flex: 1, flexDirection: 'row' }}>
-      <Pressable accessibilityLabel={chrome.home_label} {...link(home, () => go(home))} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+    <View style={{ display: shown(false, true), flex: 1, flexDirection: 'row', minHeight: 32 }}>
+      {top ? <Pressable accessibilityLabel={chrome.home_label} {...link(home, () => go(home))} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
         <Image accessibilityIgnoresInvertColors source={{ uri: new URL(chrome.mark, origin).href }} style={{ width: 32, height: 32, borderRadius: 9 }} />
         <Text style={{ display: at('lg', 'none', 'flex'), color: ink.body, fontSize: 20, lineHeight: 28, letterSpacing: -0.2, ...fontStyle('Jost', 400) }}>{chrome.wordmark}</Text>
-      </Pressable>
+      </Pressable> : null}
     </View>
     {others.length ? <View style={{ flexGrow: pick(others.length, 0, true), flexBasis: pick<number | 'auto'>(0, 'auto'), alignSelf: 'stretch', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: pick(0, 24) }}>
       {others.map(section => {
@@ -86,14 +90,14 @@ export function ShellNav({ workspace, tabs, active, unread, ink, account, origin
       })}
     </View> : null}
     <View style={{ flexGrow: pick(menu ? 1 : 0, 1, true), flexShrink: 1, flexBasis: 0, alignSelf: 'stretch', flexDirection: 'row', alignItems: 'center', justifyContent: pick('center', 'flex-end'), gap: 12 }}>
-      {account ? <Pressable testID="dashboard-account-link" accessibilityLabel={chrome.account_label.replace('{name}', account.name)} {...link(chrome.account_to, () => go(chrome.account_to))} style={{ display: shown(false, true) }}>
-        <Avatar name={account.name} image={account.image} ink={ink} /></Pressable> : null}
+      {account ? top ? <Pressable testID="dashboard-account-link" accessibilityLabel={chrome.account_label.replace('{name}', account.name)} {...link(chrome.account_to, () => go(chrome.account_to))} style={{ display: shown(false, true) }}>
+        <Avatar name={account.name} image={account.image} ink={ink} /></Pressable> : <View style={{ display: shown(false, true), width: 40, height: 40 }} /> : null}
       {/* The Menu is a page, as the bottom bar's Menu is: its link shows it beside nothing, read ahead like every tab. */}
       {menu ? <Pressable testID="dashboard-nav-menu" {...linkProps(menu, active === 'menu')} accessibilityLabel={menu.label} onHoverIn={() => intent(menu.to)} onPressIn={() => intent(menu.to)}
         style={{ ...cell, alignSelf: pick('stretch', 'center'), flexDirection: 'column', gap: pick(nav.gap, 0), width: pick(undefined, 40), height: pick(undefined, 40), borderRadius: pick(0, 20),
           backgroundColor: pick('transparent', active === 'menu' ? alpha(ink.accent, 0.1) : ink.card) }}>
         {picture(menu, active === 'menu' ? ink.accent : ink.secondary)}
-        <View style={{ display: shown(false, true) }}><Menu size={20} color={active === 'menu' ? ink.accent : ink.text} /></View>
+        <View style={{ display: shown(false, true), width: 20, height: 20 }}>{top ? <Menu size={20} color={active === 'menu' ? ink.accent : ink.text} /> : null}</View>
         <View style={{ display: shown(true, false) }}>{label(menu, active === 'menu', ink.text)}</View>
       </Pressable> : null}
     </View>

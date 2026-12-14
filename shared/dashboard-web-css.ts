@@ -25,15 +25,29 @@ const declarations = (ink: Ink) => [
  * A workspace's colours for its page, from the presentation the server describes it with: the system's mode, unless the reader chose one (the class
  * `dashboardThemeScript` and the appearance setting put on the root). The page's own ground is the background before any script draws on it.
  */
-export const dashboardInkCss = (presentation: Pick<DashboardPresentation, 'light' | 'dark'>) =>
-  `:root{${declarations(presentation.light)}}@media (prefers-color-scheme:dark){:root:not(.light){${declarations(presentation.dark)}}}:root.dark{${declarations(presentation.dark)}}`
-  + `html,body{background:var(${dashboardInkVariable('background')})}`
+/** A colour the page writes into its style element as it is, and tints by its last byte: #RRGGBB, or #RRGGBBAA with its alpha. Never other CSS. */
+export const DASHBOARD_COLOR = /^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/i
+
+const colours = (ink: Ink) => {
+  for (const [key, value] of Object.entries(ink)) if (!DASHBOARD_COLOR.test(value)) throw new Error(`The workspace colour ${key} is not a colour`)
+  return ink
+}
+
+/** The id of the page's style element its colours are in: the Worker writes it, and the shell writes it again for another workspace. */
+export const DASHBOARD_INK_STYLE = 'dashboard-ink'
+
+export const dashboardInkCss = ({ light: lightInk, dark: darkInk }: Pick<DashboardPresentation, 'light' | 'dark'>) => {
+  const light = colours(lightInk), dark = colours(darkInk)
+  return `:root{${declarations(light)}}@media (prefers-color-scheme:dark){:root:not(.light){${declarations(dark)}}}:root.dark{${declarations(dark)}}`
+    + `html,body{background:var(${dashboardInkVariable('background')})}`
+}
 
 /**
- * Run in the page's head before anything is drawn: the mode the reader chose on this browser, as the root's class. A browser that keeps no storage for
- * the page (its cookies are off) has no choice to read, and draws the system's mode.
+ * Run in the page's head before anything is drawn: the mode the reader chose on this browser, as the root's class. A browser that refuses the page
+ * its storage (cookies or site data blocked, which makes reading it throw) has no choice to read, and the page draws the system's mode: that is
+ * the whole of the catch.
  */
-export const dashboardThemeScript = `if(navigator.cookieEnabled){var t=localStorage.getItem(${JSON.stringify(PLATFORM_THEME_STORAGE_KEY)});if(t==='dark'||t==='light')document.documentElement.classList.add(t)}`
+export const dashboardThemeScript = `try{var t=localStorage.getItem(${JSON.stringify(PLATFORM_THEME_STORAGE_KEY)});if(t==='dark'||t==='light')document.documentElement.classList.add(t)}catch(e){}`
 
 /** The widths the shell changes at: the theme's own `sm`, `md` and `lg`, and the one that admits a third pane. */
 export const dashboardWidthQueries = { sm: '(min-width: 40rem)', md: '(min-width: 48rem)', lg: '(min-width: 64rem)', wide: `(min-width: ${DASHBOARD_THREE_PANE_WIDTH}px)` } as const

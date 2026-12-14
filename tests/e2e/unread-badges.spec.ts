@@ -99,7 +99,15 @@ test('a signed-in reader sees an empty inbox until a message arrives and loses w
       await page.setViewportSize({ width: 1280, height: 900 })
 
       const nav = page.getByTestId('dashboard-nav')
-      await nav.getByRole('link', { name: 'Calendar', exact: true }).click()
+      const calendar = nav.getByRole('link', { name: 'Calendar', exact: true })
+      // Tabbing onto a tab reads its document ahead; once the idle read of every tab has gone stale, a focus reads it again.
+      await expect.poll(async () => {
+        await calendar.blur()
+        const read = page.waitForRequest(request => request.url().includes('pagination=grid'), { timeout: 1_000 }).then(() => true, () => false)
+        await calendar.focus()
+        return read
+      }, { timeout: 20_000 }).toBe(true)
+      await calendar.click()
       await expect(listRow).toHaveCount(0)
       const closed = resumedSocket.waitForEvent('close')
       const revoked = await owner.post('/api/auth/organization/remove-member', { headers, data: { organizationId, memberIdOrEmail: member.id } })

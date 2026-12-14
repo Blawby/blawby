@@ -27,10 +27,13 @@ export function useAt(): At {
 /** Whether the window is at least `from` wide now: for a choice made as something opens, never for what is drawn. */
 export const widthNow = (from: DashboardWidth) => Dimensions.get('window').width >= widths[from]
 
-/** Whether the leaf `opened` names is a sheet over its index: below `lg`. */
+/** Whether the leaf `opened` names is a sheet over its index now: below `lg`. */
 export function useSheet(opened: string | undefined): boolean {
   return !useBreakpoints().lg && opened !== undefined
 }
 
-/** Whether a pane draws its screen: the apps draw every pane they hold. */
-export const useDrawn = (_frame: React.RefObject<unknown>, _active: boolean): boolean => true
+/** A pane hidden by the width: `whenShown` is undefined while it shows, or settles as it shows again. */
+export type WhenShown = () => Promise<void> | undefined
+const always: WhenShown = () => undefined
+/** Whether a pane draws its screen, and when its reads may go out: the apps draw every pane they hold, and read at once. */
+export const useShown = (_frame: React.RefObject<unknown>, _active: boolean): [drawn: boolean, whenShown: WhenShown] => [true, always]

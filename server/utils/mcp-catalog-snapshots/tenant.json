@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:d8dc21d6861122d458e3c32f3c313d9f0c46ef731b4462f40956f61483c50726",
-  "documentationFingerprint": "sha256:2632cb1fa74d4edb0ff0e896c8d78db6c9573053a6c4669f148e308e85ca5326",
+  "fingerprint": "sha256:74911802aecb1a68e313031a0003df29cd67b242a533ea82dd5842ea1609c6a1",
+  "documentationFingerprint": "sha256:f5fd37717243fe6c0aba46637baa0d5ad769acdb1b5efb91d252803b49785267",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -85205,6 +85205,118 @@
           "update"
         ]
       },
+      "requiredEntitlement": null,
+      "fileParams": [],
+      "uiResourceUri": null
+    },
+    {
+      "name": "move_stay",
+      "title": "Move stay",
+      "description": "Move a guest to another of the business’s homes for the same nights, such as when their home has a problem. The new home must be free for every night of the stay, sleep the whole party and be priced in the same currency; otherwise nothing changes and the error names the nights that are taken. The stay keeps its dates and total. Its cleaning and scheduled messages follow the guest, the new home gets a job to get it ready, and the guest’s conversation shows the move; the guest is not sent a message. An Airbnb reservation stays on the listing it was booked on, which stays blocked on Airbnb, and the new home is blocked on its own channels. Use the stay’s latest version from get_product_booking.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "booking_id": {
+            "description": "Stay ID: booking_id from list_product_bookings.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "organization_id": {
+            "description": "Internal organization ID from get_workspace_context or list_organizations. If omitted, uses the accessible organization saved by set_workspace_context, or the only accessible organization when no saved selection applies. Otherwise the call fails and requires a selection. Read get_workspace_context before relying on the default. A URL, domain, slug or business name is not an ID.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          },
+          "product_id": {
+            "description": "The home to move the guest to: another place to stay of this business, from list_products.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "version": {
+            "description": "The stay’s current version from get_product_booking → record.version.",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "booking_id",
+          "version",
+          "product_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "booking_id": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "check_in_date": {
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "type": "string"
+          },
+          "check_out_date": {
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "type": "string"
+          },
+          "conversation_id": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "product_id": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "confirmed",
+              "cancelled"
+            ],
+            "type": "string"
+          },
+          "unit": {
+            "const": "nights"
+          },
+          "updated_at": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "version": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "booking_id",
+          "unit",
+          "product_id",
+          "conversation_id",
+          "status",
+          "version",
+          "updated_at",
+          "check_in_date",
+          "check_out_date"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": false,
+        "title": "Move stay"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "stays",
+      "minimumRole": "member",
       "requiredEntitlement": null,
       "fileParams": [],
       "uiResourceUri": null

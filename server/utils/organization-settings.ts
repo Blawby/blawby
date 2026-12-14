@@ -34,6 +34,7 @@ import { recentPostCardsQuery } from '~/server/utils/post-management'
 import { missingSiteNavigationTranslations, parseSiteNavigation, siteNavigationLabelKey, siteNavigationLabels, siteNavigationRevision } from '~/utils/site-navigation'
 import { ALL_VERTICALS, type OrganizationVertical } from '~/utils/vertical-copy'
 import { newsletterOrganizationQuery, newsletterIndexCount, type NewsletterOrganization } from '~/server/domain/newsletter'
+import { isEmailAddress } from '~/shared/email-address'
 
 type SetupEnv = Parameters<typeof createSystemSubdomain>[0]
 
@@ -345,11 +346,10 @@ function integrationsSummary(
 const CONFIG_EMAIL_KEYS = ['press_email', 'partnerships_email', 'catering_email', 'careers_email'] as const
 
 function invalidConfigEmail(updates: UpdateOrganizationSettingsRequest): OrganizationSettingsUpdateResult | null {
-  const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
   for (const key of CONFIG_EMAIL_KEYS) {
     if (updates[key] !== undefined && updates[key] !== null) {
       const emailVal = String(updates[key]).trim()
-      if (emailVal !== '' && !emailPattern.test(emailVal)) {
+      if (emailVal !== '' && !isEmailAddress(emailVal)) {
         return {
           status: 400,
           data: { error: `Invalid email address for ${key.replace('_', ' ')}` },
@@ -467,8 +467,7 @@ async function attemptOrganizationUpdate(
   }
   if (updates.contact_email !== undefined) {
     if (updates.contact_email !== null && updates.contact_email !== '') {
-      const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-      if (!emailPattern.test(String(updates.contact_email).trim())) {
+      if (!isEmailAddress(String(updates.contact_email).trim())) {
         return {
           status: 400,
           data: { error: 'Invalid email address for contact email' },

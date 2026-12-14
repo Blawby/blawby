@@ -88,7 +88,7 @@ export const CONVERSATION_TOOLS: McpToolDefinition[] = [
     inputSchema: { conversation_id: conversationId, archived: { type: 'boolean' } }, required: ['conversation_id', 'archived'],
     outputSchema: { type: 'object', properties: { conversation_id: text, archived: { type: 'boolean' } }, required: ['conversation_id', 'archived'], additionalProperties: false },
   }),
-  organizationTool({ name: 'set_conversation_seat', domain: 'conversations', minimumRole: 'member', description: 'Mute or star a conversation for yourself. muted_at true: you get no email, WhatsApp or push alert for its new messages until you unmute it; it stays in Messages and unread still shows. starred_at true: it is in your Starred filter. false clears either. Nobody else’s Messages or alerts change, and nothing is sent.',
+  organizationTool({ name: 'set_conversation_seat', domain: 'conversations', minimumRole: 'member', description: 'Mute or star a conversation for yourself. muted_at true: you get no email, WhatsApp or push alert for its new messages until you unmute it; it stays in Messages and unread still shows. starred_at true: it is in your Starred filter, archived or not. false clears either. You send true or false and the answer gives the time each was set; setting one already set keeps its time. Nobody else’s Messages or alerts change, and nothing is sent.',
     inputSchema: { conversation_id: conversationId, muted_at: { type: 'boolean' }, starred_at: { type: 'boolean' }, anyOf: [{ required: ['muted_at'] }, { required: ['starred_at'] }] }, required: ['conversation_id'],
     outputSchema: { type: 'object', properties: { conversation_id: text, muted_at: nullableText, starred_at: nullableText }, required: ['conversation_id', 'muted_at', 'starred_at'], additionalProperties: false },
   }),
@@ -161,7 +161,7 @@ export async function handleConversationTools(ctx: McpExecutorContext): Promise<
         if (typeof args[key] !== 'boolean') throw new HTTPError({ statusCode: 400, message: `${key} must be true or false`, data: { code: 'VALIDATION_ERROR', field: key } })
         return [[key, args[key]]]
       })) as { muted_at?: boolean; starred_at?: boolean }
-      const seat = await setConversationSeat(db, { organizationId, conversationId: conversation.id, userId, guard: await conversationAccessSql('c', principal), ...flags })
+      const seat = await setConversationSeat(db, { organizationId, conversationId: conversation.id, userId, ...flags })
       await publishConversationAck(env, { organizationId, conversationId: conversation.id, targetUserId: userId })
       return { conversation_id: conversation.id, ...seat }
     }

@@ -208,7 +208,9 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     await expect(detail.getByText('Awaiting review', { exact: true })).toBeVisible()
     // The record leads with who booked, then when and the practice area booked.
     await expect(detail.getByRole('heading', { name: guestName.split(' ')[0], level: 2, exact: true })).toBeVisible()
-    await expect(detail.getByText(new RegExp(product.name)).first()).toBeVisible()
+    const at = (instant: string, options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en-US', { ...options, timeZone: session.timezone }).format(new Date(instant)).replace(/[\u00a0\u202f]/g, ' ')
+    const clock = { hour: 'numeric', minute: '2-digit' } as const
+    await expect(detail.getByText(`${at(session.starts_at, { weekday: 'short', month: 'short', day: 'numeric' })} · ${at(session.starts_at, clock)} – ${at(session.ends_at, clock)}\n${product.name}`, { exact: true })).toBeVisible()
     await expect(detail.getByRole('link', { name: '1 client', exact: true })).toBeVisible()
     // Their initial is drawn in the header and again in Clients.
     await expect(detail.getByText('M', { exact: true })).toHaveCount(2)

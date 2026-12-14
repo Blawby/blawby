@@ -70,6 +70,7 @@ import { isStayPhotoRoomType, isStaySleepingArrangements, MAX_STAY_BEDS_PER_TYPE
 import { isStayHomeAccessibility, isStayRoomAccessibility, stayHomeAccessibilityDefinitions, stayRoomAccessibilityDefinitions, type StayHomeAccessibility, type StayRoomAccessibility } from '~/shared/stay-accessibility'
 import { publicResourceCacheInvalidationQuery, purgePublicResourceCacheNow } from '~/server/utils/public-resource-cache'
 import { requireStays } from '~/server/utils/cms-capabilities'
+import { isEmailAddress } from '~/shared/email-address'
 
 /**
  * Places to stay: homes, their nights, and the nights unit of a booking. A
@@ -1087,7 +1088,7 @@ export function stayHomeInput(body: Record<string, unknown>): NewStayHome {
       : fail(422, 'INVALID_DETAIL', 'non_refundable_option must be true or false', 'non_refundable_option')),
     assigned_member_id: text('assigned_member_id', 200, true)!,
   }
-  if (home.email !== null && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(home.email)) fail(422, 'INVALID_DETAIL', 'Enter a valid contact email', 'email')
+  if (home.email !== null && !isEmailAddress(home.email)) fail(422, 'INVALID_DETAIL', 'Enter a valid contact email', 'email')
   return home
 }
 

@@ -7,7 +7,7 @@ import { createTables } from './support/table-product.ts'
 import { listOrganizationNotificationMembers, memberAccessPrincipal, reconcileResponsibilities, type MemberAccessPrincipal } from '../../server/utils/member-access.ts'
 import { loadConversationPage } from '../../server/domain/conversation-history.ts'
 import { assertConversationAccess, markConversationRead, markConversationUnread, parseTranscriptWindow, resolveConversationAccess } from '../../server/domain/conversations.ts'
-import { listConversations } from '../../server/domain/guest-threads/repository.ts'
+import { archiveConversation, listConversations, setConversationSeat } from '../../server/domain/guest-threads/repository.ts'
 import { createStay, listStayHomes, stayAccessFor, updateStayHome, type StayAccess } from '../../server/domain/stays.ts'
 import { receiveMemberEmail } from '../../server/domain/guest-threads/inbound-email.ts'
 import { InboundEmailRejection, parseReplyToAddress } from '../../server/utils/reply-address.ts'
@@ -290,6 +290,30 @@ test('members talk in team conversations, see unread state and receive recorded 
     const firstSubject = (await cleanerAlert(alerted.id)).subject
     assert.match(firstSubject, /cook/iu)
     assert.equal((await cleanerAlert(followUp.id)).subject, firstSubject)
+    // Mute is the member's own: while the cook has the conversation muted the owner's message alerts the cleaner and not the cook, and unmuted it alerts both.
+    const emailedTo = async (messageId: string, email: string) => db.prepare("SELECT COUNT(*) AS n FROM guest_thread_deliveries WHERE message_id = ? AND channel = 'email' AND email_json LIKE ?")
+      .bind(messageId, `%${email}%`).first<number>('n')
+    const cookSeat = { organizationId: ORG, conversationId: contextualGroup.id, userId: 'cook' }
+    const muted = await setConversationSeat(db, { ...cookSeat, muted_at: true })
+    assert.equal(muted.starred_at, null)
+    assert.ok(muted.muted_at && Date.parse(muted.muted_at) <= Date.now())
+    const whileMuted = await send(owner, contextualGroup.id, { body: 'The cook muted this', photos: [], idempotencyKey: 'muted-alert', senderName: 'owner' })
+    assert.deepEqual([await emailedTo(whileMuted.id, 'cleaner@example.test'), await emailedTo(whileMuted.id, 'cook@example.test')], [1, 0])
+    // Muting again keeps when it was first muted.
+    assert.deepEqual(await setConversationSeat(db, { ...cookSeat, muted_at: true }), muted)
+    assert.deepEqual(await setConversationSeat(db, { ...cookSeat, muted_at: false }), { muted_at: null, starred_at: null })
+    const unmuted = await send(owner, contextualGroup.id, { body: 'Unmuted again', photos: [], idempotencyKey: 'unmuted-alert', senderName: 'owner' })
+    assert.deepEqual([await emailedTo(unmuted.id, 'cleaner@example.test'), await emailedTo(unmuted.id, 'cook@example.test')], [1, 1])
+    // Starred holds every conversation the cook starred, archived ones too; Messages no longer lists the archived one.
+    const starred = await setConversationSeat(db, { ...cookSeat, starred_at: true })
+    await archiveConversation(db, { ...cookSeat, archived: true })
+    assert.deepEqual((await listConversations(db, ORG, { userId: 'cook', starredOnly: true, mailbox: 'current' })).map(row => [row.id, row.starred_at]), [[contextualGroup.id, starred.starred_at]])
+    assert.equal((await listConversations(db, ORG, { userId: 'cook', mailbox: 'current' })).some(row => row.id === contextualGroup.id), false)
+    await archiveConversation(db, { ...cookSeat, archived: false })
+    // A member of another organization has no seat here to set.
+    await assert.rejects(setConversationSeat(db, { ...cookSeat, userId: 'outsider', muted_at: true }), refused(404, 'THREAD_NOT_FOUND', 'conversation_id'))
+    await assert.rejects(setConversationSeat(db, { organizationId: OTHER, conversationId: contextualGroup.id, userId: 'outsider', muted_at: true }), refused(404, 'THREAD_NOT_FOUND', 'conversation_id'))
+    assert.equal(await db.prepare('SELECT COUNT(*) AS n FROM conversation_participants WHERE conversation_id = ? AND user_id = ?').bind(contextualGroup.id, 'outsider').first('n'), 0)
     const emailedReply = { entryId: address.messageId, token: address.token, from: 'Cleaner@example.test', body: 'On my way', files: [], messageId: '<team-reply@mail.example.test>' }
     const unexpectedReport = async (error: unknown) => { throw error }
     await receiveMemberEmail(env, emailedReply, unexpectedReport)

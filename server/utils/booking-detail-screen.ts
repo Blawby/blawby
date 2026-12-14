@@ -156,7 +156,10 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   const when = stay ? `${formatCalendarRange(stay.check_in_date, stay.check_out_date, locale)} · ${nights === 1 ? tx('stay.one_night') : tx('stay.nights_count', { count: nights })}`
     : timed ? [day(timed.booking_date), timed.booking_time ? `${formatTime(timed.booking_time, locale)}${timed.booking_end_time ? ` – ${formatTime(timed.booking_end_time, locale)}` : ''}` : null].filter(Boolean).join(' · ') : ''
   const headerName = timed?.guest_name ?? stay?.guest_name ?? ''
-  add({ id: 'summary', group: 'summary', heading: true, label: headerName ? guestGroup(headerName, Math.max(headerParty ?? 1, 1), locale) : title, summary: [when, headerName ? title : null].filter(Boolean).join('\n'),
+  // A legal consultation has clients, not a group: one client is their first name, several add the count of clients.
+  const headerCount = Math.max(headerParty ?? 1, 1)
+  const headerLabel = !headerName ? title : legal ? [guestGroup(headerName, 1, locale), ...headerCount > 1 ? [bookingWords!.formatCount(headerCount)] : []].join(' · ') : guestGroup(headerName, headerCount, locale)
+  add({ id: 'summary', group: 'summary', heading: true, label: headerLabel, summary: [when, headerName ? title : null].filter(Boolean).join('\n'),
     ...(headerName ? { avatars: [{ label: headerName, image: headerImage ?? null }], ...(headerParty && headerParty > 1 ? { avatars_more: { label: `+${headerParty - 1}`,
       spoken: legal ? bookingWords!.formatCount(headerParty - 1) : t('count_more_guest_count_more_guests', { count: headerParty - 1 }) } } : {}) } : {}),
     ...(statusLabel ? { badge: { label: statusLabel, tone: pending ? 'warning' : 'neutral' } } : {}) })
@@ -250,8 +253,8 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   }
   const manageLabel = timed ? t('manage_value_1', { value_1: noun }) : t('manage_reservation')
   if (view === 'manage') {
-    if (!manage.length) throw new HTTPError({ statusCode: 404, message: 'The reservation has nothing to manage' })
-    return { title: manageLabel, presentation: dashboardPresentation, fields: [], rows: manage, back_to: base }
+    // With nothing left to change, the manage address opens the reservation itself.
+    return { title: manageLabel, presentation: dashboardPresentation, fields: [], rows: manage, back_to: base, ...!manage.length && { redirect_to: base } }
   }
   if (manage.length) add({ id: 'manage', group: 'actions', label: manageLabel, icon: 'i-lucide-pencil', ...link('manage') })
 

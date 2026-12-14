@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test, { type TestContext } from 'node:test'
 import { Miniflare } from 'miniflare'
 import { requestInsertQueries } from '../../server/domain/requests.ts'
-import { appendMessage, participantGuard } from '../../server/domain/conversations.ts'
+import { appendMessage } from '../../server/domain/conversations.ts'
 import { setConversationSeat } from '../../server/domain/guest-threads/repository.ts'
 import { sendEmail } from '../../server/utils/email-delivery.ts'
 import { applyResendEmailEvent, compareDeliveryStatus, createDeliveryReceipt, deliverReceiptEmail, getDeliveryById, isDeliverySent } from '../../server/domain/guest-threads/deliveries.ts'
@@ -540,7 +540,7 @@ test('message alerts thread per recipient and replying to one answers the guest 
 
     // Muted, the owner hears nothing about the guest's next message: no email and no alert delivery. Unmuted, the next one alerts again.
     const ownerAlerts = () => [...resend.emails.values()].filter(email => (email.to as string[])[0] === 'owner@provider-proof.com').length
-    const seat = { organizationId: 'inn', conversationId: asked, userId: 'owner', guard: participantGuard('c', 'owner', 'member') }
+    const seat = { organizationId: 'inn', conversationId: asked, userId: 'owner' }
     assert.notEqual((await setConversationSeat(db, { ...seat, muted_at: true })).muted_at, null)
     const before = ownerAlerts()
     const quiet = await appendMessage(db, { conversationId: asked, authorKind: 'guest', authorUserId: null, channel: 'email', body: 'While muted', dedupeKey: 'guest:muted' })

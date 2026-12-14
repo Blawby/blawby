@@ -7,13 +7,13 @@ import { leave, useAgreementScreen, useInk, useMessage, words } from './common'
 import { Button, Card, Failure, paper, type Ink } from './ui'
 import { Checkbox, PageSheet, TextField } from '../FormControls'
 import { Said } from '../catalog/ink'
+import { isEmailAddress } from '../../../../shared/email-address'
 
 // pdf.js is large: it is read when a PDF is first shown, not with the dashboard.
 const PdfPages = lazy(() => import('./PdfPages').then(module => ({ default: module.PdfPages })))
 
 type Signer = { key: string; name: string; role: 'guest' | 'host' }
 type Field = AgreementPlacedField & { id: number }
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const KINDS = ['signature', 'date'] as const
 
 /** A booking's document being prepared for signing, or a signed copy being added: the checklist and the full-screen workspace for marking where everyone signs. */
@@ -167,7 +167,7 @@ function SignersDialog({ ink, t, open, available, chosen, close, save }: { ink: 
       <Text style={{ color: ink.text, fontSize: 15, fontWeight: '600', marginTop: 8 }}>{t('someone_else_by_email')}</Text>
       <TextField testID="invite-name" value={invite.name} onChangeText={name => setInvite({ ...invite, name })} placeholder={t('full_name')} placeholderTextColor={ink.secondary} autoComplete="off" ink={ink} />
       <TextField testID="invite-email" value={invite.email} onChangeText={email => setInvite({ ...invite, email })} placeholder={t('email')} placeholderTextColor={ink.secondary} keyboardType="email-address" autoCapitalize="none" autoComplete="off" ink={ink} />
-      <Button ink={ink} label={t('add')} disabled={!invite.name.trim() || !EMAIL.test(invite.email.trim())} onPress={add} />
+      <Button ink={ink} label={t('add')} disabled={!invite.name.trim() || !isEmailAddress(invite.email.trim())} onPress={add} />
       {error ? <Failure ink={ink} message={error} /> : null}
       <Button ink={ink} primary label={t('done')} disabled={!entries.some(entry => entry.on && entry.role === 'guest')} onPress={() => save(entries.filter(entry => entry.on).map(({ key, name, role }) => ({ key, name, role })))} />
     </ScrollView>

@@ -14,6 +14,7 @@
 <script setup lang="ts">
 import { authClient } from '~/lib/auth-client'
 import { validatePassword } from '~/utils/password-validation'
+import { isEmailAddress } from '~/shared/email-address'
 const { t } = useI18n()
 
 
@@ -27,7 +28,7 @@ const { loading, error, run } = useAuthOperation()
 
 async function submit() {
   const normalizedEmail = email.value.trim()
-  emailError.value = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail) ? '' : t('cms.please_enter_a_valid_email_address')
+  emailError.value = isEmailAddress(normalizedEmail) ? '' : t('cms.please_enter_a_valid_email_address')
   passwordError.value = validatePassword(password.value)
   if (emailError.value || passwordError.value) return
   const result = await run(() => authClient.signUp.email({ email: normalizedEmail, password: password.value, name: normalizedEmail.split('@')[0]!, callbackURL: props.callbackUrl }), 'Sign up failed. Please try again.') as { error?: { message?: string } & Record<string, unknown> } | null

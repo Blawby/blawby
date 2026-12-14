@@ -26,6 +26,7 @@ import { MEMBER_REPLY_EVENT, messageQueries } from '~/server/domain/conversation
 import { isRecord } from '~/server/utils/type-guards'
 import type { Payment } from '~/server/domain/payments'
 import { roleAllows, type ResolvedMembership } from '~/server/utils/member-access'
+import { isEmailAddress } from '~/shared/email-address'
 
 function fail(statusCode: number, code: string, message: string, field?: string, detail: Record<string, unknown> = {}): never {
   throw new HTTPError({ statusCode, statusMessage: message, data: { code, ...(field ? { field } : {}), ...detail } })
@@ -475,7 +476,7 @@ export async function createOrderCheckout(db: DbClient, env: CloudflareEnv, inpu
     email: trimmedText(input.guest.email, 'guest_email', 254, true)!.toLowerCase(),
     phone: trimmedText(input.guest.phone, 'guest_phone', 40, false),
   }
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(guest.email)) fail(400, 'VALIDATION_ERROR', 'Enter a valid email', 'guest_email')
+  if (!isEmailAddress(guest.email)) fail(400, 'VALIDATION_ERROR', 'Enter a valid email', 'guest_email')
   const note = trimmedText(input.note, 'note', 2000, false)
   if (!isRecord(input.delivery) || (input.delivery.method !== 'shipping' && input.delivery.method !== 'pickup')) fail(400, 'VALIDATION_ERROR', 'Choose shipping or pickup', 'delivery')
   const shipped = input.delivery.method === 'shipping'

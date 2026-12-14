@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { HTTPError } from 'nitro'
 import { getResendClient } from '~/server/utils/resend'
 import type { NotificationEmailPurpose } from '~/server/notifications/messages'
+import { isEmailAddress } from '~/shared/email-address'
 
 export type EmailDeliveryMode = 'provider' | 'log_only'
 
@@ -81,7 +82,7 @@ const RESERVED_TEST_DOMAINS = new Set(['example.com', 'example.net', 'example.or
  * Online booking and a host's stay both check a guest's email here.
  */
 export function guestEmailRefusal(env: EmailDeliveryEnv, email: string): 'invalid' | 'undeliverable' | null {
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return 'invalid'
+  if (!isEmailAddress(email)) return 'invalid'
   return shouldSendRealEmail(env) && isReservedTestDomain(email) ? 'undeliverable' : null
 }
 

@@ -162,7 +162,8 @@ function inboxScope(organizationId: string | { sql: string } | null, opts: Omit<
   }, { sources: opts.buyerAudience ? ['conversations', 'messages', 'business_locations'] : ['conversations', 'messages', 'business_locations', 'product_stay_configs'], organization: organizationId }) : null
   if (search) { where += ' AND gt.rowid = found.id'; params.unshift(...search.params) }
   where += ` AND (${HAS_CONVERSATION_SQL}${opts.buyerAudience ? ' OR gt.user_id IS NOT me.user_id' : ''}) AND ${SESSION_WRITTEN_SQL}`
-  const mailbox = mailboxWhere(search ? null : opts.mailbox ?? null, now, opts.buyerAudience)
+  // Starred lists every conversation the viewer starred, archived ones too, as search does.
+  const mailbox = mailboxWhere(search || opts.starredOnly ? null : opts.mailbox ?? null, now, opts.buyerAudience)
   where += mailbox.sql
   params.push(...mailbox.params)
   const from = `${search ? `(${search.sql}) found CROSS JOIN ` : ''}conversations gt${operationalRecordSql()}
@@ -304,7 +305,7 @@ function presentConversationList(rows: ListRow[], opts: ListGuestThreadsOptions,
       photos: row.latest_photos,
       sentAt: row.latest_provider_inserted_at ? providerInstant(row.latest_provider_inserted_at) : row.latest_occurred_at,
     } : undefined
-    const canRestore = opts.mailbox === 'past' && !opts.q && !opts.buyerAudience && row.viewer_archived_at !== null && resolveGuestThreadMailbox(
+    const canRestore = (opts.mailbox === 'past' || opts.starredOnly) && !opts.q && !opts.buyerAudience && row.viewer_archived_at !== null && resolveGuestThreadMailbox(
       { blocked_at: row.blocked_at, archived_at: row.viewer_archived_at },
       row.record_stored_ends_at ? { ends_at: row.record_stored_ends_at } : null,
       now.toISOString(), { lastMessageAt: row.last_message_at },
@@ -631,17 +632,15 @@ export async function reconcileConversationTasks(db: DbClient, conversationId: s
 }
 
 /**
- * Archive or unarchive a conversation for one person (D2): it leaves their
- * Current list for Past, and a new message from someone else brings it back.
- * A conversation the quiet rule keeps in Past cannot be brought back by
- * unarchiving, and a blocked one is in Blocked, not in either.
+ * A member's own Mute and Star: `muted_at` or `starred_at` true sets it (one already set keeps its time), false clears it. Answers with the seat as
+ * saved. Only a member with access to the conversation has one; a guest, or a member of another organization, is refused as not finding it.
  */
-/** A member's own Mute and Star: `muted_at` or `starred_at` true sets it now, false clears it. Answers with the seat as saved. */
-export async function setConversationSeat(db: DbClient, input: { organizationId: string; conversationId: string; userId: string; guard: ConversationGuard; muted_at?: boolean; starred_at?: boolean }): Promise<{ muted_at: string | null; starred_at: string | null }> {
+export async function setConversationSeat(db: DbClient, input: { organizationId: string; conversationId: string; userId: string; muted_at?: boolean; starred_at?: boolean }): Promise<{ muted_at: string | null; starred_at: string | null }> {
   const flags = (['muted_at', 'starred_at'] as const).filter(key => typeof input[key] === 'boolean')
   if (!flags.length) throw new HTTPError({ statusCode: 422, message: 'Specify muted_at or starred_at', data: { code: 'INVALID_BODY_FIELD', field: 'muted_at' } })
   const now = new Date().toISOString()
-  const writes = flags.map(key => seatFlagQuery({ ...input, flag: key === 'muted_at' ? 'muted' : 'starred', on: input[key]!, now }))
+  const guard = participantGuard('c', input.userId, 'member')
+  const writes = flags.map(key => seatFlagQuery({ ...input, guard, flag: key === 'muted_at' ? 'muted' : 'starred', on: input[key]!, now }))
   const results = await executeBatch(db, [...writes, { query: 'SELECT muted_at, starred_at FROM conversation_participants WHERE conversation_id = ? AND user_id = ?', params: [input.conversationId, input.userId] }],
     { operation: 'Set conversation mute and star' })
   if (results.slice(0, writes.length).some(written => !written?.meta?.changes)) conversationAccessDenied()
@@ -650,6 +649,12 @@ export async function setConversationSeat(db: DbClient, input: { organizationId:
   return seat
 }
 
+/**
+ * Archive or unarchive a conversation for one person (D2): it leaves their
+ * Current list for Past, and a new message from someone else brings it back.
+ * A conversation the quiet rule keeps in Past cannot be brought back by
+ * unarchiving, and a blocked one is in Blocked, not in either.
+ */
 export async function archiveConversation(db: DbClient, input: { organizationId: string; conversationId: string; userId: string; archived: boolean; guard?: ConversationGuard }): Promise<{ archived: boolean }> {
   const now = new Date().toISOString()
   const rule = pastByRuleSql(now)

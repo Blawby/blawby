@@ -229,7 +229,8 @@ export function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page:
     ]), accessibility_label: thread.unread ? t('value_1_unread', { value_1: thread.title }) : thread.title, action: open }
     const row = group('row', 'inbox-thread:' + id, 'line', [content])
     row.role = 'listitem'
-    const archived = current && !values.q
+    // Starred holds archived conversations too: one that can return to Messages offers that instead of Archive.
+    const archived = current && !values.q && !thread.can_restore
     if (scope) row.children!.push({
       kind: 'menu', id: 'inbox-actions:' + id, icon: 'i-lucide-ellipsis', symbol: 'ellipsis',
       accessibility_label: t('actions_for_value_1', { value_1: thread.title }), style: 'action', options: [
@@ -253,7 +254,7 @@ export function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page:
     body.push(group('column','inbox-empty','center',[{kind:'image', id:'inbox-empty-image', style:'empty',url: filtered ? '/images/empty-states/search-empty.webp' : '/images/empty-states/messages.webp'}, label('inbox-empty-title',empty,'bold'), ...(detail ? [label('inbox-empty-detail',detail,'detail')] : [])]))
   }
   if (page.pagination.has_more && page.pagination.next_offset !== null) body.push({...label('inbox-more',t('load_more_conversations'),'action'), action:{kind:'append', list_id:'inbox-list',control_id:'inbox-more',document:inboxScreenLink(slug,{...values,offset:String(page.pagination.next_offset)}).document}})
-  if (!values.q) body.push({...label('inbox-mailbox',t(current ? 'past_conversations' : 'current_conversations'),'action'),action:target({mailbox:current ? 'past' : 'current'})})
+  if (!values.q && values.starred !== '1') body.push({...label('inbox-mailbox',t(current ? 'past_conversations' : 'current_conversations'),'action'),action:target({mailbox:current ? 'past' : 'current'})})
   const first = threads[0]?.children?.[0]?.action
   return { title, ...(first?.kind === 'route' ? { auto_open: first.to } : {}), presentation:p, layout:{styles, header:group('column','inbox-header','header',header),body:group('column','inbox-body','body',body)} }
 }

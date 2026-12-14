@@ -8,7 +8,7 @@ import type { HistoryDelivery } from './deliveries'
 import { resolveGuestThreadMailbox } from './mailbox'
 import { participantLabel, type GuestRequest } from '~/server/domain/requests'
 import { providerTimestamp } from '~/server/integrations/channex/messages'
-import { conversationAccessDenied, guestVisibleSql, isEventMessage, MIRRORED_EVENT, participantGuard, SUPPORT_CONVERSATION_SQL, type ConversationRow, type MessageRow } from '~/server/domain/conversations'
+import { conversationAccessDenied, fromSomeoneElseSql, guestVisibleSql, isEventMessage, MIRRORED_EVENT, participantGuard, SUPPORT_CONVERSATION_SQL, type ConversationRow, type MessageRow } from '~/server/domain/conversations'
 import { firstName, providerInstant } from './presentation'
 
 export function conversationGuestName(thread: GuestRequest, support: boolean, airbnb: boolean): string {
@@ -49,12 +49,13 @@ export async function getConversationDetails(db: DbClient, env: MediaLinkEnv, co
   const { id, organization_id: organizationId } = conversation
   const guard = participantGuard('c', userId, role)
   const [factsResult, photosResult] = await executeBatch(db, [
-    { query: `SELECT c.blocked_at, c.last_message_at, seat.archived_at, seat.muted_at, seat.starred_at, COALESCE(b.ends_at, s.ends_at) AS ends_at, ${SUPPORT_CONVERSATION_SQL('c')} AS support
+    { query: `SELECT c.blocked_at, c.last_message_at, seat.archived_at, seat.muted_at, seat.starred_at, COALESCE(b.ends_at, s.ends_at) AS ends_at, ${SUPPORT_CONVERSATION_SQL('c')} AS support,
+        EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.id AND ${fromSomeoneElseSql('m', 'c')}) AS someone_else_wrote
         FROM conversations c
         LEFT JOIN conversation_participants seat ON seat.conversation_id = c.id AND seat.organization_id = c.organization_id AND seat.user_id = ?
         LEFT JOIN bookings b ON b.id = c.booking_id AND b.organization_id = c.organization_id
         LEFT JOIN product_sessions s ON c.kind = 'session' AND s.id = c.product_session_id AND s.organization_id = c.organization_id
-        WHERE c.id = ? AND c.organization_id = ? AND ${guard.sql}`, params: [userId, id, organizationId, ...guard.params] },
+        WHERE c.id = ? AND c.organization_id = ? AND ${guard.sql}`, params: [userId, userId, userId, id, organizationId, ...guard.params] },
     { query: messagePhotoRowsSql(
       `mp.owner_type = 'message' AND m.conversation_id = ? AND mp.organization_id = ? AND ${guard.sql}
         ${role === 'guest' ? `AND ${guestVisibleSql('m', 'c.user_id = ?')}` : ''}`,
@@ -64,7 +65,7 @@ export async function getConversationDetails(db: DbClient, env: MediaLinkEnv, co
       'm.sequence, mp.sort_order',
     ), params: [id, organizationId, ...guard.params, ...(role === 'guest' ? [userId] : [])] },
   ], { operation: 'Read conversation details' })
-  const facts = factsResult!.results[0] as { support: number; blocked_at: string | null; archived_at: string | null; muted_at: string | null; starred_at: string | null; last_message_at: string; ends_at: string | null } | undefined
+  const facts = factsResult!.results[0] as { support: number; blocked_at: string | null; archived_at: string | null; muted_at: string | null; starred_at: string | null; someone_else_wrote: number; last_message_at: string; ends_at: string | null } | undefined
   if (!facts) conversationAccessDenied()
   const photoRows = photosResult!.results as (MessagePhotoRow & Pick<MessageRow, 'author_kind' | 'event_name' | 'occurred_at'> & { provider_time: string | null })[]
   const photos = (await Promise.all(photoRows.filter(row => !isEventMessage(row)).map(async row => {
@@ -83,6 +84,8 @@ export async function getConversationDetails(db: DbClient, env: MediaLinkEnv, co
     muted_at: facts.muted_at,
     starred_at: facts.starred_at,
     actions: {
+      // Mark as unread needs a message from someone else to mark.
+      mark_unread: facts.someone_else_wrote === 1,
       mute: role === 'member',
       star: role === 'member',
       archive: mailbox.canArchive,

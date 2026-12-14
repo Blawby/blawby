@@ -50,6 +50,9 @@ export default defineHandler(async (event) => {
   const head = [
     `<title>${escapeHtml(title)}</title>`,
     '<meta name="robots" content="noindex, nofollow">',
+    // The scripts of the screens the page opens on download beside the app's own (a screen with no code of its own draws as Today does). They come
+    // before the page's CSS, so the browser finds every one of them in the page's first bytes.
+    ...[...new Set([...expo.route, ...paneScripts])].map(src => `<link rel="preload" as="script" href="${src}">`),
     '<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="apple-mobile-web-app-title" content="Blawby">',
     // The mode the reader chose is on the root before anything is drawn, and the page's CSS holds each mode's colours, the shell's arrangement for
     // the width and the fonts. The body has no margin from the start, as React Native Web's reset leaves it once the scripts run, so nothing moves
@@ -58,8 +61,6 @@ export default defineHandler(async (event) => {
     `<style id="${DASHBOARD_INK_STYLE}">${dashboardInkCss(presentation)}</style>`,
     `<style>body{margin:0;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}${dashboardWidthCss}${expo.fonts}</style>`,
     '<link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/platform/blawby-180.png">',
-    // The scripts of the screens the page opens on download beside the app's own (a screen with no code of its own draws as Today does).
-    ...[...new Set([...expo.route, ...paneScripts])].map(src => `<link rel="preload" as="script" href="${src}">`),
   ].join('')
   return new Response(expo.html
     .replace('<html lang="en">', `<html lang="${locale}">`)

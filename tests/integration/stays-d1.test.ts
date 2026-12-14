@@ -10,7 +10,7 @@ import { Miniflare } from 'miniflare'
 import { bindDatabaseEvents, executeBatch, mergeStatements, rowsJson } from '../../server/db/index.ts'
 import { createProduct, deleteProduct, getProduct, listOrganizationProducts, removeProductLocation, setProductLocation, setProductPublication, updateProduct } from '../../server/utils/product-management.ts'
 import { deleteDepositEntry, readBookingDeposit, recordDepositEntry, setBookingDeposit } from '../../server/domain/deposits.ts'
-import { applyChannelBooking, cancelStay, createStay, deleteStayPayment, getStay, readHomeCalendar, readStayCalendar, prepareStayCalendar, readStayHome, recordStayPayment, importStayNights, moveStay, quoteStay, setStayNights, stayCheckoutPolicy, updateStay, updateStayHome, type GuestStay, type StayAccess, cancelStayAsGuest, createStayRequest, dispatchStayCheckoutDeadlines, readPublicStayHome, type PublicStayCalendar, stayNightsHeldFirst } from '../../server/domain/stays.ts'
+import { applyChannelBooking, cancelStay, createStay, deleteStayPayment, getStay, readHomeCalendar, readStayCalendar, prepareStayCalendar, readStayHome, recordStayPayment, importStayNights, moveStay, stayMoveOptionsFrom, stayMoveOptionsQuery, quoteStay, setStayNights, stayCheckoutPolicy, updateStay, updateStayHome, type GuestStay, type StayAccess, cancelStayAsGuest, createStayRequest, dispatchStayCheckoutDeadlines, readPublicStayHome, type PublicStayCalendar, stayNightsHeldFirst } from '../../server/domain/stays.ts'
 import { listTasks, parseTaskListQuery, taskViewer } from '../../server/domain/tasks.ts'
 import { readUnpaid } from '../../server/domain/unpaid.ts'
 import { changeBooking } from '../../server/domain/guest-threads/booking-changes.ts'
@@ -1675,6 +1675,41 @@ test('a home with past stays is removed and kept for them, one with a stay to co
     assert.equal(await db.prepare('SELECT count(*) AS n FROM products WHERE id = ?').bind(bare.id).first<number>('n'), 0)
     assert.deepEqual(await homes(), [coming.id])
     assert(!(await listed()).includes(bare.id))
+  } finally {
+    await runtime.dispose()
+  }
+})
+
+test('a guest already staying moves only onto a home free on every night of the stay, slept ones too, and the new home is made ready now', async t => {
+  const { runtime, db, env } = await boot()
+  try {
+    t.mock.timers.enable({ apis: ['Date'], now: new Date('2027-02-01T18:00:00.000Z') })
+    const cabin = await home(db, env, { name: 'Cabin', location: 'cabin-site' })
+    const lake = await home(db, env, { name: 'Lake', location: 'lake-site' })
+    const pond = await home(db, env, { name: 'Pond', location: 'lake-site' })
+    const stay = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'staying', check_in_date: '2027-03-01', check_out_date: '2027-03-04', ...guest })
+    // Another guest slept at the lake on Mar 1, the first night of this stay.
+    await createStay(db, env, manager, { product_id: lake.id, idempotency_key: 'lake-guest', check_in_date: '2027-02-27', check_out_date: '2027-03-02', ...guest, guest_name: 'Bo' })
+    // Mar 2, 6 PM at the homes: the guest has slept one night.
+    t.mock.timers.setTime(Date.parse('2027-03-03T01:00:00.000Z'))
+    const state = async () => ({
+      booking: await db.prepare('SELECT product_id, version FROM bookings WHERE id = ?').bind(stay.id).first(),
+      nights: (await db.prepare('SELECT product_id, date FROM stay_nights WHERE booking_id = ? ORDER BY date').bind(stay.id).all()).results,
+      tasks: await db.prepare("SELECT count(*) AS n FROM tasks WHERE dedupe_key LIKE ?").bind(`stay_ready:${stay.id}:%`).first('n'),
+    })
+    const before = await state()
+    // The picker offers the pond and not the lake: the same nights the move checks.
+    const options = stayMoveOptionsQuery({ query: '?', params: [ORG] }, stay.id, { sql: '1 = 1', params: [] })
+    const offered = stayMoveOptionsFrom(await db.prepare(options.query).bind(...options.params).all().then(rows => rows.results))
+    assert.deepEqual(offered.filter(home => !home.taken.length && home.refusal === null).map(home => home.product_id), [pond.id])
+    // The move onto the lake is refused as a whole, naming the slept night it cannot give, and nothing is written.
+    await assert.rejects(moveStay(db, env, manager, stay.id, { version: stay.version, product_id: lake.id }, 'en'),
+      (error: unknown) => code('STAY_MOVE_NIGHTS_TAKEN')(error) && (error as Error).message === 'Lake isn’t free on Mar 1.')
+    assert.deepEqual(await state(), before)
+    // The pond, free every night, takes the guest, and its member is asked to make it ready now, not at the arrival already past.
+    const moved = await moveStay(db, env, manager, stay.id, { version: stay.version, product_id: pond.id }, 'en')
+    assert.equal(moved.product_id, pond.id)
+    assert.equal(await db.prepare('SELECT due_at FROM tasks WHERE dedupe_key = ?').bind(`stay_ready:${stay.id}:${pond.id}`).first('due_at'), '2027-03-03T01:00:00.000Z')
   } finally {
     await runtime.dispose()
   }

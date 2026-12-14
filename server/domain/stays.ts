@@ -2881,7 +2881,9 @@ export async function moveStay(db: DbClient, env: StayMutationEnv, inputAccess: 
   })) : []
   const ready = `stay_ready:${stayId}`
   const guest = stayGuestFirstName(current.guest_name) ?? platformText(locale, 'cms_metadata.today.the_guest')
-  const due = to.check_in_time === null ? null : localDateTimeToInstant(current.check_in_date, arrival ?? to.check_in_time, to.timezone, 'compatible').toISOString()
+  // The new home is made ready by the guest's arrival, or now for a guest already staying.
+  const arrives = to.check_in_time === null ? null : localDateTimeToInstant(current.check_in_date, arrival ?? to.check_in_time, to.timezone, 'compatible').toISOString()
+  const due = arrives !== null && arrives < now ? now : arrives
   const event = messageQueries({ conversationId: current.conversation_id, authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: access.actorId, eventName: STAY_MOVED_EVENT,
     payload: { from_product_id: from.product_id, to_product_id: to.product_id, home_name: to.internal_name }, guard: { sql: moved.query, params: moved.params } })
   let results: Awaited<ReturnType<typeof executeBatch>>

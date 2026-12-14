@@ -105,7 +105,9 @@ test('Today hydrates its agenda and retains the task draft when a background rea
   await expect(save).toBeEnabled()
   await page.route('**/api/dashboard/today?**', route => route.fulfill({ status: 403, json: { message: 'Workspace access ended' } }), { times: 1 })
   await page.evaluate(() => { window.dispatchEvent(new Event('blur')); window.dispatchEvent(new Event('focus')) })
-  await expect(page.getByText('Workspace access ended', { exact: true })).toBeVisible()
+  await expect(page.getByTestId('dashboard-business-unavailable').getByRole('heading')).toHaveText('This business can’t be opened')
+  await expect(page.getByText('Workspace access ended', { exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Try again', exact: true })).toHaveCount(0)
   await expect(description).toHaveCount(0)
   await expect(title).toHaveCount(0)
 })
@@ -154,6 +156,59 @@ test('Today shows the dashboard failure state when its carried layout is broken'
   await page.goto(path)
   await expect(page.getByTestId('app-failure').getByRole('heading')).toHaveText('Page could not be loaded')
   await expect(page.getByTestId('today-title')).toHaveCount(0)
+})
+
+/** Opens Today with its document left out of the page, so the screen's own first read is the one the route answers. */
+async function openTodayUnread(page: Page, baseURL: string, slug: string, answer: { status: number; json: unknown }) {
+  const path = `/dashboard/${slug}`
+  await page.route(new URL(path, baseURL).href, async route => {
+    const response = await route.fetch()
+    const html = await response.text()
+    const carried = /(<script type="application\/json" id="dashboard-payload">)(.*?)(<\/script>)/s
+    const match = html.match(carried)
+    expect(match).toBeTruthy()
+    const payload = JSON.parse(match![2]!) as { paint: { documents: Record<string, unknown> } }
+    const documents = Object.entries(payload.paint.documents)
+    const kept = documents.filter(([endpoint]) => !endpoint.startsWith('/api/dashboard/today?'))
+    expect(documents.length - kept.length).toBe(1)
+    payload.paint.documents = Object.fromEntries(kept)
+    await route.fulfill({ response, body: html.replace(carried, (_match, start, _json, end) =>
+      start + JSON.stringify(payload).replaceAll('<', '\\u003c') + end) })
+  }, { times: 1 })
+  await page.route('**/api/dashboard/today?**', route => route.fulfill(answer), { times: 1 })
+  const read = page.waitForResponse(response => new URL(response.url()).pathname === '/api/dashboard/today' && response.status() === answer.status)
+  const reported = page.waitForResponse(response =>
+    new URL(response.url()).pathname === BROWSER_ERROR_PATH && response.request().postDataJSON().context === 'Dashboard background refresh')
+  await page.goto(path)
+  await read
+  expect((await reported).status()).toBe(200)
+}
+
+test('a first read answered 404 shows not found with the way back and no Try again', async ({ page, baseURL }) => {
+  const tenant = seededTenant('lodging')
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  await page.addLocatorHandler(page.getByTestId('notification-offer'), () => page.getByTestId('notification-dismiss').click())
+  await openTodayUnread(page, baseURL!, tenant.slug, { status: 404, json: { message: 'Agenda diagnostic 404' } })
+  const notFound = page.getByTestId('dashboard-not-found')
+  await expect(notFound.getByRole('heading')).toHaveText('Page not found')
+  await expect(page.getByText('Agenda diagnostic 404')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Try again', exact: true })).toHaveCount(0)
+  await expect(page.getByTestId('app-failure')).toHaveCount(0)
+  await notFound.getByRole('button', { name: 'Back', exact: true }).click()
+  await expect(page.getByTestId('today-title')).toBeVisible()
+  await expect(page).toHaveURL(new URL(`/dashboard/${tenant.slug}`, baseURL!).href)
+})
+
+test('a first read answered 500 says the catalog sentence with Try again and no server text', async ({ page, baseURL }) => {
+  const tenant = seededTenant('lodging')
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  await page.addLocatorHandler(page.getByTestId('notification-offer'), () => page.getByTestId('notification-dismiss').click())
+  await openTodayUnread(page, baseURL!, tenant.slug, { status: 500, json: { message: 'Agenda diagnostic 500', data: { code: 'AGENDA_DIAGNOSTIC' } } })
+  await expect(page.getByText('Page could not be loaded', { exact: true })).toBeVisible()
+  await expect(page.getByText(/Agenda diagnostic 500|AGENDA_DIAGNOSTIC|\b500\b/)).toHaveCount(0)
+  await expect(page.getByTestId('app-failure')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Try again', exact: true }).click()
+  await expect(page.getByTestId('today-title')).toBeVisible()
 })
 
 test('cold start shows the offline screen and Retry reaches the not-found page', async ({ page, baseURL }, testInfo) => {

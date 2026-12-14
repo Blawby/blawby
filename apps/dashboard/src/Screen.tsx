@@ -1,6 +1,6 @@
 import { ReadFailure } from './ReadFailure'
 import React, { Suspense, useCallback, useContext, useEffect, useRef, useState } from 'react'
-import { accessLost, useMessage, Said } from './catalog/ink'
+import { useMessage, Said } from './catalog/ink'
 import { ActivityIndicator, AppState, Platform, Pressable, ScrollView, Text, useColorScheme, View } from 'react-native'
 import { resolveDashboardLevels } from '../../../shared/dashboard-route'
 import { todayScreenResponseSchema, type TodayScreenResponse } from '../../../shared/today-screen'
@@ -77,13 +77,7 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
       }
       if (latest.current === read) { loadedPath.current = path; setDocument(parsed); setDocumentError(null) }
     } catch (cause) {
-      if (latest.current === read) {
-        if (accessLost(cause)) {
-          loadedPath.current = undefined
-          setDocument(undefined)
-        }
-        setDocumentError(say(cause, loadedPath.current === path ? 'read' : undefined))
-      }
+      if (latest.current === read) setDocumentError(say(cause, 'read'))
     } finally { if (refreshing.current === read) refreshing.current = 0 }
   }, [kind, path, say])
   useEffect(() => {

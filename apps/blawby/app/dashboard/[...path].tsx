@@ -1,6 +1,6 @@
 import React, { useMemo, useRef } from 'react'
 import { ActivityIndicator, Platform, Text, View } from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
+import { SafeAreaInsetsContext, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useGlobalSearchParams, useIsFocused, useLocalSearchParams, usePathname } from 'expo-router'
 import { DashboardShell } from '@blawby/dashboard/native'
 import { isUnreachable, message } from '@blawby/dashboard/host'
@@ -38,6 +38,7 @@ export function DashboardScreen() {
   const here = useRef({ path: pathname, query })
   here.current = { path: pathname, query }
   const host = useMemo(() => ({ ...createHost({ org, organizationId: routed?.id ?? null, userId: user?.id, here }), loaded: shell.loaded }), [org, routed?.id, user?.id])
+  const insets = useSafeAreaInsets()
   if (!levels.length) return <NotFoundScreen />
   // A business address the person's businesses don't include opens none of its tabs.
   if (org && ready && !business) return <BusinessUnavailableScreen />
@@ -50,11 +51,12 @@ export function DashboardScreen() {
   } : undefined
   const impersonated = (session.data?.session as { impersonatedBy?: string } | undefined)?.impersonatedBy
   return <View style={{ flex: 1, backgroundColor: workspace?.presentation[shell.colorScheme ?? 'light'].background }}>
-    <SafeAreaView style={{ flex: 1 }} edges={['top', 'bottom']}>
+    {/* The edges this view keeps clear are not kept clear again inside it: a footer that takes the bottom inset itself takes none here. */}
+    <SafeAreaView style={{ flex: 1 }} edges={['top', 'bottom']}><SafeAreaInsetsContext.Provider value={{ ...insets, top: 0, bottom: 0 }}>
       {card || ready && !problem ? <DashboardShell key={session.data?.session.id} host={host} url={url} levels={levels} failure={card} workspace={workspace} personal={!business} covered={covered} colorScheme={shell.colorScheme} unread={shell.unread}
         initialDocuments={shell.initialDocuments} account={user ? { name: user.name || user.email, image: user.image ?? null } : undefined} impersonating={impersonated ? user?.email : undefined} />
         : problem ? <Text accessibilityRole="alert">{problem}</Text> : <ActivityIndicator />}
-    </SafeAreaView>
+    </SafeAreaInsetsContext.Provider></SafeAreaView>
   </View>
 }
 

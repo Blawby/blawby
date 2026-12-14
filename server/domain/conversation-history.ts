@@ -5,8 +5,9 @@ import { HTTPError } from 'nitro'
 import { bound, executeBatch, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { PLATFORM_MESSAGE_AUTHOR_KINDS_SQL, isPlatformMessageAuthor, type ConversationEntriesPage, type ConversationEntry, type ConversationHeader, type ConversationMessage, type ConversationPage, type ConversationViewerRole } from '~/shared/messages-contract'
 import { taskReportAction } from '~/server/utils/task-form'
-import { SCHEDULED_FAILURE_REASONS, isScheduledFailureCode, scheduledFailureRemedy } from './guest-message-schedule'
-import { automaticMessagesLink } from '~/shared/inbox-screen'
+import { SCHEDULED_FAILURE_REASONS, isScheduledFailureCode, scheduledFailureRemedy, scheduledTemplateChangedSql } from './guest-message-schedule'
+import { SCHEDULED_MESSAGE_CONVERSATION_SQL } from './guest-messaging'
+import { automaticMessagesLink, scheduledMessagesLink } from '~/shared/inbox-screen'
 import { accountActivityPath } from '~/shared/account-activity'
 import { formatFormAnswer } from '~/shared/form-questions'
 import type { ProductKind } from '~/shared/product-details'
@@ -33,6 +34,9 @@ type TranscriptViewer = { conversationId: string; userId: string; organizationId
 /** The reader and conversation as values, or as the SQL that reads them in the batch the page's statements ride in. */
 type BatchedViewer = { conversationId: string | BatchQuery; userId: string | BatchQuery; organizationId?: string; locale?: string }
 type MessageContext = Pick<ConversationHistory, 'photos' | 'deliveriesByMessage'> & Partial<Pick<ConversationHistory, 'files'>>
+/** How many failed scheduled messages a thread shows; the outbox lists every one. */
+const FAILED_SENDS_SHOWN = 20
+
 type HistoryContext = { order_id: string | null; order_number: number | null; vertical: string | null; product_kind: ProductKind | null; organization_name: string; organization_slug: string; timezone: string; record_title: string | null; session: string | null; session_guests: string | null; place_product_id: string | null; place_location_id: string | null; booking_type: 'booking' | 'stay' | null; booking_assigned: number; support: number; airbnb: number; social: 'instagram' | 'facebook' | null; roster: string | null; jobs: string | null; review: number | null; reservation: string | null; failed_sends: string | null }
 
 type ConversationJob = { task_id: string; version: number; message_id: string | null; respond: 0 | 1 }
@@ -278,14 +282,15 @@ export function prepareConversationPage({ conversationId, userId, organizationId
                 AND m.event_name IN ('booking.confirm', 'payment.payment_captured')
               ORDER BY m.sequence DESC LIMIT 1) END
         ) END` : 'NULL'} AS reservation,
-        -- The scheduled messages here that failed before reaching the thread, where they were to go: a manager's automatic ones, and the viewer's own send-later replies.
+        -- The newest scheduled messages here that failed before reaching the thread, one more than shown so the rest link to the outbox: a manager's automatic ones, and the viewer's own send-later replies.
         ${head ? `CASE WHEN c.viewer_role = 'member' AND c.kind <> 'team' THEN (SELECT json_group_array(json_object('id', f.id, 'title', f.template_title, 'body', f.body, 'error_code', f.error_code,
-            'started_at', f.started_at, 'template_id', f.template_id, 'product_id', f.product_id, 'at', f.at))
-          FROM (SELECT m.id, m.template_title, m.body, m.error_code, m.started_at, m.template_id, m.product_id, COALESCE(m.due_at, m.created_at) AS at FROM scheduled_guest_messages m
+            'started_at', f.started_at, 'conversation_id', f.conversation_id, 'template_changed', f.template_changed, 'template_id', f.template_id, 'product_id', f.product_id, 'at', f.at))
+          FROM (SELECT m.id, m.template_title, m.body, m.error_code, m.started_at, ${SCHEDULED_MESSAGE_CONVERSATION_SQL} AS conversation_id, ${scheduledTemplateChangedSql('m')} AS template_changed,
+              m.template_id, m.product_id, COALESCE(m.due_at, m.created_at) AS at FROM scheduled_guest_messages m
             WHERE m.organization_id = c.organization_id AND m.status = 'failed' AND m.message_id IS NULL AND m.task_id IS NULL
               AND (m.conversation_id = c.id OR (m.conversation_id IS NULL AND c.kind = 'booking' AND m.booking_id = c.booking_id))
               AND ((m.author_user_id IS NULL AND ${roleMatchesSql('c.member_role', rolesAllowing({ operations: ['update'] }))}) OR m.author_user_id = ${user.query})
-            ORDER BY at, m.id LIMIT 20) f) END` : 'NULL'} AS failed_sends,
+            ORDER BY at DESC, m.id DESC LIMIT ${FAILED_SENDS_SHOWN + 1}) f) END` : 'NULL'} AS failed_sends,
         -- Where a guest's report of something broken is: the booked listing and its location, else the conversation's location.
         ${head ? 'b.product_id' : 'NULL'} AS place_product_id,
         ${head ? `COALESCE(b.location_id, (SELECT sc.location_id FROM product_stay_configs sc WHERE sc.organization_id = b.organization_id AND sc.product_id = b.product_id), c.location_id)` : 'NULL'} AS place_location_id
@@ -351,9 +356,11 @@ export function prepareConversationPage({ conversationId, userId, organizationId
       membership && conversation.booking_id ? bookingOperationsScope(membership) : null,
       membership && context.order_id ? roleAllows({ ...membership, permissions: workspaceOperationsReadPermission }) : false,
     ])
-    const failedSends = (context.failed_sends === null ? [] : JSON.parse(context.failed_sends) as { id: string; title: string | null; body: string; error_code: string | null; started_at: string | null; template_id: string | null; product_id: string | null; at: string }[]).map(row => {
+    const failedRows = context.failed_sends === null ? [] : JSON.parse(context.failed_sends) as { id: string; title: string | null; body: string; error_code: string | null; started_at: string | null; conversation_id: string | null; template_changed: 0 | 1; template_id: string | null; product_id: string | null; at: string }[]
+    // Read newest first so the limit keeps the latest; the thread places them oldest first.
+    const failedSends = failedRows.slice(0, FAILED_SENDS_SHOWN).reverse().map(row => {
       if (!isScheduledFailureCode(row.error_code)) throw new Error(`Scheduled message ${row.id} failed with no known failure code`)
-      const remedy = scheduledFailureRemedy({ started_at: row.started_at, error_code: row.error_code, conversation_id: conversation.id })
+      const remedy = scheduledFailureRemedy({ started_at: row.started_at, conversation_id: row.conversation_id, error_code: row.error_code, template_changed: row.template_changed === 1 })
       // A message that failed while it was planned is fixed where its cause is: its automatic message, else its listing.
       const fix = remedy !== 'fix' ? undefined : row.template_id ? { label: platformText(locale, 'cms.edit_automatic_message'), to: `${automaticMessagesLink(context.organization_slug).to}/${encodeURIComponent(row.template_id)}` }
         : row.product_id ? { label: platformText(locale, 'cms.open_listing'), to: `/dashboard/${encodeURIComponent(context.organization_slug)}/products/${encodeURIComponent(row.product_id)}` } : undefined
@@ -392,6 +399,7 @@ export function prepareConversationPage({ conversationId, userId, organizationId
       // A guest's message can become a maintenance job for whoever creates tasks.
       ...(createsTasks ? { maintenance: { product_id: context.place_product_id, location_id: context.place_location_id, guest: firstName(guestName) } } : {}),
       ...(failedSends.length ? { failed_sends: failedSends } : {}),
+      ...(failedRows.length > FAILED_SENDS_SHOWN ? { failed_sends_outbox: { label: platformText(locale, 'cms.more_messages_were_not_sent'), to: scheduledMessagesLink(context.organization_slug, new URLSearchParams({ conversation_id: conversation.id })).to } } : {}),
     }
   }
 }

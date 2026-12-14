@@ -7,7 +7,7 @@ import { accountReservationPath, bookingEditorPath, conversationDeliveryFailed, 
 import { threadLabel, type ThreadLabelKey } from '../../../../shared/thread-labels'
 import { receiveRouteDraft, type DashboardHost, type PickedPhoto, type PickedPhotos } from '../host'
 import { DateTimeField } from '../DateTimeField'
-import { accessLost, alpha, useMessage, Said, type CatalogInk } from './ink'
+import { alpha, useMessage, Said, type CatalogInk } from './ink'
 import { Badge } from './Rows'
 import { ArrowUp, CalendarDays, ChevronRight, Clock, Plus } from '../Glyphs'
 import { SurfaceBack } from '../SaveBar'
@@ -117,7 +117,6 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
   }
   const [older, setOlder] = useState<ConversationEntriesPage[]>([])
   const [failure, setFailure] = useState('')
-  const [gone, setGone] = useState(false)
   const [draft, setDraft] = useState('')
   const [sending, setSending] = useState(false)
   // A reservation's Manage guests/clients link arrives as ?manage=guests|clients: the people sheet opens with its management controls.
@@ -190,11 +189,9 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
         }
         if (latest.current !== read) return
       } while (olderCount.current !== count)
-      setPage(head); setOlder(pages); setRefreshFailure(''); setGone(false)
+      setPage(head); setOlder(pages); setRefreshFailure('')
     } catch (cause) {
-      if (latest.current !== read) return
-      if (accessLost(cause)) setGone(true)
-      else setRefreshFailure(say(cause, 'read', L('cms.loaded_messages_could_not_be_refreshed')))
+      if (latest.current === read) setRefreshFailure(say(cause, 'read', L('cms.loaded_messages_could_not_be_refreshed')))
     }
   }, [host, data.api_path, L, say])
 
@@ -405,9 +402,6 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
     } catch (cause) { setFailure(say(cause)) } finally { setClosing(false) }
   }
 
-  if (gone) return <View style={{ padding: 16 }}><Text accessibilityRole="alert" style={{ color: ink.text, fontWeight: '600' }}>{L('cms.this_conversation_is_no_longer_available')}</Text>
-    <Text style={{ color: ink.secondary }}>{L('cms.it_may_have_been_deleted_or_the_link_is_from_another_business')}</Text></View>
-
   const counterparts = conversation.participants.filter(person => person.role !== page.viewer_role).slice(0, 3)
   const headerPeople = conversation.kind !== 'guest' ? conversation.participants.slice(0, 3) : counterparts.length ? counterparts : [{ name: conversation.customer_name ?? conversation.title, image: null }]
   const open = (to: string) => void host.openRoute({ to, presentation: 'page' })
@@ -523,6 +517,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
     <ScrollView ref={scroller} style={{ flex: 1 }} contentContainerStyle={{ padding: 16, gap: 4 }} keyboardShouldPersistTaps="handled" scrollEventThrottle={64}
       onScroll={event => { const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent; nearEnd.current = contentSize.height - contentOffset.y - layoutMeasurement.height < 120 }}>
       {before != null ? <View style={{ alignItems: 'center' }}>{loadingOlder ? <ActivityIndicator /> : olderFailure ? <ReadFailure message={olderFailure} retry={() => void loadOlder()} color={ink.accent} label={L('cms.retry')} /> : button(L('cms.earlier_messages'), () => void loadOlder())}</View> : null}
+      {page.failed_sends_outbox ? <View style={{ alignItems: 'center' }}>{button(page.failed_sends_outbox.label, () => open(page.failed_sends_outbox!.to), false, 'conversation-failed-sends-outbox')}</View> : null}
       {empty ? <View style={{ alignItems: 'center', gap: 8, paddingVertical: 24 }}>
         {bookingLine ? <Text style={{ color: ink.secondary, textAlign: 'center' }}>{bookingLine}</Text> : null}
         <Text style={{ color: ink.text, fontWeight: '600', textAlign: 'center' }}>{L('cms.start_the_conversation')}</Text>
@@ -533,9 +528,8 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
         : row.type === 'failed_send' ? <View key={row.key} testID="conversation-failed-send" style={{ alignSelf: 'flex-end', alignItems: 'flex-end', maxWidth: '76%', gap: 4, marginTop: 8 }}>
           <Text style={{ color: ink.secondary, fontSize: 12 }}><Text style={{ ...text, fontWeight: '600' }}>{row.send.title}</Text></Text>
           <View style={{ paddingHorizontal: 14, paddingVertical: 10, borderRadius: 18, borderWidth: 1, borderColor: ink.border, backgroundColor: ink.card }}><Text selectable style={text}>{row.send.body}</Text></View>
-          <Text style={{ fontSize: 12, color: ink.accent, textAlign: 'right' }}>{L('cms.not_sent')} · {row.send.remedy === 'write_new' ? `${L('cms.it_may_not_have_been_delivered')} ` : ''}{row.send.reason}</Text>
+          <Text style={{ fontSize: 12, color: ink.accent, textAlign: 'right' }}>{L('cms.not_sent')} · {row.send.reason}</Text>
           {row.send.remedy === 'resend' ? button(L('cms.resend'), () => void resend(row.send.id), resending !== null, 'conversation-resend')
-            : row.send.remedy === 'write_new' ? button(L('cms.write_a_new_message'), () => setDraft(row.send.body), false, 'conversation-write-new')
             : row.send.fix ? button(row.send.fix.label, () => open(row.send.fix!.to), false, 'conversation-fix-send') : null}
         </View>
         : renderRun(row))}

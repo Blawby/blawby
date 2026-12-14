@@ -18,9 +18,13 @@ export function responseStatus(cause: unknown): number | undefined {
   return typeof status === 'number' ? status : undefined
 }
 
-export function accessLost(cause: unknown): boolean {
+/**
+ * A read refused for this reader, which Try again cannot change: 401 (the session ended, the app's sign-in), 403 (not theirs to open)
+ * or 404 (not there). The route's boundary draws the status's screen, with its way back.
+ */
+export function readRefused(cause: unknown): 401 | 403 | 404 | undefined {
   const status = responseStatus(cause)
-  return status === 401 || status === 403 || status === 404
+  return status === 401 || status === 403 || status === 404 ? status : undefined
 }
 
 export function useRetryLabel() { return useContext(Unreachable)?.retry }
@@ -63,7 +67,8 @@ export function useMessage(supplied?: FailureWords, host?: Pick<import('../host'
     if (action === 'read' && (responseStatus(cause) !== undefined || isUnreachable(cause))) {
       if (!report) throw new Error('Dashboard read failures require a reporter', { cause })
       void report(cause, 'Dashboard background refresh')
-      // A read that failed says so in the catalog's words, never the server's message, code or status.
+      // A refused read opens its status's screen; any other says so in the catalog's words, never the server's message, code or status.
+      if (readRefused(cause)) { setDefect({ cause }); return '' }
       const said = (isUnreachable(cause) && unreachable) || fallback || read
       if (said) return said
       setDefect({ cause })

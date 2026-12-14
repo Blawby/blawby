@@ -105,21 +105,24 @@ export const SCHEDULED_FAILURE_REASONS: Record<ScheduledFailureCode, string> = {
   SCHEDULED_MESSAGE_DELIVERY_FAILED: 'automatic_check_sent_and_upcoming',
 }
 
-// Failures that came back from a provider call. No provider call carries an idempotency key the provider honours
-// (Channex's messages API and our email sends take none), so such a send may have been delivered and is never repeated.
-const PROVIDER_CALL_FAILURES: ReadonlySet<ScheduledFailureCode> = new Set<ScheduledFailureCode>([
-  'INVALID_DELIVERY_RESPONSE', 'INVALID_PROVIDER_RESPONSE', 'CHANNEX_REQUEST_FAILED', 'CHANNEL_RECEIPT_INVALID', 'CHANNEL_REPLY_FAILED',
-  'CHANNEL_PHOTO_MESSAGE_INVALID', 'CHANNEL_REPLY_INTENT_INVALID', 'DELIVERY_FAILED', 'SESSION_EMAIL_FAILED', 'SCHEDULED_MESSAGE_DELIVERY_FAILED',
+// Failures of the plan itself: its template or its time could not be turned into a message. Sending it again cannot fix them.
+const PLANNING_FAILURES: ReadonlySet<ScheduledFailureCode> = new Set<ScheduledFailureCode>([
+  'INVALID_MESSAGING_DATA', 'CHECK_IN_TIME_REQUIRED', 'CHECK_OUT_TIME_REQUIRED', 'INVALID_BOOKING_TIME', 'INVALID_STAY_DATE', 'INVALID_HOME_TIMEZONE',
+  'SCHEDULE_TIME_IS_AMBIGUOUS', 'SCHEDULE_TIME_DOES_NOT_EXIST', 'MESSAGE_VARIABLE_BOOKING_REQUIRED', 'MESSAGE_VARIABLE_VALUE_REQUIRED', 'UNKNOWN_MESSAGE_VARIABLE', 'INVALID_MESSAGE_TEMPLATE',
 ])
 
+/** True when a row's automatic message changed or was deleted since the row was planned; m is the scheduled_guest_messages alias. */
+export function scheduledTemplateChangedSql(alias: string): string {
+  return `(${alias}.template_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM message_templates t WHERE t.id = ${alias}.template_id AND t.version = ${alias}.template_version))`
+}
+
 /**
- * What a failed message offers. A message that failed while it was planned (it never started sending, or has no
- * conversation) is fixed at its cause. One that failed before any provider was called is sent again; one a provider
- * may have taken is written anew instead.
+ * What a failed message offers, wherever it is shown or resent. One that never reached a send (it never started, has
+ * no conversation, its template or time is invalid, or its automatic message changed since it was planned) is fixed at
+ * its cause. One that failed as it was sent is sent again by its host: Resend.
  */
-export function scheduledFailureRemedy(row: { started_at: string | null; error_code: ScheduledFailureCode; conversation_id: string | null }): 'resend' | 'write_new' | 'fix' {
-  if (row.started_at === null || row.conversation_id === null) return 'fix'
-  return PROVIDER_CALL_FAILURES.has(row.error_code) ? 'write_new' : 'resend'
+export function scheduledFailureRemedy(row: { started_at: string | null; conversation_id: string | null; error_code: ScheduledFailureCode; template_changed: boolean }): 'resend' | 'fix' {
+  return row.started_at === null || row.conversation_id === null || row.template_changed || PLANNING_FAILURES.has(row.error_code) ? 'fix' : 'resend'
 }
 
 export function isScheduledFailureCode(value: unknown): value is ScheduledFailureCode {

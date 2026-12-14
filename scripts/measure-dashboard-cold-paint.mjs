@@ -83,6 +83,9 @@ try {
         }
       })
       await page.addInitScript(screen=>{
+        // Layout shift without input since navigation: what moves as fonts and content arrive.
+        window.dashboardLayoutShift=0
+        new PerformanceObserver(list=>{ for (const entry of list.getEntries()) if (!entry.hadRecentInput) window.dashboardLayoutShift+=entry.value }).observe({type:'layout-shift',buffered:true})
         let pending=false
         const visible=(el)=>{
           if(!el || !el.getClientRects().length) return false
@@ -143,7 +146,9 @@ try {
           afterNetwork:paint-networkEnd,paintTimestamp:performance.timeOrigin+paint,
           embedded:!!document.querySelector('#dashboard-payload'),scripts:scripts.length,jsRawBytes:scripts.reduce((n,r)=>n+r.decodedBodySize,0),jsEncodedBytes:scripts.reduce((n,r)=>n+r.encodedBodySize,0),chunks:scripts.map(r=>({path:new URL(r.name).pathname.split('/').at(-1),bytes:r.decodedBodySize}))}
       })
-      const measurement = {sample,profile,screen,d1:nav.headers()['x-d1-round-trip-count'],...timing,
+      // The shift once the fonts the first content asked for have arrived and drawn, read after the CPU metrics so the wait is not counted in them.
+      const layoutShift=await page.evaluate(()=>document.fonts.ready.then(()=>new Promise(settle=>requestAnimationFrame(()=>requestAnimationFrame(()=>settle(window.dashboardLayoutShift))))))
+      const measurement = {sample,profile,screen,layoutShift,d1:nav.headers()['x-d1-round-trip-count'],...timing,
         requests:requests.filter(({started})=>started<=timing.paintTimestamp).map(({path})=>path),
         scriptMs:metrics.ScriptDuration*1000,compileMs:metrics.V8CompileDuration*1000,styleLayoutMs:(metrics.LayoutDuration+metrics.RecalcStyleDuration)*1000}
       measurements.push(measurement)
@@ -183,8 +188,8 @@ function reportComparison(baselineFile, candidateFile) {
 
 function timingsTable(arms, expected) {
   const rows = [
-    '| Build | Profile | Screen | Contexts | Paint p50 / p95 | Paint after first byte p50 / p95 | HTML first byte p50 / p95 | HTML end | JS transfer window | JS after HTML | Encoded bytes | Decoded bytes | JS CPU | Compile CPU | Style / layout CPU | After scripts and documents | After last completed resource | Other tab started by the mark |',
-    '| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |',
+    '| Build | Profile | Screen | Contexts | Paint p50 / p95 | Paint after first byte p50 / p95 | HTML first byte p50 / p95 | HTML end | JS transfer window | JS after HTML | Encoded bytes | Decoded bytes | JS CPU | Compile CPU | Style / layout CPU | After scripts and documents | After last completed resource | Other tab started by the mark | Layout shift p50 / p95 |',
+    '| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |',
   ]
   for (const [profile] of profiles) for (const screen of screens) for (const [arm, records] of arms) {
     const cell = records.filter(item => item.profile === profile && item.screen === screen)
@@ -192,11 +197,12 @@ function timingsTable(arms, expected) {
     const median = key => Math.round(quantile(cell.map(run => run[key]), .5))
     const transferTail = Math.round(quantile(cell.map(run => run.jsEnd - run.html), .5))
     const spread = values => `${Math.round(quantile(values, .5))} / ${Math.round(quantile(values, .95))}`
+    const shift = values => `${quantile(values, .5).toFixed(3)} / ${quantile(values, .95).toFixed(3)}`
     const otherTab = screen === 'today' ? '/api/dashboard/bookings/calendar' : '/api/dashboard/today'
     const otherTabRequests = cell.filter(run => run.requests.includes(otherTab)).length
-    rows.push(`| ${arm} | ${profile} | ${screen} | ${cell.length} | ${spread(cell.map(run => run.paint))} | ${spread(cell.map(run => run.paint - run.ttfb))} | ${spread(cell.map(run => run.ttfb))} | ${median('html')} | ${median('jsWindow')} | ${transferTail} | ${median('jsEncodedBytes')} | ${median('jsRawBytes')} | ${median('scriptMs')} | ${median('compileMs')} | ${median('styleLayoutMs')} | ${median('postResources')} | ${median('afterNetwork')} | ${otherTabRequests} |`)
+    rows.push(`| ${arm} | ${profile} | ${screen} | ${cell.length} | ${spread(cell.map(run => run.paint))} | ${spread(cell.map(run => run.paint - run.ttfb))} | ${spread(cell.map(run => run.ttfb))} | ${median('html')} | ${median('jsWindow')} | ${transferTail} | ${median('jsEncodedBytes')} | ${median('jsRawBytes')} | ${median('scriptMs')} | ${median('compileMs')} | ${median('styleLayoutMs')} | ${median('postResources')} | ${median('afterNetwork')} | ${otherTabRequests} | ${shift(cell.map(run => run.layoutShift))} |`)
   }
-  return [...rows, '', 'Times are in milliseconds and columns show p50 unless labeled. Script CPU can overlap transfer.']
+  return [...rows, '', 'Times are in milliseconds and columns show p50 unless labeled. Script CPU can overlap transfer. Layout shift is the sum of shifts without input from navigation until the fonts the first content uses have drawn.']
 }
 
 function printTimings() {

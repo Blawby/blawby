@@ -30,6 +30,8 @@ const COLUMN = { leaf: 576, reading: 768, record: 504 } as const
 /** A panel beside the screen that opened it, as Airbnb's selected nights beside its calendar. */
 const ASIDE = 384
 const hidden = { position: 'absolute', width: 1, height: 1, overflow: 'hidden', opacity: 0 } as const
+/** A pane frame's numbers that are counts, not lengths: the sheet's stacking order over its backdrop among them. */
+const unitless: ReadonlySet<keyof ViewStyle> = new Set(['flexGrow', 'flexShrink', 'zIndex'])
 
 /** A pane is one screen at one path: two products are two panes of the same name. */
 const keyOf = (level: DashboardLevel) => level.id + ' ' + level.path
@@ -451,7 +453,7 @@ export function Panes({ host, url, levels: every, ink, labels, colorScheme, init
   const frameOf = (index: number): ViewStyle => {
     const styles = Object.values(arrangements).map(arrangement => place(index, arrangement))
     const keys = [...new Set(styles.flatMap(style => Object.keys(style)))] as (keyof ViewStyle)[]
-    return Object.fromEntries(keys.map(key => [key, across(arrangement => place(index, arrangement)[key], key === 'flexGrow' || key === 'flexShrink')]))
+    return Object.fromEntries(keys.map(key => [key, across(arrangement => place(index, arrangement)[key], unitless.has(key))]))
   }
   function pane(index: number, modal: boolean) {
     const sheet = modal ? 'flex' : web && lastLeaf && index === end ? at('lg', 'flex', 'none') : 'none'

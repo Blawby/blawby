@@ -5,6 +5,7 @@ import { platformOrigin } from '~/server/utils/dashboard-notification-links'
 import { guestEmailRefusal } from '~/server/utils/email-delivery'
 import { turnoverReadiness, type StoredTurnover, type TurnoverReadiness } from '~/shared/turnover-checklist'
 import { PLATFORM_MESSAGE_AUTHOR_KIND } from '~/shared/messages-contract'
+import { platformText } from '~/shared/platform-locales'
 import { listingGrantSql, listingLevelSql } from '~/server/domain/listing-access'
 import { bookingReviewDueAt, historicalNoShowAtSql } from '~/server/utils/review-requests'
 import { changedTaskIds, publishEvent, type DomainEvent, type EventsEnv } from '~/server/events'
@@ -13,7 +14,7 @@ import { bookChannelConversationGuest, reconcileGuestListingParticipants } from 
 import { HTTPError } from 'nitro'
 import { bookingStatusQuery } from '~/server/domain/bookings'
 import { CURRENT_GUEST_SQL, messageQueries, readGuestConversation } from '~/server/domain/conversations'
-import { airbnbUnlistedTaskQueries, readTurnoverHomes, TURNOVER_HOME_FROM, turnoverHomeColumns, turnoverTaskQueries, type TurnoverHome } from '~/server/domain/tasks'
+import { airbnbUnlistedTaskQueries, jobAssigneeSql, readTurnoverHomes, TURNOVER_HOME_FROM, turnoverHomeColumns, turnoverTaskQueries, type TurnoverHome } from '~/server/domain/tasks'
 import { PRODUCT_LIMITS } from '~/shared/product-limits'
 import { formAnswersFingerprint, formAnswerSnapshotsSchema, formQuestionsRevision, parseStoredFormQuestions, type FormAnswerSnapshot, type FormQuestion } from '~/shared/form-questions'
 import { validateFormAnswers } from '~/server/domain/form-questions'
@@ -40,7 +41,7 @@ import { isStayCheckInMethod, STAY_ARRIVAL_TEXT_LIMITS, STAY_CHECKOUT_DETAILS_LI
 import { stayNightlyGroups, AIRBNB_CANCELLATION_CATEGORIES, AIRBNB_LONG_TERM_CANCELLATION_IDS, isStayAmenity, parseStayAmenityAnswers, parseStayMapSharing, STAY_ALARM_DETAIL_KEYS, stayCancellationPolicies, stayLongTermCancellationPolicies, type StayAmenityAnswer, type StayMapSharing, stayCheckInMethods, stayCheckoutTasks, stayAmenities, stayAmenityGroups, stayPropertyTypeGroups, stayPropertyTypes, type StayAmenity, type StayCancellationPolicy, type StayCheckInMethod, type StayCheckoutTask, type StayListingType, type StayLongTermCancellationPolicy, type StayPropertySizeUnit, type StayPropertyType, type StayPropertyTypeGroup } from '~/shared/stay-listing'
 import { validateProductDetails, validateStayAlarmDetails, stayHouseRuleLines, type ProductDetails } from '~/shared/product-details'
 import { staySafetyLines, stayAlarmLines } from '~/shared/stay-safety'
-import { addLocalDays, dateTimeFormat, formatTime, isValidCalendarDate, isValidInstant, isValidTimezone, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
+import { addLocalDays, dateTimeFormat, formatCalendarDate, formatCalendarRange, formatTime, isValidCalendarDate, isValidInstant, isValidTimezone, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
 import { createProduct, getProduct, readStayCalendarRules, setProductPublication, stayImportWrittenQuery, stayWeekendPriceSql, updateProduct, type StayImportWrite } from '~/server/utils/product-management'
 import type { Product, ProductStayConfig, UpdateProductInput } from '~/server/types/products'
 import type { CloudflareEnv } from '~/server/utils/auth'
@@ -2755,6 +2756,199 @@ export async function updateStay(db: DbClient, env: StayMutationEnv, inputAccess
   return stay
 }
 
+/** A home a stay could move to, with the nights of the stay it cannot give. */
+export interface StayMoveOption {
+  product_id: string
+  internal_name: string
+  /** The [from, to) ranges of the stay's nights another stay holds here or the host closed; empty when the home is free for the whole stay. */
+  taken: Array<{ from: string; to: string }>
+  /** Why the home cannot take the stay whatever its nights: its prices are in another currency, or it sleeps fewer than the party. */
+  refusal: 'currency' | 'capacity' | null
+}
+
+/**
+ * One statement: the business's other homes in `scope` (on `c`) a stay could
+ * move to, each with the stay's nights it cannot give. A night is taken where
+ * another stay claims it, where a reservation moved off this listing still
+ * holds it, or where the host closed it. The stay's own nights, at its booked
+ * listing too, are not taken.
+ */
+export function stayMoveOptionsQuery(organization: BatchQuery, stayId: string, scope: { sql: string; params: unknown[] }): BatchQuery {
+  const org = organization.query
+  const orgParams = organization.params ?? []
+  return { query: `WITH stay AS (SELECT id, product_id, currency, adults, children, starts_at, ends_at FROM bookings WHERE organization_id = ${org} AND id = ? AND product_session_id IS NULL),
+      own AS (SELECT n.date FROM stay JOIN stay_nights n ON n.booking_id = stay.id),
+      moved AS (SELECT mb.booked_product_id AS product_id, n.date FROM stay CROSS JOIN bookings mb INDEXED BY bookings_org_starts_idx
+        JOIN stay_nights n ON n.organization_id = mb.organization_id AND n.booking_id = mb.id
+        WHERE mb.organization_id = ${org} AND mb.starts_at >= date(stay.starts_at, '-${MAX_STAY_NIGHTS + 2} days') AND mb.starts_at < stay.ends_at
+          AND mb.status = 'confirmed' AND mb.booked_product_id IS NOT NULL AND mb.booked_product_id <> n.product_id AND mb.id <> stay.id
+          AND n.date IN (SELECT date FROM own))
+    SELECT c.product_id, ${homeDisplayNameSql} AS internal_name, o.default_currency AS currency, b.default_capacity AS max_guests,
+      stay.currency AS stay_currency, stay.adults + stay.children AS party,
+      (SELECT json_group_array(own.date) FROM own
+        WHERE EXISTS (SELECT 1 FROM stay_nights held WHERE held.product_id = c.product_id AND held.date = own.date AND held.organization_id = c.organization_id AND held.booking_id <> stay.id)
+          OR EXISTS (SELECT 1 FROM moved WHERE moved.product_id = c.product_id AND moved.date = own.date)
+          OR EXISTS (SELECT 1 FROM product_nights shut WHERE shut.organization_id = c.organization_id AND shut.product_id = c.product_id AND shut.date = own.date AND shut.closed = 1)) AS taken_json
+    FROM stay CROSS JOIN product_stay_configs c
+    JOIN products p ON p.organization_id = c.organization_id AND p.id = c.product_id
+    JOIN product_booking_configs b ON b.organization_id = c.organization_id AND b.product_id = c.product_id
+    JOIN organization o ON o.id = c.organization_id
+    WHERE c.organization_id = ${org} AND p.active = 1 AND b.unit = 'nights' AND c.product_id <> stay.product_id AND ${scope.sql}
+    ORDER BY internal_name, c.product_id`,
+  params: [...orgParams, stayId, ...orgParams, ...orgParams, ...scope.params] }
+}
+
+/** The rows of `stayMoveOptionsQuery`, free homes first. */
+export function stayMoveOptionsFrom(rows: unknown[]): StayMoveOption[] {
+  const options = (rows as Array<{ product_id: string; internal_name: string; currency: string; max_guests: number; stay_currency: string; party: number; taken_json: string }>).map((row): StayMoveOption => {
+    const taken: Array<{ from: string; to: string }> = []
+    for (const date of (JSON.parse(row.taken_json) as string[]).sort()) {
+      const last = taken.at(-1)
+      if (last?.to === date) last.to = addLocalDays(date, 1)
+      else taken.push({ from: date, to: addLocalDays(date, 1) })
+    }
+    return { product_id: row.product_id, internal_name: row.internal_name, taken,
+      refusal: row.currency !== row.stay_currency ? 'currency' : row.party > row.max_guests ? 'capacity' : null }
+  })
+  const blocked = (option: StayMoveOption) => Number(option.taken.length > 0 || option.refusal !== null)
+  return options.sort((a, b) => blocked(a) - blocked(b))
+}
+
+/** Why a home cannot take a stay, in the reader's words: the nights it does not have free, or the reason it cannot take it at all. */
+export function stayMoveRefusal(option: StayMoveOption, locale: string, party: number): string | null {
+  if (option.refusal === 'currency') return platformText(locale, 'cms.value_1_is_priced_in_another_currency', { value_1: option.internal_name })
+  if (option.refusal === 'capacity') return platformText(locale, 'cms.value_1_sleeps_fewer_than_value_2_guests', { value_1: option.internal_name, value_2: party })
+  if (!option.taken.length) return null
+  return platformText(locale, 'cms.value_1_is_not_free_on_value_2', { value_1: option.internal_name,
+    value_2: new Intl.ListFormat(locale, { style: 'long', type: 'conjunction' }).format(option.taken.map(range => range.to === addLocalDays(range.from, 1)
+      ? formatCalendarDate(range.from, locale, { month: 'short', day: 'numeric' }) : formatCalendarRange(range.from, addLocalDays(range.to, -1), locale))) })
+}
+
+/** The conversation event a move records: the team reads where the guest now sleeps. */
+export const STAY_MOVED_EVENT = 'stay.moved'
+
+/**
+ * The host moves a guest to another of their homes, free for every night of
+ * the stay. The stay's nights and its turnover follow the guest, its pending
+ * automatic messages are planned again for the new home by the stay's change,
+ * and the total is kept. A direct stay is booked
+ * at the new home; a channel reservation stays on the listing it was booked
+ * on, whose nights stay closed on the channel, and moving it back there undoes
+ * the move. The new home gets a job to be made ready, and the guest
+ * conversation records the move; no message is sent to the guest.
+ */
+export async function moveStay(db: DbClient, env: StayMutationEnv, inputAccess: StayAccess, stayId: string, input: { version: unknown; product_id: unknown }, locale: string): Promise<StayDetail> {
+  const access = await stayOperationAccess(db, inputAccess, { bookingId: stayId })
+  if (typeof input.product_id !== 'string' || !input.product_id) fail(422, 'INVALID_STAY_FIELD', platformText(locale, 'cms.choose_the_home_to_move_this_stay_to'), 'product_id')
+  const target = input.product_id
+  // Whoever moves a stay may change both homes.
+  const targetAccess = await stayOperationAccess(db, inputAccess, { listingId: target })
+  if (targetAccess.listingId && targetAccess.listingId !== target) fail(403, 'STAY_ROLE_REQUIRED', 'This operation requires access to the home', 'product_id')
+  const options = stayMoveOptionsQuery({ query: '?', params: [access.organizationId] }, stayId, { sql: 'c.product_id = ?', params: [target] })
+  const [currentRead, optionRead] = await executeBatch(db, [stayDetailQuery(access, stayId), options], { operation: 'Read stay to move' })
+  const current = stayDetailFrom(access, currentRead?.results[0])
+  if (current.status === 'cancelled') fail(409, 'STAY_NOT_EDITABLE', 'This stay is cancelled')
+  if (input.version !== current.version) fail(409, 'STAY_VERSION_CONFLICT', 'This stay changed since you opened it; reload it and try again', 'version')
+  if ((current.actual_check_out_date ?? current.check_out_date) <= localDateAt(new Date(), current.timezone)) fail(409, 'STAY_MOVE_ENDED', platformText(locale, 'cms.this_stay_has_already_ended'))
+  if (target === current.product_id) fail(422, 'STAY_MOVE_SAME_HOME', platformText(locale, 'cms.the_guest_is_already_staying_in_this_home'), 'product_id')
+  const [option] = stayMoveOptionsFrom(optionRead?.results ?? [])
+  if (!option) fail(404, 'PRODUCT_NOT_FOUND', 'That place to stay is not in this organization', 'product_id')
+  const refusal = stayMoveRefusal(option, locale, current.adults + current.children)
+  if (refusal) fail(option.refusal ? 422 : 409, option.refusal ? 'STAY_MOVE_REFUSED' : 'STAY_MOVE_NIGHTS_TAKEN', refusal, 'product_id')
+  const unscoped = { ...access, listingId: undefined }
+  const [from, to] = await Promise.all([readStayHome(db, unscoped, current.product_id), readStayHome(db, unscoped, target)])
+  // A channel reservation keeps the listing it was booked on; a direct stay is booked where the guest now sleeps.
+  const listing = isChannelManagedStay(current) ? current.booked_product_id ?? current.product_id : null
+  const booked = listing === null || listing === to.product_id ? null : listing
+  const next = current.version + 1
+  const now = new Date().toISOString()
+  const arrival = recordedArrival(current, from)
+  const window = stayWindow({ check_in_date: current.check_in_date, check_out_date: current.check_out_date, arrival_time: arrival }, to)
+  const occupiedCheckout = current.actual_check_out_date ?? current.check_out_date
+  const moved = { query: 'EXISTS (SELECT 1 FROM bookings WHERE organization_id = ? AND id = ? AND version = ? AND updated_at = ? AND product_id = ?)', params: [access.organizationId, stayId, next, now, to.product_id] }
+  const after = { ...current, product_id: to.product_id, check_out_date: occupiedCheckout }
+  const affected = { organizationId: access.organizationId, before: { ...current, check_out_date: occupiedCheckout }, after }
+  const homes = await readTurnoverHomes(db, affected)
+  const turnovers = turnoverTaskQueries({ ...affected, now, homes })
+  const readyHome = homes.find(home => home.product_id === to.product_id)
+  if (!readyHome) throw new Error(`Home ${to.product_id} has no stay settings`)
+  const today = localDateAt(new Date(now), to.timezone)
+  const dates = nightDates([[current.check_in_date, occupiedCheckout]]).filter(day => day >= today)
+  // Both homes' channels learn their nights: the home left frees them unless it is the listing the channel booked, the new home closes them.
+  const ari = dates.length ? [from.product_id, to.product_id].map(productId => pendingChannelNightsQuery(access.organizationId, productId, dates, now, {
+    query: `${moved.query} AND EXISTS (SELECT 1 FROM product_channel_mappings WHERE organization_id = ? AND product_id = ? AND provider = 'channex' AND enabled = 1)`,
+    params: [...moved.params, access.organizationId, productId],
+  })) : []
+  const ready = `stay_ready:${stayId}`
+  const guest = stayGuestFirstName(current.guest_name) ?? platformText(locale, 'cms_metadata.today.the_guest')
+  // The new home is made ready by the guest's arrival, or now for a guest already staying.
+  const arrives = to.check_in_time === null ? null : localDateTimeToInstant(current.check_in_date, arrival ?? to.check_in_time, to.timezone, 'compatible').toISOString()
+  const due = arrives !== null && arrives < now ? now : arrives
+  const event = messageQueries({ conversationId: current.conversation_id, authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: access.actorId, eventName: STAY_MOVED_EVENT,
+    payload: { from_product_id: from.product_id, to_product_id: to.product_id, home_name: to.internal_name }, guard: { sql: moved.query, params: moved.params } })
+  let results: Awaited<ReturnType<typeof executeBatch>>
+  try {
+    const movable = `organization_id = ? AND id = ? AND product_id = ? AND version = ? AND status <> 'cancelled' AND product_session_id IS NULL`
+    const movableParams = [access.organizationId, stayId, from.product_id, current.version]
+    results = await executeBatch(db, [
+      // A claim names its stay's home, so the stay's claims are released before its home changes, under the same guard as the move itself.
+      { query: `DELETE FROM stay_nights WHERE organization_id = ? AND booking_id = ? AND EXISTS (SELECT 1 FROM bookings WHERE ${movable})`, params: [access.organizationId, stayId, ...movableParams] },
+      {
+        query: `UPDATE bookings SET product_id = ?, product_variant_id = ?, location_id = ?, timezone = ?, starts_at = ?, ends_at = ?, booked_product_id = ?, version = ?, updated_at = ? WHERE ${movable}`,
+        params: [to.product_id, to.variant_id, to.location_id, to.timezone, window.starts_at, window.ends_at, booked, next, now, ...movableParams],
+      },
+      organizationEventQuery({ organizationId: access.organizationId, locationId: to.location_id, actorId: access.actorId, eventType: 'stay.moved', entityType: 'stay', entityId: stayId,
+        onlyIfPreviousChangedOneRow: true, context: access.audit, metadata: { from_product_id: from.product_id, to_product_id: to.product_id, booked_product_id: booked } }),
+      // The claims name the stay's home: the move's own claims are re-made at the new home, refused in this batch if another stay took one of its nights.
+      ...reconcileNightsQueries(access.organizationId, stayId, { updated_at: now, version: next, product_id: to.product_id, ...window,
+        check_in_date: current.check_in_date, check_out_date: occupiedCheckout, actual_check_out_date: current.actual_check_out_date }, 'app'),
+      bookingContactQuery({ organizationId: access.organizationId, bookingId: stayId, version: next, updatedAt: now, locationId: to.location_id, guest: {} }),
+      ...turnovers.queries,
+      // The home the guest left no longer needs making ready; the new one does, by their arrival, for the member who looks after it (else the owner).
+      { query: `UPDATE tasks SET status = 'cancelled', closed_at = ?, closed_by_user_id = NULL, version = version + 1, updated_at = ?
+                WHERE organization_id = ? AND dedupe_key >= ? AND dedupe_key < ? AND product_id <> ? AND status = 'open' AND ${moved.query} RETURNING id AS changed_task_id`,
+        params: [now, now, access.organizationId, `${ready}:`, `${ready};`, to.product_id, ...moved.params] },
+      ...(listing === to.product_id ? [] : [{
+        query: `INSERT INTO tasks (id, organization_id, kind, product_id, location_id, title, notes, assigned_member_id, due_at, timezone, status, dedupe_key, version, created_at, updated_at)
+                SELECT ?, ?, 'maintenance', ?, ?, ?, ?, ${jobAssigneeSql('?', '?')}, ?, ?, 'open', ?, 1, ?, ? WHERE ${moved.query}
+                ON CONFLICT (dedupe_key) DO UPDATE SET status = 'open', closed_at = NULL, closed_by_user_id = NULL, title = excluded.title, notes = excluded.notes, due_at = excluded.due_at,
+                  version = tasks.version + 1, updated_at = excluded.updated_at
+                RETURNING id AS changed_task_id`,
+        params: [crypto.randomUUID(), access.organizationId, to.product_id, to.location_id, platformText(locale, 'cms.get_value_1_ready', { value_1: to.internal_name }).slice(0, 200),
+          platformText(locale, 'cms.value_1_was_moved_here_and_arrives_value_2', { value_1: guest, value_2: formatCalendarDate(current.check_in_date, locale, { weekday: 'short', month: 'short', day: 'numeric' }) }),
+          readyHome.assigned_member_id, access.organizationId, due, to.timezone, `${ready}:${to.product_id}`, now, now, ...moved.params],
+      }]),
+      ...ari,
+      ...event.queries,
+      // The stay is read back where it now is: a member who moved it may look after both homes but read it only through the new one.
+      stayDetailQuery(targetAccess, stayId),
+    ], { operation: 'Move stay' })
+  } catch (error) {
+    if (bookingBatchWriteRefused(error)) {
+      const [latest] = stayMoveOptionsFrom(await queryAll(db, options.query, options.params))
+      fail(409, 'STAY_MOVE_NIGHTS_TAKEN', (latest && stayMoveRefusal(latest, locale, current.adults + current.children)) ?? platformText(locale, 'cms.value_1_is_not_free_for_every_night_of_this_stay', { value_1: to.internal_name }), 'product_id')
+    }
+    throw error
+  }
+  if (results[1]?.meta.changes !== 1) fail(409, 'STAY_VERSION_CONFLICT', 'This stay changed since you opened it; reload it and try again', 'version')
+  const stay = stayDetailFrom(targetAccess, results.at(-1)?.results[0])
+  try {
+    await publishStayChange(env, access.organizationId, stay, dates.length ? [[dates[0]!, occupiedCheckout]] : [], true, changedTaskIds(results), false, undefined,
+      [{ product_id: from.product_id, location_id: from.location_id }])
+  } catch (publicationError) {
+    // The move is saved: the channel learns its nights at the business's next wake even when the change could not be published now.
+    if (ari.length) {
+      try {
+        await scheduleBusinessWake(env, access.organizationId, 'channex_ari', Date.now())
+      } catch (wakeError) {
+        throw new AggregateError([publicationError, wakeError], 'The stay was moved but its event and channel wake both failed', { cause: wakeError })
+      }
+    }
+    throw publicationError
+  }
+  return stay
+}
+
 export function canReleaseStayNights(stay: Stay, now = new Date()): boolean {
   const today = homeToday(stay.timezone, now)
   return stay.channel === 'airbnb' && stay.owner === 'channel' && stay.status === 'confirmed'
@@ -3775,6 +3969,9 @@ export async function applyChannelBooking(db: DbClient, env: GuestInboxPublicati
   }
   const [home] = await stayHomesWhere(db, organizationId, landing, { sql: '1 = 1', params: [] })
   if (!home) fail(404, 'STAY_PRODUCT_NOT_FOUND', 'The channel booking home was not found', 'product_id')
+  // A moved guest's booked listing holds the reservation's nights on the channel: each revision frees, moves or keeps them there too.
+  const [bookedHome] = bookedProductId === null ? [] : await stayHomesWhere(db, organizationId, bookedProductId, { sql: '1 = 1', params: [] })
+  if (bookedProductId !== null && !bookedHome) fail(404, 'STAY_PRODUCT_NOT_FOUND', 'The channel booking listing was not found', 'product_id')
   if (booking.currency !== home.currency) fail(409, 'CURRENCY_MISMATCH', `The channel booking is in ${booking.currency} and the business is in ${home.currency}`, 'currency')
   // The channel's conversation about this reservation is its booking's one conversation: a booking that opened its own joins it.
   const joinChannelConversation = async (bookingId: string, from: string, into: string) => executeBatch(db,
@@ -3825,6 +4022,9 @@ export async function applyChannelBooking(db: DbClient, env: GuestInboxPublicati
       }
     } else if (currentRevisionId === booking.revision_id) {
       throw new HTTPError({ statusCode: 503, message: 'The saved channel revision has no audit identifying its affected homes', data: { code: 'CHANNEL_REVISION_AUDIT_REQUIRED', field: 'revision_id', committed: true, revision_id: booking.revision_id, booking_id: stored.id, product_id: stored.product_id, version: stored.version } })
+    }
+    if (bookedHome && bookedHome.product_id !== stored.product_id && !priorHomes.some(prior => prior.product_id === bookedHome.product_id)) {
+      priorHomes.push({ product_id: bookedHome.product_id, location_id: bookedHome.location_id })
     }
     // Channex closes a night its booking takes and never reopens it: a cancelled or moved booking's nights
     // open again only when their availability is sent (docs.channex.io, availability auto-update on
@@ -3954,9 +4154,9 @@ export async function applyChannelBooking(db: DbClient, env: GuestInboxPublicati
     query: `UPDATE channel_night_pushes SET sent_json = json_remove(sent_json, '$.availability'),
         updated_at = CASE WHEN ? > updated_at THEN ? ELSE strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '+0.001 seconds') END
       WHERE organization_id = ? AND provider = 'channex'
-      AND ((product_id = ? AND date >= ? AND date < ?) OR (product_id = ? AND date >= ? AND date < ?))
+      AND ((product_id IN (?, ?) AND date >= ? AND date < ?) OR (product_id = ? AND date >= ? AND date < ?))
       AND EXISTS (SELECT 1 FROM bookings WHERE organization_id = ? AND id = ? AND version = ?)`,
-    params: [now, now, organizationId, landing, booking.check_in_date, booking.check_out_date,
+    params: [now, now, organizationId, landing, productId, booking.check_in_date, booking.check_out_date,
       previous?.product_id ?? null, previous?.check_in_date ?? null, previous?.check_out_date ?? null, organizationId, id, version],
   },
   publicResourceCacheInvalidationQuery(organizationId, 'guest-thread-create'),

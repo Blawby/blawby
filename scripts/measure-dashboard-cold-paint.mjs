@@ -48,7 +48,9 @@ for (let check = 0, served = 0; served < 5; check++) {
   if (check === 120) throw new Error('The deployed dashboard did not serve its page and the scripts it names for five checks running')
   const page = await fetch(`${origin}/dashboard/${workspace}`, { headers: { cookie } })
   if (page.status !== 200) throw new Error(`The dashboard page answered ${page.status}`)
-  const scripts = [...(await page.text()).matchAll(/<link rel="preload" as="script" href="([^"]+)">/g)].map(([, src]) => new URL(src, origin))
+  // Every script the page names: the entry it runs (`<script src>`) as well as the chunks it preloads. Two builds share most chunks, so the entry
+  // is the script that tells a page of one version from the other.
+  const scripts = [...new Set([...(await page.text()).matchAll(/<(?:script src|link rel="preload" as="script" href)="(\/_expo\/static\/js\/web\/[^"]+)"/g)].map(([, src]) => src))].map(src => new URL(src, origin))
   if (!scripts.length) throw new Error('The dashboard page names no scripts')
   const answers = await Promise.all(scripts.map(src => fetch(src, { method: 'HEAD' })))
   served = answers.every(answer => answer.status === 200 && answer.headers.get('content-type')?.includes('javascript')) ? served + 1 : 0

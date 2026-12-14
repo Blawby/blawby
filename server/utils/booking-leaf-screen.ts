@@ -3,7 +3,7 @@ import { getQuery } from 'nitro/h3'
 import { bookingEditorPath } from '~/shared/messages-contract'
 import { applicationLocale } from '~/server/utils/localization'
 import { bookingChangeSessionsFrom, bookingChangeSlotRead, type BookingChangeFacts, type BookingChangeSlots } from '~/server/utils/dashboard-booking-details'
-import { prepareStayHomeCores, stayAccessFor, stayMoveOptionsFrom, stayMoveOptionsQuery, stayMoveRefusal, type StayHomeCore, type StayMoveOption } from '~/server/domain/stays'
+import { prepareStayHomeCores, stayAccessFor, stayMoveDate, stayMoveOptionsFrom, stayMoveOptionsQuery, stayMoveRefusal, type StayHomeCore, type StayMoveOption } from '~/server/domain/stays'
 import { listingGrantSql } from '~/server/domain/listing-access'
 import { phoneFieldWords, platformText } from '~/shared/platform-locales'
 import { isValidCalendarDate } from '~/shared/calendar-date'
@@ -161,9 +161,6 @@ function bookingLeafDocument(event: H3Event, slug: string, bookingId: string, le
   if (leaf === 'home') {
     if (!night || !homes || !night.available_actions.includes('move_home')) throw notFound('This stay cannot move to another home')
     const guest = stayGuestFirstName(night.guest_name)
-    // The nights that move: a stay under way keeps the nights already slept, so only those from the business's today move.
-    const today = localDateAt(new Date(), night.timezone)
-    const movingFrom = night.check_in_date < today ? today : night.check_in_date
     return form(t('change_home'), [{ key: 'product_id', label: t('home'), kind: 'radio', value: '', choice_layout: 'cards', empty_label: t('this_business_has_no_other_home'),
       choices: homes.map(home => {
         const refusal = stayMoveRefusal(home, locale, true)
@@ -172,7 +169,7 @@ function bookingLeafDocument(event: H3Event, slug: string, bookingId: string, le
       }) }],
     { kind: 'submit_request', path: `${path}/home?org=${org}`, method: 'POST', base: { version: night.version }, return_to: back },
     { save_label: t('move_guest'), allow_unchanged: false, require_valid_save: true,
-      lead: t('move_value_2_for_value_1_the_total_stays_the_same_and_they_are_not_sent_a_message', { value_1: formatCalendarRange(movingFrom, night.check_out_date, locale),
+      lead: t('move_value_2_for_value_1_the_total_stays_the_same_and_they_are_not_sent_a_message', { value_1: formatCalendarRange(stayMoveDate(night), night.check_out_date, locale),
         value_2: guest ?? platformText(locale, 'cms_metadata.today.the_guest') }) })
   }
 

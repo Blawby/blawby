@@ -1,7 +1,8 @@
 import React from 'react'
 import { Pressable, Text, View } from 'react-native'
 import { IconButton, OutlineButton, TextField, ToggleRow } from '../FormControls'
-import { DateTimeField } from '../DateTimeField'
+import { DateTimeField, dateKind } from '../DateTimeField'
+import { isValidCalendarDate } from '../../../../shared/calendar-date'
 import { ArrowDown, ArrowUp, CircleMinus, Plus } from '../Glyphs'
 import type { CatalogField } from '../../../../shared/catalog-screen'
 import type { CatalogInk } from './ink'
@@ -20,6 +21,7 @@ function columnValue(column: Column, text: string): string | number | null | und
   if (column.kind === 'text') return typed
   if (column.kind === 'choice') return column.choices?.some(choice => choice.value === typed) ? typed : undefined
   if (column.kind === 'time') return /^([01]\d|2[0-3]):[0-5]\d$/.test(typed) ? typed : undefined
+  if (column.kind === 'date') return isValidCalendarDate(typed) ? typed : undefined
   if (column.kind === 'integer') return /^\d+$/.test(typed) && Number.isSafeInteger(Number(typed)) ? Number(typed) : undefined
   const match = /^(\d+)(?:\.(\d+))?$/.exec(typed)
   if (!match) return undefined
@@ -48,7 +50,9 @@ export function recordsValue(field: CatalogField, text: string): Array<Record<st
 export function recordsValid(field: CatalogField, text: string): boolean {
   return field.disabled || parse(text).filter(row => !empty(field, row)).every(row => field.records!.columns.every(column => {
     const typed = (row[column.key] ?? '').trim()
-    return typed ? columnValue(column, typed) !== undefined : column.kind === 'flag' || Boolean(column.optional)
+    // A value is never earlier than the column it follows: an end date is on or after its start.
+    const earliest = column.not_before ? (row[column.not_before] ?? '').trim() : ''
+    return typed ? columnValue(column, typed) !== undefined && !(earliest && typed < earliest) : column.kind === 'flag' || Boolean(column.optional)
   }))
 }
 
@@ -57,6 +61,8 @@ export function RecordsControl({ field, value, setValue, disabled, ink }: { fiel
   const control = field.records!
   const rows = parse(value)
   const write = (next: RecordRow[]) => setValue(JSON.stringify(next))
+  // A column that follows another is emptied when that one moves past it, so a row never holds an end before its start.
+  const followers = (key: string, text: string, row: RecordRow) => Object.fromEntries(control.columns.filter(column => column.not_before === key && row[column.key] && text && row[column.key]! < text).map(column => [column.key, '']))
   return <View style={{ gap: 12 }}>
     {rows.map((row, index) => <View key={row.id ?? index} role="group" accessibilityLabel={fill(control.item_label, { value_1: String(index + 1) })}
       style={{ gap: 12, padding: 14, borderRadius: 12, borderWidth: 1, borderColor: ink.border }}>
@@ -67,7 +73,7 @@ export function RecordsControl({ field, value, setValue, disabled, ink }: { fiel
             onPress={() => write(rows.map((entry, at) => at === index - 1 ? rows[index]! : at === index ? rows[index - 1]! : entry))} ink={ink} /> : null}
           {control.move_down_label && index < rows.length - 1 ? <IconButton icon={ArrowDown} label={fill(control.move_down_label, { value_1: String(index + 1) })}
             onPress={() => write(rows.map((entry, at) => at === index + 1 ? rows[index]! : at === index ? rows[index + 1]! : entry))} ink={ink} /> : null}
-          <IconButton icon={CircleMinus} label={fill(control.remove_label, { value_1: row[control.columns[0]!.key]?.trim() || fill(control.item_label, { value_1: String(index + 1) }) })}
+          <IconButton icon={CircleMinus} label={fill(control.remove_label, { value_1: control.columns[0]!.kind !== 'date' && row[control.columns[0]!.key]?.trim() || fill(control.item_label, { value_1: String(index + 1) }) })}
             onPress={() => write(rows.filter((_, at) => at !== index))} ink={ink} />
         </View> : null}
       </View>
@@ -87,8 +93,9 @@ export function RecordsControl({ field, value, setValue, disabled, ink }: { fiel
       </View> : <View key={column.key} style={{ gap: 4 }}>
         <Text style={{ color: ink.text }}>{column.label}{column.optional ? '' : ' *'}</Text>
         {column.hint ? <Text style={{ color: ink.secondary }}>{column.hint}</Text> : null}
-        {column.kind === 'time' ? <DateTimeField kind="time" label={`${column.label} ${fill(control.item_label, { value_1: String(index + 1) })}`} value={row[column.key] ?? ''} disabled={disabled}
-          optional={column.optional} setValue={text => write(rows.map((entry, at) => at === index ? { ...entry, [column.key]: text } : entry))} ink={ink} />
+        {column.kind === 'time' || column.kind === 'date' ? <DateTimeField {...dateKind(column.kind, field.today)} label={`${column.label} ${fill(control.item_label, { value_1: String(index + 1) })}`} value={row[column.key] ?? ''} disabled={disabled}
+          optional={column.optional} min={column.not_before ? row[column.not_before] || undefined : undefined}
+          setValue={text => write(rows.map((entry, at) => at === index ? { ...entry, [column.key]: text, ...followers(column.key, text, entry) } : entry))} ink={ink} />
         : <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           <TextField accessibilityLabel={`${column.label} ${fill(control.item_label, { value_1: String(index + 1) })}`} editable={!disabled} value={row[column.key] ?? ''}
             inputMode={column.kind === 'text' ? 'text' : column.kind === 'integer' ? 'numeric' : 'decimal'}

@@ -16,7 +16,7 @@ import { LinkOrigin, useLink } from '../catalog/link'
 import { MenuPopover } from '../MenuPopover'
 import { data, useAt, useDrawn, useSheet, widthNow } from './breakpoints'
 import { Backdrop } from '../Backdrop'
-import { SurfaceBack, SurfaceInset } from '../SaveBar'
+import { SurfaceBack, SurfaceFit, SurfaceInset } from '../SaveBar'
 import { Button } from '../agreement/ui'
 import { dashboardTabTitle } from '../../../../shared/dashboard-first-paint'
 
@@ -277,18 +277,20 @@ function Pane({ level, fromList, mode, leaf, sheet, aside, frame, deepest, backS
   // A catalog takes its inset as a number: its save bar reaches the pane's edges by it.
   const inside = level.screen === 'catalog' && !fill
   const padding = fill ? 0 : record ? 24 : gutter
+  // A sheet as tall as its content: each layer takes the height of what it holds instead of filling the sheet.
+  const fitted = sheet && Boolean(head?.fit_sheet)
   const name = level.name === undefined ? undefined : labels?.screen_names[level.name]
   const unreadable = labels && { title: name ? labels.load_failure_label.replace('{name}', name) : labels.page_failure_label, image: labels.load_failure_image, retry_label: labels.retry_label }
-  return <View ref={frameRef} nativeID={`dashboard-panel-${level.id}`} {...data({ shellPane: mode })} {...escape} {...aside && { role: 'complementary' as const, 'aria-label': head?.title }} style={[{ minWidth: 0, minHeight: 0, backgroundColor: ink.background, borderRightColor: ink.border }, frame]}>
+  return <View ref={frameRef} nativeID={`dashboard-panel-${level.id}`} {...data({ shellPane: mode })} {...escape} {...aside && { role: 'complementary' as const, 'aria-label': head?.title }} style={[{ minWidth: 0, minHeight: 0, backgroundColor: ink.background, borderRightColor: ink.border }, frame, fitted && { flexGrow: 0, flexShrink: 1, flexBasis: 'auto' }]}>
     {header}
     {/* A catalog draws the pane's side and bottom padding inside its own scroll (SurfaceInset), so its form footer spans the pane. */}
-    <View style={{ flex: 1, minHeight: 0, ...inside ? { paddingTop: head?.compact_sheet ? 4 : padding } : { padding } }}>
+    <View style={{ ...fitted ? { flexShrink: 1 } : { flex: 1 }, minHeight: 0, ...inside ? { paddingTop: head?.compact_sheet ? 4 : padding } : { padding } }}>
       {/* A capped column sits in the middle of its pane, under its centred title, as Airbnb's account pages do. */}
-      <View style={[{ flex: 1, minHeight: 0, width: '100%' }, maxWidth ? { maxWidth, alignSelf: 'center' as const } : null]}>
+      <View style={[{ ...fitted ? { flexShrink: 1 } : { flex: 1 }, minHeight: 0, width: '100%' }, maxWidth ? { maxWidth, alignSelf: 'center' as const } : null]}>
         {/* The level's one muted sentence under its header, as Vue's photo tour says how it is managed, 32 px above the content. */}
         {!ownsHeader && head?.lead ? <Text style={{ color: ink.secondary, fontSize: head.compact_sheet ? 13 : 16, lineHeight: head.compact_sheet ? 18 : 24, marginBottom: head.compact_sheet ? 8 : 32, paddingHorizontal: inside ? padding : 0, ...fontStyle('Poppins', 400) }}>{head.lead}</Text> : null}
         {failure ? <Text accessibilityRole="alert" style={{ color: ink.accent, paddingBottom: 12, paddingHorizontal: inside ? padding : 0 }}>{failure}</Text> : null}
-        {drawn ? <SurfaceBack.Provider value={close ?? back}><SurfaceInset.Provider value={inside ? padding : 0}><Dashboard screen={level.screen} documentPath={level.documentPath} host={paneHost} route={url} colorScheme={colorScheme} initialDocument={seeded ? seed.document : undefined} served={seeded && !seed.revalidate} revalidate={seeded && seed.revalidate} unreadable={unreadable} /></SurfaceInset.Provider></SurfaceBack.Provider> : null}
+        {drawn ? <SurfaceBack.Provider value={close ?? back}><SurfaceInset.Provider value={inside ? padding : 0}><SurfaceFit.Provider value={fitted}><Dashboard screen={level.screen} documentPath={level.documentPath} host={paneHost} route={url} colorScheme={colorScheme} initialDocument={seeded ? seed.document : undefined} served={seeded && !seed.revalidate} revalidate={seeded && seed.revalidate} unreadable={unreadable} /></SurfaceFit.Provider></SurfaceInset.Provider></SurfaceBack.Provider> : null}
         {/* The guest page of what this level edits, over the whole screen while the URL names it. */}
         {drawn && level.preview && query.get('editMode') === 'preview' ? <View style={{ position: 'absolute', width: 0, height: 0, overflow: 'hidden' }}>
           <Dashboard screen="preview" documentPath={level.documentPath} host={paneHost} route={url} colorScheme={colorScheme} initialDocument={seeded ? seed.document : undefined} served={seeded && !seed.revalidate} revalidate={seed.revalidate} unreadable={unreadable} />
@@ -442,7 +444,7 @@ export function Panes({ host, url, levels: every, ink, labels, colorScheme, init
       <LinkOrigin.Provider value={host.apiBaseUrl}>
         <Backdrop onPress={() => leave(exit)} color={sheetHead?.compact_sheet ? 'transparent' : ink.scrim} />
         {/* The sheet takes focus when it opens, as a dialog's content does, so no control inside it is drawn focused. */}
-        <View accessibilityViewIsModal tabIndex={-1} role="dialog" aria-label={sheetHead?.title} {...data({ shell: 'sheet' })} style={{ position: 'absolute', left: 0, right: 0, bottom: 0, ...(sheetHead?.compact_sheet ? { height: 352, maxHeight: '72%' } : { top: 96 }), borderTopLeftRadius: 16, borderTopRightRadius: 16, overflow: 'hidden', backgroundColor: ink.background, outlineStyle: 'solid', outlineWidth: 0 }}>
+        <View accessibilityViewIsModal tabIndex={-1} role="dialog" aria-label={sheetHead?.title} {...data({ shell: 'sheet' })} style={{ position: 'absolute', left: 0, right: 0, bottom: 0, ...(sheetHead?.compact_sheet ? { height: 352, maxHeight: '72%' } : sheetHead?.fit_sheet ? { maxHeight: '92%' } : { top: 96 }), borderTopLeftRadius: 16, borderTopRightRadius: 16, overflow: 'hidden', backgroundColor: ink.background, outlineStyle: 'solid', outlineWidth: 0 }}>
           <View style={{ alignSelf: 'center', width: 48, height: 6, borderRadius: 3, marginTop: sheetHead?.compact_sheet ? 8 : 16, backgroundColor: ink.border }} />
           {pane(end, true)}
         </View>

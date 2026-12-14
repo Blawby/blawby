@@ -233,6 +233,9 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   // The people and the facts of the reservation.
   const partyLine = stay ? tx('cms_metadata.stay.value_guest_value_guests', { count: partySize, value: partySize }) : timed?.party_size != null ? resolveBookingPresentation(timed.product_kind!, timed.vertical, locale).formatCount(timed.party_size) : null
   if (partyLine) add({ id: 'party', group: 'party', label: partyLine, ...(managed?.channel === 'direct' || timed ? link('guest') : {}) })
+  // The home the guest sleeps in, and the other homes free on these nights they can be moved to. A channel's reservation stays on the listing it was booked on.
+  if (managed && actions.includes('move_home')) add({ id: 'home', group: 'details', label: t('change_home'), icon: 'i-lucide-house', value: place?.name ?? '',
+    ...(managed.booked_home_name ? { summary: t('booked_on_value_1', { value_1: managed.booked_home_name }) } : {}), ...link('home') })
   const conversation = managed?.conversation_id ?? timed?.conversation_id
   const canMessage = conversation && (!managed || managedRead?.can_message_guest)
   if (canMessage && (timed || managed?.channel === 'direct')) add({ id: 'manage_guests', group: 'details', label: t('manage_value_1', { value_1: timed ? copy?.guestsLabelPlural ?? t('guests_21d1f8') : t('guests_21d1f8') }), icon: 'i-lucide-users-round', to: `/dashboard/${org}/messages/${encodeURIComponent(conversation)}?manage=${timed && timed.vertical === 'service' ? 'clients' : 'guests'}` })
@@ -263,18 +266,18 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
       value: review.state === 'sent' ? t('sent_value_1', { value_1: at }) : `${t({ submitted: 'answered', revoked: 'withdrawn', expired: 'expired' }[review.state])} ${at}` })
   }
 
-  // The document and the deposit.
+  // The agreement and the deposit are rows of the reservation's details, each named by its own label.
   const agreement = 'agreement' in record ? record.agreement : undefined
   const signers = 'agreement_signers' in record ? record.agreement_signers : undefined
   const kind = timed?.product_kind ?? 'stay'
   if (conversation && agreement !== undefined && (agreement || signers)) {
-    add({ id: 'agreement', group: 'agreement', label: agreement?.label ?? agreementLabel(kind, false, locale), icon: 'i-lucide-file-text',
+    add({ id: 'agreement', group: 'details', label: agreement?.label ?? agreementLabel(kind, false, locale), icon: 'i-lucide-file-text',
       value: agreement ? agreementStatusLine(agreement, locale) : t('not_sent'), ...(agreement ? link('agreement') : { to: `${base}/agreement/prepare` }) })
   }
   const deposit = 'deposit' in record ? record.deposit : null
   if (deposit && isCurrencyCode(deposit.currency)) {
     const label = depositLabel(kind, locale)
-    add({ id: 'deposit', group: 'agreement', label, icon: 'i-lucide-shield-check', value: depositStatusLine(deposit, minor => formatMinorAmount(minor, deposit.currency as never, locale), locale), ...link('deposit') })
+    add({ id: 'deposit', group: 'details', label, icon: 'i-lucide-shield-check', value: depositStatusLine(deposit, minor => formatMinorAmount(minor, deposit.currency as never, locale), locale), ...link('deposit') })
   }
 
   // Where it is.
@@ -351,7 +354,7 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   for (const item of timed?.policy?.items ?? []) add({ id: `policy-${item.id}`, group: 'policy', label: item.text })
   add({ id: 'help', group: 'support', label: t('visit_the_help_center'), icon: 'i-lucide-circle-help', to: '/help' })
 
-  const labels: Record<string, string> = { changes: tx('booking.change_review'), when: '', actions: '', details: legal ? bookingWords!.label : t('reservation_details'), agreement: agreement?.label ?? (deposit ? depositLabel(kind, locale) : ''), getting_there: t('getting_there'),
+  const labels: Record<string, string> = { changes: tx('booking.change_review'), when: '', actions: '', details: legal ? bookingWords!.label : t('reservation_details'), getting_there: t('getting_there'),
     checking_in: t('checking_in'), rules: t('rules_and_instructions'), host: host ? legal ? t('booking_attorney') : t('hosted_by_value_1', { value_1: host.name }) : '', party: legal ? bookingWords!.partyLabel : t('who_s_coming'), payments: t('payment_info'), policy: timed?.policy?.heading ?? '', support: t('get_support_anytime') }
   const photos = place?.photo_urls ?? (turnover?.image_url ? [turnover.image_url] : timed?.resource_photo_urls ?? [])
   return { title: legal ? bookingWords!.label : t('reservation_b456e6'), presentation: dashboardPresentation, fields: [], rows,
@@ -359,5 +362,5 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
     ...(photos.length ? { gallery: { label: t('photos'), urls: photos, previous_label: t('previous_photo'), next_label: t('next_photo') } } : {}),
     ...(issues.length ? { issues } : {}),
     // Back and Close follow the route: the Calendar or conversation it opened under, or Today for a reservation at its own address.
-    groups: ['summary', 'changes', 'when', 'actions', 'party', 'details', 'agreement', 'getting_there', 'checking_in', 'rules', 'host', 'payments', 'policy', 'support'].map(id => ({ id, label: labels[id] ?? '' })) }
+    groups: ['summary', 'changes', 'when', 'actions', 'party', 'details', 'getting_there', 'checking_in', 'rules', 'host', 'payments', 'policy', 'support'].map(id => ({ id, label: labels[id] ?? '' })) }
 }

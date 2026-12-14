@@ -3,7 +3,8 @@ import { getQuery } from 'nitro/h3'
 import { bookingEditorPath } from '~/shared/messages-contract'
 import { applicationLocale } from '~/server/utils/localization'
 import { bookingChangeSessionsFrom, bookingChangeSlotRead, type BookingChangeFacts, type BookingChangeSlots } from '~/server/utils/dashboard-booking-details'
-import { prepareStayHomeCores, stayAccessFor, type StayHomeCore } from '~/server/domain/stays'
+import { prepareStayHomeCores, stayAccessFor, stayMoveOptionsFrom, stayMoveOptionsQuery, type StayHomeCore, type StayMoveOption } from '~/server/domain/stays'
+import { listingGrantSql } from '~/server/domain/listing-access'
 import { phoneFieldWords, platformText } from '~/shared/platform-locales'
 import { isValidCalendarDate } from '~/shared/calendar-date'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
@@ -56,7 +57,11 @@ export function bookingLeafPane(event: H3Event, slug: string, bookingId: string,
     return { slug, statements: [booking.query, change.query], read: async member =>
       bookingLeafDocument(event, slug, bookingId, leaf, { booking: await booking.read(event, member, member.rows[0]!) }, query, change.read(member.rows[1]!)) }
   }
-  return bookingPane(event, slug, bookingId, ({ read, query, rows }) => bookingLeafDocument(event, slug, bookingId, leaf, read, query, change ? change.read(rows[0]!) : null), change ? [change.query] : [], Boolean(change))
+  // The homes a stay can move to are read beside it: whoever changes stays, or holds a listing grant to change the home.
+  const homes = leaf === 'home' ? stayMoveOptionsQuery({ query: BATCH_VIEWER.organization, params: [] }, bookingId, {
+    sql: `(${roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ operations: ['update'] }))} OR ${listingGrantSql('c.organization_id', 'c.product_id', BATCH_VIEWER.member, 'update', BATCH_VIEWER.role!)})`, params: [] }) : null
+  return bookingPane(event, slug, bookingId, ({ read, query, rows }) => bookingLeafDocument(event, slug, bookingId, leaf, read, query, change ? change.read(rows[0]!) : null, homes ? stayMoveOptionsFrom(rows[0]!.results) : null),
+    change ? [change.query] : homes ? [homes] : [], Boolean(change))
 }
 
 /** A later window's first day, from the change form's address, as an instant at UTC midnight: a day within the booking horizon, or refused. */
@@ -69,7 +74,7 @@ function changeWindowStart(from: unknown) {
 
 const refuseWindow = () => new HTTPError({ statusCode: 400, message: `Choose a day within ${BOOKING_HORIZON_DAYS} days of today`, data: { code: 'CHANGE_WINDOW_OUT_OF_RANGE', field: 'from' } })
 
-function bookingLeafDocument(event: H3Event, slug: string, bookingId: string, leaf: string, read: BookingDraw['read'] | BookingDatesFacts | { booking: BookingChangeFacts | null }, query: URLSearchParams, change: { parts: D1Result[]; slots: BookingChangeSlots } | null): CatalogScreenDocument {
+function bookingLeafDocument(event: H3Event, slug: string, bookingId: string, leaf: string, read: BookingDraw['read'] | BookingDatesFacts | { booking: BookingChangeFacts | null }, query: URLSearchParams, change: { parts: D1Result[]; slots: BookingChangeSlots } | null, homes: StayMoveOption[] | null = null): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t: Text = (key, values) => platformText(locale, `cms.${key}`, values)
   const org = encodeURIComponent(slug)
@@ -137,12 +142,13 @@ function bookingLeafDocument(event: H3Event, slug: string, bookingId: string, le
       { key: 'children', label: t('children'), kind: 'number', value: String(night.children), min: 0 },
       { key: 'infants', label: t('infants'), kind: 'number', value: String(night.infants), min: 0, max: 99 },
       // The arrival a host recorded, blank while the guest arrives at the home's check-in time.
-      { key: 'arrival_time', label: t('arrival_time'), kind: 'time', value: recordedArrival === (read.home?.check_in_time ?? null) ? '' : recordedArrival, optional: true, empty_as_null: true },
+      { key: 'arrival_time', label: t('arrival_time'), kind: 'time', value: recordedArrival === (read.home?.check_in_time ?? null) ? '' : recordedArrival, optional: true, empty_as_null: true,
+        placeholder: read.home?.check_in_time ? t('at_check_in_value_1', { value_1: clockLabel(locale, read.home.check_in_time) }) : t('at_check_in') },
       ...stayPricing(t, night.monthly_rate_minor === null ? 'total' : 'monthly'),
       { key: 'total_minor', label: t('stay_total'), ...minor, value: minorAmountToMajor(night.total_minor, currency), visible_when: [{ field: 'pricing', values: ['total'] }] },
       { key: 'monthly_rate_minor', label: t('monthly_rate'), ...minor, value: night.monthly_rate_minor === null ? '' : minorAmountToMajor(night.monthly_rate_minor, currency), hint: t('monthly_rate_due_on_the_1st'), visible_when: [pricing] },
     ], { kind: 'submit_request', path: `${path}/move?org=${org}`, method: 'POST', base: { version: night.version }, return_to: back,
-      override: overlapOverride(t, read.may_overbook === true && t('save_anyway')) })
+      override: overlapOverride(t, read.may_overbook === true && t('save_anyway')) }, { allow_unchanged: false })
   }
 
   if (!('manage' in read)) throw notFound('Booking screen not found')
@@ -150,6 +156,19 @@ function bookingLeafDocument(event: H3Event, slug: string, bookingId: string, le
   const record = read.booking
   const night = record.unit === 'nights' && 'available_actions' in record && 'version' in record ? record : null
   const timed = record.unit === 'slot' && record.type === 'booking' ? record : null
+
+  // Another of the business's homes for the guest: only those free for every night of the stay are offered.
+  if (leaf === 'home') {
+    if (!night || !homes || !night.available_actions.includes('move_home')) throw notFound('This stay cannot move to another home')
+    const free = homes.filter(home => !home.taken.length && home.refusal === null)
+    const guest = stayGuestFirstName(night.guest_name)
+    return form(t('change_home'), [{ key: 'product_id', label: t('home'), kind: 'radio', value: '', choice_layout: 'cards', empty_label: t('no_other_home_is_free_on_these_nights'),
+      choices: free.map(home => ({ value: home.product_id, label: home.internal_name })) }],
+    { kind: 'submit_request', path: `${path}/home?org=${org}`, method: 'POST', base: { version: night.version }, return_to: back },
+    { save_label: t('move_guest'), allow_unchanged: false, require_valid_save: true,
+      lead: t('homes_free_value_1_the_total_stays_the_same_and_value_2_is_not_sent_a_message', { value_1: formatCalendarRange(night.check_in_date, night.check_out_date, locale),
+        value_2: guest ?? platformText(locale, 'cms_metadata.today.the_guest') }) })
+  }
 
   if (leaf === 'guest') {
     if (night && night.channel === 'direct' && night.status !== 'cancelled' && !(night.status === 'pending' && night.respond_by)) {
@@ -335,7 +354,7 @@ function bookingLeafDocument(event: H3Event, slug: string, bookingId: string, le
     return form(title, [{ key: 'reason', label: t('add_a_note_for_value_1', { value_1: first }), kind: 'textarea', value: '', max_length: 500, trim: true, optional: true, omit_empty: true,
       placeholder: t('let_them_know_why_and_what_happens_next'), hint: t('optional') }],
     { kind: 'submit_request', path: `${path}/cancel?org=${org}`, method: 'POST', base: { version }, idempotency_key: 'idempotency_key', return_to: back },
-    { save_label: cancelLabel, cancel_label: keepLabel, lead, desktop_cancel: true })
+    { save_label: cancelLabel, cancel_label: keepLabel, lead, desktop_cancel: true, save_destructive: true, fit_sheet: true })
   }
 
 
@@ -358,9 +377,12 @@ export function stayNewPane(event: H3Event, slug: string, query: Record<string, 
 const overlapOverride = (t: Text, label: string | false) => ({ code: 'STAY_OVERLAP', detail: t('these_nights_are_already_held_by_this_stay_would_be_overbooked'), items_key: 'conflicts', item_name: 'name', item_dates: ['check_in_date', 'check_out_date'] as [string, string],
   ...(label ? { label } : {}), base: { overbooking: true } })
 
+/** A home's check-in time, as `15:00`, in the reader's clock. */
+const clockLabel = (locale: string, time: string) => dateTimeFormat(locale, { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' }).format(new Date(`1970-01-01T${time}:00Z`))
+
 /** How a stay the host enters is priced: a total, or for a stay of 28 nights or more a monthly rate whose total is computed. */
 function stayPricing(t: Text, value: 'total' | 'monthly'): CatalogField[] {
-  return [{ key: 'pricing', label: t('priced_by'), kind: 'radio', value, display_only: true,
+  return [{ key: 'pricing', label: t('priced_by'), kind: 'radio', value, display_only: true, choice_layout: 'tiles',
     choices: [{ value: 'total', label: t('stay_total') }, { value: 'monthly', label: t('monthly_rate') }] }]
 }
 
@@ -391,28 +413,29 @@ function stayNewDocument(locale: string, t: Text, slug: string, query: Record<st
     visible_when: [{ field: 'product_id', values: homes.filter(home => home.max_guests === max).map(home => home.product_id) }],
   }))
   return {
-    title: t('new_stay'), presentation: dashboardPresentation, rows: [], save_label: t('create_stay'), cancel_label: t('cancel'),
+    title: t('new_stay'), presentation: dashboardPresentation, rows: [], save_label: t('create_stay'), cancel_label: t('cancel'), require_valid_save: true,
+    // Dates, then the home and the guest, then what the stay costs; a payment already received comes last.
     fields: [
+      { key: 'check_in_date', label: t('check_in'), kind: 'date', value: date('check_in_date'), section_heading: t('dates'), ...homeDay },
+      { key: 'check_out_date', label: t('checkout'), kind: 'date', value: date('check_out_date'), not_before: { field: 'check_in_date', days: 1 }, ...homeDay },
+      { key: 'arrival_time', label: t('arrival_time'), kind: 'time', value: '', optional: true, empty_as_null: true, placeholder: t('at_check_in') },
       supplied ? { key: 'product_id', label: t('home'), kind: 'text', value: supplied, display_only: true, disabled: true, display_value: `${chosen.internal_name} · ${chosen.timezone}` }
         : { key: 'product_id', label: t('home'), kind: 'select', value: chosen.product_id, choices: homes.map(home => ({ value: home.product_id, label: home.internal_name })) },
-      { key: 'check_in_date', label: t('check_in'), kind: 'date', value: date('check_in_date'), ...homeDay },
-      { key: 'check_out_date', label: t('checkout'), kind: 'date', value: date('check_out_date'), not_before: { field: 'check_in_date', days: 1 }, ...homeDay },
-      { key: 'arrival_time', label: t('arrival_time'), kind: 'time', value: '', optional: true, empty_as_null: true },
-      { key: 'guest_name', label: t('name'), kind: 'text', value: '', trim: true, max_length: 200 },
+      { key: 'guest_name', label: t('name'), kind: 'text', value: '', trim: true, max_length: 200, section_heading: t('guest') },
       { key: 'guest_email', label: t('email'), kind: 'text', value: '', trim: true, optional: true, empty_as_null: true, max_length: 254, hint: t('optional') },
       { key: 'guest_phone', label: t('phone'), kind: 'phone', phone: phoneFieldWords(locale), value: '', trim: true, optional: true, empty_as_null: true, max_length: 40 },
       ...counted('adults', t('adults'), '1', 1),
       ...counted('children', t('children'), '0', 0, true),
       { key: 'infants', label: t('infants'), kind: 'number', value: '0', min: 0, max: 99 },
-      ...stayPricing(t, 'total'),
+      ...stayPricing(t, 'total').map((field, index) => index ? field : { ...field, section_heading: t('price') }),
       ...priced('total_minor', t('stay_total'), { visible_when: [{ field: 'pricing', values: ['total'] }] }),
       ...priced('monthly_rate_minor', t('monthly_rate'), { visible_when: [{ field: 'pricing', values: ['monthly'] }], hint: t('monthly_rate_due_on_the_1st') }),
-      { key: 'private_notes', label: t('private_note'), kind: 'textarea', value: '', max_length: 2000, optional: true, trim: true, empty_as_null: true, hint: t('only_your_team_sees_this') },
-      { key: 'record_payment', label: t('record_a_payment_already_received'), kind: 'toggle', value: 'false', display_only: true },
+      { key: 'record_payment', label: t('record_a_payment_already_received'), kind: 'toggle', value: 'false', display_only: true, inline_toggle: true, section_heading: t('payment') },
       ...priced('payment.amount_minor', t('amount_received'), { visible_when: [paid], hint: t('record_money_you_received_outside_blawby_this_does_not_charge_your_guest') }),
       { key: 'payment.method', label: t('method'), kind: 'select', value: 'cash', choices: STAY_PAYMENT_METHODS.map(value => ({ value, label: labels[value] })), visible_when: [paid] },
       { key: 'payment.paid_on', label: t('date_received'), kind: 'date', value: localDateAt(new Date(), chosen.timezone), ...homeDay, visible_when: [paid] },
       { key: 'payment.reference', label: t('reference'), kind: 'text', value: '', trim: true, optional: true, omit_empty: true, max_length: 200, visible_when: [paid] },
+      { key: 'private_notes', label: t('private_note'), kind: 'textarea', value: '', max_length: 2000, optional: true, trim: true, empty_as_null: true, hint: t('only_your_team_sees_this') },
     ],
     // A home the link supplied is shown, not edited, so the write carries it.
     commit: { kind: 'submit_request', path: `/api/dashboard/bookings?org=${encodeURIComponent(slug)}`, method: 'POST', ...(supplied ? { base: { product_id: supplied } } : {}), idempotency_key: 'idempotency_key', id_key: 'booking.booking_id',

@@ -200,6 +200,7 @@ export async function getGuestRequest(db: DbClient, id: string, organizationId?:
   return row ? validateGuestRequest(db, row) : null
 }
 
+/** A channel conversation belongs to the listing the channel booked: a guest the host moved sleeps elsewhere, and the thread stays on that listing. */
 export function guestRequestMappingQuery(id: string | { sql: string }, organizationId: string | { sql: string }): BatchQuery {
   const idSql = typeof id === 'string' ? '?' : id.sql
   const orgSql = typeof organizationId === 'string' ? '?' : organizationId.sql
@@ -211,7 +212,7 @@ export function guestRequestMappingQuery(id: string | { sql: string }, organizat
         (ct.conversation_id IS NULL AND b.owner = 'channel')
         OR (ct.provider IN ('instagram', 'facebook') AND r.booking_id IS NULL)
         OR (c.product_id IS NOT NULL AND (CASE WHEN b.id IS NULL THEN c.location_id = r.location_id
-          ELSE ct.product_id = b.product_id END))
+          ELSE ct.product_id = COALESCE(b.booked_product_id, b.product_id) END))
       )`, params: [...(typeof id === 'string' ? [id] : []), ...(typeof organizationId === 'string' ? [organizationId] : [])] }
 }
 

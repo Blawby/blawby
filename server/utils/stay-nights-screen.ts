@@ -8,13 +8,13 @@ import { organizationEventContext } from '~/server/utils/organization-events'
 import { readRequiredBody, jsonResponse } from '~/server/utils/api-response'
 import { prepareStayCalendar, setStayNightsAtHomes, stayAccessFor } from '~/server/domain/stays'
 import { parseCalendarEditorHomeIds } from '~/shared/home-calendar-viewport'
-import { isValidCalendarDate } from '~/shared/calendar-date'
+import { addLocalDays, isValidCalendarDate } from '~/shared/calendar-date'
 import { MAX_STAY_NIGHTS, NIGHT_PRICE_CHANGE_PERCENT, STAY_CALENDAR_DAYS } from '~/shared/bookings'
 import { currencyFractionDigits } from '~/shared/currencies'
 import { formatMinorAmount, minorAmountToMajor } from '~/shared/prices'
 import { businessCalendarLink } from '~/shared/business-calendar'
 import { calendarReservationPath } from '~/shared/messages-contract'
-import { formatCalendarRange } from '~/utils/timezone'
+import { formatCalendarRange, localDateAt } from '~/utils/timezone'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
 import type { CatalogField, CatalogScreenDocument } from '~/shared/catalog-screen'
@@ -24,33 +24,69 @@ const NIGHTS_PATH = '/api/dashboard/stay-homes/nights'
 const weekdayOf = (date: string) => new Date(`${date}T00:00:00Z`).getUTCDay()
 const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'] as const
 /** The selection's summary, then one screen per setting it opens, as Vue's night inspector. */
-const CONCERNS = ['summary', 'price', 'minimum', 'custom', 'maximum', 'arrival'] as const
+const CONCERNS = ['summary', 'dates', 'price', 'minimum', 'custom', 'maximum', 'arrival'] as const
 type Concern = (typeof CONCERNS)[number]
 
-/** The nights a selection names, as the form shows and writes them: the homes, a range of dates and the weekdays that narrow it. */
-function selection(query: Record<string, unknown>) {
+/** The most separate date ranges one selection holds. */
+const MAX_RANGES = 12
+const refuse = (message: string, field?: string): never => { throw new HTTPError({ statusCode: 422, message, data: { code: 'INVALID_STAY_FIELD', ...(field ? { field } : {}) } }) }
+
+/**
+ * The date ranges a selection names, each `[from, to)` with `to` the morning after its last night, in order and apart. The query names one range as
+ * `from` and `to`, or several as `ranges`, a JSON list of such pairs; together they span no more than the calendar reads at once.
+ */
+function selectionRanges(query: Record<string, unknown>, locale: string): Array<[string, string]> {
+  const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
+  let ranges: unknown = query.ranges
+  if (typeof ranges === 'string' && ranges) {
+    try { ranges = JSON.parse(ranges) } catch { refuse(t('choose_a_start_and_end_date_for_each_range'), 'ranges') }
+  }
+  const list = ranges === undefined || ranges === '' ? [[query.from, query.to]] : ranges
+  if (!Array.isArray(list) || !list.length) refuse(t('choose_a_start_and_end_date_for_each_range'), 'ranges')
+  if ((list as unknown[]).length > MAX_RANGES) refuse(t('choose_up_to_value_1_date_ranges', { value_1: MAX_RANGES }), 'ranges')
+  const pairs = (list as unknown[]).map(pair => {
+    const [from, to] = Array.isArray(pair) && pair.length === 2 ? pair as unknown[] : []
+    if (!isValidCalendarDate(from) || !isValidCalendarDate(to) || to <= from) return refuse(t('choose_a_start_and_end_date_for_each_range'), 'ranges')
+    return [from, to] as [string, string]
+  }).sort((a, b) => a[0].localeCompare(b[0]))
+  if (pairs.some((pair, index) => index > 0 && pair[0] < pairs[index - 1]![1])) refuse(t('choose_date_ranges_that_do_not_overlap'), 'ranges')
+  if ((Date.parse(pairs.at(-1)![1]) - Date.parse(pairs[0]![0])) / 86_400_000 > STAY_CALENDAR_DAYS) refuse(t('choose_dates_within_value_1_days_of_each_other', { value_1: STAY_CALENDAR_DAYS }), 'ranges')
+  return pairs
+}
+
+/** The nights a selection names, as the form shows and writes them: the homes, its date ranges and the weekdays that narrow them. */
+function selection(query: Record<string, unknown>, locale: string) {
   const slug = query.org
   const ids = parseCalendarEditorHomeIds(query.product_ids)
-  const { from, to } = query
   if (typeof slug !== 'string' || !slug || !ids) throw new HTTPError({ statusCode: 422, message: 'Choose the homes and the nights to edit' })
-  if (!isValidCalendarDate(from) || !isValidCalendarDate(to) || to <= from || (Date.parse(to) - Date.parse(from)) / 86_400_000 > STAY_CALENDAR_DAYS) {
-    throw new HTTPError({ statusCode: 422, message: 'Choose calendar dates with to after from' })
-  }
+  const ranges = selectionRanges(query, locale)
   const weekdays = query.weekdays === undefined || query.weekdays === '' ? null : String(query.weekdays).split(',').map(Number)
   if (weekdays && weekdays.some(day => !Number.isInteger(day) || day < 0 || day > 6)) throw new HTTPError({ statusCode: 422, message: 'Choose weekdays from Sunday to Saturday' })
   const concern = query.concern === undefined || query.concern === '' ? 'summary' : String(query.concern)
   if (!(CONCERNS as readonly string[]).includes(concern)) throw new HTTPError({ statusCode: 404, message: 'Night setting not found' })
   // The calendar the selection was made in, by its own query alone, so the address of each screen keeps the grid beside it as it was.
-  const { from: _selection, ...beside } = Object.fromEntries(new URL(typeof query.calendar === 'string' && query.calendar ? query.calendar : '/', 'https://dashboard.local').searchParams)
+  const { from: _selection, ranges: _ranges, ...beside } = Object.fromEntries(new URL(typeof query.calendar === 'string' && query.calendar ? query.calendar : '/', 'https://dashboard.local').searchParams)
   const calendar = businessCalendarLink(slug, beside).to
-  return { slug, ids, from, to, weekdays, calendar, concern: concern as Concern, mode: query.mode === 'percent' ? 'percent' as const : 'set' as const }
+  return { slug, ids, ranges, from: ranges[0]![0], to: ranges.at(-1)![1], weekdays, calendar, concern: concern as Concern, mode: query.mode === 'percent' ? 'percent' as const : 'set' as const }
 }
+
+/** Where a selection's screen is: its summary, or the screen of one of its settings, beside the calendar it was made in. */
+function selectionPath({ ids, ranges, weekdays, calendar }: Pick<ReturnType<typeof selection>, 'ids' | 'ranges' | 'weekdays' | 'calendar'>, concern?: Concern, extra: Record<string, string> = {}) {
+  const [calendarPath, calendarQuery = ''] = calendar.split('?') as [string, string?]
+  const dates: Record<string, string> = ranges.length === 1 ? { from: ranges[0]![0], to: ranges[0]![1] } : { ranges: JSON.stringify(ranges) }
+  const query = { ...Object.fromEntries(new URLSearchParams(calendarQuery)), product_ids: JSON.stringify(ids), ...dates, ...(weekdays ? { weekdays: weekdays.join(',') } : {}), ...extra }
+  return `${calendarPath}/nights${concern ? `/${concern}` : ''}?${new URLSearchParams(query)}`
+}
+
+/** The nights of a selection that fall in its ranges and on its weekdays. */
+const inSelection = ({ ranges, weekdays }: Pick<ReturnType<typeof selection>, 'ranges' | 'weekdays'>) => (date: string) =>
+  ranges.some(([from, to]) => date >= from && date < to) && (!weekdays || weekdays.includes(weekdayOf(date)))
 
 /** The form for editing a selection of nights, as a pane: what changes is chosen, and one request writes every home. `query` is the document's own. */
 export function stayNightsPane(event: H3Event, slug: string, query: Record<string, unknown>): MemberPane<CatalogScreenDocument> {
   let chosen: ReturnType<typeof selection>
   try {
-    chosen = selection(query)
+    chosen = selection(query, applicationLocale(event))
   } catch (error) {
     return { slug, statements: [], read: () => Promise.reject(error) }
   }
@@ -58,8 +94,9 @@ export function stayNightsPane(event: H3Event, slug: string, query: Record<strin
   return { slug, statements: plan.queries, read: ({ env, organization, rows }) => stayNightsDocument(event, chosen, plan.read, { env, organization, rows }) }
 }
 
-async function stayNightsDocument(event: H3Event, { slug, ids, from, to, weekdays, calendar: route, concern, mode }: ReturnType<typeof selection>, readCalendar: ReturnType<typeof prepareStayCalendar>['read'],
+async function stayNightsDocument(event: H3Event, chosenNights: ReturnType<typeof selection>, readCalendar: ReturnType<typeof prepareStayCalendar>['read'],
   { env, organization, rows }: Pick<MemberResources, 'env' | 'organization' | 'rows'>): Promise<CatalogScreenDocument> {
+  const { slug, ids, ranges, from, to, weekdays, calendar: route, concern, mode } = chosenNights
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
@@ -67,7 +104,8 @@ async function stayNightsDocument(event: H3Event, { slug, ids, from, to, weekday
   if (calendar.homes.length !== ids.length || calendar.homes.some(row => !row.can_edit_nights)) {
     throw new HTTPError({ statusCode: 404, message: 'A selected home is not available in this workspace calendar', data: { code: 'PRODUCT_NOT_FOUND' } })
   }
-  const chosen = calendar.homes.flatMap(row => row.nights.map(night => dashboardCalendarNight(night, locale)).filter(night => !weekdays || weekdays.includes(weekdayOf(night.date))).map(night => ({ home: row.home, night })))
+  const picked = inSelection(chosenNights)
+  const chosen = calendar.homes.flatMap(row => row.nights.map(night => dashboardCalendarNight(night, locale)).filter(night => picked(night.date)).map(night => ({ home: row.home, night })))
   const free = chosen.filter(entry => !entry.night.booking_id)
   // Every home is priced in its business's one currency.
   const currency = calendar.homes[0]!.home.currency
@@ -97,24 +135,22 @@ async function stayNightsDocument(event: H3Event, { slug, ids, from, to, weekday
   const minimumLabel = nightMinimum === undefined ? t('mixed') : count(nightMinimum)
   const defaultMinimum = minimum === undefined ? t('home_defaults_differ_by_home') : t('home_default_value_1_value_2', { value_1: minimum, value_2: t(minimum === 1 ? 'night' : 'nights') })
   const days = weekdays ?? WEEKDAYS.map((_, index) => index)
-  // `to` is the exclusive end: the last night is the day before it.
-  const last = new Date(Date.parse(`${to}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10)
-  const date_chip = formatCalendarRange(from, last, locale)
+  // Each range's `to` is the exclusive end: its last night is the day before it.
+  const date_chip = ranges.map(([start, end]) => formatCalendarRange(start, addLocalDays(end, -1), locale)).join(', ')
   const lead = [one ? one.internal_name : `${ids.length} ${t('homes_cd6688')}`, count(free.length),
-    ...(chosen.length > free.length ? [platformText(locale, 'cms_metadata.stay.count_booked_night_is_left_out_count_booked_nights_are_left_out', { count: chosen.length - free.length })] : []),
+    // With every night booked the summary's own row says so; the lead does not say it again.
+    ...(free.length && chosen.length > free.length ? [platformText(locale, 'cms_metadata.stay.count_booked_night_is_left_out_count_booked_nights_are_left_out', { count: chosen.length - free.length })] : []),
     ...(weekdays ? [days.map(day => platformText(locale, `cms.${WEEKDAYS[day]}`)).join(', ')] : [])].join(' · ')
   // Every screen writes the selection in one request; the nights booked when it opened are left out of it.
   const write = `${NIGHTS_PATH}?${new URLSearchParams({ org: slug })}`
-  const base = { product_ids: ids, from, to,
-    booked: Object.fromEntries(calendar.homes.map(row => [row.home.product_id, row.nights.filter(night => night.booking_id).map(night => night.date)])) }
+  const base = { product_ids: ids, ranges,
+    booked: Object.fromEntries(calendar.homes.map(row => [row.home.product_id, row.nights.filter(night => night.booking_id && picked(night.date)).map(night => night.date)])) }
   const request = (label: string, body: Record<string, unknown>, confirm?: { title: string; detail: string; confirm_label: string; cancel_label: string }) =>
     ({ kind: 'request' as const, label, requests: [{ path: write, method: 'POST' as const, body: { ...base, ...(weekdays ? { weekdays } : {}), ...body } }], ...(confirm ? { confirm } : {}) })
-  const [calendarPath, calendarQuery = ''] = route.split('?') as [string, string?]
-  const selected = { ...Object.fromEntries(new URLSearchParams(calendarQuery)), product_ids: JSON.stringify(ids), from, to, ...(weekdays ? { weekdays: weekdays.join(',') } : {}) }
-  const summary = `${calendarPath}/nights?${new URLSearchParams(selected)}`
-  const screen = (name: Concern, extra: Record<string, string> = {}) => `${calendarPath}/nights/${name}?${new URLSearchParams({ ...selected, ...extra })}`
+  const summary = selectionPath(chosenNights)
+  const screen = (name: Concern, extra: Record<string, string> = {}) => selectionPath(chosenNights, name, extra)
   const editable = access.manage && free.length > 0
-  if (concern !== 'summary' && !editable || (concern === 'price' && !prices)) throw new HTTPError({ statusCode: 403, message: t('only_owners_and_admins_can_change_these_value_1', { value_1: nouns }) })
+  if (concern !== 'summary' && concern !== 'dates' && !editable || (concern === 'price' && !prices)) throw new HTTPError({ statusCode: 403, message: t('only_owners_and_admins_can_change_these_value_1', { value_1: nouns }) })
   const gap = one ? chosen[0]?.night.minimum_gap : undefined
   const issues = [
     ...(channel.length ? [{ group: 'channel', title: t('airbnb'), detail: channel.join(' ') }] : []),
@@ -126,6 +162,17 @@ async function stayNightsDocument(event: H3Event, { slug, ids, from, to, weekday
     ...page, title, fields: [...fields, { key: 'weekdays', label: t('apply_to_weekdays'), kind: 'tags', value: '', values: weekdays?.map(String) ?? [], optional: true, empty_as_null: true as const,
       hint: t('the_change_applies_only_to_the_chosen_weekdays_within_these_dates'), choices: WEEKDAYS.map((name, index) => ({ value: String(index), label: platformText(locale, `cms.${name}`) })) }],
     rows, back_to: summary, ...extra, commit: { kind: 'submit_request', path: write, method: 'POST', return_to: summary, base },
+  } satisfies CatalogScreenDocument)
+
+  // The dates of the selection as separate ranges, each a start and an end night; saving opens the selection those ranges name.
+  if (concern === 'dates') return finishCatalogDocument(event, {
+    ...page, title: t('select_nights_by_dates'), rows: [], back_to: summary, require_valid_save: true, save_label: t('done'),
+    fields: [{ key: 'ranges', label: t('dates'), hide_label: true, kind: 'records', today: localDateAt(new Date(), calendar.homes[0]!.home.timezone),
+      value: JSON.stringify(ranges.map(([start, end]) => ({ start, end: addLocalDays(end, -1) }))),
+      records: { columns: [{ key: 'start', label: t('start_date'), kind: 'date' }, { key: 'end', label: t('end_date'), kind: 'date', not_before: 'start' }],
+        as_arrays: true, item_label: t('dates_value_1'), remove_label: t('remove_value_1'), add_label: t('add_dates') } }],
+    commit: { kind: 'submit_request', path: `${NIGHTS_PATH}/dates?${new URLSearchParams({ org: slug })}`, method: 'POST', return_key: 'to',
+      base: { product_ids: ids, calendar: route, ...(weekdays ? { weekdays } : {}) } },
   } satisfies CatalogScreenDocument)
 
   if (concern === 'price') return form(t('nightly_price_for_selected_dates'), mode === 'set'
@@ -184,15 +231,17 @@ async function stayNightsDocument(event: H3Event, { slug, ids, from, to, weekday
         : { id: 'availability', label: t('availability'), value: t(closed ? 'blocked' : 'available') }]
   return finishCatalogDocument(event, {
     ...page, title: t('selected_nights'), fields: [], back_to: route, compact_sheet: true, done_label: t('done'),
-    cards: [
+    // A price and a minimum describe free nights: a selection of booked nights alone has neither.
+    cards: free.length ? [
       { id: 'night-price', label: t('nightly_price'), value: priceLabel, card_style: 'tile' as const, ...(prices && editable ? { to: screen('price') } : {}) },
       { id: 'night-minimum', label: t('minimum_nights'), value: minimumLabel, summary: defaultMinimum, card_style: 'tile' as const, ...(editable ? { to: screen('minimum') } : {}) },
-    ],
+    ] : [],
     rows: [
+      { id: 'dates', label: t('dates'), value: date_chip, to: screen('dates') },
       ...availability,
       ...[...new Set(chosen.flatMap(entry => entry.night.booking_id ? [entry.night.booking_id] : []))].map(id => ({ id: `stay:${id}`, label: t('view_stay'), to: calendarReservationPath(slug, id) })),
       ...(editable ? [{ id: 'custom', label: t('custom_settings'), to: screen('custom') }] : []),
-      ...(one && editable ? [{ id: 'add-stay', label: t('add_stay'), icon: 'i-lucide-plus', to: `/dashboard/${encodeURIComponent(slug)}/calendar/stays/new?${new URLSearchParams({ product_id: one.product_id, check_in_date: from, check_out_date: to })}` }] : []),
+      ...(one && editable && ranges.length === 1 ? [{ id: 'add-stay', label: t('add_stay'), icon: 'i-lucide-plus', to: `/dashboard/${encodeURIComponent(slug)}/calendar/stays/new?${new URLSearchParams({ product_id: one.product_id, check_in_date: from, check_out_date: to })}` }] : []),
       ...(editor && prices ? [{ id: 'price', label: t('edit_default_price'), summary: basePrice, to: `${editor}/price` }] : []),
       ...(one ? [{ id: 'calendar', label: t('open_calendar'), to: businessCalendarLink(slug, { product_id: one.product_id, month: from.slice(0, 7), date: from }).to }] : []),
       ...(editor ? [{ id: 'internal-name', label: t('edit_internal_name'), to: `${editor}/internal-name` }] : []),
@@ -204,17 +253,35 @@ async function stayNightsDocument(event: H3Event, { slug, ids, from, to, weekday
 /** One write for the selection: every home's nights commit together, or none do. */
 export async function writeStayNights(event: H3Event) {
   const body = await readRequiredBody<Record<string, unknown>>(event)
-  const { ids, from, to, weekdays } = selection({ ...getQuery(event), ...body, product_ids: JSON.stringify(body.product_ids), weekdays: Array.isArray(body.weekdays) && body.weekdays.length ? body.weekdays.join(',') : undefined })
+  const chosen = selection({ ...getQuery(event), ...body, product_ids: JSON.stringify(body.product_ids), weekdays: Array.isArray(body.weekdays) && body.weekdays.length ? body.weekdays.join(',') : undefined }, applicationLocale(event))
   const { env, db, organization, session } = await readDashboardMemberResources(event)
   const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
   access.audit = organizationEventContext(event, 'dashboard', session.user.id, session.session)
-  const { product_ids: _ids, from: _from, to: _to, weekdays: _weekdays, booked, ...patch } = body
+  const { product_ids: _ids, from: _from, to: _to, ranges: _ranges, weekdays: _weekdays, booked, ...patch } = body
   const bookedAtOpen = typeof booked === 'object' && booked !== null && !Array.isArray(booked) ? booked as Record<string, unknown> : {}
-  // A home whose every selected night was booked when the form opened has nothing to write; the rest still save.
-  const selected: string[] = []
-  for (let day = from; day < to; day = new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10)) if (!weekdays || weekdays.includes(weekdayOf(day))) selected.push(day)
-  const editable = ids.filter(product_id => { const excluded = Array.isArray(bookedAtOpen[product_id]) ? bookedAtOpen[product_id] as string[] : []; return selected.some(day => !excluded.includes(day)) })
-  if (!editable.length) throw new HTTPError({ statusCode: 422, message: 'Every selected night is booked', data: { code: 'NO_EDITABLE_NIGHTS' } })
-  const results = await setStayNightsAtHomes(db, env, access, editable.map(product_id => ({ ...patch, product_id, from, to, ...(weekdays ? { weekdays } : {}), ...(Array.isArray(bookedAtOpen[product_id]) ? { exclude_dates: bookedAtOpen[product_id] } : {}) })), { requireUnbooked: true, requireCurrentOrFuture: true })
+  const picked = inSelection(chosen)
+  // Each home writes each range it has a free night in: a range whose every selected night was booked when the form opened has nothing to write.
+  const inputs = chosen.ids.flatMap(product_id => {
+    const excluded = Array.isArray(bookedAtOpen[product_id]) ? bookedAtOpen[product_id] as string[] : []
+    return chosen.ranges.flatMap(([from, to]) => {
+      const nights = Array.from({ length: (Date.parse(to) - Date.parse(from)) / 86_400_000 }, (_, offset) => addLocalDays(from, offset))
+      return nights.some(day => picked(day) && !excluded.includes(day))
+        ? [{ ...patch, product_id, from, to, ...(chosen.weekdays ? { weekdays: chosen.weekdays } : {}), ...(excluded.length ? { exclude_dates: excluded } : {}) }] : []
+    })
+  })
+  if (!inputs.length) throw new HTTPError({ statusCode: 422, message: 'Every selected night is booked', data: { code: 'NO_EDITABLE_NIGHTS' } })
+  const results = await setStayNightsAtHomes(db, env, access, inputs, { requireUnbooked: true, requireCurrentOrFuture: true })
   return jsonResponse({ homes: results.map(result => ({ product_id: result.home.product_id, channel_push: result.channel_push })) })
+}
+
+/** The selection a host's date ranges name: each range is its start and end night, and the response names the summary of those nights. */
+export async function selectStayNightDates(event: H3Event) {
+  const body = await readRequiredBody<Record<string, unknown>>(event)
+  const locale = applicationLocale(event)
+  // Only a member of the business chooses its nights.
+  await readDashboardMemberResources(event)
+  const ranges = Array.isArray(body.ranges) ? body.ranges.map(pair => Array.isArray(pair) && pair.length === 2 && isValidCalendarDate(pair[1]) ? [pair[0], addLocalDays(pair[1], 1)] : pair) : body.ranges
+  const chosen = selection({ ...getQuery(event), product_ids: JSON.stringify(body.product_ids), calendar: body.calendar, ranges,
+    weekdays: Array.isArray(body.weekdays) && body.weekdays.length ? body.weekdays.join(',') : undefined }, locale)
+  return jsonResponse({ to: selectionPath(chosen) })
 }

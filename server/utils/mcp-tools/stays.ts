@@ -1,4 +1,6 @@
-import { platformText } from '~/shared/platform-locales'
+import { negotiatePlatformLocale, platformText } from '~/shared/platform-locales'
+import { applicationLocale } from '~/server/utils/localization'
+import { getSourceLocale } from '~/server/utils/organization-locales'
 import { AIRBNB_ONLY_FIELD_KEYS } from '~/shared/catalog-screen'
 import { queryFirst, type DbClient } from '~/server/db'
 import { STAY_ARRIVAL_TEXT_LIMITS, STAY_CHECKOUT_DETAILS_LIMIT } from '~/shared/stay-arrival'
@@ -13,7 +15,7 @@ import { stayHomeAccessibilityDefinitions, stayRoomAccessibilityDefinitions } fr
 import { MAX_ORDERED_MEDIA_ASSETS } from '~/shared/media-placement-contract'
 import { memberAccessPrincipal } from '~/server/utils/member-access'
 import { organizationEventContext } from '~/server/utils/organization-events'
-import { createStayPhotoRoom, deleteSessionPayment, deleteStayPayment, moveStayPhotos, recordSessionPayment, readHomeCalendar, recordStayPayment, removeStayPhotoRoom, setStayNights, stayAccessFor, updateStayHomeAccessibility, updateStayPhotoRoom, STAY_STATUSES, STAY_TURNOVER_FIELDS, type StayHome, type StayDetail } from '~/server/domain/stays'
+import { createStayPhotoRoom, deleteSessionPayment, deleteStayPayment, moveStay, moveStayPhotos, recordSessionPayment, readHomeCalendar, recordStayPayment, removeStayPhotoRoom, setStayNights, stayAccessFor, updateStayHomeAccessibility, updateStayPhotoRoom, STAY_STATUSES, STAY_TURNOVER_FIELDS, type StayHome, type StayDetail } from '~/server/domain/stays'
 import { MAX_STAY_NIGHTS, STAY_PRICING_RULE_TYPES, STAY_BOOKING_LEAD_TIMES, STAY_AVAILABILITY_WINDOWS, STAY_TURNOVER_DAYS, STAY_STANDARD_FEE_TYPES, STAY_EXTRA_PERSON_PRICE, STAY_GAP_NIGHTS, STAY_LAST_MINUTE, STAY_CHANNELS, STAY_PAYMENT_METHODS } from '~/shared/bookings'
 
 const text = { type: 'string', minLength: 1 }
@@ -243,6 +245,9 @@ export const STAYS_TOOLS: McpToolDefinition[] = [
       closed_to_arrival: { type: 'boolean' }, closed_to_departure: { type: 'boolean' }, reset: { type: 'boolean', description: 'True removes all nightly overrides in the range and cannot be combined with night settings. False or omitted requires at least one night setting.' },
       allOf: [{ not: { required: ['price_minor', 'price_change_percent'] } }, { not: { required: ['reset', 'price_change_percent'], properties: { reset: { const: true } } } }] },
     required: ['product_id', 'from', 'to'], outputSchema: calendar }),
+  organizationTool({ name: 'move_stay', domain: 'stays', minimumRole: 'member', description: 'Move a guest to another of the business’s homes for the same nights, such as when their home has a problem. The new home must be free for every night of the stay, sleep the whole party and be priced in the same currency; otherwise nothing changes and the error names the nights that are taken. The stay keeps its dates and total. Its cleaning and scheduled messages follow the guest, the new home gets a job to get it ready, and the guest’s conversation shows the move; the guest is not sent a message. An Airbnb reservation stays on the listing it was booked on, which stays blocked on Airbnb, and the new home is blocked on its own channels. Use the stay’s latest version from get_product_booking.',
+    inputSchema: { booking_id: stayId, version: { type: 'integer', minimum: 1, description: 'The stay’s current version from get_product_booking → record.version.' }, product_id: { ...productId, description: 'The home to move the guest to: another place to stay of this business, from list_products.' } },
+    required: ['booking_id', 'version', 'product_id'], outputSchema: nightBookingReceipt }),
 ]
 
 export async function handleStaysTools(ctx: McpExecutorContext): Promise<unknown> {
@@ -301,6 +306,9 @@ export async function handleStaysTools(ctx: McpExecutorContext): Promise<unknown
       const stay = await deleteStayPayment(db, env, access, bookingId, paymentId)
       return { booking_id: stay.id, deleted_payment_id: paymentId, currency: stay.currency, paid_minor: stay.paid_minor, payment_status: stay.payment_status }
     }
+    case 'move_stay': return nightBookingMutation(await moveStay(db, env, access, requiredString(args, 'booking_id'), { version: args.version, product_id: args.product_id },
+      // The caller's application language, as the dashboard reads it; a call with no request speaks the business's language.
+      ctx.event ? applicationLocale(ctx.event) : negotiatePlatformLocale(await getSourceLocale(db, organization.organizationId))))
     case 'set_stay_nights': return setStayNights(db, env, access, { ...args, product_id: requiredString(args, 'product_id'), from: args.from, to: args.to })
     default: return NOT_HANDLED
   }

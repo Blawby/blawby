@@ -9,6 +9,8 @@ type Ink = DashboardPresentation['light']
  * page's CSS value for the width. */
 export const SurfaceInset = createContext<DimensionValue>(0)
 export const SurfaceBack = createContext<React.ReactNode>(null)
+/** The surface is a sheet as tall as its content: a screen in it takes the height of what it draws rather than filling the sheet. */
+export const SurfaceFit = createContext(false)
 
 /** A form's footer: its text steps (Cancel, Back) at the start and its one filled step at the end, kept in view at the foot of the page while the form scrolls. */
 export function SaveBar({ ink, sticky, children, save }: { ink: Ink; sticky?: boolean; children?: React.ReactNode; save: React.ReactNode }) {

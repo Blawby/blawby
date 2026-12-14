@@ -362,10 +362,12 @@ const catalogFieldSchema = z.object({
   })),
   /**
    * A repeating record's value is a JSON array of rows, each an object of the typed text of its columns (and the row's `id`, kept so a save names the record it edits).
-   * On save a `choice` column is one of its `choices` values, a `money` column is minor units, a `scaled` one is the text times `scale` rounded to a whole number, an `integer` one a number, a `time` one an HH:MM clock time and a `flag` one a switch sent as 1 or 0; an empty optional column is null and a row with every column empty is dropped.
+   * On save a `choice` column is one of its `choices` values, a `money` column is minor units, a `scaled` one is the text times `scale` rounded to a whole number, an `integer` one a number, a `time` one an HH:MM clock time,
+   * a `date` one a YYYY-MM-DD day picked from a calendar opening on the field's `today`, and a `flag` one a switch sent as 1 or 0; an empty optional column is null and a row with every column empty is dropped.
+   * A column `not_before` another column of its row cannot hold an earlier value, as an end date never precedes its start.
    */
   records: z.optional(z.object({
-    columns: z.array(z.object({ key: z.string(), label: z.string(), hint: z.optional(z.string()), kind: z.enum(['text', 'choice', 'time', 'flag', 'money', 'scaled', 'integer']), minor_digits: z.optional(z.int().check(z.gte(0)).check(z.lte(4))),
+    columns: z.array(z.object({ key: z.string(), label: z.string(), hint: z.optional(z.string()), kind: z.enum(['text', 'choice', 'time', 'date', 'flag', 'money', 'scaled', 'integer']), not_before: z.optional(z.string()), minor_digits: z.optional(z.int().check(z.gte(0)).check(z.lte(4))),
       choices: z.optional(z.array(z.object({ value: z.string(), label: z.string(), description: z.optional(z.string()) }))),
       scale: z.optional(z.int().check(z.positive())), suffix: z.optional(z.string()), optional: z.optional(z.boolean()) })).check(z.minLength(1)),
     /** Each row's legend and its remove control, with `{value_1}` the row's number. */
@@ -414,7 +416,7 @@ const catalogFieldSchema = z.object({
     purpose: z.optional(z.literal('address')), targets: z.partialRecord(z.enum(['country', 'address', 'address_line_2', 'city', 'state', 'zip_code', 'timezone', 'name', 'place_id']), z.string()),
     attribution: z.string(), no_address_label: z.string(), search_failed_label: z.string(), details_failed_label: z.string(), empty_label: z.string(), min_length: z.int().check(z.positive()) })),
   edit: z.optional(catalogFieldEditSchema), media_kind: z.optional(z.enum(['image', 'video', 'any', 'document'])),
-}).check(z.refine(field => field.kind !== 'tags' || field.values !== undefined, { path: ['values'], message: 'Tag controls require saved values' })).check(z.refine(field => field.kind !== 'rich_text' || field.rich_text !== undefined, { path: ['rich_text'], message: 'A rich text field names its controls' })).check(z.refine(field => (field.kind !== 'date' && field.kind !== 'datetime') || field.today !== undefined, { path: ['today'], message: 'A date field names its today' })).check(z.refine(field => field.kind !== 'radio' || (Boolean(field.choices?.length) && !field.choices!.some(choice => choice.group)) || field.empty_label !== undefined, { path: ['empty_label'], message: 'A radio of grouped or no choices names its empty label' }))
+}).check(z.refine(field => field.kind !== 'tags' || field.values !== undefined, { path: ['values'], message: 'Tag controls require saved values' })).check(z.refine(field => field.kind !== 'rich_text' || field.rich_text !== undefined, { path: ['rich_text'], message: 'A rich text field names its controls' })).check(z.refine(field => (field.kind !== 'date' && field.kind !== 'datetime' && !field.records?.columns.some(column => column.kind === 'date')) || field.today !== undefined, { path: ['today'], message: 'A date field names its today' })).check(z.refine(field => field.kind !== 'radio' || (Boolean(field.choices?.length) && !field.choices!.some(choice => choice.group)) || field.empty_label !== undefined, { path: ['empty_label'], message: 'A radio of grouped or no choices names its empty label' }))
 export type CatalogField = z.infer<typeof catalogFieldSchema>
 
 const calendarLink = { to: z.string(), document: dashboardDocumentReferenceSchema }
@@ -512,7 +514,9 @@ const catalogStepSchema = z.object({
 export const catalogStepsSchema = z.array(catalogStepSchema).check(z.minLength(1))
 
 const catalogScreenSchema = z.object({
-  compact_sheet: z.optional(z.literal(true)), date_chip: z.optional(z.string()),
+  compact_sheet: z.optional(z.literal(true)),
+  /** Below the pane width the sheet is as tall as what it holds, up to most of the screen, as Airbnb's sheet for one short decision. */
+  fit_sheet: z.optional(z.literal(true)), date_chip: z.optional(z.string()),
   date_grid: z.optional(dateGridSchema), business_calendar: z.optional(businessCalendarSchema), thread: z.optional(threadSchema),
   title: z.string(), availability_context: z.optional(z.object({
     organization_id: z.string(), member_id: z.string(), can_manage: z.boolean(), calendar_sync: z.boolean(),

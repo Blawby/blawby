@@ -35,7 +35,7 @@ import { Schedule } from './Schedule'
 import { Hours } from './Hours'
 import { Settings } from './Settings'
 import { Thread } from './Thread'
-import { SaveBar, SurfaceInset, TextStep } from '../SaveBar'
+import { SaveBar, SurfaceFit, SurfaceInset, TextStep } from '../SaveBar'
 import { PageSheet } from '../FormControls'
 import { FailureCard } from '../FailureCard'
 import { inkOf } from '../ink'
@@ -155,7 +155,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   useEffect(() => { setQuery(''); setShown(doc?.page_size ?? Number.POSITIVE_INFINITY) }, [doc?.page_size, endpoint])
   const onTitle = useRef(host.titled)
   onTitle.current = host.titled
-  useEffect(() => { if (doc) onTitle.current?.({ title: retitled ?? doc.title, lead: doc.lead, compact_sheet: doc.compact_sheet, date_chip: doc.date_chip, auto_open: doc.auto_open, back_to: doc.back_to, back_style: doc.back_style, create_open: doc.create_open, header_actions: doc.header_actions, palette: doc.palette,
+  useEffect(() => { if (doc) onTitle.current?.({ title: retitled ?? doc.title, lead: doc.lead, compact_sheet: doc.compact_sheet, fit_sheet: doc.fit_sheet, date_chip: doc.date_chip, auto_open: doc.auto_open, back_to: doc.back_to, back_style: doc.back_style, create_open: doc.create_open, header_actions: doc.header_actions, palette: doc.palette,
     step_heading: Boolean((doc.steps || doc.setup_step) && doc.setup_progress_label),
     owns_header: Boolean(doc.thread), translate: doc.localization && !doc.localization.row_trigger ? doc.localization.labels?.open : undefined }) }, [retitled, doc])
   async function act(run: () => Promise<void>) {
@@ -386,15 +386,17 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   const fit = Boolean(raw?.business_calendar?.operation)
   // The pane's side padding is drawn inside the scroll, so a form's footer and the scroll bar reach the pane's edges.
   const inset = useContext(SurfaceInset)
+  // In a sheet as tall as its content, the screen and its scroll take the height of what they hold, and scroll only past the sheet's limit.
+  const fitted = useContext(SurfaceFit)
   // A conversation whose read failed stays on what it showed and says so, with the read to try again.
   if (raw?.thread && ink) return <LinkOrigin.Provider value={host.apiBaseUrl}><View style={{ flex: 1, minHeight: 0, backgroundColor: ink.background }}>
     {unread ? <ReadFailure message={unread} retry={() => void reload()} color={ink.accent} label={unreadable?.retry_label} /> : null}
     <Thread doc={raw} host={host} ink={ink} route={route} /></View></LinkOrigin.Provider>
-  return <LinkOrigin.Provider value={host.apiBaseUrl}><MediaLibraryLabels.Provider value={doc?.media_library}><View style={{ flex: fit ? undefined : 1, minHeight: 0, backgroundColor: ink?.background }}>
+  return <LinkOrigin.Provider value={host.apiBaseUrl}><MediaLibraryLabels.Provider value={doc?.media_library}><View style={{ ...fit ? {} : fitted ? { flexShrink: 1 } : { flex: 1 }, minHeight: 0, backgroundColor: ink?.background }}>
     {doc && ink ? <CatalogForm doc={doc} host={host} ink={ink} saved={saved} go={go} announce={announce} retitle={setRetitled} unsaved={setUnsaved} waiting={valued?.waiting} reveal={reveal}
       render={(form, footer) => <>
         {fit ? <View style={{ gap: doc.presentation.gap, paddingHorizontal: inset, paddingBottom: inset }}>{content(doc, ink, form)}</View>
-          : <ScrollView ref={scroller} keyboardShouldPersistTaps="handled"
+          : <ScrollView ref={scroller} keyboardShouldPersistTaps="handled" style={fitted ? { flexGrow: 0 } : undefined}
             testID={cardPage ? 'catalog-card-scroll' : undefined}
             onLayout={cardPage ? ({ nativeEvent }) => { cardExtent.current.height = nativeEvent.layout.height; fillCards() } : undefined}
             onContentSizeChange={cardPage ? (_width, height) => { cardExtent.current.content = height; fillCards() } : undefined}

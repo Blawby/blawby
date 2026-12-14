@@ -758,6 +758,8 @@ export const EXPECTED_TOOL_ANNOTATIONS = {
   assign_home_photos_to_room: { ...D, openWorldHint: true },
   // Overwrites the stay's paid amount and payment status.
   record_stay_payment: { ...D, idempotentHint: true },
+  // Pushes availability for both homes to their channels.
+  move_stay: { ...D, openWorldHint: true },
   delete_stay_payment: D,
   // A percent price change compounds when repeated, so the tool is not idempotent.
   list_airbnb_listings: R,

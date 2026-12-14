@@ -1,3 +1,4 @@
+import { SCHEDULED_FAILURE_REASONS } from '~/server/domain/guest-message-schedule'
 import { platformText } from '~/shared/platform-locales'
 import { PLATFORM_MESSAGE_AUTHOR_KIND, PLATFORM_MESSAGE_AUTHOR_KINDS_SQL } from '~/shared/messages-contract'
 import { listingGrantSql, staffAccessWritesEnabled } from '~/server/domain/listing-access'
@@ -568,7 +569,7 @@ function stayFacts(row: StayRow): StayFacts {
   return { ...row, check_in_date: bookingDay(row.starts_at, row.timezone), check_out_date: bookingDay(row.ends_at, row.timezone) }
 }
 type BookedRow = { id: string; conversation_id: string | null; starts_at: string; ends_at: string; timezone: string; product_kind: ProductKind; unit: 'slot' | 'nights' }
-type DeliveryTaskMessage = { id: string; template_title: string; status: string; unreachable_reason: string | null; conversation_id: string | null; booking_id: string }
+type DeliveryTaskMessage = { id: string; template_title: string; status: string; guest_unreachable: 0 | 1; conversation_id: string | null; booking_id: string }
 
 interface Context {
   slug: string
@@ -672,7 +673,7 @@ function taskContextParts(org: string): BatchQuery[] {
   return [
     query(`SELECT slug, vertical FROM organization WHERE id = ${org}`),
     query(`SELECT id, title FROM business_locations WHERE organization_id = ${org} AND id IN (SELECT location_id FROM listed WHERE kind <> 'turnover')`),
-    query(`SELECT m.id, m.booking_id, m.template_title, m.status, CASE WHEN m.error_code = 'GUEST_UNREACHABLE' THEN m.reason END AS unreachable_reason,
+    query(`SELECT m.id, m.booking_id, m.template_title, m.status, COALESCE(m.error_code = 'GUEST_UNREACHABLE', 0) AS guest_unreachable,
       (SELECT c.id FROM conversations c WHERE c.organization_id = m.organization_id AND c.booking_id = m.booking_id AND c.kind = 'booking') AS conversation_id
       FROM listed task CROSS JOIN scheduled_guest_messages m ON m.id = task.subject_id AND m.organization_id = task.organization_id
       WHERE task.subject_type = 'scheduled_guest_message'`),
@@ -851,7 +852,8 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date):
       booking_id = message.booking_id
       // Only what our own record knows: the message, and that it did not send.
       error = `${message.template_title} didn’t send`
-      detail = message.unreachable_reason ?? (message.status === 'needs_review' ? 'Its send was already used for a different message. Check the conversation before sending it again.' : 'You can send it yourself from the conversation.')
+      // The task view is built in English throughout; this failure reads as the conversation's catalog sentence for it.
+      detail = message.guest_unreachable ? platformText('en', `cms.${SCHEDULED_FAILURE_REASONS.GUEST_UNREACHABLE}`) : (message.status === 'needs_review' ? 'Its send was already used for a different message. Check the conversation before sending it again.' : 'You can send it yourself from the conversation.')
       const stay = context.stay(message.booking_id)
       if (stay) {
         const home = context.product(stay.product_id)?.name ?? null
@@ -1253,7 +1255,8 @@ export interface OpenWorkRow {
   message_title: string | null
   /** An order waiting to be sent or collected: its number, conversation, how it goes and who bought it. */
   order_number: number | null; order_conversation_id: string | null; order_delivery_method: 'shipping' | 'pickup' | null; order_guest_name: string | null
-  unreachable_reason: string | null
+  /** The message could not reach its guest: Today says so in the catalog sentence the conversation uses for that failure. */
+  guest_unreachable: 0 | 1
 }
 
 /**
@@ -1288,7 +1291,7 @@ export function openWorkQuery(viewer: ViewerTerms, to: string, now: string): Bat
           (SELECT u.name FROM user u WHERE u.id = t.created_by_user_id) AS creator_name, COALESCE(t.created_by_user_id = ${viewer.user}, 0) AS created_by_viewer,
           CASE t.kind WHEN 'message_delivery' THEN g.booking_id
             WHEN 'booking_change' THEN t.subject_id ELSE ${jobBookingIdSql('t')} END AS booking_id,
-          g.template_title AS message_title, CASE WHEN g.error_code = 'GUEST_UNREACHABLE' THEN g.reason END AS unreachable_reason,
+          g.template_title AS message_title, COALESCE(g.error_code = 'GUEST_UNREACHABLE', 0) AS guest_unreachable,
           o.number AS order_number, o.conversation_id AS order_conversation_id, o.delivery_method AS order_delivery_method,
           (SELECT json_extract(oc.payload_json, '$.guest.name') FROM conversations oc WHERE oc.organization_id = o.organization_id AND oc.id = o.conversation_id) AS order_guest_name
         FROM tasks t

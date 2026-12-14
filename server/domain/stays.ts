@@ -6,6 +6,7 @@ import { guestEmailRefusal } from '~/server/utils/email-delivery'
 import { turnoverReadiness, type StoredTurnover, type TurnoverReadiness } from '~/shared/turnover-checklist'
 import { PLATFORM_MESSAGE_AUTHOR_KIND } from '~/shared/messages-contract'
 import { platformText } from '~/shared/platform-locales'
+import { calendarDayOffset } from '~/shared/calendar-date'
 import { listingGrantSql, listingLevelSql } from '~/server/domain/listing-access'
 import { bookingReviewDueAt, historicalNoShowAtSql } from '~/server/utils/review-requests'
 import { changedTaskIds, publishEvent, type DomainEvent, type EventsEnv } from '~/server/events'
@@ -452,17 +453,32 @@ function amount(value: unknown, field: string, allowNegative = false): number {
  */
 export const staySegmentsSql = (stay: string) => `CASE WHEN EXISTS (SELECT 1 FROM stay_nights moved_night
     WHERE moved_night.booking_id = ${stay}.id AND moved_night.product_id <> ${stay}.product_id)
-  THEN (SELECT json_group_array(json_object('product_id', run.product_id, 'from', run.first_night, 'to', date(run.last_night, '+1 day')))
+  THEN (SELECT json_group_array(json_object('product_id', run.product_id, 'from', run.first_night, 'to', date(run.last_night, '+1 day'),
+      'name', (SELECT COALESCE(home.internal_name, offering.name) FROM products offering
+        LEFT JOIN product_stay_configs home ON home.organization_id = offering.organization_id AND home.product_id = offering.id
+        WHERE offering.organization_id = ${stay}.organization_id AND offering.id = run.product_id)))
     FROM (SELECT product_id, MIN(date) AS first_night, MAX(date) AS last_night FROM (
         SELECT product_id, date, julianday(date) - ROW_NUMBER() OVER (PARTITION BY product_id ORDER BY date) AS run_key
         FROM stay_nights WHERE booking_id = ${stay}.id)
       GROUP BY product_id, run_key ORDER BY first_night) run) END`
 
 /** A stay's segments as `staySegmentsSql` reads them; null for a stay that never left its home. */
-export function staySegmentsFrom(value: unknown): Array<{ product_id: string; from: string; to: string }> | null {
+export function staySegmentsFrom(value: unknown): Array<{ product_id: string; from: string; to: string; name: string }> | null {
   if (value === null || value === undefined) return null
   if (typeof value !== 'string') throw new Error('A stay\'s segments were not read as JSON')
-  return JSON.parse(value) as Array<{ product_id: string; from: string; to: string }>
+  return JSON.parse(value) as Array<{ product_id: string; from: string; to: string; name: string }>
+}
+
+/** A moved stay's total for each home it was at, by the nights slept in each: whole minor units, the remainder to the last home. */
+export function staySegmentShares(total: number, segments: ReadonlyArray<{ product_id: string; from: string; to: string; name: string }>) {
+  const nights = segments.map(segment => calendarDayOffset(segment.from, segment.to))
+  const all = nights.reduce((sum, count) => sum + count, 0)
+  let given = 0
+  return segments.map((segment, index) => {
+    const amount = index === segments.length - 1 ? total - given : Math.floor(total * nights[index]! / all)
+    given += amount
+    return { product_id: segment.product_id, name: segment.name, nights: nights[index]!, amount }
+  })
 }
 
 /** Which claim on a shared night came first, by booking id when a historical timestamp ties. */

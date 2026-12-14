@@ -1,3 +1,4 @@
+import { staySegmentShares, staySegmentsFrom, staySegmentsSql } from '~/server/domain/stays'
 import { attributionChannelLabel } from '~/shared/insights'
 import { platformText } from '~/shared/platform-locales'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
@@ -283,12 +284,24 @@ interface BookingRow {
   id: string; product_id: string; product_name: string; kind: InsightsKind; status: string; starts_at: string; ends_at: string; timezone: string
   party_size: number; total_minor: number | null; currency: string | null; channel: string; owner: string; website_source: string | null
   user_id: string | null; created_at: string; received_at: string | null; returning: number
+  /** A stay moved partway through: its runs of nights per home; null for every other booking. */
+  segments_json: string | null
+  /** The nights of this row when it is one home's part of a moved stay. */
+  nights?: number
 }
 const bookingRow = (row: Row): BookingRow => ({
   id: String(row.id), product_id: String(row.product_id), product_name: String(row.product_name), kind: row.kind as InsightsKind, status: String(row.status),
   starts_at: String(row.starts_at), ends_at: String(row.ends_at), timezone: String(row.timezone), party_size: num(row.party_size),
   total_minor: row.total_minor === null ? null : num(row.total_minor), currency: text(row.currency), channel: String(row.channel), owner: String(row.owner),
   website_source: text(row.website_source), user_id: text(row.user_id), created_at: String(row.created_at), received_at: text(row.received_at), returning: num(row.booked_before),
+  segments_json: text(row.segments_json),
+})
+
+/** Bookings read per home: a stay moved partway through is one row at each home it was at, with that home's nights and its share of the total. */
+const atEachHome = (rows: BookingRow[]): BookingRow[] => rows.flatMap(row => {
+  const segments = staySegmentsFrom(row.segments_json)
+  return segments && row.total_minor !== null ? staySegmentShares(row.total_minor, segments)
+    .map(share => ({ ...row, product_id: share.product_id, product_name: share.name, total_minor: share.amount, nights: share.nights })) : [row]
 })
 
 /**
@@ -472,6 +485,7 @@ function bookingsQuery(context: PageContext, window: 'starts' | 'received', wher
     : { sql: 'b.received_at >= ? AND b.received_at < ?', params: [context.window.from, context.window.until] }
   return {
     query: `SELECT b.id, b.product_id, p.name AS product_name, p.kind, b.status, b.starts_at, b.ends_at, b.timezone, b.party_size, b.total_minor, b.currency,
+        CASE WHEN b.product_session_id IS NULL THEN ${staySegmentsSql('b')} END AS segments_json,
         b.channel, b.owner, b.website_source, b.user_id, b.created_at, b.received_at,
         b.user_id IS NOT NULL AND EXISTS (SELECT 1 FROM bookings e WHERE e.organization_id = b.organization_id AND e.user_id = b.user_id AND e.created_at < b.created_at) AS booked_before
       FROM bookings b JOIN products p ON p.organization_id = b.organization_id AND p.id = b.product_id
@@ -519,7 +533,7 @@ function bookingsWithIncome(context: PageContext, also: BatchQuery[] = []) {
 const startDay = (row: BookingRow) => bookingDay(row.starts_at, row.timezone)
 const receivedDay = (context: PageContext) => (row: BookingRow) => localDateAt(new Date(row.received_at!), context.reader.timezone)
 const inRange = (context: PageContext) => (row: BookingRow) => context.dates.includes(startDay(row))
-const nightsOf = (row: BookingRow) => dayDiff(startDay(row), bookingDay(row.ends_at, row.timezone))
+const nightsOf = (row: BookingRow) => row.nights ?? dayDiff(startDay(row), bookingDay(row.ends_at, row.timezone))
 
 /** A stored page and its business context share one D1 round trip. */
 async function readStoredPage(context: PageContext): Promise<PageRead> {
@@ -763,7 +777,7 @@ const PAGE_READS: Record<InsightsStoredPageId, (context: PageContext) => PageRea
           ],
           list: {
             kind: 'rows', heading: platformText(context.reader.locale, 'cms.homes'), columns: [{ label: platformText(context.reader.locale, 'cms.insights_nightly_rate'), format: 'money' }, { label: platformText(context.reader.locale, 'cms.booking_value'), format: 'money' }],
-            rows: byOffering(stays, group => [nightly(group), income(group)])
+            rows: byOffering(atEachHome(stays), group => [nightly(group), income(group)])
           },
         }
       },

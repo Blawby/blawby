@@ -1,13 +1,13 @@
 import React, { useMemo, useRef } from 'react'
 import { ActivityIndicator, Platform, Text, View } from 'react-native'
 import { SafeAreaInsetsContext, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
-import { useGlobalSearchParams, useIsFocused, useLocalSearchParams, usePathname } from 'expo-router'
+import { useGlobalSearchParams, useIsFocused, useLocalSearchParams, useNavigation, usePathname } from 'expo-router'
 import { DashboardShell, inkOf } from '@blawby/dashboard/native'
 import { isUnreachable, message } from '@blawby/dashboard/host'
 import { resolveDashboardLevels } from '../../../../shared/dashboard-route'
 import { appWords, BusinessUnavailableScreen, OfflineScreen, NotFoundScreen } from '../../src/AppStateScreen'
 import { authClient } from '../../src/auth'
-import { createHost } from '../../src/host'
+import { createHost, dashboardAddress } from '../../src/host'
 import { platform } from '../../src/platform'
 import { useWorkspace } from '../../src/workspace'
 
@@ -21,7 +21,7 @@ export function DashboardScreen() {
   const { path, ...params } = (web ? useGlobalSearchParams : useLocalSearchParams)<{ path: string[] } & Record<string, string>>()
   // The router's pathname is the top screen's; a screen the apps stack under another keeps drawing its own address.
   const top = usePathname()
-  const pathname = web ? top : '/dashboard/' + [path].flat().map(encodeURIComponent).join('/')
+  const pathname = web ? top : dashboardAddress({ path })
   const session = authClient.useSession()
   // A screen the app has pushed another over keeps its sheet closed; the browser has one screen.
   const covered = !(web || useIsFocused())
@@ -37,7 +37,10 @@ export function DashboardScreen() {
   // One host per business: a screen reads its document again for a new host, as for a new session, so moving between screens keeps this one.
   const here = useRef({ path: pathname, query })
   here.current = { path: pathname, query }
-  const host = useMemo(() => ({ ...createHost({ org, organizationId: routed?.id ?? null, userId: user?.id, here }), loaded: shell.loaded }), [org, routed?.id, user?.id])
+  const navigation = useNavigation()
+  const stack = useRef(navigation)
+  stack.current = navigation
+  const host = useMemo(() => ({ ...createHost({ org, organizationId: routed?.id ?? null, userId: user?.id, here, stack }), loaded: shell.loaded }), [org, routed?.id, user?.id])
   const insets = useSafeAreaInsets()
   if (!levels.length) return <NotFoundScreen />
   // A business address the person's businesses don't include opens none of its tabs.

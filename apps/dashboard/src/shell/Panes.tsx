@@ -1,8 +1,9 @@
 import type { createDocuments } from './documents'
 import { writeDocuments } from '../../../../shared/dashboard-document-change'
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { useMessage } from '../catalog/ink'
+import { readRefused, useMessage } from '../catalog/ink'
 import { Image, Platform, Pressable, Text, View, type ViewStyle } from 'react-native'
+import { SafeAreaView } from 'react-native-safe-area-context'
 import { Modal, dialogOpen } from '../Dialog'
 import { dashboardAutoOpens, isLeafLevel, resolveDashboardRoute, shownLevels, type DashboardLevel } from '../../../../shared/dashboard-route'
 import { dashboardPaneSplit, type DashboardPresentation } from '../../../../shared/dashboard-presentation'
@@ -16,6 +17,7 @@ import { LinkOrigin, useLink } from '../catalog/link'
 import { MenuPopover } from '../MenuPopover'
 import { data, useAt, useSheet, useShown, widthNow } from './breakpoints'
 import { Backdrop } from '../Backdrop'
+import { FailureCard } from '../FailureCard'
 import { SurfaceBack, SurfaceFit, SurfaceInset } from '../SaveBar'
 import { Button } from '../agreement/ui'
 import { dashboardTabTitle } from '../../../../shared/dashboard-first-paint'
@@ -24,6 +26,25 @@ export type Ink = DashboardPresentation['light']
 export type PaneLabels = Pick<ShellWorkspace['chrome'], 'back_label' | 'close_label' | 'search_label' | 'retry_label' | 'load_failure_label' | 'page_failure_label' | 'load_failure_image' | 'screen_names'>
 type Head = CatalogHead & { documentPath: string; generation: number; /** Read before a change made elsewhere: not a head to open a row from. */ stale?: boolean }
 type Mode = 'index' | 'pair' | 'yield'
+
+/**
+ * A screen that failed to draw, in its own pane: the pane's header and the workspace's tabs stay, and the failure says so with Try again and a way back.
+ * A read the server refused goes on to the route, whose screen for its status (sign-in, a business that can't be opened, not found) replaces the
+ * workspace; so does a failure without the workspace's words to say it in.
+ */
+class ScreenBoundary extends React.Component<{ children: ReactNode; failed(cause: unknown): void; fallback(retry: () => void): ReactNode | null }, { cause?: { error: unknown } }> {
+  state: { cause?: { error: unknown } } = {}
+  static getDerivedStateFromError(error: unknown) { return { cause: { error } } }
+  // A refused read was reported where it was read.
+  componentDidCatch(error: unknown) { if (!readRefused(error)) this.props.failed(error) }
+  render() {
+    if (!this.state.cause) return this.props.children
+    if (readRefused(this.state.cause.error)) throw this.state.cause.error
+    const shown = this.props.fallback(() => this.setState({ cause: undefined }))
+    if (shown === null) throw this.state.cause.error
+    return shown
+  }
+}
 
 /** A pane's widths when it stands alone: a single concern, a list read top to bottom, or a record's bounded summary. */
 const COLUMN = { leaf: 576, reading: 768, record: 504 } as const
@@ -310,6 +331,12 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
   const filling = fitted ? { flexGrow: asSheet(0, 1, true), flexShrink: 1, flexBasis: asSheet<'auto' | 0>('auto', 0) } : { flex: 1 }
   const name = level.name === undefined ? undefined : labels?.screen_names[level.name]
   const unreadable = labels && { title: name ? labels.load_failure_label.replace('{name}', name) : labels.page_failure_label, image: labels.load_failure_image, retry_label: labels.retry_label }
+  // The way out of a screen that failed to draw: the step it came from, else the business's Today.
+  const way = backTo ?? exit ?? (level.org ? `/dashboard/${encodeURIComponent(level.org)}` : '/dashboard')
+  const screenFailure = (retry: () => void) => labels && unreadable ? <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+    <FailureCard testID="dashboard-screen-failure" origin={host.apiBaseUrl} ink={ink} failure={{ ...unreadable, message: unreadable.title, retry,
+      back: { label: labels.back_label, go: () => void host.dismiss(way).catch(report) } }} />
+  </View> : null
   return <View ref={frameRef} nativeID={`dashboard-panel-${level.id}`} {...data(dialog ? { shellPane: mode, shell: 'sheet' } : { shellPane: mode })} {...escape} {...aside && { role: 'complementary' as const, 'aria-label': head?.title }} {...dialog && { role: 'dialog' as const, 'aria-modal': true, 'aria-label': head?.title }} style={[{ minWidth: 0, minHeight: 0, backgroundColor: ink.background, borderRightColor: ink.border }, frame]}>
     {sheetable ? <View style={{ display: sheet, alignSelf: 'center', width: 48, height: 6, borderRadius: 3, marginTop: head?.compact_sheet ? 8 : 16, backgroundColor: ink.border }} /> : null}
     {header}
@@ -320,7 +347,9 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
         {/* The level's one muted sentence under its header, as Vue's photo tour says how it is managed, 32 px above the content. */}
         {!ownsHeader && head?.lead ? <Text style={{ color: ink.secondary, fontSize: head.compact_sheet ? 13 : 16, lineHeight: head.compact_sheet ? 18 : 24, marginBottom: head.compact_sheet ? 8 : 32, paddingHorizontal: inside ? padding : 0, ...fontStyle('Poppins', 400) }}>{head.lead}</Text> : null}
         {failure ? <Text accessibilityRole="alert" style={{ color: ink.accent, paddingBottom: 12, paddingHorizontal: inside ? padding : 0 }}>{failure}</Text> : null}
-        {drawn ? <SurfaceBack.Provider value={close ?? back}><SurfaceInset.Provider value={inside ? padding : 0}><SurfaceFit.Provider value={fitted ? { column: filling, scroll: { flexGrow: asSheet(0, 1, true) } } : undefined}><Dashboard screen={level.screen} documentPath={level.documentPath} host={paneHost} route={url} colorScheme={colorScheme} initialDocument={seeded ? seed.document : undefined} served={seeded && !seed.revalidate} revalidate={seeded && seed.revalidate} unreadable={unreadable} /></SurfaceFit.Provider></SurfaceInset.Provider></SurfaceBack.Provider> : null}
+        {drawn ? <ScreenBoundary failed={cause => void host.reportError(cause, 'Dashboard screen')} fallback={screenFailure}>
+          <SurfaceBack.Provider value={close ?? back}><SurfaceInset.Provider value={inside ? padding : 0}><SurfaceFit.Provider value={fitted ? { column: filling, scroll: { flexGrow: asSheet(0, 1, true) } } : undefined}><Dashboard screen={level.screen} documentPath={level.documentPath} host={paneHost} route={url} colorScheme={colorScheme} initialDocument={seeded ? seed.document : undefined} served={seeded && !seed.revalidate} revalidate={seeded && seed.revalidate} unreadable={unreadable} /></SurfaceFit.Provider></SurfaceInset.Provider></SurfaceBack.Provider>
+        </ScreenBoundary> : null}
         {/* The guest page of what this level edits, over the whole screen while the URL names it. */}
         {drawn && level.preview && query.get('editMode') === 'preview' ? <View style={{ position: 'absolute', width: 0, height: 0, overflow: 'hidden' }}>
           <Dashboard screen="preview" documentPath={level.documentPath} host={paneHost} route={url} colorScheme={colorScheme} initialDocument={seeded ? seed.document : undefined} served={seeded && !seed.revalidate} revalidate={seed.revalidate} unreadable={unreadable} />
@@ -493,9 +522,10 @@ export function Panes({ host, url, levels: every, ink, labels, colorScheme, init
       <LinkOrigin.Provider value={host.apiBaseUrl}>
         <Backdrop onPress={() => leave(exit)} color={sheetHead?.compact_sheet ? 'transparent' : ink.scrim} />
         {/* The sheet takes focus when it opens, as a dialog's content does, so no control inside it is drawn focused. */}
-        <View accessibilityViewIsModal tabIndex={-1} role="dialog" aria-label={sheetHead?.title} {...data({ shell: 'sheet' })} style={{ position: 'absolute', left: 0, right: 0, bottom: 0, ...(sheetHead?.compact_sheet ? { height: 352, maxHeight: '72%' } : sheetHead?.fit_sheet ? { maxHeight: '92%' } : { top: 96 }), borderTopLeftRadius: 16, borderTopRightRadius: 16, overflow: 'hidden', backgroundColor: ink.background, outlineStyle: 'solid', outlineWidth: 0 }}>
+        {/* The sheet reaches the screen's foot, so its footer keeps clear of the home indicator. */}
+        <SafeAreaView edges={['bottom']} accessibilityViewIsModal tabIndex={-1} role="dialog" aria-label={sheetHead?.title} {...data({ shell: 'sheet' })} style={{ position: 'absolute', left: 0, right: 0, bottom: 0, ...(sheetHead?.compact_sheet ? { height: 352, maxHeight: '72%' } : sheetHead?.fit_sheet ? { maxHeight: '92%' } : { top: 96 }), borderTopLeftRadius: 16, borderTopRightRadius: 16, overflow: 'hidden', backgroundColor: ink.background, outlineStyle: 'solid', outlineWidth: 0 }}>
           {pane(end, true)}
-        </View>
+        </SafeAreaView>
       </LinkOrigin.Provider>
     </Modal> : null}
     {overlays}

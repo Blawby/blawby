@@ -136,7 +136,7 @@ test('Today draws its title and agenda while dashboard fonts are still downloadi
   await expect.poll(() => page.evaluate(() => document.fonts.status)).toBe('loaded')
 })
 
-test('Today shows the dashboard failure state when its carried layout is broken', async ({ page, baseURL }) => {
+test('Today that cannot draw fails in its pane, with the tabs, Try again and Back', async ({ page, baseURL }) => {
   const tenant = seededTenant('lodging')
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
   const path = `/dashboard/${tenant.slug}`
@@ -154,8 +154,15 @@ test('Today shows the dashboard failure state when its carried layout is broken'
       start + JSON.stringify(payload).replaceAll('<', '\\u003c') + end) })
   })
   await page.goto(path)
-  await expect(page.getByTestId('app-failure').getByRole('heading')).toHaveText('Page could not be loaded')
+  const failure = page.getByTestId('dashboard-screen-failure')
+  await expect(failure.getByRole('heading')).toHaveText('Page could not be loaded')
+  await expect(failure.getByRole('button', { name: 'Try again', exact: true })).toBeVisible()
+  await expect(failure.getByRole('button', { name: 'Back', exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Calendar', exact: true })).toBeVisible()
+  await expect(page.getByTestId('app-failure')).toHaveCount(0)
   await expect(page.getByTestId('today-title')).toHaveCount(0)
+  await page.getByRole('link', { name: 'Calendar', exact: true }).click()
+  await expect(page).toHaveURL(new RegExp(`/dashboard/${tenant.slug}/calendar`))
 })
 
 /** Opens Today with its document left out of the page, so the screen's own first read is the one the route answers. */
@@ -227,7 +234,7 @@ test('cold start shows the offline screen and Retry reaches the not-found page',
   await expect(page.getByTestId('dashboard-not-found').getByRole('heading')).toHaveText('Page not found')
 })
 
-test('the failure screen reports a render defect and Try again remounts Today', async ({ page, baseURL }, testInfo) => {
+test('a screen that cannot draw reports the defect in its pane and Try again remounts Today', async ({ page, baseURL }, testInfo) => {
   const tenant = seededTenant('lodging')
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
   await page.addLocatorHandler(page.getByTestId('notification-offer'), () => page.getByTestId('notification-dismiss').click())
@@ -242,18 +249,19 @@ test('the failure screen reports a render defect and Try again remounts Today', 
   })
   const report = page.waitForResponse(response => new URL(response.url()).pathname === BROWSER_ERROR_PATH)
   await page.evaluate(() => { window.dispatchEvent(new Event('blur')); window.dispatchEvent(new Event('focus')) })
-  const failure = page.getByTestId('app-failure')
+  const failure = page.getByTestId('dashboard-screen-failure')
   await expect(failure.getByRole('heading')).toHaveText('Page could not be loaded')
-  await expect(failure).toContainText('Try reopening this screen to continue.')
+  await expect(failure.getByRole('button', { name: 'Back', exact: true })).toBeVisible()
   await expect(failure).not.toContainText(/invalid|diagnostic-only|ZodError/i)
+  await expect(page.getByTestId('app-failure')).toHaveCount(0)
   const recorded = await report
   expect(recorded.request().postDataJSON()).toMatchObject({
     source: 'app_error', platform: 'web', app_version: expect.stringMatching(/^\d+\.\d+\.\d+$/),
-    page_path: '/dashboard', context: 'Expo Router error boundary',
+    page_path: '/dashboard', context: 'Dashboard screen',
     error_chain: [{ name: '$ZodError', message: '' }],
   })
   expect(await recorded.json()).toEqual({ recorded: true, event_id: recorded.request().postDataJSON().event_id })
-  await page.screenshot({ path: testInfo.outputPath('app-failure.png') })
+  await page.screenshot({ path: testInfo.outputPath('screen-failure.png') })
   await failure.getByRole('button', { name: 'Try again', exact: true }).click()
   await expect(title).toBeVisible()
   expect(await title.evaluate((current, original) => current === original, previous)).toBe(false)
@@ -680,7 +688,7 @@ test('All Homes draws its first dates from the calendar document and returns to 
     const shortDay = (date: string) => new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(Date.parse(date))
     const cabin63Name = opening.last.homes.find(row => row.home.product_id === adjacentHome.id)?.home.internal_name
     if (!cabin63Name) throw new Error('The signed calendar did not include Cabin 63')
-    await expect(page.getByText(`${shortDay(addLocalDays(lastNight, -2))} – ${shortDay(lastNight)} · ${cabin63Name} · 3 days`, { exact: true })).toBeVisible()
+    await expect(page.getByText(`${shortDay(addLocalDays(lastNight, -2))} – ${shortDay(lastNight)} · ${cabin63Name} · 3 nights`, { exact: true })).toBeVisible()
 
     const niran = opening.payload.bookings.find(stay => stay.product_id === tenant.products['cabin-02']?.id && stay.guest_name === 'Niran Chai')
     if (!niran) throw new Error('The signed calendar did not include the overlapping Cabin 02 stay')

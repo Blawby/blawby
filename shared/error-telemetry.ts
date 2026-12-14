@@ -24,7 +24,7 @@ export interface BrowserErrorReport {
 export const EXPO_ERROR_PLATFORMS = ['web', 'ios', 'android'] as const
 export const EXPO_ERROR_PATHS = ['/', '/dashboard', '/sign-in', '/invitation'] as const
 export const EXPO_ERROR_CONTEXTS = [
-  'Expo Router error boundary', 'Rich text editor', 'Saved form completion',
+  'Expo Router error boundary', 'Dashboard screen', 'Rich text editor', 'Saved form completion',
   'Dashboard write', 'Dashboard background refresh', 'PDF viewer', 'CSV file picker',
   'Browser notification offer', 'Check browser notifications', 'Enable browser notifications', 'Disable browser notifications',
 ] as const

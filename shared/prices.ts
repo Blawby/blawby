@@ -238,21 +238,25 @@ export function scopedPriceAmountPatch(prices: readonly Price[], selection: Pric
   }]
 }
 
-function amountParts(locale: string) {
-  return new Intl.NumberFormat(locale).formatToParts(12345.6)
+/** The locale's decimal and grouping separators, read between formatted digits: Hermes on iOS has no `Intl.NumberFormat.prototype.formatToParts`. */
+function amountSeparators(locale: string) {
+  const format = new Intl.NumberFormat(locale)
+  const text = (value: number) => format.format(value)
+  return {
+    decimal: text(1.5).slice(text(1).length, -text(5).length),
+    grouping: text(10000).slice(text(10).length, -text(0).length * 3) || undefined,
+  }
 }
 
 /** Server drafts carry a plain decimal. The editor uses the reader's decimal separator. */
 export function localizeMajorAmount(value: string, locale: string): string {
-  return value.includes('.') ? value.replace('.', amountParts(locale).find(part => part.type === 'decimal')!.value) : value
+  return value.includes('.') ? value.replace('.', amountSeparators(locale).decimal) : value
 }
 
 /** Parse an entered amount exactly, with the locale's grouping and decimal separators when supplied. */
 export function minorAmount(text: string, digits: number, signed = false, zero = false, locale?: string): number | null {
   if (locale) {
-    const parts = amountParts(locale)
-    const decimal = parts.find(part => part.type === 'decimal')!.value
-    const grouping = parts.find(part => part.type === 'group')?.value
+    const { decimal, grouping } = amountSeparators(locale)
     const [whole, fraction, ...extra] = text.split(decimal)
     if (!whole || extra.length || fraction !== undefined && !/^\d+$/.test(fraction)) return null
     const groups = grouping ? whole.split(grouping) : [whole]

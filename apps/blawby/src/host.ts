@@ -74,7 +74,21 @@ const form = (fields: Record<string, string>) => {
  * The host of one business's dashboard (or the account's): the device's adapters, Better Auth's account calls and the navigation its screens ask
  * for. It reads the address the reader is at when a call needs it (`here`), so moving between that business's screens keeps the same host.
  */
-export function createHost(context: Pick<ShellState, 'userId' | 'organizationId'> & { org: string | null; here: { readonly current: { path: string; query: Record<string, string> } } }): DashboardHost {
+/** A dashboard screen's address from its route's params, as the screen draws it: its path and its query. */
+export function dashboardAddress(params: Readonly<Record<string, unknown>>) {
+  const { path, ...rest } = params
+  const query = Object.entries(rest).filter((entry): entry is [string, string] => typeof entry[1] === 'string')
+  return '/dashboard/' + [path].flat().filter((part): part is string => typeof part === 'string').map(encodeURIComponent).join('/') + (query.length ? '?' + new URLSearchParams(query) : '')
+}
+/** One address however its query is ordered. */
+const sameAddress = (a: string, b: string) => {
+  const key = (address: string) => { const url = new URL(address, 'https://blawby.invalid'); url.searchParams.sort(); return url.pathname + url.search }
+  return key(a) === key(b)
+}
+/** The app's stack of screens, as the screen drawing this host sees it. */
+interface Stack { getState(): { index: number; routes: readonly { name: string; params?: object }[] } | undefined; dispatch(action: { type: 'POP'; payload: { count: number } }): void }
+
+export function createHost(context: Pick<ShellState, 'userId' | 'organizationId'> & { org: string | null; here: { readonly current: { path: string; query: Record<string, string> } }; stack: { readonly current: Stack } }): DashboardHost {
   const open = (to: string, replace = false) => {
     if (replace) router.replace(to as Href)
     else router.push(to as Href)
@@ -109,10 +123,16 @@ export function createHost(context: Pick<ShellState, 'userId' | 'organizationId'
       await authClient.getSession({ query: { disableCookieCache: true } }, { throw: true })
       return answer
     },
-    // Expo Router pops to `to` when the reader came from it and puts it in this screen's place otherwise.
+    // Leaving goes back to `to` as it was left when the reader came from it, and puts it in this screen's place otherwise. Every dashboard address
+    // is one route name, so Expo Router's dismissTo cannot tell them apart: it would rewrite this screen in place.
     async dismiss(to) {
       if (!to.startsWith('/dashboard/')) throw new Error('Invalid dashboard destination')
-      router.dismissTo(to as Href)
+      const state = context.stack.current.getState()
+      if (!state) throw new Error('This screen is in no stack')
+      const { index, routes } = state
+      const at = routes.slice(0, index).findLastIndex(route => route.name === 'dashboard/[...path]' && sameAddress(dashboardAddress({ ...route.params }), to))
+      if (at >= 0) context.stack.current.dispatch({ type: 'POP', payload: { count: index - at } })
+      else router.replace(to as Href)
     },
     async openRoute(action) {
       if (action.presentation === 'external') {

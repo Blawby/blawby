@@ -26,15 +26,26 @@ export function OfflineScreen({ retry }: { retry(): void }) {
   </SafeAreaView>
 }
 
-function StateScreen({ title, detail, label, action, testID }: { title: string; detail?: string; label?: string; action?(): void; testID: string }) {
+function StateScreen({ title, detail, label, action, back, testID }: { title: string; detail?: string; label: string; action(): void; back?: string; testID: string }) {
   const ink = useInk()
   return <View testID={testID} style={{ flex: 1, gap: 16, alignItems: 'center', justifyContent: 'center', padding: 24, backgroundColor: ink.background }}>
     <Text accessibilityRole="header" style={{ color: ink.text, fontSize: 24, fontWeight: '600', textAlign: 'center' }}>{title}</Text>
     {detail ? <Text style={{ color: ink.secondary, textAlign: 'center' }}>{detail}</Text> : null}
-    {label && action ? <Pressable accessibilityRole="button" onPress={action} style={{ padding: 12, borderRadius: 8, backgroundColor: ink.text }}>
-      <Text style={{ color: ink.background, fontWeight: '600' }}>{label}</Text>
-    </Pressable> : null}
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 12 }}>
+      <Pressable accessibilityRole="button" onPress={action} style={{ padding: 12, borderRadius: 8, backgroundColor: ink.text }}>
+        <Text style={{ color: ink.background, fontWeight: '600' }}>{label}</Text>
+      </Pressable>
+      {back ? <Pressable accessibilityRole="button" testID="app-state-back" onPress={goBack} style={{ padding: 12, borderRadius: 8, borderWidth: 1, borderColor: ink.border }}>
+        <Text style={{ color: ink.text, fontWeight: '600' }}>{back}</Text>
+      </Pressable> : null}
+    </View>
   </View>
+}
+
+/** Where the person came from, else where their session opens: the app's start (app/index.tsx) and the browser's post-login route each open the business the session belongs in. */
+function goBack() {
+  if (router.canGoBack()) router.back()
+  else void platform.land(Platform.OS === 'web' ? buildPostLoginUrl() : '/')
 }
 
 /**
@@ -72,7 +83,7 @@ export function FailureScreen({ error, retry }: ErrorBoundaryProps) {
     reported.current = error
     void reportExpoError(error, 'Expo Router error boundary', pathname)
   }, [error, pathname])
-  return <StateScreen testID="app-failure" title={words.failed} detail={words.detail} label={words.retry} action={() => void retry()} />
+  return <StateScreen testID="app-failure" title={words.failed} detail={words.detail} label={words.retry} action={() => void retry()} back={words.back} />
 }
 
 /** An address naming a business the person isn't in: said plainly, with the way to the businesses they are in. */
@@ -84,6 +95,5 @@ export function BusinessUnavailableScreen() {
 /** An address with nothing at it, with the way back: where the person came from, else where their session opens. */
 export function NotFoundScreen() {
   const { notFound, back } = appWords()
-  // With no history, the app's start (app/index.tsx) and the browser's post-login route each open the business the session belongs in.
-  return <StateScreen testID="dashboard-not-found" title={notFound} label={back} action={() => { if (router.canGoBack()) router.back(); else void platform.land(Platform.OS === 'web' ? buildPostLoginUrl() : '/') }} />
+  return <StateScreen testID="dashboard-not-found" title={notFound} label={back} action={goBack} />
 }

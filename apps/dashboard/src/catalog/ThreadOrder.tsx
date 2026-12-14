@@ -1,6 +1,7 @@
 import { ReadFailure } from '../ReadFailure'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { Pressable, Text, TextInput, View } from 'react-native'
+import { Pressable, Text, View } from 'react-native'
+import { TextField } from '../FormControls'
 import type { ThreadScreen } from '../../../../shared/catalog-screen'
 import { pickupOrderStatus, shippingAddressLines, type OrderFulfillment } from '../../../../shared/goods'
 import { formatMinorAmount } from '../../../../shared/prices'
@@ -80,7 +81,7 @@ export function ThreadOrder({ data, host, ink, L, changed }: { data: ThreadScree
       await changed()
     } catch (cause) { setError(say(cause)) } finally { setSaving(false) }
   }
-  const input = (value: string, set: (value: string) => void, label: string) => <TextInput accessibilityLabel={label} placeholder={label} placeholderTextColor={ink.secondary} value={value} onChangeText={set} autoCapitalize="none" style={{ padding: 12, borderRadius: 8, backgroundColor: ink.background, color: ink.text }} />
+  const input = (value: string, set: (value: string) => void, label: string) => <TextField ink={ink} accessibilityLabel={label} placeholder={label} value={value} onChangeText={set} autoCapitalize="none" />
   const link = (label: string, to: string, presentation: 'external' | 'page') => <Text accessibilityRole="link" style={{ ...text, fontWeight: '500', textDecorationLine: 'underline' }} onPress={() => void host.openRoute({ to, presentation })}>{label}</Text>
   const blocked = saving || order.delivery_method === 'shipping' && !carrier.trim()
   return <View style={{ marginHorizontal: 16, marginBottom: 12, borderRadius: 12, backgroundColor: ink.card }}>

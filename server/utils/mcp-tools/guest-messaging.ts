@@ -1,3 +1,4 @@
+import { MAX_ORDERED_MEDIA_ASSETS } from '~/shared/media-placement-contract'
 import { STAY_CHANNELS } from '~/shared/stay-channels'
 import { BOOKING_RECEIVED_DELAYS, SCHEDULE_LIMITS } from '~/server/domain/guest-message-schedule'
 import { GUEST_MESSAGE_VARIABLES } from '~/server/domain/guest-message-variables'
@@ -42,8 +43,10 @@ const arrivalGuideFields = {
   directions: nullableText, house_manual: nullableText,
   checkout_instructions: { type: ['array', 'null'], items: { type: 'object', properties: { task: text, details: nullableText }, required: ['task', 'details'], additionalProperties: false } },
 }
+const checkInPhotoIds = { type: ['array', 'null'], items: text, maxItems: MAX_ORDERED_MEDIA_ASSETS, uniqueItems: true,
+  description: 'The home\'s check-in photos in order, each saved with save_media_attachment checklist_product_id set to this home; replaces the whole list, null removes them. Only guests with a confirmed direct booking see them, beside the check-in instructions.' }
 const arrivalGuideResult = { type: 'object', properties: {
-  product_id: text, guide: { type: 'object', properties: arrivalGuideFields, additionalProperties: false },
+  product_id: text, guide: { type: 'object', properties: arrivalGuideFields, additionalProperties: false }, check_in_photo_ids: checkInPhotoIds,
   channel_push: CHANNEL_PUSH_SCHEMA, airbnb_unsynced: AIRBNB_UNSYNCED_SCHEMA, airbnb_finish: AIRBNB_FINISH_SCHEMA,
 }, required: ['product_id', 'guide', 'channel_push', 'airbnb_unsynced', 'airbnb_finish'], additionalProperties: false }
 const messagingHome = { type: ['object', 'null'], properties: { product_id: text, name: text, timezone: text, ...arrivalGuideFields }, required: ['product_id', 'name', 'timezone', ...Object.keys(arrivalGuideFields)], additionalProperties: false }
@@ -60,8 +63,8 @@ export const GUEST_MESSAGING_TOOLS: McpToolDefinition[] = [
     inputSchema: { template_id: text, version: { type: 'integer', minimum: 1 } }, required: ['template_id', 'version'], outputSchema: { type: 'object', properties: { template_id: text, status: { const: 'deleted' } }, required: ['template_id', 'status'] } }),
   organizationTool({ name: 'get_guest_messaging_context', domain: 'guest_messaging', minimumRole: 'member', description: 'Read what a canonical guest conversation is about: its booked record (a stay or booking, or a class or experience date with everyone booked into it: what, where, for how many and when, in its own timezone), and for a home its listing and stay, including private check-in instructions the host may choose to share. An inquiry has no record; a channel inquiry can have a home without a booked stay.',
     inputSchema: { conversation_id: text }, required: ['conversation_id'], outputSchema: { type: 'object', properties: { conversation_id: text, home: messagingHome, stay: messagingStay, record: messagingRecord }, required: ['conversation_id', 'home', 'stay', 'record'] } }),
-  organizationTool({ name: 'update_stay_arrival_guide', domain: 'guest_messaging', minimumRole: 'admin', description: 'Save one home\'s private arrival guide: check-in method and instructions, wifi, directions, house manual and checkout instructions. Fields left out keep their values; null removes one. Saving does not send anything to a guest or publish it on the site. For a connected Airbnb home, supplied check-in, wifi, directions and house-manual fields return editor links in airbnb_unsynced for the host to check and edit in Airbnb. Checkout instructions are saved only in Blawby.',
-    inputSchema: { anyOf: Object.keys(STAY_ARRIVAL_SCHEMA).map(key => ({ required: [key] })), product_id: text, ...STAY_ARRIVAL_SCHEMA }, required: ['product_id'], outputSchema: arrivalGuideResult }),
+  organizationTool({ name: 'update_stay_arrival_guide', domain: 'guest_messaging', minimumRole: 'admin', description: 'Save one home\'s private arrival guide: check-in method, instructions and photos, wifi, directions, house manual and checkout instructions. Fields left out keep their values; null removes one. Saving does not send anything to a guest or publish it on the site. For a connected Airbnb home, supplied check-in, wifi, directions and house-manual fields return editor links in airbnb_unsynced for the host to check and edit in Airbnb. Checkout instructions are saved only in Blawby.',
+    inputSchema: { anyOf: [...Object.keys(STAY_ARRIVAL_SCHEMA), 'check_in_photo_ids'].map(key => ({ required: [key] })), product_id: text, ...STAY_ARRIVAL_SCHEMA, check_in_photo_ids: checkInPhotoIds }, required: ['product_id'], outputSchema: arrivalGuideResult }),
   organizationTool({ name: 'list_scheduled_guest_messages', domain: 'guest_messaging', minimumRole: 'member', description: 'Read the outbox, newest first, optionally for one canonical guest conversation: your own send-later replies (author_user_id is you), and for workspace managers every automatic guest-message snapshot with its visible failure reason for every booking (booking_id names it, a stay’s included), including each stay’s built-in check-in message (template_id null, template_title “Check-in instructions”). Teammates’ send-later replies are not visible. Read provider delivery receipts through get_conversation; no provider result is inferred from a scheduled time.',
     inputSchema: { conversation_id: text, ...paginationInputSchema }, outputSchema: { type: 'object', properties: { messages: { type: 'array', items: messageObject }, page_info: pageInfoObject }, required: ['messages', 'page_info'] } }),
   organizationTool({ name: 'cancel_scheduled_guest_message', domain: 'guest_messaging', minimumRole: 'member', description: 'Cancel one pending outbox message: one of your own send-later replies, or, for a workspace manager, an automatic guest message. A message already sending, sent or requiring review cannot be cancelled or resent by this operation.',
@@ -101,7 +104,9 @@ export async function handleGuestMessagingTools(ctx: McpExecutorContext): Promis
     case 'update_stay_arrival_guide': {
       const { product_id: _productId, ...guide } = args
       const saved = await updateStayHome(env, db, access, requiredString(args, 'product_id'), guide)
-      return { product_id: saved.home.product_id, guide: Object.fromEntries(Object.keys(guide).map(key => [key, saved.home[key as keyof typeof saved.home]])), channel_push: saved.channel_push, airbnb_unsynced: saved.airbnb_unsynced,
+      const { check_in_photo_ids: photos, ...fields } = guide
+      return { product_id: saved.home.product_id, guide: Object.fromEntries(Object.keys(fields).map(key => [key, saved.home[key as keyof typeof saved.home]])),
+        ...'check_in_photo_ids' in guide ? { check_in_photo_ids: photos } : {}, channel_push: saved.channel_push, airbnb_unsynced: saved.airbnb_unsynced,
         airbnb_finish: await airbnbFinish(db, env, saved.home, [...new Set(saved.airbnb_unsynced.map(entry => entry.field))]) }
     }
     case 'cancel_scheduled_guest_message': {

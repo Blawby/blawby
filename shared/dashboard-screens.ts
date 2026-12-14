@@ -238,6 +238,8 @@ export const PRODUCT_SCREENS: readonly ProductScreen[] = [
   { path: 'attributes/:definition_id', id: 'product-attribute', field: true },
   { path: 'availability', id: 'product-stay-availability', index: true },
   { path: 'availability/:setting', id: 'product-stay-availability-:setting' },
+  { path: 'availability/check-in-day', id: 'product-stay-check-in-day-minimums', index: true },
+  { path: 'availability/check-in-day/:day', id: 'product-stay-check-in-day-minimum' },
   { path: 'booking', id: 'product-booking', index: true },
   { path: 'booking/:concern', id: 'booking-:concern' },
   { path: 'booking/schedule', id: 'booking-schedule', screen: 'booking/schedule/?location_id', index: true },

@@ -153,8 +153,15 @@ const catalogItinerarySchema = z.object({
 })
 export type CatalogItinerary = z.infer<typeof catalogItinerarySchema>
 
+/** A place's map on its overview, as Airbnb's listing location: the saved pin (or, until there is one, the town of the address) and an Adjust action opening the row's `to`. */
+const catalogRowMapSchema = z.object({
+  pin: z.nullable(z.object({ latitude: z.number(), longitude: z.number() })), approximate: z.boolean(), town: z.object({ city: z.string(), region: z.string(), country: z.string() }),
+  style_url: z.url(), adjust_label: z.string(), loading_label: z.string(), failed_label: z.string(), lookup_failed_label: z.string(),
+})
+
 const catalogRowSchema = z.object({
   id: z.string(), label: z.string(), summary: z.optional(z.string()),
+  map: z.optional(catalogRowMapSchema),
   /** Shows the row as a switch in this state; turning it runs the row's request action. */
   checked: z.optional(z.boolean()),
   /** The row acts on the saved document, so while the form above has unsaved changes it waits, showing this instead of its summary. */
@@ -267,7 +274,7 @@ const catalogFieldSchema = z.object({
     /** A choice shown for what it is but not chosen here: its description says why. */
     disabled: z.optional(z.literal(true)),
     /** A plan card’s price and included features. */
-    price: z.optional(z.string()), features: z.optional(z.array(z.string())), icon: z.optional(z.string()), image: z.optional(z.nullable(z.string())), body: z.optional(formBodySchema), title: z.optional(z.string()), save_label: z.optional(z.string()), labels: z.optional(z.record(z.string(), z.string())),
+    price: z.optional(z.string()), features: z.optional(z.array(z.string())), icon: z.optional(z.string()), image: z.optional(z.nullable(z.string())), body: z.optional(formBodySchema),
     /** Choosing this fills these other fields: a month of a ledger fills the amount still due. */
     sets: z.optional(z.record(z.string(), z.string())) }))),
   /** Each rule another field must meet for this one to show: one of `values` chosen there, or at least `min_count` of its list chosen, as a group conversation's name once two teammates are in it. */

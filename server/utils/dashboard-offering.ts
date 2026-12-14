@@ -10,7 +10,7 @@ import { PRODUCT_KIND_ICONS, productKindLabels, editableProductKinds, isStayFocu
 import { isCurrencyCode } from '~/shared/currencies'
 import { isMembershipProduct, offeredPrice } from '~/shared/memberships'
 import { formatProductMoney, formatProductPriceRange, summarizeProductPrices } from '~/utils/product-money'
-import { mediaStillUrl } from '~/shared/media-placement-contract'
+import { mediaStillUrl, uniqueMediaAssets } from '~/shared/media-placement-contract'
 import { agreementLabel } from '~/shared/agreements'
 import { getVerticalCopy } from '~/utils/vertical-copy'
 import { HTTPError } from 'nitro'
@@ -76,7 +76,7 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
     const bookingLabel = t(service ? 'consultations_8963a0' : experience ? 'bookings_4e5f81' : 'scheduling')
     const priceLabel = location ? t('price_at_value_1', { value_1: location.title }) : t(service ? 'consultation_pricing' : 'price')
     const orderUrlLabel = t(dish ? 'ordering_link' : item ? 'external_link' : service ? 'external_consultation_link' : 'external_booking_link')
-    const title = t(dish ? 'dish_editor' : service ? 'legal_services_editor' : experience ? 'experience_editor' : item ? 'item_editor' : 'table_editor')
+    const title = t(dish ? 'dish_editor' : service ? 'practice_area_editor' : experience ? 'experience_editor' : item ? 'item_editor' : 'table_editor')
     const web = `/dashboard/${encodeURIComponent(organization.slug)}/products/${encodeURIComponent(productId)}`
     const webParams = new URLSearchParams()
     if (locationId) webParams.set('location_id', locationId)
@@ -260,8 +260,10 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
         || text(detail('pricing_note')) || noPrice
       return product.variants.length === 1 ? amount : `${variant.name}: ${amount}`
     }).join('\n') || noPrice
-    const photo = leaf('photo', t('media'), t(product.gallery.length || product.image ? 'view_media' : 'add_media'), { readonly: !wide })
-    photo.image = mediaStillUrl(product.image)
+    // The offering's pictures lead its editor at a size it is recognised by, as a listing's photo tour does.
+    const pictures = uniqueMediaAssets([...(product.image ? [product.image] : []), ...product.gallery])
+    const photo: CatalogRow = { ...leaf('photo', t('media'), pictures.length ? `${pictures.length} ${pictures.length === 1 ? t('photo_55c64d') : t('photos')}` : t('add_media'), { readonly: !wide }),
+      placeholder: !pictures.length, photos: pictures.slice(0, 3).map(mediaStillUrl).filter((url): url is string => Boolean(url)) }
     const localizable = productDetailFields(product.kind).filter(definition => definition.localizable).map(definition => {
       const value = product.details[definition.key]
       return { key: `detail:${definition.key}`, label: definition.name, source: Array.isArray(value) ? value : typeof value === 'string' ? value : null,
@@ -308,10 +310,6 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
       ...(['table', 'service', 'experience'].includes(product.kind) && organization.role.split(',').some(role => role.trim() === 'owner')
         ? [leaf('team', t('listing_access'))] : []),
     ] }
-    // On a wide screen the editor opens its first leaf beside the list: a row that leads into a level of its own would push the list off the screen.
-    const opens = ['photo', 'name', 'description', 'price', 'kind', 'order-url', 'options', 'shipping', 'guests', 'team']
-    const first = offering.rows.find(row => !row.optional_detail && opens.includes(row.id) && row.to === `${web}/${row.id}${webQuery}`)
-    if (first?.to) offering.auto_open = first.to
     return { locations, collections, offering, field_documents, assigned_member_name: assigned, pricing, kind_options: manages ? editableProductKinds(product.kind).map(value => ({ value, label: productKindLabels(locale)[value] })) : [] }
   } }
 }

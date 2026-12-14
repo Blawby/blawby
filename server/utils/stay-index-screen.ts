@@ -71,9 +71,6 @@ async function stayIndexScreen(event: H3Event, slug: string, productId: string, 
   const preview: CatalogRow | undefined = preview_url ? { id: 'view', label: t('view'), icon: 'i-lucide-eye', to: `${base}?editMode=preview&previewViewport=desktop` } : undefined
   const frame = { title: t('listing_editor'), presentation: dashboardPresentation, fields: [], row_style: 'cards' as const, image_size: 56, filters, filter_label: t('listing_editor_sections'), filter_style: 'segmented' as const, active_filter: arrival ? 'arrival' : 'space', preview: catalogPreview(locale, t('listing_preview'), preview_url ?? null, canPreview), ...(preview && !arrival ? { floating_action: preview } : {}) }
 
-  // On a wide screen the editor opens its first leaf beside the cards; a draft listing opens none.
-  const opens = ['photo', 'internal-name', 'name', 'price', 'property-type', 'rooms', 'guests', 'security-deposit', 'availability', 'arrival-time', 'directions', 'wifi', 'house-manual', 'house-rules', 'team']
-  const firstLeaf = (list: CatalogRow[]) => list.find(item => opens.includes(item.id) && (item.to === `${base}/${item.id}${guide}` || item.id === 'price'))?.to
   if (home) {
     const manages = (await stayAccessFor(memberAccessPrincipal(organization, { env, event }))).manage
     const add = t('add_details')
@@ -108,7 +105,7 @@ async function stayIndexScreen(event: H3Event, slug: string, productId: string, 
       ...detail('guest-safety', t('guest_safety'), [...staySafetyLines(product.details, undefined, locale), ...stayAlarmLines(stay.amenity_answers, product.details, undefined, locale)].join('\n')),
       ...detail('checkout-instructions', t('checkout_instructions'), steps.join('\n')),
     ] : []
-    return { ...frame, rows: items, auto_open: firstLeaf(items),
+    return { ...frame, rows: items,
       preview: { title: t('arrival_guide'), url: null, labels, ...(showArrivalPreview ? { rows: arrivalPreview } : {}) },
       floating_action: { id: 'view', label: t('view'), icon: 'i-lucide-eye', to: `${base}?guide=arrival&editMode=preview&previewViewport=desktop` },
     }
@@ -182,7 +179,7 @@ async function stayIndexScreen(event: H3Event, slug: string, productId: string, 
     requests: [{ path: `/api/editor/organizations/${encodeURIComponent(organization.id)}/products/${encodeURIComponent(productId)}`, method: 'DELETE' }],
     confirm: { title: t('remove_value_1', { value_1: name }), detail: t(airbnbLinked ? 'remove_listing_detail' : 'remove_unlinked_listing_detail'), confirm_label: t('remove_value_1', { value_1: name }), cancel_label: t('cancel') },
     return_to: `/dashboard/${encodeURIComponent(slug)}/products` } }] : []
-  return { ...frame, add_detail_label: t('add_detail'), rows: [...rows, ...details, ...remove], ...(draft ? {} : { auto_open: firstLeaf(rows) }),
+  return { ...frame, add_detail_label: t('add_detail'), rows: [...rows, ...details, ...remove],
     ...(canPreview ? { localization: { ...translationControl(locale, slug), organization_id: organization.id, resource_type: 'product', resource_id: productId, resource_label: product.name,
       fields: [{ key: 'name', label: t('name'), source: product.name }, { key: 'description', label: t('description'), source: product.description, multiline: true, rows: 4 }],
       settings_path: `/dashboard/${encodeURIComponent(slug)}/website/preferences/localization` } } : {}) }

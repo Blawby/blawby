@@ -339,8 +339,6 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
   const [draft, setDraft] = useState<Record<string, string>>(() => initial(doc))
   // One request identity for the form, so a save repeated after a lost response is the same operation.
   const [requestId] = useState(newRequestId)
-  // A radio choice may name the screen it opens: the title, the Save label and the labels of its fields follow it.
-  const chosen = doc.fields.flatMap(field => field.kind === 'radio' ? field.choices?.filter(choice => choice.value === draft[field.key]) ?? [] : []).find(choice => choice.title || choice.save_label || choice.labels)
   const [lists, setLists] = useState<Record<string, string[]>>(() => initialLists(doc))
   const fieldSheet = doc.field_sheet
   const [sheetDraft, setSheetDraft] = useState<{ draft: typeof draft; lists: typeof lists } | null>(null)
@@ -358,7 +356,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
   const step = doc.setup_step ?? steps?.[stepIndex]
   const finishing = step?.finish?.when.every(rule => rule.values.includes(draft[rule.field] ?? '')) ?? false
   const lastStep = !steps || stepIndex === steps.length - 1 || finishing
-  useEffect(() => { retitle?.(chosen?.title ?? step?.title) }, [retitle, chosen?.title, step?.title])
+  useEffect(() => { retitle?.(step?.title) }, [retitle, step?.title])
   const [fileNames, setFileNames] = useState<Record<string, string>>({})
   const formFields = [...doc.fields, ...steps?.flatMap(entry => entry.controls ?? []) ?? []]
   const [baseline, setBaseline] = useState(doc)
@@ -425,7 +423,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
   // A form in steps shows only the fields of the step the reader is on.
   const here = (field: CatalogField) => shown(field) && (!step || step.fields.includes(field.key))
   const toggles = step?.controls ? [] : formFields.filter(field => field.kind === 'toggle' && !field.inline_toggle && here(field))
-  const fields = formFields.filter(field => (field.kind !== 'toggle' || step?.controls || field.inline_toggle) && here(field)).map(field => chosen?.labels?.[field.key] ? { ...field, label: chosen.labels[field.key]! } : field)
+  const fields = formFields.filter(field => (field.kind !== 'toggle' || step?.controls || field.inline_toggle) && here(field))
   // Checkout needs a chosen plan and a host that can bill; until then the button stays off.
   const checkoutReady = commit?.kind !== 'start_checkout' || Boolean(draft.plan && host.billing)
   const fieldValid = (field: CatalogField) => {
@@ -462,7 +460,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
   }, [override])
   const sends = commit?.kind === 'submit_request' && doc.allow_unchanged !== false || commit?.kind === 'start_checkout'
   const saveDisabled = Boolean(waiting) || Boolean((doc.require_valid_save || step?.controls) && !valid) || !sends && !dirty && !failure || Boolean(Object.keys(broken).length)
-  const saveLabel = (doc.saved_label && !dirty && !failure ? doc.saved_label : undefined) ?? chosen?.save_label ?? (finishing ? step?.finish?.label : step && !lastStep ? step.next_label : undefined) ?? doc.save_label
+  const saveLabel = (doc.saved_label && !dirty && !failure ? doc.saved_label : undefined) ?? (finishing ? step?.finish?.label : step && !lastStep ? step.next_label : undefined) ?? doc.save_label
   const headerSave = doc.save_in_header ? host.formCommit : undefined
   const submit = useRef(() => {})
   submit.current = () => { void save() }

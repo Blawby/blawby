@@ -291,7 +291,8 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   const method = guide?.check_in_method ?? turnover?.check_in_method
   const instructions = guide?.check_in_instructions ?? turnover?.check_in_instructions
   if (method) add({ id: 'method', group: 'checking_in', label: t('check_in_method'), value: stayCheckInMethods(locale)[method].label })
-  if (instructions) add({ id: 'instructions', group: 'checking_in', label: t('how_to_get_inside'), value: instructions })
+  const checkInPhotos = guide?.check_in_photo_urls ?? []
+  if (instructions || checkInPhotos.length) add({ id: 'instructions', group: 'checking_in', label: t('how_to_get_inside'), ...(instructions ? { value: instructions } : {}), ...(checkInPhotos.length ? { photos: checkInPhotos } : {}) })
   if (guide?.wifi_network || guide?.wifi_password) add({ id: 'wifi', group: 'checking_in', label: t('wi_fi'), lines: [guide.wifi_network, guide.wifi_password].filter((line): line is string => Boolean(line)) })
   if (guide?.house_manual) add({ id: 'manual', group: 'rules', label: t('house_manual'), value: guide.house_manual, clamp: { lines: 3, more: t('read_more') } })
   if (place?.house_rules.length) add({ id: 'rules', group: 'rules', label: t('house_rules'), lines: place.house_rules, clamp: { lines: 3, more: t('read_more') } })

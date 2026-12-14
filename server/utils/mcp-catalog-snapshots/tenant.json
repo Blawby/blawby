@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:49d20d08cca810d1d0fe155bdfe70bf6e54a6eef402e621bfc98daac2bf884b0",
-  "documentationFingerprint": "sha256:ad91f088a4615a2c85f3092a67dee439e626a8191f36d13285b012c63a205ca6",
+  "fingerprint": "sha256:13664af84304324c2387af27dfb54272cf47c11e964d6d01e9031229482bbe5c",
+  "documentationFingerprint": "sha256:e0649bc8e1e191fa1ecdc16f76eb7957700712a5578f11c091b979dd3717122a",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -113985,7 +113985,7 @@
             "type": "string"
           },
           "checklist_product_id": {
-            "description": "A place to stay whose turnover checklist this image is a private reference photo for.",
+            "description": "A place to stay this image is a private photo for: a turnover checklist reference photo, or a check-in photo (update_stay_arrival_guide check_in_photo_ids). It never joins the media library.",
             "minLength": 1,
             "type": "string"
           },
@@ -148845,7 +148845,7 @@
     {
       "name": "update_stay_arrival_guide",
       "title": "Update stay arrival guide",
-      "description": "Save one home's private arrival guide: check-in method and instructions, wifi, directions, house manual and checkout instructions. Fields left out keep their values; null removes one. Saving does not send anything to a guest or publish it on the site. For a connected Airbnb home, supplied check-in, wifi, directions and house-manual fields return editor links in airbnb_unsynced for the host to check and edit in Airbnb. Checkout instructions are saved only in Blawby.",
+      "description": "Save one home's private arrival guide: check-in method, instructions and photos, wifi, directions, house manual and checkout instructions. Fields left out keep their values; null removes one. Saving does not send anything to a guest or publish it on the site. For a connected Airbnb home, supplied check-in, wifi, directions and house-manual fields return editor links in airbnb_unsynced for the host to check and edit in Airbnb. Checkout instructions are saved only in Blawby.",
       "inputSchema": {
         "additionalProperties": false,
         "anyOf": [
@@ -148883,6 +148883,11 @@
             "required": [
               "checkout_instructions"
             ]
+          },
+          {
+            "required": [
+              "check_in_photo_ids"
+            ]
           }
         ],
         "properties": {
@@ -148909,6 +148914,19 @@
               "string",
               "null"
             ]
+          },
+          "check_in_photo_ids": {
+            "description": "The home's check-in photos in order, each saved with save_media_attachment checklist_product_id set to this home; replaces the whole list, null removes them. Only guests with a confirmed direct booking see them, beside the check-in instructions.",
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 50,
+            "type": [
+              "array",
+              "null"
+            ],
+            "uniqueItems": true
           },
           "checkout_instructions": {
             "description": "What guests do before leaving, in order, each task once; replaces the whole list.",
@@ -149111,6 +149129,19 @@
               "object",
               "null"
             ]
+          },
+          "check_in_photo_ids": {
+            "description": "The home's check-in photos in order, each saved with save_media_attachment checklist_product_id set to this home; replaces the whole list, null removes them. Only guests with a confirmed direct booking see them, beside the check-in instructions.",
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 50,
+            "type": [
+              "array",
+              "null"
+            ],
+            "uniqueItems": true
           },
           "guide": {
             "additionalProperties": false,
@@ -149965,7 +149996,7 @@
         "list_locations": "sha256:7dd88e7fc4bd7ec81ea85799fc2bfd56d6e492a30ddab39669e4286937b9efdd",
         "list_product_booking_sessions": "sha256:3649a6bc69afde8d124ed5c8452177c30a70dad2c9301cc7d3f10c9522536376",
         "list_products": "sha256:76e112cfe8092528c778c4d066d079837db14504dab1eec99eefd21b499e7970",
-        "save_media_attachment": "sha256:9e94cbbd35ad3be197175c7b9474fd203d482dbf7e8ba77f724c270c536e1a97"
+        "save_media_attachment": "sha256:5f491448977d72f3fa54a8fa3e468c635c7cdf68c528b67cb760cc341afa3e40"
       }
     },
     {
@@ -150030,7 +150061,7 @@
         "get_product": "sha256:c016fdfd7a1b71a35018f138922f0b159b44310557350429fa9836530b077b38",
         "get_site_page": "sha256:d8c324f540cb1a95378e24dc7e6a303b1e35d6eb0096788861962f242bf7ea5c",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
-        "save_media_attachment": "sha256:9e94cbbd35ad3be197175c7b9474fd203d482dbf7e8ba77f724c270c536e1a97",
+        "save_media_attachment": "sha256:5f491448977d72f3fa54a8fa3e468c635c7cdf68c528b67cb760cc341afa3e40",
         "set_media": "sha256:fddcc4c277b0d824166065874367f1af5b32b7ac8cfb8577c0f6ad4414245aee"
       }
     },

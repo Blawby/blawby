@@ -169,11 +169,12 @@ export async function copyHomeChecklist(db: DbClient, env: MediaLinkEnv, access:
 
 
 /**
- * A reference photo uploaded for a home's checklist (#2092): stored privately and
- * kept on a reference slot of its own until a save names it, which clears the
- * slots it does not name. It is never a library or listing picture.
+ * A private photo uploaded for a home, a checklist reference (#2092) or a check-in
+ * photo: stored privately and kept on an upload slot of its own until a save
+ * names it. A checklist save clears the upload slots it does not name; a check-in
+ * save clears the ones it does. It is never a library or listing picture.
  */
-export async function storeReferencePhoto(db: DbClient, env: UploadResolvedMediaInput['env'] & MediaLinkEnv, input: {
+export async function storePrivateHomePhoto(db: DbClient, env: UploadResolvedMediaInput['env'] & MediaLinkEnv, input: {
   organizationId: string; userId: string; productId: string; idempotencyKey?: string; sourceFileId?: string; category?: UploadResolvedMediaInput['category']; altText?: string | null; file: () => Promise<{ buffer: Uint8Array<ArrayBuffer>; contentType: string; filename: string }>
 }): Promise<{ asset_id: string; url: string; thumbnail_url: string }> {
   const home = await queryFirst<{ product_id: string }>(db, 'SELECT product_id FROM product_stay_configs WHERE organization_id = ? AND product_id = ?', [input.organizationId, input.productId])

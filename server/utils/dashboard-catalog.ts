@@ -37,7 +37,7 @@ import { BATCH_VIEWER, assignedOfferingCondition, type OfferingReadScope, roleAl
 import { prepareCatalogOfferings, prepareCollectionList, PUBLIC_PRODUCT_SQL } from '~/server/utils/product-management'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { groupProductsByCollection } from '~/utils/product-presentation'
-import { formatProductMoney, formatProductPriceRange, summarizeProductPrices } from '~/utils/product-money'
+import { formatProductPriceRange, summarizeProductPrices } from '~/utils/product-money'
 import { isCurrencyCode } from '~/shared/currencies'
 import { PRODUCT_KINDS } from '~/shared/product-kinds'
 import { PRICING_NOTE_HANDLE, productKindLabels } from '~/shared/product-details'
@@ -497,27 +497,32 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
     document.intro = { rows: [{ ...addHome, label: resume.label, summary: resume.detail, to: resume.to }] }
   }
   if (!isMenu) {
-    document.card_layout = { image_ratio: 20 / 19, missing_image_label: t('no_photo_a13be0') }
+    document.card_layout = { image_ratio: 20 / 19, missing_image_label: t('add_a_photo') }
     const images: Record<string, string> = { stay: 'homes', service: 'practice-areas', menu: 'menu', dish: 'menu', table: 'menu', experience: 'calendar', class: 'calendar', membership: 'memberships' }
     document.empty_title = t(listings ? 'no_listings_yet' : kinds.find(entry => entry.value === kind)?.empty ?? 'no_offerings_yet')
     document.empty_illustration = `/images/empty-states/${images[listings ? 'stay' : kind] ?? 'collections'}.webp`
     document.empty_image_size = 112
+    // A home's tile is Airbnb's: its status over the cover and its place under its name.
+    const homeCard = (home: NonNullable<typeof listing_context>['homes'][number]): CatalogRow => {
+      const label = home.internal_name
+      const place = [home.address?.city, home.address?.country].filter(Boolean).join(', ')
+      const status = !home.live ? t('draft') : home.published ? t('listed') : home.channel?.status ?? t('unlisted')
+      return { id: home.product_id, label, summary: place || t('address_not_set'), search_text: [label, home.name, home.address?.address, place].filter(Boolean).join(' '),
+        image: home.photos[0]?.url ?? null, image_fit: 'cover', to: `${base}/${encodeURIComponent(home.product_id)}?kind=stay`, native: 'stay', query: { product_id: home.product_id },
+        badge: { label: status, tone: home.live && home.published ? 'success' : 'neutral' } }
+    }
+    const homes = new Map(listing_context?.homes.map(home => [home.product_id, home]))
     document.cards = screen.rows.filter(row => row.to).map(row => {
-      const to = row.native === 'stay' && row.to && !row.to.includes('?') ? row.to + '?kind=stay' : row.to
-      return { ...row, to, ...(row.native === 'menu' ? catalogMenuLink(slug, row.query?.location_id) : {}), ...(row.image ? { image_fit: 'cover' as const } : {}) }
+      const home = row.native === 'stay' ? homes.get(row.id) : undefined
+      if (home) return homeCard(home)
+      const product = offerings.find(entry => entry.product.id === row.id)?.product
+      const listed = product?.publications.some(publication => publication.organization_id === organization.id && publication.published)
+      return { ...row, ...(row.native === 'menu' ? catalogMenuLink(slug, row.query?.location_id) : {}), ...(row.image ? { image_fit: 'cover' as const } : {}),
+        ...(product ? { badge: { label: t(listed ? 'listed' : 'unlisted'), tone: listed ? 'success' as const : 'neutral' as const } } : {}) }
     })
     if (listings) {
       const ids = location ? new Set(scopedProducts.map(product => product.id)) : null
-      document.cards = listings.homes.filter(home => !ids || ids.has(home.product_id)).map(home => {
-        const label = home.internal_name
-        const address = [home.address?.address, home.address?.city, home.address?.country].filter(Boolean).join(', ')
-        const price = home.base_price_minor === null ? t('no_price_set') : formatProductMoney({ unit_amount: home.base_price_minor, currency: home.currency }, locale)
-        const summary = [price, address].filter(Boolean).join(' · ')
-        const status = !home.live ? t('draft') : home.published ? t('published') : home.channel?.status ?? t('hidden')
-        return { id: home.product_id, label, summary, search_text: [label, home.name, address].join(' '),
-          image: home.photos[0]?.url ?? null, image_fit: 'cover', to: `${base}/${encodeURIComponent(home.product_id)}?kind=stay`, native: 'stay', query: { product_id: home.product_id },
-          badge: { label: status, tone: home.live ? 'success' : 'neutral' } }
-      })
+      document.cards = listings.homes.filter(home => !ids || ids.has(home.product_id)).map(homeCard)
       if (document.cards.length > 1 || page?.search) document.search = { label: t('search_listings'), empty_label: t('no_listings_match_your_search') }
       const drafts = page ? data.drafts : listings.homes.filter(home => !home.live && (!ids || ids.has(home.product_id)))
         .map(home => {

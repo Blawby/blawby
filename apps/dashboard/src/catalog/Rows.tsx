@@ -10,6 +10,7 @@ import { fontStyle } from '../fonts'
 import { Picture } from '../Picture'
 import { EmptyPanel } from './Chrome'
 import { CardSummary, TileGrid } from './OverviewCards'
+import { MapCard } from './MapCard'
 import { formatTimestamp } from '../../../../utils/timezone'
 
 export { tones } from './ink'
@@ -24,6 +25,7 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
   const [clipped, setClipped] = useState(false)
   const [expanded, setExpanded] = useState(false)
   const card = doc.row_style === 'cards'
+  if (row.map) return <MapCard row={{ ...row, map: row.map }} ink={ink} press={press} />
   // A heading row is the record's bold title, with the line under it that names who it belongs to.
   if (row.heading) return <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingVertical: 8 }}>
     <View style={{ flex: 1 }}>
@@ -104,6 +106,9 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
           <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{row.note.label}</Text>
         </View> : null}
         {row.lines?.map(line => <Text key={line} style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{line}</Text>)}</>}
+      {row.photos?.length ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
+        {row.photos.map((photo, index) => <Image key={photo + index} accessibilityIgnoresInvertColors source={{ uri: photo }} resizeMode="cover"
+          style={{ width: 96, height: 96, borderRadius: 8, backgroundColor: ink.muted }} />)}</View> : null}
       {row.share !== undefined ? <View testID={`share-${row.id}`} style={{ height: 4, marginTop: 6, borderRadius: 2, backgroundColor: ink.muted, overflow: 'hidden' }}>
         <View style={{ width: `${row.share}%`, height: 4, borderRadius: 2, backgroundColor: ink.accent }} /></View> : null}
     </View>}

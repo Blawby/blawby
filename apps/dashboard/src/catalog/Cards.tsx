@@ -5,11 +5,10 @@ import Svg, { Polyline } from 'react-native-svg'
 import type { CatalogRow, CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
 import { Picture } from '../Picture'
-import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, Images } from '../Glyphs'
-import { alpha, useMessage, type CatalogInk } from './ink'
+import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, ImagePlus } from '../Glyphs'
+import { alpha, tones, useMessage, type CatalogInk } from './ink'
 import { useImage, useLink } from './link'
 import { fontStyle } from '../fonts'
-import { Badge } from './Rows'
 
 type Go = (to: string, replace?: boolean) => void
 
@@ -114,16 +113,23 @@ export function Tiles({ doc, ink, query, go, route }: { doc: CatalogScreenDocume
       const active = selected >= 0 && destinations[index] === selected
       return <Pressable key={card.id} testID={`selector-item-${card.id}`} accessibilityLabel={[card.label, card.summary].filter(Boolean).join(' ')} aria-current={active ? 'page' : undefined}
         {...link(card.to!, () => go(card.to!))} style={{ width: size, gap: 8, ...active ? { backgroundColor: ink.muted, borderRadius: 16, borderLeftWidth: 3, borderLeftColor: ink.accent, paddingBottom: 8 } : {} }}>
-        {card.image ? <Image accessibilityIgnoresInvertColors source={image(card.image)} resizeMode={card.image_fit ?? 'cover'}
-          style={{ width: '100%', aspectRatio: layout.image_ratio, borderRadius: 16, backgroundColor: ink.muted }} />
-          : <View style={{ width: '100%', aspectRatio: layout.image_ratio, borderRadius: 16, backgroundColor: ink.muted, alignItems: 'center', justifyContent: 'center', gap: 6 }}>
-            <Images size={28} color={ink.secondary} />
-            {layout.missing_image_label ? <Text style={{ color: ink.secondary, fontSize: 13 }}>{layout.missing_image_label}</Text> : null}
-          </View>}
+        {/* The status sits over the cover, as Airbnb's listings: a white pill led by a dot in its tone. */}
+        <View style={{ width: '100%', aspectRatio: layout.image_ratio }}>
+          {card.image ? <Image accessibilityIgnoresInvertColors source={image(card.image)} resizeMode={card.image_fit ?? 'cover'}
+            style={{ width: '100%', height: '100%', borderRadius: 16, backgroundColor: ink.muted }} />
+            : <View style={{ width: '100%', height: '100%', borderRadius: 16, backgroundColor: ink.muted, alignItems: 'center', justifyContent: 'center', gap: 6 }}>
+              <ImagePlus size={28} color={ink.secondary} />
+              {layout.missing_image_label ? <Text style={{ color: ink.secondary, fontSize: 13 }}>{layout.missing_image_label}</Text> : null}
+            </View>}
+          {card.badge ? <View style={{ position: 'absolute', top: 12, left: 12, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999,
+            backgroundColor: ink.card, boxShadow: [{ offsetX: 0, offsetY: 1, blurRadius: 4, spreadDistance: 0, color: alpha(ink.shadow, 0.18) }] }}>
+            <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: tones(ink)[card.badge.tone] }} />
+            <Text style={{ color: ink.text, fontSize: 13, lineHeight: 18, ...fontStyle('Poppins', 500) }}>{card.badge.label}</Text>
+          </View> : null}
+        </View>
         {card.eyebrow ? <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{card.eyebrow}</Text> : null}
         <Text numberOfLines={2} style={{ color: ink.text, fontWeight: '600', fontSize: doc.presentation.title_size }}>{card.label}</Text>
         {card.summary ? <Text numberOfLines={2} style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{card.summary}</Text> : null}
-        {card.badge ? <View style={{ alignItems: 'flex-start' }}><Badge badge={card.badge} ink={ink} /></View> : null}
       </Pressable>
     }) : null}
   </View>

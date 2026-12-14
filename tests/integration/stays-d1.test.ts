@@ -9,6 +9,8 @@ import type { AccountSession } from '../../server/utils/dashboard-context.ts'
 import type { TodayFeedPayload } from '../../shared/dashboard-today.ts'
 import type { CloudflareEnv } from '../../server/utils/auth.ts'
 import { Miniflare } from 'miniflare'
+import sharp from 'sharp'
+import { storePrivateHomePhoto } from '../../server/domain/home-checklists.ts'
 import { bindDatabaseEvents, executeBatch, mergeStatements, rowsJson } from '../../server/db/index.ts'
 import { createProduct, deleteProduct, getProduct, listOrganizationProducts, removeProductLocation, setProductLocation, setProductPublication, updateProduct } from '../../server/utils/product-management.ts'
 import { deleteDepositEntry, readBookingDeposit, recordDepositEntry, setBookingDeposit } from '../../server/domain/deposits.ts'
@@ -110,7 +112,7 @@ async function boot() {
       export default { fetch() { return new Response('ok') } }
     ` } } },
     exports: { Hub: { type: 'durable-object', storage: 'sqlite' } },
-    env: { DB: { type: 'd1' }, ORGANIZATION_CACHE: { type: 'kv' }, GUEST_INBOX_HUBS: { type: 'durable-object', worker: 'stays-proof', exportName: 'Hub' } },
+    env: { DB: { type: 'd1' }, ORGANIZATION_CACHE: { type: 'kv' }, MEDIA_BUCKET: { type: 'r2' }, PRIVATE_MEDIA_BUCKET: { type: 'r2' }, GUEST_INBOX_HUBS: { type: 'durable-object', worker: 'stays-proof', exportName: 'Hub' } },
   } }] })
   try {
     const db = await runtime.getD1Database('DB')
@@ -920,6 +922,14 @@ test('a business’s site shows a guest the stay its signed link names, from any
     assert.equal((await updateLocation(db, ORG, 'cabin-site', location, OWNER, env)).status, 200)
     const guide = { check_in_method: 'lockbox' as const, check_in_instructions: 'Use the garden lockbox.', wifi_network: 'Cabin guests', wifi_password: 'private-cabin-wifi', directions: 'Use the east entrance.', house_manual: 'Keep the gate closed.', checkout_instructions: [{ task: 'return_keys' as const, details: 'Leave keys in the box.' }] }
     await updateStayHome(env, db, manager, cabin.id, { ...guide, cancellation_policy: 'moderate', long_term_cancellation_policy: 'firm' })
+    // A check-in photo is uploaded privately for the home, then named by the guide's save; nothing else of the business's can be named.
+    const pixels = Uint8Array.from(await sharp({ create: { width: 4, height: 3, channels: 3, background: '#16a34a' } }).avif().toBuffer())
+    const doorPhoto = (await storePrivateHomePhoto(db, env, { organizationId: ORG, userId: OWNER, productId: cabin.id, file: async () => ({ buffer: pixels, contentType: 'image/avif', filename: 'door.avif' }) })).asset_id
+    await assert.rejects(updateStayHome(env, db, manager, cabin.id, { check_in_photo_ids: ['another-asset'] }), code('INVALID_DETAIL'))
+    await updateStayHome(env, db, manager, cabin.id, { check_in_photo_ids: [doorPhoto] })
+    assert.deepEqual((await db.prepare('SELECT slot, public_url FROM media_placements mp JOIN media_assets ma ON ma.id = mp.asset_id WHERE mp.asset_id = ?').bind(doorPhoto).all()).results,
+      [{ slot: 'check_in', public_url: null }])
+    const signedDoor = (url: unknown) => typeof url === 'string' && url.includes(doorPhoto) && new URL(url).searchParams.size > 0
     await updateProduct(db, { env, organizationId: ORG, productId: cabin.id, actor: { actorId: OWNER }, patch: { details_mode: 'merge', details: { pets_allowed: false, stairs_required: true, stairs_required_details: 'Two steps at the entrance.' } } })
     await writeMemberScheduling({ env, userId: OWNER, organizationId: ORG }, `m-${OWNER}`, { updated_at: null, public_name: OWNER, public_approved: true })
     await setProductPublication(db, { env, organizationId: ORG, productId: cabin.id, published: true, actor: { actorId: OWNER } })
@@ -960,7 +970,10 @@ test('a business’s site shows a guest the stay its signed link names, from any
       { organization_id: ORG, id: stay.id, email: 'ana@example.com', policy: 'moderate', dates: ['2026-11-01', '2026-11-04'], home: { name: 'Cabin', organization_name: 'Org', check_in_time: '16:00', check_in_end_time: null, check_out_time: '10:00', photo_urls: [], listing: null, contact_phone: null, host: { name: OWNER, photo_url: null, bio: null }, co_hosts: [] },
         cancellation: { policy: 'moderate', paid_minor: 45_000, refund_minor: 7_500, currency: 'USD' } })
     assert.equal(body.manage_url, `https://proof.example/dashboard/account/messages/${activityId}/reservation`)
-    assert.deepEqual(arrivalGuide, { product_id: cabin.id, ...guide })
+    const { check_in_photo_urls: doorUrls, ...arrival } = arrivalGuide!
+    assert.deepEqual(arrival, { product_id: cabin.id, ...guide })
+    assert.equal(doorUrls.length, 1)
+    assert(signedDoor(doorUrls[0]), `${doorUrls[0]} is not a signed link to the check-in photo`)
     const midStay = await listAgenda(db, { buyerUserId: booker.id }, { from: '2026-11-02', to: '2026-11-02', kinds: ['stay'] })
     assert.deepEqual(midStay.items.map(item => ({ kind: item.kind, title: item.title, requestId: item.conversation_id, to: item.to, startsAt: item.starts_at, endsAt: item.ends_at })), [
       { kind: 'stay', title: 'Cabin', requestId: activityId, to: `/dashboard/account/messages/${activityId}`, startsAt: '2026-11-01T23:00:00.000Z', endsAt: '2026-11-04T17:00:00.000Z' },
@@ -1003,7 +1016,9 @@ test('a business’s site shows a guest the stay its signed link names, from any
       const beforeCheckout = await read(ORG, link)
       assert.equal(beforeCheckout.status, 200)
       const arriving = await beforeCheckout.json() as GuestStay
-      assert.deepEqual(arriving.home.arrival_guide, { product_id: cabin.id, ...guide })
+      const { check_in_photo_urls: arrivingDoor, ...arrivingGuide } = arriving.home.arrival_guide!
+      assert.deepEqual(arrivingGuide, { product_id: cabin.id, ...guide })
+      assert(arrivingDoor.length === 1 && signedDoor(arrivingDoor[0]))
       assert.deepEqual(arriving.stay.available_actions, ['request_change', 'cancel'])
       context.mock.timers.setTime(Date.parse('2026-11-04T17:00:00.000Z'))
       const afterCheckout = await read(ORG, link)

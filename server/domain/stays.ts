@@ -515,7 +515,7 @@ export function requireManager(access: StayAccess): asserts access is StayAccess
   if (!access.manage || access.operationalOnly) fail(403, 'STAY_ROLE_REQUIRED', 'Only workspace owners and admins can perform this operation')
 }
 
-async function stayOperationAccess(db: DbClient, access: StayAccess, target: { listingId: string } | { bookingId: string }): Promise<Extract<StayAccess, { manage: true }>> {
+async function stayOperationAccess(db: DbClient, access: StayAccess, target: { listingId: string } | { bookingId: string }, refusal = 'This operation requires access to the home'): Promise<Extract<StayAccess, { manage: true }>> {
   if (access.manage) return access
   const listing = 'listingId' in target
     ? { clause: 'c.product_id = ?', id: target.listingId }
@@ -525,7 +525,7 @@ async function stayOperationAccess(db: DbClient, access: StayAccess, target: { l
     WHERE c.organization_id = ? AND ${listing.clause}
       AND ${listingGrantSql('c.organization_id', 'c.product_id', 'm.id', 'update', 'm.role')}`,
   [access.userId, access.organizationId, listing.id])
-  if (!granted) fail(403, 'STAY_ROLE_REQUIRED', 'This operation requires access to the home')
+  if (!granted) fail(403, 'STAY_ROLE_REQUIRED', refusal)
   return { ...access, manage: true, listingId: granted.product_id, operationalOnly: true }
 }
 
@@ -2345,28 +2345,34 @@ export async function pushStayHomeChannel(db: DbClient, env: ChannexEnv & GuestI
  * guarded by the version, home and ends the write gives the booking, so a
  * batch whose version-guarded write lost a race changes no claim. A cancelled booking holds none. A long stay is still one statement each.
  */
-function reconcileNightsQueries(organizationId: string, stayId: string, written: { version: number; updated_at: string; product_id: string; starts_at: string; ends_at: string; check_in_date: string; check_out_date: string; actual_check_out_date?: string | null }, owner: Stay['owner'] = 'app', overbook = false): BatchQuery[] {
-  const available = stayInventoryAvailable({
-    organizationId, productId: written.product_id, checkIn: written.check_in_date, checkOut: written.check_out_date, exceptBookingId: stayId,
-  })
+function reconcileNightsQueries(organizationId: string, stayId: string, written: { version: number; updated_at: string; product_id: string; starts_at: string; ends_at: string; check_in_date: string; check_out_date: string; actual_check_out_date?: string | null; timezone: string }, owner: Stay['owner'] = 'app', overbook = false): BatchQuery[] {
+  // A night the guest has slept, inside the stay and before the home's today, keeps the home it was slept in.
+  // Every other night is the booking's: claimed at the home it is at now, and released when it leaves the stay.
+  const today = localDateAt(new Date(written.updated_at), written.timezone)
   // Two writes from one version both name the next one: the stored time, home and ends say whose write committed.
   const writtenBooking = 'b.organization_id = ? AND b.id = ? AND b.version = ? AND b.updated_at = ? AND b.product_id = ? AND b.starts_at = ? AND b.ends_at = ? AND b.actual_check_out_date IS ?'
   const committed = `EXISTS (SELECT 1 FROM bookings b WHERE ${writtenBooking}`
   const guard = [organizationId, stayId, written.version, written.updated_at, written.product_id, written.starts_at, written.ends_at, written.actual_check_out_date ?? null]
   const claimsNights = `${committed} AND b.status <> 'cancelled')`
+  const stayNights = `WITH RECURSIVE night(d) AS (SELECT ? UNION ALL SELECT date(d, '+1 day') FROM night WHERE date(d, '+1 day') < ?)`
+  // The nights this write claims at the home: those the booking does not hold yet, and those not yet slept that it holds at another home.
+  const claimed = `NOT EXISTS (SELECT 1 FROM stay_nights own WHERE own.booking_id = ? AND own.date = night.d AND (own.product_id = ? OR own.date < ?))`
   // An app write is refused on another stay's nights unless the host chose to overbook them. This
   // assertion runs in the write's own batch, before its nights are inserted, and is the only guard:
   // reconcileNightsQueries is the one writer of stay_nights.
   return [...(owner === 'app' && !overbook ? [assertBookingBatchWrite({
-    query: `NOT (${claimsNights}) OR (${available.query})`,
-    params: [...guard, ...available.params],
+    query: `NOT (${claimsNights}) OR NOT EXISTS (${stayNights} SELECT 1 FROM night WHERE ${claimed}
+      AND EXISTS (SELECT 1 FROM occupied_stay_nights n WHERE n.organization_id = ? AND n.product_id = ? AND n.date = night.d AND n.booking_id <> ?))`,
+    params: [...guard, written.check_in_date, written.check_out_date, stayId, written.product_id, today, organizationId, written.product_id, stayId],
   })] : []), {
+    // A cancelled booking frees the nights not yet slept; a kept one frees nights outside its dates, and moves the ones not yet slept to its home.
     query: `DELETE FROM stay_nights WHERE organization_id = ? AND booking_id = ? AND ${committed}
-              AND (b.status = 'cancelled' OR stay_nights.product_id <> ? OR stay_nights.date < ? OR stay_nights.date >= ?))`,
-    params: [organizationId, stayId, ...guard, written.product_id, written.check_in_date, written.check_out_date],
+              AND ((b.status = 'cancelled' AND stay_nights.date >= ?) OR (b.status <> 'cancelled' AND (stay_nights.date < ? OR stay_nights.date >= ?
+                OR (stay_nights.date >= ? AND stay_nights.product_id <> ?)))))`,
+    params: [organizationId, stayId, ...guard, today, written.check_in_date, written.check_out_date, today, written.product_id],
   }, {
     // Rank only the newly acquired dates, after any claims already in this batch's inventory.
-    query: `WITH RECURSIVE night(d) AS (SELECT ? UNION ALL SELECT date(d, '+1 day') FROM night WHERE date(d, '+1 day') < ?)
+    query: `${stayNights}
             INSERT INTO stay_nights (organization_id, product_id, date, booking_id, held_order)
             SELECT b.organization_id, b.product_id, night.d, b.id, MAX(
               CAST(ROUND(unixepoch('now', 'subsec') * 1000) AS INTEGER),
@@ -2472,6 +2478,7 @@ function stayWindow(fields: Pick<StayFields, 'check_in_date' | 'check_out_date' 
   return {
     starts_at: nightsBoundary(fields.check_in_date, fields.arrival_time ?? home.check_in_time, home.timezone),
     ends_at: nightsBoundary(fields.check_out_date, home.check_out_time, home.timezone),
+    timezone: home.timezone,
   }
 }
 
@@ -2776,7 +2783,7 @@ export interface StayMoveOption {
 export function stayMoveOptionsQuery(organization: BatchQuery, stayId: string, scope: { sql: string; params: unknown[] }): BatchQuery {
   const org = organization.query
   const orgParams = organization.params ?? []
-  return { query: `WITH stay AS (SELECT id, product_id, currency, adults, children, starts_at, ends_at FROM bookings WHERE organization_id = ${org} AND id = ? AND product_session_id IS NULL),
+  return { query: `WITH stay AS (SELECT id, product_id, currency, adults, children, starts_at, ends_at, timezone FROM bookings WHERE organization_id = ${org} AND id = ? AND product_session_id IS NULL),
       own AS (SELECT n.date FROM stay JOIN stay_nights n ON n.booking_id = stay.id),
       moved AS (SELECT mb.booked_product_id AS product_id, n.date FROM stay CROSS JOIN bookings mb INDEXED BY bookings_org_starts_idx
         JOIN stay_nights n ON n.organization_id = mb.organization_id AND n.booking_id = mb.id
@@ -2784,7 +2791,7 @@ export function stayMoveOptionsQuery(organization: BatchQuery, stayId: string, s
           AND mb.status = 'confirmed' AND mb.booked_product_id IS NOT NULL AND mb.booked_product_id <> n.product_id AND mb.id <> stay.id
           AND n.date IN (SELECT date FROM own))
     SELECT c.product_id, ${homeDisplayNameSql} AS internal_name, o.default_currency AS currency, b.default_capacity AS max_guests,
-      stay.currency AS stay_currency, stay.adults + stay.children AS party,
+      stay.currency AS stay_currency, stay.timezone AS stay_timezone, stay.adults + stay.children AS party,
       (SELECT json_group_array(own.date) FROM own
         WHERE EXISTS (SELECT 1 FROM stay_nights held WHERE held.product_id = c.product_id AND held.date = own.date AND held.organization_id = c.organization_id AND held.booking_id <> stay.id)
           OR EXISTS (SELECT 1 FROM moved WHERE moved.product_id = c.product_id AND moved.date = own.date)
@@ -2798,11 +2805,12 @@ export function stayMoveOptionsQuery(organization: BatchQuery, stayId: string, s
   params: [...orgParams, stayId, ...orgParams, ...orgParams, ...scope.params] }
 }
 
-/** The rows of `stayMoveOptionsQuery`, free homes first. */
-export function stayMoveOptionsFrom(rows: unknown[]): StayMoveOption[] {
-  const options = (rows as Array<{ product_id: string; internal_name: string; currency: string; max_guests: number; stay_currency: string; party: number; taken_json: string }>).map((row): StayMoveOption => {
+/** The rows of `stayMoveOptionsQuery`, free homes first. A night the guest has slept stays where it was slept, so only the nights from today count. */
+export function stayMoveOptionsFrom(rows: unknown[], now = new Date()): StayMoveOption[] {
+  const options = (rows as Array<{ product_id: string; internal_name: string; currency: string; max_guests: number; stay_currency: string; stay_timezone: string; party: number; taken_json: string }>).map((row): StayMoveOption => {
     const taken: Array<{ from: string; to: string }> = []
-    for (const date of (JSON.parse(row.taken_json) as string[]).sort()) {
+    const today = localDateAt(now, row.stay_timezone)
+    for (const date of (JSON.parse(row.taken_json) as string[]).filter(date => date >= today).sort()) {
       const last = taken.at(-1)
       if (last?.to === date) last.to = addLocalDays(date, 1)
       else taken.push({ from: date, to: addLocalDays(date, 1) })
@@ -2828,8 +2836,9 @@ export function stayMoveRefusal(option: StayMoveOption, locale: string, party: n
 export const STAY_MOVED_EVENT = 'stay.moved'
 
 /**
- * The host moves a guest to another of their homes, free for every night of
- * the stay. The stay's nights and its turnover follow the guest, its pending
+ * The host moves a guest to another of their homes, free for every night the
+ * guest has not slept yet. Those nights and the stay's turnover follow the
+ * guest; the nights already slept stay on the home they were slept in, its pending
  * automatic messages are planned again for the new home by the stay's change,
  * and the total is kept. A direct stay is booked
  * at the new home; a channel reservation stays on the listing it was booked
@@ -2838,21 +2847,22 @@ export const STAY_MOVED_EVENT = 'stay.moved'
  * conversation records the move; no message is sent to the guest.
  */
 export async function moveStay(db: DbClient, env: StayMutationEnv, inputAccess: StayAccess, stayId: string, input: { version: unknown; product_id: unknown }, locale: string): Promise<StayDetail> {
-  const access = await stayOperationAccess(db, inputAccess, { bookingId: stayId })
+  const bothHomes = platformText(locale, 'cms.you_need_access_to_both_homes_to_move_this_stay')
+  const access = await stayOperationAccess(db, inputAccess, { bookingId: stayId }, bothHomes)
   if (typeof input.product_id !== 'string' || !input.product_id) fail(422, 'INVALID_STAY_FIELD', platformText(locale, 'cms.choose_the_home_to_move_this_stay_to'), 'product_id')
   const target = input.product_id
   // Whoever moves a stay may change both homes.
-  const targetAccess = await stayOperationAccess(db, inputAccess, { listingId: target })
-  if (targetAccess.listingId && targetAccess.listingId !== target) fail(403, 'STAY_ROLE_REQUIRED', 'This operation requires access to the home', 'product_id')
+  const targetAccess = await stayOperationAccess(db, inputAccess, { listingId: target }, bothHomes)
+  if (targetAccess.listingId && targetAccess.listingId !== target) fail(403, 'STAY_ROLE_REQUIRED', bothHomes, 'product_id')
   const options = stayMoveOptionsQuery({ query: '?', params: [access.organizationId] }, stayId, { sql: 'c.product_id = ?', params: [target] })
   const [currentRead, optionRead] = await executeBatch(db, [stayDetailQuery(access, stayId), options], { operation: 'Read stay to move' })
   const current = stayDetailFrom(access, currentRead?.results[0])
-  if (current.status === 'cancelled') fail(409, 'STAY_NOT_EDITABLE', 'This stay is cancelled')
-  if (input.version !== current.version) fail(409, 'STAY_VERSION_CONFLICT', 'This stay changed since you opened it; reload it and try again', 'version')
+  if (current.status === 'cancelled') fail(409, 'STAY_NOT_EDITABLE', platformText(locale, 'cms.this_stay_is_cancelled'))
+  if (input.version !== current.version) fail(409, 'STAY_VERSION_CONFLICT', platformText(locale, 'cms.this_stay_changed_since_you_opened_it'), 'version')
   if ((current.actual_check_out_date ?? current.check_out_date) <= localDateAt(new Date(), current.timezone)) fail(409, 'STAY_MOVE_ENDED', platformText(locale, 'cms.this_stay_has_already_ended'))
   if (target === current.product_id) fail(422, 'STAY_MOVE_SAME_HOME', platformText(locale, 'cms.the_guest_is_already_staying_in_this_home'), 'product_id')
   const [option] = stayMoveOptionsFrom(optionRead?.results ?? [])
-  if (!option) fail(404, 'PRODUCT_NOT_FOUND', 'That place to stay is not in this organization', 'product_id')
+  if (!option) fail(404, 'PRODUCT_NOT_FOUND', platformText(locale, 'cms.that_home_is_not_available_in_this_organization'), 'product_id')
   const refusal = stayMoveRefusal(option, locale, current.adults + current.children)
   if (refusal) fail(option.refusal ? 422 : 409, option.refusal ? 'STAY_MOVE_REFUSED' : 'STAY_MOVE_NIGHTS_TAKEN', refusal, 'product_id')
   const unscoped = { ...access, listingId: undefined }
@@ -2891,15 +2901,13 @@ export async function moveStay(db: DbClient, env: StayMutationEnv, inputAccess: 
     const movable = `organization_id = ? AND id = ? AND product_id = ? AND version = ? AND status <> 'cancelled' AND product_session_id IS NULL`
     const movableParams = [access.organizationId, stayId, from.product_id, current.version]
     results = await executeBatch(db, [
-      // A claim names its stay's home, so the stay's claims are released before its home changes, under the same guard as the move itself.
-      { query: `DELETE FROM stay_nights WHERE organization_id = ? AND booking_id = ? AND EXISTS (SELECT 1 FROM bookings WHERE ${movable})`, params: [access.organizationId, stayId, ...movableParams] },
       {
         query: `UPDATE bookings SET product_id = ?, product_variant_id = ?, location_id = ?, timezone = ?, starts_at = ?, ends_at = ?, booked_product_id = ?, version = ?, updated_at = ? WHERE ${movable}`,
         params: [to.product_id, to.variant_id, to.location_id, to.timezone, window.starts_at, window.ends_at, booked, next, now, ...movableParams],
       },
       organizationEventQuery({ organizationId: access.organizationId, locationId: to.location_id, actorId: access.actorId, eventType: 'stay.moved', entityType: 'stay', entityId: stayId,
         onlyIfPreviousChangedOneRow: true, context: access.audit, metadata: { from_product_id: from.product_id, to_product_id: to.product_id, booked_product_id: booked } }),
-      // The claims name the stay's home: the move's own claims are re-made at the new home, refused in this batch if another stay took one of its nights.
+      // The nights from today are claimed at the new home, refused in this batch if another stay took one of them; the nights slept stay where they were slept.
       ...reconcileNightsQueries(access.organizationId, stayId, { updated_at: now, version: next, product_id: to.product_id, ...window,
         check_in_date: current.check_in_date, check_out_date: occupiedCheckout, actual_check_out_date: current.actual_check_out_date }, 'app'),
       bookingContactQuery({ organizationId: access.organizationId, bookingId: stayId, version: next, updatedAt: now, locationId: to.location_id, guest: {} }),
@@ -2930,7 +2938,7 @@ export async function moveStay(db: DbClient, env: StayMutationEnv, inputAccess: 
     }
     throw error
   }
-  if (results[1]?.meta.changes !== 1) fail(409, 'STAY_VERSION_CONFLICT', 'This stay changed since you opened it; reload it and try again', 'version')
+  if (!versionChanged(results)) fail(409, 'STAY_VERSION_CONFLICT', platformText(locale, 'cms.this_stay_changed_since_you_opened_it'), 'version')
   const stay = stayDetailFrom(targetAccess, results.at(-1)?.results[0])
   try {
     await publishStayChange(env, access.organizationId, stay, dates.length ? [[dates[0]!, occupiedCheckout]] : [], true, changedTaskIds(results), false, undefined,
@@ -4483,14 +4491,6 @@ export function stayRequestDeadline(now: string, startsAt: string, timezone: str
 }
 
 type StayAvailability = { organizationId: string; productId: string; checkIn: string; checkOut: string; exceptBookingId?: string }
-export function stayInventoryAvailable({ organizationId, productId, checkIn, checkOut, exceptBookingId }: StayAvailability) {
-  return {
-    query: `NOT EXISTS (SELECT 1 FROM occupied_stay_nights n
-      WHERE n.organization_id = ? AND n.product_id = ? AND n.date >= ? AND n.date < ? AND n.booking_id IS NOT ?)`,
-    params: [organizationId, productId, checkIn, checkOut, exceptBookingId ?? null],
-  }
-}
-
 /**
  * Whether no older claim holds any of these nights. A stay added later never counts against the guest's request.
  * `channelHolds` also counts a channel's reservation that arrived later: a guest's request is not approved onto nights a channel has sold.
@@ -4582,11 +4582,12 @@ export async function publishStayRequest(db: DbClient, env: StayMutationEnv, org
   return publishBookingNights(env, organizationId, await getStay(db, access, bookingId), [])
 }
 
-export function stayNightReleaseQueries(stay: Pick<Stay, 'id' | 'version'>, organizationId: string, now: string): BatchQuery[] {
+/** A cancelled stay frees the nights its guest has not slept, at whichever home holds them; the nights slept stay where they were slept. */
+export function stayNightReleaseQueries(stay: Pick<Stay, 'id' | 'version' | 'timezone'>, organizationId: string, now: string): BatchQuery[] {
   return [{
-    query: `DELETE FROM stay_nights WHERE organization_id = ? AND booking_id = ?
+    query: `DELETE FROM stay_nights WHERE organization_id = ? AND booking_id = ? AND date >= ?
       AND EXISTS (SELECT 1 FROM bookings WHERE organization_id = ? AND id = ? AND version = ? AND updated_at = ? AND status = 'cancelled')`,
-    params: [organizationId, stay.id, organizationId, stay.id, stay.version + 1, now],
+    params: [organizationId, stay.id, localDateAt(new Date(now), stay.timezone), organizationId, stay.id, stay.version + 1, now],
   }]
 }
 

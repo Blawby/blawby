@@ -6804,5 +6804,8 @@
   "cms.applies_to_every_home_only_owners_and_admins_can_change_it": "ใช้กับบ้านพักทุกแห่งในธุรกิจของคุณ เฉพาะเจ้าของและผู้ดูแลระบบเท่านั้นที่เปลี่ยนได้",
   "cms.there_was_no_room_for_the_other_photos": "ไม่มีที่ว่างสำหรับรูปภาพอื่น",
   "cms.at_check_in": "ตามเวลาเช็คอิน",
-  "cms.at_check_in_value_1": "เวลาเช็คอิน · {value_1}"
+  "cms.at_check_in_value_1": "เวลาเช็คอิน · {value_1}",
+  "cms.you_need_access_to_both_homes_to_move_this_stay": "คุณต้องมีสิทธิ์เข้าถึงบ้านพักทั้งสองแห่งเพื่อย้ายการเข้าพักนี้",
+  "cms.this_stay_is_cancelled": "การเข้าพักนี้ถูกยกเลิกแล้ว",
+  "cms.this_stay_changed_since_you_opened_it": "การเข้าพักนี้มีการเปลี่ยนแปลงหลังจากที่คุณเปิด โหลดใหม่แล้วลองอีกครั้ง"
 }

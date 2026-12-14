@@ -6804,5 +6804,8 @@
   "cms.applies_to_every_home_only_owners_and_admins_can_change_it": "適用於您業務中的所有房源。僅擁有者和管理員可變更。",
   "cms.there_was_no_room_for_the_other_photos": "沒有空間容納其他相片。",
   "cms.at_check_in": "入住時間",
-  "cms.at_check_in_value_1": "入住時 · {value_1}"
+  "cms.at_check_in_value_1": "入住時 · {value_1}",
+  "cms.you_need_access_to_both_homes_to_move_this_stay": "您需要同時擁有兩個房源的存取權限才能移動此住宿。",
+  "cms.this_stay_is_cancelled": "此住宿已取消。",
+  "cms.this_stay_changed_since_you_opened_it": "此住宿在您開啟後已變更。請重新載入後再試。"
 }

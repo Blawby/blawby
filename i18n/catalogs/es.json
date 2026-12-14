@@ -6804,5 +6804,8 @@
   "cms.applies_to_every_home_only_owners_and_admins_can_change_it": "Esto se aplica a todos los alojamientos de tu negocio. Solo los propietarios y administradores pueden cambiarlo.",
   "cms.there_was_no_room_for_the_other_photos": "No había espacio para las demás fotos.",
   "cms.at_check_in": "A la hora de llegada",
-  "cms.at_check_in_value_1": "A la llegada · {value_1}"
+  "cms.at_check_in_value_1": "A la llegada · {value_1}",
+  "cms.you_need_access_to_both_homes_to_move_this_stay": "Necesitas acceso a ambos alojamientos para mover esta estancia.",
+  "cms.this_stay_is_cancelled": "Esta estancia está cancelada.",
+  "cms.this_stay_changed_since_you_opened_it": "Esta estancia cambió desde que la abriste. Vuelve a cargarla e inténtalo de nuevo."
 }

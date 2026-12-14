@@ -6804,5 +6804,8 @@
   "cms.applies_to_every_home_only_owners_and_admins_can_change_it": "ビジネスのすべての宿泊施設に適用されます。変更できるのはオーナーと管理者のみです。",
   "cms.there_was_no_room_for_the_other_photos": "ほかの写真を追加する空きがありませんでした。",
   "cms.at_check_in": "チェックイン時刻",
-  "cms.at_check_in_value_1": "チェックイン時 · {value_1}"
+  "cms.at_check_in_value_1": "チェックイン時 · {value_1}",
+  "cms.you_need_access_to_both_homes_to_move_this_stay": "この滞在を移すには、両方の宿泊施設へのアクセス権が必要です。",
+  "cms.this_stay_is_cancelled": "この滞在はキャンセルされています。",
+  "cms.this_stay_changed_since_you_opened_it": "この滞在は開いた後に変更されました。再読み込みしてもう一度お試しください。"
 }

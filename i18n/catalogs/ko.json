@@ -6804,5 +6804,8 @@
   "cms.applies_to_every_home_only_owners_and_admins_can_change_it": "비즈니스의 모든 숙소에 적용됩니다. 소유자와 관리자만 변경할 수 있습니다.",
   "cms.there_was_no_room_for_the_other_photos": "나머지 사진을 추가할 공간이 없습니다.",
   "cms.at_check_in": "체크인 시간",
-  "cms.at_check_in_value_1": "체크인 시 · {value_1}"
+  "cms.at_check_in_value_1": "체크인 시 · {value_1}",
+  "cms.you_need_access_to_both_homes_to_move_this_stay": "이 숙박을 옮기려면 두 숙소 모두에 대한 접근 권한이 필요합니다.",
+  "cms.this_stay_is_cancelled": "이 숙박은 취소되었습니다.",
+  "cms.this_stay_changed_since_you_opened_it": "이 숙박은 연 이후에 변경되었습니다. 새로고침한 후 다시 시도하세요."
 }

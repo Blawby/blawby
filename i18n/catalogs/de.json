@@ -6804,5 +6804,8 @@
   "cms.applies_to_every_home_only_owners_and_admins_can_change_it": "Das gilt für alle Unterkünfte in deinem Unternehmen. Nur Eigentümer und Administratoren können es ändern.",
   "cms.there_was_no_room_for_the_other_photos": "Für die anderen Fotos war kein Platz mehr.",
   "cms.at_check_in": "Zur Check-in-Zeit",
-  "cms.at_check_in_value_1": "Zum Check-in · {value_1}"
+  "cms.at_check_in_value_1": "Zum Check-in · {value_1}",
+  "cms.you_need_access_to_both_homes_to_move_this_stay": "Du brauchst Zugriff auf beide Unterkünfte, um diesen Aufenthalt zu verschieben.",
+  "cms.this_stay_is_cancelled": "Dieser Aufenthalt wurde storniert.",
+  "cms.this_stay_changed_since_you_opened_it": "Dieser Aufenthalt hat sich geändert, seit du ihn geöffnet hast. Lade ihn neu und versuche es noch einmal."
 }

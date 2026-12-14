@@ -493,9 +493,11 @@ test('a long stay switches between its total and a monthly rate, and a rate keep
   }
 })
 
-test('editing and cancelling a stay move and free exactly its nights, under its version', { timeout: 120_000 }, async () => {
+test('editing and cancelling a stay move and free exactly its nights, under its version', { timeout: 120_000 }, async t => {
   const { runtime, db, env } = await boot()
   try {
+    // Every stay here is still to come: none of its nights has been slept.
+    t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-10-01T00:00:00.000Z') })
     const cabin = await home(db, env, { name: 'Cabin', location: 'cabin-site' })
     const stay = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'a', check_in_date: '2026-11-01', check_out_date: '2026-11-03', ...guest })
     await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'b', check_in_date: '2026-11-10', check_out_date: '2026-11-12', ...guest })
@@ -1680,7 +1682,7 @@ test('a home with past stays is removed and kept for them, one with a stay to co
   }
 })
 
-test('a guest already staying moves only onto a home free on every night of the stay, slept ones too, and the new home is made ready now', async t => {
+test('a guest moved partway through a stay keeps the nights slept where they slept them; the home left is free from the move and a later cancellation frees only nights to come', async t => {
   const { runtime, db, env } = await boot()
   try {
     t.mock.timers.enable({ apis: ['Date'], now: new Date('2027-02-01T18:00:00.000Z') })
@@ -1697,19 +1699,22 @@ test('a guest already staying moves only onto a home free on every night of the 
       nights: (await db.prepare('SELECT product_id, date FROM stay_nights WHERE booking_id = ? ORDER BY date').bind(stay.id).all()).results,
       tasks: await db.prepare("SELECT count(*) AS n FROM tasks WHERE dedupe_key LIKE ?").bind(`stay_ready:${stay.id}:%`).first('n'),
     })
-    const before = await state()
-    // The picker offers the pond and not the lake: the same nights the move checks.
+    // The picker offers the lake as well as the pond: Bo held the lake only on nights this guest has already slept.
     const options = stayMoveOptionsQuery({ query: '?', params: [ORG] }, stay.id, { sql: '1 = 1', params: [] })
     const offered = stayMoveOptionsFrom(await db.prepare(options.query).bind(...options.params).all().then(rows => rows.results))
-    assert.deepEqual(offered.filter(home => !home.taken.length && home.refusal === null).map(home => home.product_id), [pond.id])
-    // The move onto the lake is refused as a whole, naming the slept night it cannot give, and nothing is written.
-    await assert.rejects(moveStay(db, env, manager, stay.id, { version: stay.version, product_id: lake.id }, 'en'),
-      (error: unknown) => code('STAY_MOVE_NIGHTS_TAKEN')(error) && (error as Error).message === 'Lake isn’t free on Mar 1.')
-    assert.deepEqual(await state(), before)
-    // The pond, free every night, takes the guest, and its member is asked to make it ready now, not at the arrival already past.
-    const moved = await moveStay(db, env, manager, stay.id, { version: stay.version, product_id: pond.id }, 'en')
-    assert.equal(moved.product_id, pond.id)
-    assert.equal(await db.prepare('SELECT due_at FROM tasks WHERE dedupe_key = ?').bind(`stay_ready:${stay.id}:${pond.id}`).first('due_at'), '2027-03-03T01:00:00.000Z')
+    assert.deepEqual(offered.filter(home => !home.taken.length && home.refusal === null).map(home => home.product_id).sort(), [lake.id, pond.id].sort())
+    const moved = await moveStay(db, env, manager, stay.id, { version: stay.version, product_id: lake.id }, 'en')
+    assert.equal(moved.product_id, lake.id)
+    // Mar 1 was slept at the cabin and stays there; the nights from Mar 2 are the lake's.
+    assert.deepEqual((await state()).nights, [{ product_id: cabin.id, date: '2027-03-01' }, { product_id: lake.id, date: '2027-03-02' }, { product_id: lake.id, date: '2027-03-03' }])
+    // The cabin is free from the move date and takes another guest for those nights.
+    assert.deepEqual((await readHomeCalendar(db, manager, { productId: cabin.id, from: '2027-03-01', to: '2027-03-04' })).nights.map(night => night.booking_id ?? null), [stay.id, null, null])
+    await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'after-move', check_in_date: '2027-03-02', check_out_date: '2027-03-04', ...guest, guest_name: 'Cy' })
+    // The lake's member is asked to make it ready now, not at the arrival already past.
+    assert.equal(await db.prepare('SELECT due_at FROM tasks WHERE dedupe_key = ?').bind(`stay_ready:${stay.id}:${lake.id}`).first('due_at'), '2027-03-03T01:00:00.000Z')
+    // Cancelling the stay now frees only the nights still to come, at the lake; the night slept at the cabin stays.
+    await cancelStay(db, env, manager, stay.id, { version: moved.version, reason: 'Guest left' })
+    assert.deepEqual((await state()).nights, [{ product_id: cabin.id, date: '2027-03-01' }])
   } finally {
     await runtime.dispose()
   }

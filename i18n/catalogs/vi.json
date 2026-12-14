@@ -6804,5 +6804,8 @@
   "cms.applies_to_every_home_only_owners_and_admins_can_change_it": "Áp dụng cho tất cả nhà cho thuê trong doanh nghiệp của bạn. Chỉ chủ sở hữu và quản trị viên mới có thể thay đổi.",
   "cms.there_was_no_room_for_the_other_photos": "Không còn chỗ cho các ảnh khác.",
   "cms.at_check_in": "Vào giờ nhận phòng",
-  "cms.at_check_in_value_1": "Lúc nhận phòng · {value_1}"
+  "cms.at_check_in_value_1": "Lúc nhận phòng · {value_1}",
+  "cms.you_need_access_to_both_homes_to_move_this_stay": "Bạn cần quyền truy cập cả hai nhà cho thuê để chuyển kỳ lưu trú này.",
+  "cms.this_stay_is_cancelled": "Kỳ lưu trú này đã bị hủy.",
+  "cms.this_stay_changed_since_you_opened_it": "Kỳ lưu trú này đã thay đổi kể từ khi bạn mở. Hãy tải lại và thử lại."
 }

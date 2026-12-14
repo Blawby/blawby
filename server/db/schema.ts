@@ -1521,7 +1521,8 @@ export const stay_nights = sqliteTable("stay_nights", {
 	held_order: integer(),
 }, (table) => [
 	primaryKey({ columns: [table.booking_id, table.date], name: "stay_nights_pk" }),
-	foreignKey({ columns: [table.organization_id, table.product_id, table.booking_id], foreignColumns: [bookings.organization_id, bookings.product_id, bookings.id], name: "stay_nights_booking_scope_fk" }).onDelete("cascade"),
+	// A night keeps the home it was slept in: a guest moved partway through a stay leaves their slept nights where they were.
+	foreignKey({ columns: [table.organization_id, table.booking_id], foreignColumns: [bookings.organization_id, bookings.id], name: "stay_nights_booking_scope_fk" }).onDelete("cascade"),
 	index("stay_nights_home_date_idx").on(table.product_id, table.date),
 	check("stay_nights_date_check", sql`date(date, '+0 days') IS date`),
 ]);

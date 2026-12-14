@@ -69,6 +69,9 @@ export interface InboxRow {
   /** The last message's time in the home's timezone: "2:33 PM", "Yesterday", "Mon", "Nov 2". */
   time: string
   unread: boolean
+  /** When the viewer muted or starred it, for a member's own list; a guest's list has neither. */
+  muted_at?: string | null
+  starred_at?: string | null
   can_restore?: true
 }
 

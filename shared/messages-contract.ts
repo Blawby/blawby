@@ -182,7 +182,7 @@ export interface ConversationPage extends Omit<ConversationEntriesPage, 'convers
 export interface ConversationDetails {
   photos: Array<InboxPhoto & { sent_at: string }>
   /** The viewer's own Mute (no message alerts) and Star (the Starred filter). */
-  muted: boolean
-  starred: boolean
+  muted_at: string | null
+  starred_at: string | null
   actions: { mute: boolean; star: boolean; archive: boolean; unarchive: boolean; report: boolean; block: boolean; unblock: boolean }
 }

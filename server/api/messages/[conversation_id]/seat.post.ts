@@ -1,24 +1,18 @@
-import { defineHandler, HTTPError } from 'nitro'
-import { executeBatch } from '~/server/db'
+import { defineHandler } from 'nitro'
 import { jsonResponse, readStrictBody } from '~/server/utils/api-response'
 import { requireFinancialBrowserOrAppRequest } from '~/server/utils/financial-browser'
 import { conversationRequest } from '~/server/utils/conversation-request'
-import { conversationAccessDenied, participantGuard, seatFlagQuery } from '~/server/domain/conversations'
+import { conversationAccessDenied, participantGuard } from '~/server/domain/conversations'
+import { setConversationSeat } from '~/server/domain/guest-threads/repository'
 import { publishConversationAck } from '~/server/cloudflare/guest-inbox-events'
 
-/** A member mutes or stars a conversation for themselves alone: `{ muted }` or `{ starred }`, one per request. */
+/** A member mutes or stars a conversation for themselves alone: `muted_at` or `starred_at` true sets it now, false clears it. */
 export default defineHandler(async event => {
   requireFinancialBrowserOrAppRequest(event)
   const { db, env, user, conversation, role } = await conversationRequest(event)
   if (role !== 'member') conversationAccessDenied()
-  const body = await readStrictBody<{ muted?: boolean; starred?: boolean }>(event, { muted: 'boolean', starred: 'boolean' })
-  const flags = (['muted', 'starred'] as const).filter(flag => typeof body[flag] === 'boolean')
-  if (flags.length !== 1) throw new HTTPError({ statusCode: 422, message: 'Specify muted or starred', data: { code: 'INVALID_BODY_FIELD', field: 'muted' } })
-  const flag = flags[0]!
-  const on = body[flag]!
-  const [written] = await executeBatch(db, [seatFlagQuery({ organizationId: conversation.organization_id, conversationId: conversation.id, userId: user.id,
-    flag, on, guard: participantGuard('c', user.id, role), now: new Date().toISOString() })], { operation: on ? `Set conversation ${flag}` : `Clear conversation ${flag}` })
-  if (!written?.meta?.changes) conversationAccessDenied()
+  const body = await readStrictBody<{ muted_at?: boolean; starred_at?: boolean }>(event, { muted_at: 'boolean', starred_at: 'boolean' })
+  const seat = await setConversationSeat(db, { organizationId: conversation.organization_id, conversationId: conversation.id, userId: user.id, guard: participantGuard('c', user.id, role), ...body })
   await publishConversationAck(env, { organizationId: conversation.organization_id, conversationId: conversation.id, targetUserId: user.id })
-  return jsonResponse({ [flag]: on })
+  return jsonResponse(seat)
 })

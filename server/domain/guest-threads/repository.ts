@@ -6,7 +6,7 @@ import { jobAssigneeSql, sessionPrepTaskQueries } from '~/server/domain/tasks'
 import { BOOKING_ENDS_SQL, BOOKING_RECORDS_SQL, bookingDay, parseGuestRequest, stayRequestPayBySql, stayRequestRespondBySql } from '~/server/domain/requests'
 import {
   MEMBER_REPLY_EVENT, MIRRORED_EVENT, OPENING_EVENT, SUPPORT_CONVERSATION_SQL,
-  archiveQuery, isEventMessage, conversationAccessDenied, participantGuard, guestVisibleSql, listUnreadIds, messageHasContentSql, unreadSql, type ConversationGuard, type MessageRow,
+  archiveQuery, seatFlagQuery, isEventMessage, conversationAccessDenied, participantGuard, guestVisibleSql, listUnreadIds, messageHasContentSql, unreadSql, type ConversationGuard, type MessageRow,
 } from '~/server/domain/conversations'
 import { messagePreview } from './attachments'
 import { conversationGuestName } from './inbox'
@@ -186,6 +186,8 @@ type ListRow = {
   record_starts_at: string | null
   blocked_at: string | null
   viewer_archived_at: string | null
+  viewer_muted_at: string | null
+  viewer_starred_at: string | null
   record_stored_ends_at: string | null
   record_timezone: string | null
   record_title: string | null
@@ -243,14 +245,14 @@ export function conversationListQuery(organizationId: string | { sql: string } |
   // Page the eligible conversations before reading previews, artwork and unread state for the retained rows.
   return { query: `
     WITH page AS MATERIALIZED (
-      SELECT gt.rowid AS thread_rowid, me.archived_at AS viewer_archived_at${opts.buyerAudience ? ', gt.user_id = me.user_id AS viewer_is_buyer' : ''}
+      SELECT gt.rowid AS thread_rowid, me.archived_at AS viewer_archived_at, me.muted_at AS viewer_muted_at, me.starred_at AS viewer_starred_at${opts.buyerAudience ? ', gt.user_id = me.user_id AS viewer_is_buyer' : ''}
       FROM ${scope.from}
       JOIN organization o ON o.id = gt.organization_id
       WHERE ${scope.where}${opts.unreadOnly ? ` AND ${unread.sql}` : ''}
       ORDER BY ${LIST_ORDER}
       LIMIT ? OFFSET ?
     ), listed AS (
-    SELECT gt.*, page.viewer_archived_at, ${REPLY_CHANNEL_SQL} AS reply_channel, ${SUPPORT_CONVERSATION_SQL('gt')} AS support,
+    SELECT gt.*, page.viewer_archived_at, page.viewer_muted_at, page.viewer_starred_at, ${REPLY_CHANNEL_SQL} AS reply_channel, ${SUPPORT_CONVERSATION_SQL('gt')} AS support,
       o.name AS organization_name, ${threadLocationTitleSql(opts.buyerAudience)} AS location_title, COALESCE(bl.timezone, o.timezone) AS time_zone,
       ${RECORD_UNIT_SQL} AS record_unit, COALESCE(op.starts_at, ps.starts_at) AS record_starts_at, COALESCE(op.ends_at, ps.ends_at) AS record_stored_ends_at,
       COALESCE(op.timezone, ps.timezone) AS record_timezone,
@@ -307,6 +309,8 @@ function presentConversationList(rows: ListRow[], opts: ListGuestThreadsOptions,
       row.record_stored_ends_at ? { ends_at: row.record_stored_ends_at } : null,
       now.toISOString(), { lastMessageAt: row.last_message_at },
     ).canUnarchive
+    // The viewer's own Mute and Star, read by members; a guest's seat has neither.
+    const seat = opts.buyerAudience ? {} : { muted_at: row.viewer_muted_at, starred_at: row.viewer_starred_at }
     const request = row.kind === 'team' || row.kind === 'session' ? null : parseGuestRequest(row)
     const support = row.support === 1
     const guestName = request ? conversationGuestName(request, support, row.reply_channel === 'airbnb') : platformText(locale, 'cms_metadata.messages.guests')
@@ -328,7 +332,7 @@ function presentConversationList(rows: ListRow[], opts: ListGuestThreadsOptions,
         home: row.record_unit === 'nights' ? row.record_title : row.location_title, when,
         preview: message ? messagePreview(message.text, message.photos, locale) : '',
         preview_from: message ? message.actorUserId === opts.userId ? platformText(locale, 'cms.you_08b041') : message.actorName ? firstName(message.actorName) : 'Blawby' : null,
-        time, unread: row.unread === 1, ...(canRestore && { can_restore: true }),
+        time, unread: row.unread === 1, ...seat, ...(canRestore && { can_restore: true }),
       } satisfies InboxRow
     }
     if (row.kind === 'session') {
@@ -341,7 +345,7 @@ function presentConversationList(rows: ListRow[], opts: ListGuestThreadsOptions,
               : message.authorKind === 'member' && message.actorName ? firstName(message.actorName) : 'Blawby'
       return {
         id: row.id, ...opts.includeSortKey && { last_message_at: row.last_message_at }, kind: 'guest', title, avatar_initial: initial(title), image_url: row.record_image_url,
-        channel: 'direct', home: title, when, preview: message ? messagePreview(message.text, message.photos, locale) : '', preview_from: from, time, unread: row.unread === 1, ...(canRestore && { can_restore: true }),
+        channel: 'direct', home: title, when, preview: message ? messagePreview(message.text, message.photos, locale) : '', preview_from: from, time, unread: row.unread === 1, ...seat, ...(canRestore && { can_restore: true }),
       } satisfies InboxRow
     }
     const shownName = opts.buyerAudience ? row.organization_name : guestName
@@ -360,7 +364,7 @@ function presentConversationList(rows: ListRow[], opts: ListGuestThreadsOptions,
       preview: message ? messagePreview(message.text, message.photos, locale) : '',
       preview_from: message ? previewFrom(message, { guestName: row.reply_channel === 'airbnb' ? guestName : firstName(guestName), viewerId: opts.userId, primaryGuestId: row.user_id, buyer: Boolean(opts.buyerAudience), business: row.organization_name, locale }) : null,
       time,
-      unread: row.unread === 1, ...(canRestore && { can_restore: true }),
+      unread: row.unread === 1, ...seat, ...(canRestore && { can_restore: true }),
     } satisfies InboxRow
   })
 }
@@ -632,6 +636,20 @@ export async function reconcileConversationTasks(db: DbClient, conversationId: s
  * A conversation the quiet rule keeps in Past cannot be brought back by
  * unarchiving, and a blocked one is in Blocked, not in either.
  */
+/** A member's own Mute and Star: `muted_at` or `starred_at` true sets it now, false clears it. Answers with the seat as saved. */
+export async function setConversationSeat(db: DbClient, input: { organizationId: string; conversationId: string; userId: string; guard: ConversationGuard; muted_at?: boolean; starred_at?: boolean }): Promise<{ muted_at: string | null; starred_at: string | null }> {
+  const flags = (['muted_at', 'starred_at'] as const).filter(key => typeof input[key] === 'boolean')
+  if (!flags.length) throw new HTTPError({ statusCode: 422, message: 'Specify muted_at or starred_at', data: { code: 'INVALID_BODY_FIELD', field: 'muted_at' } })
+  const now = new Date().toISOString()
+  const writes = flags.map(key => seatFlagQuery({ ...input, flag: key === 'muted_at' ? 'muted' : 'starred', on: input[key]!, now }))
+  const results = await executeBatch(db, [...writes, { query: 'SELECT muted_at, starred_at FROM conversation_participants WHERE conversation_id = ? AND user_id = ?', params: [input.conversationId, input.userId] }],
+    { operation: 'Set conversation mute and star' })
+  if (results.slice(0, writes.length).some(written => !written?.meta?.changes)) conversationAccessDenied()
+  const seat = results.at(-1)!.results[0] as { muted_at: string | null; starred_at: string | null } | undefined
+  if (!seat) throw new Error(`The seat of conversation ${input.conversationId} was not saved`)
+  return seat
+}
+
 export async function archiveConversation(db: DbClient, input: { organizationId: string; conversationId: string; userId: string; archived: boolean; guard?: ConversationGuard }): Promise<{ archived: boolean }> {
   const now = new Date().toISOString()
   const rule = pastByRuleSql(now)

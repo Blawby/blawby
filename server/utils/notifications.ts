@@ -902,6 +902,7 @@ export async function notifyOwner(
     memberIds: opts.memberIds ?? [],
     requestId: threadContext?.conversationId ?? opts.responsibleRequestId,
     guestMessage: opts.message.category === 'messages',
+    ...opts.message.category === 'messages' && threadContext?.conversationId ? { messageConversationId: threadContext.conversationId } : {},
   })
 
   // The owner reads mail sent for their business, framed by its own mark.

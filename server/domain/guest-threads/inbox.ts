@@ -80,8 +80,8 @@ export async function getConversationDetails(db: DbClient, env: MediaLinkEnv, co
   return {
     photos,
     // A member's own Mute and Star; a guest's seat has neither.
-    muted: facts.muted_at !== null,
-    starred: facts.starred_at !== null,
+    muted_at: facts.muted_at,
+    starred_at: facts.starred_at,
     actions: {
       mute: role === 'member',
       star: role === 'member',

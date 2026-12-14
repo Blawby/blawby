@@ -26,7 +26,7 @@ export default function PhoneControl({ field, value, setValue, disabled, problem
   }
   return <View style={{ flexDirection: 'row', gap: 8 }}>
     <View style={{ width: 132 }}>
-      <SelectField label={field.phone.country_label} value={country} searchLabel={field.phone.search_label} disabled={disabled} ink={ink}
+      <SelectField label={field.phone.country_label} value={country} searchLabel={field.phone.search_label} listWidth={300} disabled={disabled} ink={ink}
         placeholder={field.phone.code_label}
         choices={countries.map(entry => ({ value: entry.code, label: `${entry.emoji} ${entry.dialCode}`, description: names.of(entry.code) ?? entry.name }))}
         setValue={next => { setCountry(next as CountryCode); write(next as CountryCode, number) }} />

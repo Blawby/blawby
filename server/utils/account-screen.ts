@@ -535,7 +535,7 @@ function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareE
     return { queries: workspaces.queries, async read(_session: AccountSession, results: D1Result[]): Promise<CatalogScreenDocument> {
       const { organizations } = await workspaces.read(results)
       return {
-        title: text('choose_an_organization'), lead: text('you_work_on_more_than_one_pick_the_one_to_open'), presentation: dashboardPresentation, fields: [],
+        title: text('your_businesses'), lead: text('you_work_on_more_than_one_pick_the_one_to_open'), presentation: dashboardPresentation, fields: [],
         groups: [{ id: 'organizations', label: '' }], image_size: 48, empty_group: 'organizations', empty_title: text('this_account_belongs_to_no_organization_yet'),
         empty_illustration: '/images/empty-states/homes.webp', empty_image_size: 112,
         rows: organizations.map((organization): CatalogRow => ({

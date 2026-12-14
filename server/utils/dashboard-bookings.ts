@@ -621,7 +621,7 @@ export function prepareCalendarPlacePresence(event: H3Event, query: CalendarScop
         minimum_nights: platformText(locale, 'cms.min_value_1', { value_1: '{value_1}' }),
         month: text('month'), previous_year: text('previous_year'), next_year: text('next_year'), view: text('view'), places: text('places'),
         empty_image: '/images/empty-states/homes.webp',
-        selected: platformText(locale, 'cms.value_1_selected', { value_1: '{value_1}' }), one_day: text('1_day'), days: platformText(locale, 'cms.value_1_days', { value_1: '{value_1}' }),
+        selected: platformText(locale, 'cms.value_1_selected', { value_1: '{value_1}' }), one_night: text('1_night'), nights: platformText(locale, 'cms.value_1_nights', { value_1: '{value_1}' }),
         cannot_edit: platformText(locale, 'cms.only_owners_and_admins_can_change_these_value_1', { value_1: text('nights') }),
         back: text('back'), change_minimum_nights: text('change_minimum_nights'), no_match: platformText(locale, 'cms.no_results_for_value_1', { value_1: '{value_1}' }),
       },

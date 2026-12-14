@@ -3,7 +3,7 @@ import { getQuery } from 'nitro/h3'
 import { bookingEditorPath } from '~/shared/messages-contract'
 import { applicationLocale } from '~/server/utils/localization'
 import { bookingChangeSessionsFrom, bookingChangeSlotRead, type BookingChangeFacts, type BookingChangeSlots } from '~/server/utils/dashboard-booking-details'
-import { prepareStayHomeCores, stayAccessFor, stayMoveOptionsFrom, stayMoveOptionsQuery, stayMoveRefusal, type StayHomeCore, type StayMoveOption } from '~/server/domain/stays'
+import { prepareStayHomeCores, stayAccessFor, stayMoveDate, stayMoveOptionsFrom, stayMoveOptionsQuery, stayMoveRefusal, type StayHomeCore, type StayMoveOption } from '~/server/domain/stays'
 import { listingGrantSql } from '~/server/domain/listing-access'
 import { phoneFieldWords, platformText } from '~/shared/platform-locales'
 import { isValidCalendarDate } from '~/shared/calendar-date'
@@ -169,7 +169,7 @@ function bookingLeafDocument(event: H3Event, slug: string, bookingId: string, le
       }) }],
     { kind: 'submit_request', path: `${path}/home?org=${org}`, method: 'POST', base: { version: night.version }, return_to: back },
     { save_label: t('move_guest'), allow_unchanged: false, require_valid_save: true,
-      lead: t('move_value_2_for_value_1_the_total_stays_the_same_and_they_are_not_sent_a_message', { value_1: formatCalendarRange(night.check_in_date, night.check_out_date, locale),
+      lead: t('move_value_2_for_value_1_the_total_stays_the_same_and_they_are_not_sent_a_message', { value_1: formatCalendarRange(stayMoveDate(night), night.check_out_date, locale),
         value_2: guest ?? platformText(locale, 'cms_metadata.today.the_guest') }) })
   }
 

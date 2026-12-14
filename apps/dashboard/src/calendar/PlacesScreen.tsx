@@ -40,7 +40,7 @@ export function PlacesScreen({ host, endpoint, config, colorScheme }: Props) {
         const window = placesCalendarWindowSchema.parse(await host.request(endpoint, 'GET', undefined, controller.signal))
         if (!controller.signal.aborted) { select(null); setAnchor(null); keyAnchor.current = undefined; dragStart.current = null; setState({ path: endpoint, window }); setFailure(undefined) }
       } catch (cause) {
-        if (!controller.signal.aborted) setFailure({ path: endpoint, message: say(cause, 'read') })
+        if (!controller.signal.aborted) setFailure({ path: endpoint, message: say(cause, 'document') })
       }
     })()
     return () => controller.abort()

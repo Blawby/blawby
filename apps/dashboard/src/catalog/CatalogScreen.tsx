@@ -20,7 +20,7 @@ import { Localization } from './Localization'
 import { MediaLibraryLabels } from './MediaLibrary'
 import { OrganizationCalendar } from './OrganizationCalendar'
 import { Confirmation, isConfirmation, type ConfirmationAction } from './Confirmation'
-import { EmptyState, FLOATING_ROOM, FloatingAction, ViewBar } from './Chrome'
+import { EmptyState, FooterAction, ViewBar } from './Chrome'
 import { Button } from '../agreement/ui'
 import { DateGrid } from './DateGrid'
 import { DeviceNotifications } from './DeviceNotifications'
@@ -402,7 +402,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
             onScroll={cardPage ? ({ nativeEvent }) => {
               if (nativeEvent.contentSize.height - nativeEvent.contentOffset.y - nativeEvent.layoutMeasurement.height < 240) moreCards()
             } : undefined} scrollEventThrottle={cardPage ? 32 : undefined}
-            contentContainerStyle={{ flexGrow: 1, paddingHorizontal: inset, paddingBottom: doc.floating_action ? FLOATING_ROOM : inset }}>
+            contentContainerStyle={{ flexGrow: 1, paddingHorizontal: inset, paddingBottom: inset }}>
             <View ref={scrolled} style={{ flexGrow: 1, gap: doc.compact_sheet ? 6 : doc.presentation.gap }}>{content(doc, ink, form)}</View>
           </ScrollView>}
         {footer}
@@ -410,7 +410,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
     {doc?.compact_sheet && doc.done_label && doc.back_to && ink ? <View style={{ paddingHorizontal: inset }}>
       <SaveBar ink={ink} save={<Button ink={ink} label={doc.done_label} primary onPress={() => { void act(() => host.dismiss(doc.back_to!)) }} />} />
     </View> : null}
-    {doc?.floating_action && ink && !editing ? <FloatingAction item={doc.floating_action} ink={ink} go={go} /> : null}
+    {doc?.floating_action && ink && !editing ? <FooterAction item={doc.floating_action} ink={ink} go={go} /> : null}
   </View></MediaLibraryLabels.Provider></LinkOrigin.Provider>
 }
 

@@ -2,7 +2,7 @@ import { HTTPError } from 'nitro'
 import { execute, executeBatch, queryAllPages, queryFirst, type DbClient } from '~/server/db'
 import { messageDeliveryTaskQueries } from './tasks'
 import { isValidInstant, localDateAt } from '~/utils/timezone'
-import { guestMessageDueAt, isScheduledFailureCode, messageText, messagingError, type GuestMessageSchedule, type ScheduleAnchor, type ScheduledFailureCode } from './guest-message-schedule'
+import { guestMessageDueAt, isScheduledFailureCode, messageText, messagingError, scheduledFailureRemedy, scheduledTemplateChangedSql, type GuestMessageSchedule, type ScheduleAnchor, type ScheduledFailureCode } from './guest-message-schedule'
 import { scheduledGuestMessage, SCHEDULED_MESSAGE_VIEW_SQL, templateSchedule, type MessageTemplateRow, type ScheduledGuestMessageRow } from './guest-messaging'
 import { guestReplyDestination, operationDedupeKey, sendScheduledGuestReply, type OperationOutcome } from './guest-threads/operations'
 import { appendChatMessage, assertConversationAccess, findMessageByDedupeKey, readConversation } from './conversations'
@@ -12,6 +12,7 @@ import { ChannexError } from '~/server/integrations/channex/client'
 import { BOOKING_RECORDS_SQL, bookedRecordGuard, bookedRecordWindow, getGuestRequest, readBookedRecord, stayRequestConfirmationKey, type BookedRecord } from './requests'
 import { memberAccessPrincipal, resolveMembership, type MemberAccessPrincipal } from '~/server/utils/member-access'
 import type { CloudflareEnv } from '~/server/utils/auth'
+import type { StayAccess } from './stays'
 import { sendTaskSend } from './cleaner-jobs'
 import { readGuestMessageBooking, hasGuestMessageVariables, renderGuestMessage } from './guest-message-variables'
 
@@ -407,8 +408,8 @@ function sendKey(row: Pick<ScheduledGuestMessageRow, 'id' | 'author_user_id'>): 
  * booking or template change since planning wins; a send-later reply is sent
  * as its author's own reply only while they can still reach the conversation.
  * A claimed row records its outcome. A send that threw did not finish: it
- * fails with its cause and its entry, and is never resent automatically,
- * because whether the provider accepted it is unknown.
+ * fails with its cause and its entry, and is never resent automatically:
+ * its host can Resend it.
  */
 async function sendScheduledGuestMessage(db: DbClient, env: SendEnv, row: Pick<ScheduledGuestMessageRow, 'id' | 'organization_id' | 'booking_id' | 'author_user_id'>, now: string): Promise<'sent' | 'failed' | 'needs_review' | 'not_due'> {
   if (row.author_user_id === null) {
@@ -427,7 +428,15 @@ async function sendScheduledGuestMessage(db: DbClient, env: SendEnv, row: Pick<S
     AND (template_id IS NULL OR EXISTS (SELECT 1 FROM message_templates t WHERE t.id = scheduled_guest_messages.template_id AND t.version = scheduled_guest_messages.template_version))`,
     [now, now, current.id, current.updated_at])
   if (claim.meta.changes !== 1) return 'not_due'
-  const sending = { ...current, status: 'sending' as const, started_at: now, updated_at: now }
+  return await deliverClaimed(db, env, { ...current, status: 'sending' as const, started_at: now, updated_at: now }, 'pending')
+}
+
+/**
+ * Send a claimed row and record its outcome. A send that could not start goes
+ * back to `unclaimed`: pending for the outbox, failed (still started, so still
+ * Resend) for a host's Resend.
+ */
+async function deliverClaimed(db: DbClient, env: SendEnv, sending: ScheduledGuestMessageRow, unclaimed: 'pending' | 'failed'): Promise<'sent' | 'failed' | 'needs_review'> {
   const conversationId = sending.conversation_id
   if (conversationId === null) {
     await finishSend(db, env, sending, { status: 'failed', reason: 'There is no guest conversation to send through.', error_code: 'CONVERSATION_REQUIRED', error_field: 'conversation_id', message_id: null, sent_at: null })
@@ -440,8 +449,8 @@ async function sendScheduledGuestMessage(db: DbClient, env: SendEnv, row: Pick<S
       await assertConversationAccess(db, memberAccessPrincipal(membership, { env }), conversationId)
     } catch (error) {
       if (!(error instanceof HTTPError)) {
-        // Nothing was sent: the message goes back to pending for the next run, and this run fails.
-        await execute(db, `UPDATE scheduled_guest_messages SET status = 'pending', started_at = NULL, updated_at = ? WHERE id = ? AND status = 'sending'`, [new Date().toISOString(), sending.id])
+        // Nothing was sent: the message goes back to where it was, and this run fails.
+        await execute(db, `UPDATE scheduled_guest_messages SET status = ?, started_at = CASE WHEN ? = 'pending' THEN NULL ELSE started_at END, updated_at = ? WHERE id = ? AND status = 'sending'`, [unclaimed, unclaimed, new Date().toISOString(), sending.id])
         throw error
       }
       await finishSend(db, env, sending, { status: 'failed', reason: error.message, error_code: 'SEND_LATER_ACCESS_REVOKED', error_field: 'author_user_id', message_id: null, sent_at: null })
@@ -489,6 +498,33 @@ async function sendScheduledGuestMessage(db: DbClient, env: SendEnv, row: Pick<S
   const failure = sendFailure(sent.outcome)
   await finishSend(db, env, sending, { ...failure, message_id: sent.messageId, sent_at: null })
   return failure.status
+}
+
+/**
+ * Resend: a message whose provider call or delivery failed, sent again now as it was
+ * saved, by whoever could cancel it (scheduledFailureRemedy). The claim lets one
+ * Resend of a row run at a time; nothing retries it.
+ */
+export async function resendScheduledGuestMessage(db: DbClient, env: SendEnv, access: StayAccess, messageId: string, now = new Date().toISOString()) {
+  const read = await queryFirst<ScheduledGuestMessageRow & { template_changed: 0 | 1 }>(db, `SELECT v.*, ${scheduledTemplateChangedSql('v')} AS template_changed
+    FROM (${SCHEDULED_MESSAGE_VIEW_SQL} WHERE m.organization_id = ? AND m.id = ? AND m.task_id IS NULL) v`, [access.organizationId, messageId])
+  if (!read || (read.author_user_id !== null && read.author_user_id !== access.actorId)) messagingError(404, 'SCHEDULED_MESSAGE_NOT_FOUND', 'This scheduled message does not exist or is not yours', 'scheduled_message_id')
+  if (read.author_user_id === null && !access.manage) messagingError(403, 'MESSAGING_ROLE_REQUIRED', 'Only workspace managers can change automatic messages', 'permissions.operations.update')
+  const { template_changed, ...found } = read
+  const row = scheduledGuestMessage(found)
+  if (row.status !== 'failed' || row.message_id !== null || row.error_code === null
+    || scheduledFailureRemedy({ ...row, error_code: row.error_code, template_changed: template_changed === 1 }) !== 'resend') {
+    messagingError(409, 'SCHEDULED_MESSAGE_NOT_RESENDABLE', 'Only a message whose provider call or delivery failed can be sent again; any other failure is fixed at its cause', 'status')
+  }
+  // The same guard as the outbox's claim: an automatic message whose template changed since it was planned is not sent as it was.
+  const claim = await execute(db, `UPDATE scheduled_guest_messages SET status = 'sending', started_at = ?, updated_at = ? WHERE organization_id = ? AND id = ? AND status = 'failed' AND message_id IS NULL AND updated_at = ?
+    AND (template_id IS NULL OR EXISTS (SELECT 1 FROM message_templates t WHERE t.id = scheduled_guest_messages.template_id AND t.version = scheduled_guest_messages.template_version))`,
+  [now, now, access.organizationId, messageId, found.updated_at])
+  if (claim.meta.changes !== 1) messagingError(409, 'SCHEDULED_MESSAGE_CHANGED', 'The message or its automatic message changed; open it again', 'updated_at')
+  await deliverClaimed(db, env, { ...found, status: 'sending', started_at: now, updated_at: now }, 'failed')
+  const saved = await queryFirst<ScheduledGuestMessageRow>(db, `${SCHEDULED_MESSAGE_VIEW_SQL} WHERE m.organization_id = ? AND m.id = ?`, [access.organizationId, messageId])
+  if (!saved) messagingError(404, 'SCHEDULED_MESSAGE_NOT_FOUND', 'This scheduled message is not in the workspace', 'scheduled_message_id')
+  return scheduledGuestMessage(saved)
 }
 
 /**

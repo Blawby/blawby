@@ -778,6 +778,7 @@ export const EXPECTED_TOOL_ANNOTATIONS = {
   update_stay_arrival_guide: D,
   list_scheduled_guest_messages: R,
   cancel_scheduled_guest_message: D,
+  resend_scheduled_guest_message: { ...D, openWorldHint: true },
   schedule_guest_reply: { ...D, openWorldHint: true },
   append_content_block: { ...W, openWorldHint: true },
   attach_media: { ...W, openWorldHint: true, idempotentHint: true },

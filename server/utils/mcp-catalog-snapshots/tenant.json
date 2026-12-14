@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:1f8077eeac6f151706e517456de552f45eeec5281f249cd4cdea55a3c3d2fdf2",
-  "documentationFingerprint": "sha256:d74db6c266cebafb0b0c67a6455ead794f6d1b14a9ecdfc334cd3c266eaa4672",
+  "fingerprint": "sha256:d8dc21d6861122d458e3c32f3c313d9f0c46ef731b4462f40956f61483c50726",
+  "documentationFingerprint": "sha256:2632cb1fa74d4edb0ff0e896c8d78db6c9573053a6c4669f148e308e85ca5326",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -85210,118 +85210,6 @@
       "uiResourceUri": null
     },
     {
-      "name": "move_stay",
-      "title": "Move stay",
-      "description": "Move a guest to another of the business’s homes for the same nights, such as when their home has a problem. The new home must be free for every night of the stay, sleep the whole party and be priced in the same currency; otherwise nothing changes and the error names the nights that are taken. The stay keeps its dates and total. Its cleaning and scheduled messages follow the guest, the new home gets a job to get it ready, and the guest’s conversation shows the move; the guest is not sent a message. An Airbnb reservation stays on the listing it was booked on, which stays blocked on Airbnb, and the new home is blocked on its own channels. Use the stay’s latest version from get_product_booking.",
-      "inputSchema": {
-        "additionalProperties": false,
-        "properties": {
-          "booking_id": {
-            "description": "Stay ID: booking_id from list_product_bookings.",
-            "minLength": 1,
-            "type": "string"
-          },
-          "organization_id": {
-            "description": "Internal organization ID from get_workspace_context or list_organizations. If omitted, uses the accessible organization saved by set_workspace_context, or the only accessible organization when no saved selection applies. Otherwise the call fails and requires a selection. Read get_workspace_context before relying on the default. A URL, domain, slug or business name is not an ID.",
-            "minLength": 1,
-            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
-            "type": "string"
-          },
-          "product_id": {
-            "description": "The home to move the guest to: another place to stay of this business, from list_products.",
-            "minLength": 1,
-            "type": "string"
-          },
-          "version": {
-            "description": "The stay’s current version from get_product_booking → record.version.",
-            "minimum": 1,
-            "type": "integer"
-          }
-        },
-        "required": [
-          "booking_id",
-          "version",
-          "product_id"
-        ],
-        "type": "object"
-      },
-      "outputSchema": {
-        "$defs": {},
-        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
-        "properties": {
-          "booking_id": {
-            "minLength": 1,
-            "type": "string"
-          },
-          "check_in_date": {
-            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
-            "type": "string"
-          },
-          "check_out_date": {
-            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
-            "type": "string"
-          },
-          "conversation_id": {
-            "minLength": 1,
-            "type": "string"
-          },
-          "product_id": {
-            "minLength": 1,
-            "type": "string"
-          },
-          "status": {
-            "enum": [
-              "pending",
-              "confirmed",
-              "cancelled"
-            ],
-            "type": "string"
-          },
-          "unit": {
-            "const": "nights"
-          },
-          "updated_at": {
-            "minLength": 1,
-            "type": "string"
-          },
-          "version": {
-            "type": "integer"
-          }
-        },
-        "required": [
-          "booking_id",
-          "unit",
-          "product_id",
-          "conversation_id",
-          "status",
-          "version",
-          "updated_at",
-          "check_in_date",
-          "check_out_date"
-        ],
-        "type": "object"
-      },
-      "annotations": {
-        "destructiveHint": true,
-        "openWorldHint": true,
-        "readOnlyHint": false,
-        "title": "Move stay"
-      },
-      "securitySchemes": [
-        {
-          "scopes": [
-            "tenant"
-          ],
-          "type": "oauth2"
-        }
-      ],
-      "domain": "stays",
-      "minimumRole": "member",
-      "requiredEntitlement": null,
-      "fileParams": [],
-      "uiResourceUri": null
-    },
-    {
       "name": "open_dates",
       "title": "Open dates",
       "description": "Remove temporary closures for an inclusive date range when the user wants to reopen a location. Closure dates outside the range and their notes are preserved. Regularly closed weekdays stay closed; change opening_hours with update_location to open those weekdays. The location’s table seatings return on the reopened dates. Returns the saved hours without creating or changing existing bookings.",
@@ -113615,6 +113503,214 @@
         }
       ],
       "domain": "bookings",
+      "minimumRole": "member",
+      "requiredEntitlement": null,
+      "fileParams": [],
+      "uiResourceUri": null
+    },
+    {
+      "name": "resend_scheduled_guest_message",
+      "title": "Resend scheduled guest message",
+      "description": "Send a failed outbox message now, as it was saved: one of your own send-later replies, or, for a workspace manager, an automatic guest message. Only a message whose provider call or delivery failed can be resent; any other failure (its plan or template, the message itself, the guest’s contact details, access or configuration) is fixed at its cause instead. The returned message is sent, or failed again with its new reason.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "organization_id": {
+            "description": "Internal organization ID from get_workspace_context or list_organizations. If omitted, uses the accessible organization saved by set_workspace_context, or the only accessible organization when no saved selection applies. Otherwise the call fails and requires a selection. Read get_workspace_context before relying on the default. A URL, domain, slug or business name is not an ID.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          },
+          "scheduled_message_id": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "scheduled_message_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "message": {
+            "properties": {
+              "author_user_id": {
+                "description": "The member whose own send-later reply this is; null for an automatic message the business sends.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "body": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "booking_id": {
+                "description": "The booking an automatic message is about, a stay’s included; null for a send-later reply.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "conversation_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "created_at": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "due_at": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "error_code": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "error_field": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "message_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "organization_id": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "product_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "reason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "sent_at": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "started_at": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "status": {
+                "enum": [
+                  "pending",
+                  "sending",
+                  "sent",
+                  "failed",
+                  "needs_review",
+                  "cancelled",
+                  "skipped"
+                ],
+                "type": "string"
+              },
+              "template_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "template_title": {
+                "description": "The automatic message’s title; null for a send-later reply.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "template_version": {
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "timezone": {
+                "description": "The booking’s timezone for an automatic message; null for a send-later reply.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "updated_at": {
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "organization_id",
+              "product_id",
+              "booking_id",
+              "conversation_id",
+              "author_user_id",
+              "template_id",
+              "template_title",
+              "template_version",
+              "body",
+              "due_at",
+              "timezone",
+              "status",
+              "reason",
+              "error_code",
+              "error_field",
+              "message_id",
+              "started_at",
+              "sent_at",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "message"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": false,
+        "title": "Resend scheduled guest message"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "guest_messaging",
       "minimumRole": "member",
       "requiredEntitlement": null,
       "fileParams": [],

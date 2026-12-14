@@ -1,5 +1,6 @@
 import React from 'react'
 import { Image, Pressable, Text, View, useWindowDimensions } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { CatalogRow, CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { fontStyle } from '../fonts'
 import { Picture } from '../Picture'
@@ -27,19 +28,17 @@ export function ActionButton({ item, ink, go, compact = false }: { item: Catalog
     {bare ? null : <Text style={{ color: ink.text, fontSize: 16, lineHeight: 24, ...fontStyle('Poppins', 500) }}>{item.label}</Text>}</Pressable>
 }
 
-/** The document's floating action: a filled pill centred over the bottom of the pane, as the editor's View. */
-export function FloatingAction({ item, ink, go }: { item: CatalogRow; ink: CatalogInk; go: Go }) {
+/** The document's action pill, as the listing editor's View: centred in the pane's footer, below the content, which scrolls clear of it, and clear of the home indicator. */
+export function FooterAction({ item, ink, go }: { item: CatalogRow; ink: CatalogInk; go: Go }) {
   const link = useLink()
-  return <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, bottom: FLOATING_INSET, alignItems: 'center' }}>
+  const { bottom } = useSafeAreaInsets()
+  return <View style={{ alignItems: 'center', paddingTop: 12, paddingBottom: 12 + bottom, backgroundColor: ink.background }}>
     <Pressable testID={`catalog-${item.id}`} accessibilityLabel={item.label} disabled={!item.to} {...(item.to ? link(item.to, () => go(item.to!, item.replace)) : { role: 'button' as const })}
-      style={{ flexDirection: 'row', alignItems: 'center', gap: 8, height: FLOATING_HEIGHT, paddingHorizontal: 24, borderRadius: 999, backgroundColor: ink.text }}>
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 8, height: 48, paddingHorizontal: 24, borderRadius: 999, backgroundColor: ink.text }}>
       {item.icon ? <Picture name={item.icon} size={20} color={ink.background} /> : null}
       <Text style={{ color: ink.background, fontSize: 16, lineHeight: 24, ...fontStyle('Poppins', 500) }}>{item.label}</Text></Pressable>
   </View>
 }
-const FLOATING_HEIGHT = 48, FLOATING_INSET = 24
-/** The room a pane's content leaves below it for its floating action. */
-export const FLOATING_ROOM = FLOATING_HEIGHT + FLOATING_INSET * 2
 
 /** The period steps: chevrons either side of Today, drawn plainly as Vue drew them, each chevron Vue's 36 by 40 px. */
 export function Steps({ items, ink, go }: { items: CatalogRow[]; ink: CatalogInk; go: Go }) {

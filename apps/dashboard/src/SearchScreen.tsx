@@ -8,6 +8,7 @@ import type { DashboardProps } from './host'
 import { Search, X } from './Glyphs'
 import { Backdrop } from './Backdrop'
 import { dashboardPresentation } from '../../../shared/dashboard-presentation'
+import { inkOf } from './ink'
 
 interface Result { id: string; title: string; snippet?: string; path: string; type: string }
 interface Entry { id: string; label: string; detail?: string; to: string }
@@ -67,14 +68,14 @@ export function SearchScreen({ host, documentPath, colorScheme }: DashboardProps
     const menus = [doc!, ...more].map(screen => [screen.title, matching(screen)] as const).filter(([, entries]) => entries.length)
     return [...byLabel.entries(), ...menus]
   }, [palette, results, doc, more, term])
-  const ink = doc?.presentation[scheme === 'dark' ? 'dark' : 'light']
+  const ink = doc && inkOf(doc.presentation, scheme === 'dark' ? 'dark' : 'light')
   const close = () => host.closed?.()
   async function open(entry: Entry) {
     try { await host.openRoute({ to: entry.to, presentation: 'page' }); close() } catch (cause) { setFailure(say(cause)) }
   }
   return <Modal visible transparent animationType="fade" presentationStyle="overFullScreen" accessibilityLabel={palette?.title} onRequestClose={close}>
     <View style={{ flex: 1, alignItems: 'center', justifyContent: 'flex-start', paddingTop: 72 }}>
-      <Backdrop onPress={close} color={(ink ?? dashboardPresentation[scheme === 'dark' ? 'dark' : 'light']).scrim} />
+      <Backdrop onPress={close} color={(ink ?? inkOf(dashboardPresentation, scheme === 'dark' ? 'dark' : 'light')).scrim} />
       {ink && palette ? <View accessibilityViewIsModal testID="dashboard-search-palette" style={{ backgroundColor: ink.background, width: 640, maxWidth: '96%', maxHeight: '80%', borderRadius: 12, overflow: 'hidden', borderColor: ink.border, borderWidth: 1 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12, borderBottomColor: ink.border, borderBottomWidth: 1 }}>
           <Search size={18} color={ink.secondary} />

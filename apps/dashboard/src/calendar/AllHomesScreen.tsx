@@ -21,6 +21,7 @@ import { EmptyPanel } from '../catalog/Chrome'
 import { FailureCard } from '../FailureCard'
 import { fontStyle } from '../fonts'
 import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
+import { inkOf } from '../ink'
 
 type Document = ReturnType<typeof homeCalendarViewportSchema.parse>
 type HomeCalendarScope = ReturnType<typeof homeCalendarScopeSchema.parse>
@@ -249,7 +250,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
   const { viewport, presentation: p, labels, booking_search: bookingSearch } = document
   const systemScheme = useColorScheme()
   const theme = (colorScheme ?? systemScheme) === 'dark' ? 'dark' : 'light'
-  const colors = p.theme[theme]
+  const colors = inkOf(p.theme, theme)
   const routeSearch = webRoute === undefined ? undefined : new URL(webRoute, host.apiBaseUrl).searchParams.get('q') ?? ''
   const documentDay = webRoute === undefined ? undefined : new URL(documentPath, host.apiBaseUrl).searchParams.get('from')
   const [restored] = useState(() => returnTo?.scope === scope
@@ -872,7 +873,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
             initialNumToRender={Math.max(1, Math.ceil(layout.height / rowHeight))}
             windowSize={3} keyExtractor={homeKey} onScroll={onRowScroll} scrollEventThrottle={16}
             onEndReached={data.hasMore ? data.more : undefined} onEndReachedThreshold={0.5}
-            ListFooterComponent={data.moreError ? <FailureCard origin={host.apiBaseUrl} ink={dashboardPresentation[theme]} failure={{
+            ListFooterComponent={data.moreError ? <FailureCard origin={host.apiBaseUrl} ink={inkOf(dashboardPresentation, theme)} failure={{
               title: labels.load_error, message: labels.load_error, image: labels.empty_image!, retry_label: labels.retry, retry: data.reload,
             }} /> : data.loadingMore ? <ActivityIndicator accessibilityLabel={labels.loading} /> : undefined}
             onLayout={({ nativeEvent: { layout: box } }) => resizeRows('viewport', box.height)}

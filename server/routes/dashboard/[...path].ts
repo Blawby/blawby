@@ -6,12 +6,14 @@ import { useStorage } from 'nitro/storage'
 import { buildPostLoginUrl, isDashboardAppPath } from '~/shared/auth/return-target'
 import { calendarDocumentRenderers, dashboardDocumentTitle, dashboardTabTitle, DASHBOARD_PAYLOAD_ELEMENT, type DashboardPage } from '~/shared/dashboard-first-paint'
 import { resolveDashboardLevels } from '~/shared/dashboard-route'
+import { dashboardPresentation } from '~/shared/dashboard-presentation'
+import { DASHBOARD_INK_STYLE, dashboardInkCss, dashboardThemeScript, dashboardWidthCss } from '~/shared/dashboard-web-css'
 import { cloudflareEnv } from '~/server/utils/api-response'
 import { readDashboardAnswer } from '~/server/utils/dashboard-first-paint'
 import { applicationLocale } from '~/server/utils/localization'
 
-/** The Expo app's page, the scripts of its root layout and those of each kind of screen (scripts/build-expo-web.mjs). */
-interface ExpoWebPage { html: string; route: string[]; screens: Record<string, string[]> }
+/** The Expo app's page, its fonts' CSS, the scripts of its root layout and those of each kind of screen (scripts/build-expo-web.mjs). */
+interface ExpoWebPage { html: string; fonts: string; route: string[]; screens: Record<string, string[]> }
 let page: Promise<ExpoWebPage> | undefined
 const readPage = () => page ??= useStorage('assets:expo-web').getItem<ExpoWebPage>('page.json').then((value) => {
   if (!value) throw new Error('The dashboard web build is missing (scripts/build-expo-web.mjs)')
@@ -43,19 +45,27 @@ export default defineHandler(async (event) => {
     return level.screen === 'business_calendar'
       ? [...scripts, ...calendarDocumentRenderers(payload.paint?.documents[level.documentPath]).flatMap(renderer => expo.screens[renderer]!)] : scripts
   })
+  // The page's colours are its workspace's, as the shell draws them: the business's, an account page's own, or the platform's where there is neither.
+  const presentation = answer.context?.organization.workspace.presentation ?? payload.paint?.personal_workspace.presentation ?? dashboardPresentation
   const head = [
     `<title>${escapeHtml(title)}</title>`,
     '<meta name="robots" content="noindex, nofollow">',
-    '<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="apple-mobile-web-app-title" content="Blawby">',
-    // Text is drawn with grayscale smoothing, as on every other Blawby page.
-    '<style>body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}</style>',
-    '<link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/platform/blawby-180.png">',
-    // The scripts of the screens the page opens on download beside the app's own (a screen with no code of its own draws as Today does).
+    // The scripts of the screens the page opens on download beside the app's own (a screen with no code of its own draws as Today does). They come
+    // before the page's CSS, so the browser finds every one of them in the page's first bytes.
     ...[...new Set([...expo.route, ...paneScripts])].map(src => `<link rel="preload" as="script" href="${src}">`),
+    '<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="apple-mobile-web-app-title" content="Blawby">',
+    // The page's CSS holds each mode's colours, the shell's arrangement for the width and the fonts. The body has no margin from the start, as React
+    // Native Web's reset leaves it once the scripts run, so nothing moves then. Text is drawn with grayscale smoothing, as on every other Blawby page.
+    `<style id="${DASHBOARD_INK_STYLE}">${dashboardInkCss(presentation)}</style>`,
+    `<style>body{margin:0;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}${dashboardWidthCss}${expo.fonts}</style>`,
+    '<link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/platform/blawby-180.png">',
   ].join('')
   return new Response(expo.html
     .replace('<html lang="en">', `<html lang="${locale}">`)
     .replace(/<title>[^<]*<\/title>/, () => head)
+    // The mode the reader chose, on the root before anything is drawn: the head's last element, alone, so a browser that refuses storage stops
+    // only this script.
+    .replace('</head>', () => `<script>${dashboardThemeScript}</script></head>`)
     .replace('</body>', () => `<script type="application/json" id="${DASHBOARD_PAYLOAD_ELEMENT}">${JSON.stringify(payload).replace(/</g, '\\u003c')}</script></body>`), {
     status: 'notFound' in answer ? 404 : 200,
     headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'private, no-store' },

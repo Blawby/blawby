@@ -63,7 +63,7 @@ test('a signed-in reader sees an empty inbox until a message arrives and loses w
       await offlineClosed
       await expect(offline).toBeVisible()
       await expect(composer).toBeHidden()
-      await expect(page.getByTestId('dashboard-top-nav')).toBeVisible()
+      await expect(page.getByTestId('dashboard-nav')).toBeVisible()
       await page.screenshot({ path: testInfo.outputPath('inbox-offline.png') })
       await expect(page.getByTestId('dashboard-status-banner')).toHaveCount(0)
       const missed = await owner.post(`/api/messages/${conversationId}`, {
@@ -87,7 +87,7 @@ test('a signed-in reader sees an empty inbox until a message arrives and loses w
       await mobileClosed
       await expect(offline).toBeVisible()
       await expect(composer).toBeHidden()
-      await expect(page.getByTestId('dashboard-mobile-nav')).toBeVisible()
+      await expect(page.getByTestId('dashboard-nav')).toBeVisible()
       await page.screenshot({ path: testInfo.outputPath('inbox-offline-mobile.png') })
       const mobileReconnected = page.waitForEvent('websocket', { predicate: socket => new URL(socket.url()).pathname === '/api/dashboard/guest-inbox/socket' })
       await page.context().setOffline(false)
@@ -98,8 +98,16 @@ test('a signed-in reader sees an empty inbox until a message arrives and loses w
       await page.emulateMedia({ colorScheme: null })
       await page.setViewportSize({ width: 1280, height: 900 })
 
-      const nav = page.getByTestId('dashboard-top-nav')
-      await nav.getByRole('link', { name: 'Calendar', exact: true }).click()
+      const nav = page.getByTestId('dashboard-nav')
+      const calendar = nav.getByRole('link', { name: 'Calendar', exact: true })
+      // Tabbing onto a tab reads its document ahead; once the idle read of every tab has gone stale, a focus reads it again.
+      await expect.poll(async () => {
+        await calendar.blur()
+        const read = page.waitForRequest(request => request.url().includes('pagination=grid'), { timeout: 1_000 }).then(() => true, () => false)
+        await calendar.focus()
+        return read
+      }, { timeout: 20_000 }).toBe(true)
+      await calendar.click()
       await expect(listRow).toHaveCount(0)
       const closed = resumedSocket.waitForEvent('close')
       const revoked = await owner.post('/api/auth/organization/remove-member', { headers, data: { organizationId, memberIdOrEmail: member.id } })

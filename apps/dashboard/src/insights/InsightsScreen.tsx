@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { alpha, useMessage } from '../catalog/ink'
+import { alpha, useMessage, useInkScheme } from '../catalog/ink'
 import { CatalogReadPlaceholder } from '../catalog/CatalogReadPlaceholder'
 import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View, useColorScheme, useWindowDimensions } from 'react-native'
 import type { DashboardHost, DashboardProps } from '../host'
@@ -10,6 +10,7 @@ import { Modal } from '../Dialog'
 import { OutlineButton } from '../FormControls'
 import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { insightsOverviewSchema, insightsPageSchema, type InsightsIndex, type InsightsOverview, type InsightsPage } from '../../../../shared/insights-contract'
+import { inkOf } from '../ink'
 
 type Props = { host: DashboardHost; documentPath: string; colorScheme?: 'light' | 'dark'; route?: string; initialDocument?: unknown; unreadable?: DashboardProps['unreadable'] }
 type Reading = { overview: InsightsOverview } | { page: InsightsPage }
@@ -50,7 +51,7 @@ export function InsightsScreen({ host, documentPath, colorScheme, route, initial
       })
     return () => controller.abort()
   }, [host, path, overview, attempt, say])
-  const colors = dashboardPresentation[mode]
+  const colors = inkOf(dashboardPresentation, mode)
   const rendered = useRef(false)
   const shown = reading?.path === path ? reading.value : undefined
   // A Marketing page is drawn from its stored connection; its provider's numbers are one request after that, failing on the cards with the reason.
@@ -124,7 +125,7 @@ function PageList({ index, current, colors, ...navigation }: { index: InsightsIn
 
 /** Vue's Performance: opportunities to act on first, then the range, its headline numbers and one card per section. The pane's header carries the title. */
 function Overview({ data, days, setDays, open, pageLink, colors }: { data: InsightsOverview; days: number; setDays(days: (typeof RANGES)[number]): void; colors: Colors } & Navigation) {
-  const ink = data.presentation[colors === dashboardPresentation.dark ? 'dark' : 'light']
+  const ink = inkOf(data.presentation, useInkScheme())
   const look = data.presentation
   // Three headline numbers share a phone's width, so they step down to the section size there and stay on one line.
   const { width } = useWindowDimensions()

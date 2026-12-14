@@ -7,6 +7,7 @@ import { X } from './Glyphs'
 import { WebsitePreview } from './WebsitePreview'
 import { useMessage } from './catalog/ink'
 import { RowGroups } from './catalog/Rows'
+import { inkOf } from './ink'
 
 const VIEWPORTS = ['desktop', 'mobile'] as const
 const MOBILE_WIDTH = 390
@@ -26,7 +27,7 @@ export function PreviewScreen({ host, documentPath, colorScheme, route, initialD
   const [failure, setFailure] = useState('')
   const { width } = useWindowDimensions()
   const systemScheme = useColorScheme()
-  const ink = doc?.presentation[(colorScheme ?? systemScheme) === 'dark' ? 'dark' : 'light']
+  const ink = doc && inkOf(doc.presentation, (colorScheme ?? systemScheme) === 'dark' ? 'dark' : 'light')
   if (!open) return null
   const preview = doc?.preview
   const go = (change: Record<string, string | undefined>) => {

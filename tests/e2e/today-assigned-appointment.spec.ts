@@ -206,9 +206,12 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     await expect(thread).toBeHidden()
     await expect(detail).toBeVisible()
     await expect(detail.getByText('Awaiting review', { exact: true })).toBeVisible()
-    await expect(detail.getByRole('heading', { name: product.name, level: 2, exact: true })).toBeVisible()
+    // The record leads with who booked, then when and the practice area booked.
+    await expect(detail.getByRole('heading', { name: guestName.split(' ')[0], level: 2, exact: true })).toBeVisible()
+    await expect(detail.getByText(new RegExp(product.name)).first()).toBeVisible()
     await expect(detail.getByRole('link', { name: '1 client', exact: true })).toBeVisible()
-    await expect(detail.getByText('M', { exact: true })).toBeVisible()
+    // Their initial is drawn in the header and again in Clients.
+    await expect(detail.getByText('M', { exact: true })).toHaveCount(2)
     await expect(detail.getByRole('heading', { name: 'Clients', exact: true })).toBeVisible()
     await expect(detail.getByRole('heading', { name: 'Attorney', exact: true })).toBeVisible()
     await expect(detail.getByText('Assigned attorney', { exact: true })).toBeVisible()

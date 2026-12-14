@@ -105,7 +105,7 @@ test('Today hydrates its agenda and retains the task draft when a background rea
   await expect(save).toBeEnabled()
   await page.route('**/api/dashboard/today?**', route => route.fulfill({ status: 403, json: { message: 'Workspace access ended' } }), { times: 1 })
   await page.evaluate(() => { window.dispatchEvent(new Event('blur')); window.dispatchEvent(new Event('focus')) })
-  await expect(page.getByTestId('dashboard-business-unavailable').getByRole('heading')).toHaveText('This business can’t be opened')
+  await expect(page.getByTestId('dashboard-business-unavailable').getByRole('heading')).toHaveText("This business can't be opened")
   await expect(page.getByText('Workspace access ended', { exact: true })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Try again', exact: true })).toHaveCount(0)
   await expect(description).toHaveCount(0)

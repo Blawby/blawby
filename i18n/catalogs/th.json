@@ -3911,6 +3911,7 @@
   "cms.untitled_post": "โพสต์ไม่มีชื่อ",
   "cms.up_to_value_1_can_be_refunded_it_comes_from_your_stripe": "คืนเงินได้สูงสุด {value_1} โดยหักจากยอดคงเหลือ Stripe ค่าธรรมเนียม Blawby Payments จะไม่คืน",
   "cms.upcoming": "ที่กำลังจะมาถึง",
+  "cms.view_all_upcoming": "ดูรายการที่จะถึงทั้งหมด",
   "cms.update": "อัปเดต",
   "cms.updated_value_1": "อัปเดต {value_1}",
   "cms.updating": "กำลังอัปเดต…",

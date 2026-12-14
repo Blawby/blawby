@@ -3880,6 +3880,7 @@
   "cms.untitled_post": "Unbenannter Beitrag",
   "cms.up_to_value_1_can_be_refunded_it_comes_from_your_stripe": "Bis zu {value_1} können erstattet werden. Der Betrag stammt aus deinem Stripe-Guthaben; Blawby-Payments-Gebühren werden nicht zurückerstattet.",
   "cms.upcoming": "Bevorstehend",
+  "cms.view_all_upcoming": "Alle anstehenden ansehen",
   "cms.update": "Aktualisieren",
   "cms.updated_value_1": "Aktualisiert {value_1}",
   "cms.updating": "Wird aktualisiert…",

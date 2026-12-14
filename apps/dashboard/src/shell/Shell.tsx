@@ -203,14 +203,15 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
     {navigationError ? <Text accessibilityRole="alert" style={{ color: ink.accent, padding: 12 }}>{navigationError}</Text> : null}
     {hideContent && chrome ? <Offline {...chrome.offline} ink={ink} retryLabel={chrome.retry_label} /> : null}
     {/* Keep open screens and their refresh subscriptions alive while the offline state covers their content. */}
-    <View style={{ flex: 1, minHeight: 0, display: hideContent ? 'none' : 'flex' }}>
+    {/* The panes stack over the bar, so a leaf's sheet covers the bottom tab bar as a dialog does; the shell's own notices stack over both. */}
+    <View style={{ flex: 1, minHeight: 0, zIndex: 1, display: hideContent ? 'none' : 'flex' }}>
       {levels.length ? <Panes host={paneHost} url={url} levels={levels} ink={ink} labels={chrome} colorScheme={scheme} initialDocuments={seeded} store={store}
         arrivingDocument={arrivingDocument} covered={covered} menuTo={menu?.to} organizationName={workspace?.organization_name} openSearch={() => setSearchOpen(true)} /> : <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
       </View>}
     </View>
     {navFirst ? null : nav}
 
-    {impersonating && chrome ? <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, alignItems: 'center', paddingHorizontal: at('sm', 16, 0) }}>
+    {impersonating && chrome ? <View pointerEvents="box-none" style={{ position: 'absolute', zIndex: 2, left: 0, right: 0, bottom: 0, alignItems: 'center', paddingHorizontal: at('sm', 16, 0) }}>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 12, maxWidth: '100%', paddingHorizontal: 24, paddingVertical: 16,
         borderTopLeftRadius: 16, borderTopRightRadius: 16, borderWidth: 1, borderBottomWidth: 0, borderColor: ink.accent, backgroundColor: ink.background }}>
         <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: ink.accent }} />
@@ -226,7 +227,7 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
       </View>
     </View> : null}
 
-    {alert && chrome ? <View pointerEvents="box-none" style={{ position: 'absolute', left: 16, right: 16, top: 16, alignItems: 'center' }}>
+    {alert && chrome ? <View pointerEvents="box-none" style={{ position: 'absolute', zIndex: 2, left: 16, right: 16, top: 16, alignItems: 'center' }}>
       <View accessibilityRole="alert" style={{ flexDirection: 'row', alignItems: 'center', gap: 12, width: '100%', maxWidth: 448, padding: 16, borderRadius: 12, backgroundColor: ink.card, borderWidth: 1, borderColor: ink.accent }}>
         <CircleAlert size={18} color={ink.accent} />
         <Text style={{ flex: 1, color: ink.text, fontSize: 14 }}>{alert.message}</Text>

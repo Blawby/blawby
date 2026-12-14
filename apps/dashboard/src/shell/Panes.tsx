@@ -251,7 +251,8 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
   const gutter = at('sm', 16, 24)
   const backTo = head?.back_to ?? up
   const large = at('lg', 24, 32)
-  const heading = { color: ink.text, ...fontStyle('Poppins', 600) }
+  // A title takes focus only to move the keyboard into its pane; it is no control, so it draws no focus ring, as the sheet's own frame does not.
+  const heading = { color: ink.text, outlineStyle: 'solid' as const, outlineWidth: 0, ...fontStyle('Poppins', 600) }
   const open = (to: string) => void host.openRoute({ to, presentation: 'page' }).catch(report)
   // An action whose destination is already open beside it, as Add availability while its form is, is drawn off; one that changes this level's own state, as Manage photos, is not.
   const here = url.split('?')[0]
@@ -460,10 +461,9 @@ export function Panes({ host, url, levels: every, ink, labels, colorScheme, init
   const sheetFrame: ViewStyle = { display: 'flex', position: 'fixed' as 'absolute', left: 0, right: 0, bottom: 0, zIndex: 10, borderRightWidth: 0,
     borderTopLeftRadius: 16, borderTopRightRadius: 16, overflow: 'hidden', flexGrow: 1, flexShrink: 1, flexBasis: 0,
     ...sheetHead?.compact_sheet ? { height: 352, maxHeight: '72%' } : sheetHead?.fit_sheet ? { maxHeight: '92%', flexGrow: 0, flexBasis: 'auto' } : { top: 96 } }
-  // The panes on screen in each arrangement the page's CSS chooses between: below the pane width the deepest index (or the leaf, where it is no
-  // sheet), from it every level that does not step aside, and from the three-pane width the same with a third pane beside.
-  const phone = shownLevels(levels, false, false)
-  const arrangements = { phone: { inline: lastLeaf && sheetLevel < 0 ? [end] : phone.inline, third: false },
+  // The panes on screen in each arrangement the page's CSS chooses between: below the pane width the deepest index, under the leaf's sheet where
+  // there is one, from it every level that does not step aside, and from the three-pane width the same with a third pane beside.
+  const arrangements = { phone: { inline: shownLevels(levels, false, false).inline, third: false },
     lg: { inline: shownLevels(levels, true, false).inline, third: false }, wide: { inline: shownLevels(levels, true, true).inline, third: levels[end]?.thirdPane === true } }
   const modes = shownLevels(levels, true, true).modes
   type Arrangement = typeof arrangements.phone

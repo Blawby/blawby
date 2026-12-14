@@ -2,6 +2,8 @@ import { createReplayableReservationCancelToken } from '~/server/utils/reservati
 import { formQuestionsRevision } from '../../shared/form-questions.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { prepareBookingValueReport } from '../../server/domain/payments/earnings.ts'
+import { prepareToday } from '../../server/domain/today.ts'
 import { accountTodayPane, listAgenda } from '../../server/utils/dashboard-agenda.ts'
 import type { AccountSession } from '../../server/utils/dashboard-context.ts'
 import type { TodayFeedPayload } from '../../shared/dashboard-today.ts'
@@ -1709,9 +1711,19 @@ test('a guest moved partway through a stay keeps the nights slept where they sle
     assert.equal(moved.product_id, lake.id)
     // Mar 1 was slept at the cabin and stays there; the nights from Mar 2 are the lake's.
     assert.deepEqual((await state()).nights, [{ product_id: cabin.id, date: '2027-03-01' }, { product_id: lake.id, date: '2027-03-02' }, { product_id: lake.id, date: '2027-03-03' }])
+    // Today, the cabin shows the guest moving to the lake and the lake shows them moving in from the cabin.
+    const todayPlan = prepareToday({ slug: 'org', userId: OWNER, range: 'today', now: new Date() })
+    const cards = (await todayPlan.read(await executeBatch(db, todayPlan.queries))).cards.filter(card => card.id.startsWith('moves-'))
+    assert.deepEqual(cards.map(card => [card.line, card.headline.replace(/^.* moves /, 'moves ')]).sort(), [['Cabin', 'moves to Lake'], ['Lake', 'moves in from Cabin']])
     // The cabin turns over on the move date; the stay's checkout turnover is the lake's.
     const turnovers = await db.prepare("SELECT dedupe_key, product_id, status FROM tasks WHERE kind = 'turnover' AND subject_id = ? ORDER BY dedupe_key").bind(stay.id).all()
     assert.deepEqual(turnovers.results, [{ dedupe_key: `turnover:${stay.id}`, product_id: lake.id, status: 'open' }, { dedupe_key: `turnover:${stay.id}:${cabin.id}`, product_id: cabin.id, status: 'open' }])
+    // Booked value follows the nights: the cabin keeps the night slept there, the lake the two to come; Bo's stay, never moved, reads its whole total.
+    const report = prepareBookingValueReport(ORG, 2027)
+    const value = report.read(await executeBatch(db, report.queries), ORG, 'lodging', 'en').reports[0]!
+    assert.deepEqual(value.items.map(item => [item.month, item.product_id, item.total_minor]).sort(),
+      [['2027-02', lake.id, 45_000], ['2027-03', cabin.id, 15_000], ['2027-03', lake.id, 30_000]].sort())
+    assert.deepEqual(value.months.filter(month => month.total_minor).map(month => [month.month, month.total_minor, month.bookings]), [['2027-02', 45_000, 1], ['2027-03', 45_000, 1]])
     // The cabin is free from the move date and takes another guest for those nights.
     assert.deepEqual((await readHomeCalendar(db, manager, { productId: cabin.id, from: '2027-03-01', to: '2027-03-04' })).nights.map(night => night.booking_id ?? null), [stay.id, null, null])
     await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'after-move', check_in_date: '2027-03-02', check_out_date: '2027-03-04', ...guest, guest_name: 'Cy' })

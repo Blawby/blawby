@@ -6807,5 +6807,7 @@
   "cms.this_stay_changed_since_you_opened_it": "이 숙박은 연 이후에 변경되었습니다. 새로고침한 후 다시 시도하세요.",
   "cms.this_business_has_no_other_home": "게스트를 옮길 다른 숙소가 없습니다.",
   "cms.sleeps_value_1_this_stay_has_value_2_guests": "최대 {value_1}명 · 이 숙박의 게스트는 {value_2}명",
-  "cms.move_value_2_for_value_1_the_total_stays_the_same_and_they_are_not_sent_a_message": "{value_1} 동안 {value_2} 님을 다른 숙소로 옮깁니다. 총액은 같으며 메시지는 보내지 않습니다."
+  "cms.move_value_2_for_value_1_the_total_stays_the_same_and_they_are_not_sent_a_message": "{value_1} 동안 {value_2} 님을 다른 숙소로 옮깁니다. 총액은 같으며 메시지는 보내지 않습니다.",
+  "cms_metadata.today.group_moves_to_home": "{group}이(가) {home}(으)로 이동합니다",
+  "cms_metadata.today.group_moves_in_from_home": "{group}이(가) {home}에서 옮겨 옵니다"
 }

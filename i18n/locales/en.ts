@@ -2423,6 +2423,8 @@ export default {
       "group_you_added": "{group} you added",
       "group_checks_in": "{group} checks in",
       "group_checks_out": "{group} checks out",
+      "group_moves_to_home": "{group} moves to {home}",
+      "group_moves_in_from_home": "{group} moves in from {home}",
       "message_guest": "Message {guest}",
       "group_consultation": "{group}, consultation",
       "guest_s_consultation": "{guest}’s consultation",

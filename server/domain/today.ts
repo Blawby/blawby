@@ -21,7 +21,7 @@ import { formatMinorAmount } from '~/shared/prices'
 import { addLocalDays, formatCalendarDate, formatCalendarRange, formatTimestamp, localDateAt } from '~/utils/timezone'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { tenantOrganizationOrigin } from '~/utils/tenant-organization-origin'
-import { prepareStayHomesDocument, stayHomesPresenceQuery } from '~/server/domain/stays'
+import { prepareStayHomesDocument, stayHomesPresenceQuery, staySegmentsFrom } from '~/server/domain/stays'
 import { createPreviewToken, PREVIEW_TOKEN_QUERY, previewSecretOf, PUBLIC_WEBSITE_QUERY } from '~/server/utils/preview-token'
 import { isDemoOrganization } from '~/shared/demo'
 import { notificationCategoryLabels } from '~/shared/notification-categories'
@@ -87,7 +87,8 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
       sql: `SELECT subject_id FROM tasks WHERE organization_id = ${org} AND kind = '${PAYMENT_TASK_KIND}' AND status = 'open' AND due_at <= ?`, params: [wideTo] })),
     withViewer(membership, mediaPlacementsQuery({ organizationId: { sql: org }, ownerType: 'product', slot: OWNER_PICTURE_SLOT.product, owners: {
       sql: `SELECT product_id FROM bookings WHERE organization_id = ${org} AND status <> 'cancelled' AND ${window}
-        UNION SELECT product_id FROM tasks WHERE organization_id = ${org} AND status = 'open' AND product_id IS NOT NULL`, params: [wideTo, wideFrom] } })),
+        UNION SELECT product_id FROM tasks WHERE organization_id = ${org} AND status = 'open' AND product_id IS NOT NULL
+        UNION SELECT product_id FROM stay_nights WHERE organization_id = ${org} AND date >= ? AND date <= ?`, params: [wideTo, wideFrom, addLocalDays(from, -1), to] } })),
     withViewer(membership, mediaPlacementsQuery({ organizationId: { sql: org }, ownerType: 'business_location', slot: OWNER_PICTURE_SLOT.business_location, owners: {
       sql: `SELECT location_id FROM bookings WHERE organization_id = ${org} AND location_id IS NOT NULL AND status <> 'cancelled' AND ${window}
         UNION SELECT location_id FROM tasks WHERE organization_id = ${org} AND status = 'open' AND kind = 'maintenance' AND product_id IS NULL`, params: [wideTo, wideFrom] } })),
@@ -200,6 +201,16 @@ async function presentToday(
         continue
       }
       if (start === today(zone)) add({ ...arriving, id: `arrival:${record.id}`, noun: 'reservation', order: [0, record.starts_at], when: timed(record.starts_at), headline: platformText(locale, 'cms_metadata.today.group_checks_in', { group: Who }), action: ready })
+      // A guest moved partway through a stay moves out of one home and into the next on the same day: each home has its card.
+      const segments = staySegmentsFrom(record.segments_json) ?? []
+      segments.slice(0, -1).forEach((left, index) => {
+        const next = segments[index + 1]!
+        if (left.to !== today(zone)) return
+        add({ ...base, image_url: picture('product', left.product_id), line: left.name, day: left.to, id: `moves-out:${record.id}:${index}`, noun: 'reservation', order: [0, record.starts_at], when: null,
+          headline: platformText(locale, 'cms_metadata.today.group_moves_to_home', { group: Who, home: next.name }), action })
+        add({ ...base, image_url: picture('product', next.product_id), line: next.name, day: next.from, id: `moves-in:${record.id}:${index}`, noun: 'reservation', order: [0, record.starts_at], when: null,
+          headline: platformText(locale, 'cms_metadata.today.group_moves_in_from_home', { group: Who, home: left.name }), action: ready })
+      })
       if (end === today(zone)) add({ ...base, day: end, id: `departure:${record.id}`, noun: 'reservation', order: [0, record.ends_at], when: timed(record.ends_at), headline: platformText(locale, 'cms_metadata.today.group_checks_out', { group: Who }), action: guest && opens ? { title: platformText(locale, 'cms_metadata.today.message_guest', { guest }), detail: platformText(locale, 'cms_metadata.today.see_if_they_have_any_questions') } : named })
       continue
     }

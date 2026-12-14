@@ -6807,5 +6807,7 @@
   "cms.this_stay_changed_since_you_opened_it": "Questo soggiorno è cambiato da quando l’hai aperto. Ricaricalo e riprova.",
   "cms.this_business_has_no_other_home": "Questa attività non ha un altro alloggio in cui spostare l’ospite.",
   "cms.sleeps_value_1_this_stay_has_value_2_guests": "Posti letto: {value_1} · questo soggiorno ha {value_2} ospiti",
-  "cms.move_value_2_for_value_1_the_total_stays_the_same_and_they_are_not_sent_a_message": "Sposta {value_2} in un altro alloggio per {value_1}. Il totale resta invariato e non riceve alcun messaggio."
+  "cms.move_value_2_for_value_1_the_total_stays_the_same_and_they_are_not_sent_a_message": "Sposta {value_2} in un altro alloggio per {value_1}. Il totale resta invariato e non riceve alcun messaggio.",
+  "cms_metadata.today.group_moves_to_home": "{group} si sposta in {home}",
+  "cms_metadata.today.group_moves_in_from_home": "{group} arriva da {home}"
 }

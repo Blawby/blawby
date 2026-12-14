@@ -6807,5 +6807,7 @@
   "cms.this_stay_changed_since_you_opened_it": "Kỳ lưu trú này đã thay đổi kể từ khi bạn mở. Hãy tải lại và thử lại.",
   "cms.this_business_has_no_other_home": "Doanh nghiệp này không có nhà cho thuê nào khác để chuyển khách đến.",
   "cms.sleeps_value_1_this_stay_has_value_2_guests": "Ngủ được {value_1} người · kỳ lưu trú này có {value_2} khách",
-  "cms.move_value_2_for_value_1_the_total_stays_the_same_and_they_are_not_sent_a_message": "Chuyển {value_2} sang nhà cho thuê khác cho {value_1}. Tổng tiền giữ nguyên và họ không nhận được tin nhắn nào."
+  "cms.move_value_2_for_value_1_the_total_stays_the_same_and_they_are_not_sent_a_message": "Chuyển {value_2} sang nhà cho thuê khác cho {value_1}. Tổng tiền giữ nguyên và họ không nhận được tin nhắn nào.",
+  "cms_metadata.today.group_moves_to_home": "{group} chuyển sang {home}",
+  "cms_metadata.today.group_moves_in_from_home": "{group} chuyển đến từ {home}"
 }

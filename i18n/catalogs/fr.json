@@ -6807,5 +6807,7 @@
   "cms.this_stay_changed_since_you_opened_it": "Ce séjour a changé depuis que vous l’avez ouvert. Rechargez-le et réessayez.",
   "cms.this_business_has_no_other_home": "Cette entreprise n’a pas d’autre hébergement où déplacer le voyageur.",
   "cms.sleeps_value_1_this_stay_has_value_2_guests": "Couchages : {value_1} · ce séjour compte {value_2} voyageurs",
-  "cms.move_value_2_for_value_1_the_total_stays_the_same_and_they_are_not_sent_a_message": "Déplacez {value_2} vers un autre hébergement pour {value_1}. Le total reste le même et aucun message ne lui est envoyé."
+  "cms.move_value_2_for_value_1_the_total_stays_the_same_and_they_are_not_sent_a_message": "Déplacez {value_2} vers un autre hébergement pour {value_1}. Le total reste le même et aucun message ne lui est envoyé.",
+  "cms_metadata.today.group_moves_to_home": "{group} déménage vers {home}",
+  "cms_metadata.today.group_moves_in_from_home": "{group} arrive de {home}"
 }

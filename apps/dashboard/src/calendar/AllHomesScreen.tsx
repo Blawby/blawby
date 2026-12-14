@@ -412,12 +412,12 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
     year: new Intl.DateTimeFormat(document.locale, { year: 'numeric', timeZone: 'UTC' }),
     short: new Intl.DateTimeFormat(document.locale, { month: 'short', day: 'numeric', timeZone: 'UTC' }),
   }), [document.locale])
-  // A selection in words, as Places names one: its days, the home or how many, and its length.
+  // A selection in words, as Places names one: its days, the home or how many, and how many nights.
   const selectionLabel = ({ ids, start, end, ranges }: Selected) => {
     const length = (ranges ?? [[start, end]]).reduce((total, [first, last]) => total + Math.round((Date.parse(last) - Date.parse(first)) / 86_400_000) + 1, 0)
     const day = (date: string) => format.short.format(Date.parse(date))
     const scope = ids.length === 1 ? data.rows.find(row => row.home.product_id === ids[0])?.home.internal_name : labels.selected?.replace('{value_1}', String(ids.length))
-    const count = length === 1 ? labels.one_day : labels.days?.replace('{value_1}', String(length))
+    const count = length === 1 ? labels.one_night : labels.nights?.replace('{value_1}', String(length))
     return [(ranges ?? [[start, end]]).map(([first, last]) => first === last ? day(first) : `${day(first)} – ${day(last)}`).join(', '), scope, count].filter(Boolean).join(' · ')
   }
   const columns = useMemo(() => Array.from({ length: count }, (_, index) => {

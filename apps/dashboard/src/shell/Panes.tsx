@@ -17,6 +17,7 @@ import { LinkOrigin, useLink } from '../catalog/link'
 import { MenuPopover } from '../MenuPopover'
 import { data, type Breakpoints } from './breakpoints'
 import { Backdrop } from '../Backdrop'
+import { FailureCard } from '../FailureCard'
 import { SurfaceBack, SurfaceFit, SurfaceInset } from '../SaveBar'
 import { Button } from '../agreement/ui'
 import { dashboardTabTitle } from '../../../../shared/dashboard-first-paint'
@@ -25,6 +26,22 @@ export type Ink = DashboardPresentation['light']
 export type PaneLabels = Pick<ShellWorkspace['chrome'], 'back_label' | 'close_label' | 'search_label' | 'retry_label' | 'load_failure_label' | 'page_failure_label' | 'load_failure_image' | 'screen_names'>
 type Head = CatalogHead & { documentPath: string; generation: number; /** Read before a change made elsewhere: not a head to open a row from. */ stale?: boolean }
 type Mode = 'index' | 'pair' | 'yield'
+
+/**
+ * A screen that failed to draw, in its own pane: the pane's header and the workspace's tabs stay, and the failure says so with Try again and a way back.
+ * Without the workspace's words to say it in, the failure goes on to the route's own.
+ */
+class ScreenBoundary extends React.Component<{ children: ReactNode; failed(cause: unknown): void; fallback(retry: () => void): ReactNode | null }, { cause?: { error: unknown } }> {
+  state: { cause?: { error: unknown } } = {}
+  static getDerivedStateFromError(error: unknown) { return { cause: { error } } }
+  componentDidCatch(error: unknown) { this.props.failed(error) }
+  render() {
+    if (!this.state.cause) return this.props.children
+    const shown = this.props.fallback(() => this.setState({ cause: undefined }))
+    if (shown === null) throw this.state.cause.error
+    return shown
+  }
+}
 
 /** A pane's widths when it stands alone: a single concern, a list read top to bottom, or a record's bounded summary. */
 const COLUMN = { leaf: 576, reading: 768, record: 504 } as const
@@ -273,6 +290,12 @@ function Pane({ level, fromList, mode, leaf, sheet, aside, away, first, last, ba
   const inside = level.screen === 'catalog' && padding > 0
   const name = level.name === undefined ? undefined : labels?.screen_names[level.name]
   const unreadable = labels && { title: name ? labels.load_failure_label.replace('{name}', name) : labels.page_failure_label, image: labels.load_failure_image, retry_label: labels.retry_label }
+  // The way out of a screen that failed to draw: the step it came from, else the business's Today.
+  const way = backTo ?? exit ?? (level.org ? `/dashboard/${encodeURIComponent(level.org)}` : '/dashboard')
+  const screenFailure = (retry: () => void) => labels && unreadable ? <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+    <FailureCard testID="dashboard-screen-failure" origin={host.apiBaseUrl} ink={ink} failure={{ ...unreadable, message: unreadable.title, retry,
+      back: { label: labels.back_label, go: () => void host.openRoute({ to: way, presentation: 'page' }).catch(report) } }} />
+  </View> : null
   return <View nativeID={`dashboard-panel-${level.id}`} {...data({ shellPane: mode })} {...escape} {...aside && { role: 'complementary' as const, 'aria-label': head?.title }} style={[{ minWidth: 0, minHeight: 0, backgroundColor: ink.background },
     sheet ? fitted ? { flexShrink: 1 } : { flex: 1 } : aside ? { width: ASIDE, flexGrow: 0, flexShrink: 0 } : basis ? { flexBasis: basis, flexGrow: 0, flexShrink: 0 } : { flex: 1 }, !sheet && !last && { borderRightWidth: 1, borderRightColor: ink.border }, away && { display: 'none' }]}>
     {away ? null : header}
@@ -283,7 +306,9 @@ function Pane({ level, fromList, mode, leaf, sheet, aside, away, first, last, ba
         {/* The level's one muted sentence under its header, as Vue's photo tour says how it is managed, 32 px above the content. */}
         {!ownsHeader && head?.lead ? <Text style={{ color: ink.secondary, fontSize: head.compact_sheet ? 13 : 16, lineHeight: head.compact_sheet ? 18 : 24, marginBottom: head.compact_sheet ? 8 : 32, paddingHorizontal: inside ? padding : 0, ...fontStyle('Poppins', 400) }}>{head.lead}</Text> : null}
         {failure ? <Text accessibilityRole="alert" style={{ color: ink.accent, paddingBottom: 12, paddingHorizontal: inside ? padding : 0 }}>{failure}</Text> : null}
-        <SurfaceBack.Provider value={close ?? back}><SurfaceInset.Provider value={inside ? padding : 0}><SurfaceFit.Provider value={fitted}><Dashboard screen={level.screen} documentPath={level.documentPath} host={paneHost} route={url} colorScheme={colorScheme} initialDocument={seeded ? seed.document : undefined} served={seeded && !seed.revalidate} revalidate={seeded && seed.revalidate} unreadable={unreadable} /></SurfaceFit.Provider></SurfaceInset.Provider></SurfaceBack.Provider>
+        <ScreenBoundary failed={cause => void host.reportError(cause, 'Dashboard screen')} fallback={screenFailure}>
+          <SurfaceBack.Provider value={close ?? back}><SurfaceInset.Provider value={inside ? padding : 0}><SurfaceFit.Provider value={fitted}><Dashboard screen={level.screen} documentPath={level.documentPath} host={paneHost} route={url} colorScheme={colorScheme} initialDocument={seeded ? seed.document : undefined} served={seeded && !seed.revalidate} revalidate={seeded && seed.revalidate} unreadable={unreadable} /></SurfaceFit.Provider></SurfaceInset.Provider></SurfaceBack.Provider>
+        </ScreenBoundary>
         {/* The guest page of what this level edits, over the whole screen while the URL names it. */}
         {level.preview && query.get('editMode') === 'preview' ? <View style={{ position: 'absolute', width: 0, height: 0, overflow: 'hidden' }}>
           <Dashboard screen="preview" documentPath={level.documentPath} host={paneHost} route={url} colorScheme={colorScheme} initialDocument={seeded ? seed.document : undefined} served={seeded && !seed.revalidate} revalidate={seed.revalidate} unreadable={unreadable} />

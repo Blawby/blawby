@@ -1243,6 +1243,7 @@ __metadata:
     "@blawby/dashboard": "workspace:*"
     "@expo-google-fonts/jost": "npm:^0.4.0"
     "@expo-google-fonts/poppins": "npm:^0.4.0"
+    "@formatjs/intl-displaynames": "npm:^8.0.2"
     "@formatjs/intl-getcanonicallocales": "npm:^3.3.0"
     "@formatjs/intl-listformat": "npm:^9.0.1"
     "@formatjs/intl-locale": "npm:^5.4.2"
@@ -3730,6 +3731,15 @@ __metadata:
     "@formatjs/ecma402-abstract": "npm:2.3.6"
     tslib: "npm:^2.8.0"
   checksum: 10c0/6fa1586dc11c925cd8d17e927cc635d238c969a6b7e97282a924376f78622fc25336c407589d19796fb6f8124a0e7765f99ecdb1aac014edcfbe852e7c3d87f3
+  languageName: node
+  linkType: hard
+
+"@formatjs/intl-displaynames@npm:^8.0.2":
+  version: 8.0.3
+  resolution: "@formatjs/intl-displaynames@npm:8.0.3"
+  dependencies:
+    "@formatjs/intl-localematcher": "npm:0.10.1"
+  checksum: 10c0/547df7ac4763b9e3fb059cae49b21b7cf5e4e0a3e3f243db7b2cbc18ff0a0dc2c56dcd6d073a8562b2d5813a58c5ca5f8ddd34966d3613d2f8b0d6512515d7aa
   languageName: node
   linkType: hard
 

@@ -1,4 +1,4 @@
-import React, { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import React, { createContext, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
 import { isValidCalendarDate } from '../../../shared/calendar-date'
@@ -29,14 +29,14 @@ function formats() {
     weekday: new Intl.DateTimeFormat(undefined, { weekday: 'narrow', timeZone: 'UTC' }),
     day: new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' }),
     time: new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' }),
-    numeric: new Intl.DateTimeFormat(undefined, { month: '2-digit', day: '2-digit', year: 'numeric', timeZone: 'UTC' }),
   }
 }
-/** An empty field's hint in the device's own order, as the browser's date and time inputs showed it: mm/dd/yyyy, --:-- --. */
-const blank = (format: Intl.DateTimeFormat) => format.formatToParts(new Date(Date.UTC(2000, 0, 1, 9))).map(part =>
-  part.type === 'month' ? 'mm' : part.type === 'day' ? 'dd' : part.type === 'year' ? 'yyyy' : part.type === 'literal' ? part.value : '--').join('')
-let hints: Record<'date' | 'time' | 'datetime', string> | undefined
-const hint = (kind: 'date' | 'time' | 'datetime') => (hints ??= { date: blank(format().numeric), time: blank(format().time), datetime: `${blank(format().numeric)}, ${blank(format().time)}` })[kind]
+/** An empty time's hint in the device's own order, as the browser's time input showed it: --:-- --. */
+const blank = (format: Intl.DateTimeFormat) => format.formatToParts(new Date(Date.UTC(2000, 0, 1, 9))).map(part => part.type === 'literal' ? part.value : '--').join('')
+let timeHint: string | undefined
+const emptyTime = () => timeHint ??= blank(format().time)
+/** An empty date's words, from the workspace's catalog: "Add date", as Airbnb's date fields read. */
+export const EmptyDateLabel = createContext<string | undefined>(undefined)
 let shared: ReturnType<typeof formats> | undefined
 const format = () => shared ??= formats()
 /** A typed time, any minute, as 9:10, 9:10 pm or 21:10; undefined when it is not one. */
@@ -74,6 +74,8 @@ export function DateTimeField(props: {
   { kind: 'date' | 'datetime'; today: string } | { kind: 'time'; today?: undefined }
 )) {
   const { kind, label, value, setValue, placeholder, disabled, optional, clearable = optional, problem, min, max, dateFrom, ink } = props
+  const emptyDate = useContext(EmptyDateLabel)
+  if (kind !== 'time' && !emptyDate) throw new Error('A date field is drawn inside a workspace that names its empty date')
   const [open, setOpen] = useState(false)
   const [day, setDay] = useState('')
   const anchor = useRef<React.ComponentRef<typeof View>>(null)
@@ -105,7 +107,7 @@ export function DateTimeField(props: {
       <Pressable accessibilityRole="button" accessibilityLabel={label} {...problemProps(problem)} aria-invalid={Boolean(problem) || Boolean(value && !valid)} accessibilityValue={{ text: shown }} accessibilityState={{ disabled: Boolean(disabled), expanded: open }}
         disabled={disabled} onPress={() => open ? close() : setOpen(true)}
         style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 42, paddingHorizontal: 12 }}>
-        <Text numberOfLines={1} style={{ flex: 1, fontSize: 16, color: disabled ? ink.disabled : shown ? ink.text : ink.secondary }}>{shown || placeholder || (value && !valid ? value : hint(kind))}</Text>
+        <Text numberOfLines={1} style={{ flex: 1, fontSize: 16, color: disabled ? ink.disabled : shown ? ink.text : ink.secondary }}>{shown || placeholder || (value && !valid ? value : kind === 'time' ? emptyTime() : emptyDate)}</Text>
         <Icon size={20} color={disabled ? ink.disabled : ink.text} />
       </Pressable>
       {clearable && value && !disabled ? <Pressable accessibilityRole="button" accessibilityLabel={`${label} ×`} onPress={() => { setValue(''); close() }} hitSlop={8}
@@ -180,7 +182,7 @@ function Times({ label, value, choose, ink }: { label: string; value: string; ch
   const list = useRef<React.ComponentRef<typeof ScrollView>>(null)
   useLayoutEffect(() => { list.current?.scrollTo({ y: at * ROW, animated: false }) }, [at])
   return <View style={{ gap: 8 }}>
-    <TextInput accessibilityLabel={label} placeholder={hint('time')} placeholderTextColor={ink.secondary} value={typed} returnKeyType="done"
+    <TextInput accessibilityLabel={label} placeholder={emptyTime()} placeholderTextColor={ink.secondary} value={typed} returnKeyType="done"
       onChangeText={setTyped} onSubmitEditing={() => enter(true)} onBlur={() => enter(false)}
       style={{ ...fieldFrame(ink), minHeight: ROW, paddingHorizontal: 12, fontSize: 15, color: ink.text }} />
     <ScrollView ref={list} accessibilityRole="list" style={{ maxHeight: ROW * 6 }} nestedScrollEnabled keyboardShouldPersistTaps="handled">

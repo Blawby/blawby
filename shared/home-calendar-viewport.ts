@@ -42,7 +42,7 @@ export const homeCalendarViewportSchema = z.object({
     /** The empty grid's picture. */
     empty_image: z.optional(z.string()),
     /** A selection's words: "{value_1} selected" homes, its length in days, and why a member who cannot edit nights sees Edit disabled. */
-    selected: z.optional(z.string()), one_day: z.optional(z.string()), days: z.optional(z.string()), cannot_edit: z.optional(z.string()),
+    selected: z.optional(z.string()), one_night: z.optional(z.string()), nights: z.optional(z.string()), cannot_edit: z.optional(z.string()),
     /** One home's Back, and what a search of the homes says when none match. */
     back: z.optional(z.string()), no_match: z.optional(z.string()), change_minimum_nights: z.optional(z.string()),
   }),

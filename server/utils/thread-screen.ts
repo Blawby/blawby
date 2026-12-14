@@ -59,8 +59,8 @@ function threadDocument(locale: string, query: URLSearchParams, page: Conversati
   const reservation = bookingId
     ? personal ? accountReservationPath(conversationId) : `${guestConversationPath(slug, conversationId)}/reservation/${encodeURIComponent(bookingId)}` : undefined
   const conversation = page.conversation
-  const title = conversation.customer_name && page.page.before === null && !page.entries.some(entry => entry.type === 'message' && !entry.automatic)
-    ? conversation.customer_name : conversation.title
+  // A guest's conversation is headed by the guest, as its inbox row is; a team's and Airbnb Support's keep their own title.
+  const title = conversation.customer_name ?? conversation.title
   const scheduled = !personal && conversation.kind !== 'team' ? guestConversationPath(slug, conversationId) + '/scheduled' : undefined
   return {
     title, rows: [], fields: [], presentation: dashboardPresentation, ...(reservation && !(personal && query.get('intent') === 'booking-change') ? { auto_open: reservation } : {}),

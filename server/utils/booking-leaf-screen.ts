@@ -163,7 +163,7 @@ function bookingLeafDocument(event: H3Event, slug: string, bookingId: string, le
     const guest = stayGuestFirstName(night.guest_name)
     return form(t('change_home'), [{ key: 'product_id', label: t('home'), kind: 'radio', value: '', choice_layout: 'cards', empty_label: t('this_business_has_no_other_home'),
       choices: homes.map(home => {
-        const refusal = stayMoveRefusal(home, locale)
+        const refusal = stayMoveRefusal(home, locale, true)
         return { value: home.product_id, label: home.internal_name, ...refusal ? { description: refusal, disabled: true as const }
           : home.max_guests < home.party ? { description: t('sleeps_value_1_this_stay_has_value_2_guests', { value_1: home.max_guests, value_2: home.party }) } : {} }
       }) }],

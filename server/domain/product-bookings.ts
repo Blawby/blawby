@@ -867,8 +867,8 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string
         UNION
         -- A guest moved off a page home partway through a stay left their slept nights on it.
         SELECT ${gridColumns}
-        FROM (${homes.query}) page_home
-        JOIN stay_nights moved_night ON moved_night.product_id = page_home.product_id AND moved_night.date >= ? AND moved_night.date < ?
+        FROM (SELECT DISTINCT moved_night.product_id, moved_night.booking_id FROM (${homes.query}) page_home
+          JOIN stay_nights moved_night ON moved_night.product_id = page_home.product_id AND moved_night.date >= ? AND moved_night.date < ?) moved_night
         JOIN bookings b ON b.id = moved_night.booking_id AND b.product_id <> moved_night.product_id
         ${gridJoins}
       ), grid_receipts AS (
@@ -930,12 +930,14 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string
       LEFT JOIN conversations r ON r.organization_id = b.organization_id AND r.booking_id = b.id AND r.kind = 'booking'
      WHERE ${whose} ${range.cancelled ? '' : "AND b.status <> 'cancelled'"}
        AND ${range.search ? 'b.rowid = found.id' : when.sql}
-       ${homes ? `AND (${homes.includeTimed ? 'b.product_session_id IS NOT NULL OR ' : ''}(b.product_session_id IS NULL AND b.product_id IN (${homes.query})))` : ''}
+       ${homes ? `AND (${homes.includeTimed ? 'b.product_session_id IS NOT NULL OR ' : ''}(b.product_session_id IS NULL AND (b.product_id IN (${homes.query})
+         -- A guest moved off one of these homes partway through a stay left their slept nights on it.
+         OR b.id IN (SELECT moved_night.booking_id FROM stay_nights moved_night WHERE moved_night.product_id IN (${homes.query}) AND moved_night.date >= ? AND moved_night.date <= ?))))` : ''}
        ${range.organizationId ? 'AND b.organization_id = ?' : ''}
        ${range.timedLocationId ? 'AND (b.product_session_id IS NULL OR b.location_id = ?)' : ''}
        ${range.assignedMemberId ? 'AND b.product_session_id IS NOT NULL AND c.assigned_member_id = ?' : ''}
      ORDER BY ${range.search ? 'b.starts_at DESC, b.id LIMIT ? OFFSET ?' : 'b.starts_at, b.id'}`,
-    params: [...when.params, ...homes?.params ?? [], ...[range.organizationId, range.timedLocationId, range.assignedMemberId].filter((value): value is string => Boolean(value)),
+    params: [...when.params, ...homes ? [...homes.params ?? [], ...homes.params ?? [], range.from ?? '', range.to ?? ''] : [], ...[range.organizationId, range.timedLocationId, range.assignedMemberId].filter((value): value is string => Boolean(value)),
       ...(range.search ? [range.search.limit, range.search.offset] : [])],
   }
 }

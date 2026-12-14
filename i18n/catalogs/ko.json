@@ -6809,5 +6809,7 @@
   "cms.sleeps_value_1_this_stay_has_value_2_guests": "최대 {value_1}명 · 이 숙박의 게스트는 {value_2}명",
   "cms.move_value_2_for_value_1_the_total_stays_the_same_and_they_are_not_sent_a_message": "{value_1} 동안 {value_2} 님을 다른 숙소로 옮깁니다. 총액은 같으며 메시지는 보내지 않습니다.",
   "cms_metadata.today.group_moves_to_home": "{group}이(가) {home}(으)로 이동합니다",
-  "cms_metadata.today.group_moves_in_from_home": "{group}이(가) {home}에서 옮겨 옵니다"
+  "cms_metadata.today.group_moves_in_from_home": "{group}이(가) {home}에서 옮겨 옵니다",
+  "cms.not_free_on_value_1": "{value_1}에 예약할 수 없음",
+  "cms.priced_in_another_currency": "다른 통화로 요금 책정"
 }

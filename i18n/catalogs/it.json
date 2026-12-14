@@ -6809,5 +6809,7 @@
   "cms.sleeps_value_1_this_stay_has_value_2_guests": "Posti letto: {value_1} · questo soggiorno ha {value_2} ospiti",
   "cms.move_value_2_for_value_1_the_total_stays_the_same_and_they_are_not_sent_a_message": "Sposta {value_2} in un altro alloggio per {value_1}. Il totale resta invariato e non riceve alcun messaggio.",
   "cms_metadata.today.group_moves_to_home": "{group} si sposta in {home}",
-  "cms_metadata.today.group_moves_in_from_home": "{group} arriva da {home}"
+  "cms_metadata.today.group_moves_in_from_home": "{group} arriva da {home}",
+  "cms.not_free_on_value_1": "Non libero il {value_1}",
+  "cms.priced_in_another_currency": "Prezzi in un’altra valuta"
 }

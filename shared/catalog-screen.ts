@@ -425,6 +425,8 @@ const calendarLink = { to: z.string(), document: dashboardDocumentReferenceSchem
 const calendarStayBarSchema = z.object({
   id: z.string(), label: z.string(), accessibility_label: z.string(), check_in_date: z.string(), check_out_date: z.string(),
   image: z.optional(z.nullable(z.string())), to: z.optional(z.string()),
+  /** One home's part of a stay moved partway through: it began at, or goes on to, another home. */
+  continues_from: z.optional(z.boolean()), continues_to: z.optional(z.boolean()),
 })
 const dateGridSchema = z.object({
   title: z.string(), weekdays: z.array(z.string()).check(z.length(7)),

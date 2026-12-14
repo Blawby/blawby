@@ -1716,7 +1716,7 @@ const stayNightPriceSql = (variant: string) => `(SELECT pr.unit_amount FROM pric
  * batch the host Calendar reads. A night's booking_id names its booking.
  */
 export async function readStayCalendar(db: DbClient, access: StayAccess, input: { productId?: string; from: unknown; to: unknown }): Promise<{
-  from: string; to: string; homes: Array<{ home: StayCalendarHome; nights: StayNight[] }>; stays: StayCalendarStay[]
+  from: string; to: string; homes: Array<{ home: StayCalendarHome; nights: StayNight[] }>; stays: Array<StayCalendarStay | StayCalendarSegment>
 }> {
   const { from, to } = range(input)
   const viewer = access.manage
@@ -1724,13 +1724,13 @@ export async function readStayCalendar(db: DbClient, access: StayAccess, input: 
     : membershipByIdQuery(access.organizationId, access.userId)
   const plan = prepareStayCalendar({ from, to, productId: input.productId ?? null })
   const rows = await executeBatch(db, plan.queries.map(query => withViewer(viewer, query)), { operation: 'Read homes calendar' })
-  const { homes, stays } = plan.read(rows, access.manage)
+  const { homes, drawn } = plan.read(rows, access.manage)
   if (input.productId && !homes.length) fail(404, 'PRODUCT_NOT_FOUND', 'That place to stay is not in this organization')
-  return { from, to, homes: homes.map(({ home, nights }) => ({ home, nights })), stays }
+  return { from, to, homes: homes.map(({ home, nights }) => ({ home, nights })), stays: drawn }
 }
 
 /** One home's calendar from the homes calendar read: what get_stay_calendar and a nights write answer with. */
-export async function readHomeCalendar(db: DbClient, access: StayAccess, input: { productId: string; from: unknown; to: unknown }): Promise<{ home: StayCalendarHome; nights: StayNight[]; stays: StayCalendarStay[] }> {
+export async function readHomeCalendar(db: DbClient, access: StayAccess, input: { productId: string; from: unknown; to: unknown }): Promise<{ home: StayCalendarHome; nights: StayNight[]; stays: Array<StayCalendarStay | StayCalendarSegment> }> {
   const { homes: [entry], stays } = await readStayCalendar(db, access, input)
   return { home: entry!.home, nights: entry!.nights, stays }
 }
@@ -1823,9 +1823,13 @@ export function prepareStayCalendar(
       const stays = calendarStays(records, manage, { from: addLocalDays(input.from, -1), to: input.to },
         record => shown.has(record.product_id)).map(({ name: _name, ...stay }) => stay)
       const segments = calendarStaySegments(records, manage, { from: addLocalDays(input.from, -1), to: input.to }, productId => shown.has(productId))
+      // What a calendar draws: each stay at its home, and a stay moved partway through as its part at each home it was at.
+      const moved = new Set(segments.map(part => part.booking_id))
+      const drawn: Array<StayCalendarStay | StayCalendarSegment> = [...stays.filter(stay => !moved.has(stay.booking_id)), ...segments]
+        .sort((a, b) => a.check_in_date.localeCompare(b.check_in_date) || a.booking_id.localeCompare(b.booking_id))
       return {
         homes: listed.map((home, index) => ({ home: Object.fromEntries(STAY_CALENDAR_HOME_FIELDS.map(field => [field, home[field]])) as StayCalendarHome, nights: nights[index]!, can_edit_nights: home.can_edit_nights })),
-        stays, segments, records: records as BookedRecordInRange[],
+        stays, segments, drawn, records: records as BookedRecordInRange[],
         hasNextHome: input.page ? Number((rows.at(-1)!.results[0] as { page_count: number }).page_count) > input.page.size : false,
       }
     },
@@ -2886,12 +2890,13 @@ export function stayMoveOptionsFrom(rows: unknown[], now = new Date()): StayMove
 }
 
 /** Why a home cannot take a stay, in the reader's words: the nights it does not have free, or the reason it cannot take it at all. */
-export function stayMoveRefusal(option: StayMoveOption, locale: string): string | null {
-  if (option.refusal === 'currency') return platformText(locale, 'cms.value_1_is_priced_in_another_currency', { value_1: option.internal_name })
+/** Why a home cannot take a stay, as a sentence naming it, or as the line under its card in the picker that already names it. */
+export function stayMoveRefusal(option: StayMoveOption, locale: string, onCard = false): string | null {
+  if (option.refusal === 'currency') return onCard ? platformText(locale, 'cms.priced_in_another_currency') : platformText(locale, 'cms.value_1_is_priced_in_another_currency', { value_1: option.internal_name })
   if (!option.taken.length) return null
-  return platformText(locale, 'cms.value_1_is_not_free_on_value_2', { value_1: option.internal_name,
-    value_2: new Intl.ListFormat(locale, { style: 'long', type: 'conjunction' }).format(option.taken.map(range => range.to === addLocalDays(range.from, 1)
-      ? formatCalendarDate(range.from, locale, { month: 'short', day: 'numeric' }) : formatCalendarRange(range.from, addLocalDays(range.to, -1), locale))) })
+  const nights = new Intl.ListFormat(locale, { style: 'long', type: 'conjunction' }).format(option.taken.map(range => range.to === addLocalDays(range.from, 1)
+    ? formatCalendarDate(range.from, locale, { month: 'short', day: 'numeric' }) : formatCalendarRange(range.from, addLocalDays(range.to, -1), locale)))
+  return onCard ? platformText(locale, 'cms.not_free_on_value_1', { value_1: nights }) : platformText(locale, 'cms.value_1_is_not_free_on_value_2', { value_1: option.internal_name, value_2: nights })
 }
 
 /** The conversation event a move records: the team reads where the guest now sleeps. */
@@ -4158,14 +4163,6 @@ export async function applyChannelBooking(db: DbClient, env: GuestInboxPublicati
       AND (provider_updated_at IS NULL OR provider_updated_at < ?)`,
     params: [booking.external_booking_id, organizationId, existing?.id ?? null, booking.provider, reimported, booking.provider_updated_at],
   }]), {
-    // The claims' composite FK names the stay's home. Release a real move's
-    // old claims before changing that home, under the same upsert guard. The
-    // entire batch rolls back if its new claims or any later write fails.
-    query: `DELETE FROM stay_nights WHERE organization_id = ? AND booking_id = ? AND product_id <> ?
-      AND EXISTS (SELECT 1 FROM bookings st WHERE st.organization_id = ? AND st.id = ? AND st.product_id = ?
-        AND (st.provider_updated_at IS NULL OR st.provider_updated_at < ?))`,
-    params: [organizationId, id, landing, organizationId, existing?.id ?? null, previous?.product_id ?? null, booking.provider_updated_at],
-  }, {
     query: `INSERT INTO bookings (id, organization_id, user_id, product_id, product_variant_id, location_id, starts_at, ends_at, timezone, party_size, adults, children, infants,
               channel, owner, status, policy_json, total_minor, currency, provider, external_booking_id, channel_booking_id, revision_id,
               provider_updated_at, cancelled_at, received_at, version, created_at, updated_at, booked_product_id)
@@ -4245,7 +4242,7 @@ export async function applyChannelBooking(db: DbClient, env: GuestInboxPublicati
   closedBookingPaymentTasksQuery(organizationId, id, now),
   ]
   const writes = await executeBatch(db, write, { operation: 'Apply channel booking' })
-  const changed = writes[existing?.external_booking_id === null || reimported !== null ? 2 : 1]?.results.length
+  const changed = writes[existing?.external_booking_id === null || reimported !== null ? 1 : 0]?.results.length
   if (changed !== 0 && changed !== 1) fail(500, 'CHANNEL_REVISION_WRITE_RESULT_REQUIRED', 'The channel revision write did not report its affected row count', 'changes')
   const current = await currentChannelStay()
   if (!current) fail(500, 'CHANNEL_STAY_NOT_READABLE', 'The saved channel booking could not be read', 'external_booking_id')

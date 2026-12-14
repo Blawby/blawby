@@ -19,7 +19,7 @@ INSERT INTO `__new_stay_nights`("organization_id", "product_id", "date", "bookin
 DROP TABLE `stay_nights`;--> statement-breakpoint
 ALTER TABLE `__new_stay_nights` RENAME TO `stay_nights`;--> statement-breakpoint
 PRAGMA foreign_keys=ON;--> statement-breakpoint
-CREATE INDEX `stay_nights_home_date_idx` ON `stay_nights` (`product_id`,`date`);--> statement-breakpoint
+CREATE INDEX `stay_nights_home_date_idx` ON `stay_nights` (`product_id`,`date`,`booking_id`);--> statement-breakpoint
 CREATE VIEW `occupied_stay_nights` AS
   SELECT n.organization_id, n.product_id, n.date, n.booking_id,
     COALESCE(n.held_order, (SELECT CAST(ROUND(unixepoch(b.created_at, 'subsec') * 1000) AS INTEGER)

@@ -129,7 +129,8 @@ function calendarWeeks(cells: ReturnType<typeof calendarMonthCells>, stays: NonN
       const begins = stay.check_in_date >= from, ends = stay.check_out_date <= to
       const left = begins ? days.findIndex(day => day.key === stay.check_in_date) + 0.5 : 0
       const right = ends ? days.findIndex(day => day.key === stay.check_out_date) + 0.5 : 7
-      return { id: stay.id, begins, ends, left, right }
+      // A part of a moved stay keeps a straight edge where the stay goes on at another home.
+      return { id: stay.id, begins: begins && !stay.continues_from, ends: ends && !stay.continues_to, left, right }
     }).filter(bar => bar.right > bar.left).sort((a, b) => a.left - b.left || b.right - a.right)
     const bars = candidates.flatMap(bar => {
       const available = lanes.findIndex(end => end <= bar.left)
@@ -359,10 +360,13 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
   const weekLabel = week ? formatCalendarRange(week, addLocalDays(week, 6), locale) : undefined
   const party = (value: number) => platformText(locale, 'cms_metadata.stay.value_guest_value_guests', { count: value, value })
   const status = (value: string) => value === 'cancelled' || value === 'pending' || value === 'confirmed' ? text(value) : undefined
-  const stayBar = (id: string, name: string | null, home: string, check_in_date: string, check_out_date: string, image: string | null, mayOpen: boolean) => {
+  // A part of a stay moved partway through is its own bar, with a straight edge where the stay goes on at another home.
+  const stayBar = (id: string, name: string | null, home: string, check_in_date: string, check_out_date: string, image: string | null, mayOpen: boolean,
+    part?: { segment_key: string; continues_from: boolean; continues_to: boolean }) => {
     const label = name ?? text('reserved')
-    return { id, label, check_in_date, check_out_date, image, accessibility_label: [label, home,
+    return { id: part?.segment_key ?? id, label, check_in_date, check_out_date, image, accessibility_label: [label, home,
       formatCalendarDate(check_in_date, locale, dateLabel), formatCalendarDate(check_out_date, locale, dateLabel)].join(', '),
+    ...(part ? { continues_from: part.continues_from, continues_to: part.continues_to } : {}),
     ...(mayOpen ? { to: reservation(id) } : {}) }
   }
   const agendaFilters = !product && !day && standardViews.includes(view)
@@ -442,13 +446,14 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
     ...calendarSettingsLink(slug, { ...params, view, month, settings_location_id: location?.id }) })
   if (product?.kind === 'stay' && homeView) {
     const access = await stayAccessFor(principal)
-    const { homes: listed, stays, records } = homeView.read(source.rows.slice(pages + slotCount), access.manage)
+    // A stay moved partway through is drawn by its part at this home.
+    const { homes: listed, drawn: stays, records } = homeView.read(source.rows.slice(pages + slotCount), access.manage)
     const current = listed[0]
     if (!current) throw new HTTPError({ statusCode: 404, message: 'That place to stay is not in this workspace calendar' })
     const { home, nights, can_edit_nights: canEditNights } = current
     const homeToday = localDateAt(now, home.timezone)
     const nightsByDate = new Map(nights.map(night => [night.date, night]))
-    const staysById = new Map(stays.map(stay => [stay.booking_id, stay]))
+    const staysById = new Map(stays.filter(stay => stay.product_id === home.product_id).map(stay => [stay.booking_id, stay]))
     const byId = new Map(records.map(record => [record.id, record]))
     const year = month.slice(0, 4)
     const yearStart = year + '-01-01'
@@ -473,7 +478,7 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
       ] }
     }
     if (view === 'list') {
-      const visible = stays.flatMap(stay => {
+      const visible = stays.filter(stay => stay.product_id === home.product_id).flatMap(stay => {
         const record = byId.get(stay.booking_id)!
         const label = stay.guest_name ?? text('guest_name_not_provided')
         const state = status(stay.status)
@@ -481,7 +486,7 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
         const [moment, date, instant] = arrival ? ['check_in', stay.check_in_date, record.starts_at] as const : ['checkout', stay.check_out_date, record.ends_at] as const
         if (stay.check_in_date >= nextYear || stay.check_out_date < yearStart) return []
         return [{
-          id: stay.booking_id, group: date, label,
+          id: 'segment_key' in stay ? stay.segment_key : stay.booking_id, group: date, label,
           summary: home.internal_name,
           lines: [[text(moment), formatTimestamp(instant, locale, home.timezone, { hour: 'numeric', minute: '2-digit' }), party(stay.adults + stay.children), state].filter(Boolean).join(' · '),
             `${formatCalendarDate(stay.check_in_date, locale)} – ${formatCalendarDate(stay.check_out_date, locale)}`],
@@ -498,8 +503,8 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
       }
       return screen
     }
-    const bars = stays.map(stay => stayBar(stay.booking_id, stay.guest_name, home.internal_name, stay.check_in_date, stay.check_out_date,
-      byId.get(stay.booking_id)?.guest_image_url ?? null, Boolean(byId.get(stay.booking_id)?.viewer_can_read_details)))
+    const bars = stays.filter(stay => stay.product_id === home.product_id).map(stay => stayBar(stay.booking_id, stay.guest_name, home.internal_name, stay.check_in_date, stay.check_out_date,
+      byId.get(stay.booking_id)?.guest_image_url ?? null, Boolean(byId.get(stay.booking_id)?.viewer_can_read_details), 'segment_key' in stay ? stay : undefined))
     screen.date_grid = {
       title: periodTitle, weekdays,
       stays: bars,
@@ -598,7 +603,8 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
   }
   if ((payload || sessions) && !operation && !day && window.grids.length) {
     const stays = payload?.stays?.filter(stay => !params.q || matchesSearch(params.q, [stay.guest_name, stay.product_name]))
-      .map(stay => stayBar(stay.id, stay.guest_name, stay.product_name, stay.check_in_date, stay.check_out_date, stay.guest_image_url, stay.viewer_can_read_details)) ?? []
+      .map(stay => stayBar(stay.id, stay.guest_name, stay.product_name, stay.check_in_date, stay.check_out_date, stay.guest_image_url, stay.viewer_can_read_details,
+        stay.segment_key ? { segment_key: stay.segment_key, continues_from: Boolean(stay.continues_from), continues_to: Boolean(stay.continues_to) } : undefined)) ?? []
     const number = new Intl.NumberFormat(locale)
     const more = (from: string, count: number) => {
       const label = text('value_1_more', { value_1: number.format(count) })

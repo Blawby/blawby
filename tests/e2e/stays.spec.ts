@@ -500,3 +500,33 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
     await anonymousListing.close()
   }
 })
+
+test('All Homes draws a guest moved partway through a stay ending on the home they left and going on at the new one', async ({ page, baseURL }) => {
+  test.setTimeout(180_000)
+  test.skip(!['localhost', '127.0.0.1'].includes(new URL(baseURL!).hostname), 'Creates an organization; requires isolated local D1')
+  const { request, headers, slug, organizationId, location, call, productId, ownerMemberId } = await createStayHome(page, baseURL!)
+  const lake = await request.post(`/api/editor/organizations/${organizationId}/products`, { headers, data: {
+    kind: 'stay', name: 'Lake House', active: true, idempotency_key: `${slug}-lake`, stay: { internal_name: 'Lake House', location_id: location.id, assigned_member_id: ownerMemberId,
+      check_in_time: '15:00', check_out_time: '11:00', max_guests: 4, min_nights: 1 },
+  } })
+  await expectStatus(lake, 201)
+  const lakeId = (await lake.json() as { product: { id: string } }).product.id
+  // The guest has slept two nights at the cabin and has two to come.
+  const booked = await call<{ booking_id: string; version: number }>('create_product_booking', { product_id: productId, idempotency_key: `${slug}-moved`,
+    check_in_date: localDay(-2), check_out_date: localDay(2), adults: 2, guest_name: 'Mira Moved', total_minor: 400_00 })
+  expect(booked.error).toBeNull()
+  const moved = await call<{ product_id: string; check_in_date: string; check_out_date: string }>('move_stay', { booking_id: booked.data!.booking_id, version: booked.data!.version, product_id: lakeId })
+  expect(moved.error).toBeNull()
+  expect(moved.data).toMatchObject({ product_id: lakeId, check_in_date: localDay(-2), check_out_date: localDay(2) })
+  // Read back through the calendar: the slept nights stay on the cabin, the nights to come are the lake's.
+  const cabinCalendar = await call<{ stays: Array<{ booking_id: string; product_id: string; check_in_date: string; check_out_date: string; continues_to?: boolean }> }>('get_stay_calendar', { product_id: productId, from: localDay(-3), to: localDay(3) })
+  expect(cabinCalendar.data!.stays).toEqual([expect.objectContaining({ booking_id: booked.data!.booking_id, product_id: productId, check_in_date: localDay(-2), check_out_date: localDay(0), continues_from: false, continues_to: true })])
+  await page.addLocatorHandler(page.getByTestId('notification-offer'), () => page.getByTestId('notification-dismiss').click())
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto(`/dashboard/${slug}/calendar?view=homes&from=${localDay(-3)}`)
+  const grid = page.getByTestId('all-homes-grid')
+  // The stay's part on the cabin ends on the move date, and its part on the lake goes on from it; each names its home.
+  await expect(grid.getByTestId(`stay-${booked.data!.booking_id}:0`)).toHaveAccessibleName(/^Cliff Cabin, .*Mira Moved$/)
+  await expect(grid.getByTestId(`stay-${booked.data!.booking_id}:1`)).toHaveAccessibleName(/^Lake House, .*Mira Moved$/)
+  await expect(grid.getByTestId(`stay-${booked.data!.booking_id}`)).toHaveCount(0)
+})

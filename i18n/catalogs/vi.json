@@ -6809,5 +6809,7 @@
   "cms.sleeps_value_1_this_stay_has_value_2_guests": "Ngủ được {value_1} người · kỳ lưu trú này có {value_2} khách",
   "cms.move_value_2_for_value_1_the_total_stays_the_same_and_they_are_not_sent_a_message": "Chuyển {value_2} sang nhà cho thuê khác cho {value_1}. Tổng tiền giữ nguyên và họ không nhận được tin nhắn nào.",
   "cms_metadata.today.group_moves_to_home": "{group} chuyển sang {home}",
-  "cms_metadata.today.group_moves_in_from_home": "{group} chuyển đến từ {home}"
+  "cms_metadata.today.group_moves_in_from_home": "{group} chuyển đến từ {home}",
+  "cms.not_free_on_value_1": "Không còn trống vào {value_1}",
+  "cms.priced_in_another_currency": "Định giá bằng loại tiền khác"
 }

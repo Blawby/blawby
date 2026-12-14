@@ -1707,8 +1707,32 @@ test('a guest moved partway through a stay keeps the nights slept where they sle
     const offered = stayMoveOptionsFrom(await db.prepare(options.query).bind(...options.params).all().then(rows => rows.results))
     assert.deepEqual(offered.filter(home => !home.taken.length && home.refusal === null).map(home => home.product_id).sort(), [lake.id, pond.id].sort())
     assert.deepEqual(offered.filter(home => home.product_id === lake.id).map(home => [home.max_guests, home.party]), [[1, 2]])
+    // Bo's stay never moved: what every reader reads of it is the same after this stay moves.
+    const window = { from: '2027-02-26', to: '2027-03-05' }
+    const unmoved = async () => {
+      const bo = (stays: Array<{ booking_id: string; guest_name: string | null }>) => stays.filter(item => item.guest_name === 'Bo')
+      const grid = await calendarPage(db, { ...window, productId: null, page: { size: 10 } })
+      const report = prepareBookingValueReport(ORG, 2027)
+      const value = report.read(await executeBatch(db, report.queries), ORG, 'lodging', 'en').reports[0]!
+      return { calendar: bo((await readStayCalendar(db, manager, window)).stays), grid: bo(grid.drawn), gridBookings: bo(grid.stays),
+        value: value.items.filter(item => item.month === '2027-02'),
+        turnovers: (await db.prepare("SELECT dedupe_key, product_id, starts_at, due_at, status FROM tasks WHERE kind = 'turnover' AND product_id = ? AND dedupe_key NOT LIKE ? ORDER BY dedupe_key").bind(lake.id, `%${stay.id}%`).all()).results }
+    }
+    const beforeMove = await unmoved()
     const moved = await moveStay(db, env, manager, stay.id, { version: stay.version, product_id: lake.id }, 'en')
     assert.equal(moved.product_id, lake.id)
+    assert.deepEqual(await unmoved(), beforeMove)
+    // Every calendar draws the stay as its part at each home: the cabin's goes on at the lake, the lake's came from the cabin.
+    const parts = (stays: Array<{ booking_id: string; product_id: string; check_in_date: string; check_out_date: string }>) => stays.filter(item => item.booking_id === stay.id)
+      .map(item => [item.product_id, item.check_in_date, item.check_out_date, 'segment_key' in item ? [item.continues_from, item.continues_to] : null])
+    const expected = [[cabin.id, '2027-03-01', '2027-03-02', [false, true]], [lake.id, '2027-03-02', '2027-03-04', [true, false]]]
+    assert.deepEqual(parts((await readStayCalendar(db, manager, window)).stays), expected)
+    assert.deepEqual(parts((await readHomeCalendar(db, manager, { productId: cabin.id, ...window })).stays), [expected[0]])
+    assert.deepEqual(parts((await calendarPage(db, { ...window, productId: null, page: { size: 1 } })).drawn), [expected[0]])
+    const grid = await calendarPage(db, { ...window, productId: null, page: { size: 10 } })
+    assert.deepEqual(parts(grid.drawn), expected)
+    // The window's bookings keep one row per stay, at the home it is at, for the released apps.
+    assert.deepEqual(parts(grid.stays), [[lake.id, '2027-03-01', '2027-03-04', null]])
     // Mar 1 was slept at the cabin and stays there; the nights from Mar 2 are the lake's.
     assert.deepEqual((await state()).nights, [{ product_id: cabin.id, date: '2027-03-01' }, { product_id: lake.id, date: '2027-03-02' }, { product_id: lake.id, date: '2027-03-03' }])
     // Today, the cabin shows the guest moving to the lake and the lake shows them moving in from the cabin.

@@ -6959,6 +6959,8 @@ export default {
     "value_1_is_not_free_for_every_night_of_this_stay": "{value_1} isn’t free for every night of this stay.",
     "value_1_is_not_free_on_value_2": "{value_1} isn’t free on {value_2}.",
     "value_1_is_priced_in_another_currency": "{value_1} is priced in another currency.",
+    "not_free_on_value_1": "Not free on {value_1}",
+    "priced_in_another_currency": "Priced in another currency",
     "value_1_was_moved_here_and_arrives_value_2": "{value_1} was moved here and arrives {value_2}."
   },
   "cms_semantics": {

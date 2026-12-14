@@ -217,12 +217,15 @@ export function unreadSql(conversation: string, viewer: string | { sql: string }
 }
 
 /** The newest message from someone else the viewer can see, and the one before it, for marking unread. */
+/** A message `m` of conversation `c` written by someone other than the viewer and visible to them: the one Mark as unread marks. Takes the viewer twice. */
+export const fromSomeoneElseSql = (message: string, conversation: string) => `${message}.author_user_id IS NOT ? AND ${viewerMessageVisibility(message, conversation)}`
+
 async function newestFromSomeoneElse(db: DbClient, conversationId: string, userId: string): Promise<{ id: string; previous_id: string | null } | null> {
   return await queryFirst<{ id: string; previous_id: string | null }>(db, `
     SELECT m.id, (SELECT before.id FROM messages before WHERE before.conversation_id = m.conversation_id
       AND before.sequence < m.sequence AND ${viewerMessageVisibility('before', 'c')} ORDER BY before.sequence DESC LIMIT 1) AS previous_id
       FROM messages m JOIN conversations c ON c.id = m.conversation_id
-     WHERE m.conversation_id = ? AND m.author_user_id IS NOT ? AND ${viewerMessageVisibility('m', 'c')}
+     WHERE m.conversation_id = ? AND ${fromSomeoneElseSql('m', 'c')}
      ORDER BY m.sequence DESC LIMIT 1`, [userId, conversationId, userId, userId])
 }
 

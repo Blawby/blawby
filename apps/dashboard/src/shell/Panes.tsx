@@ -156,6 +156,8 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
   const current = useRef({ leaf, exit })
   current.current = { leaf, exit }
   const writer = useRef(Symbol()).current
+  // The head this pane's screen last reported: its own write leaves it current.
+  const lastHead = useRef<Head>(undefined)
   const scope = useRef({ level, parents })
   scope.current = { level, parents }
   const key = keyOf(level)
@@ -186,13 +188,13 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
       reported.current = true
       const stale = heldHead.current
       heldHead.current = false
-      titled(key, { ...screen, documentPath, generation: store.generation(documentPath), stale })
+      titled(key, lastHead.current = { ...screen, documentPath, generation: store.generation(documentPath), stale })
     },
     loaded: document => {
       reported.current = true
       const stale = heldHead.current
       heldHead.current = false
-      titled(key, { title: document.screen.title, auto_open: document.screen.auto_open, owns_header: true, documentPath, generation: store.generation(documentPath), stale })
+      titled(key, lastHead.current = { title: document.screen.title, auto_open: document.screen.auto_open, owns_header: true, documentPath, generation: store.generation(documentPath), stale })
       host.loaded?.(document)
     },
     // A leaf that saved or was dismissed leaves for its index.
@@ -201,6 +203,8 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
     },
     changed: extra => {
       host.changed?.({ ...writeDocuments(scope.current.level, scope.current.parents, host.organizationId, extra), writer })
+      // The writer is not refreshed by its own change, so its head is re-stamped at the new generation instead of being dropped as stale.
+      if (lastHead.current?.documentPath === documentPath) titled(key, lastHead.current = { ...lastHead.current, generation: store.generation(documentPath) })
       if (level.aside) for (const listener of beside) listener()
     },
     subscribeRefresh: listener => {

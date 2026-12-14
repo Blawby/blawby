@@ -184,5 +184,5 @@ export interface ConversationDetails {
   /** The viewer's own Mute (no message alerts) and Star (the Starred filter). */
   muted_at: string | null
   starred_at: string | null
-  actions: { mute: boolean; star: boolean; archive: boolean; unarchive: boolean; report: boolean; block: boolean; unblock: boolean }
+  actions: { mark_unread: boolean; mute: boolean; star: boolean; archive: boolean; unarchive: boolean; report: boolean; block: boolean; unblock: boolean }
 }

@@ -189,7 +189,7 @@ test('a stay opens its guest conversation in the one inbox', async () => {
     await db.prepare('UPDATE messages SET occurred_at = ? WHERE conversation_id = ?').bind(`${day(-40)}T00:00:00.000Z`, ana.conversation_id).run()
     await db.prepare('UPDATE conversations SET created_at = ?, last_message_at = ? WHERE id = ?').bind(`${day(-50)}T00:00:00.000Z`, `${day(-40)}T00:00:00.000Z`, ana.conversation_id).run()
     assert.equal((await listConversations(db, ORG, { userId: OWNER, type: 'stay', mailbox: 'past' })).some(row => row.id === ana.conversation_id), true)
-    assert.deepEqual((await sheet())?.actions, { mute: true, star: true, archive: false, unarchive: false, report: true, block: true, unblock: false })
+    assert.deepEqual((await sheet())?.actions, { mark_unread: false, mute: true, star: true, archive: false, unarchive: false, report: true, block: true, unblock: false })
 
     // A guest's WhatsApp number finds their stay's thread; a cancelled stay's thread is not found.
     assert.deepEqual(await findSubmissionByPhone(db, '+61491570150'), { submissionType: 'booking', submissionId: ana.conversation_id, organizationId: ORG })

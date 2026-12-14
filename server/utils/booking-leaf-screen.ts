@@ -3,7 +3,8 @@ import { getQuery } from 'nitro/h3'
 import { bookingEditorPath } from '~/shared/messages-contract'
 import { applicationLocale } from '~/server/utils/localization'
 import { bookingChangeSessionsFrom, bookingChangeSlotRead, type BookingChangeFacts, type BookingChangeSlots } from '~/server/utils/dashboard-booking-details'
-import { prepareStayHomeCores, stayAccessFor, type StayHomeCore } from '~/server/domain/stays'
+import { prepareStayHomeCores, stayAccessFor, stayMoveOptionsFrom, stayMoveOptionsQuery, type StayHomeCore, type StayMoveOption } from '~/server/domain/stays'
+import { listingGrantSql } from '~/server/domain/listing-access'
 import { phoneFieldWords, platformText } from '~/shared/platform-locales'
 import { isValidCalendarDate } from '~/shared/calendar-date'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
@@ -56,7 +57,11 @@ export function bookingLeafPane(event: H3Event, slug: string, bookingId: string,
     return { slug, statements: [booking.query, change.query], read: async member =>
       bookingLeafDocument(event, slug, bookingId, leaf, { booking: await booking.read(event, member, member.rows[0]!) }, query, change.read(member.rows[1]!)) }
   }
-  return bookingPane(event, slug, bookingId, ({ read, query, rows }) => bookingLeafDocument(event, slug, bookingId, leaf, read, query, change ? change.read(rows[0]!) : null), change ? [change.query] : [], Boolean(change))
+  // The homes a stay can move to are read beside it: whoever changes stays, or holds a listing grant to change the home.
+  const homes = leaf === 'home' ? stayMoveOptionsQuery({ query: BATCH_VIEWER.organization, params: [] }, bookingId, {
+    sql: `(${roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ operations: ['update'] }))} OR ${listingGrantSql('c.organization_id', 'c.product_id', BATCH_VIEWER.member, 'update', BATCH_VIEWER.role!)})`, params: [] }) : null
+  return bookingPane(event, slug, bookingId, ({ read, query, rows }) => bookingLeafDocument(event, slug, bookingId, leaf, read, query, change ? change.read(rows[0]!) : null, homes ? stayMoveOptionsFrom(rows[0]!.results) : null),
+    change ? [change.query] : homes ? [homes] : [], Boolean(change))
 }
 
 /** A later window's first day, from the change form's address, as an instant at UTC midnight: a day within the booking horizon, or refused. */
@@ -69,7 +74,7 @@ function changeWindowStart(from: unknown) {
 
 const refuseWindow = () => new HTTPError({ statusCode: 400, message: `Choose a day within ${BOOKING_HORIZON_DAYS} days of today`, data: { code: 'CHANGE_WINDOW_OUT_OF_RANGE', field: 'from' } })
 
-function bookingLeafDocument(event: H3Event, slug: string, bookingId: string, leaf: string, read: BookingDraw['read'] | BookingDatesFacts | { booking: BookingChangeFacts | null }, query: URLSearchParams, change: { parts: D1Result[]; slots: BookingChangeSlots } | null): CatalogScreenDocument {
+function bookingLeafDocument(event: H3Event, slug: string, bookingId: string, leaf: string, read: BookingDraw['read'] | BookingDatesFacts | { booking: BookingChangeFacts | null }, query: URLSearchParams, change: { parts: D1Result[]; slots: BookingChangeSlots } | null, homes: StayMoveOption[] | null = null): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t: Text = (key, values) => platformText(locale, `cms.${key}`, values)
   const org = encodeURIComponent(slug)
@@ -151,6 +156,19 @@ function bookingLeafDocument(event: H3Event, slug: string, bookingId: string, le
   const record = read.booking
   const night = record.unit === 'nights' && 'available_actions' in record && 'version' in record ? record : null
   const timed = record.unit === 'slot' && record.type === 'booking' ? record : null
+
+  // Another of the business's homes for the guest: only those free for every night of the stay are offered.
+  if (leaf === 'home') {
+    if (!night || !homes || !night.available_actions.includes('move_home')) throw notFound('This stay cannot move to another home')
+    const free = homes.filter(home => !home.taken.length && home.refusal === null)
+    const guest = stayGuestFirstName(night.guest_name)
+    return form(t('change_home'), [{ key: 'product_id', label: t('home'), kind: 'radio', value: '', choice_layout: 'cards', empty_label: t('no_other_home_is_free_on_these_nights'),
+      choices: free.map(home => ({ value: home.product_id, label: home.internal_name })) }],
+    { kind: 'submit_request', path: `${path}/home?org=${org}`, method: 'POST', base: { version: night.version }, return_to: back },
+    { save_label: t('move_guest'), allow_unchanged: false, require_valid_save: true,
+      lead: t('homes_free_value_1_the_total_stays_the_same_and_value_2_is_not_sent_a_message', { value_1: formatCalendarRange(night.check_in_date, night.check_out_date, locale),
+        value_2: guest ?? platformText(locale, 'cms_metadata.today.the_guest') }) })
+  }
 
   if (leaf === 'guest') {
     if (night && night.channel === 'direct' && night.status !== 'cancelled' && !(night.status === 'pending' && night.respond_by)) {
@@ -336,7 +354,7 @@ function bookingLeafDocument(event: H3Event, slug: string, bookingId: string, le
     return form(title, [{ key: 'reason', label: t('add_a_note_for_value_1', { value_1: first }), kind: 'textarea', value: '', max_length: 500, trim: true, optional: true, omit_empty: true,
       placeholder: t('let_them_know_why_and_what_happens_next'), hint: t('optional') }],
     { kind: 'submit_request', path: `${path}/cancel?org=${org}`, method: 'POST', base: { version }, idempotency_key: 'idempotency_key', return_to: back },
-    { save_label: cancelLabel, cancel_label: keepLabel, lead, desktop_cancel: true, save_destructive: true })
+    { save_label: cancelLabel, cancel_label: keepLabel, lead, desktop_cancel: true, save_destructive: true, fit_sheet: true })
   }
 
 

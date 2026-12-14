@@ -252,8 +252,10 @@ export async function dashboardBookingDetailsFrom(
   const releaseNights = canReleaseStayNights(stay)
   const operationalRecord = stay.request_status && !releaseNights ? threadOperationalRecordFromRow(operations!.results[0]) : null
   if (stay.request_status && !releaseNights && !operationalRecord) throw new Error('The conversation has no booking')
-  const available_actions = releaseNights ? ['release_nights'] : operationalRecord ? requestActions(operationalRecord, new Date().toISOString())
-    : stay.status === 'cancelled' || channelOwned ? [] : ['edit', 'cancel']
+  // A confirmed stay that has not ended moves to another home, a channel's reservation too.
+  const movable = stay.status === 'confirmed' && !stay.request_status && (stay.actual_check_out_date ?? stay.check_out_date) > localDateAt(new Date(), stay.timezone) ? ['move_home'] : []
+  const available_actions = releaseNights ? ['release_nights', ...movable] : operationalRecord ? requestActions(operationalRecord, new Date().toISOString())
+    : stay.status === 'cancelled' ? [] : channelOwned ? movable : ['edit', 'cancel', ...movable]
   const pending_changes = stay.channel === 'airbnb' && channelOwned && changes!.results.length
     ? pendingStayChangesFromRows(changes!.results, bookingId, applicationLocale(event))
     : []

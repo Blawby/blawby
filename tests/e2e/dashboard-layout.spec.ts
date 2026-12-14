@@ -929,6 +929,79 @@ test('A stay on held nights is refused naming the stay there, added anyway by th
   }
 })
 
+test('A host moves a guest to another free home from the reservation, and All Homes draws the stay in that home\'s row', async ({ page, baseURL }, testInfo) => {
+  const tenant = seededTenant('lodging')
+  const release = await acquireTenantMutationLock(testInfo, tenant.organizationId)
+  let added: string | undefined
+  try {
+    await dismissPreviewToolbar(page)
+    await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+    const [from, to] = ['cabin-03', 'cabin-04'].map(key => tenant.products[key] ?? (() => { throw new Error(`The lodging fixture is missing ${key}`) })())
+    // Two nights both homes have open, read from the calendar that draws them.
+    const start = addLocalDays(new Date().toISOString().slice(0, 10), 120)
+    const nights = async (home: { id: string }) => {
+      const response = await page.request.get('/api/dashboard/bookings/calendar', { params: { org: tenant.slug, view: 'all_homes', unit: 'nights', product_id: home.id, from: start, to: addLocalDays(start, 45) } })
+      expect(response.status(), await response.text()).toBe(200)
+      return new Map(homeCalendarWindowSchema.parse(await response.json()).homes[0]!.nights.map(night => [night.date, night.available && !night.booking_id]))
+    }
+    const [open1, open2] = [await nights(from), await nights(to)]
+    const checkIn = [...open1.keys()].find(date => [date, addLocalDays(date, 1)].every(day => open1.get(day) && open2.get(day)))
+    if (!checkIn) throw new Error('Cabin 03 and Cabin 04 share no two open nights')
+    const checkOut = addLocalDays(checkIn, 2)
+    const created = await page.request.post('/api/dashboard/bookings', { params: { org: tenant.slug }, data: {
+      product_id: from.id, check_in_date: checkIn, check_out_date: checkOut, guest_name: 'Moving Guest', adults: 1, children: 0, infants: 0, total_minor: 20_000, idempotency_key: crypto.randomUUID() } })
+    expect(created.status(), await created.text()).toBe(201)
+    added = (await created.json() as { booking: { booking_id: string } }).booking.booking_id
+
+    await page.setViewportSize(WIDE)
+    const path = `/dashboard/${tenant.slug}/calendar`
+    await open(page, `${path}/reservation/${added}?date=${checkIn}`)
+    const details = page.locator('#dashboard-panel-booking-details')
+    await details.getByRole('link', { name: /^Change home/ }).click()
+    await expect(page).toHaveURL(url => url.pathname === `${path}/reservation/${added}/home`)
+    await page.getByRole('radio', { name: /^Cabin 04\b/ }).click()
+    const moved = page.waitForResponse(response => new URL(response.url()).pathname === `/api/dashboard/bookings/${added}/home` && response.request().method() === 'POST')
+    await page.getByRole('button', { name: 'Move guest', exact: true }).click()
+    const response = await moved
+    expect(response.status(), await response.text()).toBe(200)
+    // Read back through the booking's own read, not the write's answer.
+    const read = await page.request.get(`/api/dashboard/bookings/${added}`, { params: { org: tenant.slug } })
+    expect(read.status(), await read.text()).toBe(200)
+    expect((await read.json() as { booking: { product_id: string; check_in_date: string; total_minor: number } }).booking).toMatchObject({ product_id: to.id, check_in_date: checkIn, total_minor: 20_000 })
+
+    // All Homes draws the stay in Cabin 04's row, on its check-in night.
+    await open(page, `${path}?date=${checkIn}`)
+    const bar = page.getByTestId('stay-' + added)
+    await expect(bar).toBeVisible()
+    const row = (await page.getByTestId(`night-${to.id}-${checkIn}`).boundingBox())!
+    const drawn = (await bar.boundingBox())!
+    expect(drawn.y).toBeGreaterThanOrEqual(row.y)
+    expect(drawn.y + drawn.height).toBeLessThanOrEqual(row.y + row.height)
+    await page.screenshot({ path: testInfo.outputPath('calendar-moved-stay.png') })
+
+    // Cancelling is one short decision: its sheet is as tall as what it holds, with the destructive action in view.
+    await page.setViewportSize(PHONE)
+    await open(page, `${path}/reservation/${added}/cancel?date=${checkIn}`)
+    const sheet = page.locator('[data-shell="sheet"]')
+    const cancel = sheet.getByRole('button', { name: 'Cancel stay', exact: true })
+    await expect(cancel).toBeInViewport({ ratio: 1 })
+    const box = (await sheet.boundingBox())!
+    // A full-height sheet starts 96 points below the top of the screen.
+    expect(box.height).toBeLessThan(PHONE.height - 96)
+    await page.screenshot({ path: testInfo.outputPath('cancel-stay-sheet.png') })
+  } finally {
+    try {
+      if (added) {
+        const read = await page.request.get(`/api/dashboard/bookings/${added}`, { params: { org: tenant.slug } })
+        expect(read.status(), await read.text()).toBe(200)
+        const { booking } = await read.json() as { booking: { version: number } }
+        const cancelled = await page.request.post(`/api/dashboard/bookings/${added}/cancel`, { params: { org: tenant.slug }, data: { version: booking.version } })
+        expect(cancelled.status(), await cancelled.text()).toBe(200)
+      }
+    } finally { await release() }
+  }
+})
+
 test('the calendar of one home opens its year, month, night editor and booking list', async ({ page, baseURL }, testInfo) => {
   const tenant = seededTenant('lodging')
   const home = tenant.products['cabin-02']

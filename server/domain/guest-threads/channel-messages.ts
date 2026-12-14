@@ -91,7 +91,8 @@ async function homeMapping(db: DbClient, propertyId: string): Promise<HomeMappin
     FROM (${CHANNEX_PROPERTY_HOME}) m JOIN product_stay_configs c ON c.organization_id = m.organization_id AND c.product_id = m.product_id`, [propertyId])
 }
 
-type ThreadStay = { id: string; conversation_id: string; organization_id: string; product_id: string }
+/** `listing_id` is the listing the channel booked: the guest's conversation stays on it when the host moves them to another home. */
+type ThreadStay = { id: string; conversation_id: string; organization_id: string; listing_id: string }
 
 /**
  * The stay of the booking a conversation names. A booking whose revision
@@ -102,7 +103,7 @@ type ThreadStay = { id: string; conversation_id: string; organization_id: string
  * before the import's reservations) has no stay.
  */
 async function threadStay(db: DbClient, env: ChannelEnv, home: HomeMapping, bookingId: string): Promise<ThreadStay | null> {
-  const stay = () => queryFirst<ThreadStay>(db, `SELECT b.id, c.id AS conversation_id, b.organization_id, b.product_id FROM bookings b
+  const stay = () => queryFirst<ThreadStay>(db, `SELECT b.id, c.id AS conversation_id, b.organization_id, COALESCE(b.booked_product_id, b.product_id) AS listing_id FROM bookings b
     JOIN conversations c ON c.booking_id = b.id AND c.organization_id = b.organization_id AND c.kind = 'booking'
     WHERE b.provider = 'channex' AND b.external_booking_id = ?`, [bookingId])
   const landed = await stay()
@@ -168,7 +169,7 @@ async function adoptThread(db: DbClient, env: ChannelEnv, home: HomeMapping, thr
   if (mapped?.external_booking_id && mapped.external_booking_id !== thread.bookingId) fail(409, 'CHANNEL_THREAD_ASSOCIATION_CONFLICT', 'The provider changed an existing conversation booking association; review its timeline', 'relationships.booking')
   if (thread.bookingId && await queryFirst(db, "SELECT conversation_id FROM channel_threads WHERE provider = 'channex' AND external_booking_id = ? AND external_thread_id <> ?", [thread.bookingId, thread.id])) fail(409, 'CHANNEL_THREAD_ASSOCIATION_CONFLICT', 'The booking is already associated with another provider conversation', 'relationships.booking')
   const stay = thread.bookingId === null ? null : await threadStay(db, env, home, thread.bookingId)
-  if (stay && (stay.organization_id !== home.organization_id || stay.product_id !== home.product_id)) fail(409, 'CHANNEL_THREAD_ASSOCIATION_CONFLICT', 'The provider booking belongs to another home', 'relationships.booking')
+  if (stay && (stay.organization_id !== home.organization_id || stay.listing_id !== home.product_id)) fail(409, 'CHANNEL_THREAD_ASSOCIATION_CONFLICT', 'The provider booking belongs to another home', 'relationships.booking')
   // The conversation the reservation opened when it landed joins the inquiry's, while nobody has written in it.
   // Any other timeline of the stay is its own, and two are reconciled by a person, never merged here.
   const joining = mapped && stay && mapped.conversation_id !== stay.conversation_id ? stay : null
@@ -199,7 +200,7 @@ async function adoptThread(db: DbClient, env: ChannelEnv, home: HomeMapping, thr
     query: `INSERT INTO channel_threads (provider, external_thread_id, organization_id, product_id, conversation_id, external_booking_id, provider_updated_at, created_at, updated_at)
       SELECT 'channex', ?, ?, ?, r.id, ?, ?, ?, ? FROM conversations r WHERE r.id = ? AND r.organization_id = ? AND r.kind = 'booking'
         AND (CASE WHEN r.booking_id IS NULL THEN r.location_id = ?
-          ELSE EXISTS (SELECT 1 FROM bookings b WHERE b.id = r.booking_id AND b.organization_id = r.organization_id AND b.product_id = ?) END)
+          ELSE EXISTS (SELECT 1 FROM bookings b WHERE b.id = r.booking_id AND b.organization_id = r.organization_id AND COALESCE(b.booked_product_id, b.product_id) = ?) END)
       ON CONFLICT (provider, external_thread_id) DO UPDATE SET external_booking_id = excluded.external_booking_id,
         provider_updated_at = excluded.provider_updated_at, updated_at = excluded.updated_at
       WHERE channel_threads.organization_id = excluded.organization_id AND channel_threads.product_id = excluded.product_id
@@ -335,13 +336,13 @@ export async function mirrorChannexThread(db: DbClient, env: ChannelEnv, threadI
   await publishConversationEvent(env, db, { conversationId: mapping.conversation_id, type: 'MESSAGE_CREATE' })
   // A booked conversation is the stay's conversation: its scheduled messages
   // follow the adopted conversation, and an open stay screen learns of the link.
-  const stay = mapping.external_booking_id === null ? null : await queryFirst<{ id: string; version: number }>(db,
-    `SELECT b.id, b.version FROM bookings b JOIN conversations c ON c.booking_id = b.id AND c.organization_id = b.organization_id
-      WHERE b.provider = 'channex' AND b.external_booking_id = ? AND b.organization_id = ? AND b.product_id = ? AND c.id = ?`,
+  const stay = mapping.external_booking_id === null ? null : await queryFirst<{ id: string; version: number; product_id: string; location_id: string }>(db,
+    `SELECT b.id, b.version, b.product_id, b.location_id FROM bookings b JOIN conversations c ON c.booking_id = b.id AND c.organization_id = b.organization_id
+      WHERE b.provider = 'channex' AND b.external_booking_id = ? AND b.organization_id = ? AND COALESCE(b.booked_product_id, b.product_id) = ? AND c.id = ?`,
     [mapping.external_booking_id, mapping.organization_id, mapping.product_id, mapping.conversation_id])
   if (stay) {
     await planSourceMessages(db, mapping.organization_id, stay.id)
-    await publishStayInvalidation(env, { type: 'stay.changed', organization_id: mapping.organization_id, location_id: home.location_id, product_id: mapping.product_id, booking_id: stay.id }, { version: stay.version })
+    await publishStayInvalidation(env, { type: 'stay.changed', organization_id: mapping.organization_id, location_id: stay.location_id, product_id: stay.product_id, booking_id: stay.id }, { version: stay.version })
   }
   return { status: 'mirrored', conversation_id: mapping.conversation_id, messages: messages.length }
 }

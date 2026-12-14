@@ -6,7 +6,7 @@ import { Miniflare } from 'miniflare'
 import sharp from 'sharp'
 import { captureEvents } from './support/events.ts'
 import { createProduct } from '../../server/utils/product-management.ts'
-import { applyChannelBooking, type ChannelBooking } from '../../server/domain/stays.ts'
+import { applyChannelBooking, moveStay, type ChannelBooking } from '../../server/domain/stays.ts'
 import { backfillChannexMessages, mirrorChannexMessageEvent, mirrorChannexThread } from '../../server/domain/guest-threads/channel-messages.ts'
 import { sendGuestThreadReply, sendScheduledGuestReply } from '../../server/domain/guest-threads/operations.ts'
 import { conversationPageFor } from './support/conversation-page.ts'
@@ -271,6 +271,49 @@ test('a guest who wrote before booking keeps one conversation: the reservation\'
     assert(request.kind === 'booking')
     assert(detail.kind === 'guest')
     assert.deepEqual([request.payload.guest.name, request.payload.participant?.title, detail.booking_id], ['Actual Guest', 'Conversation supplied by Airbnb', stay.id])
+  } finally { globalThis.fetch = realFetch; await runtime.dispose() }
+})
+
+test('an Airbnb reservation moved to another home keeps its listing: both stay closed, and its conversation and reservation still find each other', async () => {
+  const { runtime, db, env, productId } = await boot()
+  const provider = new Provider(), realFetch = globalThis.fetch
+  globalThis.fetch = provider.fetch as typeof fetch
+  try {
+    const lake = await createProduct(db, { env, organizationId: ORG, actor: { actorId: OWNER }, product: {
+      kind: 'stay', name: 'Lake', variants: [{ name: 'Lake', prices: [{ unit_amount: 15_000, currency: 'USD' }] }],
+      stay: { location_id: 'location', check_in_time: '16:00', check_out_time: '10:00', max_guests: 4, min_nights: 1, assigned_member_id: 'owner-member' },
+    } })
+    await db.prepare(`INSERT INTO product_channel_mappings (organization_id, product_id, provider, property_id, room_type_id, rate_plan_id, import_stage, enabled)
+      VALUES (?, ?, 'channex', 'lake-property', 'lake-room', 'lake-rate', 'complete', 1)`).bind(ORG, lake.id).run()
+    const stay = await applyChannelBooking(db, env, ORG, productId, booking())
+    provider.bookingId = 'booking'
+    await mirrorChannexThread(db, env, 'thread', 'property')
+    const conversation = await db.prepare('SELECT conversation_id FROM channel_threads').first<string>('conversation_id')
+    assert.equal(conversation, stay.conversation_id)
+
+    const moved = await moveStay(db, env, { organizationId: ORG, actorId: OWNER, manage: true }, stay.id, { version: stay.version, product_id: lake.id }, 'en')
+    // The guest sleeps at the lake; the reservation stays on the cabin's listing, which Airbnb booked.
+    assert.deepEqual([moved.product_id, moved.booked_product_id], [lake.id, productId])
+    const nights = ['2027-01-01', '2027-01-02']
+    for (const home of [productId, lake.id]) {
+      assert.deepEqual((await db.prepare('SELECT date FROM occupied_stay_nights WHERE organization_id = ? AND product_id = ? ORDER BY date').bind(ORG, home).all()).results.map(row => row.date), nights)
+      // Each home's channel is sent those nights again: the cabin's stay closed, the lake's close.
+      assert.deepEqual((await db.prepare("SELECT date FROM channel_night_pushes WHERE product_id = ? AND state = 'pending' ORDER BY date").bind(home).all()).results.map(row => row.date), nights)
+    }
+    // The reservation still opens from its conversation, which records the move and sends the guest nothing.
+    const request = (await getGuestRequest(db, stay.conversation_id, ORG))!
+    assert(request.kind === 'booking')
+    assert.equal(request.booking_id, stay.id)
+    const detail = await hostConversation(db, env, stay.conversation_id)
+    assert(detail.conversation.kind === 'guest')
+    assert.equal(detail.conversation.booking_id, stay.id)
+    assert.equal(provider.sends, 0)
+    assert.ok(detail.entries.some(entry => entry.type === 'event' && entry.text === 'Moved to Lake'))
+    // The guest writes again on Airbnb: the message lands in the same conversation.
+    provider.messages.push(provider.message('third', 'guest', 'Is there parking at the lake?'))
+    await mirrorChannexThread(db, env, 'thread', 'property')
+    assert.ok((await recordedMessages(db, stay.conversation_id)).some(entry => entry.body === 'Is there parking at the lake?'))
+    assert.equal(await db.prepare('SELECT count(*) FROM conversations').first('count(*)'), 1)
   } finally { globalThis.fetch = realFetch; await runtime.dispose() }
 })
 

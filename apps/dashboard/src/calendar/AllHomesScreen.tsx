@@ -37,7 +37,10 @@ type Props = { host: DashboardHost; documentPath: string; initialDocument?: unkn
 type RowPosition = { home: string; fraction: number; atEnd: boolean }
 type Position = { firstDay: string; dayFraction: number; row?: RowPosition }
 type GridPosition = { home: string; date: string }
-type Selected = { ids: string[]; start: string; end: string }
+/** Selected nights: from `start` to `end`, the last night, or, when the host chose separate dates, each of `ranges` (first and last nights). */
+type Selected = { ids: string[]; start: string; end: string; ranges?: Array<[string, string]> }
+const picks = (selected: Pick<Selected, 'start' | 'end' | 'ranges'>, date: string) => (selected.ranges ?? [[selected.start, selected.end]]).some(([start, end]) => date >= start && date <= end)
+const sameDates = (a: Selected, b: Selected) => JSON.stringify(a.ranges ?? [[a.start, a.end]]) === JSON.stringify(b.ranges ?? [[b.start, b.end]])
 type Column = { date: string; weekday: string; day: string; label: string; today: boolean }
 // Only the originating session, workspace, and route can restore the pending Back destination.
 let returnTo: { scope: string; documentPath: string; position: Position; selected: Selected | null; search: string; routeSearch?: string; reveal?: string } | undefined
@@ -119,7 +122,7 @@ function Control({ label, icon: Icon, action, colors, size = 44, round = false, 
 type RowProps = {
   row: CalendarRow; columns: Column[]; bookings: ReadonlyMap<string, CalendarStay>; bars?: VisibleStay[]
   left: number; homeWidth: number; cellWidth: number; rowHeight: number; trackWidth: number
-  offset: Animated.Value; colors: Colors; labels: Document['labels']; selected: Pick<Selected, 'start' | 'end'> | null
+  offset: Animated.Value; colors: Colors; labels: Document['labels']; selected: Pick<Selected, 'start' | 'end' | 'ranges'> | null
   press: (row: CalendarRow, day?: string, stay?: CalendarStay) => void
   drag: (phase: 'start' | 'extend', row: CalendarRow, day: string) => void
   keyDown: (event: GridKeyEvent, row: CalendarRow, day: string, stay?: CalendarStay) => void
@@ -196,7 +199,7 @@ const HomeRow = memo(function HomeRow({ row, columns, bookings, bars, left, home
   const picked = selected !== null
   const homeMinimum = labels.minimum_nights.replace('{value_1}', String(home.min_nights))
   const cells = columns.map(column => <NightCell key={column.date} row={row} bookings={bookings} date={column.date} label={column.label}
-    today={column.today} active={selected !== null && column.date >= selected.start && column.date <= selected.end}
+    today={column.today} active={selected !== null && picks(selected, column.date)}
     departure={Boolean(bars?.some(bar => bar.endsHere && bar.stay.check_out_date === column.date))}
     cellWidth={cellWidth} rowHeight={rowHeight} colors={colors} labels={labels} press={press} drag={drag} keyDown={keyDown} />)
   const shared = useMemo(() => bars && barParts(bars, rowHeight), [bars, rowHeight])
@@ -269,9 +272,13 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
   const editing = address?.pathname.includes('/calendar/nights') === true
   const routed = useMemo(() => {
     const ids = editing ? JSON.parse(address!.searchParams.get('product_ids') ?? 'null') as unknown : null
-    const from = address?.searchParams.get('from'), to = address?.searchParams.get('to')
-    return Array.isArray(ids) && ids.every(id => typeof id === 'string') && ids.length && from && to && isValidCalendarDate(from) && isValidCalendarDate(to) && from < to
-      ? { ids: ids as string[], start: from, end: addLocalDays(to, -1) } : null
+    if (!Array.isArray(ids) || !ids.length || !ids.every(id => typeof id === 'string')) return null
+    // Separate dates are a list of [from, to) pairs, each drawn from its first night to its last.
+    const listed = address!.searchParams.get('ranges')
+    const pairs = listed ? JSON.parse(listed) as unknown : [[address!.searchParams.get('from'), address!.searchParams.get('to')]]
+    if (!Array.isArray(pairs) || !pairs.length || !pairs.every(pair => Array.isArray(pair) && isValidCalendarDate(pair[0]) && isValidCalendarDate(pair[1]) && pair[0] < pair[1])) return null
+    const ranges = (pairs as Array<[string, string]>).map(([from, to]) => [from, addLocalDays(to, -1)] as [string, string])
+    return { ids: ids as string[], start: ranges[0]![0], end: ranges.at(-1)![1], ...(listed ? { ranges } : {}) }
   }, [editing, route])
   const routedKey = routed && JSON.stringify(routed)
   const [selected, select] = useState<Selected | null>(restored?.selected ?? routed)
@@ -392,7 +399,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
   const gap = selected?.ids.length === 1 ? selectedRows[0]?.nights.get(selected.start)?.minimum_gap : undefined
   const selectedGap = gap && selected && selected.end < gap.to ? gap : undefined
   // The selection the panel beside the grid already shows needs no Edit; another one made while it is open replaces it.
-  const shown = editing && selected !== null && address!.searchParams.get('from') === selected.start && address!.searchParams.get('to') === addLocalDays(selected.end, 1)
+  const shown = editing && selected !== null && routed !== null && sameDates(routed, selected)
     && address!.searchParams.get('product_ids') === JSON.stringify(selectedRows.map(row => row.home.product_id))
   const format = useMemo(() => ({
     weekday: new Intl.DateTimeFormat(document.locale, { weekday: 'short', timeZone: 'UTC' }),
@@ -406,12 +413,12 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
     short: new Intl.DateTimeFormat(document.locale, { month: 'short', day: 'numeric', timeZone: 'UTC' }),
   }), [document.locale])
   // A selection in words, as Places names one: its days, the home or how many, and its length.
-  const selectionLabel = ({ ids, start, end }: Selected) => {
-    const length = Math.round((Date.parse(end) - Date.parse(start)) / 86_400_000) + 1
+  const selectionLabel = ({ ids, start, end, ranges }: Selected) => {
+    const length = (ranges ?? [[start, end]]).reduce((total, [first, last]) => total + Math.round((Date.parse(last) - Date.parse(first)) / 86_400_000) + 1, 0)
     const day = (date: string) => format.short.format(Date.parse(date))
     const scope = ids.length === 1 ? data.rows.find(row => row.home.product_id === ids[0])?.home.internal_name : labels.selected?.replace('{value_1}', String(ids.length))
     const count = length === 1 ? labels.one_day : labels.days?.replace('{value_1}', String(length))
-    return [start === end ? day(start) : `${day(start)} – ${day(end)}`, scope, count].filter(Boolean).join(' · ')
+    return [(ranges ?? [[start, end]]).map(([first, last]) => first === last ? day(first) : `${day(first)} – ${day(last)}`).join(', '), scope, count].filter(Boolean).join(' · ')
   }
   const columns = useMemo(() => Array.from({ length: count }, (_, index) => {
     const date = addLocalDays(firstDay, index)
@@ -588,7 +595,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
     if (!night) return
     if (!row.night_editor || night.booking_id || !night.available && !night.closed) { void open(row.to, { date: day }); return }
     if (selected?.ids.includes(id)) {
-      select({ ...selected, start: day < selected.start ? day : selected.start, end: day < selected.start ? selected.start : day })
+      select({ ids: selected.ids, start: day < selected.start ? day : selected.start, end: day < selected.start ? selected.start : day })
     } else select({ ids: [id], start: day, end: day })
   }, [open, selected])
   // Keyboard handlers read the current dates, so scrolling does not change the props of every cell.
@@ -733,12 +740,13 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
     <Control label={labels.today} colors={colors} size={controlSize} action={() => pickDate(document.today)} />
     <Control label={labels.next} icon={ChevronRight} colors={colors} size={controlSize} action={() => pickDate(addLocalDays(firstDay, dayCount))} />
   </View>
-  function editNights(to: string, from: string, until: string) {
+  function editNights(to: string, nights: Selected) {
     // Keep the visible grid's query, replacing the editor's selection with the dates being opened.
     const calendar = Object.fromEntries([...(address?.searchParams ?? [])].filter(([name]) => !(NIGHTS_SELECTION as readonly string[]).includes(name)))
     const gridFrom = !editing ? address?.searchParams.get('from') : null
     if (gridFrom && !calendar.date) calendar.date = gridFrom
-    void open(to, { ...calendar, from, to: until, product_ids: JSON.stringify(selectedRows.map(row => row.home.product_id)) })
+    const dates: Record<string, string> = nights.ranges ? { ranges: JSON.stringify(nights.ranges.map(([start, end]) => [start, addLocalDays(end, 1)])) } : { from: nights.start, to: addLocalDays(nights.end, 1) }
+    void open(to, { ...calendar, ...dates, product_ids: JSON.stringify(selectedRows.map(row => row.home.product_id)) })
   }
 
   return <View style={[styles.screen, { backgroundColor: colors.background }]}
@@ -872,9 +880,9 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
         {selectedGap ? <Text style={{ color: colors.text, fontSize: 12, lineHeight: 16, ...fontStyle('Poppins', 400) }}>{selectedGap.detail}</Text> : null}
       </View>
       <Control label={labels.edit_selection} colors={colors} disabled={selectedRows.length !== selected.ids.length}
-        action={() => editNights(selectedRows[0]!.night_editor!.to, selected.start, addLocalDays(selected.end, 1))} />
+        action={() => editNights(selectedRows[0]!.night_editor!.to, selected)} />
       {selectedGap && labels.change_minimum_nights ? <Control label={labels.change_minimum_nights} colors={colors}
-        action={() => editNights(selectedRows[0]!.night_editor!.to + '/minimum', selectedGap.from, selectedGap.to)} /> : null}
+        action={() => editNights(selectedRows[0]!.night_editor!.to + '/minimum', { ids: selected.ids, start: selectedGap.from, end: addLocalDays(selectedGap.to, -1) })} /> : null}
       {addStay && selected.ids.length === 1 && <Control label={labels.add_stay} colors={colors} action={() => {
         void open(addStay, { product_id: selected.ids[0]!, check_in_date: selected.start, check_out_date: addLocalDays(selected.end, 1) })
       }} />}

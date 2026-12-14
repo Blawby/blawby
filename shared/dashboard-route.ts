@@ -126,8 +126,8 @@ const catalog = (documentPath: string, org: string): DashboardRoute => ({ screen
 const layout = (documentPath: string, org: string): DashboardRoute => ({ screen: 'layout', documentPath, org })
 
 
-/** The query of a selection of nights: the homes, its dates and weekdays, and how a price changes. */
-export const NIGHTS_SELECTION = ['product_ids', 'from', 'to', 'weekdays', 'mode'] as const
+/** The query of a selection of nights: the homes, its dates (one range, or several as `ranges`) and weekdays, and how a price changes. */
+export const NIGHTS_SELECTION = ['product_ids', 'from', 'to', 'ranges', 'weekdays', 'mode'] as const
 
 /** The panes of the routes whose documents come from a shared link builder rather than the screen table. */
 const SPECIAL_FLAGS: Readonly<Record<string, SpecialFlags>> = {
@@ -222,11 +222,11 @@ const SPECIAL = ([
  * address keeps so the grid stays as it was. */
 function stayNightsEndpoint(slug: string, query: Record<string, string | undefined>) {
   return '/api/dashboard/stay-homes/nights?' + new URLSearchParams({ org: slug, calendar: businessCalendarLink(slug, besideNights(query)).to,
-    ...Object.fromEntries(['product_ids', 'from', 'to', 'weekdays', 'concern', 'mode'].flatMap(key => query[key] ? [[key, query[key]!]] : [])) })
+    ...Object.fromEntries(['product_ids', 'from', 'to', 'ranges', 'weekdays', 'concern', 'mode'].flatMap(key => query[key] ? [[key, query[key]!]] : [])) })
 }
 
-/** The calendar's own query while selected nights are open beside it: their `from` is the selection's first night, not where the grid starts. */
-const besideNights = ({ from: _selection, ...query }: Record<string, string | undefined>) => query
+/** The calendar's own query while selected nights are open beside it: their `from` and `ranges` are the selection's nights, not where the grid starts. */
+const besideNights = ({ from: _selection, ranges: _ranges, ...query }: Record<string, string | undefined>) => query
 
 const organization = [...DASHBOARD_SCREENS.filter(screen => screen.scope !== 'account').map(screen => matcher<Entry>(screen.path, { screen })), ...SPECIAL]
 
@@ -277,7 +277,7 @@ function product(context: RouteContext, slug: string, productId: string, rest: s
 }
 
 // A small form returns to the page that opened it: the booking's own page, or the conversation's reservation pane. The rest return to the booking's page.
-const RETURNING_LEAVES = new Set(['dates', 'guest', 'private-note', 'payment', 'refund', 'change', 'cancel'])
+const RETURNING_LEAVES = new Set(['dates', 'guest', 'home', 'private-note', 'payment', 'refund', 'change', 'cancel'])
 
 /** One routed table screen of the business or the account: the document its entry names, or a component the renderer draws. */
 function table(entry: DashboardScreen, context: RouteContext, slug: string | null, params: Record<string, string | undefined>): Resolved | undefined {

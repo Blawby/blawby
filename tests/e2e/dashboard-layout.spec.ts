@@ -1874,15 +1874,9 @@ test.describe('dashboard pane hierarchy', () => {
       expect(initialReads).toEqual([])
       page.off('request', watchInitialRead)
       await page.locator('#dashboard-panel-catalog').getByTestId('catalog-add').click()
-      await expect(page).toHaveURL(`${services}/products/new`)
-      // The kind is chosen on its own step, the firm's own kind first.
-      const kind = page.locator('#dashboard-panel-product')
-      await expect(kind.getByRole('heading', { name: 'What would you like to add?', level: 1, exact: true })).toBeVisible()
-      await expect(kind.getByRole('textbox')).toHaveCount(0)
-      await expect(kind.locator('[data-testid^="catalog-"]').first()).toHaveAttribute('data-testid', 'catalog-service')
-      await expect(kind.getByTestId('catalog-service')).toContainText('Practice area or consultation')
-      await kind.getByTestId('catalog-service').click()
+      // A law firm adds only practice areas, so Add opens that form with no kind to choose.
       await expect(page).toHaveURL(`${services}/products/new?kind=service`)
+      const kind = page.locator('#dashboard-panel-product')
       // The name and introduction are written together before the one commit.
       await expect(page.locator('#dashboard-panel-product').getByRole('heading', { name: 'New practice area', level: 1, exact: true })).toBeVisible()
       await kind.getByRole('button', { name: 'Create practice area', exact: true }).click()

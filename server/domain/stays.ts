@@ -1318,8 +1318,12 @@ export async function updateStayHome(env: CloudflareEnv, db: DbClient, access: S
     const results = await executeBatch(db, writes, { operation: 'Update home arrival guide' })
     if (results[0]?.meta.changes !== 1) fail(409, 'HOME_CHANGED', 'The home changed before its arrival guide was saved; reload it', 'product_id')
     if (stayImport && (!results[importWrittenIndex] || results[importWrittenIndex].meta.changes !== 1)) fail(409, 'IMPORT_CHANGED', 'The import changed. Refresh and try again.', undefined, { committed: true, product_id: productId })
-    // A photo the host took out of the guide is no one's: its private file goes with it.
-    for (const assetId of checkInPhotos?.dropped ?? []) await deleteMediaAsset(db, env, assetId, access.organizationId, access.actorId)
+    // A photo the host took out of the guide is no one's: its private file goes with it. Every one is
+    // attempted, so one failure leaves no later photo behind, and the failures are reported together.
+    const dropped = checkInPhotos?.dropped ?? []
+    const deletions = await Promise.allSettled(dropped.map(assetId => deleteMediaAsset(db, env, assetId, access.organizationId, access.actorId)))
+    const undeleted = deletions.flatMap((result, index) => result.status === 'rejected' ? [`${dropped[index]}: ${result.reason instanceof Error ? result.reason.message : String(result.reason)}`] : [])
+    if (undeleted.length) throw new Error(`The guide was saved, but these removed check-in photos were not deleted: ${undeleted.join('; ')}`)
   }
   const product = pushes || settings !== null ? await getProduct(db, access.organizationId, productId) : null
   const alreadyQueued = (patch.variants !== undefined || settings?.availability === true) && (zone === null || zone === home.timezone)

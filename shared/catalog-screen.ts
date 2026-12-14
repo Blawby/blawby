@@ -7,7 +7,6 @@ import { notificationControlSchema } from './device-notifications'
 import { insightsIndexSchema } from './insights-contract'
 import { memberSchedulingSettingsSchema } from './member-scheduling'
 import { parseOpeningHours, parseSpecialHours, type OpeningHours, type SpecialHours } from './reservation-hours'
-import { PRODUCT_KINDS } from './product-kinds'
 import type { ConversationPage } from './messages-contract'
 import { listingScreenEndpoint } from './catalog-routes'
 
@@ -49,7 +48,6 @@ const catalogListEditSchema = z.object({
   }),
   create: z.optional(z.object({ label: z.string(), to: z.string(), document: z.optional(dashboardDocumentReferenceSchema),
     native: z.optional(z.string()), query: z.optional(z.record(z.string(), z.string())),
-    kind_options: z.optional(z.array(z.object({ value: z.enum(PRODUCT_KINDS), label: z.string() }))),
   })),
 })
 export type CatalogListEdit = z.infer<typeof catalogListEditSchema>
@@ -194,7 +192,6 @@ const catalogRowSchema = z.object({
   share: z.optional(z.number().check(z.gte(0)).check(z.lte(100))),
   remove: z.optional(z.object({ label: z.string(), to: z.string(), document: dashboardDocumentReferenceSchema })), badge: z.optional(catalogBadgeSchema), authorization: z.optional(z.string()), group: z.optional(z.string()), plan: z.optional(z.nullable(z.string())),
   native: z.optional(z.string()), display_url: z.optional(z.nullable(z.string())),
-  kind_options: z.optional(z.array(z.object({ value: z.enum(PRODUCT_KINDS), label: z.string() }))),
   replace: z.optional(z.boolean()), append: z.optional(z.literal(true)), append_group: z.optional(z.string()), query: z.optional(z.record(z.string(), z.string())),
   /** The row's state in its tone: a list row's words and icon take the colour, an editor card leads its label with a dot of it. */
   status: z.optional(z.enum(['success', 'neutral', 'warning', 'error'])), placeholder: z.optional(z.boolean()),

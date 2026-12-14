@@ -341,6 +341,30 @@ export function turnoverTaskQueries(input: TurnoverChange & { after: StayWindow;
 }
 
 /**
+ * A guest moved partway through a stay leaves the home they slept at on the move date: that home's turnover, the
+ * stay's own at that home (one per stay and home), starts then and is due by its next arrival. The stay's checkout
+ * turnover is at the home it ends at, as turnoverTaskQueries keeps it.
+ */
+export function moveOutTurnoverQueries(input: { organizationId: string; stayId: string; home: TurnoverHome; moveDate: string; now: string; guard: BatchQuery }): BatchQuery[] {
+  const { organizationId, stayId, home, moveDate, now, guard } = input
+  const confirmed = (JSON.parse(home.turnover_neighbours) as StoredStay[]).filter(row => row.id !== stayId && row.status === 'confirmed').map(stayWindowOf)
+  const next = nextTurnoverArrival({ id: stayId, check_out_date: moveDate }, confirmed)?.check_in_date ?? null
+  const { startsAt, dueAt } = turnoverTimes(home, moveDate, next)
+  // A guest moved before the home's checkout time leaves now.
+  const leaves = startsAt !== null && startsAt < now ? startsAt : startsAt ?? now
+  return [{
+    query: `INSERT INTO tasks (id, organization_id, kind, subject_type, subject_id, product_id, location_id, assigned_member_id, claim_role,
+        starts_at, due_at, timezone, status, dedupe_key, version, created_at, updated_at)
+      SELECT ?, ?, 'turnover', 'booking', ?, ?, ?, ${jobAssigneeSql('?', '?')}, ?, ?, ?, ?, 'open', ?, 1, ?, ? WHERE (${guard.query})
+      ON CONFLICT (dedupe_key) DO UPDATE SET status = 'open', closed_at = NULL, closed_by_user_id = NULL, starts_at = excluded.starts_at, due_at = excluded.due_at,
+        version = tasks.version + 1, updated_at = excluded.updated_at
+      RETURNING id AS changed_task_id`,
+    params: [crypto.randomUUID(), organizationId, stayId, home.product_id, home.location_id, home.assigned_member_id, organizationId, home.claim_role,
+      leaves, dueAt, home.timezone, `turnover:${stayId}:${home.product_id}`, now, now, ...guard.params!],
+  }]
+}
+
+/**
  * An automatic message that failed or needs review is someone's work until it is sent, cancelled or skipped.
  * A member's own send-later reply that failed is shown to its author in its conversation instead.
  */

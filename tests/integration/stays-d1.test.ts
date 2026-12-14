@@ -1709,6 +1709,9 @@ test('a guest moved partway through a stay keeps the nights slept where they sle
     assert.equal(moved.product_id, lake.id)
     // Mar 1 was slept at the cabin and stays there; the nights from Mar 2 are the lake's.
     assert.deepEqual((await state()).nights, [{ product_id: cabin.id, date: '2027-03-01' }, { product_id: lake.id, date: '2027-03-02' }, { product_id: lake.id, date: '2027-03-03' }])
+    // The cabin turns over on the move date; the stay's checkout turnover is the lake's.
+    const turnovers = await db.prepare("SELECT dedupe_key, product_id, status FROM tasks WHERE kind = 'turnover' AND subject_id = ? ORDER BY dedupe_key").bind(stay.id).all()
+    assert.deepEqual(turnovers.results, [{ dedupe_key: `turnover:${stay.id}`, product_id: lake.id, status: 'open' }, { dedupe_key: `turnover:${stay.id}:${cabin.id}`, product_id: cabin.id, status: 'open' }])
     // The cabin is free from the move date and takes another guest for those nights.
     assert.deepEqual((await readHomeCalendar(db, manager, { productId: cabin.id, from: '2027-03-01', to: '2027-03-04' })).nights.map(night => night.booking_id ?? null), [stay.id, null, null])
     await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'after-move', check_in_date: '2027-03-02', check_out_date: '2027-03-04', ...guest, guest_name: 'Cy' })

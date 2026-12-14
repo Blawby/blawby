@@ -15,7 +15,7 @@ import { bookChannelConversationGuest, reconcileGuestListingParticipants } from 
 import { HTTPError } from 'nitro'
 import { bookingStatusQuery } from '~/server/domain/bookings'
 import { CURRENT_GUEST_SQL, messageQueries, readGuestConversation } from '~/server/domain/conversations'
-import { airbnbUnlistedTaskQueries, jobAssigneeSql, readTurnoverHomes, TURNOVER_HOME_FROM, turnoverHomeColumns, turnoverTaskQueries, type TurnoverHome } from '~/server/domain/tasks'
+import { airbnbUnlistedTaskQueries, jobAssigneeSql, moveOutTurnoverQueries, readTurnoverHomes, TURNOVER_HOME_FROM, turnoverHomeColumns, turnoverTaskQueries, type TurnoverHome } from '~/server/domain/tasks'
 import { PRODUCT_LIMITS } from '~/shared/product-limits'
 import { formAnswersFingerprint, formAnswerSnapshotsSchema, formQuestionsRevision, parseStoredFormQuestions, type FormAnswerSnapshot, type FormQuestion } from '~/shared/form-questions'
 import { validateFormAnswers } from '~/server/domain/form-questions'
@@ -2945,6 +2945,12 @@ export async function moveStay(db: DbClient, env: StayMutationEnv, inputAccess: 
   const readyHome = homes.find(home => home.product_id === to.product_id)
   if (!readyHome) throw new Error(`Home ${to.product_id} has no stay settings`)
   const today = localDateAt(new Date(now), to.timezone)
+  // A guest who has slept at the home they leave moves out of it today: that home has its turnover now, not at the stay's checkout.
+  const leftHome = homes.find(home => home.product_id === from.product_id)
+  if (!leftHome) throw new Error(`Home ${from.product_id} has no stay settings`)
+  const movesOut = localDateAt(new Date(now), from.timezone)
+  const moveOut = movesOut > current.check_in_date
+    ? moveOutTurnoverQueries({ organizationId: access.organizationId, stayId, home: leftHome, moveDate: movesOut, now, guard: moved }) : []
   const dates = nightDates([[current.check_in_date, occupiedCheckout]]).filter(day => day >= today)
   // Both homes' channels learn their nights: the home left frees them unless it is the listing the channel booked, the new home closes them.
   const ari = dates.length ? [from.product_id, to.product_id].map(productId => pendingChannelNightsQuery(access.organizationId, productId, dates, now, {
@@ -2974,6 +2980,7 @@ export async function moveStay(db: DbClient, env: StayMutationEnv, inputAccess: 
         check_in_date: current.check_in_date, check_out_date: occupiedCheckout, actual_check_out_date: current.actual_check_out_date }, 'app'),
       bookingContactQuery({ organizationId: access.organizationId, bookingId: stayId, version: next, updatedAt: now, locationId: to.location_id, guest: {} }),
       ...turnovers.queries,
+      ...moveOut,
       // The home the guest left no longer needs making ready; the new one does, by their arrival, for the member who looks after it (else the owner).
       { query: `UPDATE tasks SET status = 'cancelled', closed_at = ?, closed_by_user_id = NULL, version = version + 1, updated_at = ?
                 WHERE organization_id = ? AND dedupe_key >= ? AND dedupe_key < ? AND product_id <> ? AND status = 'open' AND ${moved.query} RETURNING id AS changed_task_id`,

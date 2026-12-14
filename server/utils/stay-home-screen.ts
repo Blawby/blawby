@@ -123,7 +123,7 @@ function stayHomeScreen(event: H3Event, slug: string, productId: string, screen:
     case 'check-in-method/instructions': return form(t('check_in_instructions'), checkIn, [text('check_in_instructions', t('check_in_instructions'), 'textarea',
       { hint: t('shared_with_guests_who_book_directly_once_confirmed_and_messaged_to_every_confirmed_guest') }),
       // Airbnb's Add photo beside the words: a picture of a hard-to-find door or lockbox, private to the guests who can read the instructions.
-      { key: 'check_in_photo_ids', label: t('photos'), kind: 'photos', value: '', optional: true, values: privatePhotos.photos.map(photo => photo.id), max_items: MAX_ORDERED_MEDIA_ASSETS,
+      { key: 'check_in_photo_ids', label: t('photos_5e3147'), kind: 'photos', value: '', optional: true, values: privatePhotos.photos.map(photo => photo.id), max_items: MAX_ORDERED_MEDIA_ASSETS,
         display_urls: Object.fromEntries(privatePhotos.photos.map(photo => [photo.id, photo.url])), hint: t('shared_with_guests_who_book_directly_once_their_booking_is_confirmed'),
         upload: { ...photoUpload(locale, privatePhotos.organizationId), path: `/api/editor/organizations/${encodeURIComponent(privatePhotos.organizationId)}/media/upload?check_in_product_id=${encodeURIComponent(productId)}`,
           choose_label: t('add_photo') } }])

@@ -138,8 +138,10 @@ export function Popover({ anchor, open, close, width, ink, children }: {
 }
 
 /** One choice from a list that opens below the field: the chosen one shown in the field, a check beside it in the list. */
-export function SelectField({ label, value, choices, setValue, placeholder, disabled, problem, icon: Icon, pill, searchLabel, ink, frame }: {
+export function SelectField({ label, value, choices, setValue, placeholder, disabled, problem, icon: Icon, pill, searchLabel, listWidth, ink, frame }: {
   label: string; value: string; choices: Array<{ value: string; label: string; description?: string }>; setValue(next: string): void; placeholder?: string; disabled?: boolean; problem?: Problem
+  /** The list's width where the field is narrower than its choices read: a country's name beside its calling code. */
+  listWidth?: number
   frame?: 'plain'
   /** A long list opens with a search box of this name above it, as Vue's `USelectMenu` does; the list keeps the choices whose label holds the words. */
   searchLabel?: string
@@ -165,7 +167,7 @@ export function SelectField({ label, value, choices, setValue, placeholder, disa
       <Text numberOfLines={1} style={{ flexShrink: 1, flexGrow: 1, fontSize: 16, ...pill && { lineHeight: 20 }, color: disabled ? ink.disabled : chosen ? ink.text : ink.secondary }}>{chosen?.label ?? placeholder ?? ''}</Text>
       <ChevronDown size={20} color={ink.text} />
     </Pressable>
-    <Popover anchor={anchor} open={open && !disabled} close={close} ink={ink}>
+    <Popover anchor={anchor} open={open && !disabled} close={close} width={listWidth} ink={ink}>
       {searchLabel ? <SearchField label={searchLabel} value={query} setValue={setQuery} autoFocus ink={ink} /> : null}
       <ScrollView role={"listbox" as "list"} accessibilityLabel={label} style={{ maxHeight: 288 }} keyboardShouldPersistTaps="handled">
         {shown.map(choice => <Pressable key={choice.value} role="option" accessibilityLabel={choice.label} aria-selected={choice.value === value}

@@ -16,10 +16,6 @@ export { DashboardFailureScreen as ErrorBoundary } from '../src/AppStateScreen'
 
 const web = Platform.OS === 'web'
 
-/** A dashboard screen's address: its path and query, as the reader opened it. */
-const dashboardAddress = (_name: string, params: Record<string, unknown>) =>
-  JSON.stringify(Object.entries(params).sort(([a], [b]) => a < b ? -1 : 1).map(([key, value]) => [key, Array.isArray(value) ? value.join('/') : value]))
-
 export default function Layout() {
   const session = authClient.useSession()
   const [fontsReady, fontError] = useDashboardFonts()
@@ -47,8 +43,7 @@ export default function Layout() {
   return <><StatusBar barStyle={dark ? 'light-content' : 'dark-content'} /><Stack screenOptions={{ headerShown: false }}>
     <Stack.Protected guard={signedIn}>
       <Stack.Screen name="index" />
-      {/* One screen per address, so leaving a sheet for the page under it goes back to that page as it was left (Expo Router's dismissTo). */}
-      <Stack.Screen name="dashboard/[...path]" dangerouslySingular={dashboardAddress} />
+      <Stack.Screen name="dashboard/[...path]" />
     </Stack.Protected>
     <Stack.Protected guard={!signedIn}>
       <Stack.Screen name="sign-in" />

@@ -38,6 +38,7 @@ import { Thread } from './Thread'
 import { SaveBar, SurfaceFit, SurfaceInset, TextStep } from '../SaveBar'
 import { PageSheet } from '../FormControls'
 import { FailureCard } from '../FailureCard'
+import { inkOf } from '../ink'
 
 /** One server catalog document, the contract installed iOS decodes, rendered once for every family that uses it. */
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -145,7 +146,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   const selection = useDateSelection(route)
   const systemScheme = useColorScheme()
   const scheme = colorScheme ?? systemScheme
-  const ink = doc?.presentation[scheme === 'dark' ? 'dark' : 'light']
+  const ink = doc && inkOf(doc.presentation, scheme === 'dark' ? 'dark' : 'light')
   const asking = useConfirm(ink)
   // Another document starts clean: nothing open on the last one can act on this one.
   useEffect(() => { setRetitled(undefined); setFailure(''); setFailedRead(undefined) }, [endpoint])
@@ -391,11 +392,11 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   if (raw?.thread && ink) return <LinkOrigin.Provider value={host.apiBaseUrl}><View style={{ flex: 1, minHeight: 0, backgroundColor: ink.background }}>
     {unread ? <ReadFailure message={unread} retry={() => void reload()} color={ink.accent} label={unreadable?.retry_label} /> : null}
     <Thread doc={raw} host={host} ink={ink} route={route} /></View></LinkOrigin.Provider>
-  return <LinkOrigin.Provider value={host.apiBaseUrl}><MediaLibraryLabels.Provider value={doc?.media_library}><View style={{ ...fit ? {} : fitted ? { flexShrink: 1 } : { flex: 1 }, minHeight: 0, backgroundColor: ink?.background }}>
+  return <LinkOrigin.Provider value={host.apiBaseUrl}><MediaLibraryLabels.Provider value={doc?.media_library}><View style={{ ...fit ? {} : fitted ? fitted.column : { flex: 1 }, minHeight: 0, backgroundColor: ink?.background }}>
     {doc && ink ? <CatalogForm doc={doc} host={host} ink={ink} saved={saved} go={go} announce={announce} retitle={setRetitled} unsaved={setUnsaved} waiting={valued?.waiting} reveal={reveal}
       render={(form, footer) => <>
         {fit ? <View style={{ gap: doc.presentation.gap, paddingHorizontal: inset, paddingBottom: inset }}>{content(doc, ink, form)}</View>
-          : <ScrollView ref={scroller} keyboardShouldPersistTaps="handled" style={fitted ? { flexGrow: 0 } : undefined}
+          : <ScrollView ref={scroller} keyboardShouldPersistTaps="handled" style={fitted?.scroll}
             testID={cardPage ? 'catalog-card-scroll' : undefined}
             onLayout={cardPage ? ({ nativeEvent }) => { cardExtent.current.height = nativeEvent.layout.height; fillCards() } : undefined}
             onContentSizeChange={cardPage ? (_width, height) => { cardExtent.current.content = height; fillCards() } : undefined}
@@ -427,7 +428,7 @@ export function FormSheet({ host, endpoint, colorScheme, close }: { host: Dashbo
   const returnTo = useRef<string | undefined>(undefined)
   const closeLabel = useContext(CloseLabel)
   const systemScheme = useColorScheme()
-  const ink = dashboardPresentation[(colorScheme ?? systemScheme) === 'dark' ? 'dark' : 'light']
+  const ink = inkOf(dashboardPresentation, (colorScheme ?? systemScheme) === 'dark' ? 'dark' : 'light')
   // The writes in flight, and whether the sheet has closed: a save that lands after its sheet closed must not close the screen opened since.
   const sending = useRef(0)
   const closed = useRef(false)

@@ -1,3 +1,4 @@
+import { inkOf } from '@blawby/dashboard/native'
 import React, { useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Image, Keyboard, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useColorScheme } from 'react-native'
 import Svg, { Path } from 'react-native-svg'
@@ -96,7 +97,7 @@ export default function SignIn({ callbackURL = '/' }: { callbackURL?: string }) 
   if (isUnreachable(loadError?.cause)) return <OfflineScreen retry={load} />
   if (loadError) return <SafeAreaView style={styles.page}><Text accessibilityRole="alert" style={styles.error}>{message(loadError.cause, appWords().unreachable)}</Text></SafeAreaView>
   if (!screen) return <SafeAreaView style={styles.page}><ActivityIndicator /></SafeAreaView>
-  const theme = screen.presentation[dark ? 'dark' : 'light']
+  const theme = inkOf(screen.presentation, dark ? 'dark' : 'light')
   const ink = { backgroundColor: theme.background, color: theme.text, borderColor: theme.border }
   const radius = screen.presentation.corner_radius
   const submit = () => { if (!busy) void run(signUp ? register : () => authClient.signIn.email({ email: email.trim(), password })) }

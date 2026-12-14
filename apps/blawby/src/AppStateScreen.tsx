@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { Platform, Pressable, Text, useColorScheme, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { router, usePathname, type ErrorBoundaryProps } from 'expo-router'
-import { Offline, OfflineBanner } from '@blawby/dashboard/native'
+import { inkOf, Offline, OfflineBanner } from '@blawby/dashboard/native'
 import { readRefused } from '@blawby/dashboard/host'
 import { buildLoginUrl, buildPostLoginUrl } from '../../../shared/auth/return-target'
 import { dashboardPresentation } from '../../../shared/dashboard-presentation'
@@ -12,7 +12,7 @@ import { authClient } from './auth'
 import { reportExpoError } from './error-report'
 import { platform } from './platform'
 
-const useInk = () => dashboardPresentation[useColorScheme() === 'dark' ? 'dark' : 'light']
+const useInk = () => inkOf(dashboardPresentation, useColorScheme() === 'dark' ? 'dark' : 'light')
 
 export function OfflineScreen({ retry }: { retry(): void }) {
   const ink = useInk()

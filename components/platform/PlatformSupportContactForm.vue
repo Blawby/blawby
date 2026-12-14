@@ -45,6 +45,7 @@
 <script setup lang="ts">
 import { $fetch } from 'ofetch'
 import { FORM_INPUT_CLASS } from '~/utils/form-constants'
+import { isEmailAddress } from '~/shared/email-address'
 const { t } = useI18n()
 
 
@@ -70,7 +71,6 @@ const inputClass = FORM_INPUT_CLASS
 // The help form is the Blawby site's contact form: it files into that site's inbox like every tenant's.
 const { id: organizationId } = useTenantOrganization().organization
 const { locale } = useI18n()
-const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const form = ref({
   name: '',
   email: '',
@@ -99,7 +99,7 @@ function validate() {
   const next: Array<{ name: string; message: string }> = []
   if (!form.value.name.trim()) next.push({ name: 'name', get message() { return t('cms.please_enter_your_name') } })
   if (!form.value.email.trim()) next.push({ name: 'email', get message() { return t('cms.please_enter_your_email') } })
-  else if (!emailPattern.test(form.value.email.trim())) next.push({ name: 'email', get message() { return t('cms.please_enter_a_valid_email') } })
+  else if (!isEmailAddress(form.value.email.trim())) next.push({ name: 'email', get message() { return t('cms.please_enter_a_valid_email') } })
   if (!form.value.topic.trim()) next.push({ name: 'topic', get message() { return t('cms.please_add_a_topic') } })
   if (!form.value.message.trim()) next.push({ name: 'message', get message() { return t('cms.please_add_a_message') } })
   if (!form.value.consent) next.push({ name: 'consent', get message() { return t('cms.consent_is_required_before_sending') } })

@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:13664af84304324c2387af27dfb54272cf47c11e964d6d01e9031229482bbe5c",
-  "documentationFingerprint": "sha256:e0649bc8e1e191fa1ecdc16f76eb7957700712a5578f11c091b979dd3717122a",
+  "fingerprint": "sha256:d3bf645899754e113a5b2f92f4a5bac5bf55ce604d78712fd9c6f70df9dd8b1e",
+  "documentationFingerprint": "sha256:9f937b85b3c7745958c89627b7c248f69ffa05055a93aa4551d120eb12058449",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -77894,7 +77894,7 @@
     {
       "name": "list_conversations",
       "title": "List conversations",
-      "description": "Read Messages: every conversation you can see, newest first — guests (contacts and bookings: classes, consultations, tables and stays, and each class or experience date’s own conversation with everyone booked into it), Airbnb Support and your team conversations — with unread counts per kind as the filter menu shows them. Filter by kind, current/past/blocked, unread, type and words. Follow page_info. Read one with get_conversation.",
+      "description": "Read Messages: every conversation you can see, newest first — guests (contacts and bookings: classes, consultations, tables and stays, and each class or experience date’s own conversation with everyone booked into it), Airbnb Support and your team conversations — with unread counts per kind as the filter menu shows them. Filter by kind, current/past/blocked, unread, starred, type and words. Follow page_info. Read one with get_conversation.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -77940,6 +77940,10 @@
             "maxLength": 200,
             "minLength": 1,
             "type": "string"
+          },
+          "starred": {
+            "description": "Only conversations you starred.",
+            "type": "boolean"
           },
           "type": {
             "description": "Guest conversations of this kind only.",
@@ -77991,10 +77995,24 @@
                   ],
                   "type": "string"
                 },
+                "muted_at": {
+                  "description": "When you muted it: you get no message alerts from it. Null when it is not muted.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "preview": {
                   "type": "string"
                 },
                 "preview_from": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "starred_at": {
+                  "description": "When you starred it: it is in your Starred filter. Null when it is not starred.",
                   "type": [
                     "string",
                     "null"
@@ -78028,7 +78046,9 @@
                 "preview",
                 "preview_from",
                 "time",
-                "unread"
+                "unread",
+                "muted_at",
+                "starred_at"
               ],
               "type": "object"
             },
@@ -113985,7 +114005,7 @@
             "type": "string"
           },
           "checklist_product_id": {
-            "description": "A place to stay this image is a private photo for: a turnover checklist reference photo, or a check-in photo (update_stay_arrival_guide check_in_photo_ids). It never joins the media library.",
+            "description": "A place to stay whose turnover checklist this image is a private reference photo for.",
             "minLength": 1,
             "type": "string"
           },
@@ -116725,6 +116745,97 @@
         "openWorldHint": false,
         "readOnlyHint": false,
         "title": "Set conversation archived"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "conversations",
+      "minimumRole": "member",
+      "requiredEntitlement": null,
+      "fileParams": [],
+      "uiResourceUri": null
+    },
+    {
+      "name": "set_conversation_seat",
+      "title": "Set conversation seat",
+      "description": "Mute or star a conversation for yourself. muted_at true: you get no email, WhatsApp or push alert for its new messages until you unmute it; it stays in Messages and unread still shows. starred_at true: it is in your Starred filter, archived or not. false clears either. You send true or false and the answer gives the time each was set; setting one already set keeps its time. Nobody else’s Messages or alerts change, and nothing is sent.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "anyOf": [
+          {
+            "required": [
+              "muted_at"
+            ]
+          },
+          {
+            "required": [
+              "starred_at"
+            ]
+          }
+        ],
+        "properties": {
+          "conversation_id": {
+            "description": "A conversation_id from list_conversations, start_conversation or a booking read.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "muted_at": {
+            "type": "boolean"
+          },
+          "organization_id": {
+            "description": "Internal organization ID from get_workspace_context or list_organizations. If omitted, uses the accessible organization saved by set_workspace_context, or the only accessible organization when no saved selection applies. Otherwise the call fails and requires a selection. Read get_workspace_context before relying on the default. A URL, domain, slug or business name is not an ID.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          },
+          "starred_at": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "conversation_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "additionalProperties": false,
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "conversation_id": {
+            "type": "string"
+          },
+          "muted_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "starred_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "conversation_id",
+          "muted_at",
+          "starred_at"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Set conversation seat"
       },
       "securitySchemes": [
         {
@@ -148845,7 +148956,7 @@
     {
       "name": "update_stay_arrival_guide",
       "title": "Update stay arrival guide",
-      "description": "Save one home's private arrival guide: check-in method, instructions and photos, wifi, directions, house manual and checkout instructions. Fields left out keep their values; null removes one. Saving does not send anything to a guest or publish it on the site. For a connected Airbnb home, supplied check-in, wifi, directions and house-manual fields return editor links in airbnb_unsynced for the host to check and edit in Airbnb. Checkout instructions are saved only in Blawby.",
+      "description": "Save one home's private arrival guide: check-in method and instructions, wifi, directions, house manual and checkout instructions. Fields left out keep their values; null removes one. Saving does not send anything to a guest or publish it on the site. For a connected Airbnb home, supplied check-in, wifi, directions and house-manual fields return editor links in airbnb_unsynced for the host to check and edit in Airbnb. Checkout instructions are saved only in Blawby.",
       "inputSchema": {
         "additionalProperties": false,
         "anyOf": [
@@ -148883,11 +148994,6 @@
             "required": [
               "checkout_instructions"
             ]
-          },
-          {
-            "required": [
-              "check_in_photo_ids"
-            ]
           }
         ],
         "properties": {
@@ -148914,19 +149020,6 @@
               "string",
               "null"
             ]
-          },
-          "check_in_photo_ids": {
-            "description": "The home's check-in photos in order, each saved with save_media_attachment checklist_product_id set to this home; replaces the whole list, null removes them. Only guests with a confirmed direct booking see them, beside the check-in instructions.",
-            "items": {
-              "minLength": 1,
-              "type": "string"
-            },
-            "maxItems": 50,
-            "type": [
-              "array",
-              "null"
-            ],
-            "uniqueItems": true
           },
           "checkout_instructions": {
             "description": "What guests do before leaving, in order, each task once; replaces the whole list.",
@@ -149129,19 +149222,6 @@
               "object",
               "null"
             ]
-          },
-          "check_in_photo_ids": {
-            "description": "The home's check-in photos in order, each saved with save_media_attachment checklist_product_id set to this home; replaces the whole list, null removes them. Only guests with a confirmed direct booking see them, beside the check-in instructions.",
-            "items": {
-              "minLength": 1,
-              "type": "string"
-            },
-            "maxItems": 50,
-            "type": [
-              "array",
-              "null"
-            ],
-            "uniqueItems": true
           },
           "guide": {
             "additionalProperties": false,
@@ -149996,7 +150076,7 @@
         "list_locations": "sha256:7dd88e7fc4bd7ec81ea85799fc2bfd56d6e492a30ddab39669e4286937b9efdd",
         "list_product_booking_sessions": "sha256:3649a6bc69afde8d124ed5c8452177c30a70dad2c9301cc7d3f10c9522536376",
         "list_products": "sha256:76e112cfe8092528c778c4d066d079837db14504dab1eec99eefd21b499e7970",
-        "save_media_attachment": "sha256:5f491448977d72f3fa54a8fa3e468c635c7cdf68c528b67cb760cc341afa3e40"
+        "save_media_attachment": "sha256:9e94cbbd35ad3be197175c7b9474fd203d482dbf7e8ba77f724c270c536e1a97"
       }
     },
     {
@@ -150014,7 +150094,7 @@
         "get_product_booking": "sha256:e04b61a2ed329010d12ac494f50051b5d6fee6cdb3b584410373b7cda9da3f37",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_conversation_recipients": "sha256:439170e450547b9261d1f0499d27ef7ca95dd024cacf847719fee4f4c40e249e",
-        "list_conversations": "sha256:548aedc73057f872da670c08cbbba07d83eebb5544ef04dc6b5f0efc81749918",
+        "list_conversations": "sha256:e1792661d9adbc3536776dc81e35e094a4c803876dc1a684ef970573bb79b8d0",
         "list_location_reviews": "sha256:95068cff21ac3fea416a9fa8ec3a8ad2d01db79ea0825274c0295b89f15f5d92",
         "list_locations": "sha256:7dd88e7fc4bd7ec81ea85799fc2bfd56d6e492a30ddab39669e4286937b9efdd",
         "mark_conversation_read": "sha256:4284ca380f9c4245e346ef2952bbb3d0e49719491d6a3ada129bf55a681672a4",
@@ -150061,7 +150141,7 @@
         "get_product": "sha256:c016fdfd7a1b71a35018f138922f0b159b44310557350429fa9836530b077b38",
         "get_site_page": "sha256:d8c324f540cb1a95378e24dc7e6a303b1e35d6eb0096788861962f242bf7ea5c",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
-        "save_media_attachment": "sha256:5f491448977d72f3fa54a8fa3e468c635c7cdf68c528b67cb760cc341afa3e40",
+        "save_media_attachment": "sha256:9e94cbbd35ad3be197175c7b9474fd203d482dbf7e8ba77f724c270c536e1a97",
         "set_media": "sha256:fddcc4c277b0d824166065874367f1af5b32b7ac8cfb8577c0f6ad4414245aee"
       }
     },
@@ -150144,7 +150224,7 @@
         "get_organization_analytics": "sha256:e8513b4973e83b21f09409e60eb6cee8e3cdde62ed4a0c36dad62bffbe24aab6",
         "get_product": "sha256:c016fdfd7a1b71a35018f138922f0b159b44310557350429fa9836530b077b38",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
-        "list_conversations": "sha256:548aedc73057f872da670c08cbbba07d83eebb5544ef04dc6b5f0efc81749918",
+        "list_conversations": "sha256:e1792661d9adbc3536776dc81e35e094a4c803876dc1a684ef970573bb79b8d0",
         "list_product_booking_sessions": "sha256:3649a6bc69afde8d124ed5c8452177c30a70dad2c9301cc7d3f10c9522536376",
         "list_products": "sha256:76e112cfe8092528c778c4d066d079837db14504dab1eec99eefd21b499e7970",
         "publish_post": "sha256:752fb1e9c0267e6ba03088081fa8a0e5c5f8034640f03df3c52078a8df8f95d4",

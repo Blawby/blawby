@@ -4,7 +4,7 @@ import { SectionHeading, ToggleRow } from '../FormControls'
 import type { CatalogRow, CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { ChevronRight, Ellipsis } from '../Glyphs'
 import { MenuPopover } from '../MenuPopover'
-import { alpha, tones, type CatalogInk } from './ink'
+import { alpha, tones, useInkScheme, type CatalogInk } from './ink'
 import { useImage, useLink } from './link'
 import { fontStyle } from '../fonts'
 import { Picture } from '../Picture'
@@ -21,6 +21,7 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
 }) {
   const link = useLink()
   const image = useImage()
+  const scheme = useInkScheme()
   const [open, setOpen] = useState(false)
   const [clipped, setClipped] = useState(false)
   const [expanded, setExpanded] = useState(false)
@@ -95,7 +96,7 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
       : row.icon && !card ? <Picture name={row.icon} size={22} color={tone ?? ink.text} /> : null}
     {card ? <CardSummary row={row} ink={ink} shown={shown} /> : <View style={{ flex: 1, gap: 2 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-        {row.swatch ? <View testID={`swatch-${row.id}`} style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: ink.background === doc.presentation.dark.background ? row.swatch.dark : row.swatch.light }} /> : null}
+        {row.swatch ? <View testID={`swatch-${row.id}`} style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: scheme === 'dark' ? row.swatch.dark : row.swatch.light }} /> : null}
         <Text style={{ flexShrink: 1, color: row.action?.kind === 'delete_account' || row.action?.kind === 'delete_workspace' ? ink.accent : tone ?? ink.text, fontSize: doc.presentation.title_size, fontWeight: '500' }}>{row.label}</Text>
       </View>
       {row.clamp && !editing ? <Clamped text={[shown, ...row.lines ?? []].filter(Boolean).join('\n')} lines={row.clamp.lines} open={expanded} measured={setClipped}

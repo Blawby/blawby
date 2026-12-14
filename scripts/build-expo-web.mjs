@@ -1,6 +1,7 @@
 // The dashboard on the web is the Expo app (apps/blawby) built for the browser. Its scripts and images are served as static files; its page, with the
 // chunks the dashboard route needs, is read by the Worker's dashboard route (server/routes/dashboard), which adds what it read for the URL.
 import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { copyFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { ZARAZ_ANALYTICS_PURPOSE_ID, ZARAZ_CONSENT_COOKIE_NAME, initZarazGoogleConsentMode } from '../shared/zaraz-consent-mode.ts'
@@ -21,7 +22,7 @@ execFileSync('npx', ['expo', 'export', '--platform', 'web', '--source-maps', '--
 const consentScript = `<script>(${initZarazGoogleConsentMode.toString()})(window.zaraz,document.cookie,'${ZARAZ_CONSENT_COOKIE_NAME}','${ZARAZ_ANALYTICS_PURPOSE_ID}')</script>`
 const exportedHtml = readFileSync(resolve(publicDir, 'index.html'), 'utf8')
 const bootstrap = [...exportedHtml.matchAll(/<script src="\/_expo\/static\/js\/web\/[^"<>]+" defer><\/script>/g)].map(match => match[0])
-if (!bootstrap.length || !exportedHtml.includes('<title>')) throw new Error('The Expo web export is missing its deferred bootstrap or title')
+if (!bootstrap.length || !exportedHtml.includes('<title>') || !exportedHtml.includes('</head>')) throw new Error('The Expo web export is missing its deferred bootstrap, title or head')
 // Keep Expo's bootstrap order and let the browser discover the active chunks alongside it.
 const html = bootstrap.reduce((page, script) => page.replace(script, ''), exportedHtml)
   .replace('<title>', () => bootstrap.join('') + '<title>')
@@ -67,8 +68,33 @@ const screensSource = readFileSync(resolve(root, 'apps/dashboard/src/screens.web
 const screens = Object.fromEntries([...screensSource.matchAll(/^ {2}(\w+): \(\) => import\('\.\/([^']+)'\)/gm)]
   .map(([, kind, path]) => [kind, importOf(`/apps/dashboard/src/${path}.tsx`)]))
 if (!screens.today || !screens.catalog) throw new Error('The dashboard\'s screens were not found in apps/dashboard/src/screens.web.ts')
+// The dashboard's fonts for the browser (the apps' are apps/blawby/src/fonts.ts), as WOFF2 in the subsets the apps' TTFs cover: the browser downloads
+// a subset only once a page shows a character in its range. Family names are the ones fontStyle (apps/dashboard/src/fonts.ts) gives.
+const latin = 'U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD'
+const latinExt = 'U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF'
+const cyrillic = 'U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116'
+const devanagari = 'U+0900-097F,U+1CD0-1CF9,U+200C-200D,U+20A8,U+20B9,U+20F0,U+25CC,U+A830-A839,U+A8E0-A8FF,U+11B00-11B09'
+const fontDir = resolve(publicDir, '_expo/static/fonts')
+mkdirSync(fontDir, { recursive: true })
+/** A font file of a package, served under its content's hash. */
+function font(file) {
+  const bytes = readFileSync(resolve(root, 'node_modules', file))
+  const name = `${file.split('/').at(-1).replace(/\.woff2$/, '')}-${createHash('sha256').update(bytes).digest('hex').slice(0, 16)}.woff2`
+  writeFileSync(resolve(fontDir, name), bytes)
+  return `/_expo/static/fonts/${name}`
+}
+const face = (family, weight, url, range) =>
+  `@font-face{font-family:"${family}";font-weight:${weight};font-display:swap;src:url("${url}") format("woff2");unicode-range:${range}}`
+// Jost is one variable font: each weight's family draws it at that weight.
+const jost = [['latin', latin], ['latin-ext', latinExt], ['cyrillic', cyrillic]].map(([subset, range]) => [font(`@fontsource-variable/jost/files/jost-${subset}-wght-normal.woff2`), range])
+const fonts = [
+  ...[400, 600, 700].flatMap(weight => jost.map(([url, range]) => face(`Jost-${weight}`, weight, url, range))),
+  ...[400, 500, 600].flatMap(weight => [['latin', latin], ['latin-ext', latinExt], ['devanagari', devanagari]]
+    .map(([subset, range]) => face(`Poppins-${weight}`, weight, font(`@fontsource/poppins/files/poppins-${subset}-${weight}-normal.woff2`), range))),
+].join('')
 const page = {
   html,
+  fonts,
   // Expo Router loads the root layout after its entry has run; the page names its scripts so they download beside it.
   route: importOf('/apps/blawby/app/_layout.tsx'),
   screens,

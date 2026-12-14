@@ -13,7 +13,7 @@ import {
 
 /** The screen kind the Expo renderer draws and the document it reads, for one dashboard URL. */
 export interface DashboardRoute {
-  screen: 'today' | 'layout' | 'catalog' | 'business_calendar' | 'form' | 'insights' | 'agreement_sign' | 'agreement_prepare'
+  screen: 'today' | 'layout' | 'catalog' | 'business_calendar' | 'insights' | 'agreement_sign' | 'agreement_prepare'
   documentPath: string
   /** The workspace tab the screen belongs to, by the `id` of the section the server's workspace description names; none when it lights no tab. */
   tab?: string
@@ -277,7 +277,7 @@ function product(context: RouteContext, slug: string, productId: string, rest: s
 }
 
 // A small form returns to the page that opened it: the booking's own page, or the conversation's reservation pane. The rest return to the booking's page.
-const RETURNING_LEAVES = new Set(['dates', 'guest', 'home', 'private-note', 'payment', 'refund', 'change', 'cancel'])
+const RETURNING_LEAVES = new Set(['dates', 'guest', 'home', 'manage', 'private-note', 'payment', 'refund', 'change', 'cancel'])
 
 /** One routed table screen of the business or the account: the document its entry names, or a component the renderer draws. */
 function table(entry: DashboardScreen, context: RouteContext, slug: string | null, params: Record<string, string | undefined>): Resolved | undefined {
@@ -309,7 +309,7 @@ function tableRoute(entry: DashboardScreen, context: RouteContext, slug: string 
   }
   const documentPath = screenEndpoint(entry, slug, here)
   if (!documentPath) return undefined
-  return { screen: entry.component === 'invite' ? 'form' : entry.component === 'layout' ? 'layout' : 'catalog', org: slug, documentPath }
+  return { screen: entry.component === 'layout' ? 'layout' : 'catalog', org: slug, documentPath }
 }
 
 /** One URL's own screen, with how it is a pane. */
@@ -422,11 +422,10 @@ export function shownLevels(levels: readonly DashboardLevel[], lg: boolean, wide
   return { modes, inline: lg ? levels.map((_, at) => at).filter(at => modes[at] !== 'yield') : base >= 0 ? [base] : [], sheet: !lg && lastLeaf ? end : -1 }
 }
 
-/** The levels of a dashboard URL its first paint draws at this width: the screens on show, never a form. */
+/** The levels of a dashboard URL its first paint draws at this width: the screens on show. */
 export function paintedLevels(levels: readonly DashboardLevel[], wide: boolean): DashboardLevel[] {
-  const panes = levels.filter(level => level.screen !== 'form')
-  const { inline, sheet } = shownLevels(panes, wide)
-  return panes.filter((_, at) => inline.includes(at) || at === sheet)
+  const { inline, sheet } = shownLevels(levels, wide)
+  return levels.filter((_, at) => inline.includes(at) || at === sheet)
 }
 
 /** Editing, searching, or opening settings takes priority over the row a screen opens beside itself. */

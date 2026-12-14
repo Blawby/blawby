@@ -162,7 +162,7 @@ export const conversations = sqliteTable("conversations", {
 	index("conversations_guest_email_idx").on(sql`lower(payload_json ->> '$.guest.email')`),
 ]);
 
-// One participant's seat, read position and personal archive. Member seats
+// One participant's seat, read position, and personal archive, mute and star. Member seats
 // require current Better Auth organization membership. A guest uses the guest
 // projection even if they work at the same organization.
 export const conversation_participants = sqliteTable("conversation_participants", {
@@ -175,6 +175,9 @@ export const conversation_participants = sqliteTable("conversation_participants"
 	host_listing_id: text().references((): AnySQLiteColumn => products.id, { onDelete: "cascade" }),
 	last_read_message_id: text().references((): AnySQLiteColumn => messages.id, { onDelete: "set null" }),
 	archived_at: text(),
+	// This person's own Mute (no message alerts from it) and Star (kept in the Starred filter), as Airbnb's conversation actions.
+	muted_at: text(),
+	starred_at: text(),
 	created_at: text().default(sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`).notNull(),
 }, table => [
 	primaryKey({ columns: [table.conversation_id, table.user_id], name: "conversation_participants_pk" }),

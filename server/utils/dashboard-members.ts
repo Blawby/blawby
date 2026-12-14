@@ -140,7 +140,7 @@ export async function readStaffInviteForm(event: H3Event, env: CloudflareEnv, or
   const levels = [...new Set(withAccess.flatMap(role => definitions[role].access))]
   const field = (key: string, label: string, kind: CatalogField['kind'], extra: Partial<CatalogField> = {}): CatalogField => ({ key, label, value: '', kind, optional: false, ...extra })
   return finishCatalogDocument(event, {
-    title: text('cms.invite_a_team_member'), presentation: dashboardPresentation, rows: [],
+    title: text('cms.invite_a_team_member'), presentation: dashboardPresentation, rows: [], require_valid_save: true,
     save_label: text('cms_metadata.registry.send_invite_76a13f'), cancel_label: text('cms.cancel'),
     fields: [
       field('email', text('cms.email_address'), 'email', { trim: true, max_length: 320 }),

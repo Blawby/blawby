@@ -91,6 +91,7 @@
 
 <script setup lang="ts">
 import { formatMinorAmount } from '~/shared/prices'
+import { isEmailAddress } from '~/shared/email-address'
 import { formatCalendarDate } from '~/utils/timezone'
 import { ApiClientError, publicApiMutation, isRecord } from '~/utils/api-clients'
 import { getErrorMessage } from '~/utils/errors'
@@ -191,7 +192,7 @@ const recipient = ref('')
 const note = ref('')
 const missing = computed(() => [
   ...(guest.name.trim() ? [] : [t('forms.name')]),
-  ...(/^[^\s@]+@[^\s@]+$/u.test(guest.email.trim()) ? [] : [t('forms.email')]),
+  ...(isEmailAddress(guest.email.trim()) ? [] : [t('forms.email')]),
   ...(method.value === 'shipping' ? [
     ...(address.country ? [] : [t('shop.country')]),
     ...(recipient.value.trim() ? [] : [t('shop.recipient_name')]),

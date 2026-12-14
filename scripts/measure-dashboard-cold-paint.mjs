@@ -42,6 +42,25 @@ const auth = await fetch(origin + '/api/auth/get-session', {headers:{cookie}})
 if (!auth.ok) throw new Error(`Session check failed with ${auth.status}`)
 const userId = (await auth.json())?.user?.id
 if (!userId) throw new Error('The canary session has no user')
+// A deploy reaches the edge over several seconds, and until it has, a page from the version it replaced names scripts the new version does not
+// serve, so that page never draws. Sampling starts once the page and every script it names have answered as one version five checks running.
+for (let check = 0, served = 0; served < 5; check++) {
+  if (check === 120) throw new Error('The deployed dashboard did not serve its page and the scripts it names for five checks running')
+  const page = await fetch(`${origin}/dashboard/${workspace}`, { headers: { cookie } })
+  if (page.status !== 200) throw new Error(`The dashboard page answered ${page.status}`)
+  // Every script the page names: the entry it runs (`<script src>`) as well as the chunks it preloads. Two builds share most chunks, so the entry
+  // is the script that tells a page of one version from the other.
+  const scripts = [...new Set([...(await page.text()).matchAll(/<(?:script src|link rel="preload" as="script" href)="(\/_expo\/static\/js\/web\/[^"]+)"/g)].map(([, src]) => src))].map(src => new URL(src, origin))
+  if (!scripts.length) throw new Error('The dashboard page names no scripts')
+  // Those scripts name the chunks a screen loads later; a page drawn before they are served fails on the first one it opens.
+  const answers = await Promise.all(scripts.map(src => fetch(src)))
+  const bodies = await Promise.all(answers.map(answer => answer.text()))
+  const chunks = [...new Set(bodies.flatMap(body => [...body.matchAll(/\/_expo\/static\/js\/web\/[^"']+\.js/g)].map(([path]) => path)))]
+    .map(path => new URL(path, origin)).filter(chunk => !scripts.some(src => src.href === chunk.href))
+  const later = await Promise.all(chunks.map(chunk => fetch(chunk, { method: 'HEAD' })))
+  served = [...answers, ...later].every(answer => answer.status === 200 && answer.headers.get('content-type')?.includes('javascript')) ? served + 1 : 0
+  if (!served) await new Promise(resolve => setTimeout(resolve, 1000))
+}
 const cookies = cookie.split('; ').map(value => ({name:value.slice(0,value.indexOf('=')),value:value.slice(value.indexOf('=')+1),url:origin}))
 const browser=await chromium.launch({channel:'chromium'})
 try {
@@ -61,6 +80,9 @@ try {
       await session.send('Emulation.setCPUThrottlingRate',{rate:cpu})
       await session.send('Performance.enable')
       const requests=[]
+      const failed=[]
+      page.on('response', response=>{ if (response.status()>=400) failed.push(`${response.status()} ${new URL(response.url()).pathname}`) })
+      page.on('requestfailed', request=>failed.push(`${request.failure()?.errorText} ${new URL(request.url()).pathname}`))
       session.on('Network.requestWillBeSent', ({ request, wallTime })=>{
         const url=new URL(request.url)
         if(url.origin===origin && ['/api/dashboard/today','/api/dashboard/bookings/calendar','/api/dashboard/context'].includes(url.pathname)) {
@@ -68,6 +90,9 @@ try {
         }
       })
       await page.addInitScript(screen=>{
+        // Layout shift without input since navigation: what moves as fonts and content arrive.
+        window.dashboardLayoutShift=0
+        new PerformanceObserver(list=>{ for (const entry of list.getEntries()) if (!entry.hadRecentInput) window.dashboardLayoutShift+=entry.value }).observe({type:'layout-shift',buffered:true})
         let pending=false
         const visible=(el)=>{
           if(!el || !el.getClientRects().length) return false
@@ -102,7 +127,9 @@ try {
       }
       const nav=await page.goto(origin+path,{waitUntil:'commit'})
       if (nav?.status()!==200) throw new Error(`${screen} HTTP ${nav?.status()}`)
-      await page.waitForFunction(()=>performance.getEntriesByName('dashboard-first-content').length>0)
+      await page.waitForFunction(()=>performance.getEntriesByName('dashboard-first-content').length>0).catch(cause=>{
+        throw new Error(`${profile} ${screen} sample ${sample} drew no content; failed responses: ${failed.join(', ') || 'none'}`, { cause })
+      })
       if (!sample) continue
       if (tracing) {
         const stopped = once(tracing, 'Tracing.tracingComplete')
@@ -126,7 +153,9 @@ try {
           afterNetwork:paint-networkEnd,paintTimestamp:performance.timeOrigin+paint,
           embedded:!!document.querySelector('#dashboard-payload'),scripts:scripts.length,jsRawBytes:scripts.reduce((n,r)=>n+r.decodedBodySize,0),jsEncodedBytes:scripts.reduce((n,r)=>n+r.encodedBodySize,0),chunks:scripts.map(r=>({path:new URL(r.name).pathname.split('/').at(-1),bytes:r.decodedBodySize}))}
       })
-      const measurement = {sample,profile,screen,d1:nav.headers()['x-d1-round-trip-count'],...timing,
+      // The shift once the fonts the first content asked for have arrived and drawn, read after the CPU metrics so the wait is not counted in them.
+      const layoutShift=await page.evaluate(()=>document.fonts.ready.then(()=>new Promise(settle=>requestAnimationFrame(()=>requestAnimationFrame(()=>settle(window.dashboardLayoutShift))))))
+      const measurement = {sample,profile,screen,layoutShift,d1:nav.headers()['x-d1-round-trip-count'],...timing,
         requests:requests.filter(({started})=>started<=timing.paintTimestamp).map(({path})=>path),
         scriptMs:metrics.ScriptDuration*1000,compileMs:metrics.V8CompileDuration*1000,styleLayoutMs:(metrics.LayoutDuration+metrics.RecalcStyleDuration)*1000}
       measurements.push(measurement)
@@ -166,8 +195,8 @@ function reportComparison(baselineFile, candidateFile) {
 
 function timingsTable(arms, expected) {
   const rows = [
-    '| Build | Profile | Screen | Contexts | Paint p50 / p95 | Paint after first byte p50 / p95 | HTML first byte p50 / p95 | HTML end | JS transfer window | JS after HTML | Encoded bytes | Decoded bytes | JS CPU | Compile CPU | Style / layout CPU | After scripts and documents | After last completed resource | Other tab started by the mark |',
-    '| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |',
+    '| Build | Profile | Screen | Contexts | Paint p50 / p95 | Paint after first byte p50 / p95 | HTML first byte p50 / p95 | HTML end | JS transfer window | JS after HTML | Encoded bytes | Decoded bytes | JS CPU | Compile CPU | Style / layout CPU | After scripts and documents | After last completed resource | Other tab started by the mark | Layout shift p50 / p95 |',
+    '| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |',
   ]
   for (const [profile] of profiles) for (const screen of screens) for (const [arm, records] of arms) {
     const cell = records.filter(item => item.profile === profile && item.screen === screen)
@@ -175,11 +204,12 @@ function timingsTable(arms, expected) {
     const median = key => Math.round(quantile(cell.map(run => run[key]), .5))
     const transferTail = Math.round(quantile(cell.map(run => run.jsEnd - run.html), .5))
     const spread = values => `${Math.round(quantile(values, .5))} / ${Math.round(quantile(values, .95))}`
+    const shift = values => `${quantile(values, .5).toFixed(3)} / ${quantile(values, .95).toFixed(3)}`
     const otherTab = screen === 'today' ? '/api/dashboard/bookings/calendar' : '/api/dashboard/today'
     const otherTabRequests = cell.filter(run => run.requests.includes(otherTab)).length
-    rows.push(`| ${arm} | ${profile} | ${screen} | ${cell.length} | ${spread(cell.map(run => run.paint))} | ${spread(cell.map(run => run.paint - run.ttfb))} | ${spread(cell.map(run => run.ttfb))} | ${median('html')} | ${median('jsWindow')} | ${transferTail} | ${median('jsEncodedBytes')} | ${median('jsRawBytes')} | ${median('scriptMs')} | ${median('compileMs')} | ${median('styleLayoutMs')} | ${median('postResources')} | ${median('afterNetwork')} | ${otherTabRequests} |`)
+    rows.push(`| ${arm} | ${profile} | ${screen} | ${cell.length} | ${spread(cell.map(run => run.paint))} | ${spread(cell.map(run => run.paint - run.ttfb))} | ${spread(cell.map(run => run.ttfb))} | ${median('html')} | ${median('jsWindow')} | ${transferTail} | ${median('jsEncodedBytes')} | ${median('jsRawBytes')} | ${median('scriptMs')} | ${median('compileMs')} | ${median('styleLayoutMs')} | ${median('postResources')} | ${median('afterNetwork')} | ${otherTabRequests} | ${shift(cell.map(run => run.layoutShift))} |`)
   }
-  return [...rows, '', 'Times are in milliseconds and columns show p50 unless labeled. Script CPU can overlap transfer.']
+  return [...rows, '', 'Times are in milliseconds and columns show p50 unless labeled. Script CPU can overlap transfer. Layout shift is the sum of shifts without input from navigation until the fonts the first content uses have drawn.']
 }
 
 function printTimings() {

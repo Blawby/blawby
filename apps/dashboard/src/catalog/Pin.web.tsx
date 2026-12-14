@@ -2,7 +2,7 @@ import { ReadFailure } from '../ReadFailure'
 import { Asset } from 'expo-asset'
 import React, { useEffect, useRef, useState } from 'react'
 import { Text, View } from 'react-native'
-import { useMessage } from './ink'
+import { alpha, useMessage } from './ink'
 import { findTown, startingView, writePin, type PinProps } from './pinShared'
 
 // MapLibre GL JS draws its canvas and controls with its own stylesheet, a Metro asset (apps/blawby/metro.config.js) the page links with the first map.
@@ -62,7 +62,7 @@ export function PinControl({ field, value, setValue, draft, ink }: PinProps) {
   return <View accessibilityLabel={config.interactive ? config.move_label : field.label} style={{ borderRadius: 12, overflow: 'hidden', borderWidth: 1, borderColor: ink.border, position: 'relative' }}>
     <div ref={container} data-testid="stay-setup-map" data-pin-placed={Boolean(start.pin)} style={{ width: '100%', height: config.interactive ? 400 : 240 }} />
     {ready ? <View pointerEvents="none" style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, alignItems: 'center', justifyContent: 'center' }}>
-      {start.approximate ? <View style={{ width: 112, height: 112, borderRadius: 56, borderWidth: 1, borderColor: ink.accent, backgroundColor: ink.accent + '26' }} />
+      {start.approximate ? <View style={{ width: 112, height: 112, borderRadius: 56, borderWidth: 1, borderColor: ink.accent, backgroundColor: alpha(ink.accent, 0.15) }} />
         : <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: ink.shadow, alignItems: 'center', justifyContent: 'center' }}><Text style={{ color: ink.on_scrim }}>⌂</Text></View>}
     </View> : <Text style={{ position: 'absolute', top: '50%', left: 0, right: 0, textAlign: 'center', color: ink.secondary }}>{config.loading_label}</Text>}
     {failure ? <View style={{ position: 'absolute', left: 12, right: 12, top: 12, padding: 8, borderRadius: 8, backgroundColor: ink.background }}><ReadFailure message={failure} retry={() => setAttempt(count => count + 1)} color={ink.accent} /></View> : null}

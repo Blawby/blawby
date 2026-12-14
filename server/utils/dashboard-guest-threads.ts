@@ -25,6 +25,7 @@ export interface DashboardGuestThreadListQuery {
   kind?: InboxThreadKind | null
   q?: string | null
   unreadOnly?: boolean
+  starredOnly?: boolean
   mailbox?: GuestThreadMailbox | null
 }
 
@@ -64,6 +65,7 @@ export function parseGuestThreadListQuery(query: Record<string, unknown>): Dashb
   }
   const includeSortKey = filter('sort_key', ['1'])
   const unread = filter('unread', ['1', 'true', '0', 'false'])
+  const starred = filter('starred', ['1', 'true', '0', 'false'])
   const q = id('q')
   if (q !== null && q.length > 200) throw invalid('q', 'q must be at most 200 characters')
   // The menu's kinds: All is no filter.
@@ -78,13 +80,14 @@ export function parseGuestThreadListQuery(query: Record<string, unknown>): Dashb
     kind: kind === 'guests' ? 'guest' : kind === 'support' ? 'support' : kind === 'team' ? 'team' : null,
     q,
     unreadOnly: unread === '1' || unread === 'true',
+    starredOnly: starred === '1' || starred === 'true',
     mailbox: filter<GuestThreadMailbox>('mailbox', ['current', 'past', 'blocked']),
   }
 }
 
 // `org` is the dashboard's route scope, not a filter, and is read elsewhere.
 const GUEST_THREAD_LIST_PARAMS = new Set([
-  'location_id', 'type', 'kind', 'q', 'unread', 'mailbox', 'org', 'limit', 'offset', 'ids', 'sort_key', 'locale',
+  'location_id', 'type', 'kind', 'q', 'unread', 'starred', 'mailbox', 'org', 'limit', 'offset', 'ids', 'sort_key', 'locale',
 ])
 
 /** The extra row proves whether another page exists; no total is inferred. */
@@ -108,6 +111,7 @@ export async function memberInbox(db: DbClient, organizationId: string, userId: 
     q: query.q ?? null,
     mailbox: query.mailbox ?? null,
     unreadOnly: query.unreadOnly ?? false,
+    starredOnly: query.starredOnly ?? false,
   }
   return guestThreadListPage(await readWorkspaceInbox(db, organizationId, options), query)
 }

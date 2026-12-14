@@ -803,6 +803,7 @@ export const EXPECTED_TOOL_ANNOTATIONS = {
   mark_conversation_read: { ...D, idempotentHint: true },
   mark_conversation_unread: { ...D, idempotentHint: true },
   set_conversation_archived: { ...D, idempotentHint: true },
+  set_conversation_seat: { ...D, idempotentHint: true },
   list_conversation_recipients: R,
   start_conversation: { ...W, idempotentHint: true },
   update_conversation_group: { ...D, idempotentHint: true },

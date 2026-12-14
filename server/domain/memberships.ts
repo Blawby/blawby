@@ -22,6 +22,7 @@ import { recordPaidInvoice } from '~/server/domain/payments/installments'
 import { formatBillingTerms, isMembershipProduct, membershipPrice, type Membership, type MembershipState } from '~/shared/memberships'
 import { AmbiguousPriceError, formatMinorAmount, type PriceRecurringInterval } from '~/shared/prices'
 import { isCurrencyCode, type CurrencyCode } from '~/shared/currencies'
+import { isEmailAddress } from '~/shared/email-address'
 
 const PRODUCT_KEY = 'blawby_product_id'
 
@@ -57,7 +58,7 @@ export async function createMembershipCheckout(db: DbClient, env: CloudflareEnv,
   const variantId = text(input.product_variant_id, 'product_variant_id', 100, true)!
   const locationId = input.location_id === null || input.location_id === undefined ? null : text(input.location_id, 'location_id', 100, true)
   const guest = { name: text(input.guest.name, 'guest_name', 200, true)!, email: text(input.guest.email, 'guest_email', 254, true)!.toLowerCase(), phone: text(input.guest.phone, 'guest_phone', 40, false) }
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(guest.email)) fail(400, 'VALIDATION_ERROR', 'Enter a valid email', 'guest_email')
+  if (!isEmailAddress(guest.email)) fail(400, 'VALIDATION_ERROR', 'Enter a valid email', 'guest_email')
 
   const product = await getProduct(db, input.organizationId, productId)
   if (!isMembershipProduct(product) || !product.active || !product.publications.some(publication => publication.published)) fail(404, 'MEMBERSHIP_NOT_FOUND', 'This membership is not offered')

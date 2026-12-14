@@ -2,7 +2,7 @@ import React, { useMemo, useRef } from 'react'
 import { ActivityIndicator, Platform, Text, View } from 'react-native'
 import { SafeAreaInsetsContext, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useGlobalSearchParams, useIsFocused, useLocalSearchParams, useNavigation, usePathname } from 'expo-router'
-import { DashboardShell } from '@blawby/dashboard/native'
+import { DashboardShell, inkOf } from '@blawby/dashboard/native'
 import { isUnreachable, message } from '@blawby/dashboard/host'
 import { resolveDashboardLevels } from '../../../../shared/dashboard-route'
 import { appWords, BusinessUnavailableScreen, OfflineScreen, NotFoundScreen } from '../../src/AppStateScreen'
@@ -53,7 +53,7 @@ export function DashboardScreen() {
     title: chrome.page_failure_label, message: unreachable, image: chrome.load_failure_image, retry_label: chrome.retry_label, retry: load,
   } : undefined
   const impersonated = (session.data?.session as { impersonatedBy?: string } | undefined)?.impersonatedBy
-  return <View style={{ flex: 1, backgroundColor: workspace?.presentation[shell.colorScheme ?? 'light'].background }}>
+  return <View style={{ flex: 1, backgroundColor: workspace && inkOf(workspace.presentation, shell.colorScheme ?? 'light').background }}>
     {/* The edges this view keeps clear are not kept clear again inside it: a footer that takes the bottom inset itself takes none here. */}
     <SafeAreaView style={{ flex: 1 }} edges={['top', 'bottom']}><SafeAreaInsetsContext.Provider value={{ ...insets, top: 0, bottom: 0 }}>
       {card || ready && !problem ? <DashboardShell key={session.data?.session.id} host={host} url={url} levels={levels} failure={card} workspace={workspace} personal={!business} covered={covered} colorScheme={shell.colorScheme} unread={shell.unread}

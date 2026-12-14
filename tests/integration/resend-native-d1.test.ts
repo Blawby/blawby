@@ -3,6 +3,7 @@ import test, { type TestContext } from 'node:test'
 import { Miniflare } from 'miniflare'
 import { requestInsertQueries } from '../../server/domain/requests.ts'
 import { appendMessage } from '../../server/domain/conversations.ts'
+import { setConversationSeat } from '../../server/domain/guest-threads/repository.ts'
 import { sendEmail } from '../../server/utils/email-delivery.ts'
 import { applyResendEmailEvent, compareDeliveryStatus, createDeliveryReceipt, deliverReceiptEmail, getDeliveryById, isDeliverySent } from '../../server/domain/guest-threads/deliveries.ts'
 import { renderNotificationEmail } from '../../server/emails/render.ts'
@@ -536,6 +537,22 @@ test('message alerts thread per recipient and replying to one answers the guest 
     await assert.rejects(receiveMemberEmail(env, { entryId: address.messageId, token: await buildReplyToken('another-secret', address.messageId, { kind: 'member', userId: 'owner' }), from: 'owner@provider-proof.com',
       body: 'Hello', files: [], messageId: '<owner-2@provider-proof.com>' }, unexpectedReport), InboundEmailRejection)
     assert.equal([...resend.emails.values()].filter(email => (email.to as string[])[0] === 'guest@provider-proof.com').length, 1)
+
+    // Muted, the owner hears nothing about the guest's next message: no email and no alert delivery. Unmuted, the next one alerts again.
+    const ownerAlerts = () => [...resend.emails.values()].filter(email => (email.to as string[])[0] === 'owner@provider-proof.com').length
+    const seat = { organizationId: 'inn', conversationId: asked, userId: 'owner' }
+    assert.notEqual((await setConversationSeat(db, { ...seat, muted_at: true })).muted_at, null)
+    const before = ownerAlerts()
+    const quiet = await appendMessage(db, { conversationId: asked, authorKind: 'guest', authorUserId: null, channel: 'email', body: 'While muted', dedupeKey: 'guest:muted' })
+    await notifyGuestThreadReply(env, db, { organizationId: 'inn', threadId: asked, messageId: quiet.id, submissionType: 'contact', submissionId: asked,
+      participantLabel: 'Jamie Rivera', guestEmail: 'guest@provider-proof.com', inboundChannel: 'email' })
+    assert.equal(ownerAlerts(), before)
+    assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM guest_thread_deliveries WHERE message_id = ? AND purpose = 'owner_alert'").bind(quiet.id).first<{ n: number }>())?.n, 0)
+    assert.equal((await setConversationSeat(db, { ...seat, muted_at: false })).muted_at, null)
+    const heard = await appendMessage(db, { conversationId: asked, authorKind: 'guest', authorUserId: null, channel: 'email', body: 'After unmuting', dedupeKey: 'guest:unmuted' })
+    await notifyGuestThreadReply(env, db, { organizationId: 'inn', threadId: asked, messageId: heard.id, submissionType: 'contact', submissionId: asked,
+      participantLabel: 'Jamie Rivera', guestEmail: 'guest@provider-proof.com', inboundChannel: 'email' })
+    assert.equal(ownerAlerts(), before + 1)
   } finally {
     await runtime.dispose()
   }

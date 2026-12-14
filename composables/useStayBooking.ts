@@ -166,6 +166,7 @@ export function useStayBooking(input: MaybeRefOrGetter<StayBookingContext>) {
     adults.value = party[0]!
     children.value = party[1]!
     infants.value = party[2]!
+    if (query.rate === 'non_refundable') rate.value = 'non_refundable'
     dateField.value = 'checkIn'
   }
 

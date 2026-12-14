@@ -4759,6 +4759,8 @@ export default {
     "this_photo_is_not_ready_yet": "This photo is not ready yet.",
     "timezone": "Timezone",
     "connected": "Connected",
+    "importing": "Importing",
+    "disconnected": "Disconnected",
     "check_my_calendar_for_conflicts": "Check my calendar for conflicts",
     "clients_can_t_book_you_when_google_calendar_shows_you_busy_only": "Clients can't book you when Google Calendar shows you busy. Only busy times are read, never what an event is.",
     "reconnect_google_calendar": "Reconnect Google Calendar",

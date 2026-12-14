@@ -10,7 +10,8 @@ import type { TodayFeedPayload } from '../../shared/dashboard-today.ts'
 import type { CloudflareEnv } from '../../server/utils/auth.ts'
 import { Miniflare } from 'miniflare'
 import sharp from 'sharp'
-import { storePrivateHomePhoto } from '../../server/domain/home-checklists.ts'
+import { saveHomeChecklist, storePrivateHomePhoto } from '../../server/domain/home-checklists.ts'
+import { checklistRevision } from '../../shared/turnover-checklist.ts'
 import { bindDatabaseEvents, executeBatch, mergeStatements, rowsJson } from '../../server/db/index.ts'
 import { createProduct, deleteProduct, getProduct, listOrganizationProducts, removeProductLocation, setProductLocation, setProductPublication, updateProduct } from '../../server/utils/product-management.ts'
 import { deleteDepositEntry, readBookingDeposit, recordDepositEntry, setBookingDeposit } from '../../server/domain/deposits.ts'
@@ -924,9 +925,23 @@ test('a business’s site shows a guest the stay its signed link names, from any
     await updateStayHome(env, db, manager, cabin.id, { ...guide, cancellation_policy: 'moderate', long_term_cancellation_policy: 'firm' })
     // A check-in photo is uploaded privately for the home, then named by the guide's save; nothing else of the business's can be named.
     const pixels = Uint8Array.from(await sharp({ create: { width: 4, height: 3, channels: 3, background: '#16a34a' } }).avif().toBuffer())
-    const doorPhoto = (await storePrivateHomePhoto(db, env, { organizationId: ORG, userId: OWNER, productId: cabin.id, file: async () => ({ buffer: pixels, contentType: 'image/avif', filename: 'door.avif' }) })).asset_id
-    await assert.rejects(updateStayHome(env, db, manager, cabin.id, { check_in_photo_ids: ['another-asset'] }), code('INVALID_DETAIL'))
+    const checkInPhoto = (productId: string, filename: string) => storePrivateHomePhoto(db, env, { purpose: 'check_in', organizationId: ORG, userId: OWNER, productId,
+      file: async () => ({ buffer: pixels, contentType: 'image/avif', filename }) }).then(photo => photo.asset_id)
+    const doorPhoto = await checkInPhoto(cabin.id, 'door.avif')
+    const gatePhoto = await checkInPhoto(cabin.id, 'gate.avif')
+    // Another home's own private check-in photo is not this home's to show.
+    const lodge = await home(db, env, { name: 'Lodge', location: 'cabin-site' })
+    const lodgePhoto = await checkInPhoto(lodge.id, 'lodge.avif')
+    await assert.rejects(updateStayHome(env, db, manager, cabin.id, { check_in_photo_ids: [lodgePhoto] }), code('INVALID_DETAIL'))
+    // A turnover checklist save clears its own pending uploads only: the check-in uploads are still this home's to save.
+    await saveHomeChecklist(db, env, manager, cabin.id, { items: [], expected_revision: checklistRevision([]) })
+    await updateStayHome(env, db, manager, cabin.id, { check_in_photo_ids: [doorPhoto, gatePhoto] })
+    // A photo taken out of the guide leaves no private file behind.
+    const gateKey = (await db.prepare('SELECT r2_key FROM media_assets WHERE id = ?').bind(gatePhoto).first<string>('r2_key'))!
+    assert(await env.PRIVATE_MEDIA_BUCKET!.head(gateKey), 'the check-in photo was stored privately')
     await updateStayHome(env, db, manager, cabin.id, { check_in_photo_ids: [doorPhoto] })
+    assert.equal(await db.prepare('SELECT status FROM media_assets WHERE id = ?').bind(gatePhoto).first<string>('status'), 'deleted')
+    assert.equal(await env.PRIVATE_MEDIA_BUCKET!.head(gateKey), null)
     assert.deepEqual((await db.prepare('SELECT slot, public_url FROM media_placements mp JOIN media_assets ma ON ma.id = mp.asset_id WHERE mp.asset_id = ?').bind(doorPhoto).all()).results,
       [{ slot: 'check_in', public_url: null }])
     const signedDoor = (url: unknown) => typeof url === 'string' && url.includes(doorPhoto) && new URL(url).searchParams.size > 0

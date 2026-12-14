@@ -949,6 +949,8 @@
   "cms.connect_your_account": "连接您的账号",
   "cms.connect_your_social_accounts_to_publish_posts_from_here": "连接您的社交账号，即可从这里发布帖子。",
   "cms.connected": "已连接",
+  "cms.importing": "正在导入",
+  "cms.disconnected": "已断开连接",
   "cms.connected_value_1": "已连接{value_1} ·",
   "cms.connecting_an_ai_assistant": "正在连接 AI 助手？",
   "cms.connecting_to_google_maps": "正在连接 Google Maps…",

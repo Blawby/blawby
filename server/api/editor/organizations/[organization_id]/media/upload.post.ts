@@ -55,10 +55,13 @@ export default defineHandler(async (event) => {
       const imageData = new Uint8Array(await imagePart.arrayBuffer())
       const imageContentType = sniffMediaMimeType(imageData)
       if (!RESOLVED_MEDIA_IMAGE_TYPES.has(imageContentType)) return jsonResponse({ error: 'Unsupported image file type', code: 'UNSUPPORTED_MEDIA_TYPE' }, { status: 415 })
-      // A home's private photo (a checklist reference or a check-in photo) is stored for that home, never the library.
-      const privateProductId = queryValue(query.private_product_id)
+      // A home's checklist reference photo or check-in photo is private: stored for that home, never the library.
+      const checklistProductId = queryValue(query.checklist_product_id)
+      const checkInProductId = queryValue(query.check_in_product_id)
+      if (checklistProductId && checkInProductId) return jsonResponse({ error: 'Send checklist_product_id or check_in_product_id, not both', code: 'INVALID_DETAIL' }, { status: 422 })
+      const privateProductId = checklistProductId || checkInProductId
       if (privateProductId) {
-        const reference = await storePrivateHomePhoto(db, env, { organizationId, userId: session.user.id, productId: privateProductId, file: async () => ({ buffer: imageData, contentType: imageContentType,
+        const reference = await storePrivateHomePhoto(db, env, { purpose: checklistProductId ? 'checklist' : 'check_in', organizationId, userId: session.user.id, productId: privateProductId, file: async () => ({ buffer: imageData, contentType: imageContentType,
           filename: sanitizeFilename(imagePart.name || queryValue(query.filename) || undefined) }) })
         return jsonResponse({ ...reference, public_url: null, kind: 'image', status: 'active' })
       }

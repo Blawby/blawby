@@ -949,6 +949,8 @@
   "cms.connect_your_account": "계정 연결",
   "cms.connect_your_social_accounts_to_publish_posts_from_here": "여기서 게시물을 게시하려면 소셜 계정을 연결하세요.",
   "cms.connected": "연결됨",
+  "cms.importing": "가져오는 중",
+  "cms.disconnected": "연결 해제됨",
   "cms.connected_value_1": "연결일 {value_1} ·",
   "cms.connecting_an_ai_assistant": "AI 어시스턴트를 연결하고 있나요?",
   "cms.connecting_to_google_maps": "Google Maps에 연결 중…",

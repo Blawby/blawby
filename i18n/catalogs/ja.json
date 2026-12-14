@@ -984,6 +984,8 @@
   "cms.connect_your_account": "アカウントを接続",
   "cms.connect_your_social_accounts_to_publish_posts_from_here": "ここから投稿を公開するには、ソーシャルアカウントを接続してください。",
   "cms.connected": "接続済み",
+  "cms.importing": "インポート中",
+  "cms.disconnected": "接続解除",
   "cms.connected_value_1": "接続日：{value_1}・",
   "cms.connecting_an_ai_assistant": "AIアシスタントを接続していますか？",
   "cms.connecting_to_google_maps": "Googleマップに接続中…",

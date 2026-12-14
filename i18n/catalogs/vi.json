@@ -984,6 +984,8 @@
   "cms.connect_your_account": "Kết nối tài khoản",
   "cms.connect_your_social_accounts_to_publish_posts_from_here": "Kết nối tài khoản mạng xã hội để đăng bài từ đây.",
   "cms.connected": "Đã kết nối",
+  "cms.importing": "Đang nhập",
+  "cms.disconnected": "Đã ngắt kết nối",
   "cms.connected_value_1": "Kết nối {value_1} ·",
   "cms.connecting_an_ai_assistant": "Đang kết nối trợ lý AI?",
   "cms.connecting_to_google_maps": "Đang kết nối Google Maps…",

@@ -7,6 +7,7 @@ import { getMediaUploadReplay, uploadResolvedMediaToAssetStore, type UploadResol
 import { requireManager, stayHomeMemberScope, visibleHomes, type StayAccess } from '~/server/domain/stays'
 import { BATCH_VIEWER, membershipByIdQuery, withViewer } from '~/server/utils/member-access'
 import { checkedItem, checklistColumnsSql, checklistOf, fail, SLOT, type ChecklistColumns } from '~/server/domain/turnover-checklists'
+import { CHECK_IN_UPLOAD_SLOT } from '~/shared/media-placement-contract'
 import { CHECKLIST_LIMITS, checklistRevision, type HomeTurnoverChecklist, type TurnoverChecklistItem } from '~/shared/turnover-checklist'
 
 /*
@@ -169,17 +170,17 @@ export async function copyHomeChecklist(db: DbClient, env: MediaLinkEnv, access:
 
 
 /**
- * A private photo uploaded for a home, a checklist reference (#2092) or a check-in
- * photo: stored privately and kept on an upload slot of its own until a save
- * names it. A checklist save clears the upload slots it does not name; a check-in
- * save clears the ones it does. It is never a library or listing picture.
+ * A private photo uploaded for a home: a checklist reference (#2092) or a check-in
+ * photo. It is stored privately and kept on a pending slot of its purpose's own
+ * until that purpose's save names it, so neither save clears the other's uploads.
+ * It is never a library or listing picture.
  */
 export async function storePrivateHomePhoto(db: DbClient, env: UploadResolvedMediaInput['env'] & MediaLinkEnv, input: {
-  organizationId: string; userId: string; productId: string; idempotencyKey?: string; sourceFileId?: string; category?: UploadResolvedMediaInput['category']; altText?: string | null; file: () => Promise<{ buffer: Uint8Array<ArrayBuffer>; contentType: string; filename: string }>
+  purpose: 'checklist' | 'check_in'; organizationId: string; userId: string; productId: string; idempotencyKey?: string; sourceFileId?: string; category?: UploadResolvedMediaInput['category']; altText?: string | null; file: () => Promise<{ buffer: Uint8Array<ArrayBuffer>; contentType: string; filename: string }>
 }): Promise<{ asset_id: string; url: string; thumbnail_url: string }> {
   const home = await queryFirst<{ product_id: string }>(db, 'SELECT product_id FROM product_stay_configs WHERE organization_id = ? AND product_id = ?', [input.organizationId, input.productId])
-  if (!home) fail(404, 'PRODUCT_NOT_FOUND', 'That place to stay is not in this organization', 'checklist_product_id')
-  const placement = { owner_type: 'product', owner_id: input.productId, slot: `${SLOT}upload-${input.idempotencyKey ? (await creationRequestHash({ key: input.idempotencyKey.trim() })).slice(0, 48) : crypto.randomUUID()}` } as const
+  if (!home) fail(404, 'PRODUCT_NOT_FOUND', 'That place to stay is not in this organization', input.purpose === 'checklist' ? 'checklist_product_id' : 'check_in_product_id')
+  const placement = { owner_type: 'product', owner_id: input.productId, slot: `${input.purpose === 'checklist' ? `${SLOT}upload-` : CHECK_IN_UPLOAD_SLOT}${input.idempotencyKey ? (await creationRequestHash({ key: input.idempotencyKey.trim() })).slice(0, 48) : crypto.randomUUID()}` } as const
   const identity = input.idempotencyKey ? { ...input, idempotencyKey: input.idempotencyKey, sourceFileId: input.sourceFileId ?? '', placement } : null
   let uploaded = identity ? await getMediaUploadReplay(db, identity) : null
   if (!uploaded) {

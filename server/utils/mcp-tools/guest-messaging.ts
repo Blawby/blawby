@@ -44,7 +44,7 @@ const arrivalGuideFields = {
   checkout_instructions: { type: ['array', 'null'], items: { type: 'object', properties: { task: text, details: nullableText }, required: ['task', 'details'], additionalProperties: false } },
 }
 const checkInPhotoIds = { type: ['array', 'null'], items: text, maxItems: MAX_ORDERED_MEDIA_ASSETS, uniqueItems: true,
-  description: 'The home\'s check-in photos in order, each saved with save_media_attachment checklist_product_id set to this home; replaces the whole list, null removes them. Only guests with a confirmed direct booking see them, beside the check-in instructions.' }
+  description: 'The home\'s check-in photos in order, each saved with save_media_attachment check_in_product_id set to this home; replaces the whole list, null removes them. Only guests with a confirmed direct booking see them, beside the check-in instructions.' }
 const arrivalGuideResult = { type: 'object', properties: {
   product_id: text, guide: { type: 'object', properties: arrivalGuideFields, additionalProperties: false }, check_in_photo_ids: checkInPhotoIds,
   channel_push: CHANNEL_PUSH_SCHEMA, airbnb_unsynced: AIRBNB_UNSYNCED_SCHEMA, airbnb_finish: AIRBNB_FINISH_SCHEMA,

@@ -65,7 +65,7 @@ import { arrangeProductPhotos, productPhotosFromPlacements, readProductPhotos, p
 import { addStayPhotoRoomPlacementsQuery, buildDeleteOwnerPlacementsQuery, buildMediaPlacementInsertQuery, deleteMediaAsset, getMediaAsset, groupMediaPlacements, mediaPlacementsQuery, productCoverPlacementIdSql, updateMediaAssetMetadata } from '~/server/utils/media-asset-manager'
 import { sanitizeFilename, uploadResolvedMediaToAssetStore } from '~/server/utils/media-upload'
 import { MAX_IMAGE_BYTES, RESOLVED_MEDIA_IMAGE_TYPES, sniffMediaMimeType } from '~/server/utils/media-mime'
-import { mediaStillUrl, MAX_ORDERED_MEDIA_ASSETS } from '~/shared/media-placement-contract'
+import { CHECK_IN_UPLOAD_SLOT, mediaStillUrl, MAX_ORDERED_MEDIA_ASSETS } from '~/shared/media-placement-contract'
 import { mediaLinks, type LinkedMediaAsset, type MediaLinkEnv } from '~/server/utils/private-media'
 import { isStayPhotoRoomType, isStaySleepingArrangements, MAX_STAY_BEDS_PER_TYPE, type StayPhotoRoom, type StayPhotoRoomType } from '~/shared/stay-photos'
 import { isStayHomeAccessibility, isStayRoomAccessibility, stayHomeAccessibilityDefinitions, stayRoomAccessibilityDefinitions, type StayHomeAccessibility, type StayRoomAccessibility } from '~/shared/stay-accessibility'
@@ -1134,30 +1134,29 @@ const EDITABLE_HOME_FIELDS = ['internal_name', 'name', 'description', 'published
   'updated_at', 'assigned_member_id', 'questions', 'expected_questions_revision', 'check_in_photo_ids', ...LISTING_FIELDS, ...Object.values(STAY_ALARM_DETAIL_KEYS), ...ARRIVAL_FIELDS, ...LOCATION_FIELDS] as const
 
 /**
- * The check-in photos a save names, in order: each one already this home's, as a check-in photo or
- * a private upload made for it (home-checklists.ts storePrivateHomePhoto), so none is a public file.
+ * The check-in photos a save names, in order, and the saved ones it drops. Each named photo is
+ * already this home's: a saved check-in photo, or a private upload made for its check-in
+ * (home-checklists.ts storePrivateHomePhoto), so none is a public file or another home's.
  */
-async function checkInPhotoIds(db: DbClient, organizationId: string, productId: string, value: unknown): Promise<string[]> {
-  if (value === null) return []
-  if (!Array.isArray(value) || value.some(id => typeof id !== 'string' || !id) || new Set(value).size !== value.length || value.length > MAX_ORDERED_MEDIA_ASSETS) {
+async function checkInPhotoIds(db: DbClient, organizationId: string, productId: string, value: unknown): Promise<{ ids: string[]; dropped: string[] }> {
+  if (value !== null && (!Array.isArray(value) || value.some(id => typeof id !== 'string' || !id) || new Set(value).size !== value.length || value.length > MAX_ORDERED_MEDIA_ASSETS)) {
     fail(422, 'INVALID_DETAIL', `check_in_photo_ids must list up to ${MAX_ORDERED_MEDIA_ASSETS} different photo ids, or be null`, 'check_in_photo_ids')
   }
-  const ids = value as string[]
-  const owned = new Set((await queryAll<{ asset_id: string }>(db, `SELECT DISTINCT mp.asset_id FROM media_placements mp
+  const ids = (value ?? []) as string[]
+  const held = await queryAll<{ asset_id: string; slot: string }>(db, `SELECT mp.asset_id, mp.slot FROM media_placements mp
     JOIN media_assets ma ON ma.organization_id = mp.organization_id AND ma.id = mp.asset_id AND ma.kind = 'image' AND ma.status = 'active'
-    WHERE mp.organization_id = ? AND mp.owner_type = 'product' AND mp.owner_id = ? AND mp.status = 'active'
-      AND (mp.slot = 'check_in' OR mp.slot GLOB 'turnover_checklist.upload-*') AND mp.asset_id IN (SELECT value FROM json_each(?))`,
-  [organizationId, productId, d1JsonStringSet(ids)])).map(row => row.asset_id))
-  const unknown = ids.find(id => !owned.has(id))
-  if (unknown) fail(422, 'INVALID_DETAIL', 'Upload check-in photos from the check-in instructions editor', 'check_in_photo_ids')
-  return ids
+    WHERE mp.organization_id = ? AND mp.owner_type = 'product' AND mp.owner_id = ? AND mp.status = 'active' AND (mp.slot = 'check_in' OR mp.slot GLOB '${CHECK_IN_UPLOAD_SLOT}*')`,
+  [organizationId, productId])
+  const owned = new Set(held.map(row => row.asset_id))
+  if (ids.some(id => !owned.has(id))) fail(422, 'INVALID_DETAIL', 'Upload check-in photos from the check-in instructions editor', 'check_in_photo_ids')
+  return { ids, dropped: [...new Set(held.filter(row => row.slot === 'check_in' && !ids.includes(row.asset_id)).map(row => row.asset_id))] }
 }
 
 /** A home's check-in photos replaced by `ids`, in order; the uploads they came from are no longer pending. */
 function checkInPhotoWrites(organizationId: string, productId: string, ids: string[], now: string): BatchQuery[] {
   return [{
     query: `DELETE FROM media_placements WHERE organization_id = ? AND owner_type = 'product' AND owner_id = ?
-      AND (slot = 'check_in' OR (slot GLOB 'turnover_checklist.upload-*' AND asset_id IN (SELECT value FROM json_each(?))))`,
+      AND (slot = 'check_in' OR (slot GLOB '${CHECK_IN_UPLOAD_SLOT}*' AND asset_id IN (SELECT value FROM json_each(?))))`,
     params: [organizationId, productId, d1JsonStringSet(ids)],
   }, ...ids.map((assetId, sortOrder) => buildMediaPlacementInsertQuery({ organizationId, ownerType: 'product', ownerId: productId, slot: 'check_in', assetId, sortOrder, createdAt: now, updatedAt: now }))]
 }
@@ -1313,12 +1312,14 @@ export async function updateStayHome(env: CloudflareEnv, db: DbClient, access: S
       ...('check_in_instructions' in arrival || checkInPhotos ? { event: { type: 'stay.guide_changed', organization_id: access.organizationId, product_id: productId } } : {}),
     }, organizationEventQuery({ organizationId: access.organizationId, locationId: home.location_id, actorId: access.actorId, eventType: 'stay.instructions_updated', entityType: 'stay_home', entityId: productId,
       metadata: { fields: [...columns, ...checkInPhotos ? ['check_in_photo_ids'] : []].sort().join(',') }, onlyIfPreviousChangedOneRow: true }),
-    ...checkInPhotos ? checkInPhotoWrites(access.organizationId, productId, checkInPhotos, instructionsAt) : []]
+    ...checkInPhotos ? checkInPhotoWrites(access.organizationId, productId, checkInPhotos.ids, instructionsAt) : []]
     const importWrittenIndex = writes.length
     if (stayImport) writes.push(stayImportWrittenQuery(access.organizationId, productId, stayImport, columns))
     const results = await executeBatch(db, writes, { operation: 'Update home arrival guide' })
     if (results[0]?.meta.changes !== 1) fail(409, 'HOME_CHANGED', 'The home changed before its arrival guide was saved; reload it', 'product_id')
     if (stayImport && (!results[importWrittenIndex] || results[importWrittenIndex].meta.changes !== 1)) fail(409, 'IMPORT_CHANGED', 'The import changed. Refresh and try again.', undefined, { committed: true, product_id: productId })
+    // A photo the host took out of the guide is no one's: its private file goes with it.
+    for (const assetId of checkInPhotos?.dropped ?? []) await deleteMediaAsset(db, env, assetId, access.organizationId, access.actorId)
   }
   const product = pushes || settings !== null ? await getProduct(db, access.organizationId, productId) : null
   const alreadyQueued = (patch.variants !== undefined || settings?.availability === true) && (zone === null || zone === home.timezone)

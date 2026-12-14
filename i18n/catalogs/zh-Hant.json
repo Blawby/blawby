@@ -949,6 +949,8 @@
   "cms.connect_your_account": "連接您的帳號",
   "cms.connect_your_social_accounts_to_publish_posts_from_here": "連接您的社群帳號，即可從這裡發布貼文。",
   "cms.connected": "已連線",
+  "cms.importing": "正在匯入",
+  "cms.disconnected": "已中斷連線",
   "cms.connected_value_1": "已連接{value_1} ·",
   "cms.connecting_an_ai_assistant": "正在連接 AI 助理？",
   "cms.connecting_to_google_maps": "正在連接 Google Maps…",

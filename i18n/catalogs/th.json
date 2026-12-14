@@ -984,6 +984,8 @@
   "cms.connect_your_account": "เชื่อมต่อบัญชีของคุณ",
   "cms.connect_your_social_accounts_to_publish_posts_from_here": "เชื่อมต่อบัญชีโซเชียลเพื่อเผยแพร่โพสต์จากที่นี่",
   "cms.connected": "เชื่อมต่อแล้ว",
+  "cms.importing": "กำลังนำเข้า",
+  "cms.disconnected": "ยกเลิกการเชื่อมต่อแล้ว",
   "cms.connected_value_1": "เชื่อมต่อ {value_1} ·",
   "cms.connecting_an_ai_assistant": "กำลังเชื่อมต่อผู้ช่วย AI?",
   "cms.connecting_to_google_maps": "กำลังเชื่อมต่อกับ Google Maps…",

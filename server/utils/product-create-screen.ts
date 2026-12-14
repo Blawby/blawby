@@ -14,6 +14,8 @@ import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
 import { productCreatePath, type CatalogField, type CatalogScreenDocument } from '~/shared/catalog-screen'
 import { formatPostalAddress } from '~/utils/postal-address'
+import { VERTICAL_PRODUCT_KINDS } from '~/config/cms-registry'
+import { normalizeVertical, type OrganizationVertical } from '~/utils/vertical-copy'
 
 /** Creating a product: first its kind on a step of its own, as Airbnb's property type, then the facts that kind cannot be created without and an optional first photo. */
 /** The new-product form as a pane: the dashboard page's batch carries its team and places. */
@@ -30,11 +32,11 @@ function productCreateDocument(event: H3Event, slug: string, query: Record<strin
   const fixed = PRODUCT_KINDS.find(kind => kind === query.kind) ?? null
   const base = `/dashboard/${encodeURIComponent(slug)}/products`
   if (!fixed) {
-    // The business's own kind leads: a law firm's practice area, a restaurant's dish, a host's place to stay.
-    const own = ({ lodging: 'stay', restaurant: 'dish', service: 'service', experience: 'experience' } as Record<string, typeof PRODUCT_KINDS[number]>)[organization.vertical ?? '']
     const labels = productKindLabels(locale)
-    return { title: t('what_would_you_like_to_add'), presentation: dashboardPresentation, fields: [], back_to: base,
-      rows: [...PRODUCT_KINDS.filter(kind => kind === own), ...PRODUCT_KINDS.filter(kind => kind !== own)]
+    const offered = VERTICAL_PRODUCT_KINDS[normalizeVertical(organization.vertical) as OrganizationVertical]
+    if (!offered) throw new Error(`Unsupported organization vertical: ${organization.vertical}`)
+    return { title: t('what_would_you_like_to_add'), presentation: dashboardPresentation, fields: [], back_to: base, ...offered.length ? {} : { empty_title: t('no_offerings') },
+      rows: offered
         .map(kind => ({ id: kind, label: labels[kind], icon: PRODUCT_KIND_ICONS[kind], to: productCreatePath(slug, { ...query, kind }) })) }
   }
   const people = members.read(rows.slice(0, members.queries.length)).members

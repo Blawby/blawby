@@ -155,8 +155,9 @@ export type CatalogItinerary = z.infer<typeof catalogItinerarySchema>
 
 /** A place's map on its overview, as Airbnb's listing location: the saved pin (or, until there is one, the town of the address) and an Adjust action opening the row's `to`. */
 const catalogRowMapSchema = z.object({
-  pin: z.nullable(z.object({ latitude: z.number(), longitude: z.number() })), approximate: z.boolean(), town: z.object({ city: z.string(), region: z.string(), country: z.string() }),
-  style_url: z.url(), adjust_label: z.string(), loading_label: z.string(), failed_label: z.string(), lookup_failed_label: z.string(),
+  /** The saved pin, drawn as it is: the card never looks a place up. */
+  pin: z.object({ latitude: z.number(), longitude: z.number() }), approximate: z.boolean(),
+  style_url: z.url(), adjust_label: z.string(), loading_label: z.string(), failed_label: z.string(),
 })
 
 const catalogRowSchema = z.object({

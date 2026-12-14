@@ -949,6 +949,8 @@
   "cms.connect_your_account": "Collega il tuo account",
   "cms.connect_your_social_accounts_to_publish_posts_from_here": "Collega gli account social per pubblicare post da qui.",
   "cms.connected": "Collegato",
+  "cms.importing": "Importazione",
+  "cms.disconnected": "Disconnesso",
   "cms.connected_value_1": "Collegato {value_1} ·",
   "cms.connecting_an_ai_assistant": "Stai collegando un assistente IA?",
   "cms.connecting_to_google_maps": "Collegamento a Google Maps…",

@@ -195,10 +195,10 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
       const sharing = parseStayMapSharing(place.stay_map_sharing)
       return { title: t('location'), presentation: dashboardPresentation, fields: [], back_to: base, lead: platformText(locale, 'cms.every_place_to_stay_at_value_1_uses_this_address', { value_1: place.title }), rows: [
         // The map leads, as Airbnb's: the pin or the area guests are shown, and Adjust to move the pin.
+        // Without a pin there is no map, as Airbnb shows one only once there is a location: the row says so and opens the pin editor.
         { ...link('pin', t('saved_location_pin'), place.latitude !== null && place.longitude !== null ? `${place.latitude}, ${place.longitude}` : t('no_map_pin_set'), `${base}/location/pin`),
-          map: { pin: place.latitude !== null && place.longitude !== null ? { latitude: place.latitude, longitude: place.longitude } : null, approximate: sharing === 'general',
-            town: { city: place.address?.locality ?? '', region: place.address?.administrativeArea ?? '', country: place.address?.regionCode ?? '' },
-            style_url: MAP_STYLE, adjust_label: t('adjust'), loading_label: t('loading_map'), failed_label: t('the_map_could_not_load'), lookup_failed_label: t('could_not_locate_the_town') } },
+          ...place.latitude !== null && place.longitude !== null ? { map: { pin: { latitude: place.latitude, longitude: place.longitude }, approximate: sharing === 'general',
+            style_url: MAP_STYLE, adjust_label: t('adjust'), loading_label: t('loading_map'), failed_label: t('the_map_could_not_load') } } : {} },
         // The address is the location's, edited in the location's one address editor with every line it keeps.
         { id: 'address', label: t('address'), summary: formatPostalAddress(place.address) || t('add_address'),
           to: `/dashboard/${encodeURIComponent(slug)}/locations/${encodeURIComponent(place.slug)}/address`,

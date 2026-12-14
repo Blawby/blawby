@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:d3bf645899754e113a5b2f92f4a5bac5bf55ce604d78712fd9c6f70df9dd8b1e",
-  "documentationFingerprint": "sha256:9f937b85b3c7745958c89627b7c248f69ffa05055a93aa4551d120eb12058449",
+  "fingerprint": "sha256:43b5aad4c90fd4c567baad06734bf38c87f779150d46b309d10c92f136c9ca07",
+  "documentationFingerprint": "sha256:9795ea27ae818fd5de89a3cd66fcfe651070ea4dd846009561b7b349e3bced23",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -8994,6 +8994,13 @@
                           "turnover_checklist.item_1"
                         ],
                         "pattern": "^turnover_checklist\\.[A-Za-z0-9_-]{1,64}$",
+                        "type": "string"
+                      },
+                      {
+                        "examples": [
+                          "check_in.upload-item_1"
+                        ],
+                        "pattern": "^check_in\\.upload-[A-Za-z0-9_-]{1,64}$",
                         "type": "string"
                       }
                     ]
@@ -103959,6 +103966,13 @@
                         ],
                         "pattern": "^turnover_checklist\\.[A-Za-z0-9_-]{1,64}$",
                         "type": "string"
+                      },
+                      {
+                        "examples": [
+                          "check_in.upload-item_1"
+                        ],
+                        "pattern": "^check_in\\.upload-[A-Za-z0-9_-]{1,64}$",
+                        "type": "string"
                       }
                     ]
                   }
@@ -105390,6 +105404,13 @@
                           "turnover_checklist.item_1"
                         ],
                         "pattern": "^turnover_checklist\\.[A-Za-z0-9_-]{1,64}$",
+                        "type": "string"
+                      },
+                      {
+                        "examples": [
+                          "check_in.upload-item_1"
+                        ],
+                        "pattern": "^check_in\\.upload-[A-Za-z0-9_-]{1,64}$",
                         "type": "string"
                       }
                     ]
@@ -114004,6 +114025,11 @@
             ],
             "type": "string"
           },
+          "check_in_product_id": {
+            "description": "A place to stay this image is a private check-in photo for, then named in update_stay_arrival_guide check_in_photo_ids. It never joins the media library.",
+            "minLength": 1,
+            "type": "string"
+          },
           "checklist_product_id": {
             "description": "A place to stay whose turnover checklist this image is a private reference photo for.",
             "minLength": 1,
@@ -114133,6 +114159,13 @@
                           "turnover_checklist.item_1"
                         ],
                         "pattern": "^turnover_checklist\\.[A-Za-z0-9_-]{1,64}$",
+                        "type": "string"
+                      },
+                      {
+                        "examples": [
+                          "check_in.upload-item_1"
+                        ],
+                        "pattern": "^check_in\\.upload-[A-Za-z0-9_-]{1,64}$",
                         "type": "string"
                       }
                     ]
@@ -114464,6 +114497,13 @@
                               "turnover_checklist.item_1"
                             ],
                             "pattern": "^turnover_checklist\\.[A-Za-z0-9_-]{1,64}$",
+                            "type": "string"
+                          },
+                          {
+                            "examples": [
+                              "check_in.upload-item_1"
+                            ],
+                            "pattern": "^check_in\\.upload-[A-Za-z0-9_-]{1,64}$",
                             "type": "string"
                           }
                         ]
@@ -117586,6 +117626,13 @@
                         ],
                         "pattern": "^turnover_checklist\\.[A-Za-z0-9_-]{1,64}$",
                         "type": "string"
+                      },
+                      {
+                        "examples": [
+                          "check_in.upload-item_1"
+                        ],
+                        "pattern": "^check_in\\.upload-[A-Za-z0-9_-]{1,64}$",
+                        "type": "string"
                       }
                     ]
                   }
@@ -118048,6 +118095,13 @@
                           "turnover_checklist.item_1"
                         ],
                         "pattern": "^turnover_checklist\\.[A-Za-z0-9_-]{1,64}$",
+                        "type": "string"
+                      },
+                      {
+                        "examples": [
+                          "check_in.upload-item_1"
+                        ],
+                        "pattern": "^check_in\\.upload-[A-Za-z0-9_-]{1,64}$",
                         "type": "string"
                       }
                     ]
@@ -148956,7 +149010,7 @@
     {
       "name": "update_stay_arrival_guide",
       "title": "Update stay arrival guide",
-      "description": "Save one home's private arrival guide: check-in method and instructions, wifi, directions, house manual and checkout instructions. Fields left out keep their values; null removes one. Saving does not send anything to a guest or publish it on the site. For a connected Airbnb home, supplied check-in, wifi, directions and house-manual fields return editor links in airbnb_unsynced for the host to check and edit in Airbnb. Checkout instructions are saved only in Blawby.",
+      "description": "Save one home's private arrival guide: check-in method, instructions and photos, wifi, directions, house manual and checkout instructions. Fields left out keep their values; null removes one. Saving does not send anything to a guest or publish it on the site. For a connected Airbnb home, supplied check-in, wifi, directions and house-manual fields return editor links in airbnb_unsynced for the host to check and edit in Airbnb. Checkout instructions are saved only in Blawby.",
       "inputSchema": {
         "additionalProperties": false,
         "anyOf": [
@@ -148994,6 +149048,11 @@
             "required": [
               "checkout_instructions"
             ]
+          },
+          {
+            "required": [
+              "check_in_photo_ids"
+            ]
           }
         ],
         "properties": {
@@ -149020,6 +149079,19 @@
               "string",
               "null"
             ]
+          },
+          "check_in_photo_ids": {
+            "description": "The home's check-in photos in order, each saved with save_media_attachment check_in_product_id set to this home; replaces the whole list, null removes them. Only guests with a confirmed direct booking see them, beside the check-in instructions.",
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 50,
+            "type": [
+              "array",
+              "null"
+            ],
+            "uniqueItems": true
           },
           "checkout_instructions": {
             "description": "What guests do before leaving, in order, each task once; replaces the whole list.",
@@ -149222,6 +149294,19 @@
               "object",
               "null"
             ]
+          },
+          "check_in_photo_ids": {
+            "description": "The home's check-in photos in order, each saved with save_media_attachment check_in_product_id set to this home; replaces the whole list, null removes them. Only guests with a confirmed direct booking see them, beside the check-in instructions.",
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 50,
+            "type": [
+              "array",
+              "null"
+            ],
+            "uniqueItems": true
           },
           "guide": {
             "additionalProperties": false,
@@ -150069,14 +150154,14 @@
         "text": "Create a bookable offering from: <description> Use get_workspace_context, list_locations and list_products to resolve the business, existing offerings and explicit location or online scope. Ask for missing price, duration, capacity, actual start times, confirmation and payment choices. Use create_product with booking setup and one idempotency key. Preserve the supplied facts and attach supplied media to the returned product ID. Use get_product to read booking_readiness and list_product_booking_sessions with a concrete date range to verify actual availability. Use save_media_attachment for supplied files or attach_media for existing assets. Open the returned public URL before reporting completion."
       },
       "toolContracts": {
-        "attach_media": "sha256:ef28a06aa640019e8e9a25cb0b44cd7b0b40284dec24c251cc8d7d622cd894ea",
+        "attach_media": "sha256:8f7934e7d29b198a9eafade7749e5b018cd523ec825e68e61d851d40c151c4b2",
         "create_product": "sha256:a0021879b9321740d9487add3df7978692a6748279b4973e8b6cfc89e3ea86c5",
         "get_product": "sha256:c016fdfd7a1b71a35018f138922f0b159b44310557350429fa9836530b077b38",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_locations": "sha256:7dd88e7fc4bd7ec81ea85799fc2bfd56d6e492a30ddab39669e4286937b9efdd",
         "list_product_booking_sessions": "sha256:3649a6bc69afde8d124ed5c8452177c30a70dad2c9301cc7d3f10c9522536376",
         "list_products": "sha256:76e112cfe8092528c778c4d066d079837db14504dab1eec99eefd21b499e7970",
-        "save_media_attachment": "sha256:9e94cbbd35ad3be197175c7b9474fd203d482dbf7e8ba77f724c270c536e1a97"
+        "save_media_attachment": "sha256:1d67ef21d2f5bb65697f5ccd578c8531794f88b21556e288e1b78fe8d33ec92a"
       }
     },
     {
@@ -150115,14 +150200,14 @@
         "text": "Use get_workspace_context, list_site_pages and get_site_page to read the selected business's homepage, and list_media_assets for its media. Open its public preview and recommend the most useful improvements in plain language. Check if hero media, brand logo, favicon, and bookable offerings (such as places to stay or menu items via product_grid) are present, and ask the user for any missing brand assets. Apply requested copy changes with update_site_page; use set_media for one image or attach_media, remove_media and reorder_media for a gallery. Read back the page and public result."
       },
       "toolContracts": {
-        "attach_media": "sha256:ef28a06aa640019e8e9a25cb0b44cd7b0b40284dec24c251cc8d7d622cd894ea",
+        "attach_media": "sha256:8f7934e7d29b198a9eafade7749e5b018cd523ec825e68e61d851d40c151c4b2",
         "get_site_page": "sha256:d8c324f540cb1a95378e24dc7e6a303b1e35d6eb0096788861962f242bf7ea5c",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_media_assets": "sha256:d65b8fcf9714e2530392479cf8800e539dae7a156e83432e541e3be45ae5f98d",
         "list_site_pages": "sha256:5a49aa342807192ee45d329880f2f459d1914154e9a04a43562c0ea3587879cc",
-        "remove_media": "sha256:23168bee1b144a987235a664e4d2859b8223fb6fe25090e567f63b521420a00a",
-        "reorder_media": "sha256:1215c6898d27f602f9ee80ab5955e70bffddc054e114ce684a8ae8c66c616a3e",
-        "set_media": "sha256:fddcc4c277b0d824166065874367f1af5b32b7ac8cfb8577c0f6ad4414245aee",
+        "remove_media": "sha256:aff39a4b6c33052ebcd07b191fa5a881916d287ef8536686943ac5e8bdef51aa",
+        "reorder_media": "sha256:236e97c42e239e4d62538d2d441dce8b617b3513a50f5932977ed46403d5624e",
+        "set_media": "sha256:f9f07e8c1e7e057c6dd5a11da60f2f774950704994eb2f3a6163443bce3d66f3",
         "update_site_page": "sha256:28a2b846455317d87fedb0c39469714529bf778212f6995fd8519669cd66ea8c"
       }
     },
@@ -150135,14 +150220,14 @@
         "text": "Inspect the supplied photos and use get_workspace_context plus the relevant get_site_page, get_location, get_product or get_post read to resolve the intended owner and placement. Ask only about an ambiguous destination. Use save_media_attachment with a stable idempotency_key and the intended placement for each attachment; retries reuse that key. For an existing asset use set_media or attach_media. Read back the owner and open the public result before reporting placement."
       },
       "toolContracts": {
-        "attach_media": "sha256:ef28a06aa640019e8e9a25cb0b44cd7b0b40284dec24c251cc8d7d622cd894ea",
+        "attach_media": "sha256:8f7934e7d29b198a9eafade7749e5b018cd523ec825e68e61d851d40c151c4b2",
         "get_location": "sha256:eeb473e44df629a24ceb82a2db6873a6b1f108dd852c2fa923f605a637439f34",
         "get_post": "sha256:fd95e9d97a5f0624dda58886752832eee80a1fef08c9c7a64d8c2af4ff3481d1",
         "get_product": "sha256:c016fdfd7a1b71a35018f138922f0b159b44310557350429fa9836530b077b38",
         "get_site_page": "sha256:d8c324f540cb1a95378e24dc7e6a303b1e35d6eb0096788861962f242bf7ea5c",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
-        "save_media_attachment": "sha256:9e94cbbd35ad3be197175c7b9474fd203d482dbf7e8ba77f724c270c536e1a97",
-        "set_media": "sha256:fddcc4c277b0d824166065874367f1af5b32b7ac8cfb8577c0f6ad4414245aee"
+        "save_media_attachment": "sha256:1d67ef21d2f5bb65697f5ccd578c8531794f88b21556e288e1b78fe8d33ec92a",
+        "set_media": "sha256:f9f07e8c1e7e057c6dd5a11da60f2f774950704994eb2f3a6163443bce3d66f3"
       }
     },
     {
@@ -150199,13 +150284,13 @@
         "text": "Use get_workspace_context, list_site_pages, get_site_page, list_media_assets and list_products to read the actual public pages, media and catalog. Recommend specific improvements in plain language: high-impact hero image or video, logo and favicon, brand colors, offerings showcase on the homepage, and host story with portrait on the about page. Apply the requested copy with update_site_page or update_product, and media with set_media or attach_media. Read back the changed record and verify the public result."
       },
       "toolContracts": {
-        "attach_media": "sha256:ef28a06aa640019e8e9a25cb0b44cd7b0b40284dec24c251cc8d7d622cd894ea",
+        "attach_media": "sha256:8f7934e7d29b198a9eafade7749e5b018cd523ec825e68e61d851d40c151c4b2",
         "get_site_page": "sha256:d8c324f540cb1a95378e24dc7e6a303b1e35d6eb0096788861962f242bf7ea5c",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_media_assets": "sha256:d65b8fcf9714e2530392479cf8800e539dae7a156e83432e541e3be45ae5f98d",
         "list_products": "sha256:76e112cfe8092528c778c4d066d079837db14504dab1eec99eefd21b499e7970",
         "list_site_pages": "sha256:5a49aa342807192ee45d329880f2f459d1914154e9a04a43562c0ea3587879cc",
-        "set_media": "sha256:fddcc4c277b0d824166065874367f1af5b32b7ac8cfb8577c0f6ad4414245aee",
+        "set_media": "sha256:f9f07e8c1e7e057c6dd5a11da60f2f774950704994eb2f3a6163443bce3d66f3",
         "update_product": "sha256:eac4d91c79b06f4742d5bc2890ede30930ac4e9b3b91a25c3c74029f1b85eb52",
         "update_site_page": "sha256:28a2b846455317d87fedb0c39469714529bf778212f6995fd8519669cd66ea8c"
       }

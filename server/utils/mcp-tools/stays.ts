@@ -186,12 +186,18 @@ const calendarHomeProperties = { product_id: text, name: text, internal_name: te
 const calendarHome = { type: 'object', properties: calendarHomeProperties, required: Object.keys(calendarHomeProperties), additionalProperties: false }
 const calendarStayProperties = { unit: { const: 'nights' }, booking_id: text, conversation_id: { ...nullableText, description: 'The reservation conversation if the caller has access to it.' }, product_id: text, status: stayProperties.status,
   guest_name: { ...nullableText, description: 'The guest as their conversation names them; a member reads the first name.' }, adults: { type: 'integer' }, children: { type: 'integer' },
-  check_in_date: day, check_out_date: day, channel: { ...stayProperties.channel, description: 'Where the stay was booked; owners and admins only.' },
-  segment_key: { type: 'string', description: 'Present when the guest was moved partway through the stay: this entry is the nights at this home, and the dates are that part of the stay.' },
-  continues_from: { type: 'boolean', description: 'This part began when the guest moved in from another home, not at check-in.' },
+  check_in_date: day, check_out_date: day, channel: { ...stayProperties.channel, description: 'Where the stay was booked; owners and admins only.' } }
+const calendarStayRequired = ['unit', 'booking_id', 'conversation_id', 'product_id', 'status', 'guest_name', 'adults', 'children', 'check_in_date', 'check_out_date']
+const calendarStay = { type: 'object', properties: calendarStayProperties, required: calendarStayRequired, additionalProperties: false }
+const calendarSegmentProperties = { ...calendarStayProperties, product_id: { ...text, description: 'The home the guest slept at for this part.' },
+  check_in_date: { ...day, description: 'The first night of this part.' }, check_out_date: { ...day, description: 'The morning after the last night of this part.' },
+  segment_key: text, continues_from: { type: 'boolean', description: 'This part began when the guest moved in from another home, not at check-in.' },
   continues_to: { type: 'boolean', description: 'This part ends when the guest moves to another home, not at checkout.' } }
-const calendarStay = { type: 'object', properties: calendarStayProperties, required: ['unit', 'booking_id', 'conversation_id', 'product_id', 'status', 'guest_name', 'adults', 'children', 'check_in_date', 'check_out_date'], additionalProperties: false }
-const calendar = { type: 'object', properties: { home: calendarHome, nights: { type: 'array', items: night }, stays: { type: 'array', items: calendarStay }, channel_push: channelPush }, required: ['home', 'nights', 'stays'] }
+const calendarSegment = { type: 'object', properties: calendarSegmentProperties, required: [...calendarStayRequired, 'segment_key', 'continues_from', 'continues_to'], additionalProperties: false }
+const calendar = { type: 'object', properties: { home: calendarHome, nights: { type: 'array', items: night },
+  stays: { type: 'array', items: calendarStay, description: 'One entry per stay holding a night of the range, at the home it is at now.' },
+  segments: { type: 'array', items: calendarSegment, description: 'A stay whose guest was moved partway through, as its part at each home they slept at in turn. Empty when no stay in the range moved.' },
+  channel_push: channelPush }, required: ['home', 'nights', 'stays', 'segments'] }
 const nightReceiptProperties = { booking_id: text, unit: { const: 'nights' }, product_id: text, conversation_id: text, status: stayProperties.status, version: stayProperties.version, updated_at: text, check_in_date: day, check_out_date: day }
 export const nightBookingReceipt = { type: 'object', properties: nightReceiptProperties, required: Object.keys(nightReceiptProperties) }
 const paymentBalanceProperties = { booking_id: text, currency: text, paid_minor: { type: 'integer' }, payment_status: stayDetail.properties.payment_status }

@@ -335,6 +335,18 @@ export function turnoverTaskQueries(input: TurnoverChange & { after: StayWindow;
       params: [now, now, `turnover:${after.id}`, ...guard.params!],
     })
   }
+  // The stay's move-out turnovers, `turnover:<stay>:<home>:<date>`, hold only while the stay still leaves that home that
+  // day: it holds the night before there, not the night of, and stays on. A cancellation, a move back the same day or a
+  // date change that drops the move closes them. A job already done is left done. The nights are written earlier in the batch.
+  queries.push({
+    query: `UPDATE tasks SET status = 'cancelled', closed_at = ?, closed_by_user_id = NULL, version = version + 1, updated_at = ?
+      WHERE organization_id = ? AND dedupe_key >= ? AND dedupe_key < ? AND status = 'open' AND (${guard.query})
+        AND NOT (EXISTS (SELECT 1 FROM stay_nights n WHERE n.booking_id = tasks.subject_id AND n.product_id = tasks.product_id AND n.date = date(substr(tasks.dedupe_key, -10), '-1 day'))
+          AND NOT EXISTS (SELECT 1 FROM stay_nights n WHERE n.booking_id = tasks.subject_id AND n.product_id = tasks.product_id AND n.date = substr(tasks.dedupe_key, -10))
+          AND EXISTS (SELECT 1 FROM stay_nights n WHERE n.booking_id = tasks.subject_id AND n.date = substr(tasks.dedupe_key, -10)))
+      RETURNING id AS changed_task_id`,
+    params: [now, now, organizationId, `turnover:${after.id}:`, `turnover:${after.id};`, ...guard.params!],
+  })
   const keys = [...windows.keys()].map(id => `turnover:${id}`)
   if (after.status !== 'confirmed') keys.push(`turnover:${after.id}`)
   return { queries, keys }
@@ -342,25 +354,29 @@ export function turnoverTaskQueries(input: TurnoverChange & { after: StayWindow;
 
 /**
  * A guest moved partway through a stay leaves the home they slept at on the move date: that home's turnover, the
- * stay's own at that home (one per stay and home), starts then and is due by its next arrival. The stay's checkout
- * turnover is at the home it ends at, as turnoverTaskQueries keeps it.
+ * stay's own at that home on that date (`turnover:<stay>:<home>:<date>`), starts at the move and is due by its next
+ * arrival. The stay's checkout turnover is at the home it ends at, as turnoverTaskQueries keeps it. A move back the
+ * same day reopens a job its first move-back cancelled, never one already done.
  */
 export function moveOutTurnoverQueries(input: { organizationId: string; stayId: string; home: TurnoverHome; moveDate: string; now: string; guard: BatchQuery }): BatchQuery[] {
   const { organizationId, stayId, home, moveDate, now, guard } = input
   const confirmed = (JSON.parse(home.turnover_neighbours) as StoredStay[]).filter(row => row.id !== stayId && row.status === 'confirmed').map(stayWindowOf)
   const next = nextTurnoverArrival({ id: stayId, check_out_date: moveDate }, confirmed)?.check_in_date ?? null
-  const { startsAt, dueAt } = turnoverTimes(home, moveDate, next)
-  // A guest moved before the home's checkout time leaves now.
-  const leaves = startsAt !== null && startsAt < now ? startsAt : startsAt ?? now
+  // The guest leaves the home at the move; it is ready by the next arrival, or now when that arrival is already due.
+  const { dueAt } = turnoverTimes(home, moveDate, next)
+  const due = dueAt !== null && dueAt < now ? now : dueAt
   return [{
     query: `INSERT INTO tasks (id, organization_id, kind, subject_type, subject_id, product_id, location_id, assigned_member_id, claim_role,
         starts_at, due_at, timezone, status, dedupe_key, version, created_at, updated_at)
       SELECT ?, ?, 'turnover', 'booking', ?, ?, ?, ${jobAssigneeSql('?', '?')}, ?, ?, ?, ?, 'open', ?, 1, ?, ? WHERE (${guard.query})
+        -- Only a home the guest slept at the night before: the nights are written earlier in the batch.
+        AND EXISTS (SELECT 1 FROM stay_nights WHERE booking_id = ? AND product_id = ? AND date = date(?, '-1 day'))
       ON CONFLICT (dedupe_key) DO UPDATE SET status = 'open', closed_at = NULL, closed_by_user_id = NULL, starts_at = excluded.starts_at, due_at = excluded.due_at,
         version = tasks.version + 1, updated_at = excluded.updated_at
+      WHERE tasks.status = 'cancelled'
       RETURNING id AS changed_task_id`,
     params: [crypto.randomUUID(), organizationId, stayId, home.product_id, home.location_id, home.assigned_member_id, organizationId, home.claim_role,
-      leaves, dueAt, home.timezone, `turnover:${stayId}:${home.product_id}`, now, now, ...guard.params!],
+      now, due, home.timezone, `turnover:${stayId}:${home.product_id}:${moveDate}`, now, now, ...guard.params!, stayId, home.product_id, moveDate],
   }]
 }
 

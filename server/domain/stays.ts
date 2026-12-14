@@ -1723,9 +1723,11 @@ const stayNightPriceSql = (variant: string) => `(SELECT pr.unit_amount FROM pric
  * The homes calendar for a caller with a resolved stay access: one home's
  * nights, or every home's it may see, with the stays holding them, in the one
  * batch the host Calendar reads. A night's booking_id names its booking.
+ * `stays` is one entry per stay, at the home it is at now; `segments` is each
+ * moved stay's part at each home it was at.
  */
 export async function readStayCalendar(db: DbClient, access: StayAccess, input: { productId?: string; from: unknown; to: unknown }): Promise<{
-  from: string; to: string; homes: Array<{ home: StayCalendarHome; nights: StayNight[] }>; stays: Array<StayCalendarStay | StayCalendarSegment>
+  from: string; to: string; homes: Array<{ home: StayCalendarHome; nights: StayNight[] }>; stays: StayCalendarStay[]; segments: StayCalendarSegment[]
 }> {
   const { from, to } = range(input)
   const viewer = access.manage
@@ -1733,15 +1735,15 @@ export async function readStayCalendar(db: DbClient, access: StayAccess, input: 
     : membershipByIdQuery(access.organizationId, access.userId)
   const plan = prepareStayCalendar({ from, to, productId: input.productId ?? null })
   const rows = await executeBatch(db, plan.queries.map(query => withViewer(viewer, query)), { operation: 'Read homes calendar' })
-  const { homes, drawn } = plan.read(rows, access.manage)
+  const { homes, stays, segments } = plan.read(rows, access.manage)
   if (input.productId && !homes.length) fail(404, 'PRODUCT_NOT_FOUND', 'That place to stay is not in this organization')
-  return { from, to, homes: homes.map(({ home, nights }) => ({ home, nights })), stays: drawn }
+  return { from, to, homes: homes.map(({ home, nights }) => ({ home, nights })), stays, segments }
 }
 
 /** One home's calendar from the homes calendar read: what get_stay_calendar and a nights write answer with. */
-export async function readHomeCalendar(db: DbClient, access: StayAccess, input: { productId: string; from: unknown; to: unknown }): Promise<{ home: StayCalendarHome; nights: StayNight[]; stays: Array<StayCalendarStay | StayCalendarSegment> }> {
-  const { homes: [entry], stays } = await readStayCalendar(db, access, input)
-  return { home: entry!.home, nights: entry!.nights, stays }
+export async function readHomeCalendar(db: DbClient, access: StayAccess, input: { productId: string; from: unknown; to: unknown }): Promise<{ home: StayCalendarHome; nights: StayNight[]; stays: StayCalendarStay[]; segments: StayCalendarSegment[] }> {
+  const { homes: [entry], stays, segments } = await readStayCalendar(db, access, input)
+  return { home: entry!.home, nights: entry!.nights, stays, segments }
 }
 
 /** What of a home the host calendar draws. */
@@ -2438,31 +2440,35 @@ function reconcileNightsQueries(organizationId: string, stayId: string, written:
   const stayNights = `WITH RECURSIVE night(d) AS (SELECT ? UNION ALL SELECT date(d, '+1 day') FROM night WHERE date(d, '+1 day') < ?)`
   // The nights this write claims at the home: those the booking does not hold yet, and those not yet slept that it holds at another home.
   const claimed = `NOT EXISTS (SELECT 1 FROM stay_nights own WHERE own.booking_id = ? AND own.date = night.d AND (own.product_id = ? OR own.date < ?))`
+  // The home a night is claimed at: the booking's own, except a night added before today, which is the stay's first home,
+  // where its earliest night was slept (the booking's own when it never moved).
+  const nightHome = (booking: string, home: string) => `CASE WHEN night.d < ? THEN COALESCE((SELECT first.product_id FROM stay_nights first
+    WHERE first.booking_id = ${booking} ORDER BY first.date LIMIT 1), ${home}) ELSE ${home} END`
   // An app write is refused on another stay's nights unless the host chose to overbook them. This
   // assertion runs in the write's own batch, before its nights are inserted, and is the only guard:
   // reconcileNightsQueries is the one writer of stay_nights.
   return [...(owner === 'app' && !overbook ? [assertBookingBatchWrite({
     query: `NOT (${claimsNights}) OR NOT EXISTS (${stayNights} SELECT 1 FROM night WHERE ${claimed}
-      AND EXISTS (SELECT 1 FROM occupied_stay_nights n WHERE n.organization_id = ? AND n.product_id = ? AND n.date = night.d AND n.booking_id <> ?))`,
-    params: [...guard, written.check_in_date, written.check_out_date, stayId, written.product_id, today, organizationId, written.product_id, stayId],
+      AND EXISTS (SELECT 1 FROM occupied_stay_nights n WHERE n.organization_id = ? AND n.product_id = ${nightHome('?', '?')} AND n.date = night.d AND n.booking_id <> ?))`,
+    params: [...guard, written.check_in_date, written.check_out_date, stayId, written.product_id, today, organizationId, today, stayId, written.product_id, written.product_id, stayId],
   })] : []), {
-    // A cancelled booking frees the nights not yet slept; a kept one frees nights outside its dates, and moves the ones not yet slept to its home.
+    // A cancelled booking frees every night; a kept one frees nights outside its dates, and moves the ones not yet slept to its home.
     query: `DELETE FROM stay_nights WHERE organization_id = ? AND booking_id = ? AND ${committed}
-              AND ((b.status = 'cancelled' AND stay_nights.date >= ?) OR (b.status <> 'cancelled' AND (stay_nights.date < ? OR stay_nights.date >= ?
-                OR (stay_nights.date >= ? AND stay_nights.product_id <> ?)))))`,
-    params: [organizationId, stayId, ...guard, today, written.check_in_date, written.check_out_date, today, written.product_id],
+              AND (b.status = 'cancelled' OR stay_nights.date < ? OR stay_nights.date >= ?
+                OR (stay_nights.date >= ? AND stay_nights.product_id <> ?)))`,
+    params: [organizationId, stayId, ...guard, written.check_in_date, written.check_out_date, today, written.product_id],
   }, {
     // Rank only the newly acquired dates, after any claims already in this batch's inventory.
     query: `${stayNights}
             INSERT INTO stay_nights (organization_id, product_id, date, booking_id, held_order)
-            SELECT b.organization_id, b.product_id, night.d, b.id, MAX(
+            SELECT b.organization_id, ${nightHome('b.id', 'b.product_id')}, night.d, b.id, MAX(
               CAST(ROUND(unixepoch('now', 'subsec') * 1000) AS INTEGER),
               COALESCE((SELECT MAX(held.held_order) + 1 FROM occupied_stay_nights held
-                WHERE held.organization_id = b.organization_id AND held.date = night.d AND held.product_id IN (b.product_id, b.booked_product_id)), 0))
+                WHERE held.organization_id = b.organization_id AND held.date = night.d AND held.product_id IN (${nightHome('b.id', 'b.product_id')}, b.booked_product_id)), 0))
             FROM night JOIN bookings b ON ${writtenBooking}
             WHERE b.status <> 'cancelled'
               AND NOT EXISTS (SELECT 1 FROM stay_nights own WHERE own.booking_id = b.id AND own.date = night.d)`,
-    params: [written.check_in_date, written.check_out_date, ...guard],
+    params: [written.check_in_date, written.check_out_date, today, today, ...guard],
   }]
 }
 
@@ -2517,7 +2523,7 @@ interface StayFields {
   private_notes: string | null
 }
 
-function stayFields(input: Record<string, unknown>, home: Pick<StayHome, 'max_guests'>): StayFields {
+function stayFields(input: Record<string, unknown>, home: Pick<StayHome, 'max_guests'>, keptParty: number | null = null): StayFields {
   const checkIn = date(input.check_in_date, 'check_in_date')
   const checkOut = date(input.check_out_date, 'check_out_date')
   const nights = days(checkIn, checkOut)
@@ -2528,7 +2534,8 @@ function stayFields(input: Record<string, unknown>, home: Pick<StayHome, 'max_gu
   const adults = count(input.adults, 'adults', 1)
   const children = count(input.children ?? 0, 'children', 0)
   const infants = count(input.infants ?? 0, 'infants', 0)
-  if (adults + children > home.max_guests) fail(422, 'INVALID_STAY_FIELD', `This home sleeps at most ${home.max_guests} guests`, 'adults')
+  // A party the host already placed here, such as by moving it into a smaller home, is theirs to keep; a new party must fit.
+  if (adults + children > home.max_guests && adults + children !== keptParty) fail(422, 'INVALID_STAY_FIELD', `This home sleeps at most ${home.max_guests} guests`, 'adults')
   const guestName = optionalText(input.guest_name, 'guest_name', 200)
   if (!guestName) fail(422, 'INVALID_STAY_FIELD', 'guest_name is required', 'guest_name')
   const email = optionalText(input.guest_email, 'guest_email', 254)
@@ -2777,7 +2784,7 @@ export async function updateStay(db: DbClient, env: StayMutationEnv, inputAccess
   // A total alone prices the stay by its total again; a stay at a rate, kept or newly given, has its total computed unless the caller sends both.
   const rated = input.monthly_rate_minor === undefined ? before.monthly_rate_minor !== null && input.total_minor === undefined : input.monthly_rate_minor !== null
   const fields = stayFields({ ...before, ...input, ...(input.monthly_rate_minor === undefined && input.total_minor !== undefined ? { monthly_rate_minor: null } : {}),
-    ...(rated && input.total_minor === undefined ? { total_minor: undefined } : {}) }, home)
+    ...(rated && input.total_minor === undefined ? { total_minor: undefined } : {}) }, home, before.adults + before.children)
   const overbook = overbookChosen(access, input)
   if (before.guest_email !== null && fields.guest_email === null) fail(422, 'GUEST_EMAIL_REQUIRED', 'Enter the guest’s email address.', 'guest_email')
   if (fields.guest_email !== before.guest_email) assertGuestEmail(env, fields.guest_email)
@@ -2966,13 +2973,11 @@ export async function moveStay(db: DbClient, env: StayMutationEnv, inputAccess: 
   const turnovers = turnoverTaskQueries({ ...affected, now, homes })
   const readyHome = homes.find(home => home.product_id === to.product_id)
   if (!readyHome) throw new Error(`Home ${to.product_id} has no stay settings`)
-  const today = localDateAt(new Date(now), to.timezone)
-  // A guest who has slept at the home they leave moves out of it today: that home has its turnover now, not at the stay's checkout.
+  // One today for the move, the home the guest leaves: the nights before it stay where they were slept, and that home turns over on it.
+  const today = localDateAt(new Date(now), from.timezone)
   const leftHome = homes.find(home => home.product_id === from.product_id)
   if (!leftHome) throw new Error(`Home ${from.product_id} has no stay settings`)
-  const movesOut = localDateAt(new Date(now), from.timezone)
-  const moveOut = movesOut > current.check_in_date
-    ? moveOutTurnoverQueries({ organizationId: access.organizationId, stayId, home: leftHome, moveDate: movesOut, now, guard: moved }) : []
+  const moveOut = moveOutTurnoverQueries({ organizationId: access.organizationId, stayId, home: leftHome, moveDate: today, now, guard: moved })
   const dates = nightDates([[current.check_in_date, occupiedCheckout]]).filter(day => day >= today)
   // Both homes' channels learn their nights: the home left frees them unless it is the listing the channel booked, the new home closes them.
   const ari = dates.length ? [from.product_id, to.product_id].map(productId => pendingChannelNightsQuery(access.organizationId, productId, dates, now, {
@@ -2998,7 +3003,7 @@ export async function moveStay(db: DbClient, env: StayMutationEnv, inputAccess: 
       organizationEventQuery({ organizationId: access.organizationId, locationId: to.location_id, actorId: access.actorId, eventType: 'stay.moved', entityType: 'stay', entityId: stayId,
         onlyIfPreviousChangedOneRow: true, context: access.audit, metadata: { from_product_id: from.product_id, to_product_id: to.product_id, booked_product_id: booked } }),
       // The nights from today are claimed at the new home, refused in this batch if another stay took one of them; the nights slept stay where they were slept.
-      ...reconcileNightsQueries(access.organizationId, stayId, { updated_at: now, version: next, product_id: to.product_id, ...window,
+      ...reconcileNightsQueries(access.organizationId, stayId, { updated_at: now, version: next, product_id: to.product_id, ...window, timezone: from.timezone,
         check_in_date: current.check_in_date, check_out_date: occupiedCheckout, actual_check_out_date: current.actual_check_out_date }, 'app'),
       bookingContactQuery({ organizationId: access.organizationId, bookingId: stayId, version: next, updatedAt: now, locationId: to.location_id, guest: {} }),
       ...turnovers.queries,
@@ -4684,12 +4689,12 @@ export async function publishStayRequest(db: DbClient, env: StayMutationEnv, org
   return publishBookingNights(env, organizationId, await getStay(db, access, bookingId), [])
 }
 
-/** A cancelled stay frees the nights its guest has not slept, at whichever home holds them; the nights slept stay where they were slept. */
-export function stayNightReleaseQueries(stay: Pick<Stay, 'id' | 'version' | 'timezone'>, organizationId: string, now: string): BatchQuery[] {
+/** A cancelled stay frees every night it held, slept or not, at whichever home holds it: a cancelled booking is read by no calendar. An early departure is `actual_check_out_date`, not a cancellation. */
+export function stayNightReleaseQueries(stay: Pick<Stay, 'id' | 'version'>, organizationId: string, now: string): BatchQuery[] {
   return [{
-    query: `DELETE FROM stay_nights WHERE organization_id = ? AND booking_id = ? AND date >= ?
+    query: `DELETE FROM stay_nights WHERE organization_id = ? AND booking_id = ?
       AND EXISTS (SELECT 1 FROM bookings WHERE organization_id = ? AND id = ? AND version = ? AND updated_at = ? AND status = 'cancelled')`,
-    params: [organizationId, stay.id, localDateAt(new Date(now), stay.timezone), organizationId, stay.id, stay.version + 1, now],
+    params: [organizationId, stay.id, organizationId, stay.id, stay.version + 1, now],
   }]
 }
 

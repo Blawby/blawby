@@ -425,9 +425,12 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
     // The booking card offers both rates with their totals; choosing non-refundable prices the stay 10% less, under its own terms.
     expect(quote.rates).toEqual([{ rate: 'refundable', cancellation_policy: 'flexible', total_minor: 300_00 }, { rate: 'non_refundable', cancellation_policy: 'non_refundable', total_minor: 270_00 }])
     const rates = guest.getByTestId('stay-rate-choice')
-    await expect(rates.getByRole('radio', { name: /^Flexible.*THB 300\.00$/ })).toHaveAttribute('aria-checked', 'true')
+    await expect(rates.getByRole('radio', { name: /^Flexible.*THB 300\.00/ })).toHaveAttribute('aria-checked', 'true')
     const nonRefundableQuoted = guest.waitForResponse(response => new URL(response.url()).pathname === `/api/public/products/${pricedProduct.data!.product.slug}/quote` && new URL(response.url()).searchParams.get('rate') === 'non_refundable')
-    await rates.getByRole('radio', { name: /^Non-refundable.*THB 270\.00$/ }).click()
+    // The rates are a radio group: the arrow key moves the choice, as on the site's other radio groups.
+    await expect(rates.getByRole('radio', { name: /^Non-refundable.*THB 270\.00/ })).toBeVisible()
+    await rates.getByRole('radio', { name: /^Flexible/ }).focus()
+    await guest.keyboard.press('ArrowDown')
     const nonRefundableRead = await nonRefundableQuoted
     await expectStatus(nonRefundableRead, 200)
     expect((await nonRefundableRead.json() as { quote: StayQuote }).quote).toMatchObject({ rate: 'non_refundable', cancellation_policy: 'non_refundable', total_minor: 270_00 })

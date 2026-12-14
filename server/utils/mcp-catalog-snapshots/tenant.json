@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:f0dc21389c63b098bef40137b5b8938f435ed1b8b8f480917f6a8dcabb852378",
-  "documentationFingerprint": "sha256:16e5153b34fcf89245d56e1bd7469d3ed584bc2d6cf24c701853f37b2ed8ca6d",
+  "fingerprint": "sha256:49d20d08cca810d1d0fe155bdfe70bf6e54a6eef402e621bfc98daac2bf884b0",
+  "documentationFingerprint": "sha256:ad91f088a4615a2c85f3092a67dee439e626a8191f36d13285b012c63a205ca6",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -75216,7 +75216,105 @@
             },
             "type": "array"
           },
+          "segments": {
+            "description": "A stay whose guest was moved partway through, as its part at each home they slept at in turn. Empty when no stay in the range moved.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "adults": {
+                  "type": "integer"
+                },
+                "booking_id": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "channel": {
+                  "description": "Where the stay was booked; owners and admins only.",
+                  "enum": [
+                    "airbnb",
+                    "vrbo",
+                    "booking_com",
+                    "direct"
+                  ],
+                  "type": "string"
+                },
+                "check_in_date": {
+                  "description": "The first night of this part.",
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                  "type": "string"
+                },
+                "check_out_date": {
+                  "description": "The morning after the last night of this part.",
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                  "type": "string"
+                },
+                "children": {
+                  "type": "integer"
+                },
+                "continues_from": {
+                  "description": "This part began when the guest moved in from another home, not at check-in.",
+                  "type": "boolean"
+                },
+                "continues_to": {
+                  "description": "This part ends when the guest moves to another home, not at checkout.",
+                  "type": "boolean"
+                },
+                "conversation_id": {
+                  "description": "The reservation conversation if the caller has access to it.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "guest_name": {
+                  "description": "The guest as their conversation names them; a member reads the first name.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "product_id": {
+                  "description": "The home the guest slept at for this part.",
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "segment_key": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "status": {
+                  "enum": [
+                    "pending",
+                    "confirmed",
+                    "cancelled"
+                  ],
+                  "type": "string"
+                },
+                "unit": {
+                  "const": "nights"
+                }
+              },
+              "required": [
+                "unit",
+                "booking_id",
+                "conversation_id",
+                "product_id",
+                "status",
+                "guest_name",
+                "adults",
+                "children",
+                "check_in_date",
+                "check_out_date",
+                "segment_key",
+                "continues_from",
+                "continues_to"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
           "stays": {
+            "description": "One entry per stay holding a night of the range, at the home it is at now.",
             "items": {
               "additionalProperties": false,
               "properties": {
@@ -75248,14 +75346,6 @@
                 "children": {
                   "type": "integer"
                 },
-                "continues_from": {
-                  "description": "This part began when the guest moved in from another home, not at check-in.",
-                  "type": "boolean"
-                },
-                "continues_to": {
-                  "description": "This part ends when the guest moves to another home, not at checkout.",
-                  "type": "boolean"
-                },
                 "conversation_id": {
                   "description": "The reservation conversation if the caller has access to it.",
                   "type": [
@@ -75272,10 +75362,6 @@
                 },
                 "product_id": {
                   "minLength": 1,
-                  "type": "string"
-                },
-                "segment_key": {
-                  "description": "Present when the guest was moved partway through the stay: this entry is the nights at this home, and the dates are that part of the stay.",
                   "type": "string"
                 },
                 "status": {
@@ -75310,7 +75396,8 @@
         "required": [
           "home",
           "nights",
-          "stays"
+          "stays",
+          "segments"
         ],
         "type": "object"
       },
@@ -119946,7 +120033,105 @@
             },
             "type": "array"
           },
+          "segments": {
+            "description": "A stay whose guest was moved partway through, as its part at each home they slept at in turn. Empty when no stay in the range moved.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "adults": {
+                  "type": "integer"
+                },
+                "booking_id": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "channel": {
+                  "description": "Where the stay was booked; owners and admins only.",
+                  "enum": [
+                    "airbnb",
+                    "vrbo",
+                    "booking_com",
+                    "direct"
+                  ],
+                  "type": "string"
+                },
+                "check_in_date": {
+                  "description": "The first night of this part.",
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                  "type": "string"
+                },
+                "check_out_date": {
+                  "description": "The morning after the last night of this part.",
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                  "type": "string"
+                },
+                "children": {
+                  "type": "integer"
+                },
+                "continues_from": {
+                  "description": "This part began when the guest moved in from another home, not at check-in.",
+                  "type": "boolean"
+                },
+                "continues_to": {
+                  "description": "This part ends when the guest moves to another home, not at checkout.",
+                  "type": "boolean"
+                },
+                "conversation_id": {
+                  "description": "The reservation conversation if the caller has access to it.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "guest_name": {
+                  "description": "The guest as their conversation names them; a member reads the first name.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "product_id": {
+                  "description": "The home the guest slept at for this part.",
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "segment_key": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "status": {
+                  "enum": [
+                    "pending",
+                    "confirmed",
+                    "cancelled"
+                  ],
+                  "type": "string"
+                },
+                "unit": {
+                  "const": "nights"
+                }
+              },
+              "required": [
+                "unit",
+                "booking_id",
+                "conversation_id",
+                "product_id",
+                "status",
+                "guest_name",
+                "adults",
+                "children",
+                "check_in_date",
+                "check_out_date",
+                "segment_key",
+                "continues_from",
+                "continues_to"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
           "stays": {
+            "description": "One entry per stay holding a night of the range, at the home it is at now.",
             "items": {
               "additionalProperties": false,
               "properties": {
@@ -119978,14 +120163,6 @@
                 "children": {
                   "type": "integer"
                 },
-                "continues_from": {
-                  "description": "This part began when the guest moved in from another home, not at check-in.",
-                  "type": "boolean"
-                },
-                "continues_to": {
-                  "description": "This part ends when the guest moves to another home, not at checkout.",
-                  "type": "boolean"
-                },
                 "conversation_id": {
                   "description": "The reservation conversation if the caller has access to it.",
                   "type": [
@@ -120002,10 +120179,6 @@
                 },
                 "product_id": {
                   "minLength": 1,
-                  "type": "string"
-                },
-                "segment_key": {
-                  "description": "Present when the guest was moved partway through the stay: this entry is the nights at this home, and the dates are that part of the stay.",
                   "type": "string"
                 },
                 "status": {
@@ -120040,7 +120213,8 @@
         "required": [
           "home",
           "nights",
-          "stays"
+          "stays",
+          "segments"
         ],
         "type": "object"
       },

@@ -10,7 +10,8 @@ import { MAP_STYLE } from '~/server/utils/stay-setup-screen'
 import { prepareStayHomeCore, stayAccessFor, type StayAccess } from '~/server/domain/stays'
 import { stayCheckoutTasks, stayCheckInMethods, type StayCheckoutTask } from '~/shared/stay-listing'
 import { STAY_CHECKOUT_DETAILS_LIMIT, isStayCheckoutTask, STAY_ARRIVAL_TEXT_LIMITS } from '~/shared/stay-arrival'
-import { MAX_STAY_NIGHTS, STAY_EXTRA_PERSON_PRICE, STAY_PRICING_RULE_TYPES, STAY_STANDARD_FEE_TYPES, type StayPricingRule, type StayStandardFeeType } from '~/shared/bookings'
+import { MAX_STAY_NIGHTS, STAY_PRICING_RULE_TYPES, type StayPricingRule } from '~/shared/bookings'
+import { calendarSettingsLink } from '~/shared/calendar-settings'
 import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
 import { formatMinorAmount, minorAmountToMajor } from '~/shared/prices'
 import { projectPublicLocation } from '~/shared/location-sharing'
@@ -165,7 +166,6 @@ export function stayPriceScreen(event: H3Event, slug: string, productId: string,
   const { currency } = price
   if (!isCurrencyCode(currency)) throw new Error('Unsupported organization currency')
   const digits = currencyFractionDigits(currency)
-  const minorPerMajor = 10 ** digits
   const rules = price.calendar_rules
   const format = (amount: number) => formatMinorAmount(amount, currency, locale, 'omit_whole_fraction')
   const night = (key: string, label: string, amount: number | null, placeholder: string, hint?: string): CatalogField => ({
@@ -173,23 +173,11 @@ export function stayPriceScreen(event: H3Event, slug: string, productId: string,
     value: amount === null ? '' : minorAmountToMajor(amount, currency),
     figure: { money: { currency, locale, caption: t('nightly_price_before_taxes', { amount: '{amount}' }) } },
   })
-  const fee = (key: string, label: string, amount: number | undefined, extraGuest = false): CatalogField => ({
-    key: `calendar_rules.${key}`, label, kind: 'number', value: amount === undefined ? '' : String(amount), optional: true,
-    placeholder: t('not_set'), suffix: currency, figure: { step: 1, money: { currency, locale } },
-    min: extraGuest ? STAY_EXTRA_PERSON_PRICE.min : 0, max: extraGuest ? STAY_EXTRA_PERSON_PRICE.max : 100_000, ...(extraGuest && { zero_allowed: true }),
-  })
-  const amountSummary = (amount: number | undefined) => amount === undefined ? t('not_set') : format(amount * minorPerMajor)
-  const fees = Object.keys(STAY_STANDARD_FEE_TYPES) as StayStandardFeeType[]
   const fields = [
     { id: 'nightly', field: night('base_price_minor', t('per_night'), price.base_price_minor, t('not_set')),
       summary: price.base_price_minor === null ? t('not_set') : t('value_1_per_night', { value_1: format(price.base_price_minor) }) },
     { id: 'weekend', field: night('calendar_rules.weekend_price_minor', t('weekend_price'), rules?.weekend_price_minor ?? null, t('same_as_base_price'), t('friday_and_saturday_nights')),
       summary: rules?.weekend_price_minor === undefined ? t('same_as_base_price') : format(rules.weekend_price_minor) },
-    ...fees.map(type => ({ id: type.toLowerCase().replace(/_/g, '-'), field: fee(`standard_fees.${type}`, t(type.toLowerCase()), rules?.standard_fees?.[type]), summary: amountSummary(rules?.standard_fees?.[type]) })),
-    { id: 'guests-included', field: { key: 'calendar_rules.guests_included', label: t('guests_included'), kind: 'number' as const, optional: true,
-      value: rules?.guests_included === undefined ? '' : String(rules.guests_included), min: 1, max: 99, figure: { step: 1 }, placeholder: t('not_set') },
-      summary: rules?.guests_included === undefined ? t('not_set') : new Intl.NumberFormat(locale).format(rules.guests_included) },
-    { id: 'extra-guest', field: fee('price_per_extra_person', t('price_per_extra_person'), rules?.price_per_extra_person, true), summary: amountSummary(rules?.price_per_extra_person) },
   ]
   const discounts = rules?.pricing_rules ?? []
   const percent = new Intl.NumberFormat(locale, { style: 'percent' })
@@ -200,11 +188,12 @@ export function stayPriceScreen(event: H3Event, slug: string, productId: string,
     ...(unset && access.manage ? { badge: { tone: 'neutral', label: t('add') } } : {}),
   })
   if (screen === 'price') return {
-    title: t('price_and_fees'), presentation: dashboardPresentation, back_to: base, fields: [], row_style: 'cards',
+    title: t('pricing'), presentation: dashboardPresentation, back_to: base, fields: [], row_style: 'cards',
     rows: [...fields.map(({ id, field, summary }) => row(id, field.label, summary, field.value === '')),
       ...discounts.map((rule, at) => row(`discount-${at}`, discountTitle(rule), percent.format(rule.price_change / 100), false)),
       ...(access.manage ? [row('add-discount', t('add_discount_rule'), '', false, 'discount-new')] : []),
-      { id: 'open-nightly-calendar', label: t('open_nightly_calendar'), summary: '', to: `/dashboard/${encodeURIComponent(slug)}/calendar?product_id=${encodeURIComponent(productId)}` }],
+      // Airbnb keeps the home's fees in the calendar's pricing settings; the listing's price links there for members who can open them.
+      ...(access.manage && !access.operationalOnly ? [{ id: 'calendar-settings', label: t('find_more_discounts_and_fees_in_the_calendar'), icon: 'i-lucide-external-link', ...calendarSettingsLink(slug, { product_id: productId }, '/stay') }] : [])],
   }
   const discount = /^price\/discount-(new|0|[1-9]\d*)(\/eligibility)?$/.exec(screen)
   if (discount) {

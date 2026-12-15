@@ -43,6 +43,12 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
     </View>
     {row.badge ? <Badge badge={row.badge} ink={ink} /> : null}
   </View>
+  // A footnote is the card above's small print, its link underlined at the end, as Airbnb's Learn more.
+  if (row.footnote) return <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 4, marginTop: card ? -8 : 0, marginBottom: 16 }}>
+    <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size, ...fontStyle('Poppins', 400) }}>{row.label}</Text>
+    {row.value && row.external_url ? <Pressable testID={`catalog-${row.id}`} {...link(row.external_url, () => press(row))}>
+      <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size, textDecorationLine: 'underline', ...fontStyle('Poppins', 500) }}>{row.value}</Text></Pressable> : null}
+  </View>
   // Labelled values side by side on a muted card, as check-in beside checkout: the last column sits against the right edge.
   if (row.columns?.length && !card) return <View accessible accessibilityLabel={row.label} style={{ flexDirection: 'row', padding: 16, marginVertical: 8, borderRadius: 12, backgroundColor: ink.muted }}>
     {row.columns.map((column, index) => { const last = index === row.columns!.length - 1 && index > 0

@@ -167,6 +167,8 @@ const catalogRowSchema = z.object({
   needs_saved: z.optional(z.string()),
   /** The label is a section heading of the screen (level 2), not a row that opens something. */
   heading: z.optional(z.literal(true)),
+  /** The label is small words under the card before it, as Airbnb's "Service animals stay for free.": its `value` is the link that opens its `external_url`. */
+  footnote: z.optional(z.literal(true)),
   /** A heading's people as overlapping round pictures (a name's first letter without one), then how many more there are. */
   avatars: z.optional(z.array(z.object({ label: z.string(), image: z.nullable(z.string()) }))), avatars_more: z.optional(z.object({ label: z.string(), spoken: z.string() })),
   /** Pressing the row scrolls the screen to the group with this id. */

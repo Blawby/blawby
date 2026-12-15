@@ -3,7 +3,8 @@ import { accountAvailabilityPath, accountScreenReference } from '~/shared/accoun
 import { calendarSettingsLink, calendarSettingsQuery, CALENDAR_SETTINGS_LEAVES } from '~/shared/calendar-settings'
 import type { CatalogField, CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
 import { businessCalendarLink } from '~/shared/business-calendar'
-import { MAX_STAY_NIGHTS, STAY_AVAILABILITY_WINDOWS, STAY_BOOKING_LEAD_TIMES, STAY_TURNOVER_DAYS } from '~/shared/bookings'
+import { MAX_STAY_NIGHTS, STAY_AVAILABILITY_WINDOWS, STAY_BOOKING_LEAD_TIMES, STAY_EXTRA_PERSON_PRICE, STAY_STANDARD_FEE_TYPES, STAY_TURNOVER_DAYS, type StayStandardFeeType } from '~/shared/bookings'
+import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
 import { formatMinorAmount } from '~/shared/prices'
 import { stayCancellationPolicies, stayAdditionalCancellationOptions, stayLongTermCancellationPolicies } from '~/shared/stay-listing'
 import { prepareStayHomeCore, stayAccessFor } from '~/server/domain/stays'
@@ -141,6 +142,9 @@ export function calendarSettingsPane(event: H3Event, path: string, requestedOrg?
   } }
 }
 
+/** Airbnb's Service Animals and Emotional Support Animals Policy, which its Fees screen links beside the pet fee. */
+const AIRBNB_SERVICE_ANIMALS_HELP = 'https://www.airbnb.com/help/article/4239'
+
 const STAY_CATEGORIES = { pricing: 'pricing', discounts: 'discount_rules', availability: 'availability', cancellations: 'cancellations' } as const
 
 function staySettingsPane(event: H3Event, slug: string, scope: Record<string, string>, field: string): MemberPane<CatalogScreenDocument> {
@@ -180,6 +184,52 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
       choice('max_days_notice', 'calendar_settings_window', 'calendar_settings_window_help', STAY_AVAILABILITY_WINDOWS,
         value => value < 0 ? text('calendar_settings_all_dates') : value === 0 ? text('calendar_settings_dates_closed') : units(value, 'day')),
     ]
+    // Airbnb's Fees: the cleaning, pet and extra-guest fees, then its additional fees, each a card opening its own editor saved with the home's rules.
+    const feeScreen = (fee: string) => {
+      const currency = home.currency
+      if (!isCurrencyCode(currency)) throw new Error('The home has no supported currency')
+      const fees = rules.standard_fees ?? {}
+      const feesIndex = calendarSettingsLink(slug, scope, '/stay/fees')
+      const whole = (value: number) => amount(value * 10 ** currencyFractionDigits(currency))
+      const feeId = (type: StayStandardFeeType) => type.slice('PASS_THROUGH_'.length, -'_FEE'.length).toLowerCase().replace(/_/g, '-')
+      // Like Airbnb, a fee is never blank: one not charged is $0, and clearing it saves $0.
+      const amountField = (key: string, label: string, value: number | undefined, extraGuest = false): CatalogField => ({
+        key: `calendar_rules.${key}`, label, kind: 'number', value: String(value ?? 0), suffix: currency, figure: { step: 1, money: { currency, locale } },
+        min: extraGuest ? STAY_EXTRA_PERSON_PRICE.min : 0, max: extraGuest ? STAY_EXTRA_PERSON_PRICE.max : 100_000, ...(extraGuest && { zero_allowed: true }),
+      })
+      const card = (id: string, label: string, value: number | undefined, unset?: string): CatalogRow => ({
+        id, label, ...unset !== undefined && !value ? { summary: unset, badge: { tone: 'neutral' as const, label: text('add') } } : { summary: whole(value ?? 0), summary_style: 'title' as const },
+        ...calendarSettingsLink(slug, scope, `/stay/fees/${id}`),
+      })
+      const heading = (id: string, label: string): CatalogRow => ({ id, label, heading: true })
+      const guests = rules.guests_included
+      const extraGuests = guests === undefined ? text('price_per_extra_person') : guests === 1 ? text('after_1_guest_per_night') : text('after_value_1_guests_per_night', { value_1: new Intl.NumberFormat(locale).format(guests) })
+      const additional = (Object.keys(STAY_STANDARD_FEE_TYPES) as StayStandardFeeType[]).filter(type => !['PASS_THROUGH_CLEANING_FEE', 'PASS_THROUGH_SHORT_TERM_CLEANING_FEE', 'PASS_THROUGH_PET_FEE'].includes(type))
+      const form = stayHomeForm(slug, product, access, text)
+      const save = (title: string, inputs: CatalogField[]) => finishCatalogDocument(event, form(title, feesIndex.to, inputs, { back_to: feesIndex.to, allow_unchanged: false }, { updated_at: home.updated_at, calendar_rules: rules }))
+      if (!fee) return {
+        title: text('fees'), presentation: dashboardPresentation, fields: [], row_style: 'cards' as const, back_to: index.to, rows: [
+          heading('cleaning-heading', text('pass_through_cleaning_fee')),
+          card(feeId('PASS_THROUGH_CLEANING_FEE'), text('per_stay'), fees.PASS_THROUGH_CLEANING_FEE),
+          card(feeId('PASS_THROUGH_SHORT_TERM_CLEANING_FEE'), text('amount_for_short_stays'), fees.PASS_THROUGH_SHORT_TERM_CLEANING_FEE, text('attract_guests_booking_1_or_2_nights_by_setting_a_lower_cleaning_fee')),
+          heading('pet-heading', text('pass_through_pet_fee')),
+          card(feeId('PASS_THROUGH_PET_FEE'), text('per_stay'), fees.PASS_THROUGH_PET_FEE),
+          { id: 'service-animals', label: text('service_animals_stay_for_free'), footnote: true as const, value: text('learn_more'), external_url: AIRBNB_SERVICE_ANIMALS_HELP },
+          heading('extra-guest-heading', text('extra_guest_fee')),
+          card('extra-guest', extraGuests, rules.price_per_extra_person),
+          heading('additional-heading', text('additional_fees')),
+          ...additional.map(type => card(feeId(type), text(`${type.toLowerCase()}_per_stay`), fees[type])),
+        ],
+      }
+      if (fee === 'extra-guest') return save(text('extra_guest_fee'), [
+        { key: 'calendar_rules.guests_included', label: text('guests_included'), kind: 'number', value: guests === undefined ? '' : String(guests), min: 1, max: 99, figure: { step: 1 } },
+        amountField('price_per_extra_person', text('price_per_extra_person'), rules.price_per_extra_person, true),
+      ])
+      const type = (Object.keys(STAY_STANDARD_FEE_TYPES) as StayStandardFeeType[]).find(candidate => feeId(candidate) === fee)
+      if (!type) throw new HTTPError({ statusCode: 404, message: 'Fee not found' })
+      return save(text(type.toLowerCase()), [amountField(`standard_fees.${type}`, text(type.toLowerCase()), fees[type])])
+    }
+    if (field === 'fees' || field.startsWith('fees/')) return feeScreen(field.slice('fees/'.length))
     if (field === 'nightly' || field === 'weekend') {
       const document = stayPriceScreen(event, slug, product, `price/${field}`, home, access)
       const commit = document.commit
@@ -216,7 +266,7 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
       pricing: () => [
         row('nightly', text('per_night'), home.base_price_minor === null ? text('not_set') : amount(home.base_price_minor)),
         row('weekend', text('weekend_price'), rules.weekend_price_minor === undefined ? text('same_as_base_price') : amount(rules.weekend_price_minor)),
-        row('fees', text('price_and_fees'), '', `${listing}/price`),
+        row('fees', text('fees'), text('fees_summary')),
       ],
       discounts: () => [row('discounts', text('discount_rules'),
         rules.pricing_rules?.map(rule => new Intl.NumberFormat(locale, { style: 'percent' }).format(rule.price_change / 100)).join(' · ') || text('not_set'), `${listing}/price`)],

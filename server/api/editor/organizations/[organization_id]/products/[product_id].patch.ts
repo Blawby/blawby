@@ -24,7 +24,7 @@ export default defineHandler(async (event) => {
       return jsonResponse({ error: 'Invalid location_id' }, { status: 400 })
     }
     const product = await updateProduct(db, {
-      organizationId: organization.id, productId, patch: body, actor: { actorId: session.user.id }, env, idempotencyKey,
+      organizationId: organization.id, productId, patch: body, actor: { actorId: session.user.id }, env, idempotencyKey, locale,
     })
     if (query.editor === '1') {
       const saved = await presentDashboardProduct({ env, db, organization, locale }, product, query.location_id as string | undefined ?? null, true)

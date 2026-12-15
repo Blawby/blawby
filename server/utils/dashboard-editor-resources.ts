@@ -7,7 +7,7 @@ import { listingAccessGrantsQuery, listingAccessGrantsFromRows, staffAccessWrite
 import { prepareMemberSchedulingList } from '~/server/domain/member-scheduling'
 import { availabilityRulesQuery, slotReadQueries, slotCalendars, scheduleSessions, type SlotWindow, type ProductAvailabilityRule } from '~/server/utils/availability'
 import type { CloudflareEnv } from '~/server/utils/auth'
-import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
+import { isOrganizationWideRole, roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { prepareDashboardOffering } from '~/server/utils/dashboard-offering'
 import { publishedHostProfilesQuery } from '~/server/utils/public-provider'
 import { mcpPageWindow } from '~/server/utils/mcp-pagination'
@@ -47,7 +47,7 @@ import { formatPostalAddress } from '~/utils/postal-address'
 import { formatPhone } from '~/utils/phone'
 import { isValidTimezone } from '~/utils/timezone'
 import { getTodayHoursLabel } from '~/shared/reservation-hours'
-import type { CatalogRow } from '~/shared/catalog-screen'
+import { AIRBNB_ASSISTANTS, type AirbnbAssistant, type CatalogRow } from '~/shared/catalog-screen'
 
 async function editorPreviewToken(secret: unknown, organizationId: string) {
   if (typeof secret !== 'string' || !secret) {
@@ -276,6 +276,27 @@ export function prepareDashboardProductRead(productId: string, editor = true, sa
   } }
 }
 
+/**
+ * For a home syncing with Airbnb, which AI assistants the reader connected to Blawby: one row, or none for any other product, which then
+ * offers none. Better Auth stores an OAuth client's `redirectUris` as a JSON array of strings (`string[]` on an adapter without arrays, read in
+ * the installed `@better-auth/core` adapter factory); consent is the signed-in member's own, and names the client by its public `clientId`
+ * (Better Auth's `findConsent`). ChatGPT's connector redirects to chatgpt.com and Claude's to claude.ai, or claude.com as its documentation
+ * says it may move to.
+ */
+const connectedAssistantsQuery = (organizationId: { sql: string }, productId: string): BatchQuery => ({ query: `SELECT
+    EXISTS (SELECT 1 FROM oauthConsent k JOIN oauthClient c ON c.clientId = k.clientId AND c.disabled = 0, json_each(c.redirectUris) u
+      WHERE k.userId = ${BATCH_VIEWER.user} AND u.value LIKE 'https://chatgpt.com/%') AS chatgpt,
+    EXISTS (SELECT 1 FROM oauthConsent k JOIN oauthClient c ON c.clientId = k.clientId AND c.disabled = 0, json_each(c.redirectUris) u
+      WHERE k.userId = ${BATCH_VIEWER.user} AND (u.value LIKE 'https://claude.ai/%' OR u.value LIKE 'https://claude.com/%')) AS claude
+  WHERE EXISTS (SELECT 1 FROM product_airbnb_listings l WHERE l.organization_id = ${organizationId.sql} AND l.product_id = ? AND l.enabled = 1)`, params: [productId] })
+/** The assistants a home's Airbnb notice offers: those the reader connected, both when they connected neither, and none for any other product. */
+function airbnbAssistants(rows: unknown[]): AirbnbAssistant[] | null {
+  const row = rows[0] as Record<AirbnbAssistant, number> | undefined
+  if (!row) return null
+  const connected = AIRBNB_ASSISTANTS.filter(assistant => Number(row[assistant]) === 1)
+  return connected.length ? connected : [...AIRBNB_ASSISTANTS]
+}
+
 function prepareDashboardProductMetadata(organizationId: { sql: string }, productId: string, editor: boolean, concerns: { members?: boolean; scheduleLocation?: string; access?: boolean; template?: boolean; collectionMembership?: boolean }) {
   const template = concerns.template ? prepareAgreementTemplate(organizationId, productId) : null
   const members = concerns.members ? prepareMemberSchedulingList(organizationId, BATCH_VIEWER) : null
@@ -287,11 +308,12 @@ function prepareDashboardProductMetadata(organizationId: { sql: string }, produc
   const mediaEnd = media.queries.length
   const linksEnd = mediaEnd + links.queries.length
   const navigationEnd = linksEnd + (navigation?.queries.length ?? 0)
+  const assistants = editor ? connectedAssistantsQuery(organizationId, productId) : null
   return {
     queries: [...media.queries, ...links.queries, ...navigation?.queries ?? [], publishedHostProfilesQuery(organizationId, {
       query: `SELECT assigned_member_id FROM product_booking_configs WHERE organization_id = ${organizationId.sql} AND product_id = ? AND unit = 'nights'`,
       params: [productId],
-    }), ...members?.queries ?? [], ...(schedule ? [schedule] : []), ...(access ? [access] : []), ...(template ? [template.query] : [])],
+    }), ...members?.queries ?? [], ...(schedule ? [schedule] : []), ...(access ? [access] : []), ...(template ? [template.query] : []), ...(assistants ? [assistants] : [])],
     async read(rows: D1Result[], product: Product, locationId: string | null, context: ProductEditorContext) {
       const { env, db, organization } = context
       const organizationId = organization.id
@@ -315,13 +337,14 @@ function prepareDashboardProductMetadata(organizationId: { sql: string }, produc
         previewUrl = url.toString()
       }
       return { success: true as const, product: hydrated!,
-        ...(template ? { agreement_template_text: await template.read(env, rows.at(-1)!),
+        ...(template ? { agreement_template_text: await template.read(env, rows.at(assistants ? -2 : -1)!),
           ...agreementTemplatePresentation(product.kind),
         } : {}),
         ...(access && organization.role.split(',').includes('owner') ? { listing_access: { staff_access_writes: staffAccessWritesEnabled(env), grants: listingAccessGrantsFromRows(rows[navigationEnd + 1 + (members?.queries.length ?? 0) + (schedule ? 1 : 0)]!.results) } } : {}),
         ...(members ? { member_options: members.read(rows.slice(navigationEnd + 1)) } : {}),
         ...(schedule ? { schedule: { location_id: concerns.scheduleLocation!, rules: rows[navigationEnd + 1 + (members?.queries.length ?? 0)]!.results as ProductAvailabilityRule[] } } : {}),
-        ...(editor ? { collections: product.stay ? details!.collections : [], preview_token: previewToken, locations: details!.locations, assigned_member_name: details!.assigned_member_name, pricing: details!.pricing, kind_options: details!.kind_options, field_documents: details!.field_documents } : {}),
+        ...(editor ? { collections: product.stay ? details!.collections : [], preview_token: previewToken, locations: details!.locations, assigned_member_name: details!.assigned_member_name, pricing: details!.pricing, kind_options: details!.kind_options, field_documents: details!.field_documents,
+          airbnb_assistants: airbnbAssistants(rows.at(-1)!.results) } : {}),
         public_url: publicUrl, public_urls: publicUrls, preview_url: previewUrl, host_profile_published: hostProfilePublished,
         offering: details?.offering ?? null }
     },

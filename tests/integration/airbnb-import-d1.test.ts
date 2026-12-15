@@ -22,6 +22,7 @@ import { returnExtrasToDraftsForPlanEnd } from '../../server/utils/billing-plan-
 import syncPostRoute from '../../server/api/organizations/[organization_id]/integrations/airbnb/sync.post.ts'
 import syncGetRoute from '../../server/api/organizations/[organization_id]/integrations/airbnb/sync.get.ts'
 import listingsRoute from '../../server/api/organizations/[organization_id]/integrations/airbnb/listings.get.ts'
+import productEditorRoute from '../../server/api/editor/organizations/[organization_id]/products/[product_id].get.ts'
 import { captureEvents } from './support/events.ts'
 import type { AirbnbSyncMessage } from '../../server/events.ts'
 
@@ -310,7 +311,7 @@ async function boot() {
     const syncs = captureEvents<AirbnbSyncMessage>()
     const env = {
       ...await runtime.getBindings<CloudflareEnv>(), DB: db, EVENTS: queue.binding, AIRBNB_SYNC: syncs.binding, CHANNEX_BASE_URL: 'https://channex.test/api/v1', CHANNEX_API_KEY: 'k', STRIPE_SECRET_KEY: 'sk_test_local_d1',
-      BETTER_AUTH_URL: BASE, BETTER_AUTH_SECRET: 'local-proof-secret-long-enough-for-auth', NUXT_PUBLIC_PLATFORM_DOMAIN: 'https://blawby.test', GOOGLE_CLIENT_ID: 'test-google-client',
+      BETTER_AUTH_URL: BASE, BETTER_AUTH_SECRET: 'local-proof-secret-long-enough-for-auth', NUXT_PUBLIC_PLATFORM_DOMAIN: 'https://blawby.test', NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN: 'blawby.test', PREVIEW_SECRET: 'airbnb-import-preview-proof-secret', GOOGLE_CLIENT_ID: 'test-google-client',
       ZARAZ_ANALYTICS: 'absent',
       GOOGLE_CLIENT_SECRET: 'test-google-secret', APPLE_APP_BUNDLE_ID: 'com.krabiclaw.app', APPLE_SERVICES_ID: 'com.krabiclaw.web', MEDIA_BASE_URL: 'https://media.proof.example', EMAIL_REPLY_DOMAIN: 'reply.proof.example', EMAIL_REPLY_SECRET: 'local-airbnb-reply', EMAIL_DELIVERY_MODE: 'log_only', WHATSAPP_DELIVERY_MODE: 'log_only',
     } as unknown as CloudflareEnv
@@ -579,6 +580,23 @@ test('a listing imports through every stage into a home Channex and Blawby agree
     await mcpTool('update_product', { product_id: productId, description: 'Our own words.' })
     // No response carries the Wi-Fi password.
     for (const response of [plainRead, requested, assistantSave]) assert(!JSON.stringify(response).includes('cliffside'))
+    // The editor's own read names the assistants its Airbnb notice offers the signed-in member: both until they connect one, then that one.
+    const editor = new H3()
+    editor.get('/api/editor/organizations/:organization_id/products/:product_id', productEditorRoute)
+    const editorToken = (await createAuth(env).api.signInEmail({ body: { email: 'owner@example.test', password: PASSWORD }, asResponse: true })).headers.get('set-auth-token')
+    const offeredAssistants = async () => {
+      const response = await editor.request(Object.assign(new Request(`${BASE}/api/editor/organizations/${ORG}/products/${productId}?editor=1`, { headers: { authorization: `Bearer ${editorToken}` } }),
+        { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+      assert.equal(response.status, 200)
+      return (await response.json() as { airbnb_assistants: unknown }).airbnb_assistants
+    }
+    assert.deepEqual(await offeredAssistants(), ['chatgpt', 'claude'])
+    await db.batch([
+      db.prepare(`INSERT INTO oauthClient (id, clientId, name, redirectUris, createdAt, updatedAt) VALUES ('c-chatgpt', 'chatgpt-client', 'ChatGPT', '["https://chatgpt.com/connector_platform_oauth_redirect"]', 0, 0)`),
+      db.prepare(`INSERT INTO oauthClient (id, clientId, name, redirectUris, createdAt, updatedAt) VALUES ('c-claude', 'claude-client', 'Claude', '["https://claude.ai/api/mcp/auth_callback"]', 0, 0)`),
+      db.prepare(`INSERT INTO oauthConsent (id, clientId, userId, createdAt, updatedAt) VALUES ('k-chatgpt', 'chatgpt-client', ?, 0, 0)`).bind(OWNER),
+    ])
+    assert.deepEqual(await offeredAssistants(), ['chatgpt'])
 
     // Stop syncing: the listing's mapping is removed from the channel and its Messages app uninstalled, the channel stays
     // active, and the home is a free draft again with everything it had.
@@ -591,6 +609,7 @@ test('a listing imports through every stage into a home Channex and Blawby agree
     // A draft is not syncing: an edit names nothing for Airbnb.
     assert.deepEqual((await updateStayHome(env, db, manager, productId, { description: 'Our own words, again.' })).airbnb_unsynced, [])
     assert.deepEqual(await airbnbFinish(db, env, await readStayHome(db, manager, productId), ['description']), [])
+    assert.equal(await offeredAssistants(), null)
     assert.deepEqual((await connection.listings()).listings[0]!.import, { status: 'imported', product_id: productId, stage: 'draft', syncing: false, content: report })
     // Again on a draft: answered as it is.
     assert.deepEqual(await connection.deactivate(LISTING), { product_id: productId, stage: 'draft', waiting: false })

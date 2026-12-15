@@ -204,10 +204,10 @@
 </template>
 
 <script lang="ts">
-import type { ComputedRef, InjectionKey, Ref } from 'vue'
+import { h, resolveComponent, type ComputedRef, type InjectionKey, type Ref } from 'vue'
 import type { Collection, Product } from '~/server/types/products'
 import { dashboardDocumentReferenceSchema, type DashboardDocumentLink } from '~/shared/dashboard-presentation'
-import { isCatalogScreenDocument, type CatalogScreen, type CatalogScreenDocument } from '~/shared/catalog-screen'
+import { AIRBNB_ASSISTANT_LINKS, AIRBNB_ASSISTANTS, isCatalogScreenDocument, type AirbnbAssistant, type AirbnbOnlyField, type CatalogScreen, type CatalogScreenDocument } from '~/shared/catalog-screen'
 import type { StayAmenity, StayAmenityAnswer, StayCancellationPolicy, StayListingType, StayLongTermCancellationPolicy, StayPropertySizeUnit, StayPropertyType, StayPropertyTypeGroup } from '~/shared/stay-listing'
 import type { DashboardLocation } from '~/composables/useDashboardOrganization'
 import type { GalleryMediaItem } from '~/components/dashboard/DashboardMediaGalleryField.vue'
@@ -441,7 +441,7 @@ import { isAgreementTemplateRead, type AgreementTemplateRead } from '~/shared/ag
 import { agreementLabel } from '~/shared/agreements'
 import { MAX_STAY_NIGHTS, parseStayCalendarRules } from '~/shared/bookings'
 import { EDITOR_DISCOUNTS, editorDiscounts, editorPricingRules, type EditorDiscounts } from '~/components/dashboard/stay-editor-discounts'
-import { cloneFnJSON } from '@vueuse/core'
+import { cloneFnJSON, useMediaQuery } from '@vueuse/core'
 import EditorNavigationList, { type EditorNavigationGroup } from '~/components/dashboard/EditorNavigationList.vue'
 import DashboardResourceLocalization from '~/components/dashboard/DashboardResourceLocalization.vue'
 import DashboardCoverPhotoField, { type CoverPhotoAsset } from '~/components/dashboard/DashboardCoverPhotoField.vue'
@@ -602,7 +602,7 @@ const saving = ref(false)
 
 const isOne = (value: unknown): value is { success: true, product: Product } =>
   isRecord(value) && value.success === true && isRecord(value.product) && typeof value.product.id === 'string' && Boolean(value.product.id.trim())
-type ProductEditorResponse = { success: true; product: Product; collections: Collection[]; preview_token: string | null; public_url: string | null; public_urls: Record<string, string>; preview_url: string | null; host_profile_published: boolean | null; offering: CatalogScreen | null; field_documents: Record<string, CatalogScreenDocument>; locations: DashboardLocation[]; assigned_member_name: string | null }
+type ProductEditorResponse = { success: true; product: Product; collections: Collection[]; preview_token: string | null; public_url: string | null; public_urls: Record<string, string>; preview_url: string | null; host_profile_published: boolean | null; offering: CatalogScreen | null; field_documents: Record<string, CatalogScreenDocument>; locations: DashboardLocation[]; assigned_member_name: string | null; airbnb_assistants: AirbnbAssistant[] | null }
 const isProductRead = (value: unknown): value is ProductEditorResponse =>
   isOne(value) && 'assigned_member_name' in value && (value.assigned_member_name === null || typeof value.assigned_member_name === 'string')
   && 'locations' in value && Array.isArray(value.locations)
@@ -615,24 +615,68 @@ const isProductRead = (value: unknown): value is ProductEditorResponse =>
   && 'preview_url' in value && (value.preview_url === null || typeof value.preview_url === 'string')
   && 'host_profile_published' in value && (value.host_profile_published === null || typeof value.host_profile_published === 'boolean')
   && 'public_urls' in value && isRecord(value.public_urls) && Object.values(value.public_urls).every(url => typeof url === 'string')
+  && 'airbnb_assistants' in value && (value.airbnb_assistants === null || Array.isArray(value.airbnb_assistants) && value.airbnb_assistants.every(assistant => (AIRBNB_ASSISTANTS as readonly unknown[]).includes(assistant)))
 const isAirbnbUnsynced = (value: unknown): value is AirbnbUnsynced =>
   Array.isArray(value) && value.every(entry => isRecord(entry) && typeof entry.field === 'string' && typeof entry.airbnb_url === 'string' && typeof entry.locked === 'boolean')
 const isMutation = (value: unknown): value is { success: true; product: ProductUpdate } =>
   isOne(value) && value.success === true && 'channel_push' in value.product && isSuccessfulChannelPush(value.product.channel_push)
   && 'airbnb_unsynced' in value.product && isAirbnbUnsynced(value.product.airbnb_unsynced)
-/** A save Airbnb does not get from Blawby: the host makes the same change on Airbnb, unlocking the field first when Airbnb has it locked. */
+/** Each Airbnb-only field's name in a sentence. */
+const AIRBNB_FIELD_LABELS: Record<AirbnbOnlyField, string> = {
+  name: 'cms.airbnb_field_name', description: 'cms.airbnb_field_description', photos: 'cms.airbnb_field_photos', amenities: 'cms.airbnb_field_amenities',
+  max_guests: 'cms.airbnb_field_max_guests', bedrooms: 'cms.airbnb_field_bedrooms', bathrooms: 'cms.airbnb_field_bathrooms', beds: 'cms.airbnb_field_beds',
+  check_in_method: 'cms.airbnb_field_check_in_method', wifi: 'cms.airbnb_field_wifi', directions: 'cms.airbnb_field_directions', house_manual: 'cms.airbnb_field_house_manual',
+}
+/** ChatGPT's browser extension exposes this image to every page; Claude's names its files by build, so it is not detected. */
+const CHATGPT_EXTENSION_IMAGE = 'chrome-extension://hehggadaopoacecdllhhajmbjkdcmajg/images/cursor-chat.png'
+const computer = useMediaQuery('(min-width: 768px)')
+const chatGptExtension = ref(false)
+let extensionProbed = false
+/** Whether ChatGPT's browser extension is installed: the image loads only where it is. Not loading is the answer "not installed". */
+function probeChatGptExtension() {
+  if (extensionProbed || !import.meta.client) return
+  extensionProbed = true
+  const image = new Image()
+  image.onload = () => { chatGptExtension.value = true }
+  image.src = CHATGPT_EXTENSION_IMAGE
+}
+/**
+ * A save Airbnb does not get from Blawby: on a computer the assistants the signed-in member connected (both when they connected neither)
+ * make the change in their browser, or the host makes it on Airbnb with the field's help, unlocking the field first when Airbnb has it locked.
+ */
 function noteAirbnbUnsynced(entries: AirbnbUnsynced) {
   const first = entries.find(entry => entry.locked) ?? entries[0]
   if (!first) return
-  toast.add({ title: t('cms.airbnb_didn_t_get_this_change'), color: 'warning', duration: 0,
-    description: t(first.locked ? 'cms.airbnb_has_this_locked_unlock_it_in_the_listing_s_preferences_then_make_the_same_change' : 'cms.airbnb_doesn_t_let_blawby_change_this_make_the_same_change_on_airbnb'),
-    actions: [{ label: t('cms.open_on_airbnb'), to: first.airbnb_url, target: '_blank' }] })
+  probeChatGptExtension()
+  const fields = [...new Set(entries.map(entry => entry.field as AirbnbOnlyField))]
+  const named = new Intl.ListFormat(locale.value, { type: 'conjunction' }).format(fields.map(field => t(AIRBNB_FIELD_LABELS[field])))
+  // The assistant is given only what this save changed, by the names its airbnb_finish uses.
+  const prompt = t('cms.finish_on_airbnb_prompt_value_1_value_2', { value_1: productId.value, value_2: fields.join(', ') })
+  const UButton = resolveComponent('UButton')
+  const ULink = resolveComponent('ULink')
+  const link = (label: string, to: string) => h(ULink, { to, target: '_blank', class: 'underline' }, () => label)
+  const notice = { render: () => {
+    const assistants = loaded.value?.airbnbAssistants ?? []
+    return h('div', { class: 'flex flex-col gap-2' }, [
+      h('p', t('cms.blawby_can_t_send_value_1_to_airbnb_directly_your_assistant_can_do_it_for_you_in_your_browser', { value_1: named })),
+      first.locked ? h('p', t('cms.airbnb_has_this_locked_unlock_it_in_the_listing_s_preferences_then_make_the_same_change')) : null,
+      ...computer.value && assistants.length ? [
+        h('div', { class: 'flex flex-wrap gap-2' }, assistants.map(assistant => h(UButton, { key: assistant, size: 'sm', color: 'neutral', variant: 'outline', target: '_blank',
+          to: AIRBNB_ASSISTANT_LINKS[assistant].chat + encodeURIComponent(prompt), label: t('cms.update_with_value_1', { value_1: AIRBNB_ASSISTANT_LINKS[assistant].name }) }))),
+        h('p', t('cms.review_the_prompt_then_send_it')),
+        chatGptExtension.value ? null : h('p', { class: 'flex flex-wrap gap-x-1.5' }, [t('cms.first_time_add_the_chatgpt_or_claude_browser_extension'),
+          ...AIRBNB_ASSISTANTS.map(assistant => link(AIRBNB_ASSISTANT_LINKS[assistant].name, AIRBNB_ASSISTANT_LINKS[assistant].extension))]),
+      ] : computer.value ? [] : [h('p', t('cms.open_this_on_your_computer_to_update_airbnb'))],
+      h('p', { class: 'flex flex-wrap gap-x-3' }, [link(t('cms.or_do_it_yourself_on_airbnb'), first.airbnb_url), first.help_url ? link(t('cms.how_to_do_it'), first.help_url) : null]),
+    ])
+  } }
+  toast.add({ title: t('cms.airbnb_needs_this_change_made_on_their_site'), color: 'warning', duration: 0, description: h(notice) })
 }
 
 
 // The product in this scope, read before the level renders. Keyed by location
 // and product, so a scope change reads that location's prices and settings.
-type ProductEditorRead = { collections: Collection[]; product: Product; previewToken: string | null; previewUrl: string | null; publicUrl: string | null; publicUrls: Record<string, string>; hostProfilePublished: boolean | null; offering: CatalogScreen | null; field_documents: Record<string, CatalogScreenDocument>; locations: DashboardLocation[]; assignedMemberName: string | null; agreementTemplate: AgreementTemplateRead | null } | null
+type ProductEditorRead = { collections: Collection[]; product: Product; previewToken: string | null; previewUrl: string | null; publicUrl: string | null; publicUrls: Record<string, string>; hostProfilePublished: boolean | null; offering: CatalogScreen | null; field_documents: Record<string, CatalogScreenDocument>; locations: DashboardLocation[]; assignedMemberName: string | null; agreementTemplate: AgreementTemplateRead | null; airbnbAssistants: AirbnbAssistant[] | null } | null
 const productContext = computed(() => /\/products\/[^/]+\/agreement(?:\/|$)/.test(route.path) ? 'agreement_template'
   : /\/products\/[^/]+\/collections(?:\/|$)/.test(route.path) ? 'collection_membership' : undefined)
 const productReadKey = computed(() => `dashboard-product:${organizationId}:${locationScope.value ?? 'organization'}:${productId.value}:${productContext.value ?? ''}`)
@@ -645,7 +689,7 @@ const { data: loaded, error: loadFailure, pending: loadPending, refresh } = awai
     const response = await dashboardApi(path, { validate: isProductRead, signal, query: { editor: '1', include: productContext.value } })
     if (productContext.value === 'agreement_template' && !isAgreementTemplateRead(response)) throw new Error(t('cms.the_agreement_template_context_could_not_be_read'))
     if (locationScope.value === 'online' && !response.product.booking?.held_online) throw createError({ statusCode: 404, get statusMessage() { return t('cms.this_product_is_not_held_online') } })
-    return { collections: response.collections, product: response.product, previewToken: response.preview_token, previewUrl: response.preview_url, publicUrl: response.public_url, publicUrls: response.public_urls, hostProfilePublished: response.host_profile_published, offering: response.offering, field_documents: response.field_documents, locations: response.locations, assignedMemberName: response.assigned_member_name, agreementTemplate: isAgreementTemplateRead(response) ? response : null }
+    return { collections: response.collections, product: response.product, previewToken: response.preview_token, previewUrl: response.preview_url, publicUrl: response.public_url, publicUrls: response.public_urls, hostProfilePublished: response.host_profile_published, offering: response.offering, field_documents: response.field_documents, locations: response.locations, assignedMemberName: response.assigned_member_name, agreementTemplate: isAgreementTemplateRead(response) ? response : null, airbnbAssistants: response.airbnb_assistants }
   },
 )
 
@@ -1803,7 +1847,7 @@ async function commit(concern?: ProductConcern) {
       noteAirbnbUnsynced(saved.airbnb_unsynced)
       loaded.value = { product: saved, collections: savedEditor.collections, previewToken: savedEditor.preview_token,
         previewUrl: savedEditor.preview_url, publicUrl: savedEditor.public_url,
-        publicUrls: savedEditor.public_urls, hostProfilePublished: savedEditor.host_profile_published, offering: savedEditor.offering, field_documents: savedEditor.field_documents, locations: savedEditor.locations, assignedMemberName: savedEditor.assigned_member_name, agreementTemplate: isAgreementTemplateRead(savedEditor) ? savedEditor : null }
+        publicUrls: savedEditor.public_urls, hostProfilePublished: savedEditor.host_profile_published, offering: savedEditor.offering, field_documents: savedEditor.field_documents, locations: savedEditor.locations, assignedMemberName: savedEditor.assigned_member_name, agreementTemplate: isAgreementTemplateRead(savedEditor) ? savedEditor : null, airbnbAssistants: savedEditor.airbnb_assistants }
       editVersion.value = saved.updated_at
       const held = realtime.held.begin(`website:${productReadKey.value}`, businessChanged)
       realtime.held.hold(held, loaded.value, Date.now() + 30_000, 16)

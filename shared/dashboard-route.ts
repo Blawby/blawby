@@ -312,9 +312,10 @@ function tableRoute(entry: DashboardScreen, context: RouteContext, slug: string 
   if (entry.component === 'booking') {
     const leaf = named(entry.leaf!, params)
     const bookingId = params.record_id!
+    const back = leaf === 'guest-review' && context.query.back ? context.query.back : context.path.replace(/\/[^/]+$/, '')
     const documentPath = params.booking_type === 'payment'
       ? purchaseScreenEndpoint(slug!, bookingId, leaf, context.query.payment ? { payment: context.query.payment } : {})
-      : bookingScreenEndpoint(slug!, bookingId, leaf, leaf === 'detail' ? { ...context.query, back: context.path } : !RETURNING_LEAVES.has(leaf) ? context.query : { ...context.query, back: context.path.replace(/\/[^/]+$/, '') })
+      : bookingScreenEndpoint(slug!, bookingId, leaf, leaf === 'detail' ? { ...context.query, back: context.path } : !RETURNING_LEAVES.has(leaf) ? context.query : { ...context.query, back })
     return catalog(documentPath, slug!)
   }
   const documentPath = screenEndpoint(entry, slug, here)

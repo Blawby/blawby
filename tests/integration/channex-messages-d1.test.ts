@@ -25,7 +25,8 @@ import { joinedMemberPrincipal, memberAccessPrincipal } from '../../server/utils
 import { applySchema } from './support/schema.ts'
 
 import { guestReviewQuery, guestReviewState, mirrorChannexGuestReview, submitGuestReview, syncChannexReviews, type GuestReviewRow } from '../../server/utils/review-management.ts'
-import { bound, queryFirst } from '../../server/db/index.ts'
+import { bound, executeBatch, queryFirst } from '../../server/db/index.ts'
+import { prepareToday } from '../../server/domain/today.ts'
 import { listOrganizationReviews } from '../../server/utils/organization-reviews.ts'
 import insightsRoute from '../../server/api/dashboard/insights/[section]/[page].get.ts'
 import { getRequestDataMetrics } from '../../server/utils/request-metrics.ts'
@@ -572,8 +573,25 @@ test('Airbnb guest reviews claim a stay before sending and record only a confirm
       const query = guestReviewQuery(bound(ORG), OWNER, bookingId)
       return guestReviewState(await queryFirst<GuestReviewRow>(db, query.query, query.params) ?? undefined, at)
     }
+    const today = async (at = now) => {
+      const plan = prepareToday({ slug: ORG, userId: OWNER, range: 'today', now: at, document: true })
+      return plan.read(await executeBatch(db, plan.queries))
+    }
+    const reviewCards = async (at = now) => (await today(at)).cards.filter(card => card.id.startsWith('guest-review:'))
     const send = (at = now, id = stay.id) => submitGuestReview(db, principal, id, guestReview, false, at)
     assert.equal((await read())?.days_left, 12)
+    const soon = await applyChannelBooking(db, env, ORG, productId, { ...booking('soon'), channel_booking_id: 'Airbnb-soon',
+      revision_id: 'revision-soon', check_in_date: '2026-12-29', check_out_date: '2027-01-01', guest_name: 'Earlier' })
+    await mirror({ ...providerReview, id: 'review-soon', booking_id: 'soon', expired_at: '2027-01-05T17:00:10.000Z' })
+    const agenda = await today()
+    const layout = agenda.document?.screen.layout.body.children
+    assert.equal(layout?.find(node => node.id === 'today-follow-ups')?.text, 'Your follow-ups')
+    assert.equal(agenda.document?.screen.refresh_interval_seconds, 10)
+    assert.deepEqual((await reviewCards()).map(card => [card.id, card.when, card.headline, card.line, card.to]), [
+      [`guest-review:${soon.id}`, '1 day left', 'Leave Earlier Guest a review', 'Cabin', `/dashboard/org/bookings/${soon.id}/guest-review?back=%2Fdashboard%2Forg`],
+      [`guest-review:${stay.id}`, '12 days left', 'Leave Actual Guest a review', 'Cabin', `/dashboard/org/bookings/${stay.id}/guest-review?back=%2Fdashboard%2Forg`],
+    ])
+    assert.deepEqual((await reviewCards(new Date('2027-01-05T17:00:10.000Z'))).map(card => card.id), [`guest-review:${stay.id}`])
     const deadline = new Date('2027-01-17T17:00:00.000Z')
     assert.equal((await read(deadline))?.expired, true)
     await assert.rejects(send(deadline), code('GUEST_REVIEW_EXPIRED'))
@@ -596,6 +614,7 @@ test('Airbnb guest reviews claim a stay before sending and record only a confirm
     assert.equal(calls, 3)
     unblock!()
     await first
+    assert.deepEqual((await reviewCards()).map(card => card.id), [`guest-review:${soon.id}`])
     await mirrorChannexGuestReview(db, env, 'updated_review', 'property', { id: providerReview.id }, now)
     await mirror(providerReview)
     assert.deepEqual((await read())?.guest_review, guestReview)

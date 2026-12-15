@@ -2,8 +2,8 @@ import { useInsertionEffect } from 'react'
 import { Platform } from 'react-native'
 import { data } from './breakpoints'
 
-/** From a grid width, a number of columns, each at most `max` wide where it has one. */
-export type ColumnStep = readonly [from: number, columns: number, max?: number]
+import { dashboardGridCss, dashboardGridId, type ColumnStep } from '../../../../shared/dashboard-grid'
+export type { ColumnStep } from '../../../../shared/dashboard-grid'
 
 const injected = new Set<string>()
 
@@ -14,19 +14,15 @@ const injected = new Set<string>()
  */
 export function useColumns(key: string, gap: number, steps: readonly ColumnStep[] | undefined) {
   const web = Platform.OS === 'web' && steps !== undefined
-  const id = web ? `${key}-${gap}-${steps.map(step => step.join('_')).join('-')}` : undefined
+  const id = web ? dashboardGridId(key, gap, steps) : undefined
   useInsertionEffect(() => {
     if (!id || !steps || injected.has(id)) return
     injected.add(id)
-    const cell = `[data-grid-cell="${id}"]`
-    let css = `[data-grid="${id}"]{container-type:inline-size}`
-    for (const [from, columns, max] of steps) {
-      const share = columns === 1 ? '100cqw' : `calc((100cqw - ${(columns - 1) * gap}px) / ${columns})`
-      const rule = `${cell}{width:${max ? `min(${max}px, ${share})` : share}}`
-      css += from ? `@container (min-width: ${from}px){${rule}}` : rule
-    }
+    const styleId = 'dashboard-grid-' + id
+    if (document.getElementById(styleId)) return
     const style = document.createElement('style')
-    style.textContent = css
+    style.id = styleId
+    style.textContent = dashboardGridCss(id, gap, steps)
     document.head.appendChild(style)
   }, [id])
   return id ? { grid: data({ grid: id }), cell: data({ gridCell: id }) } : undefined

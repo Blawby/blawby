@@ -137,7 +137,9 @@ function bookingLeafDocument(event: H3Event, slug: string, bookingId: string, le
     const recordedArrival = isBookingDay(night.starts_at) ? '' : dateTimeFormat('en-GB', { timeZone: night.timezone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(night.starts_at))
     const minor = { kind: 'money' as const, suffix: currency, minor_digits: currencyFractionDigits(currency) }
     const pricing = { field: 'pricing', values: ['monthly'] }
-    return form(t('change_dates_guests_and_price'), [
+    const total = 'total_minor' in night ? night.total_minor : undefined
+    const rate = 'monthly_rate_minor' in night ? night.monthly_rate_minor : undefined
+    return form(t(total === undefined ? 'what_do_you_want_to_change' : 'change_dates_guests_and_price'), [
       { key: 'check_in_date', label: t('check_in'), kind: 'date', value: night.check_in_date, today: localDateAt(new Date(), night.timezone) },
       { key: 'check_out_date', label: t('checkout'), kind: 'date', value: night.check_out_date, not_before: { field: 'check_in_date', days: 1 }, today: localDateAt(new Date(), night.timezone) },
       { key: 'adults', label: t('adults'), kind: 'number', value: String(night.adults), min: 1 },
@@ -146,9 +148,11 @@ function bookingLeafDocument(event: H3Event, slug: string, bookingId: string, le
       // The arrival a host recorded, blank while the guest arrives at the home's check-in time.
       { key: 'arrival_time', label: t('arrival_time'), kind: 'time', value: recordedArrival === (read.home?.check_in_time ?? null) ? '' : recordedArrival, optional: true, empty_as_null: true,
         placeholder: read.home?.check_in_time ? t('at_check_in_value_1', { value_1: clockLabel(locale, read.home.check_in_time) }) : t('at_check_in') },
-      ...stayPricing(t, night.monthly_rate_minor === null ? 'total' : 'monthly'),
-      { key: 'total_minor', label: t('stay_total'), ...minor, value: minorAmountToMajor(night.total_minor, currency), visible_when: [{ field: 'pricing', values: ['total'] }] },
-      { key: 'monthly_rate_minor', label: t('monthly_rate'), ...minor, value: night.monthly_rate_minor === null ? '' : minorAmountToMajor(night.monthly_rate_minor, currency), hint: t('monthly_rate_due_on_the_1st'), visible_when: [pricing] },
+      ...(total === undefined ? [] : [
+        ...stayPricing(t, rate == null ? 'total' : 'monthly'),
+        { key: 'total_minor', label: t('stay_total'), ...minor, value: minorAmountToMajor(total, currency), visible_when: [{ field: 'pricing', values: ['total'] }] },
+        { key: 'monthly_rate_minor', label: t('monthly_rate'), ...minor, value: rate == null ? '' : minorAmountToMajor(rate, currency), hint: t('monthly_rate_due_on_the_1st'), visible_when: [pricing] },
+      ]),
     ], { kind: 'submit_request', path: `${path}/move?org=${org}`, method: 'POST', base: { version: night.version }, return_to: back,
       override: overlapOverride(t, read.may_overbook === true && t('save_anyway')) }, { allow_unchanged: false })
   }
@@ -180,7 +184,7 @@ function bookingLeafDocument(event: H3Event, slug: string, bookingId: string, le
       return form(t('guest'), [
         text('guest_name', t('name'), night.guest_name ?? '', { max_length: 200 }),
         { key: 'guest_email', label: t('email'), kind: 'text', value: night.guest_email ?? '', trim: true, optional: true, empty_as_null: true, max_length: 254, ...(night.guest_email ? {} : { hint: t('optional') }) },
-        { key: 'guest_phone', label: t('phone'), kind: 'phone', phone: phoneFieldWords(locale), value: night.guest_phone ?? '', trim: true, optional: true, empty_as_null: true, max_length: 40, hint: t('optional') },
+        ...('guest_phone' in night ? [{ key: 'guest_phone', label: t('phone'), kind: 'phone', phone: phoneFieldWords(locale), value: night.guest_phone ?? '', trim: true, optional: true, empty_as_null: true, max_length: 40, hint: t('optional') } satisfies CatalogField] : []),
       ], { kind: 'submit_request', path: `${path}?org=${org}`, method: 'PATCH', base: { version: night.version }, return_to: back },
       { ...(night.guest_email ? {} : { lead: t('add_the_guest_s_email_to_message_them_from_blawby') }) })
     }
@@ -208,7 +212,7 @@ function bookingLeafDocument(event: H3Event, slug: string, bookingId: string, le
   }
 
   if (leaf === 'payment') {
-    const stay = night && !isChannelManagedStay(night) ? night : null
+    const stay = night?.total_minor !== undefined && !isChannelManagedStay(night) ? night : null
     const session = timed?.balance ? timed : null
     const currency = stay?.currency ?? session?.balance?.currency
     const timezone = stay?.timezone ?? session?.timezone
@@ -338,9 +342,9 @@ function bookingLeafDocument(event: H3Event, slug: string, bookingId: string, le
     let keepLabel: string
     if (night) {
       if (!isCurrencyCode(night.currency)) throw new Error(t('unsupported_stay_currency_value_1', { value_1: String(night.currency) }))
-      const held = night.online_payments.reduce((sum, online) => sum + online.captured_minor - online.refunded_minor, 0)
+      const held = night.online_payments?.reduce((sum, online) => sum + online.captured_minor - online.refunded_minor, 0) ?? null
       title = guestName ? t('cancel_value_1_s_stay', { value_1: guestName }) : t('cancel_this_stay')
-      lead = held > 0 ? t('cancel_stay_refund_details', { guest: guestName || platformText(locale, 'cms_metadata.today.the_guest'), amount: formatMinorAmount(held, night.currency, locale) })
+      lead = held !== null && held > 0 ? t('cancel_stay_refund_details', { guest: guestName || platformText(locale, 'cms_metadata.today.the_guest'), amount: formatMinorAmount(held, night.currency, locale) })
         : night.request_status ? t('cancel_stay_request_details') : t('cancel_stay_details')
       cancelLabel = t('cancel_stay')
       keepLabel = t('keep_stay')

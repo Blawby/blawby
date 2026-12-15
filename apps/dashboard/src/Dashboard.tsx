@@ -1,7 +1,7 @@
-import React, { Suspense, useEffect } from 'react'
+import React, { Suspense } from 'react'
 import { ActivityIndicator, useColorScheme } from 'react-native'
 import { InkScheme } from './catalog/ink'
-import { settleRouteDraft, type DashboardProps } from './host'
+import type { DashboardProps } from './host'
 import { AgreementPrepareScreen, AgreementSignScreen, AllHomesScreen, BusinessCalendarScreen, CatalogScreen, InsightsScreen, PreviewScreen, Screen, SearchScreen } from './screens'
 
 // Calendar filters and report periods keep the current screen's interactions while its document changes.
@@ -19,7 +19,6 @@ function catalogKey(documentPath: string) {
 
 /** A screen by its kind, with its loading indicator while its code arrives. */
 export function Dashboard(props: DashboardProps) {
-  useEffect(() => settleRouteDraft(props.route), [props.route])
   const system = useColorScheme()
   return <InkScheme.Provider value={(props.colorScheme ?? system) === 'dark' ? 'dark' : 'light'}><Suspense fallback={<ActivityIndicator />}><ScreenOf {...props} /></Suspense></InkScheme.Provider>
 }

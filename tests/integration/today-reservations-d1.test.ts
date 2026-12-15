@@ -23,6 +23,7 @@ import { bookingScreenEndpoint, catalogScreenDocumentSchema, teamScreenEndpoint 
 import { todayScreenResponseSchema } from '../../shared/today-screen.ts'
 import { getRequestDataMetrics } from '../../server/utils/request-metrics.ts'
 import bookingsRoute from '../../server/api/dashboard/bookings/index.get.ts'
+import bookingRoute from '../../server/api/dashboard/bookings/[booking_id].get.ts'
 import taskFormRoute from '../../server/api/organizations/[organization_id]/tasks/form.get.ts'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync } from 'node:fs'
@@ -86,6 +87,7 @@ async function boot() {
   app.get('/api/dashboard/today', todayRoute)
   app.get('/api/dashboard/catalog', catalogRoute)
   app.get('/api/dashboard/bookings', bookingsRoute)
+  app.get('/api/dashboard/bookings/:booking_id', bookingRoute)
   app.get('/api/organizations/:organization_id/tasks/form', taskFormRoute)
   const today = async (org: Org, range: 'today' | 'upcoming', native = false): Promise<Today> => {
     const headers = new Headers({ origin: 'https://proof.example' })
@@ -264,9 +266,28 @@ test('Today shows every booking type as one card for its own business, with the 
     const reservation = catalogScreenDocumentSchema.parse(await readDocument(bookingScreenEndpoint('inn', stay.id, 'detail', { back: `/dashboard/inn/calendar/reservation/${stay.id}` })))
     assert.deepEqual(reservation.rows.slice(0, 3).map(row => row.id), ['summary', 'message', 'call'])
     assert.deepEqual(reservation.rows.filter(row => row.id === 'message' || row.id === 'call').map(row => [row.group, row.pill_action, row.label]),
-      [['summary', true, 'Message'], ['summary', true, 'Call']])
+      [['contact', true, 'Message'], ['contact', true, 'Call']])
+    assert.equal(reservation.groups?.find(group => group.id === 'contact')?.phone_footer, true)
     assert.equal(reservation.rows.find(row => row.id === 'message')?.to, `/dashboard/inn/messages/${stay.conversation_id}`)
     assert.equal(reservation.rows.find(row => row.id === 'call')?.external_url, 'tel:+12025550101')
+    assert.deepEqual(reservation.header_actions?.map(row => [row.id, row.wide_only]), [['message', true], ['call', true]])
+    await db.prepare("UPDATE member SET role = 'property_manager' WHERE id = 'inn-owner'").run()
+    try {
+      const operational = await readDocument(`/api/dashboard/bookings/${stay.id}?org=inn`)
+      assert.equal(operational.manage, false)
+      for (const field of ['guest_phone', 'total_minor', 'paid_minor', 'monthly_rate_minor', 'payments', 'deposit']) {
+        assert.equal(field in operational.booking, false, field)
+      }
+      const pane = catalogScreenDocumentSchema.parse(await readDocument(bookingScreenEndpoint('inn', stay.id, 'detail')))
+      assert.equal(pane.rows.some(row => row.id === 'call' || row.id === 'total'), false)
+      assert.ok(pane.rows.some(row => row.id === 'manage'))
+      const dates = catalogScreenDocumentSchema.parse(await readDocument(bookingScreenEndpoint('inn', stay.id, 'dates')))
+      assert.ok(dates.fields.some(field => field.key === 'check_in_date'))
+      assert.equal(dates.fields.some(field => field.key === 'total_minor' || field.key === 'monthly_rate_minor'), false)
+    } finally {
+      await db.prepare("UPDATE member SET role = 'owner' WHERE id = 'inn-owner'").run()
+    }
+
 
     const member = catalogScreenDocumentSchema.parse(await readDocument(teamScreenEndpoint('law', 'member', { member_id: 'law-owner' })))
     const { batchRoundTrips, singleStatementRoundTrips } = metrics()

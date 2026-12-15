@@ -4,7 +4,7 @@ import type { MemberPane, MemberResources } from '~/server/utils/dashboard-conte
 import { BATCH_VIEWER, memberAccessPrincipal, roleAllows } from '~/server/utils/member-access'
 import { catalogPreview, prepareDashboardProductRead } from '~/server/utils/dashboard-editor-resources'
 import { applicationLocale, translationControl } from '~/server/utils/localization'
-import { prepareStayHomeCore, stayAccessFor } from '~/server/domain/stays'
+import { prepareStayHomeCore, stayAccessFor, stayHomeStatus } from '~/server/domain/stays'
 import { PRICING_NOTE_HANDLE, type ProductDetailKey, productDetailFields, isStayFocusedDetail, stayHouseRuleLines } from '~/shared/product-details'
 import { stayAlarmLines, staySafetyLines } from '~/shared/stay-safety'
 import { stayAmenities, stayCancellationPolicies, stayLongTermCancellationPolicies, stayCheckInMethods, stayCheckoutTasks, stayListingTypes, stayPropertyTypeGroups, stayPropertyTypes } from '~/shared/stay-listing'
@@ -119,7 +119,8 @@ async function stayIndexScreen(event: H3Event, slug: string, productId: string, 
   const safety = [...staySafetyLines(product.details, undefined, locale), ...stayAlarmLines(stay.amenity_answers, product.details, undefined, locale)]
   const place = (locations ?? []).find(entry => entry.id === stay.location_id)
   const published = product.publications.some(entry => entry.organization_id === organization.id && entry.published)
-  const draft = !published && !stay.live
+  const state = stayHomeStatus({ live: stay.live, published })
+  const draft = state === 'draft'
   const hasPrice = Boolean(nightly)
   const typeLabel = stay.listing_type ? `${stayListingTypes(locale)[stay.listing_type].label}${stay.property_type_group ? ` · ${stayPropertyTypeGroups(locale)[stay.property_type_group].label}` : ''}`
     : stay.property_type ? `${stayPropertyTypes(locale)[stay.property_type].label}${stay.property_type_group ? ` · ${stayPropertyTypeGroups(locale)[stay.property_type_group].label}` : ''}` : ''
@@ -137,9 +138,9 @@ async function stayIndexScreen(event: H3Event, slug: string, productId: string, 
   const order = ['publication', 'photo', 'internal-name', 'name', 'property-type', 'rooms', 'price', 'availability', 'guests', 'description', 'page', 'amenities', 'accessibility', 'location', 'house-rules', 'guest-safety', 'cancellation', 'security-deposit', 'agreement', 'team', 'questions', 'featured', 'collections']
   const rank = (id: string) => { const at = order.indexOf(id); return at === -1 ? order.length : at }
   const rows = [
-    { ...row('publication', draft ? t('complete_steps_to_publish') : published ? t('listed') : t('unlisted'),
+    { ...row('publication', draft ? t('complete_steps_to_publish') : t(state),
       draft ? (hasPrice ? host_profile_published ? t('review_and_publish_your_listing') : t('publish_your_host_profile') : t('add_a_nightly_price')) : published ? (product.active ? t('your_listing_is_visible_on_your_website') : t('your_listing_is_visible_bookings_are_paused')) : t('your_listing_is_hidden_from_your_website_publish_it_when_you_re')),
-    ...(draft ? { icon: 'i-lucide-list-checks' } : { status: published ? 'success' as const : 'neutral' as const }) },
+    ...(draft ? { icon: 'i-lucide-list-checks' } : { status: state === 'listed' ? 'success' as const : 'neutral' as const }) },
     { ...row('photo', t('photos_5e3147'), photos.length ? count(photos.length, t('photo_55c64d'), t('photos')) : t('add_your_first_photo'), {
       placeholder: !photos.length, photo_summary: rooms, ...(photoTasks ? { note: { status: 'warning', label: photoTasks === 1 ? t('you_have_1_task') : t('you_have_value_1_tasks', { value_1: photoTasks }) } } : {}),
     }), photos: photos.slice(0, 3).map(mediaStillUrl).filter((url): url is string => Boolean(url)) },

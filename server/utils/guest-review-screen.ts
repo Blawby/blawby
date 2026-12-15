@@ -14,7 +14,7 @@ import { platformText } from '~/shared/platform-locales'
 import { bookingDay } from '~/server/domain/requests'
 import { formatCalendarRange } from '~/utils/timezone'
 
-export function bookingGuestReviewQuery(booking: string | BatchQuery) {
+export function bookingGuestReviewQuery(booking: string | BatchQuery | Date) {
   return guestReviewQuery({ query: BATCH_VIEWER.organization, params: [] }, { sql: BATCH_VIEWER.user }, booking)
 }
 
@@ -39,8 +39,9 @@ export function bookingGuestReviewPane(event: H3Event, slug: string, bookingId: 
     const locale = applicationLocale(event)
     const t = (key: string) => platformText(locale, `cms.${key}`)
     const defaultBack = bookingEditorPath(slug, bookingId)
+    const workspace = `/dashboard/${encodeURIComponent(slug)}`
     const requested = at ? new URL(at, 'https://dashboard.local').searchParams.get('back') : getQuery(event).back
-    const back = typeof requested === 'string' && requested.startsWith(`/dashboard/${encodeURIComponent(slug)}/`) && !requested.includes('..')
+    const back = typeof requested === 'string' && (requested === workspace || requested.startsWith(`${workspace}/`)) && !requested.includes('..')
       ? requested : defaultBack
     const dates = formatCalendarRange(bookingDay(state.starts_at, state.timezone), bookingDay(state.ends_at, state.timezone), locale)
     const summary = [state.guest_name, dates, !state.guest_review && state.days_left !== null ? guestReviewDaysLeft(locale, state.days_left) : null].filter(Boolean).join('\n')

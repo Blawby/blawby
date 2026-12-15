@@ -1,10 +1,12 @@
 import { execFileSync } from 'node:child_process'
+import { writeFile } from 'node:fs/promises'
 import { expect, test } from '@playwright/test'
 import { bookingEditorPath } from '../../shared/messages-contract'
 import { addLocalDays } from '../../shared/calendar-date'
 import { seededTenant } from './seed/manifest'
 import { loginAs } from './helpers/auth'
 import { acquireTenantMutationLock } from './helpers/tenant-mutation-lock'
+import { todayScreenResponseSchema } from '../../shared/today-screen'
 
 test('an Airbnb reservation opens its guest review and displays a submitted review read-only', async ({ page, baseURL }, testInfo) => {
   test.setTimeout(90_000)
@@ -19,6 +21,25 @@ test('an Airbnb reservation opens its guest review and displays a submitted revi
   const names = ['Sample Guest', 'Example Guest']
   try {
     await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+    const todayPath = `/dashboard/${tenant.slug}`
+    const today = async (expected: string[]) => {
+      const measurements = []
+      for (let sample = 0; sample < 5; sample++) {
+        const response = await page.request.get('/api/dashboard/today', { params: { org: tenant.slug, document: 'true' } })
+        expect(response.status()).toBe(200)
+        const { screen } = todayScreenResponseSchema.parse(await response.json())
+        const cards = screen.layout.body.children?.find(node => node.id === 'today-list')?.children ?? []
+        expect(cards.filter(card => card.id.startsWith('today-item:guest-review:')).map(card => card.id)).toEqual(expected)
+        const headers = response.headers()
+        expect(headers['x-d1-batch-count']).toBe('1')
+        expect(headers['x-d1-round-trip-count']).toBe('1')
+        const worker_ms = Number(headers['x-total-duration-ms']), d1_ms = Number(headers['x-d1-duration-ms'])
+        expect(Number.isFinite(worker_ms) && Number.isFinite(d1_ms)).toBe(true)
+        measurements.push({ worker_ms, d1_ms })
+      }
+      return measurements
+    }
+    const before = await today([])
     for (const [index, guest_name] of names.entries()) {
       const response = await page.request.post('/api/dashboard/bookings', { params: { org: tenant.slug }, data: {
         product_id: productId, guest_name, adults: 1, children: 0, infants: 0, total_minor: 20_000,
@@ -51,8 +72,23 @@ test('an Airbnb reservation opens its guest review and displays a submitted revi
       }).join('\n')}
     `)
 
+    const todayCard = `today-item:guest-review:${ids[0]}`
+    const after = await today([todayCard])
+    await writeFile(testInfo.outputPath('stay-host-parity-guest-review-timing.json'), JSON.stringify({ before, after }, null, 2) + '\n')
+    const notification = page.getByTestId('notification-offer')
+    await page.addLocatorHandler(notification, () => notification.getByTestId('notification-dismiss').click())
     for (const width of [375, 1280]) {
       await page.setViewportSize({ width, height: 1440 })
+      await page.goto(todayPath)
+      await expect(page.getByTestId('today-follow-ups')).toHaveText('Your follow-ups')
+      const followUp = page.getByTestId(todayCard)
+      await expect(followUp).toContainText(/days left/)
+      await expect(followUp).toContainText(`Leave ${names[0]} a review`)
+      await expect(followUp).toContainText('Cabin 63')
+      await followUp.scrollIntoViewIfNeeded()
+      await page.screenshot({ animations: 'disabled', path: testInfo.outputPath(`stay-host-parity-guest-review-today-${width}.png`) })
+      await followUp.click()
+      await expect(page.getByRole('heading', { name: `Leave ${names[0]} a review`, exact: true })).toBeVisible()
       for (const [index, id] of ids.entries()) {
         const title = index === 0 ? `Leave ${names[index]} a review` : `Review sent for ${names[index]}`
         await page.goto(bookingEditorPath(tenant.slug, id))

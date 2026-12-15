@@ -107,6 +107,12 @@ export function turnoverReadiness(stored: StoredTurnover | null, arrivesAt: stri
     urgent: now.getTime() >= Date.parse(arrivesAt) - READINESS_WARNING_MS, confirmed, task_id: stored.task_id }
 }
 
+export function stayReadinessPhase(startsAt: string, localDay: string, checkoutDay: string, now: Date): 'before' | 'after' | null {
+  if (localDay >= checkoutDay) return 'after'
+  const hasArrived = startsAt.length === 10 ? localDay >= startsAt : now.getTime() >= Date.parse(startsAt)
+  return hasArrived ? null : 'before'
+}
+
 export function isTurnoverReadiness(value: unknown): value is TurnoverReadiness {
   return isRecord(value) && (value.state === 'ready' || value.state === 'not_cleaned') && isText(value.label)
     && typeof value.shortage === 'boolean' && typeof value.urgent === 'boolean' && typeof value.confirmed === 'boolean' && isText(value.task_id)

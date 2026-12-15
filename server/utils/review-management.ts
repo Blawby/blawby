@@ -233,8 +233,13 @@ export interface GuestReviewRow {
   subdomain: string | null
 }
 
-export function guestReviewQuery(organization: BatchQuery, userId: string | { sql: string }, booking: string | BatchQuery): BatchQuery {
-  const target = bound(booking)
+export function guestReviewQuery(organization: BatchQuery, userId: string | { sql: string }, booking: string | BatchQuery | Date): BatchQuery {
+  const opportunities = booking instanceof Date
+  const target = opportunities ? {
+    query: `b.guest_review_submitted_at IS NULL AND b.guest_review_claimed_at IS NULL
+      AND (b.guest_review_expires_at > ? OR (b.guest_review_expires_at IS NULL AND b.ends_at >= ?))`,
+    params: [booking.toISOString(), addLocalDays(booking.toISOString().slice(0, 10), -16)],
+  } : bound(booking)
   const access = conversationAccessSql('c', { userId })
   return {
     query: `SELECT b.id AS booking_id, b.channex_review_id, b.guest_review, b.guest_review_submitted_at, b.guest_review_expires_at,
@@ -247,7 +252,7 @@ export function guestReviewQuery(organization: BatchQuery, userId: string | { sq
     JOIN products p ON p.organization_id = b.organization_id AND p.id = b.product_id AND p.kind = 'stay'
     JOIN product_stay_configs h ON h.organization_id = b.organization_id AND h.product_id = b.product_id
     JOIN product_booking_configs cfg ON cfg.organization_id = b.organization_id AND cfg.product_id = COALESCE(b.booked_product_id, b.product_id)
-    WHERE b.organization_id = ${organization.query} AND b.id = ${target.query}
+    WHERE b.organization_id = ${organization.query} AND ${opportunities ? '' : 'b.id = '}${target.query}
       AND b.provider = 'channex' AND b.channel = 'airbnb' AND b.channex_review_id IS NOT NULL
       AND (b.guest_review_submitted_at IS NOT NULL OR (
         b.status = 'confirmed' AND c.blocked_at IS NULL
@@ -274,7 +279,7 @@ export function guestReviewState(row: GuestReviewRow | undefined, now: Date) {
   const days_left = now >= checkoutAt && !expired ? (row.guest_review_expires_at === null ? Math.min(14, remaining) : remaining) : null
   if ((row.guest_review === null) !== (row.guest_review_submitted_at === null)) throw new Error('The submitted guest review is incomplete')
   const guest_review = row.guest_review === null ? null : guestReviewSchema.parse(JSON.parse(row.guest_review))
-  return { ...row, guest_review, days_left, expired }
+  return { ...row, guest_review, days_left, expired, expiresAt: expires }
 }
 
 export async function submitGuestReview(db: DbClient, principal: MemberAccessPrincipal, bookingId: string, body: unknown, platformAdmin: boolean, now: Date) {

@@ -3,7 +3,7 @@ import { taskFormReference, taskFormReturnPath } from '~/shared/task-form'
 import type { AgendaItem } from './dashboard-agenda'
 import { deviceNotificationStates } from './device-notifications'
 import type { BusinessToday, TodayCard, TodayItem } from '~/shared/dashboard-today'
-import { dashboardButton, dashboardPresentation } from '~/shared/dashboard-presentation'
+import { dashboardButton, dashboardFilterChip, dashboardPresentation } from '~/shared/dashboard-presentation'
 import { agendaScreenSchema, TODAY_REFRESH_INTERVAL_SECONDS, type AgendaScreen, type NotificationSheet } from '~/shared/today-screen'
 import { todayIllustration } from '~/utils/today-illustration'
 import { isOfferingSetupPath } from '~/shared/offering-setup'
@@ -50,6 +50,8 @@ export function businessTodayScreen(
   organizationId: string, slug: string, range: 'today' | 'upcoming', data: BusinessToday,
   notification: { platforms: NotificationSheet['platforms']; detail: string } | null, locale: string,
   cleaningAssignments: ReadonlyArray<{ label: string; homes: Array<{ id: string; label: string }> }> = [],
+  scheduleCount = 0,
+  refreshSeconds = TODAY_REFRESH_INTERVAL_SECONDS,
 ): AgendaScreen {
   const base = `/dashboard/${encodeURIComponent(slug)}`
   const styles = agendaStyles()
@@ -69,8 +71,9 @@ export function businessTodayScreen(
   const site = range === 'today' && !data.cards.length ? data.website : null
   const title: Node = { ...text('today-title', data.title, 'heading'), role: 'heading' }
   const content: Node[] = []
+  const followUps: Node[] = []
   if (cleaningAssignments.length) {
-    content.push(group('column', 'cleaning-assignments', 'site', [
+    followUps.push(group('column', 'cleaning-assignments', 'site', [
       { ...text('cleaning-assignments-title', platformText(locale, 'cms.cleaning'), 'action_title'), role: 'heading' },
       ...cleaningAssignments.map(({ label, homes }) => group('column', `cleaning-group-${homes[0]!.id}`, 'labels', [
         text(`cleaning-assignee-${homes[0]!.id}`, label, 'action_title'),
@@ -88,16 +91,28 @@ export function businessTodayScreen(
         : { kind: 'route', to: site.action.to, presentation: 'external' } },
     ]))
   } else if (data.cards.length) {
-    content.push(title, { ...group('grid', 'today-list', 'grid', data.cards.map(card => agendaCard(card, locale, range === 'upcoming' && card.id.startsWith('booking:')))), role: 'list' })
-  } else if (!cleaningAssignments.length) {
+    const list = (id: string, cards: TodayItem[]): Node => ({
+      ...group('grid', id, 'grid', cards.map(card => agendaCard(card, locale, range === 'upcoming' && card.id.startsWith('booking:')))), role: 'list',
+    })
+    content.push(title)
+    if (scheduleCount) content.push(list('today-schedule', data.cards.slice(0, scheduleCount)))
+    const remaining = data.cards.slice(scheduleCount)
+    if (remaining.length) followUps.push(list('today-list', remaining))
+  } else if (!followUps.length) {
     styles.empty_image = { width: 112, height: 112, image_fit: 'contain' }
     content.push(group('column', 'today-empty', 'empty', [{ id: 'today-empty-image', kind: 'image', url: '/images/empty-states/tasks.webp', style: 'empty_image' }, title]))
+  }
+  if (followUps.length) {
+    if (range === 'today' && (scheduleCount || data.cards.some(card => card.id.startsWith('guest-review:')))) {
+      content.push({ ...text('today-follow-ups', platformText(locale, 'stay.your_follow_ups'), 'heading'), role: 'heading' })
+    }
+    content.push(...followUps)
   }
   const sheet = notification ? notificationSheet(notification.platforms, notification.detail, styles, locale) : undefined
   return agendaScreenSchema.parse({
     title: platformText(locale, 'cms.today'), presentation: dashboardPresentation,
     layout: { header: group('row', 'today-toolbar', 'header', headerChildren), body: group('column', 'today-body', 'body', content), styles },
-    refresh_interval_seconds: TODAY_REFRESH_INTERVAL_SECONDS, sheet,
+    refresh_interval_seconds: refreshSeconds, sheet,
   })
 }
 
@@ -129,8 +144,7 @@ function agendaStyles(): DashboardLayout['styles'] {
     shadow: { blur: p.shadow_radius, offset_y: p.shadow_offset_y, opacity: p.shadow_opacity } }
   const type = (size: number, weight: number, lineHeight: number, family: 'Poppins' | 'Jost' = 'Poppins'): DashboardLayoutStyle =>
     ({ font_family: family, font_size: size, font_weight: weight, line_height: lineHeight, foreground: 'text' })
-  const chip: DashboardLayoutStyle = { ...type(15, 600, 20), min_height: 44, padding_x: 18, radius: 22,
-    border_width: 1, border_color: 'border', background: 'card', align: 'center', justify: 'center', text_align: 'center' }
+  const chip: DashboardLayoutStyle = { ...dashboardFilterChip, border_color: 'border', background: 'background', foreground: 'text', align: 'center', justify: 'center', text_align: 'center' }
   const button = dashboardButton
   const buttonStyle: DashboardLayoutStyle = { ...type(button.label_size, 600, 20), align: 'center', justify: 'center', text_align: 'center',
     min_height: button.min_height, padding_x: button.horizontal_padding, radius: button.corner_radius }
@@ -170,6 +184,11 @@ function agendaCard(card: TodayItem, locale: string, partyFirst: boolean): Dashb
   const navigate: Route | undefined = card.to ? { ...route(card.to, card.destination?.native
     ?? (isOfferingSetupPath(card.to.split('?')[0]!) ? 'offering_onboarding' : 'dashboard_destination')),
     ...(card.destination ? { query: card.destination.query } : {}), ...(card.draft ? { draft: card.draft } : {}) } : undefined
+  if (card.id.startsWith('guest-review:')) return {
+    ...group('column', 'today-item:' + card.id, 'card', [
+      text('when:' + card.id, card.when!, 'body_text'), text('title:' + card.id, card.headline, 'title'), text('line:' + card.id, card.line!, 'caption'),
+    ]), role: 'listitem', action: navigate, accessibility_label: [card.when, card.headline, card.line].join(' · '),
+  }
   let update: Extract<DashboardLayoutAction, { kind: 'submit' }> | undefined
   if ((card.claim || card.done) && !card.id.startsWith('task:')) throw new Error('Only Today task cards can mutate a task')
   const taskId = card.id.slice('task:'.length)

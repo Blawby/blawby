@@ -262,8 +262,16 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
   const translate = translateTo ? <Round ink={ink} label={head!.translate!} testID="dashboard-translate" to={translateTo} onPress={() => open(translateTo)}><Languages size={20} color={ink.text} /></Round> : null
   // Beside a large title an action is a filled pill with its label; in a compact header it is its round picture, or its label where it has none.
   const headerActions = (pill: boolean) => (head?.header_actions ?? []).map(action => {
+    const target = action.to ?? action.external_url
     const off = opened(action.to)
     if (action.menu) return <ActionMenu key={action.id} ink={ink} action={action} open={open}>{action.icon ? <Picture name={action.icon} size={20} color={ink.text} /> : null}</ActionMenu>
+    if (!target) return null
+    if (action.wide_only) return <View key={action.id} style={{ display: at('md', 'none', 'flex') }}>
+      <Round ink={ink} label={action.label} testID={`dashboard-action-${action.id}`} to={target} disabled={off}
+        onPress={() => void host.openRoute({ to: target, presentation: action.external_url ? 'external' : 'page' }).catch(report)}>
+        {action.icon ? <Picture name={action.icon} size={20} color={ink.text} /> : null}
+      </Round>
+    </View>
     if (!action.to) return null
     if (action.avatar) {
       const avatar = <Round key={action.id} ink={ink} label={action.label} to={action.to} onPress={() => open(action.to!)}>

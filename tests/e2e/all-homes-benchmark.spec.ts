@@ -75,6 +75,22 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
           performance.mark('all-homes-inline-decode-end')
           return value
         }
+        let layoutShift = 0
+        new PerformanceObserver(list => {
+          for (const item of list.getEntries() as Array<PerformanceEntry & { hadRecentInput: boolean; value: number }>) {
+            if (!item.hadRecentInput) layoutShift += item.value
+          }
+        }).observe({ type: 'layout-shift', buffered: true })
+        const staticFrame = new MutationObserver(() => {
+          const row = document.querySelector('[data-first-calendar] [data-calendar-home]')
+          if (!row) return
+          staticFrame.disconnect()
+          requestAnimationFrame(() => {
+            if (row.isConnected) performance.mark('all-homes-static-row')
+          })
+        })
+        staticFrame.observe(document, { childList: true, subtree: true })
+        Object.defineProperty(window, 'calendarLayoutShift', { get: () => layoutShift })
         const inventory = new Set(homes)
         const nodes: Node[] = []
         const cells = new Set<Element>()
@@ -190,6 +206,7 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
         const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming
         return {
           htmlEnd: navigation.responseEnd, htmlBytes: navigation.decodedBodySize,
+          cls: Reflect.get(window, 'calendarLayoutShift') as number,
           inlineBytes: document.getElementById('dashboard-payload')?.textContent?.length,
           marks: performance.getEntriesByType('mark').map(entry => ({ name: entry.name, at: entry.startTime, detail: (entry as PerformanceMark).detail })),
           paints: performance.getEntriesByType('paint').map(entry => ({ name: entry.name, at: entry.startTime })),
@@ -304,11 +321,47 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
           return timeTap(page, page.getByRole('button', { name: 'Edit selected nights', exact: true }), pane,
             pane.getByTestId('dashboard-menu-night-price'))
         })
+        editors.listing = await cold(async page => {
+          await page.locator('#root').getByRole('link', { name: 'Catalog', exact: true }).click()
+          const pane = page.locator('#dashboard-panel-product')
+          return timeTap(page, page.getByTestId(`selector-item-${cabin.home.product_id}`), pane,
+            pane.getByTestId('catalog-name'))
+        })
         editors.homeCalendar = await cold(async page => {
           const pane = page.locator('#dashboard-panel-org-calendar')
           return timeTap(page, page.getByRole('button', { name: cabin.home.internal_name, exact: true }), pane,
-            pane.getByRole('heading', { name: cabin.home.internal_name, exact: true }).first())
+            pane.getByTestId('calendar-month-picker'))
         })
+      }
+      if (pair === 0 && cpu === 1) {
+        await page.route(path, async route => {
+          const response = await route.fetch()
+          const source = await response.text()
+          const payloadTag = /(<script type="application\/json" id="dashboard-payload">)([^<]*)(<\/script>)/
+          if (!payloadTag.test(source)) throw new Error('The calendar navigation omitted its inline document')
+          const body = source.replace(payloadTag, (_tag, open: string, json: string, close: string) => {
+            const payload = JSON.parse(json)
+            const calendar = Object.values(payload.paint.documents).map(value => catalogScreenDocumentSchema.safeParse(value))
+              .find(value => value.success && value.data.business_calendar?.operation?.kind === 'inventory')
+            const inventory = calendar?.data?.business_calendar?.operation
+            if (inventory?.kind !== 'inventory' || !inventory.scope) throw new Error('The crop requires calendar inventory')
+            const row = inventory.scope.all_homes_window.homes.find(row => row.home.product_id === cabin.home.product_id)
+            const sample = row?.nights.find(day => day.date === night.date)
+            if (!sample) throw new Error('The crop night is outside the opening dates')
+            // Exercise the same populated cell with provider-owned display state in both arms.
+            sample.channel = { state: 'needs_review', detail: 'Calendar update needs review' }
+            const key = Object.keys(payload.paint.documents).find(key => payload.paint.documents[key].business_calendar?.operation?.kind === 'inventory')!
+            payload.paint.documents[key].business_calendar.operation.scope.all_homes_window.homes
+              .find((row: typeof inventory.scope.all_homes_window.homes[number]) => row.home.product_id === cabin.home.product_id)
+              .nights.find((day: typeof sample) => day.date === night.date).channel = sample.channel
+            return open + JSON.stringify(payload).replaceAll('<', '\\u003c') + close
+          })
+          await route.fulfill({ response, body })
+        }, { times: 1 })
+        await page.goto(path)
+        await expect(cell.getByTestId('stay-homes-channel-needs_review')).toBeVisible()
+        await page.evaluate(() => document.fonts.ready.then(() => true))
+        await cell.screenshot({ path: info.outputPath(`channel-${arm}-${width}.png`) })
       }
       const output = info.outputPath(`calendar-${arm}-${width}-${cpu}.json`)
       await writeFile(output, JSON.stringify({ arm, pair, width, cpu, traced, timings, htmlBytes, tap, tapPresented, scroll, editors }))

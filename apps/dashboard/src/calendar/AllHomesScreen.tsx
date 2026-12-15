@@ -15,7 +15,10 @@ import { addLocalDays, isValidCalendarDate } from '../../../../shared/calendar-d
 import { NIGHTS_SELECTION } from '../../../../shared/dashboard-route'
 import { BookingSearch } from './BookingSearch'
 import { nightSheetPreview, stayCoversNight, useHomeCalendar } from './data'
-import { barParts, ReservationBar, staysInView, type VisibleStay } from './ReservationBar'
+import { ReservationBar } from './ReservationBar'
+import { allHomesColumns, allHomesDateLabels, allHomesGeometry, allHomesVisual, barParts, nightWords, staysInView, type VisibleStay } from '../../../../shared/all-homes-layout'
+import { finishDashboardFrame } from '../../../../shared/dashboard-frame'
+import { preloadScreen } from '../screens'
 import type { CalendarRow, CalendarStay } from './data'
 import { Backdrop } from '../Backdrop'
 import { SearchField, SelectField } from '../FormControls'
@@ -168,15 +171,10 @@ const NightCell = memo(function NightCell({ homeId, homeName, minNights, night, 
       {today && <View style={[StyleSheet.absoluteFill, nightsStyle.today]} />}
     </View>
   }
-  const blocked = night?.closed || night?.available === false
   const price = night?.priceLabel
-  const minimum = night?.available && !night.closed && !night.closed_to_arrival && night.min_stay_arrival !== minNights
-    ? labels.minimum_nights.replace('{value_1}', String(night.min_stay_arrival)) : undefined
-  const blockedLabel = blocked ? (night?.closed ? labels.blocked : labels.held) : undefined
-  // A night the channel has not confirmed, still queued for it or refused and needing review, carries Vue's mark in its corner.
+  const { blocked, minimum, blockedLabel, value } = nightWords(night, price?.visible, minNights, labels)
+  // A night the channel has not confirmed carries its mark in the corner.
   const channel = night?.channel?.state === 'pending' || night?.channel?.state === 'needs_review' ? night.channel : undefined
-  const value = night?.booking_id ? labels.held
-    : !night ? '…' : blockedLabel ?? price?.visible ?? labels.no_price
   return <Pressable nativeID={nightId(homeId, date)} testID={nightId(homeId, date)}
     accessibilityRole="button" accessibilityLabel={[homeName, label, minimum,
       value === price?.visible ? price.spoken : value, blockedLabel ? price?.spoken : undefined, channel?.detail, night?.minimum_gap?.detail].filter(Boolean).join(', ')}
@@ -238,7 +236,7 @@ const HomeRow = memo(function HomeRow({ row, columns, stays, bars, left, homeWid
     })}</View>
     <Animated.View style={[styles.pinned, pinnedTransform, { width: homeWidth, height: rowHeight, borderBottomColor: colors.border,
       borderBottomWidth: StyleSheet.hairlineWidth, backgroundColor: colors.background }]}>
-      <Pressable style={[styles.home, compactStatus && styles.compactHome]} accessibilityRole="button" accessibilityLabel={home.internal_name}
+      <Pressable testID={`calendar-home-${home.product_id}`} style={[styles.home, compactStatus && styles.compactHome]} accessibilityRole="button" accessibilityLabel={home.internal_name}
         accessibilityHint={[row.status_label, homeMinimum].filter(Boolean).join(', ')} accessibilityState={{ selected: picked }} onPress={() => press(home.product_id)}>
         <View style={[styles.cover, compactStatus && styles.compactCover, { backgroundColor: colors.border }]}>
           {home.photos[0] ? <Image source={{ uri: home.photos[0].url }} resizeMethod="resize" accessible={false} style={styles.coverImage} />
@@ -351,14 +349,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
     if (box?.offsetWidth && box.offsetHeight) setLayout({ width: box.offsetWidth, height: box.offsetHeight })
   }, [])
   const fontScale = useWindowDimensions().fontScale
-  const wide = layout.width >= 720 * Math.max(1, fontScale)
-  const cellWidth = wide ? Math.ceil(p.day_column_width * Math.max(1, fontScale)) : p.day_column_width
-  const compactHomeWidth = p.compact_home_column_width ?? p.home_column_width
-  const homeWidth = wide ? Math.min(p.home_column_width, Math.floor(layout.width * 0.48))
-    : layout.width >= 360 ? Math.min(compactHomeWidth, layout.width - 4 * cellWidth) : compactHomeWidth
-  const bodyWidth = layout.width - homeWidth
-  const rowHeight = Math.ceil(p.row_height * Math.max(1, fontScale))
-  const dayHeaderHeight = Math.ceil(p.day_header_height * Math.max(1, fontScale))
+  const { wide, cellWidth, homeWidth, bodyWidth, rowHeight, dayHeaderHeight } = allHomesGeometry(layout.width, fontScale, p)
   const nightsStyle = useMemo(() => nightStyles(cellWidth, rowHeight, colors), [cellWidth, rowHeight, colors])
   const dayCount = Math.max(1, Math.ceil(bodyWidth / cellWidth))
   // Empty track on either side lets the native scroller fling. It never determines API dates.
@@ -428,12 +419,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
   const shown = editing && selected !== null && routed !== null && sameDates(routed, selected)
     && address!.searchParams.get('product_ids') === JSON.stringify(selectedRows.map(row => row.home.product_id))
   const format = useMemo(() => ({
-    weekday: new Intl.DateTimeFormat(document.locale, { weekday: 'short', timeZone: 'UTC' }),
-    monthBoundary: new Intl.DateTimeFormat(document.locale, { month: 'short', timeZone: 'UTC' }),
-    day: new Intl.DateTimeFormat(document.locale, { day: 'numeric', timeZone: 'UTC' }),
-    date: new Intl.DateTimeFormat(document.locale, { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }),
-    month: new Intl.DateTimeFormat(document.locale, { month: 'long', year: 'numeric', timeZone: 'UTC' }),
-    compactMonth: new Intl.DateTimeFormat(document.locale, { month: 'short', year: 'numeric', timeZone: 'UTC' }),
+    ...allHomesDateLabels(document.locale),
     bookingDay: new Intl.DateTimeFormat(document.locale, { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }),
     year: new Intl.DateTimeFormat(document.locale, { year: 'numeric', timeZone: 'UTC' }),
     short: new Intl.DateTimeFormat(document.locale, { month: 'short', day: 'numeric', timeZone: 'UTC' }),
@@ -446,14 +432,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
     const count = length === 1 ? labels.one_night : labels.nights?.replace('{value_1}', String(length))
     return [(ranges ?? [[start, end]]).map(([first, last]) => first === last ? day(first) : `${day(first)} – ${day(last)}`).join(', '), scope, count].filter(Boolean).join(' · ')
   }
-  const columns = useMemo(() => Array.from({ length: count }, (_, index) => {
-    const date = addLocalDays(firstDay, index)
-    const instant = new Date(date + 'T00:00:00Z')
-    return {
-      date, weekday: (date.endsWith('-01') ? format.monthBoundary : format.weekday).format(instant),
-      day: format.day.format(instant), label: format.date.format(instant), today: date === document.today,
-    }
-  }), [firstDay, count, format, document.today])
+  const columns = useMemo(() => allHomesColumns(firstDay, count, format, document.today), [firstDay, count, format, document.today])
   const left = homeWidth + first * cellWidth
   // A stay moved partway through is drawn as its parts on each home it was at; every other stay as itself.
   // Each part carries its own reservation, so a part draws and opens whether or not the home the guest is at now is loaded.
@@ -489,11 +468,33 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
     offset.setValue(x)
   }, [cellWidth, offset])
   const hasGridFrame = layout.width > 0 && layout.height > 0
+  const hasVisibleRows = hasGridFrame && rows.length > 0
+  const reportWarmupError = useRef(host.reportError)
+  useEffect(() => { reportWarmupError.current = host.reportError }, [host.reportError])
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !hasVisibleRows) return
+    let idle: number | undefined
+    let timer: number | undefined
+    const afterPaint = requestAnimationFrame(() => {
+      const warm = () => {
+        void preloadScreen('catalog').catch(cause => reportWarmupError.current?.(cause, 'Dashboard screen'))
+      }
+      if (typeof requestIdleCallback === 'function') idle = requestIdleCallback(warm)
+      else timer = globalThis.window.setTimeout(warm, 0)
+    })
+    return () => {
+      cancelAnimationFrame(afterPaint)
+      if (idle !== undefined) cancelIdleCallback(idle)
+      if (timer !== undefined) globalThis.window.clearTimeout(timer)
+    }
+  }, [hasVisibleRows])
   // React Native Web ignores contentOffset and delivers onContentSizeChange after layout.
   // Place the first dates in the viewport when the scroll view commits.
   useLayoutEffect(() => {
-    if (Platform.OS === 'web' && hasGridFrame) align()
-  }, [align, hasGridFrame])
+    if (Platform.OS !== 'web' || !hasGridFrame) return
+    align()
+    if (hasVisibleRows) finishDashboardFrame('calendar')
+  }, [align, hasGridFrame, hasVisibleRows])
   const onScroll = useMemo(() => Animated.event([{ nativeEvent: { contentOffset: { x: offset } } }], {
     useNativeDriver: Platform.OS !== 'web',
     listener: (event: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -894,7 +895,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
           }]}>
             <View style={[styles.cells, styles.dateColumns, { left }]}>
               {columns.map(col => {
-                return <View key={col.date} accessible accessibilityLabel={col.today ? col.label + ', ' + labels.today : col.label}
+                return <View key={col.date} testID={`calendar-day-${col.date}`} accessible accessibilityLabel={col.today ? col.label + ', ' + labels.today : col.label}
                   style={[styles.day, { width: cellWidth, borderColor: colors.border }]}>
                   {col.today && <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.today_fill }]} />}
                   <Text numberOfLines={1} style={[styles.weekday, { color: colors.secondary }]}>{col.weekday}</Text>
@@ -959,26 +960,26 @@ const styles = StyleSheet.create({
   wideSelectionActions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', alignItems: 'center' },
   selectionAuxiliary: { flexDirection: 'row', gap: 8 },
   selectionAction: { flex: 1, minWidth: 0 },
-  header: { paddingHorizontal: 16, paddingVertical: 8 },
+  header: allHomesVisual.header,
   headerLine: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  period: { flexDirection: 'row', flexGrow: 1, flexShrink: 1, minWidth: 0, alignItems: 'center', gap: 8 },
-  headerActions: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', flexShrink: 0 },
-  compactActions: { gap: 8 },
+  period: allHomesVisual.period,
+  headerActions: allHomesVisual.headerActions,
+  compactActions: allHomesVisual.compactActions,
   dateControls: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
-  compactDates: { flexDirection: 'row', marginTop: 4 },
-  control: { paddingHorizontal: 8, alignItems: 'center', justifyContent: 'center' },
+  compactDates: allHomesVisual.compactDates,
+  control: allHomesVisual.control,
   iconControl: { paddingHorizontal: 0 },
-  controlLabel: { fontSize: 14, fontWeight: '500' },
-  monthButton: { flexShrink: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 6 },
-  month: { flexShrink: 1, minWidth: 0, fontWeight: '600', fontSize: 17 },
+  controlLabel: allHomesVisual.controlLabel,
+  monthButton: allHomesVisual.monthButton,
+  month: allHomesVisual.month,
   filters: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingTop: 8 },
   search: { flexGrow: 1, flexBasis: 200, maxWidth: 320 },
   dateHeader: { borderBottomWidth: StyleSheet.hairlineWidth },
   dateColumns: { alignItems: 'stretch' },
-  day: { alignItems: 'center', justifyContent: 'center', paddingHorizontal: 2, borderLeftWidth: StyleSheet.hairlineWidth },
-  weekday: { fontSize: 11 },
-  dayNumber: { fontSize: 14, fontWeight: '600', fontVariant: ['tabular-nums'] },
-  channelMark: { position: 'absolute', top: 4, right: 4 },
+  day: allHomesVisual.day,
+  weekday: allHomesVisual.weekday,
+  dayNumber: allHomesVisual.dayNumber,
+  channelMark: allHomesVisual.channelMark,
   pickerBackdrop: {
     flex: 1, alignItems: 'center', justifyContent: 'center', padding: 16,
   },
@@ -989,20 +990,20 @@ const styles = StyleSheet.create({
   pickerMonth: { width: '33.333%', padding: 2 },
   cells: { position: 'absolute', top: 0, bottom: 0, flexDirection: 'row', alignItems: 'center' },
   pinned: { position: 'absolute', zIndex: 1, top: 0, bottom: 0, left: 0 },
-  home: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 8, paddingRight: 6 },
-  compactHome: { gap: 4, paddingLeft: 4, paddingRight: 3 },
-  compactCover: { width: 24, height: 24 },
-  cover: { width: 32, height: 32, borderRadius: 6, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
-  coverInitial: { fontSize: 14, fontWeight: '600' },
+  home: allHomesVisual.home,
+  compactHome: allHomesVisual.compactHome,
+  compactCover: allHomesVisual.compactCover,
+  cover: allHomesVisual.cover,
+  coverInitial: allHomesVisual.coverInitial,
   coverImage: { width: '100%', height: '100%' },
   homeText: { flex: 1, minWidth: 0 },
-  homeName: { fontSize: 13, lineHeight: 16, fontWeight: '600' },
-  homeMinimum: { fontSize: 10, lineHeight: 13 },
+  homeName: allHomesVisual.homeName,
+  homeMinimum: allHomesVisual.homeMinimum,
   night: { justifyContent: 'center', alignItems: 'stretch', borderLeftWidth: StyleSheet.hairlineWidth },
-  nightValue: { paddingHorizontal: 2, minWidth: 0, overflow: 'hidden' },
-  nightAmount: { textAlign: 'center', fontSize: 12, fontVariant: ['tabular-nums'] },
+  nightValue: allHomesVisual.nightValue,
+  nightAmount: allHomesVisual.nightAmount,
   struckPrice: { textDecorationLine: 'line-through' },
-  nightMinimum: { fontSize: 11, fontWeight: '600' },
+  nightMinimum: allHomesVisual.nightMinimum,
   overlay: { position: 'absolute', top: 64, left: 0, right: 0, alignItems: 'center' },
   notice: { alignItems: 'center', justifyContent: 'center', padding: 8 },
 })

@@ -4,84 +4,13 @@ import { Text } from '../Typography'
 import type { ImageSourcePropType } from 'react-native'
 import { STAY_CHANNEL_COLORS, STAY_CHANNEL_LABELS } from '../../../../shared/stay-channels'
 import { stayGuestFirstName } from '../../../../shared/bookings'
-import type { CalendarStay } from './data'
+import type { VisibleStay, BarPart } from '../../../../shared/all-homes-layout'
 import type { DashboardPresentation } from '../../../../shared/dashboard-presentation'
 
 const marks: Record<'airbnb' | 'vrbo' | 'direct', ImageSourcePropType> = {
   airbnb: require('./marks/airbnb.png'),
   vrbo: require('./marks/vrbo.png'),
   direct: require('../../../../public/platform/blawby-192.png'),
-}
-
-/** A stay drawn on a home's row: the whole stay, or one home's part of a stay the host moved partway through. */
-export type CalendarBarStay = CalendarStay & { segment_key?: string; continues_from?: boolean; continues_to?: boolean }
-
-export type VisibleStay = {
-  stay: CalendarBarStay
-  /** The bar's own key: its stay's, or its part's when the stay went on at another home. */
-  key: string
-  day: { date: string; label: string }
-  left: number; right: number; startsHere: boolean; endsHere: boolean
-}
-
-// Arrivals and departures meet one third of the way through the turnover day.
-export function staysInView(bookings: Iterable<CalendarBarStay>, columns: VisibleStay['day'][], dayWidth: number) {
-  const rows = new Map<string, VisibleStay[]>()
-  const indices = new Map(columns.map((column, index) => [column.date, index]))
-  const first = columns[0]!.date
-  const last = columns[columns.length - 1]!.date
-  for (const stay of bookings) {
-    if (stay.check_out_date < first || stay.check_in_date > last) continue
-    const start = indices.get(stay.check_in_date)
-    const end = indices.get(stay.check_out_date)
-    // A part that goes on at another home has a straight edge there, not a check-in or checkout end.
-    const bar = { stay, key: stay.segment_key ?? stay.booking_id, day: columns[start ?? 0]!, startsHere: start !== undefined && !stay.continues_from, endsHere: end !== undefined && !stay.continues_to,
-      left: start === undefined ? 0 : (start + 1 / 3) * dayWidth + 2,
-      right: end === undefined ? columns.length * dayWidth : (end + 1 / 3) * dayWidth - 2 }
-    const existing = rows.get(stay.product_id)
-    if (existing) existing.push(bar)
-    else rows.set(stay.product_id, [bar])
-  }
-  return rows
-}
-
-/** A stretch of a stay's bar: where two stays hold the same nights of a home they share its row's height, the holder above. */
-export type BarPart = { left: number; right: number; top: number; height: number }
-export type BarCrowd = BarPart & { count: number; at: number }
-
-const SHARE_MINIMUM = 16
-const CROWD_WIDTH = 34
-
-/**
- * How a home's stays share its row. A stay alone on its nights is the row's height, as ever. Stays on the same nights split the height
- * equally over that stretch, the holder first, each still its own bar to read and open; the row itself is never measured and never grows.
- * When a share would be under 16pt the first two stays are drawn and the rest are counted at the end of the stretch.
- */
-export function barParts(bars: readonly VisibleStay[], height: number) {
-  const parts = new Map<string, BarPart[]>()
-  const crowds: BarCrowd[] = []
-  const edges = [...new Set(bars.flatMap(bar => [bar.left, bar.right]))].sort((a, b) => a - b)
-  const order = [...bars].sort((a, b) => Number(Boolean(a.stay.overbooked)) - Number(Boolean(b.stay.overbooked))
-    || a.stay.check_in_date.localeCompare(b.stay.check_in_date) || a.stay.booking_id.localeCompare(b.stay.booking_id))
-  for (let index = 0; index + 1 < edges.length; index++) {
-    const left = edges[index]!, right = edges[index + 1]!
-    const here = order.filter(bar => bar.left <= left && bar.right >= right)
-    if (!here.length) continue
-    const fits = here.length === 1 || (height - 4 - 2 * (here.length - 1)) / here.length >= SHARE_MINIMUM
-    const drawn = fits ? here : here.slice(0, 2)
-    const share = drawn.length === 1 ? height - 8 : (height - 4 - 2 * (drawn.length - 1)) / drawn.length
-    const counted = fits ? 0 : Math.min(CROWD_WIDTH, (right - left) / 2)
-    drawn.forEach((bar, slot) => {
-      const part = { left, right: slot === drawn.length - 1 ? right - counted : right, top: drawn.length === 1 ? 4 : 2 + slot * (share + 2), height: share }
-      const own = parts.get(bar.key)
-      const before = own?.[own.length - 1]
-      if (before && before.right === part.left && before.top === part.top && before.height === part.height) before.right = part.right
-      else if (own) own.push(part)
-      else parts.set(bar.key, [part])
-    })
-    if (!fits) crowds.push({ left: right - counted, right, top: 2 + share + 2, height: share, count: here.length - 2, at: left })
-  }
-  return { parts, crowds }
 }
 
 type KeyHandler = NonNullable<React.ComponentProps<typeof Pressable>['onKeyDown']>

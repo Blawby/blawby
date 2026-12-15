@@ -59,7 +59,7 @@ function goBack() {
  * Anything else is the failure screen, as on every other route.
  */
 export function DashboardFailureScreen(props: ErrorBoundaryProps) {
-  useLayoutEffect(finishDashboardFrame, [])
+  useLayoutEffect(() => finishDashboardFrame('failure'), [])
   const refused = readRefused(props.error)
   if (refused?.status === 401) return <SessionEnded retry={props.retry} />
   const unavailable = dashboardUnavailable(refused?.status ?? 500, refused?.code)

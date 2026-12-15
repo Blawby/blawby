@@ -40,7 +40,7 @@ async function open(page: Page, path: string) {
   expect(response?.status()).toBe(200)
 }
 
-test('Calendar, Today and Messages show the host’s stay details at phone and desktop widths', async ({ page, baseURL }, testInfo) => {
+test('All Homes and selected-night pricing render from the calendar at phone and desktop widths', async ({ page, baseURL }, testInfo) => {
   const tenant = seededTenant('lodging')
   await dismissPreviewToolbar(page)
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
@@ -53,8 +53,7 @@ test('Calendar, Today and Messages show the host’s stay details at phone and d
   expect(response.status(), await response.text()).toBe(200)
   const calendar = homeCalendarWindowSchema.parse(await response.json())
   const night = calendar.homes[0]?.nights.find(entry => entry.date > today && entry.available && entry.price_minor !== null)
-  const stay = calendar.bookings.find(entry => entry.status === 'confirmed' && entry.check_in_date > today && entry.conversation_id)
-  if (!night || !stay?.conversation_id) throw new Error('The lodging fixture needs a priced open night and a confirmed stay with a conversation')
+  if (!night) throw new Error('The lodging fixture needs a priced open night')
 
   const shot = (name: string) => page.screenshot({ path: testInfo.outputPath(`stay-host-parity-${name}.png`) })
   const phone = { width: 375, height: 812 }
@@ -79,10 +78,10 @@ test('Calendar, Today and Messages show the host’s stay details at phone and d
     const measure = () => {
       const panel = document.querySelector('#dashboard-panel-stay-nights')
       if (!panel?.getBoundingClientRect().width) { requestAnimationFrame(measure); return }
-      performance.mark('parity-night-sheet')
+      if (!performance.getEntriesByName('parity-night-sheet').length) performance.mark('parity-night-sheet')
       if (panel.querySelector('[role="heading"]')?.textContent === 'Selected nights' && panel.querySelector('[data-testid="dashboard-menu-night-price"]')) {
         performance.mark('parity-night-ready')
-      }
+      } else requestAnimationFrame(measure)
     }
     requestAnimationFrame(measure)
   })
@@ -108,11 +107,11 @@ test('Calendar, Today and Messages show the host’s stay details at phone and d
       render_ms: ready - resource.responseEnd, click_to_ready_ms: ready - click, sheet_to_ready_ms: ready - sheet,
       server_timing: Array.from(resource.serverTiming, phase => ({ name: phase.name, duration: phase.duration })) }
   }, selectedRead.url())
-  expect(timing.sheet_to_ready_ms).toBe(0)
-  expect(reads).toEqual([selectedRead.url()])
   const timingFile = testInfo.outputPath('selected-nights-timing.json')
   await writeFile(timingFile, JSON.stringify(timing, null, 2))
   await testInfo.attach('selected-nights-timing', { path: timingFile, contentType: 'application/json' })
+  expect(timing.sheet_to_ready_ms).toBe(0)
+  expect(reads).toEqual([selectedRead.url()])
   await shot('selected-nights-375')
   await price.click()
   const amount = formatMinorAmount(night.price_minor!, tenant.currency, 'en', 'omit_whole_fraction')
@@ -127,7 +126,24 @@ test('Calendar, Today and Messages show the host’s stay details at phone and d
   await shot('availability-window-1280')
   await page.setViewportSize(phone)
   await shot('availability-window-375')
+})
 
+test('Today and Messages show accurate reservation details at phone and desktop widths', async ({ page, baseURL }, testInfo) => {
+  const tenant = seededTenant('lodging')
+  await dismissPreviewToolbar(page)
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  const home = tenant.products['cabin-01']!
+  const root = `/dashboard/${tenant.slug}`
+  const today = localDateAt(new Date(), tenant.timezone)
+  const response = await page.request.get('/api/dashboard/bookings/calendar', { params: {
+    org: tenant.slug, view: 'all_homes', unit: 'nights', product_id: home.id, from: today, to: addLocalDays(today, 30),
+  } })
+  expect(response.status(), await response.text()).toBe(200)
+  const { bookings } = homeCalendarWindowSchema.parse(await response.json())
+  const stay = bookings.find(entry => entry.status === 'confirmed' && entry.check_in_date > today && entry.conversation_id)
+  if (!stay?.conversation_id) throw new Error('The lodging fixture needs a confirmed stay with a conversation')
+  const shot = (name: string) => page.screenshot({ path: testInfo.outputPath(`stay-host-parity-${name}.png`) })
+  await page.setViewportSize({ width: 375, height: 812 })
   await open(page, root + '?range=upcoming')
   await expect(page.getByText(/upcoming reservations/)).toBeVisible()
   await expect(page.getByText(/not confirmed yet/i)).toHaveCount(0)
@@ -155,7 +171,7 @@ test('Calendar, Today and Messages show the host’s stay details at phone and d
   await expect(record.getByTestId('catalog-total')).toContainText(`Total for ${nights} nights`)
   await shot('booking-total-375')
 
-  await page.setViewportSize(desktop)
+  await page.setViewportSize({ width: 1280, height: 900 })
   await expectPanes(page, ['organization-messages', 'organization-messages-thread', 'booking-details'])
   await expect(list.getByRole('heading', { name: 'Messages', exact: true })).toBeVisible()
   await shot('reservation-1280')

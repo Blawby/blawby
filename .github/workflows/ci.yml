@@ -109,7 +109,7 @@ jobs:
       # boundaries (tests/e2e/seed). No production data reaches a pull request.
       - run: yarn test:e2e
       - name: Collect stay host parity screenshots
-        if: ${{ success() && github.event_name == 'pull_request' }}
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         run: |
           mkdir -p .github/pr-evidence/stay-host-parity
           find test-results -name 'stay-host-parity-*.png' -exec cp {} .github/pr-evidence/stay-host-parity/ \;

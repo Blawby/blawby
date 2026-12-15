@@ -37,24 +37,7 @@ export default defineAppConfig({
         color: 'neutral'
       }
     },
-    // One control size across the app, set once here: `lg`, 16px text in a
-    // 44px field with an 8px radius — Airbnb's host tools, measured. A page passes
-    // `size` only where a control genuinely differs; the commit bar's Save is
-    // the one `xl`. Focus is a 2px ring in the text colour, as Airbnb's is
-    // black. Buttons are neutral — navy in light, white in dark — and coral
-    // is left for status and selection marks.
-    // A choice in a list — which Airbnb listings sync — is the one place a
-    // checkbox appears (DESIGN.md). Checked is the inverted surface, as
-    // Airbnb's host checklists are, never coral; the box keeps the field corner.
-    checkbox: {
-      slots: { base: 'rounded-[4px]', label: 'text-base font-medium text-highlighted', description: 'text-sm text-muted' },
-      defaultVariants: { size: 'lg', color: 'neutral' }
-    },
-    inputMenu: field,
     inputNumber: field,
-    inputDate: field,
-    inputTime: field,
-    inputTags: field,
     selectMenu: field,
     button: {
       slots: { base: 'rounded-[8px] disabled:opacity-50 aria-disabled:opacity-50' },
@@ -76,8 +59,7 @@ export default defineAppConfig({
       slots: { base: 'data-[state=unchecked]:bg-(color:--kc-field-border)' },
       defaultVariants: { size: 'lg', color: 'neutral' }
     },
-    // The one one-of-N control: a set of cards, the chosen one ringed in the
-    // text colour (Airbnb's Listed / Unlisted, cancellation tiers).
+    // A selected option card is ringed in the text colour.
     radioGroup: {
       slots: {
         label: 'text-base font-medium text-highlighted',
@@ -102,69 +84,14 @@ export default defineAppConfig({
         help: 'text-sm text-muted'
       }
     },
-    // One card and one empty state across the dashboard: the padding and the
-    // corner are these, never a page's own.
     card: {
       slots: { root: 'rounded-2xl', body: 'p-6 sm:p-6' }
     },
-    empty: {
-      slots: { root: 'rounded-2xl' }
-    },
-    // The navbar keeps Nuxt UI's `px-4 sm:px-6`, the panel body's and footer's
-    // gutter, so the top nav (which uses the same) and every pane start on one line.
-    dashboardNavbar: {
-      slots: {
-        root: 'border-b-0',
-        toggle: 'hidden'
-      }
-    },
-    // The dashboard group no longer fills the viewport — it is inset by the top
-    // and bottom nav bars (see assets/css/dashboard.css). Nuxt UI's default
-    // `min-h-svh` would size panels to the full viewport instead, overflowing
-    // the group and clipping the bottom of every page.
-    dashboardPanel: {
-      slots: {
-        root: 'min-h-full'
-      }
-    },
     icons: {
-      menu: 'i-lucide-menu',
-      panelClose: 'i-lucide-panel-left-close',
-      panelOpen: 'i-lucide-panel-left-open'
+      menu: 'i-lucide-menu'
     },
     input: field,
-    textarea: {
-      ...field,
-      compoundVariants: [
-        ...field.compoundVariants,
-        // Focused description writing starts on the panel gutter and grows in place.
-        { variant: 'none', class: { base: 'rounded-none p-0' } }
-      ]
-    },
-    select: field,
-    // One pill control for the whole CMS: Today's range switcher, the organization
-    // and location tab rows, the experiences editor.
-    //
-    // This overrides `variants.variant.pill` rather than `slots`, because the
-    // variant sets these same slots and a `slots` entry does not outrank it.
-    // Nuxt UI's default pill is a grey `rounded-lg` tray holding `rounded-md`
-    // segments that stretch to fill it; the pills here sit directly on the page
-    // at their content width, which is the shape the dashboard is modelled on.
-    tabs: {
-      variants: {
-        variant: {
-          pill: {
-            list: 'bg-transparent p-0 gap-2',
-            trigger: 'grow-0 rounded-full',
-            indicator: 'rounded-full shadow-sm'
-          }
-        }
-      },
-      // Neutral, not primary: the active pill is the inverted surface, so the
-      // brand colour stays reserved for actions rather than marking position.
-      defaultVariants: {
-        color: 'neutral'
-      }
-    }
+    textarea: field,
+    select: field
   }
 })

@@ -542,5 +542,5 @@
   }
 }
 
-/* Every star is yellow, on every site and in the dashboard. A filled star is the rating; an empty one is an outline. */
+/* A filled star is the rating; an empty one is an outline. */
 .rating-star { color: #facc15; }

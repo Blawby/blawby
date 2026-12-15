@@ -42,7 +42,7 @@ import { attachPageQa } from '~/server/utils/location-qa'
 import { isSingleMediaPlacement } from '~/shared/media-placement-contract'
 import { getMediaPlacements } from '~/server/utils/media-placement'
 import { d1JsonStringSet } from '~/server/db/d1-limits'
-import { findAuthUsersByIds, type CloudflareEnv } from '~/server/utils/auth'
+import type { CloudflareEnv } from '~/server/utils/auth'
 import { assertPublicOrganizationLanguage } from '~/server/utils/localization'
 import { refreshSocialCard } from '~/server/utils/social-card'
 import { loadPublicSocialMedia } from '~/server/utils/public-social-image'
@@ -51,7 +51,7 @@ import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-reso
 import { getPublishedTenantPage } from '~/server/utils/content/pages'
 import { publicTenantVisibilitySql } from '~/server/utils/public-base'
 import { tenantOrganizationOrigin } from '~/utils/tenant-organization-origin'
-import { ARTICLE_CATEGORY_SELECT, articleCategoriesQuery, articleCategoryJoinSql, articleCategoryMembershipQuery, attachArticleCategory, localizeArticleCategories } from '~/server/utils/content/article-categories'
+import { ARTICLE_CATEGORY_SELECT, articleCategoryJoinSql, articleCategoryMembershipQuery, attachArticleCategory, localizeArticleCategories } from '~/server/utils/content/article-categories'
 import { renderContentBlocksForLlm } from '~/server/utils/platform-llm'
 import { badRequest, notFound } from '~/server/utils/api-response'
 
@@ -64,11 +64,11 @@ export const BLOG_UPDATE_MUTATION_FIELDS: Array<keyof PlatformBlogUpdateInput> =
   'excerpt',
   'collection',
   'category_id',
+  'site_author_id',
   'seo_keywords',
   'visibility',
   'slug',
   'content_blocks',
-  'author_id',
 ]
 
 export interface BlogScope {
@@ -84,6 +84,7 @@ export interface PlatformBlogCreateInput {
   collection?: ArticleCollection | null
   /** The article's category, one of its collection's categories. Required before publishing. */
   category_id?: string
+  site_author_id?: string | null
   seo_keywords?: string | null
   visibility?: 'listed' | 'unlisted'
 }
@@ -94,12 +95,11 @@ export interface PlatformBlogUpdateInput {
   collection?: ArticleCollection | null
   /** The article's category, one of its collection's categories. Required before publishing. */
   category_id?: string
+  site_author_id?: string | null
   seo_keywords?: string | null
   visibility?: 'listed' | 'unlisted'
   slug?: string | null
   content_blocks?: Array<ContentBlockInput & { id?: string }>
-  /** Who the article is by: a current member of the business, or null for the person who created it. */
-  author_id?: string | null
   updated_at?: string
 }
 
@@ -391,10 +391,6 @@ function validateBlogCommon(input: Partial<PlatformBlogCreateInput>, operation: 
   if (unknown) badRequest(unknown + ' is not writable through article ' + operation)
   if ('visibility' in input && input.visibility !== undefined && !['listed', 'unlisted'].includes(String(input.visibility))) badRequest('visibility must be listed or unlisted')
   if (input.title !== undefined) assertStringLength(input.title, BLOG_TITLE_MAX, 'title')
-  if ('author_id' in input && input.author_id !== undefined) {
-    if (operation === 'create') badRequest('author_id is chosen once the article exists; a new article is by the person who creates it')
-    if (input.author_id !== null && (typeof input.author_id !== 'string' || !input.author_id.trim())) badRequest('author_id must be a member user id or null')
-  }
   // A form with the field emptied has none.
   if (input.excerpt === '') input.excerpt = null
   if (input.seo_keywords === '') input.seo_keywords = null
@@ -510,16 +506,60 @@ export async function reorderArticles(db: DbClient, organizationId: string, coll
   }
 }
 
+export interface SiteAuthor {
+  id: string
+  name: string
+  image: string | null
+}
+
+export function articleAuthorJoinSql(alias: 'p') {
+  return `LEFT JOIN site_authors a ON a.id = ${alias}.site_author_id AND a.organization_id = ${alias}.organization_id`
+}
+
+function articleAuthor(row: ApiRecord) {
+  return row.site_author_id && row.author_name
+    ? { id: row.site_author_id, name: row.author_name, image: row.author_image ?? null }
+    : null
+}
+
+export function siteAuthorsQuery(organizationId: string | { sql: string }): BatchQuery {
+  return {
+    query: `SELECT id, name, image FROM site_authors
+      WHERE organization_id = ${typeof organizationId === 'string' ? '?' : organizationId.sql}
+      ORDER BY name COLLATE NOCASE, id`,
+    params: typeof organizationId === 'string' ? [organizationId] : [],
+  }
+}
+
+export function listSiteAuthors(db: DbClient, organizationId: string) {
+  const { query, params } = siteAuthorsQuery(organizationId)
+  return queryAll<SiteAuthor>(db, query, params)
+}
+
+export async function createSiteAuthor(db: DbClient, organizationId: string, value: unknown): Promise<SiteAuthor> {
+  if (typeof value !== 'string' || !value.trim() || value.trim().length > 200) badRequest('Author name must be 1 to 200 characters')
+  const author = { id: crypto.randomUUID(), name: value.trim(), image: null }
+  await executeBatch(db, [{ query: 'INSERT INTO site_authors (id, organization_id, name) VALUES (?, ?, ?)', params: [author.id, organizationId, author.name] }])
+  return author
+}
+
+async function validateSiteAuthor(db: DbClient, organizationId: string, id: string | null | undefined) {
+  if (id == null) return
+  if (typeof id !== 'string' || !id || !await queryFirst(db, 'SELECT id FROM site_authors WHERE id = ? AND organization_id = ?', [id, organizationId])) {
+    badRequest('Choose an author from this site or select No author')
+  }
+}
+
 function blogListQuery(organizationId: string | { sql: string }, status: string | null | undefined, window: { limit: number; offset: number }, collection: ArticleCollection | null): BatchQuery {
   if (status && status !== 'draft' && status !== 'published') badRequest('status must be draft or published')
   return { query: `SELECT
       p.id, p.title, p.slug, p.summary AS excerpt, (p.metadata_json ->> '$.collection') AS collection, ${ARTICLE_CATEGORY_SELECT}, p.status, p.visibility,
       p.seo_keywords, p.sort_order,
       ${COVER_SELECT},
-      p.author_id, u.name AS author_name,
+      p.site_author_id, a.name AS author_name, a.image AS author_image,
       p.published_at, p.created_at, p.updated_at
     FROM content_documents p
-    LEFT JOIN user u ON u.id = p.author_id
+    ${articleAuthorJoinSql('p')}
     ${coverJoinSql('p')}
     ${articleCategoryJoinSql('p')}
     WHERE p.kind = 'article' AND p.row_role = 'root' AND p.organization_id = ${typeof organizationId === 'string' ? '?' : organizationId.sql} ${status ? 'AND p.status = ?' : ''}
@@ -551,8 +591,7 @@ export async function listBlogPosts(
     const publicPath = slug ? tenantBlogPostPath(slug, articleCollectionOf(record.collection)) : null
     const withAuthor = {
       ...record,
-      author: record.author_id ? { id: String(record.author_id), name: record.author_name ? String(record.author_name) : null } : null,
-      author_name: record.author_name ? String(record.author_name) : null,
+      author: articleAuthor(record),
     }
     return contentReviewUrls(attachArticleCategory(attachCoverMedia(attachPublished(withAuthor, Boolean(record.published_at)))), publicPath, organizationId, context, env)
   }))
@@ -560,14 +599,6 @@ export async function listBlogPosts(
 }
 
 const articleDocumentId = { sql: '(SELECT COALESCE(by_id, by_slug) FROM article_ref WHERE by_id IS NULL OR by_slug IS NULL OR by_id = by_slug)' }
-
-export function blogPostCategoriesQuery(identifier: string, organization: { sql: string }): BatchQuery {
-  const article = articleIdentityQuery(identifier, organization)
-  const categories = articleCategoriesQuery(organization, {
-    sql: `(SELECT COALESCE(json_extract(p.metadata_json, '$.collection'), 'blog') FROM content_documents p WHERE p.id = ${articleDocumentId.sql})`,
-  })
-  return { query: `WITH article_ref AS (${article.query}) ${categories.query}`, params: article.params }
-}
 
 export function prepareBlogPost(identifier: string, organization: string | { sql: string }) {
   const identity = articleIdentityQuery(identifier, organization)
@@ -577,9 +608,10 @@ export function prepareBlogPost(identifier: string, organization: string | { sql
     ...[
       { query: `SELECT p.id, p.title, p.slug, p.summary AS excerpt, (p.metadata_json ->> '$.collection') AS collection,
         ${ARTICLE_CATEGORY_SELECT}, p.status, p.visibility, p.first_published_at, p.seo_keywords, p.sort_order, ${COVER_SELECT},
-        p.organization_id, p.kind, p.row_role, p.root_id, p.locale, p.published_at, p.created_at, p.updated_at, p.author_id, u.name AS author_name, ${ARTICLE_SITE_COLUMNS}
+        p.organization_id, p.kind, p.row_role, p.root_id, p.locale, p.published_at, p.created_at, p.updated_at,
+        p.site_author_id, a.name AS author_name, a.image AS author_image, ${ARTICLE_SITE_COLUMNS}
         FROM content_documents p JOIN organization o ON o.id = p.organization_id
-        LEFT JOIN user u ON u.id = p.author_id
+        ${articleAuthorJoinSql('p')}
         ${coverJoinSql('p')} ${articleCategoryJoinSql('p')}
         WHERE p.id = ${documentId.sql}` },
       contentBlocksQuery(documentId),
@@ -597,6 +629,7 @@ export function prepareBlogPost(identifier: string, organization: string | { sql
     return {
       ...await contentReviewUrls(attachArticleCategory(attachCoverMedia(attachPublished(post, Boolean(post.published_at)))),
         typeof post.slug === 'string' && post.slug ? tenantBlogPostPath(post.slug, articleCollectionOf(post.collection)) : null, String(organization_id), context, env),
+      author: articleAuthor(post),
       body: renderContentBlocksToMarkdown(rawBlocks),
       content_document: { document, blocks },
       editor_surface: surface,
@@ -627,9 +660,10 @@ async function getPublicOrganizationBlogPost(db: DbClient, organizationId: strin
     SELECT
       p.id, p.title, p.slug, p.summary AS excerpt, ${ARTICLE_CATEGORY_SELECT}, p.seo_keywords, p.visibility,
       p.published_at, p.created_at, p.updated_at,
-      p.author_id,
+      p.site_author_id, a.name AS author_name, a.image AS author_image,
       ${COVER_SELECT}
     FROM content_documents p
+    ${articleAuthorJoinSql('p')}
     ${coverJoinSql('p')}
     ${articleCategoryJoinSql('p')}
     WHERE p.kind = 'article' AND p.row_role = 'root' AND p.slug = ? AND p.organization_id = ? AND (p.metadata_json ->> '$.collection') = ?
@@ -644,15 +678,13 @@ async function getPublicOrganizationBlogPost(db: DbClient, organizationId: strin
   const articlePath = tenantBlogPostPath(slug, collection)
   const contentBlocks = await attachPageQa(db, organizationId, articlePath, loadedBlocks)
   const socialMedia = (await loadPublicSocialMedia(db, organizationId, 'content_document', [String(post.id)])).get(String(post.id))
-  const { author_id: authorId, ...postRecord } = post
-  const authors = await findAuthUsersByIds(env, [authorId as string | null])
-  const author = typeof authorId === 'string' ? authors.get(authorId) ?? null : null
+  const { site_author_id: _siteAuthorId, author_name: _authorName, author_image: _authorImage, ...postRecord } = post
   return {
     ...attachArticleCategory(attachCoverMedia({ ...postRecord, content_blocks: contentBlocks,
       body: renderContentBlocksForLlm(contentBlocks) })),
     media: socialMedia?.media ?? [],
     social_image: socialMedia?.social_image ?? null,
-    author: author ? { id: author.id, name: author.name, image: author.image } : null,
+    author: articleAuthor(post),
   }
 }
 
@@ -728,7 +760,7 @@ export async function getPublishedBlogPost(
  */
 export async function createBlogPost(
   db: D1Database,
-  authorId: string,
+  actorId: string,
   input: PlatformBlogCreateInput & { idempotency_key?: string },
   scope: BlogScope = {},
   env?: CloudflareEnv,
@@ -749,7 +781,7 @@ export async function createBlogPost(
     if (record.requestHash !== requestHash) throw new HTTPError({ statusCode: 409, statusMessage: 'This idempotency_key was already used for a different article' })
     const existing = await queryFirst<{ id: string }>(db, "SELECT id FROM content_documents WHERE id = ? AND kind = 'article' AND row_role = 'root'", [record.entityId])
     if (!existing) throw new HTTPError({ statusCode: 410, statusMessage: 'The article this idempotency_key created has been deleted; it is not created again' })
-    await refreshSocialCard({ db, env, owner: { owner_type: 'content_document', owner_id: record.entityId }, actorId: authorId })
+    await refreshSocialCard({ db, env, owner: { owner_type: 'content_document', owner_id: record.entityId }, actorId })
     return await createdArticleResult(db, record.entityId, organizationId, env)
   }
   const earlier = await replay()
@@ -764,13 +796,14 @@ export async function createBlogPost(
   // Only preparation can prove no mutation; a failed write, replay or card read stays unconfirmed.
   try {
     validateBlogCommon(article, 'create')
+    await validateSiteAuthor(db, organizationId, article.site_author_id)
     collection = articleCollectionOf(article.collection)
     customSlug = typeof article.slug === 'string' && article.slug.trim() ? normalizeBlogSlug(article.slug) : null
     canonicalBlocks = await normalizeCanonicalBlogBlocks(db, article, placementScope)
     additionalQueriesAfter = [
       ...(article.category_id === undefined ? [] : [await articleCategoryMembershipQuery(db, { organizationId, articleId: id, collection, categoryId: article.category_id })]),
       ...await contentBlockPlacementQueries(db, canonicalBlocks, placementScope, now),
-      organizationEventQuery({ organizationId, actorId: authorId, eventType: 'article.created', entityType: 'article', entityId: id,
+      organizationEventQuery({ organizationId, actorId, eventType: 'article.created', entityType: 'article', entityId: id,
         metadata: { request_hash: requestHash, evidence_basis: 'persisted_change', public_visibility: 'unverified' }, dedupeKey }),
     ]
   } catch (error) {
@@ -788,10 +821,10 @@ export async function createBlogPost(
       await createContentDocumentWithBlocks(db, {
         id, rowRole: 'root', locale: await getSourceLocale(db, organizationId), kind: 'article', organizationId,
         title: article.title, slug, summary: article.excerpt ?? null, status: 'draft', visibility: article.visibility ?? 'listed',
-        authorId, seoKeywords: article.seo_keywords,
+        createdBy: actorId, updatedBy: actorId, site_author_id: article.site_author_id, seoKeywords: article.seo_keywords,
         metadata: { collection },
       }, canonicalBlocks, { bodyMarkdown: canonicalBody, additionalQueriesAfter })
-      await refreshSocialCard({ db, env, owner: { owner_type: 'content_document', owner_id: id }, actorId: authorId })
+      await refreshSocialCard({ db, env, owner: { owner_type: 'content_document', owner_id: id }, actorId })
       return await createdArticleResult(db, id, organizationId, env)
     } catch (err) {
       if (/UNIQUE constraint failed: activity_entries\.dedupe_key/.test(String(err))) {
@@ -878,6 +911,7 @@ export async function updateBlogPost(
   const { article: current, document, rawBlocks, blocks } = snapshot
   const postId = document.id
   if (document.organization_id !== organizationId || (postId !== postIdOrSlug && current.slug !== postIdOrSlug)) notFound('Post not found')
+  await validateSiteAuthor(db, organizationId, input.site_author_id)
   if (input.slug === null) badRequest('slug cannot be blank')
   const nextSlug = input.slug !== undefined ? normalizeBlogSlug(input.slug, '') : current.slug
   if (!nextSlug) badRequest('slug cannot be blank')
@@ -921,9 +955,9 @@ export async function updateBlogPost(
   if (input.excerpt !== undefined && input.excerpt !== current.excerpt) { changes.summary = input.excerpt; changedFields.push('excerpt') }
   if (effectiveCollection !== articleCollectionOf(current.collection)) { metadata.collection = effectiveCollection; changedFields.push('collection') }
   if (input.category_id !== undefined && input.category_id !== current.category_id) changedFields.push('category_id')
-  if (input.author_id !== undefined && input.author_id !== (current.author_id ?? null)) {
-    if (input.author_id !== null && !await queryFirst(db, 'SELECT 1 AS member FROM member WHERE organizationId = ? AND userId = ?', [organizationId, input.author_id])) badRequest('author_id must be a current member of this business')
-    changes.author_id = input.author_id; changedFields.push('author_id')
+  if (input.site_author_id !== undefined && input.site_author_id !== current.site_author_id) {
+    changes.site_author_id = input.site_author_id
+    changedFields.push('site_author_id')
   }
   if (blocksChanged) changedFields.push('content_blocks')
   const changed = changedFields.length > 0

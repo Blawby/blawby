@@ -270,6 +270,11 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
       } else if (action.kind === 'request') {
         let response: unknown
         for (const request of action.requests) response = await host.request(request.path, request.method, request.body)
+        if (isRecord(response) && response.ok === false && typeof response.failure_path === 'string' && response.failure_path.startsWith('/dashboard/')) {
+          await saved()
+          await host.openRoute({ to: response.failure_path, presentation: 'page', replace: true })
+          return
+        }
         if (action.open_response_url) {
           await host.openRoute({ to: (response as Record<string, string>)[action.open_response_url]!, presentation: 'external' })
           return

@@ -312,18 +312,23 @@ test('create_blog_post keeps an explicit slug, refuses one already in use and re
     const replayed = await mcp('create_blog_post', article('first', 'Ten Shopify tips'))
     assert.equal(replayed.post.id, post.id, 'retrying the first key returns the first article')
 
-    // The byline is a current member of the business, chosen once the article exists; null leaves it without one.
-    const author = () => db.prepare('SELECT author_id FROM content_documents WHERE id = ?').bind(post.id).first<{ author_id: string | null }>()
-    assert.deepEqual(await author(), { author_id: 'slug-author' }, 'a new article is by the person who created it')
-    await db.prepare("INSERT INTO user (id, name, email) VALUES ('slug-writer', 'Slug writer', 'writer@example.test')").run()
-    await assert.rejects(mcp('update_blog_post', { post_id: post.id, author_id: 'slug-writer' }), (error: unknown) => error instanceof HTTPError && error.statusCode === 400
-      && error.message === 'author_id must be a current member of this business')
-    assert.deepEqual(await author(), { author_id: 'slug-author' }, 'someone outside the business is not written as the author')
-    await db.prepare("INSERT INTO member (id, organizationId, userId, role, createdAt) VALUES ('slug-writer-member', 'slug-org', 'slug-writer', 'member', 0)").run()
-    assert.equal((await mcp('update_blog_post', { post_id: post.id, author_id: 'slug-writer' }) as unknown as { post: { author_id: string } }).post.author_id, 'slug-writer')
-    assert.deepEqual(await author(), { author_id: 'slug-writer' })
-    await mcp('update_blog_post', { post_id: post.id, author_id: null })
-    assert.deepEqual(await author(), { author_id: null })
+    const attribution = () => db.prepare('SELECT created_by, site_author_id FROM content_documents WHERE id = ?').bind(post.id)
+      .first<{ created_by: string; site_author_id: string | null }>()
+    assert.deepEqual(await attribution(), { created_by: 'slug-author', site_author_id: null }, 'the creator is recorded separately from the public byline')
+    await db.prepare("INSERT INTO organization (id, name, slug, default_currency, timezone) VALUES ('other-site', 'Other site', 'other-site', 'USD', 'UTC')").run()
+    await db.prepare("INSERT INTO site_authors (id, organization_id, name) VALUES ('other-byline', 'other-site', 'Other writer')").run()
+    await assert.rejects(mcp('update_blog_post', { post_id: post.id, site_author_id: 'other-byline' }), (error: unknown) => error instanceof HTTPError && error.statusCode === 400
+      && error.message === 'Choose an author from this site or select No author')
+    assert.deepEqual(await attribution(), { created_by: 'slug-author', site_author_id: null })
+    const profile = await mcp('create_blog_author', { name: 'Site writer' }) as unknown as { author: { id: string; name: string } }
+    const roster = await mcp('list_blog_authors', {}) as unknown as { authors: Array<{ id: string; name: string }> }
+    assert.deepEqual(roster.authors.map(({ id, name }) => ({ id, name })), [{ id: profile.author.id, name: 'Site writer' }])
+    const updated = await mcp('update_blog_post', { post_id: post.id, site_author_id: profile.author.id }) as unknown as { post: { site_author_id: string; author_name: string } }
+    assert.equal(updated.post.site_author_id, profile.author.id)
+    assert.equal(updated.post.author_name, 'Site writer')
+    assert.deepEqual(await attribution(), { created_by: 'slug-author', site_author_id: profile.author.id })
+    await mcp('update_blog_post', { post_id: post.id, site_author_id: null })
+    assert.deepEqual(await attribution(), { created_by: 'slug-author', site_author_id: null })
   } finally {
     await miniflare.dispose()
   }

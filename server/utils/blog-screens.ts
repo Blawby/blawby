@@ -1,7 +1,7 @@
 import { photoUpload } from '~/server/utils/media-mime'
 import { HTTPError, type H3Event } from 'nitro'
 import { articleCategoriesQuery, readArticleCategories } from '~/server/utils/content/article-categories'
-import { blogPostCategoriesQuery, prepareBlogList, prepareBlogPost } from '~/server/utils/content/publishing'
+import { prepareBlogList, prepareBlogPost, siteAuthorsQuery } from '~/server/utils/content/publishing'
 import { blockFields, blockMediaSlots, requestBlock, type EditorBlock } from '~/server/utils/block-fields'
 import type { DashboardOrganizationRow, MemberPane } from '~/server/utils/dashboard-context'
 import { catalogPreview } from '~/server/utils/dashboard-editor-resources'
@@ -63,23 +63,22 @@ export function blogScreenPane(event: H3Event, slug: string, leaf: 'blog' | 'art
   if (!postId) throw new HTTPError({ statusCode: 400, message: 'An article is required' })
   const creating = postId === 'new'
   const saved = creating ? null : prepareBlogPost(postId, websiteEditorOrganization)
-  const categories = saved ? blogPostCategoriesQuery(postId, websiteEditorOrganization) : articleCategoriesQuery(websiteEditorOrganization, collectionParam ?? 'blog')
+  const collections = ARTICLE_COLLECTION_SLUGS
+  const categories = collections.map(collection => articleCategoriesQuery(websiteEditorOrganization, collection))
   const resource = { resource: `blog-order:${slug}` }
   const siblings = saved && platform ? prepareBlogList(websiteEditorOrganization, null, mcpPageWindow({ limit: 100 }, resource), null) : null
-  // The people an article can be by: the business's members, read in the same batch.
-  const members = saved ? { query: `SELECT u.id, u.name FROM member m JOIN user u ON u.id = m.userId WHERE m.organizationId = ${websiteEditorOrganization.sql} ORDER BY u.name, u.id`, params: [] } : null
-  return { slug, statements: [...saved?.queries ?? [], categories, ...siblings?.queries ?? [], ...members ? [members] : []], read: async ({ env, organization, rows, session }) => {
+  return { slug, statements: [...saved?.queries ?? [], ...categories, ...siblings?.queries ?? [], siteAuthorsQuery(websiteEditorOrganization)], read: async ({ env, organization, rows }) => {
     if (!isOrganizationWideRole(organization.role)) throw new HTTPError({ statusCode: 404, message: 'Not found or access denied' })
     const post = saved ? await saved.read(rows.slice(0, saved.queries.length), env) as Post : null
     const offset = saved?.queries.length ?? 0
-    const tree = readArticleCategories(rows[offset]!.results)
+    const trees = Object.fromEntries(collections.map((value, index) => [value, readArticleCategories(rows[offset + index]!.results)]))
     const collection = (post?.collection as ArticleCollection | null | undefined) ?? collectionParam ?? 'blog'
-    const order = siblings ? (siblings.read(rows.slice(offset + 1), resource).posts as unknown as ListedPost[]).filter(item => (item.collection ?? 'blog') === collection).map(item => item.id) : []
+    const order = siblings ? (siblings.read(rows.slice(offset + categories.length), resource).posts as unknown as ListedPost[]).filter(item => (item.collection ?? 'blog') === collection).map(item => item.id) : []
     const at = one('at') === null ? null : Number(one('at'))
     const savedCount = (post?.content_document?.blocks ?? []).length
     if (at !== null && (!Number.isInteger(at) || at < -1 || at >= savedCount)) throw new HTTPError({ statusCode: 400, message: platformText(applicationLocale(event), 'cms.no_block_at_place') })
-    const authors = members ? rows.at(-1)!.results as Array<{ id: string; name: string }> : []
-    return articleDocument(event, slug, organization, postId, collectionParam, (one('add') ?? '').split(',').filter(type => type in NEW_BLOCKS), at, post, tree, collection, order, session.user.name, env, authors)
+    const authors = rows.at(-1)!.results as Array<{ id: string; name: string }>
+    return articleDocument(event, slug, organization, postId, collectionParam, (one('add') ?? '').split(',').filter(type => type in NEW_BLOCKS), at, post, trees, collection, order, env, authors)
   } }
 }
 
@@ -121,7 +120,7 @@ function blogListDocument(event: H3Event, slug: string, organization: DashboardO
 
 /** One article: its title, its blocks with the ones the owner is adding, its filing, and where it is published. */
 function articleDocument(event: H3Event, slug: string, organization: DashboardOrganizationRow, postId: string, collectionParam: ArticleCollection | null, added: string[], at: number | null,
-  post: Post | null, tree: ReturnType<typeof readArticleCategories>, collection: ArticleCollection, order: string[], draftAuthor: string, env: MemberResources['env'], authors: Array<{ id: string; name: string }>): CatalogScreenDocument {
+  post: Post | null, trees: Record<string, ReturnType<typeof readArticleCategories>>, collection: ArticleCollection, order: string[], env: MemberResources['env'], authors: Array<{ id: string; name: string }>): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const platform = slug === 'platform'
@@ -136,6 +135,7 @@ function articleDocument(event: H3Event, slug: string, organization: DashboardOr
   const blocks = at === null ? [...saved_blocks, ...adding] : [...saved_blocks.slice(0, at + 1), ...adding, ...saved_blocks.slice(at + 1)]
   const placed = (saved: number) => at !== null && saved > at ? saved + adding.length : saved
   const registry = tenantPageBlockRegistry(locale)
+  const tree = Object.values(trees).flat()
   const byId = new Map(tree.map(category => [category.id, category]))
   const trail = (id: string | null): string[] => { const category = id ? byId.get(id) : undefined; return category ? [...trail(category.parent_id), category.name] : [] }
   const here = `${base}/${encodeURIComponent(postId)}`
@@ -147,14 +147,11 @@ function articleDocument(event: H3Event, slug: string, organization: DashboardOr
   const createdPath = `${base}/{id}`
 
   const fields: CatalogField[] = [
-    // The canvas: the title, the excerpt as its lead paragraph, then the byline, which a saved article chooses from the team; publishing details follow the body.
     { key: 'title', label: t('title'), placeholder: t('title'), kind: 'text', canvas: 'heading', value: post?.title ?? '', trim: true },
     { key: 'excerpt', label: t('excerpt'), placeholder: t('excerpt'), kind: 'textarea', canvas: 'lead', value: post?.excerpt ?? '', optional: true, trim: true },
-    post ? { key: 'author_id', label: t('authoring_author'), kind: 'select', value: String(post.author_id ?? ''), optional: true, empty_as_null: true,
-      // An author who has since left the team still shows as who the article is by, until another is chosen.
-      choices: [{ value: '', label: t('not_set') }, ...post.author_id && !authors.some(person => person.id === post.author_id) ? [{ value: String(post.author_id), label: String(post.author_name) }] : [],
-        ...authors.map(person => ({ value: person.id, label: person.name }))] }
-      : { key: 'author_name', label: t('authoring_author'), kind: 'text', value: draftAuthor, display_only: true, optional: true },
+    { key: 'site_author_id', label: t('authoring_author'), kind: 'select', value: String(post?.site_author_id ?? ''), optional: true, empty_as_null: true,
+      choices: [{ value: '', label: t('no_author') }, ...authors.map(person => ({ value: person.id, label: person.name }))],
+      add_choice: { path: `${api}/authors`, label: t('add_author'), name_label: t('author_name'), response_key: 'author', max_length: 200 } },
     ...blocks.flatMap((block, index) => {
       const prefix = `content_blocks.${index}`
       const text = block.type === 'markdown'
@@ -166,7 +163,10 @@ function articleDocument(event: H3Event, slug: string, organization: DashboardOr
         return [{ ...field, ...(field.key === `${prefix}.data.markdown` ? { canvas: 'body', label: t('article_body') } : { canvas: 'heading' }) }]
       })
     }),
-    { key: 'category_id', label: t('category'), section_heading: t('publishing_details'), hint: t('choose_a_category_before_publishing'), kind: 'select', value: post?.category?.id ?? '', optional: true, omit_empty: true,
+    { key: 'collection', label: t('collection'), section_heading: t('publishing_details'), kind: 'select', value: collection, clears: ['category_id'],
+      choices: Object.keys(trees).map(value => ({ value, label: t(value === 'blog' ? 'blog' : 'documentation') })) },
+    { key: 'category_id', label: t('category'),
+      choices_by_field: { field: 'collection', values: Object.fromEntries(Object.entries(trees).map(([value, categories]) => [value, categories.map(category => category.id)])) }, hint: t('choose_a_category_before_publishing'), kind: 'select', value: post?.category?.id ?? '', optional: true, omit_empty: true,
       choices: [{ value: '', label: t('no_category') }, ...tree.map(category => ({ value: category.id, label: trail(category.id).join(' › ') }))] },
     { key: 'status', label: t('status'), kind: 'text', value: t(post?.status === 'published' ? 'published' : 'draft'), display_only: true, optional: true },
     { key: 'published_at', label: t('date'), kind: 'text', value: typeof post?.published_at === 'string' ? formatTimestamp(post.published_at, locale, organization.timezone, { dateStyle: 'medium' }) : t('not_set'), display_only: true, optional: true },
@@ -230,7 +230,9 @@ function articleDocument(event: H3Event, slug: string, organization: DashboardOr
       { id: 'manage-categories', group: 'tools', label: t('manage_categories'), icon: 'i-lucide-folder', to: `${base}/categories?${new URLSearchParams({ collection })}`,
         document: { kind: 'catalog_screen', endpoint: contentScreenEndpoint(slug, 'categories', { collection }) } },
       ...publishRows],
-    save_in_header: true, save_label: post ? t('save') : t('save_draft'),
+    save_in_header: true, require_valid_save: true, save_label: post ? t('save') : t('save_draft'),
+    unsaved_label: t('draft_not_saved'),
+    ...!post ? { publish: { label: t('publish'), path: `${api}/{id}/publish`, id_key: 'id', revision_key: 'post.updated_at', required_field: 'category_id' } } : {},
     // A saved article with nothing changed says Saved in the header and waits; blocks being added are a change to save.
     ...post && !added.length && at === null ? { allow_unchanged: false, saved_label: t('saved') } : {},
     // The header previews the article and, while it has none, adds a cover: the image the article opens with.

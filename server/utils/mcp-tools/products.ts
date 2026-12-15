@@ -50,6 +50,7 @@ import { listOrganizationsForUser } from '~/server/utils/mcp-workflows'
 import type { McpExecutorContext } from './execution'
 import { NOT_HANDLED, objectArray, omit, requiredString, requiredStringArray } from './execution'
 import { CHANNEL_PUSH_SCHEMA } from '~/shared/channel-push'
+import { airbnbFinish, readStayHome, requireManager, stayAccessFor } from '~/server/domain/stays'
 
 /**
  * The catalog tool surface.
@@ -601,9 +602,9 @@ export async function handleProductsTools(ctx: McpExecutorContext) {
       if (!fields) return response
       // The fields an assistant was asked to finish on Airbnb, read only when it asks: the arrival guide is the home's owners' and admins' to read.
       if (product.kind !== 'stay') throw new HTTPError({ statusCode: 422, message: 'Only a place to stay is finished on Airbnb', data: { code: 'STAY_REQUIRED', field: 'airbnb_finish' } })
-      const { readStayHome, stayAccessFor, airbnbFinish } = await import('~/server/domain/stays')
       const access = await stayAccessFor(memberAccessPrincipal(organization.membership, { env: organization.env }))
-      if (!access.manage) throw new HTTPError({ statusCode: 403, message: 'Only owners and admins finish a home on Airbnb', data: { code: 'STAY_ROLE_REQUIRED', field: 'airbnb_finish' } })
+      // The finish names the home's Wi-Fi, directions and arrival guide: owners and admins only, not a role that runs operations.
+      requireManager(access)
       return { ...response, airbnb_finish: await airbnbFinish(organization.db, organization.env, await readStayHome(organization.db, access, product.id), fields) }
     }
 
@@ -652,9 +653,9 @@ export async function handleProductsTools(ctx: McpExecutorContext) {
       const response = await productResponse(ctx, updated)
       if (!updated.airbnb_unsynced.length) return { product: { ...response.product, airbnb_unsynced: updated.airbnb_unsynced } }
       // What the save left Airbnb without, ready for the assistant to finish there.
-      const { readStayHome, stayAccessFor, airbnbFinish } = await import('~/server/domain/stays')
       const access = await stayAccessFor(memberAccessPrincipal(organization.membership, { env: organization.env }))
-      if (!access.manage) return { product: { ...response.product, airbnb_unsynced: updated.airbnb_unsynced } }
+      // The save has committed: a role requireManager refuses is told what Airbnb lacks without the home's private values.
+      if (!access.manage || access.operationalOnly) return { product: { ...response.product, airbnb_unsynced: updated.airbnb_unsynced } }
       const finish = await airbnbFinish(organization.db, organization.env, await readStayHome(organization.db, access, productId), [...new Set(updated.airbnb_unsynced.map(entry => entry.field))])
       return { product: { ...response.product, airbnb_unsynced: updated.airbnb_unsynced, airbnb_finish: finish } }
     }

@@ -461,18 +461,20 @@ export async function loadPublicProductReviews(
   db: DbClient,
   detail: PublicProductDetail,
 ): Promise<PublicProductReview[]> {
+  // A home's own page may have no selected visit location. Its reviews still name the home.
+  const homePage = detail.product.kind === 'stay' && detail.location === null
   const rows = await queryAll<Omit<PublicProductReview, 'google_review_metadata'> & { google_review_metadata: string | null }>(db, `
     SELECT id, author_name, rating, title, content, source, original_reference, google_review_metadata,
            original_review_date, created_at
      FROM reviews
      WHERE organization_id = ? AND status = 'approved'
-       AND location_id IS ?
-       AND (product_id = ? OR (? != 'item' AND product_id IS NULL AND source = 'google_places'))
+       ${homePage ? 'AND product_id = ?' : `AND location_id IS ?
+       AND (product_id = ? OR (? != 'item' AND product_id IS NULL AND source = 'google_places'))`}
        AND author_name IS NOT NULL AND trim(author_name) <> ''
        AND content IS NOT NULL AND trim(content) <> ''
      ORDER BY COALESCE(original_review_date, created_at) DESC, id DESC
      LIMIT 50
-  `, [detail.organization.id, detail.location?.id ?? null, detail.product.id, detail.product.kind])
+  `, [detail.organization.id, ...(homePage ? [detail.product.id] : [detail.location?.id ?? null, detail.product.id, detail.product.kind])])
   const protectedLocation = detail.organization.vertical === 'lodging' || (detail.location !== null && detail.location.stay_map_sharing !== null)
   return rows.map(row => projectPublicLocationReview(row, protectedLocation))
 }

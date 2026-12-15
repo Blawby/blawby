@@ -293,6 +293,7 @@ class FakeChannex {
       return json({ data: { id: 'messages-app', type: 'application_installation', attributes: { id: 'messages-app', property_id: this.messagesProperty, application_code: 'channex_messages' } } })
     }
     if (method === 'GET' && path === '/message_threads') return this.failMessages ? new Response('Provider message read unavailable', { status: 503 }) : json({ data: [], meta: { total: 0 } })
+    if (method === 'GET' && path === '/reviews') return json({ data: [], meta: { total: 0 } })
     if (method === 'POST' && path === '/channels/chan-1/execute/load_future_reservations') return json({ meta: { message: 'Success' } })
     return new Response(`unexpected ${method} ${path}`, { status: 404 })
   }

@@ -29,6 +29,7 @@ import { installChannexMessages, uninstallChannexMessages } from './messages'
 import { calendarMinimumDefaults, configureStayCalendar, forgetConfirmedNights, type ChannexMapping } from './ari'
 import type { SuccessfulChannelPush } from '~/shared/channel-push'
 import { backfillChannexMessages } from '~/server/domain/guest-threads/channel-messages'
+import { syncChannexReviews } from '~/server/utils/review-management'
 import { publishBusinessInvalidation, publishStayInvalidation } from '~/server/cloudflare/guest-inbox-events'
 import { requireStays, organizationFeaturesQuery, organizationFeaturesFromRow } from '~/server/utils/cms-capabilities'
 import { publishAirbnbSync } from '~/server/events'
@@ -737,8 +738,7 @@ export class ChannexConnection {
         break
       }
       case 'messages': {
-        await installChannexMessages(this.env, string(mapping.property_id, 'property_id'))
-        await backfillChannexMessages(this.db, this.env, string(mapping.property_id, 'property_id'), this.organizationId)
+        await this.syncHomeMessages(productId, string(mapping.property_id, 'property_id'))
         await save({ import_stage: 'complete' })
         break
       }
@@ -865,7 +865,11 @@ export class ChannexConnection {
     const home = await readStayHome(this.db, this.manager(), productId)
     await publishBusinessInvalidation(this.env, this.organizationId)
     await publishStayInvalidation(this.env, { type: 'nights.changed', organization_id: this.organizationId, product_id: productId, location_id: home.location_id, booking_id: null }, { updated_at: now() })
-    return { product_id: productId, stage: 'complete', content: report, channel_push: await this.deliverCalendar(mapping) }
+    const channel_push = await this.deliverCalendar(mapping)
+    if (channel_push.state !== 'pending') {
+      await syncChannexReviews(this.db, this.env, { organization_id: this.organizationId, product_id: productId, property_id: string(mapping.property_id, 'property_id') })
+    }
+    return { product_id: productId, stage: 'complete', content: report, channel_push }
   }
 
   /**
@@ -1166,8 +1170,14 @@ export class ChannexConnection {
     await this.requireChannelSync()
     const mapping = await queryFirst<MappingRow>(this.db, "SELECT * FROM product_channel_mappings WHERE organization_id = ? AND product_id = ? AND provider = 'channex'", [this.organizationId, productId])
     if (!mapping || mapping.enabled !== 1 || !mapping.property_id) fail(409, 'CHANNEL_PROPERTY_NOT_READY', 'Connect this home before importing conversations')
-    await installChannexMessages(this.env, mapping.property_id)
-    return backfillChannexMessages(this.db, this.env, mapping.property_id, this.organizationId)
+    return this.syncHomeMessages(productId, mapping.property_id)
+  }
+
+  private async syncHomeMessages(productId: string, propertyId: string) {
+    await installChannexMessages(this.env, propertyId)
+    const messages = await backfillChannexMessages(this.db, this.env, propertyId, this.organizationId)
+    await syncChannexReviews(this.db, this.env, { organization_id: this.organizationId, product_id: productId, property_id: propertyId })
+    return messages
   }
 
   /** Resend a connected home's calendar without changing its Airbnb mapping or Messages installation. */

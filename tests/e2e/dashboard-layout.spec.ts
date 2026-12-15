@@ -1,4 +1,5 @@
 import { writeFile } from 'node:fs/promises'
+import { execFileSync } from 'node:child_process'
 import { expect, test, type Page } from '@playwright/test'
 import { pick } from 'zod/mini'
 import { dismissPreviewToolbar, embeddedDashboardDocument, saveDashboardFixesEvidence } from './helpers'
@@ -20,6 +21,7 @@ import { agreementScreenEndpoint } from '../../shared/catalog-routes'
 import { bookingEditorPath } from '../../shared/messages-contract'
 import { formatMinorAmount } from '../../shared/prices'
 import { todayScreenResponseSchema } from '../../shared/today-screen'
+import { insightsPageSchema } from '../../shared/insights'
 import { DASHBOARD_PAYLOAD_ELEMENT, type DashboardPage } from '../../shared/dashboard-first-paint'
 import { resolveDashboardLevels } from '../../shared/dashboard-route'
 const WIDE = { width: 1440, height: 900 }
@@ -636,6 +638,59 @@ test('a failed dashboard first paint uses the Expo document failure at HTTP 503 
   await failure.getByRole('button', { name: 'Try again' }).click()
   expect((await retried).status()).toBe(200)
   await expect(page.getByTestId('today-title')).toBeVisible()
+})
+
+test('Insights displays an imported Airbnb review without adding D1 round trips', async ({ page, baseURL }, testInfo) => {
+  test.setTimeout(90_000)
+  const tenant = seededTenant('lodging')
+  const home = tenant.products['cabin-63']!
+  const day = addLocalDays(localDateAt(new Date(), tenant.timezone), -62)
+  const filters = new URLSearchParams({ start_date: day, end_date: day })
+  const path = '/insights/quality/overall-rating'
+  const id = `airbnb-quality-evidence:${crypto.randomUUID()}`
+  const sql = (command: string) => execFileSync('corepack', ['yarn', 'wrangler', 'd1', 'execute', 'DB', '--local', '--yes', '--env', 'e2e',
+    '--persist-to', `.wrangler/e2e-state-${new URL(baseURL!).port}`, '--command', command], { stdio: 'pipe' })
+  const quote = (value: string) => "'" + value.replaceAll("'", "''") + "'"
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  const read = async (expected: string) => {
+    const samples = []
+    for (let index = 0; index < 5; index++) {
+      const response = await page.request.get(`/api/dashboard${path}?${new URLSearchParams({ org: tenant.slug, ...Object.fromEntries(filters) })}`)
+      expect(response.status()).toBe(200)
+      const document = insightsPageSchema.parse(await response.json())
+      expect(document.metrics.find(metric => metric.key === 'reviews')?.display).toBe(expected)
+      const headers = response.headers()
+      expect(headers['x-d1-batch-count']).toBe('1')
+      expect(headers['x-d1-round-trip-count']).toBe('1')
+      const worker_ms = Number(headers['x-total-duration-ms']), d1_ms = Number(headers['x-d1-duration-ms'])
+      expect(Number.isFinite(worker_ms) && Number.isFinite(d1_ms)).toBe(true)
+      samples.push({ worker_ms, d1_ms })
+    }
+    return samples
+  }
+  const before = await read('0')
+  try {
+    // The importer is driven at the provider boundary in D1 tests. Here the
+    // stored review isolates the actual Worker read and the phone rendering.
+    sql(`INSERT INTO reviews (id, organization_id, product_id, location_id, google_review_id, author_name, rating, content, source, status, original_review_date)
+      SELECT ${quote(id)}, organization_id, product_id, location_id, ${quote(id)}, 'Sample Guest', 5,
+        'The cabin was spotless and check-in was easy.', 'airbnb', 'approved', '${day}'
+      FROM product_stay_configs WHERE organization_id = ${quote(tenant.organizationId)} AND product_id = ${quote(home.id)};
+      INSERT INTO review_category_ratings (review_id, category, rating) VALUES (${quote(id)}, 'cleanliness', 5), (${quote(id)}, 'check_in', 4);`)
+    const after = await read('1')
+    await writeFile(testInfo.outputPath('insights-airbnb-review-timing.json'), JSON.stringify({ before, after }, null, 2) + '\n')
+    await page.setViewportSize(EVIDENCE_PHONE)
+    await open(page, `/dashboard/${tenant.slug}${path}?${filters}`)
+    await expect(page.getByTestId('insights-metric-five_star')).toContainText('100%')
+    const averages = page.getByTestId('insights-category-averages')
+    await expect(averages.getByRole('link', { name: /Cleanliness/ })).toContainText('5.0')
+    const reviews = page.getByTestId('insights-reviews')
+    await reviews.getByRole('button').first().click()
+    await expect(reviews.getByText('The cabin was spotless and check-in was easy.')).toBeVisible()
+    await page.screenshot({ path: '.github/pr-evidence/insights-airbnb-parity/insights-imported-review-375.png', fullPage: true })
+  } finally {
+    sql(`DELETE FROM reviews WHERE id = ${quote(id)} AND organization_id = ${quote(tenant.organizationId)};`)
+  }
 })
 
 test('Insights compares the current and previous periods on a phone', async ({ page, baseURL }) => {

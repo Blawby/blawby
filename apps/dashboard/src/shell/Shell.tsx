@@ -1,5 +1,6 @@
+import { finishDashboardFrame } from '../../../../shared/dashboard-frame'
 import { dashboardTabs } from '../../../../shared/dashboard-web-nav'
-import React, { memo, startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import React, { memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Unreachable, useMessage } from '../catalog/ink'
 import { ActivityIndicator, Platform, Pressable, Text, useColorScheme, View } from 'react-native'
 import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
@@ -37,6 +38,7 @@ const autoOpen = (value: unknown) => {
  * redraw it.
  */
 export const DashboardShell = memo(function DashboardShell({ host, url, levels, workspace, personal, covered, scopeKnown, account, unread, impersonating, failure, alert, colorScheme, initialDocuments }: ShellProps) {
+  useLayoutEffect(finishDashboardFrame, [])
   const at = useAt()
   const systemScheme = useColorScheme()
   const scheme = (colorScheme ?? systemScheme) === 'dark' ? 'dark' : 'light'

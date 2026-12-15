@@ -1,10 +1,14 @@
 import { icons } from '@iconify-json/lucide'
 import type { ShellWorkspace } from '../../apps/dashboard/src/host'
 import type { DashboardLevel } from '~/shared/dashboard-route'
-import type { DashboardLayout, DashboardLayoutNode } from '~/shared/dashboard-layout'
-import { dashboardNavIcons, dashboardNavMarkup, dashboardTabs, escapeDashboardHtml } from '~/shared/dashboard-web-nav'
+import { dashboardFrameCommit, dashboardFrameId as id } from '~/shared/dashboard-frame'
+import { dashboardGridCss, dashboardGridId, layoutGridSteps } from '~/shared/dashboard-grid'
+import { dashboardPresentation, dashboardPaneHeading } from '~/shared/dashboard-presentation'
+import { dashboardWidthQueries } from '~/shared/dashboard-web-css'
+import type { DashboardPage } from '~/shared/dashboard-first-paint'
+import type { DashboardLayout, DashboardLayoutNode, DashboardLayoutStyle } from '~/shared/dashboard-layout'
+import { dashboardCssFont, dashboardCssNumber, dashboardNavIcons, dashboardNavMarkup, dashboardTabs, escapeDashboardHtml } from '~/shared/dashboard-web-nav'
 
-const id = 'dashboard-static-frame'
 const esc = escapeDashboardHtml
 const symbols = '<svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden"><defs>'
   + dashboardNavIcons.map(name => {
@@ -13,62 +17,130 @@ const symbols = '<svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" styl
     return `<symbol id="dashboard-icon-${name}" viewBox="0 0 ${icon.width ?? icons.width} ${icon.height ?? icons.height}">${icon.body}</symbol>`
   }).join('') + '</defs></svg>'
 
-const css = `#${id}{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;background:var(--ink-background);color:var(--ink-text);overflow:hidden}
-#${id} main{flex:1;min-height:0;overflow:hidden;padding:24px 16px;font:14px/21px "Poppins-400",sans-serif}
-#${id} main:has(.ds-heading){padding-top:24px;text-align:center}
-#${id} h1,#${id} p,#${id} h2{margin:0}
-#${id} h1{font:24px/32px "Poppins-600",sans-serif}
-#${id} .ds-heading{margin:24px auto 12px;max-width:1200px}
-#${id} .ds-screen-label{height:32px;color:var(--ink-secondary)}
-#${id} .ds-cards{display:flex;flex-wrap:wrap;gap:12px;justify-content:center;margin:auto;max-width:1200px}
-#${id} .ds-card{max-width:380px;min-width:min(300px,100%);flex:1 1 300px;padding:16px;text-align:center}
-#${id} .ds-card p{color:var(--ink-secondary)}
-@media (min-width:640px){#${id} main{padding-inline:24px}}
-@media (min-width:1024px){#${id} h1{font-size:32px;line-height:40px}}
+const css = `#${id}{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;contain:strict;background:var(--ink-background);color:var(--ink-text);overflow:hidden}
+#${id} *{box-sizing:border-box}
+#${id} .ds-content{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;align-items:center}
+#${id} .ds-content *{flex-shrink:0}
+#${id} h1,#${id} p{margin:0;font-weight:normal}
+#${id} .ds-title{font:${dashboardPaneHeading.compactSize}px/${dashboardPaneHeading.compactLine}px Poppins-600,sans-serif;align-self:stretch;padding:var(--ds-gutter);padding-bottom:0}
+#${id}{--ds-gutter:${dashboardPresentation.card_padding}px}
+@media ${dashboardWidthQueries.sm}{#${id}{--ds-gutter:${dashboardPaneHeading.wideGutter}px}}
+@media ${dashboardWidthQueries.lg}{#${id} .ds-title{font-size:${dashboardPaneHeading.wideSize}px;line-height:${dashboardPaneHeading.wideLine}px}}
+#${id} .ds-ranges{overflow:auto;scrollbar-width:none;flex-shrink:1;max-width:100%}
+#${id} .ds-ranges a{text-decoration:none;flex:none}
+#${id} .ds-launcher svg{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#${id} .ds-failure{margin:auto;padding:var(--ds-gutter);display:flex;flex-direction:column;align-items:center;gap:${dashboardPresentation.gap}px;text-align:center;font:${dashboardPresentation.body_size}px Poppins-400,sans-serif}
+#${id} .ds-failure button{background:var(--ink-text);color:var(--ink-background);border:0;padding:var(--ds-gutter);border-radius:${dashboardPresentation.corner_radius}px;cursor:pointer}
 `
 
-// The Expo root may commit an empty Suspense boundary first. Keep the frame next to it until the screen can take over.
-const handoff = `(()=>{const frame=document.getElementById('${id}'),root=frame.parentElement;root.before(frame);const watch=new MutationObserver(()=>{if(root.querySelector('[data-dashboard-live-nav]')&&(!frame.hasAttribute('data-today')||root.querySelector('[data-testid="today-title"]'))||root.querySelector('[data-testid="app-failure"],[data-testid="app-offline"],[data-testid="dashboard-context-error"]')){frame.remove();watch.disconnect()}});watch.observe(root,{childList:true,subtree:true})})()`
+// Listen ahead of the defer tags. React owns the commit; the inline code only moves the frame out of its container and handles boot failures.
+const boot = `(()=>{const hooks=new AbortController(),options={capture:true,signal:hooks.signal};let failed=false;
+const fail=()=>{failed=true;const frame=document.getElementById('${id}'),template=frame?.querySelector('template');if(!template)return;
+frame.replaceChildren(template.content);frame.querySelector('button').addEventListener('click',()=>location.reload());hooks.abort()};
+window.addEventListener('error',e=>{if(e.target instanceof HTMLScriptElement?e.target.src.startsWith(location.origin+'/_expo/static/js/web/'):
+e instanceof ErrorEvent&&(!e.filename||e.filename.startsWith(location.origin+'/_expo/static/js/web/')))fail()},options);
+window.addEventListener('unhandledrejection',fail,options);
+window.addEventListener('${dashboardFrameCommit}',()=>hooks.abort(),options);
+window.addEventListener('${id}',()=>{if(failed)fail()},options)})()`
 
-type TextNode = DashboardLayoutNode & { kind: 'text'; text: string }
-function headingIn(node: DashboardLayoutNode): TextNode | undefined {
-  if (node.id === 'today-title' && node.kind === 'text' && typeof node.text === 'string') return node as TextNode
-  for (const child of node.children ?? []) {
-    const heading = headingIn(child)
-    if (heading) return heading
-  }
+const aligned = { start: 'flex-start', center: 'center', end: 'flex-end', stretch: 'stretch', between: 'space-between' } as const
+const ink = (key: string | undefined) => {
+  if (key === undefined) return undefined
+  if (!['background', 'card', 'text', 'secondary', 'border', 'accent', 'error'].includes(key)) throw new Error('Invalid agenda ink')
+  return `var(--ink-${key})`
 }
 
-function todayText(document: unknown) {
+/** The first-frame boxes use the agenda's dimensions, typography, and ink. Interactive layout nodes stay with Expo. */
+function box(style: DashboardLayoutStyle, direction: 'row' | 'column' = 'column', text = false) {
+  const px = (value: number | undefined) => value === undefined ? undefined : `${dashboardCssNumber(value)}px`
+  const values = {
+    display: 'flex', 'flex-direction': direction, gap: px(style.gap), 'flex-grow': style.grow ? 1 : undefined,
+    'flex-shrink': style.grow ? 1 : undefined, 'flex-wrap': style.wrap ? 'wrap' : undefined,
+    'padding-inline': px(style.padding_x), 'padding-block': px(style.padding_y),
+    width: style.fill_width ? '100%' : px(style.width), height: px(style.height),
+    'max-width': px(style.max_width), 'min-height': px(style.min_height),
+    'align-items': style.align && aligned[style.align], 'justify-content': style.justify && aligned[style.justify],
+    'border-radius': px(style.radius), border: style.border_width ? `${px(style.border_width)} solid ${ink(style.border_color) ?? 'transparent'}` : undefined,
+    background: ink(style.background), 'aspect-ratio': style.image_ratio === undefined ? undefined : dashboardCssNumber(style.image_ratio),
+    color: text ? ink(style.foreground ?? 'text') : undefined,
+    'font-family': text && style.font_family !== undefined ? `${dashboardCssFont(style.font_family, style.font_weight ?? 400)},sans-serif` : undefined,
+    'font-size': text ? px(style.font_size) : undefined, 'line-height': text ? px(style.line_height) : undefined,
+    'text-align': text && style.text_align === 'center' ? 'center' : undefined,
+  }
+  return Object.entries(values).filter(([, value]) => value !== undefined).map(([key, value]) => `${key}:${value}`).join(';')
+}
+
+function todayFrame(document: unknown) {
   const layout = (document as { screen?: { layout?: DashboardLayout } } | null)?.screen?.layout
-  if (!layout) return ''
-  const heading = headingIn(layout.body)
-  if (!heading) return ''
-  const style = heading.style ? layout.styles[heading.style] : undefined
-  const inline = style ? `font-family:${style.font_family}-${style.font_weight};font-size:${style.font_size}px;line-height:${style.line_height}px` : ''
-  const list = layout.body.children?.find(node => node.id === 'today-list')
-  const cards = list?.children?.slice(0, 3).map(card => {
-    const children = card.children ?? []
-    const lead = children.find(node => node.id.startsWith('open:'))?.children ?? children
-    const text = (prefix: string) => lead.find(node => node.kind === 'text' && node.id.startsWith(prefix))?.text
-    const title = text('title:') ?? lead.find(node => node.kind === 'text')?.text
-    if (!title) return ''
-    const detail = text('line:')
-    const when = text('when:')
-    return `<div class="ds-card">${when ? `<p>${esc(when)}</p>` : ''}<h2>${esc(title)}</h2>${detail ? `<p>${esc(detail)}</p>` : ''}</div>`
+  if (!layout || layout.body.id !== 'today-body' || layout.header.id !== 'today-toolbar') return
+  const styleOf = (node: DashboardLayoutNode) => node.style ? layout.styles[node.style]! : {}
+  const rules = new Map<string, string>()
+  function style(node: DashboardLayoutNode, mode: 'row' | 'label' | 'text' | 'grid' | 'column' = 'column') {
+    const key = `${mode}:${node.style ?? ''}${mode === 'text' && node.action ? ':action' : ''}`
+    const existing = rules.get(key)
+    if (existing) return existing
+    const name = `ds-${rules.size}`
+    const settings = styleOf(node)
+    const geometry = mode === 'grid' ? { ...settings, wrap: true }
+      : mode === 'text' && node.action ? { ...settings, background: undefined, foreground: 'text' as const } : settings
+    const properties = box(geometry, mode === 'grid' || mode === 'row' ? 'row' : 'column', mode === 'label' || mode === 'text')
+    rules.set(key, name)
+    styles.push(`#${id} .${name}{${properties}${mode === 'text' ? ';display:block' : ''}}`)
+    return name
+  }
+  const styles: string[] = []
+  const ranges = layout.header.children?.find(node => node.id === 'today-ranges')
+  const pills = ranges?.children?.map(node => {
+    if (node.action?.kind !== 'route' || !node.text) return ''
+    return `<a data-first-part="${esc(node.id)}" href="${esc(node.action.to)}"${node.selected ? ' aria-current="page"' : ''}
+      class="${style(node, 'label')}">${esc(node.text)}</a>`
   }).join('')
-  return `<h1 class="ds-heading" style="${esc(inline)}">${esc(heading.text)}</h1>${cards ? `<div class="ds-cards">${cards}</div>` : ''}`
+  const launcher = layout.header.children?.find(node => node.style === 'launcher')
+  const header = `<div class="${style(layout.header, 'row')}">`
+    + (ranges ? `<div class="ds-ranges ${style(ranges, 'row')}" role="group" aria-label="${esc(ranges.accessibility_label ?? '')}">${pills}</div>` : '')
+    + (launcher ? `<span aria-hidden="true" data-first-part="today-launcher" class="ds-launcher ${style(launcher)}"><svg viewBox="0 0 24 24" class="${style(launcher.children![0]!)}"><use href="#dashboard-icon-plus"/></svg></span>` : '') + '</div>'
+
+  // Only the visible agenda text is painted. Its known artwork and action icons reserve their document-sized boxes.
+  function cardContent(node: DashboardLayoutNode): string {
+    if (node.kind === 'image' || node.kind === 'icon' || node.kind === 'divider') return `<span class="${style(node)}"></span>`
+    if (node.kind === 'text' && node.text) {
+      const heading = node.id === 'today-title'
+      const tag = heading ? 'h1' : 'p'
+      // The browser's text element is a block; flex geometry belongs to its parent.
+      return `<${tag}${heading ? ' data-first-part="today-title"' : ''} class="${style(node, 'text')}">${esc(node.text)}</${tag}>`
+    }
+    const children = node.id === 'today-list' ? node.children?.slice(0, 3) : node.children
+    return `<div class="${style(node, node.kind === 'row' ? 'row' : 'column')}"${node.role === 'listitem' ? ' data-first-part="today-card"' : ''}>${children?.map(cardContent).join('') ?? ''}</div>`
+  }
+
+  let gridStyle = ''
+  const body = layout.body.children?.map(node => {
+    if (node.id !== 'today-list' || node.kind !== 'grid') {
+      return ['today-title', 'today-empty', 'today-website', 'cleaning-assignments', 'today-list'].includes(node.id) ? cardContent(node) : ''
+    }
+    const settings = styleOf(node)
+    const steps = layoutGridSteps(settings)
+    const gap = dashboardCssNumber(settings.gap ?? 0)
+    const key = dashboardGridId('layout', gap, steps)
+    gridStyle = `<style id="dashboard-grid-${key}">${dashboardGridCss(key, gap, steps)}</style>`
+    const cards = node.children?.slice(0, 3).map(card => `<div data-grid-cell="${key}" style="display:flex;flex-direction:column">${cardContent(card)}</div>`).join('')
+    return `<div data-grid="${key}" class="${style(node, 'grid')}">${cards}</div>`
+  }).join('')
+  const content = `${header}<main aria-hidden="true" inert class="${style(layout.body)}">${body}</main>`
+  return { css: `${gridStyle}<style>${styles.join('')}</style>`, content }
 }
 
 export function writeDashboardStaticFrame(html: string, workspace: ShellWorkspace, levels: readonly DashboardLevel[], title: string,
-  document: unknown, unread: boolean | undefined, account: { name: string; image: string | null }) {
+  document: unknown, unread: boolean | 'unavailable', account: { name: string; image: string | null }, words: DashboardPage['app_words']) {
   const level = levels.at(-1)
-  const tabs = dashboardTabs(workspace, levels)
-  const today = level?.screen === 'today' ? todayText(document) : ''
-  const label = today ? `<p class="ds-screen-label">${esc(title)}</p>` : `<h1>${esc(title)}</h1>`
-  const frame = `<div id="${id}"${today ? ' data-today=""' : ''}>${dashboardNavMarkup(workspace, tabs, level?.tab, unread, account, false)}<main>${label}${today}</main></div>`
-  return html.replace('</head>', () => `<style>${css}</style></head>`)
-    .replace('<div id="root"></div>', () => `${symbols}<div id="root">${frame}</div><script>${handoff}</script>`)
+  const today = level?.screen === 'today' ? todayFrame(document) : undefined
+  const failure = `<template><div class="ds-failure" role="alert"><h1>${esc(words.failed)}</h1><p>${esc(words.detail)}</p><button type="button">${esc(words.retry)}</button></div></template>`
+  const content = today?.content ?? `<main aria-hidden="true" inert class="ds-title">${esc(title)}</main>`
+  const frame = `<div id="${id}">${dashboardNavMarkup(workspace, dashboardTabs(workspace, levels), level?.tab, unread, account, false)}<div class="ds-content">${content}</div>${failure}</div>`
+  const move = `{const frame=document.getElementById('${id}');frame.parentElement.before(frame);window.dispatchEvent(new Event('${id}'))}`
+  return html.replace('<head>', () => `<head><script>${boot}</script>`)
+    .replace('</head>', () => `<style>${css}</style>${today?.css ?? ''}</head>`)
+    .replace('<div id="root"></div>', () => `${symbols}<div id="root">${frame}</div><script>${move}</script>`)
 }
 
 // The definitions survive React's replacement of the contents of #root.

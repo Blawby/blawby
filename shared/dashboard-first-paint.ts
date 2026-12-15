@@ -39,6 +39,13 @@ export interface DashboardPage {
   vapid_public_key: string | null
 }
 
+/** The mailbox state available before the live connection has answered. */
+export function dashboardInitialUnread(page: DashboardPage | null): boolean | 'unavailable' {
+  const business = page?.context as { has_unread?: unknown } | null | undefined
+  const unread = business?.has_unread
+  return typeof unread === 'boolean' || unread === 'unavailable' ? unread : page?.paint?.account_shell?.unread.account_has_unread ?? false
+}
+
 /** The tab and its workspace use the same format on the first paint and after navigation. */
 export function dashboardTabTitle(title?: string, organization?: string) {
   const scope = organization ?? 'Blawby'

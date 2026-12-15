@@ -8,6 +8,14 @@ export const dashboardButton: z.infer<typeof dashboardButtonSchema> = {
   corner_radius: 8, min_height: 48, horizontal_padding: 16, label_size: 15,
 }
 
+export const dashboardPaneHeading = { compactSize: 24, wideSize: 32, compactLine: 32, wideLine: 40, wideGutter: 24 } as const
+
+/** The common filter pill, used by the dashboard renderer and its first frame. */
+export const dashboardFilterChip = {
+  min_height: 44, padding_x: 16, radius: 22, border_width: 1,
+  font_family: 'Poppins', font_weight: 600, font_size: 14, line_height: 20,
+} as const
+
 /**
  * Blawby's platform theme (assets/css/base.css): white and navy cards with no
  * visible border, coral as the one accent. The border is 1pt in the card's own

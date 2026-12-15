@@ -39,6 +39,18 @@ if (host === '--report') {
   const report = rows.join('\n') + '\n'
   console.log(report)
   writeFileSync(output, report)
+  for (const name of ['baseline', 'candidate']) {
+    const results = readFileSync(join(dir, name + '.jsonl'), 'utf8').trim().split('\n').map(JSON.parse)
+    for (const cpu of [1, 4]) {
+      const cell = results.filter(row => row.cpu === cpu)
+      console.log(name, cpu, {
+        htmlToEntry: median(cell.map(row => row.entryEnd)),
+        entryToCommit: median(cell.map(row => row.commit - row.entryEnd)),
+        commitToLcp: median(cell.map(row => row.lcp - row.commit)),
+        lcpTargets: [...new Set(cell.map(row => row.lcpTarget))],
+      })
+    }
+  }
   process.exit(0)
 }
 
@@ -76,9 +88,9 @@ const probes = await Promise.all([
 assert.deepEqual(probes.map(response => response.status), [302, 200, 200, 404])
 for (const response of probes) assert(!(await response.text()).includes(`id="${root}"`))
 
-async function cold(cpu, wide, measure) {
+async function cold(cpu, wide, measure, width = wide ? 1280 : 390) {
   const context = await browser.newContext({
-    viewport: { width: wide ? 1280 : 390, height: 844 }, isMobile: !wide, hasTouch: !wide, deviceScaleFactor: 1,
+    viewport: { width, height: 844 }, isMobile: !wide, hasTouch: !wide, deviceScaleFactor: 1,
     locale: 'en-US', serviceWorkers: 'block', storageState: { cookies: [], origins: [{ origin: host,
       localStorage: [{ name: `blawby.notification-offer.${session.user.id}`, value: 'true' }] }] },
   })
@@ -91,14 +103,18 @@ async function cold(cpu, wide, measure) {
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: cpu })
     await page.addInitScript(() => {
       window.frameTrace = { shifts: [], lcp: 0 }
-      new PerformanceObserver(list => { window.frameTrace.lcp = list.getEntries().at(-1).startTime }).observe({ type: 'largest-contentful-paint', buffered: true })
+      new PerformanceObserver(list => {
+        const entry = list.getEntries().at(-1)
+        window.frameTrace.lcp = entry.startTime
+        window.frameTrace.lcpTarget = entry.element?.getAttribute('data-testid')?.split(':')[0] ?? entry.element?.tagName ?? null
+      }).observe({ type: 'largest-contentful-paint', buffered: true })
       new PerformanceObserver(list => {
         for (const entry of list.getEntries()) if (!entry.hadRecentInput) window.frameTrace.shifts.push({
           time: entry.startTime, value: entry.value, chrome: entry.sources.some(source => source.node?.closest?.('[data-shell="nav"]')),
         })
       }).observe({ type: 'layout-shift', buffered: true })
       const view = new MutationObserver(() => {
-        if (!window.frameTrace.tabs && document.querySelector('#root [data-shell="nav"] a[href]')) window.frameTrace.tabs = performance.now()
+        if (!window.frameTrace.tabs && document.querySelector('#dashboard-static-frame [data-shell="nav"] a[href], #root [data-shell="nav"] a[href]')) window.frameTrace.tabs = performance.now()
         if (!window.frameTrace.commit && document.querySelector('#root [data-testid="today-title"]')) window.frameTrace.commit = performance.now()
         if (window.frameTrace.tabs && window.frameTrace.commit) view.disconnect()
       })
@@ -138,17 +154,18 @@ try {
       await page.waitForFunction(() => window.frameTrace.commit && window.frameTrace.tabs && performance.getEntriesByName('first-contentful-paint').length)
       if (index < 0) return
       await page.waitForTimeout(1500)
-      const timing = await page.evaluate(() => {
+      const timing = await page.evaluate(expected => {
         const nav = performance.getEntriesByType('navigation')[0]
-        const { commit, tabs, shifts, lcp } = window.frameTrace
+        const { commit, tabs, shifts, lcp, lcpTarget } = window.frameTrace
         const duringHandoff = shifts.filter(shift => shift.time >= commit - 16 && shift.time <= commit + 500)
         return {
           fcp: performance.getEntriesByName('first-contentful-paint')[0].startTime - nav.responseEnd, lcp: lcp - nav.responseEnd,
           commit: commit - nav.responseEnd, tabs: tabs - nav.responseEnd, htmlBytes: nav.decodedBodySize,
+          entryEnd: performance.getEntriesByName(location.origin + expected)[0].responseEnd - nav.responseEnd, lcpTarget,
           contentCls: duringHandoff.filter(shift => !shift.chrome).reduce((total, shift) => total + shift.value, 0),
           chromeCls: duringHandoff.filter(shift => shift.chrome).reduce((total, shift) => total + shift.value, 0),
         }
-      })
+      }, expected)
       assert((await response.text()).includes(expected))
       assert(timing.htmlBytes > 0)
       if (arm === 'candidate') assert(timing.chromeCls === 0, JSON.stringify(timing))
@@ -193,16 +210,93 @@ try {
       await page.waitForURL(destination.href, { waitUntil: 'commit' })
       proof[profile] = { metricsMatch: Boolean(before), tabNavigated: true }
     })
-    if (arm === 'candidate') await cold(4, false, async page => {
-      await page.route(url => url.pathname === expected, route => route.abort())
-      await page.goto(host + path, { waitUntil: 'commit' })
-      const link = page.locator(`#${root}`).getByRole('link', { name: 'Calendar' })
-      const destination = new URL(await link.getAttribute('href'), host)
-      assert.equal(destination.pathname, path + '/calendar')
-      await link.click({ noWaitAfter: true })
-      await page.waitForURL(destination.href, { waitUntil: 'commit' })
-      proof.beforeBootTabNavigated = true
-    })
+    if (arm === 'candidate') {
+      const holdEntry = async page => {
+        let release
+        const waiting = new Promise(done => { release = done })
+        await page.route(url => url.pathname === expected, async route => { await waiting; await route.continue() })
+        return release
+      }
+      const first = part => `#${root} [data-first-part="${part}"]`
+      for (const width of [375, 1280]) await cold(4, width === 1280, async page => {
+        const release = await holdEntry(page)
+        assert.equal((await page.goto(host + path, { waitUntil: 'commit' })).status(), 200)
+        await page.locator(first('today-title')).waitFor()
+        await page.evaluate(() => document.fonts.ready.then(() => true))
+        const pairs = [
+          [`#${root} nav`, '[data-testid="dashboard-nav"]'],
+          [first('today-range-today'), '[data-testid="today-range-today"]'],
+          [first('today-range-upcoming'), '[data-testid="today-range-upcoming"]'],
+          [first('today-launcher'), '[data-testid="today-add"], [data-testid="today-add-task"]'],
+          [first('today-title'), '[data-testid="today-title"]'],
+          [first('today-card'), '[data-testid="today-list"] [role="listitem"]'],
+        ]
+        const rect = async selector => {
+          const box = await page.locator(selector).first().boundingBox()
+          assert(box, selector)
+          return Object.values(box)
+        }
+        assert.equal(await page.getByRole('navigation').count(), 1)
+        assert.equal(await page.getByTestId('dashboard-nav').count(), 0)
+        assert.equal(await page.locator(`#${root} main[inert][aria-hidden="true"]`).count(), 1)
+        const before = await Promise.all(pairs.map(([selector]) => rect(selector)))
+        release()
+        await page.locator(`#${root}`).waitFor({ state: 'detached' })
+        await page.getByTestId('today-title').waitFor()
+        assert.equal(await page.getByRole('navigation').count(), 1)
+        const after = await Promise.all(pairs.map(([, selector]) => rect(selector)))
+        for (const [index, box] of before.entries()) {
+          assert(box.every((value, dimension) => Math.abs(value - after[index][dimension]) <= 0.25),
+            `${width}px ${pairs[index][1]} moved: ${JSON.stringify({ before: box, after: after[index] })}`)
+        }
+        proof[`todayGeometry${width}`] = true
+      }, width)
+      await cold(4, false, async page => {
+        const release = await holdEntry(page)
+        try {
+          await page.goto(host + path, { waitUntil: 'commit' })
+          const link = page.locator(`#${root}`).getByRole('link', { name: 'Calendar' })
+          const destination = new URL(await link.getAttribute('href'), host)
+          assert.equal(destination.pathname, path + '/calendar')
+          await link.click({ noWaitAfter: true })
+          await page.waitForURL(destination.href, { waitUntil: 'commit' })
+          proof.beforeBootTabNavigated = true
+        } finally { release() }
+      })
+      await cold(4, false, async page => {
+        const release = await holdEntry(page)
+        await page.goto(host + path, { waitUntil: 'commit' })
+        await page.locator(first('today-title')).waitFor()
+        await page.evaluate(destination => history.replaceState(null, '', destination), path + '/calendar')
+        release()
+        await page.locator(`#${root}`).waitFor({ state: 'detached' })
+        await page.getByTestId('dashboard-nav').getByRole('link', { name: 'Calendar' }).waitFor()
+        assert.equal(await page.getByTestId('dashboard-nav').getByRole('link', { name: 'Calendar' }).getAttribute('aria-current'), 'page')
+        proof.firstCommitOnCalendarClearsTodayFrame = true
+      })
+      for (const mode of ['load', 'throw']) await cold(4, false, async page => {
+        let attempts = 0
+        await page.route(url => url.pathname === expected, route => {
+          attempts++
+          return mode === 'load' ? route.abort() : route.fulfill({ contentType: 'text/javascript', body: 'throw new Error("Boot test")' })
+        })
+        await page.goto(host + path, { waitUntil: 'commit' })
+        const failed = page.locator(`#${root}`).getByRole('alert')
+        const retry = failed.getByRole('button')
+        await retry.waitFor()
+        const { failed: title, detail, retry: label } = await page.locator('#dashboard-payload').evaluate(node => JSON.parse(node.textContent).app_words)
+        assert.equal(await failed.getByRole('heading').textContent(), title)
+        assert.equal(await failed.locator('p').textContent(), detail)
+        assert.equal(await retry.textContent(), label)
+        assert.equal(await page.locator(`#${root} nav`).count(), 0)
+        const reload = page.waitForNavigation({ waitUntil: 'commit' })
+        await retry.click()
+        await reload
+        await retry.waitFor()
+        assert.equal(attempts, 2)
+        proof[`bootFailure-${mode}`] = true
+      })
+    }
     writeFileSync(join(out, arm + '-proof.json'), JSON.stringify(proof))
   }
 } finally { await browser.close() }

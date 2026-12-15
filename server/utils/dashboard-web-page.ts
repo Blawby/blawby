@@ -2,7 +2,7 @@ import { platformText } from '~/shared/platform-locales'
 import { dashboardAppWords } from '~/shared/dashboard-app-words'
 import { getEventContext, type HTTPEvent } from 'nitro/h3'
 import { useStorage } from 'nitro/storage'
-import { calendarDocumentRenderers, dashboardDocumentTitle, dashboardTabTitle, DASHBOARD_PAYLOAD_ELEMENT, type DashboardPage, type DashboardUnavailable } from '~/shared/dashboard-first-paint'
+import { calendarDocumentRenderers, dashboardInitialUnread, dashboardDocumentTitle, dashboardTabTitle, DASHBOARD_PAYLOAD_ELEMENT, type DashboardPage, type DashboardUnavailable } from '~/shared/dashboard-first-paint'
 import { resolveDashboardLevels } from '~/shared/dashboard-route'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { DASHBOARD_INK_STYLE, dashboardInkCss, dashboardThemeScript, dashboardWidthCss } from '~/shared/dashboard-web-css'
@@ -84,7 +84,7 @@ export async function renderDashboardPage(event: HTTPEvent, url: URL, locale: st
   const screenTitle = dashboardDocumentTitle(document)
   if (status === 200 && !unavailable && 'paint' in answer && screenTitle) {
     const workspace = answer.context?.organization.workspace ?? answer.paint.personal_workspace
-    html = writeDashboardStaticFrame(html, workspace, levels, screenTitle, document, level?.tab === 'messages' ? false : answer.context?.has_unread, answer.paint.account)
+    html = writeDashboardStaticFrame(html, workspace, levels, screenTitle, document, dashboardInitialUnread(payload), answer.paint.account, payload.app_words)
   } else html = dashboardNavSymbols(html)
   return new Response(html, {
     status,

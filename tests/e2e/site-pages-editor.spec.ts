@@ -111,7 +111,7 @@ test('the Pages screens add a page, a section and a record, and each is read bac
     await expect(page.getByRole('option', { name: 'ScaleIcon', exact: true })).toHaveAttribute('aria-selected', 'true')
     await shot('feature-item')
     await page.getByRole('option', { name: 'CalendarIcon', exact: true }).click()
-    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await page.getByRole('dialog', { name: featureTitles[0], exact: true }).getByRole('button', { name: 'Save', exact: true }).click()
     await expect.poll(async () => {
       const page = mcpData<{ page: { blocks: Array<{ type: string; data: { items?: Array<{ icon?: string }> } }> } }>(await call('get_site_page', { variant_id: pageId })).page
       return page.blocks.find(block => block.type === 'feature_grid')?.data.items?.[0]?.icon

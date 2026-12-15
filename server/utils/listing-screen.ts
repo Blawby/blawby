@@ -277,7 +277,7 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
           const saved = rules?.[key]
           const values = new Set<number>(offered)
           if (saved !== undefined) values.add(saved)
-          const field: CatalogField = { key: `stay.calendar_rules.${key}`, label: t(label), hint: t(hint), kind: 'select', choice_layout: 'cards', optional: true,
+          const field: CatalogField = { key: `stay.calendar_rules.${key}`, label: t(label), hint: t(hint), hide_label: true, kind: 'select', choice_layout: 'cards', optional: true,
             value: saved === undefined ? '' : String(saved),
             choices: [...values].map(value => ({ value: String(value), label: choice(value), body: { [key]: value } })) }
           return { id, field, summary: saved === undefined ? t('not_set') : choice(saved) }

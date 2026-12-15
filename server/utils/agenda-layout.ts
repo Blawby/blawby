@@ -3,7 +3,7 @@ import { taskFormReference, taskFormReturnPath } from '~/shared/task-form'
 import type { AgendaItem } from './dashboard-agenda'
 import { deviceNotificationStates } from './device-notifications'
 import type { BusinessToday, TodayCard, TodayItem } from '~/shared/dashboard-today'
-import { dashboardButton, dashboardPresentation } from '~/shared/dashboard-presentation'
+import { dashboardButton, dashboardFilterChip, dashboardPresentation } from '~/shared/dashboard-presentation'
 import { agendaScreenSchema, TODAY_REFRESH_INTERVAL_SECONDS, type AgendaScreen, type NotificationSheet } from '~/shared/today-screen'
 import { todayIllustration } from '~/utils/today-illustration'
 import { isOfferingSetupPath } from '~/shared/offering-setup'
@@ -129,8 +129,7 @@ function agendaStyles(): DashboardLayout['styles'] {
     shadow: { blur: p.shadow_radius, offset_y: p.shadow_offset_y, opacity: p.shadow_opacity } }
   const type = (size: number, weight: number, lineHeight: number, family: 'Poppins' | 'Jost' = 'Poppins'): DashboardLayoutStyle =>
     ({ font_family: family, font_size: size, font_weight: weight, line_height: lineHeight, foreground: 'text' })
-  const chip: DashboardLayoutStyle = { ...type(15, 600, 20), min_height: 44, padding_x: 18, radius: 22,
-    border_width: 1, border_color: 'border', background: 'card', align: 'center', justify: 'center', text_align: 'center' }
+  const chip: DashboardLayoutStyle = { ...dashboardFilterChip, border_color: 'border', background: 'background', foreground: 'text', align: 'center', justify: 'center', text_align: 'center' }
   const button = dashboardButton
   const buttonStyle: DashboardLayoutStyle = { ...type(button.label_size, 600, 20), align: 'center', justify: 'center', text_align: 'center',
     min_height: button.min_height, padding_x: button.horizontal_padding, radius: button.corner_radius }

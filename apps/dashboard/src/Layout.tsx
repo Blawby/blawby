@@ -1,3 +1,4 @@
+import { layoutGridSteps } from '../../../shared/dashboard-grid'
 import React, { createContext, memo, useContext, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { ActivityIndicator, Image, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View, type LayoutChangeEvent, type TextStyle, type ViewStyle } from 'react-native'
 import { Modal } from './Dialog'
@@ -12,7 +13,7 @@ import { alpha } from './catalog/ink'
 import { WebsitePreview } from './WebsitePreview'
 import { MenuPopover } from './MenuPopover'
 import { useBreakpoints } from './shell/breakpoints'
-import { useColumns, type ColumnStep } from './shell/columns'
+import { useColumns } from './shell/columns'
 import { ChipRow, chipStyle } from './Chips'
 
 type Ink = DashboardPresentation['light'] & { error: string }
@@ -45,17 +46,6 @@ export const commands = {
   retry_disable: 'disableNotifications', retry_check: 'notificationState', open_system_settings: 'openSettings',
 } as const
 const aligned = { start: 'flex-start', center: 'center', end: 'flex-end', stretch: 'stretch', between: 'space-between' } as const
-
-/**
- * A grid's columns as the apps lay them out from its measured width: one below `single_column_below`, otherwise as many of `min_column_width` as
- * fit with their gaps, each at most `max_column_width`. The grid fills its row, as a container of its inline size must.
- */
-function gridSteps(s: DashboardLayoutStyle): ColumnStep[] {
-  const gap = s.gap ?? 0, single = s.single_column_below ?? 0, min = s.min_column_width
-  const steps: ColumnStep[] = [[0, 1]]
-  if (min) for (let columns = 2; columns <= 12; columns++) steps.push([Math.max(single, columns * min + (columns - 1) * gap), columns, s.max_column_width])
-  return steps
-}
 
 function nativeStyle(s: DashboardLayoutStyle, ink: Ink): ViewStyle {
   return {
@@ -114,7 +104,7 @@ function LayoutNode(props: Props & { device?: DeviceSnapshot; deviceStates?: Not
   }, [node.role, node.selected, node.id])
   const s = node.style ? styles[node.style] : {}
   if (!s) throw new Error('Missing dashboard style ' + node.style)
-  const grid = useColumns('layout', s.gap ?? 0, node.kind === 'grid' ? gridSteps(s) : undefined)
+  const grid = useColumns('layout', s.gap ?? 0, node.kind === 'grid' ? layoutGridSteps(s) : undefined)
   const open = node.role === 'listitem' && props.here !== undefined && opensHere(node, props.here, props.origin)
   // Words that are chosen or not, and change that when pressed, are a filter chip: the one chip every screen draws.
   const chip = node.kind === 'text' && node.action && node.selected !== undefined ? chipStyle(ink, node.selected) : undefined

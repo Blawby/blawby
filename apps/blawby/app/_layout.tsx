@@ -1,7 +1,8 @@
-import React, { useEffect, useRef } from 'react'
+import React, { useEffect, useLayoutEffect, useRef } from 'react'
 import { ActivityIndicator, Platform, StatusBar, useColorScheme } from 'react-native'
 import { Stack } from 'expo-router/stack'
 import { Slot } from 'expo-router/build/views/Navigator'
+import { finishDashboardFrame } from '../../../shared/dashboard-frame'
 import { buildLoginUrl } from '../../../shared/auth/return-target'
 import { authClient } from '../src/auth'
 // The browser's platform starts the arriving screens' code as it loads, ahead of the first draw.
@@ -18,6 +19,7 @@ export { DashboardFailureScreen as ErrorBoundary } from '../src/AppStateScreen'
 const web = Platform.OS === 'web'
 
 export default function Layout() {
+  useLayoutEffect(finishDashboardFrame, [])
   const session = authClient.useSession()
   const [fontsReady, fontError] = useDashboardFonts()
   const dark = useColorScheme() === 'dark'

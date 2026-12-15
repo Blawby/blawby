@@ -18,7 +18,6 @@ import { nightSheetPreview, stayCoversNight, useHomeCalendar } from './data'
 import { ReservationBar } from './ReservationBar'
 import { allHomesColumns, allHomesDateLabels, allHomesGeometry, allHomesVisual, barParts, nightWords, staysInView, type VisibleStay } from '../../../../shared/all-homes-layout'
 import { dashboardFrameId, finishDashboardFrame } from '../../../../shared/dashboard-frame'
-import { preloadScreen } from '../screens'
 import type { CalendarRow, CalendarStay } from './data'
 import { Backdrop } from '../Backdrop'
 import { SearchField, SelectField } from '../FormControls'
@@ -471,25 +470,6 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
   }, [cellWidth, offset])
   const hasGridFrame = layout.width > 0 && layout.height > 0
   const hasVisibleRows = hasGridFrame && rows.length > 0
-  const reportWarmupError = useRef(host.reportError)
-  useEffect(() => { reportWarmupError.current = host.reportError }, [host.reportError])
-  useEffect(() => {
-    if (Platform.OS !== 'web' || !hasVisibleRows) return
-    let idle: number | undefined
-    let timer: number | undefined
-    const afterPaint = requestAnimationFrame(() => {
-      const warm = () => {
-        void preloadScreen('catalog').catch(cause => reportWarmupError.current?.(cause, 'Dashboard screen'))
-      }
-      if (typeof requestIdleCallback === 'function') idle = requestIdleCallback(warm)
-      else timer = globalThis.window.setTimeout(warm, 0)
-    })
-    return () => {
-      cancelAnimationFrame(afterPaint)
-      if (idle !== undefined) cancelIdleCallback(idle)
-      if (timer !== undefined) globalThis.window.clearTimeout(timer)
-    }
-  }, [hasVisibleRows])
   // React Native Web ignores contentOffset and delivers onContentSizeChange after layout.
   // Place the first dates in the viewport when the scroll view commits.
   useLayoutEffect(() => {

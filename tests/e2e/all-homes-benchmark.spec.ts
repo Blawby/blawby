@@ -4,29 +4,36 @@ import { E2E_ADMIN_ID } from '../../config/development-auth-fixtures'
 import { calendarHomesOperation, DASHBOARD_PAYLOAD_ELEMENT, type DashboardPage } from '../../shared/dashboard-first-paint'
 import { catalogScreenDocumentSchema } from '../../shared/catalog-screen'
 import { resolveDashboardLevels } from '../../shared/dashboard-route'
+import { stayGuestFirstName } from '../../shared/bookings'
 import { brotliCompressSync } from 'node:zlib'
 import { loginAs } from './helpers/auth'
 import { seededTenant } from './seed/manifest'
 
-async function timeTap(page: Page, button: Locator, pane: string, content: Locator) {
-  await button.evaluate((element, selector) => {
+async function timeTap(page: Page, button: Locator, pane: string, content: string, text?: string) {
+  await button.evaluate((element, target) => {
     element.addEventListener('click', () => {
-      performance.mark('calendar-activation')
+      const activation = performance.now()
       let placeholder = false
-      const observer = new MutationObserver(() => {
-        const busy = document.querySelector(selector)?.querySelector('[role="progressbar"]')
-        if (busy?.getClientRects().length) placeholder = true
-      })
-      observer.observe(document.body, { subtree: true, childList: true, attributes: true })
-      Object.defineProperty(window, 'calendarArrival', { value: () => {
-        observer.disconnect()
-        return { visible: performance.measure('calendar-visible', 'calendar-activation').duration, placeholder }
-      } })
+      const inView = (node: Element) => {
+        const box = node.getBoundingClientRect()
+        return box.width > 0 && box.height > 0 && box.right > 0 && box.left < innerWidth && box.bottom > 0 && box.top < innerHeight
+          && getComputedStyle(node).visibility === 'visible'
+      }
+      const frame = () => {
+        const panel = document.querySelector(target.pane)
+        const busy = panel?.querySelector('[role="progressbar"]')
+        if (busy && inView(busy)) placeholder = true
+        const ready = [...panel?.querySelectorAll(target.content) ?? []].find(node =>
+          (!target.text || node.textContent?.includes(target.text)) && inView(node))
+        if (ready) Object.defineProperty(window, 'calendarArrival', { value: { visible: performance.now() - activation, placeholder } })
+        else requestAnimationFrame(frame)
+      }
+      requestAnimationFrame(frame)
     }, { once: true, capture: true })
-  }, pane)
+  }, { pane, content, text })
   await button.click()
-  await expect(content).toBeVisible()
-  return page.evaluate(() => (Reflect.get(window, 'calendarArrival') as () => { visible: number; placeholder: boolean })())
+  await page.waitForFunction(() => Boolean(Reflect.get(window, 'calendarArrival')), undefined, { polling: 100, timeout: 15_000 })
+  return page.evaluate(() => Reflect.get(window, 'calendarArrival') as { visible: number; placeholder: boolean })
 }
 
 const arm = process.env.ALL_HOMES_BENCHMARK_ARM
@@ -92,14 +99,14 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
           }
         }).observe({ type: 'layout-shift', buffered: true })
         const staticFrame = new MutationObserver(() => {
-          const row = document.querySelector('[data-first-calendar] [data-calendar-home]')
+          const row = document.querySelector('[data-calendar-frame]:not([data-calendar-fonts]) [data-first-calendar] [data-calendar-home]')
           if (!row) return
           staticFrame.disconnect()
           requestAnimationFrame(() => {
             if (row.isConnected) performance.mark('all-homes-static-row')
           })
         })
-        staticFrame.observe(document, { childList: true, subtree: true })
+        staticFrame.observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-calendar-fonts'] })
         Object.defineProperty(window, 'calendarLayoutShift', { get: () => layoutShift })
         const inventory = new Set(homes)
         const nodes: Node[] = []
@@ -319,28 +326,20 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
             await fresh.close()
           }
         }
-        editors.reservation = await cold(page => {
-          const pane = page.locator('#dashboard-panel-' + reservePane)
-          return timeTap(page, page.getByTestId(`stay-${stay.booking_id}`), '#dashboard-panel-' + reservePane,
-            pane.getByText(stay.guest_name!, { exact: true }).first())
-        })
+        editors.reservation = await cold(page => timeTap(page, page.getByTestId(`stay-${stay.booking_id}`), '#dashboard-panel-' + reservePane,
+          ':is(h2,[role="heading"][aria-level="2"])', stayGuestFirstName(stay.guest_name) ?? undefined))
         editors.selectedNights = await cold(async page => {
           await page.getByTestId(cellId).click()
-          const pane = page.locator('#dashboard-panel-stay-nights')
           return timeTap(page, page.getByRole('button', { name: 'Edit selected nights', exact: true }), '#dashboard-panel-stay-nights',
-            pane.getByTestId('dashboard-menu-night-price').and(pane.getByRole('link')))
+            '[data-testid="dashboard-menu-night-price"]:is(a,[role="link"])')
         })
         editors.listing = await cold(async page => {
           await page.locator('#root').getByRole('link', { name: 'Catalog', exact: true }).click()
-          const pane = page.locator('#dashboard-panel-product')
           return timeTap(page, page.getByTestId(`selector-item-${cabin.home.product_id}`), '#dashboard-panel-product',
-            pane.getByTestId('catalog-name'))
+            '[data-testid="catalog-name"]')
         })
-        editors.homeCalendar = await cold(async page => {
-          const pane = page.locator('#dashboard-panel-org-calendar')
-          return timeTap(page, page.getByRole('button', { name: cabin.home.internal_name, exact: true }), '#dashboard-panel-org-calendar',
-            pane.getByTestId('calendar-month-picker'))
-        })
+        editors.homeCalendar = await cold(page => timeTap(page, page.getByRole('button', { name: cabin.home.internal_name, exact: true }),
+          '#dashboard-panel-org-calendar', '[data-testid="calendar-month-picker"]'))
       }
       if (pair === 0 && cpu === 1) {
         await page.route(path, async route => {

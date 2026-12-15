@@ -111,6 +111,7 @@ export function calendarFrame(value: unknown) {
   const rules = `
 ${root}[data-calendar-frame] .ds-content{cursor:progress}
 ${root}[data-calendar-frame]~#root{visibility:hidden}
+${root}[data-calendar-fonts]>.dashboard-nav,${root}[data-calendar-fonts]>.ds-content{visibility:hidden}
 ${root} .cf-calendar{--cf-cell:${cellWidth}px;--cf-home:${compact}px;--cf-row:${rowHeight}px;--cf-control:${p.filter_control_height}px;align-self:stretch;flex:1;min-height:0;overflow:hidden}
 ${root} .cf-wide{display:none}
 ${root} .cf-header{${css(visual.header)}}

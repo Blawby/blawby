@@ -676,7 +676,7 @@ test('a listing imports through every stage into a home Channex and Blawby agree
     assert.equal(channex.seen.filter(request => request.method === 'PUT' && request.path.endsWith('/pricing_settings')).length, sentBefore)
     // A fee the host set stays theirs; one they never set takes Airbnb's.
     await db.prepare("UPDATE product_booking_configs SET calendar_rules = json_set(calendar_rules, '$.standard_fees', json('{\"PASS_THROUGH_CLEANING_FEE\":60}')) WHERE product_id = ?").bind(productId).run()
-    await connection.refreshContent(LISTING)
+    assert((await connection.refreshContent(LISTING)).content.kept_host_edits.includes('calendar_rules.standard_fees.PASS_THROUGH_CLEANING_FEE'))
     assert.deepEqual((await feeRules()).standard_fees, { PASS_THROUGH_CLEANING_FEE: 60, PASS_THROUGH_PET_FEE: 20 })
     // A host who clears the pet fee charges $0: it is sent to Airbnb and stays $0 through the next refresh.
     const cleared = (await readStayHome(db, manager, productId)).calendar_rules!
@@ -690,6 +690,21 @@ test('a listing imports through every stage into a home Channex and Blawby agree
     channex.standardFees = [{ fee_type: 'PASS_THROUGH_RESORT_FEE', amount: 10, amount_type: 'flat', charge_type: 'PER_PERSON', charge_period: 'PER_NIGHT', offline: false }]
     await connection.refreshContent(LISTING)
     assert.deepEqual((await feeRules()).standard_fees, { PASS_THROUGH_CLEANING_FEE: 60, PASS_THROUGH_PET_FEE: 0 })
+    // A home imported before fees were read, holding only a pet fee its host typed here: one refresh brings Airbnb's cleaning and
+    // short-stay fees beside the host's own pet fee, which differs from Airbnb's.
+    channex.standardFees = [{ fee_type: 'PASS_THROUGH_CLEANING_FEE', amount: 75.0, ...perStay }, { fee_type: 'PASS_THROUGH_SHORT_TERM_CLEANING_FEE', amount: 40.0, ...perStay }, { fee_type: 'PASS_THROUGH_PET_FEE', amount: 15.0, ...perStay }]
+    for (const [path, pricing] of channex.listingSettings) if (path.endsWith('/pricing_settings')) channex.listingSettings.set(path, { ...pricing, standard_fees: channex.standardFees })
+    await db.batch([
+      db.prepare(`UPDATE product_booking_configs SET calendar_rules = json_set(calendar_rules, '$.standard_fees', json('{"PASS_THROUGH_PET_FEE":75}')) WHERE product_id = ?`).bind(productId),
+      db.prepare(`UPDATE product_airbnb_listings SET import_written = json_remove(import_written, '$."calendar_rules.standard_fees.PASS_THROUGH_CLEANING_FEE"', '$."calendar_rules.standard_fees.PASS_THROUGH_SHORT_TERM_CLEANING_FEE"', '$."calendar_rules.standard_fees.PASS_THROUGH_PET_FEE"') WHERE listing_id = ?`).bind(LISTING),
+    ])
+    assert((await connection.refreshContent(LISTING)).content.kept_host_edits.includes('calendar_rules.standard_fees.PASS_THROUGH_PET_FEE'))
+    assert.deepEqual((await feeRules()).standard_fees, { PASS_THROUGH_CLEANING_FEE: 75, PASS_THROUGH_PET_FEE: 75, PASS_THROUGH_SHORT_TERM_CLEANING_FEE: 40 })
+    // A second refresh changes nothing and sends Airbnb no pricing.
+    const pricingPuts = () => channex.seen.filter(request => request.method === 'PUT' && request.path.endsWith('/pricing_settings')).length
+    const putsBefore = pricingPuts(), rulesBefore = (await readStayHome(db, manager, productId)).calendar_rules
+    await connection.refreshContent(LISTING)
+    assert.deepEqual([pricingPuts(), (await readStayHome(db, manager, productId)).calendar_rules], [putsBefore, rulesBefore])
     channex.standardFees = []
     // A factor other than Airbnb's own 10% less cannot be offered here: the refresh reports it and the home keeps its option.
     channex.booking = { ...channex.booking, cancellation_policy_settings: { ...channex.booking.cancellation_policy_settings as Record<string, unknown>, non_refundable_price_factor: 0.8 } }

@@ -214,8 +214,9 @@ function standard_fees(pricing: JsonRecord): Record<string, number> {
     // A fee Airbnb charges another way, as per night or per pet, is not one the home's per-stay amount can stand for.
     if (!isAirbnbFeeBasis(fee)) return []
     if (typeof fee.amount !== 'number' || !Number.isInteger(fee.amount) || fee.amount < 0) throw new ChannexDataError(`Airbnb ${fee.fee_type} must be a whole amount of the listing currency, got ${received(fee.amount)}`)
-    return [[fee.fee_type, fee.amount]]
-  }))
+    return [[fee.fee_type, fee.amount] as const]
+  // In one order whatever order Airbnb lists them in, so the fees read the same on every import.
+  }).sort(([a], [b]) => a.localeCompare(b)))
 }
 
 function calendar_rules(listing: JsonRecord, currency: string): StayCalendarRules | null {

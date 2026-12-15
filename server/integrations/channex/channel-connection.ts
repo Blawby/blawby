@@ -2,7 +2,7 @@ import { NON_REFUNDABLE_PRICE_FACTOR } from '~/shared/stay-cancellation'
 import { AIRBNB_MAPPINGS } from './listing-mappings'
 import { APIError } from 'better-auth/api'
 import { HTTPError } from 'nitro'
-import { STAY_CALENDAR_DAYS, STAY_LISTING_SETTING_FIELDS, resolveStayNightPolicy, stayChannelCalendarRules, type StayCalendarRules, type StayStandardFeeType } from '~/shared/bookings'
+import { STAY_CALENDAR_DAYS, STAY_LISTING_SETTING_FIELDS, STAY_STANDARD_FEE_TYPES, resolveStayNightPolicy, stayChannelCalendarRules, type StayCalendarRules, type StayStandardFeeType } from '~/shared/bookings'
 import { executeWithinCapacity, hasOrganizationEntitlement, requireHomeCapacity } from '~/server/utils/billing'
 import { d1JsonStringSet, execute, executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import type { CloudflareEnv } from '~/server/utils/auth'
@@ -1010,14 +1010,39 @@ export class ChannexConnection {
     const hostCalendarRules = (await readStayHome(this.db, access, mapping.product_id)).calendar_rules
     const hostDiscounts = hostCalendarRules?.pricing_rules
     const discounts = hostDiscounts ?? content.calendar_rules?.pricing_rules
+    // Airbnb's guest pricing and each of its fees follow Airbnb while the home still holds what an import last wrote: a value
+    // added, changed or dropped on Airbnb reaches the home. One the host set here, or changed since, stays theirs.
+    const followed: Partial<Pick<StayCalendarRules, typeof AIRBNB_FOLLOWED_SETTINGS[number] | 'standard_fees'>> = {}
+    for (const field of AIRBNB_FOLLOWED_SETTINGS) {
+      const key = `calendar_rules.${field}`, held = hostCalendarRules?.[field]
+      if (held !== undefined && written[key] !== await fingerprint(held)) {
+        followed[field] = held
+        if (written[key] !== undefined) report.kept_host_edits.push(key)
+        continue
+      }
+      const airbnb = content.calendar_rules?.[field]
+      written[key] = await fingerprint(airbnb)
+      if (airbnb !== undefined) followed[field] = airbnb
+    }
+    const fees: Partial<Record<StayStandardFeeType, number>> = {}
+    for (const type of (Object.keys(STAY_STANDARD_FEE_TYPES) as StayStandardFeeType[]).sort()) {
+      const key = `calendar_rules.standard_fees.${type}`, held = hostCalendarRules?.standard_fees?.[type], airbnb = content.calendar_rules?.standard_fees?.[type]
+      if (held !== undefined && written[key] !== await fingerprint(held)) {
+        fees[type] = held
+        if (airbnb !== held) report.kept_host_edits.push(key)
+        continue
+      }
+      written[key] = await fingerprint(airbnb)
+      if (airbnb !== undefined) fees[type] = airbnb
+    }
+    if (Object.keys(fees).length) followed.standard_fees = fees
     // Gap nights and the last-minute minimum are the host's own rules: Airbnb's listing has none to bring.
     const hostRules = { ...(discounts ? { pricing_rules: discounts } : {}), ...(hostCalendarRules?.gap_nights ? { gap_nights: hostCalendarRules.gap_nights } : {}),
       ...(hostCalendarRules?.last_minute_days !== undefined ? { last_minute_days: hostCalendarRules.last_minute_days, last_minute_min_nights: hostCalendarRules.last_minute_min_nights } : {}),
       // The listing's other settings are the host's once set here; until then Airbnb's, where its listing gives one.
-      // A fee is its own setting: Airbnb's fills a fee the home has none of, beside the fees the host set.
-      ...Object.fromEntries(STAY_LISTING_SETTING_FIELDS.filter(field => field !== 'pricing_rules').flatMap((field) => {
-        const value = field === 'standard_fees' && (hostCalendarRules?.standard_fees || content.calendar_rules?.standard_fees)
-          ? { ...content.calendar_rules?.standard_fees, ...hostCalendarRules?.standard_fees } : hostCalendarRules?.[field] ?? content.calendar_rules?.[field]
+      ...followed,
+      ...Object.fromEntries(STAY_LISTING_SETTING_FIELDS.filter(field => field !== 'pricing_rules' && field !== 'standard_fees' && !(AIRBNB_FOLLOWED_SETTINGS as readonly string[]).includes(field)).flatMap((field) => {
+        const value = hostCalendarRules?.[field] ?? content.calendar_rules?.[field]
         return value === undefined ? [] : [[field, value]]
       })) }
     const withDiscounts = (rules: StayCalendarRules | null) => Object.keys(hostRules).length ? { ...rules, ...hostRules } : rules
@@ -1037,9 +1062,7 @@ export class ChannexConnection {
     const homeWrite = await unedited(body)
     // A listing setting Airbnb gives that the home does not hold yet is saved even when the channel's own rules did not change.
     const listingRules = hostRules as StayCalendarRules
-    if (!('calendar_rules' in homeWrite) && STAY_LISTING_SETTING_FIELDS.some(field => listingRules[field] !== undefined && (field === 'standard_fees'
-      ? Object.entries(listingRules.standard_fees!).some(([type, amount]) => hostCalendarRules?.standard_fees?.[type as StayStandardFeeType] !== amount)
-      : hostCalendarRules?.[field] === undefined))) homeWrite.calendar_rules = withDiscounts(stayChannelCalendarRules(home.calendar_rules))
+    if (!('calendar_rules' in homeWrite) && STAY_LISTING_SETTING_FIELDS.some(field => JSON.stringify(listingRules[field]) !== JSON.stringify(hostCalendarRules?.[field]))) homeWrite.calendar_rules = withDiscounts(stayChannelCalendarRules(home.calendar_rules))
     const detailsWrite = await unedited(details)
     const stayImport = { channelId, listingId: mapping.listing_id, written }
     // House rules first: a pet fee Airbnb charges needs the pets Airbnb allows already on the home.
@@ -1528,6 +1551,9 @@ export class ChannexConnection {
 }
 
 /** What a field held, as the content stage records what it wrote: the SHA-256 of its JSON, a list in sorted order (the home keeps amenities in catalog order). */
+/** The listing settings that follow Airbnb until the host changes them here, besides each fee: guests included and the extra-guest price. */
+const AIRBNB_FOLLOWED_SETTINGS = ['guests_included', 'price_per_extra_person'] as const
+
 async function fingerprint(value: unknown): Promise<string> {
   return await digest(JSON.stringify(Array.isArray(value) ? [...value].map(String).sort() : value ?? null))
 }

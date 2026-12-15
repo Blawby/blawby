@@ -156,8 +156,6 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
   const current = useRef({ leaf, exit })
   current.current = { leaf, exit }
   const writer = useRef(Symbol()).current
-  // The head this pane's screen last reported: its own write leaves it current.
-  const lastHead = useRef<Head>(undefined)
   const scope = useRef({ level, parents })
   scope.current = { level, parents }
   const key = keyOf(level)
@@ -188,13 +186,13 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
       reported.current = true
       const stale = heldHead.current
       heldHead.current = false
-      titled(key, lastHead.current = { ...screen, documentPath, generation: store.generation(documentPath), stale })
+      titled(key, { ...screen, documentPath, generation: store.generation(documentPath), stale })
     },
     loaded: document => {
       reported.current = true
       const stale = heldHead.current
       heldHead.current = false
-      titled(key, lastHead.current = { title: document.screen.title, auto_open: document.screen.auto_open, owns_header: true, documentPath, generation: store.generation(documentPath), stale })
+      titled(key, { title: document.screen.title, auto_open: document.screen.auto_open, owns_header: true, documentPath, generation: store.generation(documentPath), stale })
       host.loaded?.(document)
     },
     // A leaf that saved or was dismissed leaves for its index.
@@ -203,8 +201,6 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
     },
     changed: extra => {
       host.changed?.({ ...writeDocuments(scope.current.level, scope.current.parents, host.organizationId, extra), writer })
-      // The writer is not refreshed by its own change, so its head is re-stamped at the new generation instead of being dropped as stale.
-      if (lastHead.current?.documentPath === documentPath) titled(key, lastHead.current = { ...lastHead.current, generation: store.generation(documentPath) })
       if (level.aside) for (const listener of beside) listener()
     },
     subscribeRefresh: listener => {
@@ -423,16 +419,19 @@ export function Panes({ host, url, levels, ink, labels, colorScheme, initialDocu
     return path + (kept.size ? `?${kept}` : '')
   }
   // Dismissing a step of a record being made leaves the making, for where its index's own Back goes.
+  // A level keeps the head its screen last reported across a change to its document, marked stale until the screen reports again: its title and
+  // header still draw, as a screen that does not re-report (a calendar) would otherwise lose them, but no row opens from it.
   const headFor = (level: DashboardLevel) => {
     const head = heads[keyOf(level)]
-    return head?.documentPath === level.documentPath && head.generation === store.generation(level.documentPath) ? head : undefined
+    if (head?.documentPath !== level.documentPath) return undefined
+    return head.generation === store.generation(level.documentPath) ? head : { ...head, stale: true }
   }
-  const exitOf = (at: number) => at > 0 && headFor(levels[at - 1]!)?.create_open ? upOf(at - 1) ?? upOf(at) : upOf(at)
+  const exitOf = (at: number) => { const parent = at > 0 ? headFor(levels[at - 1]!) : undefined; return parent && !parent.stale && parent.create_open ? upOf(at - 1) ?? upOf(at) : upOf(at) }
   const end = levels.length - 1
   const active = levels.at(-1)
   const activeHead = active && headFor(active)
   const scope = active?.org ? organizationName : undefined
-  const tabTitle = dashboardTabTitle(activeHead?.stale ? undefined : activeHead?.title, scope)
+  const tabTitle = dashboardTabTitle(activeHead?.title, scope)
   useLayoutEffect(() => {
     if (Platform.OS === 'web' && !covered) document.title = tabTitle
   }, [tabTitle, covered])

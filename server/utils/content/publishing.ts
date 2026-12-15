@@ -68,6 +68,7 @@ export const BLOG_UPDATE_MUTATION_FIELDS: Array<keyof PlatformBlogUpdateInput> =
   'visibility',
   'slug',
   'content_blocks',
+  'author_id',
 ]
 
 export interface BlogScope {
@@ -97,6 +98,8 @@ export interface PlatformBlogUpdateInput {
   visibility?: 'listed' | 'unlisted'
   slug?: string | null
   content_blocks?: Array<ContentBlockInput & { id?: string }>
+  /** Who the article is by: a current member of the business, or null for the person who created it. */
+  author_id?: string | null
   updated_at?: string
 }
 
@@ -388,6 +391,10 @@ function validateBlogCommon(input: Partial<PlatformBlogCreateInput>, operation: 
   if (unknown) badRequest(unknown + ' is not writable through article ' + operation)
   if ('visibility' in input && input.visibility !== undefined && !['listed', 'unlisted'].includes(String(input.visibility))) badRequest('visibility must be listed or unlisted')
   if (input.title !== undefined) assertStringLength(input.title, BLOG_TITLE_MAX, 'title')
+  if ('author_id' in input && input.author_id !== undefined) {
+    if (operation === 'create') badRequest('author_id is chosen once the article exists; a new article is by the person who creates it')
+    if (input.author_id !== null && (typeof input.author_id !== 'string' || !input.author_id.trim())) badRequest('author_id must be a member user id or null')
+  }
   // A form with the field emptied has none.
   if (input.excerpt === '') input.excerpt = null
   if (input.seo_keywords === '') input.seo_keywords = null
@@ -570,7 +577,7 @@ export function prepareBlogPost(identifier: string, organization: string | { sql
     ...[
       { query: `SELECT p.id, p.title, p.slug, p.summary AS excerpt, (p.metadata_json ->> '$.collection') AS collection,
         ${ARTICLE_CATEGORY_SELECT}, p.status, p.visibility, p.first_published_at, p.seo_keywords, p.sort_order, ${COVER_SELECT},
-        p.organization_id, p.kind, p.row_role, p.root_id, p.locale, p.published_at, p.created_at, p.updated_at, u.name AS author_name, ${ARTICLE_SITE_COLUMNS}
+        p.organization_id, p.kind, p.row_role, p.root_id, p.locale, p.published_at, p.created_at, p.updated_at, p.author_id, u.name AS author_name, ${ARTICLE_SITE_COLUMNS}
         FROM content_documents p JOIN organization o ON o.id = p.organization_id
         LEFT JOIN user u ON u.id = p.author_id
         ${coverJoinSql('p')} ${articleCategoryJoinSql('p')}
@@ -914,6 +921,10 @@ export async function updateBlogPost(
   if (input.excerpt !== undefined && input.excerpt !== current.excerpt) { changes.summary = input.excerpt; changedFields.push('excerpt') }
   if (effectiveCollection !== articleCollectionOf(current.collection)) { metadata.collection = effectiveCollection; changedFields.push('collection') }
   if (input.category_id !== undefined && input.category_id !== current.category_id) changedFields.push('category_id')
+  if (input.author_id !== undefined && input.author_id !== (current.author_id ?? null)) {
+    if (input.author_id !== null && !await queryFirst(db, 'SELECT 1 AS member FROM member WHERE organizationId = ? AND userId = ?', [organizationId, input.author_id])) badRequest('author_id must be a current member of this business')
+    changes.author_id = input.author_id; changedFields.push('author_id')
+  }
   if (blocksChanged) changedFields.push('content_blocks')
   const changed = changedFields.length > 0
   const pathChanged = nextSlug !== current.slug || effectiveCollection !== articleCollectionOf(current.collection)

@@ -66,7 +66,9 @@ export function blogScreenPane(event: H3Event, slug: string, leaf: 'blog' | 'art
   const categories = saved ? blogPostCategoriesQuery(postId, websiteEditorOrganization) : articleCategoriesQuery(websiteEditorOrganization, collectionParam ?? 'blog')
   const resource = { resource: `blog-order:${slug}` }
   const siblings = saved && platform ? prepareBlogList(websiteEditorOrganization, null, mcpPageWindow({ limit: 100 }, resource), null) : null
-  return { slug, statements: [...saved?.queries ?? [], categories, ...siblings?.queries ?? []], read: async ({ env, organization, rows, session }) => {
+  // The people an article can be by: the business's members, read in the same batch.
+  const members = saved ? { query: `SELECT u.id, u.name FROM member m JOIN user u ON u.id = m.userId WHERE m.organizationId = ${websiteEditorOrganization.sql} ORDER BY u.name, u.id`, params: [] } : null
+  return { slug, statements: [...saved?.queries ?? [], categories, ...siblings?.queries ?? [], ...members ? [members] : []], read: async ({ env, organization, rows, session }) => {
     if (!isOrganizationWideRole(organization.role)) throw new HTTPError({ statusCode: 404, message: 'Not found or access denied' })
     const post = saved ? await saved.read(rows.slice(0, saved.queries.length), env) as Post : null
     const offset = saved?.queries.length ?? 0
@@ -76,7 +78,8 @@ export function blogScreenPane(event: H3Event, slug: string, leaf: 'blog' | 'art
     const at = one('at') === null ? null : Number(one('at'))
     const savedCount = (post?.content_document?.blocks ?? []).length
     if (at !== null && (!Number.isInteger(at) || at < -1 || at >= savedCount)) throw new HTTPError({ statusCode: 400, message: platformText(applicationLocale(event), 'cms.no_block_at_place') })
-    return articleDocument(event, slug, organization, postId, collectionParam, (one('add') ?? '').split(',').filter(type => type in NEW_BLOCKS), at, post, tree, collection, order, session.user.name, env)
+    const authors = members ? rows.at(-1)!.results as Array<{ id: string; name: string }> : []
+    return articleDocument(event, slug, organization, postId, collectionParam, (one('add') ?? '').split(',').filter(type => type in NEW_BLOCKS), at, post, tree, collection, order, session.user.name, env, authors)
   } }
 }
 
@@ -118,7 +121,7 @@ function blogListDocument(event: H3Event, slug: string, organization: DashboardO
 
 /** One article: its title, its blocks with the ones the owner is adding, its filing, and where it is published. */
 function articleDocument(event: H3Event, slug: string, organization: DashboardOrganizationRow, postId: string, collectionParam: ArticleCollection | null, added: string[], at: number | null,
-  post: Post | null, tree: ReturnType<typeof readArticleCategories>, collection: ArticleCollection, order: string[], draftAuthor: string, env: MemberResources['env']): CatalogScreenDocument {
+  post: Post | null, tree: ReturnType<typeof readArticleCategories>, collection: ArticleCollection, order: string[], draftAuthor: string, env: MemberResources['env'], authors: Array<{ id: string; name: string }>): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const platform = slug === 'platform'
@@ -144,9 +147,14 @@ function articleDocument(event: H3Event, slug: string, organization: DashboardOr
   const createdPath = `${base}/{id}`
 
   const fields: CatalogField[] = [
+    // The canvas: the title, the excerpt as its lead paragraph, then the byline, which a saved article chooses from the team; publishing details follow the body.
     { key: 'title', label: t('title'), placeholder: t('title'), kind: 'text', canvas: 'heading', value: post?.title ?? '', trim: true },
-    // The byline sits under the title, where the writer reads who the article is by.
-    { key: 'author_name', label: t('authoring_author'), kind: 'text', value: post ? String(post.author_name ?? t('not_set')) : draftAuthor, display_only: true, optional: true },
+    { key: 'excerpt', label: t('excerpt'), placeholder: t('excerpt'), kind: 'textarea', canvas: 'lead', value: post?.excerpt ?? '', optional: true, trim: true },
+    post ? { key: 'author_id', label: t('authoring_author'), kind: 'select', value: String(post.author_id ?? ''), optional: true, empty_as_null: true,
+      // An author who has since left the team still shows as who the article is by, until another is chosen.
+      choices: [{ value: '', label: t('not_set') }, ...post.author_id && !authors.some(person => person.id === post.author_id) ? [{ value: String(post.author_id), label: String(post.author_name) }] : [],
+        ...authors.map(person => ({ value: person.id, label: person.name }))] }
+      : { key: 'author_name', label: t('authoring_author'), kind: 'text', value: draftAuthor, display_only: true, optional: true },
     ...blocks.flatMap((block, index) => {
       const prefix = `content_blocks.${index}`
       const text = block.type === 'markdown'
@@ -162,7 +170,6 @@ function articleDocument(event: H3Event, slug: string, organization: DashboardOr
       choices: [{ value: '', label: t('no_category') }, ...tree.map(category => ({ value: category.id, label: trail(category.id).join(' › ') }))] },
     { key: 'status', label: t('status'), kind: 'text', value: t(post?.status === 'published' ? 'published' : 'draft'), display_only: true, optional: true },
     { key: 'published_at', label: t('date'), kind: 'text', value: typeof post?.published_at === 'string' ? formatTimestamp(post.published_at, locale, organization.timezone, { dateStyle: 'medium' }) : t('not_set'), display_only: true, optional: true },
-    { key: 'excerpt', label: t('excerpt'), kind: 'textarea', value: post?.excerpt ?? '', optional: true, trim: true },
     { key: 'seo_keywords', label: t('seo_keywords'), kind: 'text', value: post?.seo_keywords ?? '', optional: true, trim: true, max_length: 500 },
     { key: 'visibility', label: t('visibility'), kind: 'select', value: String(post?.visibility ?? 'listed'),
       choices: [{ value: 'listed', label: t('listed') }, { value: 'unlisted', label: t('unlisted') }] },

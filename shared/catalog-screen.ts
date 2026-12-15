@@ -299,7 +299,8 @@ const catalogFieldSchema = z.object({
   figure: z.optional(figureSchema),
   /** Edit the value directly. The optional localized counter names `{remaining}` and `{limit}`. */
   text_editor: z.optional(z.object({ counter: z.optional(z.string()) })),
-  canvas: z.optional(z.enum(['heading', 'body'])),
+  /** Part of a writing canvas, drawn without a frame or label: the heading, the lead paragraph under it, or the body. */
+  canvas: z.optional(z.enum(['heading', 'lead', 'body'])),
   section_heading: z.optional(z.string()),
   /** On a tags field picked from grouped choices: the first of the pills that narrow the list to one group. `empty_label` is what a search with no match says. */
   all_label: z.optional(z.string()),

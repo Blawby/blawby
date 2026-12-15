@@ -24,6 +24,7 @@ const toolJustifications = {
   "cancel_organization_invitation": {"read_only_justification": "Cancels a pending Better Auth invitation in the selected business.", "destructive_justification": "Revokes the pending invitation.", "open_world_justification": "Only changes a saved invitation of the selected private business and does not email a new target."},
   "cancel_product_booking": {"read_only_justification": "Changes the selected booking to cancelled and releases its places, or a stay's nights under its version; for a legal practice it also cancels the attorney’s preparation and follow-up jobs, posted to the team as an automatic team message.", "destructive_justification": "Cancels the booking and emails the guest; a required refund is handed off to the dashboard first.", "open_world_justification": "Sends the selected booking’s guest an email and, for a stay at a home connected to Airbnb, updates its availability through Channex; for a legal practice the cancelled jobs are posted to the team."},
   "cancel_scheduled_guest_message": {"read_only_justification": "Changes one pending outbox message, the caller’s own reply or, for a manager, an automatic message, to cancelled.", "destructive_justification": "Cancels a queued guest delivery.", "open_world_justification": "Changes private queue state without sending a message to a guest."},
+  "resend_scheduled_guest_message": {"read_only_justification": "Sends one failed outbox message again, the caller’s own reply or, for a manager, an automatic message, and records the new attempt.", "destructive_justification": "Delivers a saved message to a guest; a sent message cannot be recalled.", "open_world_justification": "Sends communication to a guest through their conversation channel."},
   "complete_task": {"read_only_justification": "Marks a task done and saves the caller's note and optional photo.", "destructive_justification": "Closes the task and records it in the business's activity.", "open_world_justification": "Can download an optional photo from the host-supplied HTTPS attachment URL; the task stays in the selected private workspace."},
   "confirm_product_booking": {"read_only_justification": "Changes the selected pending booking to confirmed; for a legal practice it opens the attorney’s preparation and follow-up jobs, posted to the team as an automatic team message.", "destructive_justification": "Overwrites booking state and emails confirmation to the guest.", "open_world_justification": "Sends the selected booking’s guest an email and posts the attorney’s jobs to the team."},
   "copy_home_turnover_checklist": {"read_only_justification": "Copies one home’s turnover checklist and reference photos to other homes the business owns.", "destructive_justification": "Replaces each target home’s checklist.", "open_world_justification": "Changes only the selected business’s own homes."},
@@ -264,6 +265,14 @@ const tools = Object.fromEntries(publicTools.map(tool => [tool.name, {
   },
   justifications: justifications(tool),
 }]))
+
+// Every public tool has its review entry and no entry names a tool that is not public. `--check` stops here: CI runs it beside the MCP catalog check.
+const orphaned = Object.keys(toolJustifications).filter(name => !(name in tools))
+if (orphaned.length) throw new Error(`Review entries name tools that are not public: ${orphaned.join(', ')}`)
+if (process.argv.includes('--check')) {
+  console.log(`ChatGPT submission review entries cover all ${publicTools.length} public tools.`)
+  process.exit(0)
+}
 
 const submission = {
   $schema: SCHEMA_URL,

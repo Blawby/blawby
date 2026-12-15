@@ -2668,6 +2668,7 @@
   "cms.off": "ปิด",
   "cms.off_ca7981": "ปิด",
   "cms.off_pass_credit_card_fees_on_to_the_buyer": "ปิด ผลักภาระค่าธรรมเนียมบัตรเครดิตให้ผู้ซื้อ",
+  "cms.offer_declined_cleans_to_other_cleaners": "เสนองานทำความสะอาดที่ถูกปฏิเสธให้พนักงานคนอื่น",
   "cms.offer_each_clean_to_all_cleaners": "เสนองานทำความสะอาดแต่ละงานให้ผู้ทำความสะอาดทุกคน",
   "cms.offer_this_item_at_a_location_before_counting_its_stock": "วางขายสินค้านี้ที่สาขาก่อนนับสต็อก",
   "cms.offered_only_when_the_order_total_is_at_least_this_amount": "เสนอเฉพาะเมื่อยอดรวมคำสั่งซื้อไม่น้อยกว่าจำนวนนี้",

@@ -246,6 +246,7 @@ async function presentToday(
   }
 
   const payments = new Map<string, OpenWorkRow[]>()
+  const cleaningAssignments = new Map<string, { label: string; homes: Array<{ id: string; label: string }> }>()
   for (const work of workResult!.results as OpenWorkRow[]) {
     if (work.kind === PAYMENT_TASK_KIND) {
       // One card for everything a booking has to pay, built below once every task is read.
@@ -338,19 +339,29 @@ async function presentToday(
     // A job always has someone. Another person's clean is the action of its booking's card on that day ("Casey is cleaning");
     // the viewer's own job is its own card, which opens the job's conversation, where its Done is.
     const confirmed = work.accepted_member_id !== null && work.accepted_member_id === work.assigned_member_id
-    if (!work.assigned_to_viewer) {
-      // A clean offered to the home's cleaners: any of them accepts it from its card; the first to do so has it.
-      if (work.kind === 'turnover' && work.claim_role !== null && work.accepted_member_id === null && !manage) {
-        add({ id: `task:${work.id}`, noun: 'clean', order: [0, at ?? untimed ?? ''], bookings: [], day,
-          when: at ? visitWhen(at, work.timezone) : range === 'today' ? platformText(locale, 'cms.today') : formatTimestamp(`${day}T12:00:00.000Z`, locale, 'UTC', { weekday: 'short', month: 'short', day: 'numeric' }),
-          image_url: picture('product', work.product_id), icon: todayIcon(work.product_kind), headline: platformText(locale, 'cms_metadata.today.clean_up_after_group', { group }), line: work.product_name,
-          action: { title: platformText(locale, 'cms_metadata.today.available_to_accept'), detail: platformText(locale, 'cms_metadata.today.the_first_cleaner_to_accept_has_it') }, to: null, draft: null,
-          claim: { path: taskUpdatePath(viewer.organization_id, work.id), version: work.version, label: platformText(locale, 'cms.accept') } })
-        continue
+    const offered = work.kind === 'turnover' && work.claim_role !== null && !confirmed
+    if (input.document && manage && shows(day, work.timezone) && range === 'today' && work.kind === 'turnover' && work.show_cleaning_assignment) {
+      if (!work.product_name || !work.assignee_name || !work.assigned_member_id) throw new Error(`Turnover ${work.id} is missing its home or assignee`)
+      const key = offered ? 'available' : work.assigned_member_id
+      const assignment = cleaningAssignments.get(key) ?? {
+        label: offered ? platformText(locale, 'cms_metadata.today.available_to_accept') : work.assignee_name,
+        homes: [],
       }
+      assignment.homes.push({ id: work.id, label: work.product_name })
+      cleaningAssignments.set(key, assignment)
+    }
+    if (offered && work.can_claim) {
+      add({ id: `task:${work.id}`, noun: 'clean', order: [0, at ?? untimed ?? ''], bookings: [], day,
+        when: at ? visitWhen(at, work.timezone) : range === 'today' ? platformText(locale, 'cms.today') : formatTimestamp(`${day}T12:00:00.000Z`, locale, 'UTC', { weekday: 'short', month: 'short', day: 'numeric' }),
+        image_url: picture('product', work.product_id), icon: todayIcon(work.product_kind), headline: platformText(locale, 'cms_metadata.today.clean_up_after_group', { group }), line: work.product_name,
+        action: { title: platformText(locale, 'cms_metadata.today.available_to_accept'), detail: platformText(locale, 'cms_metadata.today.the_first_cleaner_to_accept_has_it') }, to: null, draft: null,
+        claim: { path: taskUpdatePath(viewer.organization_id, work.id), version: work.version, label: platformText(locale, 'cms.accept') } })
+      continue
+    }
+    if (!work.assigned_to_viewer) {
       const held = work.kind === 'turnover' && work.booking_id ? byBooking.get(work.booking_id) : undefined
       const cleaner = first(work.assignee_name) ?? platformText(locale, 'cms_metadata.today.a_teammate')
-      if (held?.day === day) held.action = { title: confirmed ? platformText(locale, 'cms_metadata.today.cleaner_is_cleaning', { cleaner }) : platformText(locale, 'cms_metadata.today.cleaner_hasn_t_confirmed_yet', { cleaner }), detail: guest && work.viewer_seated ? platformText(locale, 'cms_metadata.today.message_guest', { guest }) : held.action.detail }
+      if (held?.day === day) held.action = { title: offered ? platformText(locale, 'cms_metadata.today.available_to_accept') : confirmed ? platformText(locale, 'cms_metadata.today.cleaner_is_cleaning', { cleaner }) : platformText(locale, 'cms_metadata.today.cleaner_hasn_t_confirmed_yet', { cleaner }), detail: guest && work.viewer_seated ? platformText(locale, 'cms_metadata.today.message_guest', { guest }) : held.action.detail }
       continue
     }
     // Prep is the host's own preparation for a visit already on their list.
@@ -464,7 +475,7 @@ async function presentToday(
     memberId: viewer.member_id, role: viewer.role }, native) : null
   const sections = context.tasks && principal ? (await context.tasks(await taskViewer(principal))).sections : null
   const privateSite = viewer.status === 'inactive'
-  const mayPreview = input.document ? cards.length === 0 && (privateSite || viewer.status === 'active')
+  const mayPreview = input.document ? cards.length === 0 && cleaningAssignments.size === 0 && (privateSite || viewer.status === 'active')
     : privateSite || viewer.status === 'active' && cards.every(card => card.noun === 'setup')
   let website: BusinessToday['website'] = null
   const presentation = input.presentation ?? native
@@ -492,7 +503,7 @@ async function presentToday(
   const feed = { ...response, website }
   const document = input.document ? {
     screen: (await import('~/server/utils/agenda-layout')).businessTodayScreen(
-      viewer.organization_id, viewer.slug, range, feed, notification, locale,
+      viewer.organization_id, viewer.slug, range, feed, notification, locale, [...cleaningAssignments.values()],
     ),
   } : null
   return { ...feed, document,

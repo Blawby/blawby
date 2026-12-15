@@ -92,6 +92,13 @@
       "when": 1797263260449,
       "tag": "0012_conversation_mute_star",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "6",
+      "when": 1797299756716,
+      "tag": "0013_offer_cleans_on_decline",
+      "breakpoints": true
     }
   ]
 }

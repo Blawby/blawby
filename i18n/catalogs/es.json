@@ -2637,6 +2637,7 @@
   "cms.off": "desactivado",
   "cms.off_ca7981": "Desactivado",
   "cms.off_pass_credit_card_fees_on_to_the_buyer": "Desactivado. Repercute las comisiones de tarjeta de crédito al comprador.",
+  "cms.offer_declined_cleans_to_other_cleaners": "Ofrecer las limpiezas rechazadas a los demás limpiadores",
   "cms.offer_each_clean_to_all_cleaners": "Ofrecer cada limpieza a todo el personal de limpieza",
   "cms.offer_this_item_at_a_location_before_counting_its_stock": "Ofrece este artículo en una ubicación antes de contabilizar sus existencias.",
   "cms.offered_only_when_the_order_total_is_at_least_this_amount": "Solo se ofrece si el total del pedido alcanza al menos este importe.",

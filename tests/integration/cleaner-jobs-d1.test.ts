@@ -535,6 +535,37 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     assert.deepEqual([handedHal.claim_role, handedHal.accepted_member_id, (await getTask(db, ownerViewer, halClean.id)).confirmation?.label], [null, null, 'Not confirmed yet'])
     await runOrganizationJobs(queue, env, db, ORG, at(day(5), '10:34'))
     await assert.rejects(acceptTask(db, dot, halClean.id, { version: handedHal.version }), { status: 404 })
+
+    // A default-assigned clean can open to the other cleaners, including a cleaner who manages guest messages.
+    await db.prepare("UPDATE member SET role = 'property_manager,cleaner' WHERE id = 'm-dot'").run()
+    const managerCleaner = await taskViewer(principal('dot', 'property_manager,cleaner'))
+    await setHomeCleaning(db, env, manager, cabin.id, { offer_cleans_to_all: false, offer_cleans_on_decline: true })
+    const offeredHal = await declineTask(db, cara, halClean.id, { version: (await getTask(db, cara, halClean.id)).version })
+    assert.deepEqual([offeredHal.confirmation?.state, offeredHal.can.accept], ['offered', false])
+    await assert.rejects(updateTask(db, cara, halClean.id, { version: offeredHal.version, claim: true }), {
+      data: { code: 'TASK_CLAIM_UNAVAILABLE', field: 'version' },
+    })
+    // Holding the job for the home does not grant access to the claim pool.
+    await db.prepare("UPDATE member SET role = 'property_manager,cleaner' WHERE id = 'm-cook'").run()
+    const hostCleaner = await taskViewer(principal('cook', 'property_manager,cleaner'))
+    assert.equal((await getTask(db, hostCleaner, halClean.id)).can.accept, false)
+    await assert.rejects(acceptTask(db, hostCleaner, halClean.id, { version: offeredHal.version }), {
+      data: { code: 'TASK_CLAIM_UNAVAILABLE', field: 'version' },
+    })
+    const readHalToday = (userId: string) => readToday({ slug: ORG, userId, range: 'today', now: at(day(29), '09:00'), document: true })
+    const managerToday = await readHalToday('dot')
+    assert.equal(managerToday.cards.find(card => card.id === `task:${halClean.id}`)?.claim?.version, offeredHal.version)
+    assert.ok(JSON.stringify(managerToday.document?.screen.layout.body).includes(`cleaning-home-${halClean.id}`))
+    assert.equal((await getTask(db, managerCleaner, halClean.id)).can.accept, true)
+    await setHomeCleaning(db, env, manager, cabin.id, { cleaner_ids: ['m-dot', 'm-cara'] })
+    assert.equal((await getTask(db, managerCleaner, halClean.id)).confirmation?.state, 'offered')
+    await acceptTask(db, managerCleaner, halClean.id, { version: (await getTask(db, managerCleaner, halClean.id)).version })
+    assert.equal((await getTask(db, ownerViewer, halClean.id)).confirmation?.label, 'Confirmed by Dot')
+    await runOrganizationJobs(queue, env, db, ORG, at(day(5), '10:35'))
+    await declineTask(db, managerCleaner, halClean.id, { version: (await getTask(db, managerCleaner, halClean.id)).version })
+    const heldByHost = await getTask(db, ownerViewer, halClean.id)
+    assert.deepEqual([heldByHost.assignee?.name, heldByHost.confirmation?.state, heldByHost.confirmation?.declined.map(person => person.name)],
+      ['Cam Cook', 'not_confirmed', ['Cara', 'Dot']])
   } finally {
     await runtime.dispose()
   }

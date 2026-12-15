@@ -38,6 +38,43 @@ async function open(page: Page, path: string) {
   expect(response?.status()).toBe(200)
 }
 
+test('Today renders daily cleaning assignments from the workspace document', async ({ page, baseURL }, testInfo) => {
+  const tenant = seededTenant('lodging')
+  const home = tenant.products['cabin-03']!
+  const release = await acquireTenantMutationLock(testInfo, tenant.organizationId)
+  const call = async <T>(toolName: string, args: Record<string, unknown>) => {
+    const response = await mcpRequest(page.request, baseURL!, { method: 'tools/call', organizationId: tenant.organizationId,
+      toolName, args: { organization_id: tenant.organizationId, ...args } })
+    expect(response.status()).toBe(200)
+    return mcpData<T>(await response.json())
+  }
+  const today = localDateAt(new Date(), tenant.timezone)
+  let stay: { booking_id: string; version: number } | undefined
+  let previous: boolean | undefined
+  try {
+    await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+    const { team } = await call<{ team: { host: { name: string }; offer_cleans_on_decline: boolean } }>('get_home_team', { product_id: home.id })
+    previous = team.offer_cleans_on_decline
+    await call('set_home_cleaning', { product_id: home.id, offer_cleans_on_decline: true })
+    stay = await call('create_product_booking', { product_id: home.id, check_in_date: addLocalDays(today, -1), check_out_date: today,
+      guest_name: 'Taylor Day', adults: 1, total_minor: 230_000, idempotency_key: `daily-cleaning-${today}` })
+    const sheet = page.getByTestId('notification-offer')
+    await page.addLocatorHandler(sheet, () => sheet.getByTestId('notification-dismiss').click())
+    await page.setViewportSize(WIDE)
+    await open(page, `/dashboard/${tenant.slug}`)
+    const cleaning = page.getByTestId('cleaning-assignments')
+    await expect(cleaning.getByRole('heading', { name: 'Cleaning', exact: true })).toBeVisible()
+    await expect(cleaning.getByText(team.host.name, { exact: true })).toBeVisible()
+    await expect(cleaning.getByText('Cabin 03', { exact: true })).toBeVisible()
+    await cleaning.screenshot({ path: testInfo.outputPath('today-cleaning-assignments.png') })
+  } finally {
+    try {
+      if (stay) await call('cancel_product_booking', { booking_id: stay.booking_id, version: stay.version, idempotency_key: `cancel-daily-cleaning-${today}` })
+      if (previous !== undefined) await call('set_home_cleaning', { product_id: home.id, offer_cleans_on_decline: previous })
+    } finally { await release() }
+  }
+})
+
 test('Today hydrates its agenda and retains the task draft when a background read fails', async ({ page, baseURL }) => {
   const tenant = seededTenant('lodging')
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)

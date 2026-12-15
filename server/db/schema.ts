@@ -1355,6 +1355,7 @@ export const product_stay_configs = sqliteTable("product_stay_configs", {
 	turnover_checklist: text().default("[]").notNull(),
 	// 1: each clean is offered to all the home's cleaners, first to accept takes it; 0: it goes to the first cleaner.
 	offer_cleans_to_all: integer().default(0).notNull(),
+	offer_cleans_on_decline: integer().default(0).notNull(),
 	created_at: text().default(sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`).notNull(),
 	updated_at: text().default(sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`).notNull(),
 	created_by: text().notNull(),

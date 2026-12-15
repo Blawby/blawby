@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:89b4e0122da05aed0f701c3f663c1d24c7bdc248e61379a2cb05ae5b592870d5",
-  "documentationFingerprint": "sha256:e363db25f0857f3dec91a5a8250dccb4b317cd6a3544b1818408da37f34bec01",
+  "fingerprint": "sha256:77b9604aa00aa62e9e6381dd0d3e89efaaac2fd751331c692df5b5299e12c969",
+  "documentationFingerprint": "sha256:fa2af1a1986a7512b6c5dc77e532a82d22485974a108dab99eec0e2f0bf1b1ee",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -56188,7 +56188,7 @@
     {
       "name": "get_home_team",
       "title": "Get home team",
-      "description": "Read a place to stay’s team: each member with their role and access, which of them are its cleaners (the cleaner role with task access) in order, its host, and whether it offers each clean to all its cleaners. A new clean goes to the first cleaner; Can’t do it hands it to the next, then to the host; with no cleaner it goes to the host.",
+      "description": "Read a place to stay’s team: each member with their role and access, the cleaners in order, the host, and whether cleans are offered from the start or when a cleaner declines.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -56266,6 +56266,9 @@
                 },
                 "type": "array"
               },
+              "offer_cleans_on_decline": {
+                "type": "boolean"
+              },
               "offer_cleans_to_all": {
                 "type": "boolean"
               },
@@ -56278,7 +56281,8 @@
               "host",
               "members",
               "cleaner_ids",
-              "offer_cleans_to_all"
+              "offer_cleans_to_all",
+              "offer_cleans_on_decline"
             ],
             "type": "object"
           }
@@ -117182,7 +117186,7 @@
     {
       "name": "set_home_cleaning",
       "title": "Set home cleaning",
-      "description": "Set the order of a place to stay’s cleaners (every one of them, first first) and whether it offers each clean to all of them, first to accept takes it (off by default). Open cleans that have not started go to whoever cleans the home now.",
+      "description": "Set the order of a place to stay’s cleaners. A clean goes to the first cleaner unless it is offered from the start. When enabled, a declined clean is offered to the other cleaners and the first to accept takes it. The host holds a clean if nobody else is eligible.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -117193,6 +117197,9 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "offer_cleans_on_decline": {
+            "type": "boolean"
           },
           "offer_cleans_to_all": {
             "type": "boolean"
@@ -117271,6 +117278,9 @@
                 },
                 "type": "array"
               },
+              "offer_cleans_on_decline": {
+                "type": "boolean"
+              },
               "offer_cleans_to_all": {
                 "type": "boolean"
               },
@@ -117283,7 +117293,8 @@
               "host",
               "members",
               "cleaner_ids",
-              "offer_cleans_to_all"
+              "offer_cleans_to_all",
+              "offer_cleans_on_decline"
             ],
             "type": "object"
           }
@@ -117416,6 +117427,9 @@
                 },
                 "type": "array"
               },
+              "offer_cleans_on_decline": {
+                "type": "boolean"
+              },
               "offer_cleans_to_all": {
                 "type": "boolean"
               },
@@ -117428,7 +117442,8 @@
               "host",
               "members",
               "cleaner_ids",
-              "offer_cleans_to_all"
+              "offer_cleans_to_all",
+              "offer_cleans_on_decline"
             ],
             "type": "object"
           }

@@ -697,9 +697,7 @@ function pageReadPlan(context: PageContext, overview = false): PageReadPlan {
       const value = meanRating(rated)
       const five = rated.filter(review => review.rating === 5).length
       const at = (review: { date: string }) => review.date
-      const categoryName = category === null ? undefined : locale === 'en'
-        ? platformText(locale, `cms.insights_review_category_${category}`)
-        : reviewCategoryLabel(category, locale)
+      const categoryName = category === null ? undefined : platformText(locale, `cms.insights_review_category_${category}`)
       const rating: Metric = {
         key: category ?? 'overall_rating', label: pageTitle(context.definition.id, [], context.kind, locale),
         format: category === null ? 'rating' : 'category_rating',

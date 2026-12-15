@@ -186,15 +186,21 @@ try {
         assert.deepEqual(after, before, `${profile} chrome changed during handoff`)
       }
       await screenshot(page, wide, join(out, `${arm}-${profile}-after-commit.png`))
-      await live.getByRole('link', { name: wide ? 'Today' : 'Calendar' }).click()
-      await page.waitForURL(host + (wide ? path : path + '/calendar'))
+      const link = live.getByRole('link', { name: wide ? 'Today' : 'Calendar' })
+      const destination = new URL(await link.getAttribute('href'), host)
+      assert.equal(destination.pathname, wide ? path : path + '/calendar')
+      await link.click()
+      await page.waitForURL(destination.href, { waitUntil: 'commit' })
       proof[profile] = { metricsMatch: Boolean(before), tabNavigated: true }
     })
     if (arm === 'candidate') await cold(4, false, async page => {
       await page.route(url => url.pathname === expected, route => route.abort())
       await page.goto(host + path, { waitUntil: 'commit' })
-      await page.locator(`#${root}`).getByRole('link', { name: 'Calendar' }).click({ noWaitAfter: true })
-      await page.waitForURL(host + path + '/calendar', { waitUntil: 'commit' })
+      const link = page.locator(`#${root}`).getByRole('link', { name: 'Calendar' })
+      const destination = new URL(await link.getAttribute('href'), host)
+      assert.equal(destination.pathname, path + '/calendar')
+      await link.click({ noWaitAfter: true })
+      await page.waitForURL(destination.href, { waitUntil: 'commit' })
       proof.beforeBootTabNavigated = true
     })
     writeFileSync(join(out, arm + '-proof.json'), JSON.stringify(proof))

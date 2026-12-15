@@ -23,14 +23,14 @@ export const AVAILABILITY_PAGE_DAYS = 31
 /** The dated inventory also shared with the Channex import/push. */
 export const STAY_CALENDAR_DAYS = BOOKING_HORIZON_DAYS
 
+/** Airbnb's listing editor offers advance discounts up to 24 months. */
+export const AIRBNB_EARLY_BIRD_MAX_MONTHS = 24
+
 /**
  * A home's discounts are Airbnb's own pricing rules (Channex `pricing_settings.default_pricing_rules`): a percent off
  * for a stay of at least so many nights, an arrival within so many days, or a booking made at least so many days
  * ahead. They price direct bookings and are sent to the home's Airbnb listing. Only the largest eligible one applies.
  */
-/** Airbnb's listing editor offers advance discounts up to 24 months. */
-export const AIRBNB_EARLY_BIRD_MAX_MONTHS = 24
-
 export const STAY_PRICING_RULE_TYPES = {
   STAYED_AT_LEAST_X_DAYS: { message: 'cms.discount_length_of_stay', detail: 'cms.discount_length_of_stay_detail', eligible: (nights: number, _leadDays: number, threshold: number) => nights >= threshold, max: MAX_STAY_NIGHTS, step: 1 },
   BOOKED_WITHIN_AT_MOST_X_DAYS: { message: 'cms.discount_last_minute', detail: 'cms.discount_last_minute_detail', eligible: (_nights: number, leadDays: number, threshold: number) => leadDays <= threshold, max: 28, step: 1 },

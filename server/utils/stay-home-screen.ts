@@ -263,7 +263,7 @@ export function stayPriceScreen(event: H3Event, slug: string, productId: string,
         const summary = entries.map(({ index, percent }) => `${percent} · ${t(`stay_price_summary_${id.replaceAll('-', '_')}`, {
           value_1: number.format(discounts[index]!.threshold_one / STAY_PRICING_RULE_TYPES[type].step),
         })}`).join('  /  ')
-        return { ...row(id, title, summary || t('not_set'), false), summary_lines: 1 }
+        return { ...row(id, title, summary || t('not_set'), false), summary_style: undefined, summary_lines: 1 }
       }),
       ...(access.manage && !access.operationalOnly ? [{ id: 'calendar-settings', label: t('find_more_discounts_and_fees_in_the_calendar'), icon: 'i-lucide-external-link', ...calendarSettingsLink(slug, { product_id: productId }, '/stay') }] : []),
     ],

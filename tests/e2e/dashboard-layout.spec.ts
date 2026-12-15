@@ -51,11 +51,13 @@ test('listing pricing separates discount types and opens help from the price doc
   const price = `/dashboard/${tenant.slug}/products/${home.id}/price`
   const homeApi = `/api/dashboard/stay-homes/${home.id}?org=${tenant.slug}`
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
-  const before = await page.request.get(homeApi)
-  expect(before.status()).toBe(200)
-  const { home: { calendar_rules } } = await before.json()
   const release = await acquireTenantMutationLock(testInfo, tenant.organizationId)
+  let calendarRules: { calendar_rules: unknown } | undefined
   try {
+    const before = await page.request.get(homeApi)
+    expect(before.status()).toBe(200)
+    const { home: { calendar_rules } } = await before.json()
+    calendarRules = { calendar_rules }
     const saved = await page.request.patch(homeApi, { data: { calendar_rules: { ...calendar_rules, pricing_rules: [
       { rule_type: 'BOOKED_BEYOND_AT_LEAST_X_DAYS', threshold_one: 90, price_change: 10 },
       { rule_type: 'BOOKED_WITHIN_AT_MOST_X_DAYS', threshold_one: 3, price_change: 15 },
@@ -63,12 +65,12 @@ test('listing pricing separates discount types and opens help from the price doc
     ] } } })
     expect(saved.status()).toBe(200)
     for (const width of [375, 1280]) {
-      await page.setViewportSize({ width, height: 900 })
+      await page.setViewportSize({ width, height: width === 375 ? 1050 : 960 })
       const picture = (name: string) => page.screenshot({ path: testInfo.outputPath(`listing-editor-pricing-${name}-${width}.png`) })
       await open(page, price)
       await expect(page.getByRole('heading', { name: 'More discounts', exact: true })).toBeVisible()
       await expect(page.getByTestId('catalog-weekly')).toContainText('Not set')
-      await expect(page.getByTestId('catalog-early-bird')).toContainText('10%')
+      await expect(page.getByTestId('catalog-early-bird')).toContainText('10% · 3 months before arrival')
       await picture('index')
       for (const [section, title] of [['weekly', 'Weekly discount'], ['monthly', 'Monthly discount']] as const) {
         await page.getByTestId(`catalog-${section}`).click()
@@ -107,7 +109,7 @@ test('listing pricing separates discount types and opens help from the price doc
     }
   } finally {
     try {
-      expect((await page.request.patch(homeApi, { data: { calendar_rules } })).status()).toBe(200)
+      if (calendarRules) expect((await page.request.patch(homeApi, { data: calendarRules })).status()).toBe(200)
     } finally { await release() }
   }
 })

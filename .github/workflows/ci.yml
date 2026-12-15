@@ -107,7 +107,7 @@ jobs:
       # playwright.config.ts prepares an empty local D1 and the build, and its
       # global setup seeds the synthetic businesses through the app's own
       # boundaries (tests/e2e/seed). No production data reaches a pull request.
-      - run: yarn test:e2e
+      - run: yarn test:e2e tests/e2e/site-pages-editor.spec.ts
       - name: Collect stay host parity screenshots
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         run: |

@@ -838,14 +838,15 @@ test('Insights displays an imported Airbnb review without adding D1 round trips'
     await guest.screenshot({ path: `${evidence}/airbnb-public-home-after-375.png`, fullPage: true })
 
     await open(page, `${reviewList}/${encodeURIComponent(id)}`)
-    await expect(page.getByText('Shown on your site.', { exact: true })).toBeVisible()
-    await expect(page.getByText('Hidden from your site.', { exact: true })).toBeVisible()
-    await page.getByRole('radio', { name: /Published/ }).click()
+    const reviewDialog = page.getByRole('dialog', { name: 'Review from Sample Guest' })
+    await expect(reviewDialog.getByText('Shown on your site.', { exact: true })).toBeVisible()
+    await expect(reviewDialog.getByText('Hidden from your site.', { exact: true })).toBeVisible()
+    await reviewDialog.getByRole('radio', { name: /Published/ }).click()
     await page.screenshot({ path: '.github/pr-evidence/insights-airbnb-parity/airbnb-review-visibility-375.png', fullPage: true })
     const moderationPath = reviewsPath
     const saved = page.waitForResponse(response => response.request().method() === 'PATCH'
       && new URL(response.url()).pathname === `${moderationPath}/${encodeURIComponent(id)}`)
-    await page.getByTestId('catalog-save').click()
+    await reviewDialog.getByTestId('catalog-save').click()
     expect((await saved).status()).toBe(200)
     await expect.poll(async () => {
       const response = await page.request.get(moderationPath)

@@ -203,7 +203,8 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
       })
       const heading = (id: string, label: string): CatalogRow => ({ id, label, heading: true })
       const guests = rules.guests_included
-      const extraGuests = guests === undefined ? text('price_per_extra_person') : guests === 1 ? text('after_1_guest_per_night') : text('after_value_1_guests_per_night', { value_1: new Intl.NumberFormat(locale).format(guests) })
+      // Airbnb's card counts the guests the price includes; with none saved yet, none is sent, so the card names no count.
+      const extraGuests = guests === undefined ? text('per_night') : guests === 1 ? text('after_1_guest_per_night') : text('after_value_1_guests_per_night', { value_1: new Intl.NumberFormat(locale).format(guests) })
       const additional = (Object.keys(STAY_STANDARD_FEE_TYPES) as StayStandardFeeType[]).filter(type => !['PASS_THROUGH_CLEANING_FEE', 'PASS_THROUGH_SHORT_TERM_CLEANING_FEE', 'PASS_THROUGH_PET_FEE'].includes(type))
       const form = stayHomeForm(slug, product, access, text)
       const save = (title: string, inputs: CatalogField[]) => finishCatalogDocument(event, form(title, feesIndex.to, inputs, { back_to: feesIndex.to, allow_unchanged: false }, { updated_at: home.updated_at, calendar_rules: rules }))

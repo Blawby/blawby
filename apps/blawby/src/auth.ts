@@ -1,6 +1,7 @@
 import { networkFetch } from './network'
 import { createAuthClient } from 'better-auth/react'
-import { adminClient, organizationClient } from 'better-auth/client/plugins'
+import { adminClient } from 'better-auth/client/plugins/admin'
+import { organizationClient } from 'better-auth/client/plugins/organization'
 import { stripeClient } from '@better-auth/stripe/client'
 import { expoClient } from '@better-auth/expo/client'
 import { getLocales } from 'expo-localization'

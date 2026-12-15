@@ -17,7 +17,7 @@ import { Panes } from './Panes'
 import { changeDocuments, createDocuments, subscribeChanges } from './documents'
 import { affectedDocument } from '../../../../shared/dashboard-document-change'
 import { inkOf, useWorkspaceInk } from '../ink'
-import { EmptyDateLabel } from '../DateTimeField'
+import { EmptyDateLabel } from '../FormControls'
 
 /** How long a tab's document read ahead stays current enough not to read again on the next hover or press. */
 const FRESH_MS = 10_000

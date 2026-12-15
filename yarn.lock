@@ -1248,7 +1248,7 @@ __metadata:
     "@formatjs/intl-listformat": "npm:^9.0.1"
     "@formatjs/intl-locale": "npm:^5.4.2"
     "@types/react": "npm:^19.2.0"
-    better-auth: "npm:1.7.15"
+    better-auth: "patch:better-auth@npm%3A1.7.15#~/patches/better-auth-npm-1.7.15.patch"
     expo: "npm:58.0.22"
     expo-apple-authentication: "npm:~58.0.2"
     expo-application: "npm:~58.1.2"
@@ -9518,7 +9518,7 @@ __metadata:
 
 "better-auth@patch:better-auth@npm%3A1.7.15#~/patches/better-auth-npm-1.7.15.patch":
   version: 1.7.15
-  resolution: "better-auth@patch:better-auth@npm%3A1.7.15#~/patches/better-auth-npm-1.7.15.patch::version=1.7.15&hash=65c8b3"
+  resolution: "better-auth@patch:better-auth@npm%3A1.7.15#~/patches/better-auth-npm-1.7.15.patch::version=1.7.15&hash=c76eb7"
   dependencies:
     "@better-auth/core": "npm:1.7.15"
     "@better-auth/drizzle-adapter": "npm:1.7.15"
@@ -9593,7 +9593,7 @@ __metadata:
       optional: true
     vue:
       optional: true
-  checksum: 10c0/377f79cc464ff5a5f5816963bff3cf5eb7eed25fd3df86d62512b1149fa465910c8009370ba1a90ac670e306f56a688e5bed294a0c29af7ac539573ca3399ec3
+  checksum: 10c0/202951e0be19cd1c2d522eb174fb1d9758ba04f626187e95ea559090669ba48feeb618bc6ad9b4de2908466351f49b6ec334d89dce9df8ef744b0c6b55a113a7
   languageName: node
   linkType: hard
 

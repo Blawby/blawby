@@ -2,7 +2,8 @@ import { affectedDocument } from '../../../shared/dashboard-document-change'
 import { changeDocuments, Said } from '@blawby/dashboard/host'
 import type { UploadLimit } from '../../../shared/catalog-screen'
 import { useEffect, useSyncExternalStore } from 'react'
-import { router, type Href } from 'expo-router'
+import type { Href } from 'expo-router'
+import { router } from 'expo-router/build/imperative-api'
 import { preloadScreen } from '@blawby/dashboard/native'
 import { buildPostLoginUrl } from '../../../shared/auth/return-target'
 import { resolveDashboardLevels } from '../../../shared/dashboard-route'
@@ -201,12 +202,13 @@ export const platform: Platform = {
   },
   async printItinerary(itinerary) {
     const locale = document.documentElement.lang || 'en'
-    await services.printItinerary(itinerary, await messages(locale), locale)
+    const [{ printItinerary }, catalog] = await Promise.all([import('./web/actions'), messages(locale)])
+    await printItinerary(itinerary, catalog, locale)
   },
   billing: organization => ({
-    startCheckout: (plan, service) => services.startOrganizationCheckout(api, organization(), plan, service),
+    startCheckout: async (plan, service) => (await import('./web/actions')).startOrganizationCheckout(api, organization(), plan, service),
     restoreSubscription: async () => { await authClient.subscription.restore({ referenceId: organization().id, customerType: 'organization' }, { throw: true }) },
-    openBillingPortal: () => services.openBillingPortal(organization().id),
+    openBillingPortal: async () => (await import('./web/actions')).openBillingPortal(organization().id),
   }),
   // A full load: nothing of the signed-out account's screens, sockets or push subscription stays in the page.
   async ended(destination) {

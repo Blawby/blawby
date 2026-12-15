@@ -1,3 +1,5 @@
+import { enDashboardApp } from './en-dashboard-app.ts'
+
 export default {
   "email": {
     "reason": {
@@ -2502,18 +2504,13 @@ export default {
     }
   },
   "cms": {
+    ...enDashboardApp,
     "comments_and_messages_do_not_reach_messages_yet": "Comments and messages don’t reach Messages yet. Connect again.",
     "blawby_could_not_check_comments_and_messages_value_1": "Blawby couldn’t check whether comments and messages reach Messages: {value_1}",
     "reply_publicly": "Reply publicly",
     "your_public_reply": "Your public reply",
     "commented_on_your_post": "Commented on your post",
     "view_post": "View post",
-    "offline": {
-      "status": "You’re using Blawby offline",
-      "title": "No internet connection",
-      "description": "Blawby needs the internet to show your bookings and messages. It reconnects as soon as you’re back online."
-    },
-    "app_failure_detail": "Try reopening this screen to continue.",
     "document_open_failed": "This document could not be opened.",
     "load_saved_hours": "Load saved hours and discard edits",
     "change_plan": "Change plan",
@@ -2596,7 +2593,6 @@ export default {
     "next_page": "Next page",
     "zoom_in": "Zoom in",
     "zoom_out": "Zoom out",
-    "back": "Back",
     "request_signatures": "Request signatures",
     "unsupported_deposit_currency_value_1": "Unsupported deposit currency {value_1}",
     "value_1_is_already_on_the_list": "{value_1} is already on the list",
@@ -3526,7 +3522,6 @@ export default {
     "options_and_stock_could_not_be_saved": "Options and stock could not be saved",
     "website_address": "Website address",
     "https": "https://…",
-    "page_could_not_be_loaded": "Page could not be loaded",
     "loading_page": "Loading page",
     "edit_page_content": "Edit page content",
     "no_page": "No page",
@@ -4447,7 +4442,6 @@ export default {
     "today": "Today",
     "next_week": "Next week",
     "next_month": "Next month",
-    "try_again": "Try again",
     "no_results_for_value_1": "No results for “{value_1}”",
     "include_value_1": "Include {value_1}",
     "min_value_1": "Min {value_1}",
@@ -5006,7 +5000,6 @@ export default {
     "value_1_billed_on_your_next_invoice_on_value_2": "{value_1}, billed on your next invoice on {value_2}.",
     "enter_a_valid_stock_count": "Enter a whole number between −100,000 and 1,000,000.",
     "enter_a_valid_price": "Enter a valid price",
-    "blawby_couldn_t_be_reached_check_your_connection_then_try_again": "Blawby couldn’t be reached. Check your connection, then try again.",
     "dashboard_write_failed": "That didn’t save. Try again.",
     "this_field_is_required": "This field is required",
     "enter_a_valid_amount": "Enter a valid amount",
@@ -5756,10 +5749,6 @@ export default {
     "connect_this_value_1": "Connect this {value_1}",
     "location_not_found": "Location not found",
     "not_connected": "Not connected",
-    "page_not_found": "Page not found",
-    "this_business_can_t_be_opened": "This business can't be opened",
-    "this_business_can_t_be_opened_detail": "It isn't one of your businesses, or your access to it has ended.",
-    "your_businesses": "Your businesses",
     "failed_to_load_media": "Failed to load media",
     "failed_to_load_location_overview": "Failed to load location overview",
     "not_named_yet": "Not named yet",

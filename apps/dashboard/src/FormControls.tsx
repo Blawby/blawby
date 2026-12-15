@@ -1,4 +1,4 @@
-import React, { useLayoutEffect, useRef, useState } from 'react'
+import React, { createContext, useLayoutEffect, useRef, useState } from 'react'
 import { Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions, type TextStyle } from 'react-native'
 import { Modal } from './Dialog'
 import { SafeAreaView } from 'react-native-safe-area-context'
@@ -7,6 +7,9 @@ import { fontStyle } from './fonts'
 import { Check, ChevronDown, Minus, Plus, Search, X } from './Glyphs'
 
 type Ink = DashboardPresentation['light']
+
+/** The workspace's label for an empty date field. */
+export const EmptyDateLabel = createContext<string | undefined>(undefined)
 
 /**
  * react-native-web presses a Pressable on Space only when its role is button, so a switch, checkbox, combobox or option takes Space here, as the

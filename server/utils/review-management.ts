@@ -139,7 +139,7 @@ function revealedReviewBatches(home: ReviewHome, resources: Resource[], now: Dat
           rating = excluded.rating, content = excluded.content, original_review_date = excluded.original_review_date,
           owner_reply = excluded.owner_reply, updated_at = excluded.updated_at
         WHERE reviews.organization_id = excluded.organization_id AND reviews.product_id = excluded.product_id AND reviews.source = 'airbnb'`,
-        params: [reviewId, identity.booking_id, review.ota_reservation_id, identity.id, review.guest_name?.trim() || null,
+        params: [reviewId, identity.booking_id, review.ota_reservation_id, identity.id, review.guest_name?.trim() ?? '',
           airbnbStars(review.overall_score), review.content, received, review.reply, at, at, ...homeParams],
       },
       { query: `DELETE FROM review_category_ratings WHERE review_id = ? AND ${connected.query} AND ${stored}`,

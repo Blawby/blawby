@@ -642,7 +642,7 @@ test('Airbnb review sync and update feed the same rated reviews to Quality and t
       ], ...attributes },
   })
   const revealed = resource('revealed', false, 'booking')
-  const historical = resource('historical', false, null, { overall_score: 8, scores: [], content: 'A previous visit.' })
+  const historical = resource('historical', false, null, { overall_score: 8, scores: [], content: 'A previous visit.', guest_name: '' })
   const updated = resource('revealed', false, 'booking', {
     content: 'Edited review.', overall_score: 8, reply: 'Thanks for visiting.', scores: [{ category: 'cleanliness', score: 10 }],
   })
@@ -709,11 +709,13 @@ test('Airbnb review sync and update feed the same rated reviews to Quality and t
     assert.deepEqual(cleanliness.list.reviews.map(({ id, rating, category_rating, content }) => [id, rating, category_rating, content]),
       [['channex:revealed', 4, '5', 'Edited review.']])
     assert.deepEqual((await readQuality()).category_averages?.map(({ key }) => key), ['cleanliness'])
-    assert.deepEqual((await listOrganizationReviews(db, ORG)).find(review => review.id === 'channex:revealed')?.owner_reply, 'Thanks for visiting.')
+    const managed = await listOrganizationReviews(db, ORG)
+    assert.equal(managed.find(review => review.id === 'channex:revealed')?.owner_reply, 'Thanks for visiting.')
+    assert.equal(managed.find(review => review.id === 'channex:historical')?.author_name, '')
     const publicReviews = await loadPublicProductReviews(db, {
       organization: { id: ORG, vertical: 'lodging' }, product: { id: productId, kind: 'stay' }, location: null,
     } as PublicProductDetail)
-    assert.deepEqual(publicReviews.map(({ content }) => content).sort(), ['A previous visit.', 'Edited review.'])
+    assert.deepEqual(publicReviews.map(({ content }) => content), ['Edited review.'])
     assert.deepEqual(requests, [
       ...[1, 2, 1, 2].map(page => `/api/v1/reviews?filter%5Bproperty_id%5D=property&pagination%5Bpage%5D=${page}&pagination%5Blimit%5D=100`),
       '/api/v1/reviews/revealed',

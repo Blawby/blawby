@@ -10,7 +10,7 @@ import { catalogScreenDocumentSchema, type CatalogScreenDocument } from '../../s
 import { ACCOUNT_SETTINGS_DESTINATION } from '../../shared/account-screen'
 import { countCatalog, type CatalogCounts } from '../../utils/product-presentation'
 import { seed, seededTenant } from './seed/manifest'
-import { readLocalTenant } from './test-env'
+import { devLoginHeaders, readLocalTenant } from './test-env'
 import { addLocalDays, calendarDayOffset } from '../../shared/calendar-date'
 import { ALL_HOMES_FIRST_WINDOW_DAYS, ALL_HOMES_PAGE_SIZE, ALL_HOMES_VISIBLE_DESKTOP_DAYS, ALL_HOMES_VISIBLE_PHONE_DAYS, homeCalendarWindowSchema, placesCalendarWindowSchema } from '../../shared/home-calendar-viewport'
 import { formatCalendarDate, localDateAt, localDateTimeToInstant } from '../../utils/timezone'
@@ -139,24 +139,28 @@ test('a forbidden dashboard first paint uses the Expo business state at HTTP 403
   await expect(page).toHaveURL(new URL('/dashboard/select-organization', baseURL).href)
 })
 
-test('a failed dashboard first paint uses the Expo document failure at HTTP 500 and retries the address', async ({ page, baseURL }, testInfo) => {
-  await loginAs(page.request, baseURL!)
+test('a failed dashboard first paint uses the Expo document failure at HTTP 503 and retries the address', async ({ page, baseURL }, testInfo) => {
+  const tenant = seededTenant('lodging')
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
   await page.setViewportSize(EVIDENCE_PHONE)
   await page.emulateMedia({ colorScheme: 'light' })
-  // The server's scope decoder raises before the Expo page is assembled. Exercise the real error handler and its document.
-  const path = '/dashboard/%FF'
+  const path = `/dashboard/${tenant.slug}`
+  const url = new URL(path, baseURL).href
+  await page.route(url, async route => route.continue({ headers: {
+    ...route.request().headers(), ...devLoginHeaders(), 'x-e2e-dashboard-read-failure': 'true',
+  } }), { times: 1 })
   const response = await page.goto(path)
-  expect(response?.status()).toBe(500)
-  expect(await response!.text()).not.toContain('URI malformed')
-  await expect(page).toHaveURL(new URL(path, baseURL).href)
+  expect(response?.status()).toBe(503)
+  expect(await response!.text()).not.toContain('E2E dashboard document read refused')
+  await expect(page).toHaveURL(url)
   await expect(page.locator(`#${DASHBOARD_PAYLOAD_ELEMENT}`)).toBeAttached()
   const failure = page.getByTestId('dashboard-first-paint-failure')
   await expect(failure.getByRole('heading')).toHaveText('Page could not be loaded')
   await dashboardEvidence(page, testInfo, 'dashboard-first-paint-failure.png')
-  const retried = page.waitForResponse(request => request.url() === new URL(path, baseURL).href && request.request().isNavigationRequest())
+  const retried = page.waitForResponse(request => request.url() === url && request.request().isNavigationRequest())
   await failure.getByRole('button', { name: 'Try again' }).click()
-  expect((await retried).status()).toBe(500)
-  await expect(failure).toBeVisible()
+  expect((await retried).status()).toBe(200)
+  await expect(page.getByTestId('today-title')).toBeVisible()
 })
 
 test('Insights Quality opens the scored category and its inline reviews on a phone', async ({ page, baseURL }, testInfo) => {

@@ -156,8 +156,6 @@ type NightProps = Pick<RowProps, 'row' | 'stays' | 'cellWidth' | 'rowHeight' | '
   departure: boolean
 }
 // A date entering the viewport mounts its own cells; the other dates' cells keep their props and skip rendering.
-const COMPACT_HOME_COLUMN = 152
-
 const NightCell = memo(function NightCell({ row, stays, date, label, today, active, departure, cellWidth, rowHeight, colors, labels, press, drag, keyDown }: NightProps) {
   const { home, nights } = row
   const night = nights.get(date)
@@ -337,9 +335,9 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
   const fontScale = useWindowDimensions().fontScale
   const wide = layout.width >= 720 * Math.max(1, fontScale)
   const cellWidth = Math.ceil(p.day_column_width * Math.max(1, fontScale))
-  const homeWidth = wide ? Math.min(p.home_column_width, Math.floor(layout.width * 0.48)) : COMPACT_HOME_COLUMN
+  const homeWidth = wide ? Math.min(p.home_column_width, Math.floor(layout.width * 0.48)) : (p.compact_home_column_width ?? p.home_column_width)
   const bodyWidth = layout.width - homeWidth
-  const rowHeight = Math.ceil(Math.max(p.row_height, 64) * Math.max(1, fontScale))
+  const rowHeight = Math.ceil(p.row_height * Math.max(1, fontScale))
   const dayCount = Math.max(1, Math.ceil(bodyWidth / cellWidth))
   // Empty track on either side lets the native scroller fling. It never determines API dates.
   const runway = Math.max(31, dayCount * 3)

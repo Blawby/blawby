@@ -19,7 +19,7 @@ import { calendarLocationAccessSql } from '~/server/domain/places'
 import { prepareMemberSchedulingList } from '~/server/domain/member-scheduling'
 import { prepareStayCalendar, stayAccessFor, stayHomeMemberScope } from '~/server/domain/stays'
 import { rolesAllowing, roleMatchesSql } from '~/utils/organization-access'
-import { addLocalDays, formatCalendarDate, formatCalendarRange, formatTimestamp, isValidCalendarDate, isValidTimezone, localDateAt } from '~/utils/timezone'
+import { addLocalDays, formatCalendarDate, formatCalendarRange, formatTimestamp, isValidCalendarDate, isValidTimezone, localDateAt, timezoneLabel } from '~/utils/timezone'
 import { getVerticalCopy } from '~/utils/vertical-copy'
 import { resolveAggregateBookingPresentation, resolveBookingPresentation } from '~/utils/booking-presentation'
 import { AGENDA_KINDS, agendaStaff, prepareAgenda, type AgendaItem } from './dashboard-agenda'
@@ -453,7 +453,8 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
     const { home, nights, can_edit_nights: canEditNights } = current
     const homeToday = localDateAt(now, home.timezone)
     screen.title = home.internal_name
-    control.scope_summary = [text('value_1_night_minimum', { value_1: home.min_nights }), home.currency, home.timezone].join(' · ')
+    const minimumStay = (count: number) => platformText(locale, 'cms_metadata.stay.minimum_stay_count_night_minimum_stay_count_nights', { count })
+    control.scope_summary = [minimumStay(home.min_nights), home.currency, timezoneLabel(home.timezone)].join(' · ')
     const nightsByDate = new Map(nights.map(night => [night.date, night]))
     const staysById = new Map(stays.filter(stay => stay.product_id === home.product_id).map(stay => [stay.booking_id, stay]))
     const byId = new Map(records.map(record => [record.id, record]))
@@ -476,7 +477,7 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
         home.non_refundable_option && text('non_refundable')].filter(Boolean).join(' · ')
       if (view === 'year') screen.intro = { layout: 'aside', rows: [
         { id: 'pricing', label: text('pricing'), summary: home.base_price_minor === null ? text('no_base_nightly_price_set') : formatMinorAmount(home.base_price_minor, home.currency, locale), to: `${listing}/price` },
-        { id: 'availability', label: text('availability'), summary: text('value_1_night_minimum', { value_1: home.min_nights }), to: `${listing}/availability` },
+        { id: 'availability', label: text('availability'), summary: minimumStay(home.min_nights), to: `${listing}/availability` },
         { id: 'cancellations', label: text('cancellations'), summary: cancellations || undefined, to: `${listing}/cancellation` },
       ] }
     }
@@ -521,7 +522,7 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
             const booking = night.booking_id ? staysById.get(night.booking_id) : undefined
             const entries = booking ? [booking.guest_name ?? text('reserved')] : []
             const detail = view === 'month' ? night.price_minor === null ? text('no_price') : formatMinorAmount(night.price_minor, home.currency, locale, 'compact') : undefined
-            const minimum = view === 'month' && night.min_stay_arrival !== home.min_nights ? text('value_1_night_minimum', { value_1: night.min_stay_arrival }) : undefined
+            const minimum = view === 'month' && night.min_stay_arrival !== home.min_nights ? minimumStay(night.min_stay_arrival) : undefined
             const sync = night.channel?.state === 'needs_review' ? text('needs_attention') : night.channel?.state === 'pending' ? text('pending') : undefined
             const selectable = canEditNights && cell.key >= homeToday
             const nightLink = view === 'year' ? root({ view: 'month', month: cell.key.slice(0, 7), from: undefined, date: cell.key })

@@ -210,7 +210,7 @@ function bookingLeafDocument(event: H3Event, slug: string, bookingId: string, le
   }
 
   if (leaf === 'payment') {
-    const stay = night && !isChannelManagedStay(night) ? night : null
+    const stay = night?.total_minor !== undefined && !isChannelManagedStay(night) ? night : null
     const session = timed?.balance ? timed : null
     const currency = stay?.currency ?? session?.balance?.currency
     const timezone = stay?.timezone ?? session?.timezone
@@ -340,7 +340,7 @@ function bookingLeafDocument(event: H3Event, slug: string, bookingId: string, le
     let keepLabel: string
     if (night) {
       if (!isCurrencyCode(night.currency)) throw new Error(t('unsupported_stay_currency_value_1', { value_1: String(night.currency) }))
-      const held = 'online_payments' in night ? night.online_payments.reduce((sum, online) => sum + online.captured_minor - online.refunded_minor, 0) : null
+      const held = night.online_payments?.reduce((sum, online) => sum + online.captured_minor - online.refunded_minor, 0) ?? null
       title = guestName ? t('cancel_value_1_s_stay', { value_1: guestName }) : t('cancel_this_stay')
       lead = held !== null && held > 0 ? t('cancel_stay_refund_details', { guest: guestName || platformText(locale, 'cms_metadata.today.the_guest'), amount: formatMinorAmount(held, night.currency, locale) })
         : night.request_status ? t('cancel_stay_request_details') : t('cancel_stay_details')

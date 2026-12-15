@@ -31,7 +31,7 @@ import { guestGroup } from '~/shared/dashboard-today'
 import { getVerticalCopy } from '~/utils/vertical-copy'
 import { bookingScreenEndpoint, purchaseScreenEndpoint, type CatalogItinerary, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
 
-type NightBooking<T> = T extends { id: string } ? Omit<T, 'id'> & { booking_id: string; unit: 'nights' } : never
+type NightBooking<T> = Omit<T, 'id'> & { booking_id: string; unit: 'nights' }
 type StayChange = Awaited<ReturnType<typeof pendingStayChanges>>[number]
 type DashboardBooking =
   | { booking: NightBooking<StaffStayDetail> & { available_actions: string[]; pending_changes: StayChange[] }; manage: true; can_message_guest: boolean; can_open_guest_conversation: boolean; home: BookingHome }
@@ -123,7 +123,7 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   // Someone who turns the home over reads its name, times, check-in and photo from the turnover read of it.
   const turnover = 'home' in read && !read.manage ? read.home : null
   const managed = managedRead?.booking ?? null
-  const hasPaymentDetails = managed !== null && 'total_minor' in managed
+  const withPayments = managed?.total_minor !== undefined ? managed as typeof managed & NightBooking<StayDetail> : null
   const stay = managed ?? ('home' in read ? read.booking : null)
   const timed = record.unit === 'slot' ? record : null
   const place = managedRead?.home ?? null
@@ -187,7 +187,7 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   const canOpenConversation = conversation && (managed?.channel === 'direct' ? managedRead?.can_open_guest_conversation : canMessage)
   // Beside its own conversation, the reservation does not offer to open it.
   if (canOpenConversation && (managed || !base.startsWith(`/dashboard/${org}/messages/${encodeURIComponent(conversation)}/`))) add({ id: 'message', group: managed ? 'contact' : 'summary', label: t('message'), pill_action: true, icon: 'i-lucide-message-circle', to: `/dashboard/${org}/messages/${encodeURIComponent(conversation)}` })
-  const phone = timed?.guest_phone ?? (hasPaymentDetails ? managed.guest_phone : null)
+  const phone = timed?.guest_phone ?? managed?.guest_phone
   if (phone) add({ id: 'call', group: managed ? 'contact' : 'summary', label: t('call'), pill_action: true, icon: 'i-lucide-phone', external_url: `tel:${phone}` })
   const readiness = stay?.readiness ?? null
   if (readiness) add({ id: 'readiness', group: 'when', label: readiness.label, icon: readiness.state === 'ready' ? 'i-lucide-sparkles' : 'i-lucide-brush-cleaning',
@@ -265,7 +265,7 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   // What the team changes about it: one Manage destination on the record, as Airbnb's, holding each change and the cancellation.
   const manage: CatalogRow[] = []
   if (managed && !isChannelManagedStay(managed)) {
-    if (actions.includes('edit')) manage.push({ id: 'dates', label: t(hasPaymentDetails ? 'change_dates_guests_and_price' : 'what_do_you_want_to_change'), icon: 'i-lucide-pencil', ...link('dates') })
+    if (actions.includes('edit')) manage.push({ id: 'dates', label: t(withPayments ? 'change_dates_guests_and_price' : 'what_do_you_want_to_change'), icon: 'i-lucide-pencil', ...link('dates') })
   }
   // The home the guest sleeps in, and the other homes free on these nights they can be moved to. A channel's reservation stays on the listing it was booked on.
   if (managed && actions.includes('move_home')) manage.push({ id: 'home', label: t('change_home'), icon: 'i-lucide-house', value: place?.name ?? '',
@@ -346,30 +346,30 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   }
 
   // The money.
-  if (hasPaymentDetails && isCurrencyCode(managed.currency)) {
+  if (withPayments && isCurrencyCode(withPayments.currency)) {
     const labels = stayPaymentMethodLabels(locale)
-    const channelManaged = isChannelManagedStay(managed)
+    const channelManaged = isChannelManagedStay(withPayments)
     // The amount leads to where it is changed, with the dates and guests it is priced on.
     const priceLink = !channelManaged && actions.includes('edit') ? link('dates') : {}
-    if (managed.monthly_rate_minor !== null) add({ id: 'monthly_rate', group: 'payments', label: t('monthly_rate'), value: money(managed.monthly_rate_minor), ...priceLink })
-    add({ id: 'total', group: 'payments', label: tx('cms_metadata.stay.total_for_nights', { count: nights }), value: money(managed.total_minor), ...priceLink, ...(channelManaged || !managed.payment_status ? {} : { badge: { label: managed.payment_status === 'unpaid' ? t('unpaid') : managed.payment_status === 'partial' ? t('partly_paid') : t('paid'), tone: managed.payment_status === 'unpaid' ? 'error' : managed.payment_status === 'partial' ? 'warning' : 'success' } }) })
-    if (channelManaged) add({ id: 'channel', group: 'payments', label: t('payments_changes_and_cancellations_are_managed_on_value_1', { value_1: channel }), ...(managed.channel_booking_url ? { external_url: managed.channel_booking_url } : {}) })
+    if (withPayments.monthly_rate_minor !== null) add({ id: 'monthly_rate', group: 'payments', label: t('monthly_rate'), value: money(withPayments.monthly_rate_minor), ...priceLink })
+    add({ id: 'total', group: 'payments', label: tx('cms_metadata.stay.total_for_nights', { count: nights }), value: money(withPayments.total_minor), ...priceLink, ...(channelManaged || !withPayments.payment_status ? {} : { badge: { label: withPayments.payment_status === 'unpaid' ? t('unpaid') : withPayments.payment_status === 'partial' ? t('partly_paid') : t('paid'), tone: withPayments.payment_status === 'unpaid' ? 'error' : withPayments.payment_status === 'partial' ? 'warning' : 'success' } }) })
+    if (channelManaged) add({ id: 'channel', group: 'payments', label: t('payments_changes_and_cancellations_are_managed_on_value_1', { value_1: channel }), ...(withPayments.channel_booking_url ? { external_url: withPayments.channel_booking_url } : {}) })
     else {
-      add({ id: 'paid', group: 'payments', label: t('paid'), value: money(managed.paid_minor) })
-      add({ id: 'balance', group: 'payments', label: t('balance'), value: money(Math.max(managed.total_minor - managed.paid_minor, 0)) })
-      for (const period of managed.installments ?? []) add({ id: `period-${period.period_start}`, group: 'payments', label: `${day(period.period_start)} – ${day(new Date(Date.parse(`${period.period_end}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10))}`,
+      add({ id: 'paid', group: 'payments', label: t('paid'), value: money(withPayments.paid_minor) })
+      add({ id: 'balance', group: 'payments', label: t('balance'), value: money(Math.max(withPayments.total_minor - withPayments.paid_minor, 0)) })
+      for (const period of withPayments.installments ?? []) add({ id: `period-${period.period_start}`, group: 'payments', label: `${day(period.period_start)} – ${day(new Date(Date.parse(`${period.period_end}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10))}`,
         summary: t('due_value_1', { value_1: day(period.period_start) }), value: period.status === 'partial' ? t('value_1_of_value_2', { value_1: money(period.paid_minor), value_2: money(period.amount_minor) }) : money(period.amount_minor),
         badge: { label: t(period.status), tone: period.status === 'paid' ? 'success' : period.status === 'partial' ? 'warning' : period.status === 'overdue' ? 'error' : 'neutral' } })
-      for (const payment of managed.payments) add({ id: payment.id, group: 'payments', label: `${money(payment.amount_minor)} · ${labels[payment.method as StayPaymentMethod]}`,
+      for (const payment of withPayments.payments) add({ id: payment.id, group: 'payments', label: `${money(payment.amount_minor)} · ${labels[payment.method as StayPaymentMethod]}`,
         summary: `${formatCalendarDate(payment.paid_on, locale)}${payment.reference ? ` · ${payment.reference}` : ''}`,
         action: { kind: 'request', label: t('delete_payment_of_value_1', { value_1: money(payment.amount_minor) }), requests: [{ path: `${path}/payments/${encodeURIComponent(payment.id)}?org=${org}`, method: 'DELETE' }],
           confirm: { title: t('delete_payment_of_value_1', { value_1: money(payment.amount_minor) }), detail: t('this_cannot_be_undone'), confirm_label: t('delete_payment_of_value_1', { value_1: money(payment.amount_minor) }), cancel_label: t('cancel') } } })
-      for (const online of managed.online_payments) {
+      for (const online of withPayments.online_payments) {
         add({ id: online.payment_id, group: 'payments', label: t('value_1_paid_online_content_1', { value_1: money(online.captured_minor - online.refunded_minor), content_1: formatTimestamp(online.created_at, locale, 'UTC', { dateStyle: 'medium' }) }), icon: 'i-lucide-receipt-text', to: `/dashboard/${org}/bookings/payment/${encodeURIComponent(online.payment_id)}` })
         if (online.captured_minor > online.refunded_minor) add({ id: `refund-${online.payment_id}`, group: 'payments', label: t('send_a_refund'), icon: 'i-lucide-undo-2',
           to: `/dashboard/${org}/bookings/payment/${encodeURIComponent(online.payment_id)}/refund`, document: { kind: 'catalog_screen', endpoint: purchaseScreenEndpoint(slug, online.payment_id, 'refund') } })
       }
-      if (!managed.request_status) add({ id: 'record_payment', group: 'payments', label: t('record_a_payment'), icon: 'i-lucide-receipt-text', ...link('payment') })
+      if (!withPayments.request_status) add({ id: 'record_payment', group: 'payments', label: t('record_a_payment'), icon: 'i-lucide-receipt-text', ...link('payment') })
     }
   }
   if (timed?.payments?.length === 0) add({ id: 'no_payments', group: 'payments', label: t('no_payments_recorded') })
@@ -399,7 +399,7 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   const contact = rows.filter(row => row.group === 'contact')
   return { title: legal ? bookingWords!.label : t('reservation_b456e6'), presentation: dashboardPresentation, fields: [], rows,
     ...(contact.length ? { header_actions: contact.map(row => ({ ...row, wide_only: true as const })) } : {}),
-    ...(itinerary ? { itinerary } : hasPaymentDetails && place && managed.status === 'confirmed' && !isChannelManagedStay(managed) ? { itinerary: stayItinerary(managed, place, code) } : {}),
+    ...(itinerary ? { itinerary } : withPayments && place && withPayments.status === 'confirmed' && !isChannelManagedStay(withPayments) ? { itinerary: stayItinerary(withPayments, place, code) } : {}),
     ...(photos.length ? { gallery: { label: t('photos'), urls: photos, previous_label: t('previous_photo'), next_label: t('next_photo') } } : {}),
     ...(issues.length ? { issues } : {}),
     // Back and Close follow the route: the Calendar or conversation it opened under, or Today for a reservation at its own address.

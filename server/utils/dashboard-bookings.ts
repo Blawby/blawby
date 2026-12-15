@@ -54,7 +54,8 @@ function operationalStayDetail({
   return stay
 }
 
-export type StaffStayDetail = StayDetail | ReturnType<typeof operationalStayDetail>
+type StaffStayPrivateField = Exclude<keyof StayDetail, keyof ReturnType<typeof operationalStayDetail>>
+export type StaffStayDetail = Omit<StayDetail, StaffStayPrivateField> & Partial<Pick<StayDetail, StaffStayPrivateField>>
 
 /** Released native decoders require both keys. No checkout or linked calendar owns nights now. */
 export function nightSheetWords(text: (key: string) => string) {
@@ -279,7 +280,8 @@ export async function dashboardBookingDetailsFrom(
     ? pendingStayChangesFromRows(changes!.results, bookingId, applicationLocale(event), Boolean(booking.can_read_payments))
     : []
   const { deposit, ...agreement } = await agreementOf()
-  const details = booking.can_read_payments ? nightBooking({ ...stay, deposit }) : nightBooking(operationalStayDetail(stay))
+  const details: ReturnType<typeof nightBooking<StaffStayDetail>> & { deposit?: typeof deposit } = booking.can_read_payments
+    ? nightBooking({ ...stay, deposit }) : nightBooking(operationalStayDetail(stay))
   return { booking: { ...details, available_actions, pending_changes, ...agreement }, manage: true, home: { ...home, image_url: home.photo_urls[0] ?? null }, can_message_guest: canMessageGuest, can_open_guest_conversation: Boolean(booking.can_open_conversation),
     may_overbook: !access.operationalOnly }
 }

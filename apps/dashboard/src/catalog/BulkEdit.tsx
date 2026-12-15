@@ -4,7 +4,7 @@ import { Modal } from '../Dialog'
 import { PageSheet } from '../FormControls'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
-import { icons } from '../icons'
+import { X } from '../Glyphs'
 import { Picture } from '../Picture'
 import { fontStyle } from '../fonts'
 import { useMessage, type CatalogInk } from './ink'
@@ -59,7 +59,6 @@ export function BulkEdit({ doc, bulk, host, ink, close, saved, announce }: { doc
   const title = { color: ink.text, fontSize: 16, lineHeight: 24, textAlign: 'center' as const, ...fontStyle('Poppins', 600) }
   // Vue's header buttons: Move a 36 px button with a 20 px icon, Remove and Close its small 28 px button with a 16 px icon.
   const square = (small: boolean) => ({ width: small ? 28 : 36, height: small ? 28 : 36, borderRadius: 6, alignItems: 'center' as const, justifyContent: 'center' as const })
-  const Close = icons['i-lucide-x']
   return <PageSheet background={ink.background} close={() => { if (!busy) void leave() }}>
     <View testID="catalog-bulk-edit" style={{ flex: 1, backgroundColor: ink.background }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 12, paddingHorizontal: gutter, borderBottomWidth: 1, borderColor: ink.border }}>
@@ -79,7 +78,7 @@ export function BulkEdit({ doc, bulk, host, ink, close, saved, announce }: { doc
         </> : <>
           {/* The close sits in Vue's 29 px line, so the header is its 54 px before a photo is picked. */}
           <View style={{ flex: 1, alignItems: 'flex-start', minHeight: 29 }}>
-            <Pressable testID="catalog-bulk-close" accessibilityRole="button" accessibilityLabel={bulk.close_label} disabled={busy} onPress={() => void leave()} style={square(true)}><Close size={16} color={ink.text} /></Pressable>
+            <Pressable testID="catalog-bulk-close" accessibilityRole="button" accessibilityLabel={bulk.close_label} disabled={busy} onPress={() => void leave()} style={square(true)}><X size={16} color={ink.text} /></Pressable>
           </View>
           <Text accessibilityRole="header" numberOfLines={1} style={title}>{bulk.title}</Text>
           <View style={{ flex: 1 }} />

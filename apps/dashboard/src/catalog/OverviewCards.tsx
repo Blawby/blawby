@@ -1,7 +1,7 @@
 import React, { useContext, useState } from 'react'
 import { Image, Pressable, Text, useWindowDimensions, View } from 'react-native'
 import type { CatalogRow } from '../../../../shared/catalog-screen'
-import { Check, Ellipsis, ImageIcon, ImagePlus } from '../Glyphs'
+import { Check, Ellipsis, ImageIcon, ImagePlus } from '../ScreenGlyphs'
 import { MenuPopover } from '../MenuPopover'
 import { Picture } from '../Picture'
 import { fontStyle } from '../fonts'

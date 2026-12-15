@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import { Linking, Platform } from 'react-native'
 import * as Notifications from 'expo-notifications'
 import { resolveDashboardLevels } from '../../../shared/dashboard-route'
-import { router, useRootNavigationState, type Href } from 'expo-router'
+import type { Href } from 'expo-router'
+import { router } from 'expo-router/build/imperative-api'
+import { useRootNavigationState } from 'expo-router/build/hooks/useRootNavigationState'
 
 /** A tap follows the intended recipient's dashboard route or external destination. */
 export function usePushTap(userId: string | undefined, ready: boolean) {

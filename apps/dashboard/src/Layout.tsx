@@ -2,7 +2,7 @@ import React, { createContext, memo, useContext, useEffect, useImperativeHandle,
 import { ActivityIndicator, Image, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View, type LayoutChangeEvent, type TextStyle, type ViewStyle } from 'react-native'
 import { Modal } from './Dialog'
 import { Toggle } from './FormControls'
-import { icons } from './icons'
+import { Picture } from './Picture'
 import type { DashboardLayoutAction, DashboardLayoutNode, DashboardLayoutStyle, DashboardLayout } from '../../../shared/dashboard-layout'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
 import type { NotificationSheet } from '../../../shared/today-screen'
@@ -144,11 +144,7 @@ function LayoutNode(props: Props & { device?: DeviceSnapshot; deviceStates?: Not
       width: frame.width, height: frame.height, aspectRatio: frame.aspectRatio, borderRadius: s.radius,
       position: frame.position, right: frame.right, bottom: frame.bottom, top: frame.top, borderWidth: frame.borderWidth, borderColor: frame.borderColor,
     }} />
-  const glyph = () => {
-    const Icon = icons[node.icon as keyof typeof icons]
-    if (!Icon) throw new Error('Unrecognized dashboard icon ' + node.icon)
-    return <Icon size={s.width ?? s.font_size ?? 20} color={label.color as string} />
-  }
+  const glyph = () => <Picture name={node.icon} size={s.width ?? s.font_size ?? 20} color={label.color as string} required />
   // A pending action's check turns to a spinner of the same size, as Vue's card.
   if (node.kind === 'icon') {
     if (node.action) return <Pressable {...aria} role="button" disabled={busy} onPress={() => props.action(node.action!, node.id, item)}
@@ -284,7 +280,6 @@ function RowGestures({ label, primary, ink, busy, run, alternate, children }: { 
   const start = useRef<{ x: number; y: number } | null>(null)
   const swiped = useRef(false)
   const action = offset < 0 ? alternate : primary
-  const Icon = action && icons[action.icon as keyof typeof icons]
   const touch = (event: { nativeEvent: { touches?: ArrayLike<{ pageX: number; pageY: number }> } }) => event.nativeEvent.touches?.[0]
   const reset = () => { held.current = null; start.current = null; distance.current = 0; setOffset(0) }
   return <View style={{ position: 'relative', overflow: 'hidden', borderRadius: 12, ...Platform.OS === 'web' && { touchAction: 'pan-y' } }}
@@ -314,7 +309,7 @@ function RowGestures({ label, primary, ink, busy, run, alternate, children }: { 
       ...offset < 0 ? { right: 0 } : { left: 0 }, width: Math.abs(offset), alignItems: offset < 0 ? 'flex-end' : 'flex-start',
       justifyContent: 'center', backgroundColor: ink.accent, borderRadius: 12, overflow: 'hidden' }}>
       <View style={{ width: Math.max(88, Math.abs(offset)), alignItems: 'center', justifyContent: 'center', paddingHorizontal: 3, gap: 2 }}>
-        {Icon ? <Icon size={19} color={ink.on_accent} /> : null}
+        <Picture name={action.icon} size={19} color={ink.on_accent} />
         <Text style={{ color: ink.on_accent, fontSize: 12, textAlign: 'center' }}>{action.label}</Text>
       </View>
     </View> : null}

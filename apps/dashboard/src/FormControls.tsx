@@ -4,7 +4,8 @@ import { Modal } from './Dialog'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
 import { fontStyle } from './fonts'
-import { Check, ChevronDown, Minus, Plus, Search, X } from './Glyphs'
+import { Plus, Search, X } from './Glyphs'
+import { Picture } from './Picture'
 
 type Ink = DashboardPresentation['light']
 
@@ -98,7 +99,7 @@ export function NumberStepper({ label, value, setValue, min, max, optional, plac
   }
   const button = (by: number, off: boolean) => <Pressable accessibilityRole="button" accessibilityLabel={`${label} ${by > 0 ? '+' : '−'}`} disabled={disabled || off} onPress={() => step(by)}
     style={{ width: figure ? 44 : 32, height: figure ? 44 : 32, borderRadius: figure ? 22 : 16, borderWidth: 1, borderColor: ink.border, alignItems: 'center', justifyContent: 'center' }}>
-    {by > 0 ? <Plus size={16} color={disabled || off ? ink.disabled : ink.text} /> : <Minus size={16} color={disabled || off ? ink.disabled : ink.text} />}</Pressable>
+    {by > 0 ? <Plus size={16} color={disabled || off ? ink.disabled : ink.text} /> : <Picture name="i-lucide-minus" required size={16} color={disabled || off ? ink.disabled : ink.text} />}</Pressable>
   return <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
     {button(-1, !known || atMinimum && !optional)}
     <TextField ink={ink} frame="plain" accessibilityLabel={label} role="spinbutton" inputMode="decimal" editable={!disabled} value={value} placeholder={placeholder} onChangeText={setValue}
@@ -168,7 +169,7 @@ export function SelectField({ label, value, choices, setValue, placeholder, disa
       {Icon ? <Icon size={20} color={disabled ? ink.disabled : ink.text} /> : null}
       {/* A pill is Vue's: its text 40 px in from the edge, the chevron at the far end. */}
       <Text numberOfLines={1} style={{ flexShrink: 1, flexGrow: 1, fontSize: 16, ...pill && { lineHeight: 20 }, color: disabled ? ink.disabled : chosen ? ink.text : ink.secondary }}>{chosen?.label ?? placeholder ?? ''}</Text>
-      <ChevronDown size={20} color={ink.text} />
+      <Picture name="i-lucide-chevron-down" required size={20} color={ink.text} />
     </Pressable>
     <Popover anchor={anchor} open={open && !disabled} close={close} width={listWidth} ink={ink}>
       {searchLabel ? <SearchField label={searchLabel} value={query} setValue={setQuery} autoFocus ink={ink} /> : null}
@@ -179,7 +180,7 @@ export function SelectField({ label, value, choices, setValue, placeholder, disa
             <Text style={{ color: ink.text, fontSize: 16 }}>{choice.label}</Text>
             {choice.description ? <Text style={{ color: ink.secondary, fontSize: 14 }}>{choice.description}</Text> : null}
           </View>
-          {choice.value === value ? <Check size={18} color={ink.text} /> : null}
+          {choice.value === value ? <Picture name="i-lucide-check" required size={18} color={ink.text} /> : null}
         </Pressable>)}
       </ScrollView>
     </Popover>
@@ -249,7 +250,7 @@ export function Checkbox({ label, description, checked, setChecked, disabled, pr
     style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10, minHeight: 44, paddingVertical: 10 }}>
     <View style={{ width: 18, height: 18, marginTop: 3, borderRadius: 4, borderWidth: checked ? 0 : 1, borderColor: problem ? ink.accent : disabled ? ink.disabled : ink.field_border, backgroundColor: checked ? disabled ? ink.disabled : ink.text : ink.background,
       alignItems: 'center', justifyContent: 'center', ...focused && Platform.OS === 'web' && { outlineStyle: 'solid', outlineWidth: 2, outlineOffset: 2, outlineColor: ink.text } }}>
-      {checked ? <Check size={14} color={ink.background} /> : null}
+      {checked ? <Picture name="i-lucide-check" required size={14} color={ink.background} /> : null}
     </View>
     <View style={{ flex: 1, minWidth: 0 }}>
       <Text style={{ color: disabled ? ink.disabled : ink.text, fontSize: 16, lineHeight: 24, ...fontStyle('Poppins', 500) }}>{label}</Text>

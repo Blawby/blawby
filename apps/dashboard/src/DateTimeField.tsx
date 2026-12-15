@@ -3,7 +3,8 @@ import { Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } fro
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
 import { isValidCalendarDate } from '../../../shared/calendar-date'
 import { EmptyDateLabel, Popover, type Problem, fieldFrame, problemProps } from './FormControls'
-import { CalendarDays, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Clock, X } from './Glyphs'
+import { CalendarDays, ChevronRight, X } from './Glyphs'
+import { ChevronLeft, ChevronsLeft, ChevronsRight, Clock } from './ScreenGlyphs'
 
 type Ink = DashboardPresentation['light']
 const DAY = 40

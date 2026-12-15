@@ -123,9 +123,13 @@ test('All Homes and selected-night pricing render from the calendar at phone and
 
   const windowPath = `${root}/calendar/settings/stay/max_days_notice?product_id=${home.id}&category=availability`
   await open(page, windowPath)
-  await expect(page.getByRole('radio', { name: '24 months', exact: true })).toBeVisible()
+  const twoYears = page.getByRole('radio', { name: '24 months', exact: true })
+  await twoYears.scrollIntoViewIfNeeded()
+  await expect(twoYears).toBeInViewport()
   await shot('availability-window-1280')
   await page.setViewportSize(phone)
+  await twoYears.scrollIntoViewIfNeeded()
+  await expect(twoYears).toBeInViewport()
   await shot('availability-window-375')
 })
 

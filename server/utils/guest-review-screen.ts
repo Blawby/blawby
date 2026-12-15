@@ -11,7 +11,8 @@ import type { CatalogField, CatalogScreenDocument } from '~/shared/catalog-scree
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { isDemoOrganization } from '~/shared/demo'
 import { platformText } from '~/shared/platform-locales'
-import { formatCalendarRange, localDateAt } from '~/utils/timezone'
+import { bookingDay } from '~/server/domain/requests'
+import { formatCalendarRange } from '~/utils/timezone'
 
 export function bookingGuestReviewQuery(booking: string | BatchQuery) {
   return guestReviewQuery({ query: BATCH_VIEWER.organization, params: [] }, { query: BATCH_VIEWER.user, params: [] }, booking)
@@ -41,7 +42,7 @@ export function bookingGuestReviewPane(event: H3Event, slug: string, bookingId: 
     const requested = at ? new URL(at, 'https://dashboard.local').searchParams.get('back') : getQuery(event).back
     const back = typeof requested === 'string' && requested.startsWith(`/dashboard/${encodeURIComponent(slug)}/`) && !requested.includes('..')
       ? requested : defaultBack
-    const dates = formatCalendarRange(localDateAt(new Date(state.starts_at), state.timezone), localDateAt(new Date(state.ends_at), state.timezone), locale)
+    const dates = formatCalendarRange(bookingDay(state.starts_at, state.timezone), bookingDay(state.ends_at, state.timezone), locale)
     const summary = [state.guest_name, dates, state.days_left !== null ? guestReviewDaysLeft(locale, state.days_left) : null].filter(Boolean).join('\n')
     const title = guestReviewTitle(locale, state)
     const categoryLabel = (category: string) => t(`airbnb_guest_review_${category}`)

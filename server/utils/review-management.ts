@@ -2,6 +2,7 @@ import { HTTPError } from 'nitro'
 import { z } from 'zod'
 import { bound, queryFirst, type BatchQuery, type DbClient, type QueryResultRow } from '~/server/db'
 import { conversationMemberSql } from '~/server/domain/conversations'
+import { bookingEndsInstant } from '~/server/domain/requests'
 import { channexRequest, ChannexError } from '~/server/integrations/channex/client'
 import { CHANNEX_PROPERTY_HOME } from '~/server/integrations/channex/listing-mappings'
 import type { MemberAccessPrincipal } from '~/server/utils/member-access'
@@ -144,7 +145,7 @@ export function guestReviewQuery(organization: BatchQuery, viewer: BatchQuery, b
           AND m.organization_id = b.organization_id AND m.product_id = COALESCE(b.booked_product_id, b.product_id)
           AND m.property_id = json_extract(r.channex_review, '$.property_id'))))
       AND ${conversationMemberSql('c', viewer.query)}`,
-    params: [...organization.params, ...(target?.params ?? []), ...viewer.params],
+    params: [...(organization.params ?? []), ...(target?.params ?? []), ...(viewer.params ?? [])],
   }
 }
 
@@ -152,7 +153,7 @@ export function guestReviewState(row: GuestReviewRow | undefined, now: Date) {
   if (!row) return null
   const review = channexReviewSchema.parse(JSON.parse(row.channex_review))
   if (review.guest_review) return { ...row, guest_review: review.guest_review, days_left: null }
-  const checkout = Date.parse(row.ends_at)
+  const checkout = Date.parse(bookingEndsInstant(row.ends_at))
   if (!Number.isFinite(checkout)) throw new Error('The Airbnb stay has an invalid checkout time')
   const daysLeft = 14 - (now.getTime() - checkout) / 86_400_000
   return review.is_hidden && daysLeft > 0 && daysLeft <= 14

@@ -405,12 +405,14 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
   const root = `/dashboard/${tenant.slug}`
   await dismissPreviewToolbar(page)
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  const offer = page.getByTestId('notification-offer')
+  await page.addLocatorHandler(offer, () => offer.getByTestId('notification-dismiss').click())
   await page.setExtraHTTPHeaders({ 'x-blawby-timezone': tenant.timezone })
   let conversation = ''
   for (const width of [375, 1280]) {
     await page.setViewportSize({ width, height: width === 375 ? 812 : 900 })
     await open(page, root)
-    const staying = page.locator('[data-testid^="today-item:staying:"]').filter({ has: page.getByText('Cabin 03', { exact: true }) })
+    const staying = page.locator('[data-testid^="today-item:staying:"]').filter({ has: page.getByText('Cabin 05', { exact: true }) })
     await expect(staying).toContainText('All day')
     await expect(staying).toContainText('stays for 2 more days')
     await staying.scrollIntoViewIfNeeded()

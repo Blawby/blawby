@@ -28,7 +28,7 @@ export async function seedLodging(createTenant: CreateTenant): Promise<SeedTenan
       })
       recordProduct(tenant, `cabin-${cabin}`, product)
     }
-    for (const key of ['cabin-02', 'cabin-03']) {
+    for (const key of ['cabin-02', 'cabin-05']) {
       await tool('update_stay_arrival_guide', {
         product_id: tenant.products[key]!.id,
         directions: 'Follow Cove Road to the gravel parking area. Take the lit path beside the garden to the cabin porch.',
@@ -70,7 +70,7 @@ async function seedLodgingReservations(tool: Tool, tenant: SeedTenant) {
   const reservations = [
     { cabin: '01', arrival: 0, nights: 3, guest: 'Mali Arun' },
     { cabin: '01', arrival: 8, nights: 2, guest: 'Iris Tan' },
-    { cabin: '03', arrival: -1, nights: 3, guest: 'Demo Guest', email: findE2eAuthFixture('user-e2e-lodging-invitee').email },
+    { cabin: '05', arrival: -1, nights: 3, guest: 'Demo Guest', email: findE2eAuthFixture('user-e2e-lodging-invitee').email },
     { cabin: '02', arrival: 2, nights: 4, guest: 'Niran Chai' },
     { cabin: '04', arrival: 4, nights: 2, guest: 'Anya Rao' },
     { cabin: '04', arrival: 18, nights: 5, guest: 'Mina Lee' },

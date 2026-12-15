@@ -91,7 +91,7 @@ export function bookingPane<T>(event: H3Event, slug: string, booking: string | B
       const results = plan.read(own)
       const bookingId = (results[0]!.results[0] as { booking_id: string } | undefined)?.booking_id
       if (!bookingId) throw new HTTPError({ statusCode: 404, message: 'Booking not found' })
-      read = dashboardBookingDetailsFrom(event, member, bookingId, plan, results).then(details => ({ bookingId, details }))
+      read = dashboardBookingDetailsFrom(event, member, bookingId, plan, results, 'document').then(details => ({ bookingId, details }))
       staffReads.set(own[0]!, read)
     }
     const { bookingId, details } = await read

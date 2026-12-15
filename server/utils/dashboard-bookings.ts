@@ -228,13 +228,13 @@ export async function dashboardBookingDetails(event: H3Event, record?: { orgSlug
   if (!bookingId) throw new HTTPError({ statusCode: 400, message: 'Booking ID is required' })
   const plan = prepareDashboardBookingRead(bookingId, requestNow(event).toISOString())
   const [member, ...rows] = await executeBatch(db, [membership, ...plan.queries.map(query => withViewer(membership, query))], { operation: 'Read the staff reservation' })
-  return dashboardBookingDetailsFrom(event, { env, db, session, organization: organizationFrom(member?.results[0]) }, bookingId, plan, plan.read(rows))
+  return dashboardBookingDetailsFrom(event, { env, db, session, organization: organizationFrom(member?.results[0]) }, bookingId, plan, plan.read(rows), 'api')
 }
 
 /** The staff reservation from its plan's rows (`plan.read`) under the viewer's membership, whether this request's batch read them or the dashboard page's. */
 export async function dashboardBookingDetailsFrom(
   event: H3Event, { env, db, session, organization }: Pick<MemberResources, 'env' | 'db' | 'session' | 'organization'>,
-  bookingId: string, plan: ReturnType<typeof prepareDashboardBookingRead>, rows: D1Result[],
+  bookingId: string, plan: ReturnType<typeof prepareDashboardBookingRead>, rows: D1Result[], surface: 'api' | 'document',
 ) {
   const { access, booking } = await bookingAccessFrom(event, env, organization, rows[0], 'read')
   const viewer = { userId: session.user.id, verifiedEmail: session.user.emailVerified ? session.user.email : null, canManage: Boolean(access.manage || booking.operates || booking.assigned), guest: false }
@@ -246,7 +246,8 @@ export async function dashboardBookingDetailsFrom(
   }
   if (!plan.home) throw new HTTPError({ statusCode: 404, message: 'This booking cannot be changed' })
   const [stayRows, houseRows, threadRows, mapping, channelRows, accountRows, operations, changes] = rows.slice(plan.stayOffset, plan.agreementOffset)
-  if (!access.manage) {
+  // The released booking API uses a managed-stay decoder with required payment fields and a separate turnover decoder.
+  if (!access.manage || (surface === 'api' && !booking.can_read_payments)) {
     const house = houseRows!.results[0] as TurnoverBookingHome | undefined
     if (!house) throw new Error('The booking has no home')
     const { name, internal_name, check_in_time, check_in_end_time, check_out_time, check_in_method, check_in_instructions } = house
@@ -254,7 +255,7 @@ export async function dashboardBookingDetailsFrom(
     const home: TurnoverBookingHome = { name, internal_name, check_in_time, check_in_end_time, check_out_time, check_in_method, check_in_instructions,
       image_url: mediaStillUrl(photos.get(booking.product_id)?.[0]) }
     // stayDetailFrom keeps a turnover's fields when the viewer does not manage the stay.
-    return { booking: nightBooking(stayDetailFrom(access, stayRows!.results[0], requestNow(event), applicationLocale(event))), manage: false as const, home }
+    return { booking: nightBooking(stayDetailFrom({ ...access, manage: false, userId: session.user.id }, stayRows!.results[0], requestNow(event), applicationLocale(event))), manage: false as const, home }
   }
   const stay = stayDetailFrom(access, stayRows!.results[0], requestNow(event), applicationLocale(event))
   const home = await plan.home.read(env, [houseRows!, rows[plan.photosAt]!], { showLocation: true, showArrival: true })

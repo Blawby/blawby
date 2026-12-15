@@ -1,8 +1,6 @@
 import { lazy, type ComponentType } from 'react'
 import { calendarDocumentRenderers } from '../../../shared/dashboard-first-paint'
 
-const catalog = () => import('./catalog/CatalogScreen')
-
 // The browser downloads a screen's code when it first draws that screen or reads its document ahead (shell/Shell.tsx), not with the page: the first
 // screen's own chunk is named in the page the server sends (server/routes/dashboard).
 const loaders = {
@@ -10,9 +8,7 @@ const loaders = {
   all_homes: () => import('./calendar/AllHomesScreen').then(module => module.AllHomesScreen),
   business_calendar: () => import('./calendar/BusinessCalendarScreen').then(module => module.BusinessCalendarScreen),
   places: () => import('./calendar/PlacesScreen').then(module => module.PlacesScreen),
-  form: catalog,
-  catalog,
-  catalog_document: catalog,
+  catalog: () => import('./catalog/CatalogScreen'),
   insights: () => import('./insights/InsightsScreen').then(module => module.InsightsScreen),
   agreement_prepare: () => import('./agreement/PrepareScreen').then(module => module.AgreementPrepareScreen),
   search: () => import('./SearchScreen').then(module => module.SearchScreen),
@@ -48,9 +44,9 @@ export const Screen = screen(loaders.today)
 export const AllHomesScreen = screen(loaders.all_homes)
 export const BusinessCalendarScreen = screen(loaders.business_calendar)
 export const PlacesScreen = screen(loaders.places)
-export const FormSheet = screenFrom(catalog, module => module.FormSheet)
-export const CatalogScreen = screenFrom(catalog, module => module.CatalogScreen)
-export const CatalogDocumentView = screenFrom(catalog, module => module.CatalogDocumentView)
+export const FormSheet = screenFrom(loaders.catalog, module => module.FormSheet)
+export const CatalogScreen = screenFrom(loaders.catalog, module => module.CatalogScreen)
+export const CatalogDocumentView = screenFrom(loaders.catalog, module => module.CatalogDocumentView)
 export const InsightsScreen = screen(loaders.insights)
 export const AgreementPrepareScreen = screen(loaders.agreement_prepare)
 export const SearchScreen = screen(loaders.search)

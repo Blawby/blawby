@@ -50,11 +50,19 @@ export const STAY_BOOKING_LEAD_TIMES = [...Array.from({ length: 25 }, (_, hour) 
 export const STAY_AVAILABILITY_WINDOWS = [-1, 0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330, 365] as const
 export const STAY_TURNOVER_DAYS = [0, 1, 2] as const
 
-/** The fees Airbnb adds to a booking from the listing's own settings (Channex `pricing_settings.standard_fees`). */
+/**
+ * The fees Airbnb adds to a booking from the listing's own settings (Channex `pricing_settings.standard_fees`), each a
+ * flat amount per stay: its cleaning and pet fees, and the additional fees its Fees screen lists.
+ * @see https://docs.channex.io/api-v.1-documentation/airbnb-api.md (Airbnb.StandardFeeType)
+ */
 export const STAY_STANDARD_FEE_TYPES = {
   PASS_THROUGH_CLEANING_FEE: 'Cleaning fee',
   PASS_THROUGH_SHORT_TERM_CLEANING_FEE: 'Cleaning fee for stays of one or two nights',
   PASS_THROUGH_PET_FEE: 'Pet fee',
+  PASS_THROUGH_MANAGEMENT_FEE: 'Management fee',
+  PASS_THROUGH_COMMUNITY_FEE: 'Community fee',
+  PASS_THROUGH_LINEN_FEE: 'Linen fee',
+  PASS_THROUGH_RESORT_FEE: 'Resort fee',
 } as const
 export type StayStandardFeeType = keyof typeof STAY_STANDARD_FEE_TYPES
 /** Airbnb takes an extra-guest price of 0 (none) or 5 to 300, in whole units of the listing's currency. */

@@ -49,6 +49,7 @@ function agendaFilters(items: ReturnType<typeof personalAgendaFilters>, range: '
 export function businessTodayScreen(
   organizationId: string, slug: string, range: 'today' | 'upcoming', data: BusinessToday,
   notification: { platforms: NotificationSheet['platforms']; detail: string } | null, locale: string,
+  cleaningAssignments: ReadonlyArray<{ label: string; homes: Array<{ id: string; label: string }> }> = [],
 ): AgendaScreen {
   const base = `/dashboard/${encodeURIComponent(slug)}`
   const styles = agendaStyles()
@@ -68,6 +69,15 @@ export function businessTodayScreen(
   const site = range === 'today' && !data.cards.length ? data.website : null
   const title: Node = { ...text('today-title', data.title, 'heading'), role: 'heading' }
   const content: Node[] = []
+  if (cleaningAssignments.length) {
+    content.push(group('column', 'cleaning-assignments', 'site', [
+      { ...text('cleaning-assignments-title', platformText(locale, 'cms.cleaning'), 'action_title'), role: 'heading' },
+      ...cleaningAssignments.map(({ label, homes }) => group('column', `cleaning-group-${homes[0]!.id}`, 'labels', [
+        text(`cleaning-assignee-${homes[0]!.id}`, label, 'action_title'),
+        ...homes.map(home => text(`cleaning-home-${home.id}`, home.label, 'detail')),
+      ])),
+    ]))
+  }
   if (site) {
     content.push(title, group('column', 'today-website', 'site', [
       { id: 'site-preview', kind: 'preview', url: site.preview_url, accessibility_label: site.preview_label, style: 'preview',
@@ -79,7 +89,7 @@ export function businessTodayScreen(
     ]))
   } else if (data.cards.length) {
     content.push(title, { ...group('grid', 'today-list', 'grid', data.cards.map(card => agendaCard(card, locale))), role: 'list' })
-  } else {
+  } else if (!cleaningAssignments.length) {
     styles.empty_image = { width: 112, height: 112, image_fit: 'contain' }
     content.push(group('column', 'today-empty', 'empty', [{ id: 'today-empty-image', kind: 'image', url: '/images/empty-states/tasks.webp', style: 'empty_image' }, title]))
   }

@@ -1,4 +1,7 @@
 import type { OrganizationVertical } from '~/utils/vertical-copy'
+import type { PRODUCT_KINDS } from '~/shared/product-kinds'
+
+type ProductKind = typeof PRODUCT_KINDS[number]
 import { isLegalPractice, type SiteSurface } from '~/utils/site-routing'
 import { resolveProductPresentation } from '~/utils/product-presentation'
 
@@ -148,6 +151,20 @@ const verticalDefaultFeatures: Record<OrganizationVertical, readonly ProductFeat
   lodging: ['products'],
   // An agency publishes pages, articles, case studies and video; its content
   // managers are always on, and it sells nothing through a business module.
+  agency: [],
+}
+
+/**
+ * The kinds of offering each vertical adds, its own first: what Add offers in
+ * Catalog. A law firm adds practice areas, a rental its places to stay and then
+ * the extras and experiences it sells, and an agency sells nothing.
+ * Presentation only: the server still creates any kind, so MCP and existing mixed catalogs stay valid.
+ */
+export const VERTICAL_PRODUCT_KINDS: Record<OrganizationVertical, readonly ProductKind[]> = {
+  restaurant: ['dish', 'table', 'experience', 'item'],
+  experience: ['experience', 'item'],
+  service: ['service'],
+  lodging: ['stay', 'experience', 'item'],
   agency: [],
 }
 

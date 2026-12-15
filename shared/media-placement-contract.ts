@@ -1,10 +1,14 @@
+/** The pending slot prefix of a check-in photo uploaded and not yet saved with the arrival guide. */
+export const CHECK_IN_UPLOAD_SLOT = 'check_in.upload-'
+
 export const MEDIA_PLACEMENT_SLOTS = {
   // `logo_dark` is the optional logo for dark grounds; a site without one shows `logo`.
   organization: ['logo', 'logo_dark', 'favicon', 'social_share', 'social_card', 'compliance_document', 'announcement'],
   business_location: ['hero', 'gallery', 'social_card'],
   // `agreement` is the PDF every guest signs when they book this listing: a rental agreement, waiver, engagement letter or event contract.
   // `agreement_template` is the business's own text for one, filled from each booking before it is sent; private, never public media.
-  product: ['image', 'gallery', 'social_card', 'agreement', 'agreement_template'],
+  // `check_in` holds a home's check-in photos, in order: shown with its check-in instructions to confirmed guests only.
+  product: ['image', 'gallery', 'social_card', 'agreement', 'agreement_template', 'check_in'],
   // A menu section's own picture: the intro over its dishes on the site and its tile in Catalog.
   collection: ['image'],
   content_document: ['cover', 'gallery', 'social_card'],
@@ -53,6 +57,8 @@ export const INDEXED_MEDIA_PLACEMENT_SLOTS = [
   { ownerType: 'content_block', runtime: /^images\.\d+$/, sqlGlob: 'images.[0-9]*' },
   // A turnover checklist item's reference photo: how it should look. Staff only, never a listing picture.
   { ownerType: 'product', runtime: /^turnover_checklist\.[A-Za-z0-9_-]{1,64}$/, sqlGlob: 'turnover_checklist.*', private: true },
+  // A check-in photo uploaded for a home and not yet named by its arrival guide's save (home-checklists.ts storePrivateHomePhoto).
+  { ownerType: 'product', runtime: /^check_in\.upload-[A-Za-z0-9_-]{1,64}$/, sqlGlob: 'check_in.upload-*', private: true },
 ] as const satisfies ReadonlyArray<{ ownerType: MediaPlacementOwnerType; runtime: RegExp; sqlGlob: string; private?: true }>
 
 /**
@@ -66,7 +72,7 @@ export const INDEXED_MEDIA_PLACEMENT_SLOTS = [
  * Vrbo. Organization `compliance_document`s are shown on the public site.
  */
 const PRIVATE_PLACEMENTS = new Set([
-  'message:attachments', 'message:agreement', 'message:checklist_references', 'product:agreement_template',
+  'message:attachments', 'message:agreement', 'message:checklist_references', 'product:agreement_template', 'product:check_in',
 ])
 
 export interface MediaPlacementSlot { owner_type: string; slot: string }
@@ -86,7 +92,7 @@ export function privateMediaPlacementSql(alias: string): string {
 const ORDERED_PLACEMENTS = new Set([
   'business_location:gallery', 'product:gallery', 'content_document:gallery',
   'content_block:gallery', 'review:gallery', 'review_request:gallery',
-  'organization:compliance_document', 'message:attachments', 'message:checklist_references', 'stay_photo_room:photo',
+  'organization:compliance_document', 'message:attachments', 'message:checklist_references', 'stay_photo_room:photo', 'product:check_in',
 ])
 
 /**

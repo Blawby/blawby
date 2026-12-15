@@ -7,7 +7,6 @@ import { notificationControlSchema } from './device-notifications'
 import { insightsIndexSchema } from './insights-contract'
 import { memberSchedulingSettingsSchema } from './member-scheduling'
 import { parseOpeningHours, parseSpecialHours, type OpeningHours, type SpecialHours } from './reservation-hours'
-import { PRODUCT_KINDS } from './product-kinds'
 import type { ConversationPage } from './messages-contract'
 import { listingScreenEndpoint } from './catalog-routes'
 
@@ -49,7 +48,6 @@ const catalogListEditSchema = z.object({
   }),
   create: z.optional(z.object({ label: z.string(), to: z.string(), document: z.optional(dashboardDocumentReferenceSchema),
     native: z.optional(z.string()), query: z.optional(z.record(z.string(), z.string())),
-    kind_options: z.optional(z.array(z.object({ value: z.enum(PRODUCT_KINDS), label: z.string() }))),
   })),
 })
 export type CatalogListEdit = z.infer<typeof catalogListEditSchema>
@@ -153,14 +151,24 @@ const catalogItinerarySchema = z.object({
 })
 export type CatalogItinerary = z.infer<typeof catalogItinerarySchema>
 
+/** A place's map on its overview, as Airbnb's listing location: the saved pin (or, until there is one, the town of the address) and an Adjust action opening the row's `to`. */
+const catalogRowMapSchema = z.object({
+  /** The saved pin, drawn as it is: the card never looks a place up. */
+  pin: z.object({ latitude: z.number(), longitude: z.number() }), approximate: z.boolean(),
+  style_url: z.url(), adjust_label: z.string(), loading_label: z.string(), failed_label: z.string(),
+})
+
 const catalogRowSchema = z.object({
   id: z.string(), label: z.string(), summary: z.optional(z.string()),
+  map: z.optional(catalogRowMapSchema),
   /** Shows the row as a switch in this state; turning it runs the row's request action. */
   checked: z.optional(z.boolean()),
   /** The row acts on the saved document, so while the form above has unsaved changes it waits, showing this instead of its summary. */
   needs_saved: z.optional(z.string()),
   /** The label is a section heading of the screen (level 2), not a row that opens something. */
   heading: z.optional(z.literal(true)),
+  /** The label is small words under the card before it, as Airbnb's "Service animals stay for free.": its `value` is the link that opens its `external_url`. */
+  footnote: z.optional(z.literal(true)),
   /** A heading's people as overlapping round pictures (a name's first letter without one), then how many more there are. */
   avatars: z.optional(z.array(z.object({ label: z.string(), image: z.nullable(z.string()) }))), avatars_more: z.optional(z.object({ label: z.string(), spoken: z.string() })),
   /** Pressing the row scrolls the screen to the group with this id. */
@@ -186,7 +194,6 @@ const catalogRowSchema = z.object({
   share: z.optional(z.number().check(z.gte(0)).check(z.lte(100))),
   remove: z.optional(z.object({ label: z.string(), to: z.string(), document: dashboardDocumentReferenceSchema })), badge: z.optional(catalogBadgeSchema), authorization: z.optional(z.string()), group: z.optional(z.string()), plan: z.optional(z.nullable(z.string())),
   native: z.optional(z.string()), display_url: z.optional(z.nullable(z.string())),
-  kind_options: z.optional(z.array(z.object({ value: z.enum(PRODUCT_KINDS), label: z.string() }))),
   replace: z.optional(z.boolean()), append: z.optional(z.literal(true)), append_group: z.optional(z.string()), query: z.optional(z.record(z.string(), z.string())),
   /** The row's state in its tone: a list row's words and icon take the colour, an editor card leads its label with a dot of it. */
   status: z.optional(z.enum(['success', 'neutral', 'warning', 'error'])), placeholder: z.optional(z.boolean()),
@@ -267,7 +274,7 @@ const catalogFieldSchema = z.object({
     /** A choice shown for what it is but not chosen here: its description says why. */
     disabled: z.optional(z.literal(true)),
     /** A plan card’s price and included features. */
-    price: z.optional(z.string()), features: z.optional(z.array(z.string())), icon: z.optional(z.string()), image: z.optional(z.nullable(z.string())), body: z.optional(formBodySchema), title: z.optional(z.string()), save_label: z.optional(z.string()), labels: z.optional(z.record(z.string(), z.string())),
+    price: z.optional(z.string()), features: z.optional(z.array(z.string())), icon: z.optional(z.string()), image: z.optional(z.nullable(z.string())), body: z.optional(formBodySchema),
     /** Choosing this fills these other fields: a month of a ledger fills the amount still due. */
     sets: z.optional(z.record(z.string(), z.string())) }))),
   /** Each rule another field must meet for this one to show: one of `values` chosen there, or at least `min_count` of its list chosen, as a group conversation's name once two teammates are in it. */

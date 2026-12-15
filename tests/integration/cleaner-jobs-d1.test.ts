@@ -26,7 +26,7 @@ import completeTaskRoute from '../../server/api/organizations/[organization_id]/
 import readTaskRoute from '../../server/api/organizations/[organization_id]/tasks/[task_id]/read.post.ts'
 import privateMediaRoute from '../../server/api/media/[asset_id].get.ts'
 import { applySchema } from './support/schema.ts'
-import { copyHomeChecklist, readHomeChecklist, saveHomeChecklist, storeReferencePhoto } from '../../server/domain/home-checklists.ts'
+import { copyHomeChecklist, readHomeChecklist, saveHomeChecklist, storePrivateHomePhoto } from '../../server/domain/home-checklists.ts'
 import { setHomeCleaning } from '../../server/domain/home-cleaning.ts'
 import { setListingAccess } from '../../server/domain/conversation-participants.ts'
 import { checklistRevision } from '../../shared/turnover-checklist.ts'
@@ -341,12 +341,12 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
 
     // A home's turnover checklist (#2091): Done names what is missing, counts follow the party arriving next, and the submission is one message.
     // A reference photo is uploaded for the checklist and stored privately: its link is signed, and it is never a library asset.
-    const reference = (await storeReferencePhoto(db, env, { organizationId: ORG, userId: 'owner', productId: cabin.id, idempotencyKey: 'bed-reference', sourceFileId: 'bed-file', file: async () => ({ buffer: pixels, contentType: 'image/avif', filename: 'bed.avif' }) })).asset_id
+    const reference = (await storePrivateHomePhoto(db, env, { purpose: 'checklist', organizationId: ORG, userId: 'owner', productId: cabin.id, idempotencyKey: 'bed-reference', sourceFileId: 'bed-file', file: async () => ({ buffer: pixels, contentType: 'image/avif', filename: 'bed.avif' }) })).asset_id
     assert.equal((await db.prepare('SELECT public_url FROM media_assets WHERE id = ?').bind(reference).first('public_url')), null)
-    const replayedReference = await storeReferencePhoto(db, env, { organizationId: ORG, userId: 'owner', productId: cabin.id, idempotencyKey: 'bed-reference', sourceFileId: 'bed-file',
+    const replayedReference = await storePrivateHomePhoto(db, env, { purpose: 'checklist', organizationId: ORG, userId: 'owner', productId: cabin.id, idempotencyKey: 'bed-reference', sourceFileId: 'bed-file',
       file: async () => { throw new Error('The original attachment URL has expired') } })
     assert.equal(replayedReference.asset_id, reference)
-    await assert.rejects(storeReferencePhoto(db, env, { organizationId: ORG, userId: 'owner', productId: 'not-a-home',
+    await assert.rejects(storePrivateHomePhoto(db, env, { purpose: 'checklist', organizationId: ORG, userId: 'owner', productId: 'not-a-home',
       file: async () => { throw new Error('Invalid home must be refused before resolving its file') } }), { status: 404 })
     const saved = await saveHomeChecklist(db, env, manager, cabin.id, { items: [
       { title: 'Bed made', type: 'confirm', photo_required: true, reference_photo_id: reference },
@@ -535,6 +535,37 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     assert.deepEqual([handedHal.claim_role, handedHal.accepted_member_id, (await getTask(db, ownerViewer, halClean.id)).confirmation?.label], [null, null, 'Not confirmed yet'])
     await runOrganizationJobs(queue, env, db, ORG, at(day(5), '10:34'))
     await assert.rejects(acceptTask(db, dot, halClean.id, { version: handedHal.version }), { status: 404 })
+
+    // A default-assigned clean can open to the other cleaners, including a cleaner who manages guest messages.
+    await db.prepare("UPDATE member SET role = 'property_manager,cleaner' WHERE id = 'm-dot'").run()
+    const managerCleaner = await taskViewer(principal('dot', 'property_manager,cleaner'))
+    await setHomeCleaning(db, env, manager, cabin.id, { offer_cleans_to_all: false, offer_cleans_on_decline: true })
+    const offeredHal = await declineTask(db, cara, halClean.id, { version: (await getTask(db, cara, halClean.id)).version })
+    assert.deepEqual([offeredHal.confirmation?.state, offeredHal.can.accept], ['offered', false])
+    await assert.rejects(updateTask(db, cara, halClean.id, { version: offeredHal.version, claim: true }), {
+      data: { code: 'TASK_CLAIM_UNAVAILABLE', field: 'version' },
+    })
+    // Holding the job for the home does not grant access to the claim pool.
+    await db.prepare("UPDATE member SET role = 'property_manager,cleaner' WHERE id = 'm-cook'").run()
+    const hostCleaner = await taskViewer(principal('cook', 'property_manager,cleaner'))
+    assert.equal((await getTask(db, hostCleaner, halClean.id)).can.accept, false)
+    await assert.rejects(acceptTask(db, hostCleaner, halClean.id, { version: offeredHal.version }), {
+      data: { code: 'TASK_CLAIM_UNAVAILABLE', field: 'version' },
+    })
+    const readHalToday = (userId: string) => readToday({ slug: ORG, userId, range: 'today', now: at(day(29), '09:00'), document: true })
+    const managerToday = await readHalToday('dot')
+    assert.equal(managerToday.cards.find(card => card.id === `task:${halClean.id}`)?.claim?.version, offeredHal.version)
+    assert.ok(JSON.stringify(managerToday.document?.screen.layout.body).includes(`cleaning-home-${halClean.id}`))
+    assert.equal((await getTask(db, managerCleaner, halClean.id)).can.accept, true)
+    await setHomeCleaning(db, env, manager, cabin.id, { cleaner_ids: ['m-dot', 'm-cara'] })
+    assert.equal((await getTask(db, managerCleaner, halClean.id)).confirmation?.state, 'offered')
+    await acceptTask(db, managerCleaner, halClean.id, { version: (await getTask(db, managerCleaner, halClean.id)).version })
+    assert.equal((await getTask(db, ownerViewer, halClean.id)).confirmation?.label, 'Confirmed by Dot')
+    await runOrganizationJobs(queue, env, db, ORG, at(day(5), '10:35'))
+    await declineTask(db, managerCleaner, halClean.id, { version: (await getTask(db, managerCleaner, halClean.id)).version })
+    const heldByHost = await getTask(db, ownerViewer, halClean.id)
+    assert.deepEqual([heldByHost.assignee?.name, heldByHost.confirmation?.state, heldByHost.confirmation?.declined.map(person => person.name)],
+      ['Cam Cook', 'not_confirmed', ['Cara', 'Dot']])
   } finally {
     await runtime.dispose()
   }

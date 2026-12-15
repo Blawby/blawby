@@ -172,7 +172,8 @@ function accountBookingScreen(event: H3Event, activityId: string, { owned, guest
     if (home.location?.maps_url) add({ id: 'directions_link', group: 'getting_there', label: t('get_directions'), icon: 'i-lucide-map-pin', external_url: home.location.maps_url })
     if (guide?.directions) add({ id: 'directions', group: 'getting_there', label: t('directions_from_your_host'), value: guide.directions })
     if (guide?.check_in_method) add({ id: 'method', group: 'checking_in', label: t('check_in_method'), value: stayCheckInMethods(locale)[guide.check_in_method].label })
-    if (guide?.check_in_instructions) add({ id: 'instructions', group: 'checking_in', label: t('how_to_get_inside'), value: guide.check_in_instructions })
+    if (guide?.check_in_instructions || guide?.check_in_photo_urls.length) add({ id: 'instructions', group: 'checking_in', label: t('how_to_get_inside'),
+      ...(guide.check_in_instructions ? { value: guide.check_in_instructions } : {}), ...(guide.check_in_photo_urls.length ? { photos: guide.check_in_photo_urls } : {}) })
     if (guide?.wifi_network || guide?.wifi_password) add({ id: 'wifi', group: 'checking_in', label: t('wi_fi'), lines: [guide.wifi_network, guide.wifi_password].filter((line): line is string => Boolean(line)) })
     const tasks = stayCheckoutTasks(locale)
     for (const [index, step] of (guide?.checkout_instructions ?? []).entries()) add({ id: `checkout-${index}`, group: 'checking_out', label: tasks[step.task].label, icon: tasks[step.task].icon, ...(step.details ? { value: step.details } : {}) })

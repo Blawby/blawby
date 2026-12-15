@@ -32,7 +32,7 @@ export function productScreenPane(event: H3Event, slug: string, productId: strin
   if (!pane) return undefined
   const own = pane.statements.length
   return { ...pane, ...opens, statements: [...pane.statements, connectedAssistants(productId)], read: async (resources, at) => ({
-    ...await pane.read({ ...resources, rows: resources.rows.slice(0, own) }, at), airbnb_notice: airbnbNotice(applicationLocale(event), productId, resources.rows[own]!.results) }) }
+    ...await pane.read({ ...resources, rows: resources.rows.slice(0, own) }, at), airbnb_notice: airbnbNotice(applicationLocale(event), productId, resources.organization.id, resources.rows[own]!.results) }) }
 }
 
 /** A leaf drawn from the product's editor read: a home's publication and listing leaves, and any listing's photos. */
@@ -90,7 +90,7 @@ function openedLeafPane(event: H3Event, slug: string, productId: string): Member
     const leaf = productLeaf(event, slug, productId, screen)
     if (!field && (!leaf || leaf.statements.length)) return readProductScreen(event, { slug }, productId, screen, locationId)
     const read = await product.read(resources.rows, { ...resources, locale: applicationLocale(event) }, field ? locationId : null)
-    return { ...await productScreenFrom(read, resources, screen, leaf), airbnb_notice: airbnbNotice(applicationLocale(event), productId, assistants) }
+    return { ...await productScreenFrom(read, resources, screen, leaf), airbnb_notice: airbnbNotice(applicationLocale(event), productId, resources.organization.id, assistants) }
   } }
 }
 
@@ -123,7 +123,7 @@ const AIRBNB_FIELD_LABELS: Record<AirbnbOnlyField, string> = {
  * the assistants the signed-in member connected (both when they connected neither) update it in their
  * browser, or the host does it on Airbnb with the field's help.
  */
-export function airbnbNotice(locale: string, productId: string, rows: unknown[]): CatalogScreenDocument['airbnb_notice'] {
+export function airbnbNotice(locale: string, productId: string, organizationId: string, rows: unknown[]): CatalogScreenDocument['airbnb_notice'] {
   const row = rows[0] as { chatgpt: number; claude: number } | undefined
   if (!row) return undefined
   const t = (key: string, values?: Record<string, string>) => platformText(locale, `cms.${key}`, values)
@@ -132,8 +132,8 @@ export function airbnbNotice(locale: string, productId: string, rows: unknown[])
     body: t('blawby_can_t_send_value_1_to_airbnb_directly_your_assistant_can_do_it_for_you_in_your_browser', { value_1: '{value_1}' }),
     locked: t('airbnb_has_this_locked_unlock_it_in_the_listing_s_preferences_then_make_the_same_change'),
     fields: Object.fromEntries(AIRBNB_ONLY_FIELD_KEYS.map(field => [field, t(AIRBNB_FIELD_LABELS[field])])) as Record<AirbnbOnlyField, string>,
-    // The prompt names the fields of the save it follows, which the screen fills in as `{value_2}`.
-    prompt: t('finish_on_airbnb_prompt_value_1_value_2', { value_1: productId, value_2: '{value_2}' }),
+    // The prompt names the home with its business, and the fields of the save it follows, which the screen fills in as `{value_2}`.
+    prompt: t('finish_on_airbnb_prompt_value_1_value_2', { value_1: `${productId} (organization_id ${organizationId})`, value_2: '{value_2}' }),
     assistants: (connected.length ? connected : ASSISTANTS).map(assistant => ({ label: t('update_with_value_1', { value_1: assistant.name }), chat: assistant.chat })),
     review: t('review_the_prompt_then_send_it'),
     extension: { text: t('first_time_add_the_chatgpt_or_claude_browser_extension'), links: ASSISTANTS.map(assistant => ({ label: assistant.name, url: assistant.extension })) },

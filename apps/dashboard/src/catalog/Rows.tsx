@@ -10,6 +10,7 @@ import { fontStyle } from '../fonts'
 import { Picture } from '../Picture'
 import { EmptyPanel } from './Chrome'
 import { CardSummary, TileGrid } from './OverviewCards'
+import { MapCard } from './MapCard'
 import { formatTimestamp } from '../../../../utils/timezone'
 
 export { tones } from './ink'
@@ -25,6 +26,7 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
   const [clipped, setClipped] = useState(false)
   const [expanded, setExpanded] = useState(false)
   const card = doc.row_style === 'cards'
+  if (row.map) return <MapCard row={{ ...row, map: row.map }} ink={ink} press={press} />
   // A heading row is the record's bold title, with the line under it that names who it belongs to.
   if (row.heading) return <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingVertical: 8 }}>
     <View style={{ flex: 1 }}>
@@ -40,6 +42,12 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
       </View> : null}
     </View>
     {row.badge ? <Badge badge={row.badge} ink={ink} /> : null}
+  </View>
+  // A footnote is the card above's small print, its link underlined at the end, as Airbnb's Learn more.
+  if (row.footnote) return <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 4, marginTop: card ? -8 : 0, marginBottom: 16 }}>
+    <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size, ...fontStyle('Poppins', 400) }}>{row.label}</Text>
+    {row.value && row.external_url ? <Pressable testID={`catalog-${row.id}`} {...link(row.external_url, () => press(row))}>
+      <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size, textDecorationLine: 'underline', ...fontStyle('Poppins', 500) }}>{row.value}</Text></Pressable> : null}
   </View>
   // Labelled values side by side on a muted card, as check-in beside checkout: the last column sits against the right edge.
   if (row.columns?.length && !card) return <View accessible accessibilityLabel={row.label} style={{ flexDirection: 'row', padding: 16, marginVertical: 8, borderRadius: 12, backgroundColor: ink.muted }}>
@@ -105,6 +113,9 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
           <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{row.note.label}</Text>
         </View> : null}
         {row.lines?.map(line => <Text key={line} style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{line}</Text>)}</>}
+      {row.photos?.length ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
+        {row.photos.map((photo, index) => <Image key={photo + index} accessibilityIgnoresInvertColors source={{ uri: photo }} resizeMode="cover"
+          style={{ width: 96, height: 96, borderRadius: 8, backgroundColor: ink.muted }} />)}</View> : null}
       {row.share !== undefined ? <View testID={`share-${row.id}`} style={{ height: 4, marginTop: 6, borderRadius: 2, backgroundColor: ink.muted, overflow: 'hidden' }}>
         <View style={{ width: `${row.share}%`, height: 4, borderRadius: 2, backgroundColor: ink.accent }} /></View> : null}
     </View>}

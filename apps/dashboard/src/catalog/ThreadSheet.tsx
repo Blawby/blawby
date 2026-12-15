@@ -197,7 +197,7 @@ export function ThreadSheet({ manageFirst, data, page, host, ink, L, close, chan
           </> : null}
         </View> : null}
         {heading(L('cms.conversation_actions'))}
-        {row(L('cms.mark_as_unread'), () => void markUnread())}
+        {can?.mark_unread ? row(L('cms.mark_as_unread'), () => void markUnread()) : null}
         {can?.star ? row(details.starred_at ? L('cms.unstar') : L('cms.star'), () => void flag('starred_at', !details.starred_at)) : null}
         {can?.mute ? row(details.muted_at ? L('cms.unmute_this_conversation') : L('cms.mute_this_conversation'), () => void flag('muted_at', !details.muted_at)) : null}
         {can?.archive ? row(L('cms.archive'), () => void move('archive')) : null}

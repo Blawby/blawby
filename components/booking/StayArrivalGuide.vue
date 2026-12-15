@@ -4,10 +4,13 @@
       <h2 class="text-xl font-medium text-highlighted">{{ t('stay.directions') }}</h2>
       <p class="mt-3 whitespace-pre-wrap break-words text-base text-muted">{{ guide.directions }}</p>
     </section>
-    <section v-if="guide.check_in_method || guide.check_in_instructions">
+    <section v-if="guide.check_in_method || guide.check_in_instructions || guide.check_in_photo_urls.length">
       <h2 class="text-xl font-medium text-highlighted">{{ t('stay.check_in_method') }}</h2>
       <p v-if="guide.check_in_method" class="mt-3 text-base text-muted">{{ stayCheckInMethods(registryLocale)[guide.check_in_method].label }}</p>
       <p v-if="guide.check_in_instructions" class="mt-3 whitespace-pre-wrap break-words text-base text-muted">{{ guide.check_in_instructions }}</p>
+      <div v-if="guide.check_in_photo_urls.length" class="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
+        <img v-for="(url, index) in guide.check_in_photo_urls" :key="url" :src="url" :alt="`${t('stay.check_in_method')} ${index + 1}`" class="aspect-square w-full rounded-lg bg-elevated object-cover" loading="lazy">
+      </div>
     </section>
     <section v-if="guide.wifi_network || guide.wifi_password">
       <h2 class="text-xl font-medium text-highlighted">{{ t('stay.wifi_details') }}</h2>

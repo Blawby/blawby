@@ -38,6 +38,43 @@ async function open(page: Page, path: string) {
   expect(response?.status()).toBe(200)
 }
 
+test('Today renders daily cleaning assignments from the workspace document', async ({ page, baseURL }, testInfo) => {
+  const tenant = seededTenant('lodging')
+  const home = tenant.products['cabin-03']!
+  const release = await acquireTenantMutationLock(testInfo, tenant.organizationId)
+  const call = async <T>(toolName: string, args: Record<string, unknown>) => {
+    const response = await mcpRequest(page.request, baseURL!, { method: 'tools/call', organizationId: tenant.organizationId,
+      toolName, args: { organization_id: tenant.organizationId, ...args } })
+    expect(response.status()).toBe(200)
+    return mcpData<T>(await response.json())
+  }
+  const today = localDateAt(new Date(), tenant.timezone)
+  let stay: { booking_id: string; version: number } | undefined
+  let previous: boolean | undefined
+  try {
+    await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+    const { team } = await call<{ team: { host: { name: string }; offer_cleans_on_decline: boolean } }>('get_home_team', { product_id: home.id })
+    previous = team.offer_cleans_on_decline
+    await call('set_home_cleaning', { product_id: home.id, offer_cleans_on_decline: true })
+    stay = await call('create_product_booking', { product_id: home.id, check_in_date: addLocalDays(today, -1), check_out_date: today,
+      guest_name: 'Taylor Day', adults: 1, total_minor: 230_000, idempotency_key: `daily-cleaning-${today}` })
+    const sheet = page.getByTestId('notification-offer')
+    await page.addLocatorHandler(sheet, () => sheet.getByTestId('notification-dismiss').click())
+    await page.setViewportSize(WIDE)
+    await open(page, `/dashboard/${tenant.slug}`)
+    const cleaning = page.getByTestId('cleaning-assignments')
+    await expect(cleaning.getByRole('heading', { name: 'Cleaning', exact: true })).toBeVisible()
+    await expect(cleaning.getByText(team.host.name, { exact: true })).toBeVisible()
+    await expect(cleaning.getByText('Cabin 03', { exact: true })).toBeVisible()
+    await cleaning.screenshot({ path: testInfo.outputPath('today-cleaning-assignments.png') })
+  } finally {
+    try {
+      if (stay) await call('cancel_product_booking', { booking_id: stay.booking_id, version: stay.version, idempotency_key: `cancel-daily-cleaning-${today}` })
+      if (previous !== undefined) await call('set_home_cleaning', { product_id: home.id, offer_cleans_on_decline: previous })
+    } finally { await release() }
+  }
+})
+
 test('Today hydrates its agenda and retains the task draft when a background read fails', async ({ page, baseURL }) => {
   const tenant = seededTenant('lodging')
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
@@ -1760,7 +1797,8 @@ test.describe('dashboard pane hierarchy', () => {
       created = entries.find(entry => entry.title === title)
       expect(created).toMatchObject({ body: 'Hey {{guest_first_name}}', schedule: { product_ids: [home.id], channels: ['direct'], offset_days: 10 } })
 
-      const fees = `/dashboard/${tenant.slug}/products/${home.id}/price`
+      // A home's fees are kept where Airbnb keeps them: the calendar's pricing settings.
+      const fees = `/dashboard/${tenant.slug}/calendar/settings/stay/fees?product_id=${encodeURIComponent(home.id)}`
       const readHome = async () => {
         const response = await page.request.get(homeApi)
         expect(response.status()).toBe(200)
@@ -1768,8 +1806,9 @@ test.describe('dashboard pane hierarchy', () => {
       }
       await page.setViewportSize({ width: WIDE.width, height: 1050 })
       await open(page, fees)
-      await expect(page.getByRole('heading', { name: 'Price & fees', exact: true })).toBeVisible()
-      const feeCard = page.getByTestId('catalog-pass-through-cleaning-fee')
+      await expect(page.getByRole('heading', { name: 'Fees', exact: true })).toBeVisible()
+      await expect(page.getByRole('heading', { name: 'Additional fees', exact: true })).toBeVisible()
+      const feeCard = page.getByTestId('catalog-cleaning')
       await feeCard.click()
       const cleaning = page.getByRole('spinbutton', { name: 'Cleaning fee (THB)', exact: true })
       await cleaning.fill('25')
@@ -1783,22 +1822,47 @@ test.describe('dashboard pane hierarchy', () => {
       await feeCard.click()
       await expect(cleaning).toHaveValue('25')
       await expect(cleaning).toHaveAttribute('aria-valuetext', '฿25')
-      await page.screenshot({ path: testInfo.outputPath('home-price-and-fees.png') })
-      const saveCleaning = async (value: number | null) => {
-        const write = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === new URL(homeApi, baseURL).pathname)
-        await page.getByTestId('catalog-save').click()
-        const response = await write
-        expect(response.status(), await response.text()).toBe(200)
-        const home = await readHome() as { calendar_rules: { standard_fees?: Record<string, number> } | null }
-        expect(home.calendar_rules?.standard_fees?.PASS_THROUGH_CLEANING_FEE).toBe(value ?? undefined)
-        await feeCard.click()
-        await expect(cleaning).toHaveValue(value === null ? '' : String(value))
-      }
+      await page.screenshot({ path: testInfo.outputPath('home-fees.png') })
+      // Like Airbnb, a fee is never blank: clearing it is $0, which is saved and stays.
       await cleaning.fill('0')
-      await saveCleaning(0)
-      await page.getByRole('button', { name: 'Cleaning fee (THB) −', exact: true }).click()
-      await expect(cleaning).toHaveAttribute('placeholder', 'Not set')
-      await saveCleaning(null)
+      await expect(page.getByRole('button', { name: 'Cleaning fee (THB) −', exact: true })).toBeDisabled()
+      const clearing = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === new URL(homeApi, baseURL).pathname)
+      await page.getByTestId('catalog-save').click()
+      const cleared = await clearing
+      expect(cleared.status(), await cleared.text()).toBe(200)
+      expect(await readHome()).toMatchObject({ calendar_rules: { standard_fees: { PASS_THROUGH_CLEANING_FEE: 0 } } })
+      await expect(feeCard).toContainText('฿0')
+
+      // Amenities, as Airbnb's: Edit and + in its own header. On a phone each opens a sheet over it that steps back to it;
+      // on a desktop each opens beside it, where Amenities and its buttons stay.
+      const amenities = `/dashboard/${tenant.slug}/products/${home.id}/amenities?kind=stay`
+      const pane = (name: string) => page.locator('[id^="dashboard-panel-"]').filter({ has: page.getByRole('heading', { name, exact: true }) }).last()
+      const actions = [['add', 'Add amenity', 'Add amenities'], ['edit', 'Edit', 'Edit amenities']] as const
+      await page.setViewportSize(PHONE)
+      await open(page, amenities)
+      for (const [action, label, opened] of actions) {
+        const button = pane('Amenities').getByTestId(`dashboard-action-${action}`)
+        await expect(button).toBeVisible()
+        await expect(button).toHaveAccessibleName(label)
+        await button.click()
+        await expect(page.getByRole('heading', { name: opened, exact: true })).toBeVisible()
+        await pane(opened).locator('[data-testid="dashboard-navbar-back"], [data-testid="dashboard-navbar-close"]').filter({ visible: true }).first().click()
+        await expect(page.getByRole('heading', { name: opened, exact: true })).toBeHidden()
+        await expect(pane('Amenities').getByTestId(`dashboard-action-${action}`)).toBeVisible()
+      }
+      await page.screenshot({ path: testInfo.outputPath('home-amenities-phone.png') })
+      await page.setViewportSize(WIDE)
+      await open(page, amenities)
+      for (const [action, label, opened] of actions) {
+        const button = pane('Amenities').getByTestId(`dashboard-action-${action}`)
+        await expect(button).toBeVisible()
+        await expect(button).toHaveAccessibleName(label)
+        await button.click()
+        await expect(pane(opened)).toBeVisible()
+        await expect(pane('Amenities')).toBeVisible()
+      }
+      await expect(page.getByRole('heading', { name: 'Add amenities', exact: true })).toBeHidden()
+      await page.screenshot({ path: testInfo.outputPath('home-amenities-wide.png') })
     } finally {
       try {
         if (created) expect((await page.request.delete(`${templates}/${created.id}`, { params: { org: tenant.slug }, data: { version: created.version } })).status()).toBe(200)
@@ -1874,11 +1938,9 @@ test.describe('dashboard pane hierarchy', () => {
       expect(initialReads).toEqual([])
       page.off('request', watchInitialRead)
       await page.locator('#dashboard-panel-catalog').getByTestId('catalog-add').click()
-      await expect(page).toHaveURL(`${services}/products/new`)
+      // A law firm adds only practice areas, so Add opens that form with no kind to choose.
+      await expect(page).toHaveURL(`${services}/products/new?kind=service`)
       const kind = page.locator('#dashboard-panel-product')
-      await kind.getByText('Practice area or consultation', { exact: true }).click()
-      await expect(kind.getByRole('radio', { name: 'Practice area or consultation', exact: true })).toBeChecked()
-      await expect(page).toHaveURL(`${services}/products/new`)
       // The name and introduction are written together before the one commit.
       await expect(page.locator('#dashboard-panel-product').getByRole('heading', { name: 'New practice area', level: 1, exact: true })).toBeVisible()
       await kind.getByRole('button', { name: 'Create practice area', exact: true }).click()
@@ -1896,6 +1958,10 @@ test.describe('dashboard pane hierarchy', () => {
       const createdProduct = (await response.json() as { product: Product }).product
       productId = createdProduct.id
       pageId = createdProduct.page?.id ?? null
+      // The new practice area opens on its overview, with no concern chosen yet.
+      await expect(page).toHaveURL(`${services}/products/${productId}`)
+      await expectPanes(page, ['product'])
+      await page.locator('#dashboard-panel-product').getByTestId('catalog-name').click()
       await expect(page).toHaveURL(`${services}/products/${productId}/name`)
       await expectPanes(page, ['product', 'product-name'])
       // Read back through other paths than the one that wrote it.
@@ -1910,7 +1976,7 @@ test.describe('dashboard pane hierarchy', () => {
       const { page: bound, preview_token: pagePreviewToken } = await (await page.request.get(`${editor}/pages/${pageId}`)).json() as { page: { product_id: string | null }; preview_token: string }
       expect(bound.product_id).toBe(productId)
       const cards = page.locator('#dashboard-panel-product')
-      await expect(page.locator('#dashboard-panel-product').getByRole('heading', { name: 'Legal Services editor', exact: true })).toBeVisible()
+      await expect(page.locator('#dashboard-panel-product').getByRole('heading', { name: 'Practice area editor', exact: true })).toBeVisible()
       await expect(cards.getByTestId('catalog-assignment')).toHaveCount(0)
       await expect(cards.getByTestId('catalog-booking')).toHaveCount(0)
       await expect(cards.getByTestId('catalog-price')).toHaveCount(0)
@@ -1932,8 +1998,12 @@ test.describe('dashboard pane hierarchy', () => {
       const outgoingNameInput = await nameLeaf.getByRole('textbox', { name: 'Name', exact: true }).elementHandle()
       expect(outgoingNameInput).not.toBeNull()
       await nameLeaf.getByRole('button', { name: 'Cancel', exact: true }).click()
-      // Cancel leaves this pane before the parent automatically opens Name again.
+      // Cancel closes the leaf and leaves the editor's rows, with nothing reopened in its place.
       await outgoingNameInput!.waitForElementState('hidden')
+      await expect(page).toHaveURL(`${services}/products/${productId}`)
+      await expectPanes(page, ['product'])
+      await expect(cards.getByTestId('catalog-name')).toContainText(name)
+      await cards.getByTestId('catalog-name').click()
       await expect(page).toHaveURL(`${services}/products/${productId}/name`)
       await expect(nameLeaf.getByRole('textbox', { name: 'Name', exact: true })).toBeVisible()
       await expect(nameLeaf.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue(name)
@@ -2069,12 +2139,14 @@ test.describe('dashboard pane hierarchy', () => {
       const catalogService = page.getByTestId('catalog-grid').getByTestId(`selector-item-${productId}`)
       await expect(catalogService).toHaveAttribute('href', `${services}/products/${productId}`)
       await expect(catalogService).toContainText(renamed)
-      await expect(catalogService).toContainText('No photo')
+      await expect(catalogService).toContainText('Add a photo')
+      await expect(catalogService).toContainText('Unlisted')
       await expect(catalogService).toContainText('No price set')
       await expect(catalogService).toContainText(office!.title)
       await catalogService.click()
-      // On a wide screen the editor opens its first leaf beside its rows, as it did when the service was made.
-      await expect(page).toHaveURL(`${services}/products/${productId}/name`)
+      // The editor opens on its rows, with no concern chosen, as when the service was made.
+      await expect(page).toHaveURL(`${services}/products/${productId}`)
+      await expectPanes(page, ['product'])
       // MCP reads the same pair, and the editor URL it hands an agent opens this record.
       const viaMcp = mcpData<{ product: { page: { id: string; path: string } | null; admin_edit_url: string | null } }>(await (await mcpRequest(page.request, baseURL!, {
         method: 'tools/call', toolName: 'get_product', args: { organization_id: seededTenant('legal').organizationId, product_id: productId },

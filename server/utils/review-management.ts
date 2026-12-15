@@ -105,7 +105,7 @@ function reviewResource(value: unknown, propertyId: string) {
   const review = reviewDetails.parse(item.attributes)
   const links = reviewRelationships.parse(item.relationships)
   if (links.property.data.id !== propertyId) throw new Error('Airbnb returned a review for a different property.')
-  const version = providerReviewTime(review.updated_at, 'updated_at')
+  const version = providerTimestamp(review.updated_at, 'review', 'updated_at')
   const expiry = review.submission_expires_at ? providerReviewTime(review.submission_expires_at, 'submission_expires_at') : null
   const identity = { ...review, id: item.id, version, expiry, bookingId: links.booking?.data?.id ?? null }
   if (review.is_hidden === true || review.overall_score === 0) return { ...identity, rated: null, invalidRating: null }

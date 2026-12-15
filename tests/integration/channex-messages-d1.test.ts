@@ -580,7 +580,7 @@ test('Airbnb guest reviews claim a stay before sending and record only a confirm
   })
   try {
     const stay = await applyChannelBooking(db, env, ORG, productId, booking())
-    const providerReview = { id: 'airbnb-review', ota_reservation_id: 'Airbnb-booking', submission_expires_at: '2027-01-17T17:00:00.000Z' }
+    const providerReview = { id: 'airbnb-review', ota_reservation_id: 'Airbnb-booking', updated_at: NOW, submission_expires_at: '2027-01-17T17:00:00.000Z' }
     const mirror = (attributes: typeof providerReview, event: 'review' | 'updated_review' = 'review', observedAt = now) => {
       reviews.set(attributes.id, airbnbReviewResource(attributes.id, attributes))
       return mirrorChannexGuestReview(db, env, event, 'property', { id: attributes.id }, observedAt)
@@ -665,7 +665,7 @@ test('Airbnb guest reviews claim a stay before sending and record only a confirm
     const late = await applyChannelBooking(db, env, ORG, productId, {
       ...booking('late'), revision_id: 'revision-late', channel_booking_id: 'Airbnb-late', check_in_date: '2027-03-01', check_out_date: '2027-03-02',
     })
-    const lateReview = { ...providerReview, id: 'expired-review', ota_reservation_id: 'Airbnb-late', submission_expires_at: '2027-03-10T10:00:00.000000' }
+    const lateReview = { ...providerReview, id: 'expired-review', ota_reservation_id: 'Airbnb-late', updated_at: '2027-03-02T17:00:00.000Z', submission_expires_at: '2027-03-10T10:00:00.000000' }
     reviews.set(lateReview.id, airbnbReviewResource(lateReview.id, { ota_reservation_id: lateReview.ota_reservation_id, expired_at: '2027-04-01T10:00:00Z' }))
     await mirrorChannexGuestReview(db, env, 'review', 'property', { id: lateReview.id }, now)
     assert.equal((await read(new Date('2027-03-09T10:00:00.000Z'), late.id))?.days_left, null)

@@ -326,12 +326,13 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
   }, [host, routeSearch, searchQuery, searchWriteError?.to, webRoute])
   const [layout, setLayout] = useState({ width: 0, height: 0 })
   // The grid needs its frame's size. A browser gives it before the first paint, so the dates and homes draw in the frame the screen opens in; the
-  // apps learn it from onLayout.
+  // apps learn it from onLayout. It is read as React Native Web's onLayout reads it (offsetWidth and offsetHeight, whole pixels), so onLayout then
+  // finds the size the grid already has and draws nothing again.
   const frame = useRef<React.ComponentRef<typeof View>>(null)
   useLayoutEffect(() => {
     if (Platform.OS !== 'web') return
-    const box = (frame.current as unknown as HTMLElement | null)?.getBoundingClientRect()
-    if (box?.width && box.height) setLayout({ width: box.width, height: box.height })
+    const box = frame.current as unknown as HTMLElement | null
+    if (box?.offsetWidth && box.offsetHeight) setLayout({ width: box.offsetWidth, height: box.offsetHeight })
   }, [])
   const fontScale = useWindowDimensions().fontScale
   const wide = layout.width >= 720 * Math.max(1, fontScale)

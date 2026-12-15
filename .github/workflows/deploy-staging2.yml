@@ -173,7 +173,7 @@ jobs:
           if [[ -d "$RUNNER_TEMP/baseline-maps" ]]; then
             export DASHBOARD_PROFILE_MAPS="$RUNNER_TEMP/baseline-maps"
           fi
-          node scripts/measure-dashboard-cold-paint.mjs "$BENCHMARK_HOST" "$BENCHMARK_WORKSPACE" "$RUNNER_TEMP/baseline.jsonl"
+          node scripts/measure-dashboard-cold-paint.mjs "$BENCHMARK_HOST" "$BENCHMARK_WORKSPACE" "$RUNNER_TEMP/baseline.jsonl" "$RUNNER_TEMP/dashboard-baseline/.expo-web/public"
       - &deploy-candidate
         name: Deploy candidate
         env: *deployment-credentials
@@ -184,7 +184,7 @@ jobs:
           CANARY_LOGIN_EMAIL: ${{ secrets.CANARY_LOGIN_EMAIL }}
           CANARY_LOGIN_PASSWORD: ${{ secrets.CANARY_LOGIN_PASSWORD }}
           DASHBOARD_PROFILE_MAPS: ${{ runner.temp }}/candidate-maps
-        run: node scripts/measure-dashboard-cold-paint.mjs "$BENCHMARK_HOST" "$BENCHMARK_WORKSPACE" "$RUNNER_TEMP/candidate.jsonl"
+        run: node scripts/measure-dashboard-cold-paint.mjs "$BENCHMARK_HOST" "$BENCHMARK_WORKSPACE" "$RUNNER_TEMP/candidate.jsonl" "$GITHUB_WORKSPACE/.expo-web/public"
       - *deploy-baseline
       - *measure-baseline
       - *deploy-candidate

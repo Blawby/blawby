@@ -13,7 +13,7 @@ import { readDashboardAnswer } from '~/server/utils/dashboard-first-paint'
 import { applicationLocale } from '~/server/utils/localization'
 
 /** The Expo app's page, its fonts' CSS, the scripts of its root layout and those of each kind of screen (scripts/build-expo-web.mjs). */
-interface ExpoWebPage { html: string; fonts: string; route: string[]; screens: Record<string, string[]> }
+interface ExpoWebPage { html: string; fonts: string; font_preloads: string[]; route: string[]; screens: Record<string, string[]> }
 let page: Promise<ExpoWebPage> | undefined
 const readPage = () => page ??= useStorage('assets:expo-web').getItem<ExpoWebPage>('page.json').then((value) => {
   if (!value) throw new Error('The dashboard web build is missing (scripts/build-expo-web.mjs)')
@@ -53,6 +53,7 @@ export default defineHandler(async (event) => {
     // The scripts of the screens the page opens on download beside the app's own (a screen with no code of its own draws as Today does). They come
     // before the page's CSS, so the browser finds every one of them in the page's first bytes.
     ...[...new Set([...expo.route, ...paneScripts])].map(src => `<link rel="preload" as="script" href="${src}">`),
+    ...expo.font_preloads.map(src => `<link rel="preload" as="font" type="font/woff2" href="${src}" crossorigin>`),
     '<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="apple-mobile-web-app-title" content="Blawby">',
     // The page's CSS holds each mode's colours, the shell's arrangement for the width and the fonts. The body has no margin from the start, as React
     // Native Web's reset leaves it once the scripts run, so nothing moves then. Text is drawn with grayscale smoothing, as on every other Blawby page.

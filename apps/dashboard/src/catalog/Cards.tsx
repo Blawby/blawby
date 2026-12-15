@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { Image, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
 import { Modal } from '../Dialog'
 import Svg, { Polyline } from 'react-native-svg'
@@ -9,6 +9,7 @@ import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, ImagePlus } from '../
 import { alpha, tones, useInkScheme, useMessage, type CatalogInk } from './ink'
 import { useImage, useLink } from './link'
 import { fontStyle } from '../fonts'
+import { useColumns, type ColumnStep } from '../shell/columns'
 
 type Go = (to: string, replace?: boolean) => void
 
@@ -83,17 +84,15 @@ export function Tiles({ doc, ink, query, go, route }: { doc: CatalogScreenDocume
   const link = useLink()
   const image = useImage()
   const [width, setWidth] = useState(0)
-  // Use the same element width as web onLayout, before its deferred callback.
-  const measureWebGrid = useCallback((node: React.ComponentRef<typeof View> | null) => {
-    const width = (node as unknown as HTMLElement | null)?.offsetWidth
-    if (width) setWidth(width)
-  }, [])
   const layout = doc.card_layout
+  // Columns by the grid's own width, as Airbnb's listings: every tile the same size, the last row left as it falls. Portrait tiles are narrower, three
+  // across from a tablet's width as Vue's page cards. On the web the page's CSS sizes them, so the tiles draw in the first frame.
+  const steps: ColumnStep[] | undefined = layout && (layout.image_ratio < 1 ? [[0, 2], [560, 3]] : [[0, 2], [720, 3], [1100, 4], [1480, 5]])
+  const web = useColumns('tiles', 24, steps)
   if (!layout) return null
   const needle = query.trim().toLocaleLowerCase()
   const cards = (doc.cards ?? []).filter(card => !needle || card.search_text?.toLocaleLowerCase().includes(needle))
   if (!cards.length) return doc.search && needle && doc.cards?.length ? <Text accessibilityRole="alert" style={{ color: ink.secondary }}>{doc.search.empty_label}</Text> : null
-  // Columns by the grid's own width, as Airbnb's listings: every tile the same size, the last row left as it falls. Portrait tiles are narrower, three across from a tablet's width as Vue's page cards.
   // The tile whose screen is open beside the grid is marked as Vue's selector: the raised ground with the accent bar at its start.
   const [here, queryString] = (route ?? '').split('?')
   const asked = new URLSearchParams(queryString)
@@ -106,13 +105,13 @@ export function Tiles({ doc, ink, query, go, route }: { doc: CatalogScreenDocume
       : -1
   })
   const selected = Math.max(...destinations)
-  const columns = layout.image_ratio < 1 ? (width >= 560 ? 3 : 2) : width >= 1480 ? 5 : width >= 1100 ? 4 : width >= 720 ? 3 : 2
+  const columns = steps!.findLast(([from]) => width >= from)![1]
   const size = (width - 24 * (columns - 1)) / columns
-  return <View ref={Platform.OS === 'web' ? measureWebGrid : undefined} testID="catalog-grid" onLayout={event => setWidth(event.nativeEvent.layout.width)} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 24 }}>
-    {width ? cards.map((card, index) => {
+  return <View testID="catalog-grid" {...web?.grid} onLayout={web ? undefined : event => setWidth(event.nativeEvent.layout.width)} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 24 }}>
+    {web || width ? cards.map((card, index) => {
       const active = selected >= 0 && destinations[index] === selected
       return <Pressable key={card.id} testID={`selector-item-${card.id}`} accessibilityLabel={[card.label, card.summary].filter(Boolean).join(' ')} aria-current={active ? 'page' : undefined}
-        {...link(card.to!, () => go(card.to!))} style={{ width: size, gap: 8, ...active ? { backgroundColor: ink.muted, borderRadius: 16, borderLeftWidth: 3, borderLeftColor: ink.accent, paddingBottom: 8 } : {} }}>
+        {...link(card.to!, () => go(card.to!))} {...web?.cell} style={{ width: web ? undefined : size, gap: 8, ...active ? { backgroundColor: ink.muted, borderRadius: 16, borderLeftWidth: 3, borderLeftColor: ink.accent, paddingBottom: 8 } : {} }}>
         {/* The status sits over the cover, as Airbnb's listings: a white pill led by a dot in its tone. */}
         <View style={{ width: '100%', aspectRatio: layout.image_ratio }}>
           {card.image ? <Image accessibilityIgnoresInvertColors source={image(card.image)} resizeMode={card.image_fit ?? 'cover'}

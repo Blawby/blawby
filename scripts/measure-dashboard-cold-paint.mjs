@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, readFileSync } from 'node:fs'
+import { appendFileSync, existsSync, readFileSync, readdirSync } from 'node:fs'
 import { lookup } from 'node:dns/promises'
 import { createConnection } from 'node:net'
 import { once } from 'node:events'
@@ -9,8 +9,10 @@ import { chromium } from 'playwright'
 import { credentialCookie } from './utils/e2e-auth.mjs'
 
 const profiles = [['phone', 390, 844, 4], ['desktop', 1440, 900, 1]]
-const screens = ['today', 'calendar']
-const [host, workspace, resultFile] = process.argv.slice(2)
+// All Homes is the Homes tab's listing grid; Calendar opens on the workspace's default view.
+const screens = ['today', 'calendar', 'homes']
+const paths = { today: '', calendar: '/calendar', homes: '/products' }
+const [host, workspace, resultFile, build] = process.argv.slice(2)
 const measurements = []
 const quantile = (values, p) => values.toSorted((a, b) => a - b)[Math.ceil(values.length * p) - 1]
 if (host === '--report') {
@@ -18,9 +20,13 @@ if (host === '--report') {
   process.exit(0)
 }
 const url = new URL(host)
-if (url.protocol !== 'https:' || url.href !== url.origin + '/' || !/^[a-z0-9][a-z0-9-]*$/.test(workspace) || !resultFile) {
-  throw new Error('Supply an HTTPS origin, workspace slug, and results file')
+if (url.protocol !== 'https:' || url.href !== url.origin + '/' || !/^[a-z0-9][a-z0-9-]*$/.test(workspace) || !resultFile || !build) {
+  throw new Error('Supply an HTTPS origin, workspace slug, results file, and the exported web build that was deployed')
 }
+// The entry script's name is the build's content hash: the page of the version just deployed names it, and the page of the version it replaced does not.
+const entries = readdirSync(join(build, '_expo/static/js/web')).filter(file => /^entry-[0-9a-f]+\.js$/.test(file))
+if (entries.length !== 1) throw new Error(`The deployed build has ${entries.length} entry scripts`)
+const entry = `/_expo/static/js/web/${entries[0]}`
 const origin = url.origin
 const hadSamples = existsSync(resultFile)
 const profileMaps = hadSamples ? undefined : process.env.DASHBOARD_PROFILE_MAPS
@@ -43,15 +49,23 @@ if (!auth.ok) throw new Error(`Session check failed with ${auth.status}`)
 const userId = (await auth.json())?.user?.id
 if (!userId) throw new Error('The canary session has no user')
 // A deploy reaches the edge over several seconds, and until it has, a page from the version it replaced names scripts the new version does not
-// serve, so that page never draws. Sampling starts once the page and every script it names have answered as one version five checks running.
-for (let check = 0, served = 0; served < 5; check++) {
-  if (check === 120) throw new Error('The deployed dashboard did not serve its page and the scripts it names for five checks running')
+// serve, so that page never draws. Sampling starts once the deployed version's page and every script it names have answered every check for 15
+// seconds running, one a second: five checks in the first second after a deploy all reached the new version while a browser's page then reached
+// the old one. The version it replaced answers whole too, so a check that accepted any version passed before the new one had arrived.
+for (let check = 0, served = 0; served < 15; check++) {
+  if (check === 180) throw new Error('The deployed dashboard did not serve its page and the scripts it names for 15 seconds running')
   const page = await fetch(`${origin}/dashboard/${workspace}`, { headers: { cookie } })
   if (page.status !== 200) throw new Error(`The dashboard page answered ${page.status}`)
   // Every script the page names: the entry it runs (`<script src>`) as well as the chunks it preloads. Two builds share most chunks, so the entry
   // is the script that tells a page of one version from the other.
-  const scripts = [...new Set([...(await page.text()).matchAll(/<(?:script src|link rel="preload" as="script" href)="(\/_expo\/static\/js\/web\/[^"]+)"/g)].map(([, src]) => src))].map(src => new URL(src, origin))
-  if (!scripts.length) throw new Error('The dashboard page names no scripts')
+  const named = [...new Set([...(await page.text()).matchAll(/<(?:script src|link rel="preload" as="script" href)="(\/_expo\/static\/js\/web\/[^"]+)"/g)].map(([, src]) => src))]
+  if (!named.length) throw new Error('The dashboard page names no scripts')
+  if (!named.includes(entry)) {
+    served = 0
+    await new Promise(resolve => setTimeout(resolve, 1000))
+    continue
+  }
+  const scripts = named.map(src => new URL(src, origin))
   // Those scripts name the chunks a screen loads later; a page drawn before they are served fails on the first one it opens.
   const answers = await Promise.all(scripts.map(src => fetch(src)))
   const bodies = await Promise.all(answers.map(answer => answer.text()))
@@ -59,7 +73,7 @@ for (let check = 0, served = 0; served < 5; check++) {
     .map(path => new URL(path, origin)).filter(chunk => !scripts.some(src => src.href === chunk.href))
   const later = await Promise.all(chunks.map(chunk => fetch(chunk, { method: 'HEAD' })))
   served = [...answers, ...later].every(answer => answer.status === 200 && answer.headers.get('content-type')?.includes('javascript')) ? served + 1 : 0
-  if (!served) await new Promise(resolve => setTimeout(resolve, 1000))
+  await new Promise(resolve => setTimeout(resolve, 1000))
 }
 const cookies = cookie.split('; ').map(value => ({name:value.slice(0,value.indexOf('=')),value:value.slice(value.indexOf('=')+1),url:origin}))
 const browser=await chromium.launch({channel:'chromium'})
@@ -102,6 +116,7 @@ try {
         const ready=()=>{
           if(screen==='today') return visible(document.querySelector('[data-testid=today-title]'))
             && ['today-list','today-website','today-empty'].some(id=>visible(document.querySelector(`[data-testid=${id}]`)))
+          if(screen==='homes') return visible(document.querySelector('[data-testid=catalog-grid] [data-testid^=selector-item-]'))
           return Array.from(document.querySelectorAll('button[aria-label], [role=button][aria-label]')).some(el=>/^[A-Za-z]+ \d{4}$/.test(el.getAttribute('aria-label') ?? '') && visible(el))
             && Array.from(document.querySelectorAll('[data-testid^=night-]')).some(el=>el.textContent?.trim() && el.textContent?.trim()!=='…' && visible(el))
         }
@@ -117,7 +132,7 @@ try {
         })
         observer.observe(document,{subtree:true,childList:true,attributes:true,characterData:true})
       },screen)
-      const path='/dashboard/'+workspace+(screen==='calendar'?'/calendar':'')
+      const path='/dashboard/'+workspace+paths[screen]
       const events = []
       let tracing
       if (trace) {
@@ -195,7 +210,7 @@ function reportComparison(baselineFile, candidateFile) {
 
 function timingsTable(arms, expected) {
   const rows = [
-    '| Build | Profile | Screen | Contexts | Paint p50 / p95 | Paint after first byte p50 / p95 | HTML first byte p50 / p95 | HTML end | JS transfer window | JS after HTML | Encoded bytes | Decoded bytes | JS CPU | Compile CPU | Style / layout CPU | After scripts and documents | After last completed resource | Other tab started by the mark | Layout shift p50 / p95 |',
+    '| Build | Profile | Screen | Contexts | Paint p50 / p90 | Paint after first byte p50 / p90 | HTML first byte p50 / p90 | HTML end | JS transfer window | JS after HTML | Encoded bytes | Decoded bytes | JS CPU | Compile CPU | Style / layout CPU | After scripts and documents | After last completed resource | Other tab started by the mark | Layout shift p50 / p90 |',
     '| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |',
   ]
   for (const [profile] of profiles) for (const screen of screens) for (const [arm, records] of arms) {
@@ -203,8 +218,8 @@ function timingsTable(arms, expected) {
     if (cell.length !== expected) throw new Error(`${arm} ${profile} ${screen} must have ${expected} samples, found ${cell.length}`)
     const median = key => Math.round(quantile(cell.map(run => run[key]), .5))
     const transferTail = Math.round(quantile(cell.map(run => run.jsEnd - run.html), .5))
-    const spread = values => `${Math.round(quantile(values, .5))} / ${Math.round(quantile(values, .95))}`
-    const shift = values => `${quantile(values, .5).toFixed(3)} / ${quantile(values, .95).toFixed(3)}`
+    const spread = values => `${Math.round(quantile(values, .5))} / ${Math.round(quantile(values, .9))}`
+    const shift = values => `${quantile(values, .5).toFixed(3)} / ${quantile(values, .9).toFixed(3)}`
     const otherTab = screen === 'today' ? '/api/dashboard/bookings/calendar' : '/api/dashboard/today'
     const otherTabRequests = cell.filter(run => run.requests.includes(otherTab)).length
     rows.push(`| ${arm} | ${profile} | ${screen} | ${cell.length} | ${spread(cell.map(run => run.paint))} | ${spread(cell.map(run => run.paint - run.ttfb))} | ${spread(cell.map(run => run.ttfb))} | ${median('html')} | ${median('jsWindow')} | ${transferTail} | ${median('jsEncodedBytes')} | ${median('jsRawBytes')} | ${median('scriptMs')} | ${median('compileMs')} | ${median('styleLayoutMs')} | ${median('postResources')} | ${median('afterNetwork')} | ${otherTabRequests} | ${shift(cell.map(run => run.layoutShift))} |`)

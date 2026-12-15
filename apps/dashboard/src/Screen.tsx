@@ -1,12 +1,12 @@
 import { ReadFailure } from './ReadFailure'
-import React, { Suspense, useCallback, useContext, useEffect, useRef, useState } from 'react'
+import React, { Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useMessage, Said } from './catalog/ink'
 import { ActivityIndicator, AppState, Platform, Pressable, ScrollView, Text, useColorScheme, View } from 'react-native'
 import { resolveDashboardLevels } from '../../../shared/dashboard-route'
 import { todayScreenResponseSchema, type TodayScreenResponse } from '../../../shared/today-screen'
 import { appendLayoutPage, layoutDocumentSchema, matchesExpectedFields, nextLayoutPage, type DashboardLayoutAction, type DashboardLayoutNode, type LayoutDocument } from '../../../shared/dashboard-layout'
 import type { DashboardProps, DeviceCommand, DeviceSnapshot, RouteAction } from './host'
-import { Layout, type ItemFailure } from './Layout'
+import { DeviceView, Layout, type ItemFailure } from './Layout'
 import { DocumentSheet } from './DocumentSheet'
 // A form's code is the catalog's, which the browser downloads when a form first opens.
 import { FormSheet } from './screens'
@@ -209,14 +209,26 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     if (saved) await refresh()
   }
   const ink = screen && inkOf(screen.presentation, scheme === 'dark' ? 'dark' : 'light')
+  // The layout's nodes draw again only for props of their own, so what the screen hands them keeps its identity across the screen's own renders:
+  // its colours, and handlers that run the screen's latest actions.
+  const layoutInk = useMemo(() => ink && { ...ink, error: ink.accent }, [ink])
+  const handlers = useRef({ perform, deviceAction })
+  handlers.current = { perform, deviceAction }
+  const layoutHandlers = useMemo(() => ({
+    action: (value: DashboardLayoutAction, node?: string, item?: string) => void handlers.current.perform(value, node, item),
+    deviceAction: (command: DeviceCommand) => void handlers.current.deviceAction(command),
+    dismissFailure: (item: string) => setFailures(current => { const next = new Map(current); next.delete(item); return next }),
+  }), [])
+  const deviceView = useMemo(() => ({ device, states: sheet?.states }), [device, sheet?.states])
   const header = screen?.layout.header
   const refreshControl = screen?.refresh_control
-  const head = header && (refreshControl ? { ...header, children: [...(header.children ?? []), refreshControl] } : header)
+  // The header with its refresh control is one node across the screen's renders, so a device reading or a running action does not redraw it.
+  const head = useMemo(() => header && (refreshControl ? { ...header, children: [...(header.children ?? []), refreshControl] } : header), [header, refreshControl])
   function renderNode(node: DashboardLayoutNode) {
-    if (!screen || !ink) return null
+    if (!screen || !layoutInk) return null
     return <Layout key={node.id} node={node} styles={screen.layout.styles}
-      ink={{ ...ink, error: ink.accent }} origin={host.apiBaseUrl} here={route ? new URL(route, host.apiBaseUrl).pathname : undefined} embeddingOrigin={host.embeddingOrigin} deviceStates={sheet?.states} device={device}
-      acting={acting} failures={failures} dismissFailure={item => setFailures(current => { const next = new Map(current); next.delete(item); return next })} suggestedReplies={host.suggestedReplies} action={perform} deviceAction={deviceAction} />
+      ink={layoutInk} origin={host.apiBaseUrl} here={route ? new URL(route, host.apiBaseUrl).pathname : undefined} embeddingOrigin={host.embeddingOrigin}
+      acting={acting} failures={failures} suggestedReplies={host.suggestedReplies} {...layoutHandlers} />
   }
   function onPaint(_width: number, height: number) {
     if (height <= 0 || painted.current) return
@@ -231,7 +243,7 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     {deviceReadFailure && <ReadFailure message={deviceReadFailure.detail} color={ink?.text} retry={() => void readDevice(true)} label={deviceReadFailure.actions[0]?.label} />}
     {!!actionError && <Text accessibilityRole="alert" style={alertStyle}>{actionError.detail}</Text>}
   </>
-  return <View style={{ flex: 1, backgroundColor: ink?.background, minHeight: 0 }}>
+  return <DeviceView.Provider value={deviceView}><View style={{ flex: 1, backgroundColor: ink?.background, minHeight: 0 }}>
     {!showSheet && alerts}
     {screen?.dismiss_label && dismiss && <Pressable accessibilityRole="button" onPress={dismiss} style={{ alignSelf: 'flex-end', padding: 16 }}>
       <Text style={{ color: ink?.text }}>{screen.dismiss_label}</Text></Pressable>}
@@ -254,5 +266,5 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     </PageSheet>}
     {dialog?.document && dialog.document.kind !== 'layout' && <Suspense fallback={null}><FormSheet key={dialog.document.endpoint} host={host} colorScheme={colorScheme} endpoint={dialog.document.endpoint}
       close={(returnTo, saved) => closeDialog(returnTo ?? dialog.return_to, saved)} /></Suspense>}
-  </View>
+  </View></DeviceView.Provider>
 }

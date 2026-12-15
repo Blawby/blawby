@@ -86,7 +86,8 @@ test('Upcoming opens the guest composer with the complete editable welcome draft
 })
 
 test('dashboard document 404s render the existing Expo states and return actions', async ({ page, baseURL }, testInfo) => {
-  await loginAs(page.request, baseURL!)
+  const tenant = seededTenant('lodging')
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
   await dismissPreviewToolbar(page)
   await page.setViewportSize(EVIDENCE_PHONE)
   await page.emulateMedia({ colorScheme: 'light' })
@@ -103,17 +104,18 @@ test('dashboard document 404s render the existing Expo states and return actions
   await page.getByRole('button', { name: 'Your businesses' }).click()
   await expect(page).toHaveURL(new URL('/dashboard/select-organization', baseURL).href)
 
-  const activity = '/dashboard/account/activity'
-  await open(page, activity)
-  const missing = activity + '/booking/00000000-0000-0000-0000-000000000000'
-  expect((await page.goto(missing))?.status()).toBe(404)
-  await expect(page).toHaveURL(new URL(missing, baseURL).href)
-  await expect(page.locator(`#${DASHBOARD_PAYLOAD_ELEMENT}`)).toBeAttached()
-  const notFound = page.getByTestId('dashboard-not-found')
+  const direct = await page.context().newPage()
+  await direct.setViewportSize(EVIDENCE_PHONE)
+  await direct.emulateMedia({ colorScheme: 'light' })
+  const missing = '/dashboard/account/activity/booking/00000000-0000-0000-0000-000000000000'
+  expect((await direct.goto(missing))?.status()).toBe(404)
+  await expect(direct).toHaveURL(new URL(missing, baseURL).href)
+  await expect(direct.locator(`#${DASHBOARD_PAYLOAD_ELEMENT}`)).toBeAttached()
+  const notFound = direct.getByTestId('dashboard-not-found')
   await expect(notFound.getByRole('heading')).toHaveText('Page not found')
-  await dashboardEvidence(page, testInfo, 'dashboard-not-found.png')
+  await dashboardEvidence(direct, testInfo, 'dashboard-not-found.png')
   await notFound.getByRole('button', { name: 'Back', exact: true }).click()
-  await expect(page).toHaveURL(new URL(activity, baseURL).href)
+  await expect(direct).toHaveURL(new URL(`/dashboard/${tenant.slug}`, baseURL).href)
 })
 
 test('Today renders daily cleaning assignments from the workspace document', async ({ page, baseURL }, testInfo) => {

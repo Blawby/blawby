@@ -682,6 +682,23 @@ test('a listing imports through every stage into a home Channex and Blawby agree
     assert.deepEqual([refreshedRules?.guests_included, refreshedRules?.price_per_extra_person, refreshedRules?.standard_fees], [3, 20, { PASS_THROUGH_CLEANING_FEE: 75, PASS_THROUGH_SHORT_TERM_CLEANING_FEE: 40 }])
     assert.equal(await nightPrice(), ownPrice)
     assert.equal((await readStayHome(db, manager, productId)).description, 'Our own words, again.')
+    // The host stops allowing pets on Airbnb, and a refresh brings that in.
+    channex.booking = { ...channex.booking, guest_controls: { ...(channex.booking.guest_controls as Record<string, unknown>), allows_pets_as_host: false } }
+    await connection.refreshContent(LISTING)
+    assert.equal((await getProduct(db, ORG, productId)).details.pets_allowed, false)
+    // Then allows pets again and charges a pet fee per booking: one refresh brings both, in either order Airbnb needs them.
+    channex.booking = { ...channex.booking, guest_controls: { ...(channex.booking.guest_controls as Record<string, unknown>), allows_pets_as_host: true } }
+    channex.standardFees = channex.standardFees.map(fee => fee.fee_type === 'PASS_THROUGH_PET_FEE' ? { ...fee, charge_period: 'PER_BOOKING' } : fee)
+    await connection.refreshContent(LISTING)
+    assert.equal((await getProduct(db, ORG, productId)).details.pets_allowed, true)
+    assert.deepEqual((await readStayHome(db, manager, productId)).calendar_rules?.standard_fees, { PASS_THROUGH_CLEANING_FEE: 75, PASS_THROUGH_SHORT_TERM_CLEANING_FEE: 40, PASS_THROUGH_PET_FEE: 15 })
+    // A fee dropped on Airbnb leaves the home; once the host sets the fees here, theirs stay.
+    channex.standardFees = channex.standardFees.filter(fee => fee.fee_type !== 'PASS_THROUGH_SHORT_TERM_CLEANING_FEE')
+    await connection.refreshContent(LISTING)
+    assert.deepEqual((await readStayHome(db, manager, productId)).calendar_rules?.standard_fees, { PASS_THROUGH_CLEANING_FEE: 75, PASS_THROUGH_PET_FEE: 15 })
+    await db.prepare("UPDATE product_booking_configs SET calendar_rules = json_set(calendar_rules, '$.standard_fees.PASS_THROUGH_CLEANING_FEE', 90) WHERE product_id = ?").bind(productId).run()
+    assert((await connection.refreshContent(LISTING)).content.kept_host_edits.includes('calendar_rules.standard_fees'))
+    assert.deepEqual((await readStayHome(db, manager, productId)).calendar_rules?.standard_fees, { PASS_THROUGH_CLEANING_FEE: 90, PASS_THROUGH_PET_FEE: 15 })
 
     // Disconnect: a mapping Airbnb fails to remove leaves its home syncing and the connection connected with the reason.
     const enabled = () => db.prepare('SELECT enabled FROM product_channel_mappings WHERE product_id = ?').bind(productId).first('enabled')

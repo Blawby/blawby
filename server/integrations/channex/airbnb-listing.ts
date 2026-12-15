@@ -224,7 +224,8 @@ function calendar_rules(listing: JsonRecord, currency: string): StayCalendarRule
   if (!Array.isArray(fees)) throw new ChannexDataError(`Listing standard fees must be a list, got ${received(fees)}`)
   const homeFees = fees.map(entry => object(entry, 'Listing standard fee')).filter(fee => typeof fee.fee_type === 'string' && Object.hasOwn(STAY_STANDARD_FEE_TYPES, fee.fee_type)
     && fee.amount !== undefined && fee.amount !== null && Object.entries(AIRBNB_FEE_BASIS).every(([key, basis]) => fee[key] === basis))
-  if (homeFees.length) rules.standard_fees = Object.fromEntries(homeFees.map(fee => [fee.fee_type, fee.amount]))
+  // In one order whatever order Airbnb lists them in, so the fees read the same on every import.
+  if (homeFees.length) rules.standard_fees = Object.fromEntries(homeFees.map(fee => [fee.fee_type as string, fee.amount]).sort(([a], [b]) => String(a).localeCompare(String(b))))
   try { return parseStayCalendarRules(Object.keys(rules).length ? rules : null) } catch (error) {
     throw new ChannexDataError(`Airbnb calendar rules are invalid: ${error instanceof Error ? error.message : String(error)}`)
   }

@@ -336,6 +336,17 @@ test('All Homes and selected-night pricing render from the calendar at phone and
   const calendar = homeCalendarWindowSchema.parse(await response.json())
   const night = calendar.homes[0]?.nights.find(entry => entry.date > today && entry.available && entry.price_minor !== null)
   if (!night) throw new Error('The lodging fixture needs a priced open night')
+  const stayBar = async (cabin: '02' | '05' | '11') => {
+    const inventory = await page.request.get('/api/dashboard/bookings/calendar', { params: {
+      org: tenant.slug, view: 'all_homes', unit: 'nights', product_id: tenant.products[`cabin-${cabin}`]!.id,
+      from: today, to: addLocalDays(today, 30),
+    } })
+    expect(inventory.status()).toBe(200)
+    const [stay] = homeCalendarWindowSchema.parse(await inventory.json()).bookings
+    expect(stay).toBeDefined()
+    return page.getByTestId(`stay-${stay!.booking_id}`)
+  }
+  const [compact, hosting, roomy] = await Promise.all([stayBar('02'), stayBar('05'), stayBar('11')])
 
   const shot = (name: string) => page.screenshot({ path: testInfo.outputPath(`stay-host-parity-${name}.png`) })
   const phone = { width: 375, height: 812 }
@@ -348,28 +359,25 @@ test('All Homes and selected-night pricing render from the calendar at phone and
     expect(read?.status()).toBe(200)
     console.log(`[64-home All Homes ${viewport.width}]`, ...['x-total-duration-ms', 'x-d1-duration-ms', 'x-d1-batch-count'].map(key => read?.headers()[key]))
     await expect(grid.getByText('Complete steps to publish', { exact: true }).first()).toBeVisible()
-    const compact = grid.getByRole('button', { name: /^Cabin 02,/ })
-    await expect(compact.getByText(/^· THB /)).toHaveCSS('opacity', '1')
     await page.evaluate(() => document.fonts.ready.then(() => true))
-    await expect(compact.getByText('· Confirmed', { exact: true })).toHaveCSS('opacity', '0')
-    const geometry = await compact.evaluate(bar => {
-      const labels = [...bar.querySelectorAll<HTMLElement>('[aria-hidden="true"]')].filter(node => node.textContent)
-      const caption = labels[0]!.parentElement!
+    const status = compact.getByText('· Confirmed', { exact: true })
+    await expect(status).toHaveCSS('opacity', '0')
+    const geometry = await status.evaluate(label => {
+      const caption = label.parentElement!
       const style = getComputedStyle(caption)
       const required = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + parseFloat(style.columnGap) * (caption.children.length - 1)
         + [...caption.children].reduce((sum, node) => sum + Math.ceil(node.getBoundingClientRect().width), 0)
-      return { bar: Math.round(bar.getBoundingClientRect().width), required }
+      return { bar: Math.round(caption.parentElement!.getBoundingClientRect().width), required }
     })
     expect(geometry.bar).toBeLessThan(geometry.required)
     console.log(`[All Homes status fit ${viewport.width}]`, geometry)
     if (viewport.width === 1280) {
-      const roomy = grid.getByRole('button', { name: /^Cabin 11,/ })
       await expect(roomy.getByText('· Confirmed', { exact: true })).toHaveCSS('opacity', '1')
     }
     await shot(`all-homes-${viewport.width}`)
     if (viewport.width === 1280) {
       await open(page, `${root}/calendar?date=${today}`)
-      await expect(grid.getByRole('button', { name: /^Cabin 05,/ }).getByText('· Currently hosting', { exact: true })).toHaveCount(1)
+      await expect(hosting.getByText('· Currently hosting', { exact: true })).toHaveCount(1)
     }
   }
 

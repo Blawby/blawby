@@ -1,3 +1,4 @@
+import { assertDemoWriteAccess } from '~/server/utils/platform-admin-users'
 import { defineHandler, HTTPError } from 'nitro'
 import { queryFirst } from '~/server/db'
 import { createStayHome, placeStayHomePhotosFirst, readStayHome, stayAccessFor, stayHomeInput, stayHomeSetupAddress, updateStayHome } from '~/server/domain/stays'
@@ -129,6 +130,7 @@ export default defineHandler(async (event) => {
   if (typeof minNights !== 'number' || !Number.isInteger(minNights) || minNights < bookingStep.counts[0]!.min || minNights > bookingStep.counts[0]!.max) return invalid('min_nights', 'Enter a valid minimum stay')
   const confirmationMode = answers.confirmation_mode
   if (confirmationMode !== undefined && !isLodgingConfirmationMode(confirmationMode)) return invalid('confirmation_mode', 'Choose Instant Book or Approve requests')
+  if (confirmationMode !== undefined) await assertDemoWriteAccess(event, env, organization)
   if (step.id === 'booking') return next()
   const base = answers.base_price
   const adjustment = answers.weekend_adjustment ?? 0

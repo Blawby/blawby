@@ -63,6 +63,7 @@ interface FullOrganizationRow extends OrganizationSettingsRow {
   questions: string | null
   policy_type: string | null
   confirmation_mode: unknown
+  stay_booking_summary: 'instant' | 'review' | 'mixed' | null
   contact_email: string | null
   seo_title: string | null
   seo_description: string | null
@@ -188,6 +189,9 @@ export function prepareSettingsPayload(organizationId: string | { sql: string },
            json_extract(o.settings_json, '$.config.navigation') AS navigation_json,
            ${CONFIG_COLUMNS},
            ${LODGING_BOOKING_POLICY_COLUMNS},
+           (SELECT CASE WHEN MIN(b.confirmation_mode) <> MAX(b.confirmation_mode) THEN 'mixed' ELSE MIN(b.confirmation_mode) END
+              FROM product_booking_configs b JOIN products p ON p.id = b.product_id AND p.organization_id = b.organization_id
+             WHERE b.organization_id = o.id AND b.unit = 'nights' AND p.kind = 'stay') AS stay_booking_summary,
            json_extract(o.settings_json, '$.inquiry.questions') AS questions,
            json_extract(o.settings_json, '$.compliance.address_visibility') AS address_visibility,
            CASE WHEN json_type(o.consultation_settings_json) = 'object' THEN o.consultation_settings_json END AS consultation_settings_json,
@@ -225,7 +229,7 @@ export function prepareSettingsPayload(organizationId: string | { sql: string },
     const lodging_booking = updatedOrganization.vertical === 'lodging' ? lodgingBookingPolicy(id, updatedOrganization) : null
     const consultation_choices = consultation ? publicConsultationChoices(consultation) : null
     const display = websiteSettingsDisplay({ status: updatedOrganization.status, vertical: updatedOrganization.vertical,
-      font_preset, consultation_mode: updatedOrganization.consultation_mode, consultation_choices, inquiry_questions: questions })
+      font_preset, consultation_mode: updatedOrganization.consultation_mode, consultation_choices, stay_booking_summary: updatedOrganization.stay_booking_summary, inquiry_questions: questions })
 
     return {
       id: updatedOrganization.id,
@@ -261,6 +265,7 @@ export function prepareSettingsPayload(organizationId: string | { sql: string },
       consultation_mode: updatedOrganization.consultation_mode,
       consultation_choices,
       ...(updatedOrganization.vertical === 'lodging' ? {
+        stay_booking_summary: updatedOrganization.stay_booking_summary,
         lodging_booking: lodging_booking!,
         lodging_booking_choices: lodgingBookingChoices(),
       } : {}),

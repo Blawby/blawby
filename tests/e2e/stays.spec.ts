@@ -145,7 +145,7 @@ test('a home saves its booking method and each request exception at 375 px', asy
   ]) {
     await page.goto(`${availability}/${path}`)
     if (choice) await page.getByRole('radio', { name: choice, exact: true }).click()
-    else await page.getByRole('spinbutton', { name: 'Maximum nights', exact: true }).fill('14')
+    else await page.getByRole('spinbutton', { name: 'Maximum nights', exact: true }).fill('28')
     const exception = page.getByRole('switch', { name: label, exact: true })
     await expect(exception).not.toBeChecked()
     await exception.click()

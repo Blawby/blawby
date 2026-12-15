@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:68597478167719a0f470d32499b5f6a40ee313c551bc47b25b1fa6bc94b18cd9",
-  "documentationFingerprint": "sha256:543443ca77e8111a686a2c6ba52d30ff86f2c85d13439e39094499993abd9441",
+  "fingerprint": "sha256:594256b5b15e83d3f1c0d0dfc33968fbfeef8fb0e1b0d95bb7089c7bddc49807",
+  "documentationFingerprint": "sha256:7959951755c63cc2f9b7c294579c9f812bb10e27c88d942ca87ac2fdcd692914",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -60645,6 +60645,7 @@
                 "wifi",
                 "directions",
                 "house_manual",
+                "confirmation_mode",
                 "date_cancellation_policy"
               ],
               "type": "string"
@@ -151308,7 +151309,7 @@
       },
       "toolContracts": {
         "create_product": "sha256:a5ca171c3c6910631ab91046ba3b81e404fa447502808ab519029fb7a6a049b4",
-        "get_product": "sha256:53a4f20a72541bfbef8da1bb3ba8a2b5b95ca9037650686e74a783fae908ccc3",
+        "get_product": "sha256:6136913bdc13790385a7bf20500865274d04c5ea0f4645808a924ed075e1e6be",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_collections": "sha256:7eb8f62291a619df46fa146bc6142f898aac1de8bda513b7a0bf92182faff563",
         "list_location_products": "sha256:1daa691e9f5ee49957b2c73141c5fc3bced3d5a4fbba3322d2112befef4ccc53",
@@ -151363,7 +151364,7 @@
       "toolContracts": {
         "attach_media": "sha256:8f7934e7d29b198a9eafade7749e5b018cd523ec825e68e61d851d40c151c4b2",
         "create_product": "sha256:a5ca171c3c6910631ab91046ba3b81e404fa447502808ab519029fb7a6a049b4",
-        "get_product": "sha256:53a4f20a72541bfbef8da1bb3ba8a2b5b95ca9037650686e74a783fae908ccc3",
+        "get_product": "sha256:6136913bdc13790385a7bf20500865274d04c5ea0f4645808a924ed075e1e6be",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_locations": "sha256:7dd88e7fc4bd7ec81ea85799fc2bfd56d6e492a30ddab39669e4286937b9efdd",
         "list_product_booking_sessions": "sha256:3649a6bc69afde8d124ed5c8452177c30a70dad2c9301cc7d3f10c9522536376",
@@ -151430,7 +151431,7 @@
         "attach_media": "sha256:8f7934e7d29b198a9eafade7749e5b018cd523ec825e68e61d851d40c151c4b2",
         "get_location": "sha256:eeb473e44df629a24ceb82a2db6873a6b1f108dd852c2fa923f605a637439f34",
         "get_post": "sha256:fd95e9d97a5f0624dda58886752832eee80a1fef08c9c7a64d8c2af4ff3481d1",
-        "get_product": "sha256:53a4f20a72541bfbef8da1bb3ba8a2b5b95ca9037650686e74a783fae908ccc3",
+        "get_product": "sha256:6136913bdc13790385a7bf20500865274d04c5ea0f4645808a924ed075e1e6be",
         "get_site_page": "sha256:d8c324f540cb1a95378e24dc7e6a303b1e35d6eb0096788861962f242bf7ea5c",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "save_media_attachment": "sha256:1d67ef21d2f5bb65697f5ccd578c8531794f88b21556e288e1b78fe8d33ec92a",
@@ -151472,7 +151473,7 @@
       },
       "toolContracts": {
         "get_location": "sha256:eeb473e44df629a24ceb82a2db6873a6b1f108dd852c2fa923f605a637439f34",
-        "get_product": "sha256:53a4f20a72541bfbef8da1bb3ba8a2b5b95ca9037650686e74a783fae908ccc3",
+        "get_product": "sha256:6136913bdc13790385a7bf20500865274d04c5ea0f4645808a924ed075e1e6be",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_locations": "sha256:7dd88e7fc4bd7ec81ea85799fc2bfd56d6e492a30ddab39669e4286937b9efdd",
         "list_product_booking_sessions": "sha256:3649a6bc69afde8d124ed5c8452177c30a70dad2c9301cc7d3f10c9522536376",
@@ -151514,7 +151515,7 @@
         "create_post": "sha256:a2a95f5e752b47a10f2d42dfaaca0caca19afd2a4110adc3fd97dad2eb8a763a",
         "get_conversation": "sha256:b0da81e73c18e216396459dc2ca6aff858c7924d5b18c7544dda4e1d4ac90cfd",
         "get_organization_analytics": "sha256:9a7ef2b589c1b905b8e71ca02ce44364320acd3146d4db303271f97f7ba880ce",
-        "get_product": "sha256:53a4f20a72541bfbef8da1bb3ba8a2b5b95ca9037650686e74a783fae908ccc3",
+        "get_product": "sha256:6136913bdc13790385a7bf20500865274d04c5ea0f4645808a924ed075e1e6be",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_conversations": "sha256:e1792661d9adbc3536776dc81e35e094a4c803876dc1a684ef970573bb79b8d0",
         "list_product_booking_sessions": "sha256:3649a6bc69afde8d124ed5c8452177c30a70dad2c9301cc7d3f10c9522536376",

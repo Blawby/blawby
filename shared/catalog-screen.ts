@@ -17,7 +17,7 @@ export {
 } from './catalog-routes'
 
 /** The listing fields Airbnb takes only on its own site: a save of one is finished there, by the host or their assistant. */
-export const AIRBNB_LISTING_ONLY_FIELD_KEYS = ['name', 'description', 'photos', 'amenities', 'max_guests', 'bedrooms', 'bathrooms', 'beds', 'check_in_method', 'wifi', 'directions', 'house_manual'] as const
+export const AIRBNB_LISTING_ONLY_FIELD_KEYS = ['name', 'description', 'photos', 'amenities', 'max_guests', 'bedrooms', 'bathrooms', 'beds', 'check_in_method', 'wifi', 'directions', 'house_manual', 'confirmation_mode'] as const
 export const AIRBNB_ONLY_FIELD_KEYS = [...AIRBNB_LISTING_ONLY_FIELD_KEYS, 'date_cancellation_policy'] as const
 export type AirbnbOnlyField = typeof AIRBNB_ONLY_FIELD_KEYS[number]
 

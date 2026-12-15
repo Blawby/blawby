@@ -259,7 +259,7 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
           choice: (hours: number) => hours === 0 ? t('stay_same_day') : t('at_least_value_1', { value_1: hours < 24 ? units(hours, 'hour') : units(hours / 24, 'day') }) },
         { id: 'availability-window', key: 'max_days_notice', offered: [-1, 90, 180, 270, 365, 0], label: 'stay_availability_window', hint: 'stay_availability_window_detail',
           choice: (days: number) => days === -1 ? t('stay_all_future_dates') : days === 0 ? t('stay_dates_unavailable') : units(days, 'day') },
-        { id: 'preparation-time', key: 'turnover_days', offered: STAY_TURNOVER_DAYS, label: 'stay_preparation_time', hint: 'stay_preparation_time_detail',
+        { id: 'preparation-time', key: 'turnover_days', offered: STAY_TURNOVER_DAYS, label: 'stay_preparation_time', hint: 'calendar_settings_preparation_help',
           choice: (nights: number) => nights === 0 ? t('none') : inNights(nights) },
       ] as const
       // A check-in day's own minimum, kept under the minimum it departs from, as Airbnb's Customize by check-in day.

@@ -123,7 +123,6 @@ class FakeChannex {
       const body = JSON.parse(init.body as string)
       this.settings.push({ path, body })
       const response = this.settingsAnswer ? this.settingsAnswer() : Response.json({ data: {} })
-      if (response.ok) this.bookingCategory = body.data.instant_booking_allowed_category
       return response
     }
     const listingSetting = /^\/channels\/chan-1\/mappings\/map-\d\/(pricing_settings|availability_settings)$/.exec(path)
@@ -890,24 +889,36 @@ test("a home's discounts and Airbnb listing settings price direct stays and repl
     assert.deepEqual(channex.listingWrites.filter(write => write.path.endsWith('pricing_settings')).map(write => [write.body.pricing_settings!.default_daily_price, write.body.pricing_settings!.weekend_price]), [[179, 199]])
     channex.listingWrites = []
     channex.settings = []
-    const setBookingMode = async (confirmation_mode: 'instant' | 'review', calendar_rules?: object) => updateProduct(db, {
-      env, organizationId: ORG, productId: connected, actor: { actorId: OWNER },
-      patch: { stay: { confirmation_mode, ...(calendar_rules ? { calendar_rules } : {}) } },
+    channex.bookingCategory = 'well_reviewed_guests'
+    const setBookingMode = (confirmation_mode: 'instant' | 'review') => updateProduct(db, {
+      env, organizationId: ORG, productId: connected, actor: { actorId: OWNER }, patch: { stay: { confirmation_mode } },
     })
-    await setBookingMode('review', { ...listingRules, weekend_adjustment_percent: 11, max_days_notice: 90, allow_rtb_above_max_nights: true, allow_rtb_beyond_max_days_notice: true })
-    assert.equal((await readStayHome(db, manager, connected)).confirmation_mode, 'review')
-    assert.equal(channex.settings.length, 1)
-    assert.partialDeepStrictEqual(channex.settings[0]?.body, {
-      channel_rate_plan_id: 'map-1', data: { instant_booking_allowed_category: 'off', instant_book_welcome_message: null,
-        listing_expectations_for_guests: [{ type: 'requires_stairs', added_details: null }],
-        guest_controls: { allows_pets_as_host: true, allows_children_as_host: true } },
-    })
-    assert.partialDeepStrictEqual(channex.listingWrites.find(write => write.path.endsWith('availability_settings'))?.body,
-      { availability_settings: { max_days_notice: 90, allow_rtb_above_max_nights: true, allow_rtb_beyond_max_days_notice: true } })
+    for (const method of ['review', 'instant'] as const) {
+      const saved = await setBookingMode(method)
+      assert.equal((await readStayHome(db, manager, connected)).confirmation_mode, method)
+      assert.deepEqual(saved.airbnb_unsynced, [{ field: 'confirmation_mode',
+        airbnb_url: 'https://www.airbnb.com/hosting/listings/editor/listing-1/details/instant-book',
+        help_url: 'https://www.airbnb.com/help/article/484', locked: false }])
+      assert.deepEqual(channex.settings, [])
+      assert.deepEqual(channex.listingWrites, [])
+    }
+    await updateStayHome(env, db, manager, connected, { calendar_rules: {
+      ...listingRules, weekend_adjustment_percent: 11, max_days_notice: 90, default_max_nights: 28,
+      allow_rtb_above_max_nights: true, allow_rtb_beyond_max_days_notice: true,
+    } })
+    assert.deepEqual(channex.listingWrites.find(write => write.path.endsWith('availability_settings'))?.body, { availability_settings: {
+      booking_lead_time: 0, max_days_notice: 90, turnover_days: 0, default_max_nights: 28, seasonal_min_nights: [],
+      allow_rtb_below_booking_lead_time: true, allow_rtb_above_max_nights: true, allow_rtb_beyond_max_days_notice: true,
+    } })
     channex.settings = []
-    await setBookingMode('instant')
-    assert.equal((await readStayHome(db, manager, connected)).confirmation_mode, 'instant')
-    assert.deepEqual(channex.settings.map(write => (write.body as { data: { instant_booking_allowed_category: string } }).data.instant_booking_allowed_category), ['everyone'])
+    await updateStayHome(env, db, manager, connected, { check_in_time: '17:00' })
+    assert.deepEqual(channex.settings.map(write => write.body), [{
+      channel_rate_plan_id: 'map-1', data: { check_in_time_start: '17', check_in_time_end: 'FLEXIBLE', check_out_time: 10,
+        instant_booking_allowed_category: 'well_reviewed_guests', listing_expectations_for_guests: [{ type: 'requires_stairs', added_details: null }],
+        guest_controls: { allows_children_as_host: true, allows_infants_as_host: true, allows_pets_as_host: true, allows_events_as_host: false,
+          allows_smoking_as_host: false, children_not_allowed_details: null, pet_capacity: null },
+      },
+    }])
     channex.listingWrites = []
     await syncAirbnbListing(db, env, ORG, connected, async () => ({ booking: {}, price: await readStayHome(db, manager, connected) }))
     assert.deepEqual(channex.listingWrites.filter(write => write.path.endsWith('pricing_settings')).map(write => write.body.pricing_settings!.weekend_price), [199])

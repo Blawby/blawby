@@ -165,7 +165,7 @@ export const consultationChoiceDefinitions = memoize((locale: string = 'en') => 
 /** Labels derived from the saved settings, shared by native/API reads and the CMS. */
 export function websiteSettingsDisplay(settings: {
   status: string; vertical: string; font_preset: OrganizationFontPreset; consultation_mode: string | null; consultation_choices: readonly { value: string }[] | null;
-  inquiry_questions: readonly unknown[];
+  stay_booking_summary?: 'instant' | 'review' | 'mixed' | null; inquiry_questions: readonly unknown[];
 }, locale = 'en'): WebsiteSettingsDisplay {
   const status_label = ({ active: platformText(locale, 'cms.published'), inactive: platformText(locale, 'cms.draft'), suspended: platformText(locale, 'cms.suspended') } as Record<string, string>)[settings.status]
   const font_label = organizationFontOptions(locale).find(option => option.value === settings.font_preset)?.label
@@ -177,7 +177,9 @@ export function websiteSettingsDisplay(settings: {
   return {
     status_label, font_label, vertical_label: getVerticalLabel(settings.vertical, locale),
     booking_title: settings.vertical === 'agency' ? platformText(locale, 'cms_metadata.registry.contact_form_2520a0') : consultation ? platformText(locale, 'cms_metadata.registry.consultation_settings_2d8c0c') : settings.vertical === 'restaurant' ? platformText(locale, 'cms_metadata.registry.reservation_settings_11679d') : platformText(locale, 'cms_metadata.registry.booking_settings_f06170'),
-    booking_summary: consultation || (settings.inquiry_questions.length
+    booking_summary: consultation || (settings.stay_booking_summary
+      ? platformText(locale, ({ instant: 'cms.all_homes_instant_book', review: 'cms.all_homes_require_approval', mixed: 'cms.homes_use_both_booking_methods' } as const)[settings.stay_booking_summary])
+      : settings.inquiry_questions.length
       ? platformText(locale, 'cms_metadata.registry.count_intake_question_configured_count_intake_questions_configured_bec095', { count: settings.inquiry_questions.length }) : platformText(locale, 'cms_metadata.registry.contact_fields_only_2d96e2')),
   }
 }

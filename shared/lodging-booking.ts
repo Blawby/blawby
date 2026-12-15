@@ -42,7 +42,7 @@ export function stayRequestExceptionField(home: { confirmation_mode: LodgingConf
   return [{
     kind: 'toggle', inline_toggle: true, key: field.key.replace(/[^.]+$/u, key),
     label: platformText(locale, exceptionLabels[setting]), value: String(home.calendar_rules?.[key] === true),
-    hint: platformText(locale, 'cms.review_each_reservation_request'),
+    hint: platformText(locale, setting === 'default_max_nights' ? 'cms.longer_requests_minimum_maximum' : 'cms.review_each_reservation_request'),
   }]
 }
 

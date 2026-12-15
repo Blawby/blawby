@@ -1,3 +1,4 @@
+import { LONG_TERM_STAY_NIGHTS } from '~/shared/stay-cancellation'
 import { AIRBNB_MAPPINGS } from './listing-mappings'
 import { d1JsonStringSet, execute, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import type { StayHome, StayNight } from '~/server/domain/stays'
@@ -669,6 +670,8 @@ export async function pushAirbnbListingRules(env: ChannexEnv, row: Awaited<Retur
   const settings = Object.fromEntries((['booking_lead_time', 'max_days_notice', 'turnover_days', 'default_max_nights', 'allow_rtb_below_booking_lead_time', 'allow_rtb_above_max_nights', 'allow_rtb_beyond_max_days_notice'] as const).flatMap(field => held[field] === undefined ? [] : [[field, held[field]]]))
   if (Object.keys(settings).length) {
     const availability = object(object((await channexRequest(env, `${mapping}/availability_settings`)).data, 'availability_settings').attributes, 'availability_settings.attributes')
+    const maximum = settings.default_max_nights ?? availability.default_max_nights
+    if (typeof maximum === 'number' && maximum < LONG_TERM_STAY_NIGHTS && (Object.hasOwn(settings, 'allow_rtb_above_max_nights') || Object.hasOwn(availability, 'allow_rtb_above_max_nights'))) settings.allow_rtb_above_max_nights = false
     const window = settings.max_days_notice ?? availability.max_days_notice
     if ((window === -1 || window === 0) && Object.hasOwn(settings, 'allow_rtb_beyond_max_days_notice')) settings.allow_rtb_beyond_max_days_notice = false
     if (resend || Object.entries(settings).some(([field, value]) => availability[field] !== value)) await channexRequest(env, `${mapping}/availability_settings`, 'PUT', { availability_settings: { ...availability, ...settings } })
@@ -689,14 +692,15 @@ export async function pushAirbnbBookingSettings(env: ChannexEnv, row: Awaited<Re
   if (!listing || typeof listing.id !== 'string') return { state: 'needs_review', detail: 'Channex has no mapping for this listing; its settings were not sent to Airbnb' }
   kept ??= await keptBookingSettings(env, row.channel_id, row.listing_id)
   const controls = booking.guest_controls
-  const changesMethod = booking.instant_booking_allowed_category !== undefined
   const has = (current: unknown, value: unknown): boolean => value !== null && typeof value === 'object'
     ? Object.entries(value).every(([key, part]) => has(object(current ?? {}, 'Booking settings')[key], part)) : current === value
   if (has(kept.current, booking)) return { state: 'pushed', detail: null }
+  if (kept.instantBooking !== 'everyone' && kept.instantBooking !== 'well_reviewed_guests') {
+    return { state: 'needs_review', detail: 'The listing’s Instant Book category cannot be written through Channex' }
+  }
   await channexRequest(env, `${path}/execute/update_booking_setting`, 'PUT', { channel_rate_plan_id: listing.id, data: {
-    instant_booking_allowed_category: kept.instantBooking, ...booking, listing_expectations_for_guests: kept.expectations,
-    ...(changesMethod && Object.hasOwn(kept.current, 'instant_book_welcome_message') ? { instant_book_welcome_message: kept.current.instant_book_welcome_message } : {}),
-    ...(changesMethod || controls !== undefined ? { guest_controls: { ...kept.guestControls, ...(controls === undefined ? {} : object(controls, 'guest_controls')) } } : {}),
+    ...booking, instant_booking_allowed_category: kept.instantBooking, listing_expectations_for_guests: kept.expectations,
+    ...(controls === undefined ? {} : { guest_controls: { ...kept.guestControls, ...object(controls, 'guest_controls') } }),
   } })
   return { state: 'pushed', detail: null }
 }

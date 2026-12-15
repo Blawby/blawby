@@ -233,7 +233,7 @@ function Overview({ data, days, setDays, open, pageLink, colors }: { data: Insig
                 void follow(`${to}${to.includes('?') ? '&' : '?'}review=${encodeURIComponent(issue.id)}`)
               }} style={{ gap: 4, paddingVertical: 8 }}>
               <Text style={{ color: ink.text, fontWeight: '600' }}>{issue.line}</Text>
-              <Text style={{ color: ink.secondary }}>{issue.author} · {'★'.repeat(issue.rating)}</Text>
+              <Text style={{ color: ink.secondary }}>{issue.author} · {issue.rating_label ?? '★'.repeat(issue.rating)}</Text>
               {issue.content ? <Text style={{ color: ink.secondary }}>{issue.content}</Text> : null}
             </Pressable>) : <Text style={{ color: ink.secondary, fontSize: 14 }}>{data.labels.no_recent_issues_in_this_period}</Text>}
             <OutlineButton label={data.labels.cancel} onPress={closeDialog} ink={ink} />
@@ -338,7 +338,7 @@ function PageView({ data, numbers, url, base, route, open, pageLink, colors, bac
           {data.list.reviews.map(review => {
             const scored = review.category_rating !== undefined
             const expanded = !scored || expandedReview === review.id
-            const rating = [review.author, '★'.repeat(review.rating), review.status].filter(Boolean).join(' · ')
+            const rating = [review.author, review.rating_label ?? '★'.repeat(review.rating), review.status].filter(Boolean).join(' · ')
             return <View key={review.id} nativeID={`review-${review.id}`} testID={`insights-review-${review.id}`}
               style={[styles.review, { borderColor: colors.border }, focused === review.id && { backgroundColor: colors.card }]}>
               {scored ? <Pressable accessibilityRole="button" accessibilityState={{ expanded }}
@@ -348,7 +348,7 @@ function PageView({ data, numbers, url, base, route, open, pageLink, colors, bac
               </Pressable> : <Text style={{ color: colors.text, fontWeight: '600' }}>{rating}</Text>}
               {!scored ? <Text style={{ color: colors.secondary }}>{review.line}</Text> : null}
               {expanded ? <>
-                {scored ? <Text style={{ color: colors.secondary }}>{['★'.repeat(review.rating), review.status].filter(Boolean).join(' · ')}</Text> : null}
+                {scored ? <Text style={{ color: colors.secondary }}>{[review.rating_label ?? '★'.repeat(review.rating), review.status].filter(Boolean).join(' · ')}</Text> : null}
                 {review.categories ? <Text style={{ color: colors.secondary }}>{review.categories}</Text> : null}
                 {review.title ? <Text style={{ color: colors.text, fontWeight: '600' }}>{review.title}</Text> : null}
                 {review.content ? <Text style={{ color: colors.secondary }}>{review.content}</Text> : null}

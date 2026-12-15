@@ -65,7 +65,7 @@ test('an Airbnb reservation opens its guest review and displays a submitted revi
         } : null
         return `
           UPDATE bookings SET owner = 'channel', provider = 'channex', channel = 'airbnb', external_booking_id = '${providerId}', channel_booking_id = '${providerId}',
-            channex_review_id = 'review-${providerId}', guest_review = ${accepted ? quote(JSON.stringify(accepted)) : 'NULL'},
+            channex_review_id = 'review-${providerId}', guest_review_expires_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+12 days'), guest_review = ${accepted ? quote(JSON.stringify(accepted)) : 'NULL'},
             guest_review_submitted_at = ${accepted ? "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')" : 'NULL'}
           WHERE id = ${quote(id)};
         `

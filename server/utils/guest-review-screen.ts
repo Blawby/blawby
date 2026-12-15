@@ -20,11 +20,11 @@ export function bookingGuestReviewQuery(booking: string | BatchQuery | Date) {
 
 export function bookingGuestReviewFrom(event: H3Event, result: D1Result | undefined) {
   const state = guestReviewState(result?.results[0] as GuestReviewRow | undefined, requestNow(event))
-  return state && (state.guest_review || !isDemoOrganization(state)) ? state : null
+  return state && (state.guest_review_submitted_at || !isDemoOrganization(state)) ? state : null
 }
 
-export function guestReviewTitle(locale: string, state: Pick<GuestReviewRow, 'guest_name'> & { guest_review: unknown }) {
-  return platformText(locale, state.guest_review ? 'cms.airbnb_guest_review_sent' : 'cms.airbnb_guest_review_title',
+export function guestReviewTitle(locale: string, state: Pick<GuestReviewRow, 'guest_name' | 'guest_review_submitted_at'>) {
+  return platformText(locale, state.guest_review_submitted_at ? 'cms.airbnb_guest_review_sent' : 'cms.airbnb_guest_review_title',
     { guest: state.guest_name || platformText(locale, 'cms.guest') })
 }
 
@@ -44,7 +44,7 @@ export function bookingGuestReviewPane(event: H3Event, slug: string, bookingId: 
     const back = typeof requested === 'string' && (requested === workspace || requested.startsWith(`${workspace}/`)) && !requested.includes('..')
       ? requested : defaultBack
     const dates = formatCalendarRange(bookingDay(state.starts_at, state.timezone), bookingDay(state.ends_at, state.timezone), locale)
-    const summary = [state.guest_name, dates, !state.guest_review && state.days_left !== null ? guestReviewDaysLeft(locale, state.days_left) : null].filter(Boolean).join('\n')
+    const summary = [state.guest_name, dates, state.days_left !== null ? guestReviewDaysLeft(locale, state.days_left) : null].filter(Boolean).join('\n')
     const title = guestReviewTitle(locale, state)
     const categoryLabel = (category: string) => t(`airbnb_guest_review_${category}`)
     const stars = (rating: number) => `${new Intl.NumberFormat(locale).format(rating)} ★`
@@ -58,6 +58,7 @@ export function bookingGuestReviewPane(event: H3Event, slug: string, bookingId: 
       ...(sent.private_review ? [{ id: 'private_review', label: t('airbnb_guest_review_private'), summary: sent.private_review }] : []),
       { id: 'is_reviewee_recommended', label: t('airbnb_guest_review_recommend'), value: t(sent.is_reviewee_recommended ? 'yes' : 'no') },
     ] }
+    if (state.guest_review_submitted_at) return { ...base, fields: [], rows: [heading] }
     if (state.expired || state.guest_review_claimed_at) return { ...base, fields: [], rows: [
       heading, { id: 'status', label: t(state.expired ? 'airbnb_guest_review_expired' : 'airbnb_guest_review_in_progress') },
     ] }

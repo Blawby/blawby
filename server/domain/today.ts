@@ -469,7 +469,7 @@ async function presentToday(
     const back = `/dashboard/${encodeURIComponent(viewer.slug)}`
     for (const row of supportingResults[1]!.results as GuestReviewRow[]) {
       const state = guestReviewState(row, now)
-      if (state?.days_left == null) continue
+      if (state?.days_left == null || !state.expiresAt) continue
       const title = guestReviewTitle(locale, state)
       const to = `${bookingEditorPath(viewer.slug, row.booking_id)}/guest-review?${new URLSearchParams({ back })}`
       add({ id: `guest-review:${row.booking_id}`, noun: 'follow_up', order: [1, String(state.days_left).padStart(8, '0')],

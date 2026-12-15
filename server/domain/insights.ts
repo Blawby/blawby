@@ -215,7 +215,7 @@ export function prepareInsightsOverview(db: DbClient, requestedDays: string | un
           metrics: section === 'quality' ? quality.metrics.map(value => metric('quality/overall-rating', value.key)!) : reads.filter(result => result.definition.section === section && (agency === (result.definition.id === 'conversion/page-views')))
             .flatMap(result => agency ? result.read.metrics.map(value => metric(result.definition.id, value.key)!) : [metric(result.definition.id)!])
         })).filter(section => section.metrics.length),
-        recent_issues: !agency && quality.list?.kind === 'reviews' ? quality.list.reviews.filter(review => review.rating < 5).map(({ id, author, line, rating, content }) => ({ id, author, line, rating, content, page: 'quality/overall-rating' })) : [],
+        recent_issues: !agency && quality.list?.kind === 'reviews' ? quality.list.reviews.filter(review => review.rating < 5).map(({ id, author, line, rating, rating_label, content }) => ({ id, author, line, rating, rating_label, content, page: 'quality/overall-rating' })) : [],
         opportunities: opportunities?.opportunities ?? [],
       })
     }
@@ -708,13 +708,17 @@ function pageReadPlan(context: PageContext, overview = false): PageReadPlan {
         const date = reviewDay(row, reader.timezone)
         if (!day.has(date)) return []
         const scores = overview ? [] : JSON.parse(String(row.categories)) as Array<{ category: ReviewCategory; rating: number }>
+        const stars = num(row.rating)
+        const rating = Math.floor(stars)
+        const exact = new Intl.NumberFormat(locale)
         const review = {
-          id: String(row.id), author: text(row.author_name) ?? '', rating: num(row.rating),
+          id: String(row.id), author: text(row.author_name) ?? '', rating,
+          ...(stars === rating ? {} : { rating_label: `★ ${exact.format(stars)}` }),
           status: Object.hasOwn(REVIEW_STATUS, String(row.status)) ? platformText(locale, REVIEW_STATUS[row.status as keyof typeof REVIEW_STATUS]) : null,
           line: [text(row.subject), formatCalendarDate(date, locale)].filter(Boolean).join(' · '),
-          categories: scores.map(score => `${reviewCategoryLabel(score.category, locale)} ${count(score.rating, locale)}`).join(' · ') || null,
+          categories: scores.map(score => `${reviewCategoryLabel(score.category, locale)} ${exact.format(score.rating)}`).join(' · ') || null,
           title: text(row.title), content: text(row.content), private_feedback: text(row.private_feedback),
-          ...(category === null ? {} : { category_rating: count(num(row.category_rating), locale) }),
+          ...(category === null ? {} : { category_rating: exact.format(num(row.category_rating)) }),
         }
         return [{ review, scores }]
       })

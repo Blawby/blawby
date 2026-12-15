@@ -27,8 +27,8 @@ one place the rule is written; other guidance links here.
   catalogs and call the server's operations; a screen writes no wording of its
   own. The operation lives in one domain module shared by its HTTP route, MCP
   tool and document.
-- Nuxt and Vue are for public tenant websites and the server (Nitro) only. Do
-  not add Vue dashboard pages, components or composables.
+- Nuxt and Vue serve public tenant sites, marketing, docs and web authentication.
+  Nitro serves the dashboard web build and the application APIs.
 - The Swift (`Blawby/blawby-ios-app`) and Kotlin (`Blawby/blawby-android-app`)
   apps are frozen: no new features or screen changes. Only fixes that keep
   released builds working land there. Both are deleted at cutover.
@@ -39,10 +39,9 @@ one place the rule is written; other guidance links here.
 The shell around every screen (the workspace's tabs, the panes of a URL with
 their titles, Back and Close, the Menu and search) is `apps/dashboard/src/shell`,
 drawn from the server's workspace description and the documents the panes read.
-On the web it is mounted by one Nuxt page, `pages/dashboard/[...path].vue`, the
-web host: it hands the browser's session, router and device to the shell, with
-the first paint the server read for the URL. The app mounts the same shell
-from `apps/blawby/app/dashboard/[...path].tsx`.
+On the web, Nitro serves the Expo page and its initial documents through
+`server/routes/dashboard/[...path].ts`. The app mounts the same shell from
+`apps/blawby/app/dashboard/[...path].tsx`.
 
 ## Two axes
 
@@ -268,7 +267,7 @@ An offering at locations is priced at each location; an offering at none has
 one price. Editing names the selected location and never picks another.
 Website visibility is independent of consultation availability.
 
-Discrete list views use `DashboardFilterPills`: one row of round pills under
+Discrete list views use one row of round pills under
 the title, the chosen one solid, 32px from title and rows. A list carries no
 explanatory sentence under its title.
 
@@ -403,19 +402,17 @@ decisions can be edited independently, not to meet a count.
 
 ## Controls
 
-The theme in `app.config.ts` and the two shells carry sizes, radii and widths;
-pages state only the control.
+The shared dashboard presentation and shell carry sizes, radii and widths.
 
-**Headers.** The panel navbar carries Back, the title and list actions (Edit,
-Add, Manage). Controls reach it via `dashboardPanelActionsKey`; a page never
-draws a second header. A tab root opens on a large title with actions on the same row. A
-pushed level centres a 16px semibold title between the round Back button and
-its actions. A leaf sheet has ✕ and a small centred title. Pages supply
-`title`, `lead` and `#right` only. Secondary text under a title is one line.
+**Headers.** The shell renders Back, the title and the document’s actions (Edit,
+Add, Manage). A tab root opens on a large title with actions on the same row.
+A pushed level centres a 16px semibold title between the round Back button and
+its actions. A leaf sheet has ✕ and a small centred title. Secondary text under
+a title is one line.
 
 **The control follows the decision.** A setting is a switch (`SettingRow`); a
 reported fact keeps unanswered separate from No. A one-of-N choice is
-`URadioGroup variant="card"`. Checkboxes select several items or records in
+a set of radio cards. Checkboxes select several items or records in
 Select mode. Filters narrow what is visible; selection changes membership.
 
 **Borders mark choices and destinations.** Rows are separated by a 1px hairline
@@ -444,8 +441,7 @@ same Team response for labels and available controls.
 **Icons.** Icons mark destinations and meaningful choices; a title, URL or
 price gets none. A row's `icon` is drawn as a bare 24px
 outline; a real picture or provider logo (`lead`) replaces it, never both.
-Single choices with pictures use `URadioGroup` cards with `indicator="hidden"`
-and a 32px icon. Icons come from the registry that owns the concept, never
+Single choices with pictures use radio cards with a 32px icon. Icons come from the registry that owns the concept, never
 inferred from a label or URL. Use Lucide first; custom drawings go in the
 `krabi` collection in `build/icon-data/custom-icons.json` (24×24, 2px rounded
 strokes, `currentColor`). Icons are hidden from assistive technology, and
@@ -477,7 +473,7 @@ Widths live in the shell's panes (`apps/dashboard/src/shell/Panes.tsx`); a
 screen never states one.
 
 **Text fields.** Names, dates and addresses may keep outlined fields. Prose
-uses the textarea's `none` variant, sized only by `useTextareaAutosize`.
+uses an unframed text area that grows with its content.
 
 **Preview.** Product, Page, Post, Article and Links previews use the
 shared `preview` document field, rendered by the Expo `PreviewScreen` (an iframe
@@ -527,8 +523,7 @@ A short Post is composed in one place: media first, then caption and
 destinations, with the preview beside it on desktop. Headline, link button and
 location sit in More options. Save draft is secondary to Publish. Each
 destination keeps its own receipt; website publication never implies social
-delivery. `PostEditorPage` and `usePostEditor` reuse the writer and publisher
-MCP uses.
+delivery. The composer and MCP use the same writer and publisher.
 
 ## Presentation
 
@@ -539,7 +534,7 @@ MCP uses.
 | `≥ lg` (1024) | Top nav | Pane beside the index |
 
 One shell owns both renderings; there is no separate mobile screen.
-`useBreakpoints()` is the shared breakpoint. Below `lg`, a leaf is a sheet over
+Below `lg`, a leaf is a sheet over
 its index, with a backdrop and modal focus. The sheet is the only motion.
 
 The two columns show the deepest two levels. Opening a child re-roots: the
@@ -592,7 +587,7 @@ it. Temporary state (a picker, popover, confirmation) is not in it.
 - Keyed items use ids: `price/amounts/:variantId`, `sections/:blockId`.
 - Views keep their query: `?collection=`, `?tab=`, `?kind=`.
 - The server reads the first paint's documents in the request for the page and
-  sends them in its HTML (`server/plugins/dashboard-first-paint.ts`); the
+  sends them in its HTML (`server/routes/dashboard/[...path].ts`); the
   browser draws from them without a request. No skeleton for first paint.
 - An empty destination waiting on a client read shows a small indicator in a
   clear region, with its label available to assistive technology. List and grid editors share it; loading never fabricates records
@@ -624,7 +619,7 @@ An empty lodging Catalog offers manual creation and Airbnb import side by side.
 
 Optional facts do not block a draft; publishing names what is missing. A task
 that truly needs steps is a form in steps. Opening never persists an empty
-record: the draft lives in `useState` with its idempotency key until Save draft,
+record: the editor keeps the draft with its idempotency key until Save draft,
 Create or Publish. A retry after failure creates nothing new and keeps the
 author's input.
 
@@ -642,19 +637,10 @@ prepared resource queries in `server/utils/dashboard-context.ts` or
 `server/utils/dashboard-editor-resources.ts`).
 
 Never introduce sequential API waterfalls or per-field endpoints:
-- An index or leaf does not fetch its pieces through multiple unbatched
-  `useAsyncData`/`useFetch` calls. Data arrives in the initial document or one
-  batched loader.
-- Avoid speculative cold-load preloading loops; user interactions
-  (`@pointerenter`, `@focus`) handle just-in-time prefetching.
+- An index or leaf reads its data in the initial document or one batched loader.
+- User interactions handle just-in-time prefetching.
 - Mutations commit in one batch write and broadcast changes over the
   dashboard's realtime connection (`apps/blawby/src/web/realtime.ts`).
-
-## Editing states
-
-`DashboardListItemDialog` is one leaf: a
-sheet on mobile, a dialog above. Leaf size still applies to sheets and
-slideovers.
 
 ## Ordering and membership
 
@@ -662,7 +648,7 @@ Reorder is a mode. Rearranging stays local and commits one complete order when
 the mode closes; order endpoints reject a partial order.
 
 Move is separate from Reorder: it transfers membership from an explicit source
-to an explicit destination, through `CollectionMoveDialog`. It is one operation
+to an explicit destination. It is one operation
 carrying both sections' expected orders and appends moved items in source
 order. A stale snapshot changes nothing and offers Use current items. Moving a
 dish between sections does not change where it is offered or whether it is
@@ -708,10 +694,8 @@ List rows without an image show a muted icon in the same footprint.
 
 ## Errors and empty states
 
-A route or record that does not exist for this organization 404s, raised by
-the level that cannot render it with `showError`, never a bare `throw` in
-setup. Never redirect or render a fallback. A guard that must re-run on route
-change goes in a `watchEffect`.
+A route or record that does not exist for this organization returns 404 at the
+level that cannot render it.
 
 A missing record 404s; a failed request is a state the screen shows, because
 the record may still exist. `isNotFoundError` in `utils/errors.ts` tells them
@@ -763,15 +747,13 @@ plurals for public pages.
 
 ## Connections
 
-Every connection opens the one `IntegrationLeaf`, drawn like Airbnb's settings
+Every connection opens a settings leaf, drawn like Airbnb's settings
 pages: no card outline, section headings at 18px semibold, rows parted by one
 hairline, a picture on every row, and Disconnect as an underlined text link.
 The panel's save bar is the only other line. What a host reads (name, purpose,
 the three "What you get" lines, what the provider asks to approve, the item
-noun) is the provider's definition in `shared/integrations.ts`; what differs
-in loading and saving is its adapter in `composables/integrationAdapters.ts`,
-served by `O/integrations/:provider`. Airbnb, Google Calendar and Google Maps
-keep their own screens and render the same leaf.
+noun) comes from `shared/integrations.ts`. The server supplies the document at
+`O/integrations/:provider`.
 
 Not connected shows What you get, one button and the approval line. Signed
 in, it asks "Which Page is this business?" from the provider's list; connected,

@@ -4,7 +4,7 @@ import { HTTPError, type H3Event } from 'nitro'
 import { applicationLocale } from '~/server/utils/localization'
 import type { BatchQuery } from '~/server/db'
 import type { MemberPane } from '~/server/utils/dashboard-context'
-import { dashboardBookingDetailsFrom, prepareDashboardBookingRead } from '~/server/utils/dashboard-bookings'
+import { dashboardBookingDetailsFrom, prepareDashboardBookingRead, type BookingHome, type TurnoverBookingHome } from '~/server/utils/dashboard-bookings'
 import { platformText } from '~/shared/platform-locales'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { bookingEditorPath } from '~/shared/messages-contract'
@@ -13,9 +13,9 @@ import { depositLabel, depositStatusLine } from '~/shared/deposits'
 import { isChannelManagedStay, stayPaymentMethodLabels, type StayPaymentMethod } from '~/shared/bookings'
 import { STAY_CHANNEL_LABELS } from '~/shared/stay-channels'
 import { stayCheckInMethods } from '~/shared/stay-listing'
-import type { DashboardBooking } from '~/composables/useDashboardBooking'
+import type { pendingStayChanges } from '~/server/domain/guest-threads/stay-change-requests'
 import type { DashboardBookingDetails } from '~/server/utils/dashboard-booking-details'
-import type { StayReservationHome } from '~/server/domain/stays'
+import type { StayDetail, StayReservationHome, StayTurnover } from '~/server/domain/stays'
 import { bookedPolicyTerms } from '~/shared/stay-cancellation'
 import { formatFormAnswer } from '~/shared/form-questions'
 import { isCurrencyCode } from '~/shared/currencies'
@@ -32,6 +32,13 @@ import { dateTimeFormat, formatCalendarDate, formatCalendarRange, formatTime, fo
 import { guestGroup } from '~/shared/dashboard-today'
 import { getVerticalCopy } from '~/utils/vertical-copy'
 import { bookingScreenEndpoint, purchaseScreenEndpoint, type CatalogItinerary, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
+
+type NightBooking<T> = Omit<T, 'id'> & { booking_id: string; unit: 'nights' }
+type StayChange = Awaited<ReturnType<typeof pendingStayChanges>>[number]
+type DashboardBooking =
+  | { booking: NightBooking<StayDetail> & { available_actions: string[]; pending_changes: StayChange[] }; manage: true; can_message_guest: boolean; can_open_guest_conversation: boolean; home: BookingHome }
+  | { booking: NightBooking<StayTurnover> & Pick<StayDetail, 'readiness'>; manage: false; home: TurnoverBookingHome }
+  | { booking: DashboardBookingDetails & { unit: 'slot' }; manage: boolean }
 
 type Text = (key: string, values?: Record<string, string | number>) => string
 

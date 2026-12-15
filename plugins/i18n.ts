@@ -20,7 +20,7 @@ export default defineNuxtPlugin(async (nuxtApp) => {
     await loadPlatformLocale(selected)
     i18n.global.setLocaleMessage(selected, { ...platformLocale(selected)!.messages })
     i18n.global.locale.value = selected
-    // The page's HTML names the catalog's chunk so the browser loads it beside the entry (server/plugins/dashboard-first-paint.ts).
+    // The page's HTML names the catalog's chunk so the browser loads it beside the entry (server/plugins/catalog-preload.ts).
     if (event) event.context.application_locale = selected
   }
 

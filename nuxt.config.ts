@@ -171,8 +171,6 @@ export default defineNuxtConfig({
       },
       icons: [
         'lucide:menu',
-        'lucide:panel-left-close',
-        'lucide:panel-left-open',
         'lucide:house',
         'lucide:users',
         'lucide:credit-card',

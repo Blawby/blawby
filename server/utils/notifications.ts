@@ -8,7 +8,7 @@ import { bookingDay, getGuestRequest, isBookingDay, participantLabel, requestSum
 import { execute, queryAll, queryFirst, type DbClient } from '~/server/db'
 import { organizationEventQuery, type OrganizationEventType } from '~/server/utils/organization-events'
 import { getEmailDeliveryMode, hashEmail, sendEmail, type EmailSendResult } from '~/server/utils/email-delivery'
-import { buildWhatsAppTemplatePayload, sendWhatsAppImage, sendWhatsAppNotification, WhatsAppTemplateRefusal, type SendWhatsAppResult, type WhatsAppTemplate } from '~/server/utils/whatsapp'
+import { sendWhatsAppImage, sendWhatsAppNotification, WhatsAppTemplateRefusal, type SendWhatsAppResult, type WhatsAppTemplate } from '~/server/utils/whatsapp'
 import { whatsAppServiceWindowOpen } from '~/server/utils/mcp-context'
 import { hasOrganizationEntitlement } from '~/server/utils/billing'
 import { getWhatsAppDeliveryMode } from '~/server/utils/whatsapp-delivery'
@@ -85,7 +85,6 @@ const loadEmailRender = () => import('~/server/emails/render')
 const loadStays = () => import('~/server/domain/stays')
 const loadPayments = () => import('~/server/domain/payments')
 const loadGuestThreadDetail = () => import('~/server/domain/guest-threads/detail')
-const loadNotificationCatalog = () => import('~/server/notifications/catalog')
 const loadTasks = () => import('~/server/domain/tasks')
 const loadGoods = () => import('~/server/domain/goods')
 
@@ -2136,81 +2135,6 @@ export async function notifyOrganizationInvitationAccepted(
     },
   })))
   raiseUnrecordedOwnerAlertFailures('notifyOrganizationInvitationAccepted', opts.invitationId, results.map(result => ({ result, task: 'invitationAccepted' })))
-}
-
-/**
- * Every piece of outbound copy, for /dev/notifications.
- *
- * Email previews come from the single EMAIL_PREVIEWS registry, so a template
- * cannot exist without appearing here — the previous hand-maintained list had
- * silently drifted to covering 14 of 23 templates. WhatsApp copy stays inline
- * because it is approved template text, not a component we render.
- */
-export interface CatalogPreviewEntry {
-  id: string
-  title: string
-  audience: 'owner' | 'guest'
-  subject: string
-  html: string
-  text: string
-  /** What this event actually sends, for the row that previews it. */
-  channels: string[]
-  whatsapp: { template: string; text: string } | null
-}
-
-/**
- * The catalog, rendered, for /dev/notifications.
- *
- * One entry per event carrying both channels, because the question the page
- * answers is whether they agree — and the WhatsApp side is the approved
- * template's filled slots rather than prose written to stand in for them.
- *
- * The origin comes from the request rather than a constant, so the page shows
- * the assets of the server being looked at. Hardcoding the production domain
- * made every preview load production's images, which cannot show a local
- * change to one.
- */
-export async function renderNotificationCatalog(origin: string): Promise<CatalogPreviewEntry[]> {
-  const root = origin.trim().replace(/\/$/, '')
-  const { NOTIFICATION_CATALOG } = await loadNotificationCatalog()
-  return Promise.all(NOTIFICATION_CATALOG.map(async (entry) => {
-    const rendered = await (await loadEmailRender()).renderNotificationEmail(entry.message, {
-      platformDomain: root,
-      preferencesUrl: entry.audience === 'guest' && entry.message.emailPurpose === 'transactional'
-        ? null
-        : `${root}/dashboard/account/profile/notifications`,
-      unsubscribeUrl: entry.message.emailPurpose === 'transactional'
-        ? null
-        : `${root}/unsubscribe?user=preview&category=preview&token=preview`,
-    })
-
-    let whatsapp: CatalogPreviewEntry['whatsapp'] = null
-    if (entry.whatsappTemplate) {
-      // A sample the template cannot carry is refused at send, and the preview
-      // shows that refusal rather than a message it would not send.
-      let text: string
-      try {
-        text = buildWhatsAppTemplatePayload(entry.whatsappTemplate, toWhatsAppVars(entry.message, entry.whatsappTemplate).vars).components
-          .flatMap(component => component.parameters.map(parameter => parameter.text))
-          .join('\n')
-      } catch (error) {
-        if (!(error instanceof WhatsAppTemplateRefusal)) throw error
-        text = `Not sent — ${error.message}`
-      }
-      whatsapp = { template: entry.whatsappTemplate, text }
-    }
-
-    return {
-      id: entry.id,
-      title: entry.title,
-      audience: entry.audience,
-      subject: entry.message.title,
-      html: rendered.html,
-      text: rendered.text,
-      channels: whatsapp ? ['Email', 'WhatsApp'] : ['Email'],
-      whatsapp,
-    }
-  }))
 }
 
 /** Cancellation delivery is shared by emailed capabilities and authenticated buyers. */

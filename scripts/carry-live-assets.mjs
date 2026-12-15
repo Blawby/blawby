@@ -1,5 +1,5 @@
-// node scripts/carry-live-assets.mjs <page URL>...: before `wrangler deploy`, copy into .output/public every build file the
-// live version's pages reach and this build does not have.
+// node scripts/carry-live-assets.mjs <page URL>...: before `wrangler deploy`, copy into the build's assets directory every
+// build file the live version's pages reach and this build does not have.
 //
 // A Worker version serves only the static files uploaded with it, and a page rendered by one version asks whichever version is
 // live for its chunks. Cloudflare's answer for a deploy is to include the assets older pages need in the new version
@@ -15,7 +15,7 @@ const pages = process.argv.slice(2).map(url => new URL(url))
 if (!pages.length) throw new Error('Name the live pages to read: node scripts/carry-live-assets.mjs <page URL>...')
 const { CANARY_LOGIN_EMAIL: email, CANARY_LOGIN_PASSWORD: password } = process.env
 if (!email || !password) throw new Error('CANARY_LOGIN_EMAIL and CANARY_LOGIN_PASSWORD are required to read the dashboard')
-const publicDir = resolve(import.meta.dirname, '../.output/public')
+const publicDir = resolve(process.env.ASSETS_DIRECTORY ?? resolve(import.meta.dirname, '../.output/public'))
 if (!existsSync(resolve(publicDir, '_nuxt'))) throw new Error(`${publicDir} has no _nuxt directory: build before carrying`)
 
 const origin = pages[0].origin
@@ -29,11 +29,21 @@ const read = async (url, init) => {
   return response
 }
 
+const cssUrl = /url\(\s*["']?([^"')\s]+)["']?\s*\)/g
+
 // path -> URL it is read from; every file is read once, from the host whose page named it first.
 const files = new Map()
 const add = (url, from) => {
   if (url.origin !== from.origin) throw new Error(`${from.href} names ${url.href} on another host`)
-  if (!files.has(url.pathname)) files.set(url.pathname, url)
+  const path = url.pathname.split('/').map(segment => {
+    const name = decodeURIComponent(segment)
+    if (name.includes('/') || name.includes('\\')) throw new Error(`Invalid asset path: ${url.pathname}`)
+    return name
+  }).join('/')
+  if (files.has(path)) return
+  // Cloudflare redirects raw characters such as @ to their encoded spelling.
+  url.pathname = path.split('/').map(encodeURIComponent).join('/')
+  files.set(path, url)
 }
 
 for (const page of pages) {
@@ -42,6 +52,9 @@ for (const page of pages) {
   if (!named.some(([, tag, path]) => tag === 'script' && /^\/(?:_nuxt\/[^/]+|_expo\/static\/js\/web\/entry-[^/]+)\.js$/.test(path)))
     throw new Error(`${page.href} has no entry script`)
   for (const [, , path] of named) add(new URL(path, page), page)
+  // The dashboard inlines its font CSS, including subsets it does not preload.
+  for (const [, style] of html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/g))
+    for (const [, path] of style.matchAll(cssUrl)) if (path.startsWith('/_expo/')) add(new URL(path, page), page)
   // The Nuxt app reads its build's route rules from /_nuxt/builds/meta/<buildId>.json.
   if (named.some(([, , path]) => path.startsWith('/_nuxt/'))) {
     const buildId = html.match(/\bbuildId:"([^"]+)"/)?.[1]
@@ -63,7 +76,7 @@ const references = (path, text) => {
   ].map(match => match[1])
   if (path.startsWith('/_expo/') && path.endsWith('.js')) return [...text.matchAll(/"(\/(?:_expo|assets)\/[^"\s]+)"/g)].map(match => match[1])
   if (path.endsWith('.css'))
-    return [...text.matchAll(/url\(\s*["']?([^"')\s]+)["']?\s*\)/g)].map(match => match[1]).filter(ref => !/^(?:data:|#|https?:)/.test(ref))
+    return [...text.matchAll(cssUrl)].map(match => match[1]).filter(ref => !/^(?:data:|#|https?:)/.test(ref))
   return []
 }
 
@@ -75,8 +88,7 @@ for (let round = [...files.keys()]; round.length;) {
   await Promise.all(Array.from({ length: 16 }, async () => {
     for (let path = queue.shift(); path; path = queue.shift()) {
       const url = files.get(path)
-      // Workers static assets answers a path with its characters percent-encoded (@ as %40) and redirects the raw form there.
-      const body = Buffer.from(await (await read(new URL(path.split('/').map(segment => encodeURIComponent(decodeURIComponent(segment))).join('/'), url))).arrayBuffer())
+      const body = Buffer.from(await (await read(url)).arrayBuffer())
       for (const ref of references(path, body.toString('utf8'))) {
         const next = new URL(ref, url)
         next.search = ''

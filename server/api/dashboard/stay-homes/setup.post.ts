@@ -5,7 +5,7 @@ import { jsonResponse, readRequiredBody } from '~/server/utils/api-response'
 import { requireStays } from '~/server/utils/cms-capabilities'
 import { readDashboardMemberResources } from '~/server/utils/dashboard-context'
 import { firstHomeSetupPath } from '~/server/utils/dashboard-links'
-import { assertOrganizationWideAccess, memberAccessPrincipal } from '~/server/utils/member-access'
+import { memberAccessPrincipal } from '~/server/utils/member-access'
 import { planStayListing } from '~/server/utils/product-management'
 import { isRecord } from '~/server/utils/type-guards'
 import { STAY_SETUP_DESCRIPTION_LIMIT, STAY_SETUP_TITLE_LIMIT, stayHomeDraftInput, staySetupNightlyRates } from '~/shared/stay-home-setup'
@@ -19,10 +19,6 @@ import { applicationLocale } from '~/server/utils/localization'
 import { platformText } from '~/shared/platform-locales'
 import { creationDedupeKey, readCreationRecord } from '~/server/utils/organization-events'
 import { isLodgingConfirmationMode } from '~/shared/lodging-booking'
-import { readLodgingBookingPolicy } from '~/server/utils/lodging-booking-policy'
-import { updateOrganizationSettingsFields } from '~/server/utils/organization-settings'
-import { isDemoOrganization } from '~/shared/demo'
-import { hasPlatformEventPermission } from '~/server/utils/platform-admin-users'
 
 const steps = stayHomeSetupSteps()
 const roomStep = steps.find(step => step.id === 'rooms')!
@@ -33,7 +29,7 @@ const discountStep = steps.find(step => step.id === 'discounts')!
 export default defineHandler(async (event) => {
   const body = await readRequiredBody<Record<string, unknown>>(event)
   if (body.step === undefined) return jsonResponse((await readStayHomeSetupFlow(event)).flow)
-  const { env, db, organization, userId } = await readDashboardMemberResources(event)
+  const { env, db, organization } = await readDashboardMemberResources(event)
   const principal = memberAccessPrincipal(organization, { env, event })
   const access = await stayAccessFor(principal)
   if (!access.manage) throw new HTTPError({ statusCode: 403, message: 'Only managers can add a home' })
@@ -133,18 +129,7 @@ export default defineHandler(async (event) => {
   if (typeof minNights !== 'number' || !Number.isInteger(minNights) || minNights < bookingStep.counts[0]!.min || minNights > bookingStep.counts[0]!.max) return invalid('min_nights', 'Enter a valid minimum stay')
   const confirmationMode = answers.confirmation_mode
   if (confirmationMode !== undefined && !isLodgingConfirmationMode(confirmationMode)) return invalid('confirmation_mode', 'Choose Instant Book or Approve requests')
-  if (step.id === 'booking') {
-    // The booking approach is the business's website setting: a change here is that setting's own save, with its access and demo rules.
-    if (confirmationMode !== undefined && confirmationMode !== (await readLodgingBookingPolicy(db, organization.id)).confirmation_mode) {
-      await assertOrganizationWideAccess(db, principal)
-      if (isDemoOrganization(organization) && !await hasPlatformEventPermission(event, env, { platform: ['access'] })) {
-        throw new HTTPError({ statusCode: 403, message: 'Demo organization is read-only', data: { code: 'DEMO_ORGANIZATION_READ_ONLY', field: 'confirmation_mode' } })
-      }
-      const saved = await updateOrganizationSettingsFields(db, env, organization.id, { lodging_booking: { confirmation_mode: confirmationMode } }, userId)
-      if (saved.status !== 200) throw new HTTPError({ statusCode: saved.status, message: String((saved.data as { error?: unknown }).error), data: { code: 'VALIDATION_ERROR', field: 'confirmation_mode' } })
-    }
-    return next()
-  }
+  if (step.id === 'booking') return next()
   const base = answers.base_price
   const adjustment = answers.weekend_adjustment ?? 0
   if (typeof base !== 'string') return invalid('base_price', 'Enter a base price')
@@ -182,7 +167,7 @@ export default defineHandler(async (event) => {
   }
   const home = stayHomeInput({
     ...address, name: answers.name, internal_name: answers.name, max_guests: answers.max_guests,
-    min_nights: minNights, base_price_minor: rates.basePrice,
+    min_nights: minNights, confirmation_mode: confirmationMode, base_price_minor: rates.basePrice,
     calendar_rules: { ...(adjustment === 0 ? {} : { weekend_adjustment_percent: adjustment }), ...(pricingRules.length ? { pricing_rules: pricingRules } : {}) },
     assigned_member_id: organization.memberId,
   })

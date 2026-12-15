@@ -29,6 +29,7 @@ import accountCancelRoute from '../../server/api/account/bookings/[booking_id]/c
 import accountStayRoute from '../../server/api/account/bookings/[booking_id].get.ts'
 import accountPayRoute from '../../server/api/account/bookings/[booking_id]/pay.post.ts'
 import dashboardBookingDetailsRoute from '../../server/api/dashboard/bookings/[booking_id].get.ts'
+import productPatchRoute from '../../server/api/editor/organizations/[organization_id]/products/[product_id].patch.ts'
 import bookingConfigRoute from '../../server/api/editor/organizations/[organization_id]/products/[product_id]/booking.put.ts'
 import dashboardBookingCreateRoute from '../../server/api/dashboard/bookings/index.post.ts'
 import dashboardBookingPatchRoute from '../../server/api/dashboard/bookings/[booking_id].patch.ts'
@@ -1164,12 +1165,13 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
       STRIPE_TEST_PAYMENTS_METHOD_CONFIGURATION: 'pmc_parent',
     }
     await db.batch([
-      db.prepare("UPDATE organization SET subdomain='demo',settings_json=json_set(settings_json,'$.lodging_booking.confirmation_mode','review') WHERE id=?").bind(ORG),
+      db.prepare("UPDATE organization SET subdomain='demo' WHERE id=?").bind(ORG),
       db.prepare("INSERT INTO organization_locales(id,organization_id,locale,is_source,status) VALUES('org-en',?,'en',1,'published')").bind(ORG),
       db.prepare("INSERT INTO organization_domains(id,organization_id,domain,type,role,status) VALUES('stay-origin',?,'demo.sites.example','subdomain','canonical','active')").bind(ORG),
       db.prepare("INSERT INTO subscription(id,plan,referenceId,status,seats) VALUES('stay-plan','business',?,'active',1)").bind(ORG),
     ])
     const cabin = await home(db, env, { name: 'Cabin', location: 'cabin-site' })
+    const instant = await home(db, env, { name: 'Lake House', location: 'cabin-site' })
     await writeMemberScheduling({ env, userId: OWNER, organizationId: ORG }, `m-${OWNER}`, { updated_at: null, public_name: 'Cabin host', public_approved: true })
     await updateStayHome(env, db, manager, cabin.id, { cancellation_policy: 'firm', long_term_cancellation_policy: 'firm' })
     await setProductPublication(db, { env, organizationId: ORG, productId: cabin.id, published: true, actor: { actorId: OWNER } })
@@ -1207,6 +1209,11 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
     app.get('/api/account/bookings/:booking_id', accountStayRoute)
     app.post('/api/account/bookings/:booking_id/cancel', accountCancelRoute)
     app.patch('/api/dashboard/bookings/:booking_id', dashboardBookingPatchRoute)
+    app.patch('/api/editor/organizations/:organization_id/products/:product_id', productPatchRoute)
+    app.get('/api/dashboard/catalog', dashboardCatalogRoute)
+    app.get('/api/public/products/:slug/availability', publicAvailabilityRoute)
+    app.get('/api/public/products/:slug/quote', publicQuoteRoute)
+    app.post('/api/public/products/:slug/book', publicBookingRoute)
     app.get('/api/public/payments/:payment_id', paymentHandoffRoute)
     app.post('/api/public/payments/:payment_id/review', paymentReviewRoute)
     app.post('/api/public/payments/:payment_id/confirm', paymentConfirmRoute)
@@ -1217,6 +1224,62 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
       headers: { ...(native ? { authorization: `Bearer ${sessions.get(session)}` } : { cookie: session, origin: 'https://proof.example' }), 'content-type': 'application/json', 'cf-connecting-ip': '192.0.2.1' },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     }), { runtime: runtimeContext }))
+
+    const listing = (screen: string) => call('/api/dashboard/catalog?' + new URLSearchParams({
+      org: ORG, document: 'true', view: 'listing', product_id: cabin.id, screen,
+    }), undefined, ownerCookie, 'GET', true)
+    const booking = await listing('booking')
+    assert.equal(booking.status, 200, await booking.clone().text())
+    const bookingForm = catalogScreenDocumentSchema.parse(await booking.json())
+    assert.equal(bookingForm.fields.find(field => field.key === 'stay.confirmation_mode')?.value, 'instant')
+    assert.equal(bookingForm.commit?.kind, 'submit_request')
+    if (bookingForm.commit?.kind !== 'submit_request') throw new Error('The booking settings editor cannot save')
+    const saveMode = await call(bookingForm.commit.path, catalogRequestBody(bookingForm.commit.base, bookingForm.fields,
+      [{ key: 'stay.confirmation_mode', value: 'review' }], { 'stay.confirmation_mode': 'review' }), ownerCookie, bookingForm.commit.method, true)
+    assert.equal(saveMode.status, 200, await saveMode.clone().text())
+    const [cabinMode, instantMode] = await Promise.all([readPublicStayHome(db, ORG, cabin.id), getProduct(db, ORG, instant.id)])
+    assert.equal(cabinMode.confirmation_mode, 'review')
+    assert.equal(instantMode.stay?.confirmation_mode, 'instant')
+
+    const productPath = `/api/editor/organizations/${ORG}/products/${cabin.id}`
+    const rules = { default_max_nights: 2, booking_lead_time: 168, max_days_notice: 30 }
+    const saveRules = async (calendar_rules: Record<string, unknown>) => {
+      const response = await call(productPath, { stay: { calendar_rules } }, ownerCookie, 'PATCH', true)
+      assert.equal(response.status, 200, await response.clone().text())
+    }
+    await saveRules(rules)
+    const date = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10)
+    const quote = (from: number, to: number) => call(`/api/public/products/${cabin.slug}/quote?` + new URLSearchParams({
+      check_in_date: date(from), check_out_date: date(to), adults: '2',
+    }))
+    const cases = [
+      { from: 10, to: 13, field: 'allow_rtb_above_max_nights', code: 'STAY_MAX_NIGHTS' },
+      { from: 2, to: 4, field: 'allow_rtb_below_booking_lead_time', code: 'STAY_ADVANCE_NOTICE_REQUIRED' },
+      { from: 29, to: 31, field: 'allow_rtb_beyond_max_days_notice', code: 'STAY_OUTSIDE_AVAILABILITY_WINDOW' },
+    ] as const
+    for (const { from, to, field, code } of cases) {
+      const refused = await quote(from, to)
+      assert.equal(refused.status, 422, await refused.clone().text())
+      assert.equal((await refused.json()).data.code, code)
+      const submitRefused = await call(`/api/public/products/${cabin.slug}/book`, {
+        check_in_date: date(from), check_out_date: date(to), adults: 2, confirmation_mode: 'review',
+        guest_name: 'Ana', guest_email: 'ana@example.com', guest_phone: '+12025550123', idempotency_key: code,
+      })
+      assert.equal(submitRefused.status, 422, await submitRefused.clone().text())
+      assert.equal((await submitRefused.json()).data.code, code)
+      await saveRules({ ...rules, [field]: true })
+      const allowed = await quote(from, to)
+      assert.equal(allowed.status, 200, await allowed.clone().text())
+      assert.equal((await allowed.json()).quote.nights, to - from)
+      const available = await call(`/api/public/products/${cabin.slug}/availability?from=${date(from)}&to=${date(to)}`)
+      assert.equal(available.status, 200, await available.clone().text())
+      const calendar = await available.json() as PublicStayCalendar
+      assert.equal(calendar.nights[0]?.closed_to_arrival, false)
+      assert.equal(calendar.nights[0]?.available, true)
+      assert.equal(calendar.nights[0]?.max_stay, field === 'allow_rtb_above_max_nights' ? null : 2)
+      await saveRules(rules)
+    }
+    await saveRules({ default_max_nights: 1, allow_rtb_above_max_nights: true })
 
     const subtotal = 30_000
     const expected = 31_000
@@ -1354,7 +1417,6 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
       return Response.json(paymentIntent)
     })
 
-    const date = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10)
     const requestBody = {
       guest_name: 'Ana', guest_email: 'ana@example.com', guest_phone: '+12025550123', check_in_date: date(10), check_out_date: date(12),
       adults: 2, idempotency_key: 'stay-request', confirmation_mode: 'review',
@@ -1494,7 +1556,6 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
     assert.equal(cancelledReplay.body.booking_id, secondId)
     assert.equal(cancelledReplay.body.activity_path, second.body.activity_path)
 
-    app.post('/api/public/products/:slug/book', publicBookingRoute)
     const bookFromDifferentIp = (attempt: number) => app.request(Object.assign(new Request(`https://proof.example/api/public/products/${cabin.slug}/book`, {
       method: 'POST',
       headers: { cookie, origin: 'https://proof.example', 'content-type': 'application/json', 'cf-connecting-ip': '192.0.2.41' },

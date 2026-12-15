@@ -1,3 +1,5 @@
+import type { StayCalendarRules } from './bookings'
+import type { CatalogField } from './catalog-screen'
 import { memoize } from './memoize'
 import { platformText } from '~/shared/platform-locales'
 export const LODGING_CONFIRMATION_MODES = ['instant', 'review'] as const
@@ -16,9 +18,38 @@ export interface LodgingBookingChoice {
 }
 
 export const lodgingBookingChoices = memoize((locale: string = 'en'): LodgingBookingChoice[] => ([
-  { value: 'review', label: platformText(locale, 'cms_metadata.registry.approve_requests_d19367'), description: platformText(locale, 'cms_metadata.registry.guests_pay_online_after_you_approve_their_request_2fed15'), icon: 'i-lucide-calendar-check' },
+  { value: 'review', label: platformText(locale, 'cms.approve_all_reservations'), description: platformText(locale, 'cms_metadata.registry.guests_pay_online_after_you_approve_their_request_2fed15'), icon: 'i-lucide-calendar-check' },
   { value: 'instant', label: platformText(locale, 'cms_metadata.registry.instant_book_50722a'), description: platformText(locale, 'cms_metadata.registry.guests_pay_online_and_book_automatically_f9cb1b'), icon: 'i-lucide-zap' },
 ]), { getKey: (locale: string = 'en') => locale })
+
+const requestExceptions = {
+  default_max_nights: 'allow_rtb_above_max_nights',
+  booking_lead_time: 'allow_rtb_below_booking_lead_time',
+  max_days_notice: 'allow_rtb_beyond_max_days_notice',
+} as const
+
+const exceptionLabels = {
+  default_max_nights: 'cms.allow_requests_for_longer_stays',
+  booking_lead_time: 'cms.allow_requests_inside_advance_notice',
+  max_days_notice: 'cms.allow_requests_beyond_availability_window',
+} as const
+
+export function stayRequestExceptionField(home: { confirmation_mode: LodgingConfirmationMode; calendar_rules: StayCalendarRules | null },
+  field: CatalogField, locale: string): CatalogField[] {
+  const setting = field.key.split('.').at(-1)! as keyof typeof requestExceptions
+  if (home.confirmation_mode !== 'review' || !Object.hasOwn(requestExceptions, setting)) return []
+  const key = requestExceptions[setting]
+  return [{
+    kind: 'toggle', inline_toggle: true, key: field.key.replace(/[^.]+$/u, key),
+    label: platformText(locale, exceptionLabels[setting]), value: String(home.calendar_rules?.[key] === true),
+    hint: platformText(locale, 'cms.review_each_reservation_request'),
+  }]
+}
+
+export function stayConfirmationMode(value: unknown): LodgingConfirmationMode {
+  if (!isLodgingConfirmationMode(value)) throw new Error('Invalid home confirmation mode')
+  return value
+}
 
 export function isLodgingConfirmationMode(value: unknown): value is LodgingConfirmationMode {
   return value === 'instant' || value === 'review'

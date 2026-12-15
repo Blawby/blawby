@@ -666,9 +666,11 @@ export async function pushAirbnbListingRules(env: ChannexEnv, row: Awaited<Retur
         : field === 'weekend_price' ? (pricing[field] ?? 0) === value : pricing[field] === value
     if (resend || !Object.entries(next).every(([field, value]) => same(field, value))) await channexRequest(env, `${mapping}/pricing_settings`, 'PUT', { pricing_settings: { ...pricing, ...next } })
   }
-  const settings = Object.fromEntries((['booking_lead_time', 'max_days_notice', 'turnover_days', 'default_max_nights', 'allow_rtb_below_booking_lead_time'] as const).flatMap(field => held[field] === undefined ? [] : [[field, held[field]]]))
+  const settings = Object.fromEntries((['booking_lead_time', 'max_days_notice', 'turnover_days', 'default_max_nights', 'allow_rtb_below_booking_lead_time', 'allow_rtb_above_max_nights', 'allow_rtb_beyond_max_days_notice'] as const).flatMap(field => held[field] === undefined ? [] : [[field, held[field]]]))
   if (Object.keys(settings).length) {
     const availability = object(object((await channexRequest(env, `${mapping}/availability_settings`)).data, 'availability_settings').attributes, 'availability_settings.attributes')
+    const window = settings.max_days_notice ?? availability.max_days_notice
+    if ((window === -1 || window === 0) && Object.hasOwn(settings, 'allow_rtb_beyond_max_days_notice')) settings.allow_rtb_beyond_max_days_notice = false
     if (resend || Object.entries(settings).some(([field, value]) => availability[field] !== value)) await channexRequest(env, `${mapping}/availability_settings`, 'PUT', { availability_settings: { ...availability, ...settings } })
   }
   return { state: 'pushed', detail: null }
@@ -691,8 +693,9 @@ export async function pushAirbnbBookingSettings(env: ChannexEnv, row: Awaited<Re
     ? Object.entries(value).every(([key, part]) => has(object(current ?? {}, 'Booking settings')[key], part)) : current === value
   if (has(kept.current, booking)) return { state: 'pushed', detail: null }
   await channexRequest(env, `${path}/execute/update_booking_setting`, 'PUT', { channel_rate_plan_id: listing.id, data: {
-    ...booking, instant_booking_allowed_category: kept.instantBooking, listing_expectations_for_guests: kept.expectations,
-    ...(controls === undefined ? {} : { guest_controls: { ...kept.guestControls, ...object(controls, 'guest_controls') } }),
+    instant_booking_allowed_category: kept.instantBooking, ...booking, listing_expectations_for_guests: kept.expectations,
+    ...(Object.hasOwn(kept.current, 'instant_book_welcome_message') ? { instant_book_welcome_message: kept.current.instant_book_welcome_message } : {}),
+    guest_controls: { ...kept.guestControls, ...(controls === undefined ? {} : object(controls, 'guest_controls')) },
   } })
   return { state: 'pushed', detail: null }
 }

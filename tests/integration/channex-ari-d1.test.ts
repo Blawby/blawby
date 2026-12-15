@@ -85,6 +85,7 @@ class FakeChannex {
   /** The listings Airbnb reports as unlisted. */
   unlisted = new Set<string>()
   settingsAnswer?: () => Response
+  bookingCategory = 'everyone'
 
   fetch = async (input: string | URL | Request, init: RequestInit = {}): Promise<Response> => {
     const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url)
@@ -116,11 +117,14 @@ class FakeChannex {
     }
     // Airbnb's own instant-booking setting, guest controls and guest expectations, which every booking-settings update restates.
     if ((init.method ?? 'GET') === 'GET' && (path as string) === '/channels/chan-1/action/listing_details') {
-      return Response.json({ data: { listing: { id: url.searchParams.get('listing_id'), has_availability: !this.unlisted.has(url.searchParams.get('listing_id')!), images: null, rooms: [], descriptions: null, pricing_settings: { default_daily_price: 150, listing_currency: 'USD', standard_fees: [], weekly_price_factor: 0, monthly_price_factor: 0 }, availability_rules: { ...AIRBNB_AVAILABILITY, default_min_nights: this.minimums.get(url.searchParams.get('listing_id')!) }, booking_settings: { instant_booking_allowed_category: 'everyone', instant_book_welcome_message: null, check_in_time_start: '16', check_in_time_end: '21', check_out_time: 10, cancellation_policy_settings: { cancellation_policy_category: 'flexible', lts_cancellation_policy_id: 'CANCEL_LONG_TERM_FAIR', non_refundable_price_factor: null }, listing_expectations_for_guests: [{ type: 'requires_stairs', added_details: null }], guest_controls: { allows_children_as_host: true, allows_infants_as_host: true, allows_pets_as_host: false, allows_events_as_host: false, allows_smoking_as_host: false, children_not_allowed_details: null, pet_capacity: null } } } } })
+      return Response.json({ data: { listing: { id: url.searchParams.get('listing_id'), has_availability: !this.unlisted.has(url.searchParams.get('listing_id')!), images: null, rooms: [], descriptions: null, pricing_settings: { default_daily_price: 150, listing_currency: 'USD', standard_fees: [], weekly_price_factor: 0, monthly_price_factor: 0 }, availability_rules: { ...AIRBNB_AVAILABILITY, default_min_nights: this.minimums.get(url.searchParams.get('listing_id')!) }, booking_settings: { instant_booking_allowed_category: this.bookingCategory, instant_book_welcome_message: null, check_in_time_start: '16', check_in_time_end: '21', check_out_time: 10, cancellation_policy_settings: { cancellation_policy_category: 'flexible', lts_cancellation_policy_id: 'CANCEL_LONG_TERM_FAIR', non_refundable_price_factor: null }, listing_expectations_for_guests: [{ type: 'requires_stairs', added_details: null }], guest_controls: { allows_children_as_host: true, allows_infants_as_host: true, allows_pets_as_host: false, allows_events_as_host: false, allows_smoking_as_host: false, children_not_allowed_details: null, pet_capacity: null } } } } })
     }
     if (init.method === 'PUT' && (path as string) === '/channels/chan-1/execute/update_booking_setting') {
-      this.settings.push({ path, body: JSON.parse(init.body as string) })
-      return this.settingsAnswer ? this.settingsAnswer() : Response.json({ data: {} })
+      const body = JSON.parse(init.body as string)
+      this.settings.push({ path, body })
+      const response = this.settingsAnswer ? this.settingsAnswer() : Response.json({ data: {} })
+      if (response.ok) this.bookingCategory = body.data.instant_booking_allowed_category
+      return response
     }
     const listingSetting = /^\/channels\/chan-1\/mappings\/map-\d\/(pricing_settings|availability_settings)$/.exec(path)
     if (listingSetting) {
@@ -884,6 +888,26 @@ test("a home's discounts and Airbnb listing settings price direct stays and repl
     channex.listingWrites = []
     await updateStayHome(env, db, manager, connected, { base_price_minor: 179_00, calendar_rules: { ...listingRules, weekend_adjustment_percent: 11 } })
     assert.deepEqual(channex.listingWrites.filter(write => write.path.endsWith('pricing_settings')).map(write => [write.body.pricing_settings!.default_daily_price, write.body.pricing_settings!.weekend_price]), [[179, 199]])
+    channex.listingWrites = []
+    channex.settings = []
+    const setBookingMode = async (confirmation_mode: 'instant' | 'review', calendar_rules?: object) => updateProduct(db, {
+      env, organizationId: ORG, productId: connected, actor: { actorId: OWNER },
+      patch: { stay: { confirmation_mode, ...(calendar_rules ? { calendar_rules } : {}) } },
+    })
+    await setBookingMode('review', { ...listingRules, weekend_adjustment_percent: 11, max_days_notice: 90, allow_rtb_above_max_nights: true, allow_rtb_beyond_max_days_notice: true })
+    assert.equal((await readStayHome(db, manager, connected)).confirmation_mode, 'review')
+    assert.equal(channex.settings.length, 1)
+    assert.partialDeepStrictEqual(channex.settings[0]?.body, {
+      channel_rate_plan_id: 'map-1', data: { instant_booking_allowed_category: 'off', instant_book_welcome_message: null,
+        listing_expectations_for_guests: [{ type: 'requires_stairs', added_details: null }],
+        guest_controls: { allows_pets_as_host: true, allows_children_as_host: true } },
+    })
+    assert.partialDeepStrictEqual(channex.listingWrites.find(write => write.path.endsWith('availability_settings'))?.body,
+      { availability_settings: { max_days_notice: 90, allow_rtb_above_max_nights: true, allow_rtb_beyond_max_days_notice: true } })
+    channex.settings = []
+    await setBookingMode('instant')
+    assert.equal((await readStayHome(db, manager, connected)).confirmation_mode, 'instant')
+    assert.deepEqual(channex.settings.map(write => (write.body as { data: { instant_booking_allowed_category: string } }).data.instant_booking_allowed_category), ['everyone'])
     channex.listingWrites = []
     await syncAirbnbListing(db, env, ORG, connected, async () => ({ booking: {}, price: await readStayHome(db, manager, connected) }))
     assert.deepEqual(channex.listingWrites.filter(write => write.path.endsWith('pricing_settings')).map(write => write.body.pricing_settings!.weekend_price), [199])

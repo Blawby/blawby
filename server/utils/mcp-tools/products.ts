@@ -256,6 +256,7 @@ const stayRules = {
   check_in_end_time: { type: ['string', 'null'], pattern: stayTime.pattern, description: 'Local 24-hour end of the check-in window; null is a flexible end. A time earlier than check_in_time is after midnight.' },
   check_out_time: { ...stayTime, type: ['string', 'null'], description: 'Local 24-hour time guests leave by.' },
   max_guests: { type: 'integer', minimum: 1, maximum: 99 },
+  confirmation_mode: { type: 'string', enum: ['instant', 'review'], description: 'How the home takes direct bookings. Guests pay online before confirmation, after host approval if set to review.' },
   min_nights: { type: 'integer', minimum: 1, maximum: MAX_STAY_NIGHTS, description: 'The listing’s required default minimum; individual arrival dates may override it.' },
   ...depositField,
   calendar_rules: STAY_CALENDAR_RULES_SCHEMA,
@@ -266,7 +267,7 @@ const stayObject = { type: ['object', 'null'], description: 'Non-null exactly fo
   assigned_member_id: { type: ['string', 'null'], description: 'Better Auth organization membership ID of the home’s assigned host; null only after that member left the business.' },
   photo_rooms: { type: 'array', items: STAY_PHOTO_ROOM_SCHEMA }, accessibility: STAY_HOME_ACCESSIBILITY_SCHEMA,
   questions: { ...questionsRead, description: 'The host\'s own questions asked with each direct stay booking.' }, questions_revision: questionsRevisionRead },
-  required: ['internal_name', 'location_id', 'check_in_time', 'check_in_end_time', 'check_out_time', 'max_guests', 'min_nights', 'calendar_rules', 'assigned_member_id', 'photo_rooms', 'accessibility', 'questions', 'questions_revision', ...Object.keys(STAY_LISTING_SCHEMA), ...Object.keys(restrictedWeekdayFields)] }
+  required: ['internal_name', 'location_id', 'check_in_time', 'check_in_end_time', 'check_out_time', 'max_guests', 'confirmation_mode', 'min_nights', 'calendar_rules', 'assigned_member_id', 'photo_rooms', 'accessibility', 'questions', 'questions_revision', ...Object.keys(STAY_LISTING_SCHEMA), ...Object.keys(restrictedWeekdayFields)] }
 const staySetup = { type: 'object', description: 'Required for kind stay and refused for every other kind: the location the home is at (fixed once created) and its stay settings. Guest-facing house rules go in details.house_rules. Base nightly rate is the variant price.',
   properties: { location_id: { type: 'string' }, ...stayRules, calendar_rules: STAY_CALENDAR_RULES_WRITE_SCHEMA, ...STAY_LISTING_WRITE_SCHEMA }, required: ['location_id', 'check_in_time', 'check_out_time', 'max_guests', 'min_nights', 'assigned_member_id'], additionalProperties: false }
 const stayPatch = { type: 'object', description: 'Stay settings to change on a place to stay. Its location is fixed.', properties: { ...stayRules, calendar_rules: STAY_CALENDAR_RULES_WRITE_SCHEMA, ...STAY_LISTING_WRITE_SCHEMA,

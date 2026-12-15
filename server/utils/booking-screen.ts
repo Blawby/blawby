@@ -1,3 +1,4 @@
+import { lodgingBookingChoices } from '~/shared/lodging-booking'
 import { HTTPError, type H3Event } from 'nitro'
 import { BATCH_VIEWER, roleAllows } from '~/server/utils/member-access'
 import { applicationLocale } from '~/server/utils/localization'
@@ -58,13 +59,22 @@ export function bookingScreenPane(event: H3Event, slug: string, productId: strin
     const index = `${base}/booking`
     const bookingPath = `/api/editor/organizations/${encodeURIComponent(product.organization_id)}/products/${encodeURIComponent(productId)}/booking`
     const form = (title: string, fields: CatalogField[], extra: Partial<CatalogScreenDocument> = {}, write?: Record<string, unknown>): CatalogScreenDocument => ({
-      title, presentation: dashboardPresentation, rows: [], fields, save_label: t('save'), cancel_label: t('cancel'), desktop_cancel: true, ...extra,
-      commit: { kind: 'submit_request', path: bookingPath, method: 'PUT', return_to: index, ...(write ? { base: write } : {}) },
+      title, presentation: dashboardPresentation, rows: [], fields, save_label: t('save'), cancel_label: t('cancel'), desktop_cancel: true,
+      commit: { kind: 'submit_request', path: bookingPath, method: 'PUT', return_to: index, ...(write ? { base: write } : {}) }, ...extra,
     })
     const number = (key: string, label: string, value: number | null | undefined, min: number, extra: Partial<CatalogField> = {}): CatalogField =>
       ({ key, label, kind: 'number', value: value === null || value === undefined ? '' : String(value), min, ...extra })
     const toggle = (key: string, label: string, value: boolean, extra: Partial<CatalogField> = {}): CatalogField => ({ key, label, kind: 'toggle', value: String(value), ...extra })
     const radio = (key: string, label: string, value: string, choices: NonNullable<CatalogField['choices']>, extra: Partial<CatalogField> = {}): CatalogField => ({ key, label, kind: 'radio', value, choices, ...extra })
+    if (product.stay) {
+      if (concern) throw new HTTPError({ statusCode: 404, message: 'Booking settings not found' })
+      const title = platformText(locale, 'cms_metadata.registry.booking_settings_f06170')
+      return form(title, [radio('stay.confirmation_mode', title, product.stay.confirmation_mode, lodgingBookingChoices(locale), { hide_label: true })], {
+        back_to: base, allow_unchanged: false, lead: t('direct_booking_settings_help'),
+        commit: { kind: 'submit_request', path: bookingPath.slice(0, -'/booking'.length), method: 'PATCH',
+          base: { updated_at: product.updated_at }, return_to: base },
+      })
+    }
     const guests = copy.guestsLabelPlural
     const people = legal ? t('clients') : t('guests')
     const team = members.read(memberRows).members

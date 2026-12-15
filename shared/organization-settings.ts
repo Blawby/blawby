@@ -1,7 +1,7 @@
 import { platformText } from '~/shared/platform-locales'
 import { memoize } from './memoize'
 import { organizationFontOptions, type OrganizationFontPreset } from './organization-fonts'
-import { lodgingBookingChoices, type LodgingBookingPolicy } from './lodging-booking'
+import { type LodgingBookingPolicy } from './lodging-booking'
 import { getVerticalLabel } from '~/utils/vertical-copy'
 import type { CatalogRow } from './catalog-screen'
 
@@ -171,15 +171,14 @@ export function websiteSettingsDisplay(settings: {
   const status_label = ({ active: platformText(locale, 'cms.published'), inactive: platformText(locale, 'cms.draft'), suspended: platformText(locale, 'cms.suspended') } as Record<string, string>)[settings.status]
   const font_label = organizationFontOptions(locale).find(option => option.value === settings.font_preset)?.label
   if (!status_label || !font_label) throw new Error('Website display settings are invalid')
-  const confirmation = settings.lodging_booking ? lodgingBookingChoices(locale).find(choice => choice.value === settings.lodging_booking!.confirmation_mode) : null
   const consultationMode = settings.consultation_choices?.find(choice => choice.value === settings.consultation_mode)?.value
   const consultation = consultationMode
     ? ({ native: platformText(locale, 'cms_metadata.registry.accepting_consultation_requests_online_61abcd'), native_disabled: platformText(locale, 'cms_metadata.registry.inquiries_only_offline_scheduling_9ee2c3'), external_url: platformText(locale, 'cms_metadata.registry.scheduling_through_an_external_website_9c3497') } as Record<string, string>)[consultationMode] : null
-  if (settings.consultation_choices !== null && !consultation || settings.lodging_booking && !confirmation) throw new Error('Website booking display settings are invalid')
+  if (settings.consultation_choices !== null && !consultation) throw new Error('Website booking display settings are invalid')
   return {
     status_label, font_label, vertical_label: getVerticalLabel(settings.vertical, locale),
     booking_title: settings.vertical === 'agency' ? platformText(locale, 'cms_metadata.registry.contact_form_2520a0') : consultation ? platformText(locale, 'cms_metadata.registry.consultation_settings_2d8c0c') : settings.vertical === 'restaurant' ? platformText(locale, 'cms_metadata.registry.reservation_settings_11679d') : platformText(locale, 'cms_metadata.registry.booking_settings_f06170'),
-    booking_summary: consultation || confirmation?.label || (settings.inquiry_questions.length
+    booking_summary: consultation || (settings.inquiry_questions.length
       ? platformText(locale, 'cms_metadata.registry.count_intake_question_configured_count_intake_questions_configured_bec095', { count: settings.inquiry_questions.length }) : platformText(locale, 'cms_metadata.registry.contact_fields_only_2d96e2')),
   }
 }

@@ -16,7 +16,7 @@ import { formQuestionsSummary } from '~/utils/form-question-editing'
 import { consultationChoiceDefinitions, websitePreferencesRows, websiteSettingsDisplay } from '~/shared/organization-settings'
 import { SITE_PALETTE_MODES, SITE_PALETTE_ROLES, STARTER_PALETTES } from '~/shared/site-palette'
 import { organizationFontOptions } from '~/shared/organization-fonts'
-import { SETTINGS_CURRENCIES } from '~/shared/currencies'
+import { SETTINGS_CURRENCIES, settingsCurrencySymbolKey } from '~/shared/currencies'
 import { ORIGINAL_LOGO_PRESENTATION } from '~/shared/media-placement-contract'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
@@ -325,9 +325,8 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
       }
       case 'preferences/currency': {
         const names = new Intl.DisplayNames([locale], { type: 'currency' })
-        const currencyKeys: Record<string, string> = { BRL: 'brl_r', CZK: 'czk_k', DKK: 'dkk_kr', GHS: 'ghs_gh', HUF: 'huf_ft', IDR: 'idr_rp', KES: 'kes_ksh', MYR: 'myr_rm', NOK: 'nok_kr', PEN: 'pen_s', PLN: 'pln_z', RON: 'ron_lei', SAR: 'sar_sr', ZAR: 'zar_r', SEK: 'sek_kr', UGX: 'ugx_ush', UYU: 'uyu_u' }
         return form(t('choose_a_currency'), `${website}/preferences`, [field('default_currency', t('choose_a_currency'), settings.default_currency, 'radio',
-          { choices: SETTINGS_CURRENCIES.map(code => ({ value: code, label: `${names.of(code)} · ${t(currencyKeys[code] ?? code.toLowerCase())}` })) })])
+          { choices: SETTINGS_CURRENCIES.map(code => ({ value: code, label: `${names.of(code)} · ${t(settingsCurrencySymbolKey(code))}` })) })])
       }
     }
     throw new HTTPError({ statusCode: 404, message: 'Website settings screen not found' })

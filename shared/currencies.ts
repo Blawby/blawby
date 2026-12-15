@@ -83,3 +83,9 @@ export function currencyForCountry(country: string | null | undefined): Currency
 
 /** The currencies the settings screen offers, the ones every payout market lists. */
 export const SETTINGS_CURRENCIES: readonly CurrencyCode[] = ['USD', 'AUD', 'BRL', 'BGN', 'CAD', 'CLP', 'CNY', 'COP', 'CRC', 'CZK', 'DKK', 'EGP', 'AED', 'EUR', 'GHS', 'HKD', 'HUF', 'INR', 'IDR', 'ILS', 'JPY', 'KZT', 'KES', 'MYR', 'MXN', 'MAD', 'TWD', 'NZD', 'NOK', 'PEN', 'PHP', 'PLN', 'GBP', 'QAR', 'RON', 'SAR', 'SGD', 'ZAR', 'KRW', 'SEK', 'CHF', 'THB', 'TRY', 'UGX', 'UAH', 'UYU', 'VND']
+
+const settingsCurrencySymbolKeys: Partial<Record<CurrencyCode, string>> = { BRL: 'brl_r', CZK: 'czk_k', DKK: 'dkk_kr', GHS: 'ghs_gh', HUF: 'huf_ft', IDR: 'idr_rp', KES: 'kes_ksh', MYR: 'myr_rm', NOK: 'nok_kr', PEN: 'pen_s', PLN: 'pln_z', RON: 'ron_lei', SAR: 'sar_sr', ZAR: 'zar_r', SEK: 'sek_kr', UGX: 'ugx_ush', UYU: 'uyu_u' }
+
+export function settingsCurrencySymbolKey(code: CurrencyCode) {
+  return settingsCurrencySymbolKeys[code] ?? code.toLowerCase()
+}

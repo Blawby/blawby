@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { INSIGHTS_COMPARISONS, INSIGHTS_LISTING_FILTERS } from '../../shared/insights-contract.ts'
 import { ACCOUNT_ACTIVITY_FILTERS } from '../../shared/account-activity.ts'
+import { SETTINGS_CURRENCIES, settingsCurrencySymbolKey } from '../../shared/currencies.ts'
+import { publicationInstructions } from '../../server/utils/post-publication-feedback.ts'
 import { STAY_STANDARD_FEE_TYPES } from '../../shared/bookings.ts'
 import { MEDIA_CATEGORIES, WRITABLE_MEDIA_CATEGORIES } from '../../shared/media-placement-contract.ts'
 import { PLATFORM_LOCALES, platformText } from '../../shared/platform-locales.ts'
@@ -43,6 +45,8 @@ test('every computed dashboard catalog key resolves in every supported language'
     ...['year', 'period'].flatMap(period => ['same', 'from_zero', 'up', 'down'].map(change => `cms.insights_${period}_${change}`)),
     ...REVIEW_CATEGORY_KEYS.filter(category => category !== 'location' && category !== 'value').map(category => `cms.insights_review_category_${category}`),
     ...Object.values(SCHEDULED_FAILURE_REASONS).map(reason => `cms.${reason}`),
+    ...Object.values(publicationInstructions).map(key => `cms.${key}`),
+    ...SETTINGS_CURRENCIES.map(code => `cms.${settingsCurrencySymbolKey(code)}`),
     'site.experience_detail.share',
     'site.experience_detail.link_copied',
   ]

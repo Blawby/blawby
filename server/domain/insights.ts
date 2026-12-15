@@ -721,7 +721,7 @@ const inRange = (context: PageContext) => (row: BookingRow) => context.dates.inc
 const nightsOf = (row: BookingRow) => row.nights ?? dayDiff(startDay(row), bookingDay(row.ends_at, row.timezone))
 
 /** A review's state when it is not published. */
-export const insightsReviewEligibility = "((r.booking_id IS NOT NULL AND r.status <> 'rejected') OR (r.booking_id IS NULL AND r.status = 'approved'))"
+export const insightsReviewEligibility = "(r.source = 'airbnb' OR (r.booking_id IS NOT NULL AND r.status <> 'rejected') OR (r.booking_id IS NULL AND r.status = 'approved'))"
 
 const REVIEW_STATUS = { pending: 'cms.awaiting_review', rejected: 'cms.not_published', private: 'cms_metadata.today.private' } as const
 
@@ -798,12 +798,14 @@ function pageReadPlan(context: PageContext, overview = false): PageReadPlan {
       const value = meanRating(rated)
       const five = rated.filter(review => review.rating === 5).length
       const at = (review: { date: string }) => review.date
-      const categoryName = category === null ? undefined : platformText(locale, `cms.insights_review_category_${category}`)
+      const categoryName = category === null ? undefined : category === 'location' || category === 'value'
+        ? reviewCategoryLabel(category, locale) : platformText(locale, `cms.insights_review_category_${category}`)
       const rating: Metric = {
         key: category ?? 'overall_rating', label: pageTitle(context.definition.id, [], context.kind, locale),
         format: category === null ? 'rating' : 'category_rating',
         value, daily: day.each(rated, at, meanRating),
       }
+      const exact = new Intl.NumberFormat(locale)
       const reviews = (context.comparing ? [] : details!).flatMap(row => {
         const date = reviewDay(row, reader.timezone)
         if (!day.has(date)) return []
@@ -812,9 +814,9 @@ function pageReadPlan(context: PageContext, overview = false): PageReadPlan {
           id: String(row.id), author: text(row.author_name) ?? '', rating: num(row.rating),
           status: Object.hasOwn(REVIEW_STATUS, String(row.status)) ? platformText(locale, REVIEW_STATUS[row.status as keyof typeof REVIEW_STATUS]) : null,
           line: [text(row.subject), formatCalendarDate(date, locale)].filter(Boolean).join(' · '),
-          categories: scores.map(score => `${reviewCategoryLabel(score.category, locale)} ${count(score.rating, locale)}`).join(' · ') || null,
+          categories: scores.map(score => `${reviewCategoryLabel(score.category, locale)} ${exact.format(score.rating)}`).join(' · ') || null,
           title: text(row.title), content: text(row.content), private_feedback: text(row.private_feedback),
-          ...(category === null ? {} : { category_rating: count(num(row.category_rating), locale) }),
+          ...(category === null ? {} : { category_rating: exact.format(num(row.category_rating)) }),
         }
         return [{ review, scores }]
       })

@@ -4,7 +4,7 @@ import { jsonResponse } from '~/server/utils/api-response'
 import { requireOrganizationAccess } from '~/server/utils/location-access'
 import { ChannexConnection } from '~/server/integrations/channex/channel-connection'
 
-// Resend this connected home's full calendar through the normal ARI outbox, preserving its mapping and guest messages.
+// Refresh guest reviews and resend this connected home's full calendar through the normal ARI outbox.
 export default defineHandler(async (event) => {
   const organizationId = getRouterParam(event, 'organization_id')
   const productId = getRouterParam(event, 'product_id')

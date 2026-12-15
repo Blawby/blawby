@@ -22,7 +22,7 @@ export function publicReviewListQuery(organization: string | { sql: string }, lo
       FROM reviews r ${locationId ? '' : 'LEFT JOIN business_locations bl ON bl.id = r.location_id AND bl.organization_id = r.organization_id'}
       WHERE r.organization_id = ${typeof organization === 'string' ? '?' : organization.sql}
         AND r.status = 'approved'${locationId ? ` AND r.location_id = ${typeof locationId === 'string' ? '?' : locationId.sql}` : ''}
-      ORDER BY CASE WHEN r.source = 'google_places' THEN r.original_review_date ELSE r.created_at END DESC, r.id LIMIT ?`,
+      ORDER BY COALESCE(r.original_review_date, r.created_at) DESC, r.id LIMIT ?`,
     params: [...(typeof organization === 'string' ? [organization] : []), ...(typeof locationId === 'string' ? [locationId] : locationId?.params ?? []), limit],
   }
 }
@@ -99,7 +99,7 @@ export function prepareOrganizationReviews(organizationId: string | { sql: strin
            ${publicReviewLocationProtectedSql('r')} AS is_stay_location
     FROM reviews r
     WHERE ${scope}
-    ORDER BY CASE WHEN r.source = 'google_places' THEN r.original_review_date ELSE r.created_at END DESC, r.id ASC
+    ORDER BY COALESCE(r.original_review_date, r.created_at) DESC, r.id ASC
   `, params }, mediaPlacementsQuery({
     organizationId, ownerType: 'review', owners: { sql: `SELECT r.id FROM reviews r WHERE ${scope}`, params },
     includeOrganizationFallback: true,
@@ -124,10 +124,25 @@ export async function attachReviewMedia<T extends Record<string, unknown>>(db: D
   })
 }
 
+export const SHOW_AIRBNB_REVIEWS_PATH = '$.show_airbnb_reviews'
+
+export async function setAirbnbReviewVisibility(db: DbClient, organizationId: string, value: unknown) {
+  if (typeof value !== 'boolean') throw new HTTPError({ statusCode: 400, statusMessage: 'show_airbnb_reviews must be a boolean' })
+  const [settings] = await executeBatch(db, [
+    { query: `UPDATE organization SET settings_json = json_set(settings_json, '${SHOW_AIRBNB_REVIEWS_PATH}', json(?)) WHERE id = ?`,
+      params: [String(value), organizationId] },
+    { query: "UPDATE reviews SET status = ?, updated_at = ? WHERE organization_id = ? AND source = 'airbnb' AND status = ?",
+      params: [value ? 'approved' : 'pending', new Date().toISOString(), organizationId, value ? 'pending' : 'approved'] },
+    publicResourceCacheInvalidationQuery(organizationId, 'airbnb-review-visibility'),
+  ], { operation: 'Set Airbnb review visibility' })
+  if (settings?.meta.changes !== 1) throw new HTTPError({ statusCode: 404, statusMessage: 'Workspace not found' })
+  return { show_airbnb_reviews: value }
+}
+
 /**
  * The one moderation write. `approved` publishes a review on the tenant's
  * public site; `rejected` is what the dashboard calls Archived and hides it.
- * `pending` is only ever the state a public guest submission arrives in, and
+ * `pending` is the initial moderation state of reviews awaiting publication, and
  * `private` a guest's review without consent to publish, which stays private.
  */
 export async function setReviewStatus(db: DbClient, organizationId: string, reviewId: string, status: unknown) {
@@ -136,13 +151,15 @@ export async function setReviewStatus(db: DbClient, organizationId: string, revi
   // The review as it was and the write, in one round trip: a private review is never updated, so nothing is recorded for it.
   const [before, update] = await executeBatch(db, [
     { query: 'SELECT id, status FROM reviews WHERE id = ? AND organization_id = ?', params: [reviewId, organizationId] },
-    { query: "UPDATE reviews SET status = ?, updated_at = ? WHERE id = ? AND organization_id = ? AND status <> 'private'", params: [status, updatedAt, reviewId, organizationId] },
+    { query: `UPDATE reviews SET status = ?, updated_at = ? WHERE id = ? AND organization_id = ? AND status <> 'private'
+        AND (? <> 'approved' OR source <> 'airbnb' OR EXISTS (SELECT 1 FROM organization WHERE id = reviews.organization_id
+          AND json_extract(settings_json, '${SHOW_AIRBNB_REVIEWS_PATH}') = 1))`, params: [status, updatedAt, reviewId, organizationId, status] },
     publicResourceCacheInvalidationQuery(organizationId, 'review-status', { query: 'changes() = 1', params: [] }),
   ])
   const review = before!.results[0] as { id: string; status: string } | undefined
   if (!review) throw new HTTPError({ statusCode: 404, statusMessage: 'Review not found' })
   // A guest who did not consent to publication left private feedback; there is nothing to publish.
   if (review.status === 'private') throw new HTTPError({ statusCode: 409, statusMessage: 'This guest shared their review privately, so it cannot be published', data: { code: 'REVIEW_NOT_PUBLIC', field: 'status' } })
-  if (Number(update?.meta.changes ?? 0) !== 1) throw new Error(`Review ${reviewId} status update changed ${update?.meta.changes ?? 0} rows`)
+  if (Number(update?.meta.changes ?? 0) !== 1) throw new HTTPError({ statusCode: 409, statusMessage: 'Turn on Airbnb review visibility to publish this review' })
   return { review_id: reviewId, status, updated_at: updatedAt }
 }

@@ -22,7 +22,7 @@ export type OrganizationEventType =
   | 'product.created' | 'product.updated' | 'product.deleted' | 'product.reordered'
   | 'product.category_created' | 'product.category_renamed' | 'product.category_deleted'
   | 'content.updated' | 'content.published' | 'media.uploaded' | 'media.deleted' | 'media.placement_changed'
-  | 'review.received' | 'review.replied'
+  | 'review.received' | 'review.replied' | 'review.import_failed'
   | 'location.created' | 'location.updated'
   | 'experience.created'
   | 'booking.deposit_set' | 'booking.deposit_recorded' | 'booking.deposit_deleted' | 'booking.payment_recorded' | 'booking.payment_deleted'

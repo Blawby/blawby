@@ -28,7 +28,7 @@
     </div>
 
     <p v-if="review.title" class="tenant-display tenant-italic mt-4 text-2xl leading-tight text-default">{{ review.title }}</p>
-    <p class="mt-3 text-sm leading-relaxed text-default">{{ review.content }}</p>
+    <p v-if="review.content" class="mt-3 text-sm leading-relaxed text-default">{{ review.content }}</p>
 
     <div v-if="review.owner_reply" class="mt-5 rounded-xl border-l-4 border-primary bg-default p-5">
       <p class="mb-2 text-xs text-muted">{{ t('site.reviews_page.owner_response') }}<template v-if="review.owner_reply_at"> · {{ formatDate(review.owner_reply_at) }}</template></p>
@@ -54,7 +54,7 @@ const props = defineProps<{
     title?: string | null
     source?: string | null
     google_review_metadata?: GoogleReviewMetadata | null
-    /** When an imported review was written; a Google review is dated by this. */
+    /** When an imported review was written. */
     original_review_date?: string | null
     /** When the row was written here; a review written on the organization's own pages is dated by this. */
     created_at?: string | null
@@ -69,9 +69,9 @@ const props = defineProps<{
 const author = computed(() => props.review.author_name ?? '')
 /** A Google author is attributed by linking their name to their Google profile. */
 const authorHref = computed(() => props.review.google_review_metadata?.author_uri ?? null)
-/** A Google review is dated by its Google publish time, one written here by its row. No date, no date line. */
 const dateLabel = computed(() => {
-  const writtenAt = props.review.source === 'google_places' ? props.review.original_review_date : props.review.created_at
+  const imported = props.review.source === 'google_places' || props.review.source === 'airbnb'
+  const writtenAt = imported ? props.review.original_review_date : props.review.created_at
   return writtenAt ? formatDate(writtenAt) : null
 })
 const portrait = computed(() =>

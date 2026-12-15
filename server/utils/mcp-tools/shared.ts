@@ -800,6 +800,7 @@ export const EXPECTED_TOOL_ANNOTATIONS = {
   get_blog_post: R,
   list_conversations: R,
   get_conversation: R,
+  submit_guest_review: { ...D, openWorldHint: true },
   send_message: { ...D, openWorldHint: true, idempotentHint: true },
   mark_conversation_read: { ...D, idempotentHint: true },
   mark_conversation_unread: { ...D, idempotentHint: true },

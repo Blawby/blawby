@@ -51,6 +51,7 @@ export function businessTodayScreen(
   notification: { platforms: NotificationSheet['platforms']; detail: string } | null, locale: string,
   cleaningAssignments: ReadonlyArray<{ label: string; homes: Array<{ id: string; label: string }> }> = [],
   scheduleCount = 0,
+  refreshSeconds = TODAY_REFRESH_INTERVAL_SECONDS,
 ): AgendaScreen {
   const base = `/dashboard/${encodeURIComponent(slug)}`
   const styles = agendaStyles()
@@ -102,14 +103,16 @@ export function businessTodayScreen(
     content.push(group('column', 'today-empty', 'empty', [{ id: 'today-empty-image', kind: 'image', url: '/images/empty-states/tasks.webp', style: 'empty_image' }, title]))
   }
   if (followUps.length) {
-    if (range === 'today' && scheduleCount) content.push({ ...text('today-follow-ups', platformText(locale, 'stay.your_follow_ups'), 'heading'), role: 'heading' })
+    if (range === 'today' && (scheduleCount || data.cards.some(card => card.id.startsWith('guest-review:')))) {
+      content.push({ ...text('today-follow-ups', platformText(locale, 'stay.your_follow_ups'), 'heading'), role: 'heading' })
+    }
     content.push(...followUps)
   }
   const sheet = notification ? notificationSheet(notification.platforms, notification.detail, styles, locale) : undefined
   return agendaScreenSchema.parse({
     title: platformText(locale, 'cms.today'), presentation: dashboardPresentation,
     layout: { header: group('row', 'today-toolbar', 'header', headerChildren), body: group('column', 'today-body', 'body', content), styles },
-    refresh_interval_seconds: TODAY_REFRESH_INTERVAL_SECONDS, sheet,
+    refresh_interval_seconds: refreshSeconds, sheet,
   })
 }
 
@@ -181,6 +184,11 @@ function agendaCard(card: TodayItem, locale: string, partyFirst: boolean): Dashb
   const navigate: Route | undefined = card.to ? { ...route(card.to, card.destination?.native
     ?? (isOfferingSetupPath(card.to.split('?')[0]!) ? 'offering_onboarding' : 'dashboard_destination')),
     ...(card.destination ? { query: card.destination.query } : {}), ...(card.draft ? { draft: card.draft } : {}) } : undefined
+  if (card.id.startsWith('guest-review:')) return {
+    ...group('column', 'today-item:' + card.id, 'card', [
+      text('when:' + card.id, card.when!, 'body_text'), text('title:' + card.id, card.headline, 'title'), text('line:' + card.id, card.line!, 'caption'),
+    ]), role: 'listitem', action: navigate, accessibility_label: [card.when, card.headline, card.line].join(' · '),
+  }
   let update: Extract<DashboardLayoutAction, { kind: 'submit' }> | undefined
   if ((card.claim || card.done) && !card.id.startsWith('task:')) throw new Error('Only Today task cards can mutate a task')
   const taskId = card.id.slice('task:'.length)

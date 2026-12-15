@@ -193,7 +193,8 @@ export interface ShellProps {
  */
 let handed: { path: string; draft: string } | null = null
 const receivers = new Set<(path: string, draft: string) => boolean>()
-const pathOf = (route: string | undefined) => (route ?? '').split('?')[0]!
+const pathOf = (route: string | undefined) => (route ?? '').split('?')[0]!.replace(/\/+$/, '')
+const atDestination = (route: string, destination: string) => route === destination || route.startsWith(destination + '/')
 export function handRouteDraft(to: string, draft: string | undefined) {
   handed = null
   if (!draft) return
@@ -209,7 +210,7 @@ export function receiveRouteDraft(route: string | undefined, take: (draft: strin
   return () => { receivers.delete(receive) }
 }
 /** A screen shown at another path than the draft's: the navigation that carried it went elsewhere, so nobody takes it. A tab drawn ahead has no path and settles nothing. */
-export function settleRouteDraft(route: string | undefined) { if (route !== undefined && handed && handed.path !== pathOf(route)) handed = null }
+export function settleRouteDraft(route: string | undefined) { if (route !== undefined && handed && !atDestination(pathOf(route), handed.path)) handed = null }
 
 /** The screen that approves the refund a refused request needs, when the server names one. */
 export const approvalRoute = (cause: unknown) => responseRefusal(cause) && cause instanceof Error && 'financial_approval_url' in cause && typeof cause.financial_approval_url === 'string' ? cause.financial_approval_url : undefined

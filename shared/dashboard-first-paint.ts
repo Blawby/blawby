@@ -18,11 +18,14 @@ export interface DashboardFirstPaint {
   account_shell?: { user_id: string; workspaces: Array<{ id: string; name: string; slug: string; image_url: string | null; workspace: ShellWorkspace }>; unread: UnreadMailboxes }
 }
 
+export type DashboardNotFound = 'business' | 'page'
+
 /** What a dashboard page's HTML carries for the app: the business's context (`loadDashboardContext`) when the URL is a business's, and the first paint. */
 export interface DashboardPage {
   context: unknown
   app_words: ReturnType<typeof dashboardAppWords>
   paint?: DashboardFirstPaint
+  not_found?: { path: string; state: DashboardNotFound }
   /** The public half of the Worker's web push key; null where web push is not configured. */
   vapid_public_key: string | null
 }

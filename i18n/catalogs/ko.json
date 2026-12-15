@@ -1849,7 +1849,6 @@
   "cms.matched_by_its_airbnb_listing": "Airbnb 숙소로 연결됨",
   "cms.from_hostaway": "Hostaway에서",
   "cms.now_in_blawby": "현재 Blawby",
-  "cms.minimum_stay_value_1_nights": "최소 {value_1}박",
   "cms.gap_nights_up_to_value_1": "갭 나이트 최대 {value_1}박",
   "cms.gap_nights_off": "갭 나이트 끔",
   "cms.discounts_value_1_weekly_value_2_monthly": "주간 {value_1}%, 월간 {value_2}%",

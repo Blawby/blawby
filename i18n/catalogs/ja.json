@@ -1880,7 +1880,6 @@
   "cms.matched_by_its_airbnb_listing": "Airbnbリスティングで照合済み",
   "cms.from_hostaway": "Hostawayから",
   "cms.now_in_blawby": "現在のBlawby",
-  "cms.minimum_stay_value_1_nights": "最短{value_1}泊",
   "cms.gap_nights_up_to_value_1": "ギャップナイト最大{value_1}泊",
   "cms.gap_nights_off": "ギャップナイトなし",
   "cms.discounts_value_1_weekly_value_2_monthly": "週{value_1}%・月{value_2}%",

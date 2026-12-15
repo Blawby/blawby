@@ -1880,7 +1880,6 @@
   "cms.matched_by_its_airbnb_listing": "จับคู่จากประกาศ Airbnb",
   "cms.from_hostaway": "จาก Hostaway",
   "cms.now_in_blawby": "ใน Blawby ตอนนี้",
-  "cms.minimum_stay_value_1_nights": "พักขั้นต่ำ {value_1} คืน",
   "cms.gap_nights_up_to_value_1": "คืนช่องว่างสูงสุด {value_1} คืน",
   "cms.gap_nights_off": "ปิดคืนช่องว่าง",
   "cms.discounts_value_1_weekly_value_2_monthly": "รายสัปดาห์ {value_1}% รายเดือน {value_2}%",

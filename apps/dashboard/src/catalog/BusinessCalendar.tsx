@@ -164,14 +164,10 @@ export function BusinessCalendarControls({ doc, host, ink, go, saved, selection,
     {appendError && <ReadFailure message={appendError} retry={() => void loadMore()} color={ink.accent} />}
     {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
     {header ? <>
-      {control.scope_summary ? <View style={{ gap: 2 }}>
-        <Text accessibilityRole="header" style={{ color: ink.text, fontSize: 17, ...fontStyle('Poppins', 600) }}>{doc.title}</Text>
-        <Text style={{ color: ink.secondary }}>{control.scope_summary}</Text>
-      </View> : null}
       <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: scopedPhone ? 'nowrap' : 'wrap', columnGap: 4, rowGap: 2 }}>
         {scopeTitle ? <HeaderButton testID="calendar-back" label={doc.back_label!} icon={ArrowLeft} ink={ink} to={scopeTitle} onPress={() => go(scopeTitle)} /> : null}
         <View style={{ flexGrow: 1, flexShrink: 1, minWidth: scopedPhone ? 0 : 110 }}>
-          {!control.scope_summary && (scopeTitle || !datePicker) ? <Text accessibilityRole="header" accessibilityLabel={doc.title} numberOfLines={scopedPhone ? 1 : 2}
+          {(scopeTitle || !datePicker) ? <Text accessibilityRole="header" accessibilityLabel={doc.title} numberOfLines={scopedPhone ? 1 : 2}
             style={{ color: scopedPhone ? ink.secondary : ink.text, fontSize: scopedPhone ? 12 : 17, ...fontStyle('Poppins', 600) }}>{doc.title}</Text> : null}
           {datePicker ? <View ref={monthAnchor} style={{ alignSelf: 'flex-start', maxWidth: '100%' }}>
             <HeaderButton label={header.period} icon={ChevronDown} ink={ink} showLabel title={scopedPhone} expanded={picker === 'month'} testID="calendar-month-picker"

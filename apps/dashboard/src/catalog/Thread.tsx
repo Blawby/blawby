@@ -3,7 +3,7 @@ import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } 
 import { ActivityIndicator, Image, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { FormSheet } from './CatalogScreen'
-import { accountReservationPath, bookingEditorPath, conversationDeliveryFailed, type ConversationEntriesPage, type ConversationEntry, type ConversationMessage, type ConversationPage } from '../../../../shared/messages-contract'
+import { accountReservationPath, bookingEditorPath, conversationDeliveryFailed, guestConversationPath, type ConversationEntriesPage, type ConversationEntry, type ConversationMessage, type ConversationPage } from '../../../../shared/messages-contract'
 import { threadLabel, type ThreadLabelKey } from '../../../../shared/thread-labels'
 import { receiveRouteDraft, type DashboardHost, type PickedPhoto, type PickedPhotos } from '../host'
 import { DateTimeField } from '../DateTimeField'
@@ -254,7 +254,11 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
   useEffect(() => { setSuggestions([]); setSuggestFailure('') }, [latestGuestMessage])
   useEffect(() => { if (!draft.trim()) setUsedSuggestion(null) }, [draft])
   // A card on Today opens the conversation with its message written; the owner reviews and sends it.
-  useEffect(() => receiveRouteDraft(route, written => setDraft(current => current.trim() ? `${current}\n${written}` : written)), [route])
+  const conversationPath = guestConversationPath(data.personal ? 'account' : data.org_slug!, data.conversation_id)
+  useEffect(() => {
+    if (route === undefined) return
+    return receiveRouteDraft(conversationPath, written => setDraft(current => current.trim() ? `${current}\n${written}` : written))
+  }, [conversationPath, route])
   // Chosen, pasted or picked, photos join up to the message's limit; any that do not fit, and any the device could not read, are said by name.
   const photoLimit = channel === 'airbnb' ? L('cms.send_one_photo_at_a_time_to_airbnb') : L('cms.a_message_can_carry_at_most_10_photos')
   const attach = useRef((_picked: PickedPhotos) => {})

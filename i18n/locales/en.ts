@@ -2804,7 +2804,6 @@ export default {
     "matched_by_its_airbnb_listing": "Matched by its Airbnb listing",
     "from_hostaway": "From Hostaway",
     "now_in_blawby": "Now in Blawby",
-    "minimum_stay_value_1_nights": "Minimum stay {value_1} nights",
     "gap_nights_up_to_value_1": "Gap nights up to {value_1}",
     "gap_nights_off": "Gap nights off",
     "discounts_value_1_weekly_value_2_monthly": "{value_1}% weekly, {value_2}% monthly",

@@ -1849,7 +1849,6 @@
   "cms.matched_by_its_airbnb_listing": "Über das Airbnb-Inserat zugeordnet",
   "cms.from_hostaway": "Aus Hostaway",
   "cms.now_in_blawby": "Jetzt in Blawby",
-  "cms.minimum_stay_value_1_nights": "Mindestaufenthalt {value_1} Nächte",
   "cms.gap_nights_up_to_value_1": "Lückennächte bis {value_1}",
   "cms.gap_nights_off": "Lückennächte aus",
   "cms.discounts_value_1_weekly_value_2_monthly": "{value_1} % wöchentlich, {value_2} % monatlich",

@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test'
+import { copyFile, mkdir } from 'node:fs/promises'
+import { expect, test, type Page, type TestInfo } from '@playwright/test'
 import { pick } from 'zod/mini'
 import { dismissPreviewToolbar, embeddedDashboardDocument } from './helpers'
 import { loginAs } from './helpers/auth'
@@ -17,8 +18,12 @@ import { BROWSER_ERROR_PATH, errorChainForTelemetry, type ExpoErrorReport } from
 import { taskCollectionPath } from '../../shared/task-form'
 import { agreementScreenEndpoint } from '../../shared/catalog-routes'
 import { bookingEditorPath } from '../../shared/messages-contract'
+import { agendaScreenSchema } from '../../shared/today-screen'
+import { DASHBOARD_PAYLOAD_ELEMENT, type DashboardPage } from '../../shared/dashboard-first-paint'
+import { resolveDashboardLevels } from '../../shared/dashboard-route'
 const WIDE = { width: 1440, height: 900 }
 const PHONE = { width: 390, height: 844 }
+const EVIDENCE_PHONE = { ...PHONE, width: 375 }
 const homeCalendarSelectionSchema = pick(homeCalendarWindowSchema, { homes: true })
 
 /** The panes on screen, left to right, by the id of the level each one draws. */
@@ -37,6 +42,79 @@ async function open(page: Page, path: string) {
   const response = await page.goto(path)
   expect(response?.status()).toBe(200)
 }
+
+async function dashboardEvidence(page: Page, testInfo: TestInfo, name: string) {
+  const artifact = testInfo.outputPath(name)
+  await page.screenshot({ path: artifact })
+  const directory = '.github/pr-evidence/dashboard-fixes-10'
+  await mkdir(directory, { recursive: true })
+  await copyFile(artifact, `${directory}/${name}`)
+}
+
+test('Upcoming opens the guest composer with the complete editable welcome draft', async ({ page, baseURL }, testInfo) => {
+  const tenant = seededTenant('lodging')
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  await dismissPreviewToolbar(page)
+  await page.addLocatorHandler(page.getByTestId('notification-offer'), sheet => sheet.getByTestId('notification-dismiss').click())
+  await page.setViewportSize(EVIDENCE_PHONE)
+  await page.emulateMedia({ colorScheme: 'light' })
+  const to = `/dashboard/${tenant.slug}?range=upcoming`
+  const response = await page.goto(to)
+  expect(response?.status()).toBe(200)
+  const payload = JSON.parse((await page.locator(`#${DASHBOARD_PAYLOAD_ELEMENT}`).textContent())!) as DashboardPage
+  const agenda = agendaScreenSchema.parse(payload.paint?.documents[resolveDashboardLevels(to).at(-1)!.documentPath])
+  const cards = agenda.layout.body.children?.find(node => node.id === 'today-list')?.children
+  const card = cards?.find(node => node.action?.kind === 'route' && node.action.draft)
+  const action = card?.action
+  if (!card || action?.kind !== 'route' || !action.draft) throw new Error('Upcoming has no welcome draft for the seeded stay')
+  expect(action.draft.length).toBeGreaterThan(800)
+  const messagesPath = '/api/messages/' + new URL(action.to, baseURL).pathname.split('/').at(-1)
+  const replies: string[] = []
+  page.on('request', request => {
+    if (request.method() === 'POST' && new URL(request.url()).pathname === messagesPath) replies.push(request.url())
+  })
+  await page.getByTestId(card.id).click()
+  await expect(page).toHaveURL(new URL(action.to, baseURL).href)
+  const composer = page.getByRole('textbox', { name: 'Write a message…' })
+  await expect(composer).toHaveValue(action.draft)
+  await expect(composer).toBeEditable()
+  await expect(page.getByRole('button', { name: 'Send reply', exact: true })).toBeEnabled()
+  await dashboardEvidence(page, testInfo, 'today-composer-draft.png')
+  await composer.fill(action.draft + '\nSee you soon!')
+  await expect(composer).toHaveValue(action.draft + '\nSee you soon!')
+  expect(replies).toEqual([])
+})
+
+test('dashboard document 404s render the existing Expo states and return actions', async ({ page, baseURL }, testInfo) => {
+  await loginAs(page.request, baseURL!)
+  await dismissPreviewToolbar(page)
+  await page.setViewportSize(EVIDENCE_PHONE)
+  await page.emulateMedia({ colorScheme: 'light' })
+  const unknown = '/dashboard/missing-e2e-workspace'
+  for (const path of [unknown, unknown + '/calendar', unknown + '/website/domains']) {
+    expect((await page.goto(path))?.status()).toBe(404)
+    await expect(page).toHaveURL(new URL(path, baseURL).href)
+    await expect(page.locator(`#${DASHBOARD_PAYLOAD_ELEMENT}`)).toBeAttached()
+    const unavailable = page.getByTestId('dashboard-business-unavailable')
+    await expect(unavailable.getByRole('heading')).toHaveText("This business can't be opened")
+    await expect(unavailable.getByRole('button', { name: 'Your businesses' })).toBeVisible()
+  }
+  await dashboardEvidence(page, testInfo, 'dashboard-business-unavailable.png')
+  await page.getByRole('button', { name: 'Your businesses' }).click()
+  await expect(page).toHaveURL(new URL('/dashboard/select-organization', baseURL).href)
+
+  const activity = '/dashboard/account/activity'
+  await open(page, activity)
+  const missing = activity + '/booking/00000000-0000-0000-0000-000000000000'
+  expect((await page.goto(missing))?.status()).toBe(404)
+  await expect(page).toHaveURL(new URL(missing, baseURL).href)
+  await expect(page.locator(`#${DASHBOARD_PAYLOAD_ELEMENT}`)).toBeAttached()
+  const notFound = page.getByTestId('dashboard-not-found')
+  await expect(notFound.getByRole('heading')).toHaveText('Page not found')
+  await dashboardEvidence(page, testInfo, 'dashboard-not-found.png')
+  await notFound.getByRole('button', { name: 'Back', exact: true }).click()
+  await expect(page).toHaveURL(new URL(activity, baseURL).href)
+})
 
 test('Today renders daily cleaning assignments from the workspace document', async ({ page, baseURL }, testInfo) => {
   const tenant = seededTenant('lodging')
@@ -1152,6 +1230,11 @@ test('the calendar of one home opens its year, month, night editor and booking l
   await expect(reservation).toBeVisible()
   await expect(reservation).toContainText(`${formatCalendarDate(stay.check_in_date, 'en')} – ${formatCalendarDate(stay.check_out_date, 'en')}`)
   await page.screenshot({ path: testInfo.outputPath('calendar-single-home-list.png') })
+  await page.setViewportSize(EVIDENCE_PHONE)
+  await page.emulateMedia({ colorScheme: 'light' })
+  await open(page, route('month', month))
+  await expect(page.getByRole('heading', { name: 'Cabin 02', exact: true })).toBeVisible()
+  await dashboardEvidence(page, testInfo, 'calendar-single-home-heading.png')
 })
 
 test('All Homes opens two homes\' selected nights as a summary whose price, minimum and reset screens each write both homes in one request', async ({ page, baseURL }, testInfo) => {
@@ -1353,8 +1436,11 @@ test('A scheduled time is created, edited and cancelled through its form and rea
     expect((await saved).status()).toBe(200)
   }
   await page.setViewportSize(WIDE)
-  await open(page, `/dashboard/${tenant.slug}/calendar/sessions/new?${query}`)
+  const newSession = `/dashboard/${tenant.slug}/calendar/sessions/new`
   const form = page.locator('#dashboard-panel-calendar-session')
+  await open(page, `${newSession}?${new URLSearchParams({ product_id: product.id })}`)
+  await expect(form.getByRole('heading', { name: 'Add availability', exact: true })).toBeVisible()
+  await open(page, `${newSession}?${query}`)
   await expect(form.getByRole('heading', { name: 'Add availability', exact: true })).toBeVisible()
   await form.getByRole('button', { name: 'Starts', exact: true }).click()
   // The month and the times float over the form, outside its pane.

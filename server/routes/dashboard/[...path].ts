@@ -9,8 +9,10 @@ import { resolveDashboardLevels } from '~/shared/dashboard-route'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { DASHBOARD_INK_STYLE, dashboardInkCss, dashboardThemeScript, dashboardWidthCss } from '~/shared/dashboard-web-css'
 import { cloudflareEnv } from '~/server/utils/api-response'
-import { readDashboardAnswer } from '~/server/utils/dashboard-first-paint'
+import { readDashboardAnswer, type DashboardAnswer } from '~/server/utils/dashboard-first-paint'
 import { applicationLocale } from '~/server/utils/localization'
+import { isRecord } from '~/server/utils/type-guards'
+import { isNotFoundError } from '~/utils/errors'
 
 /** The Expo app's page, its fonts' CSS, the scripts of its root layout and those of each kind of screen (scripts/build-expo-web.mjs). */
 interface ExpoWebPage { html: string; fonts: string; font_preloads: string[]; route: string[]; screens: Record<string, string[]> }
@@ -30,7 +32,11 @@ export default defineHandler(async (event) => {
   const path = event.url.pathname.replace(/\/+$/, '')
   if (path === '/dashboard') return redirect(buildPostLoginUrl(), 302)
   if (isDashboardAppPath(path)) return redirect(buildPostLoginUrl({ redirect: `${event.url.pathname}${event.url.search}` }), 302)
-  const [answer, expo] = await Promise.all([readDashboardAnswer(event), readPage()])
+  const [answer, expo] = await Promise.all([readDashboardAnswer(event).catch((cause: unknown): DashboardAnswer => {
+    if (!isNotFoundError(cause)) throw cause
+    const data = isRecord(cause) ? cause.data : undefined
+    return { notFound: isRecord(data) && data.code === 'ORGANIZATION_NOT_FOUND' ? 'business' : 'page', context: null }
+  }), readPage()])
   if ('redirect' in answer) return redirect(answer.redirect, 302)
   const locale = applicationLocale(event)
   const levels = resolveDashboardLevels(event.url.pathname + event.url.search)
@@ -39,7 +45,9 @@ export default defineHandler(async (event) => {
   const level = levels.at(-1)
   const document = level && 'paint' in answer ? answer.paint.documents[level.documentPath] : undefined
   const title = dashboardTabTitle(dashboardDocumentTitle(document), level?.org ? answer.context?.organization.name : undefined)
-  const payload: DashboardPage = { app_words: dashboardAppWords(key => platformText(locale, 'cms.' + key)), context: answer.context, ...'paint' in answer && { paint: answer.paint }, vapid_public_key: cloudflareEnv(event).NUXT_PUBLIC_VAPID_PUBLIC_KEY?.trim() || null }
+  const payload: DashboardPage = { app_words: dashboardAppWords(key => platformText(locale, 'cms.' + key)), context: answer.context, ...'paint' in answer && { paint: answer.paint },
+    ...'notFound' in answer && { not_found: { path, state: answer.notFound } },
+    vapid_public_key: cloudflareEnv(event).NUXT_PUBLIC_VAPID_PUBLIC_KEY?.trim() || null }
   const paneScripts = [...levels, ...opened].flatMap(level => {
     const scripts = expo.screens[level.screen] ?? expo.screens.today!
     return level.screen === 'business_calendar'

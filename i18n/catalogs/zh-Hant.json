@@ -1849,7 +1849,6 @@
   "cms.matched_by_its_airbnb_listing": "依 Airbnb 房源配對",
   "cms.from_hostaway": "來自 Hostaway",
   "cms.now_in_blawby": "Blawby 目前",
-  "cms.minimum_stay_value_1_nights": "最短 {value_1} 晚",
   "cms.gap_nights_up_to_value_1": "空檔夜最多 {value_1} 晚",
   "cms.gap_nights_off": "空檔夜已關閉",
   "cms.discounts_value_1_weekly_value_2_monthly": "每週 {value_1}%，每月 {value_2}%",

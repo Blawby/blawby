@@ -1880,7 +1880,6 @@
   "cms.matched_by_its_airbnb_listing": "Khớp theo tin đăng Airbnb",
   "cms.from_hostaway": "Từ Hostaway",
   "cms.now_in_blawby": "Hiện có trong Blawby",
-  "cms.minimum_stay_value_1_nights": "Tối thiểu {value_1} đêm",
   "cms.gap_nights_up_to_value_1": "Đêm trống tối đa {value_1}",
   "cms.gap_nights_off": "Tắt đêm trống",
   "cms.discounts_value_1_weekly_value_2_monthly": "{value_1}% theo tuần, {value_2}% theo tháng",

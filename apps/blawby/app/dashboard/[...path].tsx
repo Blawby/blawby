@@ -9,6 +9,7 @@ import { appWords, BusinessUnavailableScreen, OfflineScreen, NotFoundScreen } fr
 import { authClient } from '../../src/auth'
 import { createHost, dashboardAddress } from '../../src/host'
 import { platform } from '../../src/platform'
+import { readDashboardPage } from '../../src/page'
 import { useWorkspace } from '../../src/workspace'
 
 const web = Platform.OS === 'web'
@@ -18,9 +19,17 @@ const web = Platform.OS === 'web'
  * stack one per screen they push; the browser draws one, from the root layout, that follows its address (app/_layout.tsx).
  */
 export function DashboardScreen() {
+  const pathname = usePathname()
+  const missing = web ? readDashboardPage()?.not_found : undefined
+  if (missing?.path === pathname.replace(/\/+$/, '')) {
+    return missing.state === 'business' ? <BusinessUnavailableScreen /> : <NotFoundScreen />
+  }
+  return <DashboardRoute top={pathname} />
+}
+
+function DashboardRoute({ top }: { top: string }) {
   const { path, ...params } = (web ? useGlobalSearchParams : useLocalSearchParams)<{ path: string[] } & Record<string, string>>()
   // The router's pathname is the top screen's; a screen the apps stack under another keeps drawing its own address.
-  const top = usePathname()
   const pathname = web ? top : dashboardAddress({ path })
   const session = authClient.useSession()
   // A screen the app has pushed another over keeps its sheet closed; the browser has one screen.

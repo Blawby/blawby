@@ -182,7 +182,7 @@ function bookingLeafDocument(event: H3Event, slug: string, bookingId: string, le
       return form(t('guest'), [
         text('guest_name', t('name'), night.guest_name ?? '', { max_length: 200 }),
         { key: 'guest_email', label: t('email'), kind: 'text', value: night.guest_email ?? '', trim: true, optional: true, empty_as_null: true, max_length: 254, ...(night.guest_email ? {} : { hint: t('optional') }) },
-        ...('guest_phone' in night ? [{ key: 'guest_phone', label: t('phone'), kind: 'phone' as const, phone: phoneFieldWords(locale), value: night.guest_phone ?? '', trim: true, optional: true, empty_as_null: true as const, max_length: 40, hint: t('optional') }] : []),
+        ...('guest_phone' in night ? [{ key: 'guest_phone', label: t('phone'), kind: 'phone', phone: phoneFieldWords(locale), value: night.guest_phone ?? '', trim: true, optional: true, empty_as_null: true, max_length: 40, hint: t('optional') } satisfies CatalogField] : []),
       ], { kind: 'submit_request', path: `${path}?org=${org}`, method: 'PATCH', base: { version: night.version }, return_to: back },
       { ...(night.guest_email ? {} : { lead: t('add_the_guest_s_email_to_message_them_from_blawby') }) })
     }

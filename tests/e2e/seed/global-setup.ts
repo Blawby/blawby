@@ -18,11 +18,11 @@ export default async function globalSetup(config: FullConfig) {
         ('quality-cabin-low', ${quote(lodging.organizationId)}, ${quote(lodging.products['cabin-01']!.id)}, 4,
           'The floors needed another pass.', 'approved', date('now', '-1 day')),
         ('quality-cabin-high', ${quote(lodging.organizationId)}, ${quote(lodging.products['cabin-02']!.id)}, 5,
-          'The cabin was spotless.', 'approved', date('now', '-3 days')),
+          'The cabin was spotless.', 'approved', date('now', '-2 days')),
         ('quality-cabin-previous', ${quote(lodging.organizationId)}, ${quote(lodging.products['cabin-01']!.id)}, 5,
           'Everything was clean.', 'approved', date('now', '-35 days')),
         ('quality-cabin-previous-earlier', ${quote(lodging.organizationId)}, ${quote(lodging.products['cabin-02']!.id)}, 5,
-          'The cabin was clean.', 'approved', date('now', '-37 days'));
+          'The cabin was clean.', 'approved', date('now', '-36 days'));
       INSERT INTO review_category_ratings (review_id, category, rating) VALUES
         ('quality-cabin-low', 'cleanliness', 2),
         ('quality-cabin-high', 'cleanliness', 5),

@@ -394,13 +394,17 @@ function Chart({ page, metric, label, colors }: { page: InsightsPage; metric: st
     previousDate: page.series.previous_date_labels?.[selected],
   }
   const draw = (points: typeof chart.points, dotted: boolean) => {
-    const positions = points.flatMap(({ value }, index) => value === null ? [] : [{ x: x(index), y: y(value) }])
+    const segments: Array<Array<{ x: number; y: number }>> = []
+    points.forEach(({ value }, index) => {
+      if (value === null) return
+      if (index === 0 || points[index - 1]?.value === null) segments.push([])
+      segments.at(-1)!.push({ x: x(index), y: y(value) })
+    })
     const color = dotted ? colors.secondary : colors.text
-    if (!positions.length) return null
-    return positions.length === 1
-      ? <Circle cx={positions[0]!.x} cy={positions[0]!.y} r={3} fill={color} />
-      : <Polyline points={positions.map(point => `${point.x},${point.y}`).join(' ')} fill="none" stroke={color}
-          strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" strokeDasharray={dotted ? [1, 5] : undefined} />
+    return segments.map(positions => positions.length === 1
+      ? <Circle key={positions[0]!.x} cx={positions[0]!.x} cy={positions[0]!.y} r={3} fill={color} />
+      : <Polyline key={positions[0]!.x} points={positions.map(point => `${point.x},${point.y}`).join(' ')} fill="none" stroke={color}
+          strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" strokeDasharray={dotted ? [1, 5] : undefined} />)
   }
   return <View testID="insights-chart" style={[styles.card, { backgroundColor: colors.card, borderColor: colors.card_border }]}>
     <Text accessibilityRole="header" style={[styles.sectionTitle, { color: colors.text }]}>{label}</Text>

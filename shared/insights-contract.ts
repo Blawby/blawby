@@ -152,9 +152,7 @@ export const insightsPageSchema = z.object({
     range: z.object({ today: date, start_date: date, end_date: date, start_label: text, end_label: text }),
   }),
   /** The headline numbers; a chartable one has a chart under its key. */
-  metrics: z.array(z.object({ key: z.string(), label: text, display: text, chartable: z.boolean(),
-    comparison: z.optional(text),
-  })),
+  metrics: z.array(z.object({ key: z.string(), label: text, display: text, chartable: z.boolean() })),
   series: z.object({
     dates: z.array(z.object({ date, label: text })),
     previous_date_labels: z.optional(z.array(text)),

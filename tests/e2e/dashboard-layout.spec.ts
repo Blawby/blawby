@@ -57,7 +57,7 @@ test('Insights compares the current and previous periods on a phone', async ({ p
   await expect(page.getByTestId('insights-metric-ratings')).toContainText('2')
   await expect(page.getByTestId('insights-chart')).toBeVisible()
   await expect(page.getByTestId('insights-metric-five_star')).toContainText('50%')
-  await expect(page.getByTestId('insights-change')).toHaveText('Your cleanliness rating went down 50.0% compared to the previous 30 days.')
+  await expect(page.getByTestId('insights-change')).toHaveText('“5-star cleanliness ratings” went down 50.0 points compared to the previous 30 days.')
   await expect(page.getByTestId('insights-period-legend').locator('svg')).toHaveCount(2)
   await expect(page.getByTestId('insights-chart').locator('polyline')).toHaveCount(2)
   await expect(page.getByTestId('insights-chart').locator('polyline[stroke-dasharray]')).toHaveCount(1)
@@ -79,6 +79,11 @@ test('Insights compares the current and previous periods on a phone', async ({ p
 
   await open(page, `/dashboard/${tenant.slug}/insights/rates/occupancy-rate`)
   await expect(page.getByTestId('insights-metric-nights_unbooked')).toContainText('Unbooked nights')
+  const occupancyLines = page.getByTestId('insights-chart').locator('polyline')
+  await expect(occupancyLines).toHaveCount(2)
+  for (const line of await occupancyLines.all()) {
+    expect(await line.evaluate(element => (element as SVGPolylineElement).points.numberOfItems)).toBe(30)
+  }
   await expect(page.getByTestId('insights-period-legend').locator('svg')).toHaveCount(2)
   await page.screenshot({ path: '.github/pr-evidence/insights-airbnb-parity/insights-occupancy-375.png', fullPage: true })
 })

@@ -228,7 +228,7 @@ const insightsLabels = (locale: string) => Object.fromEntries(Object.entries({
   show_all: 'cms.show_all', performance_date_range: 'cms.performance_date_range', overview: 'cms.overview', ratings: 'cms.ratings',
   view_recent_issues: 'cms.view_recent_issues', no_recent_issues_in_this_period: 'cms.no_recent_issues_in_this_period', all_insights: 'cms.all_insights',
 }).map(([name, key]) => [name, platformText(locale, key)]))
-const percent = (part: number, whole: number) => whole ? Math.round(part / whole * 1000) / 10 : null
+const percent = (part: number, whole: number) => whole ? part / whole * 100 : null
 const average = (total: number, count: number, digits = 1) => count ? Math.round(total / count * 10 ** digits) / 10 ** digits : null
 const dayDiff = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000)
 const CHANNEL_LABELS: Record<string, string> = { airbnb: 'Airbnb', vrbo: 'Vrbo', booking_com: 'Booking.com' }
@@ -258,26 +258,30 @@ const previousDates = (range: PageContext['range']) => range.dates.map((_, index
 const shortDate = (date: string, locale: string) => formatCalendarDate(date, locale, { month: 'short', day: 'numeric' })
 
 /** One headline number and its value on each day. */
-interface Metric { key: string; label: string; value: number | null; format: Format; text?: string | null; comparisonLabel?: string; daily?: Array<number | null>; previous?: { value: number; daily: Array<number | null> } }
+interface Metric { key: string; label: string; value: number | null; format: Format; text?: string | null; daily?: Array<number | null>; has_data?: boolean; previous?: Pick<Metric, 'value' | 'daily' | 'has_data'> }
 
 /** Per-day accumulators over the range, by the local day each record falls on. */
 function days(dates: string[]) {
   const index = new Map(dates.map((date, position) => [date, position]))
+  const group = <T>(rows: T[], dayOf: (row: T) => string) => {
+    const buckets = dates.map(() => [] as T[])
+    for (const row of rows) {
+      const at = index.get(dayOf(row))
+      if (at !== undefined) buckets[at]!.push(row)
+    }
+    return buckets
+  }
+  const aggregate = <T>(rows: T[], dayOf: (row: T) => string, measure: (rows: T[]) => number) => {
+    const buckets = group(rows, dayOf)
+    return { daily: buckets.map(measure), has_data: buckets.some(bucket => bucket.length > 0) }
+  }
   return {
     has: (date: string) => index.has(date),
-    sum: <T>(rows: T[], dayOf: (row: T) => string, value: (row: T) => number) => {
-      const totals = new Map<number, number>()
-      for (const row of rows) {
-        const at = index.get(dayOf(row))
-        if (at !== undefined) totals.set(at, (totals.get(at) ?? 0) + value(row))
-      }
-      return dates.map((_, at) => totals.size ? totals.get(at) ?? 0 : null)
-    },
-    each: <T>(rows: T[], dayOf: (row: T) => string, measure: (rows: T[]) => number | null) => {
-      const grouped = dates.map(() => [] as T[])
-      for (const row of rows) { const at = index.get(dayOf(row)); if (at !== undefined) grouped[at]!.push(row) }
-      return grouped.map(group => rows.length ? measure(group) : null)
-    },
+    aggregate,
+    sum: <T>(rows: T[], dayOf: (row: T) => string, value: (row: T) => number) =>
+      aggregate(rows, dayOf, bucket => bucket.reduce((total, row) => total + value(row), 0)),
+    each: <T>(rows: T[], dayOf: (row: T) => string, measure: (rows: T[]) => number | null) =>
+      group(rows, dayOf).map(measure),
   }
 }
 
@@ -481,7 +485,7 @@ function periodLabel(start: string, end: string, locale: string) {
   return start === end ? show(start) : `${show(start)} – ${show(end)}`
 }
 
-function chart(metric: Metric, previous: Pick<Metric, 'value' | 'daily'> | undefined, show: (value: number) => string, locale: string, length: number) {
+function chart(metric: Metric, previous: Pick<Metric, 'value' | 'daily' | 'has_data'> | undefined, show: (value: number) => string, locale: string, length: number) {
   const prior = previous?.daily?.some(value => value !== null) ? previous.daily : undefined
   const values = [...metric.daily!, ...prior ?? []].filter((value): value is number => value !== null)
   const top = Math.max(0, ...values)
@@ -494,15 +498,22 @@ function chart(metric: Metric, previous: Pick<Metric, 'value' | 'daily'> | undef
     value,
     display: value === null ? platformText(locale, 'cms.insights_no_metric', { metric: metric.label }) : platformText(locale, 'cms.insights_value_metric', { value: show(value), metric: metric.label }),
   }))
-  const before = prior ? previous?.value : null
-  const value = metric.value
-  const change = value != null && before != null && before !== 0 ? (value - before) / Math.abs(before) : null
-  const percent = change === null ? '' : new Intl.NumberFormat(locale, { style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(Math.abs(change))
+  const before = prior && previous?.has_data !== false ? previous?.value : null
+  const value = metric.has_data === false ? null : metric.value
+  const isRate = metric.format === 'percent'
+  const difference = value != null && before != null ? value - before : null
+  const change = difference === null ? null
+    : isRate || difference === 0 ? difference
+      : before ? difference / Math.abs(before) * 100 : null
+  const rounded = change === null ? null : Math.sign(change) * Math.round(Math.abs(change) * 10)
+  const number = new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+  const printed = rounded === null ? '' : isRate
+    ? platformText(locale, 'cms.insights_percentage_points', { value: number.format(Math.abs(rounded) / 10) })
+    : new Intl.NumberFormat(locale, { style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(Math.abs(rounded) / 1000)
   const duration = new Intl.NumberFormat(locale, { style: 'unit', unit: 'day', unitDisplay: 'long' }).format(length)
-  const subject = metric.comparisonLabel ?? metric.label
   const sentence = value != null && before != null ? platformText(locale,
-    value === before ? 'cms.insights_period_same' : change === null ? 'cms.insights_period_from_zero' : change > 0 ? 'cms.insights_period_up' : 'cms.insights_period_down',
-    { metric: locale === 'en' ? subject.toLocaleLowerCase(locale) : subject, change: percent, duration, value: show(value) }) : undefined
+    rounded === 0 ? 'cms.insights_period_same' : rounded === null ? 'cms.insights_period_from_zero' : rounded > 0 ? 'cms.insights_period_up' : 'cms.insights_period_down',
+    { metric: metric.label, change: printed, duration, value: show(value) }) : undefined
   return {
     axis: [0, 1, 2, 3, 4].map(step => {
       const value = minimum + (maximum - minimum) * step / 4
@@ -686,13 +697,13 @@ function pageReadPlan(context: PageContext, overview = false): PageReadPlan {
       const value = meanRating(rated)
       const five = rated.filter(review => review.rating === 5).length
       const at = (review: { date: string }) => review.date
-      const categoryName = category === null ? undefined : reviewCategoryLabel(category, locale)
-      const categoryLabel = locale === 'en' ? categoryName?.toLocaleLowerCase(locale) : categoryName
-      const categoryRating = categoryLabel ? platformText(locale, 'cms.insights_category_rating', { category: categoryLabel }) : undefined
+      const categoryName = category === null ? undefined : locale === 'en'
+        ? platformText(locale, `cms.insights_review_category_${category}`)
+        : reviewCategoryLabel(category, locale)
       const rating: Metric = {
         key: category ?? 'overall_rating', label: pageTitle(context.definition.id, [], context.kind, locale),
         format: category === null ? 'rating' : 'category_rating',
-        value, comparisonLabel: categoryRating, daily: day.each(rated, at, meanRating),
+        value, daily: day.each(rated, at, meanRating),
       }
       const reviews = (context.comparing ? [] : details!).flatMap(row => {
         const date = reviewDay(row, reader.timezone)
@@ -714,14 +725,13 @@ function pageReadPlan(context: PageContext, overview = false): PageReadPlan {
           : reviews.flatMap(item => item.scores), locale),
         ratingCounts: { five, below: rated.length - five },
         metrics: [
-          { key: 'five_star', label: categoryLabel ? platformText(locale, 'cms.insights_5_star_category_ratings', { category: categoryLabel })
+          { key: 'five_star', label: categoryName ? platformText(locale, 'cms.insights_5_star_category_ratings', { category: categoryName })
             : platformText(locale, 'cms.insights_5_star_ratings'),
-            comparisonLabel: categoryRating,
             format: 'percent', value: percent(five, rated.length),
             daily: day.each(rated, at, group => percent(group.filter(review => review.rating === 5).length, group.length)) },
           rating,
           category === null
-            ? { key: 'reviews', label: platformText(locale, 'site_pages.reviews'), format: 'count', value: rated.length, daily: day.sum(rated, at, () => 1) }
+            ? { key: 'reviews', label: platformText(locale, 'site_pages.reviews'), format: 'count', value: rated.length, ...day.sum(rated, at, () => 1) }
             : { key: 'ratings', label: platformText(locale, 'cms.ratings'), format: 'count', value: rated.length || null },
         ],
         list: { kind: 'reviews', reviews: reviews.map(item => item.review) },
@@ -737,7 +747,7 @@ const PAGE_READS: Record<Exclude<InsightsStoredPageId, `quality/${string}`>, (co
     const homeParams = locationId ? [locationId] : []
     const queries: BatchQuery[] = [
       {
-        query: `SELECT p.id, p.name, p.created_at FROM products p JOIN product_stay_configs c ON c.organization_id = p.organization_id AND c.product_id = p.id
+        query: `SELECT p.id, p.name FROM products p JOIN product_stay_configs c ON c.organization_id = p.organization_id AND c.product_id = p.id
           WHERE p.organization_id = ${context.organization.sql} AND p.kind = 'stay' AND p.active = 1 ${locationId ? 'AND c.location_id = ?' : ''}`,
         params: [...context.organization.params, ...homeParams]
       },
@@ -756,23 +766,22 @@ const PAGE_READS: Record<Exclude<InsightsStoredPageId, `quality/${string}`>, (co
       queries,
       read(results: Row[][]): PageRead {
         const [homes, held, closed] = results
-        // A recorded stay establishes availability even when imported before the home was created here.
+        // The active homes form the same calendar inventory in both periods.
         const booked = new Set(held!.map(row => `${row.product_id} ${row.date}`))
         const blocked = new Set(closed!.map(row => `${row.product_id} ${row.date}`).filter(key => !booked.has(key)))
         const nights = homes!.flatMap(row => context.dates
-          .filter(date => booked.has(`${row.id} ${date}`) || date >= localDateAt(new Date(String(row.created_at)), context.reader.timezone))
           .map(date => ({ product_id: String(row.id), product_name: String(row.name), date, key: `${row.id} ${date}` })))
         const open = nights.filter(night => !blocked.has(night.key))
-        const unbooked = nights.filter(night => !booked.has(night.key)).length
+        const unbooked = open.filter(night => !booked.has(night.key)).length
         const day = days(context.dates)
         const rate = (group: typeof nights) => percent(group.filter(night => booked.has(night.key)).length, group.filter(night => !blocked.has(night.key)).length)
         return {
           metrics: [
             { key: 'occupancy', label: platformText(context.reader.locale, 'cms.insights_occupancy_rate'), format: 'percent', value: rate(nights), daily: day.each(nights, night => night.date, rate) },
-            { key: 'nights_booked', label: platformText(context.reader.locale, 'cms.insights_nights_booked'), format: 'nights', value: open.filter(night => booked.has(night.key)).length, daily: day.sum(open, night => night.date, night => booked.has(night.key) ? 1 : 0) },
-            { key: 'nights_blocked', label: platformText(context.reader.locale, 'cms.insights_nights_blocked'), format: 'nights', value: nights.length - open.length, daily: day.sum(nights, night => night.date, night => blocked.has(night.key) ? 1 : 0) },
+            { key: 'nights_booked', label: platformText(context.reader.locale, 'cms.insights_nights_booked'), format: 'nights', value: open.filter(night => booked.has(night.key)).length, ...day.sum(nights, night => night.date, night => booked.has(night.key) ? 1 : 0) },
+            { key: 'nights_blocked', label: platformText(context.reader.locale, 'cms.insights_nights_blocked'), format: 'nights', value: nights.length - open.length, ...day.sum(nights, night => night.date, night => blocked.has(night.key) ? 1 : 0) },
             { key: 'nights_unbooked', label: platformText(context.reader.locale, 'cms.insights_unbooked_nights'), format: 'nights', value: unbooked,
-              daily: day.sum(nights, night => night.date, night => booked.has(night.key) ? 0 : 1) },
+              ...day.sum(nights, night => night.date, night => booked.has(night.key) || blocked.has(night.key) ? 0 : 1) },
           ],
           list: {
             kind: 'rows', heading: platformText(context.reader.locale, 'cms.homes'), columns: [{ label: platformText(context.reader.locale, 'cms.insights_occupancy'), format: 'percent' }, { label: platformText(context.reader.locale, 'cms.insights_nights_booked'), format: 'nights' }],
@@ -795,8 +804,8 @@ const PAGE_READS: Record<Exclude<InsightsStoredPageId, `quality/${string}`>, (co
         const title = pageTitle('rates/bookings', context.business.booked.filter(booked => booked !== 'stay'), context.kind, context.reader.locale)
         return {
           metrics: [
-            { key: 'confirmed', label: title, format: 'count', value: confirmed(bookings), daily: day.each(bookings, startDay, confirmed) },
-            { key: 'requested', label: platformText(context.reader.locale, 'cms.insights_requested'), format: 'count', value: bookings.length, daily: day.sum(bookings, startDay, () => 1) },
+            { key: 'confirmed', label: title, format: 'count', value: confirmed(bookings), ...day.aggregate(bookings, startDay, confirmed) },
+            { key: 'requested', label: platformText(context.reader.locale, 'cms.insights_requested'), format: 'count', value: bookings.length, ...day.sum(bookings, startDay, () => 1) },
             { key: 'confirmed_share', label: platformText(context.reader.locale, 'cms.insights_confirmed_share'), format: 'percent', value: percent(confirmed(bookings), bookings.length), daily: day.each(bookings, startDay, group => percent(confirmed(group), group.length)) },
           ],
           list: {
@@ -820,8 +829,8 @@ const PAGE_READS: Record<Exclude<InsightsStoredPageId, `quality/${string}`>, (co
         return {
           metrics: [
             { key: 'cancellation_rate', label: platformText(context.reader.locale, 'cms.insights_cancellation_rate'), format: 'percent', value: percent(cancelled(bookings), bookings.length), daily: day.each(bookings, startDay, group => percent(cancelled(group), group.length)) },
-            { key: 'cancelled', label: platformText(context.reader.locale, 'cms.cancelled'), format: 'count', value: cancelled(bookings), daily: day.each(bookings, startDay, cancelled) },
-            { key: 'bookings', label: platformText(context.reader.locale, 'vertical.experience.page_kicker'), format: 'count', value: bookings.length, daily: day.sum(bookings, startDay, () => 1) },
+            { key: 'cancelled', label: platformText(context.reader.locale, 'cms.cancelled'), format: 'count', value: cancelled(bookings), ...day.aggregate(bookings, startDay, cancelled) },
+            { key: 'bookings', label: platformText(context.reader.locale, 'vertical.experience.page_kicker'), format: 'count', value: bookings.length, ...day.sum(bookings, startDay, () => 1) },
           ],
           list: {
             kind: 'rows', heading: offeringsWord(context.business.booked, context.kind, context.reader.locale), columns: [{ label: platformText(context.reader.locale, 'cms.insights_cancellation_rate'), format: 'percent' }, { label: platformText(context.reader.locale, 'cms.cancelled'), format: 'count' }],
@@ -894,7 +903,7 @@ const PAGE_READS: Record<Exclude<InsightsStoredPageId, `quality/${string}`>, (co
           currency: insightsCurrency(stays.map(row => row.currency!), context),
           metrics: [
             { key: 'nightly_rate', label: platformText(context.reader.locale, 'cms.insights_nightly_rate'), format: 'money', value: nightly(stays), daily: day.each(stays, startDay, nightly) },
-            { key: 'income', label: platformText(context.reader.locale, 'cms.booking_value'), format: 'money', value: income(stays), daily: day.each(stays, startDay, income) },
+            { key: 'income', label: platformText(context.reader.locale, 'cms.booking_value'), format: 'money', value: income(stays), ...day.aggregate(stays, startDay, income) },
           ],
           list: {
             kind: 'rows', heading: platformText(context.reader.locale, 'cms.homes'), columns: [{ label: platformText(context.reader.locale, 'cms.insights_nightly_rate'), format: 'money' }, { label: platformText(context.reader.locale, 'cms.booking_value'), format: 'money' }],
@@ -921,7 +930,7 @@ const PAGE_READS: Record<Exclude<InsightsStoredPageId, `quality/${string}`>, (co
           currency: insightsCurrency(bookings.flatMap(row => row.currencies), context),
           metrics: [
             { key: 'average_value', label: averageLabel, format: 'money', value: value(bookings), daily: day.each(bookings, startDay, value) },
-            { key: 'income', label: incomeLabel, format: 'money', value: income(bookings), daily: day.each(bookings, startDay, income) },
+            { key: 'income', label: incomeLabel, format: 'money', value: income(bookings), ...day.aggregate(bookings, startDay, income) },
           ],
           list: {
             kind: 'rows', heading: offeringsWord(context.business.booked, context.kind, context.reader.locale), columns: [{ label: averageLabel, format: 'money' }, { label: incomeLabel, format: 'money' }],
@@ -964,9 +973,9 @@ const PAGE_READS: Record<Exclude<InsightsStoredPageId, `quality/${string}`>, (co
         return {
           currency: insightsCurrency([...bookings.flatMap(row => [...row.currencies, ...row.owner === 'channel' && row.status === 'confirmed' && row.total_minor !== null ? [row.currency!] : []]), ...paid.map(row => String(row.currency))], context),
           metrics: [
-            { key: 'income', label: platformText(context.reader.locale, 'cms.insights_income'), format: 'money', value: total(amounts), daily: day.sum(amounts, row => row.day, row => row.amount) },
-            { key: 'direct', label: platformText(context.reader.locale, 'cms.insights_direct'), format: 'money', value: total(direct), daily: day.sum(direct, row => row.day, row => row.amount) },
-            { key: 'refunded', label: platformText(context.reader.locale, 'cms.refunded'), format: 'money', value: amounts.reduce((sum, row) => sum + row.refunded, 0), daily: day.sum(amounts, row => row.day, row => row.refunded) },
+            { key: 'income', label: platformText(context.reader.locale, 'cms.insights_income'), format: 'money', value: total(amounts), ...day.sum(amounts, row => row.day, row => row.amount) },
+            { key: 'direct', label: platformText(context.reader.locale, 'cms.insights_direct'), format: 'money', value: total(direct), ...day.sum(direct, row => row.day, row => row.amount) },
+            { key: 'refunded', label: platformText(context.reader.locale, 'cms.refunded'), format: 'money', value: amounts.reduce((sum, row) => sum + row.refunded, 0), ...day.sum(amounts, row => row.day, row => row.refunded) },
           ],
           list: {
             kind: 'rows', heading: platformText(context.reader.locale, 'cms.insights_channel'), columns: [{ label: platformText(context.reader.locale, 'cms.insights_income'), format: 'money' }],
@@ -1030,11 +1039,11 @@ const PAGE_READS: Record<Exclude<InsightsStoredPageId, `quality/${string}`>, (co
           subtitle: platformText(locale, 'cms.insights_orders_by_the_day_they_were_paid_net_collected_is_captured_minus_refunds_not_profit_or_payout'),
           note: platformText(locale, 'cms.insights_orders_are_purchases_not_bookings_a_click_to_order_is_not_a_paid_purchase'),
           metrics: [
-            { key: 'orders', label: platformText(locale, 'cms.insights_orders'), format: 'count', value: orders.length, daily: day.sum(orders, order => order.day, () => 1) },
-            { key: 'customers', label: platformText(locale, 'cms.insights_customers'), format: 'count', value: customers(orders), daily: day.each(orders, order => order.day, customers) },
-            { key: 'captured', label: platformText(locale, 'cms.insights_captured'), format: 'money', value: orders.reduce((sum, order) => sum + order.captured, 0), daily: day.sum(orders, order => order.day, order => order.captured) },
-            { key: 'refunded', label: platformText(locale, 'cms.refunded'), format: 'money', value: orders.reduce((sum, order) => sum + order.refunded, 0), daily: day.sum(orders, order => order.day, order => order.refunded) },
-            { key: 'net_collected', label: platformText(locale, 'cms.insights_net_collected'), format: 'money', value: net(orders), daily: day.sum(orders, order => order.day, order => order.captured - order.refunded) },
+            { key: 'orders', label: platformText(locale, 'cms.insights_orders'), format: 'count', value: orders.length, ...day.sum(orders, order => order.day, () => 1) },
+            { key: 'customers', label: platformText(locale, 'cms.insights_customers'), format: 'count', value: customers(orders), ...day.aggregate(orders, order => order.day, customers) },
+            { key: 'captured', label: platformText(locale, 'cms.insights_captured'), format: 'money', value: orders.reduce((sum, order) => sum + order.captured, 0), ...day.sum(orders, order => order.day, order => order.captured) },
+            { key: 'refunded', label: platformText(locale, 'cms.refunded'), format: 'money', value: orders.reduce((sum, order) => sum + order.refunded, 0), ...day.sum(orders, order => order.day, order => order.refunded) },
+            { key: 'net_collected', label: platformText(locale, 'cms.insights_net_collected'), format: 'money', value: net(orders), ...day.sum(orders, order => order.day, order => order.captured - order.refunded) },
           ],
           list: {
             kind: 'rows', heading: platformText(locale, 'cms.insights_source_and_campaign'), columns,
@@ -1084,12 +1093,12 @@ const PAGE_READS: Record<Exclude<InsightsStoredPageId, `quality/${string}`>, (co
         return {
           metrics: [
             { key: 'conversion', label: pageTitle('conversion/booking-conversion', context.business.booked, context.kind, context.reader.locale), format: 'percent', value: percent(sum(all, 'bookings'), sum(all, 'views')), daily: day.each(all, row => row.date, group => percent(sum(group, 'bookings'), sum(group, 'views'))) },
-            { key: 'views', label: wording.page_views, format: 'count', value: sum(all, 'views'), daily: day.sum(all, row => row.date, row => row.views) },
-            { key: 'bookings', label: pageTitle('rates/bookings', context.business.booked, context.kind, context.reader.locale), format: 'count', value: sum(all, 'bookings'), daily: day.sum(all, row => row.date, row => row.bookings) },
+            { key: 'views', label: wording.page_views, format: 'count', value: sum(all, 'views'), ...day.sum(viewed, row => row.date, row => row.views) },
+            { key: 'bookings', label: pageTitle('rates/bookings', context.business.booked, context.kind, context.reader.locale), format: 'count', value: sum(all, 'bookings'), ...day.sum(made, row => row.date, row => row.bookings) },
             ...clicks.map((click): Metric => {
               const keys = click.events.map(clickKey)
-              const daily = day.sum(clicked!.filter(row => keys.includes(String(row.key))), row => String(row.date), row => num(row.clicks))
-              return { key: click.key, label: platformText(context.reader.locale, click.label_key), format: 'count', value: daily.reduce<number>((total, count) => total + (count ?? 0), 0), daily }
+              const trend = day.sum(clicked!.filter(row => keys.includes(String(row.key))), row => String(row.date), row => num(row.clicks))
+              return { key: click.key, label: platformText(context.reader.locale, click.label_key), format: 'count', value: trend.daily.reduce((total, count) => total + count, 0), ...trend }
             }),
           ],
           list: {
@@ -1142,7 +1151,7 @@ const PAGE_READS: Record<Exclude<InsightsStoredPageId, `quality/${string}`>, (co
           subtitle: platformText(context.reader.locale, 'cms.insights_website_bookings'),
           metrics: [
             { key: 'returning_share', label: wording.returning, format: 'percent', value: percent(returning(bookings), bookings.length), daily: day.each(bookings, receivedDay(context), group => percent(returning(group), group.length)) },
-            { key: 'returning', label: wording.returning_bookings, format: 'count', value: returning(bookings), daily: day.each(bookings, receivedDay(context), returning) },
+            { key: 'returning', label: wording.returning_bookings, format: 'count', value: returning(bookings), ...day.aggregate(bookings, receivedDay(context), returning) },
           ],
           list: {
             kind: 'rows', heading: offeringsWord(context.business.booked, context.kind, context.reader.locale), columns: [{ label: wording.returning, format: 'percent' }, { label: platformText(context.reader.locale, 'vertical.experience.page_kicker'), format: 'count' }],
@@ -1172,21 +1181,21 @@ const PAGE_READS: Record<Exclude<InsightsStoredPageId, `quality/${string}`>, (co
       queries,
       read([current]: Row[][]): PageRead {
         const day = days(context.dates)
-        const daily = day.sum(current!.filter(row => row.date), row => String(row.date), row => num(row.views))
+        const trend = day.sum(current!.filter(row => row.date), row => String(row.date), row => num(row.views))
         const agency = context.business.vertical === 'agency'
-        const contacts = agency ? day.sum(current!.filter(row => row.submitted_at), row => localDateAt(new Date(String(row.submitted_at)), context.reader.timezone), () => 1) : []
+        const contacts = day.sum(current!.filter(row => row.submitted_at), row => localDateAt(new Date(String(row.submitted_at)), context.reader.timezone), () => 1)
         const contactLabel = platformText(context.reader.locale, 'cms.contact_form_submissions')
-        const total = daily.reduce<number>((sum, views) => sum + (views ?? 0), 0)
+        const total = trend.daily.reduce((sum, views) => sum + views, 0)
         const before = current!.filter(row => String(row.date) >= context.range.previousStartDate && String(row.date) <= context.range.previousEndDate).reduce((sum, row) => sum + num(row.views), 0)
         return {
           metrics: [
-            { key: 'page_views', label: platformText(context.reader.locale, 'cms.insights_page_views'), format: 'count', value: total, daily },
-            ...(agency ? [{ key: 'contact_submissions', label: contactLabel, format: 'count' as const, value: contacts.reduce<number>((sum, value) => sum + (value ?? 0), 0), daily: contacts }] : []),
+            { key: 'page_views', label: platformText(context.reader.locale, 'cms.insights_page_views'), format: 'count', value: total, ...trend },
+            ...(agency ? [{ key: 'contact_submissions', label: contactLabel, format: 'count' as const, value: contacts.daily.reduce((sum, value) => sum + value, 0), ...contacts }] : []),
             { key: 'change', label: platformText(context.reader.locale, 'cms.insights_change'), format: 'percent', value: before ? Math.round((total - before) / before * 1000) / 10 : null },
           ],
           list: {
             kind: 'rows', heading: platformText(context.reader.locale, 'cms.insights_day'), columns: [{ label: platformText(context.reader.locale, 'cms.insights_page_views'), format: 'count' }, ...(agency ? [{ label: contactLabel, format: 'count' as const }] : [])],
-            rows: context.dates.map((date, index) => ({ key: date, label: formatCalendarDate(date, context.reader.locale), values: [daily[index] ?? 0, ...(agency ? [contacts[index] ?? 0] : [])] })).reverse()
+            rows: context.dates.map((date, index) => ({ key: date, label: formatCalendarDate(date, context.reader.locale), values: [trend.daily[index]!, ...(agency ? [contacts.daily[index]!] : [])] })).reverse()
           },
         }
       },
@@ -1209,8 +1218,8 @@ const PAGE_READS: Record<Exclude<InsightsStoredPageId, `quality/${string}`>, (co
         const total = pages.reduce((sum, page) => sum + page.views, 0), top = pages[0]
         return {
           metrics: [
-            { key: 'page_views', label: platformText(context.reader.locale, 'cms.insights_page_views'), format: 'count', value: total, daily: day.sum(current, row => String(row.date), row => num(row.views)) },
-            { key: 'pages_viewed', label: platformText(context.reader.locale, 'cms.insights_pages_viewed'), format: 'count', value: pages.length, daily: day.sum(current, row => String(row.date), () => 1) },
+            { key: 'page_views', label: platformText(context.reader.locale, 'cms.insights_page_views'), format: 'count', value: total, ...day.sum(current, row => String(row.date), row => num(row.views)) },
+            { key: 'pages_viewed', label: platformText(context.reader.locale, 'cms.insights_pages_viewed'), format: 'count', value: pages.length, ...day.sum(current, row => String(row.date), () => 1) },
             { key: 'most_viewed', label: platformText(context.reader.locale, 'cms.insights_most_viewed'), format: 'text', value: top?.views ?? null, text: top?.key ?? null },
           ],
           list: { kind: 'rows', heading: platformText(context.reader.locale, 'cms.page'), columns: [{ label: platformText(context.reader.locale, 'cms.insights_page_views'), format: 'count' }], rows: pages.slice(0, 100).map(page => ({ key: page.key, label: page.key, values: [page.views] })) },
@@ -1246,9 +1255,9 @@ const PAGE_READS: Record<Exclude<InsightsStoredPageId, `quality/${string}`>, (co
         const sources = [...new Set(facts.map(row => row.source))].sort((a, b) => (order.indexOf(a) + 1 || order.length + 1) - (order.indexOf(b) + 1 || order.length + 1) || a.localeCompare(b))
         return {
           metrics: [
-            { key: 'visits', label: platformText(context.reader.locale, 'cms.insights_visits'), format: 'count', value: sum(facts, 'visits'), daily: day.sum(facts, row => row.date, row => row.visits) },
-            { key: 'website_bookings', label: platformText(context.reader.locale, 'cms.insights_bookings_from_your_website'), format: 'count', value: website.length, daily: day.sum(website, row => row.date, () => 1) },
-            { key: 'search_bookings', label: platformText(context.reader.locale, 'cms.insights_bookings_from_search'), format: 'count', value: search.length, daily: day.sum(search, row => row.date, () => 1) },
+            { key: 'visits', label: platformText(context.reader.locale, 'cms.insights_visits'), format: 'count', value: sum(facts, 'visits'), ...day.sum(facts.filter(row => !row.website), row => row.date, row => row.visits) },
+            { key: 'website_bookings', label: platformText(context.reader.locale, 'cms.insights_bookings_from_your_website'), format: 'count', value: website.length, ...day.sum(website, row => row.date, () => 1) },
+            { key: 'search_bookings', label: platformText(context.reader.locale, 'cms.insights_bookings_from_search'), format: 'count', value: search.length, ...day.sum(search, row => row.date, () => 1) },
           ],
           list: {
             kind: 'rows', heading: platformText(context.reader.locale, 'cms.insights_source'), columns: [{ label: platformText(context.reader.locale, 'cms.insights_visits'), format: 'count' }, { label: platformText(context.reader.locale, 'vertical.experience.page_kicker'), format: 'count' }],
@@ -1316,11 +1325,8 @@ function prepareMarketingInsightsPage(db: DbClient, pageId: string, query: Insig
 
 /** The Marketing pages, read from the provider as they open; a page that cannot be read says why and where to fix it. */
 function providerTrend<Key extends string>(dates: string[], rows: Array<{ date: string } & Record<Key, number>>, key: Key) {
-  const buckets = new Map(rows.map(row => [row.date, row[key]]))
-  return {
-    value: rows.reduce((total, row) => total + row[key], 0),
-    daily: dates.map(date => buckets.get(date) ?? null),
-  }
+  const trend = days(dates).sum(rows, row => row.date, row => row[key])
+  return { ...trend, value: trend.daily.reduce((total, value) => total + value, 0) }
 }
 
 const MARKETING_READS: Record<'marketing/instagram' | 'marketing/google-ads' | 'marketing/youtube', (env: CloudflareEnv, context: PageContext) => Promise<PageRead>> = {
@@ -1332,8 +1338,8 @@ const MARKETING_READS: Record<'marketing/instagram' | 'marketing/google-ads' | '
       metrics: [
         {
           key: 'posts', label: platformText(context.reader.locale, 'cms.insights_posts_published'), format: 'count', value: page.media.length,
-          daily: days(context.dates).sum(page.media, post => localDateAt(new Date(post.postedAt), page.period.timezone), () => 1),
-          previous: { value: page.previous_posts!.length, daily: days(previousDates(context.range)).sum(page.previous_posts!, post => localDateAt(new Date(post), page.period.timezone), () => 1) }
+          ...days(context.dates).sum(page.media, post => localDateAt(new Date(post.postedAt), page.period.timezone), () => 1),
+          previous: { value: page.previous_posts!.length, ...days(previousDates(context.range)).sum(page.previous_posts!, post => localDateAt(new Date(post), page.period.timezone), () => 1) }
         },
         { key: 'reach', label: platformText(context.reader.locale, 'cms.insights_accounts_reached'), format: 'count', value: page.account.reach },
         { key: 'views', label: platformText(context.reader.locale, 'cms.insights_views'), format: 'count', value: page.account.views },
@@ -1348,14 +1354,14 @@ const MARKETING_READS: Record<'marketing/instagram' | 'marketing/google-ads' | '
     const page = await loadGoogleAdsInsights(env, context.reader.organizationId, { startDate: context.range.startDate, endDate: context.range.endDate, locale: context.reader.locale, compare: true })
     if (page.status !== 'connected') return { metrics: [], list: null, note: page.message, action: { label: platformText(context.reader.locale, 'cms.insights_google_ads_settings'), to: `/dashboard/${context.reader.slug}/integrations/google-ads` } }
     const previous = (field: 'costMicros' | 'clicks' | 'conversions') => providerTrend(previousDates(context.range), page.previous_days!, field)
-    const day = (field: 'costMicros' | 'clicks' | 'conversions') => providerTrend(context.dates, page.days, field).daily
+    const day = (field: 'costMicros' | 'clicks' | 'conversions') => days(context.dates).sum(page.days, row => row.date, row => row[field])
     return {
       currency: page.customer.currency,
       note: platformText(context.reader.locale, 'cms.insights_name_spend_is_as_google_ads_reports_it', { name: page.customer.name }),
       metrics: [
-        { key: 'spend', label: platformText(context.reader.locale, 'cms.insights_spend'), format: 'micros', value: page.totals.costMicros, daily: day('costMicros'), previous: previous('costMicros') },
-        { key: 'clicks', label: platformText(context.reader.locale, 'cms.insights_clicks'), format: 'count', value: page.totals.clicks, daily: day('clicks'), previous: previous('clicks') },
-        { key: 'conversions', label: platformText(context.reader.locale, 'cms.insights_conversions'), format: 'count', value: page.totals.conversions, daily: day('conversions'), previous: previous('conversions') },
+        { key: 'spend', label: platformText(context.reader.locale, 'cms.insights_spend'), format: 'micros', value: page.totals.costMicros, ...day('costMicros'), previous: previous('costMicros') },
+        { key: 'clicks', label: platformText(context.reader.locale, 'cms.insights_clicks'), format: 'count', value: page.totals.clicks, ...day('clicks'), previous: previous('clicks') },
+        { key: 'conversions', label: platformText(context.reader.locale, 'cms.insights_conversions'), format: 'count', value: page.totals.conversions, ...day('conversions'), previous: previous('conversions') },
       ],
       list: {
         kind: 'rows', heading: platformText(context.reader.locale, 'cms.insights_campaign'), columns: [{ label: platformText(context.reader.locale, 'cms.insights_spend'), format: 'micros' }, { label: platformText(context.reader.locale, 'cms.insights_clicks'), format: 'count' }],
@@ -1376,6 +1382,7 @@ const MARKETING_READS: Record<'marketing/instagram' | 'marketing/google-ads' | '
       { startDate: context.range.previousStartDate, endDate: context.range.previousEndDate })
     const trend = (field: 'views' | 'estimated_minutes_watched' | 'subscribers_gained' | 'subscribers_lost') => ({
       daily: providerTrend(context.dates, report.days, field).daily,
+      has_data: report.days.length > 0,
       previous: providerTrend(previousDates(context.range), report.previous_days, field),
     })
     return {

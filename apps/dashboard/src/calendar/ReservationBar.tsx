@@ -118,7 +118,9 @@ export function ReservationBar({ bar, parts, offset, start, cellWidth, home, res
     const round = Math.min(16, part.height / 2)
     const starts = startsHere && part.left === left, ends = endsHere && part.right === right
     // The stay is one control to a keyboard and a screen reader, its first stretch; every stretch opens it.
-    return <Pressable key={part.left} testID={index ? `stay-${barKey}-${index}` : 'stay-' + barKey}
+    // A visible column entering or leaving changes the relative offset of an existing stay.
+    // Use its track position so React keeps the DOM and its measured caption.
+    return <Pressable key={Math.round(start + part.left - left)} testID={index ? `stay-${barKey}-${index}` : 'stay-' + barKey}
       {...(index ? { accessible: false, focusable: false, importantForAccessibility: 'no' as const } : { nativeID: 'stay-' + barKey, accessibilityRole: 'button' as const,
         accessibilityLabel: [home, day.label, stay.guest_name || name].join(', '),
         accessibilityHint: [stay.overbooked && overbooked, channel && STAY_CHANNEL_LABELS[channel], stay.total_label, stay.status_label].filter(Boolean).join(', '),

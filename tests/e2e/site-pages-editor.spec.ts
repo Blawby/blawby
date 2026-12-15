@@ -124,8 +124,13 @@ test('the Pages screens add a page, a section and a record, and each is read bac
       await expect(page.getByRole('toolbar').getByRole('button', { name: label, exact: true })).toBeEnabled()
     }
     await shot('text')
+    const richText = page.getByRole('textbox', { name: 'Text', exact: true })
+    await richText.press('Control+Home')
+    for (const _ of 'Some') await richText.press('ArrowRight')
     await page.getByRole('toolbar').getByRole('button', { name: 'Image', exact: true }).click()
     await expect(page).toHaveURL(url => url.pathname.endsWith('/sections/new') && url.searchParams.get('type') === 'image')
+    const split = mcpData<{ page: { blocks: Array<{ type: string; data: { markdown?: string } }> } }>(await call('get_site_page', { variant_id: pageId }))
+    expect(split.page.blocks.filter(block => block.type === 'markdown').map(block => block.data.markdown)).toEqual(['Some', 'practical information about your visit.'])
 
     await page.goto(`${editor}?editMode=preview&previewViewport=desktop`)
     await expect(page.getByTestId('content-preview-frame')).toBeVisible()

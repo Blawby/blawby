@@ -63,6 +63,7 @@ export default function RichText({ label, canvas, invalid, required, describedBy
   const reported = useRef<string[]>([value])
   const [, redraw] = useState(0)
   const [linking, setLinking] = useState<string | null>(null)
+  const placedCursor = useRef(false)
   const latest = useRef({ onChange, onSplit })
   latest.current = { onChange, onSplit }
 
@@ -83,6 +84,7 @@ export default function RichText({ label, canvas, invalid, required, describedBy
         reported.current.push(markdown)
         void latest.current.onChange(markdown)
       },
+      onFocus: () => { placedCursor.current = true },
       onSelectionUpdate: () => redraw(count => count + 1),
       onTransaction: () => redraw(count => count + 1),
     }) } catch (cause) {
@@ -105,21 +107,12 @@ export default function RichText({ label, canvas, invalid, required, describedBy
   useEffect(() => { editor?.setEditable(editable) }, [editor, editable])
   useEffect(() => { editor?.setOptions({ editorProps: { attributes: attributes() } }) }, [editor, label, invalid, required, describedBy])
 
-  /** The edge of the top-level block the cursor is in: its start when the cursor is at the block's start, otherwise its end. A list, quote or code block is never cut. */
-  const boundary = (() => {
-    if (!editor) return null
-    const { $from } = editor.state.selection
-    if ($from.depth === 0) return null
-    const start = $from.before(1)
-    const end = $from.after(1)
-    return start > 0 && editor.state.doc.textBetween(start, $from.pos, '\n', '\ufffc') === '' ? start : end
-  })()
   async function split(block: SplitBlockType) {
-    if (!editor || boundary === null) return
-    const { doc } = editor.state
-    const before = editor.markdown!.serialize(doc.cut(0, boundary).toJSON())
-    const after = editor.markdown!.serialize(doc.cut(boundary, doc.content.size).toJSON())
-    // The field keeps all its text until the save has succeeded; then its value becomes `before`, which the value effect sets here.
+    if (!editor) return
+    const { doc, selection } = editor.state
+    const cursor = placedCursor.current ? selection.from : doc.content.size
+    const before = editor.markdown!.serialize(doc.cut(0, cursor).toJSON()).trim()
+    const after = editor.markdown!.serialize(doc.cut(cursor, doc.content.size).toJSON()).trim()
     await latest.current.onSplit(block, before, after)
   }
   function applyLink() {
@@ -130,10 +123,10 @@ export default function RichText({ label, canvas, invalid, required, describedBy
     setLinking(null)
   }
 
-  const button = (label: string, Icon: LucideIcon, active: boolean, run: () => void, text?: string, off = false) =>
-    <button key={label} type="button" aria-label={label} title={label} aria-pressed={active} disabled={!editable || !editor || off} onMouseDown={event => event.preventDefault()} onClick={run}
+  const button = (label: string, Icon: LucideIcon, active: boolean, run: () => void, text?: string) =>
+    <button key={label} type="button" aria-label={label} title={label} aria-pressed={active} disabled={!editable || !editor} onMouseDown={event => event.preventDefault()} onClick={run}
       style={{ display: 'inline-flex', alignItems: 'center', gap: 6, height: 32, minWidth: 32, justifyContent: 'center', padding: text ? '0 10px' : 0, border: 0, borderRadius: 6, cursor: 'pointer',
-        background: active ? ink.muted : 'transparent', color: ink.text, opacity: off ? 0.5 : 1, font: 'inherit', fontSize: 14 }}>
+        background: active ? ink.muted : 'transparent', color: ink.text, font: 'inherit', fontSize: 14 }}>
       <Icon size={16} strokeWidth={2} aria-hidden />{text}
     </button>
   const on = (name: string, attributes?: Record<string, unknown>) => Boolean(editor?.isActive(name, attributes))
@@ -167,7 +160,7 @@ export default function RichText({ label, canvas, invalid, required, describedBy
       {button(labels.numbered_list, ListOrdered, on('orderedList'), () => chain().toggleOrderedList().run())}
       {button(labels.divider, Minus, false, () => chain().setHorizontalRule().run())}
       {inserts.length ? <span aria-hidden style={{ width: 1, height: 20, margin: '0 4px', background: ink.border }} /> : null}
-      {inserts.map(insert => button(insert.label, BLOCK_ICONS[insert.value], false, () => void split(insert.value), insert.label, boundary === null))}
+      {inserts.map(insert => button(insert.label, BLOCK_ICONS[insert.value], false, () => void split(insert.value), insert.label))}
     </div> : null}
     {editable && linking !== null ? <form onSubmit={event => { event.preventDefault(); applyLink() }} style={{ display: 'flex', gap: 8, padding: 8, borderBottom: `1px solid ${ink.border}` }}>
       <input autoFocus type="url" inputMode="url" aria-label={labels.link_url} placeholder="https://" value={linking} onChange={event => setLinking(event.target.value)}

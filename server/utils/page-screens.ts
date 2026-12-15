@@ -45,7 +45,7 @@ export function pageScreenPane(event: H3Event, slug: string, leaf: 'pages' | 'pa
     if (creating && !(requested in registry)) throw new HTTPError({ statusCode: 404, message: 'Section not found' })
     // The page and the choices its sections point at are read in one batch, so a saved section reads every type's choices.
     return editorPane(slug, variantId, referencesOf(locale, creating ? [requested] : Object.keys(registry)) as Array<keyof BlockReferences>,
-      editor => sectionDocument(event, slug, editor, blockId, requested, String(query.after ?? '')))
+      editor => sectionDocument(event, slug, editor, blockId, requested, String(query.after ?? ''), String(query.before ?? '')))
   }
   const collection = String(query.collection ?? '')
   const at = Number(query.record_index)
@@ -237,7 +237,7 @@ function pageDocument(event: H3Event, slug: string, editor: Editor, field?: 'tit
 }
 
 /** One section of a page: its own fields, a screen for each record of each list, and where it sits among the page's sections. */
-function sectionDocument(event: H3Event, slug: string, editor: Editor, blockId: string, requested: string, after: string): CatalogScreenDocument {
+function sectionDocument(event: H3Event, slug: string, editor: Editor, blockId: string, requested: string, after: string, before: string): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const registry = tenantPageBlockRegistry(locale)
@@ -254,9 +254,10 @@ function sectionDocument(event: H3Event, slug: string, editor: Editor, blockId: 
   const fresh = creating ? createTenantPageBlock(type as TenantPageBlockType, createTenantPageEditorData(type as TenantPageBlockType), blocks.length) as PageBlock : null
   const block = (fresh ?? page.blocks.find(candidate => candidate.id === blockId)!) as PageBlock & { media: NonNullable<EditorBlock['media']> }
   // A new section goes after the one it was put after, or at the end.
-  const following = after ? blocks.findIndex(candidate => candidate.id === after) : -1
-  if (after && following < 0) throw new HTTPError({ statusCode: 404, message: 'Section not found' })
-  const index = creating ? after ? following + 1 : blocks.length : blocks.findIndex(candidate => candidate.id === blockId)
+  const anchor = before || after
+  const anchorIndex = anchor ? blocks.findIndex(candidate => candidate.id === anchor) : -1
+  if (anchor && anchorIndex < 0) throw new HTTPError({ statusCode: 404, message: 'Section not found' })
+  const index = creating ? anchor ? anchorIndex + Number(!before) : blocks.length : blocks.findIndex(candidate => candidate.id === blockId)
   const prefix = `blocks.${index}`
   const definition = registry[block.type as TenantPageBlockType]
   const own = blockMediaSlots(locale, block.type)
@@ -264,7 +265,7 @@ function sectionDocument(event: H3Event, slug: string, editor: Editor, blockId: 
   const body = (next: PageBlock[]) => pageBody(page, next)
   const patch = (next: PageBlock[]) => ({ path: api, method: 'PATCH' as const, body: body(next) })
   const fields = blockFields(locale, block, prefix, null, upload(editor.organization.id, locale), platform, { references: editor.references, recordScreens: true,
-    split: creating ? undefined : { list: 'blocks', index, rest: createTenantPageBlock('markdown', createTenantPageEditorData('markdown')) as unknown as Record<string, unknown>, to: type => `${base}/sections/new?${new URLSearchParams({ type, after: block.id })}` } })
+    split: creating ? undefined : { list: 'blocks', index, rest: createTenantPageBlock('markdown', createTenantPageEditorData('markdown')) as unknown as Record<string, unknown>, to: (type, side) => `${base}/sections/new?${new URLSearchParams({ type, [side]: block.id })}` } })
 
   const lists = Object.entries(definition.fields).flatMap(([name, field]) => field.kind === 'list' && field.of
     && (!field.availableWhen || field.availableWhen.equals.includes(String(block.data[field.availableWhen.field] ?? definition.fields[field.availableWhen.field]?.default ?? ''))) ? [[name, field] as const] : [])

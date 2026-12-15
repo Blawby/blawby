@@ -550,7 +550,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
       const visibleFields = sourceFields.filter(field => !field.disabled && !field.display_only && shown(field))
       const sent = visibleFields.map(field => {
         if (field.kind === 'tags' || field.kind === 'photos') return catalogListField(field, lists[field.key] ?? [])
-        const text = split?.field.key === field.key ? split.before : draft[field.key] ?? ''
+        const text = split?.field.key === field.key ? split.before || split.after : draft[field.key] ?? ''
         if (field.kind === 'navigation') return { key: field.key, section: field.section, value: navigationValue(text) as unknown }
         if (field.kind === 'pin') return { key: field.key, section: field.section, value: text ? JSON.parse(text) as unknown : null }
         if (field.kind === 'records') return { key: field.key, section: field.section, value: recordsValue(field, text) as unknown }
@@ -570,15 +570,17 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
         const body = catalogRequestBody({ ...commit.base, ...step?.base }, sourceFields, sent, draft, shown)
         // A block put at the cursor: the text after it is saved as the next block, and the chosen block's form opens between the two.
         const insert = split?.field.rich_text?.split_insert
-        const splitTo = split && insert?.choices.find(entry => entry.value === split.type)?.to
+        const splitChoice = split && insert?.choices.find(entry => entry.value === split.type)
+        const splitTo = split?.before ? splitChoice?.to : splitChoice?.before_to
         if (split) {
           if (!insert || !splitTo) throw new Said(split.field.rich_text!.labels.split_failed)
           const list = getPath(body, insert.list)
           if (!Array.isArray(list)) throw new Said(split.field.rich_text!.labels.split_failed)
-          if (split.after) {
+          if (split.before && split.after) {
             const rest = structuredClone(insert.rest)
             setPath(rest, insert.rest_key, split.after)
-            setPath(body, insert.list, [...list.slice(0, insert.index + 1), rest, ...list.slice(insert.index + 1)])
+            const ordered = [...list.slice(0, insert.index + 1), rest, ...list.slice(insert.index + 1)]
+            setPath(body, insert.list, ordered.map((block, position) => ({ ...block, position })))
           }
         }
         if (commit.idempotency_key) body[commit.idempotency_key] = requestId
@@ -612,8 +614,8 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
           setStepId(next.id)
           return true
         }
-        // The block is saved: the field holds the text before the cursor from here, whether or not the reload below succeeds.
-        if (split) setDraft(current => ({ ...current, [split.field.key]: split.before }))
+        // Keep the saved text in this field while the document reloads.
+        if (split) setDraft(current => ({ ...current, [split.field.key]: split.before || split.after }))
         await saved(commit.refresh_documents && { documents: commit.refresh_documents })
         // A record this request created is named in the response; its screen's path says where with `{id}`.
         const created = isRecord(response) ? commit.id_key ? getPath(response, commit.id_key) : isRecord(response.product) ? response.product.id : response.id : undefined

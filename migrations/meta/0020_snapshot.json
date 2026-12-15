@@ -1374,6 +1374,13 @@
           "notNull": false,
           "autoincrement": false
         },
+        "guest_review_sending": {
+          "name": "guest_review_sending",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "channex_review_updated_at": {
           "name": "channex_review_updated_at",
           "type": "text",

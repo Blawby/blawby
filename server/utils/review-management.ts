@@ -140,6 +140,7 @@ interface ReviewMatch {
   booking_review_id: string | null
   booking_version: string | null
   claim: string | null
+  sending: number | null
   submitted: string | null
   guest_name: string | null
   saved_id: string | null
@@ -153,7 +154,7 @@ function reviewMatch(home: ReviewHome, review: ProviderReview): BatchQuery {
     AND COALESCE(b.booked_product_id, b.product_id) = m.product_id`
   return {
     query: `SELECT b.id AS booking_id, b.channex_review_id AS booking_review_id,
-        b.channex_review_updated_at AS booking_version, b.guest_review_claimed_at AS claim,
+        b.channex_review_updated_at AS booking_version, b.guest_review_claimed_at AS claim, b.guest_review_sending AS sending,
         b.guest_review_submitted_at AS submitted, json_extract(c.payload_json, '$.guest.name') AS guest_name,
         r.id AS saved_id, r.channex_updated_at AS saved_version, r.booking_id AS saved_booking, r.status AS saved_status
       FROM product_channel_mappings m LEFT JOIN bookings b ON b.id = COALESCE(
@@ -204,7 +205,7 @@ async function importReviewPage(db: DbClient, home: ReviewHome, values: unknown[
       continue
     }
     const eligibleBooking = match.booking_id && (!match.booking_review_id || match.booking_review_id === review.id)
-    const reconcileClaim = Boolean(match.claim && match.claim < readStarted)
+    const reconcileClaim = Boolean(match.claim && !match.sending && match.claim < readStarted)
     if (eligibleBooking && (match.booking_version !== review.version || reconcileClaim || (review.is_submitted && !match.submitted))) {
       unchanged = false
       writes.push({
@@ -212,7 +213,7 @@ async function importReviewPage(db: DbClient, home: ReviewHome, values: unknown[
           guest_review_submitted_at = COALESCE(guest_review_submitted_at, ?),
           guest_review_expires_at = CASE
             WHEN guest_review_expires_at <= ? AND ? > ? THEN guest_review_expires_at ELSE ? END,
-          guest_review_claimed_at = CASE WHEN guest_review_claimed_at < ? THEN NULL ELSE guest_review_claimed_at END
+          guest_review_claimed_at = CASE WHEN guest_review_sending IS NULL AND guest_review_claimed_at < ? THEN NULL ELSE guest_review_claimed_at END
           WHERE b.id = ? AND b.organization_id = ? AND b.channel = 'airbnb' AND b.provider = 'channex'
             AND COALESCE(b.booked_product_id, b.product_id) = ?
             AND (channex_review_id IS NULL OR channex_review_id = ?)
@@ -409,7 +410,7 @@ export async function submitGuestReview(db: DbClient, principal: MemberAccessPri
 
   const claim = now.toISOString()
   const claimed = await queryFirst<{ id: string }>(db, `
-    UPDATE bookings SET guest_review_claimed_at = ?
+    UPDATE bookings SET guest_review_claimed_at = ?, guest_review_sending = 1
     WHERE id = ? AND organization_id = ? AND guest_review_claimed_at IS NULL AND guest_review_submitted_at IS NULL
       AND channex_review_id = ? AND external_booking_id = ? AND guest_review_expires_at IS ?
       AND EXISTS (${query.query})
@@ -421,12 +422,18 @@ export async function submitGuestReview(db: DbClient, principal: MemberAccessPri
   const claimScope = [bookingId, principal.organizationId, claim]
   const release = async (closedAt: string | null) => {
     const released = await queryFirst<{ id: string }>(db, `
-      UPDATE bookings SET guest_review_claimed_at = NULL,
+      UPDATE bookings SET guest_review_claimed_at = NULL, guest_review_sending = NULL,
         channex_review_id = CASE WHEN external_booking_id = ? THEN channex_review_id END,
         guest_review_expires_at = CASE WHEN external_booking_id = ?
           THEN COALESCE(MIN(guest_review_expires_at, ?), guest_review_expires_at, ?) END
       WHERE id = ? AND organization_id = ? AND guest_review_claimed_at = ? RETURNING id`, [state.external_booking_id, state.external_booking_id, closedAt, closedAt, ...claimScope])
     if (!released) throw reviewError(409, 'GUEST_REVIEW_STATE_CHANGED', 'The submission claim could not be released')
+  }
+  const unconfirmed = async () => {
+    const recorded = await queryFirst<{ id: string }>(db, `UPDATE bookings SET guest_review_sending = NULL,
+      guest_review_claimed_at = CASE WHEN guest_review_submitted_at IS NULL THEN guest_review_claimed_at END
+      WHERE id = ? AND organization_id = ? AND guest_review_claimed_at = ? RETURNING id`, claimScope)
+    if (!recorded) throw reviewError(409, 'GUEST_REVIEW_STATE_CHANGED', 'The unconfirmed submission could not be recorded')
   }
   let result
   try {
@@ -442,6 +449,7 @@ export async function submitGuestReview(db: DbClient, principal: MemberAccessPri
       if (expired) throw reviewError(409, 'GUEST_REVIEW_EXPIRED', 'Airbnb says the guest review window has closed')
       throw error
     }
+    await unconfirmed()
     throw new HTTPError({ status: 502, message: 'Airbnb has not confirmed the review yet', data: { code: 'GUEST_REVIEW_IN_PROGRESS', field: 'booking_id' }, cause: error })
   }
   if (result.success !== true) {
@@ -449,11 +457,13 @@ export async function submitGuestReview(db: DbClient, principal: MemberAccessPri
       await release(null)
       throw new ChannexError('Channex did not accept the Airbnb guest review', 502)
     }
+    await unconfirmed()
     throw reviewError(502, 'GUEST_REVIEW_IN_PROGRESS', 'Airbnb has not confirmed the review yet')
   }
 
   const stored = await queryFirst<{ id: string }>(db, `
-    UPDATE bookings SET guest_review = ?, guest_review_submitted_at = COALESCE(guest_review_submitted_at, ?), guest_review_claimed_at = NULL
+    UPDATE bookings SET guest_review = ?, guest_review_submitted_at = COALESCE(guest_review_submitted_at, ?),
+      guest_review_claimed_at = NULL, guest_review_sending = NULL
     WHERE id = ? AND organization_id = ? AND guest_review_claimed_at = ? RETURNING id`,
   [JSON.stringify(guest_review), new Date().toISOString(), ...claimScope])
   if (!stored) throw reviewError(409, 'GUEST_REVIEW_STATE_CHANGED', 'Channex accepted the review but the submission could not be recorded')

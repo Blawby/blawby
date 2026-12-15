@@ -638,17 +638,20 @@ test('Airbnb guest reviews claim a stay before sending and record only a confirm
     hold = new Promise<void>(resolve => { unblock = resolve })
     const first = send()
     await Promise.race([atProvider, first])
+    await mirror(providerReview, 'updated_review', new Date(now.getTime() + 2000))
     assert.equal((await read())?.guest_review_claimed_at, now.toISOString())
     await assert.rejects(send(), code('GUEST_REVIEW_IN_PROGRESS'))
     assert.equal(calls, 4)
-    unblock!()
-    await first
-    assert.deepEqual((await reviewCards()).map(card => card.id), [`guest-review:${soon.id}`])
     reviews.set(providerReview.id, airbnbReviewResource(providerReview.id, {
       ...providerReview, is_submitted: true, is_hidden: false, is_expired: true, overall_score: 10,
       scores: [{ category: 'clean', score: 10 }], content: 'A lovely stay.',
     }))
-    await mirrorChannexGuestReview(db, env, 'updated_review', 'property', { id: providerReview.id }, now)
+    await mirrorChannexGuestReview(db, env, 'updated_review', 'property', { id: providerReview.id }, new Date(now.getTime() + 3000))
+    assert.ok((await read())?.guest_review_submitted_at)
+    await assert.rejects(send(), code('GUEST_REVIEW_SENT'))
+    unblock!()
+    await first
+    assert.deepEqual((await reviewCards()).map(card => card.id), [`guest-review:${soon.id}`])
     await mirror(providerReview)
     assert.deepEqual((await read())?.guest_review, guestReview)
     assert.ok((await read())?.guest_review_submitted_at)

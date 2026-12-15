@@ -78,10 +78,14 @@ test('Upcoming opens the guest composer with the complete editable welcome draft
   const composer = page.getByRole('textbox', { name: 'Write a message…' })
   await expect(composer).toHaveValue(action.draft)
   await expect(composer).toBeEditable()
+  await expect.poll(() => composer.evaluate(input => input.getBoundingClientRect().height)).toBe(160)
+  expect(await composer.evaluate(input => input.scrollHeight > input.clientHeight)).toBe(true)
   await expect(page.getByRole('button', { name: 'Send reply', exact: true })).toBeEnabled()
   await dashboardEvidence(page, testInfo, 'today-composer-draft.png')
   await composer.fill(action.draft + '\nSee you soon!')
   await expect(composer).toHaveValue(action.draft + '\nSee you soon!')
+  await composer.fill('Short reply')
+  await expect.poll(() => composer.evaluate(input => input.getBoundingClientRect().height)).toBeLessThan(60)
   expect(replies).toEqual([])
 })
 
@@ -116,6 +120,43 @@ test('dashboard document 404s render the existing Expo states and return actions
   await dashboardEvidence(direct, testInfo, 'dashboard-not-found.png')
   await notFound.getByRole('button', { name: 'Back', exact: true }).click()
   await expect(direct).toHaveURL(new URL(`/dashboard/${tenant.slug}`, baseURL).href)
+})
+
+test('a forbidden dashboard first paint uses the Expo business state at HTTP 403', async ({ page, baseURL }, testInfo) => {
+  const tenant = seededTenant('lodging')
+  await loginAs(page.request, baseURL!, 'user-e2e-demo-owner')
+  await page.setViewportSize(EVIDENCE_PHONE)
+  await page.emulateMedia({ colorScheme: 'light' })
+  const path = `/dashboard/account/profile/organizations/${tenant.organizationId}/delete`
+  expect((await page.goto(path))?.status()).toBe(403)
+  await expect(page).toHaveURL(new URL(path, baseURL).href)
+  await expect(page.locator(`#${DASHBOARD_PAYLOAD_ELEMENT}`)).toBeAttached()
+  const unavailable = page.getByTestId('dashboard-business-unavailable')
+  await expect(unavailable.getByRole('heading')).toHaveText("This business can't be opened")
+  await expect(page.getByText('Only an owner can delete this organization')).toHaveCount(0)
+  await dashboardEvidence(page, testInfo, 'dashboard-forbidden.png')
+  await unavailable.getByRole('button', { name: 'Your businesses' }).click()
+  await expect(page).toHaveURL(new URL('/dashboard/select-organization', baseURL).href)
+})
+
+test('a failed dashboard first paint uses the Expo document failure at HTTP 500 and retries the address', async ({ page, baseURL }, testInfo) => {
+  await loginAs(page.request, baseURL!)
+  await page.setViewportSize(EVIDENCE_PHONE)
+  await page.emulateMedia({ colorScheme: 'light' })
+  // The server's scope decoder raises before the Expo page is assembled. Exercise the real error handler and its document.
+  const path = '/dashboard/%FF'
+  const response = await page.goto(path)
+  expect(response?.status()).toBe(500)
+  expect(await response!.text()).not.toContain('URI malformed')
+  await expect(page).toHaveURL(new URL(path, baseURL).href)
+  await expect(page.locator(`#${DASHBOARD_PAYLOAD_ELEMENT}`)).toBeAttached()
+  const failure = page.getByTestId('dashboard-first-paint-failure')
+  await expect(failure.getByRole('heading')).toHaveText('Page could not be loaded')
+  await dashboardEvidence(page, testInfo, 'dashboard-first-paint-failure.png')
+  const retried = page.waitForResponse(request => request.url() === new URL(path, baseURL).href && request.request().isNavigationRequest())
+  await failure.getByRole('button', { name: 'Try again' }).click()
+  expect((await retried).status()).toBe(500)
+  await expect(failure).toBeVisible()
 })
 
 test('Today renders daily cleaning assignments from the workspace document', async ({ page, baseURL }, testInfo) => {

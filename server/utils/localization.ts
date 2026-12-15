@@ -1,3 +1,4 @@
+import type { HTTPEvent } from 'nitro/h3'
 import { getCookie } from 'nitro/h3'
 import { parseSiteNavigation, siteNavigationLabels } from '~/utils/site-navigation'
 import { RESOURCE_LOCALIZATIONS_SQL } from '~/shared/content-registries'
@@ -94,7 +95,7 @@ export function canonicalizeLocale(value: unknown): string {
 }
 
 /** The viewer's UI language: the chosen language, else the best supported Accept-Language match, else English. */
-export function applicationLocale(event: H3Event): string {
+export function applicationLocale(event: HTTPEvent): string {
   const chosen = getCookie(event, 'blawby-language')
   let locale: string
   try {

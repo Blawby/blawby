@@ -5,7 +5,7 @@ import { useGlobalSearchParams, useIsFocused, useLocalSearchParams, useNavigatio
 import { DashboardShell, inkOf } from '@blawby/dashboard/native'
 import { isUnreachable, message } from '@blawby/dashboard/host'
 import { resolveDashboardLevels } from '../../../../shared/dashboard-route'
-import { appWords, BusinessUnavailableScreen, OfflineScreen, NotFoundScreen } from '../../src/AppStateScreen'
+import { appWords, BusinessUnavailableScreen, DashboardReadFailureScreen, OfflineScreen, NotFoundScreen } from '../../src/AppStateScreen'
 import { authClient } from '../../src/auth'
 import { createHost, dashboardAddress } from '../../src/host'
 import { platform } from '../../src/platform'
@@ -18,12 +18,17 @@ const web = Platform.OS === 'web'
  * Every dashboard URL: resolved to its panes by the dashboard's route table and drawn by the shared shell, under the workspace's own tabs. The apps
  * stack one per screen they push; the browser draws one, from the root layout, that follows its address (app/_layout.tsx).
  */
+export function dashboardPageUnavailable() {
+  const page = web ? readDashboardPage() : null
+  return page?.unavailable && page.unavailable.url === window.location.pathname + window.location.search ? page : null
+}
+
 export function DashboardScreen() {
   const pathname = usePathname()
-  const missing = web ? readDashboardPage()?.not_found : undefined
-  if (missing?.path === pathname.replace(/\/+$/, '')) {
-    return missing.state === 'business' ? <BusinessUnavailableScreen /> : <NotFoundScreen />
-  }
+  const initial = dashboardPageUnavailable()
+  if (initial?.unavailable?.state === 'business') return <BusinessUnavailableScreen />
+  if (initial?.unavailable?.state === 'page') return <NotFoundScreen />
+  if (initial?.read_failure) return <DashboardReadFailureScreen failure={initial.read_failure} retry={() => window.location.reload()} />
   return <DashboardRoute top={pathname} />
 }
 

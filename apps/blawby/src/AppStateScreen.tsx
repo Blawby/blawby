@@ -2,13 +2,14 @@ import React, { useEffect, useRef, useState } from 'react'
 import { Platform, Pressable, Text, useColorScheme, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { router, usePathname, type ErrorBoundaryProps } from 'expo-router'
-import { inkOf, Offline, OfflineBanner } from '@blawby/dashboard/native'
+import { FailureCard, inkOf, Offline, OfflineBanner } from '@blawby/dashboard/native'
 import { readRefused } from '@blawby/dashboard/host'
 import { buildLoginUrl, buildPostLoginUrl } from '../../../shared/auth/return-target'
+import type { DashboardPage } from '../../../shared/dashboard-first-paint'
 import { dashboardPresentation } from '../../../shared/dashboard-presentation'
 export { appWords } from './app-words'
 import { appWords } from './app-words'
-import { authClient } from './auth'
+import { apiBaseUrl, authClient } from './auth'
 import { reportExpoError } from './error-report'
 import { platform } from './platform'
 
@@ -96,4 +97,13 @@ export function BusinessUnavailableScreen() {
 export function NotFoundScreen() {
   const { notFound, back } = appWords()
   return <StateScreen testID="dashboard-not-found" title={notFound} label={back} action={goBack} />
+}
+
+/** The same failed-read card used in a pane, for a read that failed before the shell had any documents. */
+export function DashboardReadFailureScreen({ failure, retry }: { failure: NonNullable<DashboardPage['read_failure']>; retry(): void }) {
+  const ink = useInk()
+  return <SafeAreaView style={{ flex: 1, backgroundColor: ink.background, alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+    <FailureCard testID="dashboard-first-paint-failure" ink={ink} origin={apiBaseUrl}
+      failure={{ ...failure, message: failure.title, retry }} />
+  </SafeAreaView>
 }

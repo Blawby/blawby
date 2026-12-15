@@ -863,6 +863,7 @@ test('All Homes draws its first dates from the calendar document and returns to 
       const later = await page.request.get(continuation.href)
       expect(later.status(), await later.text()).toBe(200)
       expect(later.headers()['x-d1-round-trip-count']).toBe('1')
+      expect(later.headers()['x-d1-query-count']).toBe('1')
       expect(Number(later.headers()['x-total-duration-ms'])).toBeLessThan(100)
       const laterPage = homeCalendarWindowSchema.parse(await later.json())
       reads.push({ from, to, days, bytes: (await later.body()).length, timing: later.headers()['server-timing'] ?? null })

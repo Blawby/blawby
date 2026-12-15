@@ -20,6 +20,7 @@ export default function Layout() {
   const session = authClient.useSession()
   const [fontsReady, fontError] = useDashboardFonts()
   const dark = useColorScheme() === 'dark'
+  // The first-paint state belongs to the current address, including after the browser goes back.
   usePathname()
   const firstReadFailed = Boolean(dashboardPageUnavailable()?.read_failure)
   const signedIn = Boolean(session.data)
@@ -34,7 +35,7 @@ export default function Layout() {
     if (signedOut) window.location.assign(buildLoginUrl({ redirect: window.location.pathname + window.location.search }))
   }, [signedOut])
   if (fontError) throw fontError
-  if (firstReadFailed && fontsReady) return <><DashboardScreen /><Slot /></>
+  if (firstReadFailed) return fontsReady ? <><DashboardScreen /><Slot /></> : <ActivityIndicator />
   if (isUnreachable(session.error) && !session.data) return <OfflineScreen retry={session.refetch} />
   if (session.error && !isUnreachable(session.error)) throw session.error
   // Once the native stack is mounted, keep the invitation route in it while sign-in refreshes the session.

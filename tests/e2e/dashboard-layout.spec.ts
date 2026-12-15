@@ -65,8 +65,8 @@ test('listing pricing separates discount types and opens help from the price doc
     ] } } })
     expect(saved.status()).toBe(200)
     for (const width of [375, 1280]) {
-      await page.setViewportSize({ width, height: width === 375 ? 1050 : 960 })
-      const picture = (name: string) => page.screenshot({ path: testInfo.outputPath(`listing-editor-pricing-${name}-${width}.png`) })
+      await page.setViewportSize({ width, height: width === 375 ? 1100 : 1120 })
+      const picture = (name: string) => page.screenshot({ animations: 'disabled', path: testInfo.outputPath(`listing-editor-pricing-${name}-${width}.png`) })
       await open(page, price)
       await expect(page.getByRole('heading', { name: 'More discounts', exact: true })).toBeVisible()
       await expect(page.getByTestId('catalog-weekly')).toContainText('Not set')

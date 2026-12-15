@@ -37,7 +37,7 @@ jobs:
           node-version: '24.18.1'
       - run: corepack enable
       - run: corepack yarn install --immutable
-      - run: corepack yarn playwright test --project=chromium --grep '^All Homes draws' --repeat-each=3
+      - run: corepack yarn playwright test --project=chromium --grep 'All Homes draws its first dates' --repeat-each=3
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:

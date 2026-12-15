@@ -1,3 +1,4 @@
+import type { CurrencyCode } from '~/shared/currencies'
 import { stayWeekendPrice, type StayCalendarRules } from '~/shared/bookings'
 import { applicationLocale } from '~/server/utils/localization'
 import { prepareCalendarCapabilities } from '~/server/utils/dashboard-context-service'
@@ -17,10 +18,10 @@ import { productEditorPath } from '~/server/utils/dashboard-links'
 import { prepareStayHomeSetupDraft } from '~/server/utils/stay-home-setup-draft'
 
 /** Released Swift home documents display the former amount in their pricing editor. */
-export function dashboardStayHome<T extends { calendar_rules: StayCalendarRules | null; base_price_minor: number | null }>(home: T) {
+export function dashboardStayHome<T extends { calendar_rules: StayCalendarRules | null; base_price_minor: number | null; currency: CurrencyCode }>(home: T) {
   const adjustment = home.calendar_rules?.weekend_adjustment_percent
   return adjustment === undefined ? home : {
-    ...home, calendar_rules: { ...home.calendar_rules, weekend_price_minor: stayWeekendPrice(home.base_price_minor, adjustment) },
+    ...home, calendar_rules: { ...home.calendar_rules, weekend_price_minor: stayWeekendPrice(home.base_price_minor, adjustment, home.currency) },
   }
 }
 

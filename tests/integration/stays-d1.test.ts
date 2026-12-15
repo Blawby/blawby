@@ -771,28 +771,36 @@ test('the host sets nights apart from the defaults and resets them', { timeout: 
     })))
     const policyWindow = { productId: cabin.id, from: '2026-12-01', to: '2026-12-07' }
     assert.deepEqual((await readHomeCalendar(db, manager, policyWindow)).nights.map(night => [night.min_stay_arrival, night.price_minor]), [
-      [5, 17_000], [5, 17_000], [2, 19_000], [5, 21_930], [5, 21_930], [5, 17_000],
+      [5, 17_000], [5, 17_000], [2, 19_000], [5, 21_900], [5, 21_900], [5, 17_000],
     ])
     await updateStayHome(env, db, manager, cabin.id, { min_nights: 9, base_price_minor: 18_000 })
     const canonical = await getProduct(db, ORG, cabin.id)
     assert.equal(canonical.stay!.min_nights, 9)
     assert.deepEqual(canonical.stay!.calendar_rules, rules)
     assert.deepEqual((await readHomeCalendar(db, manager, policyWindow)).nights.map(night => [night.min_stay_arrival, night.price_minor]), [
-      [9, 18_000], [5, 18_000], [2, 19_000], [9, 23_220], [9, 23_220], [9, 18_000],
+      [9, 18_000], [5, 18_000], [2, 19_000], [9, 23_200], [9, 23_200], [9, 18_000],
     ])
     assert.deepEqual((await db.prepare("SELECT n.date, n.min_stay_arrival, pr.unit_amount AS price_minor FROM product_nights n JOIN product_variants v ON v.organization_id = n.organization_id AND v.product_id = n.product_id LEFT JOIN prices pr ON pr.organization_id = v.organization_id AND pr.product_variant_id = v.id AND pr.stay_date = n.date WHERE n.product_id = ? AND n.date >= '2026-12-01' ORDER BY date").bind(cabin.id).all()).results,
       Array.from({ length: 6 }, (_, offset) => ({ date: `2026-12-0${offset + 1}`, min_stay_arrival: offset === 2 ? 2 : null, price_minor: offset === 2 ? 19_000 : null })))
     const policyHome = await readStayHome(db, manager, cabin.id)
     await assert.rejects(quoteStay(db, ORG, policyHome, { check_in_date: '2026-12-01', check_out_date: '2026-12-06', adults: 1 }), code('STAY_MIN_NIGHTS'))
-    assert.equal((await quoteStay(db, ORG, policyHome, { check_in_date: '2026-12-02', check_out_date: '2026-12-07', adults: 1 })).total_minor, 101_440)
-    assert.equal((await quoteStay(db, ORG, policyHome, { check_in_date: '2026-12-03', check_out_date: '2026-12-05', adults: 1 })).total_minor, 42_220)
+    assert.equal((await quoteStay(db, ORG, policyHome, { check_in_date: '2026-12-02', check_out_date: '2026-12-07', adults: 1 })).total_minor, 101_400)
+    assert.equal((await quoteStay(db, ORG, policyHome, { check_in_date: '2026-12-03', check_out_date: '2026-12-05', adults: 1 })).total_minor, 42_200)
     const futureWeek = await readHomeCalendar(db, manager, { productId: cabin.id, from: future(501), to: future(508) })
     assert.equal(futureWeek.nights[0]!.date, future(501))
     assert.deepEqual(futureWeek.nights.map(night => [night.date, night.min_stay_arrival, night.price_minor]), Array.from({ length: 7 }, (_, offset) => {
       const date = future(501 + offset)
       const weekday = new Intl.DateTimeFormat('en-US', { weekday: 'long', timeZone: 'UTC' }).format(new Date(`${date}T00:00:00Z`))
-      return [date, weekday === 'Wednesday' ? 5 : 9, weekday === 'Friday' || weekday === 'Saturday' ? 23_220 : 18_000]
+      return [date, weekday === 'Wednesday' ? 5 : 9, weekday === 'Friday' || weekday === 'Saturday' ? 23_200 : 18_000]
     }))
+    await updateStayHome(env, db, manager, cabin.id, {
+      calendar_rules: { ...rules, weekend_price_minor: 23_200, weekend_adjustment_percent: 10 },
+    }, 'en', undefined, true)
+    assert.equal((await readStayHome(db, manager, cabin.id)).calendar_rules?.weekend_adjustment_percent, 10)
+    await assert.rejects(updateStayHome(env, db, manager, cabin.id, {
+      calendar_rules: { ...rules, weekend_adjustment_percent: 50.01 },
+    }, 'en'), code('INVALID_DETAIL'))
+
   } finally {
     await runtime.dispose()
   }
@@ -1503,6 +1511,15 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
     const { results: repeatedStays } = await db.prepare("SELECT idempotency_key, status FROM bookings WHERE organization_id=? AND idempotency_key LIKE 'repeat-stay-%' ORDER BY idempotency_key").bind(ORG).all()
     assert.deepEqual(repeatedStays, Array.from({ length: 4 }, (_, index) => ({ idempotency_key: `repeat-stay-${index + 1}`, status: 'pending' })))
     assert.deepEqual(await submitStayRequest(cookie, toWithdraw), cancelledReplay)
+    await db.prepare('DELETE FROM activity_entries WHERE organization_id = ? AND dedupe_key = ?').bind(ORG, `stay:${bookingId}:request-paid`).run()
+    const withoutConfirmation = await read()
+    assert.equal(withoutConfirmation.booking.status, 'confirmed')
+    assert.equal(withoutConfirmation.cancellation, null)
+    assert(withoutConfirmation.booking.available_actions.includes('contact_host_cancel'))
+    const refusedCancellation = await call(`/api/account/bookings/${bookingId}/cancel`, { version: withoutConfirmation.booking.version })
+    assert.equal(refusedCancellation.status, 409, await refusedCancellation.clone().text())
+    assert.equal((await refusedCancellation.json()).data.code, 'STAY_CONFIRMATION_TIME_REQUIRED')
+
   } finally {
     await runtime.dispose()
   }

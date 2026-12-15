@@ -271,7 +271,7 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
     const fields = {
       pricing: () => [
         row('nightly', text('per_night'), home.base_price_minor === null ? text('not_set') : amount(home.base_price_minor)),
-        row('weekend', text('weekend_price'), rules.weekend_adjustment_percent === undefined || home.base_price_minor === null ? text('same_as_base_price') : amount(stayWeekendPrice(home.base_price_minor, rules.weekend_adjustment_percent)!)),
+        row('weekend', text('weekend_price'), rules.weekend_adjustment_percent === undefined || home.base_price_minor === null ? text('same_as_base_price') : amount(stayWeekendPrice(home.base_price_minor, rules.weekend_adjustment_percent, home.currency)!)),
         row('fees', text('fees'), text('fees_summary')),
       ],
       discounts: () => [

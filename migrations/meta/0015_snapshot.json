@@ -12165,7 +12165,7 @@
         },
         "weekend_adjustment_percent": {
           "name": "weekend_adjustment_percent",
-          "type": "integer",
+          "type": "real",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false

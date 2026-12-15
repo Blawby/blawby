@@ -7,7 +7,7 @@ import { executeWithinCapacity, hasOrganizationEntitlement, requireHomeCapacity 
 import { d1JsonStringSet, execute, executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { createStayHome, importStayNights, placeStayHomePhotosFirst, readStayHome, stayHomeInput, syncStayCalendar, updateStayHome, type StayAccess } from '~/server/domain/stays'
-import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
+import { currencyFractionDigits, isCurrencyCode, type CurrencyCode } from '~/shared/currencies'
 import { isValidTimezone } from '~/utils/timezone'
 import { assertRoleAllows, memberAccessPrincipal, resolveOrganizationMembership } from '~/server/utils/member-access'
 import { getMediaUploadReplay, replaceR2ImageFile, uploadResolvedMediaToAssetStore } from '~/server/utils/media-upload'
@@ -1565,8 +1565,8 @@ function contentReport(mapping: MappingRow): ImportContentReport | null {
 
 
 /** Source equality identifies inheritance; the canonical home governs inherited values after import. */
-function importedNight(night: ListingNight, currency: string, source: Pick<ListingDetails, 'minimum_nights' | 'nightly_rate' | 'calendar_rules'>) {
-  const defaults = resolveStayNightPolicy({ min_nights: source.minimum_nights, base_price_minor: minorUnits(source.nightly_rate, currency), calendar_rules: source.calendar_rules }, night.date)
+function importedNight(night: ListingNight, currency: CurrencyCode, source: Pick<ListingDetails, 'minimum_nights' | 'nightly_rate' | 'calendar_rules'>) {
+  const defaults = resolveStayNightPolicy({ min_nights: source.minimum_nights, base_price_minor: minorUnits(source.nightly_rate, currency), currency, calendar_rules: source.calendar_rules }, night.date)
   const price = minorUnits(night.rate, currency)
   return {
     date: night.date, available: !night.blocked, closed_for_reservation: night.blocked && night.reservation, price_minor: price === defaults.price_minor ? null : price,

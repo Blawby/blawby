@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test, { mock } from 'node:test'
 import { Miniflare } from 'miniflare'
+import { syncAirbnbListing } from '../../server/integrations/channex/ari.ts'
 import { bindDatabaseEvents } from '../../server/db/index.ts'
 import { createProduct, getProduct, reconcileProducts, updateProduct } from '../../server/utils/product-management.ts'
 import { localDateAt, localDateTimeToInstant } from '../../utils/timezone.ts'
@@ -416,6 +417,21 @@ test('night changes on a connected home reach Channex, and what it took is on ea
     assert.deepEqual(channex.take(), [])
     assert.deepEqual((await readHomeCalendar(db, manager, { productId: connected, from: day(45), to: day(47) })).nights.map(night => night.cancellation_policy), ['firm', 'firm'])
 
+    const policyDates = { product_id: connected, from: day(44), to: day(47) }
+    assert.deepEqual((await readHomeCalendar(db, manager, { productId: connected, from: day(45), to: day(47) })).nights.map(night => night.source), [null, null])
+    const cleared = await setStayNights(db, env, manager, { ...policyDates, cancellation_policy: null })
+    assert.deepEqual(cleared.airbnb_unsynced.map(entry => entry.context.dates), [[day(45), day(46)]])
+    assert.deepEqual((await setStayNights(db, env, manager, { ...policyDates, cancellation_policy: null })).airbnb_unsynced, [])
+    assert.equal(await db.prepare('SELECT count(*) AS count FROM product_nights WHERE product_id = ? AND date >= ? AND date < ?').bind(connected, day(45), day(47)).first('count'), 0)
+    await setStayNights(db, env, manager, { ...policyDates, from: day(45), cancellation_policy: 'moderate' })
+    const reset = await setStayNights(db, env, manager, { ...policyDates, reset: true })
+    assert.deepEqual(reset.airbnb_unsynced.map(entry => entry.context), [
+      { listing_url: 'https://www.airbnb.com/multicalendar/listing-1', dates: [day(45), day(46)], cancellation_policy: null },
+    ])
+    assert.deepEqual((await setStayNights(db, env, manager, { ...policyDates, reset: true })).airbnb_unsynced, [])
+    channex.take()
+
+
     // A refused event send still leaves the committed inventory in the delivery outbox.
     await db.prepare("UPDATE channel_sync_log SET created_at = '2000-01-01T00:00:00.000Z' WHERE direction = 'outbound'").run()
     const original = await createStay(db, env, manager, { product_id: connected, idempotency_key: 'edit-without-event',
@@ -829,6 +845,9 @@ test("a home's discounts and Airbnb listing settings price direct stays and repl
     channex.listingWrites = []
     await updateStayHome(env, db, manager, connected, { base_price_minor: 179_00, calendar_rules: { ...listingRules, weekend_adjustment_percent: 11 } })
     assert.deepEqual(channex.listingWrites.filter(write => write.path.endsWith('pricing_settings')).map(write => [write.body.pricing_settings!.default_daily_price, write.body.pricing_settings!.weekend_price]), [[179, 199]])
+    channex.listingWrites = []
+    await syncAirbnbListing(db, env, ORG, connected, async () => ({ booking: {}, price: await readStayHome(db, manager, connected) }))
+    assert.deepEqual(channex.listingWrites.filter(write => write.path.endsWith('pricing_settings')).map(write => write.body.pricing_settings!.weekend_price), [199])
   } finally {
     globalThis.fetch = realFetch
     await runtime.dispose()

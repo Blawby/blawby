@@ -3139,7 +3139,7 @@
   "cms.reserved": "予約済み",
   "cms.reset": "リセット",
   "cms.reset_all_night_settings": "すべての宿泊日設定をリセット",
-  "cms.reset_value_1_remove_the_selected_nights_custom_prices_closures_and_stay": "{value_1}をリセットしますか？選択した宿泊日の個別料金、予約不可設定、宿泊ルールを削除し、リスティングの設定を再適用します。既存の予約の設定は維持されます。",
+  "cms.reset_value_1_remove_the_selected_nights_custom_prices_closures_and_stay": "{value_1}をリセットしますか？選択した宿泊日の個別料金、予約不可設定、宿泊ルールを削除し、リスティングの設定を再適用します。既存の予約の設定は維持されます。キャンセルポリシーもリセットされます。",
   "cms.reset_your_password": "パスワードを再設定",
   "cms.resolve": "解決",
   "cms.restore_listing_price": "リスティングの料金に戻す",

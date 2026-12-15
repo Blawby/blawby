@@ -3108,7 +3108,7 @@
   "cms.reserved": "Reserviert",
   "cms.reset": "Zurücksetzen",
   "cms.reset_all_night_settings": "Alle Nachteinstellungen zurücksetzen",
-  "cms.reset_value_1_remove_the_selected_nights_custom_prices_closures_and_stay": "{value_1} zurücksetzen? Entfernen Sie individuelle Preise, Sperren und Aufenthaltsregeln der ausgewählten Nächte. Die Inseratseinstellungen gelten wieder. Bestehende Reservierungen behalten ihre Einstellungen.",
+  "cms.reset_value_1_remove_the_selected_nights_custom_prices_closures_and_stay": "{value_1} zurücksetzen? Entfernen Sie individuelle Preise, Sperren und Aufenthaltsregeln der ausgewählten Nächte. Die Inseratseinstellungen gelten wieder. Bestehende Reservierungen behalten ihre Einstellungen. Die Stornierungsbedingungen werden ebenfalls zurückgesetzt.",
   "cms.reset_your_password": "Passwort zurücksetzen",
   "cms.resolve": "Beheben",
   "cms.restore_listing_price": "Inseratspreis wiederherstellen",

@@ -1,3 +1,4 @@
+import { currencyFractionDigits, type CurrencyCode } from './currencies.ts'
 import type { StayChannel } from './stay-channels.ts'
 import { platformText } from './platform-locales.ts'
 
@@ -115,7 +116,7 @@ export class StayCalendarRuleError extends TypeError {
 }
 
 /** Validate the one persisted listing-policy representation at every write/read boundary. */
-export function parseStayCalendarRules(value: unknown): StayCalendarRules | null {
+export function parseStayCalendarRules(value: unknown, retainedWeekend?: number): StayCalendarRules | null {
   if (value === null) return null
   const invalid = (message: string, field = 'calendar_rules'): never => { throw new StayCalendarRuleError(field === 'calendar_rules' ? `calendar_rules ${message}` : message, field) }
   if (typeof value !== 'object' || Array.isArray(value)) invalid('must be an object or null')
@@ -132,8 +133,12 @@ export function parseStayCalendarRules(value: unknown): StayCalendarRules | null
   }
   // A cleared field arrives as null and means no rule, the same as leaving it out.
   if (rules.weekend_adjustment_percent !== undefined && rules.weekend_adjustment_percent !== null) {
-    if (typeof rules.weekend_adjustment_percent !== 'number' || !Number.isSafeInteger(rules.weekend_adjustment_percent) || rules.weekend_adjustment_percent < -100) invalid('weekend_adjustment_percent must be a whole percent of at least -100')
-    result.weekend_adjustment_percent = rules.weekend_adjustment_percent as number
+    const adjustment = rules.weekend_adjustment_percent
+    if (typeof adjustment !== 'number' || !Number.isSafeInteger(Math.round(adjustment * 100)) || Math.round(adjustment * 100) / 100 !== adjustment ||
+      (adjustment !== retainedWeekend && (adjustment < STAY_WEEKEND_ADJUSTMENT_MIN || adjustment > STAY_WEEKEND_ADJUSTMENT_MAX))) {
+      invalid(`weekend_adjustment_percent must have at most two decimal places and be between ${STAY_WEEKEND_ADJUSTMENT_MIN} and ${STAY_WEEKEND_ADJUSTMENT_MAX}`)
+    }
+    result.weekend_adjustment_percent = adjustment as number
   }
   if (rules.pricing_rules !== undefined && rules.pricing_rules !== null) {
     const list = rules.pricing_rules
@@ -226,13 +231,13 @@ export function stayPushedCalendarRules(rules: StayCalendarRules | null | undefi
 }
 
 /** Dated overrides inherit the actual listing rules, then its canonical defaults. */
-export function resolveStayNightPolicy(home: { min_nights: number; base_price_minor: number | null; calendar_rules: StayCalendarRules | null }, date: string, override?: { min_stay_arrival?: number | null; price_minor?: number | null }): { min_stay_arrival: number; price_minor: number | null } {
+export function resolveStayNightPolicy(home: { min_nights: number; base_price_minor: number | null; currency: CurrencyCode; calendar_rules: StayCalendarRules | null }, date: string, override?: { min_stay_arrival?: number | null; price_minor?: number | null }): { min_stay_arrival: number; price_minor: number | null } {
   const weekday = (new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7
   const rules = home.calendar_rules
   const weekdayMinimum = rules?.day_of_week_min_nights?.[weekday]
   return {
     min_stay_arrival: override?.min_stay_arrival ?? (weekdayMinimum !== undefined && weekdayMinimum > 0 ? weekdayMinimum : home.min_nights),
-    price_minor: override?.price_minor ?? ((weekday === 4 || weekday === 5) && rules?.weekend_adjustment_percent !== undefined ? stayWeekendPrice(home.base_price_minor, rules.weekend_adjustment_percent) : home.base_price_minor),
+    price_minor: override?.price_minor ?? ((weekday === 4 || weekday === 5) && rules?.weekend_adjustment_percent !== undefined ? stayWeekendPrice(home.base_price_minor, rules.weekend_adjustment_percent, home.currency) : home.base_price_minor),
   }
 }
 /** The percent a nights write may move each selected night's price by, either way. */
@@ -241,18 +246,22 @@ export const STAY_WEEKEND_ADJUSTMENT_MIN = -50
 export const STAY_WEEKEND_ADJUSTMENT_MAX = 50
 
 /** A weekend amount follows the base price. */
-export function stayWeekendPrice(base: number | null, adjustment: number | undefined): number | null {
-  return base === null || adjustment === undefined ? base : changeNightPrice(base, adjustment)
+export function stayWeekendPrice(base: number | null, adjustment: number | undefined, currency: CurrencyCode): number | null {
+  if (base === null || adjustment === undefined) return base
+  const unit = 10n ** BigInt(currencyFractionDigits(currency))
+  const numerator = BigInt(base) * (10_000n + BigInt(Math.round(adjustment * 100)))
+  const denominator = 10_000n * unit
+  return Number(((numerator + denominator / 2n) / denominator) * unit)
 }
 
-/** Convert an existing amount to the nearest whole percent, with ties away from zero. */
+/** Convert an existing amount to the nearest hundredth of a percent, with ties away from zero. */
 export function stayWeekendAdjustment(base: number, weekend: number): number {
   if (!Number.isSafeInteger(base) || base <= 0 || !Number.isSafeInteger(weekend) || weekend < 0) throw new RangeError('Weekend adjustment requires a positive base price and a valid weekend price')
-  const difference = (BigInt(weekend) - BigInt(base)) * 100n
+  const difference = (BigInt(weekend) - BigInt(base)) * 10_000n
   const magnitude = difference < 0n ? -difference : difference
   const percent = Number((magnitude * 2n + BigInt(base)) / (2n * BigInt(base)))
   if (!Number.isSafeInteger(percent)) throw new RangeError('The weekend adjustment is too large')
-  return difference < 0n && percent !== 0 ? -percent : percent
+  return (difference < 0n && percent !== 0 ? -percent : percent) / 100
 }
 
 /** A night's price moved by a whole percent, rounded to its minor unit: the nights write and its read-back agree on this. */

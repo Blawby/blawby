@@ -3108,7 +3108,7 @@
   "cms.reserved": "已预订",
   "cms.reset": "重置",
   "cms.reset_all_night_settings": "重置所有每晚设置",
-  "cms.reset_value_1_remove_the_selected_nights_custom_prices_closures_and_stay": "要重置{value_1}吗？这将移除所选晚数的自定义价格、关闭设置和住宿规则，并重新应用房源设置。现有预订保留其设置。",
+  "cms.reset_value_1_remove_the_selected_nights_custom_prices_closures_and_stay": "要重置{value_1}吗？这将移除所选晚数的自定义价格、关闭设置和住宿规则，并重新应用房源设置。现有预订保留其设置。取消政策也会重置。",
   "cms.reset_your_password": "重置密码",
   "cms.resolve": "解决",
   "cms.restore_listing_price": "恢复房源价格",

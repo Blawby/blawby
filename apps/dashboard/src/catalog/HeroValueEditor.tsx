@@ -1,7 +1,7 @@
 import React from 'react'
 import { Pressable, Text, View } from 'react-native'
 import type { CatalogField } from '../../../../shared/catalog-screen'
-import { changeNightPrice } from '../../../../shared/bookings'
+import { changeNightPrice, stayWeekendPrice } from '../../../../shared/bookings'
 import { currencyFractionDigits, isCurrencyCode } from '../../../../shared/currencies'
 import { formatMinorAmount, majorAmountToMinor, minorAmount } from '../../../../shared/prices'
 import { NumberStepper, TextField, type Problem } from '../FormControls'
@@ -21,7 +21,7 @@ export function enteredFigureAmount(field: MoneyField, text: string): number | n
 }
 
 export function HeroValueEditor({ field, value, draft, change, check, disabled, problem, ink, go, titled }: {
-  field: MoneyField & Pick<CatalogField, 'label' | 'accessible_label' | 'max' | 'optional' | 'placeholder' | 'suffix' | 'hint'>;
+  field: MoneyField & Pick<CatalogField, 'label' | 'accessible_label' | 'max' | 'optional' | 'value' | 'placeholder' | 'suffix' | 'hint'>;
   value: string; draft: Record<string, string>; change(value: string): void; check?(): void; disabled: boolean;
   problem?: Problem; ink: CatalogInk; go(to: string): void; titled?: boolean
 }) {
@@ -42,7 +42,7 @@ export function HeroValueEditor({ field, value, draft, change, check, disabled, 
     const base = 'base_price_minor' in consequence ? consequence.base_price_minor
       : minorAmount((draft[consequence.base_field] ?? '').trim(), currencyFractionDigits(consequence.currency), false, false, consequence.locale)
     if (base !== null && base > 0) {
-      const total = changeNightPrice(base, consequence.discount ? -previewAmount : previewAmount) * consequence.nights
+      const total = (signed_percent ? stayWeekendPrice(base, !value.trim() ? undefined : value === field.value ? consequence.saved_percent ?? previewAmount : previewAmount, consequence.currency)! : changeNightPrice(base, consequence.discount ? -previewAmount : previewAmount)) * consequence.nights
       if (Number.isSafeInteger(total)) detail = consequence.label.replace('{amount}', formatMinorAmount(total, consequence.currency, consequence.locale, 'omit_whole_fraction'))
     }
   }

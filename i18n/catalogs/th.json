@@ -3139,7 +3139,7 @@
   "cms.reserved": "จองแล้ว",
   "cms.reset": "รีเซ็ต",
   "cms.reset_all_night_settings": "รีเซ็ตการตั้งค่าทุกคืน",
-  "cms.reset_value_1_remove_the_selected_nights_custom_prices_closures_and_stay": "รีเซ็ต {value_1} หรือไม่? นำราคาเฉพาะ ช่วงปิดรับจอง และกฎการเข้าพักของคืนที่เลือกออก การตั้งค่าของที่พักจะกลับมาใช้ การจองที่มีอยู่คงการตั้งค่าเดิม",
+  "cms.reset_value_1_remove_the_selected_nights_custom_prices_closures_and_stay": "รีเซ็ต {value_1} หรือไม่? นำราคาเฉพาะ ช่วงปิดรับจอง และกฎการเข้าพักของคืนที่เลือกออก การตั้งค่าของที่พักจะกลับมาใช้ การจองที่มีอยู่คงการตั้งค่าเดิม รวมถึงนโยบายยกเลิกการจองด้วย",
   "cms.reset_your_password": "รีเซ็ตรหัสผ่านของคุณ",
   "cms.resolve": "แก้ไขปัญหา",
   "cms.restore_listing_price": "คืนค่าราคาที่พัก",

@@ -3108,7 +3108,7 @@
   "cms.reserved": "Réservé",
   "cms.reset": "Réinitialiser",
   "cms.reset_all_night_settings": "Réinitialiser tous les paramètres des nuits",
-  "cms.reset_value_1_remove_the_selected_nights_custom_prices_closures_and_stay": "Réinitialiser {value_1} ? Retirez les prix, fermetures et règles personnalisés des nuits sélectionnées. Les paramètres de l’annonce s’appliquent à nouveau. Les réservations existantes conservent leurs paramètres.",
+  "cms.reset_value_1_remove_the_selected_nights_custom_prices_closures_and_stay": "Réinitialiser {value_1} ? Retirez les prix, fermetures et règles personnalisés des nuits sélectionnées. Les paramètres de l’annonce s’appliquent à nouveau. Les réservations existantes conservent leurs paramètres. Cela inclut les conditions d’annulation.",
   "cms.reset_your_password": "Réinitialisez votre mot de passe",
   "cms.resolve": "Résoudre",
   "cms.restore_listing_price": "Rétablir le prix de l’annonce",

@@ -16,7 +16,7 @@ import { MAX_ORDERED_MEDIA_ASSETS } from '~/shared/media-placement-contract'
 import { memberAccessPrincipal } from '~/server/utils/member-access'
 import { organizationEventContext } from '~/server/utils/organization-events'
 import { createStayPhotoRoom, deleteSessionPayment, deleteStayPayment, moveStay, moveStayPhotos, recordSessionPayment, readHomeCalendar, recordStayPayment, removeStayPhotoRoom, setStayNights, stayAccessFor, updateStayHomeAccessibility, updateStayPhotoRoom, STAY_STATUSES, STAY_TURNOVER_FIELDS, type StayHome, type StayDetail } from '~/server/domain/stays'
-import { MAX_STAY_NIGHTS, STAY_PRICING_RULE_TYPES, STAY_BOOKING_LEAD_TIMES, STAY_AVAILABILITY_WINDOWS, STAY_TURNOVER_DAYS, STAY_STANDARD_FEE_TYPES, STAY_EXTRA_PERSON_PRICE, STAY_GAP_NIGHTS, STAY_LAST_MINUTE, STAY_CHANNELS, STAY_PAYMENT_METHODS } from '~/shared/bookings'
+import { MAX_STAY_NIGHTS, STAY_PRICING_RULE_TYPES, STAY_BOOKING_LEAD_TIMES, STAY_AVAILABILITY_WINDOWS, STAY_TURNOVER_DAYS, STAY_STANDARD_FEE_TYPES, STAY_EXTRA_PERSON_PRICE, STAY_GAP_NIGHTS, STAY_LAST_MINUTE, STAY_WEEKEND_ADJUSTMENT_MIN, STAY_WEEKEND_ADJUSTMENT_MAX, STAY_CHANNELS, STAY_PAYMENT_METHODS } from '~/shared/bookings'
 
 const text = { type: 'string', minLength: 1 }
 const nullableText = { type: ['string', 'null'] }
@@ -25,7 +25,7 @@ const time = { type: ['string', 'null'], pattern: '^([01]\\d|2[0-3]):[0-5]\\d$' 
 const minor = { type: 'integer', minimum: 0, description: 'Whole minor units of the organization currency, e.g. cents.' }
 export const STAY_CALENDAR_RULES_SCHEMA = { type: ['object', 'null'], description: 'Actual optional listing rules. Null removes them. Dated overrides take precedence over weekday minimums, then the required default. Friday/Saturday use the weekend price when supplied.', properties: {
   day_of_week_min_nights: { type: 'array', minItems: 7, maxItems: 7, items: { anyOf: [{ type: 'integer', const: -1 }, { type: 'integer', minimum: 1, maximum: MAX_STAY_NIGHTS }] }, description: 'Monday-first minimum nights. -1 means this weekday inherits the listing default.' },
-  weekend_adjustment_percent: { type: 'integer', minimum: -100, description: 'Signed percentage of the base nightly price for Friday and Saturday.' },
+  weekend_adjustment_percent: { type: 'number', description: 'Signed percentage of the base nightly price for Friday and Saturday.' },
   pricing_rules: { type: ['array', 'null'], maxItems: 20, description: `The home's discounts, as Airbnb's pricing rules: they price direct bookings and are sent to the home's Airbnb listing. Only the largest eligible one applies. ${Object.entries(STAY_PRICING_RULE_TYPES).map(([type, rule]) => `${type}: ${platformText('en', rule.detail)}, up to ${rule.max}.`).join(' ')} Null removes them all.`,
     items: { type: 'object', additionalProperties: false, required: ['rule_type', 'threshold_one', 'price_change'], properties: {
       rule_type: { type: 'string', enum: Object.keys(STAY_PRICING_RULE_TYPES) }, threshold_one: { type: 'integer', minimum: 0, maximum: MAX_STAY_NIGHTS, description: 'Nights for a length of stay; days for a lead time. Early-bird days are a multiple of 30.' },
@@ -78,6 +78,10 @@ const stayTurnoverProperties = Object.fromEntries(STAY_TURNOVER_FIELDS.map(field
 const readiness = { anyOf: [{ type: 'object', properties: { state: { type: 'string', enum: ['ready', 'not_cleaned'] }, label: { type: 'string', description: '"Ready", "Ready · shortage flagged" or "Not cleaned yet".' },
   shortage: { type: 'boolean' }, urgent: { type: 'boolean', description: 'Not cleaned with two hours or less before the guests arrive.' }, confirmed: { type: 'boolean', description: 'The cleaner accepted the clean.' }, task_id: { type: 'string' } }, required: ['state', 'label', 'shortage', 'urgent', 'confirmed', 'task_id'] }, { type: 'null' }],
   description: 'Whether the home is ready for this stay, from the turnover before it: done, with or without a flagged shortage, or still open. Null with no turnover before it.' }
+export const STAY_CALENDAR_RULES_WRITE_SCHEMA = { ...STAY_CALENDAR_RULES_SCHEMA, properties: { ...STAY_CALENDAR_RULES_SCHEMA.properties,
+  weekend_adjustment_percent: { ...STAY_CALENDAR_RULES_SCHEMA.properties.weekend_adjustment_percent, minimum: STAY_WEEKEND_ADJUSTMENT_MIN, maximum: STAY_WEEKEND_ADJUSTMENT_MAX },
+} }
+
 export const stayTurnover = { type: 'object', description: 'A member’s view of a stay at a home they look after: dates, arrival time, the guest’s first name and party. Owners and admins read the whole stay.', properties: stayTurnoverProperties, required: [...STAY_TURNOVER_FIELDS], additionalProperties: false }
 export const stayTurnoverDetail = { ...stayTurnover, properties: { ...stayTurnoverProperties, readiness }, required: [...STAY_TURNOVER_FIELDS, 'readiness'] }
 export const stayDetail = { type: 'object', properties: { ...stayProperties, readiness, guest_image_url: { ...nullableText, description: 'The linked Better Auth account’s current portrait. Null for guests without an account portrait.' }, payments: { type: 'array', items: payment }, online_payments: { type: 'array', items: onlinePayment }, installments: { type: ['array', 'null'], items: ledgerPeriod, description: 'A stay paid monthly: each month and where it stands. Null for a stay paid at once.' }, paid_minor: { type: 'integer' }, payment_status: { type: ['string', 'null'], enum: ['unpaid', 'partial', 'paid', 'overpaid', null] } },

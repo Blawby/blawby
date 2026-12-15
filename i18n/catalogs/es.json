@@ -3108,7 +3108,7 @@
   "cms.reserved": "Reservado",
   "cms.reset": "Restablecer",
   "cms.reset_all_night_settings": "Restablecer todos los ajustes por noche",
-  "cms.reset_value_1_remove_the_selected_nights_custom_prices_closures_and_stay": "¿Restablecer {value_1}? Se eliminan los precios personalizados, cierres y reglas de las noches seleccionadas. Vuelven a aplicarse los ajustes del anuncio. Las reservas existentes mantienen sus ajustes.",
+  "cms.reset_value_1_remove_the_selected_nights_custom_prices_closures_and_stay": "¿Restablecer {value_1}? Se eliminan los precios personalizados, cierres y reglas de las noches seleccionadas. Vuelven a aplicarse los ajustes del anuncio. Las reservas existentes mantienen sus ajustes. Esto incluye la política de cancelación.",
   "cms.reset_your_password": "Restablece tu contraseña",
   "cms.resolve": "Resolver",
   "cms.restore_listing_price": "Restablecer el precio del anuncio",

@@ -174,16 +174,14 @@ export function stayPriceScreen(event: H3Event, slug: string, productId: string,
     figure: { money: { currency, locale, caption: t('nightly_price_before_taxes', { amount: '{amount}' }) } },
   })
   const adjustment = rules?.weekend_adjustment_percent
-  const weekendPrice = stayWeekendPrice(price.base_price_minor, adjustment)
+  const weekendPrice = stayWeekendPrice(price.base_price_minor, adjustment, currency)
   const weekend: CatalogField = {
     key: 'calendar_rules.weekend_adjustment_percent', label: t('stay_setup_weekend_adjustment'), kind: 'number',
-    value: adjustment === undefined ? '' : String(adjustment), optional: true, whole_number: true, signed: true, suffix: '%',
+    value: adjustment === undefined ? '' : String(Math.min(STAY_WEEKEND_ADJUSTMENT_MAX, Math.max(STAY_WEEKEND_ADJUSTMENT_MIN, Math.sign(adjustment) * Math.round(Math.abs(adjustment))))), optional: true, whole_number: true, signed: true, suffix: '%',
     presets: [{ label: t('same_as_base_price'), value: '' }],
     min: STAY_WEEKEND_ADJUSTMENT_MIN, max: STAY_WEEKEND_ADJUSTMENT_MAX, placeholder: t('same_as_base_price'),
     figure: { signed_percent: true, range: { min: STAY_WEEKEND_ADJUSTMENT_MIN, max: STAY_WEEKEND_ADJUSTMENT_MAX, step: 1, initial: 0 },
-      consequence: { label: t('weekend_price_for_friday_and_saturday', { amount: '{amount}' }), locale, currency, base_price_minor: price.base_price_minor, nights: 1 } },
-    ...(adjustment !== undefined && weekendPrice !== null && (adjustment < STAY_WEEKEND_ADJUSTMENT_MIN || adjustment > STAY_WEEKEND_ADJUSTMENT_MAX)
-      ? { hint: t('weekend_price_for_friday_and_saturday', { amount: format(weekendPrice) }) } : {}),
+      consequence: { label: t('weekend_price_for_friday_and_saturday', { amount: '{amount}' }), locale, currency, base_price_minor: price.base_price_minor, nights: 1, saved_percent: adjustment } },
   }
   const fields = [
     { id: 'nightly', field: night('base_price_minor', t('per_night'), price.base_price_minor, t('not_set')),

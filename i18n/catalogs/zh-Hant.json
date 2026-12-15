@@ -3108,7 +3108,7 @@
   "cms.reserved": "已預訂",
   "cms.reset": "重設",
   "cms.reset_all_night_settings": "重設所有每晚設定",
-  "cms.reset_value_1_remove_the_selected_nights_custom_prices_closures_and_stay": "要重設{value_1}嗎？這將移除所選晚數的自訂價格、關閉設定和住宿規則，並重新套用房源設定。現有預訂保留其設定。",
+  "cms.reset_value_1_remove_the_selected_nights_custom_prices_closures_and_stay": "要重設{value_1}嗎？這將移除所選晚數的自訂價格、關閉設定和住宿規則，並重新套用房源設定。現有預訂保留其設定。取消政策也會重設。",
   "cms.reset_your_password": "重設密碼",
   "cms.resolve": "解決",
   "cms.restore_listing_price": "還原房源價格",

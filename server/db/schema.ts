@@ -989,7 +989,7 @@ export const product_booking_configs = sqliteTable("product_booking_configs", {
 	min_nights: integer(),
 	// Nights only: actual optional weekday minimums; the default stays in min_nights.
 	calendar_rules: text({ mode: "json" }).$type<Omit<import("../../shared/bookings").StayCalendarRules, "weekend_adjustment_percent">>(),
-	weekend_adjustment_percent: integer(),
+	weekend_adjustment_percent: real(),
 	// Nights only: for stays shorter than 28 nights, and for 28 or more.
 	cancellation_policy: text(),
 	long_term_cancellation_policy: text(),

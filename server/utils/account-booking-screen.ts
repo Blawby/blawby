@@ -136,7 +136,8 @@ function accountBookingScreen(event: H3Event, activityId: string, { owned, guest
     add(bookingColumns({ id: 'when', group: 'when', columns: [{ label: t('check_in'), value: arrives }, { label: t('checkout'), value: leaves }] }))
     if (actions.includes('request_change') && messages) add({ id: 'change', group: 'actions', label: t('change_reservation'), icon: 'i-lucide-pencil', to: `${messages}?intent=booking-change` })
     const policy = stay.cancellation_policy ? bookedPolicyTerms(stay.cancellation_policy, locale) : null
-    if (actions.includes('contact_host_cancel') && messages) add({ id: 'cancel', group: 'actions', label: t('cancel_reservation'), icon: 'i-lucide-ban', to: messages })
+    if (actions.includes('contact_host_cancel') && messages) add({ id: 'cancel', group: 'actions', label: t('cancel_reservation'), icon: 'i-lucide-ban', to: messages,
+      ...(guestStay!.cancellation_error ? { summary: t('contact_your_host_to_cancel_this_reservation') } : {}) })
     else if (actions.some(action => action === 'withdraw' || action === 'cancel')) {
       const pending = actions.includes('withdraw')
       let detail = ''

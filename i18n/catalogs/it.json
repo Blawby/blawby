@@ -3108,7 +3108,7 @@
   "cms.reserved": "Riservato",
   "cms.reset": "Ripristina",
   "cms.reset_all_night_settings": "Ripristina tutte le impostazioni delle notti",
-  "cms.reset_value_1_remove_the_selected_nights_custom_prices_closures_and_stay": "Ripristinare {value_1}? Rimuovi i prezzi, le chiusure e le regole di soggiorno personalizzati delle notti selezionate. Si applicano di nuovo le impostazioni dell'annuncio. Le prenotazioni esistenti mantengono le proprie impostazioni.",
+  "cms.reset_value_1_remove_the_selected_nights_custom_prices_closures_and_stay": "Ripristinare {value_1}? Rimuovi i prezzi, le chiusure e le regole di soggiorno personalizzati delle notti selezionate. Si applicano di nuovo le impostazioni dell'annuncio. Le prenotazioni esistenti mantengono le proprie impostazioni. Sono inclusi i termini di cancellazione.",
   "cms.reset_your_password": "Reimposta la password",
   "cms.resolve": "Risolvi",
   "cms.restore_listing_price": "Ripristina prezzo dell'annuncio",

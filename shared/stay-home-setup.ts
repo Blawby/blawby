@@ -1,4 +1,4 @@
-import { changeNightPrice, STAY_WEEKEND_ADJUSTMENT_MIN, STAY_WEEKEND_ADJUSTMENT_MAX } from './bookings'
+import { stayWeekendPrice, STAY_WEEKEND_ADJUSTMENT_MIN, STAY_WEEKEND_ADJUSTMENT_MAX } from './bookings'
 import { majorAmountToMinor } from './prices'
 import type { CurrencyCode } from './currencies'
 import { z } from 'zod/mini'
@@ -13,7 +13,7 @@ export function staySetupNightlyRates(base: string, currency: CurrencyCode, adju
   if (!Number.isInteger(adjustment) || adjustment < STAY_WEEKEND_ADJUSTMENT_MIN || adjustment > STAY_WEEKEND_ADJUSTMENT_MAX) {
     throw new RangeError(`Enter a weekend adjustment from ${STAY_WEEKEND_ADJUSTMENT_MIN}% to ${STAY_WEEKEND_ADJUSTMENT_MAX}%`)
   }
-  const weekendPrice = changeNightPrice(basePrice, adjustment)
+  const weekendPrice = stayWeekendPrice(basePrice, adjustment || undefined, currency)!
   if (!Number.isSafeInteger(weekendPrice) || weekendPrice < 1) throw new RangeError('Enter an adjustment that gives a valid weekend price')
   return { basePrice, weekendPrice }
 }

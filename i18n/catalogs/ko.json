@@ -3108,7 +3108,7 @@
   "cms.reserved": "예약됨",
   "cms.reset": "초기화",
   "cms.reset_all_night_settings": "모든 숙박일 설정 초기화",
-  "cms.reset_value_1_remove_the_selected_nights_custom_prices_closures_and_stay": "{value_1}을(를) 초기화할까요? 선택한 숙박일의 맞춤 요금, 차단 및 숙박 규정을 제거합니다. 숙소 목록 설정이 다시 적용됩니다. 기존 예약은 설정을 유지합니다.",
+  "cms.reset_value_1_remove_the_selected_nights_custom_prices_closures_and_stay": "{value_1}을(를) 초기화할까요? 선택한 숙박일의 맞춤 요금, 차단 및 숙박 규정을 제거합니다. 숙소 목록 설정이 다시 적용됩니다. 기존 예약은 설정을 유지합니다. 취소 정책도 초기화됩니다.",
   "cms.reset_your_password": "비밀번호 재설정",
   "cms.resolve": "해결",
   "cms.restore_listing_price": "숙소 목록 요금 복원",

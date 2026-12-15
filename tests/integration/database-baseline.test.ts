@@ -22,7 +22,7 @@ test('the migration chain applies from zero and builds every table the schema de
   }
 })
 
-test('weekend prices migrate to signed whole adjustments against the current scoped base', () => {
+test('weekend prices migrate to signed two-decimal adjustments against the current scoped base', () => {
   const database = new Database(':memory:')
   try {
     const journal = JSON.parse(readFileSync('migrations/meta/_journal.json', 'utf8')) as { entries: Array<{ tag: string }> }
@@ -45,7 +45,7 @@ test('weekend prices migrate to signed whole adjustments against the current sco
         ('weekend', 'org', 'night', NULL, 1, 'USD', 9950, 'fixture', 'fixture');
     `)
     journal.entries.slice(migration).forEach(apply)
-    assert.deepEqual(database.prepare('SELECT weekend_adjustment_percent FROM product_booking_configs').all(), [{ weekend_adjustment_percent: -1 }])
+    assert.deepEqual(database.prepare('SELECT weekend_adjustment_percent FROM product_booking_configs').all(), [{ weekend_adjustment_percent: -0.5 }])
     assert.deepEqual(database.prepare('SELECT id, unit_amount FROM prices ORDER BY id').all(), [{ id: 'base', unit_amount: 10000 }, { id: 'neutral', unit_amount: 12000 }])
   } finally {
     database.close()

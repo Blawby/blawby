@@ -3139,7 +3139,7 @@
   "cms.reserved": "Đã đặt",
   "cms.reset": "Đặt lại",
   "cms.reset_all_night_settings": "Đặt lại mọi cài đặt đêm",
-  "cms.reset_value_1_remove_the_selected_nights_custom_prices_closures_and_stay": "Đặt lại {value_1}? Xóa giá riêng, ngày đóng và quy định lưu trú của các đêm đã chọn. Cài đặt chỗ ở áp dụng trở lại. Đặt chỗ hiện có giữ cài đặt cũ.",
+  "cms.reset_value_1_remove_the_selected_nights_custom_prices_closures_and_stay": "Đặt lại {value_1}? Xóa giá riêng, ngày đóng và quy định lưu trú của các đêm đã chọn. Cài đặt chỗ ở áp dụng trở lại. Đặt chỗ hiện có giữ cài đặt cũ. Thao tác này cũng đặt lại chính sách hủy.",
   "cms.reset_your_password": "Đặt lại mật khẩu",
   "cms.resolve": "Giải quyết",
   "cms.restore_listing_price": "Khôi phục giá chỗ ở",

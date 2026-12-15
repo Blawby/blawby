@@ -7,7 +7,7 @@ import { assertPublishedHost } from '~/server/utils/public-provider'
 import type { ProductBookingSetupInput } from '~/server/utils/availability'
 import type { PaymentBasis } from '~/shared/booking-payment'
 import { HTTPError } from 'nitro'
-import { BOOKING_HORIZON_DAYS, MAX_STAY_NIGHTS, parseStayCalendarRules } from '~/shared/bookings'
+import { BOOKING_HORIZON_DAYS, MAX_STAY_NIGHTS, STAY_WEEKEND_ADJUSTMENT_MIN, STAY_WEEKEND_ADJUSTMENT_MAX, stayWeekendPrice, parseStayCalendarRules, type StayCalendarRules } from '~/shared/bookings'
 import { d1JsonArray, d1JsonValue, executeBatch, MERGED_SET, mergeStatements, presentProductSql, queryAll, queryFirst, schema, tableColumnsSql, type BatchQuery, type DbClient } from '~/server/db'
 import { MAX_D1_BATCH_STATEMENTS } from '~/server/db/d1-limits'
 import { resourceLocalizationDeletionQueries } from '~/server/utils/localization'
@@ -53,7 +53,9 @@ import { FormQuestionDefinitionError, formQuestionsRevision, normalizeFormQuesti
 
 export function readStayCalendarRules(value: unknown, weekendAdjustment: unknown) {
   const rules = parseStayCalendarRules(value === null ? null : JSON.parse(String(value)))
-  return weekendAdjustment === null ? rules : parseStayCalendarRules({ ...rules, weekend_adjustment_percent: weekendAdjustment })
+  if (weekendAdjustment === null) return rules
+  if (typeof weekendAdjustment !== 'number') throw new Error('Expected a stored weekend adjustment')
+  return parseStayCalendarRules({ ...rules, weekend_adjustment_percent: weekendAdjustment }, weekendAdjustment)
 }
 
 /** A stored question collection and the revision a form built from it carries. */
@@ -1052,7 +1054,7 @@ function stayUnitLabel(kind: ProductKind, unitLabel: string | null): string | nu
 }
 
 /** A place to stay is at one location of this organization, with stay settings the calendar and channels enforce. */
-async function planStayConfig(db: DbClient, organizationId: string, kind: ProductKind, value: unknown, stored?: { assigned_member_id: string | null }): Promise<Omit<ProductStayConfig, 'photo_rooms' | 'accessibility' | 'live'> | null> {
+async function planStayConfig(db: DbClient, organizationId: string, kind: ProductKind, value: unknown, stored?: { assigned_member_id: string | null; calendar_rules?: StayCalendarRules | null }): Promise<Omit<ProductStayConfig, 'photo_rooms' | 'accessibility' | 'live'> | null> {
   if (kind !== 'stay') {
     if (value !== undefined && value !== null) invalid('Only a place to stay takes stay settings')
     return null
@@ -1074,7 +1076,7 @@ async function planStayConfig(db: DbClient, organizationId: string, kind: Produc
   const depositMinor = stay.deposit_minor ?? null
   if (depositMinor !== null && (!Number.isSafeInteger(depositMinor) || (depositMinor as number) <= 0)) invalidStayField('deposit_minor', 'stay.deposit_minor must be a positive whole amount in the smallest currency unit, or null for none')
   let calendarRules: ProductStayConfig['calendar_rules']
-  try { calendarRules = parseStayCalendarRules(stay.calendar_rules ?? null) }
+  try { calendarRules = parseStayCalendarRules(stay.calendar_rules ?? null, stored?.calendar_rules?.weekend_adjustment_percent) }
   catch (error) {
     if (!(error instanceof TypeError)) throw error
     invalidStayField('calendar_rules', error.message)
@@ -1288,7 +1290,7 @@ async function planProduct(
     idOwners?: SuppliedIdOwners
     knownSlugs?: ReadonlyMap<string, string>
     /** An edited place to stay's saved responsibility, which the edit keeps unless it names another. */
-    stayResponsibility?: { assigned_member_id: string | null }
+    stayResponsibility?: { assigned_member_id: string | null; calendar_rules: StayCalendarRules | null }
   },
 ): Promise<PlannedProduct> {
   if (!context.existingId && input.stay && Object.hasOwn(input.stay, 'accessibility')) invalid('Use the home accessibility operation to author accessibility information')
@@ -1323,6 +1325,13 @@ async function planProduct(
   await hydrateMediaAssetRefs(db, { organizationId, refs: variantPhotos.map(asset_id => ({ asset_id })), allowedKinds: ['image'], fieldName: 'variants.media_asset_id' })
   const stay = await planStayConfig(db, organizationId, kind, input.stay && { ...input.stay, internal_name: Object.hasOwn(input.stay, 'internal_name') ? input.stay.internal_name : name }, context.stayResponsibility)
   if (stay) {
+    const adjustment = stay.calendar_rules?.weekend_adjustment_percent
+    if (defaultCurrency && adjustment !== undefined && adjustment >= STAY_WEEKEND_ADJUSTMENT_MIN && adjustment <= STAY_WEEKEND_ADJUSTMENT_MAX) {
+      const base = selectPrice(plannedVariants.filter(variant => variant.active).flatMap(variant => variant.prices), { currency: defaultCurrency, location_id: stay.location_id })
+      if (base && stayWeekendPrice(base.unit_amount, adjustment, defaultCurrency)! <= 0) {
+        invalidStayField('calendar_rules.weekend_adjustment_percent', 'Set a base price or weekend adjustment that gives a positive weekend price')
+      }
+    }
     try { validateStayAlarmDetails(input.details ?? {}, stay.amenity_answers) }
     catch (error) { if (!(error instanceof ProductDetailError)) throw error; invalid(error.message) }
   }
@@ -2029,7 +2038,7 @@ async function planProductUpdate(db: DbClient, input: {
     idOwners: input.idOwners ?? (variants.every(variant => !variant.id || current.variants.some(saved => saved.id === variant.id))
       ? new Map(current.variants.map(variant => [variant.id, `${organizationId}:${current.id}`])) : undefined),
     knownSlugs: input.knownSlugs,
-    stayResponsibility: current.stay ? { assigned_member_id: current.stay.assigned_member_id } : undefined,
+    stayResponsibility: current.stay ? { assigned_member_id: current.stay.assigned_member_id, calendar_rules: current.stay.calendar_rules } : undefined,
   })
   planned.source = current.source
   assertVariantPricesConsistent(planned)

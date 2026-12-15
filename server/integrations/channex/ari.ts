@@ -6,7 +6,7 @@ import { channexGet, channexRequest, ChannexError, type ChannexEnv } from './cli
 import { ChannexDataError, integer, object, string } from './data'
 import { AIRBNB_FEE_BASIS, isAirbnbFeeBasis, keptBookingSettings } from './airbnb-listing'
 import { HTTPError } from 'nitro'
-import { stayWeekendPrice, STAY_CALENDAR_DAYS, parseStayCalendarRules, stayListingRules, type StayCalendarRules } from '~/shared/bookings'
+import { stayWeekendPrice, STAY_CALENDAR_DAYS, stayListingRules, type StayCalendarRules } from '~/shared/bookings'
 import type { ChannelPush, SuccessfulChannelPush } from '~/shared/channel-push'
 import { scheduleBusinessWake, type GuestInboxPublicationEnv } from '~/server/cloudflare/guest-inbox-events'
 import { addLocalDays } from '~/utils/timezone'
@@ -567,18 +567,17 @@ export async function activeAirbnbMappings(db: DbClient, organizationId: string,
  * settings are sent whole, so one changed on Airbnb itself is the home's again. A home with no Airbnb listing has
  * nothing to send; a listing Channex no longer maps is the home's nights needing review.
  */
-export async function syncAirbnbListing(db: DbClient, env: ChannexEnv, organizationId: string, productId: string, read: () => Promise<{ booking: Record<string, unknown>; price: ListingPrice }>): Promise<Array<{ listing_id: string; listed: boolean }>> {
+export async function syncAirbnbListing(db: DbClient, env: ChannexEnv, organizationId: string, productId: string, read: () => Promise<{ booking: Record<string, unknown>; price: ListingPrice & Pick<StayHome, 'calendar_rules'> }>): Promise<Array<{ listing_id: string; listed: boolean }>> {
   const mappings = await activeAirbnbMappings(db, organizationId, productId)
   const results = await Promise.allSettled(mappings.map(async (mapping) => {
     await channexRequest(env, `/meta/airbnb/${encodeURIComponent(mapping.channel_id)}/full_sync_listing`, 'POST', { listing_id: mapping.listing_id })
     const kept = await keptBookingSettings(env, mapping.channel_id, mapping.listing_id)
     // Read after the calendar is sent, so a save made meanwhile is what goes out; `read` reads the home's hours, house rules and price then too. Channex's settings are its own copy,
     // not Airbnb's, so they are sent whether or not they match.
-    const stored = await queryFirst<{ calendar_rules: string | null }>(db, 'SELECT calendar_rules FROM product_booking_configs WHERE organization_id = ? AND product_id = ?', [organizationId, productId])
     // Hours and house rules first: Airbnb takes a pet fee only on a listing that allows pets.
     const { booking, price } = await read()
     const sent = await pushAirbnbBookingSettings(env, mapping, booking, kept)
-    const pushed = sent?.state === 'needs_review' ? sent : await pushAirbnbListingRules(env, mapping, parseStayCalendarRules(stored?.calendar_rules ? JSON.parse(stored.calendar_rules) : null), price, { discountsRemoved: false, resend: true })
+    const pushed = sent?.state === 'needs_review' ? sent : await pushAirbnbListingRules(env, mapping, price.calendar_rules, price, { discountsRemoved: false, resend: true })
     if (pushed.state === 'needs_review') throw new ChannexError(pushed.detail ?? MAPPING_MISSING, 404)
     return { listing_id: mapping.listing_id, listed: kept.listed }
   }))
@@ -620,7 +619,7 @@ export async function pushAirbnbListingRules(env: ChannexEnv, row: Awaited<Retur
     const fees = Object.entries(held.standard_fees ?? {})
     const next = {
       // Airbnb drops a weekend price sent as 0 and keeps one sent as null; it then gives none as null.
-      ...(price.base_price_minor === null ? {} : { default_daily_price: listingPrice(price.base_price_minor), weekend_price: rules?.weekend_adjustment_percent === undefined ? 0 : listingPrice(stayWeekendPrice(price.base_price_minor, rules.weekend_adjustment_percent)!) }),
+      ...(price.base_price_minor === null ? {} : { default_daily_price: listingPrice(price.base_price_minor), weekend_price: rules?.weekend_adjustment_percent === undefined ? 0 : stayWeekendPrice(price.base_price_minor, rules.weekend_adjustment_percent, price.currency)! / 10 ** currencyFractionDigits(price.currency) }),
       // Channex takes and gives a discount here as a positive percent off.
       ...(sendDiscounts ? { default_pricing_rules: (held.pricing_rules ?? []).map(({ rule_type, threshold_one, price_change }) => ({ rule_type, threshold_one, price_change })) } : {}),
       ...(held.guests_included === undefined ? {} : { guests_included: held.guests_included }),

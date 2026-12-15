@@ -100,9 +100,9 @@ function calendarRules(home: StayHome, rules: MigrationRules): StayCalendarRules
   const hostaway: StayPricingRule[] = ([[WEEK, rules.weekly_percent], [MONTH, rules.monthly_percent]] as const).flatMap(([nights, percent]) => percent ? [{ rule_type: 'STAYED_AT_LEAST_X_DAYS' as const, threshold_one: nights, price_change: percent }] : [])
   const discounts = [...others, ...hostaway]
   return parseStayCalendarRules({ ...kept, ...(rules.gap_nights ? { gap_nights: rules.gap_nights } : {}), ...(rules.booking_lead_time !== null ? { booking_lead_time: rules.booking_lead_time } : {}),
-    ...(discounts.length ? { pricing_rules: discounts } : {}) })
+    ...(discounts.length ? { pricing_rules: discounts } : {}) }, kept.weekend_adjustment_percent)
 }
-const sameRules = (a: StayCalendarRules | null, b: StayCalendarRules | null) => JSON.stringify(parseStayCalendarRules(a)) === JSON.stringify(parseStayCalendarRules(b))
+const sameRules = (a: StayCalendarRules | null, b: StayCalendarRules | null) => JSON.stringify(parseStayCalendarRules(a, a?.weekend_adjustment_percent)) === JSON.stringify(parseStayCalendarRules(b, b?.weekend_adjustment_percent))
 function airbnbId(listing: Source): string | null {
   return /\/rooms\/(\d+)/.exec(listing.airbnbListingUrl ?? '')?.[1] ?? null
 }

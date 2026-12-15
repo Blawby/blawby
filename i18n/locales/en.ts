@@ -5167,7 +5167,7 @@ export default {
     "maximum_nights": "Maximum nights",
     "use_default": "Use default",
     "mixed_across_the_selected_nights": "Mixed across the selected nights.",
-    "reset_value_1_remove_the_selected_nights_custom_prices_closures_and_stay": "Reset {value_1}? Remove the selected nights’ custom prices, closures and stay rules. The listing’s settings apply again. Existing reservations keep their settings.",
+    "reset_value_1_remove_the_selected_nights_custom_prices_closures_and_stay": "Reset {value_1}? Remove the selected nights’ custom prices, closures and stay rules. The listing’s settings apply again. Existing reservations keep their settings. This includes the cancellation policy.",
     "set_price": "Set price",
     "1_night": "1 night",
     "3_nights": "3 nights",

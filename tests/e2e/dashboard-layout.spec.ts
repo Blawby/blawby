@@ -404,7 +404,7 @@ test('All Homes and selected-night pricing render from the calendar at phone and
         text.selectNodeContents(node)
         const box = node.getBoundingClientRect()
         const lines = [...text.getClientRects()]
-        return { lines: lines.length, height: box.height, clipped: lines.some(line => line.right > box.right || line.bottom > box.bottom + 1) }
+        return { lines: new Set(lines.map(line => line.top)).size, height: box.height, clipped: node.scrollWidth > node.clientWidth || node.scrollHeight > node.clientHeight, width: box.width }
       })
       console.log('All Homes publication label at 375 px', dimensions)
       expect(dimensions).toMatchObject({ lines: 2, height: 26, clipped: false })

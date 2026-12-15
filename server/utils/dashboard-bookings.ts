@@ -24,7 +24,7 @@ import { bookedRecordsInRange, type BookedRecordInRange } from '~/server/domain/
 import { BOOKING_RECORDS_SQL, bookingDay, guestRequestMappingQuery, guestRequestQuery, requestActions, threadOperationalRecordFromRow, threadOperationalRecordQuery, validateGuestRequest, type BookedRecord } from '~/server/domain/requests'
 import { guestReplyAccountQuery, guestReplyDestination, type GuestReplyAccount } from '~/server/domain/guest-threads/operations'
 import { pendingStayChangesFromRows, pendingStayChangesQuery } from '~/server/domain/guest-threads/stay-change-requests'
-import { calendarStays, canReleaseStayNights, dashboardStayEditQueries, prepareStayReservationHome, prepareStayHomesDocument, prepareStayCalendar, stayAccessFor, stayCalendarHomeIds, stayDetailFrom, stayDetailSelection, type Stay, type StayHome, type StayNight, type StayReservationHome } from '~/server/domain/stays'
+import { calendarStays, canReleaseStayNights, dashboardStayEditQueries, prepareStayReservationHome, prepareStayHomesDocument, prepareStayCalendar, stayAccessFor, stayCalendarHomeIds, stayDetailFrom, stayDetailSelection, type Stay, type StayDetail, type StayHome, type StayNight, type StayReservationHome } from '~/server/domain/stays'
 import { guestThreadChannelQuery, parseGuestThreadChannel, type GuestThreadChannelRow } from '~/server/domain/guest-threads/channel-messages'
 import { calendarLocationAccessSql, placesCalendarOf, placesCalendarQueries, placesWindow } from '~/server/domain/places'
 import { bookedResourcePhotosQuery, prepareStaffBookingChangeDetails, prepareStaffBookingDetails } from '~/server/utils/dashboard-booking-details'
@@ -45,6 +45,16 @@ export type TurnoverBookingHome = Pick<StayHome, 'name' | 'internal_name' | 'che
 export function nightBooking<T extends { id: string }>({ id, ...record }: T) {
   return { ...record, booking_id: id, unit: 'nights' as const }
 }
+
+function operationalStayDetail({
+  guest_phone: _phone, total_minor: _total, monthly_rate_minor: _rate, paid_minor: _paid,
+  payments: _payments, online_payments: _online, online_payment: _checkout, installments: _installments,
+  payment_status: _payment_status, ...stay
+}: StayDetail) {
+  return stay
+}
+
+export type StaffStayDetail = StayDetail | ReturnType<typeof operationalStayDetail>
 
 /** Released native decoders require both keys. No checkout or linked calendar owns nights now. */
 export function nightSheetWords(text: (key: string) => string) {
@@ -166,12 +176,12 @@ export function prepareDashboardBookingDatesRead(bookingId: string) {
       const [accessRows, dates] = facts.read(result)
       const { access, booking: scope } = await bookingAccessFrom(event, member.env, member.organization, accessRows, 'read')
       const row = dates?.results[0] as StayDatesRow | undefined
-      if (!access.manage || !scope.can_read_payments || !row) throw new HTTPError({ statusCode: 404, message: 'This reservation has no dates to change' })
-      const { check_in_time, ...booking } = row
-      if (booking.adults === null || booking.children === null || booking.infants === null || booking.total_minor === null || booking.currency === null) {
+      if (!access.manage || !row) throw new HTTPError({ statusCode: 404, message: 'This reservation has no dates to change' })
+      const { check_in_time, total_minor, monthly_rate_minor, ...booking } = row
+      if (booking.adults === null || booking.children === null || booking.infants === null || total_minor === null || booking.currency === null) {
         throw new Error(`Stay ${bookingId} has no party breakdown or total`)
       }
-      return { booking: { ...booking, unit: 'nights' as const, check_in_date: bookingDay(booking.starts_at, booking.timezone),
+      return { booking: { ...booking, ...(scope.can_read_payments ? { total_minor, monthly_rate_minor } : {}), unit: 'nights' as const, check_in_date: bookingDay(booking.starts_at, booking.timezone),
         check_out_date: bookingDay(booking.ends_at, booking.timezone) }, home: { check_in_time }, may_overbook: !access.operationalOnly }
     },
   }
@@ -236,7 +246,7 @@ export async function dashboardBookingDetailsFrom(
   }
   if (!plan.home) throw new HTTPError({ statusCode: 404, message: 'This booking cannot be changed' })
   const [stayRows, houseRows, threadRows, mapping, channelRows, accountRows, operations, changes] = rows.slice(plan.stayOffset, plan.agreementOffset)
-  if (!access.manage || !booking.can_read_payments) {
+  if (!access.manage) {
     const house = houseRows!.results[0] as TurnoverBookingHome | undefined
     if (!house) throw new Error('The booking has no home')
     const { name, internal_name, check_in_time, check_in_end_time, check_out_time, check_in_method, check_in_instructions } = house
@@ -244,7 +254,7 @@ export async function dashboardBookingDetailsFrom(
     const home: TurnoverBookingHome = { name, internal_name, check_in_time, check_in_end_time, check_out_time, check_in_method, check_in_instructions,
       image_url: mediaStillUrl(photos.get(booking.product_id)?.[0]) }
     // stayDetailFrom keeps a turnover's fields when the viewer does not manage the stay.
-    return { booking: nightBooking(stayDetailFrom({ ...access, manage: false, userId: session.user.id }, stayRows!.results[0], requestNow(event), applicationLocale(event))), manage: false as const, home }
+    return { booking: nightBooking(stayDetailFrom(access, stayRows!.results[0], requestNow(event), applicationLocale(event))), manage: false as const, home }
   }
   const stay = stayDetailFrom(access, stayRows!.results[0], requestNow(event), applicationLocale(event))
   const home = await plan.home.read(env, [houseRows!, rows[plan.photosAt]!], { showLocation: true, showArrival: true })
@@ -265,9 +275,11 @@ export async function dashboardBookingDetailsFrom(
   const available_actions = releaseNights ? ['release_nights', ...movable] : operationalRecord ? requestActions(operationalRecord, new Date().toISOString())
     : stay.status === 'cancelled' ? [] : channelOwned ? movable : ['edit', 'cancel', ...movable]
   const pending_changes = stay.channel === 'airbnb' && channelOwned && changes!.results.length
-    ? pendingStayChangesFromRows(changes!.results, bookingId, applicationLocale(event))
+    ? pendingStayChangesFromRows(changes!.results, bookingId, applicationLocale(event), Boolean(booking.can_read_payments))
     : []
-  return { booking: { ...nightBooking(stay), available_actions, pending_changes, ...await agreementOf() }, manage: true, home: { ...home, image_url: home.photo_urls[0] ?? null }, can_message_guest: canMessageGuest, can_open_guest_conversation: Boolean(booking.can_open_conversation),
+  const { deposit, ...agreement } = await agreementOf()
+  const details = booking.can_read_payments ? nightBooking({ ...stay, deposit }) : nightBooking(operationalStayDetail(stay))
+  return { booking: { ...details, available_actions, pending_changes, ...agreement }, manage: true, home: { ...home, image_url: home.photo_urls[0] ?? null }, can_message_guest: canMessageGuest, can_open_guest_conversation: Boolean(booking.can_open_conversation),
     may_overbook: !access.operationalOnly }
 }
 

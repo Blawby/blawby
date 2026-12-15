@@ -266,7 +266,7 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
     const off = opened(action.to)
     if (action.menu) return <ActionMenu key={action.id} ink={ink} action={action} open={open}>{action.icon ? <Picture name={action.icon} size={20} color={ink.text} /> : null}</ActionMenu>
     if (!target) return null
-    if (action.wide_only) return <View key={action.id} style={{ display: at('md', 'flex', 'none') }}>
+    if (action.wide_only) return <View key={action.id} style={{ display: at('md', 'none', 'flex') }}>
       <Round ink={ink} label={action.label} testID={`dashboard-action-${action.id}`} to={target} disabled={off}
         onPress={() => void host.openRoute({ to: target, presentation: action.external_url ? 'external' : 'page' }).catch(report)}>
         {action.icon ? <Picture name={action.icon} size={20} color={ink.text} /> : null}

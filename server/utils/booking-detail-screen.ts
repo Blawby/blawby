@@ -5,7 +5,7 @@ import { HTTPError, type H3Event } from 'nitro'
 import { applicationLocale } from '~/server/utils/localization'
 import type { BatchQuery } from '~/server/db'
 import type { MemberPane } from '~/server/utils/dashboard-context'
-import { dashboardBookingDetailsFrom, prepareDashboardBookingRead, type BookingHome, type TurnoverBookingHome } from '~/server/utils/dashboard-bookings'
+import { dashboardBookingDetailsFrom, prepareDashboardBookingRead, type BookingHome, type StaffStayDetail, type TurnoverBookingHome } from '~/server/utils/dashboard-bookings'
 import { platformText } from '~/shared/platform-locales'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { bookingEditorPath } from '~/shared/messages-contract'
@@ -31,10 +31,10 @@ import { guestGroup } from '~/shared/dashboard-today'
 import { getVerticalCopy } from '~/utils/vertical-copy'
 import { bookingScreenEndpoint, purchaseScreenEndpoint, type CatalogItinerary, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
 
-type NightBooking<T> = Omit<T, 'id'> & { booking_id: string; unit: 'nights' }
+type NightBooking<T> = T extends { id: string } ? Omit<T, 'id'> & { booking_id: string; unit: 'nights' } : never
 type StayChange = Awaited<ReturnType<typeof pendingStayChanges>>[number]
 type DashboardBooking =
-  | { booking: NightBooking<StayDetail> & { available_actions: string[]; pending_changes: StayChange[] }; manage: true; can_message_guest: boolean; can_open_guest_conversation: boolean; home: BookingHome }
+  | { booking: NightBooking<StaffStayDetail> & { available_actions: string[]; pending_changes: StayChange[] }; manage: true; can_message_guest: boolean; can_open_guest_conversation: boolean; home: BookingHome }
   | { booking: NightBooking<StayTurnover> & Pick<StayDetail, 'readiness'>; manage: false; home: TurnoverBookingHome }
   | { booking: DashboardBookingDetails & { unit: 'slot' }; manage: boolean }
 
@@ -123,6 +123,7 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   // Someone who turns the home over reads its name, times, check-in and photo from the turnover read of it.
   const turnover = 'home' in read && !read.manage ? read.home : null
   const managed = managedRead?.booking ?? null
+  const hasPaymentDetails = managed !== null && 'total_minor' in managed
   const stay = managed ?? ('home' in read ? read.booking : null)
   const timed = record.unit === 'slot' ? record : null
   const place = managedRead?.home ?? null
@@ -186,7 +187,7 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   const canOpenConversation = conversation && (managed?.channel === 'direct' ? managedRead?.can_open_guest_conversation : canMessage)
   // Beside its own conversation, the reservation does not offer to open it.
   if (canOpenConversation && (managed || !base.startsWith(`/dashboard/${org}/messages/${encodeURIComponent(conversation)}/`))) add({ id: 'message', group: managed ? 'contact' : 'summary', label: t('message'), pill_action: true, icon: 'i-lucide-message-circle', to: `/dashboard/${org}/messages/${encodeURIComponent(conversation)}` })
-  const phone = timed?.guest_phone ?? managed?.guest_phone
+  const phone = timed?.guest_phone ?? (hasPaymentDetails ? managed.guest_phone : null)
   if (phone) add({ id: 'call', group: managed ? 'contact' : 'summary', label: t('call'), pill_action: true, icon: 'i-lucide-phone', external_url: `tel:${phone}` })
   const readiness = stay?.readiness ?? null
   if (readiness) add({ id: 'readiness', group: 'when', label: readiness.label, icon: readiness.state === 'ready' ? 'i-lucide-sparkles' : 'i-lucide-brush-cleaning',
@@ -216,7 +217,7 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   }
   for (const change of managed ? managed.pending_changes : []) {
     const terms = (label: string, side: typeof change.before) => ({ label,
-      value: [side.dates, `${tx('stay.guests')} · ${side.guests}`, `${tx('booking.change_total')} · ${side.total}`].join('\n') })
+      value: [side.dates, `${tx('stay.guests')} · ${side.guests}`, ...(side.total ? [`${tx('booking.change_total')} · ${side.total}`] : [])].join('\n') })
     if (change.requested_by === 'guest') add({ id: `${change.id}-lead`, group: 'changes', label: tx('booking.change_requested_by_guest', { guest: managed?.guest_name ?? '', channel: 'Airbnb' }) })
     add(bookingColumns({ id: `${change.id}-terms`, group: 'changes', columns: [
       terms(tx('booking.change_before'), change.before),
@@ -264,7 +265,7 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   // What the team changes about it: one Manage destination on the record, as Airbnb's, holding each change and the cancellation.
   const manage: CatalogRow[] = []
   if (managed && !isChannelManagedStay(managed)) {
-    if (actions.includes('edit')) manage.push({ id: 'dates', label: t('change_dates_guests_and_price'), icon: 'i-lucide-pencil', ...link('dates') })
+    if (actions.includes('edit')) manage.push({ id: 'dates', label: t(hasPaymentDetails ? 'change_dates_guests_and_price' : 'what_do_you_want_to_change'), icon: 'i-lucide-pencil', ...link('dates') })
   }
   // The home the guest sleeps in, and the other homes free on these nights they can be moved to. A channel's reservation stays on the listing it was booked on.
   if (managed && actions.includes('move_home')) manage.push({ id: 'home', label: t('change_home'), icon: 'i-lucide-house', value: place?.name ?? '',
@@ -345,7 +346,7 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   }
 
   // The money.
-  if (managed && isCurrencyCode(managed.currency)) {
+  if (hasPaymentDetails && isCurrencyCode(managed.currency)) {
     const labels = stayPaymentMethodLabels(locale)
     const channelManaged = isChannelManagedStay(managed)
     // The amount leads to where it is changed, with the dates and guests it is priced on.
@@ -398,7 +399,7 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   const contact = rows.filter(row => row.group === 'contact')
   return { title: legal ? bookingWords!.label : t('reservation_b456e6'), presentation: dashboardPresentation, fields: [], rows,
     ...(contact.length ? { header_actions: contact.map(row => ({ ...row, wide_only: true as const })) } : {}),
-    ...(itinerary ? { itinerary } : managed && place && managed.status === 'confirmed' && !isChannelManagedStay(managed) ? { itinerary: stayItinerary(managed, place, code) } : {}),
+    ...(itinerary ? { itinerary } : hasPaymentDetails && place && managed.status === 'confirmed' && !isChannelManagedStay(managed) ? { itinerary: stayItinerary(managed, place, code) } : {}),
     ...(photos.length ? { gallery: { label: t('photos'), urls: photos, previous_label: t('previous_photo'), next_label: t('next_photo') } } : {}),
     ...(issues.length ? { issues } : {}),
     // Back and Close follow the route: the Calendar or conversation it opened under, or Today for a reservation at its own address.

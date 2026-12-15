@@ -274,12 +274,16 @@ test('Today shows every booking type as one card for its own business, with the 
     await db.prepare("UPDATE member SET role = 'property_manager' WHERE id = 'inn-owner'").run()
     try {
       const operational = await readDocument(`/api/dashboard/bookings/${stay.id}?org=inn`)
-      assert.equal(operational.manage, false)
-      for (const field of ['guest_phone', 'total_minor', 'paid_minor', 'monthly_rate_minor', 'payments']) {
+      assert.equal(operational.manage, true)
+      assert.ok(operational.booking.available_actions.includes('move_home'))
+      for (const field of ['guest_phone', 'total_minor', 'paid_minor', 'monthly_rate_minor', 'payments', 'deposit']) {
         assert.equal(field in operational.booking, false, field)
       }
       const pane = catalogScreenDocumentSchema.parse(await readDocument(bookingScreenEndpoint('inn', stay.id, 'detail')))
       assert.equal(pane.rows.some(row => row.id === 'call' || row.id === 'total'), false)
+      const dates = catalogScreenDocumentSchema.parse(await readDocument(bookingScreenEndpoint('inn', stay.id, 'dates')))
+      assert.ok(dates.fields.some(field => field.key === 'check_in_date'))
+      assert.equal(dates.fields.some(field => field.key === 'total_minor' || field.key === 'monthly_rate_minor'), false)
     } finally {
       await db.prepare("UPDATE member SET role = 'owner' WHERE id = 'inn-owner'").run()
     }

@@ -218,6 +218,7 @@ export async function readDashboardMemberResources(
   if (!viewer && errors.organizationNotFound) throw errors.organizationNotFound()
   const resolved = dashboardOrganizationFrom(viewer)
   if (resolved.userId !== session.user.id) throw new Error('CMS membership does not match the Better Auth session')
+  event.context.dashboardWorkspaceSlug = resolved.slug
   return { env, db, session, organization: resolved, userId: session.user.id, rows: batch?.slice(1) ?? [] }
 }
 

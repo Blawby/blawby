@@ -1,4 +1,4 @@
-import { defineHandler } from 'nitro'
+import { defineHandler, HTTPError } from 'nitro'
 import { isInternalSelfFetch } from '~/server/utils/api-response'
 import { BROWSER_ERROR_PATH } from '~/shared/error-telemetry'
 import { normalizedPath } from '~/utils/tenant-routing'
@@ -44,5 +44,16 @@ export default defineHandler(async (event) => {
   // host is the only answer, so the public API resolves here like everything
   // else and reads `event.context.organizationId`.
   const { resolveRequestTenant } = await import('~/server/utils/tenant-resolution')
-  return resolveRequestTenant(event, tenantPath)
+  const response = await resolveRequestTenant(event, tenantPath)
+  if (response) return response
+  const bindings = event.req.runtime?.cloudflare?.env as Record<string, unknown> | undefined
+  const refused = event.req.headers.get('x-e2e-document-read-failure')
+  if (bindings?.E2E_ALLOW_DEV_ROUTES === 'true' && (refused === '500' || refused === '503')) {
+    const { assertDevRouteAllowed } = await import('~/server/utils/dev-route-auth')
+    assertDevRouteAllowed(event)
+    const error = new HTTPError({ status: Number(refused), message: 'E2E document read refused', data: { reason: 'E2E private failure reason' },
+      ...(refused === '500' && { statusText: 'E2E private failure status' }) })
+    if (refused === '500') error.stack = 'E2E private failure stack'
+    throw error
+  }
 });

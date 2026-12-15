@@ -661,15 +661,15 @@ interface PageRead {
 }
 
 /** The bookings of the page's kinds (and location), in a window of one of their times. */
-function bookingsQuery(context: PageContext, window: 'starts' | 'received', where = ''): BatchQuery {
+function bookingsQuery(context: PageContext, window: 'starts' | 'received', where = '', homeSegments = false): BatchQuery {
   const kinds = pageKinds(context.definition, context.kind)
-  const listing = listingScope(context, 'b.organization_id', 'b.product_id')
+  const listing = homeSegments ? { sql: '', params: [] } : listingScope(context, 'b.organization_id', 'b.product_id')
   // A booking starts on its own local day; the instants a day wider either side are narrowed in code.
   const bounds = window === 'starts'
     ? { sql: 'b.starts_at >= ? AND b.starts_at < ?', params: [addLocalDays(context.range.previousStartDate, -1), addLocalDays(context.range.endDate, 2)] }
     : { sql: 'b.received_at >= ? AND b.received_at < ?', params: [context.window.from, context.window.until] }
   return {
-    query: `SELECT b.id, b.product_id, p.name AS product_name, p.kind, b.status, b.starts_at, b.ends_at, b.timezone, b.party_size, b.total_minor, b.currency,
+    query: `SELECT b.id, b.organization_id, b.product_id, p.name AS product_name, p.kind, b.status, b.starts_at, b.ends_at, b.timezone, b.party_size, b.total_minor, b.currency,
         CASE WHEN b.product_session_id IS NULL THEN ${staySegmentsSql('b')} END AS segments_json,
         b.channel, b.owner, b.website_source, b.user_id, b.created_at, b.received_at,
         b.user_id IS NOT NULL AND EXISTS (SELECT 1 FROM bookings e WHERE e.organization_id = b.organization_id AND e.user_id = b.user_id AND e.created_at < b.created_at) AS booked_before
@@ -995,12 +995,26 @@ const PAGE_READS: Record<Exclude<InsightsStoredPageId, `quality/${string}`>, (co
   },
 
   'rates/nightly-rate': (context) => {
-    const queries: BatchQuery[] = [bookingsQuery(context, 'starts', "AND b.status = 'confirmed'")]
+    const scoped = Boolean(context.listings?.length)
+    const bookings = bookingsQuery(context, 'starts', "AND b.status = 'confirmed'", scoped)
+    const home = listingScope(context, 'b.organization_id', "COALESCE(segment.value ->> '$.product_id', b.product_id)")
+    const queries: BatchQuery[] = [scoped ? {
+      // Keep the whole allocation schedule, but emit only the segment rows selected in SQL.
+      query: `SELECT b.*, segment.key AS segment_index FROM (${bookings.query}) b
+        LEFT JOIN json_each(b.segments_json) segment WHERE 1 = 1 ${home.sql}`,
+      params: [...bookings.params!, ...home.params],
+    } : bookings]
     return {
       queries,
       read(results: Row[][]): PageRead {
         const [rows] = results
-        const stays = rows!.map(bookingRow).filter(inRange(context))
+        const stays = rows!.map(result => {
+          const row = bookingRow(result)
+          if (result.segment_index == null) return row
+          const shares = staySegmentShares(row.total_minor!, staySegmentsFrom(row.segments_json)!)
+          const share = shares[num(result.segment_index)]!
+          return { ...row, product_id: share.product_id, product_name: share.name, total_minor: share.amount, nights: share.nights }
+        }).filter(inRange(context))
         const day = days(context.dates)
         const income = (group: BookingRow[]) => group.reduce((sum, row) => sum + row.total_minor!, 0)
         const nightly = (group: BookingRow[]) => average(income(group), group.reduce((sum, row) => sum + nightsOf(row), 0), 0)
@@ -1012,7 +1026,7 @@ const PAGE_READS: Record<Exclude<InsightsStoredPageId, `quality/${string}`>, (co
           ],
           list: {
             kind: 'rows', heading: platformText(context.reader.locale, 'cms.homes'), columns: [{ label: platformText(context.reader.locale, 'cms.insights_nightly_rate'), format: 'money' }, { label: platformText(context.reader.locale, 'cms.booking_value'), format: 'money' }],
-            rows: byOffering(atEachHome(stays), group => [nightly(group), income(group)])
+            rows: byOffering(scoped ? stays : atEachHome(stays), group => [nightly(group), income(group)])
           },
         }
       },

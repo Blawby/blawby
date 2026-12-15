@@ -1,6 +1,14 @@
 import { addLocalDays } from './calendar-date'
 import type { CalendarNight, CalendarPresentation, CalendarStay, HomeCalendarViewport } from './home-calendar-viewport'
 
+export function calendarNightSelects(night: CalendarNight, editable: boolean) {
+  return editable && !night.booking_id && (night.available || night.closed)
+}
+
+export function calendarOpensReservation(destination: URL, calendar: URL) {
+  return destination.pathname.startsWith(calendar.pathname.replace(/\/$/, '') + '/reservation/')
+}
+
 /** A stay drawn on a home's row: the whole stay, or one home's part of a stay the host moved partway through. */
 export type CalendarBarStay = CalendarStay & { segment_key?: string; continues_from?: boolean; continues_to?: boolean }
 

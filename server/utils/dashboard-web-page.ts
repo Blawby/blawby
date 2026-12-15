@@ -95,7 +95,7 @@ export async function renderDashboardPage(event: HTTPEvent, url: URL, locale: st
   if (status === 200 && !unavailable && 'paint' in answer && screenTitle) {
     const workspace = answer.context?.organization.workspace ?? answer.paint.personal_workspace
     const editorScripts = homes ? expo.screens.catalog!.filter(src => !screenScripts.includes(src) && !expo.bootstrap.includes(src)) : []
-    html = writeDashboardStaticFrame(html, workspace, levels, document, dashboardInitialUnread(payload), answer.paint.account, payload.app_words, editorScripts)
+    html = writeDashboardStaticFrame(html, workspace, levels, document, dashboardInitialUnread(payload), answer.paint.account, payload.app_words, url, editorScripts)
   } else html = dashboardNavSymbols(html)
   return new Response(html, {
     status,

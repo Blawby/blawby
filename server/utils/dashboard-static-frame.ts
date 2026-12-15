@@ -132,9 +132,9 @@ function todayFrame(document: unknown) {
 }
 
 export function writeDashboardStaticFrame(html: string, workspace: ShellWorkspace, levels: readonly DashboardLevel[],
-  document: unknown, unread: boolean | 'unavailable', account: { name: string; image: string | null }, words: DashboardPage['app_words'], editorScripts: readonly string[]) {
+  document: unknown, unread: boolean | 'unavailable', account: { name: string; image: string | null }, words: DashboardPage['app_words'], url: URL, editorScripts: readonly string[]) {
   const level = levels.at(-1)
-  const calendar = level?.screen === 'business_calendar' ? calendarFrame(document) : undefined
+  const calendar = level?.screen === 'business_calendar' ? calendarFrame(document, url) : undefined
   const preview = calendar ?? (level?.screen === 'today' ? todayFrame(document) : undefined)
   const failure = `<template><div class="ds-failure" role="alert"><h1>${esc(words.failed)}</h1><p>${esc(words.detail)}</p><button type="button">${esc(words.retry)}</button></div></template>`
   const frame = `<div id="${id}"${calendar ? ' data-calendar-frame data-calendar-fonts' : ''}>${dashboardNavMarkup(workspace, dashboardTabs(workspace, levels), level?.tab, unread, account, false)}<div class="ds-content">${preview?.content ?? ''}</div>${failure}</div>`
@@ -148,7 +148,11 @@ export function writeDashboardStaticFrame(html: string, workspace: ShellWorkspac
     };if(window.requestIdleCallback)window.requestIdleCallback(read,{timeout:32});else window.setTimeout(read,0)
   })` : ''
   // The opening words use the same face as the live grid. Reveal their first layout after its metrics are available.
-  const present = calendar ? `requestAnimationFrame(()=>{void frame.offsetWidth;document.fonts.ready.then(()=>{
+  const present = calendar ? `frame.addEventListener('click',event=>{
+    const button=event.target.closest('[data-calendar-select]');if(!button)return;
+    frame.querySelector('[data-calendar-select][aria-pressed="true"]')?.setAttribute('aria-pressed','false');
+    button.setAttribute('aria-pressed','true')
+  });requestAnimationFrame(()=>{void frame.offsetWidth;document.fonts.ready.then(()=>{
     frame.removeAttribute('data-calendar-fonts');${warm}
   })})` : ''
   const move = `{const frame=document.getElementById('${id}');frame.parentElement.before(frame);window.dispatchEvent(new Event('${id}'));${present}}`

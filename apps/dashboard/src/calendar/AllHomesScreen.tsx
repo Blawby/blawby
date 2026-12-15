@@ -16,8 +16,8 @@ import { NIGHTS_SELECTION } from '../../../../shared/dashboard-route'
 import { BookingSearch } from './BookingSearch'
 import { nightSheetPreview, stayCoversNight, useHomeCalendar } from './data'
 import { ReservationBar } from './ReservationBar'
-import { allHomesColumns, allHomesDateLabels, allHomesGeometry, allHomesVisual, barParts, nightWords, staysInView, type VisibleStay } from '../../../../shared/all-homes-layout'
-import { dashboardFrameId, finishDashboardFrame } from '../../../../shared/dashboard-frame'
+import { allHomesColumns, allHomesDateLabels, allHomesGeometry, allHomesVisual, barParts, calendarNightSelects, calendarOpensReservation, nightWords, staysInView, type VisibleStay } from '../../../../shared/all-homes-layout'
+import { dashboardFrameId, finishDashboardFrame, takeCalendarFrameNight } from '../../../../shared/dashboard-frame'
 import type { CalendarRow, CalendarStay } from './data'
 import { Backdrop } from '../Backdrop'
 import { SearchField, SelectField } from '../FormControls'
@@ -146,7 +146,7 @@ function nightStyles(cellWidth: number, rowHeight: number, colors: Colors) {
 type RowProps = {
   row: CalendarRow; columns: Column[]; stays: StayParts; bars?: VisibleStay[]
   left: number; homeWidth: number; cellWidth: number; rowHeight: number; trackWidth: number
-  compact: boolean; offset: Animated.Value; pinnedTransform: { transform: { translateX: Animated.Value }[] }; colors: Colors; nightsStyle: ReturnType<typeof nightStyles>; labels: Document['labels']; selected: Pick<Selected, 'start' | 'end' | 'ranges'> | null
+  today: string; compact: boolean; offset: Animated.Value; pinnedTransform: { transform: { translateX: Animated.Value }[] }; colors: Colors; nightsStyle: ReturnType<typeof nightStyles>; labels: Document['labels']; selected: Pick<Selected, 'start' | 'end' | 'ranges'> | null
   press: (home: string, day?: string, stay?: CalendarStay) => void
   drag: (phase: 'start' | 'extend', home: string, day: string) => void
   keyDown: (event: GridKeyEvent, home: string, day: string, stay?: CalendarStay) => void
@@ -201,7 +201,7 @@ const NightCell = memo(function NightCell({ homeId, homeName, minNights, night, 
   </Pressable>
 })
 
-const HomeRow = memo(function HomeRow({ row, columns, stays, bars, left, homeWidth, cellWidth, rowHeight, trackWidth, compact, offset, pinnedTransform, colors, nightsStyle, labels, selected, press, drag, keyDown, blurStay }: RowProps) {
+const HomeRow = memo(function HomeRow({ row, columns, stays, bars, left, homeWidth, cellWidth, rowHeight, trackWidth, today, compact, offset, pinnedTransform, colors, nightsStyle, labels, selected, press, drag, keyDown, blurStay }: RowProps) {
   const { home } = row
   const picked = selected !== null
   const compactStatus = compact && Boolean(row.status_label)
@@ -211,7 +211,7 @@ const HomeRow = memo(function HomeRow({ row, columns, stays, bars, left, homeWid
     const departing = bars?.find(bar => bar.endsHere && bar.stay.check_out_date === column.date)
     return <NightCell key={column.date} homeId={home.product_id} homeName={home.internal_name} minNights={home.min_nights}
       night={night} covered={Boolean(night?.booking_id && stayAt(stays, night.booking_id, home.product_id, column.date))}
-      date={column.date} label={column.label} today={column.today} active={selected !== null && picks(selected, column.date)}
+      date={column.date} label={column.label} today={column.date === today} active={selected !== null && picks(selected, column.date)}
       checkoutInset={departing ? departing.right - index * cellWidth : 0}
       nightsStyle={nightsStyle} colors={colors} labels={labels} press={press} drag={drag} keyDown={keyDown} />
   })
@@ -475,8 +475,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
   useLayoutEffect(() => {
     if (Platform.OS !== 'web' || !hasGridFrame) return
     align()
-    if (hasVisibleRows) finishDashboardFrame('calendar')
-  }, [align, hasGridFrame, hasVisibleRows])
+  }, [align, hasGridFrame])
   const onScroll = useMemo(() => Animated.event([{ nativeEvent: { contentOffset: { x: offset } } }], {
     useNativeDriver: Platform.OS !== 'web',
     listener: (event: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -553,7 +552,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
       for (const [name, value] of Object.entries(query ?? {})) url.searchParams.set(name, value)
       if (webRoute) {
         const calendar = new URL(webRoute, host.apiBaseUrl)
-        if (url.pathname.startsWith(calendar.pathname.replace(/\/$/, '') + '/reservation/')) {
+        if (calendarOpensReservation(url, calendar)) {
           if (reveal) {
             calendar.searchParams.delete('q')
             calendar.searchParams.delete('from')
@@ -624,11 +623,17 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
     if (dragged.current) { dragged.current = false; return }
     const night = row.nights.get(day)
     if (!night) return
-    if (!row.night_editor || night.booking_id || !night.available && !night.closed) { void open(row.to, { date: day }); return }
+    if (!calendarNightSelects(night, Boolean(row.night_editor))) { void open(row.to, { date: day }); return }
     if (selected?.ids.includes(id)) {
       select({ ids: selected.ids, start: day < selected.start ? day : selected.start, end: day < selected.start ? selected.start : day })
     } else select({ ids: [id], start: day, end: day })
   }, [open])
+  useLayoutEffect(() => {
+    if (Platform.OS !== 'web' || !hasVisibleRows) return
+    const night = takeCalendarFrameNight()
+    if (night) press(night.home, night.date)
+    finishDashboardFrame('calendar')
+  }, [hasVisibleRows, press])
   // Keyboard handlers read the current dates, so scrolling does not change the props of every cell.
   const visibleWindow = useRef(window)
   visibleWindow.current = window
@@ -700,9 +705,9 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
   const renderRow = useCallback<ListRenderItem<CalendarRow>>(({ item }) => (
     <HomeRow row={item} columns={columns} stays={stays} bars={bars.get(item.home.product_id)} left={left}
       homeWidth={homeWidth} cellWidth={cellWidth} rowHeight={rowHeight} trackWidth={width}
-      compact={!wide} offset={offset} pinnedTransform={pinnedTransform} colors={colors} nightsStyle={nightsStyle} labels={labels} selected={selected?.ids.includes(item.home.product_id) ? selected : null}
+      today={document.today_by_timezone?.[item.home.timezone] ?? document.today} compact={!wide} offset={offset} pinnedTransform={pinnedTransform} colors={colors} nightsStyle={nightsStyle} labels={labels} selected={selected?.ids.includes(item.home.product_id) ? selected : null}
       press={press} drag={drag} keyDown={keyDown} blurStay={blurStay} />
-  ), [columns, stays, bars, left, homeWidth, cellWidth, rowHeight, width, wide, offset, pinnedTransform, colors, nightsStyle, labels, selected, press, drag, keyDown, blurStay])
+  ), [columns, stays, bars, left, homeWidth, cellWidth, rowHeight, width, wide, offset, pinnedTransform, colors, nightsStyle, labels, selected, press, drag, keyDown, blurStay, document.today, document.today_by_timezone])
   const monthDate = new Date(firstDay + 'T00:00:00Z')
   const controlSize = p.filter_control_height
   const modes: Array<{ id: ModeID; label: string }> = [

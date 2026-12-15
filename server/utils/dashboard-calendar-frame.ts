@@ -1,5 +1,5 @@
 import { icons } from '@iconify-json/lucide'
-import { allHomesBreakpoints, allHomesColumns, allHomesDateLabels, allHomesGeometry, allHomesVisual as visual, barParts, nightWords, reservationCorners, staysInView } from '~/shared/all-homes-layout'
+import { allHomesBreakpoints, allHomesColumns, allHomesDateLabels, allHomesGeometry, allHomesVisual as visual, barParts, calendarNightSelects, calendarOpensReservation, nightWords, reservationCorners, staysInView } from '~/shared/all-homes-layout'
 import { calendarDayOffset } from '~/shared/calendar-date'
 import type { CatalogScreenDocument } from '~/shared/catalog-screen'
 import { dashboardFrameId } from '~/shared/dashboard-frame'
@@ -33,12 +33,12 @@ function text(content: string, className: string) {
 const channelImages = { airbnb: '/images/channels/calendar-airbnb.png', vrbo: '/images/channels/calendar-vrbo.png', direct: '/platform/blawby-192.png' }
 
 /** Paint only the calendar inventory carried by the opening document. CSS selects the width and clips the track and homes to the viewport. */
-export function calendarFrame(value: unknown) {
+export function calendarFrame(value: unknown, url: URL) {
   const operation = calendarHomesOperation(value)
   if (!operation?.scope) return undefined
   const { all_homes: document, all_homes_window: inventory } = operation.scope
   if (!inventory.homes.length || document.search || document.back_to) return undefined
-  const { presentation: p, labels, locale, today, viewport } = document
+  const { presentation: p, labels, locale, today, viewport, today_by_timezone: localToday } = document
   const days = calendarDayOffset(viewport.anchor, inventory.to)
   if (days < 1 || viewport.anchor < inventory.from) throw new Error('Opening calendar inventory does not include its anchor')
   const format = allHomesDateLabels(locale)
@@ -49,22 +49,32 @@ export function calendarFrame(value: unknown) {
   const stays = [...inventory.bookings.filter(stay => !moved.has(stay.booking_id)), ...segments]
   const bars = staysInView(stays, columns, cellWidth)
   const title = Date.parse(viewport.anchor + 'T00:00:00Z')
-  const controls = (content: string, round = false) => `<span class="cf-control${round ? ' cf-round' : ''}">${content}</span>`
+  const controls = (content: string, round = false, link?: { to: string; label: string }) => {
+    const classes = `class="cf-control${round ? ' cf-round' : ''}"`
+    return link ? `<a href="${esc(link.to)}" aria-label="${esc(link.label)}" ${classes}>${content}</a>` : `<span ${classes}>${content}</span>`
+  }
   const arrowControls = `<div class="cf-date-controls">${controls(icon('chevron-left', 19))}${controls(esc(labels.today))}${controls(icon('chevron-right', 19))}</div>`
   const showViews = ((value as CatalogScreenDocument).filters?.filter(choice => choice.to).length ?? 0) > 1
   const header = `<div class="cf-header"><div class="cf-header-line"><div class="cf-period">
     <span class="cf-month"><span class="cf-compact">${esc(format.compactMonth.format(title))}</span><span class="cf-wide">${esc(format.month.format(title))}</span>${icon('chevron-down', 16)}</span>
     <div class="cf-wide">${arrowControls}</div></div><div class="cf-actions">
     ${showViews ? controls(icon('list', 23), true) : ''}
-    ${document.add_stay_to ? `<div class="cf-wide">${controls(icon('plus', 19))}</div>` : ''}
-    ${document.settings_to ? controls(icon('settings', 23), true) : ''}
+    ${document.add_stay_to ? `<div class="cf-wide">${controls(icon('plus', 19), false, { to: document.add_stay_to, label: labels.add_stay })}</div>` : ''}
+    ${document.settings_to ? controls(icon('settings', 23), true, { to: document.settings_to, label: p.settings_label }) : ''}
     ${controls(icon('sliders-horizontal', 23), true)}</div></div><div class="cf-compact">${arrowControls}</div></div>`
   const dates = columns.map(day => `<div data-calendar-day="${day.date}" class="cf-date${day.today ? ' cf-today' : ''}">${text(day.weekday, 'cf-weekday')}${text(day.day, 'cf-number')}</div>`).join('')
   const rows = inventory.homes.map(row => {
     const { home } = row
+    const homeToday = localToday?.[home.timezone] ?? today
     const nights = new Map(row.nights.map(night => [night.date, night]))
     const homeBars = bars.get(home.product_id) ?? []
     const { parts, crowds } = barParts(homeBars, rowHeight)
+    const destination = (to: string, day?: string) => {
+      const link = new URL(to, url)
+      if (day) link.searchParams.set('date', day)
+      if (calendarOpensReservation(link, url)) link.search = url.search
+      return esc(link.pathname + link.search)
+    }
     const cells = columns.map((day, index) => {
       const night = nights.get(day.date)
       if (!night) throw new Error('Opening calendar night missing for ' + day.date)
@@ -75,10 +85,13 @@ export function calendarFrame(value: unknown) {
       const leaving = homeBars.find(bar => bar.endsHere && bar.stay.check_out_date === day.date)
       const inset = leaving ? leaving.right - index * cellWidth : 0
       const channel = night.channel?.state
-      return `<div data-calendar-night="${day.date}" class="cf-night${!covered && blocked ? ' cf-blocked' : day.today ? ' cf-today' : ''}"${inset > 0 ? ` style="padding-left:${px(inset)};padding-right:1px"` : ''}>${
+      const selectable = calendarNightSelects(night, Boolean(row.night_editor))
+      const tag = covered ? 'div' : selectable ? 'button' : 'a'
+      const action = covered ? '' : selectable ? ' type="button" data-calendar-select aria-pressed="false"' : ` href="${destination(row.to, day.date)}"`
+      return `<${tag}${action} data-calendar-night="${day.date}" class="cf-night${!covered && blocked ? ' cf-blocked' : day.date === homeToday ? ' cf-today' : ''}"${inset > 0 ? ` style="padding-left:${px(inset)};padding-right:1px"` : ''}>${
         covered ? '' : (minimum && !blocked ? text(minimum, 'cf-minimum') : '') + (blocked ? price ? text(price, 'cf-struck') : '' : text(value, 'cf-amount'))
           + (channel === 'pending' || channel === 'needs_review' ? `<span class="cf-channel cf-${channel}">${icon(channel === 'pending' ? 'arrow-up' : 'triangle-alert', 12)}</span>` : '')
-      }</div>`
+      }</${tag}>`
     }).join('')
     const reservations = homeBars.map(bar => {
       const sections = parts.get(bar.key)
@@ -93,18 +106,18 @@ export function calendarFrame(value: unknown) {
         const { start, end } = reservationCorners(bar, part)
         const fill = channel && channel !== 'direct' ? STAY_CHANNEL_COLORS[channel] : channel ? 'var(--ink-text)' : 'var(--ink-secondary)'
         const foreground = channel && channel !== 'direct' ? 'var(--ink-on-scrim)' : 'var(--ink-background)'
-        return `<div class="cf-bar" data-calendar-reservation="${esc(bar.key)}" style="left:${px(part.left)};top:${px(part.top)};width:${px(width)};height:${px(part.height)};border-radius:${start}px ${end}px ${end}px ${start}px;background:${fill};color:${foreground}">
+        return `<a class="cf-bar" href="${stay.to ? destination(stay.to) : destination(row.to, bar.day.date)}" aria-label="${esc([home.internal_name, bar.day.label, stay.guest_name || name].join(', '))}"${index ? ' tabindex="-1"' : ''} data-calendar-reservation="${esc(bar.key)}" style="left:${px(part.left)};top:${px(part.top)};width:${px(width)};height:${px(part.height)};border-radius:${start}px ${end}px ${end}px ${start}px;background:${fill};color:${foreground}">
           ${part === named && width >= 16 + (channel ? 12 : 0) ? `<div class="cf-caption">${image}${text(name, '')}${stay.total_label ? text('· ' + stay.total_label, '') : ''}${stay.status_label ? text('· ' + stay.status_label, '') : ''}</div>` : ''}
           ${stay.owed_minor && index === sections.length - 1 ? '<span class="cf-overdue"></span>' : ''}
-        </div>`
+        </a>`
       }).join('')
     }).join('')
-    const counters = crowds.map(crowd => `<div class="cf-bar cf-crowd" style="left:${px(crowd.left)};top:${px(crowd.top)};width:${px(crowd.right - crowd.left)};height:${px(crowd.height)}">+${crowd.count}</div>`).join('')
+    const counters = crowds.map(crowd => `<a href="${destination(row.to, columns[Math.min(columns.length - 1, Math.floor(crowd.at / cellWidth))]!.date)}" class="cf-bar cf-crowd" style="left:${px(crowd.left)};top:${px(crowd.top)};width:${px(crowd.right - crowd.left)};height:${px(crowd.height)}">+${crowd.count}</a>`).join('')
     const photo = home.photos[0]
-    return `<div class="cf-row" data-calendar-home="${esc(home.product_id)}"><div class="cf-home${row.status_label ? ' cf-status' : ''}">
+    return `<div class="cf-row" data-calendar-home="${esc(home.product_id)}"><a href="${destination(row.to)}" class="cf-home${row.status_label ? ' cf-status' : ''}">
       <span class="cf-cover">${photo ? `<img alt="" src="${esc(photo.url)}">` : esc(home.internal_name.slice(0, 1).toUpperCase())}</span>
       <span class="cf-home-text">${text(home.internal_name, 'cf-name')}${row.status_label ? text(row.status_label, 'cf-status-label') : ''}
-      ${text(labels.minimum_nights.replace('{value_1}', String(home.min_nights)), 'cf-minimum-label')}</span></div>
+      ${text(labels.minimum_nights.replace('{value_1}', String(home.min_nights)), 'cf-minimum-label')}</span></a>
       <div class="cf-track">${cells}${reservations}${counters}</div></div>`
   }).join('')
   const compact = p.compact_home_column_width ?? p.home_column_width
@@ -148,6 +161,13 @@ ${root} .cf-status .cf-name{-webkit-line-clamp:1}
 ${root} .cf-status-label,${root} .cf-minimum-label{${css(visual.homeMinimum)};color:var(--ink-secondary)}
 ${root} .cf-status-label{-webkit-line-clamp:2}
 ${root} .cf-night{position:relative;justify-content:center;${css(visual.nightValue)};font-size:${visual.nightAmount.fontSize}px;text-align:center;font-variant-numeric:tabular-nums;color:var(--ink-secondary)}
+${root} .cf-calendar a{text-decoration:none}
+${root} .cf-home,${root} a.cf-control{color:inherit}
+${root} button.cf-night{appearance:none;letter-spacing:inherit;padding-block:0;font-family:inherit;border-top:0;border-right:0;border-bottom:0;background:var(--ink-background)}
+${root} button.cf-today{background:var(--ink-today-fill)}
+${root} button.cf-blocked{background:var(--ink-closed-fill)}
+${root} button.cf-night:is(:active,[aria-pressed="true"]){background:var(--ink-accent);color:var(--ink-background)}
+${root} button.cf-night:is(:active,[aria-pressed="true"]) .cf-minimum{color:inherit}
 ${root} .cf-night>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 ${root} .cf-minimum{${css(visual.nightMinimum)};color:var(--ink-text)}
 ${root} .cf-struck{text-decoration:line-through}
@@ -173,5 +193,5 @@ ${root} .cf-crowd{justify-content:center;border-radius:5px;background:var(--ink-
   ${root} .cf-status-label{-webkit-line-clamp:1}
 }
 `
-  return { css: `<style>${rules}</style>`, content: `<main class="cf-calendar" data-first-calendar inert aria-hidden="true">${header}<div class="cf-dates"><div class="cf-track">${dates}</div></div>${rows}</main>` }
+  return { css: `<style>${rules}</style>`, content: `<main class="cf-calendar" data-first-calendar>${header}<div class="cf-dates"><div class="cf-track">${dates}</div></div>${rows}</main>` }
 }

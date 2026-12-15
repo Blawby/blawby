@@ -499,8 +499,58 @@ test('All Homes and selected-night pricing render from the calendar at phone and
     }
   }
 
-  await grid.getByTestId(`night-${home.id}-${night.date}`).click()
+  const entryUrl = /\/_expo\/static\/js\/web\/entry-[a-f0-9]+\.js$/
+  const holdEntry = async () => {
+    let release!: () => void
+    const ready = new Promise<void>(resolve => { release = resolve })
+    const gate = async (route: Route) => { await ready; await route.continue() }
+    await page.route(entryUrl, gate)
+    return async () => { release(); await page.unroute(entryUrl, gate) }
+  }
+  const tapClock = (target: Locator) => target.evaluate(node => {
+    node.addEventListener('click', () => sessionStorage.setItem('calendar-tap-at', String(performance.timeOrigin + performance.now())), { once: true })
+  })
+  const elapsed = () => page.evaluate(() => performance.timeOrigin + performance.now() - Number(sessionStorage.getItem('calendar-tap-at')))
+  const releaseReservation = await holdEntry()
+  let reservationPane: Locator
+  let reservationNavigation: number
+  try {
+    await page.goto(gridPath, { waitUntil: 'commit' })
+    const bar = page.locator(`a[data-calendar-reservation="${compactStay.booking_id}"]`).first()
+    const href = await bar.getAttribute('href')
+    if (!href) throw new Error('The opening reservation needs a real destination')
+    const target = resolveDashboardLevels(href).at(-1)!
+    reservationPane = page.locator('#dashboard-panel-' + target.id)
+    await tapClock(bar)
+    await bar.click({ noWaitAfter: true })
+    await page.waitForURL(new URL(href, baseURL!), { waitUntil: 'commit' })
+    reservationNavigation = await elapsed()
+    await expect(reservationPane).toHaveCount(0)
+  } finally {
+    await releaseReservation()
+  }
+  await expect(reservationPane!.getByRole('heading', { level: 2 }).first()).toBeVisible()
+  const reservationContent = await elapsed()
+  await shot('calendar-held-reservation-375')
+
+  const releaseNight = await holdEntry()
+  let nightFeedback: number
+  try {
+    await page.goto(gridPath, { waitUntil: 'commit' })
+    const target = page.locator(`[data-calendar-home="${home.id}"] button[data-calendar-night="${night.date}"]`)
+    await tapClock(target)
+    await target.click()
+    await expect(target).toHaveAttribute('aria-pressed', 'true')
+    nightFeedback = await elapsed()
+    await expect(grid).toHaveCount(0)
+    await shot('calendar-held-selection-375')
+  } finally {
+    await releaseNight()
+  }
   const edit = page.getByRole('button', { name: 'Edit selected nights', exact: true })
+  await expect(edit).toBeVisible()
+  await expect(grid.getByTestId(`night-${home.id}-${night.date}`)).toHaveAttribute('aria-selected', 'true')
+  console.log('[All Homes held entry taps]', JSON.stringify({ width: 375, reservationNavigation: reservationNavigation!, reservationContent, nightFeedback: nightFeedback!, nightSelection: await elapsed() }))
   const reads: string[] = []
   page.on('request', request => {
     if (request.method() === 'GET' && new URL(request.url()).pathname === '/api/dashboard/stay-homes/nights') reads.push(request.url())

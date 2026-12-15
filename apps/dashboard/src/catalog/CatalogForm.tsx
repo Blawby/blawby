@@ -487,7 +487,10 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
   // A command or a guide can submit its displayed values. An editor saves a change.
   const sends = commit?.kind === 'submit_request' && (doc.allow_unchanged ?? (commit.method === 'POST' || Boolean(step) || !formFields.length))
     || commit?.kind === 'start_checkout'
-  const saveDisabled = Boolean(waiting) || !valid || !sends && !dirty
+  const requireValid = !sends || doc.require_valid_save || step?.controls
+  // A failed submission can be retried when the server already persisted the edit.
+  const canSubmit = sends || dirty || Boolean(failure)
+  const saveDisabled = Boolean(waiting) || Boolean(Object.keys(broken).length) || Boolean(requireValid && !valid) || !canSubmit
   const saveLabel = (doc.saved_label && !dirty && !failure ? doc.saved_label : undefined) ?? (finishing ? step?.finish?.label : step && !lastStep ? step.next_label : undefined) ?? doc.save_label
   const publish = doc.publish
   function countField(field: CatalogField) {
@@ -572,7 +575,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
   }
   /** Resolves true when the change was saved; a failure is said on the form and resolves false. */
   async function save(leaving = false, split?: Split, overriding = false, publishing = false): Promise<boolean> {
-    if (!commit || waiting || (!publishing && !split && !sends && !dirty) || busy || publishing && !canPublish) return false
+    if (!commit || waiting || (!publishing && !split && !canSubmit) || busy || publishing && !canPublish) return false
     // A Save that cannot send says why under each field that stops it.
     if (!valid && !leaving) { check(...formFields.filter(here).map(field => field.key)); return false }
     setBusy(true)

@@ -19,7 +19,6 @@ const localSql = (baseURL: string, command: string) => {
     '--persist-to', `.wrangler/e2e-state-${local.port}`, '--command', command], { stdio: 'pipe' })
 }
 
-
 test('account rows open their own notification editors in a workspace session', async ({ page, baseURL }, info) => {
   test.setTimeout(90_000)
   await loginAs(page.request, baseURL!, undefined, seededTenant('lodging').organizationId)
@@ -44,9 +43,12 @@ test('Profile & availability opens the signed-in member’s public profile', asy
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
   await page.goto(account)
   await visibleRow(page, 'calendar').click()
-  await visibleRow(page, tenant.organizationId).click()
-  await visibleRow(page, 'profile').click()
-  await expect(page).toHaveURL(`${accountAvailabilityPath(tenant.organizationId)}/profile`)
+  const availability = accountAvailabilityPath(tenant.organizationId)
+  await expect(page).toHaveURL(availability)
+  const profile = visibleRow(page, 'profile')
+  await expect(profile).toHaveAttribute('href', `${availability}/profile`)
+  await profile.click()
+  await expect(page).toHaveURL(`${availability}/profile`)
   await expect(page.getByRole('heading', { name: 'Public profile', exact: true })).toBeVisible()
   for (const id of ['name', 'photo', 'bio', 'published']) await expect(visibleRow(page, id)).toBeVisible()
   await picture(page, info, 'public-profile')
@@ -135,7 +137,7 @@ test('Catalog searches beyond the first page and opens the listing above its Vie
   const root = `/dashboard/${tenant.slug}/products`
   await page.goto(root)
   await expect(visibleRow(page, 'add-home')).toHaveAttribute('href', `${root}/new?kind=stay&setup=guided`)
-  await page.getByRole('textbox', { name: 'Search listings', exact: true }).fill('Cabin 64')
+  await page.getByRole('searchbox', { name: 'Search listings', exact: true }).fill('Cabin 64')
   const result = page.getByTestId(`selector-item-${tenant.products['cabin-64']!.id}`).filter({ visible: true })
   await expect(result).toBeVisible()
   await expect(page.getByTestId(`selector-item-${tenant.products['cabin-01']!.id}`).filter({ visible: true })).toHaveCount(0)
@@ -154,13 +156,13 @@ test('Catalog searches beyond the first page and opens the listing above its Vie
   for (const [kind, add, search] of [['experience', 'Add experience', 'Search experiences'], ['item', 'Add product', 'Search products']]) {
     await page.goto(`${root}?kind=${kind}`)
     await expect(page.getByRole('link', { name: add, exact: true })).toHaveAttribute('href', `${root}/new?kind=${kind}`)
-    await expect(page.getByRole('textbox', { name: search, exact: true })).toBeVisible()
+    await expect(page.getByRole('searchbox', { name: search, exact: true })).toBeVisible()
     await picture(page, info, `catalog-${kind}`)
   }
 })
 
 test('Transactions displays complete filter labels at phone width', async ({ page, baseURL }, info) => {
-  const tenant = seededTenant('lodging')
+  const tenant = seededTenant('restaurant')
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
   await page.goto(`/dashboard/${tenant.slug}/earnings/transactions`)
   for (const label of ['Last 12 months', 'All locations', 'All earnings types']) {

@@ -887,6 +887,16 @@ test('Insights displays an imported Airbnb review without adding D1 round trips'
     const reviewDialog = page.getByRole('dialog', { name: 'Review from Sample Guest' })
     await expect(reviewDialog.getByText('Shown on your site.', { exact: true })).toBeVisible()
     await expect(reviewDialog.getByText('Hidden from your site.', { exact: true })).toBeVisible()
+    await expect(reviewDialog.getByTestId('catalog-save')).toBeDisabled()
+    await reviewDialog.getByRole('radio', { name: /Draft/ }).click()
+    const hidden = page.waitForResponse(response => response.request().method() === 'PATCH'
+      && new URL(response.url()).pathname === `${reviewsPath}/${encodeURIComponent(id)}`)
+    await reviewDialog.getByTestId('catalog-save').click()
+    expect((await hidden).status()).toBe(200)
+    const hiddenReview = await page.request.get(reviewsPath)
+    expect(hiddenReview.status()).toBe(200)
+    expect(((await hiddenReview.json()) as { reviews: Array<{ id: string; status: string }> }).reviews.find(review => review.id === id)?.status).toBe('rejected')
+    await open(page, `${reviewList}/${encodeURIComponent(id)}`)
     await reviewDialog.getByRole('radio', { name: /Published/ }).click()
     await page.screenshot({ path: '.github/pr-evidence/insights-airbnb-parity/airbnb-review-visibility-375.png', fullPage: true })
     const moderationPath = reviewsPath

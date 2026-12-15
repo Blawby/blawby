@@ -36,7 +36,6 @@ const channelImages = { airbnb: '/images/channels/airbnb.png', vrbo: '/images/ch
 export function calendarFrame(value: unknown) {
   const operation = calendarHomesOperation(value)
   if (!operation?.scope) return undefined
-  const calendar = (value as CatalogScreenDocument).business_calendar!
   const { all_homes: document, all_homes_window: inventory } = operation.scope
   if (!inventory.homes.length || document.search || document.back_to) return undefined
   const { presentation: p, labels, locale, today, viewport } = document
@@ -70,6 +69,7 @@ export function calendarFrame(value: unknown) {
       const night = nights.get(day.date)
       if (!night) throw new Error('Opening calendar night missing for ' + day.date)
       const price = night.price_minor === null ? undefined : inventory.price_labels[home.currency]?.[night.price_minor]?.visible
+      if (!night.booking_id && night.price_minor !== null && price === undefined) throw new Error('Opening calendar price label missing for ' + day.date)
       const { blocked, minimum, value } = nightWords(night, price, home.min_nights, labels)
       const covered = night.booking_id && homeBars.some(({ stay }) => stay.booking_id === night.booking_id && stay.check_in_date <= day.date && day.date < stay.check_out_date)
       const leaving = homeBars.find(bar => bar.endsHere && bar.stay.check_out_date === day.date)
@@ -111,6 +111,7 @@ export function calendarFrame(value: unknown) {
   }).join('')
   const compact = p.compact_home_column_width ?? p.home_column_width
   const rules = `
+${root}[data-calendar-frame] .ds-content{cursor:progress}
 ${root} .cf-calendar{--cf-cell:${cellWidth}px;--cf-home:${compact}px;--cf-row:${rowHeight}px;--cf-control:${p.filter_control_height}px;align-self:stretch;flex:1;min-height:0;overflow:hidden}
 ${root} .cf-wide{display:none}
 ${root} .cf-header{${css(visual.header)}}
@@ -152,7 +153,7 @@ ${root} .cf-minimum{${css(visual.nightMinimum)};color:var(--ink-text)}
 ${root} .cf-struck{text-decoration:line-through}
 ${root} .cf-channel{${css(visual.channelMark)};display:flex}
 ${root} .cf-bar{position:absolute;overflow:hidden;display:flex;align-items:center}
-${root} .cf-caption{display:flex;flex-wrap:wrap;align-items:center;column-gap:6px;padding-inline:8px;overflow:hidden;max-height:1lh;font-size:12px;font-weight:600}
+${root} .cf-caption{display:flex;flex-wrap:wrap;align-items:center;column-gap:6px;padding-inline:8px;overflow:hidden;width:100%;max-height:1lh;font-size:12px;font-weight:600}
 ${root} .cf-caption span{white-space:nowrap}
 ${root} .cf-overdue{position:absolute;top:2px;right:3px;width:9px;height:9px;border-radius:5px;border:1px solid currentColor;background:var(--ink-accent)}
 ${root} .cf-crowd{justify-content:center;border-radius:5px;background:var(--ink-secondary);color:var(--ink-background);font-size:12px;font-weight:600}

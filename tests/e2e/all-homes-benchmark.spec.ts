@@ -1,7 +1,7 @@
 import { writeFile, access } from 'node:fs/promises'
 import { devices, expect, test, type Locator, type Page } from '@playwright/test'
 import { E2E_ADMIN_ID } from '../../config/development-auth-fixtures'
-import { DASHBOARD_PAYLOAD_ELEMENT } from '../../shared/dashboard-first-paint'
+import { calendarHomesOperation, DASHBOARD_PAYLOAD_ELEMENT, type DashboardPage } from '../../shared/dashboard-first-paint'
 import { catalogScreenDocumentSchema } from '../../shared/catalog-screen'
 import { resolveDashboardLevels } from '../../shared/dashboard-route'
 import { brotliCompressSync } from 'node:zlib'
@@ -303,7 +303,7 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
       expect(scroll.moved).toBeGreaterThan(0)
       expect(scroll.intervals.length).toBeGreaterThan(1)
       const editors: Record<string, unknown> = {}
-      if (cpu === 4 && !traced) {
+      if (!traced) {
         const cold = async (measure: (page: Page) => Promise<unknown>) => {
           const fresh = await browser.newContext({ baseURL, storageState, viewport: { width, height: width === 375 ? 812 : 900 },
             colorScheme: 'light', serviceWorkers: 'block', timezoneId: 'America/Los_Angeles' })
@@ -349,20 +349,13 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
           const payloadTag = /(<script type="application\/json" id="dashboard-payload">)([^<]*)(<\/script>)/
           if (!payloadTag.test(source)) throw new Error('The calendar navigation omitted its inline document')
           const body = source.replace(payloadTag, (_tag, open: string, json: string, close: string) => {
-            const payload = JSON.parse(json)
-            const calendar = Object.values(payload.paint.documents).map(value => catalogScreenDocumentSchema.safeParse(value))
-              .find(value => value.success && value.data.business_calendar?.operation?.kind === 'inventory')
-            const inventory = calendar?.data?.business_calendar?.operation
-            if (inventory?.kind !== 'inventory' || !inventory.scope) throw new Error('The crop requires calendar inventory')
-            const row = inventory.scope.all_homes_window.homes.find(row => row.home.product_id === cabin.home.product_id)
+            const payload = JSON.parse(json) as DashboardPage
+            const calendar = Object.values(payload.paint?.documents ?? {}).map(calendarHomesOperation).find(operation => operation?.scope)
+            const row = calendar?.scope?.all_homes_window.homes.find(row => row.home.product_id === cabin.home.product_id)
             const sample = row?.nights.find(day => day.date === night.date)
             if (!sample) throw new Error('The crop night is outside the opening dates')
             // Exercise the same populated cell with provider-owned display state in both arms.
             sample.channel = { state: 'needs_review', detail: 'Calendar update needs review' }
-            const key = Object.keys(payload.paint.documents).find(key => payload.paint.documents[key].business_calendar?.operation?.kind === 'inventory')!
-            payload.paint.documents[key].business_calendar.operation.scope.all_homes_window.homes
-              .find((row: typeof inventory.scope.all_homes_window.homes[number]) => row.home.product_id === cabin.home.product_id)
-              .nights.find((day: typeof sample) => day.date === night.date).channel = sample.channel
             return open + JSON.stringify(payload).replaceAll('<', '\\u003c') + close
           })
           await route.fulfill({ response, body })

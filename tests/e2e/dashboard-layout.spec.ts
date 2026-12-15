@@ -1,4 +1,4 @@
-import { writeFile } from 'node:fs/promises'
+import { access, writeFile } from 'node:fs/promises'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { pick } from 'zod/mini'
 import { dismissPreviewToolbar, embeddedDashboardDocument, saveDashboardFixesEvidence } from './helpers'
@@ -372,7 +372,7 @@ test('All Homes and selected-night pricing render from the calendar at phone and
     const read = await page.goto(gridPath)
     expect(read?.status()).toBe(200)
     console.log(`[64-home All Homes ${viewport.width}]`, ...['x-total-duration-ms', 'x-d1-duration-ms', 'x-d1-batch-count'].map(key => read?.headers()[key]))
-    await expect(grid.getByText('Draft', { exact: true }).first()).toBeVisible()
+    await expect(grid.getByText('Complete steps to publish', { exact: true }).first()).toBeVisible()
     await page.evaluate(() => document.fonts.ready.then(() => true))
     const status = compact.getByText('· Confirmed', { exact: true })
     await expect(status).toHaveCSS('opacity', '0')
@@ -388,7 +388,7 @@ test('All Homes and selected-night pricing render from the calendar at phone and
     if (viewport.width === 1280) {
       await expect(roomy.getByText('· Confirmed', { exact: true })).toHaveCSS('opacity', '1')
     }
-    await expectDashboardFont(grid.getByText('Draft', { exact: true }).first())
+    await expectDashboardFont(grid.getByText('Complete steps to publish', { exact: true }).first())
     const checkout = grid.getByTestId(`night-${compactStay.product_id}-${compactStay.check_out_date}`).getByText(/\d/)
     await expectDashboardFont(checkout, '400')
     expect(await checkout.evaluate(node => node.scrollWidth)).toBe(await checkout.evaluate(node => node.clientWidth))
@@ -396,6 +396,20 @@ test('All Homes and selected-night pricing render from the calendar at phone and
     const checkoutCell = grid.getByTestId(`night-${compactStay.product_id}-${compactStay.check_out_date}`)
     await ordinaryCell.screenshot({ path: testInfo.outputPath(`stay-host-parity-ordinary-cell-${viewport.width}.png`) })
     await checkoutCell.screenshot({ path: testInfo.outputPath(`stay-host-parity-checkout-cell-${viewport.width}.png`) })
+    if (viewport.width === 375) {
+      const homeRow = grid.getByRole('button', { name: 'Cabin 01', exact: true })
+      const status = homeRow.getByText('Complete steps to publish', { exact: true })
+      const dimensions = await status.evaluate(node => {
+        const text = document.createRange()
+        text.selectNodeContents(node)
+        const box = node.getBoundingClientRect()
+        const lines = [...text.getClientRects()]
+        return { lines: lines.length, height: box.height, clipped: lines.some(line => line.right > box.right || line.bottom > box.bottom + 1) }
+      })
+      console.log('All Homes publication label at 375 px', dimensions)
+      expect(dimensions).toMatchObject({ lines: 2, height: 26, clipped: false })
+      await homeRow.screenshot({ path: testInfo.outputPath('stay-host-parity-publication-375.png') })
+    }
     await shot(`all-homes-${viewport.width}`)
     if (viewport.width === 1280) {
       await open(page, `${root}/calendar?date=${today}`)
@@ -1260,7 +1274,23 @@ test('member hours conflict loads the saved hours and discards the draft', async
 
 test('All Homes draws its first dates from the calendar document and returns to Cabin 64 after opening its stay', async ({ page, baseURL }, testInfo) => {
   const benchmarkCpu = process.env.DASHBOARD_CALENDAR_BENCHMARK === '1' ? 4 : undefined
-  if (benchmarkCpu) test.setTimeout(120_000)
+  const turns = process.env.DASHBOARD_CALENDAR_BENCHMARK_TURNS
+  const arm = process.env.DASHBOARD_CALENDAR_BENCHMARK_ARM
+  const pair = testInfo.repeatEachIndex
+  const trace = Boolean(turns && pair === 10)
+  if (benchmarkCpu) test.setTimeout(240_000)
+  if (turns) {
+    const ready = arm === 'candidate' ? `staging-${pair}` : pair === 0 ? 'candidate-ready' : `candidate-${pair - 1}`
+    if (arm === 'candidate' && pair === 0) await writeFile(`${turns}/candidate-ready`, '')
+    for (;;) {
+      const present = await access(`${turns}/${ready}`).then(() => true, (error: NodeJS.ErrnoException) => {
+        if (error.code === 'ENOENT') return false
+        throw error
+      })
+      if (present) break
+      await new Promise(resolve => setTimeout(resolve, 250))
+    }
+  }
   let mountMs: number | undefined
   let editVisibleMs: number | undefined
   const tenant = seededTenant('lodging')
@@ -1373,6 +1403,12 @@ test('All Homes draws its first dates from the calendar document and returns to 
       observer.observe(document, { childList: true, subtree: true })
     })
   }
+  const traceEvents: unknown[] = []
+  const traceComplete = trace && cdp ? new Promise<void>(resolve => {
+    cdp.on('Tracing.dataCollected', ({ value }) => traceEvents.push(...value))
+    cdp.once('Tracing.tracingComplete', () => resolve())
+  }) : undefined
+  if (trace && cdp) await cdp.send('Tracing.start', { categories: 'devtools.timeline,blink.user_timing,disabled-by-default-v8.cpu_profiler' })
   try {
     await open(page, path)
     await expect(page.getByRole('button', { name: 'Cabin 01', exact: true })).toBeInViewport()
@@ -1473,11 +1509,13 @@ test('All Homes draws its first dates from the calendar document and returns to 
       offset = columns
     }
     const distanceToEdge = calendarDayOffset(lastShown, seededRight)
+    if (trace) await page.evaluate(() => performance.mark('calendar-horizontal-start'))
     await measureFrames('horizontal', async () => {
       await scrollDate(distanceToEdge)
       await expect(vertical.getByTestId(`night-${firstHome.home.product_id}-${seededRight}`)).toBeInViewport()
     })
     expect(requested).toEqual([])
+    if (trace) await page.evaluate(() => performance.mark('calendar-horizontal-end'))
     await scrollDate(0)
     await expect.poll(shownDates).toEqual(shown)
 
@@ -1693,8 +1731,14 @@ test('All Homes draws its first dates from the calendar document and returns to 
     }
   } finally {
     const benchmark = testInfo.outputPath('calendar-viewport-reads.json')
-    await writeFile(benchmark, JSON.stringify({ benchmarkCpu, mountMs, editVisibleMs, reads, viewport, frameTimings, errors }, null, 2))
+    if (traceComplete && cdp) {
+      await cdp.send('Tracing.end')
+      await traceComplete
+      await writeFile(testInfo.outputPath('calendar-trace.json'), JSON.stringify({ traceEvents }))
+    }
+    await writeFile(benchmark, JSON.stringify({ pair, trace, benchmarkCpu, mountMs, editVisibleMs, reads, viewport, frameTimings, errors }, null, 2))
     await testInfo.attach('calendar-viewport-reads', { path: benchmark, contentType: 'application/json' })
+    if (turns) await writeFile(`${turns}/${arm}-${pair}`, '')
   }
 })
 

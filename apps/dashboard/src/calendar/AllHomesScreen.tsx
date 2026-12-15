@@ -130,7 +130,7 @@ const stayAt = (stays: StayParts, bookingId: string, productId: string, date: st
 type RowProps = {
   row: CalendarRow; columns: Column[]; stays: StayParts; bars?: VisibleStay[]
   left: number; homeWidth: number; cellWidth: number; rowHeight: number; trackWidth: number
-  offset: Animated.Value; colors: Colors; labels: Document['labels']; selected: Pick<Selected, 'start' | 'end' | 'ranges'> | null
+  compact: boolean; offset: Animated.Value; colors: Colors; labels: Document['labels']; selected: Pick<Selected, 'start' | 'end' | 'ranges'> | null
   press: (row: CalendarRow, day?: string, stay?: CalendarStay) => void
   drag: (phase: 'start' | 'extend', row: CalendarRow, day: string) => void
   keyDown: (event: GridKeyEvent, row: CalendarRow, day: string, stay?: CalendarStay) => void
@@ -200,9 +200,10 @@ const NightCell = memo(function NightCell({ row, stays, date, label, today, acti
   </Pressable>
 })
 
-const HomeRow = memo(function HomeRow({ row, columns, stays, bars, left, homeWidth, cellWidth, rowHeight, trackWidth, offset, colors, labels, selected, press, drag, keyDown, blurStay }: RowProps) {
+const HomeRow = memo(function HomeRow({ row, columns, stays, bars, left, homeWidth, cellWidth, rowHeight, trackWidth, compact, offset, colors, labels, selected, press, drag, keyDown, blurStay }: RowProps) {
   const { home } = row
   const picked = selected !== null
+  const compactStatus = compact && Boolean(row.status_label)
   const homeMinimum = labels.minimum_nights.replace('{value_1}', String(home.min_nights))
   const cells = columns.map((column, index) => {
     const departing = bars?.find(bar => bar.endsHere && bar.stay.check_out_date === column.date)
@@ -231,15 +232,15 @@ const HomeRow = memo(function HomeRow({ row, columns, stays, bars, left, homeWid
     })}</View>
     <Animated.View style={[styles.pinned, { width: homeWidth, height: rowHeight, borderBottomColor: colors.border,
       borderBottomWidth: StyleSheet.hairlineWidth, backgroundColor: colors.background, transform: [{ translateX: offset }] }]}>
-      <Pressable style={styles.home} accessibilityRole="button" accessibilityLabel={home.internal_name}
+      <Pressable style={[styles.home, compactStatus && styles.compactHome]} accessibilityRole="button" accessibilityLabel={home.internal_name}
         accessibilityHint={[row.status_label, homeMinimum].filter(Boolean).join(', ')} accessibilityState={{ selected: picked }} onPress={() => press(row)}>
-        <View style={[styles.cover, { backgroundColor: colors.border }]}>
+        <View style={[styles.cover, compactStatus && styles.compactCover, { backgroundColor: colors.border }]}>
           {home.photos[0] ? <Image source={{ uri: home.photos[0].url }} resizeMethod="resize" accessible={false} style={styles.coverImage} />
             : <Text style={[styles.coverInitial, { color: colors.text }]}>{home.internal_name.slice(0, 1).toUpperCase()}</Text>}
         </View>
         <View style={styles.homeText}>
-          <Text numberOfLines={row.status_label ? 2 : 3} style={[styles.homeName, { color: picked ? colors.accent : colors.text }]}>{home.internal_name}</Text>
-          {row.status_label ? <Text numberOfLines={1} style={[styles.homeMinimum, { color: colors.secondary }]}>{row.status_label}</Text> : null}
+          <Text numberOfLines={compactStatus ? 1 : row.status_label ? 2 : 3} style={[styles.homeName, { color: picked ? colors.accent : colors.text }]}>{home.internal_name}</Text>
+          {row.status_label ? <Text numberOfLines={compactStatus ? 2 : 1} style={[styles.homeMinimum, { color: colors.secondary }]}>{row.status_label}</Text> : null}
           <Text numberOfLines={1} style={[styles.homeMinimum, { color: colors.secondary }]}>{homeMinimum}</Text>
         </View>
       </Pressable>
@@ -688,9 +689,9 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
   const renderRow = useCallback<ListRenderItem<CalendarRow>>(({ item }) => (
     <HomeRow row={item} columns={columns} stays={stays} bars={bars.get(item.home.product_id)} left={left}
       homeWidth={homeWidth} cellWidth={cellWidth} rowHeight={rowHeight} trackWidth={width}
-      offset={offset} colors={colors} labels={labels} selected={selected?.ids.includes(item.home.product_id) ? selected : null}
+      compact={!wide} offset={offset} colors={colors} labels={labels} selected={selected?.ids.includes(item.home.product_id) ? selected : null}
       press={press} drag={drag} keyDown={keyDown} blurStay={blurStay} />
-  ), [columns, stays, bars, left, homeWidth, cellWidth, rowHeight, width, offset, colors, labels, selected, press, drag, keyDown, blurStay])
+  ), [columns, stays, bars, left, homeWidth, cellWidth, rowHeight, width, wide, offset, colors, labels, selected, press, drag, keyDown, blurStay])
   const monthDate = new Date(firstDay + 'T00:00:00Z')
   const controlSize = p.filter_control_height
   const modes: Array<{ id: ModeID; label: string }> = [
@@ -961,6 +962,8 @@ const styles = StyleSheet.create({
   cells: { position: 'absolute', top: 0, bottom: 0, flexDirection: 'row', alignItems: 'center' },
   pinned: { position: 'absolute', zIndex: 1, top: 0, bottom: 0, left: 0 },
   home: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 8, paddingRight: 6 },
+  compactHome: { gap: 4, paddingHorizontal: 4 },
+  compactCover: { width: 24, height: 24 },
   cover: { width: 32, height: 32, borderRadius: 6, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
   coverInitial: { fontSize: 14, fontWeight: '600' },
   coverImage: { width: '100%', height: '100%' },

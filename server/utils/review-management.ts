@@ -190,7 +190,7 @@ async function importReviewPage(db: DbClient, home: ReviewHome, values: unknown[
   })
   if (!reviews.length) return unchanged
   const matches = await executeBatch(db, reviews.map(review => reviewMatch(home, review)), { operation: 'Match Airbnb reviews' })
-  const at = new Date().toISOString()
+  const at = readStarted
   const writes: BatchQuery[] = []
   let imported = 0, updated = 0
   let publicChanged = false

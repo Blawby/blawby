@@ -13,7 +13,9 @@ async function timeTap(page: Page, button: Locator, pane: string, content: strin
   await button.evaluate((element, target) => {
     element.addEventListener('click', () => {
       const activation = performance.now()
+      performance.mark('all-homes-editor-activation')
       let placeholder = false
+      let paneMounted = false
       const inView = (node: Element) => {
         const box = node.getBoundingClientRect()
         return box.width > 0 && box.height > 0 && box.right > 0 && box.left < innerWidth && box.bottom > 0 && box.top < innerHeight
@@ -21,11 +23,18 @@ async function timeTap(page: Page, button: Locator, pane: string, content: strin
       }
       const frame = () => {
         const panel = document.querySelector(target.pane)
+        if (panel && !paneMounted) {
+          performance.mark('all-homes-editor-pane')
+          paneMounted = true
+        }
         const busy = panel?.querySelector('[role="progressbar"]')
         if (busy && inView(busy)) placeholder = true
         const ready = [...panel?.querySelectorAll(target.content) ?? []].find(node =>
           (!target.text || node.textContent?.includes(target.text)) && inView(node))
-        if (ready) Object.defineProperty(window, 'calendarArrival', { value: { visible: performance.now() - activation, placeholder } })
+        if (ready) {
+          performance.mark('all-homes-editor-visible')
+          Object.defineProperty(window, 'calendarArrival', { value: { visible: performance.now() - activation, placeholder } })
+        }
         else requestAnimationFrame(frame)
       }
       requestAnimationFrame(frame)
@@ -311,8 +320,8 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
       expect(scroll.moved).toBeGreaterThan(0)
       expect(scroll.intervals.length).toBeGreaterThan(1)
       const editors: Record<string, unknown> = {}
-      if (!traced) {
-        const cold = async (measure: (page: Page) => Promise<unknown>) => {
+      {
+        const cold = async (name: string, measure: (page: Page) => Promise<unknown>) => {
           const fresh = await browser.newContext(options)
           try {
             const page = await fresh.newPage()
@@ -320,26 +329,38 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
             await session.send('Network.enable')
             await session.send('Network.setCacheDisabled', { cacheDisabled: true })
             await session.send('Emulation.setCPUThrottlingRate', { rate: cpu })
+            const events: unknown[] = []
+            const finished = traced ? new Promise<void>(resolve => session.once('Tracing.tracingComplete', () => resolve())) : undefined
+            if (traced) {
+              session.on('Tracing.dataCollected', ({ value }) => events.push(...value))
+              await session.send('Tracing.start', { categories: 'devtools.timeline,blink.user_timing,loading,disabled-by-default-v8.cpu_profiler' })
+            }
             await page.goto(path, { waitUntil: 'commit' })
-            return await measure(page)
+            const result = await measure(page)
+            if (finished) {
+              await session.send('Tracing.end')
+              await finished
+              await writeFile(info.outputPath(`editor-${arm}-${width}-${cpu}-${name}.json`), JSON.stringify({ traceEvents: events }))
+            }
+            return result
           } finally {
             await fresh.close()
           }
         }
-        editors.reservation = await cold(page => timeTap(page, page.getByTestId(`stay-${stay.booking_id}`), '#dashboard-panel-' + reservePane,
+        editors.reservation = await cold('reservation', page => timeTap(page, page.getByTestId(`stay-${stay.booking_id}`), '#dashboard-panel-' + reservePane,
           ':is(h2,[role="heading"][aria-level="2"])', stayGuestFirstName(stay.guest_name) ?? undefined))
-        editors.selectedNights = await cold(async page => {
+        editors.selectedNights = await cold('selected-nights', async page => {
           await page.getByTestId(cellId).click()
           return timeTap(page, page.getByRole('button', { name: 'Edit selected nights', exact: true }), '#dashboard-panel-stay-nights',
             '[data-testid="dashboard-menu-night-price"]:is(a,[role="link"])')
         })
-        editors.listing = await cold(async page => {
+        editors.listing = await cold('listing', async page => {
           await page.locator('#root').getByRole('link', { name: 'Catalog', exact: true }).click()
           const tile = page.locator('#dashboard-panel-catalog').getByTestId(`selector-item-${cabin.home.product_id}`)
           return timeTap(page, tile, '#dashboard-panel-product',
             '[data-testid="catalog-name"]')
         })
-        editors.homeCalendar = await cold(page => timeTap(page, page.getByRole('button', { name: cabin.home.internal_name, exact: true }),
+        editors.homeCalendar = await cold('home-calendar', page => timeTap(page, page.getByRole('button', { name: cabin.home.internal_name, exact: true }),
           '#dashboard-panel-org-calendar', '[data-testid="calendar-month-picker"]'))
       }
       if (pair === 0 && cpu === 1) {

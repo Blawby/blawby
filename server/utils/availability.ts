@@ -2,7 +2,8 @@ import { changedTaskIds, publishChangedJobs } from '~/server/events'
 import { createHash } from 'node:crypto'
 import { assertResponsibleMember, assertRoleAllows } from '~/server/utils/member-access'
 import { jobAssigneeSql, sessionPrepTaskQueries } from '~/server/domain/tasks'
-import { publishAccessInvalidation, publishBusinessInvalidation } from '~/server/cloudflare/guest-inbox-events'
+import { publishAccessInvalidation, publishBusinessInvalidation, publishStayInvalidation } from '~/server/cloudflare/guest-inbox-events'
+import { completeChannelPush, pendingConnectedChannelCalendarQuery, requireChannelPush } from '~/server/integrations/channex/ari'
 import { assertPublishedHost } from '~/server/utils/public-provider'
 import { creationRequestHash, isUniqueDedupeConflict, organizationEventQuery, readCreationRecord } from '~/server/utils/organization-events'
 import { d1JsonValue, MAX_D1_BATCH_STATEMENTS } from '~/server/db/d1-limits'
@@ -22,6 +23,11 @@ import {
   PRODUCT_SESSION_STATUSES,
   occurrenceKey,
   BOOKING_HORIZON_DAYS,
+  STAY_CALENDAR_DAYS,
+  STAY_RESTRICTED_WEEKDAY_FIELDS,
+  isStayWeekdayList,
+  readStayRestrictedWeekdays,
+  type StayRestrictedWeekdays,
   type StayCalendarRules,
   type ProductSessionStatus,
 } from '~/shared/bookings'
@@ -69,7 +75,7 @@ export interface NightsBookingSettings {
   non_refundable_option: boolean
 }
 
-export interface ProductBookingConfigRecord extends NightsBookingSettings {
+export interface ProductBookingConfigRecord extends NightsBookingSettings, StayRestrictedWeekdays {
   product_id: string
   organization_id: string
   unit: BookingUnit
@@ -193,8 +199,8 @@ export async function requireBookingConfig(
 
 /** The booking terms any offering may set, beside its schedule. */
 const GUEST_TERMS_FIELDS = ['party_size_min', 'party_size_max', 'minimum_guest_age', 'accessibility_contact_required', 'payment_basis', 'payment_min_party_size', 'deposit_minor', 'prepayment_minor', 'prepayment_basis', 'prepayment_refundable'] as const
-const BOOKING_CONFIG_COLUMNS = ['product_id', 'organization_id', 'unit', 'duration_minutes', 'seating_interval_minutes', 'default_capacity', 'confirmation_mode', 'online_payment_required', 'held_online', 'scheduling_mode', 'assigned_member_id', 'advance_notice_minutes', 'questions', ...GUEST_TERMS_FIELDS, ...NIGHTS_BOOKING_FIELDS] as const
-type StoredBookingConfig = Omit<ProductBookingConfigRecord, 'online_payment_required' | 'held_online' | 'accessibility_contact_required' | 'prepayment_refundable' | 'questions' | 'questions_revision' | 'calendar_rules' | 'non_refundable_option'> & { online_payment_required: number; held_online: number; accessibility_contact_required: number; prepayment_refundable: number | null; questions: string; calendar_rules: string | null; non_refundable_option: number }
+const BOOKING_CONFIG_COLUMNS = ['product_id', 'organization_id', 'unit', 'duration_minutes', 'seating_interval_minutes', 'default_capacity', 'confirmation_mode', 'online_payment_required', 'held_online', 'scheduling_mode', 'assigned_member_id', 'advance_notice_minutes', 'questions', ...GUEST_TERMS_FIELDS, ...NIGHTS_BOOKING_FIELDS, ...STAY_RESTRICTED_WEEKDAY_FIELDS] as const
+type StoredBookingConfig = Omit<ProductBookingConfigRecord, 'online_payment_required' | 'held_online' | 'accessibility_contact_required' | 'prepayment_refundable' | 'questions' | 'questions_revision' | 'calendar_rules' | 'non_refundable_option' | keyof StayRestrictedWeekdays> & Record<keyof StayRestrictedWeekdays, string> & { online_payment_required: number; held_online: number; accessibility_contact_required: number; prepayment_refundable: number | null; questions: string; calendar_rules: string | null; non_refundable_option: number }
 
 /** A stored configuration row as its record; a unit outside the known set is a corrupt row, not a default. */
 export function bookingConfigRecord(row: StoredBookingConfig): ProductBookingConfigRecord {
@@ -205,7 +211,7 @@ export function bookingConfigRecord(row: StoredBookingConfig): ProductBookingCon
     || (row.prepayment_basis !== null && !(PAYMENT_BASES as readonly string[]).includes(row.prepayment_basis))) throw new Error(`Product ${row.product_id} has an incomplete deposit setting`)
   const questions = parseStoredFormQuestions(row.questions)
   return {
-    ...row, online_payment_required: Number(row.online_payment_required) === 1, held_online: Number(row.held_online) === 1,
+    ...row, ...readStayRestrictedWeekdays(row), online_payment_required: Number(row.online_payment_required) === 1, held_online: Number(row.held_online) === 1,
     accessibility_contact_required: Number(row.accessibility_contact_required) === 1,
     non_refundable_option: Number(row.non_refundable_option) === 1,
     prepayment_refundable: row.prepayment_refundable === null ? null : Number(row.prepayment_refundable) === 1,
@@ -227,8 +233,8 @@ export async function prepareProductBookingConfig(db: DbClient, input: {
    * (product-management planStayConfig); refused for a slot unit.
    */
   patch: { duration_minutes?: unknown; seating_interval_minutes?: unknown; default_capacity?: unknown; confirmation_mode?: unknown; online_payment_required?: unknown; held_online?: unknown; scheduling_mode?: unknown; assigned_member_id?: unknown; advance_notice_minutes?: unknown; questions?: unknown; expected_questions_revision?: unknown }
-    & { [K in typeof GUEST_TERMS_FIELDS[number]]?: unknown } & Partial<NightsBookingSettings>
-}): Promise<{ queries: BatchQuery[]; config: ProductBookingConfigRecord }> {
+    & { [K in typeof GUEST_TERMS_FIELDS[number]]?: unknown } & Partial<NightsBookingSettings> & Partial<Record<keyof StayRestrictedWeekdays, unknown>>
+}): Promise<{ queries: BatchQuery[]; config: ProductBookingConfigRecord; calendar: { location_id: string; from: string; updated_at: string } | null }> {
   // The product, its saved setup, the member it names and the actor's role are one snapshot, read in one round trip.
   const productPlan = input.productInSameBatch ? null : prepareOrganizationProduct(input.organizationId, input.productId)
   const named = input.patch && typeof input.patch === 'object' ? input.patch.assigned_member_id : undefined
@@ -237,7 +243,11 @@ export async function prepareProductBookingConfig(db: DbClient, input: {
     : { sql: '?', params: [typeof named === 'string' ? named : null] }
   const reads = await executeBatch(db, [
     ...productPlan?.queries ?? [],
-    { query: `SELECT ${BOOKING_CONFIG_COLUMNS.join(',')},updated_at FROM product_booking_configs WHERE organization_id = ? AND product_id = ?`, params: [input.organizationId, input.productId] },
+    { query: `SELECT ${BOOKING_CONFIG_COLUMNS.map(column => `b.${column}`).join(',')}, b.updated_at, c.location_id, l.timezone
+        FROM product_booking_configs b
+        LEFT JOIN product_stay_configs c ON c.organization_id = b.organization_id AND c.product_id = b.product_id
+        LEFT JOIN business_locations l ON l.organization_id = c.organization_id AND l.id = c.location_id
+        WHERE b.organization_id = ? AND b.product_id = ?`, params: [input.organizationId, input.productId] },
     { query: `SELECT m.id, EXISTS (SELECT 1 FROM member_scheduling ms WHERE ms.member_id = m.id AND ms.organization_id = m.organizationId AND ms.timezone IS NOT NULL) AS has_hours
         FROM member m WHERE m.organizationId = ? AND m.id = ${assignee.sql}`, params: [input.organizationId, ...assignee.params] },
     { query: 'SELECT role FROM member WHERE organizationId = ? AND userId = ?', params: [input.organizationId, input.actorId] },
@@ -245,7 +255,7 @@ export async function prepareProductBookingConfig(db: DbClient, input: {
   const productCount = productPlan?.queries.length ?? 0
   const product = productPlan ? productPlan.read(reads.slice(0, productCount))[0] ?? notFound('Product not found') : null
   const [currentRows, assigneeRows, actorRows] = reads.slice(productCount)
-  const current = currentRows!.results[0] as (StoredBookingConfig & { updated_at: string }) | undefined
+  const current = currentRows!.results[0] as (StoredBookingConfig & { updated_at: string; location_id: string | null; timezone: string | null }) | undefined
   const assigneeRow = assigneeRows!.results[0] as { id: string; has_hours: number } | undefined
   const actor = actorRows!.results[0] as { role: string } | undefined
   if (input.requireExisting && !current) {
@@ -260,11 +270,19 @@ export async function prepareProductBookingConfig(db: DbClient, input: {
   const patch = input.patch
   if (!patch || typeof patch !== 'object' || Array.isArray(patch)) badRequest('Invalid request body')
   const slotFields = ['duration_minutes', 'seating_interval_minutes', 'confirmation_mode', 'online_payment_required', 'held_online', 'scheduling_mode', 'advance_notice_minutes', 'party_size_min', 'party_size_max', 'payment_basis', 'payment_min_party_size', 'prepayment_minor', 'prepayment_basis', 'prepayment_refundable'] as const
-  const fields = ['duration_minutes', 'seating_interval_minutes', 'default_capacity', 'confirmation_mode', 'online_payment_required', 'held_online', 'scheduling_mode', 'assigned_member_id', 'advance_notice_minutes', ...GUEST_TERMS_FIELDS, ...NIGHTS_BOOKING_FIELDS] as const
+  const fields = ['duration_minutes', 'seating_interval_minutes', 'default_capacity', 'confirmation_mode', 'online_payment_required', 'held_online', 'scheduling_mode', 'assigned_member_id', 'advance_notice_minutes', ...GUEST_TERMS_FIELDS, ...NIGHTS_BOOKING_FIELDS, ...STAY_RESTRICTED_WEEKDAY_FIELDS] as const
   if (Object.keys(patch).some(key => !fields.includes(key as typeof fields[number]) && key !== 'questions' && key !== 'expected_questions_revision')) badRequest('Unknown booking configuration field')
   // The organization owns direct-stay confirmation and payment settings for all its homes.
   if (unit === 'nights' && slotFields.some(field => patch[field] !== undefined)) badRequest('A place to stay is booked by the night; it takes no session length, scheduling, notice, confirmation or payment setting')
   if (unit === 'slot' && NIGHTS_BOOKING_FIELDS.some(field => patch[field] !== undefined)) badRequest('Only a place to stay takes check-in, checkout, minimum nights and cancellation settings')
+  const changesWeekdays = STAY_RESTRICTED_WEEKDAY_FIELDS.some(field => patch[field] !== undefined)
+  if (changesWeekdays) {
+    if (unit !== 'nights') badRequest('Only a place to stay takes restricted check-in and checkout weekdays')
+    if (!input.env || !actor) throw new HTTPError({ statusCode: 403, message: 'Authenticated home management is required' })
+    await assertRoleAllows({ organizationId: input.organizationId, role: actor.role, permissions: { products: ['update'], operations: ['update'] } })
+    if (!current?.timezone || !current.location_id) throw new HTTPError({ statusCode: 404, message: 'Home booking settings not found' })
+    await requireChannelPush(db, input.env, input.organizationId, input.productId)
+  }
   if (patch.expected_questions_revision !== undefined && patch.questions === undefined) badRequest('expected_questions_revision is only sent with questions')
   for (const field of ['duration_minutes', 'default_capacity', 'advance_notice_minutes', 'minimum_guest_age'] as const) {
     const value = patch[field]
@@ -324,6 +342,19 @@ export async function prepareProductBookingConfig(db: DbClient, input: {
   }
   const now = new Date().toISOString()
   const saved = current ? bookingConfigRecord(current) : null
+  const weekdays = (field: keyof StayRestrictedWeekdays): number[] => {
+    const value = patch[field]
+    if (value === undefined) return saved ? saved[field] : []
+    if (!isStayWeekdayList(value)) badRequest(`${field} must contain distinct weekday numbers from 0 (Sunday) to 6 (Saturday)`)
+    return value.toSorted((a, b) => a - b)
+  }
+  const restricted = {
+    restricted_checkin_weekdays: weekdays('restricted_checkin_weekdays'),
+    restricted_checkout_weekdays: weekdays('restricted_checkout_weekdays'),
+  }
+  const calendar = changesWeekdays
+    ? { location_id: current!.location_id!, from: localDateAt(new Date(now), current!.timezone!), updated_at: now }
+    : null
   const term = <K extends typeof GUEST_TERMS_FIELDS[number]>(field: K, empty: ProductBookingConfigRecord[K]): ProductBookingConfigRecord[K] => (patch[field] === undefined ? saved?.[field] ?? empty : patch[field]) as ProductBookingConfigRecord[K]
   const guestTerms = {
     minimum_guest_age: term('minimum_guest_age', null), accessibility_contact_required: term('accessibility_contact_required', false), deposit_minor: term('deposit_minor', null),
@@ -339,7 +370,7 @@ export async function prepareProductBookingConfig(db: DbClient, input: {
     duration_minutes: null, seating_interval_minutes: null,
     default_capacity: patch.default_capacity === undefined ? current?.default_capacity ?? null : patch.default_capacity as number | null,
     confirmation_mode: 'instant', online_payment_required: true, held_online: false, scheduling_mode: 'business', assigned_member_id: assignedMember, advance_notice_minutes: null,
-    questions, questions_revision: formQuestionsRevision(questions), ...guestTerms,
+    questions, questions_revision: formQuestionsRevision(questions), ...guestTerms, ...restricted,
     check_in_time: night('check_in_time'), check_in_end_time: night('check_in_end_time'), check_out_time: night('check_out_time'), min_nights: night('min_nights'),
     calendar_rules: night('calendar_rules'), weekend_adjustment_percent: night('weekend_adjustment_percent'), cancellation_policy: night('cancellation_policy'), long_term_cancellation_policy: night('long_term_cancellation_policy'),
     non_refundable_option: patch.non_refundable_option ?? (saved ? saved.non_refundable_option : false),
@@ -355,7 +386,7 @@ export async function prepareProductBookingConfig(db: DbClient, input: {
     scheduling_mode: mode, assigned_member_id: assignedMember,
     // Zero is no notice, stored as null.
     advance_notice_minutes: patch.advance_notice_minutes === undefined ? current?.advance_notice_minutes ?? null : (patch.advance_notice_minutes as number | null) || null,
-    questions, questions_revision: formQuestionsRevision(questions), ...guestTerms,
+    questions, questions_revision: formQuestionsRevision(questions), ...guestTerms, ...restricted,
   }
   // A table is seated every interval through its location's hours; without one it has no seatings.
   if (kind === 'table' && (config.seating_interval_minutes === null || config.duration_minutes === null)) badRequest('Choose how long a table is held and how often one can be seated (duration_minutes and seating_interval_minutes)')
@@ -364,7 +395,7 @@ export async function prepareProductBookingConfig(db: DbClient, input: {
   }
   const stored = (record: ProductBookingConfigRecord | StoredBookingConfig, field: typeof fields[number]): unknown => {
     const value = record[field]
-    if (field === 'calendar_rules') return value === null || typeof value === 'string' ? value : JSON.stringify(value)
+    if (field === 'calendar_rules' || STAY_RESTRICTED_WEEKDAY_FIELDS.some(key => key === field)) return value === null || typeof value === 'string' ? value : JSON.stringify(value)
     return typeof value === 'boolean' ? (value ? 1 : 0) : value
   }
   const unchanged: BatchQuery = current
@@ -374,7 +405,7 @@ export async function prepareProductBookingConfig(db: DbClient, input: {
   // A rejected configuration must abort the entire native D1 batch, including
   // its sessions and publication. An INSERT ... SELECT that selects no row
   // would instead let those other writes commit.
-  return { config, queries: [
+  return { config, calendar, queries: [
     // A new assignee takes over the home's open cleanings and the offering's open
     // follow-ups held by its previous assignee or left unassigned. A follow-up
     // already given to someone else stays with that person.
@@ -400,7 +431,8 @@ export async function prepareProductBookingConfig(db: DbClient, input: {
     params: [input.productId, input.organizationId, unit, ...fields.map(field => stored(config, field)), JSON.stringify(questions), now,
       ...unchanged.params!, config.duration_minutes, input.productId, input.organizationId, config.scheduling_mode, config.assigned_member_id, input.organizationId,
       now, input.actorId, input.actorId],
-  }, ...(unit === 'slot' && reassigned ? sessionPrepTaskQueries({
+  }, ...(calendar ? [pendingConnectedChannelCalendarQuery(input.organizationId, input.productId, current!.timezone!, now, false)] : []),
+  ...(unit === 'slot' && reassigned ? sessionPrepTaskQueries({
     query: 'SELECT id FROM product_sessions WHERE organization_id = ? AND product_id = ?',
     params: [input.organizationId, input.productId],
   }, now) : [])] }
@@ -416,7 +448,7 @@ export async function setProductBookingConfig(db: DbClient, input: Omit<Paramete
   // A home's nights, times and cancellation are its stay settings: their writer also tells its channels.
   if (NIGHTS_BOOKING_FIELDS.some(field => input.patch[field] !== undefined)) badRequest('Change a home\'s check-in, checkout, minimum nights and cancellation in its stay settings')
   const questionsOnly = named.length > 0 && named.every(key => key === 'questions' || key === 'expected_questions_revision')
-  const { queries: configQueries, config } = await prepareProductBookingConfig(db, { ...input, requireExisting: questionsOnly })
+  const { queries: configQueries, config, calendar } = await prepareProductBookingConfig(db, { ...input, requireExisting: questionsOnly })
   // Questions are not scheduling: a question-only edit writes the questions and
   // leaves every session, rule and provider-hours occurrence where it was.
   if (questionsOnly) {
@@ -433,6 +465,19 @@ export async function setProductBookingConfig(db: DbClient, input: Omit<Paramete
   }
   if (input.patch.assigned_member_id !== undefined) await publishChangedJobs(input.env!, input.organizationId, changedTaskIds(writes))
   if (paymentEnabled || input.patch.assigned_member_id !== undefined) await publishBusinessInvalidation(input.env!, input.organizationId)
+  if (calendar) {
+    const { pushNights } = await import('~/server/domain/stays')
+    const { organizationId, productId, actorId } = input
+    const outcome = await pushNights(db, input.env!, { organizationId, actorId, manage: true }, productId,
+      [[calendar.from, addLocalDays(calendar.from, STAY_CALENDAR_DAYS)]], 'saved')
+    const { config: saved } = await completeChannelPush(outcome, { product_id: productId, updated_at: calendar.updated_at }, async () => {
+      const config = await requireBookingConfig(db, organizationId, productId)
+      await publishStayInvalidation(input.env!, { type: 'nights.changed', organization_id: organizationId, product_id: productId,
+        location_id: calendar.location_id, booking_id: null }, { updated_at: calendar.updated_at })
+      return { config }
+    })
+    return saved
+  }
   return config
 }
 

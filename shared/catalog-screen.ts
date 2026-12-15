@@ -285,7 +285,7 @@ const catalogFieldSchema = z.object({
   /** Each rule another field must meet for this one to show: one of `values` chosen there, or at least `min_count` of its list chosen, as a group conversation's name once two teammates are in it. */
   visible_when: z.optional(z.array(z.union([z.object({ field: z.string(), values: z.array(z.string()).check(z.minLength(1)) }), z.object({ field: z.string(), min_count: z.int().check(z.positive()) })]))),
   /** The body key the value is sent under, where it is not the field's own key; `local_end_of_day` sends a date as the end of that day on the reader's device. */
-  submit: z.optional(z.object({ key: z.string(), format: z.enum(['text', 'local_end_of_day']), copy: z.optional(z.record(z.string(), z.string())) })),
+  submit: z.optional(z.object({ key: z.string(), format: z.enum(['text', 'local_end_of_day', 'integer_list']), copy: z.optional(z.record(z.string(), z.string())) })),
   values: z.optional(z.array(z.string())), max_items: z.optional(z.int().check(z.positive())),
   optional: z.optional(z.boolean()), disabled: z.optional(z.boolean()), zero_allowed: z.optional(z.literal(true)), min: z.optional(z.number()), max: z.optional(z.number()), minor_digits: z.optional(z.int().check(z.gte(0)).check(z.lte(4))), max_length: z.optional(z.int().check(z.positive())), trim: z.optional(z.literal(true)),
   whole_number: z.optional(z.literal(true)),
@@ -309,7 +309,7 @@ const catalogFieldSchema = z.object({
   section_heading: z.optional(z.string()),
   /** On a tags field picked from grouped choices: the first of the pills that narrow the list to one group. `empty_label` is what a search with no match says. */
   all_label: z.optional(z.string()),
-  choice_style: z.optional(z.literal('person')),
+  choice_style: z.optional(z.enum(['person', 'chips'])),
   hide_label: z.optional(z.literal(true)),
   rows: z.optional(z.int().check(z.positive())),
   insertions: z.optional(z.array(z.object({ label: z.string(), value: z.string() }))),

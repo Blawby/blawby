@@ -113,6 +113,13 @@
       "when": 1797312131718,
       "tag": "0015_stay_weekend_adjustment",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "6",
+      "when": 1797321980356,
+      "tag": "0016_stay_restricted_weekdays",
+      "breakpoints": true
     }
   ]
 }

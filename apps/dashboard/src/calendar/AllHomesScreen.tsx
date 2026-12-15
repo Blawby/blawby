@@ -144,7 +144,7 @@ function NightValue({ value, detail, active, colors, inset, struck }: {
   value: string; detail?: string; active: boolean; colors: Colors; inset: number; struck?: boolean
 }) {
   const textColor = active ? colors.background : colors.secondary
-  return <View style={[styles.nightValue, { paddingLeft: inset }]}>
+  return <View style={[styles.nightValue, { paddingLeft: inset, paddingRight: inset ? 0 : 2 }]}>
     {detail && <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}
       style={[styles.nightAmount, styles.nightMinimum, { color: active ? colors.background : colors.text }]}>{detail}</Text>}
     <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}
@@ -154,11 +154,11 @@ function NightValue({ value, detail, active, colors, inset, struck }: {
 
 type NightProps = Pick<RowProps, 'row' | 'stays' | 'cellWidth' | 'rowHeight' | 'colors' | 'labels' | 'press' | 'drag' | 'keyDown'> & {
   date: string; label: string; today: boolean; active: boolean
-  /** A stay leaves this morning: its bar takes the cell's first third, so the night's value sits in the rest. */
-  departure: boolean
+  /** Where the departing stay's bar ends within this cell. */
+  checkoutInset: number
 }
 // A date entering the viewport mounts its own cells; the other dates' cells keep their props and skip rendering.
-const NightCell = memo(function NightCell({ row, stays, date, label, today, active, departure, cellWidth, rowHeight, colors, labels, press, drag, keyDown }: NightProps) {
+const NightCell = memo(function NightCell({ row, stays, date, label, today, active, checkoutInset, cellWidth, rowHeight, colors, labels, press, drag, keyDown }: NightProps) {
   const { home, nights } = row
   const night = nights.get(date)
   if (night?.booking_id && stayAt(stays, night.booking_id, home.product_id, date)) {
@@ -192,8 +192,8 @@ const NightCell = memo(function NightCell({ row, stays, date, label, today, acti
     style={[styles.night, { width: cellWidth, height: rowHeight, borderColor: colors.border,
       backgroundColor: active ? colors.accent : colors.background }]}>
     {!active && (blocked || today) && <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: blocked ? colors.closed_fill : colors.today_fill }]} />}
-    {blocked ? price && <NightValue value={price.visible} struck active={active} colors={colors} inset={departure ? cellWidth / 3 : 0} />
-      : <NightValue value={value} detail={minimum} active={active} colors={colors} inset={departure ? cellWidth / 3 : 0} />}
+    {blocked ? price && <NightValue value={price.visible} struck active={active} colors={colors} inset={checkoutInset} />
+      : <NightValue value={value} detail={minimum} active={active} colors={colors} inset={checkoutInset} />}
     {channel ? <View pointerEvents="none" testID={`stay-homes-channel-${channel.state}`} style={styles.channelMark}>
       {channel.state === 'pending' ? <ArrowUp size={12} color={active ? colors.background : colors.secondary} /> : <TriangleAlert size={12} color={active ? colors.background : colors.accent} />}
     </View> : null}
@@ -204,10 +204,13 @@ const HomeRow = memo(function HomeRow({ row, columns, stays, bars, left, homeWid
   const { home } = row
   const picked = selected !== null
   const homeMinimum = labels.minimum_nights.replace('{value_1}', String(home.min_nights))
-  const cells = columns.map(column => <NightCell key={column.date} row={row} stays={stays} date={column.date} label={column.label}
-    today={column.today} active={selected !== null && picks(selected, column.date)}
-    departure={Boolean(bars?.some(bar => bar.endsHere && bar.stay.check_out_date === column.date))}
-    cellWidth={cellWidth} rowHeight={rowHeight} colors={colors} labels={labels} press={press} drag={drag} keyDown={keyDown} />)
+  const cells = columns.map((column, index) => {
+    const departing = bars?.find(bar => bar.endsHere && bar.stay.check_out_date === column.date)
+    return <NightCell key={column.date} row={row} stays={stays} date={column.date} label={column.label}
+      today={column.today} active={selected !== null && picks(selected, column.date)}
+      checkoutInset={departing ? departing.right - index * cellWidth : 0}
+      cellWidth={cellWidth} rowHeight={rowHeight} colors={colors} labels={labels} press={press} drag={drag} keyDown={keyDown} />
+  })
   const shared = useMemo(() => bars && barParts(bars, rowHeight), [bars, rowHeight])
   return <View style={{ height: rowHeight, width: trackWidth, borderBottomColor: colors.border, borderBottomWidth: StyleSheet.hairlineWidth }}>
     <View style={[styles.cells, { left }]}>{cells}{bars?.map((bar) => {
@@ -965,7 +968,7 @@ const styles = StyleSheet.create({
   homeName: { fontSize: 13, lineHeight: 16, fontWeight: '600' },
   homeMinimum: { fontSize: 10, lineHeight: 13 },
   night: { justifyContent: 'center', alignItems: 'stretch', borderLeftWidth: StyleSheet.hairlineWidth },
-  nightValue: { paddingHorizontal: 2, minWidth: 0, overflow: 'hidden' },
+  nightValue: { minWidth: 0, overflow: 'hidden' },
   nightAmount: { textAlign: 'center', fontSize: 12, fontVariant: ['tabular-nums'] },
   struckPrice: { textDecorationLine: 'line-through' },
   nightMinimum: { fontSize: 11, fontWeight: '600' },

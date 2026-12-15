@@ -358,9 +358,9 @@ test('All Homes and selected-night pricing render from the calendar at phone and
     expect(inventory.status()).toBe(200)
     const [stay] = homeCalendarWindowSchema.parse(await inventory.json()).bookings
     expect(stay).toBeDefined()
-    return page.getByTestId(`stay-${stay!.booking_id}`)
+    return { bar: page.getByTestId(`stay-${stay!.booking_id}`), stay: stay! }
   }
-  const [compact, hosting, roomy] = await Promise.all([stayBar('02'), stayBar('05'), stayBar('11')])
+  const [{ bar: compact, stay: compactStay }, { bar: hosting }, { bar: roomy }] = await Promise.all([stayBar('02'), stayBar('05'), stayBar('11')])
 
   const shot = (name: string) => page.screenshot({ path: testInfo.outputPath(`stay-host-parity-${name}.png`) })
   const phone = { width: 375, height: 812 }
@@ -389,6 +389,9 @@ test('All Homes and selected-night pricing render from the calendar at phone and
       await expect(roomy.getByText('· Confirmed', { exact: true })).toHaveCSS('opacity', '1')
     }
     await expectDashboardFont(grid.getByText('Complete steps to publish', { exact: true }).first())
+    const checkout = grid.getByTestId(`night-${compactStay.product_id}-${compactStay.check_out_date}`).getByText(/\d/)
+    await expectDashboardFont(checkout, '400')
+    expect(await checkout.evaluate(node => node.scrollWidth)).toBe(await checkout.evaluate(node => node.clientWidth))
     await shot(`all-homes-${viewport.width}`)
     if (viewport.width === 1280) {
       await open(page, `${root}/calendar?date=${today}`)

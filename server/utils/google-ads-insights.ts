@@ -11,7 +11,7 @@ import type { GoogleAdsInsights } from '~/shared/google-ads-insights'
  * conversions for the range, in the organization's calendar days, plus its
  * campaigns by spend. Google's own failures are thrown with its message.
  */
-export async function loadGoogleAdsInsights(env: CloudflareEnv, organizationId: string, query: { startDate?: string; endDate?: string; locale?: string }): Promise<GoogleAdsInsights> {
+export async function loadGoogleAdsInsights(env: CloudflareEnv, organizationId: string, query: { startDate?: string; endDate?: string; locale?: string; compare?: boolean }): Promise<GoogleAdsInsights & { previous_days?: Awaited<ReturnType<typeof getGoogleAdsPerformanceSummary>>['days'] }> {
   const connection = await readIntegration(env.DB, organizationId, 'google_ads')
   if (!connection) return { status: 'not_connected', message: platformText(query.locale ?? 'en', 'cms.insights_no_google_ads_account_is_connected_connect_one_in_menu_integrations_google_ads') }
   const account = await readLinkedAccount(env, connection.account_id)
@@ -20,11 +20,12 @@ export async function loadGoogleAdsInsights(env: CloudflareEnv, organizationId: 
   const range = parseAnalyticsRange({ startDate: query.startDate, endDate: query.endDate, timeZone: context.timezone, now: new Date() })
   const { accessToken } = await linkedAccountAccessToken(env, connection.account_id)
   // The currency is the account's, read on its own: a quiet range returns no metric rows at all.
-  const [customer, summary, campaigns, services] = await Promise.all([
+  const [customer, summary, campaigns, services, previous] = await Promise.all([
     getGoogleAdsCustomer(accessToken, env.GOOGLE_ADS_DEVELOPER_TOKEN, connection.target_id),
     getGoogleAdsPerformanceSummary(accessToken, env.GOOGLE_ADS_DEVELOPER_TOKEN, connection.target_id, range.startDate, range.endDate),
     listGoogleAdsCampaigns(accessToken, env.GOOGLE_ADS_DEVELOPER_TOKEN, connection.target_id, 'ALL', { startDate: range.startDate, endDate: range.endDate }),
     listServices(env.DB, organizationId),
+    query.compare ? getGoogleAdsPerformanceSummary(accessToken, env.GOOGLE_ADS_DEVELOPER_TOKEN, connection.target_id, range.previousStartDate, range.previousEndDate) : undefined,
   ])
   return {
     status: 'connected',
@@ -32,6 +33,7 @@ export async function loadGoogleAdsInsights(env: CloudflareEnv, organizationId: 
     period: { startDate: range.startDate, endDate: range.endDate },
     totals: { costMicros: summary.costMicros, clicks: summary.clicks, impressions: summary.impressions, conversions: summary.conversions, averageCpcMicros: summary.averageCpcMicros },
     days: summary.days,
+    ...(previous ? { previous_days: previous.days } : {}),
     // A removed campaign belongs in the range only by what it spent there.
     campaigns: campaigns
       .filter(campaign => campaign.status !== 'REMOVED' || campaign.costMicros > 0 || campaign.clicks > 0 || campaign.impressions > 0)

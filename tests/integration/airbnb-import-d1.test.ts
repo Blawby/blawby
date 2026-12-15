@@ -574,6 +574,14 @@ test('a listing imports through every stage into a home Channex and Blawby agree
       assert(outputs.validate(PRODUCTS_TOOLS.find(entry => entry.name === toolName)!.outputSchema, result), `${toolName} output: ${outputs.errorsText()}`)
       return result as Record<string, unknown>
     }
+    // A property manager runs the home's operations but is not its owner or admin: the arrival guide's values are refused.
+    await db.batch([
+      db.prepare("INSERT INTO user (id, name, email, emailVerified, createdAt, updatedAt) VALUES ('pm-user', 'Manager', 'manager@example.test', 1, 0, 0)"),
+      db.prepare("INSERT INTO member (id, organizationId, userId, role, createdAt) VALUES ('m-pm', ?, 'pm-user', 'property_manager', 0)").bind(ORG),
+    ])
+    const managerMembership = await resolveOrganizationMembership(env, { organizationId: ORG, userId: 'pm-user' })
+    await assert.rejects(handleProductsTools({ organization: { env, db, userId: 'pm-user', isPlatformAdmin: false, scopes: ['organization:read', 'organization:write'], organizationId: ORG, organizationSlug: 'org', role: 'property_manager', membership: managerMembership } as McpOrganizationContext,
+      toolName: 'get_product', args: { product_id: productId, airbnb_finish: ['wifi', 'directions'] } }), { status: 403, data: { code: 'FORBIDDEN', field: 'permissions' } })
     const plainRead = await mcpTool('get_product', { product_id: productId })
     assert.equal('airbnb_finish' in plainRead, false)
     for (const secret of ['Door code 0126', 'Behind the capitol.', 'Unit 63A']) assert(!JSON.stringify(plainRead).includes(secret), `a plain read carries ${secret}`)

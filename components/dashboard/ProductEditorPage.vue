@@ -650,8 +650,9 @@ function noteAirbnbUnsynced(entries: AirbnbUnsynced) {
   probeChatGptExtension()
   const fields = [...new Set(entries.map(entry => entry.field as AirbnbOnlyField))]
   const named = new Intl.ListFormat(locale.value, { type: 'conjunction' }).format(fields.map(field => t(AIRBNB_FIELD_LABELS[field])))
-  // The assistant is given only what this save changed, by the names its airbnb_finish uses.
-  const prompt = t('cms.finish_on_airbnb_prompt_value_1_value_2', { value_1: productId.value, value_2: fields.join(', ') })
+  // The assistant is given only what this save changed, by the names its airbnb_finish uses, and the business it belongs to,
+  // which may not be the one the assistant has selected.
+  const prompt = t('cms.finish_on_airbnb_prompt_value_1_value_2', { value_1: `${productId.value} (organization_id ${organizationId})`, value_2: fields.join(', ') })
   const UButton = resolveComponent('UButton')
   const ULink = resolveComponent('ULink')
   const link = (label: string, to: string) => h(ULink, { to, target: '_blank', class: 'underline' }, () => label)

@@ -2,6 +2,7 @@ import { readAgreementTemplate, saveAgreementTemplate } from '~/server/domain/ag
 import { AGREEMENT_TEMPLATE_FIELDS, MAX_AGREEMENT_TEMPLATE_LENGTH } from '~/shared/agreement-templates'
 import { AIRBNB_FINISH_FIELDS_INPUT, AIRBNB_FINISH_SCHEMA, AIRBNB_UNSYNCED_SCHEMA, STAY_CALENDAR_RULES_SCHEMA, STAY_HOME_ACCESSIBILITY_SCHEMA, STAY_LISTING_SCHEMA, STAY_LISTING_WRITE_SCHEMA, STAY_PHOTO_ROOM_SCHEMA } from './stays'
 import type { McpToolDefinition } from './shared'
+import { airbnbFinish, readStayHome, requireManager, stayAccessFor } from '~/server/domain/stays'
 import { HTTPError } from 'nitro'
 import type { AirbnbOnlyField } from '~/shared/catalog-screen'
 import { formQuestionsJsonSchema } from '~/shared/form-questions'
@@ -600,9 +601,8 @@ export async function handleProductsTools(ctx: McpExecutorContext) {
       if (!fields) return response
       // The fields an assistant was asked to finish on Airbnb, read only when it asks: the arrival guide is the home's owners' and admins' to read.
       if (product.kind !== 'stay') throw new HTTPError({ statusCode: 422, message: 'Only a place to stay is finished on Airbnb', data: { code: 'STAY_REQUIRED', field: 'airbnb_finish' } })
-      const { readStayHome, stayAccessFor, airbnbFinish } = await import('~/server/domain/stays')
       const access = await stayAccessFor(memberAccessPrincipal(organization.membership, { env: organization.env }))
-      if (!access.manage) throw new HTTPError({ statusCode: 403, message: 'Only owners and admins finish a home on Airbnb', data: { code: 'STAY_ROLE_REQUIRED', field: 'airbnb_finish' } })
+      requireManager(access)
       return { ...response, airbnb_finish: await airbnbFinish(organization.db, organization.env, await readStayHome(organization.db, access, product.id), fields) }
     }
 
@@ -651,9 +651,9 @@ export async function handleProductsTools(ctx: McpExecutorContext) {
       const response = await productResponse(ctx, updated)
       if (!updated.airbnb_unsynced.length) return { product: { ...response.product, airbnb_unsynced: updated.airbnb_unsynced } }
       // What the save left Airbnb without, ready for the assistant to finish there.
-      const { readStayHome, stayAccessFor, airbnbFinish } = await import('~/server/domain/stays')
       const access = await stayAccessFor(memberAccessPrincipal(organization.membership, { env: organization.env }))
-      if (!access.manage) return { product: { ...response.product, airbnb_unsynced: updated.airbnb_unsynced } }
+      // The save is committed: a member who is not an owner or admin gets it without the arrival guide's values, not a refusal.
+      if (!access.manage || access.operationalOnly) return { product: { ...response.product, airbnb_unsynced: updated.airbnb_unsynced } }
       const finish = await airbnbFinish(organization.db, organization.env, await readStayHome(organization.db, access, productId), [...new Set(updated.airbnb_unsynced.map(entry => entry.field))])
       return { product: { ...response.product, airbnb_unsynced: updated.airbnb_unsynced, airbnb_finish: finish } }
     }

@@ -4,6 +4,7 @@ import { SafeAreaInsetsContext, SafeAreaView, useSafeAreaInsets } from 'react-na
 import { useGlobalSearchParams } from 'expo-router/build/hooks/useGlobalSearchParams'
 import { useLocalSearchParams } from 'expo-router/build/hooks/useLocalSearchParams'
 import { usePathname } from 'expo-router/build/hooks/usePathname'
+import { useUnstableGlobalHref } from 'expo-router/build/hooks/useUnstableGlobalHref'
 import { useIsFocused } from 'expo-router/build/useIsFocused'
 import { useNavigation } from 'expo-router/build/useNavigation'
 import { DashboardShell, inkOf } from '@blawby/dashboard/native'
@@ -22,14 +23,22 @@ const web = Platform.OS === 'web'
  * Every dashboard URL: resolved to its panes by the dashboard's route table and drawn by the shared shell, under the workspace's own tabs. The apps
  * stack one per screen they push; the browser draws one, from the root layout, that follows its address (app/_layout.tsx).
  */
-export function dashboardPageUnavailable() {
+export function useDashboardPageUnavailable() {
+  const href = useUnstableGlobalHref()
   const page = web ? readDashboardPage() : null
-  return page?.unavailable && page.unavailable.url === window.location.pathname + window.location.search ? page : null
+  if (!page?.unavailable || !href) return null
+  // Expo publishes the new address before it updates browser history.
+  const address = (value: string) => {
+    const url = new URL(value, window.location.origin)
+    url.searchParams.sort()
+    return url.pathname + url.search
+  }
+  return address(page.unavailable.url) === address(href) ? page : null
 }
 
 export function DashboardScreen() {
   const pathname = usePathname()
-  const initial = dashboardPageUnavailable()
+  const initial = useDashboardPageUnavailable()
   if (initial?.unavailable?.state === 'business') return <BusinessUnavailableScreen />
   if (initial?.unavailable?.state === 'forbidden') return <PageForbiddenScreen to={initial.unavailable.return_to} />
   if (initial?.unavailable?.state === 'page') return <NotFoundScreen />

@@ -2,7 +2,6 @@ import React, { useEffect, useRef } from 'react'
 import { ActivityIndicator, Platform, StatusBar, useColorScheme } from 'react-native'
 import { Stack } from 'expo-router/stack'
 import { Slot } from 'expo-router/build/views/Navigator'
-import { usePathname } from 'expo-router/build/hooks/usePathname'
 import { buildLoginUrl } from '../../../shared/auth/return-target'
 import { authClient } from '../src/auth'
 // The browser's platform starts the arriving screens' code as it loads, ahead of the first draw.
@@ -11,7 +10,7 @@ import { useDashboardFonts } from '../src/fonts'
 import { usePushTap } from '../src/use-push-tap'
 import { isUnreachable } from '@blawby/dashboard/host'
 import { OfflineScreen } from '../src/AppStateScreen'
-import { dashboardPageUnavailable, DashboardScreen } from './dashboard/[...path]'
+import { useDashboardPageUnavailable, DashboardScreen } from './dashboard/[...path]'
 
 // The browser draws the dashboard inside this layout, so its boundary is the dashboard's.
 export { DashboardFailureScreen as ErrorBoundary } from '../src/AppStateScreen'
@@ -22,9 +21,7 @@ export default function Layout() {
   const session = authClient.useSession()
   const [fontsReady, fontError] = useDashboardFonts()
   const dark = useColorScheme() === 'dark'
-  // The first-paint state belongs to the current address, including after the browser goes back.
-  usePathname()
-  const firstReadFailed = Boolean(dashboardPageUnavailable()?.read_failure)
+  const firstReadFailed = Boolean(useDashboardPageUnavailable()?.read_failure)
   const signedIn = Boolean(session.data)
   const sessionRestored = useRef(false)
   useEffect(() => {

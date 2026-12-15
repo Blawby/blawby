@@ -1742,6 +1742,7 @@
   "cms.insights_posts_published": "已發布貼文",
   "cms.insights_practice_area_page_views": "執業領域頁面瀏覽次數",
   "cms.insights_practice_areas": "執業領域",
+  "cms.insights_previous_period_change": "較上一時段{change}",
   "cms.insights_quality": "品質",
   "cms.insights_reach": "觸及人數",
   "cms.insights_recorded_by_you": "由你記錄",

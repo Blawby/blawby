@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:a7d64126f1f00c65241eecf69115b8e96563ebf926f3c04bcaf5548c0c4878e7",
-  "documentationFingerprint": "sha256:c6aafa283e5312ee184ecf316d347a44f66a0e8bab456385e047a05533b12cb3",
+  "fingerprint": "sha256:7a262a4280932227add62b29628a71d71b20fe6a7df2b5d41289b1f63941b323",
+  "documentationFingerprint": "sha256:8cf9dcf8bc8cd374c0491667fc1d0dbd703d913177a86a9c0dc0046bc059b2a0",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -57687,7 +57687,7 @@
     {
       "name": "get_organization_analytics",
       "title": "Get organization analytics",
-      "description": "Read one Insights page, as the dashboard shows it: its headline numbers, each one by day, and its list, every number written as the page shows it. A page that reads booked kinds is there only when the business books one of them (a business books a kind when it has a bookable offering of it); kind narrows to one the page reads. Pages by what they read: quality/overall-rating (every business); rates/occupancy-rate (stay); rates/bookings (experience, service, table); rates/cancellation-rate (stay, experience, service, table); rates/length-of-stay (stay); rates/party-size (experience, table); rates/nightly-rate (stay); rates/average-value (experience, service, table); rates/income-by-channel (stay, experience, service, table); rates/orders (orders, once the business has taken one); conversion/booking-conversion (stay, experience, service, table); conversion/lead-time (stay, experience, service, table); conversion/returning (stay, experience, service, table); conversion/page-views (every business); conversion/top-pages (every business); conversion/sources (every business). Booking conversion includes website clicks to book, call or order. The orders page counts paid orders by the day they were paid, with captured, refunded and net collected (captured minus refunds) per currency and by source and campaign; a click to order is not a paid purchase.",
+      "description": "Read one Insights page, as the dashboard shows it: its headline numbers, each one by day, and its list, every number written as the page shows it. A page that reads booked kinds is there only when the business books one of them (a business books a kind when it has a bookable offering of it); kind narrows to one the page reads. Pages by what they read: quality/overall-rating (every business); quality/cleanliness (reviews with this score in the selected dates and filters); quality/accuracy (reviews with this score in the selected dates and filters); quality/check_in (reviews with this score in the selected dates and filters); quality/communication (reviews with this score in the selected dates and filters); quality/food (reviews with this score in the selected dates and filters); quality/service (reviews with this score in the selected dates and filters); quality/atmosphere (reviews with this score in the selected dates and filters); quality/expertise (reviews with this score in the selected dates and filters); quality/organization (reviews with this score in the selected dates and filters); quality/enjoyment (reviews with this score in the selected dates and filters); quality/listening (reviews with this score in the selected dates and filters); quality/explanation (reviews with this score in the selected dates and filters); quality/next_steps (reviews with this score in the selected dates and filters); rates/occupancy-rate (stay); rates/bookings (experience, service, table); rates/cancellation-rate (stay, experience, service, table); rates/length-of-stay (stay); rates/party-size (experience, table); rates/nightly-rate (stay); rates/average-value (experience, service, table); rates/income-by-channel (stay, experience, service, table); rates/orders (orders, once the business has taken one); conversion/booking-conversion (stay, experience, service, table); conversion/lead-time (stay, experience, service, table); conversion/returning (stay, experience, service, table); conversion/page-views (every business); conversion/top-pages (every business); conversion/sources (every business). Booking conversion includes website clicks to book, call or order. The orders page counts paid orders by the day they were paid, with captured, refunded and net collected (captured minus refunds) per currency and by source and campaign; a click to order is not a paid purchase.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -57724,6 +57724,19 @@
             "description": "The page, as section/page.",
             "enum": [
               "quality/overall-rating",
+              "quality/cleanliness",
+              "quality/accuracy",
+              "quality/check_in",
+              "quality/communication",
+              "quality/food",
+              "quality/service",
+              "quality/atmosphere",
+              "quality/expertise",
+              "quality/organization",
+              "quality/enjoyment",
+              "quality/listening",
+              "quality/explanation",
+              "quality/next_steps",
               "rates/occupancy-rate",
               "rates/bookings",
               "rates/cancellation-rate",
@@ -57899,6 +57912,33 @@
                     "items": {
                       "additionalProperties": false,
                       "properties": {
+                        "category_averages": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "display": {
+                                "type": "string"
+                              },
+                              "key": {
+                                "type": "string"
+                              },
+                              "label": {
+                                "type": "string"
+                              },
+                              "page": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "page",
+                              "key",
+                              "label",
+                              "display"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
                         "id": {
                           "enum": [
                             "quality",
@@ -58215,6 +58255,9 @@
                                 "null"
                               ]
                             },
+                            "category_rating": {
+                              "type": "string"
+                            },
                             "content": {
                               "type": [
                                 "string",
@@ -58287,6 +58330,9 @@
               "properties": {
                 "chartable": {
                   "type": "boolean"
+                },
+                "comparison": {
+                  "type": "string"
                 },
                 "display": {
                   "type": "string"
@@ -150928,7 +150974,7 @@
       "toolContracts": {
         "create_post": "sha256:a2a95f5e752b47a10f2d42dfaaca0caca19afd2a4110adc3fd97dad2eb8a763a",
         "get_conversation": "sha256:b0da81e73c18e216396459dc2ca6aff858c7924d5b18c7544dda4e1d4ac90cfd",
-        "get_organization_analytics": "sha256:e8513b4973e83b21f09409e60eb6cee8e3cdde62ed4a0c36dad62bffbe24aab6",
+        "get_organization_analytics": "sha256:2b1cd3eae4c83ed6c1611361c3d3da32ab1d9d92334f48942719d2603f514fc6",
         "get_product": "sha256:3c6a5f261c22e1af7bd2d054febd1029fe64c421846e8945e44fd8e0b40131ab",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_conversations": "sha256:e1792661d9adbc3536776dc81e35e094a4c803876dc1a684ef970573bb79b8d0",

@@ -2,6 +2,10 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Miniflare } from 'miniflare'
 import { H3Event } from 'h3'
+import { H3 } from 'nitro/h3'
+import { hashPassword } from 'better-auth/crypto'
+import insightsRoute from '../../server/api/dashboard/insights/[section]/[page].get.ts'
+import { getRequestDataMetrics } from '../../server/utils/request-metrics.ts'
 import { bindDatabaseEvents, executeBatch, type DbClient } from '../../server/db/index.ts'
 import { recordTenantPageview } from '../../server/utils/pageview-tracking.ts'
 import { createProductBooking } from '../../server/domain/product-bookings.ts'
@@ -17,7 +21,7 @@ import { createTables } from './support/table-product.ts'
 import { buyStay } from './support/stay-checkout.ts'
 import { captureEvents } from './support/events.ts'
 import { createAuth, type CloudflareEnv } from '../../server/utils/auth.ts'
-import type { InsightsPage } from '../../shared/insights.ts'
+import { insightsPageSchema, type InsightsPage } from '../../shared/insights.ts'
 import { applySchema } from './support/schema.ts'
 
 // The index and overview as the dashboard reads them, scoped to the reader's organization instead of the session's.
@@ -55,7 +59,7 @@ const metrics = (page: InsightsPage) => Object.fromEntries(page.metrics.map(metr
 const rows = (page: InsightsPage) => page.list?.kind === 'rows' ? page.list.rows.map(row => [row.label, ...row.cells]) : []
 const point = (page: InsightsPage, key: string, date: string) => page.series.charts[key]!.points[page.series.dates.findIndex(day => day.date === date)]!.value
 
-test('Insights reads a restaurant from visit to payment: sources, bookings, value and conversion', { timeout: 120_000 }, async () => {
+test('Insights reads a restaurant from visit to payment: sources, bookings, value and conversion', { timeout: 120_000 }, async (t) => {
   const { runtime, db, env } = await openDb('insights-tables')
   try {
     const now = new Date().toISOString()
@@ -204,6 +208,59 @@ test('Insights reads a restaurant from visit to payment: sources, bookings, valu
     // MCP reads the same page.
     const tool = await handleAnalyticsTools({ toolName: 'get_organization_analytics', args: { page: 'conversion/sources', ...range }, organization: { db, organizationId: 'org-tables', env } } as never)
     assert.deepEqual(tool, sources)
+
+    await t.test('Quality reads scored categories through the dashboard route in one D1 batch', async () => {
+      const password = 'InsightsFixture123!'
+      await db.batch([
+        db.prepare(`INSERT INTO account (id, accountId, providerId, userId, password, createdAt, updatedAt)
+          VALUES ('a-tables-owner', 'tables-owner', 'credential', 'tables-owner', ?, 0, 0)`).bind(await hashPassword(password)),
+        ...[
+          ['beach-earlier', 'loc-beach', addLocalDays(today, -1), 'The meal was excellent.', 2],
+          ['beach-later', 'loc-beach', today, 'The meal could improve.', 5],
+          ['beach-prior', 'loc-beach', addLocalDays(today, -2), null, 4],
+          ['town-today', 'loc-town', today, null, 3],
+        ].map(([id, location, day, text, rating]) => db.prepare(`INSERT INTO reviews (id, organization_id, product_id, location_id, rating, status, original_review_date, content)
+          VALUES (?, 'org-tables', ?, ?, ?, 'approved', ?, ?)`).bind(id, tables[String(location)]!.id, location, rating, day, text)),
+        db.prepare(`INSERT INTO review_category_ratings (review_id, category, rating) VALUES
+          ('beach-earlier', 'food', 5), ('beach-later', 'food', 2), ('beach-later', 'service', 4),
+          ('beach-prior', 'food', 4), ('town-today', 'atmosphere', 3)`),
+      ])
+
+      const signed = await createAuth(env).api.signInEmail({ body: { email: 'owner@tables.example', password }, asResponse: true })
+      assert.equal(signed.status, 200)
+      const token = signed.headers.get('set-auth-token')
+      assert.ok(token)
+      const app = new H3()
+      app.get('/api/dashboard/insights/:section/:page', async (event) => {
+        const response = await insightsRoute(event)
+        const { batchRoundTrips, singleStatementRoundTrips } = getRequestDataMetrics(event)
+        assert.deepEqual([batchRoundTrips, singleStatementRoundTrips], [1, 0])
+        return response
+      })
+      const filters = new URLSearchParams({ org: 'tables', kind: 'table', location_id: 'loc-beach', start_date: addLocalDays(today, -1), end_date: today })
+      const request = (page: string) => app.request(Object.assign(new Request(`https://insights.example/api/dashboard/insights/quality/${page}?${filters}`, {
+        headers: { authorization: `Bearer ${token}` },
+      }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+      const page = async (id: string) => {
+        const response = await request(id)
+        assert.equal(response.status, 200, await response.clone().text())
+        return insightsPageSchema.parse(await response.json())
+      }
+      const overall = await page('overall-rating')
+      assert.deepEqual(overall.index?.sections.find(section => section.id === 'quality')?.category_averages, [
+        { page: 'quality/food', key: 'food', label: 'Food', display: '3.5' },
+        { page: 'quality/service', key: 'service', label: 'Service', display: '4.0' },
+      ])
+      const food = await page('food')
+      assert.deepEqual(metrics(food), { food: '3.5', ratings: '2' })
+      assert.equal(food.metrics[0]?.comparison, '-12.5% vs previous period')
+      assert.deepEqual(food.series.charts.food?.points.map(point => point.value), [5, 2])
+      assert.equal(food.list?.kind, 'reviews')
+      assert.deepEqual(food.list.reviews.map(({ id, rating, category_rating, content }) => [id, rating, category_rating, content]), [
+        ['beach-later', 5, '2', 'The meal could improve.'], ['beach-earlier', 2, '5', 'The meal was excellent.'],
+      ])
+      assert.equal((await request('atmosphere')).status, 404)
+    })
   } finally { await runtime.dispose() }
 })
 

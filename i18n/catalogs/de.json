@@ -1742,6 +1742,7 @@
   "cms.insights_posts_published": "Veröffentlichte Beiträge",
   "cms.insights_practice_area_page_views": "Aufrufe von Rechtsgebietsseiten",
   "cms.insights_practice_areas": "Rechtsgebiete",
+  "cms.insights_previous_period_change": "{change} gegenüber dem vorherigen Zeitraum",
   "cms.insights_quality": "Qualität",
   "cms.insights_reach": "Reichweite",
   "cms.insights_recorded_by_you": "Von Ihnen erfasst",

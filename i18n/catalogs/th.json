@@ -1773,6 +1773,7 @@
   "cms.insights_posts_published": "โพสต์ที่เผยแพร่แล้ว",
   "cms.insights_practice_area_page_views": "ยอดดูหน้าขอบเขตงานกฎหมาย",
   "cms.insights_practice_areas": "ขอบเขตงานกฎหมาย",
+  "cms.insights_previous_period_change": "{change} เทียบกับช่วงก่อนหน้า",
   "cms.insights_quality": "คุณภาพ",
   "cms.insights_reach": "การเข้าถึง",
   "cms.insights_recorded_by_you": "บันทึกโดยคุณ",

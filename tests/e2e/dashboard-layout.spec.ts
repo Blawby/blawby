@@ -38,6 +38,31 @@ async function open(page: Page, path: string) {
   expect(response?.status()).toBe(200)
 }
 
+test('Insights Quality opens the scored category and its inline reviews on a phone', async ({ page, baseURL }, testInfo) => {
+  const tenant = seededTenant('lodging')
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  await page.setViewportSize({ width: 375, height: 844 })
+  await open(page, `/dashboard/${tenant.slug}/insights/quality/overall-rating`)
+  const averages = page.getByTestId('insights-category-averages')
+  await expect(averages.getByRole('link')).toHaveCount(2)
+  await expect(averages.getByRole('link').nth(0)).toContainText('Cleanliness')
+  await expect(averages.getByRole('link').nth(0).getByText('3.5', { exact: true })).toBeVisible()
+  await expect(averages.getByRole('link').nth(1)).toContainText('Accuracy')
+  await expect(averages.getByRole('link').nth(1).getByText('5.0', { exact: true })).toBeVisible()
+  await page.screenshot({ path: testInfo.outputPath('insights-quality-overall-375.png'), fullPage: true })
+
+  await averages.getByRole('link', { name: /Cleanliness/ }).click()
+  await expect(page).toHaveURL(/\/insights\/quality\/cleanliness$/)
+  await expect(page.getByTestId('insights-metric-cleanliness')).toContainText('3.5')
+  await expect(page.getByTestId('insights-metric-ratings')).toContainText('2')
+  await expect(page.getByTestId('insights-chart')).toBeVisible()
+  const reviews = page.getByTestId('insights-reviews')
+  await expect(reviews.getByRole('button')).toHaveText([/^★ 2/, /^★ 5/])
+  await reviews.getByRole('button').first().click()
+  await expect(reviews.getByText('The floors needed another pass.')).toBeVisible()
+  await page.screenshot({ path: testInfo.outputPath('insights-quality-cleanliness-375.png'), fullPage: true })
+})
+
 test('Today renders daily cleaning assignments from the workspace document', async ({ page, baseURL }, testInfo) => {
   const tenant = seededTenant('lodging')
   const home = tenant.products['cabin-03']!

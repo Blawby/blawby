@@ -1773,6 +1773,7 @@
   "cms.insights_posts_published": "公開した投稿",
   "cms.insights_practice_area_page_views": "取扱分野ページの閲覧数",
   "cms.insights_practice_areas": "取扱分野",
+  "cms.insights_previous_period_change": "前の期間と比べて{change}",
   "cms.insights_quality": "品質",
   "cms.insights_reach": "リーチ",
   "cms.insights_recorded_by_you": "自分で記録",

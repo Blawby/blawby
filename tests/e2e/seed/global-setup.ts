@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import type { FullConfig } from '@playwright/test'
 import { seedE2e } from './seed.ts'
 
@@ -6,5 +7,24 @@ export default async function globalSetup(config: FullConfig) {
   if (process.env.PLAYWRIGHT_PREVIEW_URL) throw new Error('The E2E seed runs only against the local Worker; deployed checks use playwright.deployed.config.ts')
   const baseURL = config.projects[0]?.use.baseURL
   if (!baseURL || !['localhost', '127.0.0.1'].includes(new URL(baseURL).hostname)) throw new Error('The E2E seed runs only against a local Worker')
-  await seedE2e(baseURL)
+  const { tenants } = await seedE2e(baseURL)
+  const lodging = tenants.lodging
+  // Category scores are guest-authored. Seed the stored reviews for the
+  // browser fixture without invoking review invitations or sending email.
+  const quote = (value: string) => "'" + value.replaceAll("'", "''") + "'"
+  execFileSync('corepack', ['yarn', 'wrangler', 'd1', 'execute', 'DB', '--local', '--yes', '--env', 'e2e',
+    '--persist-to', `.wrangler/e2e-state-${new URL(baseURL).port}`, '--command', `
+      INSERT INTO reviews (id, organization_id, product_id, rating, content, status, original_review_date) VALUES
+        ('quality-cabin-low', ${quote(lodging.organizationId)}, ${quote(lodging.products['cabin-01']!.id)}, 4,
+          'The floors needed another pass.', 'approved', date('now', '-1 day')),
+        ('quality-cabin-high', ${quote(lodging.organizationId)}, ${quote(lodging.products['cabin-02']!.id)}, 5,
+          'The cabin was spotless.', 'approved', date('now', '-3 days')),
+        ('quality-cabin-previous', ${quote(lodging.organizationId)}, ${quote(lodging.products['cabin-01']!.id)}, 5,
+          'Everything was clean.', 'approved', date('now', '-35 days'));
+      INSERT INTO review_category_ratings (review_id, category, rating) VALUES
+        ('quality-cabin-low', 'cleanliness', 2),
+        ('quality-cabin-high', 'cleanliness', 5),
+        ('quality-cabin-high', 'accuracy', 5),
+        ('quality-cabin-previous', 'cleanliness', 5);
+    `], { stdio: 'inherit' })
 }

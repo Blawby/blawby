@@ -1742,6 +1742,7 @@
   "cms.insights_posts_published": "已发布帖子",
   "cms.insights_practice_area_page_views": "执业领域页面浏览量",
   "cms.insights_practice_areas": "执业领域",
+  "cms.insights_previous_period_change": "较上一时段{change}",
   "cms.insights_quality": "质量",
   "cms.insights_reach": "触达人数",
   "cms.insights_recorded_by_you": "由你记录",

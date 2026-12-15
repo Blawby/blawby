@@ -1742,6 +1742,7 @@
   "cms.insights_posts_published": "게시한 게시물",
   "cms.insights_practice_area_page_views": "법률 업무 분야 페이지 조회수",
   "cms.insights_practice_areas": "법률 업무 분야",
+  "cms.insights_previous_period_change": "이전 기간 대비 {change}",
   "cms.insights_quality": "품질",
   "cms.insights_reach": "도달",
   "cms.insights_recorded_by_you": "직접 기록",

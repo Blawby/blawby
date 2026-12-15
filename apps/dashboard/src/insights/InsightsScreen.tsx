@@ -88,6 +88,12 @@ export function InsightsScreen({ host, documentPath, colorScheme, route, initial
       const value = range?.[name] ?? url.searchParams.get(name)
       if (value) query.set(name, value)
     }
+    if (url.pathname.startsWith('/api/dashboard/insights/quality/') && id.startsWith('quality/')) {
+      for (const name of ['kind', 'location_id']) {
+        const value = url.searchParams.get(name)
+        if (value) query.set(name, value)
+      }
+    }
     if (overviewDays) query.set('days', overviewDays)
     return `${base}/${id}${query.size ? `?${query}` : ''}`
   }
@@ -117,9 +123,22 @@ function PageList({ index, current, colors, ...navigation }: { index: InsightsIn
   return <View accessibilityRole="list" testID="insights-pages">
     {index.sections.map(section => <View key={section.id} style={styles.section}>
       <Text style={[styles.sectionTitle, { color: colors.text }]}>{section.title}</Text>
-      {section.pages.map(page => <Link key={page.id} colors={colors} label={page.title} selected={current === page.id}
+      {[...section.pages, ...(section.category_averages ?? []).map(category => ({ id: category.page, title: category.label }))].map(page => <Link key={page.id} colors={colors} label={page.title} selected={current === page.id}
         testID={`insights-page-${page.id.replace('/', '-')}`} onPress={() => void navigation.open(navigation.pageLink(page.id))} />)}
     </View>)}
+  </View>
+}
+
+function CategoryAverages({ index, colors, open, pageLink }: { index: InsightsIndex | null; colors: Colors } & Navigation) {
+  const categories = index?.sections.find(section => section.id === 'quality')?.category_averages
+  if (!categories?.length) return null
+  return <View testID="insights-category-averages">
+    {categories.map(category => <Pressable key={category.page} accessibilityRole="link"
+      onPress={() => void open(pageLink(category.page))}
+      style={[styles.review, { borderColor: colors.border, flexDirection: 'row', justifyContent: 'space-between' }]}>
+      <Text style={{ color: colors.text }}>{category.label}</Text>
+      <Text style={{ color: colors.text, fontWeight: '600' }}>{category.display}</Text>
+    </Pressable>)}
   </View>
 }
 
@@ -188,9 +207,12 @@ function Overview({ data, days, setDays, open, pageLink, colors }: { data: Insig
         {pairs(section.metrics).map((row, index) => <View key={index} style={{ flexDirection: 'row', gap: 12 }}>
           {row.map(metric => metricLink(metric, 18))}{row.length === 1 ? <View style={{ flex: 1 }} /> : null}
         </View>)}
-        {section.id === 'quality' ? <View style={{ alignItems: 'flex-start' }}>
-          {underline(data.labels.view_recent_issues, () => setDialog('issues'), dialog === 'issues')}
-        </View> : null}
+        {section.id === 'quality' ? <>
+          <View style={{ alignItems: 'flex-start' }}>
+            {underline(data.labels.view_recent_issues, () => setDialog('issues'), dialog === 'issues')}
+          </View>
+          <CategoryAverages index={data.index} colors={ink} open={open} pageLink={pageLink} />
+        </> : null}
       </View>)}
     </View>
     {wide ? opportunities : null}
@@ -233,6 +255,8 @@ function PageView({ data, numbers, url, base, route, open, pageLink, colors, bac
   const [metric, setMetric] = useState(query.get('metric'))
   const selected = chartable.find(candidate => candidate.key === metric) ?? chartable[0]
   const focused = query.get('review')
+  const [expandedReview, setExpandedReview] = useState(focused)
+  const current = url.pathname.split('/').slice(-2).join('/')
   useEffect(() => {
     if (Platform.OS === 'web' && focused) globalThis.document?.getElementById(`review-${focused}`)?.scrollIntoView({ block: 'center' })
   }, [focused, data])
@@ -261,13 +285,13 @@ function PageView({ data, numbers, url, base, route, open, pageLink, colors, bac
     void open(filterLink({ start_date: changes.start_date, end_date: changes.end_date }))
   }
   return <View style={[styles.row, { alignItems: 'flex-start' }]} testID={`insights-${url.pathname.split('/').slice(-2).join('-')}`}>
-    {wide && data.index ? <View style={styles.aside}><PageList index={data.index} current={url.pathname.split('/').slice(-2).join('/')} colors={colors} open={open} pageLink={pageLink} /></View> : null}
+    {wide && data.index ? <View style={styles.aside}><PageList index={data.index} current={current} colors={colors} open={open} pageLink={pageLink} /></View> : null}
     <View style={[styles.column, { flex: 1, minWidth: 0 }]}>
       <View style={styles.row}>
         <Link colors={colors} label={data.labels.performance} onPress={() => void back()} />
         {!wide && data.index ? <Link colors={colors} label={data.labels.pages} onPress={() => setListOpen(!listOpen)} /> : null}
       </View>
-      {listOpen && data.index ? <PageList index={data.index} current={url.pathname.split('/').slice(-2).join('/')} colors={colors} open={open} pageLink={pageLink} /> : null}
+      {listOpen && data.index ? <PageList index={data.index} current={current} colors={colors} open={open} pageLink={pageLink} /> : null}
       {wide ? <Text accessibilityRole="header" style={[styles.title, { color: colors.text }]}>{data.title}</Text> : null}
       {data.subtitle ? <Text style={{ color: colors.secondary }}>{data.subtitle}</Text> : null}
       <View style={styles.row}>
@@ -306,19 +330,33 @@ function PageView({ data, numbers, url, base, route, open, pageLink, colors, bac
             accessibilityState={{ selected: candidate.key === selected?.key }} onPress={() => setMetric(candidate.key)} testID={`insights-metric-${candidate.key}`}>
             {numbers?.loading ? <ActivityIndicator style={styles.figure} /> : <Text style={[styles.figureValue, { color: colors.text }]}>{candidate.display}</Text>}
             <Text style={{ color: candidate.key === selected?.key ? colors.text : colors.secondary, textDecorationLine: candidate.chartable ? 'underline' : 'none' }}>{candidate.label}</Text>
+            {candidate.comparison ? <Text style={{ color: colors.secondary }}>{candidate.comparison}</Text> : null}
           </Pressable>)}
         </View>
         {selected ? <Chart page={data} metric={selected.key} label={selected.label} colors={colors} /> : null}
+        {current === 'quality/overall-rating' ? <CategoryAverages index={data.index} colors={colors} open={open} pageLink={pageLink} /> : null}
         {data.list?.kind === 'reviews' ? <View testID="insights-reviews">
-          {data.list.reviews.map(review => <View key={review.id} nativeID={`review-${review.id}`} testID={`insights-review-${review.id}`}
-            style={[styles.review, { borderColor: colors.border }, focused === review.id && { backgroundColor: colors.card }]}>
-            <Text style={{ color: colors.text, fontWeight: '600' }}>{review.author} · {'★'.repeat(review.rating)}{review.status ? ` · ${review.status}` : ''}</Text>
-            <Text style={{ color: colors.secondary }}>{review.line}</Text>
-            {review.categories ? <Text style={{ color: colors.secondary }}>{review.categories}</Text> : null}
-            {review.title ? <Text style={{ color: colors.text, fontWeight: '600' }}>{review.title}</Text> : null}
-            {review.content ? <Text style={{ color: colors.secondary }}>{review.content}</Text> : null}
-            {review.private_feedback ? <Text style={{ color: colors.secondary }}>{data.labels.private_feedback}: {review.private_feedback}</Text> : null}
-          </View>)}
+          {data.list.reviews.map(review => {
+            const scored = review.category_rating !== undefined
+            const expanded = !scored || expandedReview === review.id
+            const rating = [review.author, '★'.repeat(review.rating), review.status].filter(Boolean).join(' · ')
+            return <View key={review.id} nativeID={`review-${review.id}`} testID={`insights-review-${review.id}`}
+              style={[styles.review, { borderColor: colors.border }, focused === review.id && { backgroundColor: colors.card }]}>
+              {scored ? <Pressable accessibilityRole="button" accessibilityState={{ expanded }}
+                onPress={() => setExpandedReview(expanded ? null : review.id)}>
+                <Text style={{ color: colors.text, fontWeight: '600' }}>★ {review.category_rating}</Text>
+                <Text style={{ color: colors.secondary }}>{review.line}</Text>
+              </Pressable> : <Text style={{ color: colors.text, fontWeight: '600' }}>{rating}</Text>}
+              {!scored ? <Text style={{ color: colors.secondary }}>{review.line}</Text> : null}
+              {expanded ? <>
+                {scored ? <Text style={{ color: colors.secondary }}>{rating}</Text> : null}
+                {review.categories ? <Text style={{ color: colors.secondary }}>{review.categories}</Text> : null}
+                {review.title ? <Text style={{ color: colors.text, fontWeight: '600' }}>{review.title}</Text> : null}
+                {review.content ? <Text style={{ color: colors.secondary }}>{review.content}</Text> : null}
+                {review.private_feedback ? <Text style={{ color: colors.secondary }}>{data.labels.private_feedback}: {review.private_feedback}</Text> : null}
+              </> : null}
+            </View>
+          })}
           {data.list.reviews.length ? null : <Text style={{ color: colors.secondary }}>{data.list.empty}</Text>}
         </View> : data.list ? [data.list, ...data.list.also].map(table => <Table key={table.heading} table={table} colors={colors} />) : null}
       </>}

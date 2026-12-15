@@ -750,7 +750,8 @@ test('Insights displays an imported Airbnb review without adding D1 round trips'
   const day = addLocalDays(localDateAt(new Date(), tenant.timezone), -62)
   const filters = new URLSearchParams({ start_date: day, end_date: day })
   const path = '/insights/quality/overall-rating'
-  const id = `airbnb-quality-evidence:${crypto.randomUUID()}`
+  const providerId = crypto.randomUUID()
+  const id = `channex:${providerId}`
   const sql = (command: string) => execFileSync('corepack', ['yarn', 'wrangler', 'd1', 'execute', 'DB', '--local', '--yes', '--env', 'e2e',
     '--persist-to', `.wrangler/e2e-state-${new URL(baseURL!).port}`, '--command', command], { stdio: 'pipe' })
   const quote = (value: string) => "'" + value.replaceAll("'", "''") + "'"
@@ -776,7 +777,7 @@ test('Insights displays an imported Airbnb review without adding D1 round trips'
     // The importer is driven at the provider boundary in D1 tests. Here the
     // stored review isolates the actual Worker read and the phone rendering.
     sql(`INSERT INTO reviews (id, organization_id, product_id, location_id, google_review_id, author_name, rating, content, source, status, original_review_date)
-      SELECT ${quote(id)}, organization_id, product_id, location_id, ${quote(id)}, 'Sample Guest', 4,
+      SELECT ${quote(id)}, organization_id, product_id, location_id, ${quote(providerId)}, 'Sample Guest', 4,
         'The cabin was spotless and check-in was easy.', 'airbnb', 'pending', '${day}'
       FROM product_stay_configs WHERE organization_id = ${quote(tenant.organizationId)} AND product_id = ${quote(home.id)};
       INSERT INTO review_category_ratings (review_id, category, rating) VALUES (${quote(id)}, 'cleanliness', 4), (${quote(id)}, 'check_in', 4), (${quote(id)}, 'location', 5), (${quote(id)}, 'value', 4);`)
@@ -805,9 +806,13 @@ test('Insights displays an imported Airbnb review without adding D1 round trips'
     await expect(page.getByText('Hidden from your site.', { exact: true })).toBeVisible()
     await page.getByRole('radio', { name: /Published/ }).click()
     await page.screenshot({ path: '.github/pr-evidence/insights-airbnb-parity/airbnb-review-visibility-375.png', fullPage: true })
+    const moderationPath = `/api/editor/organizations/${encodeURIComponent(tenant.organizationId)}/reviews`
+    const saved = page.waitForResponse(response => response.request().method() === 'PATCH'
+      && new URL(response.url()).pathname === `${moderationPath}/${encodeURIComponent(id)}`)
     await page.getByTestId('catalog-save').click()
+    expect((await saved).status()).toBe(200)
     await expect.poll(async () => {
-      const response = await page.request.get(`/api/editor/organizations/${encodeURIComponent(tenant.organizationId)}/reviews`)
+      const response = await page.request.get(moderationPath)
       expect(response.status()).toBe(200)
       const result = await response.json() as { reviews: Array<{ id: string; status: string }> }
       return result.reviews.find(review => review.id === id)?.status

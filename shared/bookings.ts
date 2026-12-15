@@ -68,6 +68,34 @@ export const STAY_STANDARD_FEE_TYPES = {
 export type StayStandardFeeType = keyof typeof STAY_STANDARD_FEE_TYPES
 /** Airbnb takes an extra-guest price of 0 (none) or 5 to 300, in whole units of the listing's currency. */
 export const STAY_EXTRA_PERSON_PRICE = { min: 5, max: 300 } as const
+/** Recurring restrictions use the home’s local weekday, from Sunday (0) to Saturday (6). */
+export const STAY_RESTRICTED_WEEKDAY_FIELDS = ['restricted_checkin_weekdays', 'restricted_checkout_weekdays'] as const
+export type StayRestrictedWeekdays = Record<typeof STAY_RESTRICTED_WEEKDAY_FIELDS[number], number[]>
+
+export const STAY_ENDPOINT_RULES = {
+  closed_to_arrival: 'restricted_checkin_weekdays',
+  closed_to_departure: 'restricted_checkout_weekdays',
+} as const
+
+/** Stay dates are already expressed on the home's calendar. */
+export function stayWeekday(date: string): number {
+  return new Date(`${date}T00:00:00Z`).getUTCDay()
+}
+
+export function isStayWeekdayList(value: unknown): value is number[] {
+  return Array.isArray(value) && value.every(day => Number.isInteger(day) && day >= 0 && day <= 6)
+    && new Set(value).size === value.length
+}
+
+export function readStayRestrictedWeekdays(row: Readonly<Partial<Record<keyof StayRestrictedWeekdays, unknown>>>): StayRestrictedWeekdays {
+  const read = (key: typeof STAY_RESTRICTED_WEEKDAY_FIELDS[number]) => {
+    const value: unknown = JSON.parse(String(row[key]))
+    if (!isStayWeekdayList(value)) throw new Error(`Invalid stored ${key}`)
+    return value
+  }
+  return { restricted_checkin_weekdays: read('restricted_checkin_weekdays'), restricted_checkout_weekdays: read('restricted_checkout_weekdays') }
+}
+
 /** The home's settings that are its Airbnb listing's own, sent whole on every sync. */
 export const STAY_LISTING_SETTING_FIELDS = ['pricing_rules', 'booking_lead_time', 'max_days_notice', 'turnover_days', 'default_max_nights', 'allow_rtb_below_booking_lead_time', 'guests_included', 'price_per_extra_person', 'standard_fees'] as const
 

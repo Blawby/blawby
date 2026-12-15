@@ -19,7 +19,7 @@ import { airbnbUnlistedTaskQueries, jobAssigneeSql, moveOutTurnoverQueries, read
 import { PRODUCT_LIMITS } from '~/shared/product-limits'
 import { formAnswersFingerprint, formAnswerSnapshotsSchema, formQuestionsRevision, parseStoredFormQuestions, type FormAnswerSnapshot, type FormQuestion } from '~/shared/form-questions'
 import { validateFormAnswers } from '~/server/domain/form-questions'
-import { MAX_STAY_NIGHTS, NIGHT_PRICE_CHANGE_PERCENT, STAY_CALENDAR_DAYS, stayPricingDiscount, STAY_GAP_NIGHTS, stayPushedCalendarRules, stayListingRules, stayWeekendAdjustment, stayWeekendPrice, changeNightPrice, parseStayCalendarRules, StayCalendarRuleError, resolveStayNightPolicy, type StayCalendarRules, STAY_CHANNELS, STAY_CHANNEL_LABELS, isChannelManagedStay, STAY_PAYMENT_METHODS, stayGuestFirstName, type StayChannel, type StayPaymentMethod } from '~/shared/bookings'
+import { MAX_STAY_NIGHTS, NIGHT_PRICE_CHANGE_PERCENT, STAY_CALENDAR_DAYS, stayPricingDiscount, STAY_GAP_NIGHTS, stayPushedCalendarRules, stayListingRules, stayWeekendAdjustment, stayWeekendPrice, changeNightPrice, parseStayCalendarRules, StayCalendarRuleError, resolveStayNightPolicy, readStayRestrictedWeekdays, stayWeekday, STAY_ENDPOINT_RULES, type StayRestrictedWeekdays, type StayCalendarRules, STAY_CHANNELS, STAY_CHANNEL_LABELS, isChannelManagedStay, STAY_PAYMENT_METHODS, stayGuestFirstName, type StayChannel, type StayPaymentMethod } from '~/shared/bookings'
 import { d1JsonStringSet, execute, executeBatch, MERGED_SET, mergeStatements, presentProductSql, queryAll, queryFirst, withCte, type BatchQuery, type DbClient } from '~/server/db'
 import { agreementQueries, bookingAgreementFromRows } from '~/server/domain/agreements'
 import { assignedOperationsRoles, roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
@@ -236,7 +236,7 @@ export interface StayDetail extends Stay {
   payment_status: 'unpaid' | 'partial' | 'paid' | 'overpaid' | null
 }
 
-export interface StayHome {
+export interface StayHome extends StayRestrictedWeekdays {
   product_id: string
   /** The home's one variant, its nightly offer: what each of its bookings names. */
   variant_id: string
@@ -707,7 +707,7 @@ export function prepareStayHomeDocument(productId: string) {
 
 /** A home's settings and nightly offer, without its photos, rooms and accessibility. */
 export type StayHomeCore = Omit<StayHome, 'photos' | 'photo_rooms' | 'accessibility'>
-type StayHomeSelection = Omit<StayCalendarHome, 'photos'> & Pick<StayHomeCore, 'variant_id' | 'location_id' | 'base_price_tax_behavior'>
+type StayHomeSelection = Omit<StayCalendarHome, 'photos'> & StayRestrictedWeekdays & Pick<StayHomeCore, 'variant_id' | 'location_id' | 'base_price_tax_behavior'>
 
 /** The statements that read homes and their nightly prices, for a caller's batch; `organization` is SQL naming the organization. */
 function stayHomeQueries(
@@ -729,7 +729,7 @@ function stayHomeQueries(
     query: `
     SELECT p.id AS product_id, (SELECT json_group_array(v.id) FROM product_variants v WHERE v.organization_id = c.organization_id AND v.product_id = c.product_id) AS variant_ids,
            p.name, ${homeDisplayNameSql} AS internal_name, c.location_id, l.timezone, l.address, o.default_currency,
-           b.min_nights, b.calendar_rules, b.weekend_adjustment_percent, b.cancellation_policy, b.long_term_cancellation_policy, b.non_refundable_option
+           b.min_nights, b.calendar_rules, b.weekend_adjustment_percent, b.restricted_checkin_weekdays, b.restricted_checkout_weekdays, b.cancellation_policy, b.long_term_cancellation_policy, b.non_refundable_option
            ${full ? `, p.updated_at, p.description, p.details_json, l.latitude, l.longitude, l.stay_map_sharing,
            b.check_in_time, b.check_in_end_time, b.check_out_time, b.default_capacity AS max_guests,
            c.property_type_group, c.property_type, c.listing_type, c.total_floors, c.listing_floor, c.year_built, c.property_size, c.property_size_unit, c.bedrooms, c.beds, c.bathrooms, c.amenities,
@@ -796,6 +796,7 @@ function stayHomesFrom<T extends StayHomeSelection>(
       product_id: String(row.product_id), variant_id: variants[0]!, name: String(row.name), internal_name: row.internal_name, location_id: String(row.location_id), timezone: String(row.timezone),
       currency: row.default_currency, base_price_minor: base ? base.unit_amount : null, base_price_tax_behavior: base ? base.tax_behavior : null,
       min_nights: Number(row.min_nights), calendar_rules: readStayCalendarRules(row.calendar_rules, row.weekend_adjustment_percent),
+      ...readStayRestrictedWeekdays(row),
       address: stayAddress(row.address),
       cancellation_policy: nullableText(row.cancellation_policy) as StayCancellationPolicy | null,
       long_term_cancellation_policy: nullableText(row.long_term_cancellation_policy) as StayLongTermCancellationPolicy | null,
@@ -1901,6 +1902,7 @@ export function prepareStayCalendar(
         .sort((a, b) => a.check_in_date.localeCompare(b.check_in_date) || a.booking_id.localeCompare(b.booking_id))
       return {
         homes: listed.map((home, index) => ({ home: Object.fromEntries(STAY_CALENDAR_HOME_FIELDS.map(field => [field, home[field]])) as StayCalendarHome, nights: nights[index]!, can_edit_nights: home.can_edit_nights })),
+        weekdayRules: new Map<string, StayRestrictedWeekdays>(listed.map(home => [home.product_id, home])),
         stays, segments, drawn, records: records as BookedRecordInRange[],
         hasNextHome: input.page ? Number((rows.at(-1)!.results[0] as { page_count: number }).page_count) > input.page.size : false,
       }
@@ -2086,7 +2088,7 @@ async function homesNights(db: DbClient, organizationId: string, homes: readonly
 }
 
 /** The effective nights and claims at each home, with the channel status when requested. */
-function homeNightsFrom(homes: ReadonlyArray<Pick<StayHomeCore, 'product_id' | 'min_nights' | 'base_price_minor' | 'calendar_rules' | 'currency' | 'timezone'>>, results: Array<{ results: unknown[] }>, from: string, to: string, explainMinimumGaps = false): Array<Array<Omit<StayNight, 'channel'> & Partial<Pick<StayNight, 'channel'>>>> {
+function homeNightsFrom(homes: ReadonlyArray<StayRestrictedWeekdays & Pick<StayHomeCore, 'product_id' | 'min_nights' | 'base_price_minor' | 'calendar_rules' | 'currency' | 'timezone'>>, results: Array<{ results: unknown[] }>, from: string, to: string, explainMinimumGaps = false): Array<Array<Omit<StayNight, 'channel'> & Partial<Pick<StayNight, 'channel'>>>> {
   if (!homes.length) return []
   const dates = nightDates([[from, to]])
   const [overrides, claims = [], pushes, datedPrices] = results.map(result => result.results) as [
@@ -2175,8 +2177,8 @@ function homeNightsFrom(homes: ReadonlyArray<Pick<StayHomeCore, 'product_id' | '
         ...policy,
         cancellation_policy: row ? row.cancellation_policy as StayNightCancellationPolicy | null : null,
         max_stay: row?.max_stay == null ? null : Number(row.max_stay),
-        closed_to_arrival: Number(row?.closed_to_arrival ?? 0) === 1,
-        closed_to_departure: Number(row?.closed_to_departure ?? 0) === 1,
+        closed_to_arrival: stayEndpointClosed(night, row?.closed_to_arrival, home.restricted_checkin_weekdays),
+        closed_to_departure: stayEndpointClosed(night, row?.closed_to_departure, home.restricted_checkout_weekdays),
         source: row && (row.cancellation_policy == null || Number(row.has_inventory) === 1 || row.price_minor != null) ? row.source as 'host' | 'import' : null,
         ...(pushByNight ? { channel } : {}),
         ...(minimumGap ? { minimum_gap: minimumGap } : {}),
@@ -2196,7 +2198,7 @@ function nightDates(ranges: ReadonlyArray<readonly [string, string]>): string[] 
  * retry wait holds them. The outcome is part of the write's result; a night
  * the channel did not take reads needs_review on the calendar.
  */
-async function pushNights(db: DbClient, env: ChannexEnv & GuestInboxPublicationEnv, access: StayAccess, productId: string, ranges: ReadonlyArray<readonly [string, string]>, queue: NightQueue = 'dates'): Promise<ChannelPushCompletion> {
+export async function pushNights(db: DbClient, env: ChannexEnv & GuestInboxPublicationEnv, access: StayAccess, productId: string, ranges: ReadonlyArray<readonly [string, string]>, queue: NightQueue = 'dates'): Promise<ChannelPushCompletion> {
   try {
     const [home] = await stayHomeRows(db, access.organizationId, productId, { sql: '1 = 1', params: [] })
     if (!home) fail(404, 'PRODUCT_NOT_FOUND', 'That place to stay is not in this organization')
@@ -3879,7 +3881,9 @@ function nightAudit(home: StayHome, access: StayAccess, dates: readonly string[]
 }
 
 /** One home's night write, validated and ready to commit: its statements, what a refused commit means for it, and what follows a committed one. */
-async function prepareStayNights(db: DbClient, env: StayMutationEnv, inputAccess: StayAccess, input: Record<string, unknown> & { product_id: string; from: unknown; to: unknown }, options?: { requireUnbooked: boolean; requireCurrentOrFuture?: boolean }) {
+type StayNightWriteOptions = { requireUnbooked: boolean; requireCurrentOrFuture?: boolean; respectWeeklyRules?: true }
+
+async function prepareStayNights(db: DbClient, env: StayMutationEnv, inputAccess: StayAccess, input: Record<string, unknown> & { product_id: string; from: unknown; to: unknown }, options?: StayNightWriteOptions) {
   const access = await stayOperationAccess(db, inputAccess, { listingId: input.product_id })
   if (access.operationalOnly && ('price_minor' in input || 'price_change_percent' in input || 'cancellation_policy' in input || input.reset === true)) {
     fail(403, 'STAY_ROLE_REQUIRED', 'Only workspace owners and admins can change prices')
@@ -3900,7 +3904,7 @@ async function prepareStayNights(db: DbClient, env: StayMutationEnv, inputAccess
     fail(422, 'INVALID_STAY_FIELD', 'exclude_dates must list calendar dates', 'exclude_dates')
   }
   const excluded = new Set<string>((input.exclude_dates as string[] | undefined) ?? [])
-  const dates = Array.from({ length: days(from, to) }, (_, offset) => addLocalDays(from, offset)).filter(night => !excluded.has(night) && (!weekdays || weekdays.includes(new Date(`${night}T00:00:00Z`).getUTCDay())))
+  let dates = Array.from({ length: days(from, to) }, (_, offset) => addLocalDays(from, offset)).filter(night => !excluded.has(night) && (!weekdays || weekdays.includes(stayWeekday(night))))
   if (!dates.length) fail(422, 'INVALID_STAY_FIELD', 'No night in this range falls on the chosen weekdays', 'weekdays')
   const home = await readStayHome(db, access, input.product_id)
   if (input.location_id !== undefined && input.location_id !== home.location_id) {
@@ -3925,11 +3929,24 @@ async function prepareStayNights(db: DbClient, env: StayMutationEnv, inputAccess
   for (const field of ['min_stay_arrival', 'max_stay'] as const) {
     if (input[field] !== undefined) patch[field] = input[field] === null ? null : count(input[field], field, 1, MAX_STAY_NIGHTS)
   }
-  for (const field of ['closed_to_arrival', 'closed_to_departure'] as const) {
+  const endpointColumns = ['closed_to_arrival', 'closed_to_departure'] as const
+  for (const field of endpointColumns) {
     if (input[field] !== undefined) { if (typeof input[field] !== 'boolean') fail(422, 'INVALID_STAY_FIELD', `${field} must be true or false`, field); patch[field] = input[field] ? 1 : 0 }
   }
   const reset = input.reset === true
   if (reset === (Object.keys(patch).length > 0 || price !== undefined || percent !== null)) fail(422, 'INVALID_STAY_FIELD', reset ? 'reset cannot be combined with night settings' : 'Name at least one night setting to change, or reset')
+  // The dashboard only edits endpoint flags on nights the weekly rule leaves open.
+  const scoped = new Map<string, string>()
+  if (options?.respectWeeklyRules) {
+    for (const field of endpointColumns) if (patch[field] !== undefined) {
+      const affected = dates.filter(night => !home[STAY_ENDPOINT_RULES[field]].includes(stayWeekday(night)))
+      scoped.set(field, JSON.stringify(Object.fromEntries(affected.map(night => [night, patch[field]]))))
+    }
+    if (scoped.size && scoped.size === Object.keys(patch).length && price === undefined && percent === null) {
+      dates = dates.filter(night => endpointColumns.some(field => patch[field] !== undefined && !home[STAY_ENDPOINT_RULES[field]].includes(stayWeekday(night))))
+      if (!dates.length) return null
+    }
+  }
   // A percent moves each night's own current price: its set price, read and changed in the one
   // statement so two changes at once both land, or the listing's for that date when it has none.
   const listing = new Map<string, number>()
@@ -3988,6 +4005,11 @@ async function prepareStayNights(db: DbClient, env: StayMutationEnv, inputAccess
   const queries: BatchQuery[] = [
     ...(clearingPolicy ? [clearedPolicies] : []),
     listingGuard,
+    ...(scoped.size ? [{
+      query: `SELECT CASE WHEN EXISTS (SELECT 1 FROM product_booking_configs WHERE organization_id = ? AND product_id = ?
+        AND json(restricted_checkin_weekdays) = ? AND json(restricted_checkout_weekdays) = ?) THEN NULL ELSE json_extract('{}', 'STAY_WEEKDAYS_CHANGED') END`,
+      params: [access.organizationId, home.product_id, JSON.stringify(home.restricted_checkin_weekdays), JSON.stringify(home.restricted_checkout_weekdays)],
+    }] : []),
     ...(options?.requireUnbooked ? [assertBookingBatchWrite({
       query: `NOT EXISTS (SELECT 1 FROM occupied_stay_nights WHERE organization_id = ? AND product_id = ? AND date IN (${datesSql}))`,
       params: [access.organizationId, home.product_id, nights],
@@ -4007,9 +4029,12 @@ async function prepareStayNights(db: DbClient, env: StayMutationEnv, inputAccess
         params: [now, access.actorId, access.organizationId, home.product_id, nights] }
       : {
           query: `INSERT INTO product_nights (organization_id, product_id, date, source, updated_at, updated_by${columns.map(column => `, ${column}`).join('')})
-                  SELECT ?, ?, json_extract(value, '$.date'), ?, ?, ?${columns.map(() => ', ?').join('')} FROM json_each(?) WHERE true
-                  ON CONFLICT (product_id, date) DO UPDATE SET ${touchesChannel ? "source = 'host', " : ''}updated_at = excluded.updated_at, updated_by = excluded.updated_by${columns.map(column => `, ${column} = excluded.${column}`).join('')}`,
-          params: [access.organizationId, home.product_id, touchesChannel ? 'host' : 'import', now, access.actorId, ...columns.map(column => patch[column]), nights],
+                  SELECT ?, ?, json_extract(value, '$.date'), ?, ?, ?${columns.map(column => scoped.has(column)
+                    ? `, COALESCE(json_extract(?, '$."' || json_extract(value, '$.date') || '"'), 0)` : ', ?').join('')} FROM json_each(?) WHERE true
+                  ON CONFLICT (product_id, date) DO UPDATE SET ${touchesChannel ? "source = 'host', " : ''}updated_at = excluded.updated_at, updated_by = excluded.updated_by${columns.map(column => scoped.has(column)
+                    ? `, ${column} = COALESCE(json_extract(?, '$."' || excluded.date || '"'), product_nights.${column})` : `, ${column} = excluded.${column}`).join('')}`,
+          params: [access.organizationId, home.product_id, touchesChannel ? 'host' : 'import', now, access.actorId, ...columns.map(column => scoped.get(column) ?? patch[column]), nights,
+            ...columns.flatMap(column => scoped.has(column) ? [scoped.get(column)] : [])],
         },
     ...prices,
     audit.after,
@@ -4017,6 +4042,7 @@ async function prepareStayNights(db: DbClient, env: StayMutationEnv, inputAccess
   ]
   /** Throws the refusal a failed commit means for this home; returns when the failure says nothing about it. */
   const refusal = async (cause: unknown) => {
+    if (String(cause).includes('STAY_WEEKDAYS_CHANGED')) fail(409, 'STAY_HOME_CHANGED', 'The weekly rule changed. Reload the calendar and try again.', 'product_id')
     if (bookingBatchWriteRefused(cause)) fail(409, 'STAY_NIGHTS_UNAVAILABLE', 'A selected night is now booked. Reload the calendar to edit the remaining nights.', 'from')
     if (percent !== null && String(cause).includes('Night price too large')) fail(422, 'INVALID_AMOUNT', 'A night’s price would be too large', 'price_change_percent')
     if ((await readStayHome(db, access, home.product_id)).updated_at !== home.updated_at) {
@@ -4049,16 +4075,21 @@ async function prepareStayNights(db: DbClient, env: StayMutationEnv, inputAccess
 }
 
 /** Sets a home's nights: one D1 batch, then the channel push. */
-export async function setStayNights(db: DbClient, env: StayMutationEnv, inputAccess: StayAccess, input: Record<string, unknown> & { product_id: string; from: unknown; to: unknown }, options?: { requireUnbooked: boolean; requireCurrentOrFuture?: boolean }) {
+export async function setStayNights(db: DbClient, env: StayMutationEnv, inputAccess: StayAccess, input: Record<string, unknown> & { product_id: string; from: unknown; to: unknown }, options?: StayNightWriteOptions) {
   const write = await prepareStayNights(db, env, inputAccess, input, options)
+  if (!write) fail(422, 'NO_EDITABLE_NIGHTS', 'The selected nights are restricted by the weekly rule', 'from')
   const results = await executeBatch(db, write.queries, { operation: 'Set stay nights' }).catch(async (cause: unknown) => { await write.refusal(cause); throw cause })
   return write.finish(results)
 }
 
 /** The same nights write across several homes: every home's statements in one D1 batch, so a refused night leaves every home as it was. */
-export async function setStayNightsAtHomes(db: DbClient, env: StayMutationEnv, inputAccess: StayAccess, inputs: Array<Record<string, unknown> & { product_id: string; from: unknown; to: unknown }>, options?: { requireUnbooked: boolean; requireCurrentOrFuture?: boolean }) {
-  const writes: Awaited<ReturnType<typeof prepareStayNights>>[] = []
-  for (const input of inputs) writes.push(await prepareStayNights(db, env, inputAccess, input, options))
+export async function setStayNightsAtHomes(db: DbClient, env: StayMutationEnv, inputAccess: StayAccess, inputs: Array<Record<string, unknown> & { product_id: string; from: unknown; to: unknown }>, options?: StayNightWriteOptions) {
+  const writes: NonNullable<Awaited<ReturnType<typeof prepareStayNights>>>[] = []
+  for (const input of inputs) {
+    const write = await prepareStayNights(db, env, inputAccess, input, options)
+    if (write) writes.push(write)
+  }
+  if (!writes.length) fail(422, 'NO_EDITABLE_NIGHTS', 'The selected nights are restricted by the weekly rule', 'from')
   const results = await executeBatch(db, writes.flatMap(write => write.queries), { operation: 'Set stay nights' }).catch(async (cause: unknown) => {
     for (const write of writes) await write.refusal(cause)
     throw cause
@@ -4604,6 +4635,11 @@ export const STAY_RATES = ['refundable', 'non_refundable'] as const
 export type StayRate = typeof STAY_RATES[number]
 
 export interface StayQuoteInput { check_in_date: unknown; check_out_date: unknown; adults: unknown; children?: unknown; infants?: unknown; rate?: unknown }
+
+/** A stay date is already a day on the home's calendar. Read its weekday without converting it to another clock. */
+function stayEndpointClosed(date: string, flag: unknown, weekdays: readonly number[]): boolean {
+  return Number(flag) === 1 || weekdays.includes(stayWeekday(date))
+}
 
 /**
  * Quote a stay at this home, or refuse it with the rule it breaks: the dates,

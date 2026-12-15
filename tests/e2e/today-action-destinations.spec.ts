@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { dismissPreviewToolbar, openTenantPage } from './helpers'
+import { dismissPreviewToolbar, openTenantPage, saveDashboardFixesEvidence } from './helpers'
 import { seededSiteHeaders, seededSiteURL } from './test-env'
 import { seededTenant } from './seed/manifest'
 import { loginAs } from './helpers/auth'
@@ -17,9 +17,9 @@ test.beforeEach(async ({ page, baseURL }) => {
   await loginAs(page.request, baseURL!, 'user-e2e-demo-owner')
 })
 
-test('a new article saves its composed body as a draft, then publishes and retries publication without creating another article', async ({ page, browser, baseURL }) => {
+test('a new article saves its composed body as a draft, then publishes and retries publication without creating another article', async ({ page, browser, baseURL }, testInfo) => {
   test.skip(Boolean(process.env.PLAYWRIGHT_PREVIEW_URL), 'Authoring writes require local D1.')
-  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.setViewportSize({ width: 375, height: 844 })
   const title = `E2E Direct article ${Date.now()}`
   const body = 'The author wrote this complete article before choosing Publish.'
   let articleId: string | null = null
@@ -35,15 +35,14 @@ test('a new article saves its composed body as a draft, then publishes and retri
     expect(kitchen, 'The demo has its existing Kitchen category').toHaveLength(1)
     expect((await page.goto(blogCreatePath(orgSlug)))?.status()).toBe(200)
     const save = page.getByRole('button', { name: 'Save draft', exact: true })
-    await expect(page.getByRole('button', { name: 'Publish', exact: true })).toHaveCount(0)
-    // Save says what is missing rather than sending an article without its title and text.
-    await save.click()
-    await expect(page.getByText('This field is required', { exact: true }).first()).toBeVisible()
+    const directPublish = page.getByRole('button', { name: 'Publish', exact: true })
+    await expect(directPublish).toBeDisabled()
+    await expect(save).toBeDisabled()
+    expect(creates).toEqual([])
     await page.getByRole('link', { name: /^Add Image/ }).click()
     await expect(page.getByRole('button', { name: 'Add photos', exact: true })).toBeVisible()
-    // Save says what is missing rather than sending an article without its title and text.
-    await save.click()
-    await expect(page.getByText('This field is required', { exact: true }).first()).toBeVisible()
+    await expect(save).toBeDisabled()
+    expect(creates).toEqual([])
     expect((await page.goto(blogCreatePath(orgSlug)))?.status()).toBe(200)
     const titleField = page.getByLabel('Title', { exact: true })
     const bodyField = page.getByLabel('Article body', { exact: true })
@@ -51,14 +50,15 @@ test('a new article saves its composed body as a draft, then publishes and retri
     await titleField.fill(title)
     await category.click()
     await page.getByRole('option', { name: 'Kitchen', exact: true }).click()
-    // Save says what is missing rather than sending an article without its title and text.
-    await save.click()
-    await expect(page.getByText('This field is required', { exact: true }).first()).toBeVisible()
+    await expect(save).toBeDisabled()
+    expect(creates).toEqual([])
     await bodyField.fill(body)
     await expect(page.getByRole('link', { name: 'Manage categories', exact: true })).toHaveAttribute('href', new RegExp(`/dashboard/${orgSlug}/website/blog/categories\\?collection=blog$`))
     await expect(titleField).toHaveValue(title)
     await expect(bodyField).toHaveText(body)
     await expect(category).toHaveText('Kitchen')
+    await expect(directPublish).toBeEnabled()
+    await saveDashboardFixesEvidence(page, testInfo, 'website-article-draft-screen-375.png')
     expect(creates).toEqual([])
     const created = page.waitForResponse(response => new URL(response.url()).pathname === `${editor}/blog/posts` && response.request().method() === 'POST')
     await save.click()

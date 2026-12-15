@@ -1,3 +1,4 @@
+import type { PublicationCode } from '~/server/utils/post-publication-feedback'
 import { HTTPError } from 'nitro'
 import { executeBatch, execute, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { readLinkedAccount, type CloudflareEnv } from '~/server/utils/auth'
@@ -57,7 +58,7 @@ export interface PublishOutcome {
   status: PublishOutcomeStatus
   publication_id?: string
   public_url?: string | null
-  code?: string
+  code?: PublicationCode
   message?: string
 }
 
@@ -182,7 +183,7 @@ export function presentSocialConnections(organizationId: string, links: { dashbo
   { entitled, connections }: ReturnType<ReturnType<typeof prepareSocialConnections>['read']>) {
   const channels = connections.map(connection => {
     const { channel } = connection
-    const problems: Array<{ code: string; message: string }> = []
+    const problems: Array<{ code: PublicationCode; message: string }> = []
     if (!entitled) problems.push({ code: 'growth_plan_required', message: GROWTH_PLAN_REQUIRED })
     if (!connection.connected) problems.push({ code: 'not_connected', message: NOT_CONNECTED[channel] })
     else if (!connection.account_linked) problems.push({ code: 'account_unlinked', message: `The ${channel} account this connection was made through is no longer linked. Connect it again.` })
@@ -238,14 +239,17 @@ const hashtagCount = (text: string) => (text.match(/(^|\s)#[\p{L}\p{N}_]+/gu) ??
 const mentionCount = (text: string) => (text.match(/(^|\s)@[\w.]+/g) ?? []).length
 
 /** The first rule this post breaks for this channel, precisely; null when it can be sent. */
-export function formatViolation(channel: SocialChannel, caption: string, assets: AssetFacts[]): { code: string; message: string } | null {
+export const SOCIAL_CAPTION_LIMITS = { facebook: 63_206, instagram: 2200, discord: 2000 }
+
+export function formatViolation(channel: SocialChannel, caption: string, assets: AssetFacts[]): { code: PublicationCode; message: string } | null {
   const images = assets.filter(asset => asset.kind === 'image')
   const videos = assets.filter(asset => asset.kind === 'video')
   const unreachable = assets.find(asset => !/^https:\/\//.test(asset.public_url))
   if (unreachable) return { code: 'media_not_public', message: `${channel} media is fetched from its public https URL; asset ${unreachable.asset_id} is at ${unreachable.public_url}` }
-  if (channel === 'discord') return null
+  if (channel === 'discord') return caption.length > SOCIAL_CAPTION_LIMITS.discord
+    ? { code: 'caption_too_long', message: `Discord captions are limited to ${SOCIAL_CAPTION_LIMITS.discord} characters; this is ${caption.length}` } : null
   if (channel === 'facebook') {
-    if (caption.length > 63_206) return { code: 'caption_too_long', message: `Facebook text is limited to 63206 characters; this is ${caption.length}` }
+    if (caption.length > SOCIAL_CAPTION_LIMITS.facebook) return { code: 'caption_too_long', message: `Facebook text is limited to 63206 characters; this is ${caption.length}` }
     if (videos.length && (videos.length > 1 || images.length)) return { code: 'unsupported_combination', message: 'A Facebook post carries photos or one video, not both and not several videos' }
     const image = images.find(asset => !['image/jpeg', 'image/png', 'image/gif', 'image/bmp', 'image/tiff'].includes(asset.mime_type ?? ''))
     if (image) return { code: 'unsupported_media_type', message: `Facebook photos are JPEG, PNG, GIF, BMP or TIFF; asset ${image.asset_id} is ${image.mime_type ?? 'of unknown type'}` }
@@ -257,7 +261,7 @@ export function formatViolation(channel: SocialChannel, caption: string, assets:
   }
   if (!assets.length) return { code: 'media_required', message: 'Instagram posts need at least one image or video' }
   if (assets.length > 10) return { code: 'too_many_media', message: `An Instagram carousel holds at most 10 items; this post has ${assets.length}` }
-  if (caption.length > 2200) return { code: 'caption_too_long', message: `Instagram captions are limited to 2200 characters; this is ${caption.length}` }
+  if (caption.length > SOCIAL_CAPTION_LIMITS.instagram) return { code: 'caption_too_long', message: `Instagram captions are limited to 2200 characters; this is ${caption.length}` }
   if (hashtagCount(caption) > 30) return { code: 'too_many_hashtags', message: `Instagram allows 30 hashtags; this caption has ${hashtagCount(caption)}` }
   if (mentionCount(caption) > 20) return { code: 'too_many_mentions', message: `Instagram allows 20 @mentions; this caption has ${mentionCount(caption)}` }
   const image = images.find(asset => !asset.jpeg_url)
@@ -323,8 +327,8 @@ const messageOf = (error: unknown) => error instanceof Error ? error.message : S
 
 /** The provider reported that what it was asked to publish will not be published, in its own words. */
 class PublicationFailure extends Error {
-  readonly code: string
-  constructor(code: string, message: string) {
+  readonly code: PublicationCode
+  constructor(code: PublicationCode, message: string) {
     super(message)
     this.code = code
   }
@@ -353,7 +357,7 @@ async function instagramTargetFor(env: CloudflareEnv, connection: ConnectionRead
 }
 
 /** The provider's failure, as publications and channel tools report it. */
-export function failureOf(error: unknown): { code: string; message: string } {
+export function failureOf(error: unknown): { code: PublicationCode; message: string } {
   if (error instanceof PublicationFailure) return { code: error.code, message: error.message }
   if (error instanceof MetaGraphError || error instanceof DiscordError) {
     if (error instanceof DiscordError && error.failure === 'rate_limited') {
@@ -526,7 +530,7 @@ async function publishExternal(
   await execute(db, started.query, started.params ?? [])
   const context: ChannelContext = { env, post, caption: providerCaption(post.body, post.call_to_action), assets }
   let published: Published | null = null
-  let failure: { code: string; message: string } | null = null
+  let failure: { code: PublicationCode; message: string } | null = null
   try {
     published = target.channel === 'facebook' ? await publishToFacebook(context, await facebookTargetFor(env, connection))
       : target.channel === 'discord' ? await publishToDiscord(context, await discordTargetFor(env, connection), id)
@@ -555,7 +559,7 @@ function receipt(publication: PublicationRecord): PublishOutcome {
   const base = { channel: publication.channel, target_id: publication.provider_target_id, publication_id: publication.id }
   if (publication.state === 'published') return { ...base, status: 'already_published', public_url: publication.provider_permalink }
   if (publication.state === 'removed') return { ...base, status: 'failed', code: 'removed', message: `The ${CHANNEL_NAMES[publication.channel]} post was removed. Create a new post to publish again.` }
-  return { ...base, status: 'failed', code: publication.error_code ?? undefined, message: publication.error_message ?? undefined }
+  return { ...base, status: 'failed', code: (publication.error_code ?? 'not_published') as PublicationCode, message: publication.error_message ?? undefined }
 }
 
 /**

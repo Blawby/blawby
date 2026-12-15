@@ -1833,25 +1833,36 @@ test.describe('dashboard pane hierarchy', () => {
       expect(await readHome()).toMatchObject({ calendar_rules: { standard_fees: { PASS_THROUGH_CLEANING_FEE: 0 } } })
       await expect(feeCard).toContainText('฿0')
 
-      // Amenities, as Airbnb's: Edit and + in its own header, in a sheet on a phone and in a pane on a desktop. Each opens its screen and closing it comes back.
+      // Amenities, as Airbnb's: Edit and + in its own header. On a phone each opens a sheet over it that steps back to it;
+      // on a desktop each opens beside it, where Amenities and its buttons stay.
       const amenities = `/dashboard/${tenant.slug}/products/${home.id}/amenities?kind=stay`
       const pane = (name: string) => page.locator('[id^="dashboard-panel-"]').filter({ has: page.getByRole('heading', { name, exact: true }) }).last()
-      const leave = (name: string) => pane(name).locator('[data-testid="dashboard-navbar-back"], [data-testid="dashboard-navbar-close"]').filter({ visible: true }).first().click()
-      for (const size of [PHONE, WIDE]) {
-        await page.setViewportSize(size)
-        await open(page, amenities)
-        for (const [action, label, opened] of [['add', 'Add amenity', 'Add amenities'], ['edit', 'Edit', 'Edit amenities']] as const) {
-          const button = pane('Amenities').getByTestId(`dashboard-action-${action}`)
-          await expect(button).toBeVisible()
-          await expect(button).toHaveAccessibleName(label)
-          await button.click()
-          await expect(page.getByRole('heading', { name: opened, exact: true })).toBeVisible()
-          await leave(opened)
-          await expect(page.getByRole('heading', { name: opened, exact: true })).toBeHidden()
-          await expect(pane('Amenities').getByTestId(`dashboard-action-${action}`)).toBeVisible()
-        }
-        await page.screenshot({ path: testInfo.outputPath(`home-amenities-${size.width}.png`) })
+      const actions = [['add', 'Add amenity', 'Add amenities'], ['edit', 'Edit', 'Edit amenities']] as const
+      await page.setViewportSize(PHONE)
+      await open(page, amenities)
+      for (const [action, label, opened] of actions) {
+        const button = pane('Amenities').getByTestId(`dashboard-action-${action}`)
+        await expect(button).toBeVisible()
+        await expect(button).toHaveAccessibleName(label)
+        await button.click()
+        await expect(page.getByRole('heading', { name: opened, exact: true })).toBeVisible()
+        await pane(opened).locator('[data-testid="dashboard-navbar-back"], [data-testid="dashboard-navbar-close"]').filter({ visible: true }).first().click()
+        await expect(page.getByRole('heading', { name: opened, exact: true })).toBeHidden()
+        await expect(pane('Amenities').getByTestId(`dashboard-action-${action}`)).toBeVisible()
       }
+      await page.screenshot({ path: testInfo.outputPath('home-amenities-phone.png') })
+      await page.setViewportSize(WIDE)
+      await open(page, amenities)
+      for (const [action, label, opened] of actions) {
+        const button = pane('Amenities').getByTestId(`dashboard-action-${action}`)
+        await expect(button).toBeVisible()
+        await expect(button).toHaveAccessibleName(label)
+        await button.click()
+        await expect(pane(opened)).toBeVisible()
+        await expect(pane('Amenities')).toBeVisible()
+      }
+      await expect(page.getByRole('heading', { name: 'Add amenities', exact: true })).toBeHidden()
+      await page.screenshot({ path: testInfo.outputPath('home-amenities-wide.png') })
     } finally {
       try {
         if (created) expect((await page.request.delete(`${templates}/${created.id}`, { params: { org: tenant.slug }, data: { version: created.version } })).status()).toBe(200)

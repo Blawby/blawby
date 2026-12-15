@@ -255,11 +255,12 @@ export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: Cat
             style={{ color: ink.text, fontWeight: '500', textDecorationLine: 'underline' }}>{listing.title}</Text> : <Text style={{ color: ink.text, fontWeight: '500' }}>{listing.title}</Text>}
           {subtitle ? <Text style={{ color: ink.secondary }}>{subtitle}</Text> : null}
           {note ? <Text style={{ color: job?.status === 'failed' || interrupted(listing) ? ink.accent : ink.secondary }}>{note}</Text>
+            : backup(listing) ? <Text style={{ color: ink.secondary }}>{text('backup')}</Text> : null}
           {review ? <Text style={{ color: review.could_not_import ? ink.accent : ink.secondary }}>
             {[text('reviews_imported', review.imported), text('reviews_updated', review.updated),
               text('reviews_failed', review.could_not_import), ...review.reasons].join(' · ')}
           </Text> : null}
-            : backup(listing) ? <Text style={{ color: ink.secondary }}>{text('backup')}</Text> : null}</View>
+        </View>
         <Badge badge={statusOf(listing, job)} ink={ink} />
       </Pressable>
       {actions.length ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingLeft: 36 }}>{actions.map(([label, onPress]) => button(label, onPress))}</View> : null}

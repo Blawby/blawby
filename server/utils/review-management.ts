@@ -9,7 +9,7 @@ import type { ReviewCategory } from '~/shared/review-categories'
 import { CHANNEX_PROPERTY_HOME } from '~/server/integrations/channex/listing-mappings'
 import { providerTimestamp } from '~/server/integrations/channex/messages'
 import { providerInstant } from '~/server/domain/guest-threads/presentation'
-import { assertRoleAllows, type MemberAccessPrincipal } from '~/server/utils/member-access'
+import { bookingOperationsScope, type MemberAccessPrincipal } from '~/server/utils/member-access'
 import { platformText } from '~/shared/platform-locales'
 import { getSourceLocale } from '~/server/utils/organization-locales'
 import { organizationEventQuery } from '~/server/utils/organization-events'
@@ -391,7 +391,7 @@ export function guestReviewState(row: GuestReviewRow | undefined, now: Date) {
 }
 
 export async function submitGuestReview(db: DbClient, principal: MemberAccessPrincipal, bookingId: string, body: unknown, platformAdmin: boolean, now: Date) {
-  await assertRoleAllows({ ...principal, permissions: { operations: ['update'] } })
+  if (await bookingOperationsScope(principal) !== 'manage') throw reviewError(403, 'FORBIDDEN', 'Only booking managers can send an Airbnb guest review')
   const query = guestReviewQuery(bound(principal.organizationId), principal.userId, bookingId)
   const state = guestReviewState(await queryFirst<GuestReviewRow>(db, query.query, query.params) ?? undefined, now)
   if (!state) throw reviewError(404, 'GUEST_REVIEW_UNAVAILABLE', 'This stay has no open Airbnb review')

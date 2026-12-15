@@ -187,7 +187,7 @@ export interface Product {
    */
   booking: ProductBookingConfig | null
   /** Non-null exactly when this product is a place to stay (kind `stay`). */
-  stay: ProductStayConfig | null
+  stay: (ProductStayConfig & import('~/shared/bookings').StayRestrictedWeekdays) | null
   /**
    * The source page this product owns, or null when it has none. The binding
    * is the page's root `product_id`; translations inherit it. A product's

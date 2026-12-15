@@ -10,12 +10,13 @@ import { prepareStayCalendar, setStayNightsAtHomes, stayAccessFor } from '~/serv
 import { parseCalendarEditorHomeIds } from '~/shared/home-calendar-viewport'
 import { addLocalDays, isValidCalendarDate } from '~/shared/calendar-date'
 import { bookedPolicyFor, bookedPolicyTerms, STAY_NIGHT_CANCELLATION_POLICIES } from '~/shared/stay-cancellation'
-import { MAX_STAY_NIGHTS, NIGHT_PRICE_CHANGE_PERCENT, STAY_CALENDAR_DAYS } from '~/shared/bookings'
+import { MAX_STAY_NIGHTS, NIGHT_PRICE_CHANGE_PERCENT, STAY_CALENDAR_DAYS, STAY_ENDPOINT_RULES, stayWeekday } from '~/shared/bookings'
 import { currencyFractionDigits } from '~/shared/currencies'
 import { formatMinorAmount, minorAmountToMajor } from '~/shared/prices'
+import { calendarSettingsLink } from '~/shared/calendar-settings'
 import { businessCalendarLink } from '~/shared/business-calendar'
 import { calendarReservationPath } from '~/shared/messages-contract'
-import { formatCalendarRange, localDateAt } from '~/utils/timezone'
+import { formatCalendarDate, formatCalendarRange, localDateAt } from '~/utils/timezone'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
 import type { CatalogField, CatalogScreenDocument } from '~/shared/catalog-screen'
@@ -23,7 +24,6 @@ import { airbnbNotice, connectedAssistants } from '~/server/utils/product-screen
 import { finishCatalogDocument } from '~/server/utils/dashboard-catalog'
 
 const NIGHTS_PATH = '/api/dashboard/stay-homes/nights'
-const weekdayOf = (date: string) => new Date(`${date}T00:00:00Z`).getUTCDay()
 const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'] as const
 /** The selection's summary, then one screen per setting it opens, as Vue's night inspector. */
 const CONCERNS = ['summary', 'dates', 'price', 'minimum', 'custom', 'maximum', 'arrival', 'cancellation'] as const
@@ -82,7 +82,7 @@ function selectionPath({ ids, ranges, weekdays, calendar }: Pick<ReturnType<type
 
 /** The nights of a selection that fall in its ranges and on its weekdays. */
 const inSelection = ({ ranges, weekdays }: Pick<ReturnType<typeof selection>, 'ranges' | 'weekdays'>) => (date: string) =>
-  ranges.some(([from, to]) => date >= from && date < to) && (!weekdays || weekdays.includes(weekdayOf(date)))
+  ranges.some(([from, to]) => date >= from && date < to) && (!weekdays || weekdays.includes(stayWeekday(date)))
 
 /** The form for editing a selection of nights, as a pane: what changes is chosen, and one request writes every home. `query` is the document's own. */
 export function stayNightsPane(event: H3Event, slug: string, query: Record<string, unknown>): MemberPane<CatalogScreenDocument> {
@@ -224,10 +224,37 @@ async function stayNightsDocument(event: H3Event, chosenNights: ReturnType<typeo
   if (concern === 'maximum') return form(t('maximum_nights'), [{ key: 'max_stay', label: t('maximum_nights'), kind: 'number', value: maximum == null ? '' : String(maximum), optional: true, min: 1, max: MAX_STAY_NIGHTS,
     placeholder: maximum === undefined ? t('mixed_settings') : t('use_default'), suffix: nouns, figure: { step: 1 }, note: t('clear_this_override_to_remove_the_night_s_maximum') }])
 
-  if (concern === 'arrival') return form(t('check_in_and_checkout'), [
-    keep('closed_to_arrival', t('allow_check_in'), [['open', t('allowed'), { closed_to_arrival: false }], ['block', t('not_allowed'), { closed_to_arrival: true }]]),
-    keep('closed_to_departure', t('allow_checkout'), [['open', t('allowed'), { closed_to_departure: false }], ['block', t('not_allowed'), { closed_to_departure: true }]]),
-  ])
+  if (concern === 'arrival') {
+    const title = t('check_in_and_checkout')
+    const fields: CatalogField[] = []
+    const rows: CatalogScreenDocument['rows'] = []
+    const endpoints = [
+      ['closed_to_arrival', 'allow_check_in', 'restricted_checkin'],
+      ['closed_to_departure', 'allow_checkout', 'restricted_checkout'],
+    ] as const
+    for (const [flag, label, restriction] of endpoints) {
+      const isRestricted = ({ home, night }: typeof free[number]) =>
+        calendar.weekdayRules.get(home.product_id)![STAY_ENDPOINT_RULES[flag]].includes(stayWeekday(night.date))
+      const weekly = free.filter(isRestricted)
+      const open = free.filter(entry => !isRestricted(entry))
+      if (open.length) {
+        fields.push({ ...keep(flag, t(label), [['open', t('allowed'), { [flag]: false }], ['block', t('not_allowed'), { [flag]: true }]]),
+          ...(weekly.length || new Set(open.map(({ night }) => night[flag])).size > 1 ? { hint: t('mixed') } : {}) })
+      }
+      for (const [productId, affected] of Map.groupBy(weekly, ({ home }) => home.product_id)) {
+        const { home } = affected[0]!
+        const weekdays = [...new Map(affected.map(({ night }) => [stayWeekday(night.date), formatCalendarDate(night.date, locale, { weekday: 'short' })])).values()]
+        rows.push({
+          id: `${flag}:${productId}`, label: t(restriction),
+          summary: [t('not_allowed_weekly_rule'), !one ? home.internal_name : null, new Intl.ListFormat(locale).format(weekdays)].filter(Boolean).join(' · '),
+          ...(prices ? calendarSettingsLink(slug, { product_id: productId, category: 'availability' }, '/stay/restricted-check-in-checkout') : {}),
+        })
+      }
+    }
+    const intro = rows.length ? { rows } : undefined
+    return fields.length ? form(title, fields, [], { intro, allow_unchanged: false })
+      : finishCatalogDocument(event, { ...page, title, intro, rows: [], fields, back_to: summary })
+  }
 
   if (concern === 'custom') {
     return finishCatalogDocument(event, { ...page, title: t('custom_settings'), fields: [], back_to: summary, compact_sheet: true, done_label: t('done'), rows: [
@@ -296,7 +323,7 @@ export async function writeStayNights(event: H3Event) {
     })
   })
   if (!inputs.length) throw new HTTPError({ statusCode: 422, message: 'Every selected night is booked', data: { code: 'NO_EDITABLE_NIGHTS' } })
-  const results = await setStayNightsAtHomes(db, env, access, inputs, { requireUnbooked: true, requireCurrentOrFuture: true })
+  const results = await setStayNightsAtHomes(db, env, access, inputs, { requireUnbooked: true, requireCurrentOrFuture: true, respectWeeklyRules: true })
   return jsonResponse({ airbnb_unsynced: results.flatMap(result => result.airbnb_unsynced), homes: results.map(result => ({ product_id: result.home.product_id, channel_push: result.channel_push })) })
 }
 

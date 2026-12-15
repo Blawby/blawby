@@ -1,0 +1,53 @@
+import type { CatalogField } from './catalog-screen'
+
+/** A dotted path into a request body: a numeric step is an array index. */
+export function setPath(target: Record<string, unknown>, path: string, value: unknown) {
+  const keys = path.split('.')
+  const last = keys.pop()!
+  let node = target as Record<string, unknown>
+  keys.forEach((key, at) => {
+    const next = keys[at + 1] ?? last
+    node = (typeof node[key] === 'object' && node[key] !== null ? node[key] : node[key] = /^\d+$/.test(next) ? [] : {}) as Record<string, unknown>
+  })
+  node[last] = value
+}
+export function getPath(source: Record<string, unknown>, path: string): unknown {
+  return path.split('.').reduce<unknown>((node, key) => typeof node === 'object' && node !== null ? (node as Record<string, unknown>)[key] : undefined, source)
+}
+
+export function catalogListField(field: CatalogField, entries: readonly string[]) {
+  const entry = field.entry
+  const value = field.submit?.format === 'integer_list' ? entries.map(Number)
+    : !entries.length && field.empty_as_null ? null
+    : entry ? entries.map((id, index) => ({ [entry.key]: id, ...(index === 0 ? entry.first : entry.rest) })) : entries
+  return { key: field.key, section: field.section, value }
+}
+
+/** Serialize visible fields and the request fragments owned by their selected choices. */
+export function catalogRequestBody(base: Record<string, unknown> | undefined, fields: readonly CatalogField[],
+  sent: ReadonlyArray<{ key: string; value: unknown }>, draft: Readonly<Record<string, string>>, shown: (field: CatalogField) => boolean = () => true) {
+  const body = structuredClone(base ?? {})
+  const optioned = new Set(fields.filter(field => field.choices?.some(choice => choice.body)).map(field => field.key))
+  for (const field of sent) {
+    // An options field is the product save itself: its parts sit at the body's top level.
+    const kind = fields.find(entry => entry.key === field.key)
+    if (kind?.kind === 'options') Object.assign(body, field.value)
+    else if (kind?.kind === 'pin') { for (const [axis, degrees] of Object.entries(field.value as Record<string, unknown>)) setPath(body, kind.pin!.target ? `${kind.pin!.target}.${axis}` : axis, degrees) }
+    else if (kind?.entry?.into) { const into = getPath(body, kind.entry.into); setPath(body, kind.entry.into, [...Array.isArray(into) ? into : [], ...field.value as unknown[]]) }
+    else if (!optioned.has(field.key)) setPath(body, kind?.submit?.key ?? field.key, field.value)
+  }
+  // A chosen option's own body lands beside its field: a redirect's type sets its status code or its behavior.
+  for (const field of fields.filter(entry => optioned.has(entry.key) && !entry.disabled && shown(entry))) {
+    const parent = field.key.split('.').slice(0, -1).join('.')
+    for (const [key, value] of Object.entries(field.choices?.find(choice => choice.value === draft[field.key])?.body ?? {})) setPath(body, parent ? `${parent}.${key}` : key, value)
+  }
+  for (const entry of sent) {
+    const copy = fields.find(field => field.key === entry.key)?.submit?.copy
+    for (const [target, source] of Object.entries(copy ?? {})) {
+      const value = getPath(body, source)
+      if (value === undefined) throw new Error(`The form's request is missing ${source}`)
+      setPath(body, target, value)
+    }
+  }
+  return body
+}

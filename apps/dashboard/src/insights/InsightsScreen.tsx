@@ -123,14 +123,13 @@ function PageList({ index, current, colors, ...navigation }: { index: InsightsIn
   return <View accessibilityRole="list" testID="insights-pages">
     {index.sections.map(section => <View key={section.id} style={styles.section}>
       <Text style={[styles.sectionTitle, { color: colors.text }]}>{section.title}</Text>
-      {[...section.pages, ...(section.category_averages ?? []).map(category => ({ id: category.page, title: category.label }))].map(page => <Link key={page.id} colors={colors} label={page.title} selected={current === page.id}
+      {[...section.pages, ...(section.category_pages ?? [])].map(page => <Link key={page.id} colors={colors} label={page.title} selected={current === page.id}
         testID={`insights-page-${page.id.replace('/', '-')}`} onPress={() => void navigation.open(navigation.pageLink(page.id))} />)}
     </View>)}
   </View>
 }
 
-function CategoryAverages({ index, colors, open, pageLink }: { index: InsightsIndex | null; colors: Colors } & Navigation) {
-  const categories = index?.sections.find(section => section.id === 'quality')?.category_averages
+function CategoryAverages({ categories, colors, open, pageLink }: { categories: InsightsPage['category_averages']; colors: Colors } & Navigation) {
   if (!categories?.length) return null
   return <View testID="insights-category-averages">
     {categories.map(category => <Pressable key={category.page} accessibilityRole="link"
@@ -211,7 +210,7 @@ function Overview({ data, days, setDays, open, pageLink, colors }: { data: Insig
           <View style={{ alignItems: 'flex-start' }}>
             {underline(data.labels.view_recent_issues, () => setDialog('issues'), dialog === 'issues')}
           </View>
-          <CategoryAverages index={data.index} colors={ink} open={open} pageLink={pageLink} />
+          <CategoryAverages categories={data.category_averages} colors={ink} open={open} pageLink={pageLink} />
         </> : null}
       </View>)}
     </View>
@@ -334,7 +333,7 @@ function PageView({ data, numbers, url, base, route, open, pageLink, colors, bac
           </Pressable>)}
         </View>
         {selected ? <Chart page={data} metric={selected.key} label={selected.label} colors={colors} /> : null}
-        {current === 'quality/overall-rating' ? <CategoryAverages index={data.index} colors={colors} open={open} pageLink={pageLink} /> : null}
+        <CategoryAverages categories={data.category_averages} colors={colors} open={open} pageLink={pageLink} />
         {data.list?.kind === 'reviews' ? <View testID="insights-reviews">
           {data.list.reviews.map(review => {
             const scored = review.category_rating !== undefined
@@ -344,12 +343,12 @@ function PageView({ data, numbers, url, base, route, open, pageLink, colors, bac
               style={[styles.review, { borderColor: colors.border }, focused === review.id && { backgroundColor: colors.card }]}>
               {scored ? <Pressable accessibilityRole="button" accessibilityState={{ expanded }}
                 onPress={() => setExpandedReview(expanded ? null : review.id)}>
-                <Text style={{ color: colors.text, fontWeight: '600' }}>★ {review.category_rating}</Text>
+                <Text style={{ color: colors.text, fontWeight: '600' }}>{[review.author, `★ ${review.category_rating}`].filter(Boolean).join(' · ')}</Text>
                 <Text style={{ color: colors.secondary }}>{review.line}</Text>
               </Pressable> : <Text style={{ color: colors.text, fontWeight: '600' }}>{rating}</Text>}
               {!scored ? <Text style={{ color: colors.secondary }}>{review.line}</Text> : null}
               {expanded ? <>
-                {scored ? <Text style={{ color: colors.secondary }}>{rating}</Text> : null}
+                {scored ? <Text style={{ color: colors.secondary }}>{['★'.repeat(review.rating), review.status].filter(Boolean).join(' · ')}</Text> : null}
                 {review.categories ? <Text style={{ color: colors.secondary }}>{review.categories}</Text> : null}
                 {review.title ? <Text style={{ color: colors.text, fontWeight: '600' }}>{review.title}</Text> : null}
                 {review.content ? <Text style={{ color: colors.secondary }}>{review.content}</Text> : null}

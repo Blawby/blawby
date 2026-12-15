@@ -4,6 +4,8 @@ import { Miniflare } from 'miniflare'
 import { H3Event } from 'h3'
 import { H3 } from 'nitro/h3'
 import { hashPassword } from 'better-auth/crypto'
+import insightsIndexRoute from '../../server/api/dashboard/insights/index.get.ts'
+import { prepareDashboardMenu } from '../../server/utils/dashboard-menu.ts'
 import insightsRoute from '../../server/api/dashboard/insights/[section]/[page].get.ts'
 import { getRequestDataMetrics } from '../../server/utils/request-metrics.ts'
 import { bindDatabaseEvents, executeBatch, type DbClient } from '../../server/db/index.ts'
@@ -21,7 +23,7 @@ import { createTables } from './support/table-product.ts'
 import { buyStay } from './support/stay-checkout.ts'
 import { captureEvents } from './support/events.ts'
 import { createAuth, type CloudflareEnv } from '../../server/utils/auth.ts'
-import { insightsPageSchema, type InsightsPage } from '../../shared/insights.ts'
+import { insightsIndexSchema, insightsPageSchema, type InsightsPage } from '../../shared/insights.ts'
 import { applySchema } from './support/schema.ts'
 
 // The index and overview as the dashboard reads them, scoped to the reader's organization instead of the session's.
@@ -218,12 +220,12 @@ test('Insights reads a restaurant from visit to payment: sources, bookings, valu
           ['beach-earlier', 'loc-beach', addLocalDays(today, -1), 'The meal was excellent.', 2],
           ['beach-later', 'loc-beach', today, 'The meal could improve.', 5],
           ['beach-prior', 'loc-beach', addLocalDays(today, -2), null, 4],
-          ['town-today', 'loc-town', today, null, 3],
-        ].map(([id, location, day, text, rating]) => db.prepare(`INSERT INTO reviews (id, organization_id, product_id, location_id, rating, status, original_review_date, content)
-          VALUES (?, 'org-tables', ?, ?, ?, 'approved', ?, ?)`).bind(id, tables[String(location)]!.id, location, rating, day, text)),
+          ['town-historical', 'loc-town', addLocalDays(today, -400), null, 3],
+        ].map(([id, location, day, text, rating]) => db.prepare(`INSERT INTO reviews (id, organization_id, product_id, location_id, rating, status, original_review_date, content, author_name)
+          VALUES (?, 'org-tables', ?, ?, ?, 'approved', ?, ?, 'Guest')`).bind(id, tables[String(location)]!.id, location, rating, day, text)),
         db.prepare(`INSERT INTO review_category_ratings (review_id, category, rating) VALUES
           ('beach-earlier', 'food', 5), ('beach-later', 'food', 2), ('beach-later', 'service', 4),
-          ('beach-prior', 'food', 4), ('town-today', 'atmosphere', 3)`),
+          ('beach-prior', 'food', 4), ('town-historical', 'atmosphere', 3)`),
       ])
 
       const signed = await createAuth(env).api.signInEmail({ body: { email: 'owner@tables.example', password }, asResponse: true })
@@ -231,6 +233,7 @@ test('Insights reads a restaurant from visit to payment: sources, bookings, valu
       const token = signed.headers.get('set-auth-token')
       assert.ok(token)
       const app = new H3()
+      app.get('/api/dashboard/insights', insightsIndexRoute)
       app.get('/api/dashboard/insights/:section/:page', async (event) => {
         const response = await insightsRoute(event)
         const { batchRoundTrips, singleStatementRoundTrips } = getRequestDataMetrics(event)
@@ -238,7 +241,7 @@ test('Insights reads a restaurant from visit to payment: sources, bookings, valu
         return response
       })
       const filters = new URLSearchParams({ org: 'tables', kind: 'table', location_id: 'loc-beach', start_date: addLocalDays(today, -1), end_date: today })
-      const request = (page: string) => app.request(Object.assign(new Request(`https://insights.example/api/dashboard/insights/quality/${page}?${filters}`, {
+      const request = (page: string) => app.request(Object.assign(new Request(`https://insights.example/api/dashboard/insights${page ? `/${page}` : ''}?${filters}`, {
         headers: { authorization: `Bearer ${token}` },
       }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
       const page = async (id: string) => {
@@ -246,12 +249,12 @@ test('Insights reads a restaurant from visit to payment: sources, bookings, valu
         assert.equal(response.status, 200, await response.clone().text())
         return insightsPageSchema.parse(await response.json())
       }
-      const overall = await page('overall-rating')
-      assert.deepEqual(overall.index?.sections.find(section => section.id === 'quality')?.category_averages, [
+      const overall = await page('quality/overall-rating')
+      assert.deepEqual(overall.category_averages, [
         { page: 'quality/food', key: 'food', label: 'Food', display: '3.5' },
         { page: 'quality/service', key: 'service', label: 'Service', display: '4.0' },
       ])
-      const food = await page('food')
+      const food = await page('quality/food')
       assert.deepEqual(metrics(food), { food: '3.5', ratings: '2' })
       assert.equal(food.metrics[0]?.comparison, '-12.5% vs previous period')
       assert.deepEqual(food.series.charts.food?.points.map(point => point.value), [5, 2])
@@ -259,7 +262,44 @@ test('Insights reads a restaurant from visit to payment: sources, bookings, valu
       assert.deepEqual(food.list.reviews.map(({ id, rating, category_rating, content }) => [id, rating, category_rating, content]), [
         ['beach-later', 5, '2', 'The meal could improve.'], ['beach-earlier', 2, '5', 'The meal was excellent.'],
       ])
-      assert.equal((await request('atmosphere')).status, 404)
+      assert.equal(food.list.reviews[0]?.author, 'Guest')
+      assert.equal(overall.list?.kind, 'reviews')
+      assert.equal(food.list.reviews[0]?.author, overall.list.reviews.find(review => review.id === 'beach-later')?.author)
+
+      const empty = await page('quality/atmosphere')
+      assert.deepEqual(metrics(empty), { atmosphere: '—', ratings: '—' })
+      assert.deepEqual(empty.series.charts.atmosphere?.points.map(point => point.value), [null, null])
+      assert.deepEqual(empty.list, { kind: 'reviews', reviews: [], empty: 'No Atmosphere ratings in this period.' })
+      assert.ok(empty.filters.offering?.choices.some(choice => choice.param === 'location_id' && choice.selected === 'loc-beach'))
+      assert.equal(empty.filters.range.end_date, today)
+
+      const missing = await request('quality/cleanliness')
+      assert.equal(missing.status, 404)
+      assert.equal((await missing.json() as { message: string }).message, 'Insights page not found')
+
+      const rates = await page('rates/bookings')
+      const indexResponse = await request('')
+      assert.equal(indexResponse.status, 200)
+      const index = insightsIndexSchema.parse(await indexResponse.json())
+      assert.deepEqual(index.sections.find(section => section.id === 'quality')?.category_pages, [
+        { id: 'quality/food', title: 'Food' },
+        { id: 'quality/service', title: 'Service' },
+        { id: 'quality/atmosphere', title: 'Atmosphere' },
+      ])
+      assert.deepEqual(rates.index, index)
+      assert.deepEqual(overall.index, index)
+      assert.deepEqual(empty.index, index)
+      assert.equal(prepareDashboardMenu().queries.length, 9)
+
+      await db.prepare("UPDATE organization SET vertical = 'agency' WHERE id = 'org-tables'").run()
+      const agencyIndex = await request('')
+      assert.equal(agencyIndex.status, 200)
+      assert.deepEqual(insightsIndexSchema.parse(await agencyIndex.json()).sections, [
+        { id: 'conversion', title: 'Conversion', pages: [
+          { id: 'conversion/page-views', title: 'Page views' },
+          { id: 'conversion/top-pages', title: 'Top pages' },
+        ] },
+      ])
     })
   } finally { await runtime.dispose() }
 })

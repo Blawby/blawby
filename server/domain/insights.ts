@@ -97,28 +97,26 @@ function business(row: Row | undefined): Business {
 const covered = (page: InsightsPageDefinition, booked: readonly InsightsKind[]) => booked.filter(kind => !page.kinds || (page.kinds as readonly string[]).includes(kind))
 
 /** The business's sections and pages, as the list beside a page shows them. */
-export function prepareInsightsIndex(organization: InsightsScope = { sql: BATCH_VIEWER.organization, params: [] }) {
-  const now = new Date()
-  const utc = localDateAt(now, 'UTC')
-  const range = parseAnalyticsRange({ endDate: addLocalDays(utc, 1), timeZone: 'UTC', now })
-  const reviewScope = organization.sql === BATCH_VIEWER.organization ? dashboardInsightsAccess().reviewScope : null
+export function prepareInsightsIndex(organization: InsightsScope = { sql: BATCH_VIEWER.organization, params: [] }, includeCategories = false) {
   return {
-    queries: [businessQuery(organization), qualityQuery({ organization, reviewScope, kind: 'all', locationId: null, range })], read(reader: InsightsReader, results: D1Result[]): InsightsIndex {
-      const { booked, takesOrders, vertical } = business(rowsOf(results[0])[0]!)
-      const selected = parseAnalyticsRange({ timeZone: reader.timezone, now })
-      const reviews = rowsOf(results[1]).map(row => qualityReview(row, reader.timezone))
-        .filter(review => review.date >= selected.startDate && review.date <= selected.endDate)
-      return insightsIndex(reader, booked, takesOrders, vertical, categoryAverages(reviews, reader.locale))
+    queries: [businessQuery(organization), ...(includeCategories ? [reviewCategoryQuery(organization)] : [])],
+    read(reader: InsightsReader, results: D1Result[]): InsightsIndex {
+      return insightsIndex(reader, business(rowsOf(results[0])[0]), includeCategories ? rowsOf(results[1]) : [])
     }
   }
 }
 
-function insightsIndex(reader: InsightsReader, booked: InsightsKind[], takesOrders: boolean, vertical?: string, categories: CategoryAverage[] = []): InsightsIndex {
-  const pages = INSIGHTS_PAGES.filter(page => (vertical !== 'agency' || (categories.length > 0 && page.section === 'quality') || page.id === 'conversion/page-views' || page.id === 'conversion/top-pages') && (reader.analytics || page.section === 'quality') && !('category' in page) && pageShown(page, booked, takesOrders))
+function insightsIndex(reader: InsightsReader, { booked, takesOrders, vertical }: Business, categoryRows: Row[]): InsightsIndex {
+  const categories = new Set(categoryRows.map(row => row.category))
+  const categoryPages = INSIGHTS_CATEGORY_PAGES.filter(page => categories.has(page.category))
+    .map(page => ({ id: page.id, title: reviewCategoryLabel(page.category, reader.locale) }))
+  const pages = INSIGHTS_PAGES.filter(page => !('category' in page)
+    && (vertical !== 'agency' || page.id === 'conversion/page-views' || page.id === 'conversion/top-pages')
+    && (reader.analytics || page.id === 'quality/overall-rating') && pageShown(page, booked, takesOrders))
   return insightsIndexSchema.parse({
     sections: [...new Set(pages.map(page => page.section))].map(section => ({
       id: section,
-      ...(section === 'quality' && categories.length ? { category_averages: categories } : {}),
+      ...(section === 'quality' && categoryPages.length ? { category_pages: categoryPages } : {}),
       title: sectionTitle(section, booked, 'all', reader.locale),
       pages: pages.filter(page => page.section === section).map(page => ({ id: page.id, title: pageTitle(page.id, covered(page, booked), 'all', reader.locale) })),
     })),
@@ -153,7 +151,7 @@ export function prepareInsightsOverview(db: DbClient, requestedDays: string | un
   const broadRange = { ...queryRange, startDate: addLocalDays(queryRange.startDate, -1), endDate: addLocalDays(utc, 1), previousStartDate: addLocalDays(queryRange.previousStartDate, -1), previousEndDate: addLocalDays(queryRange.previousEndDate, 1) }
   const setup = setupQueries(scope.opportunitiesOrganization, { now })
   let resolvedReader: InsightsReader | undefined
-  const queries = [businessQuery(scope.organization), ...setup]
+  const queries = [businessQuery(scope.organization), ...setup, reviewCategoryQuery(scope.organization)]
   const positions = new Map<string, number>()
   const plans = INSIGHTS_PAGES.filter(page => page.section !== 'marketing'
     && !('category' in page) && !['conversion/top-pages', 'conversion/sources', 'rates/income-by-channel', 'rates/orders'].includes(page.id)).map(definition => {
@@ -164,7 +162,7 @@ export function prepareInsightsOverview(db: DbClient, requestedDays: string | un
         definition, kind: 'all', locationId: null, currency: null, dates: queryRange.dates, range: broadRange,
         window: { from: localDateBounds(broadRange.startDate, 'UTC').start, until: localDateBounds(broadRange.endDate, 'UTC').end }, business: { booked: [], hasMenu: false, takesOrders: false, locations: [] }
       }
-      const plan = pageReadPlan(context)
+      const plan = pageReadPlan(context, true)
       const indices = plan.queries.map(query => {
         const key = JSON.stringify([query.query, query.params ?? []])
         const existing = positions.get(key)
@@ -202,16 +200,17 @@ export function prepareInsightsOverview(db: DbClient, requestedDays: string | un
       const quality = reads.find(result => result.definition.id === 'quality/overall-rating')!.read
       return insightsOverviewSchema.parse({
         presentation: dashboardPresentation, labels: insightsLabels(reader.locale),
-        index: insightsIndex(reader, current.booked, current.takesOrders, current.vertical, quality.categoryAverages),
+        index: insightsIndex(reader, current, rows[1 + setup.length]!),
+        category_averages: agency ? undefined : quality.categoryAverages,
         range: { start_date: range.startDate, end_date: range.endDate, label: `${formatCalendarDate(range.startDate, reader.locale, { month: 'short', day: 'numeric', year: 'numeric' })} – ${formatCalendarDate(range.endDate, reader.locale, { month: 'short', day: 'numeric', year: 'numeric' })}` },
         summary: (agency ? [metric('conversion/page-views', 'page_views'), metric('conversion/page-views', 'contact_submissions')]
           : [metric('rates/occupancy-rate', 'nights_booked') ?? metric('rates/bookings') ?? metric('conversion/page-views', 'page_views'),
             metric('rates/nightly-rate', 'income') ?? metric('rates/average-value', 'income'), metric('quality/overall-rating', 'five_star')]).filter(Boolean),
-        sections: (agency ? [...quality.categoryAverages?.length ? ['quality'] : [], 'conversion'] : ['quality', 'rates', 'conversion']).map(section => ({
+        sections: (agency ? ['conversion'] : ['quality', 'rates', 'conversion']).map(section => ({
           id: section, title: sectionTitle(section as InsightsPageDefinition['section'], current.booked, 'all', reader.locale),
-          ...(section === 'quality' && quality.list?.kind === 'reviews' ? { rating_counts: [
-            { label: platformText(reader.locale, 'cms.insights_5_stars'), count: quality.list.reviews.filter(review => review.rating === 5).length },
-            { label: platformText(reader.locale, 'cms.insights_below_5_stars'), count: quality.list.reviews.filter(review => review.rating < 5).length },
+          ...(section === 'quality' && quality.ratingCounts ? { rating_counts: [
+            { label: platformText(reader.locale, 'cms.insights_5_stars'), count: quality.ratingCounts.five },
+            { label: platformText(reader.locale, 'cms.insights_below_5_stars'), count: quality.ratingCounts.below },
           ] } : {}),
           metrics: section === 'quality' ? quality.metrics.map(value => metric('quality/overall-rating', value.key)!) : reads.filter(result => result.definition.section === section && (agency === (result.definition.id === 'conversion/page-views')))
             .flatMap(result => agency ? result.read.metrics.map(value => metric(result.definition.id, value.key)!) : [metric(result.definition.id)!])
@@ -355,15 +354,15 @@ export function prepareStoredInsightsPage(db: DbClient, pageId: string, query: I
   }
   const plan = pageReadPlan(context)
   return {
-    queries: [businessQuery(access.organization), ...plan.queries], read(resolved: InsightsReader, results: D1Result[]) {
+    queries: [businessQuery(access.organization), reviewCategoryQuery(access.organization), ...plan.queries], read(resolved: InsightsReader, results: D1Result[]) {
       reader = resolved
       if (!reader.analytics && definition.section !== 'quality') throw new HTTPError({ statusCode: 403, message: 'Access denied', data: { code: 'FORBIDDEN', field: 'permissions' } })
       context.range = parseAnalyticsRange({ startDate: query.start_date, endDate: query.end_date, timeZone: reader.timezone, now })
       context.dates = context.range.dates
       context.window = { from: localDateBounds(context.range.startDate, reader.timezone).start, until: localDateBounds(context.range.endDate, reader.timezone).end }
-      const [businessRows, ...rows] = results.map(rowsOf)
+      const [businessRows, categories, ...rows] = results.map(rowsOf)
       context.business = business(businessRows![0]!)
-      return formatInsightsPage(context, plan.read(rows))
+      return formatInsightsPage(context, plan.read(rows), categories!)
     }
   }
 }
@@ -374,13 +373,16 @@ export async function readInsightsPage(db: DbClient, reader: InsightsReader, pag
   const range = parseAnalyticsRange({ startDate: query.start_date || undefined, endDate: query.end_date || undefined, timeZone: reader.timezone, now: new Date() })
   const window = { from: localDateBounds(range.startDate, reader.timezone).start, until: localDateBounds(range.endDate, reader.timezone).end }
   const context: PageContext = { db, reader, organization: organizationScope(reader.organizationId), reviewScope: reader.analytics ? null : assignedReviewScope(assignedGuestThreadScope('q', reader.userId)), definition, kind, locationId, currency, dates: range.dates, range, window, business: { booked: [], hasMenu: false, takesOrders: false, locations: [] } }
-  const read = definition.section === 'marketing'
-    ? await MARKETING_READS[definition.id as keyof typeof MARKETING_READS](env, context)
-    : await readStoredPage(context)
-  return formatInsightsPage(context, read)
+  const plan = definition.section === 'marketing' ? null : pageReadPlan(context)
+  const [businessRows, categories, ...rows] = (await executeBatch(db, [
+    businessQuery(context.organization), reviewCategoryQuery(context.organization), ...(plan?.queries ?? []),
+  ], { operation: 'read Insights page' })).map(rowsOf)
+  context.business = business(businessRows![0])
+  const read = plan ? plan.read(rows) : await MARKETING_READS[definition.id as keyof typeof MARKETING_READS](env, context)
+  return formatInsightsPage(context, read, categories!)
 }
 
-function formatInsightsPage(context: PageContext, read: PageRead): InsightsPage {
+function formatInsightsPage(context: PageContext, read: PageRead, categories: Row[]): InsightsPage {
   const { definition, kind, locationId, range } = context
   const { booked, hasMenu, takesOrders, locations } = context.business
   const kinds = covered(definition, booked)
@@ -390,8 +392,8 @@ function formatInsightsPage(context: PageContext, read: PageRead): InsightsPage 
   if (kind !== 'all' && !booked.includes(kind)) throw new HTTPError({ statusCode: 400, message: `This business ${booksWords}, not ${kind}`, data: { code: 'INVALID_FILTER', field: 'kind' } })
   if (locationId && !locations.some(location => location.id === locationId)) throw new HTTPError({ statusCode: 404, message: 'Location not found', data: { code: 'LOCATION_NOT_FOUND', field: 'location_id' } })
 
-  if ('category' in definition && !read.categoryAverages?.some(category => category.page === definition.id)) {
-    throw new HTTPError({ statusCode: 404, data: { code: 'INSIGHTS_PAGE_NOT_FOUND', field: 'page' } })
+  if ('category' in definition && !categories.some(row => row.category === definition.category)) {
+    throw new HTTPError({ statusCode: 404, message: 'Insights page not found', data: { code: 'INSIGHTS_PAGE_NOT_FOUND', field: 'page' } })
   }
 
   // One chip names what is shown and opens the kinds and locations the page reads, when there is more than one of either.
@@ -418,7 +420,8 @@ function formatInsightsPage(context: PageContext, read: PageRead): InsightsPage 
   })
   return insightsPageSchema.parse({
     labels: insightsLabels(context.reader.locale),
-    index: definition.section === 'marketing' ? null : insightsIndex(context.reader, booked, takesOrders, context.business.vertical, read.categoryAverages),
+    index: insightsIndex(context.reader, context.business, categories),
+    category_averages: read.categoryAverages,
     title: pageTitle(definition.id, kinds, kind, context.reader.locale),
     subtitle: read.subtitle ?? null,
     note: hasMenu && !takesOrders && (definition.section === 'rates' || definition.id === 'conversion/booking-conversion')
@@ -441,7 +444,9 @@ function formatInsightsPage(context: PageContext, read: PageRead): InsightsPage 
       dates: range.dates.map(date => ({ date, label: shortDate(date, context.reader.locale) })),
       charts: Object.fromEntries(read.metrics.filter(metric => metric.daily).map(metric => [metric.key, chart(metric, show(metric.format), context.reader.locale)])),
     },
-    list: !list ? null : list.kind === 'reviews' ? { ...list, empty: insightsWording(booked, kind, context.reader.locale).reviews_empty } : {
+    list: !list ? null : list.kind === 'reviews' ? { ...list, empty: 'category' in definition
+      ? platformText(context.reader.locale, 'cms.insights_no_category_ratings', { category: reviewCategoryLabel(definition.category, context.reader.locale) })
+      : insightsWording(booked, kind, context.reader.locale).reviews_empty } : {
       kind: 'rows', ...rowsTable(list), also: (list.also ?? []).map(rowsTable),
     },
   })
@@ -478,9 +483,10 @@ interface PageContext {
 }
 type Review = Extract<NonNullable<InsightsPage['list']>, { kind: 'reviews' }>['reviews'][number]
 interface RowsRead { heading: string; columns: Array<{ label: string; format: Format }>; rows: Array<{ key: string; label: string; values: Array<number | null> }> }
-type CategoryAverage = NonNullable<InsightsIndex['sections'][number]['category_averages']>[number]
+type CategoryAverage = NonNullable<InsightsPage['category_averages']>[number]
 interface PageRead {
   categoryAverages?: CategoryAverage[]
+  ratingCounts?: { five: number; below: number }
   metrics: Metric[]
   list: { kind: 'rows'; heading: string; columns: Array<{ label: string; format: Format }>; rows: Array<{ key: string; label: string; values: Array<number | null> }>; also?: RowsRead[] }
   | { kind: 'reviews'; reviews: Review[] } | null
@@ -553,53 +559,60 @@ const receivedDay = (context: PageContext) => (row: BookingRow) => localDateAt(n
 const inRange = (context: PageContext) => (row: BookingRow) => context.dates.includes(startDay(row))
 const nightsOf = (row: BookingRow) => row.nights ?? dayDiff(startDay(row), bookingDay(row.ends_at, row.timezone))
 
-/** A stored page and its business context share one D1 round trip. */
-async function readStoredPage(context: PageContext): Promise<PageRead> {
-  const plan = pageReadPlan(context)
-  const rows = (await executeBatch(context.db, [...plan.queries, businessQuery(context.organization)], { operation: 'read Insights page' })).map(rowsOf)
-  context.business = business(rows.pop()![0]!)
-  return plan.read(rows)
-}
-
 /** A review's state when it is not published. */
 export const insightsReviewEligibility = "((r.booking_id IS NOT NULL AND r.status <> 'rejected') OR (r.booking_id IS NULL AND r.status = 'approved'))"
 
 const REVIEW_STATUS = { pending: 'cms.awaiting_review', rejected: 'cms.not_published', private: 'cms_metadata.today.private' } as const
 
 interface PageReadPlan { queries: BatchQuery[]; read: (rows: Row[][]) => PageRead }
-function qualityQuery(context: Pick<PageContext, 'organization' | 'reviewScope' | 'kind' | 'locationId' | 'range'>): BatchQuery {
-  const { organization, reviewScope, kind, locationId, range } = context
-  const written = 'COALESCE(r.original_review_date, r.created_at)'
+function reviewCategoryQuery(organization: InsightsScope): BatchQuery {
   return {
-    query: `SELECT r.id, r.author_name, r.rating, r.status, r.title, r.content, r.private_feedback, ${written} AS written_at,
-        COALESCE(p.name, bl.title) AS subject,
-        (SELECT json_group_array(json_object('category', c.category, 'rating', c.rating)) FROM review_category_ratings c WHERE c.review_id = r.id) AS categories
-      FROM reviews r
-      LEFT JOIN products p ON p.organization_id = r.organization_id AND p.id = r.product_id
-      LEFT JOIN business_locations bl ON bl.organization_id = r.organization_id AND bl.id = r.location_id
-      WHERE r.organization_id = ${organization.sql} AND ${written} >= ? AND ${written} < ?
-        AND ${insightsReviewEligibility}
-        ${kind !== 'all' ? 'AND p.kind = ?' : ''}
-        ${locationId ? 'AND r.location_id = ?' : ''}
-        ${reviewScope ? `AND ${reviewScope.sql}` : ''}
-      ORDER BY ${written} DESC, r.id`,
-    params: [...organization.params, addLocalDays(range.previousStartDate, -1), addLocalDays(range.endDate, 2),
-      ...(kind !== 'all' ? [kind] : []), ...(locationId ? [locationId] : []), ...(reviewScope?.params ?? [])],
+    query: `SELECT DISTINCT c.category FROM review_category_ratings c
+      JOIN reviews r ON r.id = c.review_id
+      WHERE r.organization_id = ${organization.sql} AND ${insightsReviewEligibility}`,
+    params: organization.params,
   }
 }
 
-function qualityReview(row: Row, timezone: string) {
-  const writtenAt = String(row.written_at)
-  return {
-    row, date: writtenAt.length === 10 ? writtenAt : localDateAt(new Date(writtenAt), timezone), rating: num(row.rating),
-    scores: JSON.parse(String(row.categories)) as Array<{ category: ReviewCategory; rating: number }>,
+function qualityQuery(context: PageContext, projection: 'ratings' | 'reviews' | 'issues' | 'categories', category: ReviewCategory | null): BatchQuery {
+  const { organization, reviewScope, kind, locationId, range } = context
+  const written = 'COALESCE(r.original_review_date, r.created_at)'
+  const fields = {
+    ratings: category === null ? 'r.rating' : 'c.rating',
+    reviews: `r.id, r.author_name, r.rating, r.status, r.title, r.content, r.private_feedback, COALESCE(p.name, bl.title) AS subject,
+      (SELECT json_group_array(json_object('category', score.category, 'rating', score.rating))
+        FROM review_category_ratings score WHERE score.review_id = r.id) AS categories
+      ${category === null ? '' : ', c.rating AS category_rating'}`,
+    issues: 'r.id, r.author_name, r.rating, r.content, COALESCE(p.name, bl.title) AS subject',
+    categories: 'c.category, c.rating',
   }
+  const list = projection === 'reviews' || projection === 'issues'
+  return {
+    query: `SELECT ${fields[projection]}, ${written} AS written_at FROM reviews r
+      ${category !== null || projection === 'categories' ? 'JOIN review_category_ratings c ON c.review_id = r.id' : ''}
+      ${list || kind !== 'all' ? 'LEFT JOIN products p ON p.organization_id = r.organization_id AND p.id = r.product_id' : ''}
+      ${list ? 'LEFT JOIN business_locations bl ON bl.organization_id = r.organization_id AND bl.id = r.location_id' : ''}
+      WHERE r.organization_id = ${organization.sql} AND ${written} >= ? AND ${written} < ?
+        AND ${insightsReviewEligibility}
+        ${projection === 'issues' ? "AND r.rating < 5 AND EXISTS (SELECT 1 FROM organization o WHERE o.id = r.organization_id AND o.vertical IS NOT 'agency')" : ''}
+        ${category !== null ? 'AND c.category = ?' : ''}
+        ${kind !== 'all' ? 'AND p.kind = ?' : ''}
+        ${locationId ? 'AND r.location_id = ?' : ''}
+        ${reviewScope ? `AND ${reviewScope.sql}` : ''}
+      ${list ? `ORDER BY ${category !== null ? 'c.rating, ' : ''}${written} DESC, r.id` : ''}`,
+    params: [...organization.params, addLocalDays(projection === 'ratings' ? range.previousStartDate : range.startDate, -1), addLocalDays(range.endDate, 2),
+      ...(category === null ? [] : [category]), ...(kind !== 'all' ? [kind] : []), ...(locationId ? [locationId] : []), ...(reviewScope?.params ?? [])],
+  }
+}
+
+function reviewDay(row: Row, timezone: string) {
+  const writtenAt = String(row.written_at)
+  return writtenAt.length === 10 ? writtenAt : localDateAt(new Date(writtenAt), timezone)
 }
 
 const meanRating = (reviews: ReadonlyArray<{ rating: number }>) => reviews.length ? reviews.reduce((sum, review) => sum + review.rating, 0) / reviews.length : null
 
-function categoryAverages(reviews: ReadonlyArray<ReturnType<typeof qualityReview>>, locale: string): CategoryAverage[] {
-  const scores = reviews.flatMap(review => review.scores)
+function categoryAverages(scores: ReadonlyArray<{ category: unknown; rating: number }>, locale: string): CategoryAverage[] {
   const show = formatter('category_rating', null, locale)
   return INSIGHTS_CATEGORY_PAGES.flatMap(({ id, category }) => {
     const value = meanRating(scores.filter(score => score.category === category))
@@ -607,25 +620,21 @@ function categoryAverages(reviews: ReadonlyArray<ReturnType<typeof qualityReview
   })
 }
 
-function pageReadPlan(context: PageContext): PageReadPlan {
+function pageReadPlan(context: PageContext, overview = false): PageReadPlan {
   if (context.definition.section !== 'quality') return PAGE_READS[context.definition.id as Exclude<InsightsStoredPageId, `quality/${string}`>](context)
   const category = 'category' in context.definition ? context.definition.category : null
   return {
-    queries: [qualityQuery(context)],
-    read([rows]: Row[][]): PageRead {
+    queries: [qualityQuery(context, 'ratings', category), qualityQuery(context, overview ? 'issues' : 'reviews', category),
+      ...(overview ? [qualityQuery(context, 'categories', null)] : [])],
+    read([rows, details, categoryRows]: Row[][]): PageRead {
       const { dates, range, reader } = context
       const { locale } = reader
       const day = days(dates)
-      const reviews = rows!.map(row => qualityReview(row, reader.timezone))
-      const current = reviews.filter(review => day.has(review.date))
-      const previous = reviews.filter(review => review.date >= range.previousStartDate && review.date <= range.previousEndDate)
-      const scored = (period: typeof reviews) => category === null ? period : period.flatMap(review => {
-        const score = review.scores.find(score => score.category === category)
-        return score ? [{ ...review, rating: score.rating }] : []
-      }).sort((a, b) => a.rating - b.rating)
-      const rated = scored(current)
+      const ratings = rows!.map(row => ({ date: reviewDay(row, reader.timezone), rating: num(row.rating) }))
+      const rated = ratings.filter(review => day.has(review.date))
       const value = meanRating(rated)
-      const before = meanRating(scored(previous))
+      const before = meanRating(ratings.filter(review => review.date >= range.previousStartDate && review.date <= range.previousEndDate))
+      const five = rated.filter(review => review.rating === 5).length
       const at = (review: { date: string }) => review.date
       const rating: Metric = {
         key: category ?? 'overall_rating', label: pageTitle(context.definition.id, [], context.kind, locale),
@@ -633,23 +642,33 @@ function pageReadPlan(context: PageContext): PageReadPlan {
         value, daily: day.each(rated, at, meanRating),
         change: value === null || before === null ? null : Math.round((value - before) / before * 1000) / 10,
       }
-      return {
-        categoryAverages: categoryAverages(current, locale),
-        metrics: category === null ? [
-          rating,
-          { key: 'five_star', label: platformText(locale, 'cms.insights_5_star_ratings'), format: 'percent',
-            value: percent(rated.filter(review => review.rating === 5).length, rated.length),
-            daily: day.each(rated, at, group => percent(group.filter(review => review.rating === 5).length, group.length)) },
-          { key: 'reviews', label: platformText(locale, 'site_pages.reviews'), format: 'count', value: rated.length, daily: day.sum(rated, at, () => 1) },
-        ] : [rating, { key: 'ratings', label: platformText(locale, 'cms.ratings'), format: 'count', value: rated.length }],
-        list: { kind: 'reviews', reviews: rated.map(({ row, date, scores, rating }) => ({
-          id: String(row.id), author: category === null && typeof row.author_name === 'string' ? row.author_name : '', rating: num(row.rating),
+      const reviews = details!.flatMap(row => {
+        const date = reviewDay(row, reader.timezone)
+        if (!day.has(date)) return []
+        const scores = overview ? [] : JSON.parse(String(row.categories)) as Array<{ category: ReviewCategory; rating: number }>
+        const review = {
+          id: String(row.id), author: text(row.author_name) ?? '', rating: num(row.rating),
           status: Object.hasOwn(REVIEW_STATUS, String(row.status)) ? platformText(locale, REVIEW_STATUS[row.status as keyof typeof REVIEW_STATUS]) : null,
           line: [text(row.subject), formatCalendarDate(date, locale)].filter(Boolean).join(' · '),
           categories: scores.map(score => `${reviewCategoryLabel(score.category, locale)} ${count(score.rating, locale)}`).join(' · ') || null,
           title: text(row.title), content: text(row.content), private_feedback: text(row.private_feedback),
-          ...(category === null ? {} : { category_rating: count(rating, locale) }),
-        })) },
+          ...(category === null ? {} : { category_rating: count(num(row.category_rating), locale) }),
+        }
+        return [{ review, scores }]
+      })
+      return {
+        categoryAverages: category !== null ? undefined : categoryAverages(overview
+          ? categoryRows!.filter(row => day.has(reviewDay(row, reader.timezone))).map(row => ({ category: row.category, rating: num(row.rating) }))
+          : reviews.flatMap(item => item.scores), locale),
+        ratingCounts: { five, below: rated.length - five },
+        metrics: category === null ? [
+          rating,
+          { key: 'five_star', label: platformText(locale, 'cms.insights_5_star_ratings'), format: 'percent',
+            value: percent(five, rated.length),
+            daily: day.each(rated, at, group => percent(group.filter(review => review.rating === 5).length, group.length)) },
+          { key: 'reviews', label: platformText(locale, 'site_pages.reviews'), format: 'count', value: rated.length, daily: day.sum(rated, at, () => 1) },
+        ] : [rating, { key: 'ratings', label: platformText(locale, 'cms.ratings'), format: 'count', value: rated.length || null }],
+        list: { kind: 'reviews', reviews: reviews.map(item => item.review) },
       }
     },
   }
@@ -1202,7 +1221,7 @@ const MARKETING: Record<keyof typeof MARKETING_READS, { provider: 'instagram' | 
  * their numbers. `values` is the page's own endpoint, which answers with the provider's read; the page requests it once drawn. A page with no
  * connection links to its settings.
  */
-function prepareMarketingInsightsPage(db: DbClient, pageId: string, query: InsightsQuery, path: string) {
+function prepareMarketingInsightsPage(db: DbClient, pageId: string, query: InsightsQuery, path: string, providerValues: boolean) {
   const { definition, kind, locationId, currency } = insightsFilters(pageId, query)
   const marketing = MARKETING[definition.id as keyof typeof MARKETING]
   const access = dashboardInsightsAccess(), now = new Date()
@@ -1210,22 +1229,28 @@ function prepareMarketingInsightsPage(db: DbClient, pageId: string, query: Insig
   const plan = prepareOrganizationPlan(access.organization, now)
   let reader: InsightsReader | undefined
   return {
-    queries: [businessQuery(access.organization), plan.query, { query: `SELECT target_name FROM organization_integrations WHERE organization_id = ${access.analyticsOrganization.sql} AND provider = ? AND status IS NOT 'setting_up'`, params: [marketing.provider] }],
-    read(resolved: InsightsReader, results: D1Result[]) {
+    queries: [businessQuery(access.organization), reviewCategoryQuery(access.organization), ...(providerValues ? [] : [
+      plan.query, { query: `SELECT target_name FROM organization_integrations WHERE organization_id = ${access.analyticsOrganization.sql} AND provider = ? AND status IS NOT 'setting_up'`, params: [marketing.provider] },
+    ])],
+    async read(resolved: InsightsReader, results: D1Result[], env?: CloudflareEnv) {
       reader = resolved
       if (!reader.analytics) throw new HTTPError({ statusCode: 403, message: 'Access denied', data: { code: 'FORBIDDEN', field: 'permissions' } })
       const range = parseAnalyticsRange({ startDate: query.start_date || undefined, endDate: query.end_date || undefined, timeZone: reader.timezone, now })
-      const [businessRows, , connections] = results.map(rowsOf)
-      const planned = !marketing.plan || getPlanEntitlements(plan.read(results[1]!, reader.organizationId)).managed_service === true
-      const connection = planned ? connections![0] as { target_name: string | null } | undefined : undefined
-      const t = (key: string, values?: Record<string, string>) => platformText(resolved.locale, key, values)
+      const [businessRows, categories, , connections] = results.map(rowsOf)
       const context: PageContext = { db, reader, organization: access.organization, reviewScope: null, definition, kind, locationId, currency, dates: range.dates, range,
         window: { from: localDateBounds(range.startDate, reader.timezone).start, until: localDateBounds(range.endDate, reader.timezone).end }, business: business(businessRows![0]!) }
+      if (providerValues) {
+        if (!env) throw new Error('Marketing values require the provider environment')
+        return formatInsightsPage(context, await MARKETING_READS[definition.id as keyof typeof MARKETING_READS](env, context), categories!)
+      }
+      const planned = !marketing.plan || getPlanEntitlements(plan.read(results[2]!, reader.organizationId)).managed_service === true
+      const connection = planned ? connections![0] as { target_name: string | null } | undefined : undefined
       const name = connection?.target_name ?? ''
+      const t = (key: string, values?: Record<string, string>) => platformText(resolved.locale, key, values)
       return formatInsightsPage(context, connection
         ? { metrics: marketing.cards.map(card => ({ key: card.key, label: t(card.label), format: 'count' as const, value: null })), list: null,
             note: t(marketing.connected, { username: name, name, channel: name }), values: path }
-        : { metrics: [], list: null, note: t(planned ? marketing.missing : marketing.plan!), action: { label: t(marketing.settings), to: `/dashboard/${reader.slug}/${marketing.to}` } })
+        : { metrics: [], list: null, note: t(planned ? marketing.missing : marketing.plan!), action: { label: t(marketing.settings), to: `/dashboard/${reader.slug}/${marketing.to}` } }, categories!)
     },
   }
 }
@@ -1302,7 +1327,7 @@ const MARKETING_READS: Record<'marketing/instagram' | 'marketing/google-ads' | '
  * An Insights document as a pane of the business's page, read in the page's batch: the overview, a stored page, or a Marketing page drawn from its
  * stored connection, whose provider numbers its `values` request reads after it is drawn.
  */
-export function insightsPane(slug: string, db: DbClient, locale: string, pathname: string, query: URLSearchParams): MemberPane<InsightsOverview | InsightsPage> | undefined {
+export function insightsPane(slug: string, db: DbClient, locale: string, pathname: string, query: URLSearchParams, providerValues = false): MemberPane<InsightsOverview | InsightsPage> | undefined {
   const value = (name: string) => query.get(name) ?? undefined
   if (pathname === '/api/dashboard/insights/overview') {
     const plan = prepareInsightsOverview(db, value('days'))
@@ -1312,8 +1337,11 @@ export function insightsPane(slug: string, db: DbClient, locale: string, pathnam
   const page = /^\/api\/dashboard\/insights\/([^/]+)\/([^/]+)$/.exec(pathname)
   if (!page) return undefined
   const filters = { kind: value('kind'), location_id: value('location_id'), currency: value('currency'), start_date: value('start_date'), end_date: value('end_date') }
-  const plan = insightsPage(`${page[1]}/${page[2]}`)?.section === 'marketing'
-    ? prepareMarketingInsightsPage(db, `${page[1]}/${page[2]}`, filters, query.size ? `${pathname}?${query}` : pathname)
-    : prepareStoredInsightsPage(db, `${page[1]}/${page[2]}`, filters)
+  const pageId = `${page[1]}/${page[2]}`
+  if (insightsPage(pageId)?.section === 'marketing') {
+    const plan = prepareMarketingInsightsPage(db, pageId, filters, query.size ? `${pathname}?${query}` : pathname, providerValues)
+    return { slug, statements: plan.queries, read: async ({ organization, userId, rows, env }) => plan.read(await insightsReader(organization, userId, locale), rows, env) }
+  }
+  const plan = prepareStoredInsightsPage(db, pageId, filters)
   return { slug, statements: plan.queries, read: async ({ organization, userId, rows }) => plan.read(await insightsReader(organization, userId, locale), rows) }
 }

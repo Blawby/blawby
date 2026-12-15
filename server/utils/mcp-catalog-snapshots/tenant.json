@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:7a262a4280932227add62b29628a71d71b20fe6a7df2b5d41289b1f63941b323",
-  "documentationFingerprint": "sha256:8cf9dcf8bc8cd374c0491667fc1d0dbd703d913177a86a9c0dc0046bc059b2a0",
+  "fingerprint": "sha256:11415058597903100d435a78e987ba0c4286396eb922bd48f5cb7be55f46cb4b",
+  "documentationFingerprint": "sha256:b1fb67c9fbecc431c468fce37c35d4ad53eb04da789d769d5335d6a6434dca0c",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -57794,6 +57794,33 @@
               }
             ]
           },
+          "category_averages": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "display": {
+                  "type": "string"
+                },
+                "key": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "page": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "page",
+                "key",
+                "label",
+                "display"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
           "filters": {
             "additionalProperties": false,
             "properties": {
@@ -57912,28 +57939,35 @@
                     "items": {
                       "additionalProperties": false,
                       "properties": {
-                        "category_averages": {
+                        "category_pages": {
                           "items": {
                             "additionalProperties": false,
                             "properties": {
-                              "display": {
+                              "id": {
+                                "enum": [
+                                  "quality/cleanliness",
+                                  "quality/accuracy",
+                                  "quality/check_in",
+                                  "quality/communication",
+                                  "quality/food",
+                                  "quality/service",
+                                  "quality/atmosphere",
+                                  "quality/expertise",
+                                  "quality/organization",
+                                  "quality/enjoyment",
+                                  "quality/listening",
+                                  "quality/explanation",
+                                  "quality/next_steps"
+                                ],
                                 "type": "string"
                               },
-                              "key": {
-                                "type": "string"
-                              },
-                              "label": {
-                                "type": "string"
-                              },
-                              "page": {
+                              "title": {
                                 "type": "string"
                               }
                             },
                             "required": [
-                              "page",
-                              "key",
-                              "label",
-                              "display"
+                              "id",
+                              "title"
                             ],
                             "type": "object"
                           },
@@ -150974,7 +151008,7 @@
       "toolContracts": {
         "create_post": "sha256:a2a95f5e752b47a10f2d42dfaaca0caca19afd2a4110adc3fd97dad2eb8a763a",
         "get_conversation": "sha256:b0da81e73c18e216396459dc2ca6aff858c7924d5b18c7544dda4e1d4ac90cfd",
-        "get_organization_analytics": "sha256:2b1cd3eae4c83ed6c1611361c3d3da32ab1d9d92334f48942719d2603f514fc6",
+        "get_organization_analytics": "sha256:9a7ef2b589c1b905b8e71ca02ce44364320acd3146d4db303271f97f7ba880ce",
         "get_product": "sha256:3c6a5f261c22e1af7bd2d054febd1029fe64c421846e8945e44fd8e0b40131ab",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_conversations": "sha256:e1792661d9adbc3536776dc81e35e094a4c803876dc1a684ef970573bb79b8d0",

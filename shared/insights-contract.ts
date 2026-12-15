@@ -88,7 +88,7 @@ export const insightsIndexSchema = z.object({
     title: text,
     pages: z.array(z.object({ id: z.enum(INSIGHTS_PAGES.filter(page => !('category' in page)).map(page => page.id)), title: text })),
     /** Additive because installed renderers decode the original pages against a closed enum. */
-    category_averages: z.optional(z.array(overviewMetric)),
+    category_pages: z.optional(z.array(z.object({ id: z.enum(INSIGHTS_CATEGORY_PAGES.map(page => page.id)), title: text }))),
   })),
 })
 export type InsightsIndex = z.infer<typeof insightsIndexSchema>
@@ -108,6 +108,7 @@ export const insightsOverviewSchema = z.object({
   presentation: dashboardPresentationSchema,
   range: z.object({ start_date: date, end_date: date, label: text }),
   summary: z.array(overviewMetric),
+  category_averages: z.optional(z.array(overviewMetric)),
   sections: z.array(z.object({ id: text, title: text, metrics: z.array(overviewMetric), rating_counts: z.optional(z.array(z.object({ label: text, count: z.int().check(z.nonnegative()) }))) })),
   recent_issues: z.array(z.object({ id: text, author: text, line: text, rating: z.number(), content: z.nullable(text), page: z.string() })),
   opportunities: z.array(z.object({ id: text, title: text, detail: text, path: text, progress: z.optional(z.object({ completed: z.int().check(z.nonnegative()), total: z.int().check(z.positive()), label: text })) })),
@@ -128,10 +129,11 @@ const rowsList = z.object({
  * their raw values for drawing.
  */
 export const insightsPageSchema = z.object({
-  /** Stored metric pages include navigation from their business snapshot. Provider pages return to Performance. */
+  /** Metric pages include navigation from their business snapshot. */
   index: z.nullable(insightsIndexSchema),
   labels: insightsLabelsSchema,
   title: text,
+  category_averages: z.optional(z.array(overviewMetric)),
   /** What the numbers cover when it is not every booking, such as "Website bookings". */
   subtitle: z.nullable(text),
   /** The menu note, the provider's note, or why the page cannot be read. */

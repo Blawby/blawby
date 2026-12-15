@@ -61,6 +61,15 @@ test('Insights Quality opens the scored category and its inline reviews on a pho
   await reviews.getByRole('button').first().click()
   await expect(reviews.getByText('The floors needed another pass.')).toBeVisible()
   await page.screenshot({ path: testInfo.outputPath('insights-quality-cleanliness-375.png'), fullPage: true })
+
+  const today = localDateAt(new Date(), tenant.timezone)
+  const range = new URLSearchParams({ start_date: addLocalDays(today, -20), end_date: addLocalDays(today, -18) })
+  await open(page, `/dashboard/${tenant.slug}/insights/quality/cleanliness?${range}`)
+  await expect(page.getByTestId('insights-metric-cleanliness')).toContainText('—')
+  await expect(page.getByTestId('insights-date-range-pill')).toBeVisible()
+  await expect(page.getByTestId('insights-chart')).toBeVisible()
+  await expect(page.getByTestId('insights-reviews').getByText('No Cleanliness ratings in this period.', { exact: true })).toBeVisible()
+  await page.screenshot({ path: testInfo.outputPath('insights-quality-empty-375.png'), fullPage: true })
 })
 
 test('Today renders daily cleaning assignments from the workspace document', async ({ page, baseURL }, testInfo) => {

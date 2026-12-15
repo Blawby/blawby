@@ -1725,6 +1725,7 @@
   "cms.insights_nights_booked": "Notti prenotate",
   "cms.insights_no_google_ads_account_is_connected_connect_one_in_menu_integrations_google_ads": "Non è collegato alcun account Google Ads. Collegane uno in Menu → Connessioni → Google Ads.",
   "cms.insights_no_instagram_professional_account_is_connected_connect_one_in_settings_integrations_instagram": "Non è collegato alcun account professionale Instagram. Collegane uno in Menu → Connessioni → Instagram.",
+  "cms.insights_no_category_ratings": "Nessuna valutazione per {category} in questo periodo.",
   "cms.insights_no_metric": "Nessun dato per {metric}",
   "cms.insights_nothing_in_this_range_matches_these_filters": "Nessun risultato in questo periodo corrisponde ai filtri.",
   "cms.insights_occupancy": "Occupazione",

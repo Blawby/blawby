@@ -1756,6 +1756,7 @@
   "cms.insights_nights_booked": "予約済みの泊数",
   "cms.insights_no_google_ads_account_is_connected_connect_one_in_menu_integrations_google_ads": "Google Adsアカウントが接続されていません。「メニュー → 接続 → Google Ads」で接続してください。",
   "cms.insights_no_instagram_professional_account_is_connected_connect_one_in_settings_integrations_instagram": "Instagramのプロアカウントが接続されていません。「メニュー → 接続 → Instagram」で接続してください。",
+  "cms.insights_no_category_ratings": "この期間の「{category}」の評価はありません。",
   "cms.insights_no_metric": "{metric}のデータなし",
   "cms.insights_nothing_in_this_range_matches_these_filters": "この期間には、フィルターに一致するデータがありません。",
   "cms.insights_occupancy": "稼働率",

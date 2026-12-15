@@ -142,7 +142,8 @@ function reviewsPane(event: H3Event, slug: string, leaf: ContentLeaf, query: Rec
     const locale = applicationLocale(event)
     const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
     const reviews = plan.read(rows, organization.id) as unknown as ReviewRow[]
-    const showAirbnb = rows[plan.queries.length]?.results[0]?.show_airbnb_reviews === 1
+    const visibility = rows[plan.queries.length]?.results[0] as { show_airbnb_reviews: number | null } | undefined
+    const showAirbnb = visibility?.show_airbnb_reviews === 1
     const base = `/dashboard/${encodeURIComponent(slug)}/website/reviews`
     const tail = locationId ? `?${new URLSearchParams({ location_id: locationId })}` : ''
     const statusLabel = (status: ReviewRow['status']) => t(status === 'approved' ? 'published' : status === 'rejected' ? 'draft' : status)

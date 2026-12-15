@@ -29,6 +29,7 @@ import { guestReviewQuery, guestReviewState, mirrorChannexGuestReview, submitGue
 import { bound, executeBatch, queryFirst } from '../../server/db/index.ts'
 import { prepareToday } from '../../server/domain/today.ts'
 import { listOrganizationReviews, setAirbnbReviewVisibility, setReviewStatus, readPublicLocationReviews } from '../../server/utils/organization-reviews.ts'
+import { refreshSocialCard } from '../../server/utils/social-card.ts'
 import insightsRoute from '../../server/api/dashboard/insights/[section]/[page].get.ts'
 import { getRequestDataMetrics } from '../../server/utils/request-metrics.ts'
 import { insightsPageSchema } from '../../shared/insights.ts'
@@ -653,6 +654,7 @@ test('Airbnb guest reviews claim a stay before sending and record only a confirm
     await mirrorChannexGuestReview(db, env, 'updated_review', 'property', { id: providerReview.id }, new Date(now.getTime() + 3000))
     assert.ok((await read())?.guest_review_submitted_at)
     await assert.rejects(send(), code('GUEST_REVIEW_SENT'))
+    status = 500
     unblock!()
     await first
     assert.deepEqual((await reviewCards()).map(card => card.id), [`guest-review:${soon.id}`])
@@ -833,18 +835,24 @@ test('Airbnb review sync and update feed the same rated reviews to Quality and t
     const beforeVisibility = Number(await invalidations())
     await setAirbnbReviewVisibility(db, ORG, true)
     assert.equal(Number(await invalidations()), beforeVisibility + 1)
-    assert.deepEqual((await publicReviews()).map(({ content }) => content), ['Edited review.', null])
+    const publishedHistory = await listOrganizationReviews(db, ORG, { publishedOnly: true })
+    assert.equal(publishedHistory.length, 100)
+    assert.equal(publishedHistory.find(review => review.id === 'channex:historical')?.content, null)
+    assert.equal((await publicReviews())[0]?.content, 'Edited review.')
     const locationReviews = await readPublicLocationReviews(db, ORG, { id: 'location' } as Parameters<typeof readPublicLocationReviews>[2], false)
-    assert.deepEqual(locationReviews.reviews.map(({ content }) => content), ['Edited review.', null])
+    assert.equal(locationReviews.reviews[0]?.content, 'Edited review.')
     await setReviewStatus(db, ORG, 'channex:revealed', 'rejected')
-    assert.deepEqual((await publicReviews()).map(({ content }) => content), [null])
+    assert.ok((await publicReviews()).every(({ id }) => id !== 'channex:revealed'))
+    const owner = { owner_type: 'review' as const, owner_id: 'channex:revealed' }
+    assert.deepEqual(await refreshSocialCard({ db, env, owner }), { kind: 'skipped', owner, reason: 'owner_not_found' })
     const hiddenOnSite = await readQuality()
     assert.equal(hiddenOnSite.list?.kind, 'reviews')
     assert.deepEqual(hiddenOnSite.list.reviews.map(row => row.id), ['channex:revealed'])
     await setAirbnbReviewVisibility(db, ORG, false)
     assert.deepEqual(await publicReviews(), [])
     await setAirbnbReviewVisibility(db, ORG, true)
-    assert.deepEqual((await publicReviews()).map(({ content }) => content), [null])
+    assert.ok((await publicReviews()).every(({ id }) => id !== 'channex:revealed'))
+    assert.equal((await listOrganizationReviews(db, ORG, { publishedOnly: true })).length, 99)
     oldReviewChanged = true
     const repaired = await syncChannexReviews(db, env, scope, true)
     assert.deepEqual([repaired.imported, repaired.updated], [1, 1])

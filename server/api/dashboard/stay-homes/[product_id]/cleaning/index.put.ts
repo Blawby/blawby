@@ -6,7 +6,7 @@ import { memberAccessPrincipal } from '~/server/utils/member-access'
 import { stayAccessFor } from '~/server/domain/stays'
 import { setHomeCleaning } from '~/server/domain/home-cleaning'
 
-// { cleaner_ids?: [...first first], offer_cleans_to_all?: boolean }. Owners and admins.
+// { cleaner_ids?: [...first first], offer_cleans_to_all?: boolean, offer_cleans_on_decline?: boolean }.
 export default defineHandler(async (event) => {
   const { env, db, organization } = await getDashboardMemberContext(event, {})
   const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))

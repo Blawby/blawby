@@ -2199,6 +2199,7 @@
   "cms.off": "aus",
   "cms.off_ca7981": "Aus",
   "cms.off_pass_credit_card_fees_on_to_the_buyer": "Aus. Kreditkartengebühren an Käufer weitergeben.",
+  "cms.offer_declined_cleans_to_other_cleaners": "Abgelehnte Reinigungen anderen Reinigungskräften anbieten",
   "cms.offer_each_clean_to_all_cleaners": "Jede Reinigung allen Reinigungskräften anbieten",
   "cms.offer_this_item_at_a_location_before_counting_its_stock": "Bieten Sie diesen Artikel an einem Standort an, bevor Sie seinen Bestand zählen.",
   "cms.offered_only_when_the_order_total_is_at_least_this_amount": "Nur angeboten, wenn der Bestellwert mindestens diesen Betrag erreicht.",

@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:0c05826889e8512d3defc4b6742edf7b25896630b4ace943e6c8565bb88b1b8f",
-  "documentationFingerprint": "sha256:2985caae117375f721017927bada1225c9fbfdc2a06a378ac47f2c4e8d34034f",
+  "fingerprint": "sha256:497a2c7f96da5ccf9e956ad4482d10bcd482671b2c0cfc2d669e1f32c7faad56",
+  "documentationFingerprint": "sha256:b6fb7bd1e564b1285c041d714c410b094c9fbaaa6b4e99fd3c8e06237369f03c",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -58461,9 +58461,6 @@
                 "chartable": {
                   "type": "boolean"
                 },
-                "comparison": {
-                  "type": "string"
-                },
                 "display": {
                   "type": "string"
                 },
@@ -58516,7 +58513,32 @@
                       },
                       "type": "array"
                     },
+                    "change_sentence": {
+                      "type": "string"
+                    },
                     "points": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "display": {
+                            "type": "string"
+                          },
+                          "value": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "value",
+                          "display"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "previous_points": {
                       "items": {
                         "additionalProperties": false,
                         "properties": {
@@ -58567,6 +58589,26 @@
                     "label"
                   ],
                   "type": "object"
+                },
+                "type": "array"
+              },
+              "period_labels": {
+                "items": false,
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "string"
+                  }
+                ],
+                "type": "array"
+              },
+              "previous_date_labels": {
+                "items": {
+                  "type": "string"
                 },
                 "type": "array"
               }
@@ -151293,7 +151335,7 @@
       "toolContracts": {
         "create_post": "sha256:a2a95f5e752b47a10f2d42dfaaca0caca19afd2a4110adc3fd97dad2eb8a763a",
         "get_conversation": "sha256:b0da81e73c18e216396459dc2ca6aff858c7924d5b18c7544dda4e1d4ac90cfd",
-        "get_organization_analytics": "sha256:9a7ef2b589c1b905b8e71ca02ce44364320acd3146d4db303271f97f7ba880ce",
+        "get_organization_analytics": "sha256:8458dbd673282dac69c7bb7709d7de862b6bbc65c2fda876c09024586b6d1061",
         "get_product": "sha256:1a2467653217ad183984b45e12aa79b33810b1cfb70398036d5ceb3d15614045",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_conversations": "sha256:e1792661d9adbc3536776dc81e35e094a4c803876dc1a684ef970573bb79b8d0",

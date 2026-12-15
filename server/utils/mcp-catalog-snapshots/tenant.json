@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:77b9604aa00aa62e9e6381dd0d3e89efaaac2fd751331c692df5b5299e12c969",
-  "documentationFingerprint": "sha256:fa2af1a1986a7512b6c5dc77e532a82d22485974a108dab99eec0e2f0bf1b1ee",
+  "fingerprint": "sha256:f30de537b51a1ef3690a8b7f82d38cf91653fd943af683795c1af97588b6c68e",
+  "documentationFingerprint": "sha256:54099774530196246df79c4a10fbf06876652b4ccef503e8c6d80546a2a1ff95",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -19880,6 +19880,13 @@
                   "null"
                 ]
               },
+              "author_id": {
+                "description": "The user id of the member the article is by; null when it has no byline.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "category": {
                 "additionalProperties": false,
                 "properties": {
@@ -22107,6 +22114,7 @@
               "public_url",
               "preview_url",
               "view_url",
+              "author_id",
               "content_blocks"
             ],
             "type": "object"
@@ -51436,6 +51444,13 @@
                   "null"
                 ]
               },
+              "author_id": {
+                "description": "The user id of the member the article is by; null when it has no byline.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "category": {
                 "additionalProperties": false,
                 "properties": {
@@ -53663,6 +53678,7 @@
               "public_url",
               "preview_url",
               "view_url",
+              "author_id",
               "content_blocks"
             ],
             "type": "object"
@@ -122635,9 +122651,21 @@
             "required": [
               "visibility"
             ]
+          },
+          {
+            "required": [
+              "author_id"
+            ]
           }
         ],
         "properties": {
+          "author_id": {
+            "description": "Who the article is by: the user id of a current member of the business (list_organization_members). null leaves it without a byline. A new article is by the person who creates it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "category_id": {
             "description": "The article's category: the id of one of its collection's categories (list_article_categories). Required before publish_blog_post. To use a category that does not exist yet, create it with create_article_category first.",
             "type": "string"
@@ -125590,6 +125618,13 @@
                   "null"
                 ]
               },
+              "author_id": {
+                "description": "The user id of the member the article is by; null when it has no byline.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "category": {
                 "additionalProperties": false,
                 "properties": {
@@ -127817,6 +127852,7 @@
               "public_url",
               "preview_url",
               "view_url",
+              "author_id",
               "content_blocks"
             ],
             "type": "object"

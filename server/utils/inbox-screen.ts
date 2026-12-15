@@ -253,8 +253,13 @@ export function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page:
   const body: Node[] = [{...group('column','inbox-list','list',threads), role:'list'}]
   if (!threads.length) {
     const filtered = Boolean(values.q || values.kind || values.unread === '1' || values.starred === '1')
-    const empty = values.q ? t('no_results_for_value_1', { value_1: values.q }) : filtered ? t('no_conversations_match') : t('no_conversations_yet')
-    const detail = values.q ? null : values.mailbox === 'past' ? t('conversations_move_here_when_you_archive_them_or_once_they_have_been')
+    // A chosen filter names itself when it holds nothing, as Airbnb's Messages: Starred, then Unread, then the kind.
+    const kindLabel = scope && values.kind ? (scope.vertical === 'agency' && values.kind === 'guests' ? copy!.guestsLabelPlural
+      : t(values.kind === 'guests' ? scope.vertical === 'service' ? 'clients' : 'guests' : values.kind === 'support' ? 'airbnb_support' : 'team')) : null
+    const empty = values.q ? t('no_results_for_value_1', { value_1: values.q }) : values.starred === '1' ? t('no_starred_messages')
+      : values.unread === '1' ? t('no_unread_messages') : kindLabel ? t('nothing_in_value_1', { value_1: kindLabel }) : t('no_conversations_yet')
+    const detail = values.q ? null : values.starred === '1' ? t('star_a_conversation_from_its_details_to_find_it_here')
+      : values.unread === '1' ? t('you_have_read_every_conversation') : filtered ? null : values.mailbox === 'past' ? t('conversations_move_here_when_you_archive_them_or_once_they_have_been')
       : values.mailbox === 'blocked' ? scope?.vertical === 'service' || scope?.vertical === 'agency' ? null : t('guests_you_block_appear_here_until_you_unblock_them') : copy ? t('when_a_value_1_writes_the_conversation_appears_here', { value_1: copy.guestLabel }) : t('your_conversations_with_businesses_will_appear_here')
     body.push(group('column','inbox-empty','center',[{kind:'image', id:'inbox-empty-image', style:'empty',url: filtered ? '/images/empty-states/search-empty.webp' : '/images/empty-states/messages.webp'}, label('inbox-empty-title',empty,'bold'), ...(detail ? [label('inbox-empty-detail',detail,'detail')] : [])]))
   }

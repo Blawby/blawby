@@ -123,7 +123,8 @@ export const BLOG_TOOLS: McpToolDefinition[] = [
         updated_at: { type: 'string', description: 'Required with content_blocks. Use updated_at returned by get_blog_post; stale tokens are rejected with a conflict.' },
         slug: { type: 'string', description: 'URL slug for the article. Changing it on a published article automatically creates a 301 redirect from the old URL.' },
         visibility: { type: 'string', enum: ['listed', 'unlisted'] },
-        anyOf: ['title', 'excerpt', 'seo_keywords', 'collection', 'category_id', 'slug', 'content_blocks', 'visibility'].map(field => ({ required: [field] })),
+        author_id: { type: ['string', 'null'], description: "Who the article is by: the user id of a current member of the business (list_organization_members). null leaves it without a byline. A new article is by the person who creates it." },
+        anyOf: ['title', 'excerpt', 'seo_keywords', 'collection', 'category_id', 'slug', 'content_blocks', 'visibility', 'author_id'].map(field => ({ required: [field] })),
         allOf: [{ if: { required: ['content_blocks'] }, then: { required: ['updated_at'] } }],
       },
       required: ['post_id'],
@@ -421,6 +422,7 @@ export function projectBlogPostForMcp(post: Record<string, unknown>, organizatio
   if (!Array.isArray(contentDocument.blocks)) invalidBlogResponse('post.content_document.blocks', 'an array')
   return {
     ...toBlogPostSummary(post, organization),
+    author_id: responseNullableString(post.author_id, 'post.author_id'),
     content_blocks: contentDocument.blocks.map((block, index) => toContentBlockProjection(block, index)),
   }
 }

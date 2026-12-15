@@ -318,6 +318,7 @@ export const blogPostObject = {
     public_url: { type: ['string', 'null'] },
     preview_url: { type: ['string', 'null'] },
     view_url: { type: ['string', 'null'] },
+    author_id: { type: ['string', 'null'], description: 'The user id of the member the article is by; null when it has no byline.' },
     content_blocks: { type: 'array', items: contentBlockObject },
   },
   required: [
@@ -326,7 +327,7 @@ export const blogPostObject = {
     'published', 'published_at', 'status', 'visibility',
     'created_at', 'updated_at', 'cover', 'admin_edit_url', 'edit_url',
     'public_path', 'public_url', 'preview_url', 'view_url',
-    'content_blocks',
+    'author_id', 'content_blocks',
   ],
   additionalProperties: false,
 }

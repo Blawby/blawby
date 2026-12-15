@@ -108,7 +108,7 @@ type ContentBlockWriteInput = Omit<ContentBlockSnapshot, 'id'> & { id?: string; 
 
 export type ContentDocumentChanges = Partial<Pick<typeof content_documents.$inferInsert,
   'title' | 'slug' | 'path' | 'summary' | 'seo_keywords'
-  | 'status' | 'visibility' | 'sort_order' | 'location_id' | 'source' | 'scope_path' | 'published_at' | 'first_published_at' | 'updated_by'
+  | 'status' | 'visibility' | 'sort_order' | 'location_id' | 'source' | 'scope_path' | 'published_at' | 'first_published_at' | 'updated_by' | 'author_id'
 >> & { metadata?: Record<string, unknown> }
 
 interface ContentDocumentWriteOptions {
@@ -402,7 +402,7 @@ function buildDocumentWriteBatch(
   const assignments = ['updated_at = ?']
   const values: unknown[] = [now]
   const changedColumns = ['title', 'slug', 'path', 'summary', 'seo_keywords', 'status', 'visibility', 'sort_order', 'location_id', 'source', 'scope_path',
-    'published_at', 'first_published_at', 'updated_by'] as const
+    'published_at', 'first_published_at', 'updated_by', 'author_id'] as const
   for (const column of changedColumns) {
     if (opts.changes?.[column] !== undefined) {
       assignments.push(column + ' = ?')

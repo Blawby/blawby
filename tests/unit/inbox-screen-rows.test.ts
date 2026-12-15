@@ -39,3 +39,15 @@ test('a guest row is titled by the guest with the home and dates last; team and 
   assert.deepEqual(lines(body, 't'), [['Oct 16 – 23', '2:33 PM'], ['Harbour Loft'], ['Ana: See you soon']])
   assert.deepEqual(lines(body, 's'), [['Oct 16 – 23', '2:33 PM'], ['Harbour Loft'], ['Ana: See you soon']])
 })
+
+test('a chosen filter with no conversations says so for that filter, not the empty-inbox copy', () => {
+  const page = { threads: [], pagination: { limit: 40, offset: 0, has_more: false, next_offset: null }, has_unread: false }
+  const empty = (values: Record<string, string>) => {
+    const body = inboxScreen({ slug: 'fixture', vertical: 'lodging', hosts_stays: true }, values, page, 'en').layout.body
+    return ['inbox-empty-title', 'inbox-empty-detail'].map(id => { const node = find(body, id); return node && 'text' in node ? node.text : undefined })
+  }
+  assert.deepEqual(empty({ starred: '1' }), ['No starred messages', 'Star a conversation from its details to find it here.'])
+  assert.deepEqual(empty({ unread: '1' }), ['No unread messages', 'You’re all caught up.'])
+  assert.deepEqual(empty({ kind: 'team' }), ['No conversations in Team', undefined])
+  assert.deepEqual(empty({}), ['No conversations yet.', 'When a guest writes, the conversation appears here.'])
+})

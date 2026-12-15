@@ -704,13 +704,13 @@ function pageReadPlan(context: PageContext, overview = false): PageReadPlan {
         format: category === null ? 'rating' : 'category_rating',
         value, daily: day.each(rated, at, meanRating),
       }
+      const exact = new Intl.NumberFormat(locale)
       const reviews = (context.comparing ? [] : details!).flatMap(row => {
         const date = reviewDay(row, reader.timezone)
         if (!day.has(date)) return []
         const scores = overview ? [] : JSON.parse(String(row.categories)) as Array<{ category: ReviewCategory; rating: number }>
         const stars = num(row.rating)
         const rating = Math.floor(stars)
-        const exact = new Intl.NumberFormat(locale)
         const review = {
           id: String(row.id), author: text(row.author_name) ?? '', rating,
           ...(stars === rating ? {} : { rating_label: `★ ${exact.format(stars)}` }),

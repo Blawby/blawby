@@ -776,19 +776,21 @@ test('Insights displays an imported Airbnb review without adding D1 round trips'
     // The importer is driven at the provider boundary in D1 tests. Here the
     // stored review isolates the actual Worker read and the phone rendering.
     sql(`INSERT INTO reviews (id, organization_id, product_id, location_id, google_review_id, author_name, rating, content, source, status, original_review_date)
-      SELECT ${quote(id)}, organization_id, product_id, location_id, ${quote(id)}, 'Sample Guest', 5,
+      SELECT ${quote(id)}, organization_id, product_id, location_id, ${quote(id)}, 'Sample Guest', 4.5,
         'The cabin was spotless and check-in was easy.', 'airbnb', 'approved', '${day}'
       FROM product_stay_configs WHERE organization_id = ${quote(tenant.organizationId)} AND product_id = ${quote(home.id)};
-      INSERT INTO review_category_ratings (review_id, category, rating) VALUES (${quote(id)}, 'cleanliness', 5), (${quote(id)}, 'check_in', 4);`)
+      INSERT INTO review_category_ratings (review_id, category, rating) VALUES (${quote(id)}, 'cleanliness', 4.5), (${quote(id)}, 'check_in', 4);`)
     const after = await read('1')
     await writeFile(testInfo.outputPath('insights-airbnb-review-timing.json'), JSON.stringify({ before, after }, null, 2) + '\n')
     await page.setViewportSize({ ...EVIDENCE_PHONE, height: 1000 })
     await open(page, `/dashboard/${tenant.slug}${path}?${filters}`)
-    await expect(page.getByTestId('insights-metric-five_star')).toContainText('100%')
+    await expect(page.getByTestId('insights-metric-five_star')).toContainText('0%')
+    await expect(page.getByTestId('insights-metric-overall_rating')).toContainText('4.5')
     const averages = page.getByTestId('insights-category-averages')
-    await expect(averages.getByRole('link', { name: /Cleanliness/ })).toContainText('5.0')
+    await expect(averages.getByRole('link', { name: /Cleanliness/ })).toContainText('4.5')
     const imported = page.getByTestId(`insights-review-${id}`)
     await expect(imported).toContainText('Sample Guest')
+    await expect(imported).toContainText('★ 4.5')
     const text = imported.getByText('The cabin was spotless and check-in was easy.')
     await expect(text).toBeVisible()
     await expect(text).toBeInViewport()

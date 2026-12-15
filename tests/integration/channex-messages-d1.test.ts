@@ -523,7 +523,7 @@ test('a reply is sent with the message id Channex returns, and any Channex error
   } finally { releaseRetry?.(); globalThis.fetch = realFetch; await runtime.dispose() }
 })
 
-test('an Airbnb guest review is recorded only after Channex accepts the exact review', async t => {
+test('Airbnb guest reviews claim a stay before sending and record only a confirmed provider acceptance', async t => {
   const { runtime, db, env, productId } = await boot()
   const realFetch = globalThis.fetch
   const now = new Date('2027-01-05T17:00:00.000Z')
@@ -536,45 +536,85 @@ test('an Airbnb guest review is recorded only after Channex accepts the exact re
     public_review: 'The cabin was left tidy.',
     private_review: 'Thanks for taking care of the cabin.',
     is_reviewee_recommended: true,
-    tags: ['host_review_guest_positive_neat_and_tidy'],
   }
   let status = 401, accepted = false, calls = 0
+  let hold: Promise<void> | undefined, started: (() => void) | undefined, unblock: (() => void) | undefined
   t.mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
     if (!String(input).startsWith('https://channex.test/')) return realFetch(input, init)
+    const path = new URL(String(input)).pathname
+    if (init?.method === 'GET') {
+      assert.equal(path, '/api/v1/reviews/airbnb-review')
+      return Response.json({ data: { id: 'airbnb-review', type: 'review', attributes: { ota: 'AirBNB', is_hidden: false },
+        relationships: { booking: { data: { id: 'booking', type: 'booking' } }, property: { data: { id: 'property', type: 'property' } } } } })
+    }
     calls++
-    assert.equal(String(input), 'https://channex.test/api/v1/reviews/airbnb-review/guest_review')
+    assert.equal(path, status === 422 ? '/api/v1/reviews/expired-review/guest_review' : '/api/v1/reviews/airbnb-review/guest_review')
     assert.equal(init?.method, 'POST')
     assert.equal(new Headers(init?.headers).get('user-api-key'), 'test-provider-key')
     assert.deepEqual(JSON.parse(String(init?.body)), { review: guestReview })
-    return Response.json(status === 200 ? { success: accepted } : { errors: { code: 'unauthorized' } }, { status })
+    started?.()
+    await hold
+    return Response.json(status === 200 ? { success: accepted } : { errors: { code: status === 422 ? 'review_expired' : 'unauthorized' } }, { status })
   })
   try {
     const stay = await applyChannelBooking(db, env, ORG, productId, booking())
-    const providerReview = { id: 'airbnb-review', property_id: 'property', booking_id: 'booking', ota: 'AirBNB', is_hidden: true }
-    await mirrorChannexGuestReview(db, 'property', providerReview)
+    const providerReview = { id: 'airbnb-review', property_id: 'property', booking_id: 'booking', ota: 'Airbnb', is_hidden: true }
+    const mirror = (payload: object) => mirrorChannexGuestReview(db, env, 'review', 'property', payload, now)
+    await mirror(providerReview)
+    assert.deepEqual(await mirror({ ...providerReview, id: 'another-review' }), { status: 'ignored_other_review_id' })
     const principal = memberAccessPrincipal({ organizationId: ORG, userId: OWNER, role: 'owner', memberId: 'owner-member' }, { env })
-    const review = guestReviewQuery(bound(ORG), bound(OWNER), stay.id)
-    const read = async (at = now) => guestReviewState(await queryFirst<GuestReviewRow>(db, review.query, review.params) ?? undefined, at)
-    const send = (at = now) => submitGuestReview(db, principal, stay.id, guestReview, false, at)
+    const read = async (at = now, bookingId = stay.id) => {
+      const query = guestReviewQuery(bound(ORG), OWNER, bookingId)
+      return guestReviewState(await queryFirst<GuestReviewRow>(db, query.query, query.params) ?? undefined, at)
+    }
+    const send = (at = now, id = stay.id) => submitGuestReview(db, principal, id, guestReview, false, at)
     assert.equal((await read())?.days_left, 12)
-    assert.equal(await read(new Date('2027-01-17T17:00:00.000Z')), null)
-    await assert.rejects(send(new Date('2027-01-17T17:00:00.000Z')), code('GUEST_REVIEW_UNAVAILABLE'))
+    const deadline = new Date('2027-01-17T17:00:00.000Z')
+    assert.equal((await read(deadline))?.expired, true)
+    await assert.rejects(send(deadline), code('GUEST_REVIEW_EXPIRED'))
     await assert.rejects(submitGuestReview(db, { ...principal, userId: 'other-user' }, stay.id, guestReview, false, now), code('GUEST_REVIEW_UNAVAILABLE'))
     assert.equal(calls, 0)
 
     await assert.rejects(send(), { status: 502, providerStatus: 401 })
-    assert.equal((await read())?.guest_review, null)
+    assert.deepEqual([(await read())?.guest_review, (await read())?.guest_review_claimed_at], [null, null])
     status = 200
     await assert.rejects(send(), code('CHANNEX_REQUEST_FAILED'))
-    assert.equal((await read())?.guest_review, null)
+    assert.deepEqual([(await read())?.guest_review, (await read())?.guest_review_claimed_at], [null, null])
 
     accepted = true
-    await send()
-    await mirrorChannexGuestReview(db, 'property', { ...providerReview, is_hidden: false })
-    await mirrorChannexGuestReview(db, 'property', providerReview)
+    const atProvider = new Promise<void>(resolve => { started = resolve })
+    hold = new Promise<void>(resolve => { unblock = resolve })
+    const first = send()
+    await Promise.race([atProvider, first])
+    assert.equal((await read())?.guest_review_claimed_at, now.toISOString())
+    await assert.rejects(send(), code('GUEST_REVIEW_IN_PROGRESS'))
+    assert.equal(calls, 3)
+    unblock!()
+    await first
+    await mirrorChannexGuestReview(db, env, 'updated_review', 'property', { id: providerReview.id }, now)
+    await mirror(providerReview)
     assert.deepEqual((await read())?.guest_review, guestReview)
+    assert.ok((await read())?.guest_review_submitted_at)
     assert.deepEqual(await listOrganizationReviews(db, ORG), [])
     await assert.rejects(send(), code('GUEST_REVIEW_SENT'))
-    assert.equal(calls, 3)
-  } finally { await runtime.dispose() }
+
+    const late = await applyChannelBooking(db, env, ORG, productId, {
+      ...booking('late'), revision_id: 'revision-late', channel_booking_id: 'Airbnb-late', check_in_date: '2027-03-01', check_out_date: '2027-03-02',
+    })
+    const lateReview = { ...providerReview, id: 'expired-review', booking_id: 'late' }
+    const beforeDstDeadline = new Date('2027-03-16T15:59:59.999Z')
+    await mirror(lateReview)
+    assert.equal((await read(beforeDstDeadline, late.id))?.days_left, 1)
+    assert.equal((await read(new Date('2027-03-16T16:00:00.000Z'), late.id))?.expired, true)
+    await mirror({ ...lateReview, expired_at: '2027-03-10T10:00:00.000000' })
+    assert.equal((await read(new Date('2027-03-10T10:00:00.000Z'), late.id))?.expired, true)
+    const beforeProviderExpiry = new Date('2027-03-09T10:00:00.000Z')
+    status = 422
+    await assert.rejects(send(beforeProviderExpiry, late.id), code('GUEST_REVIEW_EXPIRED'))
+    await mirror(lateReview)
+    const closed = await read(beforeProviderExpiry, late.id)
+    assert.deepEqual([closed?.expired, closed?.guest_review_claimed_at, closed?.guest_review], [true, null, null])
+    await assert.rejects(send(beforeProviderExpiry, late.id), code('GUEST_REVIEW_EXPIRED'))
+    assert.equal(calls, 4)
+  } finally { unblock?.(); await runtime.dispose() }
 })

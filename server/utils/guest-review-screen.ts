@@ -1,7 +1,7 @@
 import { HTTPError, type H3Event } from 'nitro'
 import { getQuery } from 'nitro/h3'
 import type { BatchQuery } from '~/server/db'
-import { guestReviewCategories, guestReviewQuery, guestReviewState, guestReviewTag, guestReviewTags, type GuestReviewRow } from '~/server/utils/review-management'
+import { guestReviewCategories, guestReviewQuery, guestReviewState, type GuestReviewRow } from '~/server/utils/review-management'
 import { applicationLocale } from '~/server/utils/localization'
 import { BATCH_VIEWER } from '~/server/utils/member-access'
 import { requestNow } from '~/server/utils/request-scope'
@@ -15,7 +15,7 @@ import { bookingDay } from '~/server/domain/requests'
 import { formatCalendarRange } from '~/utils/timezone'
 
 export function bookingGuestReviewQuery(booking: string | BatchQuery) {
-  return guestReviewQuery({ query: BATCH_VIEWER.organization, params: [] }, { query: BATCH_VIEWER.user, params: [] }, booking)
+  return guestReviewQuery({ query: BATCH_VIEWER.organization, params: [] }, { sql: BATCH_VIEWER.user }, booking)
 }
 
 export function bookingGuestReviewFrom(event: H3Event, result: D1Result | undefined) {
@@ -46,7 +46,6 @@ export function bookingGuestReviewPane(event: H3Event, slug: string, bookingId: 
     const summary = [state.guest_name, dates, !state.guest_review && state.days_left !== null ? guestReviewDaysLeft(locale, state.days_left) : null].filter(Boolean).join('\n')
     const title = guestReviewTitle(locale, state)
     const categoryLabel = (category: string) => t(`airbnb_guest_review_${category}`)
-    const tagLabel = (code: string) => t(`airbnb_guest_review_${code.replace('host_review_guest_', '')}`)
     const stars = (rating: number) => `${new Intl.NumberFormat(locale).format(rating)} ★`
     const heading = { id: 'stay', group: 'summary', heading: true as const, label: state.home_name, summary }
     const base = { title, presentation: dashboardPresentation, back_to: back }
@@ -57,8 +56,11 @@ export function bookingGuestReviewPane(event: H3Event, slug: string, bookingId: 
       { id: 'public_review', label: t('airbnb_guest_review_public'), summary: sent.public_review },
       ...(sent.private_review ? [{ id: 'private_review', label: t('airbnb_guest_review_private'), summary: sent.private_review }] : []),
       { id: 'is_reviewee_recommended', label: t('airbnb_guest_review_recommend'), value: t(sent.is_reviewee_recommended ? 'yes' : 'no') },
-      ...(sent.tags?.length ? [{ id: 'tags', label: t('airbnb_guest_review_tags'), summary: sent.tags.map(tagLabel).join(' · ') }] : []),
     ] }
+    if (state.expired || state.guest_review_claimed_at) return { ...base, fields: [], rows: [
+      heading, { id: 'status', label: t(state.expired ? 'airbnb_guest_review_expired' : 'airbnb_guest_review_in_progress') },
+    ] }
+    if (state.days_left === null) throw new HTTPError({ status: 404, message: 'This stay has no open Airbnb guest review' })
     const ratings: CatalogField[] = guestReviewCategories.map((category, index) => ({
       key: `scores.${index}.rating`, kind: 'radio', choice_layout: 'compact', label: categoryLabel(category), value: '',
       choices: [1, 2, 3, 4, 5].map(rating => ({ value: String(rating), label: stars(rating), body: { rating } })),
@@ -69,13 +71,11 @@ export function bookingGuestReviewPane(event: H3Event, slug: string, bookingId: 
       { key: 'private_review', kind: 'textarea', label: t('airbnb_guest_review_private'), value: '', rows: 3, optional: true, omit_empty: true },
       { key: 'is_reviewee_recommended', kind: 'radio', choice_layout: 'compact', label: t('airbnb_guest_review_recommend'), value: '',
         choices: [true, false].map(value => ({ value: String(value), label: t(value ? 'yes' : 'no'), body: { is_reviewee_recommended: value } })) },
-      { key: 'tags', kind: 'tags', choice_style: 'chips', label: t('airbnb_guest_review_tags'), value: '', values: [], optional: true,
-        choices: Object.values(guestReviewTags).flat().map(suffix => ({ value: guestReviewTag(suffix), label: tagLabel(suffix) })) },
     ]
     return {
       ...base, rows: [], intro: { rows: [heading] }, fields, save_label: t('airbnb_guest_review_submit'), cancel_label: t('cancel'),
       commit: { kind: 'submit_request', method: 'POST', path: `/api/dashboard/bookings/${encodeURIComponent(bookingId)}/guest-review?org=${encodeURIComponent(slug)}`,
-        base: { scores: guestReviewCategories.map(category => ({ category })) } },
+        refresh_on_refusal: 'GUEST_REVIEW_EXPIRED', base: { scores: guestReviewCategories.map(category => ({ category })) } },
     }
   } }
 }

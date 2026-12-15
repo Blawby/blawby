@@ -4399,7 +4399,10 @@ export async function applyChannelBooking(db: DbClient, env: GuestInboxPublicati
       AND owner = 'app' AND channel = ? AND channel_booking_id = ? AND product_id = ? AND version = ?`,
     params: [booking.provider, booking.external_booking_id, organizationId, existing.id, booking.channel, booking.channel_booking_id, previous?.product_id ?? null, previous?.version ?? null],
   }] : []), ...(reimported === null ? [] : [{
-    query: `UPDATE bookings SET external_booking_id = ? WHERE organization_id = ? AND id = ? AND provider = ? AND external_booking_id = ?
+    query: `UPDATE bookings SET external_booking_id = ?,
+      channex_review_id = CASE WHEN guest_review_claimed_at IS NOT NULL OR guest_review_submitted_at IS NOT NULL THEN channex_review_id END,
+      guest_review_expires_at = CASE WHEN guest_review_claimed_at IS NOT NULL OR guest_review_submitted_at IS NOT NULL THEN guest_review_expires_at END
+      WHERE organization_id = ? AND id = ? AND provider = ? AND external_booking_id = ?
       AND (provider_updated_at IS NULL OR provider_updated_at < ?)`,
     params: [booking.external_booking_id, organizationId, existing?.id ?? null, booking.provider, reimported, booking.provider_updated_at],
   }]), {

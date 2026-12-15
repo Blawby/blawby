@@ -1244,6 +1244,12 @@ export const bookings = sqliteTable("bookings", {
 	// channel's own reservation code (Airbnb's), which identifies it across them.
 	external_booking_id: text(),
 	channel_booking_id: text(),
+	channex_review_id: text(),
+	guest_review: text(),
+	guest_review_submitted_at: text(),
+	// The provider's expiry or the instant it confirmed the window closed.
+	guest_review_expires_at: text(),
+	guest_review_claimed_at: text(),
 	revision_id: text(),
 	provider_updated_at: text(),
 	overbooked: integer({ mode: "boolean" }).default(false).notNull(),
@@ -2289,9 +2295,7 @@ export const reviews = sqliteTable("reviews", {
 	user_id: text().references(() => user.id, { onDelete: "set null" } ),
 	product_id: text(),
 	author_name: text(),
-	// Channex can open an Airbnb review before there is a guest score.
-	rating: integer(),
-	channex_review: text(),
+	rating: integer().notNull(),
 	title: text(),
 	content: text(),
 	// What the guest told the business and not the public. Never read by a
@@ -2334,10 +2338,7 @@ export const reviews = sqliteTable("reviews", {
 	index("idx_reviews_location_status").on(table.location_id, table.status, table.created_at),
 	index("idx_reviews_org_status").on(table.status, table.created_at).where(sql`location_id IS NULL`),
 	index("idx_reviews_product_status_created").on(table.product_id, table.status, table.created_at),
-	check("reviews_rating_check", sql`(source = 'channex' AND rating IS NULL AND status = 'channel' AND channex_review IS NOT NULL AND booking_id IS NOT NULL AND organization_id IS NOT NULL AND original_reference IS NOT NULL)
-	  OR (source <> 'channex' AND rating IS NOT NULL AND rating BETWEEN 1 AND 5 AND channex_review IS NULL)`),
-	check("reviews_channex_review_check", sql`channex_review IS NULL OR (json_valid(channex_review) AND json_type(channex_review) IS 'object')`),
-	uniqueIndex("reviews_channex_booking_unique").on(table.booking_id).where(sql`source = 'channex'`),
+	check("reviews_rating_check", sql`rating BETWEEN 1 AND 5`),
 	check("reviews_product_scope_check", sql`product_id IS NULL OR organization_id IS NOT NULL`),
 	check("reviews_owner_entered_provenance_check", sql`source != 'owner_entered' OR (organization_id IS NOT NULL AND location_id IS NULL AND entered_by_user_id IS NOT NULL AND collection_method IS NOT NULL AND publication_authorized = 1)`),
 	index("reviews_organization_id_idx").on(table.organization_id),

@@ -86,7 +86,7 @@ export function prepareOrganizationReviews(organizationId: string | { sql: strin
   const org = typeof organizationId === 'string' ? '?' : organizationId.sql
   const orgParams = typeof organizationId === 'string' ? [organizationId] : []
   const locationFilter = options.locationId ? ' AND r.location_id = ?' : options.locationId === null ? ' AND r.location_id IS NULL' : ''
-  const scope = `r.organization_id = ${org} AND r.rating IS NOT NULL${locationFilter}${options.publishedOnly ? " AND r.status = 'approved'" : ''}`
+  const scope = `r.organization_id = ${org}${locationFilter}${options.publishedOnly ? " AND r.status = 'approved'" : ''}`
   const params = options.locationId ? [...orgParams, options.locationId] : orgParams
   const queries = [{ query: `
     SELECT r.id, r.organization_id, r.location_id, r.booking_id, r.author_name,
@@ -135,8 +135,8 @@ export async function setReviewStatus(db: DbClient, organizationId: string, revi
   const updatedAt = new Date().toISOString()
   // The review as it was and the write, in one round trip: a private review is never updated, so nothing is recorded for it.
   const [before, update] = await executeBatch(db, [
-    { query: 'SELECT id, status FROM reviews WHERE id = ? AND organization_id = ? AND rating IS NOT NULL', params: [reviewId, organizationId] },
-    { query: "UPDATE reviews SET status = ?, updated_at = ? WHERE id = ? AND organization_id = ? AND rating IS NOT NULL AND status <> 'private'", params: [status, updatedAt, reviewId, organizationId] },
+    { query: 'SELECT id, status FROM reviews WHERE id = ? AND organization_id = ?', params: [reviewId, organizationId] },
+    { query: "UPDATE reviews SET status = ?, updated_at = ? WHERE id = ? AND organization_id = ? AND status <> 'private'", params: [status, updatedAt, reviewId, organizationId] },
     publicResourceCacheInvalidationQuery(organizationId, 'review-status', { query: 'changes() = 1', params: [] }),
   ])
   const review = before!.results[0] as { id: string; status: string } | undefined

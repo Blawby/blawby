@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "ffb291b3-7345-4f31-b3b8-8460690cbef5",
+  "id": "8239ccd3-fdb5-4c31-a7d0-852f5acea3b6",
   "prevId": "9dac82ce-7286-40cd-838e-6177be21d983",
   "tables": {
     "account": {
@@ -1327,6 +1327,41 @@
         },
         "channel_booking_id": {
           "name": "channel_booking_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "channex_review_id": {
+          "name": "channex_review_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "guest_review": {
+          "name": "guest_review",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "guest_review_submitted_at": {
+          "name": "guest_review_submitted_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "guest_review_expires_at": {
+          "name": "guest_review_expires_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "guest_review_claimed_at": {
+          "name": "guest_review_claimed_at",
           "type": "text",
           "primaryKey": false,
           "notNull": false,
@@ -15002,14 +15037,7 @@
           "name": "rating",
           "type": "integer",
           "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "channex_review": {
-          "name": "channex_review",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
+          "notNull": true,
           "autoincrement": false
         },
         "title": {
@@ -15204,14 +15232,6 @@
           ],
           "isUnique": false
         },
-        "reviews_channex_booking_unique": {
-          "name": "reviews_channex_booking_unique",
-          "columns": [
-            "booking_id"
-          ],
-          "isUnique": true,
-          "where": "source = 'channex'"
-        },
         "reviews_organization_id_idx": {
           "name": "reviews_organization_id_idx",
           "columns": [
@@ -15317,11 +15337,7 @@
         },
         "reviews_rating_check": {
           "name": "reviews_rating_check",
-          "value": "(source = 'channex' AND rating IS NULL AND status = 'channel' AND channex_review IS NOT NULL AND booking_id IS NOT NULL AND organization_id IS NOT NULL AND original_reference IS NOT NULL)\n\t  OR (source <> 'channex' AND rating IS NOT NULL AND rating BETWEEN 1 AND 5 AND channex_review IS NULL)"
-        },
-        "reviews_channex_review_check": {
-          "name": "reviews_channex_review_check",
-          "value": "channex_review IS NULL OR (json_valid(channex_review) AND json_type(channex_review) IS 'object')"
+          "value": "rating BETWEEN 1 AND 5"
         },
         "reviews_product_scope_check": {
           "name": "reviews_product_scope_check",

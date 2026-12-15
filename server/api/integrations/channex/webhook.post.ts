@@ -5,6 +5,7 @@ import { CHANNEX_WEBHOOK_CALLER, validateInternalRequest } from '~/server/utils/
 import { applyBookingRevision } from '~/server/integrations/channex/booking-revisions'
 import { CHANNEX_WEBHOOK_EVENTS } from '~/server/integrations/channex/webhooks'
 import { mirrorChannexMessageEvent } from '~/server/domain/guest-threads/channel-messages'
+import { requestNow } from '~/server/utils/request-scope'
 import { mirrorChannexGuestReview } from '~/server/utils/review-management'
 import { runAlterationRequestFeed } from '~/server/domain/guest-threads/stay-change-requests'
 
@@ -31,7 +32,7 @@ export default defineHandler(async (event) => {
   // The events registered for this webhook (CHANNEX_WEBHOOK_EVENTS); anything else is ignored.
   if (!CHANNEX_WEBHOOK_EVENTS.some(name => name === body?.event)) return jsonResponse({ status: 'ignored', reason: 'unsupported_event' })
   if (body?.event === 'review' || body?.event === 'updated_review') {
-    return jsonResponse(await mirrorChannexGuestReview(env.DB, body.property_id, body.payload))
+    return jsonResponse(await mirrorChannexGuestReview(env.DB, env, body.event, body.property_id, body.payload, requestNow(event)))
   }
   if (body?.event === 'alteration_request') {
     if (typeof body.property_id !== 'string' || !body.property_id) return jsonResponse({ error: 'An alteration request event needs property_id', code: 'VALIDATION_ERROR', field: 'property_id' }, { status: 400 })

@@ -327,7 +327,7 @@ function socialCardOwnerQuery(owner: SocialCardOwner): string {
       return `SELECT organization_id,
         COALESCE(NULLIF(trim(title), ''), 'Review by ' || COALESCE(NULLIF(trim(author_name), ''), 'a customer')) AS title,
         NULLIF(trim(content), '') AS description, 'Review' AS label, NULL AS location
-        FROM reviews WHERE id = ? AND organization_id IS NOT NULL AND rating IS NOT NULL LIMIT 1`
+        FROM reviews WHERE id = ? AND organization_id IS NOT NULL LIMIT 1`
   }
 }
 

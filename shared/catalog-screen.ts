@@ -683,6 +683,8 @@ const catalogScreenSchema = z.object({
       completion_failed_label: z.optional(z.string()),
       /** Other documents of the record this write changes, such as a booking paid by a refund outside its panes. */
       refresh_documents: z.optional(z.array(z.string().check(z.startsWith('/api/')))),
+      /** Reload the document and its affected panes when this refusal changes the available action. */
+      refresh_on_refusal: z.optional(z.string()),
       /** Pending photos sent with the form's text fields in the same POST. */
       photo_parts: z.optional(z.object({ field: z.string(), max_files: z.int().check(z.positive()), ...photoUploadLimit,
         add_label: z.string(), remove_label: z.string(), limit_label: z.string() })),

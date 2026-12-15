@@ -29,7 +29,7 @@ test('an Airbnb reservation opens its guest review and displays a submitted revi
       ids.push((await response.json()).booking.booking_id)
     }
 
-    // Two synthetic provider snapshots exercise the real document reads. The D1
+    // Synthetic provider snapshots exercise the real document reads. The D1
     // integration test drives the write, including Channex's refusal.
     const property = 'guest-review-e2e'
     sql(`
@@ -37,17 +37,16 @@ test('an Airbnb reservation opens its guest review and displays a submitted revi
       VALUES (${quote(tenant.organizationId)}, ${quote(productId)}, 'channex', '${property}', 'guest-review-room', 'guest-review-rate', 'complete', 1);
       ${ids.map((id, index) => {
         const providerId = `${property}-${index}`
-        const accepted = index === 1 ? { guest_review: {
+        const accepted = index === 1 ? {
           scores: [{ category: 'respect_house_rules', rating: 5 }, { category: 'communication', rating: 4 }, { category: 'cleanliness', rating: 5 }],
           public_review: 'The cabin was left tidy.', private_review: 'Thanks for taking care of the cabin.',
-          is_reviewee_recommended: true, tags: ['host_review_guest_positive_neat_and_tidy'],
-        } } : {}
+          is_reviewee_recommended: true,
+        } : null
         return `
-          UPDATE bookings SET owner = 'channel', provider = 'channex', channel = 'airbnb', external_booking_id = '${providerId}', channel_booking_id = '${providerId}'
+          UPDATE bookings SET owner = 'channel', provider = 'channex', channel = 'airbnb', external_booking_id = '${providerId}', channel_booking_id = '${providerId}',
+            channex_review_id = 'review-${providerId}', guest_review = ${accepted ? quote(JSON.stringify(accepted)) : 'NULL'},
+            guest_review_submitted_at = ${accepted ? "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')" : 'NULL'}
           WHERE id = ${quote(id)};
-          INSERT INTO reviews (id, organization_id, booking_id, source, status, original_reference, channex_review)
-          VALUES ('channex:${providerId}', ${quote(tenant.organizationId)}, ${quote(id)}, 'channex', 'channel', '${providerId}',
-            ${quote(JSON.stringify({ external_booking_id: providerId, property_id: property, is_hidden: index === 0, ...accepted }))});
         `
       }).join('\n')}
     `)
@@ -78,7 +77,6 @@ test('an Airbnb reservation opens its guest review and displays a submitted revi
   } finally {
     try {
       if (ids.length) sql(`
-        DELETE FROM reviews WHERE source = 'channex' AND booking_id IN (${ids.map(quote).join(',')});
         UPDATE bookings SET status = 'cancelled', cancelled_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
         WHERE id IN (${ids.map(quote).join(',')});
         DELETE FROM product_channel_mappings WHERE provider = 'channex' AND property_id = 'guest-review-e2e';

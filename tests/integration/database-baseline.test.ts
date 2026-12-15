@@ -191,3 +191,37 @@ test('snapshot payload preserves destination auth for refreshes and carries sour
     rmSync(directory, { recursive: true, force: true })
   }
 })
+
+test('adding the stay guest-review fields preserves existing booking and guest review rows and schema', () => {
+  const db = new Database(':memory:')
+  db.pragma('foreign_keys = ON')
+  try {
+    const journal = JSON.parse(readFileSync('migrations/meta/_journal.json', 'utf8')) as { entries: { tag: string }[] }
+    const at = journal.entries.findIndex(({ tag }) => tag.endsWith('_booking_guest_review'))
+    assert(at > 0)
+    const apply = ({ tag }: { tag: string }) => db.exec(readFileSync(`migrations/${tag}.sql`, 'utf8'))
+    journal.entries.slice(0, at).forEach(apply)
+    db.exec(`
+      INSERT INTO organization (id, name, slug, default_currency, timezone) VALUES ('org', 'Homes', 'homes', 'USD', 'UTC');
+      INSERT INTO products (id, organization_id, kind, name, slug, created_by, updated_by) VALUES ('home', 'org', 'stay', 'Home', 'home', 'fixture', 'fixture');
+      INSERT INTO product_variants (id, organization_id, product_id, name, created_by, updated_by) VALUES ('night', 'org', 'home', 'Night', 'fixture', 'fixture');
+      INSERT INTO bookings (id, organization_id, product_id, product_variant_id, starts_at, ends_at, timezone, party_size, policy_json, total_minor, currency)
+        VALUES ('stay', 'org', 'home', 'night', '2026-01-05', '2026-01-06', 'UTC', 1, '{}', 1000, 'USD');
+      INSERT INTO reviews (id, organization_id, booking_id, rating, content, private_feedback)
+        VALUES ('review', 'org', 'stay', 5, 'A lovely stay', 'Thank you');
+      INSERT INTO review_category_ratings (review_id, category, rating) VALUES ('review', 'cleanliness', 5);
+    `)
+    const read = (table: string) => db.prepare(`SELECT * FROM ${table}`).all() as Record<string, unknown>[]
+    const reviewSchema = db.prepare("SELECT sql FROM sqlite_schema WHERE name = 'reviews'").get()
+    const booking = read('bookings')[0]
+    const reviews = read('reviews')
+    const scores = read('review_category_ratings')
+    apply(journal.entries[at]!)
+    assert.deepEqual(read('bookings'), [{ ...booking, channex_review_id: null, guest_review: null, guest_review_submitted_at: null,
+      guest_review_expires_at: null, guest_review_claimed_at: null }])
+    assert.deepEqual(read('reviews'), reviews)
+    assert.deepEqual(read('review_category_ratings'), scores)
+    assert.deepEqual(db.prepare("SELECT sql FROM sqlite_schema WHERE name = 'reviews'").get(), reviewSchema)
+    assert.deepEqual(db.pragma('foreign_key_check'), [])
+  } finally { db.close() }
+})

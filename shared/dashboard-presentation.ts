@@ -33,6 +33,6 @@ export type DashboardPaneKind = keyof typeof dashboardPaneSplit
 
 /** A dense operational grid: header controls share one toolbar above pinned dates. */
 export const calendarPresentation: z.infer<typeof calendarPresentationSchema> = {
-  title: 'All homes', settings_label: 'Calendar settings', row_height: 48, home_column_width: 188,
+  title: 'All homes', settings_label: 'Calendar settings', row_height: 64, home_column_width: 188, compact_home_column_width: 134,
   day_column_width: 64, day_header_height: 40, filter_control_height: 44, theme: dashboardPresentation,
 }

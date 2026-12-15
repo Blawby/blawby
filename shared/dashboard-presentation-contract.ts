@@ -38,6 +38,6 @@ export const dashboardPresentationSchema = z.object({
 const positiveDimension = z.int().check(z.positive())
 export const calendarPresentationSchema = z.object({
   title: z.string(), settings_label: z.string(), row_height: positiveDimension, home_column_width: positiveDimension,
-  day_column_width: positiveDimension, day_header_height: positiveDimension,
+  compact_home_column_width: z.optional(positiveDimension), day_column_width: positiveDimension, day_header_height: positiveDimension,
   filter_control_height: positiveDimension, theme: dashboardPresentationSchema,
 })

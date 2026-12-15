@@ -16,8 +16,8 @@ import { formatTimestamp } from '../../../../utils/timezone'
 export { tones } from './ink'
 
 /** One document row: its label, value and badge, and a chevron when it opens something. */
-export function RowButton({ row, doc, ink, value, active, busy, editing, press, menu, unsaved, copies }: {
-  row: CatalogRow; doc: CatalogScreenDocument; ink: CatalogInk; value?: string; active: boolean; busy: boolean; editing?: boolean; press(row: CatalogRow): void; menu?: boolean; unsaved?: boolean; copies?: boolean
+export function RowButton({ row, doc, ink, value, active, busy, editing, press, menu, unsaved, copies, testID }: {
+  row: CatalogRow; doc: CatalogScreenDocument; ink: CatalogInk; value?: string; active: boolean; busy: boolean; editing?: boolean; press(row: CatalogRow): void; menu?: boolean; unsaved?: boolean; copies?: boolean; testID?: string
 }) {
   const link = useLink()
   const image = useImage()
@@ -85,7 +85,7 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
     </Pressable>
     {shown ? <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{shown}</Text> : null}
   </View>
-  const body = <Pressable testID={`catalog-${row.id}`} accessibilityLabel={row.action?.kind === 'request' && row.action.label === row.label ? row.label : [row.label, shown, row.photo_summary, ...(row.lines ?? []), row.note?.label, endValue, row.value_detail, row.badge?.label, named && row.action!.label].filter(Boolean).join(' ')}
+  const body = <Pressable testID={testID ?? `catalog-${row.id}`} accessibilityLabel={row.action?.kind === 'request' && row.action.label === row.label ? row.label : [row.label, shown, row.photo_summary, ...(row.lines ?? []), row.note?.label, endValue, row.value_detail, row.badge?.label, named && row.action!.label].filter(Boolean).join(' ')}
     accessibilityHint={row.action?.kind === 'request' && row.action.label === row.label ? [shown, ...(row.lines ?? [])].filter(Boolean).join(' ') || undefined : undefined} aria-disabled={busy || waiting} aria-selected={active}
     disabled={busy || waiting || !((!editing && row.action) || to || (!editing && row.external_url) || copying || row.jump)} {...nav} {...(menu ? { role: 'menuitem' as const } : {})}
     style={card

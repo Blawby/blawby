@@ -11,7 +11,7 @@ import { ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronRight, LayoutGrid, M
 import { Picture } from '../Picture'
 import { fontStyle } from '../fonts'
 import { ActionButton, EmptyPanel, Steps, toolbarActions } from './Chrome'
-import { Badge } from './Rows'
+import { RowButton } from './Rows'
 import { useBreakpoints } from '../shell/breakpoints'
 
 type Control = BusinessCalendarScreen
@@ -143,6 +143,7 @@ export function BusinessCalendarControls({ doc, host, ink, go, saved, selection,
   const picking = control.selection
   const nightPicking = control.night_selection
   const header = control.header
+  const searchCards: CatalogScreenDocument = { ...doc, row_style: 'cards' }
   const datePicker = control.date_picker
   const filterContents = <>
     {filters.map(filter => <View key={filter.label} style={{ gap: 4, minWidth: 160 }}>
@@ -163,10 +164,14 @@ export function BusinessCalendarControls({ doc, host, ink, go, saved, selection,
     {appendError && <ReadFailure message={appendError} retry={() => void loadMore()} color={ink.accent} />}
     {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
     {header ? <>
+      {control.scope_summary ? <View style={{ gap: 2 }}>
+        <Text accessibilityRole="header" style={{ color: ink.text, fontSize: 17, ...fontStyle('Poppins', 600) }}>{doc.title}</Text>
+        <Text style={{ color: ink.secondary }}>{control.scope_summary}</Text>
+      </View> : null}
       <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: scopedPhone ? 'nowrap' : 'wrap', columnGap: 4, rowGap: 2 }}>
         {scopeTitle ? <HeaderButton testID="calendar-back" label={doc.back_label!} icon={ArrowLeft} ink={ink} to={scopeTitle} onPress={() => go(scopeTitle)} /> : null}
         <View style={{ flexGrow: 1, flexShrink: 1, minWidth: scopedPhone ? 0 : 110 }}>
-          {scopeTitle || !datePicker ? <Text accessibilityRole="header" accessibilityLabel={doc.title} numberOfLines={scopedPhone ? 1 : 2}
+          {!control.scope_summary && (scopeTitle || !datePicker) ? <Text accessibilityRole="header" accessibilityLabel={doc.title} numberOfLines={scopedPhone ? 1 : 2}
             style={{ color: scopedPhone ? ink.secondary : ink.text, fontSize: scopedPhone ? 12 : 17, ...fontStyle('Poppins', 600) }}>{doc.title}</Text> : null}
           {datePicker ? <View ref={monthAnchor} style={{ alignSelf: 'flex-start', maxWidth: '100%' }}>
             <HeaderButton label={header.period} icon={ChevronDown} ink={ink} showLabel title={scopedPhone} expanded={picker === 'month'} testID="calendar-month-picker"
@@ -242,15 +247,8 @@ export function BusinessCalendarControls({ doc, host, ink, go, saved, selection,
         {searchIllustration ? <EmptyPanel title={control.search.empty_label} illustration={new URL(searchIllustration, host.apiBaseUrl).href} ink={ink} />
           : <Text style={{ color: ink.secondary }}>{control.search.empty_label}</Text>}
       </View>
-        : searchRows.map(row => <Pressable key={row.id} testID={`calendar-booking-result-${row.id.slice('search:'.length)}`}
-          accessibilityLabel={[row.label, row.summary, row.badge?.label].filter(Boolean).join(', ')} {...link(row.to, () => row.to && go(row.to))}
-          style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderBottomWidth: 1, borderBottomColor: ink.border }}>
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Text style={{ color: ink.text, fontWeight: '500' }} numberOfLines={1}>{row.label}</Text>
-            {row.summary ? <Text style={{ color: ink.secondary, fontSize: 12 }} numberOfLines={1}>{row.summary}</Text> : null}
-          </View>
-          {row.badge ? <Badge badge={row.badge} ink={ink} /> : null}
-        </Pressable>)}
+        : searchRows.map(row => <RowButton key={row.id} row={row} doc={searchCards} ink={ink} active={false} busy={false}
+          testID={`calendar-booking-result-${row.id.slice('search:'.length)}`} press={result => { if (result.to) go(result.to) }} />)}
       {append ? button(append.label, () => void loadMore(), { disabled: appending }) : null}
     </View> : null}
   </View>

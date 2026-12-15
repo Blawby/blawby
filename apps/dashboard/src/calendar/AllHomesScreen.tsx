@@ -138,15 +138,15 @@ type GridKeyEvent = Parameters<NonNullable<React.ComponentProps<typeof Pressable
 const nightId = (id: string, date: string) => 'night-' + id + '-' + date
 const homeKey = (row: CalendarRow) => row.home.product_id
 
-function NightValue({ value, minimum, strike, active, colors, inset }: {
-  value: string; minimum?: string; strike: boolean; active: boolean; colors: Colors; inset: number
+function NightValue({ value, detail, active, colors, inset }: {
+  value: string; detail?: string; active: boolean; colors: Colors; inset: number
 }) {
   const textColor = active ? colors.background : colors.secondary
   return <View style={[styles.nightValue, { paddingLeft: inset }]}>
-    {minimum && <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}
-      style={[styles.nightAmount, styles.nightMinimum, { color: active ? colors.background : colors.text }]}>{minimum}</Text>}
+    {detail && <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}
+      style={[styles.nightAmount, styles.nightMinimum, { color: active ? colors.background : colors.text }]}>{detail}</Text>}
     <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}
-      style={[styles.nightAmount, strike && styles.struckPrice, { color: textColor }]}>{value}</Text>
+      style={[styles.nightAmount, { color: textColor }]}>{value}</Text>
   </View>
 }
 
@@ -156,8 +156,6 @@ type NightProps = Pick<RowProps, 'row' | 'stays' | 'cellWidth' | 'rowHeight' | '
   departure: boolean
 }
 // A date entering the viewport mounts its own cells; the other dates' cells keep their props and skip rendering.
-const COMPACT_HOME_COLUMN = 126
-
 const NightCell = memo(function NightCell({ row, stays, date, label, today, active, departure, cellWidth, rowHeight, colors, labels, press, drag, keyDown }: NightProps) {
   const { home, nights } = row
   const night = nights.get(date)
@@ -174,10 +172,10 @@ const NightCell = memo(function NightCell({ row, stays, date, label, today, acti
   // A night the channel has not confirmed, still queued for it or refused and needing review, carries Vue's mark in its corner.
   const channel = night?.channel?.state === 'pending' || night?.channel?.state === 'needs_review' ? night.channel : undefined
   const value = night?.booking_id ? labels.held
-    : !night ? '…' : price?.visible ?? blockedLabel ?? labels.no_price
+    : !night ? '…' : blockedLabel ?? price?.visible ?? labels.no_price
   return <Pressable nativeID={nightId(home.product_id, date)} testID={nightId(home.product_id, date)}
     accessibilityRole="button" accessibilityLabel={[home.internal_name, label, minimum,
-      price?.spoken ?? value, price ? blockedLabel : undefined, channel?.detail, night?.minimum_gap?.detail].filter(Boolean).join(', ')}
+      value === price?.visible ? price.spoken : value, blockedLabel ? price?.spoken : undefined, channel?.detail, night?.minimum_gap?.detail].filter(Boolean).join(', ')}
     aria-selected={active} accessibilityState={{ disabled: !night }}
     disabled={!night} onPress={() => press(row, date)}
     {...(Platform.OS === 'web' ? {
@@ -192,7 +190,7 @@ const NightCell = memo(function NightCell({ row, stays, date, label, today, acti
     style={[styles.night, { width: cellWidth, height: rowHeight, borderColor: colors.border,
       backgroundColor: active ? colors.accent : colors.background }]}>
     {!active && (blocked || today) && <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: blocked ? colors.closed_fill : colors.today_fill }]} />}
-    <NightValue value={value} minimum={minimum} strike={!!blocked && price !== null} active={active} colors={colors} inset={departure ? cellWidth / 3 : 0} />
+    <NightValue value={blockedLabel && price ? price.visible : value} detail={blockedLabel && price ? blockedLabel : minimum} active={active} colors={colors} inset={departure ? cellWidth / 3 : 0} />
     {channel ? <View pointerEvents="none" testID={`stay-homes-channel-${channel.state}`} style={styles.channelMark}>
       {channel.state === 'pending' ? <ArrowUp size={12} color={active ? colors.background : colors.secondary} /> : <TriangleAlert size={12} color={active ? colors.background : colors.accent} />}
     </View> : null}
@@ -234,7 +232,7 @@ const HomeRow = memo(function HomeRow({ row, columns, stays, bars, left, homeWid
             : <Text style={[styles.coverInitial, { color: colors.text }]}>{home.internal_name.slice(0, 1).toUpperCase()}</Text>}
         </View>
         <View style={styles.homeText}>
-          <Text numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.8} style={[styles.homeName, { color: picked ? colors.accent : colors.text }]}>{home.internal_name}</Text>
+          <Text numberOfLines={3} style={[styles.homeName, { color: picked ? colors.accent : colors.text }]}>{home.internal_name}</Text>
           <Text numberOfLines={1} style={[styles.homeMinimum, { color: colors.secondary }]}>{homeMinimum}</Text>
         </View>
       </Pressable>
@@ -337,7 +335,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
   const fontScale = useWindowDimensions().fontScale
   const wide = layout.width >= 720 * Math.max(1, fontScale)
   const cellWidth = Math.ceil(p.day_column_width * Math.max(1, fontScale))
-  const homeWidth = wide ? Math.min(p.home_column_width, Math.floor(layout.width * 0.48)) : COMPACT_HOME_COLUMN
+  const homeWidth = wide ? Math.min(p.home_column_width, Math.floor(layout.width * 0.48)) : (p.compact_home_column_width ?? p.home_column_width)
   const bodyWidth = layout.width - homeWidth
   const rowHeight = Math.ceil(p.row_height * Math.max(1, fontScale))
   const dayCount = Math.max(1, Math.ceil(bodyWidth / cellWidth))
@@ -895,9 +893,11 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
       </View>
       <Control label={labels.edit_selection} colors={colors} disabled={selectedRows.length !== selected.ids.length}
         action={() => editNights(selectedRows[0]!.night_editor!.to, selected)} />
+      {labels.select_nights_by_dates ? <Control label={labels.select_nights_by_dates} colors={colors} disabled={selectedRows.length !== selected.ids.length}
+        action={() => editNights(selectedRows[0]!.night_editor!.to + '/dates', selected)} /> : null}
       {selectedGap && labels.change_minimum_nights ? <Control label={labels.change_minimum_nights} colors={colors}
         action={() => editNights(selectedRows[0]!.night_editor!.to + '/minimum', { ids: selected.ids, start: selectedGap.from, end: addLocalDays(selectedGap.to, -1) })} /> : null}
-      {addStay && selected.ids.length === 1 && <Control label={labels.add_stay} colors={colors} action={() => {
+      {addStay && selected.ids.length === 1 && <Control label={labels.add_stay} colors={colors} disabled={Boolean(selected.ranges && selected.ranges.length > 1)} action={() => {
         void open(addStay, { product_id: selected.ids[0]!, check_in_date: selected.start, check_out_date: addLocalDays(selected.end, 1) })
       }} />}
       <Control label={labels.cancel} colors={colors} action={() => { selectionAnchor.current = undefined; select(null) }} />
@@ -950,7 +950,6 @@ const styles = StyleSheet.create({
   nightValue: { paddingHorizontal: 2, minWidth: 0, overflow: 'hidden' },
   nightAmount: { textAlign: 'center', fontSize: 12, fontVariant: ['tabular-nums'] },
   nightMinimum: { fontSize: 11, fontWeight: '600' },
-  struckPrice: { textDecorationLine: 'line-through' },
   overlay: { position: 'absolute', top: 64, left: 0, right: 0, alignItems: 'center' },
   notice: { alignItems: 'center', justifyContent: 'center', padding: 8 },
 })

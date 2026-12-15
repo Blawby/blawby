@@ -385,7 +385,7 @@ const catalogFieldSchema = z.object({
     /** Present when the order matters: each row can move up or down, with `{value_1}` the row's number. */
     move_up_label: z.optional(z.string()), move_down_label: z.optional(z.string()),
     /** Each row is sent as the array of its columns' values in order, not as an object. */
-    as_arrays: z.optional(z.boolean()),
+    as_arrays: z.optional(z.boolean()), min_rows: z.optional(z.int().check(z.positive())),
   })),
   /** A site's navigation: its stored JSON (empty while automatic), the pages a link can name and every word the editor shows. */
   navigation: z.optional(z.object({
@@ -457,7 +457,7 @@ const calendarFilterSchema = z.object({
 const calendarDateChange = { path: z.string().check(z.startsWith('/api/dashboard/places/')), method: z.literal('PUT'), location_id: z.string(), label: z.string() }
 const businessCalendarSchema = z.object({
   view: z.enum(['list', 'month', 'year', 'homes', 'places', 'availability']), month: z.string(), date: z.string(), timezone: z.string(), day: z.optional(z.string()),
-  organization_id: z.string(), header: z.optional(z.object({
+  organization_id: z.string(), scope_summary: z.optional(z.string()), header: z.optional(z.object({
     period: z.string(), locale: z.string(), filters_label: z.string(), close_label: z.string(),
     previous_year: z.string(), next_year: z.string(),
   })), home_picker: z.optional(z.object({ ...calendarLink, label: z.string() })),

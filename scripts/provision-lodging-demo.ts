@@ -322,7 +322,7 @@ async function saveGuestReviews(organizationId: string, homeIds: string[]) {
     }
 
     const rating = index === 3 ? 3 : index % 4 === 1 ? 4 : 5
-    const categories = { cleanliness: rating, accuracy: Math.min(5, rating + 1), check_in: Math.max(3, rating - 1), communication: rating }
+    const categories = { cleanliness: rating, accuracy: Math.min(5, rating + 1), check_in: Math.max(3, rating - 1), communication: rating, location: rating, value: rating }
     const review = await fetch(`${TARGET.site}/api/public/review-requests/submit`, {
       method: 'POST', redirect: 'error', signal: AbortSignal.timeout(30_000), headers: { 'content-type': 'application/json', origin: TARGET.site },
       body: JSON.stringify({ token: invitation.token, rating, categories, publish: false, privateFeedback: comments[index % comments.length] }),

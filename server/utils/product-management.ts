@@ -9,7 +9,7 @@ import type { ProductBookingSetupInput } from '~/server/utils/availability'
 import type { PaymentBasis } from '~/shared/booking-payment'
 import { HTTPError } from 'nitro'
 import { BOOKING_HORIZON_DAYS, MAX_STAY_NIGHTS, STAY_REQUEST_EXCEPTION_FIELDS, STAY_WEEKEND_ADJUSTMENT_MIN, STAY_WEEKEND_ADJUSTMENT_MAX, stayWeekendPrice, parseStayCalendarRules, StayCalendarRuleError, readStayRestrictedWeekdays, type StayCalendarRules } from '~/shared/bookings'
-import { d1JsonArray, d1JsonValue, executeBatch, MERGED_SET, mergeStatements, presentProductSql, queryAll, queryFirst, schema, tableColumnsSql, type BatchQuery, type DbClient } from '~/server/db'
+import { d1JsonArray, d1JsonValue, executeBatch, MERGED_SET, mergeStatements, presentProductSql, queryAll, queryFirst, schema, tableColumnsSql, withCte, type BatchQuery, type DbClient } from '~/server/db'
 import { MAX_D1_BATCH_STATEMENTS } from '~/server/db/d1-limits'
 import { resourceLocalizationDeletionQueries } from '~/server/utils/localization'
 import { loadPublicSocialMedia } from '~/server/utils/public-social-image'
@@ -740,7 +740,11 @@ export function prepareCatalogOfferings(input: { organizationId: string | { sql:
       AND EXISTS (SELECT 1 FROM product_booking_configs b WHERE b.organization_id = p.organization_id AND b.product_id = p.id AND b.unit = 'nights')
     ORDER BY ${page ? "COALESCE(NULLIF(c.internal_name, ''), p.name)" : 'p.name'}, p.id`, params },
     ...relationships,
-    mediaPlacementsQuery({ organizationId, ownerType: 'product', slot: 'image', owners: { sql: ids.query, params } }),
+    // Materialize the selected IDs before projecting media so the scoped search
+    // stays within D1's expression depth limit on mixed catalogs.
+    withCte('catalog_card_ids', ids, mediaPlacementsQuery({
+      organizationId, ownerType: 'product', slot: 'image', owners: { sql: 'SELECT id FROM catalog_card_ids', params: [] },
+    }), true),
   ]
   return {
     queries,

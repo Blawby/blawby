@@ -131,7 +131,7 @@ test('agreement chips insert at the selection and update the character count', a
   await picture(page, info, 'agreement-template')
 })
 
-test('Catalog searches beyond the first page and opens the listing above its View footer', async ({ page, baseURL }, info) => {
+test('Catalog searches beyond the first page and opens the matching listing', async ({ page, baseURL }, info) => {
   const tenant = seededTenant('lodging')
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
   const root = `/dashboard/${tenant.slug}/products`
@@ -143,6 +143,14 @@ test('Catalog searches beyond the first page and opens the listing above its Vie
   await expect(page.getByTestId(`selector-item-${tenant.products['cabin-01']!.id}`).filter({ visible: true })).toHaveCount(0)
   await picture(page, info, 'catalog-stays')
   await result.click()
+  await expect(page.getByRole('heading', { name: 'Listing editor', exact: true })).toBeVisible()
+})
+
+test('the listing scroll clears View and other Catalog filters expose their tools', async ({ page, baseURL }, info) => {
+  const tenant = seededTenant('lodging')
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  const root = `/dashboard/${tenant.slug}/products`
+  await page.goto(`${root}/${tenant.products['cabin-64']!.id}`)
   await expect(page.getByRole('heading', { name: 'Listing editor', exact: true })).toBeVisible()
   const view = visibleRow(page, 'view')
   const last = visibleRow(page, 'location')
@@ -185,6 +193,7 @@ test('new authoring screens show one destination label and the article’s Publi
   await page.goto(`${website}/blog/new`)
   await expect(page.getByRole('button', { name: 'Publish', exact: true })).toBeVisible()
   await expect(page.getByRole('combobox', { name: 'Author', exact: true })).toBeInViewport()
+  await expect(page.getByRole('textbox', { name: 'Article body', exact: true })).toBeEditable()
   await picture(page, info, 'new-article')
 })
 

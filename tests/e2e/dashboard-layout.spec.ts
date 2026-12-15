@@ -157,6 +157,8 @@ test('a failed dashboard first paint uses the Expo document failure at HTTP 500 
   await failure.getByRole('button', { name: 'Try again' }).click()
   expect((await retried).status()).toBe(500)
   await expect(failure).toBeVisible()
+})
+
 test('Insights Quality opens the scored category and its inline reviews on a phone', async ({ page, baseURL }, testInfo) => {
   const tenant = seededTenant('lodging')
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)

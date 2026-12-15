@@ -486,7 +486,9 @@ function chart(metric: Metric, previous: Pick<Metric, 'value' | 'daily'> | undef
   const values = [...metric.daily!, ...prior ?? []].filter((value): value is number => value !== null)
   const top = Math.max(0, ...values)
   const minimum = Math.floor(Math.min(0, ...values) / 4) * 4
-  const maximum = metric.format === 'rating' || metric.format === 'category_rating' ? 5 : top <= 4 ? 4 : Math.ceil(top / 4) * 4
+  const maximum = metric.key === 'five_star' ? 100
+    : metric.format === 'rating' || metric.format === 'category_rating' ? 5
+      : top <= 4 ? 4 : Math.ceil(top / 4) * 4
   const bare = metric.format === 'nights' || metric.format === 'days' ? (value: number) => count(value, locale) : show
   const points = (daily: Array<number | null>) => daily.map(value => ({
     value,

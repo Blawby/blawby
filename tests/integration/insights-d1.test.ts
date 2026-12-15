@@ -257,7 +257,7 @@ test('Insights reads a restaurant from visit to payment: sources, bookings, valu
       const food = await page('quality/food')
       assert.deepEqual(metrics(food), { five_star: '50%', food: '3.5', ratings: '2' })
       assert.deepEqual(food.metrics.map(metric => metric.key), ['five_star', 'food', 'ratings'])
-      assert.equal(food.series.charts.food?.change_sentence, 'Your food rating is down 12.5% compared to the previous 2 days.')
+      assert.equal(food.series.charts.food?.change_sentence, 'Your food rating went down 12.5% compared to the previous 2 days.')
       assert.deepEqual(food.series.charts.food?.previous_points?.map(point => point.value), [null, 4])
       assert.deepEqual(food.series.charts.five_star?.previous_points?.map(point => point.value), [null, 0])
       assert.deepEqual(food.series.charts.food?.points.map(point => point.value), [5, 2])

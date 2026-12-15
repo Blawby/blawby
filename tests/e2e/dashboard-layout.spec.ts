@@ -57,7 +57,7 @@ test('Insights compares the current and previous periods on a phone', async ({ p
   await expect(page.getByTestId('insights-metric-ratings')).toContainText('2')
   await expect(page.getByTestId('insights-chart')).toBeVisible()
   await expect(page.getByTestId('insights-metric-five_star')).toContainText('50%')
-  await expect(page.getByTestId('insights-change')).toHaveText('Your cleanliness rating is down 50.0% compared to the previous 30 days.')
+  await expect(page.getByTestId('insights-change')).toHaveText('Your cleanliness rating went down 50.0% compared to the previous 30 days.')
   await expect(page.getByTestId('insights-period-legend').locator('svg')).toHaveCount(2)
   await expect(page.getByTestId('insights-chart').locator('polyline')).toHaveCount(2)
   await expect(page.getByTestId('insights-chart').locator('polyline[stroke-dasharray]')).toHaveCount(1)

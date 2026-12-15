@@ -13,7 +13,7 @@ import { bookingDay } from '~/server/domain/requests'
 import { groupMediaPlacements, mediaPlacementsQuery } from '~/server/utils/media-asset-manager'
 import { OWNER_PICTURE_SLOT } from '~/shared/media-placement-contract'
 import { ownerPicture } from '~/server/notifications/hero'
-import { bookingConversationOrRecordPath, guestConversationPath } from '~/shared/messages-contract'
+import { bookingConversationOrRecordPath, bookingEditorPath, guestConversationPath } from '~/shared/messages-contract'
 import { guestGroup, UPCOMING_RESERVATION_DAYS, todayIcon, type BusinessToday, type TodayItem } from '~/shared/dashboard-today'
 import { isChannelManagedStay, STAY_CHANNEL_LABELS } from '~/shared/bookings'
 import { currencyFractionDigits, type CurrencyCode } from '~/shared/currencies'
@@ -30,6 +30,9 @@ import { notificationCategoryLabels } from '~/shared/notification-categories'
 import { configuredNotificationPlatforms } from '~/server/utils/device-notifications'
 import { stayTurnoverSql } from '~/server/domain/turnover-checklists'
 import { stayReadinessPhase, turnoverReadiness, type StoredTurnover } from '~/shared/turnover-checklist'
+import { bookingGuestReviewQuery, guestReviewDaysLeft, guestReviewTitle } from '~/server/utils/guest-review-screen'
+import { guestReviewState, type GuestReviewRow } from '~/server/utils/review-management'
+import { TODAY_REFRESH_INTERVAL_SECONDS } from '~/shared/today-screen'
 
 /*
   Today and Upcoming for the person looking: the bookings they host in the
@@ -100,7 +103,7 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
     withViewer(membership, { query: `SELECT b.id, ${stayTurnoverSql('b', 'before')} AS before, ${stayTurnoverSql('b', 'after')} AS after FROM bookings b INDEXED BY bookings_org_starts_idx
       WHERE b.organization_id = ${org} AND b.product_session_id IS NULL AND b.status = 'confirmed' AND b.starts_at <= ? AND b.ends_at >= ?`, params: [wideTo, wideFrom] }),
     ...(input.document
-      ? (range === 'today' ? [withViewer(membership, publishedFirstOfferingQuery(management))] : [])
+      ? (range === 'today' ? [withViewer(membership, publishedFirstOfferingQuery(management)), withViewer(membership, bookingGuestReviewQuery(now))] : [])
       : [
           ...setupQueries(management, { now }).map(query => withViewer(membership, query)),
           withViewer(membership, taskAssigneesQuery(managed)),
@@ -461,6 +464,20 @@ async function presentToday(
       to: recordPath(bookingId, work.guest_conversation_id, work.viewer_seated), draft: null })
   }
 
+  let refreshSeconds = TODAY_REFRESH_INTERVAL_SECONDS
+  if (input.document && range === 'today' && !isDemoOrganization(viewer)) {
+    const back = `/dashboard/${encodeURIComponent(viewer.slug)}`
+    for (const row of supportingResults[1]!.results as GuestReviewRow[]) {
+      const state = guestReviewState(row, now)
+      if (state?.days_left == null || !state.expiresAt) continue
+      const title = guestReviewTitle(locale, state)
+      const to = `${bookingEditorPath(viewer.slug, row.booking_id)}/guest-review?${new URLSearchParams({ back })}`
+      add({ id: `guest-review:${row.booking_id}`, noun: 'follow_up', order: [1, String(state.days_left).padStart(8, '0')],
+        bookings: [], day: today(row.timezone), when: guestReviewDaysLeft(locale, state.days_left), image_url: null,
+        icon: todayIcon('stay'), headline: title, line: row.home_name, action: { title, detail: '' }, to, draft: null })
+      refreshSeconds = Math.min(refreshSeconds, Math.ceil((state.expiresAt.getTime() - now.getTime()) / 1000))
+    }
+  }
   const quiet = cards.length === 0
   const [factResult, unpricedResult, improvementResult, assigneeResult, listingResult] = input.document ? [] : supportingResults
   const suggestions = input.document ? [] : setupViews(
@@ -536,7 +553,7 @@ async function presentToday(
   const feed = { ...response, website }
   const document = input.document ? {
     screen: (await import('~/server/utils/agenda-layout')).businessTodayScreen(
-      viewer.organization_id, viewer.slug, range, feed, notification, locale, [...cleaningAssignments.values()], range === 'today' ? cards.filter(scheduled).length : 0,
+      viewer.organization_id, viewer.slug, range, feed, notification, locale, [...cleaningAssignments.values()], range === 'today' ? cards.filter(scheduled).length : 0, refreshSeconds,
     ),
   } : null
   return { ...feed, document,

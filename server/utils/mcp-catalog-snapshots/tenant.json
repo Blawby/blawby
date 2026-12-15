@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:79e96070ad9887606c720514f27f10eec690c0b353378c54d2bb3421b36e33a4",
-  "documentationFingerprint": "sha256:2c6ba1e9ec4c5a3e32fabb6b46288e2fca16387480deaccac7b6b8188ee6ab5b",
+  "fingerprint": "sha256:ace8aa3c4516a9571c652510d44b5fa93ed562596bc6346bed94cd078a651f1c",
+  "documentationFingerprint": "sha256:b32c3f92030519d19f07cc1ab8b7aeac3b727c4d1ce251bf67a6f0cc3d62fc3c",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -57873,7 +57873,7 @@
     {
       "name": "get_organization_analytics",
       "title": "Get organization analytics",
-      "description": "Read one Insights page, as the dashboard shows it: its headline numbers, each one by day, and its list, every number written as the page shows it. A page that reads booked kinds is there only when the business books one of them (a business books a kind when it has a bookable offering of it); kind narrows to one the page reads. Pages by what they read: quality/overall-rating (every business); quality/cleanliness (reviews with this score in the selected dates and filters); quality/accuracy (reviews with this score in the selected dates and filters); quality/check_in (reviews with this score in the selected dates and filters); quality/communication (reviews with this score in the selected dates and filters); quality/food (reviews with this score in the selected dates and filters); quality/service (reviews with this score in the selected dates and filters); quality/atmosphere (reviews with this score in the selected dates and filters); quality/expertise (reviews with this score in the selected dates and filters); quality/organization (reviews with this score in the selected dates and filters); quality/enjoyment (reviews with this score in the selected dates and filters); quality/listening (reviews with this score in the selected dates and filters); quality/explanation (reviews with this score in the selected dates and filters); quality/next_steps (reviews with this score in the selected dates and filters); rates/occupancy-rate (stay); rates/bookings (experience, service, table); rates/cancellation-rate (stay, experience, service, table); rates/length-of-stay (stay); rates/party-size (experience, table); rates/nightly-rate (stay); rates/average-value (experience, service, table); rates/income-by-channel (stay, experience, service, table); rates/orders (orders, once the business has taken one); conversion/booking-conversion (stay, experience, service, table); conversion/lead-time (stay, experience, service, table); conversion/returning (stay, experience, service, table); conversion/page-views (every business); conversion/top-pages (every business); conversion/sources (every business). Booking conversion includes website clicks to book, call or order. The orders page counts paid orders by the day they were paid, with captured, refunded and net collected (captured minus refunds) per currency and by source and campaign; a click to order is not a paid purchase.",
+      "description": "Read one Insights page, as the dashboard shows it: its headline numbers, each one by day, and its list, every number written as the page shows it. A page that reads booked kinds is there only when the business books one of them (a business books a kind when it has a bookable offering of it); kind narrows to one the page reads. Pages by what they read: quality/overall-rating (every business); quality/cleanliness (reviews with this score in the selected dates and filters); quality/accuracy (reviews with this score in the selected dates and filters); quality/check_in (reviews with this score in the selected dates and filters); quality/communication (reviews with this score in the selected dates and filters); quality/location (reviews with this score in the selected dates and filters); quality/value (reviews with this score in the selected dates and filters); quality/food (reviews with this score in the selected dates and filters); quality/service (reviews with this score in the selected dates and filters); quality/atmosphere (reviews with this score in the selected dates and filters); quality/expertise (reviews with this score in the selected dates and filters); quality/organization (reviews with this score in the selected dates and filters); quality/enjoyment (reviews with this score in the selected dates and filters); quality/listening (reviews with this score in the selected dates and filters); quality/explanation (reviews with this score in the selected dates and filters); quality/next_steps (reviews with this score in the selected dates and filters); rates/occupancy-rate (stay); rates/bookings (experience, service, table); rates/cancellation-rate (stay, experience, service, table); rates/length-of-stay (stay); rates/party-size (experience, table); rates/nightly-rate (stay); rates/average-value (experience, service, table); rates/income-by-channel (stay, experience, service, table); rates/orders (orders, once the business has taken one); conversion/booking-conversion (stay, experience, service, table); conversion/lead-time (stay, experience, service, table); conversion/returning (stay, experience, service, table); conversion/page-views (every business); conversion/top-pages (every business); conversion/sources (every business). Booking conversion includes website clicks to book, call or order. The orders page counts paid orders by the day they were paid, with captured, refunded and net collected (captured minus refunds) per currency and by source and campaign; a click to order is not a paid purchase.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -57914,6 +57914,8 @@
               "quality/accuracy",
               "quality/check_in",
               "quality/communication",
+              "quality/location",
+              "quality/value",
               "quality/food",
               "quality/service",
               "quality/atmosphere",
@@ -58228,6 +58230,8 @@
                                   "quality/accuracy",
                                   "quality/check_in",
                                   "quality/communication",
+                                  "quality/location",
+                                  "quality/value",
                                   "quality/food",
                                   "quality/service",
                                   "quality/atmosphere",
@@ -122386,6 +122390,161 @@
       "uiResourceUri": null
     },
     {
+      "name": "submit_guest_review",
+      "title": "Submit guest review",
+      "description": "Send your review of the guest to Airbnb for an eligible checked-out Airbnb stay within its review window. Only send when the host asks to submit the final ratings and text. Use the booking_id of the stay.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "booking_id": {
+            "type": "string"
+          },
+          "guest_review": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false,
+            "properties": {
+              "is_reviewee_recommended": {
+                "type": "boolean"
+              },
+              "private_review": {
+                "type": "string"
+              },
+              "public_review": {
+                "type": "string"
+              },
+              "scores": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "category": {
+                      "enum": [
+                        "respect_house_rules",
+                        "communication",
+                        "cleanliness"
+                      ],
+                      "type": "string"
+                    },
+                    "rating": {
+                      "maximum": 5,
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "category",
+                    "rating"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 3,
+                "minItems": 3,
+                "type": "array"
+              }
+            },
+            "required": [
+              "scores",
+              "public_review",
+              "is_reviewee_recommended"
+            ],
+            "type": "object"
+          },
+          "organization_id": {
+            "description": "Internal organization ID from get_workspace_context or list_organizations. If omitted, uses the accessible organization saved by set_workspace_context, or the only accessible organization when no saved selection applies. Otherwise the call fails and requires a selection. Read get_workspace_context before relying on the default. A URL, domain, slug or business name is not an ID.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "booking_id",
+          "guest_review"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "booking_id": {
+            "type": "string"
+          },
+          "guest_review": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false,
+            "properties": {
+              "is_reviewee_recommended": {
+                "type": "boolean"
+              },
+              "private_review": {
+                "type": "string"
+              },
+              "public_review": {
+                "type": "string"
+              },
+              "scores": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "category": {
+                      "enum": [
+                        "respect_house_rules",
+                        "communication",
+                        "cleanliness"
+                      ],
+                      "type": "string"
+                    },
+                    "rating": {
+                      "maximum": 5,
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "category",
+                    "rating"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 3,
+                "minItems": 3,
+                "type": "array"
+              }
+            },
+            "required": [
+              "scores",
+              "public_review",
+              "is_reviewee_recommended"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "booking_id",
+          "guest_review"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": false,
+        "title": "Submit guest review"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "reviews",
+      "minimumRole": "member",
+      "requiredEntitlement": null,
+      "fileParams": [],
+      "uiResourceUri": null
+    },
+    {
       "name": "sync_airbnb_listings",
       "title": "Sync airbnb listings",
       "description": "Start or stop syncing Airbnb listings; the work runs in the background and list_airbnb_listings reports each listing’s progress. Each sync item imports the listing as a new home of its own (details: the missing_fields from get_airbnb_listing). stop takes homes, stop_listing_ids takes single listings; a stopped listing keeps its home and its reservations stay on that calendar. Syncing needs the Business plan.",
@@ -151663,7 +151822,7 @@
       "toolContracts": {
         "create_post": "sha256:a2a95f5e752b47a10f2d42dfaaca0caca19afd2a4110adc3fd97dad2eb8a763a",
         "get_conversation": "sha256:b0da81e73c18e216396459dc2ca6aff858c7924d5b18c7544dda4e1d4ac90cfd",
-        "get_organization_analytics": "sha256:cd74fe160e74ea671798f8f3dcffdef08834cdd329c9fece494e17fab1f69963",
+        "get_organization_analytics": "sha256:a9369775ee0da2b397a53aa3677d2371dbd7becbc35a0b2b9fc590a93f4f1fd7",
         "get_product": "sha256:18df106b36052b34542266ab29a35ae0d12dcc30a4e733f03226988dd9b13cd8",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_conversations": "sha256:e1792661d9adbc3536776dc81e35e094a4c803876dc1a684ef970573bb79b8d0",

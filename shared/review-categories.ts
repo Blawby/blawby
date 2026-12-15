@@ -26,6 +26,8 @@ export const REVIEW_CATEGORIES = {
     { key: 'accuracy', label: 'cms.review_accuracy' },
     { key: 'check_in', label: 'stay.check_in' },
     { key: 'communication', label: 'cms.review_communication' },
+    { key: 'location', label: 'cms.location' },
+    { key: 'value', label: 'cms.review_value' },
   ],
 } as const satisfies Record<ReviewSubject, ReadonlyArray<{ key: string; label: string }>>
 

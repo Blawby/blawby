@@ -1,7 +1,8 @@
 import { access, writeFile } from 'node:fs/promises'
+import { execFileSync } from 'node:child_process'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { pick } from 'zod/mini'
-import { dismissPreviewToolbar, embeddedDashboardDocument, saveDashboardFixesEvidence } from './helpers'
+import { dismissPreviewToolbar, embeddedDashboardDocument, openTenantPage, saveDashboardFixesEvidence } from './helpers'
 import { authRequestHeaders, loginAs } from './helpers/auth'
 import { mcpData, mcpRequest } from './helpers/mcp'
 import { acquireTenantMutationLock } from './helpers/tenant-mutation-lock'
@@ -10,7 +11,7 @@ import { catalogScreenDocumentSchema, type CatalogScreenDocument } from '../../s
 import { ACCOUNT_SETTINGS_DESTINATION } from '../../shared/account-screen'
 import { countCatalog, type CatalogCounts } from '../../utils/product-presentation'
 import { seed, seededTenant } from './seed/manifest'
-import { devLoginHeaders, readLocalTenant } from './test-env'
+import { devLoginHeaders, readLocalTenant, seededSiteHeaders, seededSiteURL } from './test-env'
 import { addLocalDays, calendarDayOffset } from '../../shared/calendar-date'
 import { ALL_HOMES_FIRST_WINDOW_DAYS, ALL_HOMES_PAGE_SIZE, ALL_HOMES_VISIBLE_DESKTOP_DAYS, ALL_HOMES_VISIBLE_PHONE_DAYS, homeCalendarWindowSchema, placesCalendarWindowSchema } from '../../shared/home-calendar-viewport'
 import { formatCalendarDate, localDateAt, localDateTimeToInstant } from '../../utils/timezone'
@@ -20,6 +21,7 @@ import { agreementScreenEndpoint } from '../../shared/catalog-routes'
 import { bookingEditorPath } from '../../shared/messages-contract'
 import { formatMinorAmount } from '../../shared/prices'
 import { todayScreenResponseSchema } from '../../shared/today-screen'
+import { insightsPageSchema } from '../../shared/insights'
 import { DASHBOARD_PAYLOAD_ELEMENT } from '../../shared/dashboard-first-paint'
 import { resolveDashboardLevels } from '../../shared/dashboard-route'
 const WIDE = { width: 1440, height: 900 }
@@ -784,6 +786,132 @@ test('a failed dashboard first paint uses the Expo document failure at HTTP 503 
   await failure.getByRole('button', { name: 'Try again' }).click()
   expect((await retried).status()).toBe(200)
   await expect(page.getByTestId('today-title')).toBeVisible()
+})
+
+test('Insights displays an imported Airbnb review without adding D1 round trips', async ({ page, baseURL }, testInfo) => {
+  test.setTimeout(90_000)
+  const tenant = seededTenant('lodging')
+  const home = tenant.products['cabin-63']!
+  const day = addLocalDays(localDateAt(new Date(), tenant.timezone), -62)
+  const filters = new URLSearchParams({ start_date: day, end_date: day })
+  const path = '/insights/quality/overall-rating'
+  const providerId = crypto.randomUUID()
+  const id = `channex:${providerId}`
+  const sql = (command: string) => execFileSync('corepack', ['yarn', 'wrangler', 'd1', 'execute', 'DB', '--local', '--yes', '--env', 'e2e',
+    '--persist-to', `.wrangler/e2e-state-${new URL(baseURL!).port}`, '--command', command], { stdio: 'pipe' })
+  const quote = (value: string) => "'" + value.replaceAll("'", "''") + "'"
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  const read = async (expected: string) => {
+    const samples = []
+    for (let index = 0; index < 5; index++) {
+      const response = await page.request.get(`/api/dashboard${path}?${new URLSearchParams({ org: tenant.slug, ...Object.fromEntries(filters) })}`)
+      expect(response.status()).toBe(200)
+      const document = insightsPageSchema.parse(await response.json())
+      expect(document.metrics.find(metric => metric.key === 'reviews')?.display).toBe(expected)
+      const headers = response.headers()
+      expect(headers['x-d1-batch-count']).toBe('1')
+      expect(headers['x-d1-round-trip-count']).toBe('1')
+      const worker_ms = Number(headers['x-total-duration-ms']), d1_ms = Number(headers['x-d1-duration-ms'])
+      expect(Number.isFinite(worker_ms) && Number.isFinite(d1_ms)).toBe(true)
+      samples.push({ worker_ms, d1_ms })
+    }
+    return samples
+  }
+  const before = await read('0')
+  const release = await acquireTenantMutationLock(testInfo, tenant.organizationId)
+  const guest = await page.context().newPage()
+  const reviewsPath = `/api/editor/organizations/${encodeURIComponent(tenant.organizationId)}/reviews`
+  const publication = `organization_id = ${quote(tenant.organizationId)} AND product_id = ${quote(home.id)}`
+  try {
+    // The importer is driven at the provider boundary in D1 tests. Here the
+    // stored review isolates the actual Worker read and the phone rendering.
+    sql(`UPDATE product_publications SET published = 1 WHERE ${publication};
+      INSERT INTO reviews (id, organization_id, product_id, location_id, google_review_id, author_name, rating, content, source, status, original_review_date)
+      SELECT ${quote(id)}, organization_id, product_id, location_id, ${quote(providerId)}, 'Sample Guest', 4,
+        'The cabin was spotless and check-in was easy.', 'airbnb', 'pending', '${day}'
+      FROM product_stay_configs WHERE organization_id = ${quote(tenant.organizationId)} AND product_id = ${quote(home.id)};
+      INSERT INTO review_category_ratings (review_id, category, rating) VALUES (${quote(id)}, 'cleanliness', 4), (${quote(id)}, 'check_in', 4), (${quote(id)}, 'location', 5), (${quote(id)}, 'value', 4);`)
+    const after = await read('1')
+    await writeFile(testInfo.outputPath('insights-airbnb-review-timing.json'), JSON.stringify({ before, after }, null, 2) + '\n')
+    await page.setViewportSize({ ...EVIDENCE_PHONE, height: 1300 })
+    await open(page, `/dashboard/${tenant.slug}${path}?${filters}`)
+    await expect(page.getByTestId('insights-metric-five_star').getByText('0%', { exact: true })).toBeVisible()
+    await expect(page.getByTestId('insights-metric-overall_rating')).toContainText('4.0')
+    const averages = page.getByTestId('insights-category-averages')
+    await expect(averages.getByRole('link', { name: /Cleanliness/ })).toContainText('4.0')
+    const imported = page.getByTestId(`insights-review-${id}`)
+    await expect(imported).toContainText('Sample Guest')
+    await expect(imported).toContainText('★★★★')
+    const text = imported.getByText('The cabin was spotless and check-in was easy.')
+    await expect(text).toBeVisible()
+    await text.scrollIntoViewIfNeeded()
+    await expect(text).toBeInViewport()
+    await page.screenshot({ path: '.github/pr-evidence/insights-airbnb-parity/insights-imported-review-375.png', fullPage: true })
+    await expect(averages.getByRole('link', { name: /Location/ })).toContainText('5.0')
+    await expect(averages.getByRole('link', { name: /Value/ })).toContainText('4.0')
+    const reviewList = `/dashboard/${tenant.slug}/website/reviews`
+    await page.setViewportSize({ ...EVIDENCE_PHONE, height: 820 })
+    await guest.setViewportSize({ ...EVIDENCE_PHONE, height: 920 })
+    const publicHome = `${seededSiteURL('lodging')}/stays/${home.slug}`
+    const guestReview = guest.getByText('The cabin was spotless and check-in was easy.', { exact: true })
+    const evidence = '.github/pr-evidence/insights-airbnb-parity'
+    const visit = async () => expect((await openTenantPage(guest, publicHome, seededSiteHeaders('lodging')))?.status()).toBe(200)
+    await visit()
+    await expect(guestReview).toHaveCount(0)
+    await guest.screenshot({ path: `${evidence}/airbnb-public-home-before-375.png`, fullPage: true })
+    await open(page, reviewList)
+    const visibility = page.getByRole('switch', { name: 'Show Airbnb reviews on your website' })
+    await expect(visibility).toHaveAttribute('aria-checked', 'false')
+    await expectDashboardFont(page.getByText('Show Airbnb reviews on your website', { exact: true }))
+    await visibility.click()
+    const toggled = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === reviewsPath)
+    const reread = page.waitForResponse(response => {
+      const url = new URL(response.url())
+      return response.request().method() === 'GET' && url.pathname === '/api/dashboard/catalog'
+        && url.searchParams.get('org') === tenant.slug && url.searchParams.get('leaf') === 'reviews'
+    })
+    await page.getByTestId('catalog-save').click()
+    expect((await toggled).status()).toBe(200)
+    const reviewsDocument = await reread
+    expect(reviewsDocument.status()).toBe(200)
+    const savedVisibility = catalogScreenDocumentSchema.parse(await reviewsDocument.json())
+    expect(savedVisibility.fields.find(field => field.key === 'show_airbnb_reviews')?.value).toBe('true')
+    await expect(visibility).toHaveAttribute('aria-checked', 'true')
+    await expect(page.getByText('Page could not be loaded')).toHaveCount(0)
+    await page.screenshot({ path: `${evidence}/airbnb-review-switch-375.png`, fullPage: true })
+    await visit()
+    await expect(guestReview).toBeVisible()
+    await guest.screenshot({ path: `${evidence}/airbnb-public-home-after-375.png`, fullPage: true })
+
+    await open(page, `${reviewList}/${encodeURIComponent(id)}`)
+    const reviewDialog = page.getByRole('dialog', { name: 'Review from Sample Guest' })
+    await expect(reviewDialog.getByText('Shown on your site.', { exact: true })).toBeVisible()
+    await expect(reviewDialog.getByText('Hidden from your site.', { exact: true })).toBeVisible()
+    await reviewDialog.getByRole('radio', { name: /Published/ }).click()
+    await page.screenshot({ path: '.github/pr-evidence/insights-airbnb-parity/airbnb-review-visibility-375.png', fullPage: true })
+    const moderationPath = reviewsPath
+    const saved = page.waitForResponse(response => response.request().method() === 'PATCH'
+      && new URL(response.url()).pathname === `${moderationPath}/${encodeURIComponent(id)}`)
+    await reviewDialog.getByTestId('catalog-save').click()
+    expect((await saved).status()).toBe(200)
+    await expect.poll(async () => {
+      const response = await page.request.get(moderationPath)
+      expect(response.status()).toBe(200)
+      const result = await response.json() as { reviews: Array<{ id: string; status: string }> }
+      return result.reviews.find(review => review.id === id)?.status
+    }).toBe('approved')
+
+  } finally {
+    try {
+      const reset = await page.request.patch(reviewsPath, { data: { show_airbnb_reviews: false } })
+      expect(reset.status()).toBe(200)
+      sql(`DELETE FROM reviews WHERE id = ${quote(id)} AND organization_id = ${quote(tenant.organizationId)};
+        UPDATE product_publications SET published = 0 WHERE ${publication};`)
+    } finally {
+      await guest.close()
+      await release()
+    }
+  }
 })
 
 test('Insights compares the current and previous periods on a phone', async ({ page, baseURL }) => {

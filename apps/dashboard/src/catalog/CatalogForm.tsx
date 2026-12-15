@@ -664,6 +664,11 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
         setFailure(commit.completion_failed_label)
         return false
       }
+      if (commit.kind === 'submit_request' && refused && commit.refresh_on_refusal?.includes(refused.code)) {
+        setFailure(say(cause))
+        await saved(commit.refresh_documents && { documents: commit.refresh_documents })
+        return false
+      }
       if (commit.kind === 'submit_request' && commit.override && refused?.code === commit.override.code && responseRefusal(cause)) {
         const items = refused.data[commit.override.items_key]
         const { item_name: name, item_dates: dates } = commit.override

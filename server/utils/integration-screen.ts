@@ -355,7 +355,8 @@ const AIRBNB_LABELS = {
   syncing_count: 'cms.value_1_of_value_2_syncing', updating: 'cms.updating_value_1', needs_attention: 'cms.needs_attention_value_1', sync_items: 'cms_metadata.integrations.sync_items',
   read_connection: 'cms.the_airbnb_connection_could_not_be_read', read_progress: 'cms.the_sync_progress_could_not_be_read', read_details: 'cms.the_listing_details_could_not_be_read',
   start_change: 'cms.the_change_could_not_be_started', send_calendar: 'cms.the_calendar_could_not_be_sent', disconnect_failed: 'cms.airbnb_could_not_be_disconnected', stop_items: 'cms_metadata.integrations.stop_syncing_items',
-  update_items: 'cms_metadata.integrations.update_items',
+  update_items: 'cms_metadata.integrations.update_items', reviews_imported: 'cms.airbnb_reviews_imported',
+  reviews_updated: 'cms.airbnb_reviews_updated', reviews_failed: 'cms.airbnb_reviews_failed',
 } as const
 
 /** Airbnb sync: the checklist reads and writes through the connection's own endpoints; the document names them and says every word. */

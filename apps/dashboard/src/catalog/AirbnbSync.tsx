@@ -15,7 +15,8 @@ interface Account { channel_id: string | null; status: 'not_connected' | 'author
 type Import = { status: 'not_imported' } | { status: 'imported'; product_id: string; stage: ImportStage; syncing: boolean }
 interface Listing { id: string; channel_id: string; title: string; city: string; country_code: string; import: Import; review_required: boolean }
 interface Missing { listing_id: string; product_id: string; internal_name: string }
-interface Change { listing_id: string; product_id: string | null; action: 'sync' | 'stop'; status: 'queued' | 'running' | 'done' | 'failed'; stage: ImportStage | null; error: { code: string; message: string } | null }
+interface ReviewSync { imported: number; updated: number; could_not_import: number; reasons: string[] }
+interface Change { listing_id: string; product_id: string | null; action: 'sync' | 'stop'; status: 'queued' | 'running' | 'done' | 'failed'; stage: ImportStage | null; error: { code: string; message: string } | null; review_sync?: ReviewSync }
 interface Details { currency: string; max_guests: number; nightly_rate: string; missing_fields: DetailField[]; check_in_time: string | null; check_in_end_time: string | null; check_out_time: string | null }
 interface Workspace {
   connection: Account & { connections: Account[] }
@@ -47,7 +48,7 @@ export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: Cat
   const [entered, setEntered] = useState<Record<string, Record<string, string>>>({})
   const [details, setDetails] = useState<Record<string, Details>>({})
   const [panel, setPanel] = useState<string>()
-  const [fullSync, setFullSync] = useState<{ id: string; note: string }>()
+  const [fullSync, setFullSync] = useState<{ id: string; note: string; review_sync?: ReviewSync }>()
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const finishing = useRef(false)
   const labels = control?.labels ?? {}
@@ -187,7 +188,12 @@ export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: Cat
     setFullSync({ id: listing.id, note: '…' })
     const result = await host.request(`${api}/imports/${encodeURIComponent(listing.import.product_id)}/calendar`, 'POST')
     if (!isRecord(result) || !isRecord(result.channel_push)) throw new Said(text('send_calendar'))
-    setFullSync({ id: listing.id, note: String(result.channel_push.detail ?? result.channel_push.state ?? '') })
+    const review = result.review_sync
+    const review_sync = isRecord(review) && typeof review.imported === 'number' && typeof review.updated === 'number'
+      && typeof review.could_not_import === 'number' && Array.isArray(review.reasons)
+      && review.reasons.every(reason => typeof reason === 'string')
+      ? { imported: review.imported, updated: review.updated, could_not_import: review.could_not_import, reasons: review.reasons } : undefined
+    setFullSync({ id: listing.id, note: String(result.channel_push.detail ?? result.channel_push.state ?? ''), review_sync })
   })
   const connect = () => run(async () => {
     const authorize = host.account!.authorize
@@ -227,6 +233,7 @@ export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: Cat
   const backup = (listing: Listing) => /backup/i.test(listing.title) || listings.find(other => other.title === listing.title)?.id !== listing.id
   const rowFor = (listing: Listing) => {
     const job = jobs.find(candidate => candidate.listing_id === listing.id)
+    const review = fullSync?.id === listing.id ? fullSync.review_sync : job?.review_sync
     const subtitle = [listing.city, listing.country_code].filter(Boolean).join(', ')
     let note: string | null
     if (job && (job.status === 'queued' || job.status === 'running')) note = job.action === 'stop' ? text('stopping') : job.stage ? importStageTitle(job.stage) : text('preparing')
@@ -249,7 +256,12 @@ export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: Cat
             style={{ color: ink.text, fontWeight: '500', textDecorationLine: 'underline' }}>{listing.title}</Text> : <Text style={{ color: ink.text, fontWeight: '500' }}>{listing.title}</Text>}
           {subtitle ? <Text style={{ color: ink.secondary }}>{subtitle}</Text> : null}
           {note ? <Text style={{ color: job?.status === 'failed' || interrupted(listing) ? ink.accent : ink.secondary }}>{note}</Text>
-            : backup(listing) ? <Text style={{ color: ink.secondary }}>{text('backup')}</Text> : null}</View>
+            : backup(listing) ? <Text style={{ color: ink.secondary }}>{text('backup')}</Text> : null}
+          {review ? <Text style={{ color: review.could_not_import ? ink.accent : ink.secondary }}>
+            {[text('reviews_imported', review.imported), text('reviews_updated', review.updated),
+              text('reviews_failed', review.could_not_import), ...review.reasons].join(' · ')}
+          </Text> : null}
+        </View>
         <Badge badge={statusOf(listing, job)} ink={ink} />
       </Pressable>
       {actions.length ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingLeft: 36 }}>{actions.map(([label, onPress]) => button(label, onPress))}</View> : null}

@@ -64,7 +64,7 @@ export function useCatalogDocument({ host, endpoint, initialDocument, served, re
     else if (!threaded.current) void reload()
   }), [subscribeRefresh, reload])
   useEffect(() => { setFailure(undefined) }, [endpoint])
-  const refreshSeconds = raw?.filters?.find(filter => filter.value === raw.active_filter)?.document?.refresh_interval_seconds
+  const refreshSeconds = raw?.refresh_interval_seconds ?? raw?.filters?.find(filter => filter.value === raw.active_filter)?.document?.refresh_interval_seconds
   useEffect(() => {
     if (!refreshSeconds) return
     const timer = setInterval(() => void reload(), refreshSeconds * 1000)

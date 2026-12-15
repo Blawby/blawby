@@ -610,7 +610,7 @@ export function participantGuard(alias: string, userId: string | { sql: string }
   return { sql: `(${guest} OR ${member})`, params: [...params, ...params] }
 }
 
-export function conversationAccessSql(alias: string, principal: Pick<MemberAccessPrincipal, 'userId'>): ConversationGuard {
+export function conversationAccessSql(alias: string, principal: { userId: string | { sql: string } }): ConversationGuard {
   return participantGuard(alias, principal.userId, 'member')
 }
 

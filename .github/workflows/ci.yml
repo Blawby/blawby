@@ -125,6 +125,7 @@ jobs:
             test-results/**/today-*.png
             test-results/**/calendar-*.png
             .github/pr-evidence/insights-airbnb-parity/*-375.png
+            test-results/**/insights-airbnb-review-timing.json
             .github/pr-evidence/insights-filters-compare/*.png
             test-results/**/listing-editor-*-375.png
             test-results/**/listing-editor-weekday-1280.png
@@ -134,6 +135,7 @@ jobs:
             test-results/**/home-price-and-fees.png
             .github/pr-evidence/booking-method-and-requests/*-375.png
             .github/pr-evidence/stay-host-parity/*.png
+            test-results/**/stay-host-parity-guest-review-timing.json
             test-results/**/calendar-viewport-reads*.json
           retention-days: 14
           if-no-files-found: error

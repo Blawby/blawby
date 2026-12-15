@@ -288,7 +288,7 @@ function product(context: RouteContext, slug: string, productId: string, rest: s
 }
 
 // A small form returns to the page that opened it: the booking's own page, or the conversation's reservation pane. The rest return to the booking's page.
-const RETURNING_LEAVES = new Set(['dates', 'guest', 'home', 'manage', 'private-note', 'payment', 'refund', 'change', 'cancel'])
+const RETURNING_LEAVES = new Set(['dates', 'guest', 'guest-review', 'home', 'manage', 'private-note', 'payment', 'refund', 'change', 'cancel'])
 
 /** One routed table screen of the business or the account: the document its entry names, or a component the renderer draws. */
 function table(entry: DashboardScreen, context: RouteContext, slug: string | null, params: Record<string, string | undefined>): Resolved | undefined {
@@ -313,9 +313,10 @@ function tableRoute(entry: DashboardScreen, context: RouteContext, slug: string 
   if (entry.component === 'booking') {
     const leaf = named(entry.leaf!, params)
     const bookingId = params.record_id!
+    const back = leaf === 'guest-review' && context.query.back ? context.query.back : context.path.replace(/\/[^/]+$/, '')
     const documentPath = params.booking_type === 'payment'
       ? purchaseScreenEndpoint(slug!, bookingId, leaf, context.query.payment ? { payment: context.query.payment } : {})
-      : bookingScreenEndpoint(slug!, bookingId, leaf, leaf === 'detail' ? { ...context.query, back: context.path } : !RETURNING_LEAVES.has(leaf) ? context.query : { ...context.query, back: context.path.replace(/\/[^/]+$/, '') })
+      : bookingScreenEndpoint(slug!, bookingId, leaf, leaf === 'detail' ? { ...context.query, back: context.path } : !RETURNING_LEAVES.has(leaf) ? context.query : { ...context.query, back })
     return catalog(documentPath, slug!)
   }
   const documentPath = screenEndpoint(entry, slug, here)

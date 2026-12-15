@@ -524,18 +524,6 @@ async function attemptOrganizationUpdate(
     setParts.push('seo_description = ?')
     params.push(updates.seo_description ?? null)
   }
-  if (setParts.length === 0 && organizationMedia === undefined) {
-    const settings = await loadSettingsPayload(db, env, organizationId)
-    return {
-      status: 200,
-      data: {
-        success: true,
-        settings,
-        message: 'Organization settings updated successfully',
-      },
-    }
-  }
-
   const now = new Date().toISOString()
   if (setParts.length > 0) {
     setParts.push('updated_at = ?', 'updated_by = ?')
@@ -588,7 +576,7 @@ async function attemptOrganizationUpdate(
       await executeBatch(db, organizationWrites, { operation: 'Update organization settings' })
     }
   } catch (error) {
-    if (error instanceof Error && /ORGANIZATION_SETTINGS_CHANGED|NOT NULL constraint failed: products\.updated_at/.test(error.message)) {
+    if (error instanceof Error && /ORGANIZATION_SETTINGS_CHANGED|NOT NULL constraint failed: (products|product_booking_configs)\.updated_at/.test(error.message)) {
       return { status: 409, data: { error: 'Organization settings changed while saving. Read them again.' } }
     }
     throw error

@@ -1277,19 +1277,20 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
     assert.equal(booking.status, 200, await booking.clone().text())
     const bookingForm = catalogScreenDocumentSchema.parse(await booking.json())
     assert.equal(bookingForm.fields.find(field => field.key === 'stay.confirmation_mode')?.value, 'instant')
-    assert.equal(bookingForm.commit?.kind, 'submit_request')
-    if (bookingForm.commit?.kind !== 'submit_request') throw new Error('The booking settings editor cannot save')
-    const modeBody = catalogRequestBody(bookingForm.commit.base, bookingForm.fields,
-      [{ key: 'stay.confirmation_mode', value: 'review' }], { 'stay.confirmation_mode': 'review' })
-    const saveMode = () => call(bookingForm.commit.path, modeBody, ownerCookie, 'PATCH', true)
-    const refusedMode = await saveMode()
+    const saveMode = (form: typeof bookingForm) => {
+      if (form.commit?.kind !== 'submit_request') throw new Error('The booking settings editor cannot save')
+      const modeBody = catalogRequestBody(form.commit.base, form.fields,
+        [{ key: 'stay.confirmation_mode', value: 'review' }], { 'stay.confirmation_mode': 'review' })
+      return call(form.commit.path, modeBody, ownerCookie, 'PATCH', true)
+    }
+    const refusedMode = await saveMode(bookingForm)
     assert.equal(refusedMode.status, 403, await refusedMode.clone().text())
     assert.equal((await refusedMode.json()).data.code, 'DEMO_ORGANIZATION_READ_ONLY')
     assert.equal((await getProduct(db, ORG, cabin.id)).stay?.confirmation_mode, 'instant')
-    const saveWorkspaceMode = (confirmation_mode: string, slug = 'org', extra: Record<string, unknown> = {}) => call(`/api/dashboard/settings?org=${slug}`, {
+    const saveWorkspaceMode = (confirmation_mode: string, extra: Record<string, unknown> = {}) => call('/api/dashboard/settings?org=org', {
       lodging_booking: { confirmation_mode }, ...extra,
     }, ownerCookie, 'PATCH', true)
-    const refusedWorkspaceMode = await saveWorkspaceMode('review', 'demo')
+    const refusedWorkspaceMode = await saveWorkspaceMode('review')
     assert.equal(refusedWorkspaceMode.status, 403, await refusedWorkspaceMode.clone().text())
     assert.equal((await refusedWorkspaceMode.json()).data.code, 'DEMO_ORGANIZATION_READ_ONLY')
     await db.prepare("UPDATE organization SET subdomain='org' WHERE id=?").bind(ORG).run()
@@ -1299,7 +1300,7 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
 
     await db.prepare(`CREATE TRIGGER refuse_lake_method BEFORE UPDATE OF confirmation_mode ON product_booking_configs
       WHEN OLD.product_id = '${instant.id}' BEGIN SELECT RAISE(ABORT, 'test refuses the second home'); END`).run()
-    const failedWorkspace = await saveWorkspaceMode('review', 'org', { brand_description: 'Must roll back' })
+    const failedWorkspace = await saveWorkspaceMode('review', { brand_description: 'Must roll back' })
     assert.equal(failedWorkspace.status, 500, await failedWorkspace.clone().text())
     for (const product of [cabin, instant]) assert.equal((await getProduct(db, ORG, product.id)).stay?.confirmation_mode, 'instant')
     assert.equal((await settings()).brand_description, null)
@@ -1307,8 +1308,8 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
 
     const savedWorkspace = await saveWorkspaceMode('review')
     assert.equal(savedWorkspace.status, 200, await savedWorkspace.clone().text())
-    assert.equal((await savedWorkspace.json()).settings.lodging_booking.confirmation_mode, 'review')
     for (const product of [cabin, instant]) assert.equal((await getProduct(db, ORG, product.id)).stay?.confirmation_mode, 'review')
+    assert.equal((await savedWorkspace.json()).settings.lodging_booking.confirmation_mode, 'review')
     const allReview = await settings()
     assert.equal(allReview.display.booking_summary, 'All homes require approval')
     assert.equal(allReview.lodging_booking?.confirmation_mode, 'review')
@@ -1322,7 +1323,12 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
     assert.equal(Object.hasOwn(JSON.parse(storedSettings!), 'lodging_booking'), false)
     const resetWorkspace = await saveWorkspaceMode('instant')
     assert.equal(resetWorkspace.status, 200, await resetWorkspace.clone().text())
-    const savedMode = await saveMode()
+    const staleMode = await saveMode(bookingForm)
+    assert.equal(staleMode.status, 409, await staleMode.clone().text())
+    assert.equal((await staleMode.json()).data.code, 'PRODUCT_UPDATE_CONFLICT')
+    const latestBooking = await listing('booking')
+    assert.equal(latestBooking.status, 200, await latestBooking.clone().text())
+    const savedMode = await saveMode(catalogScreenDocumentSchema.parse(await latestBooking.json()))
     assert.equal(savedMode.status, 200, await savedMode.clone().text())
     assert.equal((await loadSettingsPayload(db, env, ORG)).display.booking_summary, 'Homes use both booking methods')
     await db.prepare("UPDATE organization SET subdomain='demo' WHERE id=?").bind(ORG).run()

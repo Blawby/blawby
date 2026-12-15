@@ -1593,9 +1593,8 @@ export async function prepareWorkspaceHomeBookingMethod(db: DbClient, env: Cloud
   const changedIds: string[] = []
   const airbnb_unsynced: Array<AirbnbUnsynced[number] & { product_id: string }> = []
   const writes: BatchQuery[] = [{
-    query: `SELECT CASE WHEN EXISTS (SELECT 1 FROM products p WHERE p.organization_id = ? AND p.kind = 'stay'
-      AND ${presentProductSql('p')} AND p.id NOT IN (SELECT value FROM json_each(?)))
-      THEN json_extract('{}', 'ORGANIZATION_SETTINGS_CHANGED') END`,
+    query: `UPDATE products AS p SET updated_at = NULL WHERE p.organization_id = ? AND p.kind = 'stay'
+      AND ${presentProductSql('p')} AND p.id NOT IN (SELECT value FROM json_each(?))`,
     params: [organizationId, d1JsonArray(homes.map(home => home.id))],
   }]
   for (const current of homes) {

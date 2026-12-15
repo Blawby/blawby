@@ -2626,6 +2626,7 @@
   "cms.not_active_yet": "まだ有効ではありません",
   "cms.not_added": "未追加",
   "cms.not_allowed": "不可",
+  "cms.not_allowed_weekly_rule": "不可 · 曜日ごとのルール",
   "cms.not_available": "利用不可",
   "cms.not_checked_yet": "未確認",
   "cms.not_confirmed_yet": "まだ確認されていません",

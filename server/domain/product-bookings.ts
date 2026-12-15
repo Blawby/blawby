@@ -316,7 +316,7 @@ export function prepareBookingCreation(organization: BatchQuery, input: {
     ? { query: `(SELECT id FROM (${offeringQuery.query}))`, params: offeringQuery.params }
     : bookingParameter(input.productId)
   const reads = [organizationQuery, offeringQuery]
-  if (includeStayHome) reads.push(stayCreationHomeQuery(organization, product, { check_in_date: input.body.check_in_date, check_out_date: input.body.check_out_date }, input.idempotencyKey))
+  if (includeStayHome) reads.push(stayCreationHomeQuery(organization, product, input.body.check_in_date, input.idempotencyKey))
   if (input.replay) reads.push(bookingReplayQuery(organization, input.replay.threadId))
   const now = new Date().toISOString()
   if (!selection.failure) {

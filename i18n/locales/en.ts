@@ -5189,6 +5189,7 @@ export default {
     "keep_each_night_s_setting": "Keep each night’s setting",
     "allowed": "Allowed",
     "not_allowed": "Not allowed",
+    "not_allowed_weekly_rule": "Not allowed · weekly rule",
     "value_1_night_minimum_for_arrivals_on_this_date": "{value_1}-night minimum for arrivals on this date",
     "default_minimum_value_1_value_2": "Default minimum {value_1} {value_2}",
     "start_night": "Start night",

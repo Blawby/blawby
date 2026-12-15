@@ -72,6 +72,16 @@ export const STAY_EXTRA_PERSON_PRICE = { min: 5, max: 300 } as const
 export const STAY_RESTRICTED_WEEKDAY_FIELDS = ['restricted_checkin_weekdays', 'restricted_checkout_weekdays'] as const
 export type StayRestrictedWeekdays = Record<typeof STAY_RESTRICTED_WEEKDAY_FIELDS[number], number[]>
 
+export const STAY_ENDPOINT_RULES = {
+  closed_to_arrival: 'restricted_checkin_weekdays',
+  closed_to_departure: 'restricted_checkout_weekdays',
+} as const
+
+/** Stay dates are already expressed on the home's calendar. */
+export function stayWeekday(date: string): number {
+  return new Date(`${date}T00:00:00Z`).getUTCDay()
+}
+
 export function isStayWeekdayList(value: unknown): value is number[] {
   return Array.isArray(value) && value.every(day => Number.isInteger(day) && day >= 0 && day <= 6)
     && new Set(value).size === value.length

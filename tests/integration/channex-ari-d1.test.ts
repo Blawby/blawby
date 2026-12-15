@@ -50,8 +50,12 @@ type Value = Record<string, unknown> & { date_from: string; date_to: string }
 /** Each night a call's date ranges cover, with the values sent for it. */
 function byNight(values: readonly Value[]): Map<string, Record<string, unknown>> {
   const nights = new Map<string, Record<string, unknown>>()
-  for (const { date_from: from, date_to: to, property_id: _property, rate_plan_id: _rate, room_type_id: _room, ...change } of values) {
-    for (let date = from; date <= to; date = new Date(Date.parse(`${date}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10)) nights.set(date, change)
+  for (const { date_from: from, date_to: to, property_id: _property, rate_plan_id: _rate, room_type_id: _room, days, ...change } of values) {
+    for (let date = from; date <= to; date = new Date(Date.parse(`${date}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10)) {
+      const weekday = new Intl.DateTimeFormat('en', { weekday: 'short', timeZone: 'UTC' }).format(new Date(date)).slice(0, 2).toLowerCase()
+      if (Array.isArray(days) && !days.includes(weekday)) continue
+      nights.set(date, { ...nights.get(date), ...change })
+    }
   }
   return nights
 }
@@ -486,6 +490,18 @@ test('night changes on a connected home reach Channex, and what it took is on ea
     assert.deepEqual(rulesByDate.get(sunday), { closed_to_arrival: true })
     assert.deepEqual(rulesByDate.get(saturday), { closed_to_departure: true })
     assert.deepEqual(rulesByDate.get(day(497)), { closed_to_arrival: true }, 'the standing rule reaches the far end of the calendar')
+
+    assert.ok(changedWeekdays[0]!.values.some(value => Array.isArray(value.days) && value.days.includes('su') && value.closed_to_arrival === true))
+    const futureSunday = day(507)
+    channex.missingMapping = null
+    mock.timers.setTime(localDateTimeToInstant(day(9), '12:00', TZ, 'compatible').getTime())
+    try {
+      await deliver()
+      const rolled = byNight(channex.take().filter(call => call.path === '/restrictions').flatMap(call => call.values.filter(value => value.property_id === 'prop-1')))
+      assert.equal(rolled.get(futureSunday)?.closed_to_arrival, true, 'a Sunday that entered the daily roll inherits the standing rule')
+    } finally {
+      mock.timers.setTime(NOW)
+    }
 
     await setProductBookingConfig(db, { ...bookingSettings, patch: { restricted_checkin_weekdays: [], restricted_checkout_weekdays: [] } })
     const clearedWeekdays = byNight(channex.take()[0]!.values)

@@ -2626,6 +2626,7 @@
   "cms.not_active_yet": "ยังไม่เปิดใช้งาน",
   "cms.not_added": "ยังไม่ได้เพิ่ม",
   "cms.not_allowed": "ไม่อนุญาต",
+  "cms.not_allowed_weekly_rule": "ไม่อนุญาต · กฎรายสัปดาห์",
   "cms.not_available": "ไม่พร้อมใช้งาน",
   "cms.not_checked_yet": "ยังไม่ได้ตรวจสอบ",
   "cms.not_confirmed_yet": "ยังไม่ยืนยัน",

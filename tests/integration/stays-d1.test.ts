@@ -38,7 +38,8 @@ import stayHomePatchRoute from '../../server/api/dashboard/stay-homes/[product_i
 import stayNightsRoute from '../../server/api/dashboard/stay-homes/nights.get.ts'
 import saveStayNightsRoute from '../../server/api/dashboard/stay-homes/nights.post.ts'
 import selectStayNightDatesRoute from '../../server/api/dashboard/stay-homes/nights/dates.post.ts'
-import { catalogScreenDocumentSchema } from '../../shared/catalog-screen.ts'
+import { catalogListField, catalogRequestBody } from '../../shared/catalog-form-request.ts'
+import { catalogScreenDocumentSchema, type CatalogScreenDocument } from '../../shared/catalog-screen.ts'
 import paymentHandoffRoute from '../../server/api/public/payments/[payment_id].get.ts'
 import paymentConfirmRoute from '../../server/api/public/payments/[payment_id]/confirm.post.ts'
 import paymentReviewRoute from '../../server/api/public/payments/[payment_id]/review.post.ts'
@@ -1968,8 +1969,11 @@ test('standing stay restrictions survive a calendar save and use the home’s we
     app.put('/api/editor/organizations/:organization_id/products/:product_id/booking', bookingConfigRoute)
     app.get('/api/public/products/:slug/availability', publicAvailabilityRoute)
     app.get('/api/public/products/:slug/quote', publicQuoteRoute)
+    app.post('/api/public/products/:slug/book', publicBookingRoute)
+    app.get('/api/dashboard/stay-homes/nights', stayNightsRoute)
+    app.post('/api/dashboard/stay-homes/nights', saveStayNightsRoute)
     const call = (path: string, method = 'GET', body?: object) => app.request(Object.assign(new Request(new URL(path, 'https://proof.example'), {
-      method, headers: { authorization: `Bearer ${token}`, origin: 'https://proof.example', 'content-type': 'application/json', 'accept-language': 'en' },
+      method, headers: { authorization: `Bearer ${token}`, origin: 'https://proof.example', 'content-type': 'application/json', 'accept-language': 'en', 'cf-connecting-ip': '192.0.2.61' },
       body: JSON.stringify(body),
     }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
     const settings = `/dashboard/${ORG}/calendar/settings/stay`
@@ -1988,9 +1992,18 @@ test('standing stay restrictions survive a calendar save and use the home’s we
     assert.deepEqual(editor.fields.map(field => [field.key, field.choices?.length, field.values]), [
       ['restricted_checkin_weekdays', 7, []], ['restricted_checkout_weekdays', 7, []],
     ])
-    assert.equal(editor.commit?.kind, 'submit_request')
-    if (editor.commit?.kind !== 'submit_request') throw new Error('Missing weekday restriction form')
-    const saved = await call(editor.commit.path, editor.commit.method, { restricted_checkin_weekdays: [0], restricted_checkout_weekdays: [3] })
+    const saveDocument = (document: CatalogScreenDocument, picks: Readonly<Record<string, string>>, selections: Readonly<Record<string, string[]>>) => {
+      const { commit, fields } = document
+      assert.equal(commit?.kind, 'submit_request')
+      if (commit?.kind !== 'submit_request') throw new Error('Missing calendar form')
+      const draft = Object.fromEntries(fields.map(field => [field.key, picks[field.key] ?? field.value]))
+      const sent = fields.map(field => field.kind === 'tags'
+        ? catalogListField(field, selections[field.key] ?? field.values!)
+        : { key: field.key, value: draft[field.key] })
+      return call(commit.path, commit.method, catalogRequestBody(commit.base, fields, sent, draft))
+    }
+    const selected = editor.fields.map((field, index) => [field.key, [field.choices!.find(choice => choice.label === (index === 0 ? 'Sunday' : 'Wednesday'))!.value]] as const)
+    const saved = await saveDocument(editor, {}, Object.fromEntries(selected))
     assert.equal(saved.status, 200, await saved.clone().text())
     assert.equal((await restrictionRow()).summary, 'No check-in Sun · No checkout Wed')
     assert.deepEqual((await document(before.to!)).fields.map(field => field.values), [['0'], ['3']])
@@ -2017,12 +2030,42 @@ test('standing stay restrictions survive a calendar save and use the home’s we
     }
     await refused(await quote(start, tuesday), 'STAY_CLOSED_TO_ARRIVAL', 'check_in_date')
     await refused(await quote(monday, wednesday), 'STAY_CLOSED_TO_DEPARTURE', 'check_out_date')
-    await refused(await call('/api/dashboard/bookings?org=org', 'POST', {
-      product_id: cabin.id, idempotency_key: 'restricted-arrival', check_in_date: start, check_out_date: tuesday, ...guest,
+    await refused(await call(`${root}/book`, 'POST', {
+      check_in_date: start, check_out_date: tuesday, adults: 2, guest_name: guest.guest_name, guest_email: 'guest@example.com',
+      guest_phone: '+12025550123', idempotency_key: 'guest-restricted-arrival',
     }), 'STAY_CLOSED_TO_ARRIVAL', 'check_in_date')
     const offered = await quote(monday, '2027-08-19')
     assert.equal(offered.status, 200, await offered.clone().text())
     assert.partialDeepStrictEqual(await offered.json(), { quote: { check_in_date: monday, check_out_date: '2027-08-19', nights: 3 } })
+
+    const nightSettings = async (to: string) => {
+      const response = await call('/api/dashboard/stay-homes/nights?' + new URLSearchParams({
+        org: ORG, product_ids: JSON.stringify([cabin.id]), from: start, to, concern: 'arrival',
+      }))
+      assert.equal(response.status, 200, await response.clone().text())
+      const metrics = getRequestDataMetrics(requestEvent!)
+      assert.deepEqual([metrics.batchRoundTrips, metrics.singleStatementRoundTrips], [1, 0])
+      return catalogScreenDocumentSchema.parse(await response.json())
+    }
+    const sunday = await nightSettings(monday)
+    assert.equal(sunday.fields.some(field => field.key === 'closed_to_arrival'), false)
+    const weekly = sunday.rows.find(row => row.id === `closed_to_arrival:${cabin.id}`)
+    assert.equal(weekly?.value, 'Not allowed · weekly rule')
+    assert.equal(weekly?.to, before.to)
+    const mixed = await nightSettings(tuesday)
+    assert.equal(mixed.fields.find(field => field.key === 'closed_to_arrival')?.hint, 'Mixed')
+    const closed = await saveDocument(mixed, { closed_to_arrival: 'block' }, {})
+    assert.equal(closed.status, 200, await closed.clone().text())
+    assert.deepEqual((await db.prepare('SELECT date, closed_to_arrival FROM product_nights WHERE product_id = ? ORDER BY date').bind(cabin.id).all()).results,
+      [{ date: monday, closed_to_arrival: 1 }])
+
+    const created = await call('/api/dashboard/bookings?org=org', 'POST', {
+      product_id: cabin.id, idempotency_key: 'host-restricted-arrival', check_in_date: start, check_out_date: wednesday, ...guest,
+    })
+    assert.equal(created.status, 201, await created.clone().text())
+    const { booking } = await created.json()
+    assert.partialDeepStrictEqual(await getStay(db, manager, booking.booking_id), { check_in_date: start, check_out_date: wednesday, status: 'confirmed' })
+
   } finally {
     await runtime.dispose()
   }

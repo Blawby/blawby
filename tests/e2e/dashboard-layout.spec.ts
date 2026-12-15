@@ -1904,6 +1904,19 @@ test.describe('dashboard pane hierarchy', () => {
       await expect(arrival.getByRole('checkbox', { name: 'Sunday', exact: true })).toBeChecked()
       await expect(departure.getByRole('checkbox', { name: 'Saturday', exact: true })).toBeChecked()
       await page.screenshot({ path: testInfo.outputPath('calendar-restricted-weekdays-375.png'), scale: 'css' })
+
+      const ahead = addLocalDays(localDateAt(new Date(), tenant.timezone), 180)
+      const sunday = addLocalDays(ahead, (7 - new Date(ahead).getUTCDay()) % 7)
+      await open(page, `/dashboard/${tenant.slug}/calendar/nights/arrival?${new URLSearchParams({
+        product_ids: JSON.stringify([home.id]), product_id: home.id, view: 'month', month: sunday.slice(0, 7),
+        date: sunday, from: sunday, to: addLocalDays(sunday, 1),
+      })}`)
+      const weeklyRule = page.getByTestId(`catalog-closed_to_arrival:${home.id}`)
+      await expect(weeklyRule).toContainText('Not allowed · weekly rule')
+      await expect(page.getByText('Allow check-in', { exact: true })).toHaveCount(0)
+      await page.screenshot({ path: testInfo.outputPath('calendar-night-weekly-rule-375.png'), scale: 'css' })
+      await weeklyRule.click()
+      await expect(arrival.getByRole('checkbox', { name: 'Sunday', exact: true })).toBeChecked()
     } finally {
       try {
         if (saved) expect((await page.request.put(endpoint, { data: { restricted_checkin_weekdays: [], restricted_checkout_weekdays: [] } })).status()).toBe(200)

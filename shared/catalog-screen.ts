@@ -162,6 +162,8 @@ const catalogRowMapSchema = z.object({
 const catalogRowSchema = z.object({
   id: z.string(), label: z.string(), summary: z.optional(z.string()),
   map: z.optional(catalogRowMapSchema),
+  /** A link that opens the explanation supplied with this document. */
+  explanation: z.optional(z.object({ title: z.string(), detail: z.string(), close_label: z.string() })),
   /** Shows the row as a switch in this state; turning it runs the row's request action. */
   checked: z.optional(z.boolean()),
   /** The row acts on the saved document, so while the form above has unsaved changes it waits, showing this instead of its summary. */

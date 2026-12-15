@@ -861,6 +861,13 @@ test("a home's discounts and Airbnb listing settings price direct stays and repl
     channex.listingWrites = []
     await updateStayHome(env, db, manager, connected, { calendar_rules: { pricing_rules, booking_lead_time: 0 } })
     assert.deepEqual(channex.listingWrites, [])
+    for (const threshold_one of [0, 750]) {
+      const rejectedRules = [pricing_rules[0]!, { ...pricing_rules[1]!, threshold_one }]
+      await assert.rejects(updateStayHome(env, db, manager, connected, { calendar_rules: { pricing_rules: rejectedRules } }),
+        { status: 422, data: { code: 'AIRBNB_UNSUPPORTED_VALUE', field: 'calendar_rules.pricing_rules' } })
+      assert.deepEqual((await readStayHome(db, manager, connected)).calendar_rules?.pricing_rules, pricing_rules)
+      assert.deepEqual(channex.listingWrites, [])
+    }
     // The listing's fees, guests, longest stay and request-to-book rule are the home's too.
     const listingRules = { pricing_rules, booking_lead_time: 0, max_days_notice: 365, default_max_nights: 700, allow_rtb_below_booking_lead_time: true, guests_included: 2, price_per_extra_person: 5,
       standard_fees: { PASS_THROUGH_CLEANING_FEE: 75, PASS_THROUGH_SHORT_TERM_CLEANING_FEE: 30 } }

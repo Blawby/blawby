@@ -44,6 +44,74 @@ async function open(page: Page, path: string) {
   expect(response?.status()).toBe(200)
 }
 
+test('listing pricing separates discount types and opens help from the price document', async ({ page, baseURL }, testInfo) => {
+  test.setTimeout(90_000)
+  const tenant = seededTenant('lodging')
+  const home = tenant.products['cabin-64']!
+  const price = `/dashboard/${tenant.slug}/products/${home.id}/price`
+  const homeApi = `/api/dashboard/stay-homes/${home.id}?org=${tenant.slug}`
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  const before = await page.request.get(homeApi)
+  expect(before.status()).toBe(200)
+  const { home: { calendar_rules } } = await before.json()
+  const release = await acquireTenantMutationLock(testInfo, tenant.organizationId)
+  try {
+    const saved = await page.request.patch(homeApi, { data: { calendar_rules: { ...calendar_rules, pricing_rules: [
+      { rule_type: 'BOOKED_BEYOND_AT_LEAST_X_DAYS', threshold_one: 90, price_change: 10 },
+      { rule_type: 'BOOKED_WITHIN_AT_MOST_X_DAYS', threshold_one: 3, price_change: 15 },
+      { rule_type: 'STAYED_AT_LEAST_X_DAYS', threshold_one: 5, price_change: 12 },
+    ] } } })
+    expect(saved.status()).toBe(200)
+    for (const width of [375, 1280]) {
+      await page.setViewportSize({ width, height: 900 })
+      const picture = (name: string) => page.screenshot({ path: testInfo.outputPath(`listing-editor-pricing-${name}-${width}.png`) })
+      await open(page, price)
+      await expect(page.getByRole('heading', { name: 'More discounts', exact: true })).toBeVisible()
+      await expect(page.getByTestId('catalog-weekly')).toContainText('Not set')
+      await expect(page.getByTestId('catalog-early-bird')).toContainText('10%')
+      await picture('index')
+      for (const [section, title] of [['weekly', 'Weekly discount'], ['monthly', 'Monthly discount']] as const) {
+        await page.getByTestId(`catalog-${section}`).click()
+        await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible()
+        await picture(section)
+        await open(page, price)
+      }
+      for (const [section, title, rule, label] of [
+        ['early-bird', 'Early bird discounts', 0, 'Months before arrival'],
+        ['last-minute', 'Last-minute discounts', 1, 'Days before arrival'],
+        ['trip-length', 'Trip length discounts', 2, 'Minimum nights'],
+      ] as const) {
+        await page.getByTestId(`catalog-${section}`).click()
+        await expect(page).toHaveURL(new RegExp(`/price/${section}$`))
+        await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible()
+        await expect(page.getByTestId(`catalog-rule-${rule}`)).toContainText('per night at your base rate with this discount')
+        await expect(page.getByTestId('catalog-add-discount')).toHaveText('Add')
+        await picture(section)
+        if (section === 'early-bird') {
+          const requests: string[] = []
+          const onRequest = (request: { url(): string }) => { if (new URL(request.url()).pathname.startsWith('/api/')) requests.push(request.url()) }
+          page.on('request', onRequest)
+          await page.getByTestId('catalog-learn-more').click()
+          await expect(page.getByTestId('catalog-explanation')).toContainText('Blawby counts a month as 30 days')
+          await picture('learn-more')
+          await page.getByTestId('dashboard-sheet-close').click()
+          await expect(page.getByTestId('catalog-explanation')).toHaveCount(0)
+          page.off('request', onRequest)
+          expect(requests).toEqual([])
+        }
+        await page.getByTestId('catalog-add-discount').click()
+        await expect(page).toHaveURL(new RegExp(`/price/${section}/new$`))
+        await expect(page.getByRole(section === 'early-bird' ? 'combobox' : 'spinbutton', { name: label, exact: true })).toBeVisible()
+        await open(page, price)
+      }
+    }
+  } finally {
+    try {
+      expect((await page.request.patch(homeApi, { data: { calendar_rules } })).status()).toBe(200)
+    } finally { await release() }
+  }
+})
+
 test('the listing editor shows room arrangements, stay pricing and full gallery titles on a phone', async ({ page, baseURL }, testInfo) => {
   test.setTimeout(60_000)
   const tenant = seededTenant('lodging')

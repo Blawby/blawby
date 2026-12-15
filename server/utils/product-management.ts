@@ -7,7 +7,9 @@ import { assertPublishedHost } from '~/server/utils/public-provider'
 import type { ProductBookingSetupInput } from '~/server/utils/availability'
 import type { PaymentBasis } from '~/shared/booking-payment'
 import { HTTPError } from 'nitro'
-import { BOOKING_HORIZON_DAYS, MAX_STAY_NIGHTS, STAY_WEEKEND_ADJUSTMENT_MIN, STAY_WEEKEND_ADJUSTMENT_MAX, stayWeekendPrice, parseStayCalendarRules, readStayRestrictedWeekdays, type StayCalendarRules } from '~/shared/bookings'
+import { platformText } from '~/shared/platform-locales'
+
+import { AIRBNB_EARLY_BIRD_MAX_MONTHS, STAY_PRICING_RULE_TYPES, BOOKING_HORIZON_DAYS, MAX_STAY_NIGHTS, STAY_WEEKEND_ADJUSTMENT_MIN, STAY_WEEKEND_ADJUSTMENT_MAX, stayWeekendPrice, parseStayCalendarRules, readStayRestrictedWeekdays, type StayCalendarRules } from '~/shared/bookings'
 import { d1JsonArray, d1JsonValue, executeBatch, MERGED_SET, mergeStatements, presentProductSql, queryAll, queryFirst, schema, tableColumnsSql, type BatchQuery, type DbClient } from '~/server/db'
 import { MAX_D1_BATCH_STATEMENTS } from '~/server/db/d1-limits'
 import { resourceLocalizationDeletionQueries } from '~/server/utils/localization'
@@ -21,7 +23,7 @@ import { creationDedupeKey, creationRequestHash, isUniqueDedupeConflict, organiz
 import { assertTenantPagePathAvailable, isProductPageConflict, prepareTenantPageCreate, prepareTenantPageDelete, refreshTenantPageCard, preparePublishedProductPage, type TenantPageEditorInput } from '~/server/utils/content/pages'
 import { loadOrganizationSite } from '~/server/utils/content/publishing'
 import { publishAccessInvalidation, publishBusinessInvalidation, publishStayInvalidation } from '~/server/cloudflare/guest-inbox-events'
-import { completeChannelPush, pendingConnectedChannelCalendarQuery, requireChannelPush, type ChannelPushCompletion } from '~/server/integrations/channex/ari'
+import { activeAirbnbMappings, completeChannelPush, pendingConnectedChannelCalendarQuery, requireChannelPush, type ChannelPushCompletion } from '~/server/integrations/channex/ari'
 import type { AirbnbSettingSections, AirbnbUnsynced, pushStayHomeChannel } from '~/server/domain/stays'
 import { executeWithinCapacity, liveHomeSql, reportBillingUsage } from '~/server/utils/billing'
 import type { SuccessfulChannelPush } from '~/shared/channel-push'
@@ -2046,6 +2048,13 @@ async function planProductUpdate(db: DbClient, input: {
   const { requireAirbnbAcceptable, touchesAirbnbSettings } = await import('~/server/domain/stays')
   const airbnbSettings = touchesAirbnbSettings({ stay: planned.stay ?? undefined, details: planned.details }, { stay: current.stay ?? undefined, details: current.details })
   await requireAirbnbAcceptable(db, organizationId, current.id, planned, airbnbSettings, input.locale ?? 'en')
+  if (airbnbSettings?.discounts && planned.stay?.calendar_rules?.pricing_rules?.some(rule =>
+    rule.rule_type === 'BOOKED_BEYOND_AT_LEAST_X_DAYS' && (rule.threshold_one === 0 ||
+      rule.threshold_one > AIRBNB_EARLY_BIRD_MAX_MONTHS * STAY_PRICING_RULE_TYPES[rule.rule_type].step)) &&
+    (await activeAirbnbMappings(db, organizationId, current.id)).length) {
+    throw new HTTPError({ statusCode: 422, message: platformText(input.locale ?? 'en', 'cms.stay_price_airbnb_early_bird_limit'),
+      data: { code: 'AIRBNB_UNSUPPORTED_VALUE', field: 'calendar_rules.pricing_rules' } })
+  }
 
   if (current.publications.some(publication => publication.organization_id === organizationId && publication.published)) await assertStayBookable(db, organizationId, { ...current, ...planned })
   const guardPublication = !input.booking && planned.kind === 'experience' && !planned.order_url

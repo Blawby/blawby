@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react'
 import { Image, Platform, Pressable, Text, View, type TextStyle } from 'react-native'
+import { DocumentSheet } from '../DocumentSheet'
 import { SectionHeading, ToggleRow } from '../FormControls'
 import type { CatalogRow, CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { ChevronRight } from '../Glyphs'
@@ -27,6 +28,22 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
   const [clipped, setClipped] = useState(false)
   const [expanded, setExpanded] = useState(false)
   const card = doc.row_style === 'cards'
+  if (row.explanation) {
+    const { title, detail, close_label } = row.explanation
+    return <>
+      <Pressable accessibilityRole="button" testID={`catalog-${row.id}`} onPress={() => setOpen(true)}
+        style={{ minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' }}>
+        <Text style={{ color: ink.text, textDecorationLine: 'underline' }}>{row.label}</Text>
+      </Pressable>
+      {open ? <DocumentSheet sheet={{ id: 'catalog-explanation', accessibility_label: title, close_label, compact_below: 768, max_width: 480, corner_radius: 20 }}
+        background={ink.background} foreground={ink.text} scrim={ink.scrim} busy={false} dismiss={() => setOpen(false)}>
+        <View accessibilityViewIsModal style={{ width: '100%', padding: 24, gap: 12 }}>
+          <Text accessibilityRole="header" style={{ color: ink.text, paddingRight: 36, fontSize: 20, ...fontStyle('Poppins', 600) }}>{title}</Text>
+          <Text style={{ color: ink.secondary, fontSize: 15, lineHeight: 23 }}>{detail}</Text>
+        </View>
+      </DocumentSheet> : null}
+    </>
+  }
   if (row.map) return <MapCard row={{ ...row, map: row.map }} ink={ink} press={press} />
   // A heading row is the record's bold title, with the line under it that names who it belongs to.
   if (row.heading) return <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingVertical: 8 }}>

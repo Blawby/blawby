@@ -1721,7 +1721,8 @@ test('A stay on held nights is refused naming the stay there, added anyway by th
     const above = page.getByTestId('stay-' + holder.booking_id)
     const below = page.getByTestId('stay-' + later.booking_id)
     await expect(above).toBeAttached()
-    await expect(below).toContainText('Overlap')
+    await expect(below.getByText('Overlap', { exact: true })).toBeVisible()
+    await expect(below).not.toContainText('Overlap Guest')
     const upper = (await above.boundingBox())!
     const lower = (await below.boundingBox())!
     expect(upper.height).toBeGreaterThanOrEqual(16)

@@ -120,7 +120,7 @@ export function ReservationBar({ bar, parts, offset, start, cellWidth, home, res
     // The stay is one control to a keyboard and a screen reader, its first stretch; every stretch opens it.
     return <Pressable key={part.left} testID={index ? `stay-${barKey}-${index}` : 'stay-' + barKey}
       {...(index ? { accessible: false, focusable: false, importantForAccessibility: 'no' as const } : { nativeID: 'stay-' + barKey, accessibilityRole: 'button' as const,
-        accessibilityLabel: [home, day.label, name].join(', '),
+        accessibilityLabel: [home, day.label, stay.guest_name || name].join(', '),
         accessibilityHint: [stay.overbooked && overbooked, channel && STAY_CHANNEL_LABELS[channel], stay.total_label, stay.status_label].filter(Boolean).join(', '),
         ...(Platform.OS === 'web' ? { onKeyDown, onBlur } : {}) })}
       onPress={open}

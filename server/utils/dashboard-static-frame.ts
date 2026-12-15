@@ -6,7 +6,7 @@ import { dashboardNavIcons, dashboardNavMarkup, dashboardTabs, escapeDashboardHt
 
 const id = 'dashboard-static-frame'
 const esc = escapeDashboardHtml
-const symbols = '<svg hidden xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs>'
+const symbols = '<svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden"><defs>'
   + dashboardNavIcons.map(name => {
     const icon = icons.icons[name]
     if (!icon) throw new Error(`Missing dashboard icon ${name}`)

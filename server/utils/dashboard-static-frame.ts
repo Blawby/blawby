@@ -1,7 +1,7 @@
 import { icons } from '@iconify-json/lucide'
 import type { ShellWorkspace } from '../../apps/dashboard/src/host'
 import type { DashboardLevel } from '~/shared/dashboard-route'
-import { dashboardFrameCommit, dashboardFrameId as id } from '~/shared/dashboard-frame'
+import { calendarFrameVisible, dashboardFrameCommit, dashboardFrameId as id } from '~/shared/dashboard-frame'
 import { dashboardGridCss, dashboardGridId, layoutGridSteps } from '~/shared/dashboard-grid'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { dashboardWidthQueries } from '~/shared/dashboard-web-css'
@@ -153,7 +153,7 @@ export function writeDashboardStaticFrame(html: string, workspace: ShellWorkspac
     frame.querySelector('[data-calendar-select][aria-pressed="true"]')?.setAttribute('aria-pressed','false');
     button.setAttribute('aria-pressed','true')
   });requestAnimationFrame(()=>{void frame.offsetWidth;document.fonts.ready.then(()=>{
-    frame.removeAttribute('data-calendar-fonts');${warm}
+    frame.removeAttribute('data-calendar-fonts');window.dispatchEvent(new Event('${calendarFrameVisible}'));${warm}
   })})` : ''
   const move = `{const frame=document.getElementById('${id}');frame.parentElement.before(frame);window.dispatchEvent(new Event('${id}'));${present}}`
   return html.replace('<head>', () => `<head><script>${boot}</script>`)

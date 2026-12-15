@@ -23,7 +23,7 @@ import { addLocalDays, formatCalendarDate, formatCalendarRange, formatTimestamp,
 import { getVerticalCopy } from '~/utils/vertical-copy'
 import { resolveAggregateBookingPresentation, resolveBookingPresentation } from '~/utils/booking-presentation'
 import { AGENDA_KINDS, agendaStaff, prepareAgenda, type AgendaItem } from './dashboard-agenda'
-import { prepareCalendarPlacePresence, prepareDashboardBookingSearch } from './dashboard-bookings'
+import { nightSheetWords, prepareCalendarPlacePresence, prepareDashboardBookingSearch } from './dashboard-bookings'
 import { readDashboardCalendarSettings } from './dashboard-calendar-settings'
 import { readMemberPane, type MemberPane, type MemberResources } from './dashboard-context'
 import { localizedCalendarPresentation, prepareCalendarCapabilities } from './dashboard-context-service'
@@ -463,7 +463,7 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
     const route = `/dashboard/${encodeURIComponent(slug)}`
     const calendarQuery = root().to.split('?')[1] ?? ''
     if (canEditNights && view === 'month') control.night_selection = {
-      label: text('select_nights'), edit_label: text('edit_selected_nights'), cancel_label: text('cancel'),
+      label: text('select_nights'), edit_label: text('edit_selected_nights'), cancel_label: text('cancel'), sheet: nightSheetWords(text),
       to: `${route}/calendar/nights?${new URLSearchParams({ ...Object.fromEntries(new URLSearchParams(calendarQuery)), product_ids: JSON.stringify([home.product_id]) })}`,
     }
     if (capabilities.can_create_stay) screen.header_actions = [{ id: 'add-stay', label: text('add_stay'), icon: 'i-lucide-plus', symbol: 'plus', to: `${route}/calendar/stays/new?${calendarQuery}`, native: 'create_stay' }]

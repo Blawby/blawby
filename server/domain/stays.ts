@@ -648,12 +648,22 @@ export function prepareStayHomeCards(page?: { size: number; after?: [string, str
     mediaPlacementsQuery({ organizationId: { sql: org }, ownerType: 'product', owners: stayCoverPlacementIds(organization, shown) }),
   ])
   return { queries: [selection.query], read: (rows: D1Result[]) => homesWithPhotosFrom(selection.read(rows[0]!), (home, row) => ({
-    ...home, live: Number(row.live) === 1, published: Number(row.published) === 1,
+    ...home, ...stayHomeCardState(row),
+  }), priceAt) }
+}
+
+function stayHomeCardState(row: Record<string, unknown>) {
+  return {
+    live: Number(row.live) === 1, published: Number(row.published) === 1,
     channel: row.channel_stage === null ? null : {
       provider: 'channex' as const, status: Number(row.channel_enabled) === 1 ? 'connected' as const
         : row.channel_stage !== 'complete' || Number(row.channel_importing) === 1 ? 'importing' as const : 'disconnected' as const,
     },
-  }), priceAt) }
+  }
+}
+
+export function stayHomeStatus(home: ReturnType<typeof stayHomeCardState>) {
+  return !home.live ? 'draft' : home.published ? 'listed' : home.channel?.status ?? 'unlisted'
 }
 
 export function prepareStayHomeDraftTargets(locationId?: string): BatchQuery {
@@ -723,6 +733,10 @@ function stayHomeQueries(
   const full = projection === 'full'
   const card = projection === 'card'
   const selected = paged && target
+  const published = 'COALESCE(pp.published, 0)'
+  const eligible = "p.kind = 'stay' AND p.active = 1 AND l.status = 'active'"
+  const calendarStatus = `, ${published} AS published, (${eligible}) AS eligible
+    ${paged ? '' : ', m.enabled AS channel_enabled, m.import_stage AS channel_stage'}`
   const cardStatus = `, COALESCE((SELECT pp.published FROM product_publications pp WHERE pp.organization_id = c.organization_id AND pp.product_id = c.product_id), 0) AS published,
     ${liveHomeSql('p')} AS live, m.enabled AS channel_enabled, m.import_stage AS channel_stage`
   return [{
@@ -742,9 +756,9 @@ function stayHomeQueries(
            (SELECT json_group_array(json_object('listing_id', listing_id, 'channel_id', channel_id, 'enabled', enabled, 'import_stage', import_stage))
               FROM (SELECT l.listing_id, l.channel_id, l.enabled, l.import_stage FROM product_airbnb_listings l
                 WHERE l.organization_id = p.organization_id AND l.product_id = p.id
-                ORDER BY l.listing_id)) AS airbnb_listings` : card ? `${cardStatus}, EXISTS(SELECT 1 FROM product_airbnb_listings a
-                  WHERE a.organization_id = c.organization_id AND a.product_id = c.product_id AND a.import_stage <> 'complete') AS channel_importing`
-                : `, ${listingGrantSql('c.organization_id', 'c.product_id', viewer.member, 'update', viewer.role)} AS can_edit_nights`}
+                ORDER BY l.listing_id)) AS airbnb_listings ` : `${card ? `${cardStatus}, EXISTS(SELECT 1 FROM product_airbnb_listings a
+                  WHERE a.organization_id = c.organization_id AND a.product_id = c.product_id AND a.import_stage <> 'complete') AS channel_importing` : calendarStatus}
+                ${card ? '' : `, ${listingGrantSql('c.organization_id', 'c.product_id', viewer.member, 'update', viewer.role)} AS can_edit_nights`}`}
       FROM ${selected ? `(${selected.query}) selected CROSS JOIN product_stay_configs c ON c.product_id = selected.product_id` : 'product_stay_configs c'}
       JOIN products p ON p.organization_id = c.organization_id AND p.id = c.product_id
       JOIN product_booking_configs b ON b.organization_id = c.organization_id AND b.product_id = c.product_id
@@ -752,7 +766,8 @@ function stayHomeQueries(
       JOIN organization o ON o.id = c.organization_id
       ${full ? `LEFT JOIN member assigned_member ON assigned_member.organizationId = b.organization_id AND assigned_member.id = b.assigned_member_id
       LEFT JOIN user assigned_user ON assigned_user.id = assigned_member.userId` : ''}
-      ${full || card ? "LEFT JOIN product_channel_mappings m ON m.organization_id = c.organization_id AND m.product_id = c.product_id AND m.provider = 'channex'" : ''}
+      ${projection === 'calendar' ? 'LEFT JOIN product_publications pp ON pp.organization_id = c.organization_id AND pp.product_id = c.product_id' : ''}
+      ${projection === 'calendar' && paged ? '' : "LEFT JOIN product_channel_mappings m ON m.organization_id = c.organization_id AND m.product_id = c.product_id AND m.provider = 'channex'"}
      WHERE c.organization_id = ${organization.query} AND ${presentProductSql('p')} ${selected ? '' : target ? `AND c.product_id IN (${target.query})` : 'AND p.active = 1'} AND ${scope.sql}
      ORDER BY ${homeDisplayNameSql}, p.id`,
     params: selected ? [...selected.params ?? [], ...organization.params!, ...scope.params] : [...organization.params!, ...target?.params ?? [], ...scope.params],
@@ -1889,7 +1904,16 @@ export function prepareStayCalendar(
       const [bookingRows, ...rows] = merged.read(mergedRow!)
       const records = bookingRows!.results as CalendarBookedRecord[]
       const nightData = input.page ? rows.slice(homeQueries.length, -1) : nightRows
-      const listed = homesWithPhotosFrom(rows, (home, row) => ({ ...home, can_edit_nights: manage || Number(row.can_edit_nights) === 1 }))
+      const mapped = input.page ? new Map((nightData[2]!.results as Array<{ product_id: string; channel_enabled: number; channel_stage: string }>).map(row => [row.product_id, row])) : null
+      const listed = homesWithPhotosFrom(rows, (home, row) => {
+        const channel = mapped ? mapped.get(home.product_id) : row
+        const status = stayHomeStatus(stayHomeCardState({
+          ...row,
+          live: Number(row.eligible) === 1 && (Number(row.published) === 1 || Number(channel?.channel_enabled) === 1) ? 1 : 0,
+          channel_stage: channel?.channel_stage ?? null, channel_enabled: channel?.channel_enabled,
+        }))
+        return { ...home, status, can_edit_nights: manage || Number(row.can_edit_nights) === 1 }
+      })
       const nights = homeNightsFrom(listed, nightData, input.from, input.to, input.explainMinimumGaps) as StayNight[][]
       const shown = new Set(listed.map(home => home.product_id))
       // The first morning includes the end of a stay that checks out that day.
@@ -1901,7 +1925,7 @@ export function prepareStayCalendar(
       const drawn: Array<StayCalendarStay | StayCalendarSegment> = [...stays.filter(stay => !moved.has(stay.booking_id)), ...segments]
         .sort((a, b) => a.check_in_date.localeCompare(b.check_in_date) || a.booking_id.localeCompare(b.booking_id))
       return {
-        homes: listed.map((home, index) => ({ home: Object.fromEntries(STAY_CALENDAR_HOME_FIELDS.map(field => [field, home[field]])) as StayCalendarHome, nights: nights[index]!, can_edit_nights: home.can_edit_nights })),
+        homes: listed.map((home, index) => ({ home: Object.fromEntries(STAY_CALENDAR_HOME_FIELDS.map(field => [field, home[field]])) as StayCalendarHome, status: home.status, nights: nights[index]!, can_edit_nights: home.can_edit_nights })),
         weekdayRules: new Map<string, StayRestrictedWeekdays>(listed.map(home => [home.product_id, home])),
         stays, segments, drawn, records: records as BookedRecordInRange[],
         hasNextHome: input.page ? Number((rows.at(-1)!.results[0] as { page_count: number }).page_count) > input.page.size : false,
@@ -2011,13 +2035,13 @@ function homeNightsQueries(organization: BatchQuery, products: BatchQuery, from:
   if (visiblePage) {
     const page = `(${homes}) page_home`
     const channelPushes = {
-      query: `SELECT push.product_id, push.date, push.state, push.detail,
+      query: `SELECT mapping.product_id, mapping.enabled AS channel_enabled, mapping.import_stage AS channel_stage, push.date, push.state, push.detail,
           CASE WHEN mapping.enabled = 1 AND push.state = 'pushed'
             THEN json_extract(push.sent_json, '$.min_stay_arrival') END AS sent_minimum
         FROM ${page}
         CROSS JOIN product_channel_mappings mapping ON mapping.product_id = page_home.product_id
           AND mapping.provider = 'channex' AND mapping.organization_id = ${org}
-        CROSS JOIN channel_night_pushes push ON push.product_id = mapping.product_id AND push.provider = mapping.provider
+        LEFT JOIN channel_night_pushes push ON push.product_id = mapping.product_id AND push.provider = mapping.provider
           AND push.organization_id = mapping.organization_id AND push.date >= ? AND push.date < ?`,
       params: [...products.params!, ...organization.params!, from, to],
     }
@@ -2094,10 +2118,10 @@ function homeNightsFrom(homes: ReadonlyArray<StayRestrictedWeekdays & Pick<StayH
   const [overrides, claims = [], pushes, datedPrices] = results.map(result => result.results) as [
     Array<Record<string, unknown>>,
     Array<{ product_id: string; date: string; booking_id: string }>,
-    Array<{ product_id: string; date: string; state: 'pending' | 'pushed' | 'needs_review'; detail: string | null; sent_minimum: number | null }> | undefined,
+    Array<{ product_id: string; date: string | null; state: 'pending' | 'pushed' | 'needs_review'; detail: string | null; sent_minimum: number | null }> | undefined,
     Array<{ product_id: string; date: string; price_minor: number }> | undefined,
   ]
-  const pushByNight = pushes && new Map(pushes.map(row => [`${row.product_id} ${row.date}`, row]))
+  const pushByNight = pushes && new Map(pushes.filter(row => row.date !== null).map(row => [`${row.product_id} ${row.date}`, row]))
   const priceByNight = datedPrices && new Map(datedPrices.map(row => [`${row.product_id} ${row.date}`, row.price_minor]))
   const overrideByNight = new Map(overrides.map(row => {
     const key = `${String(row.product_id)} ${String(row.date)}`
@@ -4676,6 +4700,20 @@ export function stayQuoteNightQueries(organizationId: string, productId: string,
   return homeNightsQueries({ query: '?', params: [organizationId] }, { query: '?', params: [productId] }, from, addLocalDays(until, 1), false, checkInventory)
 }
 
+/** Nightly guest prices after the listing's applicable discount, shared by quotes and the host calendar. */
+function refundableStayPrices(home: Pick<StayHomeCore, 'calendar_rules' | 'timezone'>, stayed: readonly (Pick<StayNight, 'date'> & { price_minor: number })[]) {
+  const discount = stayPricingDiscount(home.calendar_rules?.pricing_rules, stayed.length, days(homeToday(home.timezone), stayed[0]!.date))
+  return stayed.map(({ date, price_minor }) => ({ date, price_minor: discount ? changeNightPrice(price_minor, -discount) : price_minor }))
+}
+
+/** The saved guest price for a consecutive range, independent of whether the guest can book it. */
+export function stayNightPriceTotal(home: StayCalendarHome, nights: readonly Pick<StayNight, 'date' | 'price_minor' | 'cancellation_policy'>[]): number | null {
+  if (!nights.length || nights.some(night => night.price_minor === null)) return null
+  const prices = refundableStayPrices(home, nights.map(night => ({ date: night.date, price_minor: night.price_minor! })))
+  const nonRefundable = bookedPolicyFor(nights.length, home, nights[0]!.cancellation_policy) === 'non_refundable'
+  return prices.reduce((total, night) => total + (nonRefundable ? nonRefundableNightPrice(night.price_minor) : night.price_minor), 0)
+}
+
 export function quoteStayAvailability(home: StayHomeCore, input: StayQuoteInput, nights: D1Result[], { checkInventory = true } = {}): StayQuote {
   const checkIn = date(input.check_in_date, 'check_in_date')
   const checkOut = date(input.check_out_date, 'check_out_date')
@@ -4697,8 +4735,7 @@ export function quoteStayAvailability(home: StayHomeCore, input: StayQuoteInput,
   const restriction = stayNightRestriction(stayed, departure, checkInventory)
   if (restriction) fail(restriction.statusCode, restriction.code, restriction.message, restriction.field, restriction.detail)
   if (home.base_price_tax_behavior === null) fail(409, 'STAY_BASE_PRICE_REQUIRED', 'This home has no base nightly price', 'base_price_minor')
-  const discount = stayPricingDiscount(home.calendar_rules?.pricing_rules, count_, days(today, checkIn))
-  const refundable = stayed.map(night => ({ date: night.date, price_minor: discount ? changeNightPrice(night.price_minor!, -discount) : night.price_minor! }))
+  const refundable = refundableStayPrices(home, stayed.map(night => ({ date: night.date, price_minor: night.price_minor! })))
   // A home that offers Airbnb's non-refundable option lets the guest pay 10% less for a stay under 28 nights, with no refund.
   const cancellationPolicy = bookedPolicyFor(count_, home, stayed[0]!.cancellation_policy)
   const forced = cancellationPolicy === 'non_refundable'

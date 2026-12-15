@@ -1,3 +1,4 @@
+import { formatMinorAmount } from '../../shared/prices'
 import { createReplayableReservationCancelToken } from '~/server/utils/reservation-cancel-token'
 import { formQuestionsRevision } from '../../shared/form-questions.ts'
 import assert from 'node:assert/strict'
@@ -2036,7 +2037,19 @@ test('standing stay restrictions survive a calendar save and use the home’s we
     }), 'STAY_CLOSED_TO_ARRIVAL', 'check_in_date')
     const offered = await quote(monday, '2027-08-19')
     assert.equal(offered.status, 200, await offered.clone().text())
-    assert.partialDeepStrictEqual(await offered.json(), { quote: { check_in_date: monday, check_out_date: '2027-08-19', nights: 3 } })
+    const { quote: guestQuote } = await offered.json() as { quote: { check_in_date: string; check_out_date: string; nights: number; total_minor: number } }
+    assert.partialDeepStrictEqual(guestQuote, { check_in_date: monday, check_out_date: '2027-08-19', nights: 3 })
+
+    const priceRead = await call('/api/dashboard/stay-homes/nights?' + new URLSearchParams({
+      org: ORG, product_ids: JSON.stringify([cabin.id]), from: monday, to: '2027-08-19', concern: 'price',
+    }))
+    assert.equal(priceRead.status, 200, await priceRead.clone().text())
+    const priceMetrics = getRequestDataMetrics(requestEvent!)
+    assert.deepEqual([priceMetrics.batchRoundTrips, priceMetrics.singleStatementRoundTrips], [1, 0])
+    const priceEditor = catalogScreenDocumentSchema.parse(await priceRead.json())
+    assert.equal(priceEditor.fields.find(field => field.key === 'price_minor')?.hint?.split('\n')[0],
+      `Current guest total before taxes · ${formatMinorAmount(guestQuote.total_minor, 'USD', 'en', 'omit_whole_fraction')}`)
+
 
     const nightSettings = async (to: string) => {
       const response = await call('/api/dashboard/stay-homes/nights?' + new URLSearchParams({

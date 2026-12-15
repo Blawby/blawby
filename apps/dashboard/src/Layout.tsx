@@ -237,7 +237,11 @@ function LayoutNode(props: Props & { device?: DeviceSnapshot; deviceStates?: Not
       style={nested ? { flexDirection: layout[1].flexDirection, alignSelf: 'stretch', alignItems: frame.alignItems, justifyContent: frame.justifyContent, gap: frame.gap } : layout} onPress={event => { if (anchor) (event as { preventDefault?(): void }).preventDefault?.(); void props.action(action, node.id, item) }}>{children}</Pressable>
     return nested ? <View role="listitem" style={frame}>{pressable}{note(failure)}</View> : pressable
   }
-  if (node.kind === 'text') return <Text {...aria} style={[frame, label]}>{node.binding === 'device_detail' ? detail : node.binding === 'device_error' ? undefined : node.text}</Text>
+  if (node.kind === 'text') {
+    return <Text {...aria} numberOfLines={s.max_lines} style={[frame, label]}>
+      {node.binding === 'device_detail' ? detail : node.binding === 'device_error' ? undefined : node.text}
+    </Text>
+  }
   // The arrow keys, Home and End move between a tablist's tabs, as Vue's range toggle; only the chosen tab is in the Tab order.
   const keys = node.role === 'tablist' && Platform.OS === 'web' ? { onKeyDown: (event: Parameters<NonNullable<React.ComponentProps<typeof View>['onKeyDown']>>[0]) => {
     const tabs = (node.children ?? []).filter(child => child.role === 'tab' && child.action)

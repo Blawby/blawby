@@ -16,6 +16,9 @@ const calendarOperation = z.object({
   endpoint: path, anchor: calendarDate, max_days: positive,
 })
 
+export const nightSheetWordsSchema = z.object({ title: z.string(), price: z.string(), minimum: z.string(), dates: z.string(), availability: z.string(), custom: z.string() })
+export type NightSheetWords = z.infer<typeof nightSheetWordsSchema>
+
 export const homeCalendarViewportSchema = z.object({
   organization_id: z.string().check(z.minLength(1)),
   timezone: z.string().check(z.minLength(1)),
@@ -34,6 +37,7 @@ export const homeCalendarViewportSchema = z.object({
   /** One home's calendar goes back to every home. */
   back_to: z.optional(path),
   labels: z.object({
+    night_sheet: z.optional(nightSheetWordsSchema),
     previous: z.string(), next: z.string(), today: z.string(), retry: z.string(), available: z.string(),
     blocked: z.string(), held: z.string(), overbooked: z.optional(z.string()), edit_selection: z.string(), select_nights_by_dates: z.optional(z.string()), cancel: z.string(), loading: z.string(),
     load_error: z.string(), empty: z.string(), no_price: z.string(), select_nights: z.string(),
@@ -89,7 +93,7 @@ const calendarStay = z.object({
 const calendarStaySegment = z.extend(calendarStay, { segment_key: z.string().check(z.minLength(1)), continues_from: z.boolean(), continues_to: z.boolean() })
 
 const calendarHomeRow = z.object({
-  home: calendarHome, currency_fraction_digits: z.int().check(z.gte(0)).check(z.lte(3)), nights: z.array(calendarNight), to: path, night_editor: z.optional(nightEditor),
+  home: calendarHome, status_label: z.optional(z.string()), currency_fraction_digits: z.int().check(z.gte(0)).check(z.lte(3)), nights: z.array(calendarNight), to: path, night_editor: z.optional(nightEditor),
 })
 
 const calendarPriceLabel = z.object({ visible: z.string().check(z.minLength(1)), spoken: z.string().check(z.minLength(1)) })

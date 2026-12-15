@@ -25,7 +25,7 @@ export const dashboardPresentation: z.infer<typeof dashboardPresentationSchema> 
 export type DashboardPresentation = z.infer<typeof dashboardPresentationSchema>
 
 /** The widths in CSS pixels the shell changes at, on the web and in the apps: the theme's own `sm`, `md` and `lg`, and `wide`, which admits a third pane. */
-export const dashboardWidths = { sm: 640, md: 768, lg: 1024, wide: 1440 } as const
+export const dashboardWidths = { sm: 640, md: 768, lg: 1024, wide: 1280 } as const
 export type DashboardWidth = keyof typeof dashboardWidths
 /** The percent of the width an index takes beside the level it opened, by kind of screen: an editor's summary cards beside the field they open, as Vue's editor drew them, and any other pair halved. */
 export const dashboardPaneSplit = { editor: 39, pair: 50 } as const

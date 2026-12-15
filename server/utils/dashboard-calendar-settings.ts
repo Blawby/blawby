@@ -4,7 +4,7 @@ import { accountAvailabilityPath, accountScreenReference } from '~/shared/accoun
 import { calendarSettingsLink, calendarSettingsQuery, CALENDAR_SETTINGS_LEAVES } from '~/shared/calendar-settings'
 import type { CatalogField, CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
 import { businessCalendarLink } from '~/shared/business-calendar'
-import { MAX_STAY_NIGHTS, STAY_AVAILABILITY_WINDOWS, STAY_BOOKING_LEAD_TIMES, STAY_EXTRA_PERSON_PRICE, STAY_PRICING_RULE_TYPES, STAY_RESTRICTED_WEEKDAY_FIELDS, STAY_STANDARD_FEE_TYPES, STAY_TURNOVER_DAYS, type StayPricingRuleType, type StayStandardFeeType } from '~/shared/bookings'
+import { AIRBNB_AVAILABILITY_WINDOWS, MAX_STAY_NIGHTS, STAY_AVAILABILITY_WINDOW_24_MONTHS, STAY_AVAILABILITY_WINDOWS, STAY_BOOKING_LEAD_TIMES, STAY_EXTRA_PERSON_PRICE, STAY_PRICING_RULE_TYPES, STAY_RESTRICTED_WEEKDAY_FIELDS, STAY_STANDARD_FEE_TYPES, STAY_TURNOVER_DAYS, type StayPricingRuleType, type StayStandardFeeType } from '~/shared/bookings'
 import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
 import { formatMinorAmount } from '~/shared/prices'
 import { stayCancellationPolicies, stayAdditionalCancellationOptions, stayLongTermCancellationPolicies } from '~/shared/stay-listing'
@@ -164,8 +164,9 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
     if (!access.manage || access.operationalOnly) throw new HTTPError({ statusCode: 403, message: 'You cannot change this home’s settings' })
     const home = plan.read(rows)
     const rules = home.calendar_rules ?? {}
+    const mapped = home.airbnb_listings.length > 0
     const amount = (minor: number) => formatMinorAmount(minor, home.currency, locale, 'omit_whole_fraction')
-    const units = (value: number, unit: 'hour' | 'day') => new Intl.NumberFormat(locale, { style: 'unit', unit, unitDisplay: 'long' }).format(value)
+    const units = (value: number, unit: 'hour' | 'day' | 'month') => new Intl.NumberFormat(locale, { style: 'unit', unit, unitDisplay: 'long' }).format(value)
     const nights = (value: number) => value === 1 ? text('1_night') : text('calendar_settings_nights', { value_1: new Intl.NumberFormat(locale).format(value) })
     const choice = (key: 'booking_lead_time' | 'max_days_notice' | 'turnover_days', label: string, hint: string, offered: readonly number[], format: (value: number) => string) => {
       const stored = rules[key]
@@ -173,7 +174,7 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
         : { value: String(stored), label: format(stored), body: { [key]: stored } }
       const input: CatalogField = { key: `calendar_rules.${key}`, label: text(label), kind: 'radio', value: selected.value, hint: text(hint), choices: [
         ...offered.map(value => ({ value: String(value), label: format(value), body: { [key]: value } })),
-        ...(stored === undefined || !offered.includes(stored) ? [selected] : []),
+        ...(stored === undefined || !offered.includes(stored) && !(mapped && key === 'max_days_notice') ? [selected] : []),
       ] }
       return { key, input, summary: selected.label }
     }
@@ -182,8 +183,8 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
         hours => hours === 0 ? text('calendar_settings_same_day') : hours % 24 ? units(hours, 'hour') : units(hours / 24, 'day')),
       choice('turnover_days', 'calendar_settings_preparation', 'calendar_settings_preparation_help', STAY_TURNOVER_DAYS,
         value => value === 0 ? text('none') : nights(value)),
-      choice('max_days_notice', 'calendar_settings_window', 'calendar_settings_window_help', STAY_AVAILABILITY_WINDOWS,
-        value => value < 0 ? text('calendar_settings_all_dates') : value === 0 ? text('calendar_settings_dates_closed') : units(value, 'day')),
+      choice('max_days_notice', 'calendar_settings_window', 'calendar_settings_window_help', mapped ? AIRBNB_AVAILABILITY_WINDOWS : STAY_AVAILABILITY_WINDOWS,
+        value => value < 0 ? text('calendar_settings_all_dates') : value === 0 ? text('calendar_settings_dates_closed') : value === STAY_AVAILABILITY_WINDOW_24_MONTHS ? units(24, 'month') : units(value, 'day')),
     ]
     // Airbnb's Fees: the cleaning, pet and extra-guest fees, then its additional fees, each a card opening its own editor saved with the home's rules.
     const feeScreen = (fee: string) => {

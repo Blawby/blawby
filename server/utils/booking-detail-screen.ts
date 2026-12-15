@@ -163,6 +163,12 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
     ...(headerName ? { avatars: [{ label: headerName, image: headerImage ?? null }], ...(headerParty && headerParty > 1 ? { avatars_more: { label: `+${headerParty - 1}`,
       spoken: legal ? bookingWords!.formatCount(headerParty - 1) : t('count_more_guest_count_more_guests', { count: headerParty - 1 }) } } : {}) } : {}),
     ...(statusLabel ? { badge: { label: statusLabel, tone: pending ? 'warning' : 'neutral' } } : {}) })
+  const conversation = managed?.conversation_id ?? timed?.conversation_id
+  const canMessage = conversation && (!managed || managedRead?.can_message_guest)
+  // Beside its own conversation, the reservation does not offer to open it.
+  if (canMessage && !base.startsWith(`/dashboard/${org}/messages/${encodeURIComponent(conversation)}/`)) add({ id: 'message', group: 'summary', label: t('message_value_1', { value_1: copy?.guestLabel ?? t('guest_84983c') }), icon: 'i-lucide-message-circle', to: `/dashboard/${org}/messages/${encodeURIComponent(conversation)}` })
+  const phone = timed?.guest_phone ?? managed?.guest_phone
+  if (phone) add({ id: 'call', group: 'summary', label: t('call_value_1', { value_1: copy?.guestLabel ?? t('guest_84983c') }), icon: 'i-lucide-phone', external_url: `tel:${phone}` })
   const readiness = stay?.readiness ?? null
   if (readiness) add({ id: 'readiness', group: 'summary', label: readiness.label, icon: readiness.state === 'ready' ? 'i-lucide-sparkles' : 'i-lucide-brush-cleaning',
     status: readiness.state === 'ready' ? readiness.shortage ? 'warning' : 'success' : readiness.urgent ? 'error' : 'neutral' })
@@ -261,15 +267,9 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   // The people and the facts of the reservation.
   const partyLine = stay ? tx('cms_metadata.stay.value_guest_value_guests', { count: partySize, value: partySize }) : timed?.party_size != null ? resolveBookingPresentation(timed.product_kind!, timed.vertical, locale).formatCount(timed.party_size) : null
   if (partyLine) add({ id: 'party', group: 'party', label: partyLine, ...(managed?.channel === 'direct' || timed ? link('guest') : {}) })
-  const conversation = managed?.conversation_id ?? timed?.conversation_id
-  const canMessage = conversation && (!managed || managedRead?.can_message_guest)
   if (canMessage && (timed || managed?.channel === 'direct')) add({ id: 'manage_guests', group: 'details', label: t('manage_value_1', { value_1: timed ? copy?.guestsLabelPlural ?? t('guests_21d1f8') : t('guests_21d1f8') }), icon: 'i-lucide-users-round', to: `/dashboard/${org}/messages/${encodeURIComponent(conversation)}?manage=${timed && timed.vertical === 'service' ? 'clients' : 'guests'}` })
   // Someone who turns the home over messages the people who run the workspace about this stay.
   if (stay && !managedRead) add({ id: 'message_team', group: 'details', label: t('message_your_team'), icon: 'i-lucide-messages-square', to: `/dashboard/${org}/messages/new?${new URLSearchParams({ booking_id: bookingId })}` })
-  // Beside its own conversation, the reservation does not offer to open it.
-  if (canMessage && !base.startsWith(`/dashboard/${org}/messages/${encodeURIComponent(conversation)}/`)) add({ id: 'message', group: 'details', label: t('message_value_1', { value_1: copy?.guestLabel ?? t('guest_84983c') }), icon: 'i-lucide-message-circle', to: `/dashboard/${org}/messages/${encodeURIComponent(conversation)}` })
-  const phone = timed?.guest_phone ?? managed?.guest_phone
-  if (phone) add({ id: 'call', group: 'details', label: t('call_value_1', { value_1: copy?.guestLabel ?? t('guest_84983c') }), icon: 'i-lucide-phone', external_url: `tel:${phone}` })
   const code = managed?.channel_booking_id ?? bookingId.slice(0, 8).toUpperCase()
   const itinerary = managed && place && managed.status === 'confirmed' && !isChannelManagedStay(managed) ? stayItinerary(managed, place, code)
     : timed && timed.vertical !== 'service' ? timedItinerary(timed, code) : null

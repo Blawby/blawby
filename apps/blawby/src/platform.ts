@@ -31,6 +31,7 @@ import { AppState, Linking, Platform as System, Share, useColorScheme } from 're
 import * as Network from 'expo-network'
 import { ApplicationReleaseType, getIosApplicationReleaseTypeAsync, getIosPushNotificationServiceEnvironmentAsync } from 'expo-application'
 import * as Notifications from 'expo-notifications'
+import { reportExpoError } from './error-report'
 import * as SecureStore from 'expo-secure-store'
 import * as DocumentPicker from 'expo-document-picker'
 import { File } from 'expo-file-system'
@@ -71,9 +72,12 @@ async function registration(): Promise<Registration | null> {
 
 async function snapshot(): Promise<DeviceSnapshot> {
   const [permission, dismissed, registered] = await Promise.all([
-    Notifications.getPermissionsAsync(), SecureStore.getItemAsync(dismissedKey), registration(),
+    Notifications.getPermissionsAsync().catch(cause => {
+      void reportExpoError(cause, 'Check browser notifications')
+      return 'check_failed' as const
+    }), SecureStore.getItemAsync(dismissedKey), registration(),
   ])
-  const status = permission.granted ? (registered ? 'on' : 'off') : permission.canAskAgain ? 'off' : 'permission_denied'
+  const status = permission === 'check_failed' ? permission : permission.granted ? (registered ? 'on' : 'off') : permission.canAskAgain ? 'off' : 'permission_denied'
   return { status, dismissed: dismissed === 'true', registered: registered !== null }
 }
 

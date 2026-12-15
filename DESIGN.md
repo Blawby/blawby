@@ -701,8 +701,8 @@ guests and cancellation, total, payment and booking metadata. A stay's request
 text is Guest requests, which guests can read. Missing facts never become
 invented rows.
 
-Message and Call are 56px neutral floating pills centred 40px above the pane's
-bottom. The label is Message, with an accessible name naming the guest.
+Message and Call appear with the party and dates in the reservation header
+when the viewer has access to contact the guest.
 
 List rows without an image show a muted icon in the same footprint.
 

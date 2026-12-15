@@ -88,7 +88,7 @@ export function businessTodayScreen(
         : { kind: 'route', to: site.action.to, presentation: 'external' } },
     ]))
   } else if (data.cards.length) {
-    content.push(title, { ...group('grid', 'today-list', 'grid', data.cards.map(card => agendaCard(card, locale))), role: 'list' })
+    content.push(title, { ...group('grid', 'today-list', 'grid', data.cards.map(card => agendaCard(card, locale, range === 'upcoming' && card.id.startsWith('booking:')))), role: 'list' })
   } else if (!cleaningAssignments.length) {
     styles.empty_image = { width: 112, height: 112, image_fit: 'contain' }
     content.push(group('column', 'today-empty', 'empty', [{ id: 'today-empty-image', kind: 'image', url: '/images/empty-states/tasks.webp', style: 'empty_image' }, title]))
@@ -164,7 +164,7 @@ function agendaStyles(): DashboardLayout['styles'] {
   return styles
 }
 
-function agendaCard(card: TodayItem, locale: string): DashboardLayoutNode {
+function agendaCard(card: TodayItem, locale: string, partyFirst: boolean): DashboardLayoutNode {
   const failure = { title: platformText(locale, 'cms.the_task_could_not_be_updated'), unconfirmed: platformText(locale, 'cms.the_request_failed'), dismiss: platformText(locale, 'cms.dismiss') }
   const children: Node[] = []
   const navigate: Route | undefined = card.to ? { ...route(card.to, card.destination?.native
@@ -183,10 +183,11 @@ function agendaCard(card: TodayItem, locale: string): DashboardLayoutNode {
   }
   if (card.when) children.push(text('when:' + card.id, card.when, 'body_text'))
   // A photo is requested at twice the widest 4:3 column, not as its stored original.
-  children.push({ id: 'image:' + card.id, kind: 'image',
-    url: cfImageVariant(card.image_url, { width: 760, height: 570, fit: 'cover' }) ?? todayIllustration[card.icon], style: card.image_url ? 'graphic' : 'art' })
+  const image: Node = { id: 'image:' + card.id, kind: 'image',
+    url: cfImageVariant(card.image_url, { width: 760, height: 570, fit: 'cover' }) ?? todayIllustration[card.icon], style: card.image_url ? 'graphic' : 'art' }
+  if (!partyFirst) children.push(image)
   children.push(text('title:' + card.id, card.headline, 'title'))
-  if (card.line) children.push(text('line:' + card.id, card.line, 'caption'))
+  if (!partyFirst && card.line) children.push(text('line:' + card.id, card.line, 'caption'))
   if (navigate && update) children.splice(0, children.length, {
     ...group('column', 'open:' + card.id, 'card_lead', [...children]), action: navigate, accessibility_label: card.headline,
   })
@@ -199,8 +200,13 @@ function agendaCard(card: TodayItem, locale: string): DashboardLayoutNode {
       glyph('action-icon:' + card.id, update ? 'i-lucide-circle-check' : 'i-lucide-chevron-right', update ? 'checkmark.circle' : 'chevron.right')])
     children.push(update ? { ...row, action: update, accessibility_label: card.claim?.label ?? card.action.title } : row)
   }
+  if (partyFirst) {
+    children.push(image)
+    if (card.line) children.push(text('line:' + card.id, card.line, 'caption'))
+  }
   return { ...group('column', 'today-item:' + card.id, 'card', children), role: 'listitem',
-    ...(!update && navigate ? { action: navigate, accessibility_label: card.headline } : {}) }
+    ...(!update && navigate ? { action: navigate, accessibility_label: partyFirst
+      ? [card.when, card.headline, card.action.title, card.action.detail, card.line].filter(Boolean).join(' · ') : card.headline } : {}) }
 }
 
 /** Upcoming and Today use the same controls as the workspace, with personal visit cards. */

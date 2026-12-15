@@ -159,8 +159,9 @@ export async function resume(): Promise<void> {
   if (!current || operation.working || operation.preparing) return
   set(operation, { preparing: true })
   try {
-    set(operation, { availability: availability() })
-    if (operation.availability === 'available' || operation.availability === 'blocked') {
+    const checked = availability()
+    set(operation, { availability: checked })
+    if (checked === 'available' || checked === 'blocked') {
       const known = await navigator.serviceWorker.getRegistration(SCOPE)
       const subscription = await known?.pushManager?.getSubscription()
       if (!isCurrent(operation)) return
@@ -176,7 +177,7 @@ export async function resume(): Promise<void> {
       } else {
         set(operation, { subscribed: false, endpoint: null })
       }
-      if (availability() === 'available' && registration?.active?.state !== 'activated') {
+      if (checked === 'available' && registration?.active?.state !== 'activated') {
         const installedRegistration = await activeRegistration()
         if (!isCurrent(operation)) return
         registration = installedRegistration
@@ -187,7 +188,7 @@ export async function resume(): Promise<void> {
     void reportExpoError(cause, 'Check browser notifications')
     if (isCurrent(operation)) set(operation, { failure: 'check_failed' })
   } finally {
-    if (isCurrent(operation)) set(operation, { availability: availability(), preparing: false, ready: true })
+    if (isCurrent(operation)) set(operation, { preparing: false, ready: true })
   }
 }
 
@@ -246,7 +247,7 @@ async function disable() {
 }
 
 function status(current: PushState): DeviceNotificationState {
-  if (!current.ready || current.preparing) return 'checking'
+  if (!current.ready || current.preparing) return current.failure === 'check_failed' ? current.failure : 'checking'
   if (current.working) return current.working
   if (current.failure) return current.failure
   switch (current.availability) {

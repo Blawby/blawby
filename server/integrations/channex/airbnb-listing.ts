@@ -1,5 +1,5 @@
 import { HTTPError } from 'nitro'
-import { MAX_STAY_NIGHTS, STAY_CALENDAR_DAYS, parseStayCalendarRules, type StayCalendarRules } from '~/shared/bookings'
+import { MAX_STAY_NIGHTS, STAY_CALENDAR_DAYS, STAY_STANDARD_FEE_TYPES, parseStayCalendarRules, type StayCalendarRules } from '~/shared/bookings'
 import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
 import tzLookup from '@photostructure/tz-lookup'
 import { isValidTimezone, addLocalDays } from '~/utils/timezone'
@@ -198,6 +198,26 @@ export function minorUnits(decimal: string, currency: string): number {
   return minor
 }
 
+/** A home's fee is a flat amount of the listing's currency charged once for the booking. */
+export const AIRBNB_FEE_BASIS = { amount_type: 'flat', charge_period: 'PER_BOOKING', charge_type: 'PER_GROUP', offline: false } as const
+/** Airbnb charges the fee on exactly the home's basis: the import keeps only such a fee, and a push leaves one alone, so reading a fee never sends it back. */
+export function isAirbnbFeeBasis(fee: JsonRecord): boolean {
+  return Object.entries(AIRBNB_FEE_BASIS).every(([key, basis]) => fee[key] === basis)
+}
+
+/** Airbnb's fees the home keeps: each charged once per stay, a whole amount of the listing's currency. */
+function standard_fees(pricing: JsonRecord): Record<string, number> {
+  const listed = pricing.standard_fees ?? []
+  if (!Array.isArray(listed)) throw new ChannexDataError(`Listing standard fees must be a list, got ${received(listed)}`)
+  return Object.fromEntries(listed.map(entry => object(entry, 'Listing standard fee')).flatMap((fee) => {
+    if (typeof fee.fee_type !== 'string' || !Object.hasOwn(STAY_STANDARD_FEE_TYPES, fee.fee_type) || fee.amount === null || fee.amount === undefined) return []
+    // A fee Airbnb charges another way, as per night or per pet, is not one the home's per-stay amount can stand for.
+    if (!isAirbnbFeeBasis(fee)) return []
+    if (typeof fee.amount !== 'number' || !Number.isInteger(fee.amount) || fee.amount < 0) throw new ChannexDataError(`Airbnb ${fee.fee_type} must be a whole amount of the listing currency, got ${received(fee.amount)}`)
+    return [[fee.fee_type, fee.amount]]
+  }))
+}
+
 function calendar_rules(listing: JsonRecord, currency: string): StayCalendarRules | null {
   const availability = object(listing.availability_rules, 'Listing availability rules')
   const pricing = object(listing.pricing_settings, 'Listing pricing settings')
@@ -214,6 +234,9 @@ function calendar_rules(listing: JsonRecord, currency: string): StayCalendarRule
   })
   if (discounts.length) rules.pricing_rules = discounts
   for (const field of ['booking_lead_time', 'max_days_notice', 'turnover_days'] as const) if (availability[field] !== undefined && availability[field] !== null) rules[field] = availability[field]
+  for (const field of ['guests_included', 'price_per_extra_person'] as const) if (pricing[field] !== undefined && pricing[field] !== null) rules[field] = pricing[field]
+  const fees = standard_fees(pricing)
+  if (Object.keys(fees).length) rules.standard_fees = fees
   try { return parseStayCalendarRules(Object.keys(rules).length ? rules : null) } catch (error) {
     throw new ChannexDataError(`Airbnb calendar rules are invalid: ${error instanceof Error ? error.message : String(error)}`)
   }

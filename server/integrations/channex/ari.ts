@@ -4,7 +4,7 @@ import type { StayHome, StayNight } from '~/server/domain/stays'
 import { currencyFractionDigits, type CurrencyCode } from '~/shared/currencies'
 import { channexGet, channexRequest, ChannexError, type ChannexEnv } from './client'
 import { ChannexDataError, integer, object, string } from './data'
-import { keptBookingSettings } from './airbnb-listing'
+import { AIRBNB_FEE_BASIS, isAirbnbFeeBasis, keptBookingSettings } from './airbnb-listing'
 import { HTTPError } from 'nitro'
 import { STAY_CALENDAR_DAYS, parseStayCalendarRules, stayListingRules, type StayCalendarRules } from '~/shared/bookings'
 import type { ChannelPush, SuccessfulChannelPush } from '~/shared/channel-push'
@@ -591,9 +591,6 @@ export async function syncAirbnbListing(db: DbClient, env: ChannexEnv, organizat
   return results.flatMap(result => result.status === 'fulfilled' ? [result.value] : [])
 }
 
-/** A home's fee is a flat amount for the booking. */
-const AIRBNB_FEE_BASIS = { amount_type: 'flat', charge_period: 'PER_BOOKING', charge_type: 'PER_GROUP', offline: false } as const
-
 type ListingPrice = Pick<StayHome, 'base_price_minor' | 'currency'>
 
 /**
@@ -636,7 +633,7 @@ export async function pushAirbnbListingRules(env: ChannexEnv, row: Awaited<Retur
     // Channex follows a pricing update with a full synchronisation of the connection, so a save does not send settings Channex already has.
     const same = (field: string, value: unknown) => field === 'default_pricing_rules'
       ? JSON.stringify((Array.isArray(pricing[field]) ? pricing[field] : []).map(rule => [object(rule, 'Pricing rule').rule_type, object(rule, 'Pricing rule').threshold_one, object(rule, 'Pricing rule').price_change]).sort()) === JSON.stringify((value as Array<Record<string, unknown>>).map(rule => [rule.rule_type, rule.threshold_one, rule.price_change]).sort())
-      : field === 'standard_fees' ? fees.every(([type, amount]) => listed.map(fee => object(fee, 'Standard fee')).some(fee => fee.fee_type === type && fee.amount === amount && Object.entries(AIRBNB_FEE_BASIS).every(([key, basis]) => fee[key] === basis)))
+      : field === 'standard_fees' ? fees.every(([type, amount]) => listed.map(fee => object(fee, 'Standard fee')).some(fee => fee.fee_type === type && fee.amount === amount && isAirbnbFeeBasis(fee)))
         : field === 'weekend_price' ? (pricing[field] ?? 0) === value : pricing[field] === value
     if (resend || !Object.entries(next).every(([field, value]) => same(field, value))) await channexRequest(env, `${mapping}/pricing_settings`, 'PUT', { pricing_settings: { ...pricing, ...next } })
   }

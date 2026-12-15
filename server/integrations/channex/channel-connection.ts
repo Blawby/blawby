@@ -2,7 +2,7 @@ import { NON_REFUNDABLE_PRICE_FACTOR } from '~/shared/stay-cancellation'
 import { AIRBNB_MAPPINGS } from './listing-mappings'
 import { APIError } from 'better-auth/api'
 import { HTTPError } from 'nitro'
-import { STAY_CALENDAR_DAYS, STAY_LISTING_SETTING_FIELDS, resolveStayNightPolicy, stayChannelCalendarRules, type StayCalendarRules } from '~/shared/bookings'
+import { STAY_CALENDAR_DAYS, STAY_LISTING_SETTING_FIELDS, resolveStayNightPolicy, stayChannelCalendarRules, type StayCalendarRules, type StayStandardFeeType } from '~/shared/bookings'
 import { executeWithinCapacity, hasOrganizationEntitlement, requireHomeCapacity } from '~/server/utils/billing'
 import { d1JsonStringSet, execute, executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import type { CloudflareEnv } from '~/server/utils/auth'
@@ -1014,8 +1014,10 @@ export class ChannexConnection {
     const hostRules = { ...(discounts ? { pricing_rules: discounts } : {}), ...(hostCalendarRules?.gap_nights ? { gap_nights: hostCalendarRules.gap_nights } : {}),
       ...(hostCalendarRules?.last_minute_days !== undefined ? { last_minute_days: hostCalendarRules.last_minute_days, last_minute_min_nights: hostCalendarRules.last_minute_min_nights } : {}),
       // The listing's other settings are the host's once set here; until then Airbnb's, where its listing gives one.
+      // A fee is its own setting: Airbnb's fills a fee the home has none of, beside the fees the host set.
       ...Object.fromEntries(STAY_LISTING_SETTING_FIELDS.filter(field => field !== 'pricing_rules').flatMap((field) => {
-        const value = hostCalendarRules?.[field] ?? content.calendar_rules?.[field]
+        const value = field === 'standard_fees' && (hostCalendarRules?.standard_fees || content.calendar_rules?.standard_fees)
+          ? { ...content.calendar_rules?.standard_fees, ...hostCalendarRules?.standard_fees } : hostCalendarRules?.[field] ?? content.calendar_rules?.[field]
         return value === undefined ? [] : [[field, value]]
       })) }
     const withDiscounts = (rules: StayCalendarRules | null) => Object.keys(hostRules).length ? { ...rules, ...hostRules } : rules
@@ -1035,10 +1037,12 @@ export class ChannexConnection {
     const homeWrite = await unedited(body)
     // A listing setting Airbnb gives that the home does not hold yet is saved even when the channel's own rules did not change.
     const listingRules = hostRules as StayCalendarRules
-    if (!('calendar_rules' in homeWrite) && STAY_LISTING_SETTING_FIELDS.some(field => listingRules[field] !== undefined && hostCalendarRules?.[field] === undefined)) homeWrite.calendar_rules = withDiscounts(stayChannelCalendarRules(home.calendar_rules))
+    if (!('calendar_rules' in homeWrite) && STAY_LISTING_SETTING_FIELDS.some(field => listingRules[field] !== undefined && (field === 'standard_fees'
+      ? Object.entries(listingRules.standard_fees!).some(([type, amount]) => hostCalendarRules?.standard_fees?.[type as StayStandardFeeType] !== amount)
+      : hostCalendarRules?.[field] === undefined))) homeWrite.calendar_rules = withDiscounts(stayChannelCalendarRules(home.calendar_rules))
     const detailsWrite = await unedited(details)
     const stayImport = { channelId, listingId: mapping.listing_id, written }
-    if (Object.keys(homeWrite).length) await updateStayHome(this.env, this.db, access, mapping.product_id, homeWrite, stayImport)
+    if (Object.keys(homeWrite).length) await updateStayHome(this.env, this.db, access, mapping.product_id, homeWrite, 'en', stayImport)
     if (Object.keys(detailsWrite).length) {
       await updateProduct(this.db, { organizationId: this.organizationId, productId: mapping.product_id, patch: { details_mode: 'merge', details: detailsWrite }, actor: { actorId: this.userId }, env: this.env, stayImport })
     }

@@ -348,7 +348,29 @@ test('All Homes and selected-night pricing render from the calendar at phone and
     expect(read?.status()).toBe(200)
     console.log(`[64-home All Homes ${viewport.width}]`, ...['x-total-duration-ms', 'x-d1-duration-ms', 'x-d1-batch-count'].map(key => read?.headers()[key]))
     await expect(grid.getByText('Complete steps to publish', { exact: true }).first()).toBeVisible()
+    const compact = grid.getByRole('button', { name: /^Cabin 02,/ })
+    await expect(compact.getByText(/^· THB /)).toHaveCSS('opacity', '1')
+    await page.evaluate(() => document.fonts.ready.then(() => true))
+    await expect(compact.getByText('· Confirmed', { exact: true })).toHaveCSS('opacity', '0')
+    const geometry = await compact.evaluate(bar => {
+      const labels = [...bar.querySelectorAll<HTMLElement>('[aria-hidden="true"]')].filter(node => node.textContent)
+      const caption = labels[0]!.parentElement!
+      const style = getComputedStyle(caption)
+      const required = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + parseFloat(style.columnGap) * (caption.children.length - 1)
+        + [...caption.children].reduce((sum, node) => sum + Math.ceil(node.getBoundingClientRect().width), 0)
+      return { bar: Math.round(bar.getBoundingClientRect().width), required }
+    })
+    expect(geometry.bar).toBeLessThan(geometry.required)
+    console.log(`[All Homes status fit ${viewport.width}]`, geometry)
+    if (viewport.width === 1280) {
+      const roomy = grid.getByRole('button', { name: /^Cabin 11,/ })
+      await expect(roomy.getByText('· Confirmed', { exact: true })).toHaveCSS('opacity', '1')
+    }
     await shot(`all-homes-${viewport.width}`)
+    if (viewport.width === 1280) {
+      await open(page, `${root}/calendar?date=${today}`)
+      await expect(grid.getByRole('button', { name: /^Cabin 05,/ }).getByText('· Currently hosting', { exact: true })).toHaveCount(1)
+    }
   }
 
   await grid.getByTestId(`night-${home.id}-${night.date}`).click()
@@ -507,10 +529,18 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
   let reservationPath = ''
   for (const width of [375, 1280]) {
     await page.setViewportSize({ width, height: width === 375 ? 812 : 900 })
-    await open(page, root)
+    const response = await page.goto(root)
+    expect(response?.status()).toBe(200)
+    const html = await response!.text()
+    const prefix = [...html.matchAll(/data-first-card="([^"]+)"|data-first-part="(today-follow-ups)"/g)].map(match => match[1] ?? match[2])
+    expect(prefix[0]).toMatch(/^today-item:arrival:/)
+    expect(prefix).toContain('today-follow-ups')
     const staying = page.locator('[data-testid^="today-item:staying:"]').filter({ has: page.getByText('Cabin 05', { exact: true }) })
     await expect(staying).toContainText('All day')
     await expect(staying).toContainText('stays for 2 more days')
+    const live = await page.locator('#root :is([data-testid^="today-item:"], [data-testid="today-follow-ups"])')
+      .evaluateAll(nodes => nodes.map(node => node.getAttribute('data-testid')))
+    expect(live.filter(id => prefix.includes(id ?? ''))).toEqual(prefix)
     await staying.scrollIntoViewIfNeeded()
     await page.screenshot({ path: testInfo.outputPath(`stay-host-parity-today-${width}.png`) })
     const thread = await staying.getAttribute('href')

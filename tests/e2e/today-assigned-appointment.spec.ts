@@ -140,8 +140,13 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     // Measure the new document's first paint without a departing pane's tab prefetches.
     const coldToday = await memberContext.newPage()
     await coldToday.setViewportSize({ width: 1440, height: 900 })
-    expect((await coldToday.goto(DASHBOARD))?.status()).toBe(200)
-    await expect(coldToday.getByRole('heading', { name: 'Your follow-ups', exact: true })).toBeVisible()
+    const requestFrame = await coldToday.goto(DASHBOARD)
+    expect(requestFrame?.status()).toBe(200)
+    const frame = await requestFrame!.text()
+    expect(frame).toContain('data-first-part="today-list"')
+    expect(frame).not.toContain('data-first-part="today-follow-ups"')
+    await expect(coldToday.getByTestId('today-title')).toHaveText('You have 1 request')
+    await expect(coldToday.getByTestId('today-follow-ups')).toHaveCount(0)
     for (const size of [{ width: 375, height: 812 }, { width: 1280, height: 900 }]) {
       await coldToday.setViewportSize(size)
       await coldToday.screenshot({ path: testInfo.outputPath(`stay-host-parity-legal-today-${size.width}.png`) })

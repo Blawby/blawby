@@ -102,7 +102,7 @@ export function businessTodayScreen(
     content.push(group('column', 'today-empty', 'empty', [{ id: 'today-empty-image', kind: 'image', url: '/images/empty-states/tasks.webp', style: 'empty_image' }, title]))
   }
   if (followUps.length) {
-    if (range === 'today') content.push({ ...text('today-follow-ups', platformText(locale, 'stay.your_follow_ups'), 'heading'), role: 'heading' })
+    if (range === 'today' && scheduleCount) content.push({ ...text('today-follow-ups', platformText(locale, 'stay.your_follow_ups'), 'heading'), role: 'heading' })
     content.push(...followUps)
   }
   const sheet = notification ? notificationSheet(notification.platforms, notification.detail, styles, locale) : undefined

@@ -153,7 +153,7 @@ ${root} .cf-struck{text-decoration:line-through}
 ${root} .cf-channel{${css(visual.channelMark)};display:flex}
 ${root} .cf-needs_review{color:var(--ink-accent)}
 ${root} .cf-bar{position:absolute;overflow:hidden;display:flex;align-items:center}
-${root} .cf-caption{display:flex;flex-wrap:wrap;${css(visual.reservationCaption)};${css(visual.reservationName)};overflow:hidden;width:100%;max-height:1lh}
+${root} .cf-caption{display:flex;${css(visual.reservationCaption)};${css(visual.reservationOpeningCaption)};${css(visual.reservationName)};width:100%}
 ${root} .cf-caption b{${css(visual.reservationInitial)}}
 ${root} .cf-caption img{object-fit:contain}
 ${root} .cf-caption span{white-space:nowrap}

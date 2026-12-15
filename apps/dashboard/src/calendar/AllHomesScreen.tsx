@@ -17,7 +17,7 @@ import { BookingSearch } from './BookingSearch'
 import { nightSheetPreview, stayCoversNight, useHomeCalendar } from './data'
 import { ReservationBar } from './ReservationBar'
 import { allHomesColumns, allHomesDateLabels, allHomesGeometry, allHomesVisual, barParts, nightWords, staysInView, type VisibleStay } from '../../../../shared/all-homes-layout'
-import { finishDashboardFrame } from '../../../../shared/dashboard-frame'
+import { dashboardFrameId, finishDashboardFrame } from '../../../../shared/dashboard-frame'
 import { preloadScreen } from '../screens'
 import type { CalendarRow, CalendarStay } from './data'
 import { Backdrop } from '../Backdrop'
@@ -339,14 +339,16 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
     return () => clearTimeout(timer)
   }, [host, routeSearch, searchQuery, searchWriteError?.to, webRoute])
   const [layout, setLayout] = useState({ width: 0, height: 0 })
-  // The grid needs its frame's size. A browser gives it before the first paint, so the dates and homes draw in the frame the screen opens in; the
-  // apps learn it from onLayout. It is read as React Native Web's onLayout reads it (offsetWidth and offsetHeight, whole pixels), so onLayout then
-  // finds the size the grid already has and draws nothing again.
+  // The opening browser grid uses the displayed frame's width. The live pane's initial width can
+  // still include the browser's scrollbar gutter. Resizes use the live pane's onLayout as usual.
   const frame = useRef<React.ComponentRef<typeof View>>(null)
   useLayoutEffect(() => {
     if (Platform.OS !== 'web') return
     const box = frame.current as unknown as HTMLElement | null
-    if (box?.offsetWidth && box.offsetHeight) setLayout({ width: box.offsetWidth, height: box.offsetHeight })
+    if (!box?.offsetHeight) return
+    const opening = globalThis.document.getElementById(dashboardFrameId)
+    const width = opening?.hasAttribute('data-calendar-frame') ? opening.clientWidth : box.offsetWidth
+    if (width) setLayout({ width, height: box.offsetHeight })
   }, [])
   const fontScale = useWindowDimensions().fontScale
   const { wide, cellWidth, homeWidth, bodyWidth, rowHeight, dayHeaderHeight } = allHomesGeometry(layout.width, fontScale, p)

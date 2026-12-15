@@ -23,6 +23,7 @@ export function ReservationBar({ bar, parts, offset, start, cellWidth, home, res
   const name = stayGuestFirstName(stay.guest_name) || (channel ? STAY_CHANNEL_LABELS[channel] : reserved)
   const labels = [name, ...(stay.total_label ? [stay.total_label] : []), ...(stay.status_label ? [stay.status_label] : [])]
   const [widths, measure] = useState<Record<string, number>>({})
+  const measuring = Platform.OS === 'web' && labels.some((label, index) => widths[`${index}:${label}`] === undefined)
   // A channel's bar is its own colour with white words; a direct stay is the palette's text colour, and a held night its secondary, each with the background's words on it.
   const fill = channel && channel !== 'direct' ? STAY_CHANNEL_COLORS[channel] : channel ? colors.text : colors.secondary
   const foreground = channel && channel !== 'direct' ? colors.on_scrim : colors.background
@@ -58,13 +59,14 @@ export function ReservationBar({ bar, parts, offset, start, cellWidth, home, res
         borderTopLeftRadius: startRadius, borderBottomLeftRadius: startRadius,
         borderTopRightRadius: endRadius, borderBottomRightRadius: endRadius }]}>
       {/* A stay that left on the first visible morning is only its last third of a day: too narrow for a name. */}
-      {part === named && width >= 16 + (channel ? 12 : 0) ? <Animated.View pointerEvents="none" style={[styles.caption, inset && { transform: [{ translateX: inset }] }]}>
+      {part === named && width >= 16 + (channel ? 12 : 0) ? <Animated.View pointerEvents="none" style={[styles.caption,
+        measuring && styles.openingCaption, inset && { transform: [{ translateX: inset }] }]}>
         {channel === 'booking_com' ? <Text style={[styles.initial, { color: foreground }]}>B.</Text>
           : channel ? <Image accessible={false} source={marks[channel]} resizeMode="contain" style={styles.logo} /> : null}
         {caption.map(({ key, label, fits }, at) => <Text key={key} aria-hidden onLayout={({ nativeEvent }) => {
           const measured = Math.ceil(nativeEvent.layout.width)
           measure(current => current[key] === measured ? current : { ...current, [key]: measured })
-        }} numberOfLines={1} style={[styles.name, { color: foreground, opacity: fits ? 1 : 0 }]}>{at ? `· ${label}` : label}</Text>)}
+        }} numberOfLines={1} style={[styles.name, { color: foreground, opacity: measuring || fits ? 1 : 0 }]}>{at ? `· ${label}` : label}</Text>)}
       </Animated.View> : null}
       {!!stay.owed_minor && index === parts.length - 1 && <View pointerEvents="none" style={[styles.overdue, { backgroundColor: colors.accent, borderColor: foreground }]} />}
     </Pressable>
@@ -74,6 +76,8 @@ export function ReservationBar({ bar, parts, offset, start, cellWidth, home, res
 const styles = StyleSheet.create({
   bar: { position: 'absolute', overflow: 'hidden', justifyContent: 'center' },
   caption: allHomesVisual.reservationCaption,
+  // Use the opening frame's one-line fit until the browser reports the text widths for pinned scrolling.
+  openingCaption: allHomesVisual.reservationOpeningCaption,
   name: allHomesVisual.reservationName,
   logo: { width: 12, height: 12 },
   initial: allHomesVisual.reservationInitial,

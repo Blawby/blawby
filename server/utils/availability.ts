@@ -272,6 +272,7 @@ export async function prepareProductBookingConfig(db: DbClient, input: {
   const slotFields = ['duration_minutes', 'seating_interval_minutes', 'online_payment_required', 'held_online', 'scheduling_mode', 'advance_notice_minutes', 'party_size_min', 'party_size_max', 'payment_basis', 'payment_min_party_size', 'prepayment_minor', 'prepayment_basis', 'prepayment_refundable'] as const
   const fields = ['duration_minutes', 'seating_interval_minutes', 'default_capacity', 'confirmation_mode', 'online_payment_required', 'held_online', 'scheduling_mode', 'assigned_member_id', 'advance_notice_minutes', ...GUEST_TERMS_FIELDS, ...NIGHTS_BOOKING_FIELDS, ...STAY_RESTRICTED_WEEKDAY_FIELDS] as const
   if (Object.keys(patch).some(key => !fields.includes(key as typeof fields[number]) && key !== 'questions' && key !== 'expected_questions_revision')) badRequest('Unknown booking configuration field')
+  if (unit === 'nights' && patch.confirmation_mode !== undefined && input.productKind !== 'stay') badRequest('Change the booking method through the home’s listing settings')
   if (unit === 'nights' && slotFields.some(field => patch[field] !== undefined)) badRequest('A place to stay is booked by the night; it takes no session length, scheduling, notice or payment setting')
   if (unit === 'slot' && NIGHTS_BOOKING_FIELDS.some(field => patch[field] !== undefined)) badRequest('Only a place to stay takes check-in, checkout, minimum nights and cancellation settings')
   const changesWeekdays = STAY_RESTRICTED_WEEKDAY_FIELDS.some(field => patch[field] !== undefined)

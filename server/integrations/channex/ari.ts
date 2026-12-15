@@ -689,13 +689,14 @@ export async function pushAirbnbBookingSettings(env: ChannexEnv, row: Awaited<Re
   if (!listing || typeof listing.id !== 'string') return { state: 'needs_review', detail: 'Channex has no mapping for this listing; its settings were not sent to Airbnb' }
   kept ??= await keptBookingSettings(env, row.channel_id, row.listing_id)
   const controls = booking.guest_controls
+  const changesMethod = booking.instant_booking_allowed_category !== undefined
   const has = (current: unknown, value: unknown): boolean => value !== null && typeof value === 'object'
     ? Object.entries(value).every(([key, part]) => has(object(current ?? {}, 'Booking settings')[key], part)) : current === value
   if (has(kept.current, booking)) return { state: 'pushed', detail: null }
   await channexRequest(env, `${path}/execute/update_booking_setting`, 'PUT', { channel_rate_plan_id: listing.id, data: {
     instant_booking_allowed_category: kept.instantBooking, ...booking, listing_expectations_for_guests: kept.expectations,
-    ...(Object.hasOwn(kept.current, 'instant_book_welcome_message') ? { instant_book_welcome_message: kept.current.instant_book_welcome_message } : {}),
-    guest_controls: { ...kept.guestControls, ...(controls === undefined ? {} : object(controls, 'guest_controls')) },
+    ...(changesMethod && Object.hasOwn(kept.current, 'instant_book_welcome_message') ? { instant_book_welcome_message: kept.current.instant_book_welcome_message } : {}),
+    ...(changesMethod || controls !== undefined ? { guest_controls: { ...kept.guestControls, ...(controls === undefined ? {} : object(controls, 'guest_controls')) } } : {}),
   } })
   return { state: 'pushed', detail: null }
 }

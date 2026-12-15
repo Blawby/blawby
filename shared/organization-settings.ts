@@ -1,7 +1,6 @@
 import { platformText } from '~/shared/platform-locales'
 import { memoize } from './memoize'
 import { organizationFontOptions, type OrganizationFontPreset } from './organization-fonts'
-import { type LodgingBookingPolicy } from './lodging-booking'
 import { getVerticalLabel } from '~/utils/vertical-copy'
 import type { CatalogRow } from './catalog-screen'
 
@@ -166,7 +165,7 @@ export const consultationChoiceDefinitions = memoize((locale: string = 'en') => 
 /** Labels derived from the saved settings, shared by native/API reads and the CMS. */
 export function websiteSettingsDisplay(settings: {
   status: string; vertical: string; font_preset: OrganizationFontPreset; consultation_mode: string | null; consultation_choices: readonly { value: string }[] | null;
-  lodging_booking?: Pick<LodgingBookingPolicy, 'confirmation_mode'> | null; inquiry_questions: readonly unknown[];
+  inquiry_questions: readonly unknown[];
 }, locale = 'en'): WebsiteSettingsDisplay {
   const status_label = ({ active: platformText(locale, 'cms.published'), inactive: platformText(locale, 'cms.draft'), suspended: platformText(locale, 'cms.suspended') } as Record<string, string>)[settings.status]
   const font_label = organizationFontOptions(locale).find(option => option.value === settings.font_preset)?.label

@@ -223,11 +223,9 @@ export function prepareSettingsPayload(organizationId: string | { sql: string },
     if (!['active', 'inactive', 'suspended'].includes(updatedOrganization.status)) throw new HTTPError({ statusCode: 409, message: 'The website status is invalid', data: { code: 'INVALID_WEBSITE_SETTINGS', field: 'status' } })
     if (!ALL_VERTICALS.includes(updatedOrganization.vertical as OrganizationVertical)) throw new HTTPError({ statusCode: 409, message: 'The website business type is invalid', data: { code: 'INVALID_WEBSITE_SETTINGS', field: 'vertical' } })
     const lodging_booking = updatedOrganization.vertical === 'lodging' ? lodgingBookingPolicy(id, updatedOrganization) : null
-    const lodgingChoice = lodging_booking ? lodgingBookingChoices().find(choice => choice.value === lodging_booking.confirmation_mode) : null
-    if (lodging_booking && !lodgingChoice) throw new HTTPError({ statusCode: 409, message: 'The stay confirmation choice is missing', data: { code: 'INVALID_WEBSITE_SETTINGS', field: 'lodging_booking.confirmation_mode' } })
     const consultation_choices = consultation ? publicConsultationChoices(consultation) : null
     const display = websiteSettingsDisplay({ status: updatedOrganization.status, vertical: updatedOrganization.vertical,
-      font_preset, consultation_mode: updatedOrganization.consultation_mode, consultation_choices, lodging_booking, inquiry_questions: questions })
+      font_preset, consultation_mode: updatedOrganization.consultation_mode, consultation_choices, inquiry_questions: questions })
 
     return {
       id: updatedOrganization.id,

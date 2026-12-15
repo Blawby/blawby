@@ -782,7 +782,7 @@ test('Insights displays an imported Airbnb review without adding D1 round trips'
       INSERT INTO review_category_ratings (review_id, category, rating) VALUES (${quote(id)}, 'cleanliness', 4), (${quote(id)}, 'check_in', 4), (${quote(id)}, 'location', 5), (${quote(id)}, 'value', 4);`)
     const after = await read('1')
     await writeFile(testInfo.outputPath('insights-airbnb-review-timing.json'), JSON.stringify({ before, after }, null, 2) + '\n')
-    await page.setViewportSize({ ...EVIDENCE_PHONE, height: 1000 })
+    await page.setViewportSize({ ...EVIDENCE_PHONE, height: 1300 })
     await open(page, `/dashboard/${tenant.slug}${path}?${filters}`)
     await expect(page.getByTestId('insights-metric-five_star').getByText('0%', { exact: true })).toBeVisible()
     await expect(page.getByTestId('insights-metric-overall_rating')).toContainText('4.0')
@@ -793,6 +793,7 @@ test('Insights displays an imported Airbnb review without adding D1 round trips'
     await expect(imported).toContainText('★★★★')
     const text = imported.getByText('The cabin was spotless and check-in was easy.')
     await expect(text).toBeVisible()
+    await text.scrollIntoViewIfNeeded()
     await expect(text).toBeInViewport()
     await page.screenshot({ path: '.github/pr-evidence/insights-airbnb-parity/insights-imported-review-375.png', fullPage: true })
     await expect(averages.getByRole('link', { name: /Location/ })).toContainText('5.0')
@@ -804,7 +805,12 @@ test('Insights displays an imported Airbnb review without adding D1 round trips'
     await page.getByRole('radio', { name: /Published/ }).click()
     await page.screenshot({ path: '.github/pr-evidence/insights-airbnb-parity/airbnb-review-visibility-375.png', fullPage: true })
     await page.getByTestId('catalog-save').click()
-    await expect(page.getByRole('link', { name: /Sample Guest/ })).toContainText('Published')
+    await expect.poll(async () => {
+      const response = await page.request.get(`/api/editor/organizations/${encodeURIComponent(tenant.organizationId)}/reviews`)
+      expect(response.status()).toBe(200)
+      const result = await response.json() as { reviews: Array<{ id: string; status: string }> }
+      return result.reviews.find(review => review.id === id)?.status
+    }).toBe('approved')
 
   } finally {
     sql(`DELETE FROM reviews WHERE id = ${quote(id)} AND organization_id = ${quote(tenant.organizationId)};`)

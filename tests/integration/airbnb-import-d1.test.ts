@@ -8,9 +8,13 @@ import { hashPassword } from 'better-auth/crypto'
 import * as schema from '../../server/db/schema.ts'
 import { bindDatabaseEvents } from '../../server/db/index.ts'
 import { ChannexConnection, type ImportContentReport } from '../../server/integrations/channex/channel-connection.ts'
-import { createStayHome, readStayHome, stayHomeInput, updateStayHome } from '../../server/domain/stays.ts'
+import { airbnbFinish, createStayHome, readStayHome, stayHomeInput, updateStayHome } from '../../server/domain/stays.ts'
 import { getMediaAsset } from '../../server/utils/media-asset-manager.ts'
 import { getProduct, updateProduct } from '../../server/utils/product-management.ts'
+import { handleProductsTools, PRODUCTS_TOOLS } from '../../server/utils/mcp-tools/products.ts'
+import { resolveOrganizationMembership } from '../../server/utils/member-access.ts'
+import type { McpOrganizationContext } from '../../server/utils/mcp-auth.ts'
+import Ajv from 'ajv'
 import { createAuth, type CloudflareEnv } from '../../server/utils/auth.ts'
 import { countActiveHomes } from '../../server/utils/billing.ts'
 import { publishedCatalogResponse } from './support/stripe-published-catalog.ts'
@@ -18,6 +22,7 @@ import { returnExtrasToDraftsForPlanEnd } from '../../server/utils/billing-plan-
 import syncPostRoute from '../../server/api/organizations/[organization_id]/integrations/airbnb/sync.post.ts'
 import syncGetRoute from '../../server/api/organizations/[organization_id]/integrations/airbnb/sync.get.ts'
 import listingsRoute from '../../server/api/organizations/[organization_id]/integrations/airbnb/listings.get.ts'
+import productEditorRoute from '../../server/api/editor/organizations/[organization_id]/products/[product_id].get.ts'
 import { captureEvents } from './support/events.ts'
 import type { AirbnbSyncMessage } from '../../server/events.ts'
 
@@ -78,6 +83,14 @@ class FakeChannex {
   listingId = LISTING
   /** More listings on the same Airbnb account. */
   nightlyRate = 189.5
+  /** Airbnb's fees on the listing: two the home charges as it does, a pet fee charged per night and a fee type a home has none of. */
+  standardFees: Array<Record<string, unknown>> = [
+    { fee_type: 'PASS_THROUGH_CLEANING_FEE', amount: 75.0, amount_type: 'flat', charge_period: 'PER_BOOKING', charge_type: 'PER_GROUP', offline: false },
+    { fee_type: 'PASS_THROUGH_SHORT_TERM_CLEANING_FEE', amount: 40.0, amount_type: 'flat', charge_period: 'PER_BOOKING', charge_type: 'PER_GROUP', offline: false },
+    { fee_type: 'PASS_THROUGH_PET_FEE', amount: 15.0, amount_type: 'flat', charge_period: 'PER_NIGHT', charge_type: 'PER_GROUP', offline: false },
+    { fee_type: 'PASS_THROUGH_RESORT_FEE', amount: 20.0, amount_type: 'flat', charge_period: 'PER_BOOKING', charge_type: 'PER_GROUP', offline: false },
+  ]
+  pricePerExtraPerson = 20
   restrictionsByRate = new Map<string, Map<string, unknown>>()
   messagesProperty: string | null = null
   failMessages = false
@@ -191,7 +204,7 @@ class FakeChannex {
         check_in_option: { category: 'smartlock', instruction: 'Door code 0126' },
         quiet_hours: [{ start_time: '23', end_time: '7' }],
       }
-      return json({ data: { listing: { id: listingId, has_availability: true, locked_attributes: this.lockedAttributes, name: 'Cliff Cabin', person_capacity: 4, lat: 38.5733, lng: -109.5498, country_code: 'US', state: 'UT', city: 'Moab', street: '1 Cliff Rd', zipcode: '84532', property_type_category: this.category, availability_rules: this.availabilityRules, booking_settings: this.booking, pricing_settings: { listing_currency: this.currency, guests_included: 2, default_daily_price: this.nightlyRate, weekend_price: null, standard_fees: [], weekly_price_factor: 15, monthly_price_factor: 40, default_pricing_rules: [['STAYED_AT_LEAST_X_DAYS', 7, -14.6], ['STAYED_AT_LEAST_X_DAYS', 28, -40], ['BOOKED_WITHIN_AT_MOST_X_DAYS', 14, -9], ['BOOKED_WITHIN_AT_MOST_X_DAYS', 1, -5], ['BOOKED_BEYOND_AT_LEAST_X_DAYS', 90, -5]].map(([rule_type, threshold_one, price_change]) => ({ rule_type, threshold_one, price_change, price_change_type: 'PERCENT' })) }, ...content } } })
+      return json({ data: { listing: { id: listingId, has_availability: true, locked_attributes: this.lockedAttributes, name: 'Cliff Cabin', person_capacity: 4, lat: 38.5733, lng: -109.5498, country_code: 'US', state: 'UT', city: 'Moab', street: '1 Cliff Rd', zipcode: '84532', property_type_category: this.category, availability_rules: this.availabilityRules, booking_settings: this.booking, pricing_settings: { listing_currency: this.currency, guests_included: 2, price_per_extra_person: this.pricePerExtraPerson, default_daily_price: this.nightlyRate, weekend_price: null, standard_fees: this.standardFees, weekly_price_factor: 15, monthly_price_factor: 40, default_pricing_rules: [['STAYED_AT_LEAST_X_DAYS', 7, -14.6], ['STAYED_AT_LEAST_X_DAYS', 28, -40], ['BOOKED_WITHIN_AT_MOST_X_DAYS', 14, -9], ['BOOKED_WITHIN_AT_MOST_X_DAYS', 1, -5], ['BOOKED_BEYOND_AT_LEAST_X_DAYS', 90, -5]].map(([rule_type, threshold_one, price_change]) => ({ rule_type, threshold_one, price_change, price_change_type: 'PERCENT' })) }, ...content } } })
     }
     if (method === 'GET' && path === '/channels/chan-1/action/get_listing_calendar') {
       const from = url.searchParams.get('date_from')!
@@ -229,7 +242,7 @@ class FakeChannex {
       const kind = listingSetting[1]!
       if (method === 'PUT') this.listingSettings.set(path, (JSON.parse(String(init.body)) as Record<string, Record<string, unknown>>)[kind]!)
       return json({ data: { id: 'settings', type: kind, attributes: this.listingSettings.get(path) ?? (kind === 'pricing_settings'
-        ? { currency: this.currency, default_daily_price: Number(this.nightlyRate), guests_included: 2, price_per_extra_person: 0, standard_fees: [], default_pricing_rules: [['STAYED_AT_LEAST_X_DAYS', 7, 14.6], ['STAYED_AT_LEAST_X_DAYS', 28, 40], ['BOOKED_WITHIN_AT_MOST_X_DAYS', 14, 9], ['BOOKED_WITHIN_AT_MOST_X_DAYS', 1, 5], ['BOOKED_BEYOND_AT_LEAST_X_DAYS', 90, 5]].map(([rule_type, threshold_one, price_change]) => ({ rule_type, threshold_one, price_change })) }
+        ? { currency: this.currency, default_daily_price: Number(this.nightlyRate), guests_included: 2, price_per_extra_person: this.pricePerExtraPerson, standard_fees: this.standardFees, default_pricing_rules: [['STAYED_AT_LEAST_X_DAYS', 7, 14.6], ['STAYED_AT_LEAST_X_DAYS', 28, 40], ['BOOKED_WITHIN_AT_MOST_X_DAYS', 14, 9], ['BOOKED_WITHIN_AT_MOST_X_DAYS', 1, 5], ['BOOKED_BEYOND_AT_LEAST_X_DAYS', 90, 5]].map(([rule_type, threshold_one, price_change]) => ({ rule_type, threshold_one, price_change })) }
         : this.availabilityRules) } })
     }
     if (method === 'PUT' && path === '/channels/chan-1/execute/update_booking_setting') {
@@ -306,7 +319,7 @@ async function boot() {
     const syncs = captureEvents<AirbnbSyncMessage>()
     const env = {
       ...await runtime.getBindings<CloudflareEnv>(), DB: db, EVENTS: queue.binding, AIRBNB_SYNC: syncs.binding, CHANNEX_BASE_URL: 'https://channex.test/api/v1', CHANNEX_API_KEY: 'k', STRIPE_SECRET_KEY: 'sk_test_local_d1',
-      BETTER_AUTH_URL: BASE, BETTER_AUTH_SECRET: 'local-proof-secret-long-enough-for-auth', NUXT_PUBLIC_PLATFORM_DOMAIN: 'https://blawby.test', GOOGLE_CLIENT_ID: 'test-google-client',
+      BETTER_AUTH_URL: BASE, BETTER_AUTH_SECRET: 'local-proof-secret-long-enough-for-auth', NUXT_PUBLIC_PLATFORM_DOMAIN: 'https://blawby.test', NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN: 'blawby.test', PREVIEW_SECRET: 'airbnb-import-preview-proof-secret', GOOGLE_CLIENT_ID: 'test-google-client',
       ZARAZ_ANALYTICS: 'absent',
       GOOGLE_CLIENT_SECRET: 'test-google-secret', APPLE_APP_BUNDLE_ID: 'com.krabiclaw.app', APPLE_SERVICES_ID: 'com.krabiclaw.web', MEDIA_BASE_URL: 'https://media.proof.example', EMAIL_REPLY_DOMAIN: 'reply.proof.example', EMAIL_REPLY_SECRET: 'local-airbnb-reply', EMAIL_DELIVERY_MODE: 'log_only', WHATSAPP_DELIVERY_MODE: 'log_only',
     } as unknown as CloudflareEnv
@@ -391,6 +404,12 @@ test('a listing imports through every stage into a home Channex and Blawby agree
     const airbnbDiscounts = [{ rule_type: 'STAYED_AT_LEAST_X_DAYS', threshold_one: 7, price_change: 15 }, { rule_type: 'STAYED_AT_LEAST_X_DAYS', threshold_one: 28, price_change: 40 },
       { rule_type: 'BOOKED_WITHIN_AT_MOST_X_DAYS', threshold_one: 14, price_change: 9 }, { rule_type: 'BOOKED_WITHIN_AT_MOST_X_DAYS', threshold_one: 1, price_change: 5 }, { rule_type: 'BOOKED_BEYOND_AT_LEAST_X_DAYS', threshold_one: 90, price_change: 5 }]
     assert.deepEqual((await readStayHome(db, manager, productId)).calendar_rules?.pricing_rules, airbnbDiscounts)
+    // Airbnb's guests included, extra-guest price and the fees it charges as a home does are the home's; its per-night pet fee and resort fee are not.
+    const imported = (await readStayHome(db, manager, productId)).calendar_rules
+    assert.deepEqual([imported?.guests_included, imported?.price_per_extra_person, imported?.standard_fees], [2, 20, { PASS_THROUGH_CLEANING_FEE: 75, PASS_THROUGH_SHORT_TERM_CLEANING_FEE: 40 }])
+    // Values just read from Airbnb are not sent back to it.
+    const pricingPuts = () => channex.seen.filter(request => request.method === 'PUT' && request.path.endsWith('/pricing_settings')).length
+    assert.equal(pricingPuts(), 0)
     const nights = await db.prepare("SELECT COUNT(*) AS total, SUM(n.closed) AS closed, SUM(n.closed_to_departure) AS ctd, MAX(pr.unit_amount) AS top FROM product_nights n JOIN product_variants v ON v.organization_id = n.organization_id AND v.product_id = n.product_id LEFT JOIN prices pr ON pr.organization_id = v.organization_id AND pr.product_variant_id = v.id AND pr.stay_date = n.date WHERE n.product_id = ? AND n.source = 'import'").bind(productId).first()
     // The blocked night and the reserved night are closed; the nights past Airbnb's booking window are not.
     assert.deepEqual(nights, { total: 500, closed: 2, ctd: 1, top: 21_000 })
@@ -535,16 +554,79 @@ test('a listing imports through every stage into a home Channex and Blawby agree
     channex.lockedAttributes = ['listing.wifi_network', 'listing.amenities.wireless_internet']
     const described = await updateStayHome(env, db, manager, productId, { description: 'Our own words.', wifi_network: 'Cliff 5G', wifi_password: 'cliffside', bathrooms: 2 })
     assert.deepEqual(described.airbnb_unsynced, [
-      { field: 'description', airbnb_url: `https://www.airbnb.com/hosting/listings/editor/${LISTING}/details/description`, locked: false },
-      { field: 'wifi', airbnb_url: `https://www.airbnb.com/hosting/listings/editor/${LISTING}/preferences`, locked: true },
-      { field: 'bathrooms', airbnb_url: `https://www.airbnb.com/hosting/listings/editor/${LISTING}/details/photo-tour`, locked: false },
+      { field: 'description', airbnb_url: `https://www.airbnb.com/hosting/listings/editor/${LISTING}/details/description`, locked: false, help_url: 'https://blawby.com/docs/finish-airbnb-description' },
+      { field: 'wifi', airbnb_url: `https://www.airbnb.com/hosting/listings/editor/${LISTING}/preferences`, locked: true, help_url: 'https://blawby.com/docs/finish-airbnb-wifi' },
+      { field: 'bathrooms', airbnb_url: `https://www.airbnb.com/hosting/listings/editor/${LISTING}/details/photo-tour`, locked: false, help_url: 'https://blawby.com/docs/finish-airbnb-rooms' },
     ])
     channex.lockedAttributes = []
     // A product edit names the same: only what it changed, so restating the saved bathrooms names nothing.
     const bathed = await updateProduct(db, { organizationId: ORG, productId, patch: { stay: { bathrooms: 1.5, bedrooms: 2 } }, actor: { actorId: OWNER }, env })
-    assert.deepEqual(bathed.airbnb_unsynced, [{ field: 'bathrooms', airbnb_url: `https://www.airbnb.com/hosting/listings/editor/${LISTING}/details/photo-tour`, locked: false }])
+    assert.deepEqual(bathed.airbnb_unsynced, [{ field: 'bathrooms', airbnb_url: `https://www.airbnb.com/hosting/listings/editor/${LISTING}/details/photo-tour`, locked: false, help_url: 'https://blawby.com/docs/finish-airbnb-rooms' }])
     assert.deepEqual((await updateProduct(db, { organizationId: ORG, productId, patch: { stay: { bathrooms: 1.5 } }, actor: { actorId: OWNER }, env })).airbnb_unsynced, [])
     assert.deepEqual(channex.settings, [])
+    // An assistant finishes on Airbnb what it does not take: each field with Blawby's value, its editor page, the steps there and the help to do it by hand.
+    // Through MCP, as the assistant reads it: a plain get_product carries none of it, and the fields it names come back alone.
+    const outputs = new Ajv({ strict: false })
+    const ownerMembership = await resolveOrganizationMembership(env, { organizationId: ORG, userId: OWNER })
+    const mcpTool = async (toolName: string, args: Record<string, unknown>) => {
+      const organization = { env, db, userId: OWNER, isPlatformAdmin: false, scopes: ['organization:read', 'organization:write'], organizationId: ORG, organizationSlug: 'org', role: 'owner', membership: ownerMembership } as McpOrganizationContext
+      const result = await handleProductsTools({ organization, toolName, args })
+      assert(outputs.validate(PRODUCTS_TOOLS.find(entry => entry.name === toolName)!.outputSchema, result), `${toolName} output: ${outputs.errorsText()}`)
+      return result as Record<string, unknown>
+    }
+    // A property manager runs the home's operations but is not its owner or admin: the arrival guide's values are refused.
+    await db.batch([
+      db.prepare("INSERT INTO user (id, name, email, emailVerified, createdAt, updatedAt) VALUES ('pm-user', 'Manager', 'manager@example.test', 1, 0, 0)"),
+      db.prepare("INSERT INTO member (id, organizationId, userId, role, createdAt) VALUES ('m-pm', ?, 'pm-user', 'property_manager', 0)").bind(ORG),
+    ])
+    const managerMembership = await resolveOrganizationMembership(env, { organizationId: ORG, userId: 'pm-user' })
+    await assert.rejects(handleProductsTools({ organization: { env, db, userId: 'pm-user', isPlatformAdmin: false, scopes: ['organization:read', 'organization:write'], organizationId: ORG, organizationSlug: 'org', role: 'property_manager', membership: managerMembership } as McpOrganizationContext,
+      toolName: 'get_product', args: { product_id: productId, airbnb_finish: ['wifi', 'directions'] } }), { status: 403, data: { code: 'FORBIDDEN', field: 'permissions' } })
+    const plainRead = await mcpTool('get_product', { product_id: productId })
+    assert.equal('airbnb_finish' in plainRead, false)
+    for (const secret of ['Door code 0126', 'Behind the capitol.', 'Unit 63A']) assert(!JSON.stringify(plainRead).includes(secret), `a plain read carries ${secret}`)
+    const requested = await mcpTool('get_product', { product_id: productId, airbnb_finish: ['wifi', 'description', 'bathrooms', 'photos'] })
+    const finish = Object.fromEntries((requested.airbnb_finish as Array<{ field: string; value: unknown; airbnb_urls: string[]; help_url: string }>).map(entry => [entry.field, entry]))
+    assert.deepEqual(Object.keys(finish), ['description', 'photos', 'bathrooms', 'wifi'])
+    assert.deepEqual([finish.description!.value, finish.wifi!.value, finish.bathrooms!.value, finish.wifi!.airbnb_urls, finish.wifi!.help_url],
+      ['Our own words.', { network: 'Cliff 5G' }, 1.5, [`https://www.airbnb.com/hosting/listings/editor/${LISTING}/arrival/wifi-details`], 'https://blawby.com/docs/finish-airbnb-wifi'])
+    // Each photo is its stored upload, or says Airbnb would refuse it.
+    for (const photo of finish.photos!.value as Array<{ url: string | null; bytes: number; too_small: boolean }>) {
+      assert.equal(photo.too_small, photo.bytes < 50 * 1024)
+      assert.equal(photo.url === null, photo.too_small)
+    }
+    assert.equal((finish.photos!.value as unknown[]).length, 3)
+    // A save through MCP returns what it left Airbnb without, and nothing else.
+    const assistantSave = (await mcpTool('update_product', { product_id: productId, description: 'Our own words, by the assistant.' })).product as Record<string, unknown>
+    assert.deepEqual((assistantSave.airbnb_finish as Array<{ field: string; value: unknown }>).map(entry => [entry.field, entry.value]), [['description', 'Our own words, by the assistant.']])
+    await mcpTool('update_product', { product_id: productId, description: 'Our own words.' })
+    // No response carries the Wi-Fi password.
+    for (const response of [plainRead, requested, assistantSave]) assert(!JSON.stringify(response).includes('cliffside'))
+    // The editor's own read names the assistants its Airbnb notice offers the signed-in member: both until they connect one, then that one.
+    const editor = new H3()
+    editor.get('/api/editor/organizations/:organization_id/products/:product_id', productEditorRoute)
+    const editorToken = (await createAuth(env).api.signInEmail({ body: { email: 'owner@example.test', password: PASSWORD }, asResponse: true })).headers.get('set-auth-token')
+    const offeredAssistants = async () => {
+      const response = await editor.request(Object.assign(new Request(`${BASE}/api/editor/organizations/${ORG}/products/${productId}?editor=1`, { headers: { authorization: `Bearer ${editorToken}` } }),
+        { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+      assert.equal(response.status, 200)
+      return (await response.json() as { airbnb_assistants: unknown }).airbnb_assistants
+    }
+    assert.deepEqual(await offeredAssistants(), ['chatgpt', 'claude'])
+    await db.batch([
+      db.prepare(`INSERT INTO oauthClient (id, clientId, name, redirectUris, createdAt, updatedAt) VALUES ('c-chatgpt', 'chatgpt-client', 'ChatGPT', '["https://chatgpt.com/connector_platform_oauth_redirect"]', 0, 0)`),
+      db.prepare(`INSERT INTO oauthClient (id, clientId, name, redirectUris, createdAt, updatedAt) VALUES ('c-claude', 'claude-client', 'Claude', '["https://claude.ai/api/mcp/auth_callback"]', 0, 0)`),
+      db.prepare(`INSERT INTO oauthConsent (id, clientId, userId, createdAt, updatedAt) VALUES ('k-chatgpt', 'chatgpt-client', ?, 0, 0)`).bind(OWNER),
+    ])
+    assert.deepEqual(await offeredAssistants(), ['chatgpt'])
+
+    // A later save sends the listing's pricing, and Airbnb keeps charging exactly the fees it did.
+    assert(pricingPuts() > 0)
+    const feesOnAirbnb = (fees: unknown) => (fees as Array<Record<string, unknown>>).map(fee => JSON.stringify(Object.entries(fee).sort())).sort()
+    for (const [path, sent] of channex.listingSettings) if (path.endsWith('/pricing_settings')) {
+      assert.deepEqual(feesOnAirbnb(sent.standard_fees), feesOnAirbnb(channex.standardFees))
+      assert.deepEqual([sent.guests_included, sent.price_per_extra_person], [2, 20])
+    }
 
     // Stop syncing: the listing's mapping is removed from the channel and its Messages app uninstalled, the channel stays
     // active, and the home is a free draft again with everything it had.
@@ -556,6 +638,8 @@ test('a listing imports through every stage into a home Channex and Blawby agree
     assert.deepEqual([drafted.live, drafted.photos.length, drafted.description, drafted.base_price_minor], [false, 3, 'Our own words.', filled.base_price_minor])
     // A draft is not syncing: an edit names nothing for Airbnb.
     assert.deepEqual((await updateStayHome(env, db, manager, productId, { description: 'Our own words, again.' })).airbnb_unsynced, [])
+    assert.deepEqual(await airbnbFinish(db, env, await readStayHome(db, manager, productId), ['description']), [])
+    assert.equal(await offeredAssistants(), null)
     assert.deepEqual((await connection.listings()).listings[0]!.import, { status: 'imported', product_id: productId, stage: 'draft', syncing: false, content: report })
     // Again on a draft: answered as it is.
     assert.deepEqual(await connection.deactivate(LISTING), { product_id: productId, stage: 'draft', waiting: false })
@@ -589,11 +673,54 @@ test('a listing imports through every stage into a home Channex and Blawby agree
     // A home with no discounts takes Airbnb's on a refresh.
     await db.prepare("UPDATE product_booking_configs SET calendar_rules = json_remove(calendar_rules, '$.pricing_rules') WHERE product_id = ?").bind(productId).run()
     assert.equal((await readStayHome(db, manager, productId)).calendar_rules?.pricing_rules, undefined)
+    // A home imported before fees were read has none; one the host set stays theirs. A refresh fills the rest from Airbnb.
+    await db.prepare("UPDATE product_booking_configs SET calendar_rules = json_set(json_remove(calendar_rules, '$.standard_fees', '$.price_per_extra_person'), '$.guests_included', 3) WHERE product_id = ?").bind(productId).run()
     const refreshed = await connection.refreshContent(LISTING)
     assert(refreshed.content.kept_host_edits.includes('description'))
-    assert.deepEqual((await readStayHome(db, manager, productId)).calendar_rules?.pricing_rules, airbnbDiscounts)
+    const refreshedRules = (await readStayHome(db, manager, productId)).calendar_rules
+    assert.deepEqual(refreshedRules?.pricing_rules, airbnbDiscounts)
+    assert.deepEqual([refreshedRules?.guests_included, refreshedRules?.price_per_extra_person, refreshedRules?.standard_fees], [3, 20, { PASS_THROUGH_CLEANING_FEE: 75, PASS_THROUGH_SHORT_TERM_CLEANING_FEE: 40 }])
     assert.equal(await nightPrice(), ownPrice)
     assert.equal((await readStayHome(db, manager, productId)).description, 'Our own words, again.')
+    // The host stops allowing pets on Airbnb, and a refresh brings that in.
+    channex.booking = { ...channex.booking, guest_controls: { ...(channex.booking.guest_controls as Record<string, unknown>), allows_pets_as_host: false } }
+    await connection.refreshContent(LISTING)
+    assert.equal((await getProduct(db, ORG, productId)).details.pets_allowed, false)
+    // Then allows pets again and charges a pet fee per booking: one refresh brings both, in either order Airbnb needs them.
+    channex.booking = { ...channex.booking, guest_controls: { ...(channex.booking.guest_controls as Record<string, unknown>), allows_pets_as_host: true } }
+    channex.standardFees = channex.standardFees.map(fee => fee.fee_type === 'PASS_THROUGH_PET_FEE' ? { ...fee, charge_period: 'PER_BOOKING' } : fee)
+    await connection.refreshContent(LISTING)
+    assert.equal((await getProduct(db, ORG, productId)).details.pets_allowed, true)
+    assert.deepEqual((await readStayHome(db, manager, productId)).calendar_rules?.standard_fees, { PASS_THROUGH_CLEANING_FEE: 75, PASS_THROUGH_SHORT_TERM_CLEANING_FEE: 40, PASS_THROUGH_PET_FEE: 15 })
+    // A fee dropped on Airbnb leaves the home; once the host sets the fees here, theirs stay.
+    channex.standardFees = channex.standardFees.filter(fee => fee.fee_type !== 'PASS_THROUGH_SHORT_TERM_CLEANING_FEE')
+    await connection.refreshContent(LISTING)
+    assert.deepEqual((await readStayHome(db, manager, productId)).calendar_rules?.standard_fees, { PASS_THROUGH_CLEANING_FEE: 75, PASS_THROUGH_PET_FEE: 15 })
+    await db.prepare("UPDATE product_booking_configs SET calendar_rules = json_set(calendar_rules, '$.standard_fees.PASS_THROUGH_CLEANING_FEE', 90) WHERE product_id = ?").bind(productId).run()
+    assert((await connection.refreshContent(LISTING)).content.kept_host_edits.includes('calendar_rules.standard_fees.PASS_THROUGH_CLEANING_FEE'))
+    assert.deepEqual((await readStayHome(db, manager, productId)).calendar_rules?.standard_fees, { PASS_THROUGH_CLEANING_FEE: 90, PASS_THROUGH_PET_FEE: 15 })
+    // A home imported before fees were read, holding only a pet fee its host typed here: one refresh brings Airbnb's cleaning and
+    // short-stay fees beside the host's own pet fee, which differs from Airbnb's.
+    channex.standardFees = [
+      { fee_type: 'PASS_THROUGH_CLEANING_FEE', amount: 75.0, amount_type: 'flat', charge_period: 'PER_BOOKING', charge_type: 'PER_GROUP', offline: false },
+      { fee_type: 'PASS_THROUGH_SHORT_TERM_CLEANING_FEE', amount: 40.0, amount_type: 'flat', charge_period: 'PER_BOOKING', charge_type: 'PER_GROUP', offline: false },
+      { fee_type: 'PASS_THROUGH_PET_FEE', amount: 15.0, amount_type: 'flat', charge_period: 'PER_BOOKING', charge_type: 'PER_GROUP', offline: false },
+    ]
+    await db.batch([
+      db.prepare(`UPDATE product_booking_configs SET calendar_rules = json_set(calendar_rules, '$.standard_fees', json('{"PASS_THROUGH_PET_FEE":75}')) WHERE product_id = ?`).bind(productId),
+      db.prepare(`UPDATE product_airbnb_listings SET import_written = json_remove(import_written, '$."calendar_rules.standard_fees.PASS_THROUGH_CLEANING_FEE"', '$."calendar_rules.standard_fees.PASS_THROUGH_SHORT_TERM_CLEANING_FEE"', '$."calendar_rules.standard_fees.PASS_THROUGH_PET_FEE"') WHERE listing_id = ?`).bind(LISTING),
+    ])
+    const mergedFees = { PASS_THROUGH_CLEANING_FEE: 75, PASS_THROUGH_PET_FEE: 75, PASS_THROUGH_SHORT_TERM_CLEANING_FEE: 40 }
+    assert((await connection.refreshContent(LISTING)).content.kept_host_edits.includes('calendar_rules.standard_fees.PASS_THROUGH_PET_FEE'))
+    assert.deepEqual((await readStayHome(db, manager, productId)).calendar_rules?.standard_fees, mergedFees)
+    // A second refresh changes nothing and sends Airbnb no pricing.
+    const putsBefore = pricingPuts(), rulesBefore = (await readStayHome(db, manager, productId)).calendar_rules
+    await connection.refreshContent(LISTING)
+    assert.deepEqual([pricingPuts(), (await readStayHome(db, manager, productId)).calendar_rules], [putsBefore, rulesBefore])
+    // A later push sends the host's pet fee and the two imported fees, beside the resort fee Airbnb already had.
+    await updateStayHome(env, db, manager, productId, { base_price_minor: 199_00 })
+    const sentFees = [...channex.listingSettings].filter(([path]) => path.endsWith('/pricing_settings')).at(-1)![1].standard_fees as Array<{ fee_type: string; amount: number }>
+    assert.deepEqual(Object.fromEntries(sentFees.map(fee => [fee.fee_type, fee.amount])), { ...mergedFees, PASS_THROUGH_RESORT_FEE: 20 })
 
     // Disconnect: a mapping Airbnb fails to remove leaves its home syncing and the connection connected with the reason.
     const enabled = () => db.prepare('SELECT enabled FROM product_channel_mappings WHERE product_id = ?').bind(productId).first('enabled')

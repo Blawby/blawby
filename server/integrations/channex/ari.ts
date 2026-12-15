@@ -4,7 +4,7 @@ import type { StayHome, StayNight } from '~/server/domain/stays'
 import { currencyFractionDigits, type CurrencyCode } from '~/shared/currencies'
 import { channexGet, channexRequest, ChannexError, type ChannexEnv } from './client'
 import { ChannexDataError, integer, object, string } from './data'
-import { keptBookingSettings } from './airbnb-listing'
+import { AIRBNB_FEE_BASIS, keptBookingSettings } from './airbnb-listing'
 import { HTTPError } from 'nitro'
 import { STAY_CALENDAR_DAYS, parseStayCalendarRules, stayListingRules, type StayCalendarRules } from '~/shared/bookings'
 import type { ChannelPush, SuccessfulChannelPush } from '~/shared/channel-push'
@@ -579,9 +579,6 @@ export async function syncAirbnbListing(db: DbClient, env: ChannexEnv, organizat
   if (failures.length) throw new AggregateError(failures, 'Channex could not sync every Airbnb listing on this home')
   return results.flatMap(result => result.status === 'fulfilled' ? [result.value] : [])
 }
-
-/** A home's fee is a flat amount for the booking. */
-const AIRBNB_FEE_BASIS = { amount_type: 'flat', charge_period: 'PER_BOOKING', charge_type: 'PER_GROUP', offline: false } as const
 
 type ListingPrice = Pick<StayHome, 'base_price_minor' | 'currency'>
 

@@ -6,6 +6,18 @@ import { memberSchedulingSettingsSchema } from './member-scheduling'
 import { parseOpeningHours, parseSpecialHours, type OpeningHours, type SpecialHours } from './reservation-hours'
 import { PRODUCT_KINDS } from './product-details'
 
+/** The listing fields Airbnb takes only on its own site: a save of one is finished there, by the host or their assistant. */
+export const AIRBNB_ONLY_FIELD_KEYS = ['name', 'description', 'photos', 'amenities', 'max_guests', 'bedrooms', 'bathrooms', 'beds', 'check_in_method', 'wifi', 'directions', 'house_manual'] as const
+export type AirbnbOnlyField = typeof AIRBNB_ONLY_FIELD_KEYS[number]
+/** The AI assistants that finish a listing on Airbnb in the host's browser. */
+export const AIRBNB_ASSISTANTS = ['chatgpt', 'claude'] as const
+export type AirbnbAssistant = typeof AIRBNB_ASSISTANTS[number]
+/** Each assistant's name, its chat, which takes a first message in `q`, and its browser extension in the Chrome Web Store. */
+export const AIRBNB_ASSISTANT_LINKS: Record<AirbnbAssistant, { name: string; chat: string; extension: string }> = {
+  chatgpt: { name: 'ChatGPT', chat: 'https://chatgpt.com/?q=', extension: 'https://chromewebstore.google.com/detail/hehggadaopoacecdllhhajmbjkdcmajg' },
+  claude: { name: 'Claude', chat: 'https://claude.ai/new?q=', extension: 'https://chromewebstore.google.com/detail/fcoeoabgfenejglbffodgkkbkcdhcgfn' },
+}
+
 export const activationTermsSchema = z.object({
   plan: z.string(), currency: z.string(), amount_minor: z.number().int().nonnegative(), unit_amount_minor: z.number().int().nonnegative(),
   trial_end: z.string().nullable(), period_end: z.string().nullable(),

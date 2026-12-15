@@ -3,7 +3,7 @@ import { HTTPError, type H3Event } from 'nitro'
 import { stayAccessFor } from '~/server/domain/stays'
 import { dashboardOrganizationRequired, dashboardOrgQueryParam, readDashboardMemberResources } from '~/server/utils/dashboard-context'
 import { firstHomeSetupPath } from '~/server/utils/dashboard-links'
-import { BATCH_VIEWER, isOrganizationWideRole, memberAccessPrincipal } from '~/server/utils/member-access'
+import { BATCH_VIEWER, memberAccessPrincipal } from '~/server/utils/member-access'
 import { prepareStayHomeSetup, SETUP_DISCOUNTS } from '~/server/utils/stay-home-setup-draft'
 import { applicationLocale } from '~/server/utils/localization'
 import { platformText } from '~/shared/platform-locales'
@@ -19,14 +19,14 @@ export async function readStayHomeSetupFlow(event: H3Event) {
   const { env, organization, rows } = await readDashboardMemberResources(event, { slug: dashboardOrgQueryParam(event) ?? (() => { throw dashboardOrganizationRequired() })() }, plan.queries)
   const principal = memberAccessPrincipal(organization, { env, event })
   if (!(await stayAccessFor(principal)).manage) throw new HTTPError({ statusCode: 403, message: 'Only managers can add a home' })
-  return { flow: plan.read(rows), organization, wide: isOrganizationWideRole(principal.role) }
+  return { flow: plan.read(rows), organization }
 }
 
 export const MAP_STYLE = 'https://tiles.openfreemap.org/styles/bright'
 
 /** The home setup guide as one form in steps: the answers go under `answers`, each step is checked by the server before the next opens. */
 export async function readStayHomeSetupScreen(event: H3Event): Promise<CatalogScreenDocument> {
-  const { flow, organization, wide } = await readStayHomeSetupFlow(event)
+  const { flow, organization } = await readStayHomeSetupFlow(event)
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const draft = flow.draft
@@ -96,11 +96,8 @@ export async function readStayHomeSetupScreen(event: H3Event): Promise<CatalogSc
         break
       case 'booking': {
         own.push(...step.counts.map(count => number(count.key, count.label, count.min, count.max, { figure: { step: count.step } })))
-        // A lodging business's booking approach, as its website settings hold it, is chosen here too.
-        // It applies to every home: the choice shown is the business's saved one, and a member without business-wide access sees why it cannot change here.
-        const mode = flow.defaults.confirmation_mode
-        if (mode !== undefined) own.push({ key: key('confirmation_mode'), label: t('pick_your_booking_settings'), kind: 'radio', value: String(mode),
-          hint: t(wide ? 'applies_to_every_home_in_your_business' : 'applies_to_every_home_only_owners_and_admins_can_change_it'), ...wide ? {} : { disabled: true },
+        own.push({ key: key('confirmation_mode'), label: t('pick_your_booking_settings'), kind: 'radio',
+          value: String(answers.confirmation_mode ?? flow.defaults.confirmation_mode),
           choices: step.choices.map(choice => ({ value: choice.value, label: choice.label, description: choice.detail, icon: choice.icon })) })
         break
       }

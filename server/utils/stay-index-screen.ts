@@ -1,3 +1,4 @@
+import { lodgingBookingChoices } from '~/shared/lodging-booking'
 import { HTTPError, type H3Event } from 'nitro'
 import type { MemberPane, MemberResources } from '~/server/utils/dashboard-context'
 import { BATCH_VIEWER, memberAccessPrincipal, roleAllows } from '~/server/utils/member-access'
@@ -158,6 +159,7 @@ async function stayIndexScreen(event: H3Event, slug: string, productId: string, 
       ...stay.non_refundable_option ? [t('non_refundable')] : []].join('\n'),
     { placeholder: !stay.cancellation_policy && !stay.long_term_cancellation_policy }),
     { ...row('agreement', agreementLabel('stay', false, locale), product.agreement_template ? t('your_template') : product.agreement?.file_name ?? platformText(locale, 'cms_semantics.no_agreement'), { placeholder: !product.agreement && !product.agreement_template }) },
+    row('booking', platformText(locale, 'cms_metadata.registry.booking_settings_f06170'), lodgingBookingChoices(locale).find(choice => choice.value === stay.confirmation_mode)!.label),
     row('availability', t('availability'), t('value_1_value_2_minimum', { value_1: stay.min_nights, value_2: stay.min_nights === 1 ? t('night') : t('nights') })),
     row('guests', t('number_of_guests'), `${stay.max_guests} ${stay.max_guests === 1 ? t('guest_84983c') : t('guests_21d1f8')}`, { summary_style: 'title' }),
     row('security-deposit', t('security_deposit'), stay.deposit_minor === null ? platformText(locale, 'cms_semantics.no_deposit') : formatMinorAmount(stay.deposit_minor, currency), { placeholder: stay.deposit_minor === null }),

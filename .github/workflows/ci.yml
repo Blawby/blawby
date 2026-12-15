@@ -127,9 +127,11 @@ jobs:
             .github/pr-evidence/insights-airbnb-parity/*-375.png
             test-results/**/listing-editor-*-375.png
             test-results/**/listing-editor-weekday-1280.png
+            test-results/**/listing-editor-pricing-*-1280.png
             test-results/**/catalog-paged-*.png
             test-results/**/automatic-message-preview.png
             test-results/**/home-price-and-fees.png
+            .github/pr-evidence/booking-method-and-requests/*-375.png
             .github/pr-evidence/stay-host-parity/*.png
             test-results/**/calendar-viewport-reads*.json
           retention-days: 14

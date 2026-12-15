@@ -120,6 +120,13 @@
       "when": 1797321980356,
       "tag": "0016_stay_restricted_weekdays",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "6",
+      "when": 1797329160945,
+      "tag": "0017_stay_confirmation_mode",
+      "breakpoints": true
     }
   ]
 }

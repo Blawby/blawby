@@ -156,11 +156,11 @@ async function listingRecord(env: ChannexEnv, channelId: string, listingId: stri
 }
 
 /**
- * The listing's booking settings Blawby has none of its own for, which
+ * The listing's current booking settings, including fields which
  * Channex refuses a booking-settings update without (422s seen on staging
  * 2026-10-30): who may book instantly, and the guest controls beside the pets,
  * smoking and events rules (children, infants, pet capacity). Every update
- * restates the listing's. Airbnb also clears the guest expectations it shows
+ * keeps the existing instant-book category. Airbnb also clears the guest expectations it shows
  * (water nearby, stairs...) from any update that leaves them out, so they are
  * restated as the listing has them.
  */
@@ -237,7 +237,7 @@ function calendar_rules(listing: JsonRecord, currency: string): StayCalendarRule
     return percent >= 1 && percent <= 99 ? [{ rule_type: rule.rule_type, threshold_one: rule.threshold_one, price_change: percent }] : []
   })
   if (discounts.length) rules.pricing_rules = discounts
-  for (const field of ['booking_lead_time', 'max_days_notice', 'turnover_days'] as const) if (availability[field] !== undefined && availability[field] !== null) rules[field] = availability[field]
+  for (const field of ['booking_lead_time', 'max_days_notice', 'turnover_days', 'allow_rtb_below_booking_lead_time', 'allow_rtb_above_max_nights', 'allow_rtb_beyond_max_days_notice'] as const) if (availability[field] !== undefined && availability[field] !== null) rules[field] = availability[field]
   for (const field of ['guests_included', 'price_per_extra_person'] as const) if (pricing[field] !== undefined && pricing[field] !== null) rules[field] = pricing[field]
   const fees = standard_fees(pricing)
   if (Object.keys(fees).length) rules.standard_fees = fees

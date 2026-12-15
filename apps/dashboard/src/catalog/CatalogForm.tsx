@@ -363,8 +363,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
   const step = doc.setup_step ?? steps?.[stepIndex]
   const finishing = step?.finish?.when.every(rule => rule.values.includes(draft[rule.field] ?? '')) ?? false
   const lastStep = !steps || stepIndex === steps.length - 1 || finishing
-  const draftTitle = doc.title_by_value
-  const title = step?.title ?? (draftTitle && (draftTitle.labels[draft[draftTitle.field] ?? ''] ?? draftTitle.otherwise))
+  const title = step?.title
   useEffect(() => { retitle?.(title) }, [retitle, title])
   const [fileNames, setFileNames] = useState<Record<string, string>>({})
   const formFields = [...doc.fields, ...steps?.flatMap(entry => entry.controls ?? []) ?? []]
@@ -451,7 +450,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
       return field.disabled || !text.trim() && Boolean(field.optional) || amount !== null && (field.kind !== 'number' ||
         (field.min === undefined || amount >= field.min || field.zero_allowed && amount === 0) && (field.max === undefined || amount <= field.max))
     }
-    if (field.kind === 'number') return field.disabled || !text.trim() && Boolean(field.optional) || Number.isFinite(Number(text)) && Boolean(text.trim()) && (!field.whole_number || (field.signed ? /^[+-]?\d+$/ : /^\d+$/).test(text.trim())) && (field.min === undefined || Number(text) >= field.min || field.zero_allowed && Number(text) === 0) && (field.max === undefined || Number(text) <= field.max)
+    if (field.kind === 'number') return field.disabled || !text.trim() && Boolean(field.optional) || Number.isFinite(Number(text)) && Boolean(text.trim()) && (!field.whole_number || (field.signed ? /^[+-]?\d+$/ : /^\d+$/).test(text.trim())) && (field.min === undefined || Number(text) >= field.min || field.zero_allowed && Number(text) === 0) && (field.max === undefined || Number(text) <= field.max) && !field.excluded_numbers?.values.includes(Number(text))
     if (field.kind === 'date' || field.kind === 'time' || field.kind === 'datetime') return Boolean(field.disabled) || !text && Boolean(field.optional) || dateTimeValid(field.kind, text)
     if (field.kind === 'money') return Boolean(field.disabled) || !text.trim() && Boolean(field.optional) || minorAmount(text.trim(), field.minor_digits ?? 2, field.signed, field.min === 0) !== null
     return field.disabled || (field.optional || Boolean(text.trim())) && (!field.max_length || text.length <= field.max_length) && (field.kind !== 'url' || !text.trim() || httpsUrl(text.trim())) && (field.kind !== 'email' || !text.trim() || isEmailAddress(text.trim()))
@@ -494,6 +493,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
     if (!edited && !checked.has(field.key) || fieldValid(field)) return undefined
     const empty = field.kind === 'tags' || field.kind === 'photos' ? !(lists[field.key] ?? []).length : !(draft[field.key] ?? '').trim()
     // The server finishes every catalog document with these words, and refuses to send one that lacks them.
+    if (field.excluded_numbers?.values.includes(Number(draft[field.key]))) return field.excluded_numbers.label
     return empty && !field.optional ? doc.required_label : field.invalid_label
   }
   const problemOf = (field: CatalogField): Problem | undefined => { const words = fieldMessage(field); return words ? { id: `${formId}-${field.key}-error`, message: words } : undefined }
@@ -819,7 +819,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
           : field.kind === 'number' ? <View style={{ gap: 12 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
               <View style={{ flex: 1 }}><FieldLabel label={field.label} required={!field.optional} hint={field.hint} ink={ink} /></View>
-              <NumberStepper label={field.label} value={draft[field.key] ?? ''} setValue={next => change(field, next)} min={field.min} max={field.max} optional={field.optional} placeholder={field.placeholder} disabled={busy || Boolean(field.disabled)} problem={problem} ink={ink} />
+              <NumberStepper label={field.label} value={draft[field.key] ?? ''} setValue={next => change(field, next)} min={field.min} max={field.max} excluded={field.excluded_numbers?.values} optional={field.optional} placeholder={field.placeholder} disabled={busy || Boolean(field.disabled)} problem={problem} ink={ink} />
             </View>
           </View>
           : field.kind === 'phone' && field.phone ? <Suspense fallback={<ActivityIndicator />}><PhoneControl field={{ ...field, phone: field.phone }} value={draft[field.key] ?? ''} setValue={next => change(field, next)}

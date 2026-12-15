@@ -27,7 +27,6 @@ import { selectProductCollectionSiblings, type ProductCollectionSibling } from '
 import { getPublicTenantPageForPath } from '~/server/utils/public-tenant-pages'
 import { resolvePublishedTenantPageIdentity } from '~/server/utils/content/pages'
 import type { LodgingConfirmationMode } from '~/shared/lodging-booking'
-import { readLodgingBookingPolicy } from '~/server/utils/lodging-booking-policy'
 import { readStripeCheckoutSetup } from '~/server/utils/stripe-connect'
 import type { CloudflareEnv } from '~/server/utils/auth'
 
@@ -367,11 +366,10 @@ async function projectPublicOffering(
 export async function publicProductDetailPayload(db: DbClient, env: CloudflareEnv, detail: PublicProductDetail, previewAuthorized = false): Promise<PublicProductDetailPayload> {
   const memberships = new Set(detail.product.collections.map(entry => entry.collection_id))
   const collection = detail.collections.find(collection => memberships.has(collection.id))
-  const [reviews, sessions, staySetup, stayPolicy] = await Promise.all([
+  const [reviews, sessions, staySetup] = await Promise.all([
     loadPublicProductReviews(db, detail),
     loadPublicProductSessions(db, detail, env, previewAuthorized),
     detail.product.kind === 'stay' ? readStripeCheckoutSetup(db, detail.organization.id, env) : null,
-    detail.product.kind === 'stay' ? readLodgingBookingPolicy(db, detail.organization.id) : null,
   ])
   return {
     product: detail.product, location: detail.location, locations: detail.locations,
@@ -383,7 +381,7 @@ export async function publicProductDetailPayload(db: DbClient, env: CloudflareEn
     collection_siblings: collection ? selectProductCollectionSiblings(detail.products, detail.product, collection.id, { currency: detail.currency, location_id: detail.location?.id ?? null, at: new Date().toISOString() }) : [],
     locale_representations: detail.locale_representations,
     stay_checkout_available: staySetup !== null && staySetup.missing.length === 0,
-    stay_confirmation_mode: stayPolicy?.confirmation_mode ?? null,
+    stay_confirmation_mode: detail.product.stay?.confirmation_mode ?? null,
   }
 }
 

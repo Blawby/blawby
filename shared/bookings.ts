@@ -99,7 +99,8 @@ export function readStayRestrictedWeekdays(row: Readonly<Partial<Record<keyof St
 }
 
 /** The home's settings that are its Airbnb listing's own, sent whole on every sync. */
-export const STAY_LISTING_SETTING_FIELDS = ['pricing_rules', 'booking_lead_time', 'max_days_notice', 'turnover_days', 'default_max_nights', 'allow_rtb_below_booking_lead_time', 'guests_included', 'price_per_extra_person', 'standard_fees'] as const
+export const STAY_REQUEST_EXCEPTION_FIELDS = ['allow_rtb_below_booking_lead_time', 'allow_rtb_above_max_nights', 'allow_rtb_beyond_max_days_notice'] as const
+export const STAY_LISTING_SETTING_FIELDS = ['pricing_rules', 'booking_lead_time', 'max_days_notice', 'turnover_days', 'default_max_nights', ...STAY_REQUEST_EXCEPTION_FIELDS, 'guests_included', 'price_per_extra_person', 'standard_fees'] as const
 
 /** A home fills the free nights between two bookings: a gap of up to `max` nights takes a stay of any length. */
 export const STAY_GAP_NIGHTS = { label: 'Gap nights', detail: 'Free nights between two bookings, up to this many, can be booked for less than the minimum stay', max: 60 } as const
@@ -118,12 +119,14 @@ export interface StayCalendarRules {
   booking_lead_time?: number
   /** How far ahead guests can book, in days; -1 is all future dates. */
   max_days_notice?: number
-  /** Nights kept free after each stay. */
+  /** Nights kept free before and after each stay. */
   turnover_days?: number
-  /** The longest stay Airbnb takes. */
+  /** The default maximum; a maximum set on the arrival date takes precedence. */
   default_max_nights?: number
-  /** Whether Airbnb takes a request to book for an arrival sooner than the advance notice. */
+  /** Allow requests for an arrival sooner than the advance notice. Sent to Airbnb through its listing settings. */
   allow_rtb_below_booking_lead_time?: boolean
+  allow_rtb_above_max_nights?: boolean
+  allow_rtb_beyond_max_days_notice?: boolean
   /** Guests the nightly price covers on Airbnb; each guest beyond pays `price_per_extra_person` a night. */
   guests_included?: number
   /** Whole units of the listing's currency, as Airbnb takes it; 0 charges nothing. */
@@ -139,9 +142,16 @@ export interface StayCalendarRules {
 
 export class StayCalendarRuleError extends TypeError {
   readonly field: string
-  constructor(message: string, field: string) {
+  private readonly messageKey?: string
+
+  constructor(message: string, field: string, messageKey?: string) {
     super(message)
     this.field = field
+    this.messageKey = messageKey
+  }
+
+  readerMessage(locale: string) {
+    return this.messageKey ? platformText(locale, this.messageKey) : this.message
   }
 }
 
@@ -171,18 +181,21 @@ export function parseStayCalendarRules(value: unknown, retainedWeekend?: number)
     result.weekend_adjustment_percent = adjustment as number
   }
   if (rules.pricing_rules !== undefined && rules.pricing_rules !== null) {
+    const refuse = (message: string, key: string): never => {
+      throw new StayCalendarRuleError(message, 'calendar_rules.pricing_rules', `cms.stay_price_${key}`)
+    }
     const list = rules.pricing_rules
-    if (!Array.isArray(list) || list.length > 20) invalid('pricing_rules must be a list of at most 20 rules')
+    if (!Array.isArray(list) || list.length > 20) refuse('pricing_rules must be a list of at most 20 rules', 'rule_limit')
     const seen = new Set<string>()
     result.pricing_rules = (list as unknown[]).map((entry) => {
       const rule = entry as Record<string, unknown>
       const type = typeof rule?.rule_type === 'string' && Object.hasOwn(STAY_PRICING_RULE_TYPES, rule.rule_type) ? STAY_PRICING_RULE_TYPES[rule.rule_type as StayPricingRuleType] : undefined
-      if (!type) return invalid(`pricing_rules rule_type must be one of ${Object.keys(STAY_PRICING_RULE_TYPES).join(', ')}`)
+      if (!type) return refuse('Invalid pricing rule type', 'rule_type')
       const threshold = rule.threshold_one, percent = rule.price_change
-      if (typeof threshold !== 'number' || !Number.isInteger(threshold) || threshold < 0 || threshold > type.max || threshold % type.step !== 0) invalid(`pricing_rules ${String(rule.rule_type)} threshold_one must be a whole number up to ${type.max}${type.step > 1 ? ` in steps of ${type.step}` : ''}`)
-      if (typeof percent !== 'number' || !Number.isInteger(percent) || percent < 1 || percent > 99) invalid('pricing_rules price_change must be a whole percent off from 1 to 99')
+      if (typeof threshold !== 'number' || !Number.isInteger(threshold) || threshold < 0 || threshold > type.max || threshold % type.step !== 0) refuse('Invalid pricing rule threshold', 'rule_window')
+      if (typeof percent !== 'number' || !Number.isInteger(percent) || percent < 1 || percent > 99) refuse('Invalid pricing rule percentage', 'rule_percent')
       const key = `${String(rule.rule_type)}:${String(threshold)}`
-      if (seen.has(key)) invalid(`pricing_rules has two ${String(rule.rule_type)} rules for ${String(threshold)}`)
+      if (seen.has(key)) refuse('Duplicate pricing rule threshold', 'rule_duplicate')
       seen.add(key)
       return { rule_type: rule.rule_type as StayPricingRuleType, threshold_one: threshold as number, price_change: percent as number }
     })
@@ -203,9 +216,11 @@ export function parseStayCalendarRules(value: unknown, retainedWeekend?: number)
     if (!minimum(rules.default_max_nights)) invalid(`default_max_nights must be a whole number from 1 to ${MAX_STAY_NIGHTS}`)
     result.default_max_nights = rules.default_max_nights as number
   }
-  if (rules.allow_rtb_below_booking_lead_time !== undefined && rules.allow_rtb_below_booking_lead_time !== null) {
-    if (typeof rules.allow_rtb_below_booking_lead_time !== 'boolean') invalid('allow_rtb_below_booking_lead_time must be true or false')
-    result.allow_rtb_below_booking_lead_time = rules.allow_rtb_below_booking_lead_time as boolean
+  for (const field of STAY_REQUEST_EXCEPTION_FIELDS) {
+    const value = rules[field]
+    if (value === undefined || value === null) continue
+    if (typeof value !== 'boolean') invalid(`${field} must be true or false`, `calendar_rules.${field}`)
+    result[field] = value as boolean
   }
   if (rules.guests_included !== undefined && rules.guests_included !== null) {
     if (!whole(rules.guests_included, 1, 99)) invalid('Guests included must be a whole number from 1 to 99', 'calendar_rules.guests_included')

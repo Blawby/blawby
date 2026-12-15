@@ -370,9 +370,12 @@ A stay opens at `bookings/:bookingId`, beside its conversation at
 returns there. A host-created stay records offline
 payments and is not blocked by closed nights or minimum stays. A channel stay
 is read-only. A published place to stay takes enquiries without online
-payments; with them, guests pay in full on the pay page while a checkout hold
-claims the nights (and closes them on connected channels). A lapsed hold
-releases them. Today opens the manual-stay form at `O/bookings/stay/new` and
+payments. With online payments, each home can use Instant Book or have its
+host approve all reservations. Instant Book holds the nights during checkout.
+A request holds the nights while the host reviews it, and the guest pays
+after approval. The home can take requests for longer stays, inside its
+advance notice, or beyond its availability window. A lapsed hold or request
+releases the nights. Today opens the manual-stay form at `O/bookings/stay/new` and
 the Calendar at `O/calendar/stays/new`; a saved stay opens under the same tab.
 
 ### Organizations

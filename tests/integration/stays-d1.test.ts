@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises'
+import { addLocalDays, localDateTimeToInstant } from '~/utils/timezone'
 import { formatMinorAmount } from '../../shared/prices'
 import { createReplayableReservationCancelToken } from '~/server/utils/reservation-cancel-token'
 import { formQuestionsRevision } from '../../shared/form-questions.ts'
@@ -30,6 +32,8 @@ import accountCancelRoute from '../../server/api/account/bookings/[booking_id]/c
 import accountStayRoute from '../../server/api/account/bookings/[booking_id].get.ts'
 import accountPayRoute from '../../server/api/account/bookings/[booking_id]/pay.post.ts'
 import dashboardBookingDetailsRoute from '../../server/api/dashboard/bookings/[booking_id].get.ts'
+import productPatchRoute from '../../server/api/editor/organizations/[organization_id]/products/[product_id].patch.ts'
+import settingsPatchRoute from '../../server/api/dashboard/settings.patch.ts'
 import bookingConfigRoute from '../../server/api/editor/organizations/[organization_id]/products/[product_id]/booking.put.ts'
 import dashboardBookingCreateRoute from '../../server/api/dashboard/bookings/index.post.ts'
 import dashboardBookingPatchRoute from '../../server/api/dashboard/bookings/[booking_id].patch.ts'
@@ -64,10 +68,11 @@ import { listScheduledGuestMessages, saveMessageTemplate } from '../../server/do
 import { handleStaysTools, STAYS_TOOLS } from '../../server/utils/mcp-tools/stays.ts'
 import { BOOKINGS_TOOLS, handleBookingsTools } from '../../server/utils/mcp-tools/bookings.ts'
 import type { McpOrganizationContext } from '../../server/utils/mcp-auth.ts'
+import { handleProductsTools } from '../../server/utils/mcp-tools/products.ts'
 import Ajv from 'ajv'
 import { stayHomeAccessibilityDefinitions } from '../../shared/stay-accessibility.ts'
 import { hashPassword } from 'better-auth/crypto'
-import { updateOrganizationSettingsFields } from '../../server/utils/organization-settings.ts'
+import { loadSettingsPayload, updateOrganizationSettingsFields } from '../../server/utils/organization-settings.ts'
 import { buyStay } from './support/stay-checkout.ts'
 import { captureEvents } from './support/events.ts'
 import { applySchema } from './support/schema.ts'
@@ -256,7 +261,7 @@ test('a place to stay is a Product at exactly one location, priced per night', {
     const cabin = await home(db, env, { name: 'Cabin', location: 'cabin-site', member: `m-${CLEANER}` })
     assert.equal(cabin.kind, 'stay')
     assert.equal(cabin.unit_label, 'night')
-    assert.deepEqual(cabin.stay, { internal_name: 'Cabin', location_id: 'cabin-site', check_in_time: '16:00', check_in_end_time: null, check_out_time: '10:00', max_guests: 4, min_nights: 2, calendar_rules: null, deposit_minor: null,
+    assert.deepEqual(cabin.stay, { internal_name: 'Cabin', location_id: 'cabin-site', check_in_time: '16:00', check_in_end_time: null, check_out_time: '10:00', max_guests: 4, confirmation_mode: 'instant', min_nights: 2, calendar_rules: null, deposit_minor: null,
       property_type_group: null, property_type: null, listing_type: null, total_floors: null, listing_floor: null, year_built: null, property_size: null, property_size_unit: null,
       bedrooms: null, beds: null, bathrooms: null, amenities: [], amenity_answers: [], cancellation_policy: 'flexible', long_term_cancellation_policy: 'firm', non_refundable_option: false, assigned_member_id: `m-${CLEANER}`, live: false, photo_rooms: [],
       accessibility: Object.keys(stayHomeAccessibilityDefinitions()).map(feature => ({ feature, available: null, photo_ids: [] })),
@@ -603,6 +608,7 @@ test('a channel stay is read-only here and is paid through its channel; an app s
   const { runtime, db, env } = await boot()
   try {
     const cabin = await home(db, env, { name: 'Cabin', location: 'cabin-site' })
+    await updateStayHome(env, db, manager, cabin.id, { calendar_rules: { default_max_nights: 1, booking_lead_time: 168, max_days_notice: 0 } })
     // The channel's reservation lands through its revision feed, as every channel stay does.
     const { id: channelStayId } = await applyChannelBooking(db, env, ORG, cabin.id, { provider: 'channex', external_booking_id: 'chx-1', channel_booking_id: 'HMBO1234', channel: 'airbnb',
       revision_id: 'chx-1-revision', provider_updated_at: NOW, cancelled: false, check_in_date: '2026-11-20', check_out_date: '2026-11-22', adults: 2, children: 0, infants: 0,
@@ -1152,6 +1158,48 @@ test('a business’s site shows a guest the stay its signed link names, from any
   }
 })
 
+test('migration 0017 copies existing workspace booking settings only into existing home configs', async () => {
+  const { runtime, db } = await boot()
+  try {
+    const workspaces = [
+      { id: 'instant', method: 'instant', homes: ['instant-one', 'instant-two'] },
+      { id: 'review', method: 'review', homes: ['review-one', 'review-two'] },
+      { id: 'absent', method: null, homes: ['absent-one'] },
+      { id: 'missing-config', method: 'review', homes: ['unconfigured'] },
+    ] as const
+    await db.batch(workspaces.flatMap(({ id, method, homes }) => [
+      db.prepare("INSERT INTO organization(id, name, slug, settings_json, default_currency, timezone) VALUES(?,?,?,?, 'USD', 'UTC')")
+        .bind(id, id, id, JSON.stringify(method === null ? {} : { lodging_booking: { confirmation_mode: method } })),
+      ...homes.flatMap(productId => [
+        db.prepare("INSERT INTO products(id, organization_id, kind, name, slug, created_by, updated_by) VALUES(?,?,'stay',?,?,'fixture','fixture')")
+          .bind(productId, id, productId, productId),
+        ...(id === 'missing-config' ? [] : [db.prepare(`INSERT INTO product_booking_configs
+          (product_id, organization_id, unit, default_capacity, min_nights, scheduling_mode, created_by, updated_by)
+          VALUES(?,?,'nights',2,1,'business','fixture','fixture')`).bind(productId, id)]),
+      ]),
+    ]))
+    const migration = await readFile(new URL('../../migrations/0017_stay_confirmation_mode.sql', import.meta.url), 'utf8')
+    await db.prepare(migration).run()
+    const { results } = await db.prepare(`SELECT p.id, cfg.confirmation_mode FROM products p
+      LEFT JOIN product_booking_configs cfg ON cfg.organization_id = p.organization_id AND cfg.product_id = p.id
+      ORDER BY p.id`).all()
+    assert.deepEqual(results, [
+      { id: 'absent-one', confirmation_mode: 'instant' },
+      { id: 'instant-one', confirmation_mode: 'instant' },
+      { id: 'instant-two', confirmation_mode: 'instant' },
+      { id: 'review-one', confirmation_mode: 'review' },
+      { id: 'review-two', confirmation_mode: 'review' },
+      { id: 'unconfigured', confirmation_mode: null },
+    ])
+    const { results: stored } = await db.prepare("SELECT id, json_extract(settings_json, '$.lodging_booking.confirmation_mode') AS method FROM organization WHERE id IN ('instant','review','absent','missing-config') ORDER BY id").all()
+    assert.deepEqual(stored, [
+      { id: 'absent', method: null }, { id: 'instant', method: 'instant' }, { id: 'missing-config', method: 'review' }, { id: 'review', method: 'review' },
+    ])
+  } finally {
+    await runtime.dispose()
+  }
+})
+
 test('a stay request can be paid only after approval and Stripe confirms the same stay', { timeout: 120_000 }, async t => {
   const now = Date.now()
   t.mock.timers.enable({ apis: ['Date'], now })
@@ -1165,12 +1213,13 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
       STRIPE_TEST_PAYMENTS_METHOD_CONFIGURATION: 'pmc_parent',
     }
     await db.batch([
-      db.prepare("UPDATE organization SET subdomain='demo',settings_json=json_set(settings_json,'$.lodging_booking.confirmation_mode','review') WHERE id=?").bind(ORG),
+      db.prepare("UPDATE organization SET subdomain='demo' WHERE id=?").bind(ORG),
       db.prepare("INSERT INTO organization_locales(id,organization_id,locale,is_source,status) VALUES('org-en',?,'en',1,'published')").bind(ORG),
       db.prepare("INSERT INTO organization_domains(id,organization_id,domain,type,role,status) VALUES('stay-origin',?,'demo.sites.example','subdomain','canonical','active')").bind(ORG),
       db.prepare("INSERT INTO subscription(id,plan,referenceId,status,seats) VALUES('stay-plan','business',?,'active',1)").bind(ORG),
     ])
     const cabin = await home(db, env, { name: 'Cabin', location: 'cabin-site' })
+    const instant = await home(db, env, { name: 'Lake House', location: 'lake-site' })
     await writeMemberScheduling({ env, userId: OWNER, organizationId: ORG }, `m-${OWNER}`, { updated_at: null, public_name: 'Cabin host', public_approved: true })
     await updateStayHome(env, db, manager, cabin.id, { cancellation_policy: 'firm', long_term_cancellation_policy: 'firm' })
     await setProductPublication(db, { env, organizationId: ORG, productId: cabin.id, published: true, actor: { actorId: OWNER } })
@@ -1208,6 +1257,12 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
     app.get('/api/account/bookings/:booking_id', accountStayRoute)
     app.post('/api/account/bookings/:booking_id/cancel', accountCancelRoute)
     app.patch('/api/dashboard/bookings/:booking_id', dashboardBookingPatchRoute)
+    app.patch('/api/editor/organizations/:organization_id/products/:product_id', productPatchRoute)
+    app.patch('/api/dashboard/settings', settingsPatchRoute)
+    app.get('/api/dashboard/catalog', dashboardCatalogRoute)
+    app.get('/api/public/products/:slug/availability', publicAvailabilityRoute)
+    app.get('/api/public/products/:slug/quote', publicQuoteRoute)
+    app.post('/api/public/products/:slug/book', publicBookingRoute)
     app.get('/api/public/payments/:payment_id', paymentHandoffRoute)
     app.post('/api/public/payments/:payment_id/review', paymentReviewRoute)
     app.post('/api/public/payments/:payment_id/confirm', paymentConfirmRoute)
@@ -1218,6 +1273,177 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
       headers: { ...(native ? { authorization: `Bearer ${sessions.get(session)}` } : { cookie: session, origin: 'https://proof.example' }), 'content-type': 'application/json', 'cf-connecting-ip': '192.0.2.1' },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     }), { runtime: runtimeContext }))
+
+    const listing = (screen: string) => call('/api/dashboard/catalog?' + new URLSearchParams({
+      org: ORG, document: 'true', view: 'listing', product_id: cabin.id, screen,
+    }), undefined, ownerCookie, 'GET', true)
+    const booking = await listing('booking')
+    assert.equal(booking.status, 200, await booking.clone().text())
+    const bookingForm = catalogScreenDocumentSchema.parse(await booking.json())
+    assert.equal(bookingForm.fields.find(field => field.key === 'stay.confirmation_mode')?.value, 'instant')
+    const saveMode = (form: typeof bookingForm) => {
+      if (form.commit?.kind !== 'submit_request') throw new Error('The booking settings editor cannot save')
+      const modeBody = catalogRequestBody(form.commit.base, form.fields,
+        [{ key: 'stay.confirmation_mode', value: 'review' }], { 'stay.confirmation_mode': 'review' })
+      return call(form.commit.path, modeBody, ownerCookie, 'PATCH', true)
+    }
+    const refusedMode = await saveMode(bookingForm)
+    assert.equal(refusedMode.status, 403, await refusedMode.clone().text())
+    assert.equal((await refusedMode.json()).data.code, 'DEMO_ORGANIZATION_READ_ONLY')
+    assert.equal((await getProduct(db, ORG, cabin.id)).stay?.confirmation_mode, 'instant')
+    const membership = await resolveMembership(env, { organizationId: ORG, userId: OWNER })
+    assert(membership)
+    const organization: McpOrganizationContext = { env, db, organizationId: ORG, subdomain: 'demo', userId: OWNER, isPlatformAdmin: false, scopes: ['tenant'], role: membership.role, membership }
+    await assert.rejects(handleProductsTools({ organization, toolName: 'create_product', args: { kind: 'stay', name: 'Demo listing', idempotency_key: 'demo-home', stay: { location_id: 'cabin-site', check_in_time: '16:00', check_out_time: '10:00', max_guests: 2, min_nights: 1, confirmation_mode: 'review' } } }), code('DEMO_ORGANIZATION_READ_ONLY'))
+    assert.equal(await db.prepare("SELECT count(*) FROM products WHERE organization_id = ? AND name = 'Demo listing'").bind(ORG).first<number>('count(*)'), 0)
+    await assert.rejects(handleProductsTools({ organization, toolName: 'update_product', args: { product_id: cabin.id, stay: { confirmation_mode: 'review' } } }), code('DEMO_ORGANIZATION_READ_ONLY'))
+    assert.equal((await getProduct(db, ORG, cabin.id)).stay?.confirmation_mode, 'instant')
+    const saveWorkspaceMode = (confirmation_mode: string, extra: Record<string, unknown> = {}) => call('/api/dashboard/settings?org=org', {
+      lodging_booking: { confirmation_mode }, ...extra,
+    }, ownerCookie, 'PATCH', true)
+    const refusedWorkspaceMode = await saveWorkspaceMode('review')
+    assert.equal(refusedWorkspaceMode.status, 403, await refusedWorkspaceMode.clone().text())
+    assert.deepEqual(await refusedWorkspaceMode.json(), { error: 'Demo organization is read-only', code: 'DEMO_ORGANIZATION_READ_ONLY' })
+    await db.prepare("UPDATE organization SET subdomain='org' WHERE id=?").bind(ORG).run()
+    const settings = async () => loadSettingsPayload(db, env, ORG)
+    assert.equal((await settings()).display.booking_summary, 'All homes use Instant Book')
+    assert.equal((await settings()).lodging_booking?.confirmation_mode, 'instant')
+
+    await db.prepare(`CREATE TRIGGER refuse_lake_method BEFORE UPDATE OF confirmation_mode ON product_booking_configs
+      WHEN OLD.product_id = '${instant.id}' BEGIN SELECT RAISE(ABORT, 'test refuses the second home'); END`).run()
+    const failedWorkspace = await saveWorkspaceMode('review', { brand_description: 'Must roll back' })
+    assert.equal(failedWorkspace.status, 500, await failedWorkspace.clone().text())
+    for (const product of [cabin, instant]) assert.equal((await getProduct(db, ORG, product.id)).stay?.confirmation_mode, 'instant')
+    assert.equal((await settings()).brand_description, null)
+    await db.prepare('DROP TRIGGER refuse_lake_method').run()
+
+    await db.prepare(`CREATE TRIGGER add_home_on_workspace_update AFTER UPDATE OF brand_description ON organization
+      BEGIN INSERT INTO products(id, organization_id, kind, name, slug, created_by, updated_by)
+        VALUES('concurrent-home', NEW.id, 'stay', 'Concurrent home', 'concurrent-home', 'fixture', 'fixture'); END`).run()
+    const changedWorkspace = await saveWorkspaceMode('review', { brand_description: 'Must also roll back' })
+    assert.equal(changedWorkspace.status, 409, await changedWorkspace.clone().text())
+    assert.equal((await changedWorkspace.json()).code, 'WORKSPACE_HOMES_CHANGED')
+    assert.equal((await settings()).brand_description, null)
+    assert.equal(await db.prepare("SELECT id FROM products WHERE id = 'concurrent-home'").first(), null)
+    await db.prepare('DROP TRIGGER add_home_on_workspace_update').run()
+
+    const savedWorkspace = await saveWorkspaceMode('review')
+    assert.equal(savedWorkspace.status, 200, await savedWorkspace.clone().text())
+    for (const product of [cabin, instant]) assert.equal((await getProduct(db, ORG, product.id)).stay?.confirmation_mode, 'review')
+    assert.equal((await savedWorkspace.json()).settings.lodging_booking.confirmation_mode, 'review')
+    const allReview = await settings()
+    assert.equal(allReview.display.booking_summary, 'All homes require approval')
+    assert.equal(allReview.lodging_booking?.confirmation_mode, 'review')
+    assert.deepEqual(allReview.lodging_booking_choices?.map(choice => choice.value), ['review', 'instant'])
+    const newHome = await home(db, env, { name: 'New Cottage', location: 'lake-site' })
+    assert.equal((await getProduct(db, ORG, newHome.id)).stay?.confirmation_mode, 'instant')
+    const mixed = await settings()
+    assert.equal(mixed.display.booking_summary, 'Homes use both booking methods')
+    assert.equal(mixed.lodging_booking?.confirmation_mode, 'review')
+    const storedSettings = await db.prepare('SELECT settings_json FROM organization WHERE id = ?').bind(ORG).first<string>('settings_json')
+    assert.equal(Object.hasOwn(JSON.parse(storedSettings!), 'lodging_booking'), false)
+    const resetWorkspace = await saveWorkspaceMode('instant')
+    assert.equal(resetWorkspace.status, 200, await resetWorkspace.clone().text())
+    const staleMode = await saveMode(bookingForm)
+    assert.equal(staleMode.status, 409, await staleMode.clone().text())
+    assert.equal((await staleMode.json()).data.code, 'PRODUCT_UPDATE_CONFLICT')
+    const latestBooking = await listing('booking')
+    assert.equal(latestBooking.status, 200, await latestBooking.clone().text())
+    const savedMode = await saveMode(catalogScreenDocumentSchema.parse(await latestBooking.json()))
+    assert.equal(savedMode.status, 200, await savedMode.clone().text())
+    assert.equal((await loadSettingsPayload(db, env, ORG)).display.booking_summary, 'Homes use both booking methods')
+    await db.prepare("UPDATE organization SET subdomain='demo' WHERE id=?").bind(ORG).run()
+    const [cabinMode, instantMode] = await Promise.all([readPublicStayHome(db, ORG, cabin.id), getProduct(db, ORG, instant.id)])
+    assert.equal(cabinMode.confirmation_mode, 'review')
+    assert.equal(instantMode.stay?.confirmation_mode, 'instant')
+
+    await setProductPublication(db, { env, organizationId: ORG, productId: instant.id, published: true, actor: { actorId: OWNER } })
+    const rules = { default_max_nights: 28, booking_lead_time: 168, max_days_notice: 60 }
+    const saveRules = async (productId: string, calendar_rules: Record<string, unknown>) => {
+      const response = await call(`/api/editor/organizations/${ORG}/products/${productId}`, { stay: { calendar_rules } }, ownerCookie, 'PATCH', true)
+      assert.equal(response.status, 200, await response.clone().text())
+    }
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Denver', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(now))
+    const date = (offset: number) => addLocalDays(today, offset)
+    const quote = (slug: string, from: number, to: number) => call(`/api/public/products/${slug}/quote?` + new URLSearchParams({
+      check_in_date: date(from), check_out_date: date(to), adults: '2',
+    }))
+    const calendar = async (slug: string, from: number, to: number) => {
+      const response = await call(`/api/public/products/${slug}/availability?from=${date(from)}&to=${date(to)}`)
+      assert.equal(response.status, 200, await response.clone().text())
+      return await response.json() as PublicStayCalendar
+    }
+    const submit = (slug: string, confirmation_mode: 'instant' | 'review', from: number, to: number, idempotency_key: string) =>
+      call(`/api/public/products/${slug}/book`, { check_in_date: date(from), check_out_date: date(to), adults: 2, confirmation_mode,
+        guest_name: 'Ana', guest_email: 'ana@example.com', guest_phone: '+12025550123', idempotency_key })
+    const refusal = async (response: Response, expected: string) => {
+      assert.equal(response.status, 422, await response.clone().text())
+      assert.equal((await response.json()).data.code, expected)
+    }
+    const accepted = async (response: Response, nights: number) => {
+      assert.equal(response.status, 200, await response.clone().text())
+      assert.equal((await response.json()).quote.nights, nights)
+    }
+    const cases = [
+      { from: 10, to: 39, boundary: [10, 38], field: 'allow_rtb_above_max_nights', code: 'STAY_MAX_NIGHTS' },
+      { from: 6, to: 8, boundary: [7, 9], field: 'allow_rtb_below_booking_lead_time', code: 'STAY_ADVANCE_NOTICE_REQUIRED' },
+      { from: 61, to: 63, boundary: [59, 61], field: 'allow_rtb_beyond_max_days_notice', code: 'STAY_OUTSIDE_AVAILABILITY_WINDOW' },
+    ] as const
+
+    // Exactly 168 hours before day seven's check-in.
+    t.mock.timers.setTime(localDateTimeToInstant(date(7), '16:00', 'America/Denver', 'earlier').getTime() - 168 * 3_600_000)
+    await saveRules(cabin.id, rules)
+    await saveRules(instant.id, { ...rules, ...Object.fromEntries(cases.map(({ field }) => [field, true])) })
+    for (const { from, to, boundary, field, code } of cases) {
+      await refusal(await quote(instant.slug, from, to), code)
+      await refusal(await submit(instant.slug, 'instant', from, to, `instant-${code}`), code)
+      await accepted(await quote(instant.slug, ...boundary), boundary[1] - boundary[0])
+      const first = (await calendar(instant.slug, from, to)).nights[0]
+      assert.equal(first?.closed_to_arrival, code !== 'STAY_MAX_NIGHTS')
+      assert.equal(first?.arrival_refusal, code === 'STAY_MAX_NIGHTS' ? undefined : code)
+      assert.equal(first?.max_stay, 28)
+      assert.equal((await calendar(instant.slug, ...boundary)).nights[0]?.closed_to_arrival, false)
+      await refusal(await quote(cabin.slug, from, to), code)
+      await refusal(await submit(cabin.slug, 'review', from, to, code), code)
+      await saveRules(cabin.id, { ...rules, [field]: true })
+      await accepted(await quote(cabin.slug, from, to), to - from)
+      const allowed = (await calendar(cabin.slug, from, to)).nights[0]
+      assert.equal(allowed?.closed_to_arrival, false)
+      assert.equal(allowed?.available, true)
+      assert.equal(allowed?.max_stay, field === 'allow_rtb_above_max_nights' ? null : 28)
+      await saveRules(cabin.id, rules)
+    }
+    const windowCode = 'STAY_OUTSIDE_AVAILABILITY_WINDOW'
+    for (const [product, method] of [[instant, 'instant'], [cabin, 'review']] as const) {
+      await refusal(await quote(product.slug, 60, 62), windowCode)
+      await refusal(await submit(product.slug, method, 60, 62, `cross-window-${method}`), windowCode)
+      const windowNights = await calendar(product.slug, 60, 63)
+      assert.deepEqual(windowNights.nights.slice(0, 3).map(night => [night.available, night.closed_to_departure]), [[true, false], [false, false], [false, false]])
+    }
+    await saveRules(cabin.id, { ...rules, allow_rtb_beyond_max_days_notice: true })
+    await accepted(await quote(cabin.slug, 60, 62), 2)
+    assert.equal((await calendar(cabin.slug, 61, 63)).nights[0]?.available, true)
+    t.mock.timers.setTime(Date.now() + 1)
+    await refusal(await quote(instant.slug, 7, 9), 'STAY_ADVANCE_NOTICE_REQUIRED')
+    await saveRules(cabin.id, { default_max_nights: 27, allow_rtb_above_max_nights: true })
+    await refusal(await quote(cabin.slug, 10, 38), 'STAY_MAX_NIGHTS')
+    await saveRules(cabin.id, {})
+    await saveRules(instant.id, { turnover_days: 2 })
+    await createStay(db, env, manager, { product_id: instant.id, idempotency_key: 'preparation-stay', check_in_date: date(20), check_out_date: date(22), ...guest })
+    const preparation = await calendar(instant.slug, 16, 26)
+    assert.deepEqual(preparation.nights.filter(night => night.preparation).map(night => night.date), [18, 19, 22, 23].map(date))
+    for (const [from, to] of [[17, 19], [23, 25]] as const) {
+      await refusal(await quote(instant.slug, from, to), 'STAY_PREPARATION_TIME')
+      await refusal(await submit(instant.slug, 'instant', from, to, `preparation-${from}`), 'STAY_PREPARATION_TIME')
+    }
+    await accepted(await quote(instant.slug, 16, 18), 2)
+    await accepted(await quote(instant.slug, 24, 26), 2)
+    await saveRules(instant.id, { turnover_days: 70 })
+    assert.deepEqual((await calendar(instant.slug, 90, 94)).nights.filter(night => night.preparation).map(night => night.date), [90, 91].map(date))
+    await refusal(await quote(instant.slug, 91, 93), 'STAY_PREPARATION_TIME')
+    await accepted(await quote(instant.slug, 92, 94), 2)
+    await saveRules(instant.id, { turnover_days: 2 })
+    t.mock.timers.setTime(now)
 
     const subtotal = 30_000
     const expected = 31_000
@@ -1355,7 +1581,6 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
       return Response.json(paymentIntent)
     })
 
-    const date = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10)
     const requestBody = {
       guest_name: 'Ana', guest_email: 'ana@example.com', guest_phone: '+12025550123', check_in_date: date(10), check_out_date: date(12),
       adults: 2, idempotency_key: 'stay-request', confirmation_mode: 'review',
@@ -1495,7 +1720,6 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
     assert.equal(cancelledReplay.body.booking_id, secondId)
     assert.equal(cancelledReplay.body.activity_path, second.body.activity_path)
 
-    app.post('/api/public/products/:slug/book', publicBookingRoute)
     const bookFromDifferentIp = (attempt: number) => app.request(Object.assign(new Request(`https://proof.example/api/public/products/${cabin.slug}/book`, {
       method: 'POST',
       headers: { cookie, origin: 'https://proof.example', 'content-type': 'application/json', 'cf-connecting-ip': '192.0.2.41' },
@@ -1646,7 +1870,7 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
     await db.prepare("INSERT INTO organization_locales(id,organization_id,locale,is_source,status) VALUES('org-en',?,'en',1,'published')").bind(ORG).run()
     const cabin = await home(db, env, { name: 'Cabin', location: 'cabin-site', member: `m-${CLEANER}` })
     await writeMemberScheduling({ env, userId: OWNER, organizationId: ORG }, `m-${CLEANER}`, { updated_at: null, public_name: 'Cabin host', public_approved: true })
-    await updateStayHome(env, db, manager, cabin.id, { cancellation_policy: 'moderate', long_term_cancellation_policy: 'firm' })
+    await updateStayHome(env, db, manager, cabin.id, { timezone: 'UTC', cancellation_policy: 'moderate', long_term_cancellation_policy: 'firm' })
     await setProductPublication(db, { env, organizationId: ORG, productId: cabin.id, published: true, actor: { actorId: OWNER } })
     const date = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10)
     const submit = async (key: string, offset: number) => {
@@ -1756,6 +1980,7 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
       event.context.organizationId = ORG
     })
     dashboard.get('/api/public/products/:slug/availability', publicAvailabilityRoute)
+    dashboard.get('/api/public/products/:slug/quote', publicQuoteRoute)
     dashboard.get('/api/dashboard/bookings/:booking_id', dashboardBookingDetailsRoute)
     dashboard.post('/api/dashboard/bookings', dashboardBookingCreateRoute)
     dashboard.patch('/api/dashboard/bookings/:booking_id', dashboardBookingPatchRoute)
@@ -1765,8 +1990,8 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
     dashboard.get('/api/dashboard/stay-homes/nights', stayNightsRoute)
     dashboard.post('/api/dashboard/stay-homes/nights', saveStayNightsRoute)
     dashboard.post('/api/dashboard/stay-homes/nights/dates', selectStayNightDatesRoute)
-    const hostRequest = (method: 'GET' | 'POST' | 'PATCH', path: string, body?: object, params: Record<string, string> = {}) => dashboard.request(Object.assign(new Request(`https://proof.example${path}?${new URLSearchParams({ org: ORG, ...params })}`, {
-      method, headers: { authorization: `Bearer ${token}`, origin: 'https://proof.example', 'content-type': 'application/json' }, body: JSON.stringify(body),
+    const hostRequest = (method: 'GET' | 'POST' | 'PATCH', path: string, body?: object, params: Record<string, string> = {}, locale = 'en') => dashboard.request(Object.assign(new Request(`https://proof.example${path}?${new URLSearchParams({ org: ORG, ...params })}`, {
+      method, headers: { authorization: `Bearer ${token}`, origin: 'https://proof.example', 'content-type': 'application/json', 'accept-language': locale }, body: JSON.stringify(body),
     }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
     const calendar = `/dashboard/${ORG}/calendar?${new URLSearchParams({ view: 'month', product_id: cabin.id })}`
     const selection = await hostRequest('POST', '/api/dashboard/stay-homes/nights/dates', {
@@ -1908,17 +2133,51 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
       { rule_type: 'BOOKED_WITHIN_AT_MOST_X_DAYS', threshold_one: 7, price_change: 15 },
       { rule_type: 'BOOKED_BEYOND_AT_LEAST_X_DAYS', threshold_one: 90, price_change: 12 },
       { rule_type: 'STAYED_AT_LEAST_X_DAYS', threshold_one: 7, price_change: 20 },
+      { rule_type: 'STAYED_AT_LEAST_X_DAYS', threshold_one: 28, price_change: 25 },
+      { rule_type: 'STAYED_AT_LEAST_X_DAYS', threshold_one: 4, price_change: 18 },
     ]
-    const configured = await hostRequest('PATCH', homePath, { calendar_rules: { pricing_rules } })
+    const configured = await hostRequest('PATCH', homePath, { timezone: 'UTC', calendar_rules: { pricing_rules } })
     assert.equal(configured.status, 200, await configured.clone().text())
     const discounts = await readStaySettings('', 'discounts')
     assert.deepEqual(discounts.rows.map(row => row.lines), [
       ['10% · For bookings made 3 days or less before arrival', '15% · For bookings made 7 days or less before arrival'],
       ['12% · For bookings made at least 3 months before arrival'],
-      ['20% · For stays of 7 nights or more'],
+      ['20% · For stays of 7 nights or more', '25% · For stays of 28 nights or more', '18% · For stays of 4 nights or more'],
     ])
     const lastMinute = await readStaySettings('/last-minute', 'discounts')
     assert.deepEqual(lastMinute.rows.map(row => row.label), ['10% off', '15% off', 'Add another'])
+
+    const duplicate = await hostRequest('PATCH', homePath, { calendar_rules: { pricing_rules: [...pricing_rules, pricing_rules[3]] } }, {}, 'fr')
+    assert.equal(duplicate.status, 422, await duplicate.clone().text())
+    assert.partialDeepStrictEqual(await duplicate.json(), {
+      message: 'Une réduction de ce type utilise déjà cette durée. Modifiez la réduction existante ou choisissez un autre nombre.',
+      data: { code: 'INVALID_DETAIL', field: 'calendar_rules.pricing_rules' },
+    })
+    const quote = async (offset: number, nights = 2) => {
+      const response = await hostRequest('GET', `/api/public/products/${cabin.slug}/quote`, undefined, {
+        check_in_date: date(offset), check_out_date: date(offset + nights), adults: '2',
+      })
+      assert.equal(response.status, 200, await response.clone().text())
+      return (await response.json() as { quote: StayQuote }).quote.nightly.map(night => night.price_minor)
+    }
+    // Both last-minute rules qualify on day 3. The 15% rule wins on its own.
+    assert.deepEqual(await quote(3), [12_750, 12_750])
+    assert.deepEqual(await quote(40, 3), [15_000, 15_000, 15_000])
+    assert.deepEqual(await quote(40, 4), [12_300, 12_300, 12_300, 12_300])
+
+    for (const [section, eligible, ineligible, nightly, preview] of [
+      ['last-minute', 7, 8, 12_750, '$127.50'],
+      ['early-bird', 90, 89, 13_200, '$132'],
+    ] as const) {
+      const response = await hostRequest('GET', '/api/dashboard/catalog', undefined, {
+        document: 'true', view: 'listing', product_id: cabin.id, screen: `price/${section}`,
+      })
+      assert.equal(response.status, 200, await response.clone().text())
+      const editor = catalogScreenDocumentSchema.parse(await response.json())
+      assert.ok(editor.rows.some(row => row.lines?.includes(`${preview} per night at your base rate with this discount`)))
+      assert.deepEqual(await quote(eligible), [nightly, nightly])
+      assert.deepEqual(await quote(ineligible), [15_000, 15_000])
+    }
 
     for (const [stored, displayed, summary, default_max_nights] of [[-81.4, '-81', '-81% · $28', 21], [71.94, '72', '+72% · $258', 22]] as const) {
       // Seed the migration's persisted representation. Host edits are limited to ±50%.

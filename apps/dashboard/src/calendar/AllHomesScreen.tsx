@@ -229,13 +229,14 @@ const HomeRow = memo(function HomeRow({ row, columns, stays, bars, left, homeWid
     <Animated.View style={[styles.pinned, { width: homeWidth, height: rowHeight, borderBottomColor: colors.border,
       borderBottomWidth: StyleSheet.hairlineWidth, backgroundColor: colors.background, transform: [{ translateX: offset }] }]}>
       <Pressable style={styles.home} accessibilityRole="button" accessibilityLabel={home.internal_name}
-        accessibilityHint={homeMinimum} accessibilityState={{ selected: picked }} onPress={() => press(row)}>
+        accessibilityHint={[row.status_label, homeMinimum].filter(Boolean).join(', ')} accessibilityState={{ selected: picked }} onPress={() => press(row)}>
         <View style={[styles.cover, { backgroundColor: colors.border }]}>
           {home.photos[0] ? <Image source={{ uri: home.photos[0].url }} resizeMethod="resize" accessible={false} style={styles.coverImage} />
             : <Text style={[styles.coverInitial, { color: colors.text }]}>{home.internal_name.slice(0, 1).toUpperCase()}</Text>}
         </View>
         <View style={styles.homeText}>
-          <Text numberOfLines={3} style={[styles.homeName, { color: picked ? colors.accent : colors.text }]}>{home.internal_name}</Text>
+          <Text numberOfLines={row.status_label ? 2 : 3} style={[styles.homeName, { color: picked ? colors.accent : colors.text }]}>{home.internal_name}</Text>
+          {row.status_label ? <Text numberOfLines={1} style={[styles.homeMinimum, { color: colors.secondary }]}>{row.status_label}</Text> : null}
           <Text numberOfLines={1} style={[styles.homeMinimum, { color: colors.secondary }]}>{homeMinimum}</Text>
         </View>
       </Pressable>

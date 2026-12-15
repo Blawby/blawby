@@ -6,7 +6,7 @@ import { applicationLocale } from '~/server/utils/localization'
 import { dashboardCalendarNight } from '~/server/utils/dashboard-bookings'
 import { organizationEventContext } from '~/server/utils/organization-events'
 import { readRequiredBody, jsonResponse } from '~/server/utils/api-response'
-import { prepareStayCalendar, setStayNightsAtHomes, stayAccessFor } from '~/server/domain/stays'
+import { prepareStayCalendar, setStayNightsAtHomes, stayAccessFor, stayNightPriceTotal } from '~/server/domain/stays'
 import { parseCalendarEditorHomeIds } from '~/shared/home-calendar-viewport'
 import { addLocalDays, isValidCalendarDate } from '~/shared/calendar-date'
 import { bookedPolicyFor, bookedPolicyTerms, STAY_NIGHT_CANCELLATION_POLICIES } from '~/shared/stay-cancellation'
@@ -92,7 +92,7 @@ export function stayNightsPane(event: H3Event, slug: string, query: Record<strin
   } catch (error) {
     return { slug, statements: [], read: () => Promise.reject(error) }
   }
-  const plan = prepareStayCalendar({ from: chosen.from, to: chosen.to, productId: null, productIds: chosen.ids, explainMinimumGaps: true })
+  const plan = prepareStayCalendar({ from: chosen.from, to: chosen.to, productId: null, productIds: chosen.ids, coverPhotoOnly: true, explainMinimumGaps: true })
   return { slug, statements: [...plan.queries, connectedAssistants(chosen.ids)], read: ({ env, organization, rows }) =>
     stayNightsDocument(event, chosen, plan.read, { env, organization, rows: rows.slice(0, -1) }, rows.at(-1)!.results) }
 }
@@ -108,7 +108,7 @@ async function stayNightsDocument(event: H3Event, chosenNights: ReturnType<typeo
     throw new HTTPError({ statusCode: 404, message: 'A selected home is not available in this workspace calendar', data: { code: 'PRODUCT_NOT_FOUND' } })
   }
   const picked = inSelection(chosenNights)
-  const chosen = calendar.homes.flatMap(row => row.nights.map(night => dashboardCalendarNight(night, locale)).filter(night => picked(night.date)).map(night => ({ home: row.home, night })))
+  const chosen = calendar.homes.flatMap(row => row.nights.filter(night => picked(night.date)).map(night => dashboardCalendarNight(night, locale)).map(night => ({ home: row.home, night })))
   const free = chosen.filter(entry => !entry.night.booking_id)
   // Every home is priced in its business's one currency.
   const currency = calendar.homes[0]!.home.currency
@@ -180,13 +180,23 @@ async function stayNightsDocument(event: H3Event, chosenNights: ReturnType<typeo
       base: { product_ids: ids, calendar: route, ...(weekdays ? { weekdays } : {}) } },
   } satisfies CatalogScreenDocument)
 
+  // Disjoint dates, booked nights and other homes start a separate price calculation.
+  const priceRanges: Array<{ home: (typeof free)[number]['home']; nights: Array<(typeof free)[number]['night']> }> = []
+  if (concern === 'price' && prices) for (const { home, night } of free) {
+    const previous = priceRanges.at(-1)
+    if (previous?.home === home && addLocalDays(previous.nights.at(-1)!.date, 1) === night.date) previous.nights.push(night)
+    else priceRanges.push({ home, nights: [night] })
+  }
+  const totals = priceRanges.map(({ home, nights }) => stayNightPriceTotal(home, nights))
+  const guestTotal = totals.length && totals.every(total => total !== null) ? totals.reduce<number>((sum, total) => sum + total!, 0) : null
+  const guestTotalLabel = guestTotal === null ? undefined : t('current_guest_total_before_taxes', { amount: formatMinorAmount(guestTotal, currency, locale, 'omit_whole_fraction') })
   if (concern === 'price') return form(t('nightly_price_for_selected_dates'), mode === 'set'
     ? [{ key: 'price_minor', label: t('nightly_price'), kind: 'money', suffix: currency, minor_digits: digits, min: 0,
       figure: { money: { currency, locale }, ...(editor && { help: { label: t('pricing'), to: `${editor}/price` } }) },
       value: typeof price === 'number' ? minorAmountToMajor(price, currency) : '', placeholder: price === undefined ? t('mixed_prices') : t('use_listing_price'), note: basePrice,
-      hint: t('existing_bookings_keep_the_price_they_were_booked_at') }]
+      hint: [guestTotalLabel, t('existing_bookings_keep_the_price_they_were_booked_at')].filter(Boolean).join('\n') }]
     : [{ key: 'price_change_percent', label: t('adjust_by_percentage'), kind: 'number', value: '', min: -NIGHT_PRICE_CHANGE_PERCENT, max: NIGHT_PRICE_CHANGE_PERCENT, placeholder: '0',
-      suffix: '%', figure: { range: { min: -NIGHT_PRICE_CHANGE_PERCENT, max: NIGHT_PRICE_CHANGE_PERCENT, step: 1, initial: 0 } },
+      suffix: '%', hint: guestTotalLabel, figure: { range: { min: -NIGHT_PRICE_CHANGE_PERCENT, max: NIGHT_PRICE_CHANGE_PERCENT, step: 1, initial: 0 } },
       note: t('each_night_s_own_price_changes_by_this_percent_from_value_1', { value_1: NIGHT_PRICE_CHANGE_PERCENT, value_2: NIGHT_PRICE_CHANGE_PERCENT }) }],
   [{ id: 'restore', label: t('restore_listing_price'), action: request(t('restore_listing_price'), { price_minor: null }) }],
   { filters: [{ value: 'set', label: t('set_price'), to: screen('price') }, { value: 'percent', label: t('adjust_by_percentage'), to: screen('price', { mode: 'percent' }) }],

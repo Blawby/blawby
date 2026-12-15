@@ -637,6 +637,8 @@ export async function pushAirbnbListingRules(env: ChannexEnv, row: Awaited<Retur
     if (resend || !Object.entries(next).every(([field, value]) => same(field, value))) await channexRequest(env, `${mapping}/pricing_settings`, 'PUT', { pricing_settings: { ...pricing, ...next } })
   }
   const settings = Object.fromEntries((['booking_lead_time', 'max_days_notice', 'turnover_days', 'default_max_nights', 'allow_rtb_below_booking_lead_time'] as const).flatMap(field => held[field] === undefined ? [] : [[field, held[field]]]))
+  // Channex exposes up to 365 days or an open window. Airbnb caps an open window at two years.
+  if (settings.max_days_notice === 730) settings.max_days_notice = -1
   if (Object.keys(settings).length) {
     const availability = object(object((await channexRequest(env, `${mapping}/availability_settings`)).data, 'availability_settings').attributes, 'availability_settings.attributes')
     if (resend || Object.entries(settings).some(([field, value]) => availability[field] !== value)) await channexRequest(env, `${mapping}/availability_settings`, 'PUT', { availability_settings: { ...availability, ...settings } })

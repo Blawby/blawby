@@ -89,7 +89,7 @@ const calendarStay = z.object({
 const calendarStaySegment = z.extend(calendarStay, { segment_key: z.string().check(z.minLength(1)), continues_from: z.boolean(), continues_to: z.boolean() })
 
 const calendarHomeRow = z.object({
-  home: calendarHome, currency_fraction_digits: z.int().check(z.gte(0)).check(z.lte(3)), nights: z.array(calendarNight), to: path, night_editor: z.optional(nightEditor),
+  home: calendarHome, status_label: z.optional(z.string()), currency_fraction_digits: z.int().check(z.gte(0)).check(z.lte(3)), nights: z.array(calendarNight), to: path, night_editor: z.optional(nightEditor),
 })
 
 const calendarPriceLabel = z.object({ visible: z.string().check(z.minLength(1)), spoken: z.string().check(z.minLength(1)) })

@@ -184,7 +184,8 @@ function accountBookingScreen(event: H3Event, activityId: string, { owned, guest
     if (home.host?.bio) add({ id: 'host_bio', group: 'host', label: t('about_your_host'), value: home.host.bio })
     for (const coHost of home.co_hosts) add({ id: `co-${coHost.name}`, group: 'host', label: t('co_host'), value: coHost.name, ...(coHost.bio ? { lines: [coHost.bio] } : {}) })
     const channel = stay.channel
-    add({ id: 'total', group: 'payments', label: t('total'), value: money(stay.total_minor) })
+    const nights = (Date.parse(stay.check_out_date) - Date.parse(stay.check_in_date)) / 86_400_000
+    add({ id: 'total', group: 'payments', label: platformText(locale, nights === 1 ? 'cms_metadata.stay.total_for_one_night' : 'cms_metadata.stay.total_for_nights', { count: nights }), value: money(stay.total_minor) })
     if (channel === 'direct') {
       add({ id: 'paid', group: 'payments', label: t('paid'), value: money(stay.paid_minor) })
       add({ id: 'balance', group: 'payments', label: t('balance'), value: money(Math.max(stay.total_minor - stay.paid_minor, 0)) })

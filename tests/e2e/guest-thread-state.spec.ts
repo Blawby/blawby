@@ -232,7 +232,7 @@ test('an older-messages read can fail and retry without losing the draft reply',
   await expect(composer).toHaveValue('Keep my unsent reply')
 
   // Starring from In this conversation flips the row in place: the thread keeps its header and title, and the sheet does not move.
-  await page.getByRole('button', { name: 'In this conversation', exact: true }).click()
+  await page.getByRole('button', { name: 'Details', exact: true }).click()
   const sheet = page.getByTestId('conversation-sheet')
   await expect(sheet.getByRole('button', { name: 'Mark as unread', exact: true })).toBeVisible()
   await expect(page).toHaveTitle(new RegExp(name))

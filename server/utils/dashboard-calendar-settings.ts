@@ -164,7 +164,7 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
     const home = plan.read(rows)
     const rules = home.calendar_rules ?? {}
     const amount = (minor: number) => formatMinorAmount(minor, home.currency, locale, 'omit_whole_fraction')
-    const units = (value: number, unit: 'hour' | 'day') => new Intl.NumberFormat(locale, { style: 'unit', unit, unitDisplay: 'long' }).format(value)
+    const units = (value: number, unit: 'hour' | 'day' | 'month') => new Intl.NumberFormat(locale, { style: 'unit', unit, unitDisplay: 'long' }).format(value)
     const nights = (value: number) => value === 1 ? text('1_night') : text('calendar_settings_nights', { value_1: new Intl.NumberFormat(locale).format(value) })
     const choice = (key: 'booking_lead_time' | 'max_days_notice' | 'turnover_days', label: string, hint: string, offered: readonly number[], format: (value: number) => string) => {
       const stored = rules[key]
@@ -182,7 +182,7 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
       choice('turnover_days', 'calendar_settings_preparation', 'calendar_settings_preparation_help', STAY_TURNOVER_DAYS,
         value => value === 0 ? text('none') : nights(value)),
       choice('max_days_notice', 'calendar_settings_window', 'calendar_settings_window_help', STAY_AVAILABILITY_WINDOWS,
-        value => value < 0 ? text('calendar_settings_all_dates') : value === 0 ? text('calendar_settings_dates_closed') : units(value, 'day')),
+        value => value < 0 ? text('calendar_settings_all_dates') : value === 0 ? text('calendar_settings_dates_closed') : value === 730 ? units(24, 'month') : units(value, 'day')),
     ]
     // Airbnb's Fees: the cleaning, pet and extra-guest fees, then its additional fees, each a card opening its own editor saved with the home's rules.
     const feeScreen = (fee: string) => {

@@ -2,7 +2,7 @@ import React, { memo, startTransition, useCallback, useEffect, useMemo, useRef, 
 import { Unreachable, useMessage } from '../catalog/ink'
 import { ActivityIndicator, Platform, Pressable, Text, useColorScheme, View } from 'react-native'
 import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
-import { dashboardAutoOpens, resolveDashboardLevels, type DashboardLevel } from '../../../../shared/dashboard-route'
+import { dashboardAutoOpens, resolveDashboardLevels, resolveDashboardRoute, type DashboardLevel } from '../../../../shared/dashboard-route'
 import { Dashboard } from '../Dashboard'
 import { DialogsHidden } from '../Dialog'
 import { preloadScreen } from '../screens'
@@ -63,10 +63,25 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
   const documents = useRef<ReturnType<typeof createDocuments>>(undefined)
   documents.current ??= createDocuments(() => latestHost.current.request)
   const store = documents.current
-  const paneHost = useMemo<DashboardHost>(() => ({ ...host, changed(scope) {
+  const seeds = useRef({ source: initialDocuments, documents: initialDocuments })
+  if (seeds.current.source !== initialDocuments) seeds.current = { source: initialDocuments, documents: initialDocuments }
+  const navigation = useRef(0)
+  useEffect(() => { navigation.current++ }, [url])
+  const paneHost = useMemo<DashboardHost>(() => ({ ...host, async openRoute(action) {
+    const next = ++navigation.current
+    const level = web && action.presentation === 'page' ? resolveDashboardRoute(action.to) : undefined
+    // The selection sheet opens with its document and the renderer available in the same paint.
+    if (level && (level.id === 'stay-nights' || level.id === 'stay-night-setting')) {
+      const path = level.documentPath
+      const [value] = await Promise.all([store.read(path), preloadScreen(level.screen)])
+      if (next !== navigation.current) return
+      seeds.current.documents = { ...seeds.current.documents, [path]: value }
+    }
+    await host.openRoute(action)
+  }, changed(scope) {
     if (scope) changeDocuments(scope)
     host.changed?.(scope)
-  } }), [host])
+  } }), [host, store, web])
   // A flow that creates an organization has no tabs.
   const tabs = !workspace || scopeKnown === false || levels.some(level => level.tabs === false) ? [] : workspace.sections
   const active = levels.at(-1)?.tab
@@ -95,8 +110,6 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
     return () => clearTimeout(timer)
   }, [drawingAhead])
   const [, setInvalidated] = useState(0)
-  const seeds = useRef({ source: initialDocuments, documents: initialDocuments })
-  if (seeds.current.source !== initialDocuments) seeds.current = { source: initialDocuments, documents: initialDocuments }
   useEffect(() => subscribeChanges(scope => {
     const documents = seeds.current.documents
     if (documents) seeds.current.documents = Object.fromEntries(Object.entries(documents).filter(([path]) => !affectedDocument(scope, path)))

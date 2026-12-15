@@ -124,6 +124,8 @@ const styles: DashboardLayout['styles'] = {
     bold: { foreground: 'text', font_family: 'Poppins', font_weight: 600, font_size: p.body_size, line_height: 21 },
     statusTitle: { grow: true, foreground: 'text', font_family: 'Poppins', font_weight: 600, font_size: p.body_size, line_height: 21 },
     detail: { foreground: 'secondary', font_family: 'Poppins', font_size: 13, font_weight: 400, line_height: 19 },
+    preview: { foreground: 'secondary', font_family: 'Poppins', font_size: 13, font_weight: 400, line_height: 19, text_lines: 2 },
+    preview_unread: { foreground: 'text', font_family: 'Poppins', font_size: 14, font_weight: 400, line_height: 20, text_lines: 2 },
     action: { foreground: 'text', min_height: 44, padding_x: 12, justify: 'center', align: 'center', radius: 22, border_width: 1, border_color: 'border', font_family: 'Poppins', font_weight: 600, font_size: 14, line_height: 20 },
     selected: { background: 'text', foreground: 'background', min_height: 44, padding_x: 12, justify: 'center', align: 'center', radius: 22, font_family: 'Poppins', font_weight: 600, font_size: 14, line_height: 20 },
     search: { fill_width: true, min_height: 44, padding_x: 12, border_color: 'border', border_width: 1, radius: 22, foreground: 'text', font_family: 'Poppins', font_size: 15, font_weight: 400, line_height: 22 },
@@ -209,7 +211,7 @@ export function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page:
     const open: Link = { ...link(path + listQuery, thread.kind === 'team' ? 'team_conversation' : 'guest-conversation'), query: {conversation_id: id} }
     const actionBase = '/api/messages/' + encodeURIComponent(id)
     // A guest's conversation is headed by the guest, with what they wrote under the name and the home and dates last, as Airbnb's inbox; a team's and Airbnb Support's keep their home.
-    const preview = thread.preview ? [label('inbox-preview:' + id, [thread.preview_from, thread.preview].filter(Boolean).join(': '), thread.unread ? 'text' : 'detail')] : []
+    const preview = thread.preview ? [label('inbox-preview:' + id, [thread.preview_from, thread.preview].filter(Boolean).join(': '), thread.unread ? 'preview_unread' : 'preview')] : []
     const about = [thread.home === thread.title ? null : thread.home, thread.when].filter(Boolean).join(' · ')
     const summary: Node[] = thread.kind !== 'guest' ? [group('row', 'inbox-dates:' + id, 'statusLine', [
       label('inbox-when:' + id, thread.when ?? (thread.home ? thread.title : ''), 'detail'), label('inbox-time:' + id, thread.time, 'detail'),

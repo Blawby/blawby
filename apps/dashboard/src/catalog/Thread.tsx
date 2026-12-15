@@ -9,7 +9,7 @@ import { receiveRouteDraft, type DashboardHost, type PickedPhoto, type PickedPho
 import { DateTimeField } from '../DateTimeField'
 import { alpha, useMessage, Said, type CatalogInk } from './ink'
 import { Badge } from './Rows'
-import { CalendarDays, ChevronRight, Plus } from '../Glyphs'
+import { CalendarDays, Plus } from '../Glyphs'
 import { ArrowUp, Clock } from '../ScreenGlyphs'
 import { SurfaceBack } from '../SaveBar'
 import { useBreakpoints } from '../shell/breakpoints'
@@ -509,7 +509,10 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
           {conversation.session ? <Text numberOfLines={1} style={{ color: ink.secondary, fontSize: 12 }}>{conversation.session.when}</Text> : null}
         </View>
       </View>
-      {round(L('cms.in_this_conversation'), ChevronRight, () => setSheet(true))}
+      <Pressable accessibilityRole="button" onPress={() => setSheet(true)}
+        style={{ minHeight: 40, justifyContent: 'center', paddingHorizontal: 12, borderRadius: 20, backgroundColor: ink.card }}>
+        <Text style={{ color: ink.text, fontSize: 14, fontWeight: '600' }}>{L('cms.details')}</Text>
+      </Pressable>
       {sessionTo ? round(L('cms.open_the_session'), CalendarDays, () => open(sessionTo)) : null}
       {scheduledTo ? round(L('cms.sent_and_upcoming'), Clock, () => open(scheduledTo)) : null}
     </View>

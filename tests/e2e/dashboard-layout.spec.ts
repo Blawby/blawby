@@ -38,6 +38,123 @@ async function open(page: Page, path: string) {
   expect(response?.status()).toBe(200)
 }
 
+test('Calendar, Today and Messages show the host’s stay details at phone and desktop widths', async ({ page, baseURL }, testInfo) => {
+  const tenant = seededTenant('lodging')
+  await dismissPreviewToolbar(page)
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  const home = tenant.products['cabin-01']!
+  const root = `/dashboard/${tenant.slug}`
+  const today = localDateAt(new Date(), tenant.timezone)
+  const response = await page.request.get('/api/dashboard/bookings/calendar', { params: {
+    org: tenant.slug, view: 'all_homes', unit: 'nights', product_id: home.id, from: today, to: addLocalDays(today, 30),
+  } })
+  expect(response.status(), await response.text()).toBe(200)
+  const calendar = homeCalendarWindowSchema.parse(await response.json())
+  const night = calendar.homes[0]?.nights.find(entry => entry.date > today && entry.available && entry.price_minor !== null)
+  const stay = calendar.bookings.find(entry => entry.status === 'confirmed' && entry.check_in_date > today && entry.conversation_id)
+  if (!night || !stay?.conversation_id) throw new Error('The lodging fixture needs a priced open night and a confirmed stay with a conversation')
+
+  const shot = (name: string) => page.screenshot({ path: testInfo.outputPath(`stay-host-parity-${name}.png`) })
+  const phone = { width: 375, height: 812 }
+  const desktop = { width: 1280, height: 900 }
+  const gridPath = `${root}/calendar?date=${night.date}`
+  const grid = page.getByTestId('all-homes-grid')
+  for (const viewport of [desktop, phone]) {
+    await page.setViewportSize(viewport)
+    await open(page, gridPath)
+    await expect(grid.getByText('Draft', { exact: true }).first()).toBeVisible()
+    await shot(`all-homes-${viewport.width}`)
+  }
+
+  await grid.getByTestId(`night-${home.id}-${night.date}`).click()
+  const edit = page.getByRole('button', { name: 'Edit selected nights', exact: true })
+  const reads: string[] = []
+  page.on('request', request => {
+    if (request.method() === 'GET' && new URL(request.url()).pathname === '/api/dashboard/stay-homes/nights') reads.push(request.url())
+  })
+  await page.evaluate(() => {
+    document.addEventListener('click', () => performance.mark('parity-night-click'), { once: true, capture: true })
+    const measure = () => {
+      const panel = document.querySelector('#dashboard-panel-stay-nights')
+      if (!panel?.getBoundingClientRect().width) { requestAnimationFrame(measure); return }
+      performance.mark('parity-night-sheet')
+      if (panel.querySelector('[role="heading"]')?.textContent === 'Selected nights' && panel.querySelector('[data-testid="dashboard-menu-night-price"]')) {
+        performance.mark('parity-night-ready')
+      }
+    }
+    requestAnimationFrame(measure)
+  })
+  const requested = page.waitForResponse(res => new URL(res.url()).pathname === '/api/dashboard/stay-homes/nights' && res.request().method() === 'GET')
+  await edit.click()
+  const selectedRead = await requested
+  expect(selectedRead.status()).toBe(200)
+  const selected = page.locator('#dashboard-panel-stay-nights')
+  await expect(selected.getByRole('heading', { name: 'Selected nights', exact: true })).toBeVisible()
+  const price = selected.getByTestId('dashboard-menu-night-price')
+  await expect(price).toBeVisible()
+  const timing = await page.evaluate(endpoint => {
+    const resource = performance.getEntriesByName(endpoint, 'resource').at(-1) as PerformanceResourceTiming | undefined
+    const click = performance.getEntriesByName('parity-night-click').at(-1)?.startTime
+    const sheet = performance.getEntriesByName('parity-night-sheet').at(-1)?.startTime
+    const ready = performance.getEntriesByName('parity-night-ready').at(-1)?.startTime
+    if (!resource || click === undefined || sheet === undefined || ready === undefined) throw new Error('The first sheet frame did not carry its title and controls')
+    return { request_ms: resource.duration, click_to_request_ms: resource.startTime - click,
+      render_ms: ready - resource.responseEnd, click_to_ready_ms: ready - click, sheet_to_ready_ms: ready - sheet,
+      server_timing: Array.from(resource.serverTiming, phase => ({ name: phase.name, duration: phase.duration })) }
+  }, selectedRead.url())
+  expect(timing.sheet_to_ready_ms).toBe(0)
+  expect(reads).toEqual([selectedRead.url()])
+  await testInfo.attach('selected-nights-timing.json', { body: JSON.stringify(timing, null, 2), contentType: 'application/json' })
+  console.log('Selected nights timing', JSON.stringify(timing))
+  await shot('selected-nights-375')
+  await price.click()
+  await expect(page.getByText(/^Current guest total before taxes · /)).toBeVisible()
+  await shot('selected-price-375')
+  await page.setViewportSize(desktop)
+  await shot('selected-price-1280')
+
+  const windowPath = `${root}/calendar/settings/stay/max_days_notice?product_id=${home.id}`
+  await open(page, windowPath)
+  await expect(page.getByRole('radio', { name: '24 months', exact: true })).toBeVisible()
+  await shot('availability-window-1280')
+  await page.setViewportSize(phone)
+  await shot('availability-window-375')
+
+  await open(page, root + '?range=upcoming')
+  await expect(page.getByText(/upcoming reservations/)).toBeVisible()
+  await expect(page.getByText(/not confirmed yet/i)).toHaveCount(0)
+  await shot('upcoming-375')
+
+  const messages = `${root}/messages`
+  await open(page, messages)
+  const list = page.locator('#dashboard-panel-organization-messages')
+  await expect(list.getByRole('heading', { name: 'Messages', exact: true })).toBeVisible()
+  await shot('messages-375')
+  const thread = `${messages}/${stay.conversation_id}`
+  await open(page, thread)
+  const details = page.getByRole('button', { name: 'Details', exact: true })
+  await expect(details).toBeVisible()
+  await shot('conversation-375')
+  await details.click()
+  await page.getByTestId('conversation-sheet').getByText('Show reservation', { exact: true }).click()
+  const record = page.locator('#dashboard-panel-booking-details')
+  await expect(record.getByRole('heading', { name: 'Reservation', exact: true })).toBeVisible()
+  await record.getByTestId('catalog-added').scrollIntoViewIfNeeded()
+  await expect(record.getByTestId('catalog-added')).toContainText('Booking date')
+  await shot('booking-date-375')
+  const nights = calendarDayOffset(stay.check_in_date, stay.check_out_date)
+  await record.getByTestId('catalog-total').scrollIntoViewIfNeeded()
+  await expect(record.getByTestId('catalog-total')).toContainText(`Total for ${nights} nights`)
+  await shot('booking-total-375')
+
+  await page.setViewportSize(desktop)
+  await expectPanes(page, ['organization-messages', 'organization-messages-thread', 'booking-details'])
+  await expect(list.getByRole('heading', { name: 'Messages', exact: true })).toBeVisible()
+  await shot('reservation-1280')
+  await page.setViewportSize({ width: 1200, height: 900 })
+  await expectPanes(page, ['organization-messages-thread', 'booking-details'])
+})
+
 test('Insights Quality opens the scored category and its inline reviews on a phone', async ({ page, baseURL }, testInfo) => {
   const tenant = seededTenant('lodging')
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)

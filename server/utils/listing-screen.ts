@@ -242,7 +242,7 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
       const rules = stay.calendar_rules
       const index = `${base}/availability`
       const numberFormat = new Intl.NumberFormat(locale)
-      const units = (value: number, unit: 'hour' | 'day') => new Intl.NumberFormat(locale, { style: 'unit', unit, unitDisplay: 'long' }).format(value)
+      const units = (value: number, unit: 'hour' | 'day' | 'month') => new Intl.NumberFormat(locale, { style: 'unit', unit, unitDisplay: 'long' }).format(value)
       const inNights = (value: number) => value === 1 ? t('1_night') : t('stay_preparation_nights', { value_1: numberFormat.format(value) })
       const nightRule = (id: string, key: string, label: string, value: number | undefined, max: number, extra: Partial<CatalogField> = {}) => ({
         id, field: number(key, t(label), value ?? null, 1, max, { figure: { step: 1 }, optional: true, placeholder: t('not_set'), ...extra }),
@@ -256,8 +256,8 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
       const settings = [
         { id: 'advance-notice', key: 'booking_lead_time', offered: [0, 24, 48, 72, 168], label: 'advance_notice', hint: 'stay_advance_notice_detail',
           choice: (hours: number) => hours === 0 ? t('stay_same_day') : t('at_least_value_1', { value_1: hours < 24 ? units(hours, 'hour') : units(hours / 24, 'day') }) },
-        { id: 'availability-window', key: 'max_days_notice', offered: [-1, 90, 180, 270, 365, 0], label: 'stay_availability_window', hint: 'stay_availability_window_detail',
-          choice: (days: number) => days === -1 ? t('stay_all_future_dates') : days === 0 ? t('stay_dates_unavailable') : units(days, 'day') },
+        { id: 'availability-window', key: 'max_days_notice', offered: [-1, 90, 180, 270, 365, 730, 0], label: 'stay_availability_window', hint: 'stay_availability_window_detail',
+          choice: (days: number) => days === -1 ? t('stay_all_future_dates') : days === 0 ? t('stay_dates_unavailable') : days === 730 ? units(24, 'month') : units(days, 'day') },
         { id: 'preparation-time', key: 'turnover_days', offered: STAY_TURNOVER_DAYS, label: 'stay_preparation_time', hint: 'stay_preparation_time_detail',
           choice: (nights: number) => nights === 0 ? t('none') : inNights(nights) },
       ] as const

@@ -285,7 +285,7 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   if (itinerary) add({ id: 'itinerary', group: 'details', label: t('get_a_pdf_for_visa_purposes'), icon: 'i-lucide-file-text', action: { kind: 'print_itinerary', label: t('get_a_pdf_for_visa_purposes') } })
   add({ id: 'code', group: 'details', label: t('confirmation_code'), value: code, copy_value: code })
   const added = managed?.created_at ?? timed?.created_at
-  if (added) add({ id: 'added', group: 'details', label: t('added'), value: formatTimestamp(added, locale, 'UTC', { dateStyle: 'full' }) })
+  if (added) add({ id: 'added', group: 'details', label: t(stay ? 'message_booking_date' : 'added'), value: formatTimestamp(added, locale, 'UTC', { dateStyle: 'full' }) })
   const policyText = managed?.cancellation_policy ? `${bookedPolicyTerms(managed.cancellation_policy, locale).label} · ${bookedPolicyTerms(managed.cancellation_policy, locale).summary}` : timed?.policy?.items.find(item => item.id === 'cancellation')?.text
   if (policyText) add({ id: 'policy', group: 'details', label: t('cancellation_policy'), value: policyText })
   if (managed?.cancellation_reason) add({ id: 'cancellation_reason', group: 'details', label: t('cancellation_reason'), value: managed.cancellation_reason })
@@ -348,7 +348,7 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
     // The amount leads to where it is changed, with the dates and guests it is priced on.
     const priceLink = !channelManaged && actions.includes('edit') ? link('dates') : {}
     if (managed.monthly_rate_minor !== null) add({ id: 'monthly_rate', group: 'payments', label: t('monthly_rate'), value: money(managed.monthly_rate_minor), ...priceLink })
-    add({ id: 'total', group: 'payments', label: t('total'), value: money(managed.total_minor), ...priceLink, ...(channelManaged || !managed.payment_status ? {} : { badge: { label: managed.payment_status === 'unpaid' ? t('unpaid') : managed.payment_status === 'partial' ? t('partly_paid') : t('paid'), tone: managed.payment_status === 'unpaid' ? 'error' : managed.payment_status === 'partial' ? 'warning' : 'success' } }) })
+    add({ id: 'total', group: 'payments', label: tx(nights === 1 ? 'cms_metadata.stay.total_for_one_night' : 'cms_metadata.stay.total_for_nights', { count: nights }), value: money(managed.total_minor), ...priceLink, ...(channelManaged || !managed.payment_status ? {} : { badge: { label: managed.payment_status === 'unpaid' ? t('unpaid') : managed.payment_status === 'partial' ? t('partly_paid') : t('paid'), tone: managed.payment_status === 'unpaid' ? 'error' : managed.payment_status === 'partial' ? 'warning' : 'success' } }) })
     if (channelManaged) add({ id: 'channel', group: 'payments', label: t('payments_changes_and_cancellations_are_managed_on_value_1', { value_1: channel }), ...(managed.channel_booking_url ? { external_url: managed.channel_booking_url } : {}) })
     else {
       add({ id: 'paid', group: 'payments', label: t('paid'), value: money(managed.paid_minor) })

@@ -87,10 +87,20 @@ jobs:
       - name: Build staging2 Worker
         run: corepack yarn build
       - name: Deploy staging2 Worker
-        env:
+        env: &deployment-credentials
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: corepack yarn wrangler deploy --env staging2 --strict
+          CANARY_LOGIN_EMAIL: ${{ secrets.CANARY_LOGIN_EMAIL }}
+          CANARY_LOGIN_PASSWORD: ${{ secrets.CANARY_LOGIN_PASSWORD }}
+        run: &deploy-worker |
+          assets=$(mktemp -d)
+          trap 'rm -rf "$assets"' EXIT
+          # The benchmark deploys each build repeatedly. Start with its clean assets on every deploy.
+          cp -a .output/public/. "$assets"
+          # A dispatch can build an older ref. Use the asset carry script from this workflow's revision.
+          git show "$GITHUB_SHA:scripts/carry-live-assets.mjs" > "$RUNNER_TEMP/carry-live-assets.mjs"
+          ASSETS_DIRECTORY="$assets" node "$RUNNER_TEMP/carry-live-assets.mjs" https://staging2.blawby.com/dashboard/account
+          corepack yarn wrangler deploy --env staging2 --strict --assets "$assets"
 
 
   cold-paint:
@@ -160,10 +170,8 @@ jobs:
       - &deploy-baseline
         name: Deploy baseline
         working-directory: ${{ runner.temp }}/dashboard-baseline
-        env: &deployment-credentials
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: corepack yarn wrangler deploy --env staging2 --strict
+        env: *deployment-credentials
+        run: *deploy-worker
       - &measure-baseline
         name: Measure baseline
         env:
@@ -177,7 +185,7 @@ jobs:
       - &deploy-candidate
         name: Deploy candidate
         env: *deployment-credentials
-        run: corepack yarn wrangler deploy --env staging2 --strict
+        run: *deploy-worker
       - &measure-candidate
         name: Measure candidate
         env:

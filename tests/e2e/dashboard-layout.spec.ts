@@ -1303,7 +1303,8 @@ test('a first read answered 500 says the catalog sentence with Try again and no 
 })
 
 test('cold start shows the offline screen and Retry reaches the not-found page', async ({ page, baseURL }, testInfo) => {
-  await loginAs(page.request, baseURL!)
+  const tenant = seededTenant('lodging')
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
   const session = '**/api/auth/get-session?**'
   await page.route(session, route => route.abort('internetdisconnected'))
   const response = await page.goto('/dashboard/account/unknown-screen')
@@ -1316,6 +1317,18 @@ test('cold start shows the offline screen and Retry reaches the not-found page',
   await page.unroute(session)
   await offline.getByRole('button', { name: 'Try again', exact: true }).click()
   await expect(page.getByTestId('dashboard-not-found').getByRole('heading')).toHaveText('Page not found')
+
+  await page.setViewportSize(PHONE)
+  await page.route(session, route => route.abort('internetdisconnected'))
+  const calendar = await page.goto(`/dashboard/${tenant.slug}/calendar`)
+  expect(calendar?.status()).toBe(200)
+  expect(await calendar!.text()).toContain('data-calendar-frame data-calendar-fonts')
+  await expect(offline.getByRole('heading')).toBeVisible()
+  await expect(page.locator('[data-calendar-frame]')).toHaveCount(0)
+  await page.screenshot({ path: testInfo.outputPath('calendar-offline-cold-start.png') })
+  await page.unroute(session)
+  await offline.getByRole('button', { name: 'Try again', exact: true }).click()
+  await expect(page.getByTestId('all-homes-grid')).toBeVisible()
 })
 
 test('a screen that cannot draw reports the defect in its pane and Try again remounts Today', async ({ page, baseURL }, testInfo) => {

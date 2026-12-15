@@ -19,10 +19,24 @@ jobs:
         arm: [staging, candidate]
     env:
       DASHBOARD_CALENDAR_BENCHMARK: '1'
-      PLAYWRIGHT_WORKERS: '1'
+      YARN_ENABLE_GLOBAL_CACHE: "false"
+      YARN_CACHE_FOLDER: .yarn/cache
+      BETTER_AUTH_SECRET: ${{ secrets.BETTER_AUTH_SECRET }}
+      PLATFORM_OWNER_EMAILS: ${{ secrets.PLATFORM_OWNER_EMAILS }}
+      STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY_E2E }}
+      STRIPE_WEBHOOK_SECRET: ${{ secrets.STRIPE_WEBHOOK_SECRET_STAGING }}
+      NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: ${{ secrets.NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY_E2E }}
+      NUXT_PUBLIC_WHATSAPP_NUMBER: "16197200000"
+      # The onboarding draft endpoints sign their preview tokens with it and
+      # answer 503 without it, so the wizard never got past its first save.
+      PREVIEW_SECRET: ${{ secrets.PREVIEW_SECRET_PREVIEW }}
+      # Default E2E exercises manual onboarding; live Places qualification is opt-in.
+      GOOGLE_PLACES_API_KEY: ""
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      PREVIEW_SECRET: ${{ secrets.PREVIEW_SECRET_PREVIEW }}
+      # CIMD client metadata must be public HTTPS, which localhost cannot serve.
+      MCP_CIMD_CLIENT_URL: https://staging.blawby.com/api/auth/oauth2/test-client-metadata
+      PLAYWRIGHT_WORKERS: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:

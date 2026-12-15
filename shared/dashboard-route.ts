@@ -1,3 +1,4 @@
+import { INSIGHTS_QUERY_KEYS } from './insights-contract'
 import { accountActivityPath } from './account-activity'
 import { DASHBOARD_SCREENS, PRODUCT_SCREENS, type DashboardScreen } from './dashboard-screens'
 import type { DashboardPaneKind } from './dashboard-presentation'
@@ -303,7 +304,7 @@ function tableRoute(entry: DashboardScreen, context: RouteContext, slug: string 
   if (entry.component === 'insights') {
     const query = new URLSearchParams({ org: slug! })
     const page = params.section && params.page ? `${params.section}/${params.page}` : 'overview'
-    const keys = page === 'overview' ? ['days'] : ['kind', 'location_id', 'currency', 'start_date', 'end_date']
+    const keys = page === 'overview' ? ['days'] : INSIGHTS_QUERY_KEYS
     for (const name of keys) if (context.query[name]) query.set(name, context.query[name]!)
     return { screen: 'insights', org: slug, documentPath: `/api/dashboard/insights/${page}?${query}` }
   }

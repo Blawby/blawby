@@ -265,3 +265,33 @@ test('adding the stay guest-review fields preserves existing booking and guest r
     assert.deepEqual(db.pragma('foreign_key_check'), [])
   } finally { db.close() }
 })
+
+test('the Airbnb category migration preserves every existing review category row', () => {
+  const db = new Database(':memory:')
+  db.pragma('foreign_keys = ON')
+  try {
+    const journal = JSON.parse(readFileSync('migrations/meta/_journal.json', 'utf8')) as { entries: { tag: string }[] }
+    const at = journal.entries.findIndex(({ tag }) => tag.endsWith('_airbnb_review_sync'))
+    assert(at > 0)
+    const apply = ({ tag }: { tag: string }) => db.exec(readFileSync(`migrations/${tag}.sql`, 'utf8'))
+    journal.entries.slice(0, at).forEach(apply)
+    db.exec(`INSERT INTO reviews (id, rating, content) VALUES ('older', 4, 'An existing review'), ('another', 5, 'Another review');`)
+    const original = ['food', 'service', 'atmosphere', 'expertise', 'organization', 'enjoyment',
+      'listening', 'explanation', 'next_steps', 'cleanliness', 'accuracy', 'check_in', 'communication']
+    const insert = db.prepare('INSERT INTO review_category_ratings (review_id, category, rating) VALUES (?, ?, ?)')
+    for (const [index, category] of original.entries()) {
+      insert.run('older', category, index % 5 + 1)
+      insert.run('another', category, (index + 2) % 5 + 1)
+    }
+    const rows = () => db.prepare('SELECT review_id, category, rating FROM review_category_ratings ORDER BY review_id, category').all()
+    const before = rows()
+    apply(journal.entries[at]!)
+    assert.deepEqual(rows(), before)
+    const addCategory = db.prepare('INSERT INTO review_category_ratings (review_id, category, rating) VALUES (?, ?, ?)')
+    addCategory.run('older', 'location', 5)
+    addCategory.run('older', 'value', 4)
+    assert.equal(rows().length, before.length + 2)
+    assert.throws(() => addCategory.run('older', 'unknown', 4), /CHECK constraint failed/)
+    assert.deepEqual(db.pragma('foreign_key_check'), [])
+  } finally { db.close() }
+})

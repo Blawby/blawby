@@ -21,7 +21,6 @@
           class="size-3.5"
         />
       </div>
-      <span v-if="!Number.isInteger(review.rating)" class="text-xs text-muted">{{ fractionalRating }}</span>
       <span v-if="dateLabel" class="text-xs text-muted">{{ dateLabel }}</span>
     </div>
     <div v-else-if="dateLabel" class="mt-4 flex items-center gap-2">
@@ -29,7 +28,7 @@
     </div>
 
     <p v-if="review.title" class="tenant-display tenant-italic mt-4 text-2xl leading-tight text-default">{{ review.title }}</p>
-    <p class="mt-3 text-sm leading-relaxed text-default">{{ review.content }}</p>
+    <p v-if="review.content" class="mt-3 text-sm leading-relaxed text-default">{{ review.content }}</p>
 
     <div v-if="review.owner_reply" class="mt-5 rounded-xl border-l-4 border-primary bg-default p-5">
       <p class="mb-2 text-xs text-muted">{{ t('site.reviews_page.owner_response') }}<template v-if="review.owner_reply_at"> · {{ formatDate(review.owner_reply_at) }}</template></p>
@@ -42,7 +41,7 @@
 
 <script setup lang="ts">
 import type { GoogleReviewMetadata } from '~/shared/google-review'
-const { t, locale } = useI18n()
+const { t } = useI18n()
 const { formatDate } = useLocaleDate()
 
 /** The one review card. It takes a review row as the reviews API and the product payload carry it. */
@@ -70,8 +69,6 @@ const props = defineProps<{
 const author = computed(() => props.review.author_name ?? '')
 /** A Google author is attributed by linking their name to their Google profile. */
 const authorHref = computed(() => props.review.google_review_metadata?.author_uri ?? null)
-const fractionalRating = computed(() => typeof props.review.rating === 'number'
-  ? new Intl.NumberFormat(locale.value).format(props.review.rating) : '')
 const dateLabel = computed(() => {
   const imported = props.review.source === 'google_places' || props.review.source === 'airbnb'
   const writtenAt = imported ? props.review.original_review_date : props.review.created_at

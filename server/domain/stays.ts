@@ -4402,7 +4402,8 @@ export async function applyChannelBooking(db: DbClient, env: GuestInboxPublicati
   }] : []), ...(reimported === null ? [] : [{
     query: `UPDATE bookings SET external_booking_id = ?,
       channex_review_id = CASE WHEN guest_review_claimed_at IS NOT NULL OR guest_review_submitted_at IS NOT NULL THEN channex_review_id END,
-      guest_review_expires_at = CASE WHEN guest_review_claimed_at IS NOT NULL OR guest_review_submitted_at IS NOT NULL THEN guest_review_expires_at END
+      guest_review_expires_at = CASE WHEN guest_review_claimed_at IS NOT NULL OR guest_review_submitted_at IS NOT NULL THEN guest_review_expires_at END,
+      channex_review_updated_at = CASE WHEN guest_review_claimed_at IS NOT NULL OR guest_review_submitted_at IS NOT NULL THEN channex_review_updated_at END
       WHERE organization_id = ? AND id = ? AND provider = ? AND external_booking_id = ?
       AND (provider_updated_at IS NULL OR provider_updated_at < ?)`,
     params: [booking.external_booking_id, organizationId, existing?.id ?? null, booking.provider, reimported, booking.provider_updated_at],

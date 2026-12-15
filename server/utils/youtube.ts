@@ -159,14 +159,14 @@ const reportRows = (report: ReportResponse) => (report.rows ?? []).map(row =>
 const CHANNEL_METRICS = 'views,estimatedMinutesWatched,averageViewDuration,subscribersGained,subscribersLost'
 
 /** The channel's numbers for the days, as YouTube Analytics reports them, and its ten most-viewed videos. */
-export async function channelReport(accessToken: string, channelId: string, startDate: string, endDate: string, previous: { startDate: string; endDate: string }) {
+export async function channelReport(accessToken: string, channelId: string, startDate: string, endDate: string, previous?: { startDate: string; endDate: string }) {
   const report = (params: Record<string, string | number>) => youtubeJson<ReportResponse>(
     `${ANALYTICS_API}?${query({ ids: `channel==${channelId}`, startDate, endDate, ...params })}`, accessToken)
   const [totals, days, top, prior] = await Promise.all([
     report({ metrics: CHANNEL_METRICS }),
     report({ metrics: CHANNEL_METRICS, dimensions: 'day', sort: 'day' }),
     report({ metrics: 'views,estimatedMinutesWatched', dimensions: 'video', sort: '-views', maxResults: 10 }),
-    report({ ...previous, metrics: CHANNEL_METRICS, dimensions: 'day', sort: 'day' }),
+    previous ? report({ ...previous, metrics: CHANNEL_METRICS, dimensions: 'day', sort: 'day' }) : undefined,
   ])
   const topRows = reportRows(top)
   const titles = new Map((await readVideos(accessToken, topRows.map(row => String(row.video)))).map(video => [video.id, video.snippet.title]))
@@ -181,7 +181,7 @@ export async function channelReport(accessToken: string, channelId: string, star
       views: number(total.views), estimated_minutes_watched: number(total.estimatedMinutesWatched), average_view_duration: number(total.averageViewDuration),
       subscribers_gained: number(total.subscribersGained), subscribers_lost: number(total.subscribersLost),
     },
-    days: daily(days), previous_days: daily(prior),
+    days: daily(days), previous_days: prior && daily(prior),
     top_videos: topRows.map(row => ({
       video_id: String(row.video), title: titles.get(String(row.video)) ?? null, views: Number(row.views), estimated_minutes_watched: Number(row.estimatedMinutesWatched),
     })),

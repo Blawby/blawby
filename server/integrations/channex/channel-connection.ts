@@ -29,7 +29,7 @@ import { installChannexMessages, uninstallChannexMessages } from './messages'
 import { calendarMinimumDefaults, configureStayCalendar, forgetConfirmedNights, type ChannexMapping } from './ari'
 import type { SuccessfulChannelPush } from '~/shared/channel-push'
 import { backfillChannexMessages } from '~/server/domain/guest-threads/channel-messages'
-import { syncChannexReviews } from '~/server/utils/review-management'
+import { syncChannexReviews, type ReviewSyncResult } from '~/server/utils/review-management'
 import { publishBusinessInvalidation, publishStayInvalidation } from '~/server/cloudflare/guest-inbox-events'
 import { requireStays, organizationFeaturesQuery, organizationFeaturesFromRow } from '~/server/utils/cms-capabilities'
 import { publishAirbnbSync } from '~/server/events'
@@ -655,7 +655,7 @@ export class ChannexConnection {
    * saves where it got; `waiting` means Channex has not applied the last step
    * yet and the same stage is asked again later.
    */
-  async advance(listingId: string): Promise<{ product_id: string; stage: ImportStage; waiting: boolean; content: ImportContentReport | null }> {
+  async advance(listingId: string): Promise<{ product_id: string; stage: ImportStage; waiting: boolean; content: ImportContentReport | null; review_sync?: ReviewSyncResult }> {
     const mapping = await this.listingMapping(listingId)
     const productId = mapping.product_id
     if (!mapping.channel_id) fail(409, 'NOT_CONNECTED', 'This home has no connected Airbnb listing.')
@@ -740,7 +740,8 @@ export class ChannexConnection {
       case 'messages': {
         await this.syncHomeMessages(productId, string(mapping.property_id, 'property_id'))
         await save({ import_stage: 'complete' })
-        break
+        return { product_id: productId, stage: 'complete', waiting: false, content: contentReport(mapping),
+          review_sync: await this.syncHomeReviews(productId, string(mapping.property_id, 'property_id')) }
       }
       case 'complete':
         break
@@ -852,7 +853,7 @@ export class ChannexConnection {
    * before content was carried over, or whose Airbnb content changed. Same
    * work, same report, then the home's calendar is sent.
    */
-  async refreshContent(listingId: string): Promise<{ product_id: string; stage: ImportStage; content: ImportContentReport | null; channel_push: SuccessfulChannelPush | null }> {
+  async refreshContent(listingId: string): Promise<{ product_id: string; stage: ImportStage; content: ImportContentReport | null; channel_push: SuccessfulChannelPush | null; review_sync?: ReviewSyncResult }> {
     await this.requireChannelSync()
     const mapping = await this.listingMapping(listingId)
     const productId = mapping.product_id
@@ -866,10 +867,8 @@ export class ChannexConnection {
     await publishBusinessInvalidation(this.env, this.organizationId)
     await publishStayInvalidation(this.env, { type: 'nights.changed', organization_id: this.organizationId, product_id: productId, location_id: home.location_id, booking_id: null }, { updated_at: now() })
     const channel_push = await this.deliverCalendar(mapping)
-    if (channel_push.state !== 'pending') {
-      await this.syncHomeReviews(productId, string(mapping.property_id, 'property_id'))
-    }
-    return { product_id: productId, stage: 'complete', content: report, channel_push }
+    return { product_id: productId, stage: 'complete', content: report, channel_push,
+      ...(channel_push.state === 'pending' ? {} : { review_sync: await this.syncHomeReviews(productId, string(mapping.property_id, 'property_id')) }) }
   }
 
   /**
@@ -1175,9 +1174,7 @@ export class ChannexConnection {
 
   private async syncHomeMessages(productId: string, propertyId: string) {
     await installChannexMessages(this.env, propertyId)
-    const messages = await backfillChannexMessages(this.db, this.env, propertyId, this.organizationId)
-    await this.syncHomeReviews(productId, propertyId)
-    return messages
+    return backfillChannexMessages(this.db, this.env, propertyId, this.organizationId)
   }
 
   private syncHomeReviews(productId: string, propertyId: string) {
@@ -1185,15 +1182,15 @@ export class ChannexConnection {
   }
 
   /** Refresh a connected home's reviews and resend its full calendar on request. */
-  async syncFullCalendar(productId: string): Promise<{ product_id: string; channel_push: SuccessfulChannelPush }> {
+  async syncFullCalendar(productId: string): Promise<{ product_id: string; channel_push: SuccessfulChannelPush; review_sync?: ReviewSyncResult }> {
     await this.requireChannelSync()
     const mapping = await queryFirst<MappingRow>(this.db, "SELECT * FROM product_channel_mappings WHERE organization_id = ? AND product_id = ? AND provider = 'channex'", [this.organizationId, productId])
     if (!mapping) fail(404, 'IMPORT_NOT_FOUND', 'Listing import not found')
     if (mapping.import_stage !== 'complete' || mapping.enabled !== 1) fail(409, 'CHANNEL_PROPERTY_NOT_READY', 'Finish connecting this home before syncing its full calendar.')
     for (const field of ['property_id', 'room_type_id', 'rate_plan_id'] as const) string(mapping[field], field)
-    await this.syncHomeReviews(productId, string(mapping.property_id, 'property_id'))
     const pushed = await this.deliverCalendar(mapping, true)
-    return { product_id: productId, channel_push: pushed }
+    return { product_id: productId, channel_push: pushed,
+      ...(pushed.state === 'pending' ? {} : { review_sync: await this.syncHomeReviews(productId, string(mapping.property_id, 'property_id')) }) }
   }
 
   private async listingMapping(listingId: string): Promise<MappingRow> {

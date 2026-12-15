@@ -141,6 +141,13 @@
       "when": 1797349694803,
       "tag": "0019_booking_guest_review",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "6",
+      "when": 1797352575277,
+      "tag": "0020_airbnb_review_sync",
+      "breakpoints": true
     }
   ]
 }

@@ -22,7 +22,7 @@ export function publicReviewListQuery(organization: string | { sql: string }, lo
       FROM reviews r ${locationId ? '' : 'LEFT JOIN business_locations bl ON bl.id = r.location_id AND bl.organization_id = r.organization_id'}
       WHERE r.organization_id = ${typeof organization === 'string' ? '?' : organization.sql}
         AND r.status = 'approved'${locationId ? ` AND r.location_id = ${typeof locationId === 'string' ? '?' : locationId.sql}` : ''}
-      ORDER BY CASE WHEN r.source = 'google_places' THEN r.original_review_date ELSE r.created_at END DESC, r.id LIMIT ?`,
+      ORDER BY COALESCE(r.original_review_date, r.created_at) DESC, r.id LIMIT ?`,
     params: [...(typeof organization === 'string' ? [organization] : []), ...(typeof locationId === 'string' ? [locationId] : locationId?.params ?? []), limit],
   }
 }
@@ -99,7 +99,7 @@ export function prepareOrganizationReviews(organizationId: string | { sql: strin
            ${publicReviewLocationProtectedSql('r')} AS is_stay_location
     FROM reviews r
     WHERE ${scope}
-    ORDER BY CASE WHEN r.source = 'google_places' THEN r.original_review_date ELSE r.created_at END DESC, r.id ASC
+    ORDER BY COALESCE(r.original_review_date, r.created_at) DESC, r.id ASC
   `, params }, mediaPlacementsQuery({
     organizationId, ownerType: 'review', owners: { sql: `SELECT r.id FROM reviews r WHERE ${scope}`, params },
     includeOrganizationFallback: true,
@@ -127,7 +127,7 @@ export async function attachReviewMedia<T extends Record<string, unknown>>(db: D
 /**
  * The one moderation write. `approved` publishes a review on the tenant's
  * public site; `rejected` is what the dashboard calls Archived and hides it.
- * `pending` is only ever the state a public guest submission arrives in, and
+ * `pending` is the initial moderation state of reviews awaiting publication, and
  * `private` a guest's review without consent to publish, which stays private.
  */
 export async function setReviewStatus(db: DbClient, organizationId: string, reviewId: string, status: unknown) {

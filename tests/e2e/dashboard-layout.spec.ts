@@ -776,25 +776,36 @@ test('Insights displays an imported Airbnb review without adding D1 round trips'
     // The importer is driven at the provider boundary in D1 tests. Here the
     // stored review isolates the actual Worker read and the phone rendering.
     sql(`INSERT INTO reviews (id, organization_id, product_id, location_id, google_review_id, author_name, rating, content, source, status, original_review_date)
-      SELECT ${quote(id)}, organization_id, product_id, location_id, ${quote(id)}, 'Sample Guest', 4.5,
-        'The cabin was spotless and check-in was easy.', 'airbnb', 'approved', '${day}'
+      SELECT ${quote(id)}, organization_id, product_id, location_id, ${quote(id)}, 'Sample Guest', 4,
+        'The cabin was spotless and check-in was easy.', 'airbnb', 'pending', '${day}'
       FROM product_stay_configs WHERE organization_id = ${quote(tenant.organizationId)} AND product_id = ${quote(home.id)};
-      INSERT INTO review_category_ratings (review_id, category, rating) VALUES (${quote(id)}, 'cleanliness', 4.5), (${quote(id)}, 'check_in', 4);`)
+      INSERT INTO review_category_ratings (review_id, category, rating) VALUES (${quote(id)}, 'cleanliness', 4), (${quote(id)}, 'check_in', 4), (${quote(id)}, 'location', 5), (${quote(id)}, 'value', 4);`)
     const after = await read('1')
     await writeFile(testInfo.outputPath('insights-airbnb-review-timing.json'), JSON.stringify({ before, after }, null, 2) + '\n')
     await page.setViewportSize({ ...EVIDENCE_PHONE, height: 1000 })
     await open(page, `/dashboard/${tenant.slug}${path}?${filters}`)
     await expect(page.getByTestId('insights-metric-five_star').getByText('0%', { exact: true })).toBeVisible()
-    await expect(page.getByTestId('insights-metric-overall_rating')).toContainText('4.5')
+    await expect(page.getByTestId('insights-metric-overall_rating')).toContainText('4.0')
     const averages = page.getByTestId('insights-category-averages')
-    await expect(averages.getByRole('link', { name: /Cleanliness/ })).toContainText('4.5')
+    await expect(averages.getByRole('link', { name: /Cleanliness/ })).toContainText('4.0')
     const imported = page.getByTestId(`insights-review-${id}`)
     await expect(imported).toContainText('Sample Guest')
-    await expect(imported).toContainText('★ 4.5')
+    await expect(imported).toContainText('★★★★')
     const text = imported.getByText('The cabin was spotless and check-in was easy.')
     await expect(text).toBeVisible()
     await expect(text).toBeInViewport()
     await page.screenshot({ path: '.github/pr-evidence/insights-airbnb-parity/insights-imported-review-375.png', fullPage: true })
+    await expect(averages.getByRole('link', { name: /Location/ })).toContainText('5.0')
+    await expect(averages.getByRole('link', { name: /Value/ })).toContainText('4.0')
+    const reviewList = `/dashboard/${tenant.slug}/website/reviews`
+    await open(page, `${reviewList}/${encodeURIComponent(id)}`)
+    await expect(page.getByText('Shown on your site', { exact: true })).toBeVisible()
+    await expect(page.getByText('Hidden from your site', { exact: true })).toBeVisible()
+    await page.getByRole('radio', { name: /Published/ }).click()
+    await page.screenshot({ path: '.github/pr-evidence/insights-airbnb-parity/airbnb-review-visibility-375.png', fullPage: true })
+    await page.getByTestId('catalog-save').click()
+    await expect(page.getByText('Published', { exact: true })).toBeVisible()
+
   } finally {
     sql(`DELETE FROM reviews WHERE id = ${quote(id)} AND organization_id = ${quote(tenant.organizationId)};`)
   }
@@ -848,6 +859,58 @@ test('Insights compares the current and previous periods on a phone', async ({ p
   }
   await expect(page.getByTestId('insights-period-legend').locator('svg')).toHaveCount(2)
   await page.screenshot({ path: '.github/pr-evidence/insights-airbnb-parity/insights-occupancy-375.png', fullPage: true })
+})
+
+test('Insights restores a comparison and listing scope from the URL', async ({ page, baseURL }) => {
+  const tenant = seededTenant('lodging')
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  await page.setViewportSize({ ...EVIDENCE_PHONE, height: 980 })
+  await page.emulateMedia({ colorScheme: 'light' })
+  const today = localDateAt(new Date(), tenant.timezone)
+  const range = new URLSearchParams({ start_date: today, end_date: addLocalDays(today, 2) })
+  await open(page, `/dashboard/${tenant.slug}/insights/rates/occupancy-rate?${range}`)
+
+  const compare = page.getByRole('combobox', { name: 'Compare' })
+  await compare.click()
+  await page.getByRole('option', { name: 'Same period last year' }).click()
+  await expect(page).toHaveURL(/compare=last_year/)
+  const listing = page.getByRole('link', { name: 'Rooms and beds' })
+  await listing.click()
+  const picker = page.getByRole('dialog', { name: 'Rooms and beds' })
+  await picker.getByRole('link', { name: 'Bedrooms: 2', exact: true }).click()
+  await picker.getByRole('button', { name: 'Apply' }).click()
+  await expect(page).toHaveURL(/bedrooms=%5B%222%22%5D/)
+  await page.reload()
+  await expect(compare).toHaveText('Same period last year')
+  await expect(page.getByRole('link', { name: 'Rooms and beds (1)', exact: true })).toBeVisible()
+  // Only Cabin 01 has two bedrooms. Its seeded reservation covers all three selected nights.
+  await expect(page.getByTestId('insights-metric-nights_booked').getByText('3 nights', { exact: true })).toBeVisible()
+
+  const plot = page.getByTestId('insights-chart').locator('svg:has(polyline)')
+  await plot.waitFor({ state: 'visible' })
+  await page.evaluate(() => document.fonts.ready.then(() => true))
+  await page.screenshot({ path: '.github/pr-evidence/insights-filters-compare/occupancy-375.png' })
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.reload()
+  await plot.waitFor({ state: 'visible' })
+  await page.evaluate(() => document.fonts.ready.then(() => true))
+  const fontSamples = {
+    title: page.locator('[aria-level="1"][tabindex="-1"]').and(page.getByRole('heading', { name: 'Occupancy rate', exact: true })),
+    sidebar: page.getByTestId('insights-page-rates-occupancy-rate').getByText('Occupancy rate', { exact: true }),
+    headline: page.getByTestId('insights-metric-nights_booked').getByText('3 nights', { exact: true }),
+    chip: page.getByText('Rooms and beds (1)', { exact: true }),
+    compare: compare.getByText('Same period last year', { exact: true }),
+  }
+  for (const [label, target] of Object.entries(fontSamples)) {
+    const sample = await target.evaluate(node => {
+      const style = getComputedStyle(node)
+      return { family: style.fontFamily, loaded: document.fonts.check(`${style.fontWeight} ${style.fontSize} ${style.fontFamily}`) }
+    })
+    console.log(`Insights font ${label}: ${sample.family} (loaded: ${sample.loaded})`)
+    expect(sample.family.replaceAll('"', '')).toBe(label === 'compare' ? 'Poppins-400' : 'Poppins-600')
+    expect(sample.loaded).toBe(true)
+  }
+  await page.screenshot({ path: '.github/pr-evidence/insights-filters-compare/occupancy-1280.png' })
 })
 
 test('Today renders daily cleaning assignments from the workspace document', async ({ page, baseURL }, testInfo) => {

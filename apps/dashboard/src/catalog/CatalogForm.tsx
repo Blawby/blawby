@@ -664,7 +664,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
         setFailure(commit.completion_failed_label)
         return false
       }
-      if (commit.kind === 'submit_request' && commit.refresh_on_refusal && refused?.code === commit.refresh_on_refusal) {
+      if (commit.kind === 'submit_request' && refused && commit.refresh_on_refusal?.includes(refused.code)) {
         setFailure(say(cause))
         await saved(commit.refresh_documents && { documents: commit.refresh_documents })
         return false

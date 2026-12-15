@@ -471,7 +471,6 @@ export async function loadPublicProductReviews(
        ${homePage ? 'AND product_id = ?' : `AND location_id IS ?
        AND (product_id = ? OR (? != 'item' AND product_id IS NULL AND source = 'google_places'))`}
        AND author_name IS NOT NULL AND trim(author_name) <> ''
-       AND content IS NOT NULL AND trim(content) <> ''
      ORDER BY COALESCE(original_review_date, created_at) DESC, id DESC
      LIMIT 50
   `, [detail.organization.id, ...(homePage ? [detail.product.id] : [detail.location?.id ?? null, detail.product.id, detail.product.kind])])

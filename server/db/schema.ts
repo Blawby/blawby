@@ -1250,6 +1250,7 @@ export const bookings = sqliteTable("bookings", {
 	// The provider's expiry or the instant it confirmed the window closed.
 	guest_review_expires_at: text(),
 	guest_review_claimed_at: text(),
+	channex_review_updated_at: text(),
 	revision_id: text(),
 	provider_updated_at: text(),
 	overbooked: integer({ mode: "boolean" }).default(false).notNull(),
@@ -1734,6 +1735,7 @@ export const product_airbnb_listings = sqliteTable("product_airbnb_listings", {
 // cron task advances `pending` rows: `done` is finished, `failed` keeps its
 // error until a new request names the listing. product_id is the home once it exists.
 export const airbnb_sync_jobs = sqliteTable("airbnb_sync_jobs", {
+	review_sync: text(),
 	id: text().primaryKey(),
 	organization_id: text().notNull().references(() => organization.id, { onDelete: "cascade" }),
 	listing_id: text().notNull(),
@@ -2303,6 +2305,7 @@ export const reviews = sqliteTable("reviews", {
 	// responsible members.
 	private_feedback: text(),
 	google_review_id: text(),
+	channex_updated_at: text(),
 	google_review_metadata: text(),
 	owner_reply: text(),
 	owner_reply_at: text(),

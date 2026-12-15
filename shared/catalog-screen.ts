@@ -685,7 +685,7 @@ const catalogScreenSchema = z.object({
       /** Other documents of the record this write changes, such as a booking paid by a refund outside its panes. */
       refresh_documents: z.optional(z.array(z.string().check(z.startsWith('/api/')))),
       /** Reload the document and its affected panes when this refusal changes the available action. */
-      refresh_on_refusal: z.optional(z.string()),
+      refresh_on_refusal: z.optional(z.array(z.string())),
       /** Pending photos sent with the form's text fields in the same POST. */
       photo_parts: z.optional(z.object({ field: z.string(), max_files: z.int().check(z.positive()), ...photoUploadLimit,
         add_label: z.string(), remove_label: z.string(), limit_label: z.string() })),
@@ -761,6 +761,7 @@ const catalogScreenSchema = z.object({
    * Rows only a provider can answer, read after the screen paints from this one request: its rows replace the painted rows of the same id and the
    * rest join their groups, with the group labels it names. `loading_label` is said while it reads; a failure is said with its reason and read again when tapped.
    */
+  refresh_interval_seconds: z.optional(z.int().check(z.positive())),
   rows_from: z.optional(z.object({ path: z.string().check(z.startsWith('/api/')), loading_label: z.string() })),
   /**
    * Stored values read after the screen paints from this one request, keyed by field: the named fields and Save stay off, saying `loading_label`, until it

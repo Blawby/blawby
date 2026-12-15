@@ -5,6 +5,7 @@ import { scheduleBusinessWake } from '~/server/cloudflare/guest-inbox-events'
 import { execute, executeBatch, MAX_D1_BATCH_STATEMENTS, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { reportBillingUsage } from '~/server/utils/billing'
+import type { ReviewSyncResult } from '~/server/utils/review-management'
 import { ChannexConnection, type ImportStage } from './channel-connection'
 import { assertRoleAllows, resolveOrganizationMembership } from '~/server/utils/member-access'
 
@@ -45,6 +46,7 @@ export interface AirbnbSyncListing {
   status: 'queued' | 'running' | 'done' | 'failed'
   stage: ImportStage | null
   error: { code: string; message: string } | null
+  review_sync?: ReviewSyncResult
   updated_at: string
 }
 
@@ -167,7 +169,7 @@ function prepareSyncJobs(env: CloudflareEnv, organizationId: string, requestedBy
   const writes: BatchQuery[] = pending.map(job => ({ query: `INSERT INTO airbnb_sync_jobs (id, organization_id, listing_id, product_id, action, details, state, requested_by, created_at, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)
       ON CONFLICT (organization_id, listing_id) DO UPDATE SET id = excluded.id, action = excluded.action, details = excluded.details, state = 'pending', requested_by = excluded.requested_by,
-        product_id = excluded.product_id, last_error_code = NULL, last_error = NULL,
+        product_id = excluded.product_id, last_error_code = NULL, last_error = NULL, review_sync = NULL,
         completed_at = NULL, updated_at = excluded.updated_at`,
     params: [job.id, organizationId, job.listing, job.product, job.action, job.details, requestedBy, at, at] }))
   return { writes, listings: new Set(pending.map(job => job.listing)), async dispatch() {
@@ -209,7 +211,7 @@ export function prepareAirbnbSync(organization: string | { sql: string }) {
     LEFT JOIN ${AIRBNB_MAPPINGS} m ON m.organization_id = j.organization_id AND m.provider = 'channex' AND m.listing_id = j.listing_id
     WHERE j.organization_id = ${typeof organization === 'string' ? '?' : organization.sql} ORDER BY j.created_at, j.listing_id`, params: typeof organization === 'string' ? [organization] : [] },
     read(values: unknown[]): AirbnbSyncListing[] {
-      const rows = values as Array<JobRow & { stage: ImportStage | null; mapped_product_id: string | null }>
+      const rows = values as Array<JobRow & { stage: ImportStage | null; mapped_product_id: string | null; review_sync: string | null }>
   return rows.map(row => ({
     listing_id: row.listing_id,
     product_id: row.state === 'failed' ? row.product_id : row.product_id ?? row.mapped_product_id,
@@ -218,13 +220,14 @@ export function prepareAirbnbSync(organization: string | { sql: string }) {
       : row.stage !== null && row.stage !== 'draft' && row.stage !== 'complete' ? 'running' : 'queued',
     stage: row.stage,
     error: row.last_error_code && row.last_error ? { code: row.last_error_code, message: row.last_error } : null,
+    ...(row.review_sync ? { review_sync: JSON.parse(row.review_sync) as ReviewSyncResult } : {}),
     updated_at: row.updated_at,
   }))
     },
   }
 }
 
-type Step = 'done' | 'continue' | 'later'
+type Step = 'done' | 'continue' | 'later' | { review_sync: ReviewSyncResult | undefined }
 
 /** One step of a job: what the listing needs next to reach what was asked, as one ChannexConnection call. */
 async function step(env: CloudflareEnv, db: DbClient, job: JobRow): Promise<Step> {
@@ -248,9 +251,10 @@ async function step(env: CloudflareEnv, db: DbClient, job: JobRow): Promise<Step
     }
     if (mapping.import_stage === 'complete' && mapping.enabled === 1) {
       // A requested resync reads the actual source through the content hash guard, then publishes the canonical calendar.
-      if ((await connection.refreshContent(job.listing_id)).channel_push?.state === 'pending') return 'later'
+      const { channel_push, review_sync } = await connection.refreshContent(job.listing_id)
+      if (channel_push?.state === 'pending') return 'later'
       await reportBillingUsage(env, db, job.organization_id)
-      return 'done'
+      return { review_sync }
     }
     if (mapping.import_stage === 'complete') fail(409, 'IMPORT_NEEDS_REVIEW', 'This completed listing is not enabled. Review its Airbnb connection before syncing it again.')
     if (mapping.import_stage === 'draft') {
@@ -260,7 +264,7 @@ async function step(env: CloudflareEnv, db: DbClient, job: JobRow): Promise<Step
     const progressed = await connection.advance(job.listing_id)
     if (progressed.stage === 'complete') {
       await reportBillingUsage(env, db, job.organization_id)
-      return 'done'
+      return { review_sync: progressed.review_sync }
     }
     return advanced(progressed)
   }
@@ -318,10 +322,10 @@ export async function advanceAirbnbSyncJob(env: CloudflareEnv, organizationId: s
     if (job.action === 'stop') await resumeWaitingSyncs(env, organizationId)
     throw error
   }
-  if (outcome === 'done') {
+  if (outcome === 'done' || typeof outcome === 'object') {
     if (job.action === 'sync') await scheduleBusinessWake(env, organizationId, 'channex_ari', Date.now())
-    await execute(db, `UPDATE airbnb_sync_jobs SET state = 'done', last_error_code = NULL, last_error = NULL, completed_at = ?, updated_at = ?
-      WHERE id = ? AND state = 'pending'`, [now(), now(), job.id])
+    await execute(db, `UPDATE airbnb_sync_jobs SET state = 'done', last_error_code = NULL, last_error = NULL, review_sync = ?, completed_at = ?, updated_at = ?
+      WHERE id = ? AND state = 'pending'`, [typeof outcome === 'object' && outcome.review_sync ? JSON.stringify(outcome.review_sync) : null, now(), now(), job.id])
     if (job.action === 'stop') await resumeWaitingSyncs(env, organizationId)
     return
   }

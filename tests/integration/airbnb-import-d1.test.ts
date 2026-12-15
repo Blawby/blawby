@@ -89,6 +89,7 @@ class FakeChannex {
   restrictionsByRate = new Map<string, Map<string, unknown>>()
   messagesProperty: string | null = null
   reviewProperties: Array<string | null> = []
+  refuseReviews = false
   failMessages = false
   failMappingRemoval = false
   /** Airbnb failing behind Channex: Channex answers 422 carrying Airbnb's own 500, as it did on production 2026-10-23. */
@@ -296,6 +297,7 @@ class FakeChannex {
     if (method === 'GET' && path === '/message_threads') return this.failMessages ? new Response('Provider message read unavailable', { status: 503 }) : json({ data: [], meta: { total: 0 } })
     if (method === 'GET' && path === '/reviews') {
       this.reviewProperties.push(url.searchParams.get('filter[property_id]'))
+      if (this.refuseReviews) return new Response('Reviews unavailable', { status: 503 })
       return json({ data: [], meta: { total: 0 } })
     }
     if (method === 'POST' && path === '/channels/chan-1/execute/load_future_reservations') return json({ meta: { message: 'Success' } })
@@ -657,8 +659,14 @@ test('a listing imports through every stage into a home Channex and Blawby agree
     assert.equal(await nightPrice(), ownPrice)
     assert.equal((await readStayHome(db, manager, productId)).description, 'Our own words, again.')
     assert.deepEqual(channex.reviewProperties.splice(0), [mapping!.property_id, mapping!.property_id, mapping!.property_id])
-    await connection.syncFullCalendar(productId)
+    channex.refuseReviews = true
+    const calendarSync = await connection.syncFullCalendar(productId)
+    assert.equal(calendarSync.channel_push.state, 'pushed')
+    assert.equal(calendarSync.review_sync?.could_not_import, 1)
     assert.deepEqual(channex.reviewProperties, [mapping!.property_id])
+    assert.ok(channex.seen.findLastIndex(request => request.path === '/restrictions' && request.method === 'POST')
+      < channex.seen.findLastIndex(request => request.path === '/reviews'))
+    channex.refuseReviews = false
     const perStay = { amount_type: 'flat', charge_period: 'PER_BOOKING', charge_type: 'PER_GROUP', offline: false }
     // A host who allows pets and adds a pet fee on Airbnb in one go gets both: what Airbnb already has is not refused as Airbnb would refuse it.
     const guestControls = channex.booking.guest_controls as Record<string, unknown>

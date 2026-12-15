@@ -1,15 +1,19 @@
 import { HTTPError } from 'nitro'
 import { z } from 'zod'
-import { bound, executeBatch, MAX_D1_BATCH_STATEMENTS, queryFirst, type BatchQuery, type DbClient, type QueryResultRow } from '~/server/db'
+import { bound, executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient, type QueryResultRow } from '~/server/db'
 import { conversationAccessSql } from '~/server/domain/conversations'
-import { channexGet, channexList, channexRequest, ChannexError, type ChannexEnv } from '~/server/integrations/channex/client'
-import type { Resource } from '~/server/integrations/channex/data'
+import { channexRequest, ChannexError, type ChannexEnv } from '~/server/integrations/channex/client'
+import { resource } from '~/server/integrations/channex/data'
 import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
 import type { ReviewCategory } from '~/shared/review-categories'
 import { CHANNEX_PROPERTY_HOME } from '~/server/integrations/channex/listing-mappings'
 import { providerTimestamp } from '~/server/integrations/channex/messages'
 import { providerInstant } from '~/server/domain/guest-threads/presentation'
-import type { MemberAccessPrincipal } from '~/server/utils/member-access'
+import { assertRoleAllows, type MemberAccessPrincipal } from '~/server/utils/member-access'
+import { platformText } from '~/shared/platform-locales'
+import { getSourceLocale } from '~/server/utils/organization-locales'
+import { organizationEventQuery } from '~/server/utils/organization-events'
+import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { assertDemoOrganizationWriteAccess } from '~/server/utils/platform-admin-users'
 import { loadPublicSocialMedia } from '~/server/utils/public-social-image'
 import { publicLocationIsProtected } from '~/shared/location-sharing'
@@ -62,8 +66,9 @@ const reviewDetails = z.object({
   submission_expires_at: z.string().min(1).nullish(),
   ota_reservation_id: z.string().min(1),
   meta: z.object({ listing_id: z.string().min(1).nullish() }).nullish(),
-  overall_score: z.number().min(0).max(10),
-  scores: z.array(z.object({ category: z.string().min(1), score: z.number().min(0).max(10) })),
+  updated_at: z.string().min(1),
+  overall_score: z.number(),
+  scores: z.array(z.object({ category: z.string().min(1), score: z.number() })),
 })
 const reviewRelationships = z.object({
   booking: z.object({ data: reviewRef.nullable() }).nullish(),
@@ -81,115 +86,230 @@ const revealedReview = z.object({
 })
 const airbnbCategories = new Map<string, ReviewCategory>([
   ['clean', 'cleanliness'], ['cleanliness', 'cleanliness'], ['accuracy', 'accuracy'],
-  ['checkin', 'check_in'], ['communication', 'communication'],
+  ['checkin', 'check_in'], ['communication', 'communication'], ['location', 'location'], ['value', 'value'],
 ])
 
-function airbnbStars(score: number) {
-  if (score < 2) throw new ChannexError('Channex returned a revealed Airbnb rating below one star', 502)
+function airbnbStars(score: number, field: string) {
+  if (![2, 4, 6, 8, 10].includes(score)) throw new Error(`Airbnb sent an invalid score for ${field}. Expected a whole-star score from 2 to 10.`)
   return score / 2
 }
 
-function reviewResource(resource: Resource, propertyId: string) {
-  const ota = z.object({ ota: z.string().min(1) }).safeParse(resource.attributes)
-  if (ota.success && ota.data.ota.toLowerCase() !== 'airbnb') return null
-  const details = reviewDetails.safeParse(resource.attributes)
-  if (!details.success) throw new ChannexError('Channex returned invalid Airbnb review state', 502)
-  const links = reviewRelationships.safeParse(resource.relationships)
-  if (!links.success || links.data.property.data.id !== propertyId) {
-    throw new ChannexError('Channex returned an Airbnb review for a different or missing property', 502)
-  }
-  return { ...details.data, id: resource.id, booking_id: links.data.booking?.data?.id ?? null }
+function providerReviewTime(value: string, field: string) {
+  return providerInstant(providerTimestamp(value, 'review', field))
 }
 
-function reviewWrites(home: ReviewHome, resource: Resource, now: Date) {
-  const scope = `m.organization_id = ? AND m.product_id = ? AND m.provider = 'channex' AND m.property_id = ? AND m.enabled = 1`
-  const homeParams = [home.organization_id, home.product_id, home.property_id]
-  const identity = reviewResource(resource, home.property_id)
-  if (!identity) return []
-  const listing = identity.meta?.listing_id ?? null
-  const listingScope = `NOT EXISTS (SELECT 1 FROM product_airbnb_listings l WHERE l.listing_id = ?
-    AND (l.organization_id <> m.organization_id OR l.product_id <> m.product_id))`
-  const connected: BatchQuery = {
-    query: `EXISTS (SELECT 1 FROM product_channel_mappings m WHERE ${scope} AND ${listingScope})`,
-    params: [...homeParams, listing],
-  }
-  const stayScope = `b.organization_id = m.organization_id AND b.channel = 'airbnb' AND b.provider = 'channex'
-    AND COALESCE(b.booked_product_id, b.product_id) = m.product_id`
-  const stay = `COALESCE(
-    (SELECT b.id FROM bookings b WHERE ${stayScope} AND b.external_booking_id = ?),
-    (SELECT b.id FROM bookings b WHERE ${stayScope} AND b.channel_booking_id = ?))`
-  const stayParams = [identity.booking_id, identity.ota_reservation_id]
-  const expires = identity.submission_expires_at
-    ? providerInstant(providerTimestamp(identity.submission_expires_at, 'review', 'submission_expires_at')) : null
-  const at = now.toISOString()
-  const writes: BatchQuery[] = [{
-    query: `UPDATE bookings SET channex_review_id = ?, guest_review_submitted_at = COALESCE(guest_review_submitted_at, ?),
-      guest_review_expires_at = CASE
-        WHEN guest_review_expires_at <= ? AND ? > ? THEN guest_review_expires_at ELSE ? END
-      WHERE id = (SELECT ${stay} FROM product_channel_mappings m WHERE ${scope} AND ${listingScope})
-        AND (channex_review_id IS NULL OR channex_review_id = ?)
-        AND (channex_review_id IS NOT ? OR guest_review_submitted_at IS NOT COALESCE(guest_review_submitted_at, ?)
-          OR guest_review_expires_at IS NOT ?)`,
-    params: [identity.id, identity.is_submitted ? at : null, at, expires, at, expires, ...stayParams, ...homeParams, listing,
-      identity.id, identity.id, identity.is_submitted ? at : null, expires],
-  }]
-  if (identity.is_hidden === true || identity.overall_score === 0 || !identity.scores.length) return writes
-  const parsed = revealedReview.safeParse(resource.attributes)
-  if (!parsed.success) throw new ChannexError('Channex returned invalid ratings or content for a revealed Airbnb review', 502)
-  const review = parsed.data
-  const scores = new Map<ReviewCategory, number>()
-  for (const { category, score } of identity.scores) {
-    const key = airbnbCategories.get(category)
-    if (!key) continue
-    const rating = airbnbStars(score)
-    if (scores.has(key) && scores.get(key) !== rating) throw new ChannexError('Channex returned conflicting ratings for an Airbnb review category', 502)
-    scores.set(key, rating)
-  }
-  const reviewId = `channex:${identity.id}`
-  const received = providerInstant(providerTimestamp(review.received_at, 'review', 'received_at'))
-  const stored = `EXISTS (SELECT 1 FROM reviews WHERE id = ? AND organization_id = ? AND product_id = ? AND source = 'airbnb')`
-  const storedParams = [reviewId, home.organization_id, home.product_id]
-  return [...writes,
-    {
-      query: `INSERT INTO reviews (id, organization_id, location_id, booking_id, product_id, google_review_id,
-        author_name, rating, content, original_review_date, owner_reply, status, source, created_at, updated_at)
-      SELECT ?, m.organization_id, h.location_id, ${stay},
-        m.product_id, ?, ?, ?, ?, ?, ?, 'approved', 'airbnb', ?, ?
-      FROM product_channel_mappings m
-      JOIN product_stay_configs h ON h.organization_id = m.organization_id AND h.product_id = m.product_id
-      WHERE ${scope} AND ${listingScope}
-      ON CONFLICT(id) DO UPDATE SET location_id = excluded.location_id,
-        booking_id = COALESCE(excluded.booking_id, reviews.booking_id), author_name = excluded.author_name,
-        rating = excluded.rating, content = excluded.content, original_review_date = excluded.original_review_date,
-        owner_reply = excluded.owner_reply, updated_at = excluded.updated_at
-      WHERE reviews.organization_id = excluded.organization_id AND reviews.product_id = excluded.product_id AND reviews.source = 'airbnb'`,
-      params: [reviewId, ...stayParams, identity.id, review.guest_name?.trim() ?? '',
-        airbnbStars(identity.overall_score), review.content, received, review.reply, at, at, ...homeParams, listing],
-    },
-    { query: `DELETE FROM review_category_ratings WHERE review_id = ? AND ${connected.query} AND ${stored}`,
-      params: [reviewId, ...connected.params!, ...storedParams] },
-    { query: `INSERT INTO review_category_ratings (review_id, category, rating)
-        SELECT ?, key, value FROM json_each(?) WHERE ${connected.query} AND ${stored}`,
-      params: [reviewId, JSON.stringify(Object.fromEntries(scores)), ...connected.params!, ...storedParams] },
-  ] satisfies BatchQuery[]
-}
-
-/** First sync and resync use the same paginated Channex property collection. */
-export async function syncChannexReviews(db: DbClient, env: ChannexEnv, home: ReviewHome) {
-  const resources = await channexList(env, '/reviews', 'review', { 'filter[property_id]': home.property_id })
-  const now = new Date()
-  const perBatch = Math.floor((MAX_D1_BATCH_STATEMENTS - 1) / 4)
-  for (let index = 0; index < resources.length; index += perBatch) {
-    const groups = resources.slice(index, index + perBatch).map(resource => reviewWrites(home, resource, now))
-    const writes = groups.flat()
-    if (groups.some(group => group.length > 1)) {
-      writes.push(publicResourceCacheInvalidationQuery(home.organization_id, 'airbnb-reviews'))
+function reviewResource(value: unknown, propertyId: string) {
+  const item = resource(value, 'review')
+  const ota = z.object({ ota: z.string().min(1) }).parse(item.attributes).ota
+  if (ota.toLowerCase() !== 'airbnb') return null
+  const review = reviewDetails.parse(item.attributes)
+  const links = reviewRelationships.parse(item.relationships)
+  if (links.property.data.id !== propertyId) throw new Error('Airbnb returned a review for a different property.')
+  const version = providerReviewTime(review.updated_at, 'updated_at')
+  const expiry = review.submission_expires_at ? providerReviewTime(review.submission_expires_at, 'submission_expires_at') : null
+  const identity = { ...review, id: item.id, version, expiry, bookingId: links.booking?.data?.id ?? null }
+  if (review.is_hidden === true || review.overall_score === 0) return { ...identity, rated: null, invalidRating: null }
+  try {
+    const rating = airbnbStars(review.overall_score, 'overall rating')
+    if (!review.scores.length) throw new Error('Airbnb returned a revealed review without category scores.')
+    const scores: Partial<Record<ReviewCategory, number>> = {}
+    for (const score of review.scores) {
+      if (score.score === 0) continue
+      const stars = airbnbStars(score.score, score.category)
+      const category = airbnbCategories.get(score.category)
+      if (!category) continue
+      if (scores[category] !== undefined && scores[category] !== stars) throw new Error('Airbnb returned conflicting scores for one review category.')
+      scores[category] = stars
     }
-    if (writes.length) await executeBatch(db, writes, { operation: 'Import Airbnb reviews' })
+    const fields = revealedReview.parse(item.attributes)
+    return { ...identity, invalidRating: null, rated: {
+      name: fields.guest_name?.trim(), content: fields.content, reply: fields.reply, rating, scores,
+      received: providerReviewTime(fields.received_at, 'received_at'),
+    } }
+  } catch (invalidRating) {
+    return { ...identity, rated: null, invalidRating }
   }
 }
 
-/** Review notifications use the current GET resource for provider submission state. */
+type ProviderReview = NonNullable<ReturnType<typeof reviewResource>>
+const reviewScope = `m.organization_id = ? AND m.product_id = ? AND m.property_id = ? AND m.provider = 'channex' AND m.enabled = 1`
+const reviewHomeParams = (home: ReviewHome) => [home.organization_id, home.product_id, home.property_id]
+
+interface ReviewMatch {
+  booking_id: string | null
+  booking_review_id: string | null
+  booking_version: string | null
+  claim: string | null
+  submitted: string | null
+  guest_name: string | null
+  saved_id: string | null
+  saved_version: string | null
+  saved_booking: string | null
+  saved_status: string | null
+}
+
+function reviewMatch(home: ReviewHome, review: ProviderReview): BatchQuery {
+  const match = `b.organization_id = m.organization_id AND b.channel = 'airbnb' AND b.provider = 'channex'
+    AND COALESCE(b.booked_product_id, b.product_id) = m.product_id`
+  return {
+    query: `SELECT b.id AS booking_id, b.channex_review_id AS booking_review_id,
+        b.channex_review_updated_at AS booking_version, b.guest_review_claimed_at AS claim,
+        b.guest_review_submitted_at AS submitted, json_extract(c.payload_json, '$.guest.name') AS guest_name,
+        r.id AS saved_id, r.channex_updated_at AS saved_version, r.booking_id AS saved_booking, r.status AS saved_status
+      FROM product_channel_mappings m LEFT JOIN bookings b ON b.id = COALESCE(
+        (SELECT b.id FROM bookings b WHERE ${match} AND b.external_booking_id = ?),
+        (SELECT b.id FROM bookings b WHERE ${match} AND b.channel_booking_id = ?))
+      LEFT JOIN conversations c ON c.organization_id = b.organization_id AND c.booking_id = b.id AND c.kind = 'booking'
+      LEFT JOIN reviews r ON r.id = ? AND r.organization_id = m.organization_id AND r.product_id = m.product_id AND r.source = 'airbnb'
+      WHERE ${reviewScope} AND NOT EXISTS (SELECT 1 FROM product_airbnb_listings l WHERE l.listing_id = ?
+        AND (l.organization_id <> m.organization_id OR l.product_id <> m.product_id))`,
+    params: [review.bookingId, review.ota_reservation_id, `channex:${review.id}`, ...reviewHomeParams(home), review.meta?.listing_id ?? null],
+  }
+}
+
+type ReviewSyncResult = { imported: number; updated: number; could_not_import: number; reasons: string[] }
+export type { ReviewSyncResult }
+const emptyReviewSync = (): ReviewSyncResult => ({ imported: 0, updated: 0, could_not_import: 0, reasons: [] })
+function reportReviewFailure(result: ReviewSyncResult, error: unknown) {
+  result.could_not_import++
+  const reason = error instanceof z.ZodError ? 'Airbnb returned incomplete or invalid review fields.' : error instanceof Error ? error.message : String(error)
+  if (!result.reasons.includes(reason)) result.reasons.push(reason)
+}
+
+async function importReviewPage(db: DbClient, home: ReviewHome, values: unknown[], readStarted: string, result: ReviewSyncResult) {
+  let unchanged = true
+  const reviews = values.flatMap(value => {
+    try {
+      const parsed = reviewResource(value, home.property_id)
+      return parsed ? [parsed] : []
+    } catch (error) {
+      unchanged = false
+      reportReviewFailure(result, error)
+      return []
+    }
+  })
+  if (!reviews.length) return unchanged
+  const matches = await executeBatch(db, reviews.map(review => reviewMatch(home, review)), { operation: 'Match Airbnb reviews' })
+  const at = new Date().toISOString()
+  const writes: BatchQuery[] = []
+  let imported = 0, updated = 0
+  let publicChanged = false
+  let anonymous: string | undefined
+  for (const [index, review] of reviews.entries()) {
+    const match = matches[index]?.results[0] as ReviewMatch | undefined
+    if (!match) {
+      unchanged = false
+      reportReviewFailure(result, 'The Airbnb review does not match this home.')
+      continue
+    }
+    const eligibleBooking = match.booking_id && (!match.booking_review_id || match.booking_review_id === review.id)
+    const reconcileClaim = Boolean(match.claim && match.claim < readStarted)
+    if (eligibleBooking && (match.booking_version !== review.version || reconcileClaim || (review.is_submitted && !match.submitted))) {
+      unchanged = false
+      writes.push({
+        query: `UPDATE bookings AS b SET channex_review_id = ?, channex_review_updated_at = ?,
+          guest_review_submitted_at = COALESCE(guest_review_submitted_at, ?),
+          guest_review_expires_at = CASE
+            WHEN guest_review_expires_at <= ? AND ? > ? THEN guest_review_expires_at ELSE ? END,
+          guest_review_claimed_at = CASE WHEN guest_review_claimed_at < ? THEN NULL ELSE guest_review_claimed_at END
+          WHERE b.id = ? AND b.organization_id = ? AND b.channel = 'airbnb' AND b.provider = 'channex'
+            AND COALESCE(b.booked_product_id, b.product_id) = ?
+            AND (channex_review_id IS NULL OR channex_review_id = ?)
+            AND (channex_review_updated_at IS NULL OR channex_review_updated_at <= ?)`,
+        params: [review.id, review.version, review.is_submitted ? at : null, at, review.expiry, at, review.expiry,
+          readStarted, match.booking_id, home.organization_id, home.product_id, review.id, review.version],
+      })
+    } else if (!review.rated && !eligibleBooking) {
+      // There is no stored stay to compare on a later sync. Keep looking for older reviews.
+      unchanged = false
+    }
+    if (review.invalidRating) {
+      unchanged = false
+      reportReviewFailure(result, review.invalidRating)
+    }
+    if (!review.rated) continue
+    if (match.saved_version && match.saved_version > review.version) continue
+    if (match.saved_version === review.version && (!match.booking_id || match.saved_booking === match.booking_id)) continue
+    unchanged = false
+    const rated = review.rated
+    const guest = rated.name || match.guest_name?.trim().split(/\s+/)[0]
+    if (!guest && !anonymous) anonymous = platformText(await getSourceLocale(db, home.organization_id), 'cms.airbnb_review_guest')
+    const id = `channex:${review.id}`
+    const savedParams = [id, home.organization_id, home.product_id, review.version]
+    const saved = `SELECT 1 FROM reviews WHERE id = ? AND organization_id = ? AND product_id = ? AND source = 'airbnb' AND channex_updated_at = ?`
+    writes.push({
+      query: `INSERT INTO reviews (id, organization_id, location_id, booking_id, product_id, google_review_id, channex_updated_at,
+        author_name, rating, content, original_review_date, owner_reply, status, source, created_at, updated_at)
+      SELECT ?, m.organization_id, h.location_id, ?, m.product_id, ?, ?, ?, ?, ?, ?, ?, 'pending', 'airbnb', ?, ?
+      FROM product_channel_mappings m JOIN product_stay_configs h ON h.organization_id = m.organization_id AND h.product_id = m.product_id
+      WHERE ${reviewScope}
+      ON CONFLICT(id) DO UPDATE SET location_id = excluded.location_id, booking_id = COALESCE(excluded.booking_id, reviews.booking_id),
+        author_name = excluded.author_name, rating = excluded.rating, content = excluded.content, original_review_date = excluded.original_review_date,
+        owner_reply = excluded.owner_reply, channex_updated_at = excluded.channex_updated_at, updated_at = excluded.updated_at
+      WHERE reviews.organization_id = excluded.organization_id AND reviews.product_id = excluded.product_id AND reviews.source = 'airbnb'
+        AND (reviews.channex_updated_at IS NULL OR reviews.channex_updated_at <= excluded.channex_updated_at)`,
+      params: [id, match.booking_id, review.id, review.version, guest || anonymous, rated.rating, rated.content, rated.received,
+        rated.reply, at, at, ...reviewHomeParams(home)],
+    }, {
+      query: `DELETE FROM review_category_ratings WHERE review_id = ? AND EXISTS (${saved})`,
+      params: [id, ...savedParams],
+    }, {
+      query: `INSERT INTO review_category_ratings (review_id, category, rating) SELECT ?, key, value FROM json_each(?) WHERE EXISTS (${saved})`,
+      params: [id, JSON.stringify(rated.scores), ...savedParams],
+    })
+    if (match.saved_id) updated++
+    else imported++
+    publicChanged ||= match.saved_status === 'approved'
+  }
+  if (publicChanged) writes.push(publicResourceCacheInvalidationQuery(home.organization_id, 'airbnb-reviews'))
+  if (writes.length) await executeBatch(db, writes, { operation: 'Import Airbnb reviews' })
+  result.imported += imported
+  result.updated += updated
+  return unchanged
+}
+
+export async function syncChannexReviews(db: DbClient, env: ChannexEnv, home: ReviewHome): Promise<ReviewSyncResult> {
+  const result = emptyReviewSync()
+  const seen = new Set<string>()
+  try {
+    for (let page = 1; ; page++) {
+      const query = new URLSearchParams({ 'filter[property_id]': home.property_id, 'order[received_at]': 'desc',
+        'pagination[page]': String(page), 'pagination[limit]': '100' })
+      const started = new Date().toISOString()
+      const body = await channexRequest(env, `/reviews?${query}`)
+      const { data, meta } = z.object({ data: z.array(z.unknown()), meta: z.object({ total: z.int().nonnegative() }) }).parse(body)
+      if (!data.length && (page - 1) * 100 < meta.total) throw new Error('Airbnb returned an empty page before the end of the review list.')
+      if (await importReviewPage(db, home, data, started, result)) break
+      for (const entry of data) {
+        const id = reviewRef.safeParse(entry)
+        if (id.success) seen.add(id.data.id)
+      }
+      if (page * 100 >= meta.total) break
+    }
+    const claims = await queryAll<{ channex_review_id: string }>(db, `SELECT b.channex_review_id FROM bookings b
+      WHERE b.organization_id = ? AND COALESCE(b.booked_product_id, b.product_id) = ?
+        AND b.provider = 'channex' AND b.channel = 'airbnb' AND b.guest_review_claimed_at IS NOT NULL AND b.channex_review_id IS NOT NULL`,
+    [home.organization_id, home.product_id])
+    for (const claim of claims) {
+      if (seen.has(claim.channex_review_id)) continue
+      await importReviewById(db, env, home, claim.channex_review_id, result)
+    }
+  } catch (error) {
+    reportReviewFailure(result, error)
+  }
+  return result
+}
+
+async function importReviewById(db: DbClient, env: ChannexEnv, home: ReviewHome, id: string, result: ReviewSyncResult, started = new Date().toISOString()) {
+  const response = await channexRequest(env, `/reviews/${encodeURIComponent(id)}`)
+  const identity = reviewRef.safeParse(response.data)
+  if (!identity.success || identity.data.id !== id) {
+    reportReviewFailure(result, 'Airbnb returned the wrong review ID.')
+    return
+  }
+  await importReviewPage(db, home, [response.data], started, result)
+}
+
 export async function mirrorChannexGuestReview(db: DbClient, env: ChannexEnv, _event: 'review' | 'updated_review', propertyId: unknown, payload: unknown, now: Date) {
   const ref = reviewRef.safeParse(payload)
   if (!ref.success || typeof propertyId !== 'string' || !propertyId) {
@@ -197,13 +317,18 @@ export async function mirrorChannexGuestReview(db: DbClient, env: ChannexEnv, _e
   }
   const home = await queryFirst<ReviewHome & { enabled: number }>(db, CHANNEX_PROPERTY_HOME, [propertyId])
   if (!home?.enabled) return { status: 'ignored_disconnected' }
-  const resource = await channexGet(env, `/reviews/${encodeURIComponent(ref.data.id)}`, 'review')
-  if (resource.id !== ref.data.id) throw new ChannexError('Channex returned the wrong review ID', 502)
-  const writes = reviewWrites(home, resource, now)
-  if (!writes.length) return { status: 'ignored_other_channel' }
-  if (writes.length > 1) writes.push(publicResourceCacheInvalidationQuery(home.organization_id, 'airbnb-reviews'))
-  await executeBatch(db, writes, { operation: 'Mirror Airbnb review notification' })
-  return { status: 'mirrored' }
+  const result = emptyReviewSync()
+  try {
+    await importReviewById(db, env, home, ref.data.id, result, now.toISOString())
+  } catch (error) {
+    if (!(error instanceof ChannexError) || error.providerStatus !== 404) throw error
+    reportReviewFailure(result, 'Airbnb could not find the review.')
+  }
+  if (result.could_not_import) await executeBatch(db, [organizationEventQuery({
+    organizationId: home.organization_id, eventType: 'review.import_failed', entityType: 'product', entityId: home.product_id,
+    metadata: { ...result, channex_review_id: ref.data.id },
+  })])
+  return { status: 'mirrored', review_sync: result }
 }
 
 export interface GuestReviewRow {
@@ -246,8 +371,11 @@ export function guestReviewQuery(organization: BatchQuery, userId: string | { sq
         b.status = 'confirmed' AND c.blocked_at IS NULL
         AND EXISTS (SELECT 1 FROM product_channel_mappings m WHERE m.provider = 'channex' AND m.enabled = 1
           AND m.organization_id = b.organization_id AND m.product_id = COALESCE(b.booked_product_id, b.product_id))))
+      AND EXISTS (SELECT 1 FROM member reviewer WHERE reviewer.organizationId = b.organization_id
+        AND reviewer.userId = ${typeof userId === 'string' ? '?' : userId.sql}
+        AND ${roleMatchesSql('reviewer.role', rolesAllowing({ operations: ['update'] }))})
       AND ${access.sql}`,
-    params: [...(organization.params ?? []), ...target.params, ...access.params],
+    params: [...(organization.params ?? []), ...target.params, ...(typeof userId === 'string' ? [userId] : []), ...access.params],
   }
 }
 
@@ -263,6 +391,7 @@ export function guestReviewState(row: GuestReviewRow | undefined, now: Date) {
 }
 
 export async function submitGuestReview(db: DbClient, principal: MemberAccessPrincipal, bookingId: string, body: unknown, platformAdmin: boolean, now: Date) {
+  await assertRoleAllows({ ...principal, permissions: { operations: ['update'] } })
   const query = guestReviewQuery(bound(principal.organizationId), principal.userId, bookingId)
   const state = guestReviewState(await queryFirst<GuestReviewRow>(db, query.query, query.params) ?? undefined, now)
   if (!state) throw reviewError(404, 'GUEST_REVIEW_UNAVAILABLE', 'This stay has no open Airbnb review')
@@ -302,18 +431,24 @@ export async function submitGuestReview(db: DbClient, principal: MemberAccessPri
   try {
     result = await channexRequest(principal.env, `/reviews/${encodeURIComponent(state.channex_review_id)}/guest_review`, 'POST', { review: guest_review })
   } catch (error) {
-    if (error instanceof ChannexError && error.data.code === 'CHANNEX_NOT_CONFIGURED') await release(null)
+    if (error instanceof ChannexError && error.data.code === 'CHANNEX_NOT_CONFIGURED') {
+      await release(null)
+      throw error
+    }
     if (error instanceof ChannexError && error.providerStatus >= 400 && error.providerStatus < 500) {
       const expired = error.providerStatus === 410 || ([400, 409, 422].includes(error.providerStatus) && /\b(?:review[ _-]expired|expired[ _-]review|review(?: window| period)? (?:has )?expired)\b/i.test(error.message))
       await release(expired ? claim : null)
       if (expired) throw reviewError(409, 'GUEST_REVIEW_EXPIRED', 'Airbnb says the guest review window has closed')
+      throw error
     }
-    // Without an explicit refusal, keep the claim. The provider may already have received the review.
-    throw error
+    throw new HTTPError({ status: 502, message: 'Airbnb has not confirmed the review yet', data: { code: 'GUEST_REVIEW_IN_PROGRESS', field: 'booking_id' }, cause: error })
   }
   if (result.success !== true) {
-    if (result.success === false) await release(null)
-    throw new ChannexError('Channex did not confirm that it accepted the Airbnb guest review', 502)
+    if (result.success === false) {
+      await release(null)
+      throw new ChannexError('Channex did not accept the Airbnb guest review', 502)
+    }
+    throw reviewError(502, 'GUEST_REVIEW_IN_PROGRESS', 'Airbnb has not confirmed the review yet')
   }
 
   const stored = await queryFirst<{ id: string }>(db, `

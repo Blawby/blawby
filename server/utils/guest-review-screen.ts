@@ -59,8 +59,8 @@ export function bookingGuestReviewPane(event: H3Event, slug: string, bookingId: 
       { id: 'is_reviewee_recommended', label: t('airbnb_guest_review_recommend'), value: t(sent.is_reviewee_recommended ? 'yes' : 'no') },
     ] }
     if (state.guest_review_submitted_at) return { ...base, fields: [], rows: [heading] }
-    if (state.expired || state.guest_review_claimed_at) return { ...base, fields: [], rows: [
-      heading, { id: 'status', label: t(state.expired ? 'airbnb_guest_review_expired' : 'airbnb_guest_review_in_progress') },
+    if (state.expired || state.guest_review_claimed_at) return { ...base, ...(state.guest_review_claimed_at ? { refresh_interval_seconds: 15 } : {}), fields: [], rows: [
+      heading, { id: 'status', label: t(state.guest_review_claimed_at ? 'airbnb_guest_review_in_progress' : 'airbnb_guest_review_expired') },
     ] }
     if (state.days_left === null) throw new HTTPError({ status: 404, message: 'This stay has no open Airbnb guest review' })
     const ratings: CatalogField[] = guestReviewCategories.map((category, index) => ({
@@ -77,7 +77,7 @@ export function bookingGuestReviewPane(event: H3Event, slug: string, bookingId: 
     return {
       ...base, rows: [], intro: { rows: [heading] }, fields, save_label: t('airbnb_guest_review_submit'), cancel_label: t('cancel'),
       commit: { kind: 'submit_request', method: 'POST', path: `/api/dashboard/bookings/${encodeURIComponent(bookingId)}/guest-review?org=${encodeURIComponent(slug)}`,
-        refresh_on_refusal: 'GUEST_REVIEW_EXPIRED', base: { scores: guestReviewCategories.map(category => ({ category })) } },
+        refresh_on_refusal: ['GUEST_REVIEW_EXPIRED', 'GUEST_REVIEW_IN_PROGRESS', 'GUEST_REVIEW_STATE_CHANGED'], base: { scores: guestReviewCategories.map(category => ({ category })) } },
     }
   } }
 }

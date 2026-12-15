@@ -1,6 +1,6 @@
 import { access, writeFile } from 'node:fs/promises'
 import { execFileSync } from 'node:child_process'
-import { expect, test, type Locator, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page, type Route } from '@playwright/test'
 import { pick } from 'zod/mini'
 import { dismissPreviewToolbar, embeddedDashboardDocument, openTenantPage, saveDashboardFixesEvidence } from './helpers'
 import { authRequestHeaders, loginAs } from './helpers/auth'
@@ -2338,11 +2338,27 @@ test('All Homes opens two homes\' selected nights as a summary whose price, mini
     await expect(setting.getByRole('heading', { name: 'Custom settings', exact: true })).toBeVisible()
     await expect(setting.getByTestId('catalog-reset')).toBeFocused()
     await setting.getByTestId('catalog-reset').click()
-    await page.getByRole('dialog').getByRole('button', { name: 'Reset all night settings', exact: true }).click()
+    let releaseReset!: () => void
+    const resetPending = new Promise<void>(resolve => { releaseReset = resolve })
+    const holdReset = async (route: Route) => {
+      if (route.request().method() !== 'POST') return route.fallback()
+      const response = await route.fetch()
+      await resetPending
+      await route.fulfill({ response })
+    }
+    await page.route('**/api/dashboard/stay-homes/nights?*', holdReset)
+    try {
+      await page.getByRole('dialog').getByRole('button', { name: 'Reset all night settings', exact: true }).click()
+      await expect(confirmation).toHaveCount(0)
+      await expect(setting.getByTestId('catalog-reset')).toBeDisabled()
+    } finally {
+      releaseReset()
+    }
     await expect.poll(async () => JSON.stringify(await edited())).toBe(JSON.stringify(Object.fromEntries(before.map(entry => [entry.id, { price_minor: before.find(other => other.id === entry.id)!.night.price_minor, min_stay_arrival: entry.night.min_stay_arrival, source: entry.night.source }]))))
+    await page.unroute('**/api/dashboard/stay-homes/nights?*', holdReset)
     // Once the confirmation has closed, Escape closes the panel to the calendar as it was, the selection still drawn, and focus is back in the grid.
     await expect(page.locator('[aria-modal="true"]')).toHaveCount(0)
-    // The confirmation is answered before Reset turns busy, so the dialog hands focus back to Reset.
+    // Reset regains focus when the write finishes and the control is enabled again.
     await expect(setting.getByTestId('catalog-reset')).toBeFocused()
     await page.keyboard.press('Escape')
     await expect(page).toHaveURL(url => url.pathname === `/dashboard/${tenant.slug}/calendar` && url.searchParams.get('date') === night.date && !url.searchParams.has('product_ids') && !url.searchParams.has('from'))

@@ -13,6 +13,8 @@ export function dashboardAppWords(word: (key: string, english: string) => string
     retry: word('try_again', en.try_again),
     notFound: word('page_not_found', en.page_not_found),
     back: word('back', en.back),
+    pageForbidden: word('you_don_t_have_access_to_this_page', en.you_don_t_have_access_to_this_page),
+    today: word('today', en.today),
     businessUnavailable: {
       title: word('this_business_can_t_be_opened', en.this_business_can_t_be_opened),
       detail: word('this_business_can_t_be_opened_detail', en.this_business_can_t_be_opened_detail),

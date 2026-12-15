@@ -9,7 +9,7 @@ import { useNavigation } from 'expo-router/build/useNavigation'
 import { DashboardShell, inkOf } from '@blawby/dashboard/native'
 import { isUnreachable, message } from '@blawby/dashboard/host'
 import { resolveDashboardLevels } from '../../../../shared/dashboard-route'
-import { appWords, BusinessUnavailableScreen, DashboardReadFailureScreen, OfflineScreen, NotFoundScreen } from '../../src/AppStateScreen'
+import { appWords, BusinessUnavailableScreen, DashboardReadFailureScreen, PageForbiddenScreen, OfflineScreen, NotFoundScreen } from '../../src/AppStateScreen'
 import { authClient } from '../../src/auth'
 import { createHost, dashboardAddress } from '../../src/host'
 import { platform } from '../../src/platform'
@@ -31,6 +31,7 @@ export function DashboardScreen() {
   const pathname = usePathname()
   const initial = dashboardPageUnavailable()
   if (initial?.unavailable?.state === 'business') return <BusinessUnavailableScreen />
+  if (initial?.unavailable?.state === 'forbidden') return <PageForbiddenScreen to={initial.unavailable.return_to} />
   if (initial?.unavailable?.state === 'page') return <NotFoundScreen />
   if (initial?.read_failure) return <DashboardReadFailureScreen failure={initial.read_failure} retry={() => window.location.reload()} />
   return <DashboardRoute top={pathname} />

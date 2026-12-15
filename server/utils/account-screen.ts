@@ -436,7 +436,8 @@ function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareE
         ...(conflicts ? [conflicts.query] : [])],
       async read(_session: AccountSession, [memberResult, scheduleResult, subscription, candidates]: D1Result[]): Promise<CatalogScreenDocument> {
         const member = memberResult!.results[0] as { id: string; role: string; slug: string; name: string } | undefined
-        if (!member) throw new HTTPError({ statusCode: 403, message: text('you_are_not_a_member_of_this_organization') })
+        if (!member) throw new HTTPError({ statusCode: 403, message: text('you_are_not_a_member_of_this_organization'), data: { code: 'ORGANIZATION_NOT_FOUND' } })
+        event.context.dashboardWorkspaceSlug = member.slug
         await assertRoleAllows({ organizationId, role: member.role, permissions: { scheduling: ['own'] } })
         const canManage = await roleAllows({ organizationId, role: member.role, permissions: { members: ['update'] } })
         const schedule = settings.read(scheduleResult!)
@@ -558,12 +559,12 @@ function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareE
     const organizationId = view.slice('workspace-delete:'.length)
     const member = typeof user === 'string' ? { query: '?', params: [user] } : user
     return { queries: [{
-      query: `SELECT o.name, m.role FROM organization o JOIN member m ON m.organizationId = o.id
+      query: `SELECT o.name, o.slug, m.role FROM organization o JOIN member m ON m.organizationId = o.id
         WHERE o.id = ? AND m.userId = ${member.query}`, params: [organizationId, ...member.params ?? []],
     }], async read(_session: AccountSession, [membership]: D1Result[]): Promise<CatalogScreenDocument> {
-      const target = membership!.results[0] as { name: string; role: string } | undefined
+      const target = membership!.results[0] as { name: string; slug: string; role: string } | undefined
       if (!target || !await roleAllows({ organizationId, role: target.role, permissions: { organization: ['delete'] } })) {
-        throw new HTTPError({ statusCode: 403, message: text('only_an_owner_can_delete_this_organization'), data: { code: 'ORGANIZATION_DELETE_FORBIDDEN' } })
+        throw new HTTPError({ statusCode: 403, message: text('only_an_owner_can_delete_this_organization'), data: { code: 'ORGANIZATION_DELETE_FORBIDDEN', workspace_slug: target?.slug } })
       }
       return { title: text('delete_organization'), presentation: dashboardPresentation, fields: [], rows: [{
         id: organizationId, label: target.name, icon: 'i-lucide-trash-2', symbol: 'trash',

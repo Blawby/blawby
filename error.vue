@@ -10,7 +10,7 @@
       </div>
 
       <img :src="getErrorIllustration(error)" width="112" height="112" alt="" class="mx-auto mb-4 size-28 object-contain">
-      <p class="text-sm font-medium text-dimmed uppercase tracking-[0.18em] mb-2">
+      <p v-if="errorStatusCode < 500" class="text-sm font-medium text-dimmed uppercase tracking-[0.18em] mb-2">
         Error {{ errorStatusCode }}
       </p>
       <h1 class="text-2xl font-bold text-default tracking-tight mb-2">
@@ -20,7 +20,7 @@
         {{ isNotFound
           ? "The page you're looking for doesn't exist or may have moved."
           : isGone ? "This site's address has been retired."
-          : error.data?.reason || error.message || "We hit an unexpected error. Please try again." }}
+          : "We hit an unexpected error. Please try again." }}
       </p>
 
       <button
@@ -45,7 +45,7 @@ import { buildTenantHeadLinks } from '~/utils/tenant-head'
 import { publicSurfaceStylesheetForRequest } from '~/utils/public-surface-hints'
 import type { TenantContext } from '~/composables/useTenantOrganization'
 
-const props = defineProps<{ error: { statusCode?: number; status?: number; message?: string; tenantContext?: TenantContext; data?: { reason?: string } } }>()
+const props = defineProps<{ error: { statusCode?: number; status?: number; tenantContext?: TenantContext } }>()
 
 const errorStatusCode = computed(() => props.error.statusCode ?? props.error.status ?? 500)
 const isNotFound = computed(() => errorStatusCode.value === 404)

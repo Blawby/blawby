@@ -1,4 +1,5 @@
-import { expect, test, type Frame, type Page, type Request, type Response } from '@playwright/test'
+import { copyFile, mkdir } from 'node:fs/promises'
+import { expect, test, type Frame, type Page, type Request, type Response, type TestInfo } from '@playwright/test'
 import { isNonProductionHost } from '../../server/utils/tenant-hosts'
 import { isDocumentOnlyPublicPath } from '../../shared/public-locale-routes'
 import { splitLocalePrefix } from '../../utils/tenant-locale-path'
@@ -132,4 +133,12 @@ export async function dismissPreviewToolbar(page: Page) {
     new MutationObserver(removePreviewModal).observe(document, { childList: true, subtree: true })
     removePreviewModal()
   })
+}
+
+export async function saveDashboardFixesEvidence(page: Page, testInfo: TestInfo, name: string) {
+  const artifact = testInfo.outputPath(name)
+  await page.screenshot({ path: artifact })
+  const directory = '.github/pr-evidence/dashboard-fixes-10'
+  await mkdir(directory, { recursive: true })
+  await copyFile(artifact, `${directory}/${name}`)
 }

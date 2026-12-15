@@ -21,7 +21,7 @@ const escapeHtml = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '
 
 /** Assemble the same Expo document for a successful read or an HTTP error. */
 export async function renderDashboardPage(event: HTTPEvent, url: URL, locale: string,
-  answer: Exclude<DashboardAnswer, { redirect: string }> | { context: null; unavailable: DashboardUnavailable; status: number },
+  answer: Exclude<DashboardAnswer, { redirect: string }> | { context: null; unavailable: DashboardUnavailable; status: number; return_to?: string },
   vapidPublicKey: string | null = null,
 ) {
   getEventContext(event).dashboardPageAssembly = true
@@ -35,7 +35,7 @@ export async function renderDashboardPage(event: HTTPEvent, url: URL, locale: st
   const failure = 'unavailable' in answer && answer.unavailable === 'read' ? personalWorkspace(locale).chrome : undefined
   const unavailable = 'unavailable' in answer ? answer.unavailable : 'notFound' in answer ? answer.notFound : undefined
   const payload: DashboardPage = { app_words: dashboardAppWords(key => platformText(locale, 'cms.' + key)), context: answer.context, ...'paint' in answer && { paint: answer.paint },
-    ...unavailable && { unavailable: { url: url.pathname + url.search, state: unavailable } },
+    ...unavailable && { unavailable: { url: url.pathname + url.search, state: unavailable, ...'return_to' in answer && { return_to: answer.return_to } } },
     ...failure && { read_failure: { title: failure.page_failure_label, image: failure.load_failure_image, retry_label: failure.retry_label } },
     vapid_public_key: vapidPublicKey }
   const paneScripts = [...levels, ...opened].flatMap(level => {

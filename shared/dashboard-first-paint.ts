@@ -19,14 +19,14 @@ export interface DashboardFirstPaint {
 }
 
 export type DashboardNotFound = 'business' | 'page'
-export type DashboardUnavailable = DashboardNotFound | 'read'
+export type DashboardUnavailable = DashboardNotFound | 'read' | 'forbidden'
 
 /** What a dashboard page's HTML carries for the app: the business's context (`loadDashboardContext`) when the URL is a business's, and the first paint. */
 export interface DashboardPage {
   context: unknown
   app_words: ReturnType<typeof dashboardAppWords>
   paint?: DashboardFirstPaint
-  unavailable?: { url: string; state: DashboardUnavailable }
+  unavailable?: { url: string; state: DashboardUnavailable; return_to?: string }
   read_failure?: { title: string; image: string; retry_label: string }
   /** The public half of the Worker's web push key; null where web push is not configured. */
   vapid_public_key: string | null

@@ -1,8 +1,7 @@
-import { copyFile, mkdir } from 'node:fs/promises'
-import { expect, test, type Page, type TestInfo } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { pick } from 'zod/mini'
-import { dismissPreviewToolbar, embeddedDashboardDocument } from './helpers'
-import { loginAs } from './helpers/auth'
+import { dismissPreviewToolbar, embeddedDashboardDocument, saveDashboardFixesEvidence } from './helpers'
+import { authRequestHeaders, loginAs } from './helpers/auth'
 import { mcpData, mcpRequest } from './helpers/mcp'
 import { acquireTenantMutationLock } from './helpers/tenant-mutation-lock'
 import type { Product, CatalogProduct } from '../../server/types/products'
@@ -43,14 +42,6 @@ async function open(page: Page, path: string) {
   expect(response?.status()).toBe(200)
 }
 
-async function dashboardEvidence(page: Page, testInfo: TestInfo, name: string) {
-  const artifact = testInfo.outputPath(name)
-  await page.screenshot({ path: artifact })
-  const directory = '.github/pr-evidence/dashboard-fixes-10'
-  await mkdir(directory, { recursive: true })
-  await copyFile(artifact, `${directory}/${name}`)
-}
-
 test('Upcoming opens the guest composer with the complete editable welcome draft', async ({ page, baseURL }, testInfo) => {
   const tenant = seededTenant('lodging')
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
@@ -81,7 +72,7 @@ test('Upcoming opens the guest composer with the complete editable welcome draft
   await expect.poll(() => composer.evaluate(input => input.getBoundingClientRect().height)).toBe(160)
   expect(await composer.evaluate(input => input.scrollHeight > input.clientHeight)).toBe(true)
   await expect(page.getByRole('button', { name: 'Send reply', exact: true })).toBeEnabled()
-  await dashboardEvidence(page, testInfo, 'today-composer-draft.png')
+  await saveDashboardFixesEvidence(page, testInfo, 'today-composer-draft.png')
   await composer.fill(action.draft + '\nSee you soon!')
   await expect(composer).toHaveValue(action.draft + '\nSee you soon!')
   await composer.fill('Short reply')
@@ -104,7 +95,7 @@ test('dashboard document 404s render the existing Expo states and return actions
     await expect(unavailable.getByRole('heading')).toHaveText("This business can't be opened")
     await expect(unavailable.getByRole('button', { name: 'Your businesses' })).toBeVisible()
   }
-  await dashboardEvidence(page, testInfo, 'dashboard-business-unavailable.png')
+  await saveDashboardFixesEvidence(page, testInfo, 'dashboard-business-unavailable.png')
   await page.getByRole('button', { name: 'Your businesses' }).click()
   await expect(page).toHaveURL(new URL('/dashboard/select-organization', baseURL).href)
 
@@ -117,12 +108,12 @@ test('dashboard document 404s render the existing Expo states and return actions
   await expect(direct.locator(`#${DASHBOARD_PAYLOAD_ELEMENT}`)).toBeAttached()
   const notFound = direct.getByTestId('dashboard-not-found')
   await expect(notFound.getByRole('heading')).toHaveText('Page not found')
-  await dashboardEvidence(direct, testInfo, 'dashboard-not-found.png')
+  await saveDashboardFixesEvidence(direct, testInfo, 'dashboard-not-found.png')
   await notFound.getByRole('button', { name: 'Back', exact: true }).click()
   await expect(direct).toHaveURL(new URL(`/dashboard/${tenant.slug}`, baseURL).href)
 })
 
-test('a forbidden dashboard first paint uses the Expo business state at HTTP 403', async ({ page, baseURL }, testInfo) => {
+test('an organization a signed-in visitor cannot open uses the Expo business state at HTTP 403', async ({ page, baseURL }, testInfo) => {
   const tenant = seededTenant('lodging')
   await loginAs(page.request, baseURL!, 'user-e2e-demo-owner')
   await page.setViewportSize(EVIDENCE_PHONE)
@@ -134,9 +125,47 @@ test('a forbidden dashboard first paint uses the Expo business state at HTTP 403
   const unavailable = page.getByTestId('dashboard-business-unavailable')
   await expect(unavailable.getByRole('heading')).toHaveText("This business can't be opened")
   await expect(page.getByText('Only an owner can delete this organization')).toHaveCount(0)
-  await dashboardEvidence(page, testInfo, 'dashboard-forbidden.png')
+  await saveDashboardFixesEvidence(page, testInfo, 'dashboard-forbidden.png')
   await unavailable.getByRole('button', { name: 'Your businesses' }).click()
   await expect(page).toHaveURL(new URL('/dashboard/select-organization', baseURL).href)
+})
+
+test('a member refused a dashboard page returns to that business’s Today', async ({ page, browser, baseURL }, testInfo) => {
+  const tenant = seededTenant('restaurant')
+  const release = await acquireTenantMutationLock(testInfo, tenant.organizationId)
+  const owner = await browser.newContext()
+  const memberId = tenant.memberIds['user-e2e-demo-role-owner']!
+  const changeRole = async (role: string) => {
+    const response = await owner.request.post(new URL('/api/auth/organization/update-member-role', baseURL).href, {
+      headers: authRequestHeaders(baseURL!), data: { organizationId: tenant.organizationId, memberId, role },
+    })
+    expect(response.status(), await response.text()).toBe(200)
+  }
+  try {
+    await loginAs(owner.request, baseURL!, undefined, tenant.organizationId)
+    await changeRole('admin')
+    try {
+      await loginAs(page.request, baseURL!, 'user-e2e-demo-role-owner', tenant.organizationId)
+      await page.setViewportSize(EVIDENCE_PHONE)
+      await page.emulateMedia({ colorScheme: 'light' })
+      const path = `/dashboard/account/profile/organizations/${tenant.organizationId}/delete`
+      expect((await page.goto(path))?.status()).toBe(403)
+      await expect(page).toHaveURL(new URL(path, baseURL).href)
+      await expect(page.locator(`#${DASHBOARD_PAYLOAD_ELEMENT}`)).toBeAttached()
+      const forbidden = page.getByTestId('dashboard-page-forbidden')
+      await expect(forbidden.getByRole('heading')).toHaveText('You don’t have access to this page')
+      await expect(page.getByText('Only an owner can delete this organization')).toHaveCount(0)
+      await saveDashboardFixesEvidence(page, testInfo, 'dashboard-page-forbidden.png')
+      await forbidden.getByRole('button', { name: 'Today', exact: true }).click()
+      await expect(page).toHaveURL(new URL(`/dashboard/${tenant.slug}`, baseURL).href)
+      await expect(page.getByTestId('today-title')).toBeVisible()
+    } finally {
+      await changeRole('owner')
+    }
+  } finally {
+    await owner.close()
+    await release()
+  }
 })
 
 test('a failed dashboard first paint uses the Expo document failure at HTTP 503 and retries the address', async ({ page, baseURL }, testInfo) => {
@@ -147,16 +176,16 @@ test('a failed dashboard first paint uses the Expo document failure at HTTP 503 
   const path = `/dashboard/${tenant.slug}`
   const url = new URL(path, baseURL).href
   await page.route(url, async route => route.continue({ headers: {
-    ...route.request().headers(), ...devLoginHeaders(), 'x-e2e-dashboard-read-failure': 'true',
+    ...route.request().headers(), ...devLoginHeaders(), 'x-e2e-document-read-failure': '503',
   } }), { times: 1 })
   const response = await page.goto(path)
   expect(response?.status()).toBe(503)
-  expect(await response!.text()).not.toContain('E2E dashboard document read refused')
+  expect(await response!.text()).not.toContain('E2E document read refused')
   await expect(page).toHaveURL(url)
   await expect(page.locator(`#${DASHBOARD_PAYLOAD_ELEMENT}`)).toBeAttached()
   const failure = page.getByTestId('dashboard-first-paint-failure')
   await expect(failure.getByRole('heading')).toHaveText('Page could not be loaded')
-  await dashboardEvidence(page, testInfo, 'dashboard-first-paint-failure.png')
+  await saveDashboardFixesEvidence(page, testInfo, 'dashboard-first-paint-failure.png')
   const retried = page.waitForResponse(request => request.url() === url && request.request().isNavigationRequest())
   await failure.getByRole('button', { name: 'Try again' }).click()
   expect((await retried).status()).toBe(200)
@@ -299,7 +328,7 @@ test('Today hydrates its agenda and retains the task draft when a background rea
   expect((await reportedWrite).status()).toBe(200)
   await expect(description).toHaveValue('Keep this unsaved task')
   await expect(save).toBeEnabled()
-  await page.route('**/api/dashboard/today?**', route => route.fulfill({ status: 403, json: { message: 'Workspace access ended' } }), { times: 1 })
+  await page.route('**/api/dashboard/today?**', route => route.fulfill({ status: 403, json: { message: 'Workspace access ended', data: { code: 'ORGANIZATION_NOT_FOUND' } } }), { times: 1 })
   await page.evaluate(() => { window.dispatchEvent(new Event('blur')); window.dispatchEvent(new Event('focus')) })
   await expect(page.getByTestId('dashboard-business-unavailable').getByRole('heading')).toHaveText("This business can't be opened")
   await expect(page.getByText('Workspace access ended', { exact: true })).toHaveCount(0)
@@ -1315,7 +1344,7 @@ test('the calendar of one home opens its year, month, night editor and booking l
   await page.emulateMedia({ colorScheme: 'light' })
   await open(page, route('month', month))
   await expect(page.getByRole('heading', { name: 'Cabin 02', exact: true })).toBeVisible()
-  await dashboardEvidence(page, testInfo, 'calendar-single-home-heading.png')
+  await saveDashboardFixesEvidence(page, testInfo, 'calendar-single-home-heading.png')
 })
 
 test('All Homes opens two homes\' selected nights as a summary whose price, minimum and reset screens each write both homes in one request', async ({ page, baseURL }, testInfo) => {
@@ -1582,32 +1611,35 @@ test.describe('dashboard pane hierarchy', () => {
     await loginAs(page.request, baseURL!)
   })
 
-  test('The team opens a member, changes their role, and restores it', async ({ page, baseURL }) => {
+  test('The team opens a member, changes their role, and restores it', async ({ page, baseURL }, testInfo) => {
     const tenant = seededTenant('restaurant')
-    const memberId = tenant.memberIds['user-e2e-demo-role-owner']!
-    const roleOf = async () => {
-      const roster = await page.request.get(`${baseURL}/api/auth/organization/list-members`, { params: { organizationId: tenant.organizationId, limit: 100 } })
-      expect(roster.status()).toBe(200)
-      return (await roster.json() as { members: Array<{ id: string; role: string }> }).members.find(member => member.id === memberId)!.role
-    }
-    expect(await roleOf()).toBe('owner')
-    await page.setViewportSize(WIDE)
-    const change = async (add: RegExp, remove: RegExp) => {
-      await open(page, `/dashboard/${tenant.slug}/team`)
-      await page.getByRole('link', { name: /E2E Demo Role Owner/ }).click()
-      await page.getByRole('link', { name: /^Role for E2E Demo Role Owner/ }).click()
-      await page.getByRole('checkbox', { name: add }).click()
-      await page.getByRole('checkbox', { name: remove }).click()
-      await page.getByTestId('catalog-save').click()
-      await expect(page).toHaveURL(new RegExp(`/team/${memberId}$`))
-    }
+    const release = await acquireTenantMutationLock(testInfo, tenant.organizationId)
     try {
-      await change(/^Admin/, /^Owner/)
-      expect(await roleOf()).toBe('admin')
-    } finally {
-      if (await roleOf() !== 'owner') await change(/^Owner/, /^Admin/)
-    }
-    expect(await roleOf()).toBe('owner')
+      const memberId = tenant.memberIds['user-e2e-demo-role-owner']!
+      const roleOf = async () => {
+        const roster = await page.request.get(`${baseURL}/api/auth/organization/list-members`, { params: { organizationId: tenant.organizationId, limit: 100 } })
+        expect(roster.status()).toBe(200)
+        return (await roster.json() as { members: Array<{ id: string; role: string }> }).members.find(member => member.id === memberId)!.role
+      }
+      expect(await roleOf()).toBe('owner')
+      await page.setViewportSize(WIDE)
+      const change = async (add: RegExp, remove: RegExp) => {
+        await open(page, `/dashboard/${tenant.slug}/team`)
+        await page.getByRole('link', { name: /E2E Demo Role Owner/ }).click()
+        await page.getByRole('link', { name: /^Role for E2E Demo Role Owner/ }).click()
+        await page.getByRole('checkbox', { name: add }).click()
+        await page.getByRole('checkbox', { name: remove }).click()
+        await page.getByTestId('catalog-save').click()
+        await expect(page).toHaveURL(new RegExp(`/team/${memberId}$`))
+      }
+      try {
+        await change(/^Admin/, /^Owner/)
+        expect(await roleOf()).toBe('admin')
+      } finally {
+        if (await roleOf() !== 'owner') await change(/^Owner/, /^Admin/)
+      }
+      expect(await roleOf()).toBe('owner')
+    } finally { await release() }
   })
 
   test('Account links open the same notification controls in the browser and the signed document', async ({ page }) => {

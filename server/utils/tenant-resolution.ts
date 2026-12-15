@@ -460,6 +460,7 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
     const organization = dashboardOrganizationFrom(viewer)
     const userId = session.user.id
     if (organization.userId !== userId) throw new Error('Dashboard membership does not match the Better Auth session')
+    event.context.dashboardWorkspaceSlug = organization.slug
     await readDashboardWorkspaceAccess(event, { db, env, organization }, true, workspace.read(rest.slice(0, workspace.queries.length), organization.id))
     const panelRows = rest.slice(workspace.queries.length)
     if (today) {

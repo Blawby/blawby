@@ -1,9 +1,9 @@
 import { expect, test } from '@playwright/test'
-import { openTenantPage, waitForNuxtHydration } from './helpers'
+import { openTenantPage, saveDashboardFixesEvidence, waitForNuxtHydration } from './helpers'
 import { loginAs } from './helpers/auth'
 import { mcpData, mcpRequest } from './helpers/mcp'
 import { seededTenant } from './seed/manifest'
-import { seededSiteHeaders, seededSiteURL, testBaseUrl } from './test-env'
+import { devLoginHeaders, seededSiteHeaders, seededSiteURL, testBaseUrl } from './test-env'
 
 // Tenant behaviour that writes content or reads local-only routing. Real
 // customer content is checked read-only against deployed sites in tests/deployed.
@@ -26,6 +26,34 @@ test('unknown sites render an unbranded 404 while resolved tenant errors retain 
   expect(unsupported?.status()).toBe(404)
   await expect(page.getByRole('heading', { name: 'Page not found', exact: true })).toBeVisible()
   expect(errors).toEqual([])
+})
+
+test('a public site 500 shows only the generic error copy on a phone', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 375, height: 844 })
+  await page.emulateMedia({ colorScheme: 'light' })
+  const url = seededSiteURL('legal')
+  await page.route(url + '/', route => route.continue({ headers: {
+    ...route.request().headers(), ...seededSiteHeaders('legal'), ...devLoginHeaders(), 'x-e2e-document-read-failure': '500',
+  } }), { times: 1 })
+  const response = await page.goto(url)
+  expect(response?.status()).toBe(500)
+  await expect(page.getByRole('heading', { name: 'Something went wrong', exact: true })).toBeVisible()
+  await expect(page.getByText('We hit an unexpected error. Please try again.', { exact: true })).toBeVisible()
+  await expect(page.locator('body')).not.toContainText(/E2E document read refused|E2E private failure reason/)
+  await saveDashboardFixesEvidence(page, testInfo, 'public-error-500.png')
+
+  await waitForNuxtHydration(page)
+  await page.evaluate(() => {
+    const root = document.querySelector('#__nuxt') as (Element & {
+      __vue_app__?: { $nuxt: { payload: { error: unknown } } }
+    }) | null
+    const nuxt = root?.__vue_app__?.$nuxt
+    if (!nuxt) throw new Error('Nuxt did not mount its public error page')
+    nuxt.payload.error = new TypeError('crypto.randomUUID is not a function')
+  })
+  await expect(page.getByRole('heading', { name: 'Something went wrong', exact: true })).toBeVisible()
+  await expect(page.getByText('We hit an unexpected error. Please try again.', { exact: true })).toBeVisible()
+  await expect(page.locator('body')).not.toContainText('crypto.randomUUID')
 })
 
 test('old public logo URLs redirect to the platform shield icons', async ({ request, baseURL }) => {

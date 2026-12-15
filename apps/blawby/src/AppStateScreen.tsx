@@ -53,13 +53,18 @@ function goBack() {
 
 /**
  * The dashboard route's boundary. A screen's document read the server refused (already reported where it was read) opens its status's screen,
- * with no Try again: 401 the app's sign-in, 403 (or a business the person is no longer in) the business that can't be opened, 404 not found.
+ * with no Try again: 401 opens sign-in, 403 explains the scope refused, and 404 opens not found.
  * Anything else is the failure screen, as on every other route.
  */
 export function DashboardFailureScreen(props: ErrorBoundaryProps) {
   const refused = readRefused(props.error)
   if (refused?.status === 401) return <SessionEnded retry={props.retry} />
-  if (refused?.status === 403 || (refused?.status === 404 && refused.code === 'ORGANIZATION_NOT_FOUND')) return <BusinessUnavailableScreen />
+  if (refused?.code === 'ORGANIZATION_NOT_FOUND') return <BusinessUnavailableScreen />
+  if (refused?.status === 403) {
+    const slug = (refused.cause as { data?: { workspace_slug?: unknown } } | undefined)?.data?.workspace_slug
+    if (refused.code === 'ORGANIZATION_DELETE_FORBIDDEN' && typeof slug !== 'string') return <BusinessUnavailableScreen />
+    return <PageForbiddenScreen to={typeof slug === 'string' ? `/dashboard/${encodeURIComponent(slug)}` : undefined} />
+  }
   if (refused?.status === 404) return <NotFoundScreen />
   return <FailureScreen {...props} />
 }
@@ -93,6 +98,13 @@ export function FailureScreen({ error, retry }: ErrorBoundaryProps) {
 export function BusinessUnavailableScreen() {
   const { title, detail, action } = appWords().businessUnavailable
   return <StateScreen testID="dashboard-business-unavailable" title={title} detail={detail} label={action} action={() => router.replace('/dashboard/select-organization')} />
+}
+
+/** The workspace is available, but this page needs a different permission. */
+export function PageForbiddenScreen({ to }: { to?: string }) {
+  const { pageForbidden, today, back } = appWords()
+  return <StateScreen testID="dashboard-page-forbidden" title={pageForbidden} label={to ? today : back}
+    action={to ? () => router.replace(to as `/dashboard/${string}`) : goBack} />
 }
 
 /** An address with nothing at it, with the way back: where the person came from, else where their session opens. */

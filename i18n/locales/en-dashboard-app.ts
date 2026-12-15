@@ -6,6 +6,8 @@ export const enDashboardApp = {
   },
   "app_failure_detail": "Try reopening this screen to continue.",
   "back": "Back",
+  "you_don_t_have_access_to_this_page": "You don’t have access to this page",
+  "today": "Today",
   "page_could_not_be_loaded": "Page could not be loaded",
   "try_again": "Try again",
   "blawby_couldn_t_be_reached_check_your_connection_then_try_again": "Blawby couldn’t be reached. Check your connection, then try again.",

@@ -2292,6 +2292,7 @@
   "cms.this_business_can_t_be_opened": "Dieses Unternehmen kann nicht geöffnet werden",
   "cms.this_business_can_t_be_opened_detail": "Es gehört nicht zu deinen Unternehmen, oder dein Zugriff darauf ist beendet.",
   "cms.your_businesses": "Deine Unternehmen",
+  "cms.you_don_t_have_access_to_this_page": "Du hast keinen Zugriff auf diese Seite",
   "cms.page_value_1_could_not_be_shown": "Seite {value_1} konnte nicht angezeigt werden",
   "cms.page_value_1_of_value_2": "Seite {value_1} von {value_2}",
   "cms.pages": "Seiten",

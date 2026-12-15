@@ -1293,7 +1293,7 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
     }, ownerCookie, 'PATCH', true)
     const refusedWorkspaceMode = await saveWorkspaceMode('review')
     assert.equal(refusedWorkspaceMode.status, 403, await refusedWorkspaceMode.clone().text())
-    assert.equal((await refusedWorkspaceMode.json()).data.code, 'DEMO_ORGANIZATION_READ_ONLY')
+    assert.deepEqual(await refusedWorkspaceMode.json(), { error: 'Demo organization is read-only', code: 'DEMO_ORGANIZATION_READ_ONLY' })
     await db.prepare("UPDATE organization SET subdomain='org' WHERE id=?").bind(ORG).run()
     const settings = async () => loadSettingsPayload(db, env, ORG)
     assert.equal((await settings()).display.booking_summary, 'All homes use Instant Book')

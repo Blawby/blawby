@@ -4,10 +4,11 @@ import { jsonResponse, rethrowHttpError } from '~/server/utils/api-response'
 import { getDashboardContext } from '~/server/utils/dashboard-context'
 import { updateOrganizationSettingsFields } from '~/server/utils/organization-settings'
 import type { UpdateOrganizationSettingsRequest } from '~/server/types/organization'
-import { defineHandler } from 'nitro'
+import { defineHandler, HTTPError } from 'nitro'
 import {  readBody } from 'nitro/h3';
 import { assertRoleAllows } from '~/server/utils/member-access'
 import { assertDemoWriteAccess } from '~/server/utils/platform-admin-users'
+import { isRecord } from '~/server/utils/type-guards'
 
 export default defineHandler(async (event) => {
   const body = await readBody(event) as UpdateOrganizationSettingsRequest
@@ -30,6 +31,9 @@ export default defineHandler(async (event) => {
 
     return jsonResponse(result.data, { status: result.status })
   } catch (error) {
+    if (HTTPError.isError(error) && isRecord(error.data) && error.data.code === 'DEMO_ORGANIZATION_READ_ONLY') {
+      return jsonResponse({ error: 'Demo organization is read-only', code: error.data.code }, { status: 403 })
+    }
     // A refusal the writer explains (a conflict, an invalid question) reaches the caller as itself.
     rethrowHttpError(error)
     console.error('Failed to update organization settings:', error)

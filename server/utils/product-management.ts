@@ -8,7 +8,7 @@ import { assertPublishedHost } from '~/server/utils/public-provider'
 import type { ProductBookingSetupInput } from '~/server/utils/availability'
 import type { PaymentBasis } from '~/shared/booking-payment'
 import { HTTPError } from 'nitro'
-import { BOOKING_HORIZON_DAYS, MAX_STAY_NIGHTS, STAY_WEEKEND_ADJUSTMENT_MIN, STAY_WEEKEND_ADJUSTMENT_MAX, stayWeekendPrice, parseStayCalendarRules, readStayRestrictedWeekdays, type StayCalendarRules } from '~/shared/bookings'
+import { BOOKING_HORIZON_DAYS, MAX_STAY_NIGHTS, STAY_REQUEST_EXCEPTION_FIELDS, STAY_WEEKEND_ADJUSTMENT_MIN, STAY_WEEKEND_ADJUSTMENT_MAX, stayWeekendPrice, parseStayCalendarRules, readStayRestrictedWeekdays, type StayCalendarRules } from '~/shared/bookings'
 import { d1JsonArray, d1JsonValue, executeBatch, MERGED_SET, mergeStatements, presentProductSql, queryAll, queryFirst, schema, tableColumnsSql, type BatchQuery, type DbClient } from '~/server/db'
 import { MAX_D1_BATCH_STATEMENTS } from '~/server/db/d1-limits'
 import { resourceLocalizationDeletionQueries } from '~/server/utils/localization'
@@ -1086,6 +1086,10 @@ async function planStayConfig(db: DbClient, organizationId: string, kind: Produc
     if (!(error instanceof TypeError)) throw error
     invalidStayField('calendar_rules', error.message)
   }
+  if (confirmationMode === 'instant' && (stored?.confirmation_mode === 'review' || STAY_REQUEST_EXCEPTION_FIELDS.some(field => calendarRules?.[field] || stored?.calendar_rules?.[field]))) {
+    calendarRules = { ...calendarRules }
+    for (const field of STAY_REQUEST_EXCEPTION_FIELDS) calendarRules[field] = false
+  }
   const location = await queryFirst<{ id: string }>(db, 'SELECT id FROM business_locations WHERE organization_id = ? AND id = ?', [organizationId, locationId])
   if (!location) notFound('That location is not in this organization')
   // An edit names the responsibility it changes; the stored target it keeps is carried, not re-checked.
@@ -1586,22 +1590,25 @@ function productPageInput(product: Pick<CreateProductInput, 'kind' | 'name' | 'd
 
 export async function prepareWorkspaceHomeBookingMethod(db: DbClient, env: CloudflareEnv, organizationId: string, actorId: string, confirmation_mode: ProductStayConfig['confirmation_mode']) {
   const homes = await listOrganizationProducts(db, { organizationId, kind: 'stay' })
-  const { airbnbUnsyncedProductSave } = await import('~/server/domain/stays')
+  const { airbnbUnsyncedProductSave, pushStayHomeChannel } = await import('~/server/domain/stays')
+  const { assertBookingBatchWrite } = await import('~/server/utils/availability')
   const patch = { stay: { confirmation_mode } }
   const actor = { actorId }
   const now = new Date().toISOString()
   const changedIds: string[] = []
+  const channelSettings = new Map<string, AirbnbSettingSections>()
   const airbnb_unsynced: Array<AirbnbUnsynced[number] & { product_id: string }> = []
-  const writes: BatchQuery[] = [{
-    query: `UPDATE products AS p SET updated_at = NULL WHERE p.organization_id = ? AND p.kind = 'stay'
-      AND ${presentProductSql('p')} AND p.id NOT IN (SELECT value FROM json_each(?))`,
+  const writes: BatchQuery[] = [assertBookingBatchWrite({
+    query: `NOT EXISTS (SELECT 1 FROM products p WHERE p.organization_id = ? AND p.kind = 'stay'
+      AND ${presentProductSql('p')} AND p.id NOT IN (SELECT value FROM json_each(?)))`,
     params: [organizationId, d1JsonArray(homes.map(home => home.id))],
-  }]
+  })]
   for (const current of homes) {
     const plan = await planProductUpdate(db, { organizationId, current, patch, actor, env, now, cacheInvalidations: [] })
     writes.push(...plan.writes)
     if (!plan.changedFields.length) continue
     changedIds.push(current.id)
+    if (plan.airbnbSettings) channelSettings.set(current.id, plan.airbnbSettings)
     const saved = { ...current, stay: { ...current.stay!, confirmation_mode } }
     const notices = await airbnbUnsyncedProductSave(db, env, { organizationId, actorId, manage: true }, saved, current, patch)
     airbnb_unsynced.push(...notices.map(notice => ({ ...notice, product_id: current.id })))
@@ -1613,7 +1620,13 @@ export async function prepareWorkspaceHomeBookingMethod(db: DbClient, env: Cloud
   return { writes, airbnb_unsynced, async complete() {
     if (!changedIds.length) return
     await publishBusinessInvalidation(env, organizationId)
-    await publishStayProducts(env, await readProductBatch(db, organizationId, changedIds))
+    const products = await readProductBatch(db, organizationId, changedIds)
+    await publishStayProducts(env, products)
+    await Promise.all(products.flatMap(product => {
+      const settings = channelSettings.get(product.id)
+      return settings ? [pushStayHomeChannel(db, env, { organizationId, actorId, manage: true }, product, { nights: false, settings })
+        .then(result => completeChannelPush(result, { product_id: product.id, updated_at: product.updated_at }, async () => ({})))] : []
+    }))
   } }
 }
 
@@ -2106,6 +2119,8 @@ async function planProductUpdate(db: DbClient, input: {
   }
 
   const keptVariants = d1JsonArray(planned.variants.map(variant => variant.id))
+  const bookingFields = Object.keys(patch.stay ?? {})
+  if (!bookingFields.includes('calendar_rules') && STAY_REQUEST_EXCEPTION_FIELDS.some(field => planned.stay?.calendar_rules?.[field] !== current.stay?.calendar_rules?.[field])) bookingFields.push('calendar_rules')
 
   // A patch that says nothing about variants says nothing about money. Its
   // prices keep their rows, their identity and their scopes; only a caller
@@ -2143,7 +2158,7 @@ async function planProductUpdate(db: DbClient, input: {
     }),
     // A home's questions are replaced whole by the booking writer, against the revision the caller read.
     ...await stayBookingWrites(db, { organizationId, planned, actorId: input.actor.actorId, env: input.env,
-      edit: { fields: Object.keys(patch.stay ?? {}), questions: patch.stay?.questions, expectedQuestionsRevision: patch.stay?.expected_questions_revision } }),
+      edit: { fields: bookingFields, questions: patch.stay?.questions, expectedQuestionsRevision: patch.stay?.expected_questions_revision } }),
   ] : [{
     // An unchanged save still names the Product it read, but must not
     // replace its revision, editor or child rows merely to check that fact.

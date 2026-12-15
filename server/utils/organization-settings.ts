@@ -4,6 +4,7 @@ import { publishEvent } from '~/server/events'
 import { automaticReviewRequestsSql } from '~/server/utils/review-requests'
 import { websiteContentEditors } from '~/config/cms-registry'
 import { platformText } from '~/shared/platform-locales'
+import { bookingBatchWriteRefused } from '~/server/utils/availability'
 import { isLodgingConfirmationMode, lodgingBookingChoices } from '~/shared/lodging-booking'
 import { isLegalPracticeSite, isPlatformSite, resolvePublicSite } from '~/utils/site-routing'
 import { publicConsultationChoices, publicConsultationFromJson } from '~/server/utils/professional-services'
@@ -374,6 +375,7 @@ async function attemptOrganizationUpdate(
   subdomain: string | null,
   /** The stored navigation the caller's revision was checked against: the guard holds the write to it. */
   navigationRead: string | null,
+  locale: string,
 ): Promise<OrganizationSettingsUpdateResult> {
   const setParts: string[] = []
   const params: Array<string | null> = []
@@ -554,7 +556,7 @@ async function attemptOrganizationUpdate(
     ...(homeBooking?.writes ?? []),
   ]
   if (organizationWrites.length > MAX_D1_BATCH_STATEMENTS) {
-    return { status: 422, data: { error: 'These settings exceed one atomic update. Edit each home’s booking method individually.' } }
+    return { status: 422, data: { error: platformText(locale, 'cms.edit_home_booking_methods_individually') } }
   }
 
   // A guard that matched nothing means the row no longer answers to this
@@ -576,6 +578,9 @@ async function attemptOrganizationUpdate(
       await executeBatch(db, organizationWrites, { operation: 'Update organization settings' })
     }
   } catch (error) {
+    if (bookingBatchWriteRefused(error)) {
+      return { status: 409, data: { code: 'WORKSPACE_HOMES_CHANGED', error: platformText(locale, 'cms.workspace_homes_changed') } }
+    }
     if (error instanceof Error && /ORGANIZATION_SETTINGS_CHANGED|NOT NULL constraint failed: (products|product_booking_configs)\.updated_at/.test(error.message)) {
       return { status: 409, data: { error: 'Organization settings changed while saving. Read them again.' } }
     }
@@ -643,7 +648,8 @@ export async function updateOrganizationSettingsFields(
   env: SetupEnv & CloudflareEnv,
   organizationId: string,
   updates: UpdateOrganizationSettingsRequest,
-  userId: string
+  userId: string,
+  locale = 'en',
 ): Promise<OrganizationSettingsUpdateResult> {
   if (Object.keys(updates).length === 0) {
     return {
@@ -830,7 +836,7 @@ export async function updateOrganizationSettingsFields(
     // The platform hostname is deployment configuration. Its stored alias
     // remains routable across a display name change.
     if (isPlatformSite({ themeId: organization.theme_id })) {
-      return attemptOrganizationUpdate(db, env, organization, organizationId, updates, userId, null, navigationRead)
+      return attemptOrganizationUpdate(db, env, organization, organizationId, updates, userId, null, navigationRead, locale)
     }
 
     for (let attempt = 0; attempt < MAX_SLUG_ATTEMPTS; attempt += 1) {
@@ -846,7 +852,7 @@ export async function updateOrganizationSettingsFields(
       if (await isSystemSubdomainSpent(env, db, subdomain)) continue
 
       try {
-        return await attemptOrganizationUpdate(db, env, organization, organizationId, updates, userId, subdomain, navigationRead)
+        return await attemptOrganizationUpdate(db, env, organization, organizationId, updates, userId, subdomain, navigationRead, locale)
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
         if (/UNIQUE constraint failed/i.test(message)) continue
@@ -869,5 +875,6 @@ export async function updateOrganizationSettingsFields(
     userId,
     null,
     navigationRead,
+    locale,
   )
 }

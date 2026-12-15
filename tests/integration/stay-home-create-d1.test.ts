@@ -305,6 +305,13 @@ test('a home added by hand is a new location and an unpublished stay, checked, r
     const answers = { address, city, state, country, zip_code, timezone, max_guests, min_nights, name: 'Full slug', confirmation_mode: 'review',
       property_type: 'house', listing_type: 'entire_place', stay_map_sharing: 'general', bedrooms: 1, beds: 1, bathrooms: 1, base_price: '120' }
     const key = 'guided-slug-retry'
+    await db.prepare("UPDATE organization SET subdomain = 'demo' WHERE id = ?").bind(ORG).run()
+    assert.equal((await guided({ step: 'booking', answers: { ...answers, confirmation_mode: 'instant' } })).status, 200)
+    assert.deepEqual(refusal(await guided({ step: 'booking', answers })), {
+      status: 403, error: 'Demo organization is read-only', code: 'DEMO_ORGANIZATION_READ_ONLY', field: 'confirmation_mode',
+    })
+    assert.equal((await guided({ step: 'pricing', answers: { ...answers, confirmation_mode: 'instant' } })).status, 200)
+    await db.prepare("UPDATE organization SET subdomain = 'org' WHERE id = ?").bind(ORG).run()
     assert.equal((await guided({ action: 'exit', step: 'disclosures', answers, idempotency_key: key })).status, 200)
     const initial = (await guided({})).body.draft as { revision: string }
     const beforeRefusal = [await count('business_locations'), await count('products')]

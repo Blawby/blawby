@@ -281,6 +281,7 @@ export function useStayBooking(input: MaybeRefOrGetter<StayBookingContext>) {
     const minimum = arrival.min_stay_arrival
     for (let day = checkIn.value; day < date; day = addLocalDays(day, 1)) {
       const stayed = night(day)
+      if (stayed?.arrival_refusal === 'STAY_OUTSIDE_AVAILABILITY_WINDOW') return stayRuleReason(stayed.arrival_refusal)
       if (stayed?.preparation) return stayRuleReason('STAY_PREPARATION_TIME')
       if (!stayed?.available) return t('stay.error_unavailable')
       nights++
@@ -323,6 +324,8 @@ export function useStayBooking(input: MaybeRefOrGetter<StayBookingContext>) {
       case 'STAY_OUTSIDE_AVAILABILITY_WINDOW':
       case 'STAY_ADVANCE_NOTICE_REQUIRED':
       case 'STAY_PREPARATION_TIME': return stayRuleReason(failure.code)
+      case 'STAY_REQUEST_CHECK_IN_PASSED': return t('stay.error_request_check_in_passed')
+      case 'STAY_BOOKING_MODE_CHANGED': return t('stay.error_booking_mode_changed')
       case 'STAY_NIGHTS_UNAVAILABLE': return t('stay.error_unavailable')
       case 'STAY_MIN_NIGHTS': return count === null ? failure.message : t('stay.error_min_nights', { count })
       case 'STAY_MAX_NIGHTS': return count === null ? failure.message : t('stay.error_max_nights', { count })

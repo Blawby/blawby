@@ -131,6 +131,16 @@ export function stayHomeSetupAddressDefaults(main: StayHomeSetupLocation | null 
   }
 }
 
+export function stayHomeSetupWorkspaceQuery(organization: string, params: unknown[] = []) {
+  return { query: `SELECT o.timezone, o.default_currency,
+    CASE WHEN NOT EXISTS (SELECT 1 FROM product_stay_configs WHERE organization_id = o.id) THEN (
+      SELECT json_extract(d.payload_json, '$.source.details.confirmation_mode')
+      FROM onboarding_drafts d WHERE d.organization_id = o.id AND d.status IN ('active', 'committed')
+      ORDER BY d.updated_at DESC, d.id DESC LIMIT 1
+    ) END AS confirmation_mode
+    FROM organization o WHERE o.id = ${organization}`, params }
+}
+
 export function prepareStayHomeSetup(viewer: ViewerTerms, locale = 'en') {
   const org = { sql: viewer.organization }
   const draft = `SELECT payload_json, revision FROM stay_home_setup_drafts WHERE organization_id = ${viewer.organization} AND member_id = ${viewer.member}`
@@ -138,13 +148,7 @@ export function prepareStayHomeSetup(viewer: ViewerTerms, locale = 'en') {
   return {
     queries: [
       organizationFeaturesQuery(org),
-      { query: `SELECT o.timezone, o.default_currency,
-        CASE WHEN NOT EXISTS (SELECT 1 FROM product_stay_configs WHERE organization_id = o.id) THEN (
-          SELECT json_extract(d.payload_json, '$.source.details.confirmation_mode')
-          FROM onboarding_drafts d WHERE d.organization_id = o.id AND d.status IN ('active', 'committed')
-          ORDER BY d.updated_at DESC, d.id DESC LIMIT 1
-        ) END AS confirmation_mode
-        FROM organization o WHERE o.id = ${viewer.organization}`, params: [] },
+      stayHomeSetupWorkspaceQuery(viewer.organization),
       { query: `SELECT id, address, timezone, latitude, longitude, stay_map_sharing FROM business_locations
         WHERE organization_id = ${viewer.organization} AND slug = 'main' AND status = 'active'
           AND NOT EXISTS (SELECT 1 FROM product_stay_configs WHERE organization_id = ${viewer.organization})`, params: [] },

@@ -864,6 +864,16 @@ test("a home's discounts and Airbnb listing settings price direct stays and repl
     channex.listingWrites = []
     await updateStayHome(env, db, manager, connected, { calendar_rules: { pricing_rules, booking_lead_time: 0 } })
     assert.deepEqual(channex.listingWrites, [])
+    channex.settings = []
+    channex.bookingCategory = 'well_reviewed_guests'
+    const setBookingMode = (confirmation_mode: 'instant' | 'review') => updateProduct(db, {
+      env, organizationId: ORG, productId: connected, actor: { actorId: OWNER }, patch: { stay: { confirmation_mode } },
+    })
+    const notice = [{ field: 'confirmation_mode', airbnb_url: 'https://www.airbnb.com/hosting/listings/editor/listing-1/details/instant-book',
+      help_url: 'https://www.airbnb.com/help/article/484', locked: false }]
+    assert.deepEqual((await setBookingMode('review')).airbnb_unsynced, notice)
+    assert.deepEqual(channex.settings, [])
+    assert.deepEqual(channex.listingWrites, [])
     // The listing's fees, guests, longest stay and request-to-book rule are the home's too.
     const listingRules = { pricing_rules, booking_lead_time: 0, max_days_notice: 365, default_max_nights: 700, allow_rtb_below_booking_lead_time: true, guests_included: 2, price_per_extra_person: 5,
       standard_fees: { PASS_THROUGH_CLEANING_FEE: 75, PASS_THROUGH_SHORT_TERM_CLEANING_FEE: 30 } }
@@ -888,20 +898,6 @@ test("a home's discounts and Airbnb listing settings price direct stays and repl
     await updateStayHome(env, db, manager, connected, { base_price_minor: 179_00, calendar_rules: { ...listingRules, weekend_adjustment_percent: 11 } })
     assert.deepEqual(channex.listingWrites.filter(write => write.path.endsWith('pricing_settings')).map(write => [write.body.pricing_settings!.default_daily_price, write.body.pricing_settings!.weekend_price]), [[179, 199]])
     channex.listingWrites = []
-    channex.settings = []
-    channex.bookingCategory = 'well_reviewed_guests'
-    const setBookingMode = (confirmation_mode: 'instant' | 'review') => updateProduct(db, {
-      env, organizationId: ORG, productId: connected, actor: { actorId: OWNER }, patch: { stay: { confirmation_mode } },
-    })
-    for (const method of ['review', 'instant'] as const) {
-      const saved = await setBookingMode(method)
-      assert.equal((await readStayHome(db, manager, connected)).confirmation_mode, method)
-      assert.deepEqual(saved.airbnb_unsynced, [{ field: 'confirmation_mode',
-        airbnb_url: 'https://www.airbnb.com/hosting/listings/editor/listing-1/details/instant-book',
-        help_url: 'https://www.airbnb.com/help/article/484', locked: false }])
-      assert.deepEqual(channex.settings, [])
-      assert.deepEqual(channex.listingWrites, [])
-    }
     await updateStayHome(env, db, manager, connected, { calendar_rules: {
       ...listingRules, weekend_adjustment_percent: 11, max_days_notice: 90, default_max_nights: 28,
       allow_rtb_above_max_nights: true, allow_rtb_beyond_max_days_notice: true,
@@ -910,6 +906,17 @@ test("a home's discounts and Airbnb listing settings price direct stays and repl
       booking_lead_time: 0, max_days_notice: 90, turnover_days: 0, default_max_nights: 28, seasonal_min_nights: [],
       allow_rtb_below_booking_lead_time: true, allow_rtb_above_max_nights: true, allow_rtb_beyond_max_days_notice: true,
     } })
+    channex.listingWrites = []
+    channex.settings = []
+    const exceptionsOff = { allow_rtb_below_booking_lead_time: false, allow_rtb_above_max_nights: false, allow_rtb_beyond_max_days_notice: false }
+    assert.deepEqual((await setBookingMode('instant')).airbnb_unsynced, notice)
+    const saved = await readStayHome(db, manager, connected)
+    assert.equal(saved.confirmation_mode, 'instant')
+    assert.partialDeepStrictEqual(saved.calendar_rules, exceptionsOff)
+    assert.deepEqual(channex.settings, [])
+    assert.deepEqual(channex.listingWrites, [{ path: availabilityPath, body: { availability_settings: {
+      booking_lead_time: 0, max_days_notice: 90, turnover_days: 0, default_max_nights: 28, seasonal_min_nights: [], ...exceptionsOff,
+    } } }])
     channex.settings = []
     await updateStayHome(env, db, manager, connected, { check_in_time: '17:00' })
     assert.deepEqual(channex.settings.map(write => write.body), [{

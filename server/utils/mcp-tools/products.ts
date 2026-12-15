@@ -51,6 +51,7 @@ import type { McpExecutorContext } from './execution'
 import { NOT_HANDLED, objectArray, omit, requiredString, requiredStringArray } from './execution'
 import { CHANNEL_PUSH_SCHEMA } from '~/shared/channel-push'
 import { airbnbFinish, readStayHome, requireManager, stayAccessFor } from '~/server/domain/stays'
+import { assertDemoOrganizationWriteAccess } from '~/server/utils/platform-admin-users'
 
 /**
  * The catalog tool surface.
@@ -542,6 +543,12 @@ export async function handleProductsTools(ctx: McpExecutorContext) {
   const managesCatalog = await roleAllows({ ...principal, permissions: { products: ['update'] } })
   if (['get_product', 'update_product', 'set_product_booking_config', 'replace_product_weekly_schedule', 'get_product_agreement_template'].includes(toolName)) {
     await assertProductAccess(organization.db, { ...principal, productId: requiredString(args, 'product_id'), patch: toolName === 'get_product' || toolName === 'get_product_agreement_template' ? undefined : args })
+  }
+  if (['create_product', 'update_product', 'batch_create_products', 'reconcile_products'].includes(toolName)) {
+    const products = Array.isArray(args.products) ? args.products as Array<{ stay?: { confirmation_mode?: unknown } }> : [args]
+    if (products.some(product => (product.stay as { confirmation_mode?: unknown } | undefined)?.confirmation_mode !== undefined)) {
+      assertDemoOrganizationWriteAccess(organization, organization.isPlatformAdmin)
+    }
   }
 
   switch (toolName) {

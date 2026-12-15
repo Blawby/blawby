@@ -68,6 +68,7 @@ import { listScheduledGuestMessages, saveMessageTemplate } from '../../server/do
 import { handleStaysTools, STAYS_TOOLS } from '../../server/utils/mcp-tools/stays.ts'
 import { BOOKINGS_TOOLS, handleBookingsTools } from '../../server/utils/mcp-tools/bookings.ts'
 import type { McpOrganizationContext } from '../../server/utils/mcp-auth.ts'
+import { handleProductsTools } from '../../server/utils/mcp-tools/products.ts'
 import Ajv from 'ajv'
 import { stayHomeAccessibilityDefinitions } from '../../shared/stay-accessibility.ts'
 import { hashPassword } from 'better-auth/crypto'
@@ -1178,7 +1179,7 @@ test('migration 0017 copies existing workspace booking settings only into existi
       ]),
     ]))
     const migration = await readFile(new URL('../../migrations/0017_stay_confirmation_mode.sql', import.meta.url), 'utf8')
-    await db.batch(migration.split('--> statement-breakpoint').map(sql => db.prepare(sql)))
+    await db.prepare(migration).run()
     const { results } = await db.prepare(`SELECT p.id, cfg.confirmation_mode FROM products p
       LEFT JOIN product_booking_configs cfg ON cfg.organization_id = p.organization_id AND cfg.product_id = p.id
       ORDER BY p.id`).all()
@@ -1190,8 +1191,10 @@ test('migration 0017 copies existing workspace booking settings only into existi
       { id: 'review-two', confirmation_mode: 'review' },
       { id: 'unconfigured', confirmation_mode: null },
     ])
-    const { results: stored } = await db.prepare("SELECT id FROM organization WHERE json_type(settings_json, '$.lodging_booking') IS NOT NULL").all()
-    assert.deepEqual(stored, [])
+    const { results: stored } = await db.prepare("SELECT id, json_extract(settings_json, '$.lodging_booking.confirmation_mode') AS method FROM organization WHERE id IN ('instant','review','absent','missing-config') ORDER BY id").all()
+    assert.deepEqual(stored, [
+      { id: 'absent', method: null }, { id: 'instant', method: 'instant' }, { id: 'missing-config', method: 'review' }, { id: 'review', method: 'review' },
+    ])
   } finally {
     await runtime.dispose()
   }
@@ -1288,6 +1291,13 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
     assert.equal(refusedMode.status, 403, await refusedMode.clone().text())
     assert.equal((await refusedMode.json()).data.code, 'DEMO_ORGANIZATION_READ_ONLY')
     assert.equal((await getProduct(db, ORG, cabin.id)).stay?.confirmation_mode, 'instant')
+    const membership = await resolveMembership(env, { organizationId: ORG, userId: OWNER })
+    assert(membership)
+    const organization: McpOrganizationContext = { env, db, organizationId: ORG, subdomain: 'demo', userId: OWNER, isPlatformAdmin: false, scopes: ['tenant'], role: membership.role, membership }
+    await assert.rejects(handleProductsTools({ organization, toolName: 'create_product', args: { kind: 'stay', name: 'Demo listing', idempotency_key: 'demo-home', stay: { location_id: 'cabin-site', check_in_time: '16:00', check_out_time: '10:00', max_guests: 2, min_nights: 1, confirmation_mode: 'review' } } }), code('DEMO_ORGANIZATION_READ_ONLY'))
+    assert.equal(await db.prepare("SELECT count(*) FROM products WHERE organization_id = ? AND name = 'Demo listing'").bind(ORG).first<number>('count(*)'), 0)
+    await assert.rejects(handleProductsTools({ organization, toolName: 'update_product', args: { product_id: cabin.id, stay: { confirmation_mode: 'review' } } }), code('DEMO_ORGANIZATION_READ_ONLY'))
+    assert.equal((await getProduct(db, ORG, cabin.id)).stay?.confirmation_mode, 'instant')
     const saveWorkspaceMode = (confirmation_mode: string, extra: Record<string, unknown> = {}) => call('/api/dashboard/settings?org=org', {
       lodging_booking: { confirmation_mode }, ...extra,
     }, ownerCookie, 'PATCH', true)
@@ -1306,6 +1316,16 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
     for (const product of [cabin, instant]) assert.equal((await getProduct(db, ORG, product.id)).stay?.confirmation_mode, 'instant')
     assert.equal((await settings()).brand_description, null)
     await db.prepare('DROP TRIGGER refuse_lake_method').run()
+
+    await db.prepare(`CREATE TRIGGER add_home_on_workspace_update AFTER UPDATE OF brand_description ON organization
+      BEGIN INSERT INTO products(id, organization_id, kind, name, slug, created_by, updated_by)
+        VALUES('concurrent-home', NEW.id, 'stay', 'Concurrent home', 'concurrent-home', 'fixture', 'fixture'); END`).run()
+    const changedWorkspace = await saveWorkspaceMode('review', { brand_description: 'Must also roll back' })
+    assert.equal(changedWorkspace.status, 409, await changedWorkspace.clone().text())
+    assert.equal((await changedWorkspace.json()).code, 'WORKSPACE_HOMES_CHANGED')
+    assert.equal((await settings()).brand_description, null)
+    assert.equal(await db.prepare("SELECT id FROM products WHERE id = 'concurrent-home'").first(), null)
+    await db.prepare('DROP TRIGGER add_home_on_workspace_update').run()
 
     const savedWorkspace = await saveWorkspaceMode('review')
     assert.equal(savedWorkspace.status, 200, await savedWorkspace.clone().text())
@@ -1367,7 +1387,7 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
     const cases = [
       { from: 10, to: 39, boundary: [10, 38], field: 'allow_rtb_above_max_nights', code: 'STAY_MAX_NIGHTS' },
       { from: 6, to: 8, boundary: [7, 9], field: 'allow_rtb_below_booking_lead_time', code: 'STAY_ADVANCE_NOTICE_REQUIRED' },
-      { from: 31, to: 33, boundary: [30, 32], field: 'allow_rtb_beyond_max_days_notice', code: 'STAY_OUTSIDE_AVAILABILITY_WINDOW' },
+      { from: 31, to: 33, boundary: [29, 31], field: 'allow_rtb_beyond_max_days_notice', code: 'STAY_OUTSIDE_AVAILABILITY_WINDOW' },
     ] as const
 
     // Exactly 168 hours before day seven's check-in.
@@ -1393,6 +1413,16 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
       assert.equal(allowed?.max_stay, field === 'allow_rtb_above_max_nights' ? null : 28)
       await saveRules(cabin.id, rules)
     }
+    const windowCode = 'STAY_OUTSIDE_AVAILABILITY_WINDOW'
+    for (const [product, method] of [[instant, 'instant'], [cabin, 'review']] as const) {
+      await refusal(await quote(product.slug, 30, 32), windowCode)
+      await refusal(await submit(product.slug, method, 30, 32, `cross-window-${method}`), windowCode)
+      const windowNights = await calendar(product.slug, 30, 33)
+      assert.deepEqual(windowNights.nights.slice(0, 3).map(night => [night.available, night.closed_to_departure]), [[true, false], [false, false], [false, false]])
+    }
+    await saveRules(cabin.id, { ...rules, allow_rtb_beyond_max_days_notice: true })
+    await accepted(await quote(cabin.slug, 30, 32), 2)
+    assert.equal((await calendar(cabin.slug, 31, 33)).nights[0]?.available, true)
     t.mock.timers.setTime(Date.now() + 1)
     await refusal(await quote(instant.slug, 7, 9), 'STAY_ADVANCE_NOTICE_REQUIRED')
     await saveRules(cabin.id, { default_max_nights: 27, allow_rtb_above_max_nights: true })

@@ -9,6 +9,7 @@ import {  readBody } from 'nitro/h3';
 import { assertRoleAllows } from '~/server/utils/member-access'
 import { assertDemoWriteAccess } from '~/server/utils/platform-admin-users'
 import { isRecord } from '~/server/utils/type-guards'
+import { applicationLocale } from '~/server/utils/localization'
 
 export default defineHandler(async (event) => {
   const body = await readBody(event) as UpdateOrganizationSettingsRequest
@@ -27,7 +28,7 @@ export default defineHandler(async (event) => {
     await assertDemoWriteAccess(event, env, organization)
 
     const result = await updateOrganizationSettingsFields(
-      db, env, organization.id, body, session.user.id, )
+      db, env, organization.id, body, session.user.id, applicationLocale(event))
 
     return jsonResponse(result.data, { status: result.status })
   } catch (error) {

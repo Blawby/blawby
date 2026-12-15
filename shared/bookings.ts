@@ -99,7 +99,8 @@ export function readStayRestrictedWeekdays(row: Readonly<Partial<Record<keyof St
 }
 
 /** The home's settings that are its Airbnb listing's own, sent whole on every sync. */
-export const STAY_LISTING_SETTING_FIELDS = ['pricing_rules', 'booking_lead_time', 'max_days_notice', 'turnover_days', 'default_max_nights', 'allow_rtb_below_booking_lead_time', 'allow_rtb_above_max_nights', 'allow_rtb_beyond_max_days_notice', 'guests_included', 'price_per_extra_person', 'standard_fees'] as const
+export const STAY_REQUEST_EXCEPTION_FIELDS = ['allow_rtb_below_booking_lead_time', 'allow_rtb_above_max_nights', 'allow_rtb_beyond_max_days_notice'] as const
+export const STAY_LISTING_SETTING_FIELDS = ['pricing_rules', 'booking_lead_time', 'max_days_notice', 'turnover_days', 'default_max_nights', ...STAY_REQUEST_EXCEPTION_FIELDS, 'guests_included', 'price_per_extra_person', 'standard_fees'] as const
 
 /** A home fills the free nights between two bookings: a gap of up to `max` nights takes a stay of any length. */
 export const STAY_GAP_NIGHTS = { label: 'Gap nights', detail: 'Free nights between two bookings, up to this many, can be booked for less than the minimum stay', max: 60 } as const
@@ -205,7 +206,7 @@ export function parseStayCalendarRules(value: unknown, retainedWeekend?: number)
     if (!minimum(rules.default_max_nights)) invalid(`default_max_nights must be a whole number from 1 to ${MAX_STAY_NIGHTS}`)
     result.default_max_nights = rules.default_max_nights as number
   }
-  for (const field of ['allow_rtb_below_booking_lead_time', 'allow_rtb_above_max_nights', 'allow_rtb_beyond_max_days_notice'] as const) {
+  for (const field of STAY_REQUEST_EXCEPTION_FIELDS) {
     const value = rules[field]
     if (value === undefined || value === null) continue
     if (typeof value !== 'boolean') invalid(`${field} must be true or false`, `calendar_rules.${field}`)

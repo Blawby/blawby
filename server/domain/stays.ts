@@ -2414,7 +2414,7 @@ export function touchesAirbnbSettings(patch: UpdateProductInput, previous: Updat
     || JSON.stringify(stayListingRules(patch.stay.calendar_rules)) !== JSON.stringify(stayListingRules(previous.stay?.calendar_rules)))
   const sections = {
     // Hours and house rules go with the listing's settings: Airbnb takes a pet fee only on a listing that allows pets.
-    booking: listing || (['check_in_time', 'check_in_end_time', 'check_out_time'] as const).some(changed)
+    booking: (listing && resendListing) || (['check_in_time', 'check_in_end_time', 'check_out_time'] as const).some(changed)
       || (Object.keys(AIRBNB_GUEST_CONTROLS) as Array<keyof typeof AIRBNB_GUEST_CONTROLS>).some(key => patch.details?.[key] !== previous.details?.[key]),
     cancellation: (['cancellation_policy', 'long_term_cancellation_policy'] as const).some(changed),
     non_refundable: changed('non_refundable_option'),
@@ -4609,15 +4609,17 @@ function directStayLimits(home: StayHomeCore, now: Date, today: string, results:
   const review = home.confirmation_mode === 'review'
   const hours = rules?.booking_lead_time ?? 0
   const window = rules?.max_days_notice ?? -1
-  const latestArrival = window > 0 && !(review && rules?.allow_rtb_beyond_max_days_notice) ? addLocalDays(today, Math.min(window, STAY_CALENDAR_DAYS)) : null
+  const lastAvailableNight = window > 0 && !(review && rules?.allow_rtb_beyond_max_days_notice) ? addLocalDays(today, Math.min(window, STAY_CALENDAR_DAYS)) : null
+  const withinWindow = (day: string) => window !== 0 && (lastAvailableNight === null || day <= lastAvailableNight)
   const maximum = rules?.default_max_nights ?? null
   const buffer = rules?.turnover_days ?? 0
   const occupiedRows = (results[1] as D1Result<{ date: string }> | undefined)?.results ?? []
   const occupied = buffer > 0 ? new Set(occupiedRows.map(row => Date.parse(`${row.date}T00:00:00Z`))) : new Set<number>()
   const arrivalMs = (day: string) => localDateTimeToInstant(day, home.check_in_time ?? '00:00', home.timezone, 'earlier').getTime()
   return {
+    withinWindow,
     arrivalRefusal(day: string): PublicStayNight['arrival_refusal'] {
-      if (window === 0 || (latestArrival !== null && day > latestArrival)) return 'STAY_OUTSIDE_AVAILABILITY_WINDOW'
+      if (!withinWindow(day)) return 'STAY_OUTSIDE_AVAILABILITY_WINDOW'
       if (hours > 0 && !(review && rules?.allow_rtb_below_booking_lead_time) && arrivalMs(day) - now.getTime() < hours * 3_600_000) return 'STAY_ADVANCE_NOTICE_REQUIRED'
     },
     preparation: (night: Pick<StayNight, 'date' | 'available'>) => {
@@ -4637,7 +4639,7 @@ function publicNight(night: Omit<StayNight, 'channel'>, today: string, lastDepar
   const preparation = limits.preparation(night)
   return {
     date: night.date,
-    available: night.available && !preparation && night.price_minor !== null && night.date >= today && night.date < lastDeparture,
+    available: night.available && limits.withinWindow(night.date) && !preparation && night.price_minor !== null && night.date >= today && night.date < lastDeparture,
     ...(arrivalRefusal ? { arrival_refusal: arrivalRefusal } : {}),
     ...(preparation ? { preparation: true } : {}),
     price_minor: night.price_minor,
@@ -4781,6 +4783,7 @@ export function quoteStayAvailability(home: StayHomeCore, input: StayQuoteInput,
   const limits = directStayLimits(home, now, today, nights)
   const arrivalRefusal = limits.arrivalRefusal(checkIn)
   if (arrivalRefusal === 'STAY_OUTSIDE_AVAILABILITY_WINDOW') fail(422, arrivalRefusal, 'Check-in is beyond the home’s availability window', 'check_in_date')
+  if (!limits.withinWindow(addLocalDays(checkOut, -1))) fail(422, 'STAY_OUTSIDE_AVAILABILITY_WINDOW', 'A night is beyond the home’s availability window', 'check_out_date')
   if (arrivalRefusal === 'STAY_ADVANCE_NOTICE_REQUIRED') fail(422, arrivalRefusal, 'Check-in is inside the home’s advance notice period', 'check_in_date')
   if (!limits.arrivalOpen(checkIn)) fail(409, 'STAY_REQUEST_CHECK_IN_PASSED', 'Choose a check-in time that has not passed.', 'check_in_date')
   const adults = count(input.adults, 'adults', 1)

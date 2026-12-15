@@ -6,7 +6,3 @@ SET confirmation_mode = COALESCE(
   'instant'
 )
 WHERE config.unit = 'nights';
---> statement-breakpoint
-UPDATE organization
-SET settings_json = json_remove(settings_json, '$.lodging_booking')
-WHERE json_type(settings_json, '$.lodging_booking') IS NOT NULL;

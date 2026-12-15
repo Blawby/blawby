@@ -1081,7 +1081,7 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date):
   }
   // A clean offered to the home's cleaners is held by its host until one of them accepts it.
   const offered = row.kind === 'turnover' && row.status === 'open' && Boolean(row.claim_role) && !row.accepted_member_id
-  const available = context.claimable.has(row.id) && (offered ? row.assigned_member_id !== viewer.memberId : !viewer.manage && row.assigned_member_id === null)
+  const available = context.claimable.has(row.id) && (offered || (!viewer.manage && row.assigned_member_id === null))
   if (available) {
     status_line = product?.name ?? null
     detail = null
@@ -1097,7 +1097,7 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date):
     declined: context.declines.get(row.id) ?? [],
   }
   const can = {
-    accept: row.kind === 'turnover' && row.status === 'open' && !confirmed && (mine || available),
+    accept: row.kind === 'turnover' && row.status === 'open' && !confirmed && (offered ? available : mine),
     decline: row.kind === 'turnover' && row.status === 'open' && mine && !offered,
     complete: row.status === 'open' && action?.type === 'complete' && reachable,
     skip: row.status === 'open' && reachable && !available,
@@ -1827,10 +1827,8 @@ export async function acceptTask(db: DbClient, viewer: TaskViewer, taskId: strin
   if (current.kind !== 'turnover') fail(422, 'TASK_NOT_ACCEPTABLE', 'Only a clean is accepted', 'task_id')
   if (body.version !== current.version) fail(409, 'TASK_VERSION_CONFLICT', 'This task changed since you opened it; reload it and try again', 'version')
   if (current.status !== 'open') fail(409, 'TASK_CLOSED', `This task is already ${current.status}`, 'status')
-  if (current.assigned_member_id !== viewer.memberId) {
-    if (current.claim_role !== null && current.accepted_member_id === null) return claimTask(db, viewer, taskId, body.version)
-    fail(403, 'TASK_SCOPE_DENIED', 'This clean is not yours to accept', 'task_id')
-  }
+  if (current.claim_role !== null && current.accepted_member_id === null) return claimTask(db, viewer, taskId, body.version)
+  if (current.assigned_member_id !== viewer.memberId) fail(403, 'TASK_SCOPE_DENIED', 'This clean is not yours to accept', 'task_id')
   if (current.accepted_member_id === viewer.memberId) return getTask(db, viewer, taskId)
   const now = new Date().toISOString()
   const entry = await jobEntryQueries(db, viewer, current, `${await memberFirstName(db, viewer)} accepted this clean.`, { task_response: 'accepted' }, now)

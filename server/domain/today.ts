@@ -350,16 +350,15 @@ async function presentToday(
       assignment.homes.push({ id: work.id, label: work.product_name })
       cleaningAssignments.set(key, assignment)
     }
+    if (offered && work.can_claim) {
+      add({ id: `task:${work.id}`, noun: 'clean', order: [0, at ?? untimed ?? ''], bookings: [], day,
+        when: at ? visitWhen(at, work.timezone) : range === 'today' ? platformText(locale, 'cms.today') : formatTimestamp(`${day}T12:00:00.000Z`, locale, 'UTC', { weekday: 'short', month: 'short', day: 'numeric' }),
+        image_url: picture('product', work.product_id), icon: todayIcon(work.product_kind), headline: platformText(locale, 'cms_metadata.today.clean_up_after_group', { group }), line: work.product_name,
+        action: { title: platformText(locale, 'cms_metadata.today.available_to_accept'), detail: platformText(locale, 'cms_metadata.today.the_first_cleaner_to_accept_has_it') }, to: null, draft: null,
+        claim: { path: taskUpdatePath(viewer.organization_id, work.id), version: work.version, label: platformText(locale, 'cms.accept') } })
+      continue
+    }
     if (!work.assigned_to_viewer) {
-      // A clean offered to the home's cleaners: any of them accepts it from its card; the first to do so has it.
-      if (offered && work.can_claim) {
-        add({ id: `task:${work.id}`, noun: 'clean', order: [0, at ?? untimed ?? ''], bookings: [], day,
-          when: at ? visitWhen(at, work.timezone) : range === 'today' ? platformText(locale, 'cms.today') : formatTimestamp(`${day}T12:00:00.000Z`, locale, 'UTC', { weekday: 'short', month: 'short', day: 'numeric' }),
-          image_url: picture('product', work.product_id), icon: todayIcon(work.product_kind), headline: platformText(locale, 'cms_metadata.today.clean_up_after_group', { group }), line: work.product_name,
-          action: { title: platformText(locale, 'cms_metadata.today.available_to_accept'), detail: platformText(locale, 'cms_metadata.today.the_first_cleaner_to_accept_has_it') }, to: null, draft: null,
-          claim: { path: taskUpdatePath(viewer.organization_id, work.id), version: work.version, label: platformText(locale, 'cms.accept') } })
-        continue
-      }
       const held = work.kind === 'turnover' && work.booking_id ? byBooking.get(work.booking_id) : undefined
       const cleaner = first(work.assignee_name) ?? platformText(locale, 'cms_metadata.today.a_teammate')
       if (held?.day === day) held.action = { title: offered ? platformText(locale, 'cms_metadata.today.available_to_accept') : confirmed ? platformText(locale, 'cms_metadata.today.cleaner_is_cleaning', { cleaner }) : platformText(locale, 'cms_metadata.today.cleaner_hasn_t_confirmed_yet', { cleaner }), detail: guest && work.viewer_seated ? platformText(locale, 'cms_metadata.today.message_guest', { guest }) : held.action.detail }

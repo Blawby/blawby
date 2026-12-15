@@ -5,6 +5,7 @@
   "main": "index.js",
   "exports": {
     "./fonts": "./src/useDashboardFonts.ts",
+    "./typography": "./src/Typography.tsx",
     "./host": "./src/host.ts",
     "./native": "./src/native.ts"
   },
@@ -27,6 +28,7 @@
     "expo": "58.0.22",
     "expo-asset": "~58.0.19",
     "expo-brownfield": "58.0.18",
+    "expo-file-system": "~58.0.13",
     "expo-font": "~58.0.11",
     "expo-modules-core": "~58.0.29",
     "libphonenumber-js": "^1.13.15",

@@ -1,0 +1,45 @@
+name: Dashboard typeface benchmark
+on:
+  pull_request:
+    branches: [staging]
+    paths:
+      - 'apps/dashboard/src/Typography.tsx'
+      - '.github/workflows/dashboard-typeface-benchmark.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  calendar:
+    runs-on: ubuntu-latest
+    container: mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
+    strategy:
+      fail-fast: false
+      matrix:
+        arm: [staging, candidate]
+    env:
+      DASHBOARD_CALENDAR_BENCHMARK: '1'
+      PLAYWRIGHT_WORKERS: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - if: matrix.arm == 'staging'
+        run: |
+          cp tests/e2e/dashboard-layout.spec.ts /tmp/calendar-benchmark.spec.ts
+          cp playwright.config.ts /tmp/calendar-playwright.config.ts
+          git checkout --detach "${{ github.event.pull_request.base.sha }}"
+          cp /tmp/calendar-benchmark.spec.ts tests/e2e/dashboard-layout.spec.ts
+          cp /tmp/calendar-playwright.config.ts playwright.config.ts
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.18.1'
+      - run: corepack enable
+      - run: corepack yarn install --immutable
+      - run: corepack yarn playwright test --project=chromium --grep '^All Homes draws' --repeat-each=3
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: calendar-benchmark-${{ matrix.arm }}
+          path: test-results/**/calendar-viewport-reads.json

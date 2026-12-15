@@ -144,7 +144,7 @@ function NightValue({ value, detail, active, colors, inset, struck }: {
   value: string; detail?: string; active: boolean; colors: Colors; inset: number; struck?: boolean
 }) {
   const textColor = active ? colors.background : colors.secondary
-  return <View style={[styles.nightValue, { paddingLeft: inset, paddingRight: inset ? 0 : 2 }]}>
+  return <View style={[styles.nightValue, inset > 0 && { paddingLeft: inset, paddingRight: 1 }]}>
     {detail && <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}
       style={[styles.nightAmount, styles.nightMinimum, { color: active ? colors.background : colors.text }]}>{detail}</Text>}
     <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}
@@ -968,7 +968,7 @@ const styles = StyleSheet.create({
   homeName: { fontSize: 13, lineHeight: 16, fontWeight: '600' },
   homeMinimum: { fontSize: 10, lineHeight: 13 },
   night: { justifyContent: 'center', alignItems: 'stretch', borderLeftWidth: StyleSheet.hairlineWidth },
-  nightValue: { minWidth: 0, overflow: 'hidden' },
+  nightValue: { paddingHorizontal: 2, minWidth: 0, overflow: 'hidden' },
   nightAmount: { textAlign: 'center', fontSize: 12, fontVariant: ['tabular-nums'] },
   struckPrice: { textDecorationLine: 'line-through' },
   nightMinimum: { fontSize: 11, fontWeight: '600' },

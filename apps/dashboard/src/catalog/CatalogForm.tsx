@@ -42,7 +42,7 @@ import { useLink } from './link'
 import { isEmailAddress } from '../../../../shared/email-address'
 
 // TipTap is its own chunk: only a screen with a rich text field loads it.
-const RichText = lazy(() => import('./RichText.dom'))
+const RichText = lazy(() => import('./RichText'))
 const PhoneControl = lazy(() => import('./Phone'))
 
 /** A rich text field whose editor could not load: the field says so in its place. */

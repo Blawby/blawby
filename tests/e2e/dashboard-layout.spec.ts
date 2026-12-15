@@ -372,7 +372,7 @@ test('All Homes and selected-night pricing render from the calendar at phone and
     const read = await page.goto(gridPath)
     expect(read?.status()).toBe(200)
     console.log(`[64-home All Homes ${viewport.width}]`, ...['x-total-duration-ms', 'x-d1-duration-ms', 'x-d1-batch-count'].map(key => read?.headers()[key]))
-    await expect(grid.getByText('Complete steps to publish', { exact: true }).first()).toBeVisible()
+    await expect(grid.getByText('Draft', { exact: true }).first()).toBeVisible()
     await page.evaluate(() => document.fonts.ready.then(() => true))
     const status = compact.getByText('· Confirmed', { exact: true })
     await expect(status).toHaveCSS('opacity', '0')
@@ -388,10 +388,14 @@ test('All Homes and selected-night pricing render from the calendar at phone and
     if (viewport.width === 1280) {
       await expect(roomy.getByText('· Confirmed', { exact: true })).toHaveCSS('opacity', '1')
     }
-    await expectDashboardFont(grid.getByText('Complete steps to publish', { exact: true }).first())
+    await expectDashboardFont(grid.getByText('Draft', { exact: true }).first())
     const checkout = grid.getByTestId(`night-${compactStay.product_id}-${compactStay.check_out_date}`).getByText(/\d/)
     await expectDashboardFont(checkout, '400')
     expect(await checkout.evaluate(node => node.scrollWidth)).toBe(await checkout.evaluate(node => node.clientWidth))
+    const ordinaryCell = grid.getByTestId(`night-${home.id}-${night.date}`)
+    const checkoutCell = grid.getByTestId(`night-${compactStay.product_id}-${compactStay.check_out_date}`)
+    await ordinaryCell.screenshot({ path: testInfo.outputPath(`stay-host-parity-ordinary-cell-${viewport.width}.png`) })
+    await checkoutCell.screenshot({ path: testInfo.outputPath(`stay-host-parity-checkout-cell-${viewport.width}.png`) })
     await shot(`all-homes-${viewport.width}`)
     if (viewport.width === 1280) {
       await open(page, `${root}/calendar?date=${today}`)
@@ -1255,6 +1259,10 @@ test('member hours conflict loads the saved hours and discards the draft', async
 })
 
 test('All Homes draws its first dates from the calendar document and returns to Cabin 64 after opening its stay', async ({ page, baseURL }, testInfo) => {
+  const benchmarkCpu = process.env.DASHBOARD_CALENDAR_BENCHMARK === '1' ? 4 : undefined
+  if (benchmarkCpu) test.setTimeout(120_000)
+  let mountMs: number | undefined
+  let editVisibleMs: number | undefined
   const tenant = seededTenant('lodging')
   await dismissPreviewToolbar(page)
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
@@ -1353,6 +1361,18 @@ test('All Homes draws its first dates from the calendar document and returns to 
   await page.setViewportSize(WIDE)
   const horizontal = page.getByTestId('all-homes-date-scroll')
   const vertical = page.getByTestId('all-homes-grid')
+  const cdp = benchmarkCpu ? await page.context().newCDPSession(page) : undefined
+  if (cdp) {
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: benchmarkCpu! })
+    await page.addInitScript(() => {
+      const observer = new MutationObserver(() => {
+        if (!document.querySelector('#root [data-testid="all-homes-grid"]')) return
+        performance.mark('all-homes-mounted')
+        observer.disconnect()
+      })
+      observer.observe(document, { childList: true, subtree: true })
+    })
+  }
   try {
     await open(page, path)
     await expect(page.getByRole('button', { name: 'Cabin 01', exact: true })).toBeInViewport()
@@ -1360,6 +1380,9 @@ test('All Homes draws its first dates from the calendar document and returns to 
     expect(requested).toEqual([])
     // A lodging workspace's Calendar tab names its default view, so opening it reads the homes grid alone.
     await expect(page.getByRole('link', { name: 'Calendar', exact: true })).toHaveAttribute('href', `/dashboard/${tenant.slug}/calendar?view=homes`)
+    if (cdp) mountMs = await page.evaluate(() =>
+      performance.getEntriesByName('all-homes-mounted')[0]!.startTime
+      - (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming).responseEnd)
     const opening = await readOpening()
     const legacy = await page.request.get('/api/dashboard/bookings/calendar', { params: { view: 'screen', path } })
     expect(legacy.status(), await legacy.text()).toBe(200)
@@ -1647,9 +1670,30 @@ test('All Homes draws its first dates from the calendar document and returns to 
     await expect(page.getByRole('button', { name: 'Cabin 01', exact: true })).toBeInViewport()
     expect(requested.slice(readCount)).toEqual([])
     expect(errors).toEqual([])
+    if (cdp) {
+      const first = opening.payload.homes[0]!
+      const openNight = first.nights.find(night => night.date >= opening.anchor && night.available && !night.closed)
+      if (!openNight) throw new Error('The benchmark needs an open night')
+      const cell = vertical.getByTestId(`night-${first.home.product_id}-${openNight.date}`)
+      await cell.evaluate(node => {
+        const observer = new MutationObserver(() => {
+          if (![...document.querySelectorAll('[role="button"], button')].some(button =>
+            button.textContent?.trim() === 'Edit selected nights' && button.getClientRects().length > 0)) return
+          performance.mark('edit-selected-nights-visible')
+          observer.disconnect()
+        })
+        node.addEventListener('click', () => {
+          performance.mark('calendar-night-tap')
+          observer.observe(document, { childList: true, subtree: true, attributes: true })
+        }, { capture: true, once: true })
+      })
+      await cell.click()
+      await expect(page.getByRole('button', { name: 'Edit selected nights', exact: true })).toBeVisible()
+      editVisibleMs = await page.evaluate(() => performance.measure('calendar-night-edit', 'calendar-night-tap', 'edit-selected-nights-visible').duration)
+    }
   } finally {
     const benchmark = testInfo.outputPath('calendar-viewport-reads.json')
-    await writeFile(benchmark, JSON.stringify({ reads, viewport, frameTimings, errors }, null, 2))
+    await writeFile(benchmark, JSON.stringify({ benchmarkCpu, mountMs, editVisibleMs, reads, viewport, frameTimings, errors }, null, 2))
     await testInfo.attach('calendar-viewport-reads', { path: benchmark, contentType: 'application/json' })
   }
 })

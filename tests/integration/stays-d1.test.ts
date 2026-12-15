@@ -2221,7 +2221,7 @@ test('All Homes gives an unpublished draft the listing editor’s publication wo
     }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
     assert.equal(response.status, 200, await response.clone().text())
     const { homes } = await response.json() as { homes: Array<{ home: { product_id: string }; status_label?: string }> }
-    assert.equal(homes.find(row => row.home.product_id === cabin.id)?.status_label, 'Complete steps to publish')
+    assert.equal(homes.find(row => row.home.product_id === cabin.id)?.status_label, 'Draft')
   } finally {
     await runtime.dispose()
   }

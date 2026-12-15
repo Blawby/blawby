@@ -900,7 +900,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
           </View>
           {rows.length > 0 && <FlatList ref={setList} data={rows} testID="all-homes-grid" nestedScrollEnabled
             getItemLayout={rowLayout}
-            initialNumToRender={Math.max(1, Math.ceil((layout.height - dayHeaderHeight) / rowHeight))}
+            initialNumToRender={Math.max(1, Math.ceil(layout.height / rowHeight))}
             windowSize={3} keyExtractor={homeKey} onScroll={onRowScroll} scrollEventThrottle={16}
             onEndReached={data.hasMore ? data.more : undefined} onEndReachedThreshold={0.5}
             ListFooterComponent={data.moreError ? <FailureCard origin={host.apiBaseUrl} ink={inkOf(dashboardPresentation, theme)} failure={{

@@ -131,7 +131,7 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
         })
         inline.observe(document, { childList: true, subtree: true })
         mount.observe(document, { childList: true, subtree: true, characterData: true })
-        window.addEventListener('load', event => {
+        document.addEventListener('load', event => {
           const script = event.target
           if (script instanceof HTMLScriptElement && /\/entry-[a-f0-9]+\.js$/.test(script.src)) {
             performance.mark('all-homes-entry-evaluated')

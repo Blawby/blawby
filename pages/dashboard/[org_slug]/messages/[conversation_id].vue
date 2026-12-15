@@ -29,7 +29,6 @@
     <OrderPanel v-if="!personalScope && conversation?.order_id" :key="conversation.order_id" :conversation-id="threadId" class="mx-4 mb-3" @updated="refresh()" />
     <ConversationThread :key="threadId" :thread-id="threadId" :history="history" :personal-scope="personalScope" :reservation-to="reservationTo" :closing="closing" @done="done" @accept="accept" @decline="declining = $event" />
     <DashboardListItemDialog :open="declining !== null" :title="$t('cms.can_t_do_it')" :save-label="$t('cms.hand_it_on')" :saving="closing" :error="doneError ? getErrorMessage(doneError, $t('cms.the_clean_could_not_be_handed_on')) : null" @update:open="value => { if (!value) declining = null }" @save="decline">
-      <p class="mb-3 text-sm text-muted">{{ $t('cms.it_goes_to_the_home_s_next_cleaner_or_back_to_the') }}</p>
       <UTextarea v-model="declineReason" variant="none" :rows="3" :maxlength="500" :placeholder="$t('cms.why_optional')" class="w-full" />
     </DashboardListItemDialog>
     <TurnoverChecklistSheet v-if="checklist" :key="checklist.path" v-model:open="checklistOpen" :checklist="checklist.checklist" :path="checklist.path" @done="checklist = null; refresh()" />

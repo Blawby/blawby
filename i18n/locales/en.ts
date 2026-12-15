@@ -3458,6 +3458,7 @@ export default {
     "move_down": "Move down",
     "each_clean_goes_to_the_first_can_t_do_it_hands_it": "Each clean goes to the first. Can’t do it hands it to the next, then to {value_1}.",
     "offer_each_clean_to_all_cleaners": "Offer each clean to all cleaners",
+    "offer_declined_cleans_to_other_cleaners": "Offer declined cleans to other cleaners",
     "the_first_to_accept_takes_it": "The first to accept takes it",
     "listing_access_members_could_not_be_read": "Listing access members could not be read",
     "no_additional_access": "No additional access",

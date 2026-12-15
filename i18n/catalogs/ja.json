@@ -2229,6 +2229,7 @@
   "cms.off": "無効",
   "cms.off_ca7981": "オフ",
   "cms.off_pass_credit_card_fees_on_to_the_buyer": "オフ。クレジットカード手数料を購入者に転嫁します。",
+  "cms.offer_declined_cleans_to_other_cleaners": "辞退された清掃をほかの清掃スタッフに募集",
   "cms.offer_each_clean_to_all_cleaners": "すべての清掃スタッフに毎回募集",
   "cms.offer_this_item_at_a_location_before_counting_its_stock": "在庫を数える前に、この商品を拠点で提供するように設定してください。",
   "cms.offered_only_when_the_order_total_is_at_least_this_amount": "注文合計がこの金額以上の場合にのみ提供します。",

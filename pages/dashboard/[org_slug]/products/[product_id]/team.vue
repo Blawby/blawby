@@ -29,7 +29,6 @@
         </li>
       </ul>
     </section>
-    <!-- Who cleans this home: its cleaners in order (#2091). A new clean goes to the first; Can't do it hands it to the next, then to the host. -->
     <section v-if="cleaning" class="mt-8 space-y-4 border-t border-default pt-6" aria-labelledby="home-cleaning" data-testid="home-cleaning">
       <h2 id="home-cleaning" class="font-semibold text-highlighted">{{ $t('cms.cleaning') }}</h2>
       <UAlert v-if="cleaningError" color="error" variant="soft" :description="cleaningError" />
@@ -43,8 +42,9 @@
             <UButton icon="i-lucide-arrow-down" color="neutral" variant="ghost" square size="sm" :disabled="index === cleaning.cleaner_ids.length - 1 || savingCleaning" :aria-label="$t('cms.move_down')" @click="moveCleaner(index, 1)" />
           </li>
         </ol>
-        <p class="text-sm text-muted">{{ $t('cms.each_clean_goes_to_the_first_can_t_do_it_hands_it', { value_1: cleaning.host.name }) }}</p>
+        <p v-if="!cleaning.offer_cleans_to_all && !cleaning.offer_cleans_on_decline" class="text-sm text-muted">{{ $t('cms.each_clean_goes_to_the_first_can_t_do_it_hands_it', { value_1: cleaning.host.name }) }}</p>
         <SettingRow :model-value="cleaning.offer_cleans_to_all" :label="$t('cms.offer_each_clean_to_all_cleaners')" :description="$t('cms.the_first_to_accept_takes_it')" :disabled="savingCleaning" @update:model-value="(value: boolean) => saveCleaning({ offer_cleans_to_all: value })" />
+        <SettingRow v-if="!cleaning.offer_cleans_to_all" :model-value="cleaning.offer_cleans_on_decline" :label="$t('cms.offer_declined_cleans_to_other_cleaners')" :description="$t('cms.the_first_to_accept_takes_it')" :disabled="savingCleaning" @update:model-value="(value: boolean) => saveCleaning({ offer_cleans_on_decline: value })" />
       </template>
     </section>
   </DashboardLeafPanel>
@@ -98,8 +98,9 @@ function accessChoices(member: { member_id: string; role: string }) {
     ...(!writes && saved && saved !== 'messaging' ? [{ value: saved, label: listingAccessDefinitions(registryLocale.value)[saved] }] : [])]
 }
 // Who cleans the home, for its owners and admins.
-type HomeTeam = { host: { name: string }; members: Array<{ member_id: string; name: string }>; cleaner_ids: string[]; offer_cleans_to_all: boolean }
-const isHomeTeam = (value: unknown): value is { team: HomeTeam } => isRecord(value) && isRecord(value.team) && Array.isArray(value.team.cleaner_ids) && typeof value.team.offer_cleans_to_all === 'boolean'
+type HomeTeam = { host: { name: string }; members: Array<{ member_id: string; name: string }>; cleaner_ids: string[]; offer_cleans_to_all: boolean; offer_cleans_on_decline: boolean }
+const isHomeTeam = (value: unknown): value is { team: HomeTeam } => isRecord(value) && isRecord(value.team) && Array.isArray(value.team.cleaner_ids)
+  && typeof value.team.offer_cleans_to_all === 'boolean' && typeof value.team.offer_cleans_on_decline === 'boolean'
 const dashboardApi = useDashboardApi()
 const cleaningPath = computed(() => `/api/dashboard/stay-homes/${encodeURIComponent(listingId.value ?? '')}/cleaning`)
 const { data: cleaningRead, error: cleaningReadError } = await useAsyncData(() => `home-cleaning:${listingId.value}`,
@@ -108,7 +109,7 @@ const cleaning = ref<HomeTeam | null>(null)
 watch(cleaningRead, value => { cleaning.value = value ?? null }, { immediate: true })
 const savingCleaning = ref(false)
 const cleaningError = ref(cleaningReadError.value ? getErrorMessage(cleaningReadError.value, t('cms.who_cleans_this_home_could_not_be_loaded')) : '')
-async function saveCleaning(body: { cleaner_ids?: string[]; offer_cleans_to_all?: boolean }) {
+async function saveCleaning(body: Partial<Pick<HomeTeam, 'cleaner_ids' | 'offer_cleans_to_all' | 'offer_cleans_on_decline'>>) {
   savingCleaning.value = true
   cleaningError.value = ''
   try {

@@ -28,10 +28,12 @@ export interface HomeTeam {
   /** Who guests see and who holds a clean nobody else can take. */
   host: { member_id: string; name: string }
   members: HomeTeamMember[]
-  /** The home's cleaners, first first: a new clean goes to the first, a declined one to the next. */
+  /** The home's cleaners, first first. */
   cleaner_ids: string[]
   /** Each clean is offered to all the cleaners and the first to accept takes it. */
   offer_cleans_to_all: boolean
+  /** Offer a declined clean to the other cleaners instead of assigning one backup. */
+  offer_cleans_on_decline: boolean
 }
 
 function fail(statusCode: number, code: string, message: string, field?: string): never {
@@ -42,7 +44,7 @@ function fail(statusCode: number, code: string, message: string, field?: string)
 export async function readHomeTeam(db: DbClient, access: StayAccess, productId: string): Promise<HomeTeam> {
   const scope = visibleHomes(access)
   const [homeRows, memberRows, cleanerRows] = (await executeBatch(db, [{
-    query: `SELECT c.product_id, c.offer_cleans_to_all, host.id AS host_id, hu.name AS host_name FROM product_stay_configs c
+    query: `SELECT c.product_id, c.offer_cleans_to_all, c.offer_cleans_on_decline, host.id AS host_id, hu.name AS host_name FROM product_stay_configs c
       JOIN product_booking_configs b ON b.organization_id = c.organization_id AND b.product_id = c.product_id
       JOIN member host ON host.id = ${jobAssigneeSql('c.organization_id', 'b.assigned_member_id')} JOIN user hu ON hu.id = host.userId
       WHERE c.organization_id = ? AND c.product_id = ? AND ${scope.sql}`,
@@ -54,13 +56,14 @@ export async function readHomeTeam(db: DbClient, access: StayAccess, productId: 
     params: [access.organizationId, productId],
   }, { query: homeCleanersSql('?', '?'), params: [access.organizationId, productId] }], { operation: 'Read home team' }))
     .map(result => result.results)
-  const home = homeRows![0] as { product_id: string; offer_cleans_to_all: number; host_id: string; host_name: string } | undefined
+  const home = homeRows![0] as { product_id: string; offer_cleans_to_all: number; offer_cleans_on_decline: number; host_id: string; host_name: string } | undefined
   if (!home) fail(404, 'HOME_NOT_FOUND', 'That place to stay is not in this organization')
   return {
     product_id: home.product_id, host: { member_id: home.host_id, name: home.host_name },
     members: (memberRows as Array<Omit<HomeTeamMember, 'cleaner'> & { cleaner: number }>).map(row => ({ ...row, cleaner: row.cleaner === 1 })),
     cleaner_ids: (cleanerRows as Array<{ member_id: string }>).map(row => row.member_id),
     offer_cleans_to_all: home.offer_cleans_to_all === 1,
+    offer_cleans_on_decline: home.offer_cleans_on_decline === 1,
   }
 }
 
@@ -71,9 +74,12 @@ export async function readHomeTeam(db: DbClient, access: StayAccess, productId: 
  */
 export async function setHomeCleaning(db: DbClient, env: EventsEnv, access: StayAccess, productId: string, body: Record<string, unknown>): Promise<HomeTeam> {
   requireManager(access)
-  const unknown = Object.keys(body).find(key => key !== 'cleaner_ids' && key !== 'offer_cleans_to_all')
+  const settings = ['offer_cleans_to_all', 'offer_cleans_on_decline'] as const
+  const unknown = Object.keys(body).find(key => key !== 'cleaner_ids' && key !== 'offer_cleans_to_all' && key !== 'offer_cleans_on_decline')
   if (unknown) fail(422, 'INVALID_HOME_CLEANING', `${unknown} is not part of a home's cleaning`, unknown)
-  if (body.offer_cleans_to_all !== undefined && typeof body.offer_cleans_to_all !== 'boolean') fail(422, 'INVALID_HOME_CLEANING', 'offer_cleans_to_all must be true or false', 'offer_cleans_to_all')
+  for (const field of settings) {
+    if (body[field] !== undefined && typeof body[field] !== 'boolean') fail(422, 'INVALID_HOME_CLEANING', `${field} must be true or false`, field)
+  }
   const team = await readHomeTeam(db, access, productId)
   const order = body.cleaner_ids
   if (order !== undefined) {
@@ -89,9 +95,9 @@ export async function setHomeCleaning(db: DbClient, env: EventsEnv, access: Stay
         WHERE organization_id = ? AND listing_id = ? AND member_id IN (SELECT value FROM json_each(?))`,
       params: [JSON.stringify(order), access.organizationId, productId, d1JsonStringSet(order as string[])],
     }] : []),
-    ...(body.offer_cleans_to_all !== undefined ? [{
-      query: 'UPDATE product_stay_configs SET offer_cleans_to_all = ?, updated_at = ?, updated_by = ? WHERE organization_id = ? AND product_id = ?',
-      params: [body.offer_cleans_to_all ? 1 : 0, now, access.actorId, access.organizationId, productId],
+    ...(settings.some(field => body[field] !== undefined) ? [{
+      query: 'UPDATE product_stay_configs SET offer_cleans_to_all = COALESCE(?, offer_cleans_to_all), offer_cleans_on_decline = COALESCE(?, offer_cleans_on_decline), updated_at = ?, updated_by = ? WHERE organization_id = ? AND product_id = ?',
+      params: [...settings.map(field => body[field] === undefined ? null : Number(body[field])), now, access.actorId, access.organizationId, productId],
     }] : []),
     rehomeTurnoversQuery(access.organizationId, productId, now),
   ], { operation: 'Set home cleaning' })

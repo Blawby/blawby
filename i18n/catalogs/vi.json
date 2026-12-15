@@ -2229,6 +2229,7 @@
   "cms.off": "tắt",
   "cms.off_ca7981": "Tắt",
   "cms.off_pass_credit_card_fees_on_to_the_buyer": "Tắt. Chuyển phí thẻ tín dụng cho người mua.",
+  "cms.offer_declined_cleans_to_other_cleaners": "Mời những người dọn khác nhận việc đã bị từ chối",
   "cms.offer_each_clean_to_all_cleaners": "Mời tất cả người dọn nhận mỗi việc dọn",
   "cms.offer_this_item_at_a_location_before_counting_its_stock": "Bán mặt hàng này tại một địa điểm trước khi đếm tồn kho.",
   "cms.offered_only_when_the_order_total_is_at_least_this_amount": "Chỉ áp dụng khi tổng đơn hàng ít nhất bằng số tiền này.",

@@ -371,7 +371,57 @@ test('All Homes and selected-night pricing render from the calendar at phone and
   const grid = page.getByTestId('all-homes-grid')
   for (const viewport of [desktop, phone]) {
     await page.setViewportSize(viewport)
-    const read = await page.goto(gridPath)
+    const entryUrl = /\/_expo\/static\/js\/web\/entry-[a-f0-9]+\.js$/
+    let releaseEntry!: () => void
+    const entryReady = new Promise<void>(resolve => { releaseEntry = resolve })
+    await page.route(entryUrl, async route => { await entryReady; await route.continue() }, { times: 1 })
+    const read = await page.goto(gridPath, { waitUntil: 'commit' })
+    const firstFrame = page.locator('[data-first-calendar]')
+    const homeFrame = firstFrame.locator(`[data-calendar-home="${home.id}"]`)
+    const staticDate = firstFrame.locator('[data-calendar-day]').first()
+    const staticNight = homeFrame.locator(`[data-calendar-night="${night.date}"]`)
+    const box = async (element: ReturnType<typeof page.locator>) => {
+      const rect = await element.boundingBox()
+      if (!rect) throw new Error('The calendar comparison requires a painted element')
+      return rect
+    }
+    const first = await (async () => {
+      try {
+        await expect(firstFrame).toBeVisible()
+        await expect(staticNight).toBeVisible()
+        await page.evaluate(() => document.fonts.ready.then(() => true))
+        const date = await staticDate.getAttribute('data-calendar-day')
+        await shot(`calendar-static-${viewport.width}`)
+        return {
+          date, heading: await staticDate.innerText(), night: await staticNight.innerText(),
+          row: await box(homeFrame), dateBox: await box(staticDate), nightBox: await box(staticNight),
+        }
+      } finally {
+        releaseEntry()
+      }
+    })()
+    const liveHome = grid.getByTestId(`calendar-home-${home.id}`)
+    const liveDate = page.getByTestId(`calendar-day-${first.date}`)
+    const liveNight = grid.getByTestId(`night-${home.id}-${night.date}`)
+    await expect(liveNight).toBeVisible()
+    await expect(firstFrame).toHaveCount(0)
+    expect((await liveDate.innerText()).replace(/\s/g, '')).toBe(first.heading.replace(/\s/g, ''))
+    expect((await liveNight.innerText()).replace(/\s/g, '')).toBe(first.night.replace(/\s/g, ''))
+    for (const [before, after] of [[first.dateBox, await box(liveDate)], [first.nightBox, await box(liveNight)]]) {
+      for (const key of ['x', 'y', 'width', 'height'] as const) expect(Math.abs(before![key] - after![key])).toBeLessThanOrEqual(1)
+    }
+    expect(Math.abs(first.row.y - (await box(liveHome)).y)).toBeLessThanOrEqual(1)
+    const shift = await page.evaluate(() => new Promise<number>(resolve => {
+      let score = 0
+      const observer = new PerformanceObserver(list => {
+        for (const entry of list.getEntries() as Array<PerformanceEntry & { hadRecentInput: boolean; value: number }>) {
+          if (!entry.hadRecentInput) score += entry.value
+        }
+      })
+      observer.observe({ type: 'layout-shift', buffered: true })
+      requestAnimationFrame(() => requestAnimationFrame(() => { observer.disconnect(); resolve(score) }))
+    }))
+    expect(shift).toBe(0)
     expect(read?.status()).toBe(200)
     const scripts = [...(await read!.text()).matchAll(/<script src="([^"]+)" defer(?: fetchpriority="high")?><\/script>/g)].map(match => match[1]!)
     const entry = scripts.findIndex(src => /\/entry-[a-f0-9]+\.js$/.test(src))

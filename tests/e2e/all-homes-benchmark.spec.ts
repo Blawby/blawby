@@ -8,16 +8,25 @@ import { brotliCompressSync } from 'node:zlib'
 import { loginAs } from './helpers/auth'
 import { seededTenant } from './seed/manifest'
 
-async function timeTap(page: Page, button: Locator, destination: Locator, content: Locator) {
-  await button.evaluate(element => {
-    element.addEventListener('click', () => performance.mark('calendar-activation'), { once: true, capture: true })
-  })
+async function timeTap(page: Page, button: Locator, pane: string, content: Locator) {
+  await button.evaluate((element, selector) => {
+    element.addEventListener('click', () => {
+      performance.mark('calendar-activation')
+      let placeholder = false
+      const observer = new MutationObserver(() => {
+        const busy = document.querySelector(selector)?.querySelector('[role="progressbar"]')
+        if (busy?.getClientRects().length) placeholder = true
+      })
+      observer.observe(document.body, { subtree: true, childList: true, attributes: true })
+      Object.defineProperty(window, 'calendarArrival', { value: () => {
+        observer.disconnect()
+        return { visible: performance.measure('calendar-visible', 'calendar-activation').duration, placeholder }
+      } })
+    }, { once: true, capture: true })
+  }, pane)
   await button.click()
-  await expect(destination).toBeVisible()
-  const placeholder = await destination.getByRole('progressbar').filter({ visible: true }).count() > 0
   await expect(content).toBeVisible()
-  const visible = await page.evaluate(() => performance.measure('calendar-visible', 'calendar-activation').duration)
-  return { visible, placeholder }
+  return page.evaluate(() => (Reflect.get(window, 'calendarArrival') as () => { visible: number; placeholder: boolean })())
 }
 
 const arm = process.env.ALL_HOMES_BENCHMARK_ARM
@@ -312,24 +321,24 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
         }
         editors.reservation = await cold(page => {
           const pane = page.locator('#dashboard-panel-' + reservePane)
-          return timeTap(page, page.getByTestId(`stay-${stay.booking_id}`), pane,
+          return timeTap(page, page.getByTestId(`stay-${stay.booking_id}`), '#dashboard-panel-' + reservePane,
             pane.getByText(stay.guest_name!, { exact: true }).first())
         })
         editors.selectedNights = await cold(async page => {
           await page.getByTestId(cellId).click()
           const pane = page.locator('#dashboard-panel-stay-nights')
-          return timeTap(page, page.getByRole('button', { name: 'Edit selected nights', exact: true }), pane,
-            pane.getByTestId('dashboard-menu-night-price'))
+          return timeTap(page, page.getByRole('button', { name: 'Edit selected nights', exact: true }), '#dashboard-panel-stay-nights',
+            pane.getByTestId('dashboard-menu-night-price').and(pane.getByRole('link')))
         })
         editors.listing = await cold(async page => {
           await page.locator('#root').getByRole('link', { name: 'Catalog', exact: true }).click()
           const pane = page.locator('#dashboard-panel-product')
-          return timeTap(page, page.getByTestId(`selector-item-${cabin.home.product_id}`), pane,
+          return timeTap(page, page.getByTestId(`selector-item-${cabin.home.product_id}`), '#dashboard-panel-product',
             pane.getByTestId('catalog-name'))
         })
         editors.homeCalendar = await cold(async page => {
           const pane = page.locator('#dashboard-panel-org-calendar')
-          return timeTap(page, page.getByRole('button', { name: cabin.home.internal_name, exact: true }), pane,
+          return timeTap(page, page.getByRole('button', { name: cabin.home.internal_name, exact: true }), '#dashboard-panel-org-calendar',
             pane.getByTestId('calendar-month-picker'))
         })
       }

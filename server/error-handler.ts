@@ -3,7 +3,8 @@ import { useNitroApp } from 'nitro/app'
 import { getEventContext } from 'nitro/h3'
 import { buildLoginUrl } from '~/shared/auth/return-target'
 import { isRecord } from '~/server/utils/type-guards'
-import { dashboardOrganizationSlug, isDashboardPath } from '~/utils/dashboard-path'
+import { dashboardUnavailable } from '~/shared/dashboard-first-paint'
+import { isDashboardPath } from '~/utils/dashboard-path'
 import nuxtErrorHandler from '#nuxt-native-error-handler'
 
 // The native renderer serializes the JSON error result into its internal
@@ -27,11 +28,8 @@ export default defineErrorHandler(async (error, event, helpers) => {
   if (isDashboardPath(url.pathname) && !context.dashboardPageAssembly) {
     const status = error.unhandled ? 500 : error.status ?? 500
     if (status === 401) return new Response(null, { status: 302, headers: { location: buildLoginUrl({ redirect: url.pathname + url.search }) } })
-    const business = data?.code === 'ORGANIZATION_NOT_FOUND'
-      || status === 403 && !slug && (data?.code === 'ORGANIZATION_DELETE_FORBIDDEN' || dashboardOrganizationSlug(url.pathname) !== null)
-    const unavailable = business && (status === 403 || status === 404) ? 'business'
-      : status === 403 ? 'forbidden' : status === 404 ? 'page' : 'read'
-    const returnTo = status === 403 && typeof slug === 'string' ? `/dashboard/${encodeURIComponent(slug)}` : undefined
+    const unavailable = dashboardUnavailable(status, data?.code)
+    const returnTo = unavailable === 'forbidden' && typeof slug === 'string' ? `/dashboard/${encodeURIComponent(slug)}` : undefined
     // Nitro has already sent the read error to its error hook. Report any separate assembly error the same way.
     try {
       const [{ renderDashboardPage }, { applicationLocale }] = await Promise.all([

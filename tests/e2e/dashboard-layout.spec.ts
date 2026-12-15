@@ -113,19 +113,19 @@ test('dashboard document 404s render the existing Expo states and return actions
   await expect(direct).toHaveURL(new URL(`/dashboard/${tenant.slug}`, baseURL).href)
 })
 
-test('an organization a signed-in visitor cannot open uses the Expo business state at HTTP 403', async ({ page, baseURL }, testInfo) => {
+test('a non-member opening another organization’s delete address gets the Expo business state at HTTP 404', async ({ page, baseURL }, testInfo) => {
   const tenant = seededTenant('lodging')
   await loginAs(page.request, baseURL!, 'user-e2e-demo-owner')
   await page.setViewportSize(EVIDENCE_PHONE)
   await page.emulateMedia({ colorScheme: 'light' })
   const path = `/dashboard/account/profile/organizations/${tenant.organizationId}/delete`
-  expect((await page.goto(path))?.status()).toBe(403)
+  expect((await page.goto(path))?.status()).toBe(404)
   await expect(page).toHaveURL(new URL(path, baseURL).href)
   await expect(page.locator(`#${DASHBOARD_PAYLOAD_ELEMENT}`)).toBeAttached()
   const unavailable = page.getByTestId('dashboard-business-unavailable')
   await expect(unavailable.getByRole('heading')).toHaveText("This business can't be opened")
   await expect(page.getByText('Only an owner can delete this organization')).toHaveCount(0)
-  await saveDashboardFixesEvidence(page, testInfo, 'dashboard-forbidden.png')
+  await saveDashboardFixesEvidence(page, testInfo, 'dashboard-business-delete-not-found.png')
   await unavailable.getByRole('button', { name: 'Your businesses' }).click()
   await expect(page).toHaveURL(new URL('/dashboard/select-organization', baseURL).href)
 })

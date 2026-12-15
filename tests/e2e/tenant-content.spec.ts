@@ -37,23 +37,43 @@ test('a public site 500 shows only the generic error copy on a phone', async ({ 
   } }), { times: 1 })
   const response = await page.goto(url)
   expect(response?.status()).toBe(500)
+  const privateServerText = /E2E document read refused|E2E private failure (reason|status|stack)/
+  expect(await response!.text()).not.toMatch(privateServerText)
   await expect(page.getByRole('heading', { name: 'Something went wrong', exact: true })).toBeVisible()
   await expect(page.getByText('We hit an unexpected error. Please try again.', { exact: true })).toBeVisible()
-  await expect(page.locator('body')).not.toContainText(/E2E document read refused|E2E private failure reason/)
+  await expect(page.locator('body')).not.toContainText(privateServerText)
   await saveDashboardFixesEvidence(page, testInfo, 'public-error-500.png')
 
+  const normal = await openTenantPage(page, url, seededSiteHeaders('legal'))
+  expect(normal?.status()).toBe(200)
+  const privateClientText = /crypto\.randomUUID is not a function|E2E private client (data|stack)/
+  expect(await normal!.text()).not.toMatch(privateClientText)
   await waitForNuxtHydration(page)
-  await page.evaluate(() => {
+  await page.evaluate(async () => {
     const root = document.querySelector('#__nuxt') as (Element & {
-      __vue_app__?: { $nuxt: { payload: { error: unknown } } }
+      __vue_app__?: { $nuxt: { callHook(name: 'app:error', error: Error): Promise<void>; payload: { error: unknown } } }
     }) | null
     const nuxt = root?.__vue_app__?.$nuxt
-    if (!nuxt) throw new Error('Nuxt did not mount its public error page')
-    nuxt.payload.error = new TypeError('crypto.randomUUID is not a function')
+    if (!nuxt) throw new Error('Nuxt did not mount the public page')
+    // Follow the client error lifecycle: report the original exception, then let Nuxt draw its error payload.
+    const error = Object.assign(new TypeError('crypto.randomUUID is not a function'), {
+      data: { reason: 'E2E private client data' },
+      stack: 'E2E private client stack',
+    })
+    await nuxt.callHook('app:error', error)
+    nuxt.payload.error = error
   })
   await expect(page.getByRole('heading', { name: 'Something went wrong', exact: true })).toBeVisible()
   await expect(page.getByText('We hit an unexpected error. Please try again.', { exact: true })).toBeVisible()
-  await expect(page.locator('body')).not.toContainText('crypto.randomUUID')
+  expect(await page.content()).not.toMatch(privateClientText)
+  const clientPayload = await page.evaluate(() => {
+    const root = document.querySelector('#__nuxt') as (Element & {
+      __vue_app__?: { $nuxt: { payload: { error: Record<string, unknown> } } }
+    }) | null
+    return root?.__vue_app__?.$nuxt.payload.error
+  })
+  expect(clientPayload).toMatchObject({ status: 500 })
+  expect(Object.keys(clientPayload!).filter(key => key !== 'tenantContext')).toEqual(['status'])
 })
 
 test('old public logo URLs redirect to the platform shield icons', async ({ request, baseURL }) => {

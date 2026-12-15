@@ -45,7 +45,13 @@ import { buildTenantHeadLinks } from '~/utils/tenant-head'
 import { publicSurfaceStylesheetForRequest } from '~/utils/public-surface-hints'
 import type { TenantContext } from '~/composables/useTenantOrganization'
 
-const props = defineProps<{ error: { statusCode?: number; status?: number; tenantContext?: TenantContext } }>()
+interface PublicError {
+  statusCode?: number
+  status?: number
+  tenantContext?: TenantContext
+}
+
+const props = defineProps<{ error: PublicError }>()
 
 const errorStatusCode = computed(() => props.error.statusCode ?? props.error.status ?? 500)
 const isNotFound = computed(() => errorStatusCode.value === 404)
@@ -56,6 +62,19 @@ const isLocked = computed(() => errorStatusCode.value === 403)
 // strict context used by a resolved public site. Nuxt's native error payload
 // retains the already resolved identity of a known site, including hydration.
 const tenantContext = useState<TenantContext | undefined>('tenant-context', () => props.error.tenantContext)
+// The original error has reached the reporter. Replace the page payload rather than mutating the reported error.
+const payloadError = useError()
+let presented: PublicError | undefined
+watch(() => props.error, (error) => {
+  if (error === presented) return
+  presented = {
+    status: error.statusCode ?? error.status ?? 500,
+    ...tenantContext.value && { tenantContext: tenantContext.value },
+  }
+  // Nuxt also accepts plain error documents from its SSR renderer.
+  payloadError.value = presented as NonNullable<typeof payloadError.value>
+}, { immediate: true })
+
 const organization = tenantContext.value?.organization
 const isPlatform = organization?.site.slug === 'platform'
 const { fontPreset, paletteStyle } = usePublicSiteBrand(organization ?? null)

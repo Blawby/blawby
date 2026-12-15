@@ -51,6 +51,9 @@ export default defineHandler(async (event) => {
   if (bindings?.E2E_ALLOW_DEV_ROUTES === 'true' && (refused === '500' || refused === '503')) {
     const { assertDevRouteAllowed } = await import('~/server/utils/dev-route-auth')
     assertDevRouteAllowed(event)
-    throw new HTTPError({ status: Number(refused), message: 'E2E document read refused', data: { reason: 'E2E private failure reason' } })
+    const error = new HTTPError({ status: Number(refused), message: 'E2E document read refused', data: { reason: 'E2E private failure reason' },
+      ...(refused === '500' && { statusText: 'E2E private failure status' }) })
+    if (refused === '500') error.stack = 'E2E private failure stack'
+    throw error
   }
 });

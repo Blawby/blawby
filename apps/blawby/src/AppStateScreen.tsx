@@ -7,7 +7,7 @@ import { usePathname } from 'expo-router/build/hooks/usePathname'
 import { FailureCard, inkOf, Offline, OfflineBanner } from '@blawby/dashboard/native'
 import { readRefused } from '@blawby/dashboard/host'
 import { buildLoginUrl, buildPostLoginUrl } from '../../../shared/auth/return-target'
-import type { DashboardPage } from '../../../shared/dashboard-first-paint'
+import { dashboardUnavailable, type DashboardPage } from '../../../shared/dashboard-first-paint'
 import { dashboardPresentation } from '../../../shared/dashboard-presentation'
 export { appWords } from './app-words'
 import { appWords } from './app-words'
@@ -59,13 +59,13 @@ function goBack() {
 export function DashboardFailureScreen(props: ErrorBoundaryProps) {
   const refused = readRefused(props.error)
   if (refused?.status === 401) return <SessionEnded retry={props.retry} />
-  if (refused?.code === 'ORGANIZATION_NOT_FOUND') return <BusinessUnavailableScreen />
-  if (refused?.status === 403) {
-    const slug = (refused.cause as { data?: { workspace_slug?: unknown } } | undefined)?.data?.workspace_slug
-    if (refused.code === 'ORGANIZATION_DELETE_FORBIDDEN' && typeof slug !== 'string') return <BusinessUnavailableScreen />
+  const unavailable = dashboardUnavailable(refused?.status ?? 500, refused?.code)
+  if (unavailable === 'business') return <BusinessUnavailableScreen />
+  if (unavailable === 'forbidden') {
+    const slug = (refused?.cause as { data?: { workspace_slug?: unknown } } | undefined)?.data?.workspace_slug
     return <PageForbiddenScreen to={typeof slug === 'string' ? `/dashboard/${encodeURIComponent(slug)}` : undefined} />
   }
-  if (refused?.status === 404) return <NotFoundScreen />
+  if (unavailable === 'page') return <NotFoundScreen />
   return <FailureScreen {...props} />
 }
 

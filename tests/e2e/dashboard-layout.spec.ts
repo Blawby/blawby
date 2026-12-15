@@ -1913,6 +1913,7 @@ test.describe('dashboard pane hierarchy', () => {
       })}`)
       const weeklyRule = page.getByTestId(`catalog-closed_to_arrival:${home.id}`)
       await expect(weeklyRule).toContainText('Not allowed · weekly rule')
+      await expect(weeklyRule).toBeInViewport()
       await expect(page.getByText('Allow check-in', { exact: true })).toHaveCount(0)
       await page.screenshot({ path: testInfo.outputPath('calendar-night-weekly-rule-375.png'), scale: 'css' })
       await weeklyRule.click()

@@ -2049,8 +2049,8 @@ test('standing stay restrictions survive a calendar save and use the home’s we
     }
     const sunday = await nightSettings(monday)
     assert.equal(sunday.fields.some(field => field.key === 'closed_to_arrival'), false)
-    const weekly = sunday.rows.find(row => row.id === `closed_to_arrival:${cabin.id}`)
-    assert.equal(weekly?.value, 'Not allowed · weekly rule')
+    const weekly = sunday.intro?.rows.find(row => row.id === `closed_to_arrival:${cabin.id}`)
+    assert.equal(weekly?.summary, 'Not allowed · weekly rule · Sun')
     assert.equal(weekly?.to, before.to)
     const mixed = await nightSettings(tuesday)
     assert.equal(mixed.fields.find(field => field.key === 'closed_to_arrival')?.hint, 'Mixed')

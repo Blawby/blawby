@@ -245,14 +245,15 @@ async function stayNightsDocument(event: H3Event, chosenNights: ReturnType<typeo
         const { home } = affected[0]!
         const weekdays = [...new Map(affected.map(({ night }) => [stayWeekday(night.date), formatCalendarDate(night.date, locale, { weekday: 'short' })])).values()]
         rows.push({
-          id: `${flag}:${productId}`, label: t(restriction), value: t('not_allowed_weekly_rule'),
-          summary: [!one ? home.internal_name : null, new Intl.ListFormat(locale).format(weekdays)].filter(Boolean).join(' · '),
+          id: `${flag}:${productId}`, label: t(restriction),
+          summary: [t('not_allowed_weekly_rule'), !one ? home.internal_name : null, new Intl.ListFormat(locale).format(weekdays)].filter(Boolean).join(' · '),
           ...(prices ? calendarSettingsLink(slug, { product_id: productId, category: 'availability' }, '/stay/restricted-check-in-checkout') : {}),
         })
       }
     }
-    return fields.length ? form(title, fields, rows, { allow_unchanged: false })
-      : finishCatalogDocument(event, { ...page, title, rows, fields, back_to: summary })
+    const intro = rows.length ? { rows } : undefined
+    return fields.length ? form(title, fields, [], { intro, allow_unchanged: false })
+      : finishCatalogDocument(event, { ...page, title, intro, rows: [], fields, back_to: summary })
   }
 
   if (concern === 'custom') {

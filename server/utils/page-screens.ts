@@ -266,7 +266,7 @@ function sectionDocument(event: H3Event, slug: string, editor: Editor, blockId: 
   const body = (next: PageBlock[]) => pageBody(page, next)
   const patch = (next: PageBlock[]) => ({ path: api, method: 'PATCH' as const, body: body(next) })
   const fields = blockFields(locale, block, prefix, null, upload(editor.organization.id, locale), platform, { references: editor.references, recordScreens: true,
-    split: creating ? undefined : type => `${base}/sections/new?${new URLSearchParams({ type, after: block.id, insert: '1' })}` })
+    sectionChoices: creating ? undefined : type => `${base}/sections/new?${new URLSearchParams({ type, after: block.id, insert: '1' })}` })
 
   const lists = Object.entries(definition.fields).flatMap(([name, field]) => field.kind === 'list' && field.of
     && (!field.availableWhen || field.availableWhen.equals.includes(String(block.data[field.availableWhen.field] ?? definition.fields[field.availableWhen.field]?.default ?? ''))) ? [[name, field] as const] : [])

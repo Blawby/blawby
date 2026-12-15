@@ -215,7 +215,7 @@ const features = computed(() => blockRecords(props.block.data.items).map((item, 
     value: blockText(item.value),
     linkLabel: blockText(item.label),
     url: (() => { const url = blockText(item.url); return url && isInternalRoute(url) ? localePath(url) : url })(),
-    icon: tenantFeatureIcon(blockText(item.icon)) ? blockText(item.icon) : null,
+    icon: tenantFeatureIcon(blockText(item.icon)) ? blockText(item.icon) : '',
     media: mediaRecords.map(m => ({
       asset_id: blockText(m.asset_id) || '',
       slot: blockText(m.slot),

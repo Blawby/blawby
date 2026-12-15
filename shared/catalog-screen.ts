@@ -408,7 +408,9 @@ const catalogFieldSchema = z.object({
     labels: z.object({ bold: z.string(), italic: z.string(), link: z.string(), link_url: z.string(), remove_link: z.string(), apply: z.string(), heading_2: z.string(), heading_3: z.string(),
       quote: z.string(), bulleted_list: z.string(), numbered_list: z.string(), divider: z.string(), insert: z.string(),
       unavailable: z.string(), split_failed: z.string() }),
-    split_insert: z.optional(z.object({ choices: z.array(z.object({ value: z.enum(SPLIT_BLOCK_TYPES), label: z.string(), to: z.string() })).check(z.minLength(1)) })),
+    split_insert: z.optional(z.object({ list: z.string(), index: z.int().check(z.gte(0)), rest: formBodySchema, rest_key: z.string(),
+      choices: z.array(z.object({ value: z.enum(SPLIT_BLOCK_TYPES), label: z.string(), to: z.string(), before_to: z.optional(z.string()) })).check(z.minLength(1)) })),
+    section_choices: z.optional(z.array(z.object({ value: z.enum(SPLIT_BLOCK_TYPES), label: z.string(), to: z.string() }))),
   })),
   /** A field the form shows but does not send: the map of a step that only previews the pin. */
   display_only: z.optional(z.literal(true)),

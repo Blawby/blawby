@@ -34,7 +34,7 @@ const BLOCK_ICONS: Record<SplitBlockType, LucideIcon> = { image: ImageIcon, faq:
  * it was. An Expo DOM component: the page on web and a
  * web view on iOS and Android run this one editor.
  */
-export default function RichText({ label, canvas, invalid, required, describedBy, value, placeholder, editable, labels, ink, inserts, onChange, onSplit, onSource, onFailure, fontCss }: {
+export default function RichText({ label, canvas, invalid, required, describedBy, value, placeholder, editable, labels, ink, inserts, sectionBoundaries, onChange, onSplit, onSource, onFailure, fontCss }: {
   label: string
   canvas?: boolean
   required: boolean
@@ -48,6 +48,7 @@ export default function RichText({ label, canvas, invalid, required, describedBy
   labels: RichTextLabels
   ink: RichTextInk
   inserts: Array<{ value: SplitBlockType; label: string }>
+  sectionBoundaries?: boolean
   onChange(markdown: string): Promise<void>
   /** Opens the section form with a draft split at the end of the selected top-level block. */
   onSplit(block: SplitBlockType, before: string, after: string): Promise<void>
@@ -65,6 +66,7 @@ export default function RichText({ label, canvas, invalid, required, describedBy
   const reported = useRef<string[]>([value])
   const [, redraw] = useState(0)
   const [linking, setLinking] = useState<string | null>(null)
+  const placedCursor = useRef(false)
   const latest = useRef({ onChange, onSplit })
   latest.current = { onChange, onSplit }
 
@@ -85,6 +87,7 @@ export default function RichText({ label, canvas, invalid, required, describedBy
         reported.current.push(markdown)
         void latest.current.onChange(markdown)
       },
+      onFocus: () => { placedCursor.current = true },
       onSelectionUpdate: () => redraw(count => count + 1),
       onTransaction: () => redraw(count => count + 1),
     }) } catch (cause) {
@@ -110,7 +113,9 @@ export default function RichText({ label, canvas, invalid, required, describedBy
   async function split(block: SplitBlockType) {
     if (!editor) return
     const { doc, selection } = editor.state
-    const cursor = editor.view.hasFocus() && selection.$from.depth ? selection.$from.after(1) : doc.content.size
+    const cursor = sectionBoundaries
+      ? editor.view.hasFocus() && selection.$from.depth ? selection.$from.after(1) : doc.content.size
+      : placedCursor.current ? selection.from : doc.content.size
     const before = editor.markdown!.serialize(doc.cut(0, cursor).toJSON()).trim()
     const after = editor.markdown!.serialize(doc.cut(cursor, doc.content.size).toJSON()).trim()
     await latest.current.onSplit(block, before, after)

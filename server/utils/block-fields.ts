@@ -12,7 +12,8 @@ export interface BlockFieldOptions {
   /** A list of records is edited a record at a time on its own screen, so it is not a field here. */
   recordScreens?: boolean
   /** Where a text block sits in the request's `list`: the text after the cursor moves to `rest`, saved after it, and the block chosen there is made on the screen `to` names. */
-  split?: (type: SplitBlockType) => string
+  split?: { list: string; index: number; to(type: SplitBlockType, side: 'before' | 'after'): string; rest: Record<string, unknown> }
+  sectionChoices?: (type: SplitBlockType) => string
 }
 
 
@@ -73,8 +74,8 @@ export function blockFields(locale: string, block: EditorBlock, prefix: string, 
       const split = options.split && block.type === 'markdown' ? options.split : undefined
       const registry = tenantPageBlockRegistry(locale)
       return [{ key: key(name), label: label(field), kind: 'rich_text', value: String(block.data[name] ?? ''), optional, placeholder: t('start_writing_in_markdown'), ...(hint ? { hint } : {}), ...visible,
-        rich_text: { labels: richTextLabels(locale), ...split ? { split_insert: {
-          choices: SPLIT_BLOCK_TYPES.map(type => ({ value: type, label: registry[type].label, to: split(type) })) } } : {} } }]
+        rich_text: { labels: richTextLabels(locale), ...split ? { split_insert: { list: split.list, index: split.index, rest: split.rest, rest_key: `data.${name}`,
+          choices: SPLIT_BLOCK_TYPES.map(type => ({ value: type, label: registry[type].label, to: split.to(type, 'after'), before_to: split.to(type, 'before') })) } } : {}, ...options.sectionChoices && block.type === 'markdown' ? { section_choices: SPLIT_BLOCK_TYPES.map(type => ({ value: type, label: registry[type].label, to: options.sectionChoices!(type) })) } : {} } }]
     }
     if (field.kind === 'text') {
       return [{ key: key(name), label: label(field), kind: field.multiline ? 'textarea' : 'text', value: String(block.data[name] ?? ''), optional, trim: true, ...omitWhenUnset(block.data[name]), ...(hint ? { hint } : {}), ...visible }]

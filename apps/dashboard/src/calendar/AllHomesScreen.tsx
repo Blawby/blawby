@@ -479,13 +479,19 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
       offset.setValue(x)
     }
   }, [runway, cellWidth, offset])
-  function align() {
+  const align = useCallback(() => {
     if (alignedCellWidth.current === cellWidth || !scroll.current) return
     alignedCellWidth.current = cellWidth
     const x = liveColumn.current * cellWidth
     scroll.current.scrollTo({ x, animated: false })
     offset.setValue(x)
-  }
+  }, [cellWidth, offset])
+  const hasGridFrame = layout.width > 0 && layout.height > 0
+  // React Native Web ignores contentOffset and delivers onContentSizeChange after layout.
+  // Place the first dates in the viewport when the scroll view commits.
+  useLayoutEffect(() => {
+    if (Platform.OS === 'web' && hasGridFrame) align()
+  }, [align, hasGridFrame])
   const onScroll = useMemo(() => Animated.event([{ nativeEvent: { contentOffset: { x: offset } } }], {
     useNativeDriver: Platform.OS !== 'web',
     listener: (event: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -874,9 +880,9 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
         setLayout({ width: box.width, height: box.height })
       }
     }}>
-      {layout.width > 0 && layout.height > 0 && <Animated.ScrollView ref={setScroll} testID="all-homes-date-scroll" horizontal directionalLockEnabled nestedScrollEnabled
+      {hasGridFrame && <Animated.ScrollView ref={setScroll} testID="all-homes-date-scroll" horizontal directionalLockEnabled nestedScrollEnabled
         style={styles.screen} scrollEventThrottle={16} showsHorizontalScrollIndicator={false}
-        contentOffset={initialOffset} onContentSizeChange={align}
+        contentOffset={initialOffset} onContentSizeChange={Platform.OS === 'web' ? undefined : align}
         onScroll={onScroll}
         onMomentumScrollEnd={settle} onScrollEndDrag={settle}>
         <View style={{ width, height: layout.height }}>

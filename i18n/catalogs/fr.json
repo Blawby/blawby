@@ -2637,6 +2637,7 @@
   "cms.off": "désactivé",
   "cms.off_ca7981": "Désactivé",
   "cms.off_pass_credit_card_fees_on_to_the_buyer": "Désactivé. Répercutez les frais de carte bancaire sur l'acheteur.",
+  "cms.offer_declined_cleans_to_other_cleaners": "Proposer les ménages refusés aux autres membres de l’équipe",
   "cms.offer_each_clean_to_all_cleaners": "Proposer chaque ménage à toute l’équipe de ménage",
   "cms.offer_this_item_at_a_location_before_counting_its_stock": "Proposez cet article dans un lieu avant de compter son stock.",
   "cms.offered_only_when_the_order_total_is_at_least_this_amount": "Proposé uniquement lorsque le total de la commande atteint au moins ce montant.",

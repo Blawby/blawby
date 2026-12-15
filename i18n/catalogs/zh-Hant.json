@@ -2637,6 +2637,7 @@
   "cms.off": "關閉",
   "cms.off_ca7981": "關閉",
   "cms.off_pass_credit_card_fees_on_to_the_buyer": "已關閉。信用卡手續費由買家承擔。",
+  "cms.offer_declined_cleans_to_other_cleaners": "將被拒絕的清潔工作提供給其他清潔人員",
   "cms.offer_each_clean_to_all_cleaners": "將每項清潔工作提供給所有清潔人員",
   "cms.offer_this_item_at_a_location_before_counting_its_stock": "請先在某個地點販售此商品，再統計庫存。",
   "cms.offered_only_when_the_order_total_is_at_least_this_amount": "僅當訂單總額至少達到此金額時提供。",

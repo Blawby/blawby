@@ -2637,6 +2637,7 @@
   "cms.off": "꺼짐",
   "cms.off_ca7981": "꺼짐",
   "cms.off_pass_credit_card_fees_on_to_the_buyer": "꺼짐. 신용카드 수수료를 구매자에게 부과합니다.",
+  "cms.offer_declined_cleans_to_other_cleaners": "거절된 청소를 다른 청소 담당자에게 제안",
   "cms.offer_each_clean_to_all_cleaners": "모든 청소 담당자에게 청소 제안",
   "cms.offer_this_item_at_a_location_before_counting_its_stock": "재고를 집계하려면 먼저 이 상품을 지점에서 판매하도록 설정하세요.",
   "cms.offered_only_when_the_order_total_is_at_least_this_amount": "주문 총액이 이 금액 이상일 때만 제공됩니다.",

@@ -181,6 +181,7 @@ async function importReviewPage(db: DbClient, home: ReviewHome, values: unknown[
   const reviews = values.flatMap(value => {
     try {
       const parsed = reviewResource(value, home.property_id)
+      if (!parsed) unchanged = false
       return parsed ? [parsed] : []
     } catch (error) {
       unchanged = false

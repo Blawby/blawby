@@ -124,8 +124,10 @@ const styles: DashboardLayout['styles'] = {
     bold: { foreground: 'text', font_family: 'Poppins', font_weight: 600, font_size: p.body_size, line_height: 21 },
     statusTitle: { grow: true, foreground: 'text', font_family: 'Poppins', font_weight: 600, font_size: p.body_size, line_height: 21 },
     detail: { foreground: 'secondary', font_family: 'Poppins', font_size: 13, font_weight: 400, line_height: 19 },
-    preview: { foreground: 'secondary', font_family: 'Poppins', font_size: 13, font_weight: 400, line_height: 19, height: 38 },
-    preview_unread: { foreground: 'text', font_family: 'Poppins', font_size: p.body_size, font_weight: 400, line_height: 21, height: 42 },
+    preview: { foreground: 'secondary', font_family: 'Poppins', font_size: 13, font_weight: 400, line_height: 19, max_lines: 2 },
+    preview_unread: { foreground: 'text', font_family: 'Poppins', font_size: p.body_size, font_weight: 400, line_height: 21, max_lines: 2 },
+    row_date: { foreground: 'secondary', font_family: 'Poppins', font_size: 13, line_height: 19, grow: true, max_lines: 1 },
+    row_time: { foreground: 'secondary', font_family: 'Poppins', font_size: 13, line_height: 19, max_lines: 1 },
     action: { foreground: 'text', min_height: 44, padding_x: 12, justify: 'center', align: 'center', radius: 22, border_width: 1, border_color: 'border', font_family: 'Poppins', font_weight: 600, font_size: 14, line_height: 20 },
     selected: { background: 'text', foreground: 'background', min_height: 44, padding_x: 12, justify: 'center', align: 'center', radius: 22, font_family: 'Poppins', font_weight: 600, font_size: 14, line_height: 20 },
     search: { fill_width: true, min_height: 44, padding_x: 12, border_color: 'border', border_width: 1, radius: 22, foreground: 'text', font_family: 'Poppins', font_size: 15, font_weight: 400, line_height: 22 },
@@ -214,9 +216,9 @@ export function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page:
     const preview = thread.preview ? [label('inbox-preview:' + id, [thread.preview_from, thread.preview].filter(Boolean).join(': '), thread.unread ? 'preview_unread' : 'preview')] : []
     const about = [thread.home === thread.title ? null : thread.home, thread.when].filter(Boolean).join(' · ')
     const summary: Node[] = thread.kind !== 'guest' ? [group('row', 'inbox-dates:' + id, 'statusLine', [
-      label('inbox-when:' + id, thread.when ?? (thread.home ? thread.title : ''), 'detail'), label('inbox-time:' + id, thread.time, 'detail'),
+      label('inbox-when:' + id, thread.when ?? (thread.home ? thread.title : ''), 'row_date'), label('inbox-time:' + id, thread.time, 'row_time'),
     ]), label('inbox-name:' + id, thread.home ?? thread.title, thread.unread ? 'bold' : 'text'), ...preview] : [group('row', 'inbox-dates:' + id, 'statusLine', [
-      label('inbox-name:' + id, thread.title, thread.unread ? 'bold' : 'text'), label('inbox-time:' + id, thread.time, 'detail'),
+      label('inbox-name:' + id, thread.title, thread.unread ? 'bold' : 'text'), label('inbox-time:' + id, thread.time, 'row_time'),
     ]), ...preview, ...about ? [label('inbox-when:' + id, about, 'detail')] : []]
     const portrait: Node = thread.image_url
       ? { kind: 'image', id: 'inbox-photo:' + id, url: thread.image_url, accessibility_label: thread.home ?? thread.title, style: 'photo' }

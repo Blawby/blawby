@@ -615,6 +615,7 @@ export function prepareCalendarPlacePresence(event: H3Event, query: CalendarScop
       },
       presentation: localizedCalendarPresentation(locale),
       labels: {
+        night_sheet: { title: text('selected_nights'), price: text('nightly_price'), minimum: text('minimum_nights'), dates: text('dates'), availability: text('availability'), custom: text('custom_settings') },
         previous: text('previous_day'), next: text('next_day'), today: text('today'), retry: text('try_again'),
         available: text('available'), blocked: text('blocked'), held: text('reserved'), overbooked: text('overbooked'), edit_selection: text('edit_selected_nights'), select_nights_by_dates: text('select_nights_by_dates'),
         cancel: text('cancel'), loading: text('loading_calendar'), load_error: text('the_calendar_could_not_be_loaded'),

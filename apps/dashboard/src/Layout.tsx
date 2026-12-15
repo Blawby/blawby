@@ -238,8 +238,7 @@ function LayoutNode(props: Props & { device?: DeviceSnapshot; deviceStates?: Not
     return nested ? <View role="listitem" style={frame}>{pressable}{note(failure)}</View> : pressable
   }
   if (node.kind === 'text') {
-    const lines = s.height && s.line_height ? Math.max(1, Math.floor(s.height / s.line_height)) : undefined
-    return <Text {...aria} numberOfLines={lines} style={[frame, label, lines ? { height: undefined, maxHeight: s.height } : undefined]}>
+    return <Text {...aria} numberOfLines={s.max_lines} style={[frame, label]}>
       {node.binding === 'device_detail' ? detail : node.binding === 'device_error' ? undefined : node.text}
     </Text>
   }

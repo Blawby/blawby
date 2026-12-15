@@ -160,13 +160,13 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
   scope.current = { level, parents }
   const key = keyOf(level)
   const documentPath = level.documentPath
-  const arrivalRead = useRef(level.thirdPane && level.org !== null ? level.documentPath : undefined)
+  const arrivalRead = useRef(level.thirdPane && level.org !== null || level.id === 'stay-nights' || level.id === 'stay-night-setting' ? level.documentPath : undefined)
   const paneHost = useMemo<DashboardHost>(() => ({
     ...host,
     formCommit: setFormCommit,
     request: (path, method, body, signal) => {
       const read = (signal?: AbortSignal) => {
-        if (path === arrivalRead.current && (method === undefined || method === 'GET') && !signal) {
+        if ((path === arrivalRead.current || path === documentPath && (level.id === 'stay-nights' || level.id === 'stay-night-setting')) && (method === undefined || method === 'GET') && !signal) {
           arrivalRead.current = undefined
           return arrivingDocument(path) ?? store.read(path, signal)
         }
@@ -371,7 +371,7 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
 /** The levels the last drawn address showed, across every shell this app has mounted. */
 let lastShown: readonly string[] = []
 
-export const Panes = memo(function Panes({ host, url, levels, ink, labels, colorScheme, initialDocuments, store, arrivingDocument, covered, menuTo, organizationName, openSearch }: {
+export const Panes = memo(function Panes({ host, url, levels, ink, labels, colorScheme, initialDocuments, pendingDocument, store, arrivingDocument, covered, menuTo, organizationName, openSearch }: {
   host: DashboardHost
   url: string
   levels: readonly DashboardLevel[]
@@ -379,6 +379,7 @@ export const Panes = memo(function Panes({ host, url, levels, ink, labels, color
   labels?: PaneLabels
   colorScheme: 'light' | 'dark'
   initialDocuments?: Readonly<Record<string, unknown>>
+  pendingDocument?: { path: string; preview: unknown }
   /** A document the shell already read for a path, drawn while the pane reads it again. */
   store: ReturnType<typeof createDocuments>
   arrivingDocument(path: string): Promise<unknown> | undefined
@@ -459,7 +460,7 @@ export const Panes = memo(function Panes({ host, url, levels, ink, labels, color
     const last = inline.at(-1) === index
     const below = end - index
     const share = inline === arrangements.phone.inline || last || levels[index + 1]?.aside ? undefined
-      : third && below === 2 ? '24.3%' : third && below === 1 ? '51.4%' : `${dashboardPaneSplit[level.pane ?? 'pair']}%` as const
+      : third && below === 2 ? '28%' : third && below === 1 ? '44%' : `${dashboardPaneSplit[level.pane ?? 'pair']}%` as const
     return { display: inline.includes(index) ? 'flex' : 'none', position: 'relative', borderRightWidth: last ? 0 : 1,
       ...level.aside ? { width: ASIDE, flexGrow: 0, flexShrink: 0, flexBasis: 'auto' } : share ? { flexGrow: 0, flexShrink: 0, flexBasis: share } : { flexGrow: 1, flexShrink: 1, flexBasis: 0 } }
   }
@@ -473,6 +474,7 @@ export const Panes = memo(function Panes({ host, url, levels, ink, labels, color
     const shownAsSheet = modal || web && dialog && index === end
     const level = levels[index]!
     const served = initialDocuments?.[level.documentPath]
+    const pending = pendingDocument?.path === level.documentPath ? pendingDocument.preview : undefined
     const earlier = served === undefined && !(level.thirdPane && level.org !== null) ? store.held(level.documentPath) : undefined
     const firsts = Object.values(arrangements).map(({ inline }) => inline[0] === index)
     return <Pane key={keyOf(level)} level={level} fromList={index > 0 && arrival.current!.from.includes(levels[index - 1]!.path)} mode={modes[index]!} leaf={isLeafLevel(levels, index)} sheet={sheet} dialog={!modal && shownAsSheet} aside={!shownAsSheet && Boolean(level.aside)}
@@ -480,7 +482,7 @@ export const Panes = memo(function Panes({ host, url, levels, ink, labels, color
       backShown={modal ? 'flex' : firsts[1] && firsts[2] ? 'flex' : at('lg', 'flex', at('wide', firsts[1] ? 'flex' : 'none', firsts[2] ? 'flex' : 'none'))}
       up={upOf(index)} exit={exitOf(index)}
       besideEditor={levels[index - 1]?.pane === 'editor'} head={headFor(level)} host={host} url={url} ink={ink} labels={labels} colorScheme={colorScheme}
-      initialDocument={served ?? earlier} revalidate={earlier !== undefined} arrivingDocument={arrivingDocument} titled={titled} parents={levels.slice(0, index)} store={store} beside={beside} openSearch={openSearch} />
+      initialDocument={served ?? pending ?? earlier} revalidate={served === undefined && (pending !== undefined || earlier !== undefined)} arrivingDocument={arrivingDocument} titled={titled} parents={levels.slice(0, index)} store={store} beside={beside} openSearch={openSearch} />
   }
   const [failure, setFailure] = useState('')
   const leave = (to: string | null) => { if (to) host.dismiss(to).catch((cause: unknown) => setFailure(say(cause))) }

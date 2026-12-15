@@ -733,6 +733,10 @@ function stayHomeQueries(
   const full = projection === 'full'
   const card = projection === 'card'
   const selected = paged && target
+  const published = 'COALESCE(pp.published, 0)'
+  const calendarStatus = `, ${published} AS published,
+    (p.kind = 'stay' AND p.active = 1 AND l.status = 'active' AND (${published} = 1 OR m.enabled = 1)) AS live,
+    m.enabled AS channel_enabled, m.import_stage AS channel_stage`
   const cardStatus = `, COALESCE((SELECT pp.published FROM product_publications pp WHERE pp.organization_id = c.organization_id AND pp.product_id = c.product_id), 0) AS published,
     ${liveHomeSql('p')} AS live, m.enabled AS channel_enabled, m.import_stage AS channel_stage`
   return [{
@@ -752,8 +756,8 @@ function stayHomeQueries(
            (SELECT json_group_array(json_object('listing_id', listing_id, 'channel_id', channel_id, 'enabled', enabled, 'import_stage', import_stage))
               FROM (SELECT l.listing_id, l.channel_id, l.enabled, l.import_stage FROM product_airbnb_listings l
                 WHERE l.organization_id = p.organization_id AND l.product_id = p.id
-                ORDER BY l.listing_id)) AS airbnb_listings` : `${cardStatus}, EXISTS(SELECT 1 FROM product_airbnb_listings a
-                  WHERE a.organization_id = c.organization_id AND a.product_id = c.product_id AND a.import_stage <> 'complete') AS channel_importing
+                ORDER BY l.listing_id)) AS airbnb_listings ` : `${card ? `${cardStatus}, EXISTS(SELECT 1 FROM product_airbnb_listings a
+                  WHERE a.organization_id = c.organization_id AND a.product_id = c.product_id AND a.import_stage <> 'complete') AS channel_importing` : calendarStatus}
                 ${card ? '' : `, ${listingGrantSql('c.organization_id', 'c.product_id', viewer.member, 'update', viewer.role)} AS can_edit_nights`}`}
       FROM ${selected ? `(${selected.query}) selected CROSS JOIN product_stay_configs c ON c.product_id = selected.product_id` : 'product_stay_configs c'}
       JOIN products p ON p.organization_id = c.organization_id AND p.id = c.product_id
@@ -762,6 +766,7 @@ function stayHomeQueries(
       JOIN organization o ON o.id = c.organization_id
       ${full ? `LEFT JOIN member assigned_member ON assigned_member.organizationId = b.organization_id AND assigned_member.id = b.assigned_member_id
       LEFT JOIN user assigned_user ON assigned_user.id = assigned_member.userId` : ''}
+      ${projection === 'calendar' ? 'LEFT JOIN product_publications pp ON pp.organization_id = c.organization_id AND pp.product_id = c.product_id' : ''}
       LEFT JOIN product_channel_mappings m ON m.organization_id = c.organization_id AND m.product_id = c.product_id AND m.provider = 'channex'
      WHERE c.organization_id = ${organization.query} AND ${presentProductSql('p')} ${selected ? '' : target ? `AND c.product_id IN (${target.query})` : 'AND p.active = 1'} AND ${scope.sql}
      ORDER BY ${homeDisplayNameSql}, p.id`,

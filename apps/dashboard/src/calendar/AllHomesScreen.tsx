@@ -3,7 +3,7 @@ import { useMessage } from '../catalog/ink'
 import { ActivityIndicator, Animated, FlatList, Image, Platform, Pressable, ScrollView, StyleSheet, Text, View, useColorScheme, useWindowDimensions,  } from 'react-native'
 import { Modal, dialogOpen } from '../Dialog'
 import type { ListRenderItem, NativeScrollEvent, NativeSyntheticEvent } from 'react-native'
-import type { DashboardHost, DashboardProps } from '../host'
+import type { DashboardHost, DashboardProps, HostRoute } from '../host'
 import { CatalogReadPlaceholder } from '../catalog/CatalogReadPlaceholder'
 import { ArrowLeft, ChevronRight, Plus, X } from '../Glyphs'
 import { ArrowUp, ChevronDown, ChevronLeft, List, Settings, SlidersHorizontal, TriangleAlert } from '../ScreenGlyphs'
@@ -529,7 +529,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
     measurement[axis] = size
     restoreRow()
   }, [restoreRow])
-  const open = useCallback(async (to: string, query?: Record<string, string>, reveal?: GridPosition) => {
+  const open = useCallback(async (to: string, query?: Record<string, string>, reveal?: GridPosition, pendingDocument?: HostRoute['pendingDocument']) => {
     if (reveal && openingResult.current) return
     if (reveal) openingResult.current = true
     const index = Math.floor(liveColumn.current)
@@ -559,7 +559,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
           url.search = calendar.search
         }
       }
-      await host.openRoute({ to: url.pathname + url.search, presentation: 'page' })
+      await host.openRoute({ to: url.pathname + url.search, presentation: 'page', pendingDocument })
       if (reveal && Platform.OS !== 'web' && mounted.current) {
         previousSearch.current = ''
         pendingRow.current = rowPosition.current = position.row
@@ -765,7 +765,19 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
     const gridFrom = !editing ? address?.searchParams.get('from') : null
     if (gridFrom && !calendar.date) calendar.date = gridFrom
     const dates: Record<string, string> = nights.ranges ? { ranges: JSON.stringify(nights.ranges.map(([start, end]) => [start, addLocalDays(end, 1)])) } : { from: nights.start, to: addLocalDays(nights.end, 1) }
-    void open(to, { ...calendar, ...dates, product_ids: JSON.stringify(selectedRows.map(row => row.home.product_id)) })
+    const words = labels.night_sheet
+    const pending = words && to === selectedRows[0]?.night_editor?.to ? {
+      title: words.title, lead: selectionLabel(nights), presentation: dashboardPresentation, compact_sheet: true as const,
+      fields: [], cards: [
+        { id: 'night-price', label: words.price, card_style: 'tile' as const },
+        { id: 'night-minimum', label: words.minimum, card_style: 'tile' as const },
+      ], rows: [
+        { id: 'dates', label: words.dates },
+        { id: 'availability', label: words.availability },
+        { id: 'custom', label: words.custom },
+      ],
+    } : undefined
+    void open(to, { ...calendar, ...dates, product_ids: JSON.stringify(selectedRows.map(row => row.home.product_id)) }, undefined, pending)
   }
 
   return <View style={[styles.screen, { backgroundColor: colors.background }]}

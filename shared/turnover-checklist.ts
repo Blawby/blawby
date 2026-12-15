@@ -103,7 +103,7 @@ export function turnoverReadiness(stored: StoredTurnover | null, arrivesAt: stri
   }
   const confirmed = stored.confirmed === 1
   const cleaner = stored.cleaner?.trim().split(/\s+/)[0] ?? null
-  return { state: 'not_cleaned', label: confirmed ? platformText(locale, 'cms_metadata.today.not_cleaned_yet_cleaner_confirmed', { cleaner: cleaner ?? platformText(locale, 'cms_metadata.registry.cleaner_8fdf1a') }) : platformText(locale, 'cms_metadata.today.not_cleaned_yet'), shortage: false,
+  return { state: 'not_cleaned', label: confirmed ? platformText(locale, 'cms_metadata.today.not_cleaned_yet_cleaner_confirmed', { cleaner: cleaner ?? platformText(locale, 'cms_metadata.registry.cleaner_8fdf1a') }) : platformText(locale, 'cms_metadata.today.not_cleaned_yet_no_cleaner_confirmed'), shortage: false,
     urgent: now.getTime() >= Date.parse(arrivesAt) - READINESS_WARNING_MS, confirmed, task_id: stored.task_id }
 }
 

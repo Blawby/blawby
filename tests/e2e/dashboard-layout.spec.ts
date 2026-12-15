@@ -1,4 +1,3 @@
-import { writeFile } from 'node:fs/promises'
 import { expect, test, type Page } from '@playwright/test'
 import { pick } from 'zod/mini'
 import { dismissPreviewToolbar, embeddedDashboardDocument, saveDashboardFixesEvidence } from './helpers'
@@ -77,45 +76,33 @@ test('All Homes and selected-night pricing render from the calendar at phone and
   page.on('request', request => {
     if (request.method() === 'GET' && new URL(request.url()).pathname === '/api/dashboard/stay-homes/nights') reads.push(request.url())
   })
-  await page.evaluate(() => {
-    document.addEventListener('click', () => performance.mark('parity-night-click'), { once: true, capture: true })
-    const measure = (frameTime: number) => {
-      const panel = document.querySelector('#dashboard-panel-stay-nights')
-      if (!panel?.getBoundingClientRect().width) { requestAnimationFrame(measure); return }
-      if (!performance.getEntriesByName('parity-night-sheet').length) performance.mark('parity-night-sheet', { startTime: frameTime })
-      if (panel.querySelector('[role="heading"]')?.textContent === 'Selected nights' && panel.querySelector('[data-testid="dashboard-menu-night-price"]')) {
-        performance.mark('parity-night-ready', { startTime: frameTime })
-      } else requestAnimationFrame(measure)
-    }
-    requestAnimationFrame(measure)
-  })
-  const requested = page.waitForResponse(res => new URL(res.url()).pathname === '/api/dashboard/stay-homes/nights' && res.request().method() === 'GET')
-  await edit.click()
+  const nightRead = (url: URL) => url.pathname === '/api/dashboard/stay-homes/nights' && !url.searchParams.has('concern')
+  let releaseResponse!: () => void
+  const released = new Promise<void>(resolve => { releaseResponse = resolve })
+  await page.route(nightRead, async route => {
+    const response = await route.fetch()
+    await Promise.all([released, new Promise(resolve => setTimeout(resolve, 300))])
+    await route.fulfill({ response })
+  }, { times: 1 })
+  const requested = page.waitForResponse(res => nightRead(new URL(res.url())) && res.request().method() === 'GET')
+  const selected = page.locator('#dashboard-panel-stay-nights')
+  const price = selected.getByTestId('dashboard-menu-night-price')
+  try {
+    await edit.click()
+    await expect(selected.getByRole('heading', { name: 'Selected nights', exact: true })).toBeVisible()
+    await expect(selected.getByText('Cabin 01', { exact: false }).first()).toBeVisible()
+    await expect(price).toBeVisible()
+    await expect(price).not.toHaveAttribute('role', 'link')
+  } finally {
+    releaseResponse()
+  }
   const selectedRead = await requested
   expect(selectedRead.status()).toBe(200)
   const timings = selectedRead.headers()
   expect(timings['x-d1-batch-count']).toBe('1')
   expect(timings['x-d1-single-count']).toBe('0')
   expect(Number(timings['x-total-duration-ms'])).toBeLessThan(100)
-  const selected = page.locator('#dashboard-panel-stay-nights')
-  await expect(selected.getByRole('heading', { name: 'Selected nights', exact: true })).toBeVisible()
-  const price = selected.getByTestId('dashboard-menu-night-price')
-  await expect(price).toBeVisible()
-  await page.waitForFunction(() => performance.getEntriesByName('parity-night-ready').length === 1)
-  const timing = await page.evaluate(endpoint => {
-    const resource = performance.getEntriesByName(endpoint, 'resource').at(-1) as PerformanceResourceTiming | undefined
-    const click = performance.getEntriesByName('parity-night-click').at(-1)?.startTime
-    const sheet = performance.getEntriesByName('parity-night-sheet').at(-1)?.startTime
-    const ready = performance.getEntriesByName('parity-night-ready').at(-1)?.startTime
-    if (!resource || click === undefined || sheet === undefined || ready === undefined) throw new Error('The first sheet frame did not carry its title and controls')
-    return { request_ms: resource.duration, click_to_request_ms: resource.startTime - click,
-      render_ms: ready - resource.responseEnd, click_to_ready_ms: ready - click, sheet_to_ready_ms: ready - sheet,
-      server_timing: Array.from(resource.serverTiming, phase => ({ name: phase.name, duration: phase.duration })) }
-  }, selectedRead.url())
-  const timingFile = testInfo.outputPath('selected-nights-timing.json')
-  await writeFile(timingFile, JSON.stringify(timing, null, 2))
-  await testInfo.attach('selected-nights-timing', { path: timingFile, contentType: 'application/json' })
-  expect(timing.sheet_to_ready_ms).toBe(0)
+  await expect(price).toHaveAttribute('role', 'link')
   expect(reads).toEqual([selectedRead.url()])
   await shot('selected-nights-375')
   await price.click()
@@ -135,6 +122,16 @@ test('All Homes and selected-night pricing render from the calendar at phone and
   await twoYears.scrollIntoViewIfNeeded()
   await expect(twoYears).toBeInViewport()
   await shot('availability-window-375')
+
+  await open(page, gridPath)
+  await grid.getByTestId(`night-${home.id}-${night.date}`).click()
+  await page.route(nightRead, route => route.fulfill({ status: 503, json: { message: 'The selected nights could not be read' } }), { times: 1 })
+  await edit.click()
+  await expect(selected.getByRole('heading', { name: 'Selected nights', exact: true })).toBeVisible()
+  const retry = selected.getByRole('button', { name: 'Try again', exact: true })
+  await expect(retry).toBeVisible()
+  await retry.click()
+  await expect(price).toHaveAttribute('role', 'link')
 })
 
 test('Today and Messages show accurate reservation details at phone and desktop widths', async ({ page, baseURL }, testInfo) => {
@@ -155,7 +152,22 @@ test('Today and Messages show accurate reservation details at phone and desktop 
   await page.setViewportSize({ width: 375, height: 812 })
   await open(page, root + '?range=upcoming')
   await expect(page.getByText(/upcoming reservations/)).toBeVisible()
-  await expect(page.getByText(/not confirmed yet/i)).toHaveCount(0)
+  const upcoming = bookings.filter(entry => entry.product_id === home.id).sort((a, b) => a.check_in_date.localeCompare(b.check_in_date))
+  const first = upcoming[0]!
+  const next = upcoming[1]!
+  const line = page.getByTestId(`line:booking:${next.booking_id}`)
+  const cleaningLine = async () => (await line.textContent())?.split(' · ').slice(1, 3).join(' · ')
+  await expect.poll(cleaningLine).toBe('Not cleaned yet · no cleaner confirmed')
+  const endpoint = `/api/organizations/${tenant.organizationId}/tasks`
+  const jobs = await page.request.get(endpoint, { params: { range: 'upcoming', kind: 'turnover' } })
+  expect(jobs.status(), await jobs.text()).toBe(200)
+  const { sections } = await jobs.json() as { sections: Array<{ tasks: Array<{ id: string; booking_id: string; version: number; assignee: { name: string } }> }> }
+  const turnover = sections.flatMap(section => section.tasks).find(task => task.booking_id === first.booking_id)
+  if (!turnover) throw new Error('The first seeded stay must have an open turnover')
+  const accepted = await page.request.post(`${endpoint}/${turnover.id}/accept`, { headers: authRequestHeaders(baseURL!), data: { version: turnover.version } })
+  expect(accepted.status(), await accepted.text()).toBe(200)
+  await page.reload()
+  await expect.poll(cleaningLine).toBe(`Not cleaned yet · ${turnover.assignee.name.split(/\s+/)[0]} confirmed`)
   await shot('upcoming-375')
 
   const messages = `${root}/messages`
@@ -183,7 +195,18 @@ test('Today and Messages show accurate reservation details at phone and desktop 
   await page.setViewportSize({ width: 1280, height: 900 })
   await expectPanes(page, ['organization-messages', 'organization-messages-thread', 'booking-details'])
   await expect(list.getByRole('heading', { name: 'Messages', exact: true })).toBeVisible()
+  const reservationPath = new URL(page.url()).pathname
+  await open(page, reservationPath)
+  await expectPanes(page, ['organization-messages', 'organization-messages-thread', 'booking-details'])
+  expect((await page.reload())?.status()).toBe(200)
+  await expectPanes(page, ['organization-messages', 'organization-messages-thread', 'booking-details'])
+  const dateTimes = list.locator('[data-testid^="inbox-time:"]')
+  await expect(dateTimes.first()).toBeVisible()
+  expect(await dateTimes.evaluateAll(elements => elements.every(element => element.getBoundingClientRect().height <= 19.5))).toBe(true)
   await shot('reservation-1280')
+  await record.getByTestId('dashboard-record-close').click()
+  await expect(page).toHaveURL(url => url.pathname === thread)
+  await open(page, reservationPath)
   await page.setViewportSize({ width: 1200, height: 900 })
   await expectPanes(page, ['organization-messages-thread', 'booking-details'])
 })
@@ -840,7 +863,9 @@ test('All Homes draws its first dates from the calendar document and returns to 
       const later = await page.request.get(continuation.href)
       expect(later.status(), await later.text()).toBe(200)
       expect(later.headers()['x-d1-round-trip-count']).toBe('1')
+      expect(Number(later.headers()['x-total-duration-ms'])).toBeLessThan(100)
       const laterPage = homeCalendarWindowSchema.parse(await later.json())
+      reads.push({ from, to, days, bytes: (await later.body()).length, timing: later.headers()['server-timing'] ?? null })
       expect(laterPage.homes).toHaveLength(Math.min(ALL_HOMES_PAGE_SIZE, 64 - count))
       expect(laterPage.pagination?.total).toBeUndefined()
       laterPages.push(laterPage)

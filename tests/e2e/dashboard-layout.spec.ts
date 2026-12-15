@@ -400,14 +400,21 @@ test('All Homes and selected-night pricing render from the calendar at phone and
       const homeRow = grid.getByRole('button', { name: 'Cabin 01', exact: true })
       const status = homeRow.getByText('Complete steps to publish', { exact: true })
       const dimensions = await status.evaluate(node => {
-        const text = document.createRange()
-        text.selectNodeContents(node)
         const box = node.getBoundingClientRect()
-        const lines = [...text.getClientRects()]
-        return { lines: new Set(lines.map(line => line.top)).size, height: box.height, clipped: node.scrollWidth > node.clientWidth || node.scrollHeight > node.clientHeight, width: box.width }
+        const unclamped = node.cloneNode(true) as HTMLElement
+        Object.assign(unclamped.style, { position: 'fixed', visibility: 'hidden', width: `${box.width}px`, display: 'block', webkitLineClamp: 'unset', overflow: 'visible' })
+        node.after(unclamped)
+        try {
+          const text = document.createRange()
+          text.selectNodeContents(unclamped)
+          return { lines: new Set([...text.getClientRects()].map(line => line.top)).size,
+            height: box.height, naturalHeight: unclamped.getBoundingClientRect().height, width: box.width }
+        } finally {
+          unclamped.remove()
+        }
       })
       console.log('All Homes publication label at 375 px', dimensions)
-      expect(dimensions).toMatchObject({ lines: 2, height: 26, clipped: false })
+      expect(dimensions).toMatchObject({ lines: 2, height: 26, naturalHeight: 26 })
       await homeRow.screenshot({ path: testInfo.outputPath('stay-host-parity-publication-375.png') })
     }
     await shot(`all-homes-${viewport.width}`)

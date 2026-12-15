@@ -65,6 +65,7 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
   const store = documents.current
   const seeds = useRef({ source: initialDocuments, documents: initialDocuments })
   if (seeds.current.source !== initialDocuments) seeds.current = { source: initialDocuments, documents: initialDocuments }
+  const preparedNight = useRef<{ path: string; value: unknown; generation: number; shown?: true }>(undefined)
   const navigation = useRef(0)
   useEffect(() => { navigation.current++ }, [url])
   const paneHost = useMemo<DashboardHost>(() => ({ ...host, async openRoute(action) {
@@ -75,7 +76,7 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
       const path = level.documentPath
       const [value] = await Promise.all([store.read(path), preloadScreen(level.screen)])
       if (next !== navigation.current) return
-      seeds.current.documents = { ...seeds.current.documents, [path]: value }
+      preparedNight.current = { path, value, generation: store.generation(path) }
     }
     await host.openRoute(action)
   }, changed(scope) {
@@ -120,7 +121,12 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
     setInvalidated(current => current + 1)
     store.refresh(scope)
   }), [store])
-  const seeded = seeds.current.documents
+  let seeded = seeds.current.documents
+  const prepared = preparedNight.current
+  if (prepared && prepared.path === levels.at(-1)?.documentPath && prepared.generation === store.generation(prepared.path)) {
+    prepared.shown = true
+    seeded = { ...seeded, [prepared.path]: prepared.value }
+  } else if (prepared?.shown) preparedNight.current = undefined
   // Beside an empty pane a wide screen opens the row a document names (Panes), and that row the one its own document names (a conversation, then
   // its reservation), so each of those documents is read ahead with it. The width is read as the reading starts.
   /** Reads ahead the rows a document opens beside it, as many as Panes follows; one the page already drew is not read again. */

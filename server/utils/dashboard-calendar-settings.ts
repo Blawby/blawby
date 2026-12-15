@@ -4,7 +4,7 @@ import { accountAvailabilityPath, accountScreenReference } from '~/shared/accoun
 import { calendarSettingsLink, calendarSettingsQuery, CALENDAR_SETTINGS_LEAVES } from '~/shared/calendar-settings'
 import type { CatalogField, CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
 import { businessCalendarLink } from '~/shared/business-calendar'
-import { MAX_STAY_NIGHTS, STAY_AVAILABILITY_WINDOWS, STAY_BOOKING_LEAD_TIMES, STAY_EXTRA_PERSON_PRICE, STAY_PRICING_RULE_TYPES, STAY_RESTRICTED_WEEKDAY_FIELDS, STAY_STANDARD_FEE_TYPES, STAY_TURNOVER_DAYS, type StayPricingRuleType, type StayStandardFeeType } from '~/shared/bookings'
+import { MAX_STAY_NIGHTS, STAY_AVAILABILITY_WINDOW_24_MONTHS, STAY_AVAILABILITY_WINDOWS, STAY_BOOKING_LEAD_TIMES, STAY_EXTRA_PERSON_PRICE, STAY_PRICING_RULE_TYPES, STAY_RESTRICTED_WEEKDAY_FIELDS, STAY_STANDARD_FEE_TYPES, STAY_TURNOVER_DAYS, type StayPricingRuleType, type StayStandardFeeType } from '~/shared/bookings'
 import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
 import { formatMinorAmount } from '~/shared/prices'
 import { stayCancellationPolicies, stayAdditionalCancellationOptions, stayLongTermCancellationPolicies } from '~/shared/stay-listing'
@@ -183,7 +183,7 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
       choice('turnover_days', 'calendar_settings_preparation', 'calendar_settings_preparation_help', STAY_TURNOVER_DAYS,
         value => value === 0 ? text('none') : nights(value)),
       choice('max_days_notice', 'calendar_settings_window', 'calendar_settings_window_help', STAY_AVAILABILITY_WINDOWS,
-        value => value < 0 ? text('calendar_settings_all_dates') : value === 0 ? text('calendar_settings_dates_closed') : value === 730 ? units(24, 'month') : units(value, 'day')),
+        value => value < 0 ? text('calendar_settings_all_dates') : value === 0 ? text('calendar_settings_dates_closed') : value === STAY_AVAILABILITY_WINDOW_24_MONTHS ? units(24, 'month') : units(value, 'day')),
     ]
     // Airbnb's Fees: the cleaning, pet and extra-guest fees, then its additional fees, each a card opening its own editor saved with the home's rules.
     const feeScreen = (fee: string) => {

@@ -6,7 +6,7 @@ import { channexGet, channexRequest, ChannexError, type ChannexEnv } from './cli
 import { ChannexDataError, integer, object, string } from './data'
 import { AIRBNB_FEE_BASIS, isAirbnbFeeBasis, keptBookingSettings } from './airbnb-listing'
 import { HTTPError } from 'nitro'
-import { stayWeekendPrice, STAY_CALENDAR_DAYS, STAY_ENDPOINT_RULES, stayListingRules, stayWeekday, type StayCalendarRules, type StayRestrictedWeekdays } from '~/shared/bookings'
+import { stayWeekendPrice, STAY_AVAILABILITY_WINDOW_24_MONTHS, STAY_CALENDAR_DAYS, STAY_ENDPOINT_RULES, stayListingRules, stayWeekday, type StayCalendarRules, type StayRestrictedWeekdays } from '~/shared/bookings'
 import type { ChannelPush, SuccessfulChannelPush } from '~/shared/channel-push'
 import { scheduleBusinessWake, type GuestInboxPublicationEnv } from '~/server/cloudflare/guest-inbox-events'
 import { addLocalDays } from '~/utils/timezone'
@@ -668,7 +668,7 @@ export async function pushAirbnbListingRules(env: ChannexEnv, row: Awaited<Retur
   }
   const settings = Object.fromEntries((['booking_lead_time', 'max_days_notice', 'turnover_days', 'default_max_nights', 'allow_rtb_below_booking_lead_time'] as const).flatMap(field => held[field] === undefined ? [] : [[field, held[field]]]))
   // Channex exposes up to 365 days or an open window. Airbnb caps an open window at two years.
-  if (settings.max_days_notice === 730) settings.max_days_notice = -1
+  if (settings.max_days_notice === STAY_AVAILABILITY_WINDOW_24_MONTHS) settings.max_days_notice = -1
   if (Object.keys(settings).length) {
     const availability = object(object((await channexRequest(env, `${mapping}/availability_settings`)).data, 'availability_settings').attributes, 'availability_settings.attributes')
     if (resend || Object.entries(settings).some(([field, value]) => availability[field] !== value)) await channexRequest(env, `${mapping}/availability_settings`, 'PUT', { availability_settings: { ...availability, ...settings } })

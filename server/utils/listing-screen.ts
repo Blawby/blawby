@@ -7,7 +7,7 @@ import { formatTime, timezoneLabel } from '~/utils/timezone'
 import { productDetailFields, STAY_DESCRIPTION_DETAIL_KEYS, STAY_LOCATION_DETAIL_KEYS, STAY_QUIET_HOUR_TIMES, stayHouseRuleToggles } from '~/shared/product-details'
 import type { DashboardProductRead, ProductReadLeaf } from '~/server/utils/dashboard-editor-resources'
 import { stayArrivalSummary } from '~/shared/stay-arrival'
-import { MAX_STAY_NIGHTS, STAY_GAP_NIGHTS, STAY_LAST_MINUTE, STAY_TURNOVER_DAYS } from '~/shared/bookings'
+import { STAY_AVAILABILITY_WINDOW_24_MONTHS, MAX_STAY_NIGHTS, STAY_GAP_NIGHTS, STAY_LAST_MINUTE, STAY_TURNOVER_DAYS } from '~/shared/bookings'
 import { STAY_SAFETY_DETAILS_LIMIT, stayAlarmLines, staySafetyDetailFields, staySafetyFields, staySafetyLines, staySafetySections, type StaySafetySection } from '~/shared/stay-safety'
 import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
 import { PRODUCT_LIMITS } from '~/shared/product-limits'
@@ -256,8 +256,8 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
       const settings = [
         { id: 'advance-notice', key: 'booking_lead_time', offered: [0, 24, 48, 72, 168], label: 'advance_notice', hint: 'stay_advance_notice_detail',
           choice: (hours: number) => hours === 0 ? t('stay_same_day') : t('at_least_value_1', { value_1: hours < 24 ? units(hours, 'hour') : units(hours / 24, 'day') }) },
-        { id: 'availability-window', key: 'max_days_notice', offered: [-1, 90, 180, 270, 365, 730, 0], label: 'stay_availability_window', hint: 'stay_availability_window_detail',
-          choice: (days: number) => days === -1 ? t('stay_all_future_dates') : days === 0 ? t('stay_dates_unavailable') : days === 730 ? units(24, 'month') : units(days, 'day') },
+        { id: 'availability-window', key: 'max_days_notice', offered: [-1, 90, 180, 270, 365, STAY_AVAILABILITY_WINDOW_24_MONTHS, 0], label: 'stay_availability_window', hint: 'stay_availability_window_detail',
+          choice: (days: number) => days === -1 ? t('stay_all_future_dates') : days === 0 ? t('stay_dates_unavailable') : days === STAY_AVAILABILITY_WINDOW_24_MONTHS ? units(24, 'month') : units(days, 'day') },
         { id: 'preparation-time', key: 'turnover_days', offered: STAY_TURNOVER_DAYS, label: 'stay_preparation_time', hint: 'stay_preparation_time_detail',
           choice: (nights: number) => nights === 0 ? t('none') : inNights(nights) },
       ] as const

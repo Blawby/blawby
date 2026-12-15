@@ -128,6 +128,7 @@ jobs:
             test-results/**/home-price-and-fees.png
             .github/pr-evidence/stay-host-parity/*.png
             test-results/**/selected-nights-timing*.json
+          include-hidden-files: true
           retention-days: 14
           if-no-files-found: error
       # Wrangler's own log names why the local Worker stopped serving; run

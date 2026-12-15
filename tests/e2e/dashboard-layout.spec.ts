@@ -109,7 +109,6 @@ test('Calendar, Today and Messages show the host’s stay details at phone and d
   const timingFile = testInfo.outputPath('selected-nights-timing.json')
   await writeFile(timingFile, JSON.stringify(timing, null, 2))
   await testInfo.attach('selected-nights-timing', { path: timingFile, contentType: 'application/json' })
-  console.log('Selected nights timing', JSON.stringify(timing))
   await shot('selected-nights-375')
   await price.click()
   const amount = formatMinorAmount(night.price_minor!, tenant.currency, 'en', 'omit_whole_fraction')

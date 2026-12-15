@@ -205,7 +205,7 @@ export default defineHandler(async (event) => {
     throw error
   })
   if (!saved.live && (saved.latitude !== pin.latitude || saved.longitude !== pin.longitude || saved.stay_map_sharing !== sharing)) {
-    saved = (await updateStayHome(env, db, access, saved.product_id, { ...pin, stay_map_sharing: sharing })).home
+    saved = (await updateStayHome(env, db, access, saved.product_id, { ...pin, stay_map_sharing: sharing }, applicationLocale(event))).home
   }
   if (!saved.live && photoIds.some(id => !saved.photos.some(photo => photo.id === id))) {
     saved = await placeStayHomePhotosFirst(db, env, access, principal, saved.product_id, photoIds)

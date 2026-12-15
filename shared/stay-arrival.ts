@@ -5,6 +5,8 @@ import { isPublicProvider } from './member-scheduling'
 
 /** The private fields the listing editor reads from the canonical home response. */
 export type StayArrivalGuide = Pick<StayHome, 'product_id' | 'check_in_method' | 'check_in_instructions' | 'wifi_network' | 'wifi_password' | 'directions' | 'house_manual' | 'checkout_instructions'>
+  /** The home's check-in photos, in order, as links signed for the guide's reader. */
+  & { check_in_photo_urls: string[] }
 export type StayArrivalField = Exclude<keyof StayArrivalGuide, 'product_id'>
 export const STAY_ARRIVAL_SECTIONS = ['arrival-time', 'directions', 'check-in-method', 'wifi', 'house-manual', 'checkout-instructions', 'turnover-checklist'] as const
 
@@ -32,6 +34,7 @@ export function isStayArrivalGuide(value: unknown): value is StayArrivalGuide {
     if (text !== null && (typeof text !== 'string' || !text.trim() || text.length > max)) return false
   }
   if (value.check_in_method !== null && !isStayCheckInMethod(value.check_in_method)) return false
+  if (!Array.isArray(value.check_in_photo_urls) || value.check_in_photo_urls.some(url => typeof url !== 'string' || !url)) return false
   if (!Array.isArray(value.checkout_instructions)) return false
   const seen = new Set<string>()
   return value.checkout_instructions.every((entry: unknown) => {

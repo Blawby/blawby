@@ -1974,6 +1974,7 @@ async function planProductUpdate(db: DbClient, input: {
   idOwners?: SuppliedIdOwners
   knownSlugs?: ReadonlyMap<string, string>
   cacheInvalidations: BatchQuery[]
+  locale?: string
 }): Promise<{ writes: BatchQuery[]; keptVariants: string; product: PlannedProduct; airbnbSettings: AirbnbSettingSections | null; changedFields: string[]; updatedAt: string }> {
   const { current, organizationId } = input
   const { patch } = input
@@ -2057,7 +2058,7 @@ async function planProductUpdate(db: DbClient, input: {
   assertVariantPricesConsistent(planned)
   const { requireAirbnbAcceptable, touchesAirbnbSettings } = await import('~/server/domain/stays')
   const airbnbSettings = touchesAirbnbSettings({ stay: planned.stay ?? undefined, details: planned.details }, { stay: current.stay ?? undefined, details: current.details })
-  await requireAirbnbAcceptable(db, organizationId, current.id, planned, airbnbSettings)
+  await requireAirbnbAcceptable(db, organizationId, current.id, planned, airbnbSettings, input.locale ?? 'en')
 
   if (current.publications.some(publication => publication.organization_id === organizationId && publication.published)) await assertStayBookable(db, organizationId, { ...current, ...planned })
   const guardPublication = !input.booking && planned.kind === 'experience' && !planned.order_url
@@ -2353,6 +2354,8 @@ export async function updateProduct(db: DbClient, input: {
   stayRoomUpdate?: { roomId: string; expectedDetailsVersion: number; accessibility?: StayRoomAccessibility } & Partial<Pick<StayPhotoRoom, 'sleeping_arrangements' | 'private_attached_bathroom' | 'amenities'>>
   /** Listing accessibility uses the Product version and the same photo transaction as room evidence. */
   stayAccessibilityUpdate?: { expectedUpdatedAt: string; accessibility: StayHomeAccessibility }
+  /** The language a refusal of the write is told in: the dashboard reader's; the assistant and an import read English. */
+  locale?: string
 }): Promise<ProductUpdate> {
   const env = input.env
   const roomUpdate = input.stayRoomUpdate
@@ -2446,7 +2449,7 @@ export async function updateProduct(db: DbClient, input: {
   // guard. Only room amenity assignments also author the Product's global set.
   const plan = roomUpdate && roomUpdate.amenities === undefined ? null : await planProductUpdate(db, {
     organizationId: input.organizationId, current, patch, actor: input.actor, now,
-    env: input.env, booking: input.booking?.data, additionalChangedFields, defaultCurrency,
+    env: input.env, booking: input.booking?.data, additionalChangedFields, defaultCurrency, locale: input.locale,
     cacheInvalidations: roomUpdate ? [publicResourceCacheInvalidationQuery(input.organizationId, 'stay-photo-room-details')] : [publicResourceCacheInvalidationQuery(input.organizationId, 'product_updated')],
   })
   settings = plan?.airbnbSettings ?? null

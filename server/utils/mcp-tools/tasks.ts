@@ -60,8 +60,8 @@ const task = { type: 'object', properties: {
 const taskResult = { type: 'object', properties: { task }, required: ['task'] }
 const homeTeam = { type: 'object', properties: { product_id: text, host: { type: 'object', properties: { member_id: text, name: text }, required: ['member_id', 'name'] },
   members: { type: 'array', items: { type: 'object', properties: { member_id: text, name: text, role: text, access: text, cleaner: { type: 'boolean' } }, required: ['member_id', 'name', 'role', 'access', 'cleaner'] } },
-  cleaner_ids: { type: 'array', items: text, description: 'The home’s cleaners, first first.' }, offer_cleans_to_all: { type: 'boolean' } },
-required: ['product_id', 'host', 'members', 'cleaner_ids', 'offer_cleans_to_all'] }
+  cleaner_ids: { type: 'array', items: text, description: 'The home’s cleaners, first first.' }, offer_cleans_to_all: { type: 'boolean' }, offer_cleans_on_decline: { type: 'boolean' } },
+required: ['product_id', 'host', 'members', 'cleaner_ids', 'offer_cleans_to_all', 'offer_cleans_on_decline'] }
 const opportunity = { type: 'object', properties: { id: text, status_line: text, title: text, detail: text, icon: text, path: text, product_id: nullableText, location_id: nullableText,
   conversation_id: { type: ['string', 'null'], description: 'The guest conversation a welcome is sent in; null for a setup item.' },
   message: { type: ['string', 'null'], description: 'The message it pre-writes from the business’s own records. Review it, then send it with send_message in conversation_id’s conversation; nothing is sent until then.' } },
@@ -116,7 +116,7 @@ export const TASK_TOOLS: McpToolDefinition[] = [
     inputSchema: { task_id: { ...text, minLength: 1 }, item_ids: { type: 'array', minItems: 1, items: { ...text, minLength: 1 } } }, required: ['task_id'],
     outputSchema: { type: 'object', properties: { submission, images: { type: 'array', description: 'The images that follow, in order.', items: { type: 'object', properties: { item_id: text, title: text, kind: { type: 'string', enum: ['photo', 'reference'] } }, required: ['item_id', 'title', 'kind'] } } }, required: ['submission', 'images'] },
   }),
-  organizationTool({ name: 'get_home_team', domain: 'tasks', minimumRole: 'member', description: 'Read a place to stay’s team: each member with their role and access, which of them are its cleaners (the cleaner role with task access) in order, its host, and whether it offers each clean to all its cleaners. A new clean goes to the first cleaner; Can’t do it hands it to the next, then to the host; with no cleaner it goes to the host.',
+  organizationTool({ name: 'get_home_team', domain: 'tasks', minimumRole: 'member', description: 'Read a place to stay’s team: each member with their role and access, the cleaners in order, the host, and whether cleans are offered from the start or when a cleaner declines.',
     inputSchema: { product_id: { ...text, minLength: 1 } }, required: ['product_id'],
     outputSchema: { type: 'object', properties: { team: homeTeam }, required: ['team'] },
   }),
@@ -124,8 +124,8 @@ export const TASK_TOOLS: McpToolDefinition[] = [
     inputSchema: { product_id: { ...text, minLength: 1 }, member_id: { ...text, minLength: 1, description: 'A membership ID from list_organization_members.' }, access: { type: ['string', 'null'], enum: ['messaging', 'tasks', 'calendar', 'calendar_and_messaging', 'operations', null] } }, required: ['product_id', 'member_id', 'access'],
     outputSchema: { type: 'object', properties: { team: homeTeam }, required: ['team'] },
   }),
-  organizationTool({ name: 'set_home_cleaning', domain: 'tasks', minimumRole: 'admin', description: 'Set the order of a place to stay’s cleaners (every one of them, first first) and whether it offers each clean to all of them, first to accept takes it (off by default). Open cleans that have not started go to whoever cleans the home now.',
-    inputSchema: { product_id: { ...text, minLength: 1 }, cleaner_ids: { type: 'array', items: { ...text, minLength: 1 }, description: 'All the home’s cleaners from get_home_team, first first.' }, offer_cleans_to_all: { type: 'boolean' } }, required: ['product_id'],
+  organizationTool({ name: 'set_home_cleaning', domain: 'tasks', minimumRole: 'admin', description: 'Set the order of a place to stay’s cleaners. A clean goes to the first cleaner unless it is offered from the start. When enabled, a declined clean is offered to the other cleaners and the first to accept takes it. The host holds a clean if nobody else is eligible.',
+    inputSchema: { product_id: { ...text, minLength: 1 }, cleaner_ids: { type: 'array', items: { ...text, minLength: 1 }, description: 'All the home’s cleaners from get_home_team, first first.' }, offer_cleans_to_all: { type: 'boolean' }, offer_cleans_on_decline: { type: 'boolean' } }, required: ['product_id'],
     outputSchema: { type: 'object', properties: { team: homeTeam }, required: ['team'] },
   }),
   organizationTool({ name: 'list_opportunities', domain: 'tasks', minimumRole: 'admin', description: 'List what Today suggests: setup the business has not finished (connecting payments, adding a first offering, a price for each experience without one); and a welcome for each booked guest or client who has not heard from the business since booking. Each one goes away when that setup is done or the business messages the guest.',
@@ -171,7 +171,7 @@ export async function handleTaskTools(ctx: McpExecutorContext): Promise<unknown>
       return { team: await readHomeTeam(db, await stayAccessFor(principal), productId) }
     }
     case 'set_home_cleaning':
-      return { team: await setHomeCleaning(db, env, await stayAccessFor(principal), requiredString(args, 'product_id'), { cleaner_ids: args.cleaner_ids, offer_cleans_to_all: args.offer_cleans_to_all }) }
+      return { team: await setHomeCleaning(db, env, await stayAccessFor(principal), requiredString(args, 'product_id'), { cleaner_ids: args.cleaner_ids, offer_cleans_to_all: args.offer_cleans_to_all, offer_cleans_on_decline: args.offer_cleans_on_decline }) }
     case 'get_turnover_requirements': {
       const view = await getTask(db, await taskViewer(principal), requiredString(args, 'task_id'))
       return { task_id: view.id, checklist: view.checklist }

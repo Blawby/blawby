@@ -1,13 +1,17 @@
 import { HTTPError, type H3Event } from 'nitro'
 import type { MemberPane } from '~/server/utils/dashboard-context'
-import { memberAccessPrincipal } from '~/server/utils/member-access'
+import { BATCH_VIEWER, memberAccessPrincipal } from '~/server/utils/member-access'
+import { mediaLinks, type LinkedMediaAsset } from '~/server/utils/private-media'
+import { photoUpload } from '~/server/utils/media-mime'
+import { MAX_ORDERED_MEDIA_ASSETS } from '~/shared/media-placement-contract'
 import { applicationLocale } from '~/server/utils/localization'
 import { prepareDashboardProductRead } from '~/server/utils/dashboard-editor-resources'
 import { MAP_STYLE } from '~/server/utils/stay-setup-screen'
 import { prepareStayHomeCore, stayAccessFor, type StayAccess } from '~/server/domain/stays'
 import { stayCheckoutTasks, stayCheckInMethods, type StayCheckoutTask } from '~/shared/stay-listing'
 import { STAY_CHECKOUT_DETAILS_LIMIT, isStayCheckoutTask, STAY_ARRIVAL_TEXT_LIMITS } from '~/shared/stay-arrival'
-import { MAX_STAY_NIGHTS, STAY_EXTRA_PERSON_PRICE, STAY_PRICING_RULE_TYPES, STAY_STANDARD_FEE_TYPES, type StayPricingRule, type StayStandardFeeType } from '~/shared/bookings'
+import { MAX_STAY_NIGHTS, STAY_PRICING_RULE_TYPES, type StayPricingRule } from '~/shared/bookings'
+import { calendarSettingsLink } from '~/shared/calendar-settings'
 import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
 import { formatMinorAmount, minorAmountToMajor } from '~/shared/prices'
 import { projectPublicLocation } from '~/shared/location-sharing'
@@ -26,22 +30,38 @@ export function stayHomeScreenPane(event: H3Event, slug: string, productId: stri
   const plan = prepareStayHomeCore(productId)
   // Location sharing previews the listing's saved location as guests would see it.
   const listing = screen === 'location/sharing' ? prepareDashboardProductRead(productId) : null
-  return { slug, statements: [...plan.queries, ...listing?.queries ?? []], read: async resources => {
+  // The check-in instructions show the home's check-in photos; they are private, so their links are signed for this read.
+  const photos = screen === 'check-in-method/instructions' ? checkInPhotosQuery(productId) : null
+  return { slug, statements: [...plan.queries, ...listing?.queries ?? [], ...photos ? [photos] : []], read: async resources => {
     const access = await stayAccessFor(memberAccessPrincipal(resources.organization, { env: resources.env, event }))
     const home = plan.read(resources.rows)
     const sharing = listing ? await listing.read(resources.rows.slice(plan.queries.length), { ...resources, locale: applicationLocale(event) }, null) : undefined
-    return stayHomeScreen(event, slug, productId, screen, home, access, sharing)
+    const checkInPhotos = photos ? await Promise.all((resources.rows[plan.queries.length]!.results as unknown as LinkedMediaAsset[])
+      .map(async asset => ({ id: asset.id, url: (await mediaLinks(resources.env, asset, { owner_type: 'product', slot: 'check_in' })).url }))) : []
+    return stayHomeScreen(event, slug, productId, screen, home, access, sharing, { organizationId: resources.organization.id, photos: checkInPhotos })
   } }
 }
 
+/** A home's check-in photos in order, as what their links are made from. */
+function checkInPhotosQuery(productId: string) {
+  return { query: `SELECT ma.id, ma.kind, ma.provider, ma.cloudflare_image_id, ma.public_url, ma.thumbnail_url
+    FROM media_placements mp JOIN media_assets ma ON ma.organization_id = mp.organization_id AND ma.id = mp.asset_id AND ma.status = 'active'
+    WHERE mp.organization_id = ${BATCH_VIEWER.organization} AND mp.owner_type = 'product' AND mp.owner_id = ? AND mp.slot = 'check_in' AND mp.status = 'active'
+    ORDER BY mp.sort_order`, params: [productId] }
+}
+
 /** The leaf `screen` of a home, from its stay home read. */
-function stayHomeScreen(event: H3Event, slug: string, productId: string, screen: string, home: StayHomeRead, access: StayAccess, sharing?: ListingRead): CatalogScreenDocument {
+function stayHomeScreen(event: H3Event, slug: string, productId: string, screen: string, home: StayHomeRead, access: StayAccess, sharing: ListingRead | undefined,
+  privatePhotos: { organizationId: string; photos: Array<{ id: string; url: string }> }): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t = (key: string) => platformText(locale, `cms.${key}`)
   const base = `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}`
   const form = stayHomeForm(slug, productId, access, t)
-  const text = (key: keyof typeof STAY_ARRIVAL_TEXT_LIMITS, label: string, kind: 'text' | 'textarea') =>
-    ({ key, label, kind, value: home[key] ?? '', optional: true, empty_as_null: true, max_length: STAY_ARRIVAL_TEXT_LIMITS[key] } satisfies CatalogField)
+  const text = (key: keyof typeof STAY_ARRIVAL_TEXT_LIMITS, label: string, kind: 'text' | 'textarea', extra: Partial<CatalogField> = {}) =>
+    ({ key, label, kind, value: home[key] ?? '', optional: true, empty_as_null: true, max_length: STAY_ARRIVAL_TEXT_LIMITS[key], ...extra } satisfies CatalogField)
+  // When a guest is given each part of the guide: their reservation shows it once the booking is confirmed (stays.ts showArrival),
+  // and check-in instructions are also messaged the day before arrival (scheduled-guest-messages.ts planCheckInMessage).
+  const shared = { hint: t('shared_with_guests_who_book_directly_once_their_booking_is_confirmed') }
   const methods = stayCheckInMethods(locale)
   const checkIn = `${base}/check-in-method`
   const tasks = stayCheckoutTasks(locale)
@@ -97,10 +117,17 @@ function stayHomeScreen(event: H3Event, slug: string, productId: string, screen:
         { lead: platformText(locale, 'cms.every_place_to_stay_at_value_1_uses_this_setting', { value_1: place.title }) })
     }
     case 'wifi':
-      return form(t('wifi_details'), base, [text('wifi_network', t('wifi_network'), 'text'), text('wifi_password', t('wifi_password'), 'text')])
-    case 'house-manual': return form(t('house_manual'), base, [text('house_manual', t('house_manual'), 'textarea')])
-    case 'directions': return form(t('directions'), base, [text('directions', t('directions'), 'textarea')])
-    case 'check-in-method/instructions': return form(t('check_in_instructions'), checkIn, [text('check_in_instructions', t('check_in_instructions'), 'textarea')])
+      return form(t('wifi_details'), base, [text('wifi_network', t('wifi_network'), 'text'), text('wifi_password', t('wifi_password'), 'text', shared)])
+    case 'house-manual': return form(t('house_manual'), base, [text('house_manual', t('house_manual'), 'textarea', shared)])
+    case 'directions': return form(t('directions'), base, [text('directions', t('directions'), 'textarea',
+      { placeholder: t('let_guests_know_how_to_get_to_your_place_include_any_tips_for_parking'), ...shared })])
+    case 'check-in-method/instructions': return form(t('check_in_instructions'), checkIn, [text('check_in_instructions', t('check_in_instructions'), 'textarea',
+      { hint: t('shared_with_guests_who_book_directly_once_confirmed_and_messaged_to_every_confirmed_guest') }),
+      // Airbnb's Add photo beside the words: a picture of a hard-to-find door or lockbox, private to the guests who can read the instructions.
+      { key: 'check_in_photo_ids', label: t('photos_5e3147'), kind: 'photos', value: '', optional: true, values: privatePhotos.photos.map(photo => photo.id), max_items: MAX_ORDERED_MEDIA_ASSETS,
+        display_urls: Object.fromEntries(privatePhotos.photos.map(photo => [photo.id, photo.url])), hint: t('shared_with_guests_who_book_directly_once_their_booking_is_confirmed'),
+        upload: { ...photoUpload(locale, privatePhotos.organizationId), path: `/api/editor/organizations/${encodeURIComponent(privatePhotos.organizationId)}/media/upload?check_in_product_id=${encodeURIComponent(productId)}`,
+          choose_label: t('add_photo') } }])
     case 'check-in-method/method':
       return form(t('check_in_method'), checkIn, [{ key: 'check_in_method', label: t('check_in_method'), kind: 'radio', value: home.check_in_method ?? '',
         choices: Object.entries(methods).map(([value, method]) => ({ value, label: method.label, description: method.description, icon: method.icon })) }])
@@ -139,7 +166,6 @@ export function stayPriceScreen(event: H3Event, slug: string, productId: string,
   const { currency } = price
   if (!isCurrencyCode(currency)) throw new Error('Unsupported organization currency')
   const digits = currencyFractionDigits(currency)
-  const minorPerMajor = 10 ** digits
   const rules = price.calendar_rules
   const format = (amount: number) => formatMinorAmount(amount, currency, locale, 'omit_whole_fraction')
   const night = (key: string, label: string, amount: number | null, placeholder: string, hint?: string): CatalogField => ({
@@ -147,23 +173,11 @@ export function stayPriceScreen(event: H3Event, slug: string, productId: string,
     value: amount === null ? '' : minorAmountToMajor(amount, currency),
     figure: { money: { currency, locale, caption: t('nightly_price_before_taxes', { amount: '{amount}' }) } },
   })
-  const fee = (key: string, label: string, amount: number | undefined, extraGuest = false): CatalogField => ({
-    key: `calendar_rules.${key}`, label, kind: 'number', value: amount === undefined ? '' : String(amount), optional: true,
-    placeholder: t('not_set'), suffix: currency, figure: { step: 1, money: { currency, locale } },
-    min: extraGuest ? STAY_EXTRA_PERSON_PRICE.min : 0, max: extraGuest ? STAY_EXTRA_PERSON_PRICE.max : 100_000, ...(extraGuest && { zero_allowed: true }),
-  })
-  const amountSummary = (amount: number | undefined) => amount === undefined ? t('not_set') : format(amount * minorPerMajor)
-  const fees = Object.keys(STAY_STANDARD_FEE_TYPES) as StayStandardFeeType[]
   const fields = [
     { id: 'nightly', field: night('base_price_minor', t('per_night'), price.base_price_minor, t('not_set')),
       summary: price.base_price_minor === null ? t('not_set') : t('value_1_per_night', { value_1: format(price.base_price_minor) }) },
     { id: 'weekend', field: night('calendar_rules.weekend_price_minor', t('weekend_price'), rules?.weekend_price_minor ?? null, t('same_as_base_price'), t('friday_and_saturday_nights')),
       summary: rules?.weekend_price_minor === undefined ? t('same_as_base_price') : format(rules.weekend_price_minor) },
-    ...fees.map(type => ({ id: type.toLowerCase().replace(/_/g, '-'), field: fee(`standard_fees.${type}`, t(type.toLowerCase()), rules?.standard_fees?.[type]), summary: amountSummary(rules?.standard_fees?.[type]) })),
-    { id: 'guests-included', field: { key: 'calendar_rules.guests_included', label: t('guests_included'), kind: 'number' as const, optional: true,
-      value: rules?.guests_included === undefined ? '' : String(rules.guests_included), min: 1, max: 99, figure: { step: 1 }, placeholder: t('not_set') },
-      summary: rules?.guests_included === undefined ? t('not_set') : new Intl.NumberFormat(locale).format(rules.guests_included) },
-    { id: 'extra-guest', field: fee('price_per_extra_person', t('price_per_extra_person'), rules?.price_per_extra_person, true), summary: amountSummary(rules?.price_per_extra_person) },
   ]
   const discounts = rules?.pricing_rules ?? []
   const percent = new Intl.NumberFormat(locale, { style: 'percent' })
@@ -174,11 +188,12 @@ export function stayPriceScreen(event: H3Event, slug: string, productId: string,
     ...(unset && access.manage ? { badge: { tone: 'neutral', label: t('add') } } : {}),
   })
   if (screen === 'price') return {
-    title: t('price_and_fees'), presentation: dashboardPresentation, back_to: base, fields: [], row_style: 'cards',
+    title: t('pricing'), presentation: dashboardPresentation, back_to: base, fields: [], row_style: 'cards',
     rows: [...fields.map(({ id, field, summary }) => row(id, field.label, summary, field.value === '')),
       ...discounts.map((rule, at) => row(`discount-${at}`, discountTitle(rule), percent.format(rule.price_change / 100), false)),
       ...(access.manage ? [row('add-discount', t('add_discount_rule'), '', false, 'discount-new')] : []),
-      { id: 'open-nightly-calendar', label: t('open_nightly_calendar'), summary: '', to: `/dashboard/${encodeURIComponent(slug)}/calendar?product_id=${encodeURIComponent(productId)}` }],
+      // Airbnb keeps the home's fees in the calendar's pricing settings; the listing's price links there for members who can open them.
+      ...(access.manage && !access.operationalOnly ? [{ id: 'calendar-settings', label: t('find_more_discounts_and_fees_in_the_calendar'), icon: 'i-lucide-external-link', ...calendarSettingsLink(slug, { product_id: productId }, '/stay') }] : [])],
   }
   const discount = /^price\/discount-(new|0|[1-9]\d*)(\/eligibility)?$/.exec(screen)
   if (discount) {

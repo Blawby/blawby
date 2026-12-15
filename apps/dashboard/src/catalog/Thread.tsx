@@ -597,7 +597,6 @@ function DeclineSheet({ L, ink, busy, cancel, submit }: { L: ThreadWords; ink: C
   const [reason, setReason] = useState('')
   return <View accessibilityRole="alert" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, padding: 16, gap: 12, backgroundColor: ink.background, borderTopWidth: 1, borderColor: ink.border }}>
     <Text style={{ color: ink.text, fontWeight: '600', fontSize: 18 }}>{L('cms.can_t_do_it')}</Text>
-    <Text style={{ color: ink.secondary }}>{L('cms.it_goes_to_the_home_s_next_cleaner_or_back_to_the')}</Text>
     <TextInput multiline maxLength={500} value={reason} onChangeText={setReason} placeholder={L('cms.why_optional')} placeholderTextColor={ink.secondary} style={{ minHeight: 72, padding: 12, borderRadius: 12, backgroundColor: ink.card, color: ink.text }} />
     <View style={{ flexDirection: 'row', gap: 8 }}>
       <Pressable accessibilityRole="button" disabled={busy} onPress={() => submit(reason.trim() || null)} style={{ padding: 12, borderRadius: 8, backgroundColor: ink.text }}><Text style={{ color: ink.background }}>{L('cms.hand_it_on')}</Text></Pressable>

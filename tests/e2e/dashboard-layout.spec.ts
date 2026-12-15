@@ -822,6 +822,15 @@ test('Insights restores a comparison and listing scope from the URL', async ({ p
   await page.setViewportSize({ width: 1280, height: 900 })
   await page.reload()
   await plot.waitFor({ state: 'visible' })
+  await page.evaluate(async () => { await document.fonts.ready })
+  const fontSamples = {
+    title: page.getByRole('heading', { level: 1, name: 'Occupancy rate', exact: true }),
+    chip: page.getByText('Rooms and beds (1)', { exact: true }),
+    compare: compare.getByText('Same period last year', { exact: true }),
+  }
+  for (const [label, target] of Object.entries(fontSamples)) {
+    console.log(`Insights font ${label}: ${await target.evaluate(node => getComputedStyle(node).fontFamily)}`)
+  }
   await page.screenshot({ path: '.github/pr-evidence/insights-filters-compare/occupancy-1280.png' })
 })
 

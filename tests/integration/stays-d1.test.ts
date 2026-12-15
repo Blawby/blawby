@@ -1358,7 +1358,7 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
     assert.equal(instantMode.stay?.confirmation_mode, 'instant')
 
     await setProductPublication(db, { env, organizationId: ORG, productId: instant.id, published: true, actor: { actorId: OWNER } })
-    const rules = { default_max_nights: 28, booking_lead_time: 168, max_days_notice: 30 }
+    const rules = { default_max_nights: 28, booking_lead_time: 168, max_days_notice: 60 }
     const saveRules = async (productId: string, calendar_rules: Record<string, unknown>) => {
       const response = await call(`/api/editor/organizations/${ORG}/products/${productId}`, { stay: { calendar_rules } }, ownerCookie, 'PATCH', true)
       assert.equal(response.status, 200, await response.clone().text())
@@ -1387,7 +1387,7 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
     const cases = [
       { from: 10, to: 39, boundary: [10, 38], field: 'allow_rtb_above_max_nights', code: 'STAY_MAX_NIGHTS' },
       { from: 6, to: 8, boundary: [7, 9], field: 'allow_rtb_below_booking_lead_time', code: 'STAY_ADVANCE_NOTICE_REQUIRED' },
-      { from: 31, to: 33, boundary: [29, 31], field: 'allow_rtb_beyond_max_days_notice', code: 'STAY_OUTSIDE_AVAILABILITY_WINDOW' },
+      { from: 61, to: 63, boundary: [59, 61], field: 'allow_rtb_beyond_max_days_notice', code: 'STAY_OUTSIDE_AVAILABILITY_WINDOW' },
     ] as const
 
     // Exactly 168 hours before day seven's check-in.
@@ -1415,14 +1415,14 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
     }
     const windowCode = 'STAY_OUTSIDE_AVAILABILITY_WINDOW'
     for (const [product, method] of [[instant, 'instant'], [cabin, 'review']] as const) {
-      await refusal(await quote(product.slug, 30, 32), windowCode)
-      await refusal(await submit(product.slug, method, 30, 32, `cross-window-${method}`), windowCode)
-      const windowNights = await calendar(product.slug, 30, 33)
+      await refusal(await quote(product.slug, 60, 62), windowCode)
+      await refusal(await submit(product.slug, method, 60, 62, `cross-window-${method}`), windowCode)
+      const windowNights = await calendar(product.slug, 60, 63)
       assert.deepEqual(windowNights.nights.slice(0, 3).map(night => [night.available, night.closed_to_departure]), [[true, false], [false, false], [false, false]])
     }
     await saveRules(cabin.id, { ...rules, allow_rtb_beyond_max_days_notice: true })
-    await accepted(await quote(cabin.slug, 30, 32), 2)
-    assert.equal((await calendar(cabin.slug, 31, 33)).nights[0]?.available, true)
+    await accepted(await quote(cabin.slug, 60, 62), 2)
+    assert.equal((await calendar(cabin.slug, 61, 63)).nights[0]?.available, true)
     t.mock.timers.setTime(Date.now() + 1)
     await refusal(await quote(instant.slug, 7, 9), 'STAY_ADVANCE_NOTICE_REQUIRED')
     await saveRules(cabin.id, { default_max_nights: 27, allow_rtb_above_max_nights: true })

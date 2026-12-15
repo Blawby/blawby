@@ -20,6 +20,9 @@ jobs:
     env:
       DASHBOARD_CALENDAR_BENCHMARK: '1'
       PLAYWRIGHT_WORKERS: '1'
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      PREVIEW_SECRET: ${{ secrets.PREVIEW_SECRET_PREVIEW }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:

@@ -151,7 +151,9 @@ function articleDocument(event: H3Event, slug: string, organization: DashboardOr
     { key: 'title', label: t('title'), placeholder: t('title'), kind: 'text', canvas: 'heading', value: post?.title ?? '', trim: true },
     { key: 'excerpt', label: t('excerpt'), placeholder: t('excerpt'), kind: 'textarea', canvas: 'lead', value: post?.excerpt ?? '', optional: true, trim: true },
     post ? { key: 'author_id', label: t('authoring_author'), kind: 'select', value: String(post.author_id ?? ''), optional: true, empty_as_null: true,
-      choices: [{ value: '', label: t('not_set') }, ...authors.map(person => ({ value: person.id, label: person.name }))] }
+      // An author who has since left the team still shows as who the article is by, until another is chosen.
+      choices: [{ value: '', label: t('not_set') }, ...post.author_id && !authors.some(person => person.id === post.author_id) ? [{ value: String(post.author_id), label: String(post.author_name) }] : [],
+        ...authors.map(person => ({ value: person.id, label: person.name }))] }
       : { key: 'author_name', label: t('authoring_author'), kind: 'text', value: draftAuthor, display_only: true, optional: true },
     ...blocks.flatMap((block, index) => {
       const prefix = `content_blocks.${index}`

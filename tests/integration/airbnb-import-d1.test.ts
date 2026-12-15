@@ -83,6 +83,14 @@ class FakeChannex {
   listingId = LISTING
   /** More listings on the same Airbnb account. */
   nightlyRate = 189.5
+  /** Airbnb's fees on the listing: two the home charges as it does, a pet fee charged per night and a fee type a home has none of. */
+  standardFees: Array<Record<string, unknown>> = [
+    { fee_type: 'PASS_THROUGH_CLEANING_FEE', amount: 75.0, amount_type: 'flat', charge_period: 'PER_BOOKING', charge_type: 'PER_GROUP', offline: false },
+    { fee_type: 'PASS_THROUGH_SHORT_TERM_CLEANING_FEE', amount: 40.0, amount_type: 'flat', charge_period: 'PER_BOOKING', charge_type: 'PER_GROUP', offline: false },
+    { fee_type: 'PASS_THROUGH_PET_FEE', amount: 15.0, amount_type: 'flat', charge_period: 'PER_NIGHT', charge_type: 'PER_GROUP', offline: false },
+    { fee_type: 'PASS_THROUGH_RESORT_FEE', amount: 20.0, amount_type: 'flat', charge_period: 'PER_BOOKING', charge_type: 'PER_GROUP', offline: false },
+  ]
+  pricePerExtraPerson = 20
   restrictionsByRate = new Map<string, Map<string, unknown>>()
   messagesProperty: string | null = null
   failMessages = false
@@ -196,7 +204,7 @@ class FakeChannex {
         check_in_option: { category: 'smartlock', instruction: 'Door code 0126' },
         quiet_hours: [{ start_time: '23', end_time: '7' }],
       }
-      return json({ data: { listing: { id: listingId, has_availability: true, locked_attributes: this.lockedAttributes, name: 'Cliff Cabin', person_capacity: 4, lat: 38.5733, lng: -109.5498, country_code: 'US', state: 'UT', city: 'Moab', street: '1 Cliff Rd', zipcode: '84532', property_type_category: this.category, availability_rules: this.availabilityRules, booking_settings: this.booking, pricing_settings: { listing_currency: this.currency, guests_included: 2, default_daily_price: this.nightlyRate, weekend_price: null, standard_fees: [], weekly_price_factor: 15, monthly_price_factor: 40, default_pricing_rules: [['STAYED_AT_LEAST_X_DAYS', 7, -14.6], ['STAYED_AT_LEAST_X_DAYS', 28, -40], ['BOOKED_WITHIN_AT_MOST_X_DAYS', 14, -9], ['BOOKED_WITHIN_AT_MOST_X_DAYS', 1, -5], ['BOOKED_BEYOND_AT_LEAST_X_DAYS', 90, -5]].map(([rule_type, threshold_one, price_change]) => ({ rule_type, threshold_one, price_change, price_change_type: 'PERCENT' })) }, ...content } } })
+      return json({ data: { listing: { id: listingId, has_availability: true, locked_attributes: this.lockedAttributes, name: 'Cliff Cabin', person_capacity: 4, lat: 38.5733, lng: -109.5498, country_code: 'US', state: 'UT', city: 'Moab', street: '1 Cliff Rd', zipcode: '84532', property_type_category: this.category, availability_rules: this.availabilityRules, booking_settings: this.booking, pricing_settings: { listing_currency: this.currency, guests_included: 2, price_per_extra_person: this.pricePerExtraPerson, default_daily_price: this.nightlyRate, weekend_price: null, standard_fees: this.standardFees, weekly_price_factor: 15, monthly_price_factor: 40, default_pricing_rules: [['STAYED_AT_LEAST_X_DAYS', 7, -14.6], ['STAYED_AT_LEAST_X_DAYS', 28, -40], ['BOOKED_WITHIN_AT_MOST_X_DAYS', 14, -9], ['BOOKED_WITHIN_AT_MOST_X_DAYS', 1, -5], ['BOOKED_BEYOND_AT_LEAST_X_DAYS', 90, -5]].map(([rule_type, threshold_one, price_change]) => ({ rule_type, threshold_one, price_change, price_change_type: 'PERCENT' })) }, ...content } } })
     }
     if (method === 'GET' && path === '/channels/chan-1/action/get_listing_calendar') {
       const from = url.searchParams.get('date_from')!
@@ -234,7 +242,7 @@ class FakeChannex {
       const kind = listingSetting[1]!
       if (method === 'PUT') this.listingSettings.set(path, (JSON.parse(String(init.body)) as Record<string, Record<string, unknown>>)[kind]!)
       return json({ data: { id: 'settings', type: kind, attributes: this.listingSettings.get(path) ?? (kind === 'pricing_settings'
-        ? { currency: this.currency, default_daily_price: Number(this.nightlyRate), guests_included: 2, price_per_extra_person: 0, standard_fees: [], default_pricing_rules: [['STAYED_AT_LEAST_X_DAYS', 7, 14.6], ['STAYED_AT_LEAST_X_DAYS', 28, 40], ['BOOKED_WITHIN_AT_MOST_X_DAYS', 14, 9], ['BOOKED_WITHIN_AT_MOST_X_DAYS', 1, 5], ['BOOKED_BEYOND_AT_LEAST_X_DAYS', 90, 5]].map(([rule_type, threshold_one, price_change]) => ({ rule_type, threshold_one, price_change })) }
+        ? { currency: this.currency, default_daily_price: Number(this.nightlyRate), guests_included: 2, price_per_extra_person: this.pricePerExtraPerson, standard_fees: this.standardFees, default_pricing_rules: [['STAYED_AT_LEAST_X_DAYS', 7, 14.6], ['STAYED_AT_LEAST_X_DAYS', 28, 40], ['BOOKED_WITHIN_AT_MOST_X_DAYS', 14, 9], ['BOOKED_WITHIN_AT_MOST_X_DAYS', 1, 5], ['BOOKED_BEYOND_AT_LEAST_X_DAYS', 90, 5]].map(([rule_type, threshold_one, price_change]) => ({ rule_type, threshold_one, price_change })) }
         : this.availabilityRules) } })
     }
     if (method === 'PUT' && path === '/channels/chan-1/execute/update_booking_setting') {
@@ -396,6 +404,12 @@ test('a listing imports through every stage into a home Channex and Blawby agree
     const airbnbDiscounts = [{ rule_type: 'STAYED_AT_LEAST_X_DAYS', threshold_one: 7, price_change: 15 }, { rule_type: 'STAYED_AT_LEAST_X_DAYS', threshold_one: 28, price_change: 40 },
       { rule_type: 'BOOKED_WITHIN_AT_MOST_X_DAYS', threshold_one: 14, price_change: 9 }, { rule_type: 'BOOKED_WITHIN_AT_MOST_X_DAYS', threshold_one: 1, price_change: 5 }, { rule_type: 'BOOKED_BEYOND_AT_LEAST_X_DAYS', threshold_one: 90, price_change: 5 }]
     assert.deepEqual((await readStayHome(db, manager, productId)).calendar_rules?.pricing_rules, airbnbDiscounts)
+    // Airbnb's guests included, extra-guest price and the fees it charges as a home does are the home's; its per-night pet fee and resort fee are not.
+    const imported = (await readStayHome(db, manager, productId)).calendar_rules
+    assert.deepEqual([imported?.guests_included, imported?.price_per_extra_person, imported?.standard_fees], [2, 20, { PASS_THROUGH_CLEANING_FEE: 75, PASS_THROUGH_SHORT_TERM_CLEANING_FEE: 40 }])
+    // Values just read from Airbnb are not sent back to it.
+    const pricingPuts = () => channex.seen.filter(request => request.method === 'PUT' && request.path.endsWith('/pricing_settings')).length
+    assert.equal(pricingPuts(), 0)
     const nights = await db.prepare("SELECT COUNT(*) AS total, SUM(n.closed) AS closed, SUM(n.closed_to_departure) AS ctd, MAX(pr.unit_amount) AS top FROM product_nights n JOIN product_variants v ON v.organization_id = n.organization_id AND v.product_id = n.product_id LEFT JOIN prices pr ON pr.organization_id = v.organization_id AND pr.product_variant_id = v.id AND pr.stay_date = n.date WHERE n.product_id = ? AND n.source = 'import'").bind(productId).first()
     // The blocked night and the reserved night are closed; the nights past Airbnb's booking window are not.
     assert.deepEqual(nights, { total: 500, closed: 2, ctd: 1, top: 21_000 })
@@ -598,6 +612,14 @@ test('a listing imports through every stage into a home Channex and Blawby agree
     ])
     assert.deepEqual(await offeredAssistants(), ['chatgpt'])
 
+    // A later save sends the listing's pricing, and Airbnb keeps charging exactly the fees it did.
+    assert(pricingPuts() > 0)
+    const feesOnAirbnb = (fees: unknown) => (fees as Array<Record<string, unknown>>).map(fee => JSON.stringify(Object.entries(fee).sort())).sort()
+    for (const [path, sent] of channex.listingSettings) if (path.endsWith('/pricing_settings')) {
+      assert.deepEqual(feesOnAirbnb(sent.standard_fees), feesOnAirbnb(channex.standardFees))
+      assert.deepEqual([sent.guests_included, sent.price_per_extra_person], [2, 20])
+    }
+
     // Stop syncing: the listing's mapping is removed from the channel and its Messages app uninstalled, the channel stays
     // active, and the home is a free draft again with everything it had.
     assert.equal(channex.messagesProperty, mapping!.property_id)
@@ -643,9 +665,13 @@ test('a listing imports through every stage into a home Channex and Blawby agree
     // A home with no discounts takes Airbnb's on a refresh.
     await db.prepare("UPDATE product_booking_configs SET calendar_rules = json_remove(calendar_rules, '$.pricing_rules') WHERE product_id = ?").bind(productId).run()
     assert.equal((await readStayHome(db, manager, productId)).calendar_rules?.pricing_rules, undefined)
+    // A home imported before fees were read has none; one the host set stays theirs. A refresh fills the rest from Airbnb.
+    await db.prepare("UPDATE product_booking_configs SET calendar_rules = json_set(json_remove(calendar_rules, '$.standard_fees', '$.price_per_extra_person'), '$.guests_included', 3) WHERE product_id = ?").bind(productId).run()
     const refreshed = await connection.refreshContent(LISTING)
     assert(refreshed.content.kept_host_edits.includes('description'))
-    assert.deepEqual((await readStayHome(db, manager, productId)).calendar_rules?.pricing_rules, airbnbDiscounts)
+    const refreshedRules = (await readStayHome(db, manager, productId)).calendar_rules
+    assert.deepEqual(refreshedRules?.pricing_rules, airbnbDiscounts)
+    assert.deepEqual([refreshedRules?.guests_included, refreshedRules?.price_per_extra_person, refreshedRules?.standard_fees], [3, 20, { PASS_THROUGH_CLEANING_FEE: 75, PASS_THROUGH_SHORT_TERM_CLEANING_FEE: 40 }])
     assert.equal(await nightPrice(), ownPrice)
     assert.equal((await readStayHome(db, manager, productId)).description, 'Our own words, again.')
 

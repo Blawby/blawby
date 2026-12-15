@@ -2,7 +2,7 @@ import type { H3Event } from 'nitro/h3'
 import { setHeader } from 'nitro/h3'
 import { accountScreenView } from '~/shared/account-screen'
 import { dashboardAutoOpens, dashboardRedirect, paintedLevels, resolveDashboardLevels, type DashboardLevel } from '~/shared/dashboard-route'
-import type { DashboardFirstPaint } from '~/shared/dashboard-first-paint'
+import type { DashboardFirstPaint, DashboardNotFound } from '~/shared/dashboard-first-paint'
 import { authorizePayments } from '~/server/domain/payments'
 import { paymentTransactionDestination } from '~/server/domain/payments/earnings'
 import { accountScreenPane } from '~/server/utils/account-screen'
@@ -39,7 +39,7 @@ type DashboardContext = Awaited<ReturnType<typeof loadDashboardContext>>
 /** How the server answers a dashboard URL: another address, no screen, or the first paint with the business's context. */
 export type DashboardAnswer =
   | { redirect: string }
-  | { notFound: true; context: DashboardContext | null }
+  | { notFound: DashboardNotFound; context: DashboardContext | null }
   | { paint: DashboardFirstPaint; context: DashboardContext | null }
 
 /** How many rows first paint follows a screen opening on arrival. */
@@ -56,7 +56,10 @@ export async function readDashboardAnswer(event: H3Event): Promise<DashboardAnsw
   setHeader(event, 'cache-control', 'private, no-store')
   if (slug) {
     const redirect = dashboardRedirect(url)
-    if (redirect) return { redirect }
+    if (redirect) {
+      await getDashboardContext(event, { organizationSlug: slug })
+      return { redirect }
+    }
     // A transaction is a record the business already has a screen for: the visit it paid for, or the purchase itself.
     const payment = /^\/dashboard\/[^/]+\/earnings\/transactions\/([^/]+)\/?$/.exec(event.url.pathname)
     if (payment) {
@@ -68,7 +71,7 @@ export async function readDashboardAnswer(event: H3Event): Promise<DashboardAnsw
   const context = slug ? await loadDashboardContext(event, { orgSlug: slug }) : null
   const resolve = resolveDashboardLevels
   const levels = resolve(url)
-  if (!levels.length) return { notFound: true, context }
+  if (!levels.length) return { notFound: 'page', context }
 
   async function readLevel(level: DashboardLevel): Promise<unknown> {
     const painted = paintedPanes(event)

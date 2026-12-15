@@ -48,7 +48,8 @@ async function answer(path: string, method: string, body: BodyInit | undefined, 
       const approval = value?.data?.financial_approval_url
       if (typeof approval === 'string' && approval) failure.financial_approval_url = approval
       // A refusal a form can override names its code, and the details it is said with.
-      if (typeof value?.data?.code === 'string') Object.assign(failure, { code: value.data.code, data: value.data })
+      if (value?.data && typeof value.data === 'object') failure.data = value.data
+      if (typeof value?.data?.code === 'string') failure.code = value.data.code
     }
     throw failure
   }

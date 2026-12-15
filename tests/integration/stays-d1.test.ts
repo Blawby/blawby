@@ -2204,6 +2204,29 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
   }
 })
 
+test('All Homes gives an unpublished draft the listing editor’s publication wording', async () => {
+  const { runtime, db, env } = await boot()
+  try {
+    const cabin = await home(db, env, { name: 'Cabin', location: 'cabin-site' })
+    const password = 'LocalHostBookingProof123!'
+    await db.prepare("INSERT INTO account(id,accountId,providerId,userId,password) VALUES(?,?,'credential',?,?)").bind(OWNER, OWNER, OWNER, await hashPassword(password)).run()
+    const login = await createAuth(env).api.signInEmail({ body: { email: `${OWNER}@example.test`, password }, asResponse: true })
+    const token = login.headers.get('set-auth-token')
+    assert.ok(token)
+    const app = new H3()
+    app.get('/api/dashboard/bookings/calendar', dashboardCalendarRoute)
+    const query = new URLSearchParams({ org: ORG, unit: 'nights', ...stayWindow })
+    const response = await app.request(Object.assign(new Request(`https://proof.example/api/dashboard/bookings/calendar?${query}`, {
+      headers: { authorization: `Bearer ${token}`, 'accept-language': 'en' },
+    }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+    assert.equal(response.status, 200, await response.clone().text())
+    const { homes } = await response.json() as { homes: Array<{ home: { product_id: string }; status_label?: string }> }
+    assert.equal(homes.find(row => row.home.product_id === cabin.id)?.status_label, 'Complete steps to publish')
+  } finally {
+    await runtime.dispose()
+  }
+})
+
 test('standing stay restrictions survive a calendar save and use the home’s weekday at midnight', async t => {
   const { runtime, db, env } = await boot()
   try {

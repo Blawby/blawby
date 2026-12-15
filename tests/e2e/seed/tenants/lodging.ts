@@ -28,6 +28,17 @@ export async function seedLodging(createTenant: CreateTenant): Promise<SeedTenan
       })
       recordProduct(tenant, `cabin-${cabin}`, product)
     }
+    await tool('update_stay_arrival_guide', {
+      product_id: tenant.products['cabin-02']!.id,
+      directions: 'Follow Cove Road to the gravel parking area. Take the lit path beside the garden to the cabin porch.',
+      house_manual: [
+        'The porch light switch is inside the front door. A flashlight and spare batteries are in the entry drawer.',
+        'Extra towels are in the hall cupboard. Please leave beach towels in the basket by the front door so we can wash them separately.',
+        'The kitchen tap is safe to drink from. Tea and coffee are on the shelf above the kettle. Please turn the kettle off at the wall when you leave.',
+        'Keep the windows closed when the air conditioning is running. To cool the cabin before bed, use the remote on the shelf beside the bedroom door.',
+        'The trail starts at the far end of the parking area. Please take a light if you are returning after dusk and close the garden gate behind you.',
+      ].join('\n\n'),
+    })
     await seedLodgingPhotos(owner, tenant)
     await seedLodgingReservations(tool, tenant)
     return tenant

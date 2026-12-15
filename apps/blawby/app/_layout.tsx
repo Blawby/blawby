@@ -10,7 +10,7 @@ import { useDashboardFonts } from '../src/fonts'
 import { usePushTap } from '../src/use-push-tap'
 import { isUnreachable } from '@blawby/dashboard/host'
 import { OfflineScreen } from '../src/AppStateScreen'
-import { DashboardScreen } from './dashboard/[...path]'
+import { useDashboardPageUnavailable, DashboardScreen } from './dashboard/[...path]'
 
 // The browser draws the dashboard inside this layout, so its boundary is the dashboard's.
 export { DashboardFailureScreen as ErrorBoundary } from '../src/AppStateScreen'
@@ -21,6 +21,7 @@ export default function Layout() {
   const session = authClient.useSession()
   const [fontsReady, fontError] = useDashboardFonts()
   const dark = useColorScheme() === 'dark'
+  const firstReadFailed = Boolean(useDashboardPageUnavailable()?.read_failure)
   const signedIn = Boolean(session.data)
   const sessionRestored = useRef(false)
   useEffect(() => {
@@ -28,11 +29,12 @@ export default function Layout() {
   }, [session.isPending])
   usePushTap(session.data?.user.id, fontsReady && !session.isPending && !session.error)
   // The browser signs in on Blawby's own sign-in page, which returns to the address it was sent from.
-  const signedOut = web && !session.isPending && !session.error && !signedIn
+  const signedOut = web && !firstReadFailed && !session.isPending && !session.error && !signedIn
   useEffect(() => {
     if (signedOut) window.location.assign(buildLoginUrl({ redirect: window.location.pathname + window.location.search }))
   }, [signedOut])
   if (fontError) throw fontError
+  if (firstReadFailed) return fontsReady ? <><DashboardScreen /><Slot /></> : <ActivityIndicator />
   if (isUnreachable(session.error) && !session.data) return <OfflineScreen retry={session.refetch} />
   if (session.error && !isUnreachable(session.error)) throw session.error
   // Once the native stack is mounted, keep the invitation route in it while sign-in refreshes the session.

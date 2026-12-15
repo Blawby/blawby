@@ -29,6 +29,8 @@ import accountCancelRoute from '../../server/api/account/bookings/[booking_id]/c
 import accountStayRoute from '../../server/api/account/bookings/[booking_id].get.ts'
 import accountPayRoute from '../../server/api/account/bookings/[booking_id]/pay.post.ts'
 import dashboardBookingDetailsRoute from '../../server/api/dashboard/bookings/[booking_id].get.ts'
+import dashboardCalendarRoute from '../../server/api/dashboard/bookings/calendar.get.ts'
+import bookingConfigRoute from '../../server/api/editor/organizations/[organization_id]/products/[product_id]/booking.put.ts'
 import dashboardBookingCreateRoute from '../../server/api/dashboard/bookings/index.post.ts'
 import dashboardBookingPatchRoute from '../../server/api/dashboard/bookings/[booking_id].patch.ts'
 import dashboardCalendarRoute from '../../server/api/dashboard/bookings/calendar.get.ts'
@@ -1937,6 +1939,91 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
       assert.equal(savedMaximum.status, 200, await savedMaximum.clone().text())
       assert.deepEqual((await getProduct(db, ORG, cabin.id)).stay?.calendar_rules, { pricing_rules, default_max_nights, weekend_adjustment_percent: stored })
     }
+  } finally {
+    await runtime.dispose()
+  }
+})
+
+test('standing stay restrictions survive a calendar save and use the home’s weekday at midnight', async t => {
+  const { runtime, db, env } = await boot()
+  try {
+    // UTC is still Saturday when Sunday starts in Bangkok.
+    t.mock.timers.enable({ apis: ['Date'], now: new Date('2027-08-14T17:00:00.000Z') })
+    await db.prepare("INSERT INTO organization_locales(id,organization_id,locale,is_source,status) VALUES('org-en',?,'en',1,'published')").bind(ORG).run()
+    const cabin = await home(db, env, { name: 'Cabin', location: 'cabin-site' })
+    await writeMemberScheduling({ env, userId: OWNER, organizationId: ORG }, `m-${OWNER}`, { updated_at: null, public_name: 'Cabin host', public_approved: true })
+    await updateStayHome(env, db, manager, cabin.id, { timezone: 'Asia/Bangkok', check_in_time: '00:00', cancellation_policy: 'moderate', long_term_cancellation_policy: 'firm' })
+    await setProductPublication(db, { env, organizationId: ORG, productId: cabin.id, published: true, actor: { actorId: OWNER } })
+
+    const password = 'LocalHostBookingProof123!'
+    await db.prepare("INSERT INTO account(id,accountId,providerId,userId,password) VALUES(?,?,'credential',?,?)").bind(OWNER, OWNER, OWNER, await hashPassword(password)).run()
+    const login = await createAuth(env).api.signInEmail({ body: { email: `${OWNER}@example.test`, password }, asResponse: true })
+    const token = login.headers.get('set-auth-token')
+    assert.equal(login.status, 200)
+    assert.ok(token)
+    const app = new H3()
+    let requestEvent: H3Event | undefined
+    app.use(event => { requestEvent = event; event.context.organizationId = ORG })
+    app.get('/api/dashboard/bookings/calendar', dashboardCalendarRoute)
+    app.post('/api/dashboard/bookings', dashboardBookingCreateRoute)
+    app.put('/api/editor/organizations/:organization_id/products/:product_id/booking', bookingConfigRoute)
+    app.get('/api/public/products/:slug/availability', publicAvailabilityRoute)
+    app.get('/api/public/products/:slug/quote', publicQuoteRoute)
+    const call = (path: string, method = 'GET', body?: object) => app.request(Object.assign(new Request(new URL(path, 'https://proof.example'), {
+      method, headers: { authorization: `Bearer ${token}`, origin: 'https://proof.example', 'content-type': 'application/json', 'accept-language': 'en' },
+      body: JSON.stringify(body),
+    }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+    const settings = `/dashboard/${ORG}/calendar/settings/stay`
+    const document = async (path: string) => {
+      const response = await call('/api/dashboard/bookings/calendar?' + new URLSearchParams({ view: 'settings', path }))
+      assert.equal(response.status, 200, await response.clone().text())
+      const metrics = getRequestDataMetrics(requestEvent!)
+      assert.deepEqual([metrics.batchRoundTrips, metrics.singleStatementRoundTrips], [1, 0])
+      return catalogScreenDocumentSchema.parse(await response.json())
+    }
+    const index = `${settings}?${new URLSearchParams({ product_id: cabin.id, category: 'availability' })}`
+    const restrictionRow = async () => (await document(index)).rows.find(row => row.id === 'restricted-check-in-checkout')!
+    const before = await restrictionRow()
+    assert.equal(before.summary, 'None')
+    const editor = await document(before.to!)
+    assert.deepEqual(editor.fields.map(field => [field.key, field.choices?.length, field.values]), [
+      ['restricted_checkin_weekdays', 7, []], ['restricted_checkout_weekdays', 7, []],
+    ])
+    assert.equal(editor.commit?.kind, 'submit_request')
+    if (editor.commit?.kind !== 'submit_request') throw new Error('Missing weekday restriction form')
+    const saved = await call(editor.commit.path, editor.commit.method, { restricted_checkin_weekdays: [0], restricted_checkout_weekdays: [3] })
+    assert.equal(saved.status, 200, await saved.clone().text())
+    assert.equal((await restrictionRow()).summary, 'No check-in Sun · No checkout Wed')
+    assert.deepEqual((await document(before.to!)).fields.map(field => field.values), [['0'], ['3']])
+    const product = await getProduct(db, ORG, cabin.id)
+    assert.partialDeepStrictEqual(product.stay, { restricted_checkin_weekdays: [0], restricted_checkout_weekdays: [3] })
+
+    const start = '2027-08-15'
+    const monday = '2027-08-16'
+    const tuesday = '2027-08-17'
+    const wednesday = '2027-08-18'
+    assert.equal(await db.prepare('SELECT date FROM product_nights WHERE product_id = ? AND date = ?').bind(cabin.id, start).first(), null)
+    const root = `/api/public/products/${cabin.slug}`
+    const calendar = await call(`${root}/availability?from=${start}&to=${wednesday}`)
+    assert.equal(calendar.status, 200, await calendar.clone().text())
+    const availability = await calendar.json() as PublicStayCalendar
+    assert.equal(availability.home.today, start)
+    assert.deepEqual(availability.nights.map(night => [night.date, night.closed_to_arrival, night.closed_to_departure]), [
+      [start, true, false], [monday, false, false], [tuesday, false, false], [wednesday, false, true],
+    ])
+    const quote = (checkIn: string, checkOut: string) => call(`${root}/quote?check_in_date=${checkIn}&check_out_date=${checkOut}&adults=2`)
+    const refused = async (response: Response, code: string, field: string) => {
+      assert.equal(response.status, 422, await response.clone().text())
+      assert.partialDeepStrictEqual(await response.json(), { data: { code, field } })
+    }
+    await refused(await quote(start, tuesday), 'STAY_CLOSED_TO_ARRIVAL', 'check_in_date')
+    await refused(await quote(monday, wednesday), 'STAY_CLOSED_TO_DEPARTURE', 'check_out_date')
+    await refused(await call('/api/dashboard/bookings?org=org', 'POST', {
+      product_id: cabin.id, idempotency_key: 'restricted-arrival', check_in_date: start, check_out_date: tuesday, ...guest,
+    }), 'STAY_CLOSED_TO_ARRIVAL', 'check_in_date')
+    const offered = await quote(monday, '2027-08-19')
+    assert.equal(offered.status, 200, await offered.clone().text())
+    assert.partialDeepStrictEqual(await offered.json(), { quote: { check_in_date: monday, check_out_date: '2027-08-19', nights: 3 } })
   } finally {
     await runtime.dispose()
   }

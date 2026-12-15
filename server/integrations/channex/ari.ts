@@ -349,8 +349,8 @@ export function pendingConnectedChannelNightsQuery(organizationId: string, produ
   return { ...pending, event: { type: 'business.wake', organization_id: organizationId, kind: 'channex_ari', due_at: Date.parse(updatedAt) + RATE_WINDOW_MS } }
 }
 
-export function pendingConnectedChannelCalendarQuery(organizationId: string, productId: string, timezone: string, updatedAt: string): BatchQuery {
-  return pendingConnectedChannelNightsQuery(organizationId, productId, calendarDates(today(timezone, new Date(updatedAt))), updatedAt, DEFAULTS_PENDING)
+export function pendingConnectedChannelCalendarQuery(organizationId: string, productId: string, timezone: string, updatedAt: string, defaults = true): BatchQuery {
+  return pendingConnectedChannelNightsQuery(organizationId, productId, calendarDates(today(timezone, new Date(updatedAt))), updatedAt, defaults ? DEFAULTS_PENDING : null)
 }
 
 async function queueAndDeliver(db: DbClient, env: ChannexEnv & GuestInboxPublicationEnv, organizationId: string, home: AriHome, mapping: Mapping, dates: readonly string[], read: StayNightReader, queue: NightQueue = 'dates'): Promise<ChannelPush | null> {

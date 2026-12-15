@@ -128,6 +128,24 @@ function ChoicePicker({ field, values, setValues, disabled, ink }: { field: Cata
   const [query, setQuery] = useState('')
   const [only, setOnly] = useState('')
   const [searching, setSearching] = useState(false)
+  if (field.choice_style === 'chips') {
+    const choices = field.choices ?? []
+    return <View role="group" accessibilityLabel={field.label} style={{ gap: 12 }}>
+      {field.hint ? <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{field.hint}</Text> : null}
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        {choices.map(choice => {
+          const on = values.includes(choice.value)
+          return <Pressable key={choice.value} role="checkbox" accessibilityLabel={choice.label} aria-checked={on} disabled={disabled || choice.disabled}
+            onPress={() => setValues(choices.filter(item => item.value === choice.value ? !on : values.includes(item.value)).map(item => item.value))}
+            style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 14, borderRadius: 999,
+              borderWidth: on ? 2 : 1, borderColor: on ? ink.text : ink.border, backgroundColor: on ? ink.muted : undefined }}>
+            {on ? <Check size={14} color={ink.text} /> : null}
+            <Text style={{ color: disabled ? ink.disabled : ink.text, fontSize: 16 }}>{choice.label}</Text>
+          </Pressable>
+        })}
+      </View>
+    </View>
+  }
   const needle = query.trim().toLocaleLowerCase()
   // A search looks through every group; the pills narrow the list only while nothing is searched for, as Vue's did.
   const every = [...new Set((field.choices ?? []).map(choice => choice.group ?? '').filter(Boolean))]
@@ -543,6 +561,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
         if (field.kind === 'tags' || field.kind === 'photos') {
           const entries = lists[field.key] ?? []
           const entry = field.entry
+          if (field.submit?.format === 'integer_list') return { key: field.key, section: field.section, value: entries.map(Number) }
           return { key: field.key, section: field.section, value: !entries.length && field.empty_as_null ? null : entry ? entries.map((id, index) => ({ [entry.key]: id, ...(index === 0 ? entry.first : entry.rest) })) : entries }
         }
         const text = split?.field.key === field.key ? split.before : draft[field.key] ?? ''

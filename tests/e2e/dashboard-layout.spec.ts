@@ -1871,6 +1871,46 @@ test.describe('dashboard pane hierarchy', () => {
     }
   })
 
+  test('a host saves recurring check-in and checkout restrictions on a phone', async ({ page, baseURL }, testInfo) => {
+    test.skip(!['localhost', '127.0.0.1'].includes(new URL(baseURL!).hostname), 'Writes only to the isolated E2E fixture')
+    const tenant = seededTenant('lodging')
+    const home = tenant.products['cabin-02']
+    if (!home) throw new Error('The lodging fixture is missing its home')
+    const release = await acquireTenantMutationLock(testInfo, tenant.organizationId)
+    const endpoint = `/api/editor/organizations/${tenant.organizationId}/products/${home.id}/booking`
+    const settings = `/dashboard/${tenant.slug}/calendar/settings/stay?${new URLSearchParams({ product_id: home.id, category: 'availability' })}`
+    let saved = false
+    try {
+      await page.setViewportSize({ width: 375, height: 812 })
+      await open(page, settings)
+      const row = page.getByTestId('catalog-restricted-check-in-checkout')
+      await expect(row).toContainText('None')
+      await row.click()
+
+      const arrival = page.getByRole('group', { name: 'Restricted check-in', exact: true })
+      const departure = page.getByRole('group', { name: 'Restricted checkout', exact: true })
+      await expect(arrival.getByRole('checkbox')).toHaveCount(7)
+      await expect(departure.getByRole('checkbox')).toHaveCount(7)
+      await expect(page.getByTestId('catalog-save')).toBeDisabled()
+      await arrival.getByRole('checkbox', { name: 'Sunday', exact: true }).click()
+      await departure.getByRole('checkbox', { name: 'Saturday', exact: true }).click()
+      const response = page.waitForResponse(result => result.request().method() === 'PUT' && new URL(result.url()).pathname === endpoint)
+      await page.getByTestId('catalog-save').click()
+      const result = await response
+      expect(result.status(), await result.text()).toBe(200)
+      saved = true
+      await expect(row).toContainText('No check-in Sun · No checkout Sat')
+      await row.click()
+      await expect(arrival.getByRole('checkbox', { name: 'Sunday', exact: true })).toBeChecked()
+      await expect(departure.getByRole('checkbox', { name: 'Saturday', exact: true })).toBeChecked()
+      await page.screenshot({ path: testInfo.outputPath('calendar-restricted-weekdays-375.png'), scale: 'css' })
+    } finally {
+      try {
+        if (saved) expect((await page.request.put(endpoint, { data: { restricted_checkin_weekdays: [], restricted_checkout_weekdays: [] } })).status()).toBe(200)
+      } finally { await release() }
+    }
+  })
+
   test('task creation uses one form and team messaging names its recipients', async ({ page }, testInfo) => {
     const tenant = seededTenant('restaurant')
     const permissionSheet = page.getByTestId('notification-offer')

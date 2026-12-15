@@ -3,6 +3,7 @@ import test, { mock } from 'node:test'
 import { Miniflare } from 'miniflare'
 import { syncAirbnbListing } from '../../server/integrations/channex/ari.ts'
 import { bindDatabaseEvents } from '../../server/db/index.ts'
+import { setProductBookingConfig } from '../../server/utils/availability.ts'
 import { createProduct, getProduct, reconcileProducts, updateProduct } from '../../server/utils/product-management.ts'
 import { localDateAt, localDateTimeToInstant } from '../../utils/timezone.ts'
 import { cancelStay, createStay, deliverPendingChannelNights, quoteStay, readHomeCalendar, readStayHome, setStayNights, updateStay, updateStayHome, verifyStayCalendarsOccupancy, type StayAccess } from '../../server/domain/stays.ts'
@@ -469,6 +470,28 @@ test('night changes on a connected home reach Channex, and what it took is on ea
       [['/restrictions', [[day(495), day(501)]]], ['/availability', [[day(495), day(501)]]]])
     assert.deepEqual(channex.fullSyncs, ['listing-1'])
     assert.deepEqual((await states(unpriced, day(5), day(6)))[0], { state: 'needs_review', detail: 'Channex has no Airbnb mapping for this connected home' })
+
+    // Thursday’s nightly closure and Sunday’s standing rule both reach the same rate plan.
+    const thursday = day(70)
+    const sunday = day(73)
+    const saturday = day(72)
+    await setStayNights(db, env, manager, { product_id: connected, from: thursday, to: day(71), closed_to_arrival: true })
+    assert.deepEqual(byNight(channex.take()[0]!.values).get(thursday), { closed_to_arrival: true })
+    const bookingSettings = { organizationId: ORG, productId: connected, actorId: OWNER, env }
+    await setProductBookingConfig(db, { ...bookingSettings, patch: { restricted_checkin_weekdays: [0, 4], restricted_checkout_weekdays: [6] } })
+    const changedWeekdays = channex.take()
+    assert.deepEqual(changedWeekdays.map(call => call.path), ['/restrictions'])
+    const rulesByDate = byNight(changedWeekdays[0]!.values)
+    assert.equal(rulesByDate.has(thursday), false, 'Channex already has Thursday closed from its nightly flag')
+    assert.deepEqual(rulesByDate.get(sunday), { closed_to_arrival: true })
+    assert.deepEqual(rulesByDate.get(saturday), { closed_to_departure: true })
+    assert.deepEqual(rulesByDate.get(day(497)), { closed_to_arrival: true }, 'the standing rule reaches the far end of the calendar')
+
+    await setProductBookingConfig(db, { ...bookingSettings, patch: { restricted_checkin_weekdays: [], restricted_checkout_weekdays: [] } })
+    const clearedWeekdays = byNight(channex.take()[0]!.values)
+    assert.equal(clearedWeekdays.has(thursday), false, 'the nightly closure survives clearing its weekday')
+    assert.deepEqual(clearedWeekdays.get(sunday), { closed_to_arrival: false })
+    assert.deepEqual(clearedWeekdays.get(saturday), { closed_to_departure: false })
   } finally {
     globalThis.fetch = realFetch
     await runtime.dispose()

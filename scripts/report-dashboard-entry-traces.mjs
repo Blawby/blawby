@@ -62,6 +62,7 @@ for (const [arm, build] of [['baseline', baselineBuild], ['candidate', candidate
   const batches = readdirSync(traceDir).filter(name => name.startsWith(arm + '.'))
   assert.equal(batches.length, 4)
   const rows = batches.flatMap(batch => readFileSync(join(traceDir, batch, 'trace.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line)))
+  if (arm === 'candidate') copyFileSync(rows.find(row => row.cpu === 4 && row.sample === 1).artifact + '.png', join(reportDir, 'phone-today.png'))
   const measured = rows.map(row => measure(row, files, entry, arm === 'candidate'))
   for (const cpu of [1, 4]) {
     const cell = measured.filter(row => row.cpu === cpu)
@@ -76,7 +77,6 @@ for (const [arm, build] of [['baseline', baselineBuild], ['candidate', candidate
   })
   const entryBytes = bytes.find(file => file.path === entry)
   sizes.push(`| ${arm} | ${basename(entryBytes.path)} | ${entryBytes.decoded} | ${entryBytes.brotli} | ${bytes.reduce((total, file) => total + file.decoded, 0)} | ${bytes.reduce((total, file) => total + file.brotli, 0)} |`)
-  if (arm === 'candidate') copyFileSync(rows.find(row => row.cpu === 4 && row.sample === 1).artifact + '.png', join(reportDir, 'phone-today.png'))
 }
 
 console.log('\n| Arm | Entry | Entry decoded | Entry Brotli | Startup decoded | Startup Brotli |')

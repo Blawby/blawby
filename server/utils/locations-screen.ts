@@ -155,7 +155,7 @@ function locationDocument(event: H3Event, slug: string, leaf: string, query: Rec
         text('address.locality', t('city_or_town'), a?.locality ?? '', { optional: true }),
         text('address.administrativeArea', t('state_or_territory'), a?.administrativeArea ?? '', { optional: true }),
         text('address.postalCode', t('postal_code'), a?.postalCode ?? '', { optional: true }),
-      ] satisfies CatalogField[]).map(field => ({ ...field, joined: true, clears: ['latitude', 'longitude'] }))],
+      ] satisfies CatalogField[]).map(field => ({ ...field, joined: true as const, clears: ['latitude', 'longitude'] }))],
       { updated_at: loc.updated_at }, a ? { rows: [{ id: 'clear', label: t('clear_address'),
         action: { kind: 'request', label: t('clear_address'), return_to: returnTo, requests: [{ path: patch, method: 'PATCH', body: { address: null, updated_at: loc.updated_at } }] } }] } : {})
     }

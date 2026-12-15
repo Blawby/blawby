@@ -49,7 +49,7 @@ export default function RichText({ label, canvas, invalid, required, describedBy
   ink: RichTextInk
   inserts: Array<{ value: SplitBlockType; label: string }>
   onChange(markdown: string): Promise<void>
-  /** Saves the text before the cursor as this field and the text after it as the next block; once saved, the field's value becomes `before`. */
+  /** Opens the section form with a draft split at the end of the selected top-level block. */
   onSplit(block: SplitBlockType, before: string, after: string): Promise<void>
   /** The stored Markdown holds what this editor cannot keep (a table, raw HTML, a heading below 3): it is edited as its source instead. */
   onSource(): Promise<void>
@@ -65,7 +65,6 @@ export default function RichText({ label, canvas, invalid, required, describedBy
   const reported = useRef<string[]>([value])
   const [, redraw] = useState(0)
   const [linking, setLinking] = useState<string | null>(null)
-  const placedCursor = useRef(false)
   const latest = useRef({ onChange, onSplit })
   latest.current = { onChange, onSplit }
 
@@ -86,7 +85,6 @@ export default function RichText({ label, canvas, invalid, required, describedBy
         reported.current.push(markdown)
         void latest.current.onChange(markdown)
       },
-      onFocus: () => { placedCursor.current = true },
       onSelectionUpdate: () => redraw(count => count + 1),
       onTransaction: () => redraw(count => count + 1),
     }) } catch (cause) {
@@ -112,7 +110,7 @@ export default function RichText({ label, canvas, invalid, required, describedBy
   async function split(block: SplitBlockType) {
     if (!editor) return
     const { doc, selection } = editor.state
-    const cursor = placedCursor.current ? selection.from : doc.content.size
+    const cursor = editor.view.hasFocus() && selection.$from.depth ? selection.$from.after(1) : doc.content.size
     const before = editor.markdown!.serialize(doc.cut(0, cursor).toJSON()).trim()
     const after = editor.markdown!.serialize(doc.cut(cursor, doc.content.size).toJSON()).trim()
     await latest.current.onSplit(block, before, after)

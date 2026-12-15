@@ -42,7 +42,7 @@ export function PreviewScreen({ host, documentPath, colorScheme, route, initialD
   const error = failure || unread || preview?.error || (preview && !viewport ? preview.labels.choose_device : '')
   const text = { color: ink?.text }
   const share = preview?.share
-  const shareUrl = preview?.url
+  const shareUrl = share?.url
   async function sharePreview() {
     setFailure('')
     try {

@@ -1,6 +1,7 @@
 import { platformText } from '~/shared/platform-locales'
 import { pricingCalculatorColumns, pricingCalculatorConfig, pricingCalculatorRows } from '~/utils/pricing-calculator'
 import { tenantPageBlockRegistry, type TenantPageField } from '~/utils/tenant-page-blocks'
+import { tenantFeatureIcon, tenantFeatureIconChoices } from '~/shared/tenant-feature-icons'
 import { SPLIT_BLOCK_TYPES, type CatalogField, type SplitBlockType } from '~/shared/catalog-screen'
 
 /** What a reference field may point at: each kind's choices, as `{ value, label }`. */
@@ -11,7 +12,7 @@ export interface BlockFieldOptions {
   /** A list of records is edited a record at a time on its own screen, so it is not a field here. */
   recordScreens?: boolean
   /** Where a text block sits in the request's `list`: the text after the cursor moves to `rest`, saved after it, and the block chosen there is made on the screen `to` names. */
-  split?: { list: string; index: number; to(type: SplitBlockType, side: 'before' | 'after'): string; rest: Record<string, unknown> }
+  split?: (type: SplitBlockType) => string
 }
 
 
@@ -72,8 +73,8 @@ export function blockFields(locale: string, block: EditorBlock, prefix: string, 
       const split = options.split && block.type === 'markdown' ? options.split : undefined
       const registry = tenantPageBlockRegistry(locale)
       return [{ key: key(name), label: label(field), kind: 'rich_text', value: String(block.data[name] ?? ''), optional, placeholder: t('start_writing_in_markdown'), ...(hint ? { hint } : {}), ...visible,
-        rich_text: { labels: richTextLabels(locale), ...split ? { split_insert: { list: split.list, index: split.index, rest: split.rest, rest_key: `data.${name}`,
-          choices: SPLIT_BLOCK_TYPES.map(type => ({ value: type, label: registry[type].label, to: split.to(type, 'after'), before_to: split.to(type, 'before') })) } } : {} } }]
+        rich_text: { labels: richTextLabels(locale), ...split ? { split_insert: {
+          choices: SPLIT_BLOCK_TYPES.map(type => ({ value: type, label: registry[type].label, to: split(type) })) } } : {} } }]
     }
     if (field.kind === 'text') {
       return [{ key: key(name), label: label(field), kind: field.multiline ? 'textarea' : 'text', value: String(block.data[name] ?? ''), optional, trim: true, ...omitWhenUnset(block.data[name]), ...(hint ? { hint } : {}), ...visible }]
@@ -150,8 +151,13 @@ export function recordFields(locale: string, block: EditorBlock, collection: str
       return [{ key, label: column.label, kind: 'select', value: String(record[name] ?? ''), optional, ...omitWhenUnset(record[name]), choices: column.options.map(option => ({ value: option.value, label: option.label })) }]
     }
     if (column.kind === 'url') return [{ key, label: column.label, kind: 'url', value: String(record[name] ?? ''), optional, trim: true, ...omitWhenUnset(record[name]) }]
+    if (name === 'icon' && column.kind === 'text') {
+      const saved = String(record[name] ?? '')
+      return [{ key, label: column.label, kind: 'select', value: tenantFeatureIcon(saved) ? saved : '', optional: true, ...omitWhenUnset(saved),
+        choices: [{ value: '', label: platformText(locale, 'cms.none') }, ...tenantFeatureIconChoices] }]
+    }
     if (column.kind === 'text' || column.kind === 'markdown') {
-      return [{ key, label: column.label, kind: column.multiline || column.kind === 'markdown' ? 'textarea' : 'text', value: String(record[name] ?? ''), optional, trim: true, hint: name === 'icon' ? platformText(locale, 'cms.page_feature_icon_help') : column.description }]
+      return [{ key, label: column.label, kind: column.multiline || column.kind === 'markdown' ? 'textarea' : 'text', value: String(record[name] ?? ''), optional, trim: true, hint: column.description }]
     }
     throw new Error(`${block.type}.${collection}.${name} (${column.kind}) cannot be edited in a form.`)
   })

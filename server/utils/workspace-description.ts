@@ -20,7 +20,7 @@ import { getVerticalLabel } from '~/utils/vertical-copy'
  * tabs and the iOS app's tabs both read this, so a business type added here
  * appears in both without either keeping a list of its own.
  */
-const SECTIONS = {
+export const SECTIONS = {
   today: { icon: 'i-lucide-bookmark', symbol: 'bookmark' },
   calendar: { icon: 'i-lucide-calendar-days', symbol: 'calendar' },
   // Everything the organization offers, whatever its kind; Airbnb's Listings tab.

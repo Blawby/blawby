@@ -64,7 +64,6 @@ export type DeleteCatalogSection = z.infer<typeof deleteCatalogSectionSchema>
 const confirmationSchema = z.object({ title: z.string(), detail: z.string(), confirm_label: z.string(), cancel_label: z.string() })
 const catalogScreenActionSchema = z.discriminatedUnion('kind', [
   catalogListEditSchema, deleteCatalogSectionSchema,
-  z.object({ kind: z.literal('dismiss_row'), label: z.string() }),
   z.object({ kind: z.literal('remove_product_location'), label: z.string(), title: z.string(), detail: z.string(), cancel_label: z.string(),
     path: z.string().check(z.startsWith('/api/editor/organizations/')), product_id: z.string(), location_id: z.string(), return_to: z.string(),
     return_document: dashboardDocumentReferenceSchema }),
@@ -404,17 +403,12 @@ const catalogFieldSchema = z.object({
     limits: z.object({ header: z.number(), children: z.number(), columns: z.number(), links: z.number() }),
     labels: z.record(z.string(), z.string()),
   })),
-  /**
-   * A rich text field's value is Markdown, edited as formatted text. `split_insert` lets the writer put a block at the cursor: the form is saved with the text before the cursor
-   * as this field and, when text followed it, `rest` holding that text at `rest_key` inserted into the request body's `list` after position `index`; then the chosen block's
-   * form opens at `to` (`{id}` is a record the save created), placed between the two.
-   */
+  /** Markdown with optional section destinations at top-level boundaries. */
   rich_text: z.optional(z.object({
     labels: z.object({ bold: z.string(), italic: z.string(), link: z.string(), link_url: z.string(), remove_link: z.string(), apply: z.string(), heading_2: z.string(), heading_3: z.string(),
       quote: z.string(), bulleted_list: z.string(), numbered_list: z.string(), divider: z.string(), insert: z.string(),
       unavailable: z.string(), split_failed: z.string() }),
-    split_insert: z.optional(z.object({ list: z.string(), index: z.int().check(z.gte(0)), rest: formBodySchema, rest_key: z.string(),
-      choices: z.array(z.object({ value: z.enum(SPLIT_BLOCK_TYPES), label: z.string(), to: z.string(), before_to: z.optional(z.string()) })).check(z.minLength(1)) })),
+    split_insert: z.optional(z.object({ choices: z.array(z.object({ value: z.enum(SPLIT_BLOCK_TYPES), label: z.string(), to: z.string() })).check(z.minLength(1)) })),
   })),
   /** A field the form shows but does not send: the map of a step that only previews the pin. */
   display_only: z.optional(z.literal(true)),
@@ -560,7 +554,7 @@ const catalogScreenSchema = z.object({
     weekday: z.optional(z.int().check(z.gte(0)).check(z.lte(6))), max_length: z.optional(z.number().check(z.positive())),
     options: z.optional(z.array(z.object({ value: z.string(), label: z.string() }))),
   })), /** A preview in a full-screen frame: a signed website, or rows of private content or choices from its document. */
-  preview: z.optional(z.object({ url: z.nullable(z.string()), title: z.string(), share: z.optional(z.object({ label: z.string(), copied: z.string() })), error: z.optional(z.string()), rows: z.optional(z.array(catalogRowSchema)),
+  preview: z.optional(z.object({ url: z.nullable(z.string()), title: z.string(), share: z.optional(z.object({ url: z.url(), label: z.string(), copied: z.string() })), error: z.optional(z.string()), rows: z.optional(z.array(catalogRowSchema)),
     labels: z.object({ close: z.string(), desktop: z.string(), mobile: z.string(), device: z.string(), choose_device: z.string() }) })),
   destination: z.optional(z.object({ view: z.string(), query: z.record(z.string(), z.string()) })),
   toolbar: z.optional(z.array(catalogRowSchema)),
@@ -681,7 +675,7 @@ const catalogScreenSchema = z.object({
       /** A saved name leaves social cards to regenerate; the form runs that refresh to its end. */
       social_cards: z.optional(z.object({ path: z.string().check(z.startsWith('/api/editor/organizations/')), label_failed: z.string(), retry_label: z.string(), updating_label: z.string(), done_label: z.string() })) }),
     /** A new record (a redirect) sent as one request: each field's key is a dotted path into its body; a chosen option's `body` merges beside the field. `return_to` may name the created record as `{id}`. */
-    z.object({ kind: z.literal('submit_request'), path: z.string().check(z.startsWith('/api/')), method: z.enum(['POST', 'PUT', 'PATCH']), base: z.optional(z.record(z.string(), z.unknown())), return_to: z.optional(z.string().check(z.startsWith('/dashboard/'))), idempotency_key: z.optional(z.string()),
+    z.object({ kind: z.literal('submit_request'), section_insert: z.optional(z.object({ index: z.int(), revision: z.string(), rest: formBodySchema, failed: z.string() })), path: z.string().check(z.startsWith('/api/')), method: z.enum(['POST', 'PUT', 'PATCH']), base: z.optional(z.record(z.string(), z.unknown())), return_to: z.optional(z.string().check(z.startsWith('/dashboard/'))), idempotency_key: z.optional(z.string()),
       /** The request committed its write before a subsequent step failed. */
       completion_failed_label: z.optional(z.string()),
       /** Other documents of the record this write changes, such as a booking paid by a refund outside its panes. */

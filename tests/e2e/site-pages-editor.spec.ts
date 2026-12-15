@@ -91,7 +91,10 @@ test('the Pages screens add a page, a section and a record, and each is read bac
     await append('hero', { title: 'Welcome' }, 'media')
     await append('image', { caption }, 'media')
     await append('team_grid', { items: [{ first_name: 'Alex', last_name: 'Reed' }] }, 'items.0.image')
-    await append('markdown', { markdown: 'Some practical information about your visit.', editor_mode: 'rich' })
+    const list = '1. First note\n2. Second note'
+    const paragraph = 'Some practical information about your visit.'
+    const originalText = `${list}\n\n${paragraph}`
+    await append('markdown', { markdown: originalText, editor_mode: 'rich' })
     const blocks = mcpData<{ page: SavedPage }>(await call('get_site_page', { variant_id: pageId })).page.blocks
     const sectionPath = (type: string) => `${editor}/sections/${blocks.find(block => block.type === type)!.id}`
     const shot = async (name: string) => { await page.screenshot({ path: testInfo.outputPath(`website-${name}-375.png`), animations: 'disabled' }) }
@@ -102,8 +105,17 @@ test('the Pages screens add a page, a section and a record, and each is read bac
     await add.scrollIntoViewIfNeeded()
     await shot('features')
     await page.getByRole('link', { name: featureTitles[0], exact: true }).click()
-    await expect(page.getByRole('textbox', { name: 'Icon', exact: true })).toHaveValue('ScaleIcon')
+    const icon = page.getByRole('combobox', { name: 'Icon', exact: true })
+    await expect(icon).toHaveText('ScaleIcon')
+    await icon.click()
+    await expect(page.getByRole('option', { name: 'ScaleIcon', exact: true })).toHaveAttribute('aria-selected', 'true')
     await shot('feature-item')
+    await page.getByRole('option', { name: 'CalendarIcon', exact: true }).click()
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect.poll(async () => {
+      const page = mcpData<{ page: { blocks: Array<{ type: string; data: { items?: Array<{ icon?: string }> } }> } }>(await call('get_site_page', { variant_id: pageId })).page
+      return page.blocks.find(block => block.type === 'feature_grid')?.data.items?.[0]?.icon
+    }).toBe('CalendarIcon')
 
     const browse = page.getByRole('button', { name: 'Browse your media library', exact: true })
     const removePhoto = page.getByRole('button', { name: 'Remove photo', exact: true })
@@ -138,19 +150,39 @@ test('the Pages screens add a page, a section and a record, and each is read bac
       await expect(page.getByRole('toolbar').getByRole('button', { name: label, exact: true })).toBeEnabled()
     }
     await shot('text')
-    const richText = page.getByRole('textbox', { name: 'Text', exact: true })
-    await richText.press('Control+Home')
-    for (let index = 0; index < 'Some'.length; index++) await richText.press('ArrowRight')
-    await page.getByRole('toolbar').getByRole('button', { name: 'Image', exact: true }).click()
+    const readBlocks = async () => mcpData<{ page: { blocks: Array<{ type: string; data: { markdown?: string } }> } }>(await call('get_site_page', { variant_id: pageId })).page.blocks
+    const editText = () => page.getByRole('textbox', { name: 'Text', exact: true })
+    const insertImage = () => page.getByRole('toolbar').getByRole('button', { name: 'Image', exact: true }).click()
+    await editText().press('Control+Home')
+    await editText().press('ArrowRight')
+    await page.getByRole('textbox', { name: 'Title', exact: true }).focus()
+    await insertImage()
     await expect(page).toHaveURL(url => url.pathname.endsWith('/sections/new') && url.searchParams.get('type') === 'image')
-    const split = mcpData<{ page: { blocks: Array<{ type: string; data: { markdown?: string } }> } }>(await call('get_site_page', { variant_id: pageId }))
-    expect(split.page.blocks.filter(block => block.type === 'markdown').map(block => block.data.markdown)).toEqual(['Some', 'practical information about your visit.'])
+    expect(await readBlocks()).toHaveLength(blocks.length)
+    await page.goto(sectionPath('markdown'))
+    expect((await readBlocks()).filter(block => block.type === 'markdown').map(block => block.data.markdown)).toEqual([originalText])
+
+    await editText().press('Control+Home')
+    await editText().press('ArrowRight')
+    await insertImage()
+    await browse.click()
+    await page.getByRole('button', { name: replacement!.alt_text || replacement!.file_name || replacement!.id, exact: true }).click()
+    await page.getByRole('button', { name: 'Add', exact: true }).click()
+    await expect.poll(async () => (await readBlocks()).slice(-3).map(block => block.data.markdown ?? block.type)).toEqual([list, 'image', paragraph])
 
     await page.goto(`${editor}?editMode=preview&previewViewport=desktop`)
     const frame = page.getByTestId('content-preview-frame')
     await expect(frame).toBeVisible()
     await expect(frame.contentFrame().getByRole('heading', { name: 'Welcome', exact: true })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Share', exact: true })).toBeEnabled()
+    const share = page.getByRole('button', { name: 'Share', exact: true })
+    await expect(share).toBeEnabled()
+    const savedPage = await page.request.get(`${api}/pages/${pageId}`)
+    expect(savedPage.status()).toBe(200)
+    const { public_url: publicUrl } = await savedPage.json()
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+    await share.click()
+    await expect(page.getByText('Link copied', { exact: true })).toBeVisible()
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(publicUrl)
     await shot('page-preview')
 
     for (const [name, route] of [['page', editor], ['brand', `${website}/brand`]]) {
@@ -164,11 +196,9 @@ test('the Pages screens add a page, a section and a record, and each is read bac
 
     await page.goto(`${website}/pages/tasks`)
     const dismiss = page.getByRole('button', { name: 'Dismiss task', exact: true })
-    await expect(dismiss.first()).toBeVisible()
+    await expect(page.getByRole('link', { name: /^Add photo: Home/ })).toBeVisible()
+    await expect(dismiss).toHaveCount(0)
     await shot('page-tasks')
-    const count = await dismiss.count()
-    await dismiss.first().click()
-    await expect(dismiss).toHaveCount(count - 1)
     await page.goto(`${editor}/photo`)
     await expect(browse).toBeEnabled()
     await shot('page-photo')

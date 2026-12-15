@@ -6,7 +6,7 @@ import { Text, TextInput } from '../Typography'
 import { catalogStepsSchema, type CatalogField, type CatalogRow, type CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { catalogListField, catalogRequestBody, getPath, setPath } from '../../../../shared/catalog-form-request'
 import { errorFromTelemetry } from '../../../../shared/error-telemetry'
-import { approvalRoute, refusal, refusedField, type DashboardHost, type PickedPhoto } from '../host'
+import { approvalRoute, receiveRouteDraft, refusal, refusedField, type DashboardHost, type PickedPhoto } from '../host'
 import { paletteContrast, type SitePalette } from '../../../../shared/site-palette'
 import { getOptimalForeground } from '../../../../utils/color-utils'
 import { localDateTimeToInstant, localNow } from '../../../../utils/timezone'
@@ -54,7 +54,7 @@ class EditorBoundary extends React.Component<{ children: React.ReactNode; failed
 }
 
 /** A block put at a rich text field's cursor: the text before stays in the field, the text after follows the block. */
-type Split = { field: CatalogField; type: string; before: string; after: string }
+const sectionDraftSchema = z.object({ before: z.string(), after: z.string(), revision: z.string() })
 
 function suggestedEnd(field: CatalogField, values: Record<string, string>): string | undefined {
   const rule = field.suggested_end
@@ -327,10 +327,17 @@ function ChoiceGroups({ field, value, disabled, problem, choose, ink }: { field:
 }
 
 /** An editable catalog record — a section or a product's field — saved as one change and read back before it is reported saved. */
-export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsaved, waiting, reveal, footerAction, render }: { footerAction?(row: CatalogRow): void; reveal(target: React.ComponentRef<typeof View>): void; doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; saved(change?: import('../../../../shared/dashboard-document-change').DocumentChange): Promise<void>; go(to: string, replace?: boolean): void; announce(response: unknown, next: () => void): boolean; retitle?(title: string | undefined): void; unsaved?(unsaved: boolean): void; waiting?: ValuesWaiting; render(fields?: React.ReactNode, footer?: React.ReactNode): React.ReactNode }) {
+export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitle, unsaved, waiting, reveal, footerAction, render }: { route?: string; footerAction?(row: CatalogRow): void; reveal(target: React.ComponentRef<typeof View>): void; doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; saved(change?: import('../../../../shared/dashboard-document-change').DocumentChange): Promise<void>; go(to: string, replace?: boolean): void; announce(response: unknown, next: () => void): boolean; retitle?(title: string | undefined): void; unsaved?(unsaved: boolean): void; waiting?: ValuesWaiting; render(fields?: React.ReactNode, footer?: React.ReactNode): React.ReactNode }) {
   const say = useMessage()
   const link = useLink()
   const commit = doc.commit?.kind === 'save_catalog_fields' || doc.commit?.kind === 'save_organization_settings' || doc.commit?.kind === 'submit_request' || doc.commit?.kind === 'start_checkout' ? doc.commit : undefined
+  const insertion = commit?.kind === 'submit_request' ? commit.section_insert : undefined
+  const needsSectionDraft = Boolean(insertion)
+  const [sectionDraft, setSectionDraft] = useState<{ route: string | undefined; value: string }>()
+  useEffect(() => {
+    setSectionDraft(undefined)
+    if (needsSectionDraft) return receiveRouteDraft(route, value => setSectionDraft({ route, value }))
+  }, [route, needsSectionDraft])
   const photoParts = commit?.kind === 'submit_request' ? commit.photo_parts : undefined
   const photoPath = commit?.kind === 'submit_request' && photoParts ? commit.path : undefined
   const initial = (source: CatalogScreenDocument) => Object.fromEntries([...source.fields, ...source.steps?.flatMap(entry => entry.controls ?? []) ?? []].map(field => [field.key, initialValue(field)]))
@@ -532,15 +539,14 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
   }
   // A request-sending form is a step the reader answers as shown, so it needs no edit unless the document says it sends changes; leaving a guide sends what is filled in.
   /** Resolves true when the change was saved; a failure is said on the form and resolves false. */
-  async function save(leaving = false, split?: Split, overriding = false): Promise<boolean> {
-    if (!commit || waiting || (!split && !sends && !dirty && !failure) || busy) return false
+  async function save(leaving = false, overriding = false): Promise<boolean> {
+    if (!commit || waiting || (!sends && !dirty && !failure) || busy) return false
     // A Save that cannot send says why under each field that stops it.
     if (!valid && !leaving) { check(...formFields.filter(here).map(field => field.key)); return false }
     setBusy(true)
     setFailure('')
     setOverride(null)
     try {
-      if (split && commit.kind !== 'submit_request') throw new Said(split.field.rich_text!.labels.split_failed)
       if (commit.kind === 'start_checkout') {
         if (!host.billing || !draft.plan) return false
         await host.billing.startCheckout(draft.plan, commit.service)
@@ -550,7 +556,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
       const visibleFields = sourceFields.filter(field => !field.disabled && !field.display_only && shown(field))
       const sent = visibleFields.map(field => {
         if (field.kind === 'tags' || field.kind === 'photos') return catalogListField(field, lists[field.key] ?? [])
-        const text = split?.field.key === field.key ? split.before || split.after : draft[field.key] ?? ''
+        const text = draft[field.key] ?? ''
         if (field.kind === 'navigation') return { key: field.key, section: field.section, value: navigationValue(text) as unknown }
         if (field.kind === 'pin') return { key: field.key, section: field.section, value: text ? JSON.parse(text) as unknown : null }
         if (field.kind === 'records') return { key: field.key, section: field.section, value: recordsValue(field, text) as unknown }
@@ -568,19 +574,16 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
       }).filter(entry => !(sourceFields.find(field => field.key === entry.key)?.omit_empty && (entry.value === '' || entry.value === null)))
       if (commit.kind === 'submit_request') {
         const body = catalogRequestBody({ ...commit.base, ...step?.base }, sourceFields, sent, draft, shown)
-        // A block put at the cursor: the text after it is saved as the next block, and the chosen block's form opens between the two.
-        const insert = split?.field.rich_text?.split_insert
-        const splitChoice = split && insert?.choices.find(entry => entry.value === split.type)
-        const splitTo = split?.before ? splitChoice?.to : splitChoice?.before_to
-        if (split) {
-          if (!insert || !splitTo) throw new Said(split.field.rich_text!.labels.split_failed)
-          const list = getPath(body, insert.list)
-          if (!Array.isArray(list)) throw new Said(split.field.rich_text!.labels.split_failed)
-          if (split.before && split.after) {
-            const rest = structuredClone(insert.rest)
-            setPath(rest, insert.rest_key, split.after)
-            const ordered = [...list.slice(0, insert.index + 1), rest, ...list.slice(insert.index + 1)]
-            setPath(body, insert.list, ordered.map((block, position) => ({ ...block, position })))
+        if (insertion) {
+          if (!sectionDraft || sectionDraft.route !== route) throw new Said(insertion.failed)
+          const text = z.parse(sectionDraftSchema, JSON.parse(sectionDraft.value))
+          if (!text.before.trim() || text.revision !== insertion.revision || !Array.isArray(body.blocks)) throw new Said(insertion.failed)
+          setPath(body, `blocks.${insertion.index - 1}.data.markdown`, text.before)
+          if (text.after) {
+            const rest = structuredClone(insertion.rest)
+            setPath(rest, 'data.markdown', text.after)
+            body.blocks.splice(insertion.index + 1, 0, rest)
+            body.blocks = body.blocks.map((block, position) => ({ ...block, position }))
           }
         }
         if (commit.idempotency_key) body[commit.idempotency_key] = requestId
@@ -614,8 +617,6 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
           setStepId(next.id)
           return true
         }
-        // Keep the saved text in this field while the document reloads.
-        if (split) setDraft(current => ({ ...current, [split.field.key]: split.before || split.after }))
         await saved(commit.refresh_documents && { documents: commit.refresh_documents })
         // A record this request created is named in the response; its screen's path says where with `{id}`.
         const created = isRecord(response) ? commit.id_key ? getPath(response, commit.id_key) : isRecord(response.product) ? response.product.id : response.id : undefined
@@ -623,7 +624,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
         const createdOrganization = commit.created_organization_key && isRecord(response) ? response[commit.created_organization_key] : undefined
         if (typeof createdOrganization === 'string') host.organizationCreated?.(createdOrganization)
         if (commit.return_key && typeof named !== 'string') throw commit.next_failed_label ? new Said(commit.next_failed_label) : new Error(commit.path)
-        const to = typeof named === 'string' ? named : (splitTo ?? commit.return_to)?.replace('{id}', typeof created === 'string' ? encodeURIComponent(created) : '{id}')
+        const to = typeof named === 'string' ? named : commit.return_to?.replace('{id}', typeof created === 'string' ? encodeURIComponent(created) : '{id}')
         if (!announce(response, () => { if (to) go(to, true) }) && to) go(to, true)
         return true
       }
@@ -775,7 +776,14 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
           <RichText label={field.label} canvas={field.canvas === 'body'} invalid={Boolean(problem)} required={!field.optional} describedBy={problem?.id} value={draft[field.key] ?? ''} placeholder={field.placeholder ?? ''} editable={!busy && !field.disabled} labels={field.rich_text.labels}
             ink={{ text: ink.text, secondary: ink.secondary, border: ink.field_border, accent: ink.accent, muted: ink.muted, card: ink.card }}
             inserts={field.rich_text.split_insert?.choices.map(({ value, label }) => ({ value, label })) ?? []}
-            onChange={async next => change(field, next)} onSplit={async (type, before, after) => { await save(false, { field, type, before, after }) }}
+            onChange={async next => change(field, next)} onSplit={async (type, before, after) => {
+              const to = field.rich_text?.split_insert?.choices.find(choice => choice.value === type)?.to
+              const revision = commit.kind === 'submit_request' ? commit.base?.updated_at : undefined
+              try {
+                if (!to || typeof revision !== 'string' || !before.trim()) throw new Said(field.rich_text!.labels.split_failed)
+                await host.openRoute({ to, presentation: 'page', draft: JSON.stringify({ before, after, revision }) })
+              } catch (cause) { setFailure(say(cause)) }
+            }}
             onSource={async () => setSource(current => new Set(current).add(field.key))} onFailure={async cause => editorFailed(field.key, errorFromTelemetry(cause))}
             dom={{ matchContents: true, scrollEnabled: false }} />
         </Suspense></EditorBoundary>
@@ -920,7 +928,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
     {override && commit.kind === 'submit_request' && commit.override ? <View ref={refusalView} testID="catalog-override" accessibilityRole="alert" tabIndex={-1} style={{ gap: 6 }}>
       <Text style={{ color: ink.accent }}>{commit.override.detail}</Text>
       {override.lines.map(line => <Text key={line} style={{ color: ink.text }}>{line}</Text>)}
-      {commit.override.label ? <View style={{ alignSelf: 'flex-start' }}><OutlineButton label={commit.override.label} disabled={busy} onPress={() => void save(false, undefined, true)} ink={ink} /></View> : null}
+      {commit.override.label ? <View style={{ alignSelf: 'flex-start' }}><OutlineButton label={commit.override.label} disabled={busy} onPress={() => void save(false, true)} ink={ink} /></View> : null}
     </View> : null}
     {unfinishedRefresh && commit.kind === 'save_organization_settings' && commit.social_cards ? <View style={{ gap: 8 }}>
       <Text style={{ color: ink.secondary }}>{busy ? commit.social_cards.updating_label : commit.social_cards.label_failed}</Text>

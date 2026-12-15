@@ -45,7 +45,7 @@ export function pageScreenPane(event: H3Event, slug: string, leaf: 'pages' | 'pa
     if (creating && !(requested in registry)) throw new HTTPError({ statusCode: 404, message: 'Section not found' })
     // The page and the choices its sections point at are read in one batch, so a saved section reads every type's choices.
     return editorPane(slug, variantId, referencesOf(locale, creating ? [requested] : Object.keys(registry)) as Array<keyof BlockReferences>,
-      editor => sectionDocument(event, slug, editor, blockId, requested, String(query.after ?? ''), String(query.before ?? '')))
+      editor => sectionDocument(event, slug, editor, blockId, requested, String(query.after ?? ''), String(query.before ?? ''), query.insert === '1'))
   }
   const collection = String(query.collection ?? '')
   const at = Number(query.record_index)
@@ -65,7 +65,7 @@ function pagesScreenPane(event: H3Event, slug: string, tasksOnly: boolean): Memb
     const sections = (count: number) => count === 0 ? t('no_sections_yet') : count === 1 ? t('1_section') : t('value_1_sections', { value_1: count })
     const tasks = pageTasks(pages, slug, locale)
     // The tasks open as their own list, each opening its page, as Airbnb's View your tasks.
-    if (tasksOnly) return { title: t('page_tasks'), presentation: dashboardPresentation, fields: [], rows: tasks.map(task => ({ ...task, outlined: true, inline_action: { kind: 'dismiss_row', label: t('dismiss_task') } })),
+    if (tasksOnly) return { title: t('page_tasks'), presentation: dashboardPresentation, fields: [], rows: tasks,
       groups: [{ id: 'tasks', label: '', empty_label: t('all_pages_ready'), empty_illustration: '/images/empty-states/pages.webp' }], back_to: base }
     // One line says what the pages still need and opens the tasks; the pages follow as Vue's portrait cards: photo, title and how many sections.
     return { title: t('pages'), lead: t('manage_pages_and_add_sections_guests_and_clients_will_only_see_content'), presentation: dashboardPresentation, fields: [], rows: [],
@@ -215,7 +215,7 @@ function pageDocument(event: H3Event, slug: string, editor: Editor, field?: 'tit
   // The header previews the page and adds a section from its types; the page itself is a short index of its title, summary and sections.
   return { title: page.title || t('page'), presentation: dashboardPresentation, back_to: base, image_size: 48,
     preview: { ...catalogPreview(locale, t('value_1_preview', { value_1: page.title || t('page') }), preview, true),
-      share: { label: platformText(locale, 'site.experience_detail.share'), copied: platformText(locale, 'site.experience_detail.link_copied') } },
+      ...editor.publicUrl ? { share: { url: editor.publicUrl, label: platformText(locale, 'site.experience_detail.share'), copied: platformText(locale, 'site.experience_detail.link_copied') } } : {} },
     header_actions: [
       ...preview ? [{ id: 'preview', label: t('preview'), icon: 'i-lucide-eye', to: previewRoute }] : [],
       ...addable.length ? [{ id: 'add-section', label: t('add_a_section'), icon: 'i-lucide-plus',
@@ -237,7 +237,7 @@ function pageDocument(event: H3Event, slug: string, editor: Editor, field?: 'tit
 }
 
 /** One section of a page: its own fields, a screen for each record of each list, and where it sits among the page's sections. */
-function sectionDocument(event: H3Event, slug: string, editor: Editor, blockId: string, requested: string, after: string, before: string): CatalogScreenDocument {
+function sectionDocument(event: H3Event, slug: string, editor: Editor, blockId: string, requested: string, after: string, before: string, insert: boolean): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const registry = tenantPageBlockRegistry(locale)
@@ -258,6 +258,7 @@ function sectionDocument(event: H3Event, slug: string, editor: Editor, blockId: 
   const anchorIndex = anchor ? blocks.findIndex(candidate => candidate.id === anchor) : -1
   if (anchor && anchorIndex < 0) throw new HTTPError({ statusCode: 404, message: 'Section not found' })
   const index = creating ? anchor ? anchorIndex + Number(!before) : blocks.length : blocks.findIndex(candidate => candidate.id === blockId)
+  if (insert && (!creating || !after || before || blocks[anchorIndex]?.type !== 'markdown')) throw new HTTPError({ statusCode: 404, message: 'Text section not found' })
   const prefix = `blocks.${index}`
   const definition = registry[block.type as TenantPageBlockType]
   const own = blockMediaSlots(locale, block.type)
@@ -265,7 +266,7 @@ function sectionDocument(event: H3Event, slug: string, editor: Editor, blockId: 
   const body = (next: PageBlock[]) => pageBody(page, next)
   const patch = (next: PageBlock[]) => ({ path: api, method: 'PATCH' as const, body: body(next) })
   const fields = blockFields(locale, block, prefix, null, upload(editor.organization.id, locale), platform, { references: editor.references, recordScreens: true,
-    split: creating ? undefined : { list: 'blocks', index, rest: createTenantPageBlock('markdown', createTenantPageEditorData('markdown')) as unknown as Record<string, unknown>, to: (type, side) => `${base}/sections/new?${new URLSearchParams({ type, [side]: block.id })}` } })
+    split: creating ? undefined : type => `${base}/sections/new?${new URLSearchParams({ type, after: block.id, insert: '1' })}` })
 
   const lists = Object.entries(definition.fields).flatMap(([name, field]) => field.kind === 'list' && field.of
     && (!field.availableWhen || field.availableWhen.equals.includes(String(block.data[field.availableWhen.field] ?? definition.fields[field.availableWhen.field]?.default ?? ''))) ? [[name, field] as const] : [])
@@ -297,7 +298,8 @@ function sectionDocument(event: H3Event, slug: string, editor: Editor, blockId: 
         confirm: { title: t('remove'), detail: tenantPageBlockLabel(block.type, locale), confirm_label: t('remove'), cancel_label: t('cancel') },
         requests: [patch(blocks.filter(candidate => candidate.id !== block.id))] } }]],
     save_label: creating ? t('add') : t('save'),
-    commit: { kind: 'submit_request', path: api, method: 'PATCH', base: body(sent), ...creating ? { return_to: `${base}/sections/${encodeURIComponent(block.id)}` } : {} } }
+    commit: { kind: 'submit_request', path: api, method: 'PATCH', base: body(sent),
+      ...insert ? { section_insert: { index, revision: page.document.updated_at, rest: createTenantPageBlock('markdown', createTenantPageEditorData('markdown')) as unknown as Record<string, unknown>, failed: t('block_not_placed') } } : {}, ...creating ? { return_to: `${base}/sections/${encodeURIComponent(block.id)}` } : {} } }
 }
 
 /** One record of a section's list: its columns, its pictures, and where it sits among the others. */

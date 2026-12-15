@@ -2,7 +2,6 @@ import { defineErrorHandler, HTTPError } from 'nitro'
 import { useNitroApp } from 'nitro/app'
 import { getEventContext } from 'nitro/h3'
 import { buildLoginUrl } from '~/shared/auth/return-target'
-import { applicationLocale } from '~/server/utils/localization'
 import { isRecord } from '~/server/utils/type-guards'
 import { isDashboardPath } from '~/utils/dashboard-path'
 import nuxtErrorHandler from '#nuxt-native-error-handler'
@@ -18,9 +17,11 @@ export default defineErrorHandler(async (error, event, helpers) => {
     if (status === 401) return new Response(null, { status: 302, headers: { location: buildLoginUrl({ redirect: url.pathname + url.search }) } })
     const business = status === 403 || status === 404 && isRecord(error.data) && error.data.code === 'ORGANIZATION_NOT_FOUND'
     const unavailable = business ? 'business' : status === 404 ? 'page' : 'read'
-    const { renderDashboardPage } = await import('~/server/utils/dashboard-web-page')
     // Nitro has already sent the read error to its error hook. Report any separate assembly error the same way.
     try {
+      const [{ renderDashboardPage }, { applicationLocale }] = await Promise.all([
+        import('~/server/utils/dashboard-web-page'), import('~/server/utils/localization'),
+      ])
       const locale = isRecord(error.data) && error.data.code === 'INVALID_LOCALE' ? 'en' : applicationLocale(event)
       return await renderDashboardPage(event, url, locale, { status, unavailable, context: null })
     } catch (assembly) {

@@ -94,7 +94,8 @@ export async function renderDashboardPage(event: HTTPEvent, url: URL, locale: st
     .replace('</body>', () => `<script type="application/json" id="${DASHBOARD_PAYLOAD_ELEMENT}">${JSON.stringify(payload).replace(/</g, '\\u003c')}</script></body>`)
   if (status === 200 && !unavailable && 'paint' in answer && screenTitle) {
     const workspace = answer.context?.organization.workspace ?? answer.paint.personal_workspace
-    html = writeDashboardStaticFrame(html, workspace, levels, document, dashboardInitialUnread(payload), answer.paint.account, payload.app_words)
+    const editorScripts = homes ? expo.screens.catalog!.filter(src => !screenScripts.includes(src) && !expo.bootstrap.includes(src)) : []
+    html = writeDashboardStaticFrame(html, workspace, levels, document, dashboardInitialUnread(payload), answer.paint.account, payload.app_words, editorScripts)
   } else html = dashboardNavSymbols(html)
   return new Response(html, {
     status,

@@ -30,7 +30,7 @@ function text(content: string, className: string) {
   return `<span class="${className}">${esc(content)}</span>`
 }
 
-const channelImages = { airbnb: '/images/channels/airbnb.png', vrbo: '/images/channels/vrbo.png', direct: '/platform/blawby-192.png' }
+const channelImages = { airbnb: '/images/channels/calendar-airbnb.png', vrbo: '/images/channels/calendar-vrbo.png', direct: '/platform/blawby-192.png' }
 
 /** Paint only the calendar inventory carried by the opening document. CSS selects the width and clips the track and homes to the viewport. */
 export function calendarFrame(value: unknown) {
@@ -155,6 +155,7 @@ ${root} .cf-needs_review{color:var(--ink-accent)}
 ${root} .cf-bar{position:absolute;overflow:hidden;display:flex;align-items:center}
 ${root} .cf-caption{display:flex;flex-wrap:wrap;${css(visual.reservationCaption)};${css(visual.reservationName)};overflow:hidden;width:100%;max-height:1lh}
 ${root} .cf-caption b{${css(visual.reservationInitial)}}
+${root} .cf-caption img{object-fit:contain}
 ${root} .cf-caption span{white-space:nowrap}
 ${root} .cf-overdue{${css(visual.reservationOverdue)};border-style:solid;border-color:currentColor;background:var(--ink-accent)}
 ${root} .cf-crowd{justify-content:center;border-radius:5px;background:var(--ink-secondary);color:var(--ink-background);font-size:12px;font-weight:600}

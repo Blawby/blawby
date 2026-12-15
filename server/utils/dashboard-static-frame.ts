@@ -132,16 +132,23 @@ function todayFrame(document: unknown) {
 }
 
 export function writeDashboardStaticFrame(html: string, workspace: ShellWorkspace, levels: readonly DashboardLevel[],
-  document: unknown, unread: boolean | 'unavailable', account: { name: string; image: string | null }, words: DashboardPage['app_words']) {
+  document: unknown, unread: boolean | 'unavailable', account: { name: string; image: string | null }, words: DashboardPage['app_words'], editorScripts: readonly string[]) {
   const level = levels.at(-1)
   const calendar = level?.screen === 'business_calendar' ? calendarFrame(document) : undefined
   const preview = calendar ?? (level?.screen === 'today' ? todayFrame(document) : undefined)
   const failure = `<template><div class="ds-failure" role="alert"><h1>${esc(words.failed)}</h1><p>${esc(words.detail)}</p><button type="button">${esc(words.retry)}</button></div></template>`
   const frame = `<div id="${id}"${calendar ? ' data-calendar-frame' : ''}>${dashboardNavMarkup(workspace, dashboardTabs(workspace, levels), level?.tab, unread, account, false)}<div class="ds-content">${preview?.content ?? ''}</div>${failure}</div>`
   const move = `{const frame=document.getElementById('${id}');frame.parentElement.before(frame);window.dispatchEvent(new Event('${id}'))}`
+  // Fetch the editors after the opening calendar paints. Metro still evaluates them through its existing import.
+  const warm = calendar && editorScripts.length ? `requestAnimationFrame(()=>requestAnimationFrame(()=>{
+    const read=()=>{if(!document.querySelector('#${id}[data-calendar-frame] [data-first-calendar]'))return;
+    for(const href of ${JSON.stringify(editorScripts).replace(/</g, '\\u003c')}){
+      const link=document.createElement('link');link.rel='preload';link.as='script';link.fetchPriority='low';link.href=href;document.head.append(link)
+    }};(window.requestIdleCallback||window.setTimeout)(read)
+  }))` : ''
   return html.replace('<head>', () => `<head><script>${boot}</script>`)
     .replace('</head>', () => `<style>${css}</style>${preview?.css ?? ''}</head>`)
-    .replace('<div id="root"></div>', () => `${symbols}<div id="root">${frame}</div><script>${move}</script>`)
+    .replace('<div id="root"></div>', () => `${symbols}<div id="root">${frame}</div><script>${move}${warm}</script>`)
 }
 
 // The definitions survive React's replacement of the contents of #root.

@@ -8,8 +8,8 @@ import { allHomesVisual, reservationCorners, type VisibleStay, type BarPart } fr
 import type { DashboardPresentation } from '../../../../shared/dashboard-presentation'
 
 const marks: Record<'airbnb' | 'vrbo' | 'direct', ImageSourcePropType> = {
-  airbnb: require('./marks/airbnb.png'),
-  vrbo: require('./marks/vrbo.png'),
+  airbnb: require('../../../../public/images/channels/calendar-airbnb.png'),
+  vrbo: require('../../../../public/images/channels/calendar-vrbo.png'),
   direct: require('../../../../public/platform/blawby-192.png'),
 }
 

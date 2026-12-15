@@ -377,10 +377,10 @@ test('a failed dashboard first paint uses the Expo document failure at HTTP 503 
   await expect(page.getByTestId('today-title')).toBeVisible()
 })
 
-test('Insights Quality opens the scored category and its inline reviews on a phone', async ({ page, baseURL }, testInfo) => {
+test('Insights compares the current and previous periods on a phone', async ({ page, baseURL }) => {
   const tenant = seededTenant('lodging')
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
-  await page.setViewportSize({ width: 375, height: 844 })
+  await page.setViewportSize(EVIDENCE_PHONE)
   await open(page, `/dashboard/${tenant.slug}/insights/quality/overall-rating`)
   const averages = page.getByTestId('insights-category-averages')
   await expect(averages.getByRole('link')).toHaveCount(2)
@@ -388,18 +388,23 @@ test('Insights Quality opens the scored category and its inline reviews on a pho
   await expect(averages.getByRole('link').nth(0).getByText('3.5', { exact: true })).toBeVisible()
   await expect(averages.getByRole('link').nth(1)).toContainText('Accuracy')
   await expect(averages.getByRole('link').nth(1).getByText('5.0', { exact: true })).toBeVisible()
-  await page.screenshot({ path: testInfo.outputPath('insights-quality-overall-375.png'), fullPage: true })
+  await page.screenshot({ path: '.github/pr-evidence/insights-airbnb-parity/insights-overall-375.png', fullPage: true })
 
   await averages.getByRole('link', { name: /Cleanliness/ }).click()
   await expect(page).toHaveURL(/\/insights\/quality\/cleanliness$/)
   await expect(page.getByTestId('insights-metric-cleanliness')).toContainText('3.5')
   await expect(page.getByTestId('insights-metric-ratings')).toContainText('2')
   await expect(page.getByTestId('insights-chart')).toBeVisible()
+  await expect(page.getByTestId('insights-metric-five_star')).toContainText('50%')
+  await expect(page.getByTestId('insights-change')).toHaveText('“5-star cleanliness ratings” went down 50.0 points compared to the previous 30 days.')
+  await expect(page.getByTestId('insights-period-legend').locator('svg')).toHaveCount(2)
+  await expect(page.getByTestId('insights-chart').locator('polyline')).toHaveCount(2)
+  await expect(page.getByTestId('insights-chart').locator('polyline[stroke-dasharray]')).toHaveCount(1)
   const reviews = page.getByTestId('insights-reviews')
   await expect(reviews.getByRole('button')).toHaveText([/^★ 2/, /^★ 5/])
   await reviews.getByRole('button').first().click()
   await expect(reviews.getByText('The floors needed another pass.')).toBeVisible()
-  await page.screenshot({ path: testInfo.outputPath('insights-quality-cleanliness-375.png'), fullPage: true })
+  await page.screenshot({ path: '.github/pr-evidence/insights-airbnb-parity/insights-cleanliness-375.png', fullPage: true })
 
   const today = localDateAt(new Date(), tenant.timezone)
   const range = new URLSearchParams({ start_date: addLocalDays(today, -20), end_date: addLocalDays(today, -18) })
@@ -408,7 +413,18 @@ test('Insights Quality opens the scored category and its inline reviews on a pho
   await expect(page.getByTestId('insights-date-range-pill')).toBeVisible()
   await expect(page.getByTestId('insights-chart')).toBeVisible()
   await expect(page.getByTestId('insights-reviews').getByText('No Cleanliness ratings in this period.', { exact: true })).toBeVisible()
-  await page.screenshot({ path: testInfo.outputPath('insights-quality-empty-375.png'), fullPage: true })
+  await expect(page.getByTestId('insights-change')).toHaveCount(0)
+  await page.screenshot({ path: '.github/pr-evidence/insights-airbnb-parity/insights-empty-375.png', fullPage: true })
+
+  await open(page, `/dashboard/${tenant.slug}/insights/rates/occupancy-rate`)
+  await expect(page.getByTestId('insights-metric-nights_unbooked')).toContainText('Unbooked nights')
+  const occupancyLines = page.getByTestId('insights-chart').locator('polyline')
+  await expect(occupancyLines).toHaveCount(2)
+  for (const line of await occupancyLines.all()) {
+    expect(await line.evaluate(element => (element as SVGPolylineElement).points.numberOfItems)).toBe(30)
+  }
+  await expect(page.getByTestId('insights-period-legend').locator('svg')).toHaveCount(2)
+  await page.screenshot({ path: '.github/pr-evidence/insights-airbnb-parity/insights-occupancy-375.png', fullPage: true })
 })
 
 test('Today renders daily cleaning assignments from the workspace document', async ({ page, baseURL }, testInfo) => {

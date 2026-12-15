@@ -119,7 +119,7 @@ jobs:
             test-results/**/inbox-desktop.png
             test-results/**/today-*.png
             test-results/**/calendar-*.png
-            test-results/**/insights-quality-*-375.png
+            .github/pr-evidence/insights-airbnb-parity/*-375.png
             test-results/**/listing-editor-*-375.png
             test-results/**/listing-editor-weekday-1280.png
             test-results/**/catalog-paged-*.png

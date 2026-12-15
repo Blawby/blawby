@@ -265,25 +265,26 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
   const translateTo = head?.translate ? (() => { const [path, query] = url.split('?') as [string, string | undefined]; const next = new URLSearchParams(path === level.path ? query : ''); next.delete('locale'); next.set('editMode', 'translations'); return `${level.path}?${next}` })() : undefined
   const translate = translateTo ? <Round ink={ink} label={head!.translate!} testID="dashboard-translate" to={translateTo} onPress={() => open(translateTo)}><Languages size={20} color={ink.text} /></Round> : null
   // Beside a large title an action is a filled pill with its label; in a compact header it is its round picture, or its label where it has none.
+  const headerActions = (pill: boolean) => (head?.header_actions ?? []).map(action => {
+    const off = opened(action.to)
+    if (action.menu) return <ActionMenu key={action.id} ink={ink} action={action} open={open}>{action.icon ? <Picture name={action.icon} size={20} color={ink.text} /> : null}</ActionMenu>
+    if (!action.to) return null
+    if (action.avatar) {
+      const avatar = <Round key={action.id} ink={ink} label={action.label} to={action.to} onPress={() => open(action.to!)}>
+      {action.image ? <Image accessibilityIgnoresInvertColors source={{ uri: action.image }} style={{ width: action.image_size ?? 32, height: action.image_size ?? 32, borderRadius: (action.image_size ?? 32) / 2 }} />
+        : <Text style={{ color: ink.text, fontWeight: '600' }}>{(action.summary ?? action.label).slice(0, 1).toUpperCase()}</Text>}</Round>
+      // The top bar carries the account from the tablet width.
+      return <View key={action.id} style={{ display: at('md', 'flex', 'none') }}>{avatar}</View>
+    }
+    if (pill) return <Pill key={action.id} ink={ink} label={action.label} testID={`dashboard-action-${action.id}`} to={action.to} disabled={off} onPress={() => open(action.to!)}>
+      {action.icon ? <Picture name={action.icon} size={20} color={off ? ink.disabled : ink.background} /> : null}</Pill>
+    if (action.icon) return <Round key={action.id} ink={ink} label={action.label} testID={`dashboard-action-${action.id}`} to={action.to} disabled={off} onPress={() => open(action.to!)}><Picture name={action.icon} size={20} color={off ? ink.disabled : ink.text} /></Round>
+    return <Label key={action.id} ink={ink} label={action.label} testID={`dashboard-action-${action.id}`} to={action.to} disabled={off} onPress={() => open(action.to!)} />
+  })
   const actions = (pill: boolean) => <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 8, minWidth: 40 }}>
     {head?.palette && labels ? <Round ink={ink} label={head.palette.title} testID="dashboard-search" onPress={openSearch}><Search size={20} color={ink.text} /></Round> : null}
     {translate}
-    {(head?.header_actions ?? []).map(action => {
-      const off = opened(action.to)
-      if (action.menu) return <ActionMenu key={action.id} ink={ink} action={action} open={open}>{action.icon ? <Picture name={action.icon} size={20} color={ink.text} /> : null}</ActionMenu>
-      if (!action.to) return null
-      if (action.avatar) {
-        const avatar = <Round key={action.id} ink={ink} label={action.label} to={action.to} onPress={() => open(action.to!)}>
-        {action.image ? <Image accessibilityIgnoresInvertColors source={{ uri: action.image }} style={{ width: action.image_size ?? 32, height: action.image_size ?? 32, borderRadius: (action.image_size ?? 32) / 2 }} />
-          : <Text style={{ color: ink.text, fontWeight: '600' }}>{(action.summary ?? action.label).slice(0, 1).toUpperCase()}</Text>}</Round>
-        // The top bar carries the account from the tablet width.
-        return <View key={action.id} style={{ display: at('md', 'flex', 'none') }}>{avatar}</View>
-      }
-      if (pill) return <Pill key={action.id} ink={ink} label={action.label} testID={`dashboard-action-${action.id}`} to={action.to} disabled={off} onPress={() => open(action.to!)}>
-        {action.icon ? <Picture name={action.icon} size={20} color={off ? ink.disabled : ink.background} /> : null}</Pill>
-      if (action.icon) return <Round key={action.id} ink={ink} label={action.label} testID={`dashboard-action-${action.id}`} to={action.to} disabled={off} onPress={() => open(action.to!)}><Picture name={action.icon} size={20} color={off ? ink.disabled : ink.text} /></Round>
-      return <Label key={action.id} ink={ink} label={action.label} testID={`dashboard-action-${action.id}`} to={action.to} disabled={off} onPress={() => open(action.to!)} />
-    })}
+    {headerActions(pill)}
     {formCommit ? <Button testID="catalog-save" ink={ink} primary label={formCommit.label} disabled={formCommit.disabled} busy={formCommit.busy} onPress={formCommit.run} /> : null}
   </View>
   const titleProps = { ref: title, role: 'heading' as const, 'aria-level': 1, tabIndex: -1 as const }
@@ -307,7 +308,10 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
       <Text {...titleProps} style={[heading, { flex: 1, textAlign: 'center', fontSize: 16 }]}>{head?.title ?? ''}</Text>
       {head?.compact_sheet && head.date_chip ? <View style={{ maxWidth: '38%', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5, backgroundColor: ink.muted }}>
         <Text style={{ color: ink.text, fontSize: 13 }}>{head.date_chip}</Text>
-      </View> : translate ?? (stepBack ? close : close ? <View style={{ width: 40, display: closeShown }} /> : null)}
+      </View> : head?.header_actions?.length
+        // A sheet's or panel's own actions sit at its header's end, as a page's do, beside Close where Back took its place.
+        ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>{translate}{headerActions(false)}{stepBack ? close : null}</View>
+        : translate ?? (stepBack ? close : close ? <View style={{ width: 40, display: closeShown }} /> : null)}
     </View>
       // A pushed level centres its compact title between Back and its actions on one row; a record beside its parent starts the row with its title. A header stacks over
       // the content under it, so an action's menu opens over the page.

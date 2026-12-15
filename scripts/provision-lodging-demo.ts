@@ -1,30 +1,15 @@
 #!/usr/bin/env node
-// Creates, or resets, the lodging demo: "Saltleaf Stays", a vacation-rental
-// business with four homes on its Saya site.
+// Creates or refreshes Saltleaf Stays through the dashboard APIs.
 //
 //   node --env-file=.env --experimental-strip-types scripts/provision-lodging-demo.ts --staging
 //   node --env-file=.env --experimental-strip-types scripts/provision-lodging-demo.ts --production
 //
-// Staging signs in as the development owner (BLAWBY_DEV_EMAIL and
-// BLAWBY_DEV_PASSWORD) and books stays through test-mode Stripe Connect.
-// Production signs in as the app-review account (CANARY_LOGIN_EMAIL and
-// CANARY_LOGIN_PASSWORD); with no online payments there its homes take
-// enquiries. Either way it uses the same endpoints the
-// dashboard and the native app use, so every write goes through the canonical
-// domain code. Re-running it is the reset: the homes get their details, prices
-// and blocked nights back, and the stays booked on them are cancelled. The
-// site's own location holds no home, so it is set inactive and takes no plan
-// location. Lapsed
-// checkout holds need nothing: the calendar reads them as free and the next
-// hold on those nights clears them.
-//
-// Billing is the owner's, in a browser, because financial approvals are
-// same-origin browser actions: the Commerce plan for four locations (the four
-// homes) on both, and on staging the test-mode Stripe Connect onboarding.
-// Until the plan covers four locations the
-// script stops before adding the next home, naming what is missing.
+// Release workflows do not invoke this provisioner. Refreshing an existing
+// demo preserves its bookings, publication and nightly prices on listed homes.
 
 import { parseArgs } from 'node:util'
+import { listingScreenEndpoint } from '../shared/catalog-routes.ts'
+import type { StayPhotoRoom, StaySleepingArrangement } from '../shared/stay-photos.ts'
 import type { StayPropertyType, StayPropertyTypeGroup } from '../shared/stay-listing.ts'
 
 const DEMO = {
@@ -66,7 +51,7 @@ interface DemoHome {
   blocked: Array<[number, number]>
 }
 
-const HOMES: DemoHome[] = [
+const HOMES: [DemoHome, DemoHome, DemoHome] = [
   {
     // The staging post-deploy stay test books through this home's listing,
     // /stays/saltleaf-ocean-avenue-studio, from the site's homepage: keep its
@@ -151,33 +136,7 @@ const HOMES: DemoHome[] = [
     check_in_instructions: 'Self check-in: the lockbox is beside the blue door at the top of the stairs. Its code arrives by message on your arrival day.',
     blocked: [[30, 34]],
   },
-  {
-    key: 'tulum',
-    name: 'Saltleaf Tulum Jungle Casita',
-    timezone: 'America/Cancun',
-    address: 'Avenida Tulum',
-    city: 'Tulum',
-    state: 'Quintana Roo',
-    country: 'MX',
-    zip_code: '77760',
-    check_in_time: '16:00',
-    check_out_time: '10:00',
-    max_guests: 4,
-    min_nights: 2,
-    base_price_minor: 14_000,
-    weekend_price_minor: 16_500,
-    holiday_price_minor: 21_000,
-    description: 'Two bedrooms and a plunge pool under the palms, with bikes for the ride to the beach.',
-    property_type_group: 'secondary_units', property_type: 'guesthouse',
-    bedrooms: 2,
-    beds: 2,
-    bathrooms: 2,
-    amenities: ['wireless_internet', 'ac', 'pool', 'kitchen', 'alfresco_shower', 'alfresco_dining', 'beach_access', 'hot_water', 'essentials', 'smoke_detector', 'fire_extinguisher'],
-    cancellation_policy: 'firm',
-    check_in_method: 'keypad',
-    check_in_instructions: 'The casita door has a keypad. Its code arrives by message on your arrival day; send your arrival time through your booking messages a day ahead.',
-    blocked: [[45, 49]],
-  },
+
 ]
 
 /** Nights reset and priced ahead of today: past every far-future smoke test. */
@@ -190,7 +149,7 @@ const { values } = parseArgs({ options: { staging: { type: 'boolean' }, producti
 if (values.staging === values.production) throw new StepError('Pass exactly one of --staging or --production.')
 const TARGET = values.production
   ? { base: 'https://blawby.com', site: `https://${DEMO.slug}.blawby.com`, email: 'CANARY_LOGIN_EMAIL', password: 'CANARY_LOGIN_PASSWORD', owner: 'the production app-review account' }
-  : { base: 'https://staging.blawby.com', site: `https://${DEMO.slug}-staging.blawby.com`, email: 'BLAWBY_DEV_EMAIL', password: 'BLAWBY_DEV_PASSWORD', owner: 'the staging development owner' }
+  : { base: 'https://staging.blawby.com', site: `https://${DEMO.slug}-staging.blawby.com`, email: 'CANARY_LOGIN_EMAIL', password: 'CANARY_LOGIN_PASSWORD', owner: 'the staging app-review account' }
 const BASE = TARGET.base
 const email = process.env[TARGET.email]
 const password = process.env[TARGET.password]
@@ -200,9 +159,11 @@ const cookies = new Map<string, string>()
 
 async function call<T = Record<string, unknown>>(method: string, path: string, body?: unknown, expected: number[] = [200]): Promise<{ status: number; data: T }> {
   const response = await fetch(`${BASE}${path}`, {
+    signal: AbortSignal.timeout(30_000),
     method,
     headers: {
       origin: BASE,
+      'accept-language': 'en',
       ...(body === undefined ? {} : { 'content-type': 'application/json' }),
       ...(cookies.size ? { cookie: [...cookies].map(([name, value]) => `${name}=${value}`).join('; ') } : {}),
     },
@@ -229,14 +190,77 @@ function today(timezone: string): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
 }
 
-interface Home { product_id: string; name: string; location_id: string; base_price_minor: number | null }
-interface Location { id: string; title: string; status: string }
-interface Stay { id: string; product_id: string; status: string; version: number; check_in_date: string; check_out_date: string }
+interface Home {
+  product_id: string
+  name: string
+  timezone: string
+  published: boolean
+  bedrooms: number
+  beds: number
+  photo_rooms: StayPhotoRoom[]
+  restricted_checkin_weekdays: number[]
+  airbnb_listings: unknown[]
+}
 
-async function organization(): Promise<{ id: string; slug: string }> {
-  type Listed = { organizations: Array<{ id: string; slug: string }> }
+const STUDIO_ROOMS = [{ type: 'living_room', beds: [{ type: 'queen', count: 1 }] }] as const
+const VILLA_ROOMS = [
+  { type: 'bedroom', beds: [{ type: 'king', count: 1 }] },
+  { type: 'bedroom', beds: [{ type: 'queen', count: 1 }] },
+  { type: 'bedroom', beds: [{ type: 'single', count: 2 }] },
+] as const
+
+async function saveRooms(path: string, q: string, home: Home, rooms: ReadonlyArray<{ type: StayPhotoRoom['type']; beds: readonly StaySleepingArrangement[] }>) {
+  for (const type of new Set(rooms.map(room => room.type))) {
+    const wanted = rooms.filter(room => room.type === type)
+    const saved = home.photo_rooms.filter(room => room.type === type)
+    if (saved.length > wanted.length) throw new StepError(`${home.name} already has additional ${type} rooms`)
+    for (const [index, spec] of wanted.entries()) {
+      const room = saved[index] ?? (await call<{ room: StayPhotoRoom }>('POST', `${path}/rooms?${q}`, { type }, [201])).data.room
+      if (JSON.stringify(room.sleeping_arrangements) === JSON.stringify(spec.beds)) continue
+      if (room.sleeping_arrangements !== null) throw new StepError(`${home.name} already has a different bed allocation in room ${room.id}`)
+      await call('PATCH', `${path}/rooms/${room.id}?${q}`, {
+        expected_details_version: room.details_version, sleeping_arrangements: spec.beds,
+      })
+    }
+  }
+  const { home: saved } = (await call<{ home: Home }>('GET', `${path}?${q}`)).data
+  const bedCount = saved.photo_rooms.reduce((sum, room) => sum + (room.sleeping_arrangements ?? []).reduce((n, bed) => n + bed.count, 0), 0)
+  const bedroomCount = saved.photo_rooms.filter(room => room.type === 'bedroom').length
+  if (bedCount !== saved.beds || bedroomCount !== saved.bedrooms) throw new StepError(`${saved.name} bedroom and bed counts disagree with its saved rooms`)
+  for (const room of saved.photo_rooms.filter(room => room.sleeping_arrangements?.length)) {
+    const screen = `photo/rooms/${room.id}/beds`
+    const { title } = (await call<{ title: string }>('GET',
+      listingScreenEndpoint(DEMO.slug, saved.product_id, screen))).data
+    if (title !== 'Sleeping arrangements') throw new StepError(`The sleeping-arrangements sheet for room ${room.id} did not open`)
+    console.log(`Verified ${BASE}/dashboard/${DEMO.slug}/products/${saved.product_id}/${screen}`)
+  }
+  console.log(`Verified ${saved.name}: ${bedroomCount} bedrooms and ${bedCount} beds across its saved rooms`)
+}
+
+async function saveTurnover(home: Home, q: string) {
+  const day = today(home.timezone)
+  const dates = [addDays(day, -1), day]
+  const bookingIds: string[] = []
+  for (const checkIn of dates) {
+    const { booking } = (await call<{ booking: { booking_id: string } }>('POST', `/api/dashboard/bookings?${q}`, {
+      product_id: home.product_id, idempotency_key: `lodging-demo:${home.product_id}:${checkIn}`,
+      check_in_date: checkIn, check_out_date: addDays(checkIn, 1), adults: 2,
+      guest_name: ['Pip Thimblewick', 'Tansy Pocketfern'][Math.floor(Date.parse(checkIn) / 86_400_000) % 2],
+      total_minor: 0,
+    }, [201])).data
+    bookingIds.push(booking.booking_id)
+  }
+  const { cards } = (await call<{ cards: Array<{ id: string; line: string | null }> }>('GET', `/api/dashboard/today?${q}&range=today`)).data
+  const departure = cards.find(card => card.id === `departure:${bookingIds[0]}`)
+  const arrival = cards.find(card => card.id === `arrival:${bookingIds[1]}`)
+  if (!departure || !arrival?.line?.includes('Not cleaned yet')) throw new StepError(`Today did not show ${home.name}'s arrival with an open clean and its departure on ${day}`)
+  console.log(`Verified ${home.name}: Today shows a check-in, an open clean and a checkout on ${day}`)
+}
+
+async function organization() {
+  type Listed = { organizations: Array<{ id: string; slug: string; member_id: string }> }
   const listed = await call<Listed>('GET', '/api/account/organizations')
-  let found = listed.data.organizations.find(row => row.slug === DEMO.slug)
+  let found: { id: string; slug: string } | undefined = listed.data.organizations.find(row => row.slug === DEMO.slug)
   if (!found) {
     const created = await call<{ id: string; slug: string }>('POST', '/api/auth/organization/create', {
       name: DEMO.name, slug: DEMO.slug, default_currency: DEMO.currency, timezone: DEMO.timezone, keepCurrentActiveOrganization: true,
@@ -249,7 +273,9 @@ async function organization(): Promise<{ id: string; slug: string }> {
     await call('POST', '/api/organizations', { organization_id: found.id, name: DEMO.name, subdomain: DEMO.slug, vertical: 'lodging', source_locale: DEMO.sourceLocale })
     console.log(`Provisioned ${DEMO.slug} as a lodging site`)
   }
-  return { id: found.id, slug: found.slug }
+  const membership = (await call<Listed>('GET', '/api/account/organizations?onboarding_status=active')).data.organizations.find(row => row.id === found.id)
+  if (!membership?.member_id) throw new StepError(`No active membership for ${DEMO.slug}`)
+  return membership
 }
 
 async function main() {
@@ -260,36 +286,23 @@ async function main() {
 
   const homes = new Map<string, Home>()
   for (const home of (await call<{ homes: Home[] }>('GET', `/api/dashboard/stay-homes?${q}`)).data.homes) homes.set(home.name, home)
-  // Only active locations take a plan location. The site's own location, made
-  // with the organization, holds no home, so it goes inactive before the homes
-  // are added; each home's location is titled after its home.
-  const homeLocations = new Set([...homes.values()].map(home => home.location_id))
-  for (const location of (await call<{ locations: Location[] }>('GET', `/api/dashboard/locations?organization=true&status=all&${q}`)).data.locations) {
-    if (homeLocations.has(location.id) || location.status !== 'active') continue
-    await call('PATCH', `/api/dashboard/locations/${location.id}?${q}`, { status: 'inactive' })
-    console.log(`Set ${location.title} inactive: it holds no home`)
-  }
-  // A plan short of four locations stops new homes; the ones that exist still get their details.
-  let planShort: { name: string; refusal: unknown } | null = null
+  const createdHomes = new Set<string>()
   for (const spec of HOMES) {
     if (homes.has(spec.name)) continue
-    const created = await call<{ home: Home }>('POST', `/api/dashboard/stay-homes?${q}`, {
+    const { data: { home } } = await call<{ home: Home }>('POST', `/api/dashboard/stay-homes?${q}`, {
       idempotency_key: `lodging-demo:${org.id}:${spec.key}`,
-      name: spec.name, timezone: spec.timezone, address: spec.address, city: spec.city, state: spec.state, country: spec.country, zip_code: spec.zip_code,
+      name: spec.name, assigned_member_id: org.member_id, timezone: spec.timezone, address: spec.address, city: spec.city, state: spec.state, country: spec.country, zip_code: spec.zip_code,
       phone: null, email: null, check_in_time: spec.check_in_time, check_out_time: spec.check_out_time,
       max_guests: spec.max_guests, min_nights: spec.min_nights, base_price_minor: spec.base_price_minor,
-    }, [201, 402])
-    if (created.status === 402) {
-      planShort = { name: spec.name, refusal: created.data }
-      break
-    }
-    homes.set(spec.name, created.data.home)
+    }, [201])
+    homes.set(spec.name, home)
+    createdHomes.add(spec.name)
     console.log(`Added ${spec.name}`)
   }
 
   for (const spec of HOMES) {
-    const home = homes.get(spec.name)
-    if (!home) continue
+    if (!createdHomes.has(spec.name)) continue
+    const home = homes.get(spec.name)!
     await call('PATCH', `/api/dashboard/stay-homes/${home.product_id}?${q}`, {
       description: spec.description, timezone: spec.timezone, check_in_time: spec.check_in_time, check_out_time: spec.check_out_time,
       max_guests: spec.max_guests, min_nights: spec.min_nights, base_price_minor: spec.base_price_minor,
@@ -298,27 +311,10 @@ async function main() {
       cancellation_policy: spec.cancellation_policy, check_in_method: spec.check_in_method, check_in_instructions: spec.check_in_instructions,
       checkout_instructions: [{ task: 'gather_towels', details: null }, { task: 'turn_off', details: 'Air conditioning and lights' }, { task: 'lock_up', details: null }],
     })
-    const location = (await call<{ location: Location }>('GET', `/api/dashboard/locations/${home.location_id}?${q}`)).data.location
-    if (location.title !== spec.name) {
-      await call('PATCH', `/api/dashboard/locations/${home.location_id}?${q}`, { title: spec.name })
-      console.log(`Titled ${location.title} location ${spec.name}`)
-    }
-
+    if (spec === HOMES[2]) continue
     const start = today(spec.timezone)
     const end = addDays(start, CALENDAR_DAYS)
-    const stays = new Map<string, Omit<Stay, 'id'> & { booking_id: string }>()
-    for (let from = start; from < end;) {
-      const to = [addDays(from, 62), end].sort()[0]!
-      for (const booking of (await call<{ bookings: (Omit<Stay, 'id'> & { booking_id: string })[] }>('GET', `/api/dashboard/bookings?unit=nights&${q}&from=${from}&to=${to}&product_id=${home.product_id}`)).data.bookings) stays.set(booking.booking_id, booking)
-      from = to
-    }
-    for (const stay of [...stays.values()].filter(row => row.status !== 'cancelled')) {
-      await call('POST', `/api/dashboard/bookings/${stay.booking_id}/cancel?${q}`, { version: stay.version, reason: 'Lodging demo reset' })
-      console.log(`Cancelled stay ${stay.booking_id} (${stay.check_in_date} to ${stay.check_out_date}) at ${spec.name}`)
-    }
-
     const nights = (body: Record<string, unknown>) => call('PUT', `/api/dashboard/stay-homes/${home.product_id}/nights?${q}`, body)
-    await nights({ from: start, to: end, reset: true })
     // Friday and Saturday nights cost more for the next six months, starting
     // with this weekend's Saturday when the reset runs on one.
     const friday = addDays(start, -((new Date(`${start}T00:00:00Z`).getUTCDay() + 2) % 7))
@@ -339,19 +335,45 @@ async function main() {
     console.log(`Reset ${spec.name}: ${start} to ${end}, weekends ${spec.weekend_price_minor / 100}, holidays ${spec.holiday_price_minor / 100}, ${spec.blocked.length} blocked run(s)`)
   }
 
-  if (planShort) {
-    throw new StepError(`Adding ${planShort.name} needs a plan that covers four locations (the four homes): ${JSON.stringify(planShort.refusal)}. Choose Business at ${BASE}/dashboard/${DEMO.slug}/billing/upgrade, then run this again.`)
+  const [studio, villa, unlisted] = HOMES
+  for (const [spec, rooms] of [[studio, STUDIO_ROOMS], [villa, VILLA_ROOMS]] as const) {
+    const id = homes.get(spec.name)!.product_id
+    const path = `/api/dashboard/stay-homes/${id}`
+    const { home } = (await call<{ home: Home }>('GET', `${path}?${q}`)).data
+    if (home.airbnb_listings.length) throw new StepError(`${home.name} has Airbnb listings. Review its demo configuration before refreshing it.`)
+    if (!home.published && createdHomes.has(spec.name)) await call('PATCH', `${path}?${q}`, { published: true })
+    await saveRooms(path, q, home, rooms)
+    if (spec !== villa) continue
+    if (!home.restricted_checkin_weekdays.includes(3)) {
+      await call('PUT', `/api/editor/organizations/${org.id}/products/${id}/booking`, {
+        restricted_checkin_weekdays: [...home.restricted_checkin_weekdays, 3],
+      })
+    }
+    const { home: saved } = (await call<{ home: Home }>('GET', `${path}?${q}`)).data
+    if (!saved.restricted_checkin_weekdays.includes(3)) throw new StepError(`${saved.name} did not save its Wednesday check-in restriction`)
+    const day = today(saved.timezone)
+    const { homes: calendar } = (await call<{ homes: Array<{ nights: Array<{ date: string; booking_id: string | null }> }> }>('GET',
+      `/api/dashboard/bookings/calendar?${q}&unit=nights&product_id=${id}&from=${day}&to=${addDays(day, 42)}`)).data
+    const wednesday = calendar[0]?.nights.find(night => !night.booking_id && new Date(`${night.date}T00:00:00Z`).getUTCDay() === 3)?.date
+    if (!wednesday) throw new StepError(`No free Wednesday in ${saved.name}'s next six weeks`)
+    const selection = new URLSearchParams({ product_ids: JSON.stringify([id]), from: wednesday, to: addDays(wednesday, 1) })
+    const { intro } = (await call<{ intro?: { rows: Array<{ id: string; summary: string }> } }>('GET',
+      `/api/dashboard/stay-homes/nights?${q}&${selection}&concern=arrival`)).data
+    if (!intro?.rows.some(row => row.id === `closed_to_arrival:${id}` && row.summary === 'Not allowed · weekly rule · Wed')) {
+      throw new StepError(`Calendar did not show ${saved.name}'s Wednesday restriction on ${wednesday}`)
+    }
+    console.log(`Verified ${BASE}/dashboard/${DEMO.slug}/calendar/nights/arrival?view=homes&${selection}`)
   }
-  const unpublished: Array<{ name: string; missing: unknown }> = []
-  for (const spec of HOMES) {
-    const home = homes.get(spec.name)!
-    const published = await call<{ data?: { missing?: unknown } }>('PATCH', `/api/dashboard/stay-homes/${home.product_id}?${q}`, { published: true }, [200, 409])
-    if (published.status === 409) unpublished.push({ name: spec.name, missing: published.data })
-  }
-  if (unpublished.length) {
-    throw new StepError(`Homes are ready but not published, because online payments are not ready: ${JSON.stringify(unpublished[0]!.missing)}. Finish Payments setup in the organization's dashboard, then run this again.`)
-  }
-  console.log(`Published ${HOMES.length} homes. Site: ${TARGET.site}`)
+
+  const { home } = (await call<{ home: Home }>('GET', `/api/dashboard/stay-homes/${homes.get(unlisted.name)!.product_id}?${q}`)).data
+  if (home.published || home.airbnb_listings.length) throw new StepError(`${home.name} must be an unlisted, unmapped demo home`)
+  const day = today(home.timezone)
+  const { homes: grid } = (await call<{ homes: Array<{ home: Pick<Home, 'product_id'>; status_label?: string }> }>('GET',
+    `/api/dashboard/bookings/calendar?${q}&unit=nights&from=${day}&to=${addDays(day, 1)}`)).data
+  if (grid.find(row => row.home.product_id === home.product_id)?.status_label !== 'Draft') throw new StepError(`${home.name} did not appear as a draft in the All Homes calendar`)
+  console.log(`Verified ${home.name}: unpublished and shown as Draft in All Homes`)
+  await saveTurnover(home, q)
+  console.log(`Site: ${TARGET.site}`)
 }
 
 try {

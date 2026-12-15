@@ -65,11 +65,16 @@ function postEditorDocument(event: H3Event, slug: string, organization: Dashboar
       targets[channel.channel] = { channel: channel.channel, target_id: channel.target_id, connection_revision: channel.connection_revision }
     }
   }
+  const retry = post ? [...failures].flatMap(([channel, code]) => {
+    if (code === 'removed' || code === 'target_conflict' || channel === 'organization' && post.status === 'published' ||
+      post.publications.some(publication => publication.channel === channel && publication.state === 'published')) return []
+    return targets[channel] ? [targets[channel]!] : []
+  }) : []
   const fields: CatalogField[] = [
     { key: 'media', label: t('photos_and_video'), kind: 'photos', value: '', optional: true, values: media.map(item => item.asset_id), upload,
       entry: { key: 'asset_id', first: { slot: 'cover' }, rest: { slot: 'gallery' } },
       display_urls: Object.fromEntries(media.flatMap(item => { const url = item.thumbnail_url ?? (item.kind === 'image' ? item.public_url : null); return url ? [[item.asset_id, url]] : [] })) },
-    { key: 'body', label: t('caption'), kind: 'textarea', value: post?.body ?? '', placeholder: t('write_a_caption'), optional: true, remaining_label: '', max_length: POST_BODY_MAX, selected_limits: { field: 'targets', values: SOCIAL_CAPTION_LIMITS, call_to_action: { label: 'call_to_action.label', url: 'call_to_action.url' } } },
+    { key: 'body', label: t('caption'), kind: 'textarea', value: post?.body ?? '', placeholder: t('write_a_caption'), optional: true, remaining_label: '', max_length: POST_BODY_MAX, selected_limits: { field: 'targets', choices: post ? retry.map(target => target.channel!) : undefined, values: SOCIAL_CAPTION_LIMITS, call_to_action: { label: 'call_to_action.label', url: 'call_to_action.url' } } },
     { key: 'title', label: t('headline'), kind: 'text', value: post?.title ?? '', optional: true, trim: true, max_length: POST_TITLE_MAX },
     { key: 'call_to_action.label', label: t('link_button_label'), kind: 'text', value: post?.call_to_action?.label ?? '', optional: true, trim: true, max_length: POST_CALL_TO_ACTION_LABEL_MAX },
     { key: 'call_to_action.url', label: t('link_destination'), kind: 'text', value: post?.call_to_action?.url ?? '', optional: true, trim: true, placeholder: t('https_or_tel_66') },
@@ -110,11 +115,6 @@ function postEditorDocument(event: H3Event, slug: string, organization: Dashboar
         ...(!blocked && !failures.has(channel.channel) && (!publication || state === 'failed') && channel.target_id && channel.connection_revision
           ? { action: publish(t('publish_to_value_1', { value_1: name }), [targets[channel.channel]!]) } : {}) })
     }
-    const retry = [...failures].flatMap(([channel, code]) => {
-      if (code === 'removed' || code === 'target_conflict' || channel === 'organization' && live ||
-        post.publications.some(publication => publication.channel === channel && publication.state === 'published')) return []
-      return targets[channel] ? [targets[channel]!] : []
-    })
     if (retry.length) destinations.push({ id: 'publish-again', group: 'publish', label: t('post_publish_again'), button: 'primary',
       needs_saved: t('save_changes'), action: publish(t('post_publish_again'), retry) })
   }

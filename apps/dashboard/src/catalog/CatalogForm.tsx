@@ -478,7 +478,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
   function countField(field: CatalogField) {
     const body = draft[field.key] ?? ''
     const limits = field.selected_limits
-    const providerLimits = limits ? (lists[limits.field] ?? []).flatMap(key => limits.values[key] ?? []) : []
+    const providerLimits = limits ? (limits.choices ?? lists[limits.field] ?? []).flatMap(key => limits.values[key] ?? []) : []
     if (!limits?.call_to_action || !providerLimits.length) return { length: body.length, limit: field.max_length ?? Infinity }
     const label = draft[limits.call_to_action.label]?.trim() ?? ''
     const url = draft[limits.call_to_action.url]?.trim() ?? ''

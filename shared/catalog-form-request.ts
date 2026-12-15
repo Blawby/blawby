@@ -30,9 +30,12 @@ export function catalogRequestBody(base: Record<string, unknown> | undefined, fi
   const optioned = new Set(fields.filter(field => field.choices?.some(choice => choice.body)).map(field => field.key))
   for (const field of fields) {
     const targets = field.place?.targets
-    if (!field.disabled && shown(field) && targets?.latitude && targets.longitude && draft[targets.latitude] && draft[targets.longitude]) {
-      setPath(body, targets.latitude, Number(draft[targets.latitude]))
-      setPath(body, targets.longitude, Number(draft[targets.longitude]))
+    if (!field.disabled && shown(field) && targets?.latitude && targets.longitude &&
+      Object.hasOwn(draft, targets.latitude) && Object.hasOwn(draft, targets.longitude)) {
+      const latitude = draft[targets.latitude]
+      const longitude = draft[targets.longitude]
+      setPath(body, targets.latitude, latitude && longitude ? Number(latitude) : null)
+      setPath(body, targets.longitude, latitude && longitude ? Number(longitude) : null)
     }
   }
   for (const field of sent) {

@@ -77,12 +77,18 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
         base: { expected_details_version: room.details_version, ...write }, return_to: roomBase },
     })
     if (leaf === 'beds') {
-      // A bed type left at none is not sent: the room operation drops it.
+      // The allocation guard counts beds in the other rooms against the saved listing total.
+      const elsewhere = stay.photo_rooms.filter(entry => entry.id !== room.id)
+        .flatMap(entry => entry.sleeping_arrangements ?? []).reduce((sum, bed) => sum + bed.count, 0)
+      const total = stay.beds
+      const amount = new Intl.NumberFormat(locale)
       const types = Object.entries(stayBedTypes(locale))
       return roomForm(t('sleeping_arrangements'), types.map(([type, bed], index) => number(`sleeping_arrangements.${index}.count`, bed.label, room.sleeping_arrangements?.find(entry => entry.type === type)?.count ?? 0, 0, MAX_STAY_BEDS_PER_TYPE, { optional: true, whole_number: true })),
         { sleeping_arrangements: types.map(([type]) => ({ type })) }, {
-          // Clearing returns the room to unanswered, which the form's zero counts cannot say.
+          lead: total === null ? t('choose_the_type_of_beds_in_this_room_set_the_listing_s_total_bed_count_before_adding_beds')
+            : t('choose_the_type_of_beds_in_this_room_value_1_of_the_listing_s_value_2_beds_are_available_to_assign_here', { value_1: amount.format(Math.max(0, total - elsewhere)), value_2: amount.format(total) }),
           rows: [
+            { ...link('rooms', t('edit_listing_bed_count'), total === null ? t('not_set') : amount.format(total), `${base}/rooms`), icon: 'i-lucide-bed-double' },
             ...room.sleeping_arrangements === null ? [{ id: 'none', label: t('no_beds_in_this_room'), summary: t('sleeping_arrangements_aren_t_specified'), action: { kind: 'request' as const, label: t('no_beds_in_this_room'),
               requests: [{ path: `/api/dashboard/stay-homes/${encodeURIComponent(productId)}/rooms/${encodeURIComponent(room.id)}?org=${encodeURIComponent(slug)}`, method: 'PATCH' as const, body: { expected_details_version: room.details_version, sleeping_arrangements: [] } }],
               return_to: roomBase } }] : [{ id: 'clear', label: t('clear_details'), value: t('clear_details'), action: { kind: 'request' as const, label: t('clear_details'),

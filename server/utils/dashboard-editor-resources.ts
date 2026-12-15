@@ -251,12 +251,12 @@ export function authorizedProductQueries(productId: string, statements: BatchQue
   const update = roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ products: ['update'] }))
   const assigned = roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ products: ['assigned'] }))
   const merged = mergeStatements({
-    query: `SELECT json_object('id', p.id, 'organization_id', p.organization_id) AS id FROM products p
+    query: `SELECT json_object('id', p.id, 'organization_id', p.organization_id, 'kind', p.kind) AS id FROM products p
       WHERE p.organization_id = ${BATCH_VIEWER.organization} AND p.id = ? AND (${update} OR (${assigned} AND (${assignment.sql})))`,
     params: [productId],
   }, statements.map(statement => {
     const query = statement.query.trimStart()
-    const selected = `editor_product AS (SELECT json_extract(id, '$.id') AS id, json_extract(id, '$.organization_id') AS organization_id FROM ${MERGED_SET})`
+    const selected = `editor_product AS (SELECT json_extract(id, '$.id') AS id, json_extract(id, '$.organization_id') AS organization_id, json_extract(id, '$.kind') AS kind FROM ${MERGED_SET})`
     return { query: /^WITH\s/i.test(query) ? `WITH ${selected}, ${query.slice(5)}` : `WITH ${selected} ${query}`, params: statement.params }
   }))
   return { queries: [merged.query], read: ([result]: D1Result[]) => merged.read(result!) }

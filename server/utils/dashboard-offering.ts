@@ -39,13 +39,14 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
     params: [...params, productId],
   }, {
     // A physical item's sellable stock: active variants at active locations that still offer it, read with the rest of the editor.
-    query: `SELECT COALESCE(SUM(MAX(l.available, 0)), 0) AS available FROM inventory_levels l JOIN product_variants v ON v.organization_id = l.organization_id AND v.id = l.product_variant_id
+    query: `SELECT COALESCE(SUM(MAX(l.available, 0)), 0) AS available,
+      CASE WHEN (SELECT kind FROM editor_product) = 'stay' THEN EXISTS (
+        SELECT 1 FROM product_airbnb_listings a JOIN editor_product p ON p.organization_id = a.organization_id AND p.id = a.product_id
+      ) ELSE 0 END AS mapped
+      FROM inventory_levels l JOIN product_variants v ON v.organization_id = l.organization_id AND v.id = l.product_variant_id
       JOIN product_locations pl ON pl.organization_id = l.organization_id AND pl.product_id = v.product_id AND pl.location_id = l.location_id AND pl.active = 1
       JOIN business_locations bl ON bl.organization_id = l.organization_id AND bl.id = l.location_id AND bl.status = 'active'
       WHERE l.organization_id = ${organization} AND v.product_id = ? AND v.inventory_tracked = 1 AND v.active = 1`,
-    params: [...params, productId],
-  }, {
-    query: `SELECT EXISTS (SELECT 1 FROM product_airbnb_listings WHERE organization_id = ${organization} AND product_id = ?) AS mapped`,
     params: [...params, productId],
   }]
   return { queries, async read(rows: D1Result[], product: Product, locationId: string | null, context: Pick<ProductEditorContext, 'env' | 'organization' | 'locale'>,
@@ -60,8 +61,8 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
     const missing = (message: string): never => { throw new HTTPError({ statusCode: 404, message }) }
     const { locations } = locationPlan.read(rows.slice(0, locationPlan.queries.length), context.organization.id)
     const collections = collectionPlan.read(rows.slice(locationPlan.queries.length, collectionEnd))
-    const assigned = (rows.at(-3)!.results as { name: string }[])[0]?.name ?? null
-    const stock = (rows.at(-2)!.results as { available: number }[])[0]
+    const assigned = (rows.at(-2)!.results as { name: string }[])[0]?.name ?? null
+    const stock = (rows.at(-1)!.results as { available: number; mapped: number }[])[0]
     if (!stock || !Number.isSafeInteger(stock.available) || stock.available < 0) throw new Error('The offering stock could not be read')
     const stocked = stock.available
     const stay = product.kind === 'stay'
@@ -101,9 +102,9 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
         copied_label: t('copied'), copy_error: t('copy_failed_select_the_link') }
     })
     const name = t(stay ? 'listing_title' : 'name')
-    const airbnbMapped = stay && (rows.at(-1)!.results as { mapped: number }[])[0]!.mapped === 1
+    const airbnbMapped = stay && stock.mapped === 1
     const field_documents: Record<string, CatalogScreenDocument> = {
-      name: form(name, [{ key: 'name', label: name, kind: 'text', value: product.name, trim: true, max_length: PRODUCT_LIMITS.name, text_editor: airbnbMapped ? { counter_limit: 50 } : {} }], airbnbMapped ? t('stay_airbnb_title_limit') : undefined),
+      name: form(name, [{ key: 'name', label: name, kind: 'text', value: product.name, trim: true, max_length: PRODUCT_LIMITS.name, text_editor: airbnbMapped ? { counter_limit: 50, counter: t('value_1_value_2_available', { value_1: '{remaining}', value_2: '{limit}' }) } : {} }], airbnbMapped ? t('stay_airbnb_title_limit') : undefined),
     }
     const definitions = productDetailFields(product.kind).filter(definition => !['pricing_note', 'tagline'].includes(definition.key) && !isStayFocusedDetail(definition.key))
     const text = (value: unknown) => Array.isArray(value) ? value.join('\n') : typeof value === 'string' ? value : ''

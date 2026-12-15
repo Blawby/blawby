@@ -157,7 +157,7 @@ function locationDocument(event: H3Event, slug: string, leaf: string, query: Rec
         text('address.postalCode', t('postal_code'), a?.postalCode ?? '', { optional: true }),
       ] satisfies CatalogField[]).map(field => ({ ...field, joined: true as const, clears: ['latitude', 'longitude'] }))],
       { updated_at: loc.updated_at }, a ? { rows: [{ id: 'clear', label: t('clear_address'),
-        action: { kind: 'request', label: t('clear_address'), return_to: returnTo, requests: [{ path: patch, method: 'PATCH', body: { address: null, updated_at: loc.updated_at } }] } }] } : {})
+        action: { kind: 'request', label: t('clear_address'), return_to: returnTo, requests: [{ path: patch, method: 'PATCH', body: { address: null, latitude: null, longitude: null, updated_at: loc.updated_at } }] } }] } : {})
     }
     case 'photos': {
       const media = (overview.gallery?.media ?? []) as MediaAsset[]

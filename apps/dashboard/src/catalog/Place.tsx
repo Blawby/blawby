@@ -28,7 +28,7 @@ export function PlaceControl({ field, value, host, setValues, disabled, ink }: {
   useEffect(() => () => { latest.current++; if (timer.current) clearTimeout(timer.current) }, [])
   function type(next: string) {
     setText(next)
-    setValues({ [field.key]: next.slice(0, 200), ...Object.fromEntries([place.targets.place_id, place.targets.latitude, place.targets.longitude, place.targets.pin].filter((key): key is string => Boolean(key)).map(key => [key, ''])) })
+    setValues({ [field.key]: next.slice(0, 200), ...Object.fromEntries([place.targets.place_id, place.targets.pin].filter((key): key is string => Boolean(key)).map(key => [key, ''])) })
     if (next === chosen.current) return
     chosen.current = null
     if (timer.current) clearTimeout(timer.current)
@@ -69,6 +69,10 @@ export function PlaceControl({ field, value, host, setValues, disabled, ink }: {
       if (t.state) fill[t.state] = typeof address.administrativeArea === 'string' ? address.administrativeArea : ''
       if (t.zip_code) fill[t.zip_code] = typeof address.postalCode === 'string' ? address.postalCode : ''
       if (t.timezone && typeof details.timezone === 'string') fill[t.timezone] = details.timezone
+      if (t.latitude && t.longitude) {
+        fill[t.latitude] = ''
+        fill[t.longitude] = ''
+      }
       if (typeof details.latitude === 'number' && typeof details.longitude === 'number') {
         const candidate = writePin(details.latitude, details.longitude)
         if (readPin(candidate)) {

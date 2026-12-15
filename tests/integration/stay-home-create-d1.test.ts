@@ -19,7 +19,8 @@ import { stayHomeAccessibilityDefinitions } from '../../shared/stay-accessibilit
 import { addLocalDays, localDateAt } from '../../utils/timezone.ts'
 import { applySchema } from './support/schema.ts'
 import { calendarSettingsLink } from '../../shared/calendar-settings.ts'
-import { catalogScreenDocumentSchema } from '../../shared/catalog-screen.ts'
+import catalogRoute from '../../server/api/dashboard/catalog.get.ts'
+import { catalogScreenDocumentSchema, listingScreenEndpoint } from '../../shared/catalog-screen.ts'
 
 // A home added by hand through the native app's route: its details are
 // checked field by field, it becomes a new location and an unpublished stay,
@@ -54,7 +55,7 @@ test('a home added by hand is a new location and an unpublished stay, checked, r
     }
     const env = {
       ...await runtime.getBindings<CloudflareEnv>(), DB: db, EVENTS: captureEvents().binding, BETTER_AUTH_SECRET: 'stay-home-proof-secret-long-enough-for-auth', BETTER_AUTH_URL: BASE, NUXT_PUBLIC_PLATFORM_DOMAIN: BASE,
-      STRIPE_SECRET_KEY: 'sk_test_stay_home_no_provider_requests', EMAIL_DELIVERY_MODE: 'log_only', WHATSAPP_DELIVERY_MODE: 'log_only',
+      PREVIEW_SECRET: 'stay-home-proof-preview-secret-for-title-document', STRIPE_SECRET_KEY: 'sk_test_stay_home_no_provider_requests', EMAIL_DELIVERY_MODE: 'log_only', WHATSAPP_DELIVERY_MODE: 'log_only',
     } as CloudflareEnv
     const cookieFor = async (id: string) => {
       const login = await createAuth(env).api.signInEmail({ body: { email: `${id}@proof.example`, password: PASSWORD }, asResponse: true })
@@ -63,6 +64,7 @@ test('a home added by hand is a new location and an unpublished stay, checked, r
     }
     const app = new H3()
     app.post('/api/dashboard/stay-homes', createHomeRoute)
+    app.get('/api/dashboard/catalog', catalogRoute)
     app.get('/api/dashboard/stay-homes', listHomesRoute)
     app.post('/api/dashboard/stay-homes/setup', guidedHomeRoute)
     app.patch('/api/dashboard/stay-homes/:product_id', editHomeRoute)
@@ -347,6 +349,17 @@ test('a home added by hand is a new location and an unpublished stay, checked, r
     assert.equal((await edit(owner, { calendar_rules: { ...(preparation.commit?.base?.calendar_rules as object), ...body } })).status, 200)
     assert.equal((await readSettings()).rows.find(row => row.id === 'turnover_days')?.summary, '1 night blocked before and after each reservation')
     assert.deepEqual((await readStayHome(db, { organizationId: ORG, actorId: 'owner', manage: true }, made.product_id)).calendar_rules, { ...legacy, turnover_days: 1 })
+    // A disabled mapping still identifies a listing whose Airbnb title must fit 50 characters.
+    await db.prepare(`INSERT INTO product_airbnb_listings (listing_id, organization_id, product_id, channel_id, import_stage)
+      VALUES ('title-fixture', ?, ?, 'channel-fixture', 'draft')`).bind(ORG, made.product_id).run()
+    const titleResponse = await app.request(Object.assign(new Request(BASE + listingScreenEndpoint('org', made.product_id, 'name'), {
+      headers: { cookie: owner, origin: BASE, 'accept-language': 'en-US' },
+    }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+    const titleBody = await titleResponse.json()
+    assert.equal(titleResponse.status, 200, JSON.stringify(titleBody))
+    assert.deepEqual(catalogScreenDocumentSchema.parse(titleBody).fields[0]?.text_editor, {
+      counter_limit: 50, counter: '{remaining}/{limit} available',
+    })
   } finally {
     await runtime.dispose()
   }

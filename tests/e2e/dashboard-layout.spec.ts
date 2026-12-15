@@ -136,6 +136,9 @@ test('the listing editor shows room arrangements, stay pricing and full gallery 
   const params = { org: tenant.slug }
   let roomId: string | undefined
   let originalBeds: number | null | undefined
+  const place = tenant.locations.cove!
+  const locationApi = `/api/dashboard/locations/${place.id}`
+  let originalLocation: { address: unknown; latitude: number | null; longitude: number | null } | undefined
   try {
     const invalid = await page.request.patch(homeApi, { params, data: { latitude: 0, longitude: 0 } })
     expect(invalid.status()).toBe(422)
@@ -143,15 +146,53 @@ test('the listing editor shows room arrangements, stay pricing and full gallery 
     expect(afterInvalidPin.status()).toBe(200)
     const previous = (await afterInvalidPin.json()).home as { beds: number | null; bedrooms: number | null; bathrooms: number | null; latitude: number | null; longitude: number | null }
     expect(previous).toMatchObject({ latitude: null, longitude: null })
+    const location = await page.request.get(locationApi, { params })
+    expect(location.status()).toBe(200)
+    const { address, latitude, longitude } = (await location.json()).location
+    originalLocation = { address, latitude, longitude }
+    const setPin = await page.request.patch(homeApi, { params, data: { latitude: 8.052, longitude: 98.898 } })
+    expect(setPin.status()).toBe(200)
+    await open(page, `${dashboard}/locations/${place.slug}/address`)
+    const street = page.getByRole('textbox', { name: 'Street address', exact: true })
+    const streetAddress = await street.inputValue()
+    expect(streetAddress).toBeTruthy()
+    await street.fill(`${streetAddress} East`)
+    const addressSaved = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === locationApi)
+    await page.getByTestId('catalog-save').click()
+    expect((await addressSaved).status()).toBe(200)
+    const moved = await page.request.get(homeApi, { params })
+    expect(moved.status()).toBe(200)
+    expect((await moved.json()).home).toMatchObject({ address: { address: `${streetAddress} East` }, latitude: null, longitude: null })
+
     originalBeds = previous.beds
-    const totals = await page.request.patch(homeApi, { params, data: { beds: 6 } })
-    expect(totals.status()).toBe(200)
+    expect(previous.beds).toBeNull()
     const room = await page.request.post(`${homeApi}/rooms`, { params, data: { type: 'bedroom' } })
     expect(room.status()).toBe(201)
     roomId = (await room.json()).room.id as string
+    const bedsPage = `${listing}/photo/rooms/${roomId}/beds`
+    await open(page, bedsPage)
+    await expect(page.getByText('Choose the type of beds in this room. Set the listing’s total bed count before adding beds.', { exact: true })).toBeVisible()
+    const editBedCount = page.getByTestId('catalog-rooms')
+    await expect(editBedCount).toContainText('Edit listing bed count')
+    await expect(editBedCount).toContainText('Not set')
+    await page.getByRole('button', { name: 'Queen +', exact: true }).click()
+    const refused = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === `${homeApi}/rooms/${roomId}`)
+    await page.getByTestId('catalog-save').click()
+    expect((await refused).status()).toBe(409)
+    await expect(page.getByRole('alert')).toContainText('The listing bed total must cover its assigned room beds.')
+    await picture('sleeping-arrangements-no-total')
+    await editBedCount.click()
+    await expect(page).toHaveURL(new URL(`${listing}/rooms`, baseURL).href)
+    const beds = page.getByRole('spinbutton', { name: 'Beds', exact: true })
+    await expect(beds).toHaveValue('')
+    await beds.fill('6')
+    const totals = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname.endsWith(`/products/${home.id}`))
+    await page.getByTestId('catalog-save').click()
+    expect((await totals).status()).toBe(200)
     await open(page, `${listing}/rooms`)
-    await expect(page.getByRole('spinbutton', { name: 'Beds', exact: true })).toHaveValue('6')
+    await expect(beds).toHaveValue('6')
     await page.getByTestId(`catalog-${roomId}`).click()
+    await expect(page.getByText(/6 of the listing.*6 beds are available to assign here/)).toBeVisible()
     await page.getByRole('button', { name: 'Queen +', exact: true }).click()
     await page.getByRole('button', { name: 'Single +', exact: true }).click()
     await picture('sleeping-arrangements')
@@ -164,6 +205,10 @@ test('the listing editor shows room arrangements, stay pricing and full gallery 
     })
   } finally {
     try {
+      if (originalLocation) {
+        const restored = await page.request.patch(locationApi, { params, data: originalLocation })
+        expect(restored.status()).toBe(200)
+      }
       if (roomId) {
         const removed = await page.request.delete(`${homeApi}/rooms/${roomId}`, { params })
         expect(removed.status()).toBe(200)

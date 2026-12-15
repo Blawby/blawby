@@ -124,7 +124,6 @@ jobs:
             test-results/**/automatic-message-preview.png
             test-results/**/home-price-and-fees.png
             .github/pr-evidence/booking-method-and-requests/*-375.png
-          include-hidden-files: true
           retention-days: 14
           if-no-files-found: error
       # Wrangler's own log names why the local Worker stopped serving; run

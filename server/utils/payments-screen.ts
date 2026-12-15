@@ -80,7 +80,7 @@ async function paymentsScreen(event: H3Event, slug: string, leaf: PaymentsLeaf, 
     const percent = new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 2 })
     const range = t('cms.surcharge_rate_range', { value_1: percent.format(min / 10_000), value_2: percent.format(max / 10_000) })
     return { title: t('cms.card_surcharge'), lead: t('cms.pass_credit_card_fees_on_to_the_buyer_the_surcharge_is_shown_before_they_pay'), presentation: dashboardPresentation,
-      fields: [{ key: 'basis_points', label: t('cms.surcharge_rate'), hint: range, kind: 'money', suffix: '%', invalid_label: range, minor_digits: 2, min, max, value: rate === null ? '' : String(rate / 100), disabled: !canManage }],
+      fields: [{ key: 'basis_points', label: t('cms.surcharge_rate'), hint: range, kind: 'money', suffix: '%', invalid_label: t('cms.enter_a_valid_percentage'), minor_digits: 2, min, max, value: rate === null ? '' : String(rate / 100), disabled: !canManage }],
       rows: rate === null || !canManage ? [] : [{ id: 'off', label: t('cms.surcharging_is_on_at_value_1', { value_1: rate / 100 }),
         action: { kind: 'request', label: t('cms.turn_off'), requests: [{ path: `/api/dashboard/connect/surcharge${org}`, method: 'POST', body: { basis_points: null } }] } }],
       ...(canManage ? { save_label: rate === null ? t('cms.turn_on_surcharge') : t('cms.save_rate'),

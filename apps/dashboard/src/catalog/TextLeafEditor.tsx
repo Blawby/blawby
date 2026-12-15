@@ -22,13 +22,13 @@ export function TextLeafEditor({ field, value, change, check, disabled, problem,
     {field.hint ? <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{field.hint}</Text> : null}
     {counter ? <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{counter}</Text> : null}
     <View>
-      {web && !multiline ? <Text aria-hidden onLayout={event => setHeight(event.nativeEvent.layout.height)}
-        style={{ position: 'absolute', left: 0, right: 0, opacity: 0, pointerEvents: 'none', ...type }}>{value || ' '}</Text> : null}
+      {web && !multiline && value ? <Text aria-hidden onLayout={event => setHeight(event.nativeEvent.layout.height)}
+        style={{ position: 'absolute', left: 0, right: 0, opacity: 0, pointerEvents: 'none', ...type }}>{value}</Text> : null}
       <TextField ink={ink} accessibilityLabel={label} accessibilityHint={field.hint} aria-required={!field.optional}
         value={value} editable={!disabled} multiline rows={multiline ? 5 : 1} submitBehavior={multiline ? 'newline' : 'blurAndSubmit'} scrollEnabled={multiline}
         onContentSizeChange={web ? undefined : event => setHeight(event.nativeEvent.contentSize.height)} maxLength={field.max_length} placeholder={field.placeholder}
         onChangeText={next => change(multiline ? next : next.replace(/[\r\n]+/g, ' '))} onBlur={check} problem={problem} frame="plain"
-        style={{ paddingHorizontal: 0, paddingVertical: 8, minHeight: multiline ? 160 : Math.max(52, height + 16), ...type }} />
+        style={{ paddingHorizontal: 0, paddingVertical: 8, minHeight: multiline ? 160 : Math.max(52, (value ? height : 0) + 16), ...type }} />
     </View>
   </View>
 }

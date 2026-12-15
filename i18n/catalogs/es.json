@@ -321,6 +321,7 @@
   "cms.airbnb_didn_t_include_these_details_add_them_once_they_re_saved": "Airbnb no incluyó estos datos. Añádelos una vez; se guardan cuando este anuncio comienza a sincronizarse.",
   "cms.airbnb_guest_review_expired": "El plazo para evaluar al huésped en Airbnb ha terminado.",
   "cms.review_value": "Relación calidad-precio",
+  "cms.show_airbnb_reviews": "Mostrar las reseñas de Airbnb en tu sitio web",
   "cms.airbnb_review_guest": "Huésped de Airbnb",
   "cms.airbnb_guest_review_in_progress": "Se está enviando tu evaluación. El estado se actualizará cuando Airbnb la confirme.",
   "cms.airbnb_reviews_imported": "Evaluaciones importadas: {value_1}",

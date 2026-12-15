@@ -1177,8 +1177,8 @@ export class ChannexConnection {
     return backfillChannexMessages(this.db, this.env, propertyId, this.organizationId)
   }
 
-  private syncHomeReviews(productId: string, propertyId: string) {
-    return syncChannexReviews(this.db, this.env, { organization_id: this.organizationId, product_id: productId, property_id: propertyId })
+  private syncHomeReviews(productId: string, propertyId: string, full = false) {
+    return syncChannexReviews(this.db, this.env, { organization_id: this.organizationId, product_id: productId, property_id: propertyId }, full)
   }
 
   /** Refresh a connected home's reviews and resend its full calendar on request. */
@@ -1190,7 +1190,7 @@ export class ChannexConnection {
     for (const field of ['property_id', 'room_type_id', 'rate_plan_id'] as const) string(mapping[field], field)
     const pushed = await this.deliverCalendar(mapping, true)
     return { product_id: productId, channel_push: pushed,
-      ...(pushed.state === 'pending' ? {} : { review_sync: await this.syncHomeReviews(productId, string(mapping.property_id, 'property_id')) }) }
+      ...(pushed.state === 'pending' ? {} : { review_sync: await this.syncHomeReviews(productId, string(mapping.property_id, 'property_id'), true) }) }
   }
 
   private async listingMapping(listingId: string): Promise<MappingRow> {

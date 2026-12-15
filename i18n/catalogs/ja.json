@@ -30,6 +30,7 @@
   "cms.add_dates": "日付を追加",
   "cms.airbnb_guest_review_expired": "Airbnbゲストのレビュー投稿期間は終了しました。",
   "cms.review_value": "価格に見合う価値",
+  "cms.show_airbnb_reviews": "ウェブサイトにAirbnbのレビューを表示",
   "cms.airbnb_review_guest": "Airbnbゲスト",
   "cms.airbnb_guest_review_in_progress": "レビューを送信中です。Airbnbが確認するとステータスが更新されます。",
   "cms.airbnb_reviews_imported": "レビューを{value_1}件取り込みました",

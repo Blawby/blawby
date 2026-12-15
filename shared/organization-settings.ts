@@ -85,6 +85,7 @@ export interface GoogleCalendarIntegration {
 
 export interface OrganizationSettings {
   automatic_review_requests?: boolean
+  show_airbnb_reviews?: boolean
   newsletter?: import('./newsletter').NewsletterSettings
   config?: {
     palette?: import('./site-palette').SitePalette

@@ -30,6 +30,7 @@
   "cms.add_dates": "เพิ่มวันที่",
   "cms.airbnb_guest_review_expired": "หมดเวลาเขียนรีวิวให้ผู้เข้าพัก Airbnb แล้ว",
   "cms.review_value": "ความคุ้มค่า",
+  "cms.show_airbnb_reviews": "แสดงรีวิว Airbnb บนเว็บไซต์ของคุณ",
   "cms.airbnb_review_guest": "ผู้เข้าพัก Airbnb",
   "cms.airbnb_guest_review_in_progress": "กำลังส่งรีวิวของคุณ สถานะจะอัปเดตเมื่อ Airbnb ยืนยัน",
   "cms.airbnb_reviews_imported": "นำเข้ารีวิว {value_1} รายการแล้ว",

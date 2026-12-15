@@ -321,6 +321,7 @@
   "cms.airbnb_didn_t_include_these_details_add_them_once_they_re_saved": "Airbnb n’a pas fourni ces informations. Ajoutez-les une fois ; elles sont enregistrées au démarrage de la synchronisation de cette annonce.",
   "cms.airbnb_guest_review_expired": "Le délai pour laisser un commentaire sur le voyageur Airbnb est écoulé.",
   "cms.review_value": "Rapport qualité-prix",
+  "cms.show_airbnb_reviews": "Afficher les avis Airbnb sur votre site web",
   "cms.airbnb_review_guest": "Voyageur Airbnb",
   "cms.airbnb_guest_review_in_progress": "Votre commentaire est en cours d’envoi. Son statut sera mis à jour dès qu’Airbnb le confirmera.",
   "cms.airbnb_reviews_imported": "Commentaires importés : {value_1}",

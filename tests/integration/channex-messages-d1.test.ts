@@ -28,7 +28,7 @@ import { applySchema } from './support/schema.ts'
 import { guestReviewQuery, guestReviewState, mirrorChannexGuestReview, submitGuestReview, syncChannexReviews, type GuestReviewRow } from '../../server/utils/review-management.ts'
 import { bound, executeBatch, queryFirst } from '../../server/db/index.ts'
 import { prepareToday } from '../../server/domain/today.ts'
-import { listOrganizationReviews, setReviewStatus, readPublicLocationReviews } from '../../server/utils/organization-reviews.ts'
+import { listOrganizationReviews, setAirbnbReviewVisibility, setReviewStatus, readPublicLocationReviews } from '../../server/utils/organization-reviews.ts'
 import insightsRoute from '../../server/api/dashboard/insights/[section]/[page].get.ts'
 import { getRequestDataMetrics } from '../../server/utils/request-metrics.ts'
 import { insightsPageSchema } from '../../shared/insights.ts'
@@ -559,12 +559,13 @@ test('Airbnb guest reviews claim a stay before sending and record only a confirm
     is_reviewee_recommended: true,
   }
   const reviews = new Map<string, ReturnType<typeof airbnbReviewResource>>()
-  let status = 401, accepted = false, calls = 0
+  let status = 401, accepted = false, calls = 0, readFails = false
   let hold: Promise<void> | undefined, started: (() => void) | undefined, unblock: (() => void) | undefined
   t.mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
     if (!String(input).startsWith('https://channex.test/')) return realFetch(input, init)
     const path = new URL(String(input)).pathname
     if (init?.method === 'GET') {
+      if (readFails) return Response.json({ errors: { code: 'unavailable' } }, { status: 503 })
       const review = reviews.get(path.split('/').at(-1)!)
       assert.ok(review, path)
       return Response.json({ data: review })
@@ -626,7 +627,11 @@ test('Airbnb guest reviews claim a stay before sending and record only a confirm
     assert.deepEqual([(await read())?.guest_review, (await read())?.guest_review_claimed_at], [null, null])
 
     status = 500
+    await assert.rejects(send(), code('GUEST_REVIEW_NOT_SUBMITTED'))
+    assert.equal((await read())?.guest_review_claimed_at, null)
+    readFails = true
     await assert.rejects(send(), code('GUEST_REVIEW_IN_PROGRESS'))
+    readFails = false
     await mirror(providerReview, 'review', now)
     assert.equal((await read())?.guest_review_claimed_at, now.toISOString())
     await mirror(providerReview, 'updated_review', new Date(now.getTime() + 1000))
@@ -638,10 +643,9 @@ test('Airbnb guest reviews claim a stay before sending and record only a confirm
     hold = new Promise<void>(resolve => { unblock = resolve })
     const first = send()
     await Promise.race([atProvider, first])
-    await mirror(providerReview, 'updated_review', new Date(now.getTime() + 2000))
     assert.equal((await read())?.guest_review_claimed_at, now.toISOString())
     await assert.rejects(send(), code('GUEST_REVIEW_IN_PROGRESS'))
-    assert.equal(calls, 4)
+    assert.equal(calls, 5)
     reviews.set(providerReview.id, airbnbReviewResource(providerReview.id, {
       ...providerReview, is_submitted: true, is_hidden: false, is_expired: true, overall_score: 10,
       scores: [{ category: 'clean', score: 10 }], content: 'A lovely stay.',
@@ -682,7 +686,7 @@ test('Airbnb guest reviews claim a stay before sending and record only a confirm
     const closed = await read(beforeProviderExpiry, late.id)
     assert.deepEqual([closed?.expired, closed?.guest_review_claimed_at, closed?.guest_review], [true, null, null])
     await assert.rejects(send(beforeProviderExpiry, late.id), code('GUEST_REVIEW_EXPIRED'))
-    assert.equal(calls, 5)
+    assert.equal(calls, 6)
   } finally { unblock?.(); await runtime.dispose() }
 })
 
@@ -707,6 +711,7 @@ test('Airbnb review sync and update feed the same rated reviews to Quality and t
   const updated = airbnbReviewResource('revealed', {
     ...revealed.attributes, updated_at: '2027-02-03T00:00:00Z', content: 'Edited review.', overall_score: 8, reply: 'Thanks for visiting.', scores: [{ category: 'clean', score: 8 }, { category: 'value', score: 0 }],
   }, 'booking')
+  let oldReviewChanged = false
   const requests: string[] = []
   t.mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
     if (!String(input).startsWith('https://channex.test/')) return realFetch(input, init)
@@ -729,13 +734,20 @@ test('Airbnb review sync and update feed the same rated reviews to Quality and t
         overall_score: 10, is_submitted: true, scores, received_at: older, content: 'Another visit.',
       })
       rows[0] = revealed
+      rows[1] = airbnbReviewResource('unknown-category', { is_hidden: false, overall_score: 8,
+        scores: [{ category: 'unexpected', score: 8 }], received_at })
     }
     if (page === 2) {
       rows[1] = airbnbReviewResource('zero-with-scores', { is_hidden: false, scores, received_at })
       rows[2] = airbnbReviewResource('score-without-categories', { is_hidden: false, overall_score: 10, received_at })
       rows[3] = airbnbReviewResource('odd-score', { is_hidden: false, overall_score: 9, scores, received_at })
     }
-    if (page === 16) rows[59] = historical
+    if (page === 16) {
+      rows[58] = oldReviewChanged ? airbnbReviewResource('later-import', { overall_score: 10, scores, received_at: old, content: 'Another historical review.' }) : rows[58]!
+      rows[59] = oldReviewChanged ? airbnbReviewResource('historical', {
+        ...historical.attributes, updated_at: '2027-02-03T00:00:00Z', reply: 'Recovered old reply.',
+      }) : historical
+    }
     return Response.json({ data: rows, meta: { total: 1560 } })
   })
   try {
@@ -766,14 +778,20 @@ test('Airbnb review sync and update feed the same rated reviews to Quality and t
     assert.equal(before.list?.kind, 'reviews')
     assert.deepEqual(before.list.reviews, [])
     const scope = { organization_id: ORG, product_id: productId, property_id: 'property' }
-    const first = await syncChannexReviews(db, env, scope)
-    assert.deepEqual([first.imported, first.updated, first.could_not_import], [101, 0, 2])
+    await db.prepare(`INSERT INTO airbnb_sync_jobs (id, organization_id, product_id, listing_id, action, state, created_at, updated_at)
+      VALUES ('fixture-sync', ?, ?, 'fixture-listing', 'sync', 'done', ?, ?)`).bind(ORG, productId, NOW, NOW).run()
+    const first = await syncChannexReviews(db, env, scope, true)
+    assert.deepEqual([first.imported, first.updated, first.could_not_import], [100, 0, 3])
     assert.match(first.reasons.join(' '), /whole-star/)
+    assert.match(first.reasons.join(' '), /unknown review category: unexpected/)
+    assert.equal(first.failed_reviews?.['unknown-category'], NOW)
     const unchanged = () => db.prepare("SELECT updated_at FROM reviews WHERE id = 'channex:revealed'").first('updated_at')
     const unchangedAt = await unchanged()
     const invalidations = () => db.prepare('SELECT count(*) AS count FROM public_resource_cache_invalidations').first('count')
     const cacheBefore = await invalidations()
-    assert.deepEqual(await syncChannexReviews(db, env, scope), { imported: 0, updated: 0, could_not_import: 0, reasons: [] })
+    const repeat = await syncChannexReviews(db, env, scope)
+    assert.deepEqual([repeat.imported, repeat.updated, repeat.could_not_import, repeat.reasons], [0, 0, 0, []])
+    assert.deepEqual(repeat.failed_reviews, first.failed_reviews)
     assert.equal(await unchanged(), unchangedAt)
     assert.equal(await invalidations(), cacheBefore)
     assert.equal(requests.length, 17)
@@ -791,7 +809,7 @@ test('Airbnb review sync and update feed the same rated reviews to Quality and t
     const prior = await readQuality('overall-rating', old)
     assert.equal(prior.list?.kind, 'reviews')
     assert.deepEqual(prior.list.reviews.map(({ id }) => id), ['channex:historical'])
-    assert.equal((await db.prepare('SELECT count(*) AS count FROM reviews').first<{ count: number }>())?.count, 101)
+    assert.equal((await db.prepare('SELECT count(*) AS count FROM reviews').first<{ count: number }>())?.count, 100)
     assert.deepEqual(await db.prepare('SELECT booking_id, product_id FROM reviews WHERE id = ?').bind('channex:historical').first(),
       { booking_id: null, product_id: productId })
     const persisted = await db.prepare('SELECT booking_id, product_id, google_review_id, status, original_review_date, rating FROM reviews WHERE id = ?')
@@ -812,8 +830,9 @@ test('Airbnb review sync and update feed the same rated reviews to Quality and t
     } as PublicProductDetail)
     assert.deepEqual(await publicReviews(), [])
     assert.deepEqual(await listOrganizationReviews(db, ORG, { publishedOnly: true }), [])
-    await setReviewStatus(db, ORG, 'channex:revealed', 'approved')
-    await setReviewStatus(db, ORG, 'channex:historical', 'approved')
+    const beforeVisibility = Number(await invalidations())
+    await setAirbnbReviewVisibility(db, ORG, true)
+    assert.equal(Number(await invalidations()), beforeVisibility + 1)
     assert.deepEqual((await publicReviews()).map(({ content }) => content), ['Edited review.', null])
     const locationReviews = await readPublicLocationReviews(db, ORG, { id: 'location' } as Parameters<typeof readPublicLocationReviews>[2], false)
     assert.deepEqual(locationReviews.reviews.map(({ content }) => content), ['Edited review.', null])
@@ -822,9 +841,18 @@ test('Airbnb review sync and update feed the same rated reviews to Quality and t
     const hiddenOnSite = await readQuality()
     assert.equal(hiddenOnSite.list?.kind, 'reviews')
     assert.deepEqual(hiddenOnSite.list.reviews.map(row => row.id), ['channex:revealed'])
-    assert.deepEqual(requests, [
-      ...[...Array.from({ length: 16 }, (_, i) => i + 1), 1].map(page => `/api/v1/reviews?filter%5Bproperty_id%5D=property&order%5Breceived_at%5D=desc&pagination%5Bpage%5D=${page}&pagination%5Blimit%5D=100`),
-      '/api/v1/reviews/odd-score', '/api/v1/reviews/revealed',
-    ])
+    await setAirbnbReviewVisibility(db, ORG, false)
+    assert.deepEqual(await publicReviews(), [])
+    await setAirbnbReviewVisibility(db, ORG, true)
+    assert.deepEqual((await publicReviews()).map(({ content }) => content), [null])
+    oldReviewChanged = true
+    const repaired = await syncChannexReviews(db, env, scope, true)
+    assert.deepEqual([repaired.imported, repaired.updated], [1, 1])
+    const published = await listOrganizationReviews(db, ORG, { publishedOnly: true })
+    assert.equal(published.find(review => review.id === 'channex:historical')?.owner_reply, 'Recovered old reply.')
+    assert.equal(published.find(review => review.id === 'channex:later-import')?.status, 'approved')
+    const pages = Array.from({ length: 16 }, (_, i) => i + 1)
+    const path = (page: number) => `/api/v1/reviews?filter%5Bproperty_id%5D=property&order%5Breceived_at%5D=desc&pagination%5Bpage%5D=${page}&pagination%5Blimit%5D=100`
+    assert.deepEqual(requests, [...pages.map(path), path(1), '/api/v1/reviews/odd-score', '/api/v1/reviews/revealed', ...pages.map(path)])
   } finally { await runtime.dispose() }
 })

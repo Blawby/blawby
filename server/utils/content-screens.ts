@@ -14,7 +14,7 @@ import { prepareNewsletterDashboard } from '~/server/domain/newsletter'
 import { cloudflareEnv } from '~/server/utils/api-response'
 import { dashboardLocationQuery, type MemberPane } from '~/server/utils/dashboard-context'
 import { prepareDashboardQa } from '~/server/utils/location-qa'
-import { prepareOrganizationReviews } from '~/server/utils/organization-reviews'
+import { prepareOrganizationReviews, SHOW_AIRBNB_REVIEWS_PATH } from '~/server/utils/organization-reviews'
 import { applicationLocale, translationControl } from '~/server/utils/localization'
 import { assertRoleAllows, BATCH_VIEWER, isOrganizationWideRole } from '~/server/utils/member-access'
 import { contentScreenEndpoint, type CatalogField, type CatalogRow, type CatalogScreenDocument, type ContentLeaf } from '~/shared/catalog-screen'
@@ -128,17 +128,21 @@ type ReviewRow = {
   id: string; author_name: string; rating: number; title: string | null; content: string | null; private_feedback: string | null
   status: 'pending' | 'approved' | 'rejected' | 'private'; created_at: string; category_ratings?: Array<{ category: string; rating: number }>
   collection_method: OwnerReviewCollectionMethod | null
+  source: string
 }
 
 /** What guests wrote about the business: a list, and one record whose only decision is publish or draft. */
 function reviewsPane(event: H3Event, slug: string, leaf: ContentLeaf, query: Record<string, unknown>): MemberPane<CatalogScreenDocument> {
   const locationId = typeof query.location_id === 'string' && query.location_id ? query.location_id : null
   const plan = prepareOrganizationReviews({ sql: BATCH_VIEWER.organization }, locationId ? { locationId } : {})
-  return { slug, statements: plan.queries, read: async ({ rows, organization }) => {
+  return { slug, statements: [...plan.queries, {
+    query: `SELECT json_extract(settings_json, '${SHOW_AIRBNB_REVIEWS_PATH}') AS show_airbnb_reviews FROM organization WHERE id = ${BATCH_VIEWER.organization}`,
+  }], read: async ({ rows, organization }) => {
     if (!isOrganizationWideRole(organization.role)) throw new HTTPError({ statusCode: 404, message: 'Not found or access denied' })
     const locale = applicationLocale(event)
     const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
     const reviews = plan.read(rows, organization.id) as unknown as ReviewRow[]
+    const showAirbnb = rows[plan.queries.length]?.results[0]?.show_airbnb_reviews === 1
     const base = `/dashboard/${encodeURIComponent(slug)}/website/reviews`
     const tail = locationId ? `?${new URLSearchParams({ location_id: locationId })}` : ''
     const statusLabel = (status: ReviewRow['status']) => t(status === 'approved' ? 'published' : status === 'rejected' ? 'draft' : status)
@@ -146,7 +150,11 @@ function reviewsPane(event: H3Event, slug: string, leaf: ContentLeaf, query: Rec
     const stars = (row: ReviewRow) => t('value_1_stars', { value_1: row.rating })
 
     if (leaf === 'reviews') {
-      return { title: t('reviews'), presentation: dashboardPresentation, fields: [], groups: [{ id: 'main', label: '' }],
+      return { title: t('reviews'), presentation: dashboardPresentation,
+        fields: locationId ? [] : [{ key: 'show_airbnb_reviews', label: t('show_airbnb_reviews'), kind: 'toggle', value: String(showAirbnb), inline_toggle: true }],
+        ...(!locationId ? { save_label: t('save'), allow_unchanged: false, commit: { kind: 'submit_request' as const,
+          path: `/api/editor/organizations/${encodeURIComponent(organization.id)}/reviews`, method: 'PATCH' as const } } : {}),
+        groups: [{ id: 'main', label: '' }],
         empty_title: t('no_reviews_yet'), empty_illustration: '/images/empty-states/reviews.webp',
         rows: reviews.map((row): CatalogRow => ({ id: row.id, group: 'main', label: row.author_name,
           summary: [row.title, row.content ?? (row.private_feedback ? t('private_feedback') : t('rating_only'))].filter(Boolean).join(' · '),
@@ -170,7 +178,8 @@ function reviewsPane(event: H3Event, slug: string, leaf: ContentLeaf, query: Rec
     return { title: t('review_from_value_1', { value_1: review.author_name }), presentation: dashboardPresentation, back_to: `${base}${tail}`,
       lead: `${stars(review)} · ${formatTimestamp(review.created_at, locale, organization.timezone, { dateStyle: 'medium' })}`, groups: [{ id: 'main', label: '' }],
       fields: publishable ? [{ key: 'status', label: t('status'), hint: t('a_published_review_appears_on_your_site_a_draft_review_is_hidden'), kind: 'radio', value: review.status === 'pending' ? '' : review.status,
-        choices: [{ value: 'approved', label: t('published'), description: t('shown_on_your_site') }, { value: 'rejected', label: t('draft'), description: t('hidden_from_your_site') }] }] : [],
+        choices: [...(review.source !== 'airbnb' || showAirbnb ? [{ value: 'approved', label: t('published'), description: t('shown_on_your_site') }] : []),
+          { value: 'rejected', label: t('draft'), description: t('hidden_from_your_site') }] }] : [],
       ...(publishable ? { save_label: t('save'), commit: { kind: 'submit_request' as const, path: `/api/editor/organizations/${encodeURIComponent(organization.id)}/reviews/${encodeURIComponent(review.id)}`, method: 'PATCH' as const, return_to: `${base}${tail}` } } : {}),
       rows: [
         ...(review.title ? [group({ id: 'title', label: review.title })] : []),

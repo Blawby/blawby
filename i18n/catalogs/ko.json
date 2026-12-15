@@ -321,6 +321,7 @@
   "cms.airbnb_didn_t_include_these_details_add_them_once_they_re_saved": "Airbnb에서 이 정보를 제공하지 않았습니다. 한 번만 추가하면 이 숙소 목록의 동기화가 시작될 때 저장됩니다.",
   "cms.airbnb_guest_review_expired": "Airbnb 게스트 후기 작성 기간이 종료되었습니다.",
   "cms.review_value": "가격 대비 만족도",
+  "cms.show_airbnb_reviews": "웹사이트에 에어비앤비 후기 표시",
   "cms.airbnb_review_guest": "에어비앤비 게스트",
   "cms.airbnb_guest_review_in_progress": "후기를 보내는 중입니다. 에어비앤비에서 확인하면 상태가 업데이트됩니다.",
   "cms.airbnb_reviews_imported": "후기 {value_1}개를 가져왔습니다",

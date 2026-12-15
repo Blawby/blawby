@@ -321,6 +321,7 @@
   "cms.airbnb_didn_t_include_these_details_add_them_once_they_re_saved": "Airbnb 未提供這些詳情。只需補充一次；此房源開始同步時即會儲存。",
   "cms.airbnb_guest_review_expired": "Airbnb 房客評價期限已結束。",
   "cms.review_value": "性價比",
+  "cms.show_airbnb_reviews": "在你的網站上顯示 Airbnb 評價",
   "cms.airbnb_review_guest": "Airbnb 房客",
   "cms.airbnb_guest_review_in_progress": "正在傳送你的評價。Airbnb 確認後，狀態會更新。",
   "cms.airbnb_reviews_imported": "已匯入 {value_1} 則評價",

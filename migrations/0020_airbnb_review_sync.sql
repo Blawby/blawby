@@ -12,6 +12,5 @@ INSERT INTO `__new_review_category_ratings`("review_id", "category", "rating") S
 DROP TABLE `review_category_ratings`;--> statement-breakpoint
 ALTER TABLE `__new_review_category_ratings` RENAME TO `review_category_ratings`;--> statement-breakpoint
 ALTER TABLE `airbnb_sync_jobs` ADD COLUMN `review_sync` text;--> statement-breakpoint
-ALTER TABLE `bookings` ADD COLUMN `guest_review_sending` integer;--> statement-breakpoint
 ALTER TABLE `bookings` ADD COLUMN `channex_review_updated_at` text;--> statement-breakpoint
 ALTER TABLE `reviews` ADD COLUMN `channex_updated_at` text;

@@ -321,6 +321,7 @@
   "cms.airbnb_didn_t_include_these_details_add_them_once_they_re_saved": "Airbnb 未提供这些详情。只需补充一次；此房源开始同步时即会保存。",
   "cms.airbnb_guest_review_expired": "Airbnb 房客评价期限已结束。",
   "cms.review_value": "性价比",
+  "cms.show_airbnb_reviews": "在你的网站上显示 Airbnb 评价",
   "cms.airbnb_review_guest": "爱彼迎房客",
   "cms.airbnb_guest_review_in_progress": "正在发送您的评价。爱彼迎确认后，状态将更新。",
   "cms.airbnb_reviews_imported": "已导入 {value_1} 条评价",

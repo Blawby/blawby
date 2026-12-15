@@ -30,6 +30,7 @@
   "cms.add_dates": "Thêm ngày",
   "cms.airbnb_guest_review_expired": "Thời hạn đánh giá khách Airbnb đã kết thúc.",
   "cms.review_value": "Đáng giá tiền",
+  "cms.show_airbnb_reviews": "Hiển thị đánh giá Airbnb trên trang web của bạn",
   "cms.airbnb_review_guest": "Khách Airbnb",
   "cms.airbnb_guest_review_in_progress": "Đánh giá của bạn đang được gửi. Trạng thái sẽ cập nhật khi Airbnb xác nhận.",
   "cms.airbnb_reviews_imported": "Đã nhập {value_1} đánh giá",

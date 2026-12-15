@@ -2495,6 +2495,7 @@ export default {
     "airbnb_guest_review_communication": "Communication",
     "airbnb_guest_review_expired": "The Airbnb guest review window has closed.",
     "review_value": "Value",
+    "show_airbnb_reviews": "Show Airbnb reviews on your website",
     "airbnb_review_guest": "Airbnb guest",
     "airbnb_guest_review_in_progress": "Your review is being sent. This status will update when Airbnb confirms it.",
     "airbnb_reviews_imported": "{value_1} reviews imported",

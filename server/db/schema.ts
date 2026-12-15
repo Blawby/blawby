@@ -1250,7 +1250,6 @@ export const bookings = sqliteTable("bookings", {
 	// The provider's expiry or the instant it confirmed the window closed.
 	guest_review_expires_at: text(),
 	guest_review_claimed_at: text(),
-	guest_review_sending: integer({ mode: 'boolean' }),
 	channex_review_updated_at: text(),
 	revision_id: text(),
 	provider_updated_at: text(),

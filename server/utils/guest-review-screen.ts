@@ -77,7 +77,7 @@ export function bookingGuestReviewPane(event: H3Event, slug: string, bookingId: 
     return {
       ...base, rows: [], intro: { rows: [heading] }, fields, save_label: t('airbnb_guest_review_submit'), cancel_label: t('cancel'),
       commit: { kind: 'submit_request', method: 'POST', path: `/api/dashboard/bookings/${encodeURIComponent(bookingId)}/guest-review?org=${encodeURIComponent(slug)}`,
-        refresh_on_refusal: ['GUEST_REVIEW_EXPIRED', 'GUEST_REVIEW_IN_PROGRESS', 'GUEST_REVIEW_STATE_CHANGED'], base: { scores: guestReviewCategories.map(category => ({ category })) } },
+        refresh_on_refusal: ['GUEST_REVIEW_EXPIRED', 'GUEST_REVIEW_IN_PROGRESS', 'GUEST_REVIEW_NOT_SUBMITTED', 'GUEST_REVIEW_STATE_CHANGED'], base: { scores: guestReviewCategories.map(category => ({ category })) } },
     }
   } }
 }

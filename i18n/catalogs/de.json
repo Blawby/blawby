@@ -321,6 +321,7 @@
   "cms.airbnb_didn_t_include_these_details_add_them_once_they_re_saved": "Airbnb hat diese Angaben nicht bereitgestellt. Ergänzen Sie sie einmalig. Sie werden gespeichert, sobald die Synchronisierung dieses Inserats beginnt.",
   "cms.airbnb_guest_review_expired": "Die Frist für die Airbnb-Gästebewertung ist abgelaufen.",
   "cms.review_value": "Preis-Leistungs-Verhältnis",
+  "cms.show_airbnb_reviews": "Airbnb-Bewertungen auf deiner Website anzeigen",
   "cms.airbnb_review_guest": "Airbnb-Gast",
   "cms.airbnb_guest_review_in_progress": "Deine Bewertung wird gesendet. Der Status wird aktualisiert, sobald Airbnb sie bestätigt.",
   "cms.airbnb_reviews_imported": "{value_1} Bewertungen importiert",

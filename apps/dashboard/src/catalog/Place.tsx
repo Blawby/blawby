@@ -3,6 +3,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native'
 import type { CatalogField } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
+import { readPin, writePin } from './pinShared'
 import { newRequestId } from '../requestId'
 import { useMessage, Said, type CatalogInk } from './ink'
 
@@ -27,7 +28,7 @@ export function PlaceControl({ field, value, host, setValues, disabled, ink }: {
   useEffect(() => () => { latest.current++; if (timer.current) clearTimeout(timer.current) }, [])
   function type(next: string) {
     setText(next)
-    setValues({ [field.key]: next.slice(0, 200), ...(place.targets.place_id ? { [place.targets.place_id]: '' } : {}) })
+    setValues({ [field.key]: next.slice(0, 200), ...Object.fromEntries([place.targets.place_id, place.targets.latitude, place.targets.longitude, place.targets.pin].filter((key): key is string => Boolean(key)).map(key => [key, ''])) })
     if (next === chosen.current) return
     chosen.current = null
     if (timer.current) clearTimeout(timer.current)
@@ -68,11 +69,21 @@ export function PlaceControl({ field, value, host, setValues, disabled, ink }: {
       if (t.state) fill[t.state] = typeof address.administrativeArea === 'string' ? address.administrativeArea : ''
       if (t.zip_code) fill[t.zip_code] = typeof address.postalCode === 'string' ? address.postalCode : ''
       if (t.timezone && typeof details.timezone === 'string') fill[t.timezone] = details.timezone
+      if (typeof details.latitude === 'number' && typeof details.longitude === 'number') {
+        const candidate = writePin(details.latitude, details.longitude)
+        if (readPin(candidate)) {
+          if (t.pin) fill[t.pin] = candidate
+          if (t.latitude && t.longitude) {
+            fill[t.latitude] = String(details.latitude)
+            fill[t.longitude] = String(details.longitude)
+          }
+        }
+      }
       if (request === latest.current) setValues(fill)
     } catch (cause) { chosen.current = null; if (request === latest.current) setFailure({ message: say(cause, 'read', place.details_failed_label), retry: () => void choose(suggestion) }) } finally { if (request === latest.current) setBusy(false) }
   }
   return <View style={{ gap: 8 }}>
-    <TextInput accessibilityLabel={field.label} placeholder={field.placeholder} editable={!disabled} value={text} onChangeText={type} autoFocus={!place.targets.place_id}
+    <TextInput accessibilityLabel={field.label} placeholder={field.placeholder} editable={!disabled} value={text} onChangeText={type} autoFocus={!place.targets.place_id && !field.display_only}
       style={{ color: ink.text, borderColor: ink.border, borderWidth: 1, borderRadius: 8, padding: 12 }} />
     {busy ? <ActivityIndicator /> : null}
     {suggestions.map(suggestion => <Pressable key={suggestion.google_place_id} accessibilityRole="button" accessibilityLabel={`${suggestion.name} ${suggestion.address_label}`} disabled={disabled} onPress={() => void choose(suggestion)}

@@ -339,7 +339,7 @@ test('a home added by hand is a new location and an unpublished stay, checked, r
     assert.equal(lead.value, '36')
     assert.deepEqual(lead.choices?.filter(option => option.value === lead.value), [{ value: '36', label: '36 hours', body: { booking_lead_time: 36 } }])
     const preparation = await readSettings('/turnover_days')
-    assert.equal(preparation.lead, 'How many nights should Airbnb block before and after each reservation?')
+    assert.equal(preparation.lead, 'Choose how many nights Airbnb blocks before and after each reservation. This setting applies only to Airbnb.')
     assert.equal(preparation.commit?.kind, 'submit_request')
     assert.equal(preparation.fields[0]?.value, '3')
     const body = preparation.fields[0]?.choices?.find(option => option.value === '1')?.body

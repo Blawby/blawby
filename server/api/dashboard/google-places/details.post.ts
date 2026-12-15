@@ -50,5 +50,7 @@ export default defineHandler(async (event) => {
     review_count: place.ratingCount,
     opening_hours: place.openingHours,
     timezone: place.timezone,
+    latitude: place.lat,
+    longitude: place.lng,
   })
 })

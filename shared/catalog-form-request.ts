@@ -28,6 +28,13 @@ export function catalogRequestBody(base: Record<string, unknown> | undefined, fi
   sent: ReadonlyArray<{ key: string; value: unknown }>, draft: Readonly<Record<string, string>>, shown: (field: CatalogField) => boolean = () => true) {
   const body = structuredClone(base ?? {})
   const optioned = new Set(fields.filter(field => field.choices?.some(choice => choice.body)).map(field => field.key))
+  for (const field of fields) {
+    const targets = field.place?.targets
+    if (!field.disabled && shown(field) && targets?.latitude && targets.longitude && draft[targets.latitude] && draft[targets.longitude]) {
+      setPath(body, targets.latitude, Number(draft[targets.latitude]))
+      setPath(body, targets.longitude, Number(draft[targets.longitude]))
+    }
+  }
   for (const field of sent) {
     // An options field is the product save itself: its parts sit at the body's top level.
     const kind = fields.find(entry => entry.key === field.key)

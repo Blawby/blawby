@@ -35,7 +35,6 @@ export function HeroValueEditor({ field, value, draft, change, check, disabled, 
     ? formatMinorAmount(field.kind === 'number' ? majorAmountToMinor(String(entered), currency) : entered, currency, money.locale, 'omit_whole_fraction') : undefined
   const display = money ? { value: formatted, style: figureType }
     : range && field.suffix === '%' ? { value: value.trim() ? `${signed_percent && amount !== undefined && amount >= 0 && !value.startsWith('+') ? '+' : ''}${value}%` : undefined, style: figureType } : undefined
-  let earnings: string | undefined
   let detail = money?.caption && formatted ? money.caption.replace('{amount}', formatted) : undefined
   const previewAmount = signed_percent && !value.trim() ? 0 : amount
   const savedPercent = signed_percent && value === field.value ? consequence?.saved_percent : undefined
@@ -50,7 +49,6 @@ export function HeroValueEditor({ field, value, draft, change, check, disabled, 
       if (Number.isSafeInteger(total)) {
         const formattedTotal = formatMinorAmount(total, consequence.currency, consequence.locale, 'omit_whole_fraction')
         detail = consequence.label.replace('{amount}', formattedTotal).replace('{nights}', new Intl.NumberFormat(consequence.locale).format(nights))
-        earnings = consequence.earnings_label?.replace('{amount}', formattedTotal)
       }
     }
   }
@@ -69,7 +67,7 @@ export function HeroValueEditor({ field, value, draft, change, check, disabled, 
     {range ? <ValueSlider {...stepper} min={range.min} max={range.max} stepSize={range.step} editor={editor} suffix={field.suffix}
       position={amount !== undefined && Number.isFinite(amount) ? Math.min(range.max, Math.max(range.min, amount)) : range.initial ?? range.min} />
       : field.kind === 'number' && step ? <NumberStepper {...stepper} min={field.min} max={field.max} stepSize={step} /> : editor}
-    {[detail, earnings, field.hint].filter(Boolean).map((text, index) => <Text key={index} style={{ color: ink.secondary, textAlign: 'center', fontSize: 14, lineHeight: 20 }}>{text}</Text>)}
+    {[detail, field.hint].filter(Boolean).map((text, index) => <Text key={index} style={{ color: ink.secondary, textAlign: 'center', fontSize: 14, lineHeight: 20 }}>{text}</Text>)}
     {help ? <Pressable {...link(help.to, () => go(help.to))} style={{ minHeight: 44, justifyContent: 'center' }}>
       <Text style={{ color: ink.text, textDecorationLine: 'underline' }}>{help.label}</Text>
     </Pressable> : null}

@@ -79,7 +79,7 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
     if (leaf === 'beds') {
       // A bed type left at none is not sent: the room operation drops it.
       const types = Object.entries(stayBedTypes(locale))
-      return roomForm(t('sleeping_arrangements'), types.map(([type, bed], index) => number(`sleeping_arrangements.${index}.count`, bed.label, room.sleeping_arrangements?.find(entry => entry.type === type)?.count ?? 0, 0, MAX_STAY_BEDS_PER_TYPE)),
+      return roomForm(t('sleeping_arrangements'), types.map(([type, bed], index) => number(`sleeping_arrangements.${index}.count`, bed.label, room.sleeping_arrangements?.find(entry => entry.type === type)?.count ?? 0, 0, MAX_STAY_BEDS_PER_TYPE, { optional: true, whole_number: true })),
         { sleeping_arrangements: types.map(([type]) => ({ type })) }, {
           // Clearing returns the room to unanswered, which the form's zero counts cannot say.
           rows: [
@@ -325,7 +325,8 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
       const bedrooms = stay.photo_rooms.filter(room => room.type === 'bedroom')
       const bedTypes = stayBedTypes(locale)
       const roomTypes = stayPhotoRoomTypes(locale)
-      return form(t('rooms_and_beds'), base, [number('stay.bathrooms', t('bathrooms'), stay.bathrooms, 0, 50, { optional: true })], {}, {
+      return form(t('rooms_and_beds'), base, [number('stay.bedrooms', t('bedrooms'), stay.bedrooms, 0, 50, { optional: true }),
+        number('stay.beds', t('beds'), stay.beds, 0, 1000, { optional: true }), number('stay.bathrooms', t('bathrooms'), stay.bathrooms, 0, 50, { optional: true })], {}, {
         allow_unchanged: false, lead: t('stay_bedroom_arrangements'),
         rows: [
           ...bedrooms.map(room => link(room.id, stayPhotoRoomName(room, stay.photo_rooms, roomTypes.bedroom.label),

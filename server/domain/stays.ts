@@ -61,7 +61,7 @@ import { planHomeMessages, planSourceMessages } from '~/server/domain/scheduled-
 import { listingCalendar, lockedListingAttributes } from '~/server/integrations/channex/airbnb-listing'
 import { joinBookingConversationQueries } from '~/server/domain/guest-threads/channel-messages'
 import { toE164 } from '~/utils/phone'
-import { arrangeProductPhotos, productPhotosFromPlacements, readProductPhotos, prepareStayHomeAccessibility, prepareStayPhotoRooms, stayRoomTotalsColumns, type MediaPlacementItem } from '~/server/utils/media-placement'
+import { arrangeProductPhotos, productPhotosFromPlacements, readProductPhotos, prepareStayHomeAccessibility, prepareStayPhotoRooms, type MediaPlacementItem } from '~/server/utils/media-placement'
 import { addStayPhotoRoomPlacementsQuery, buildDeleteOwnerPlacementsQuery, buildMediaPlacementInsertQuery, deleteMediaAsset, getMediaAsset, groupMediaPlacements, mediaPlacementsQuery, productCoverPlacementIdSql, updateMediaAssetMetadata } from '~/server/utils/media-asset-manager'
 import { sanitizeFilename, uploadResolvedMediaToAssetStore } from '~/server/utils/media-upload'
 import { MAX_IMAGE_BYTES, RESOLVED_MEDIA_IMAGE_TYPES, sniffMediaMimeType } from '~/server/utils/media-mime'
@@ -732,7 +732,7 @@ function stayHomeQueries(
            b.min_nights, b.calendar_rules, b.weekend_adjustment_percent, b.restricted_checkin_weekdays, b.restricted_checkout_weekdays, b.cancellation_policy, b.long_term_cancellation_policy, b.non_refundable_option
            ${full ? `, p.updated_at, p.description, p.details_json, l.latitude, l.longitude, l.stay_map_sharing,
            b.check_in_time, b.check_in_end_time, b.check_out_time, b.default_capacity AS max_guests,
-           c.property_type_group, c.property_type, c.listing_type, c.total_floors, c.listing_floor, c.year_built, c.property_size, c.property_size_unit, ${stayRoomTotalsColumns('c')}, c.bathrooms, c.amenities,
+           c.property_type_group, c.property_type, c.listing_type, c.total_floors, c.listing_floor, c.year_built, c.property_size, c.property_size_unit, c.bedrooms, c.beds, c.bathrooms, c.amenities,
            c.check_in_method, c.check_in_instructions, c.wifi_network, c.wifi_password,
            p.tax_code, b.advance_notice_minutes, b.party_size_min, b.party_size_max, b.minimum_guest_age, b.accessibility_contact_required,
            c.directions, c.house_manual, c.checkout_instructions, json_array_length(c.turnover_checklist) AS turnover_checklist_items, assigned_member.id AS assigned_member_id, assigned_user.name AS assigned_member_name, b.questions,
@@ -1618,7 +1618,7 @@ export async function updateStayHomeAccessibility(db: DbClient, env: CloudflareE
   return { home: await readStayHome(db, access, productId) }
 }
 
-/** Save the room facts and derive the listing bed count from the rooms. */
+/** Room bed quantities allocate the declared listing inventory; they never replace its total. */
 export async function updateStayPhotoRoom(db: DbClient, env: CloudflareEnv & GuestInboxPublicationEnv, access: StayAccess, productId: string, roomId: string, body: unknown): Promise<{ home: StayHome; room: StayPhotoRoom }> {
   const home = await managedHome(db, access, productId)
   const current = home.photo_rooms.find(room => room.id === roomId)
@@ -1628,7 +1628,7 @@ export async function updateStayPhotoRoom(db: DbClient, env: CloudflareEnv & Gue
   if (unknown) fail(422, 'INVALID_ROOM_DETAILS', `${unknown} cannot be changed here`, unknown)
   if (!Number.isInteger(body.expected_details_version) || (body.expected_details_version as number) < 1) fail(422, 'INVALID_ROOM_DETAILS', 'Provide the room details_version from the latest read', 'expected_details_version')
   // A bed type at none is no bed: the screen sends every type and the room keeps the ones with beds.
-  if (Array.isArray(body.sleeping_arrangements)) body.sleeping_arrangements = body.sleeping_arrangements.filter(entry => !(isRecord(entry) && entry.count === 0))
+  if (Array.isArray(body.sleeping_arrangements)) body.sleeping_arrangements = body.sleeping_arrangements.filter(entry => !(isRecord(entry) && (entry.count === 0 || entry.count === null)))
   const sleeping = Object.hasOwn(body, 'sleeping_arrangements')
   const privacy = Object.hasOwn(body, 'private_attached_bathroom')
   const amenities = Object.hasOwn(body, 'amenities')
@@ -1658,14 +1658,9 @@ export async function updateStayPhotoRoom(db: DbClient, env: CloudflareEnv & Gue
 /** Deleting a room returns its photos to Additional photos and keeps their Product placements. */
 export async function removeStayPhotoRoom(db: DbClient, env: CloudflareEnv & GuestInboxPublicationEnv, access: StayAccess, productId: string, roomId: string): Promise<StayHome> {
   const home = await managedHome(db, access, productId)
-  const room = home.photo_rooms.find(entry => entry.id === roomId)
-  if (!room) fail(404, 'PHOTO_ROOM_NOT_FOUND', 'That room is not on this home', 'room_id')
+  if (!home.photo_rooms.some(room => room.id === roomId)) fail(404, 'PHOTO_ROOM_NOT_FOUND', 'That room is not on this home', 'room_id')
   const [removed] = await executeBatch(db, [
     { query: 'DELETE FROM product_stay_photo_rooms WHERE organization_id = ? AND product_id = ? AND id = ? RETURNING id', params: [access.organizationId, productId, roomId] },
-    ...room.type === 'bedroom' ? [{
-      query: 'UPDATE product_stay_configs SET bedrooms = NULL WHERE organization_id = ? AND product_id = ? AND bedrooms IS NOT NULL',
-      params: [access.organizationId, productId],
-    }] : [],
     buildDeleteOwnerPlacementsQuery({ organizationId: access.organizationId, ownerType: 'stay_photo_room', ownerId: roomId }),
     buildDeleteOwnerPlacementsQuery({ organizationId: access.organizationId, ownerType: 'stay_room_accessibility', ownerId: roomId }),
     publicResourceCacheInvalidationQuery(access.organizationId, 'stay-photo-room-delete'),

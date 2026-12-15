@@ -594,14 +594,21 @@ export function prepareStayPhotoRooms(organizationId: string | { sql: string }, 
   }
 }
 
-/** Structured rooms supply the listing totals once the host records them.
- * Existing listings can still show their imported counts before room details are captured.
- */
-export function stayRoomTotalsColumns(home: string) {
-  const rooms = `FROM product_stay_photo_rooms room WHERE room.organization_id = ${home}.organization_id AND room.product_id = ${home}.product_id`
-  return `COALESCE((SELECT NULLIF(COUNT(*), 0) ${rooms} AND room.type = 'bedroom'), ${home}.bedrooms) AS bedrooms,
-    COALESCE((SELECT SUM(COALESCE((SELECT SUM(json_extract(value, '$.count')) FROM json_each(room.sleeping_arrangements)), 0))
-      ${rooms} AND room.sleeping_arrangements IS NOT NULL), ${home}.beds) AS beds`
+/** Both inventory totals and room allocations run this after their proposed writes. */
+export function stayBedAllocationGuardQuery(organizationId: string, productId: string): BatchQuery {
+  const allocated = `(SELECT COALESCE(SUM(json_extract(bed.value, '$.count')), 0)
+    FROM product_stay_photo_rooms room, json_each(room.sleeping_arrangements) bed
+    WHERE room.organization_id = product_stay_configs.organization_id AND room.product_id = product_stay_configs.product_id)`
+  return {
+    query: `UPDATE product_stay_configs SET updated_at = NULL WHERE organization_id = ? AND product_id = ?
+      AND ${allocated} > 0 AND (beds IS NULL OR beds < ${allocated})`,
+    params: [organizationId, productId],
+  }
+}
+
+/** The quota guard deliberately fails the existing required home timestamp. */
+export function isStayBedAllocationConflict(error: unknown): boolean {
+  return /NOT NULL constraint failed: product_stay_configs\.updated_at/.test(error instanceof Error ? error.message : String(error))
 }
 
 /**

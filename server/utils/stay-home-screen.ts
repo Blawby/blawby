@@ -6,7 +6,7 @@ import { photoUpload } from '~/server/utils/media-mime'
 import { MAX_ORDERED_MEDIA_ASSETS } from '~/shared/media-placement-contract'
 import { applicationLocale } from '~/server/utils/localization'
 import { prepareDashboardProductRead } from '~/server/utils/dashboard-editor-resources'
-import { autocompletePlaces, getPlaceDetails } from '~/server/utils/google-places'
+import { addressSearch } from '~/server/utils/locations-screen'
 import { MAP_STYLE } from '~/server/utils/stay-setup-screen'
 import { prepareStayHomeCore, stayAccessFor, type StayAccess } from '~/server/domain/stays'
 import { stayCheckoutTasks, stayCheckInMethods, type StayCheckoutTask } from '~/shared/stay-listing'
@@ -40,19 +40,7 @@ export function stayHomeScreenPane(event: H3Event, slug: string, productId: stri
     const sharing = listing ? await listing.read(resources.rows.slice(plan.queries.length), { ...resources, locale: applicationLocale(event) }, null) : undefined
     const checkInPhotos = photos ? await Promise.all((resources.rows[plan.queries.length]!.results as unknown as LinkedMediaAsset[])
       .map(async asset => ({ id: asset.id, url: (await mediaLinks(resources.env, asset, { owner_type: 'product', slot: 'check_in' })).url }))) : []
-    let center: { latitude: number; longitude: number } | undefined
-    if (screen === 'location/pin' && !mapPin(home) && home.address) {
-      const apiKey = resources.env.GOOGLE_PLACES_API_KEY as string | undefined
-      if (!apiKey) throw new HTTPError({ statusCode: 503, message: 'Google Maps search is unavailable here.' })
-      const { address, city, state, zip_code, country } = home.address
-      const sessionToken = crypto.randomUUID()
-      const suggestions = await autocompletePlaces(apiKey, [address, city, state, zip_code, country].filter(Boolean).join(', '), sessionToken, 'address')
-      if (suggestions[0]) {
-        const place = await getPlaceDetails(apiKey, suggestions[0].google_place_id, { sessionToken, purpose: 'address' })
-        if (place.address?.regionCode === country) center = mapPin({ latitude: place.lat, longitude: place.lng }) ?? undefined
-      }
-    }
-    return stayHomeScreen(event, slug, productId, screen, home, access, sharing, { organizationId: resources.organization.id, photos: checkInPhotos }, center)
+    return stayHomeScreen(event, slug, productId, screen, home, access, sharing, { organizationId: resources.organization.id, photos: checkInPhotos })
   } }
 }
 
@@ -66,7 +54,7 @@ function checkInPhotosQuery(productId: string) {
 
 /** The leaf `screen` of a home, from its stay home read. */
 function stayHomeScreen(event: H3Event, slug: string, productId: string, screen: string, home: StayHomeRead, access: StayAccess, sharing: ListingRead | undefined,
-  privatePhotos: { organizationId: string; photos: Array<{ id: string; url: string }> }, center?: { latitude: number; longitude: number }): CatalogScreenDocument {
+  privatePhotos: { organizationId: string; photos: Array<{ id: string; url: string }> }): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t = (key: string) => platformText(locale, `cms.${key}`)
   const base = `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}`
@@ -111,9 +99,9 @@ function stayHomeScreen(event: H3Event, slug: string, productId: string, screen:
   switch (screen) {
     case 'location/pin': {
       const saved = mapPin(home)
-      if (!saved && !center) return form(t('saved_location_pin'), `${base}/location`, [], { commit: undefined, lead: t('stay_pin_address_missing') })
-      return form(t('saved_location_pin'), `${base}/location`, [{ key: 'pin', label: t('saved_location_pin'), kind: 'pin', value: saved ? JSON.stringify(saved) : '', pin: { target: '', interactive: true, style_url: MAP_STYLE,
-        ...center && { center, confirm_label: t('stay_confirm_pin') },
+      return form(t('saved_location_pin'), `${base}/location`, [...saved ? [] : [addressSearch(t, { pin: 'address_pin' })], { key: 'pin', label: t('saved_location_pin'), kind: 'pin', value: saved ? JSON.stringify(saved) : '', pin: { target: '', interactive: true, style_url: MAP_STYLE,
+        town: { city: home.address?.city ?? '', region: home.address?.state ?? '', country: home.address?.country ?? '' },
+        center_key: 'address_pin', confirm_label: t('stay_confirm_pin'),
         move_label: t('map_move_it_to_place_the_pin'), loading_label: t('loading_map'), failed_label: t('the_map_could_not_load'), lookup_failed_label: t('could_not_locate_the_town') } }], { allow_unchanged: false, require_valid_save: true })
     }
     case 'location/sharing': {
@@ -308,7 +296,7 @@ export function stayPriceScreen(event: H3Event, slug: string, productId: string,
       value: existing ? String(existing.price_change) : '', placeholder: t('not_set'), figure: {
         range: { min: 1, max: 99, step: 1 },
         consequence: { label: consequence, locale, currency, base_price_minor: price.base_price_minor, nights, discount: true,
-          nights_field: threshold.key, earnings_label: t('stay_discount_estimated_earnings', { amount: '{amount}' }) },
+          nights_field: threshold.key },
       } }
     const rows: CatalogRow[] = existing && access.manage ? [{ id: 'remove', label: t('remove'), action: { kind: 'request', label: t('remove'), requests: [{
       path: `/api/dashboard/stay-homes/${encodeURIComponent(productId)}?org=${encodeURIComponent(slug)}`, method: 'PATCH',

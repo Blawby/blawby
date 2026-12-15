@@ -195,7 +195,7 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
       const feeId = (type: StayStandardFeeType) => type.slice('PASS_THROUGH_'.length, -'_FEE'.length).toLowerCase().replace(/_/g, '-')
       // Like Airbnb, a fee is never blank: one not charged is $0, and clearing it saves $0.
       const amountField = (key: string, label: string, value: number | undefined, extraGuest = false): CatalogField => ({
-        key: `calendar_rules.${key}`, label, kind: 'number', value: String(value ?? 0), suffix: currency, figure: { step: 1, money: { currency, locale } },
+        key: `calendar_rules.${key}`, label, kind: 'number', value: value === undefined && extraGuest ? '' : String(value ?? 0), suffix: currency, figure: { step: 1, money: { currency, locale } },
         min: extraGuest ? STAY_EXTRA_PERSON_PRICE.min : 0, max: extraGuest ? STAY_EXTRA_PERSON_PRICE.max : 100_000, ...(extraGuest && { zero_allowed: true }),
       })
       const card = (id: string, label: string, value: number | undefined, unset?: string): CatalogRow => ({
@@ -203,12 +203,11 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
         ...calendarSettingsLink(slug, scope, `/stay/fees/${id}`),
       })
       const heading = (id: string, label: string): CatalogRow => ({ id, label, heading: true })
-      // A home with no extra-guest rule includes every guest it can host.
-      const guests = rules.guests_included ?? home.max_guests
-      const extraGuests = guests === 1 ? text('after_1_guest_per_night') : text('after_value_1_guests_per_night', { value_1: new Intl.NumberFormat(locale).format(guests) })
+      const guests = rules.guests_included
+      const extraGuests = !rules.price_per_extra_person || guests == null ? text('per_night') : guests === 1 ? text('after_1_guest_per_night') : text('after_value_1_guests_per_night', { value_1: new Intl.NumberFormat(locale).format(guests) })
       const additional = (Object.keys(STAY_STANDARD_FEE_TYPES) as StayStandardFeeType[]).filter(type => !['PASS_THROUGH_CLEANING_FEE', 'PASS_THROUGH_SHORT_TERM_CLEANING_FEE', 'PASS_THROUGH_PET_FEE'].includes(type))
       const form = stayHomeForm(slug, product, access, text)
-      const save = (title: string, inputs: CatalogField[]) => finishCatalogDocument(event, form(title, feesIndex.to, inputs, { back_to: feesIndex.to, allow_unchanged: false }, { updated_at: home.updated_at, calendar_rules: rules }))
+      const save = (title: string, inputs: CatalogField[]) => finishCatalogDocument(event, form(title, feesIndex.to, inputs, { back_to: feesIndex.to, allow_unchanged: false, require_valid_save: true }, { updated_at: home.updated_at, calendar_rules: rules }))
       if (!fee) return {
         title: text('fees'), presentation: dashboardPresentation, fields: [], row_style: 'cards' as const, back_to: index.to, rows: [
           heading('cleaning-heading', text('pass_through_cleaning_fee')),
@@ -218,13 +217,13 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
           card(feeId('PASS_THROUGH_PET_FEE'), text('per_stay'), fees.PASS_THROUGH_PET_FEE),
           { id: 'service-animals', label: text('service_animals_stay_for_free'), footnote: true as const, value: text('learn_more'), external_url: AIRBNB_SERVICE_ANIMALS_HELP },
           heading('extra-guest-heading', text('extra_guest_fee')),
-          card('extra-guest', extraGuests, rules.price_per_extra_person),
+          card('extra-guest', extraGuests, rules.price_per_extra_person, text('no_extra_guest_fee')),
           heading('additional-heading', text('additional_fees')),
           ...additional.map(type => card(feeId(type), text(`${type.toLowerCase()}_per_stay`), fees[type])),
         ],
       }
       if (fee === 'extra-guest') return save(text('extra_guest_fee'), [
-        { key: 'calendar_rules.guests_included', label: text('guests_included'), kind: 'number', value: String(guests), min: 1, max: 99, figure: { step: 1 } },
+        { key: 'calendar_rules.guests_included', label: text('guests_included'), kind: 'number', value: guests == null ? '' : String(guests), min: 1, max: 99, figure: { step: 1 } },
         amountField('price_per_extra_person', text('price_per_extra_person'), rules.price_per_extra_person, true),
       ])
       const type = (Object.keys(STAY_STANDARD_FEE_TYPES) as StayStandardFeeType[]).find(candidate => feeId(candidate) === fee)

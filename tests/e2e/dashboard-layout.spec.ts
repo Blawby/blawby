@@ -784,7 +784,7 @@ test('Insights displays an imported Airbnb review without adding D1 round trips'
     await writeFile(testInfo.outputPath('insights-airbnb-review-timing.json'), JSON.stringify({ before, after }, null, 2) + '\n')
     await page.setViewportSize({ ...EVIDENCE_PHONE, height: 1000 })
     await open(page, `/dashboard/${tenant.slug}${path}?${filters}`)
-    await expect(page.getByTestId('insights-metric-five_star')).toContainText('0%')
+    await expect(page.getByTestId('insights-metric-five_star').getByText('0%', { exact: true })).toBeVisible()
     await expect(page.getByTestId('insights-metric-overall_rating')).toContainText('4.5')
     const averages = page.getByTestId('insights-category-averages')
     await expect(averages.getByRole('link', { name: /Cleanliness/ })).toContainText('4.5')

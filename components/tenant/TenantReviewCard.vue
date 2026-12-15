@@ -21,6 +21,7 @@
           class="size-3.5"
         />
       </div>
+      <span v-if="!Number.isInteger(review.rating)" class="text-xs text-muted">{{ fractionalRating }}</span>
       <span v-if="dateLabel" class="text-xs text-muted">{{ dateLabel }}</span>
     </div>
     <div v-else-if="dateLabel" class="mt-4 flex items-center gap-2">
@@ -41,7 +42,7 @@
 
 <script setup lang="ts">
 import type { GoogleReviewMetadata } from '~/shared/google-review'
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const { formatDate } = useLocaleDate()
 
 /** The one review card. It takes a review row as the reviews API and the product payload carry it. */
@@ -54,7 +55,7 @@ const props = defineProps<{
     title?: string | null
     source?: string | null
     google_review_metadata?: GoogleReviewMetadata | null
-    /** When an imported review was written; a Google review is dated by this. */
+    /** When an imported review was written. */
     original_review_date?: string | null
     /** When the row was written here; a review written on the organization's own pages is dated by this. */
     created_at?: string | null
@@ -69,9 +70,11 @@ const props = defineProps<{
 const author = computed(() => props.review.author_name ?? '')
 /** A Google author is attributed by linking their name to their Google profile. */
 const authorHref = computed(() => props.review.google_review_metadata?.author_uri ?? null)
-/** A Google review is dated by its Google publish time, one written here by its row. No date, no date line. */
+const fractionalRating = computed(() => typeof props.review.rating === 'number'
+  ? new Intl.NumberFormat(locale.value).format(props.review.rating) : '')
 const dateLabel = computed(() => {
-  const writtenAt = props.review.source === 'google_places' ? props.review.original_review_date : props.review.created_at
+  const imported = props.review.source === 'google_places' || props.review.source === 'airbnb'
+  const writtenAt = imported ? props.review.original_review_date : props.review.created_at
   return writtenAt ? formatDate(writtenAt) : null
 })
 const portrait = computed(() =>

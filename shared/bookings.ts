@@ -81,7 +81,7 @@ export interface StayCalendarRules {
   /** Monday first. Airbnb's -1 explicitly leaves that weekday to the listing default. */
   day_of_week_min_nights?: number[]
   /** Airbnb's actual Friday/Saturday nightly amount, in the home's currency minor units. */
-  weekend_price_minor?: number
+  weekend_adjustment_percent?: number
   pricing_rules?: StayPricingRule[]
   /** Airbnb's advance notice in hours: 0 to 24 for the same day or one day, 48, 72 or 168. */
   booking_lead_time?: number
@@ -120,7 +120,7 @@ export function parseStayCalendarRules(value: unknown): StayCalendarRules | null
   const invalid = (message: string, field = 'calendar_rules'): never => { throw new StayCalendarRuleError(field === 'calendar_rules' ? `calendar_rules ${message}` : message, field) }
   if (typeof value !== 'object' || Array.isArray(value)) invalid('must be an object or null')
   const rules = value as Record<string, unknown>
-  const extra = Object.keys(rules).find(key => !['day_of_week_min_nights', 'weekend_price_minor', ...STAY_LISTING_SETTING_FIELDS, 'gap_nights', 'last_minute_days', 'last_minute_min_nights'].includes(key as never))
+  const extra = Object.keys(rules).find(key => !['day_of_week_min_nights', 'weekend_adjustment_percent', ...STAY_LISTING_SETTING_FIELDS, 'gap_nights', 'last_minute_days', 'last_minute_min_nights'].includes(key as never))
   if (extra) invalid(`contains an unknown field: ${extra}`)
   const minimum = (night: unknown): night is number => typeof night === 'number' && Number.isInteger(night) && night >= 1 && night <= MAX_STAY_NIGHTS
   const result: StayCalendarRules = {}
@@ -131,9 +131,9 @@ export function parseStayCalendarRules(value: unknown): StayCalendarRules | null
     result.day_of_week_min_nights = (weekdays as (number | null)[]).map(night => night ?? -1)
   }
   // A cleared field arrives as null and means no rule, the same as leaving it out.
-  if (rules.weekend_price_minor !== undefined && rules.weekend_price_minor !== null) {
-    if (typeof rules.weekend_price_minor !== 'number' || !Number.isSafeInteger(rules.weekend_price_minor) || rules.weekend_price_minor < 0) invalid('weekend_price_minor must be a nonnegative integer')
-    result.weekend_price_minor = rules.weekend_price_minor as number
+  if (rules.weekend_adjustment_percent !== undefined && rules.weekend_adjustment_percent !== null) {
+    if (typeof rules.weekend_adjustment_percent !== 'number' || !Number.isSafeInteger(rules.weekend_adjustment_percent) || rules.weekend_adjustment_percent < -100) invalid('weekend_adjustment_percent must be a whole percent of at least -100')
+    result.weekend_adjustment_percent = rules.weekend_adjustment_percent as number
   }
   if (rules.pricing_rules !== undefined && rules.pricing_rules !== null) {
     const list = rules.pricing_rules
@@ -232,11 +232,29 @@ export function resolveStayNightPolicy(home: { min_nights: number; base_price_mi
   const weekdayMinimum = rules?.day_of_week_min_nights?.[weekday]
   return {
     min_stay_arrival: override?.min_stay_arrival ?? (weekdayMinimum !== undefined && weekdayMinimum > 0 ? weekdayMinimum : home.min_nights),
-    price_minor: override?.price_minor ?? ((weekday === 4 || weekday === 5) && rules?.weekend_price_minor !== undefined ? rules.weekend_price_minor : home.base_price_minor),
+    price_minor: override?.price_minor ?? ((weekday === 4 || weekday === 5) && rules?.weekend_adjustment_percent !== undefined ? stayWeekendPrice(home.base_price_minor, rules.weekend_adjustment_percent) : home.base_price_minor),
   }
 }
 /** The percent a nights write may move each selected night's price by, either way. */
 export const NIGHT_PRICE_CHANGE_PERCENT = 50
+export const STAY_WEEKEND_ADJUSTMENT_MIN = -50
+export const STAY_WEEKEND_ADJUSTMENT_MAX = 50
+
+/** A weekend amount follows the base price. */
+export function stayWeekendPrice(base: number | null, adjustment: number | undefined): number | null {
+  return base === null || adjustment === undefined ? base : changeNightPrice(base, adjustment)
+}
+
+/** Convert an existing amount to the nearest whole percent, with ties away from zero. */
+export function stayWeekendAdjustment(base: number, weekend: number): number {
+  if (!Number.isSafeInteger(base) || base <= 0 || !Number.isSafeInteger(weekend) || weekend < 0) throw new RangeError('Weekend adjustment requires a positive base price and a valid weekend price')
+  const difference = (BigInt(weekend) - BigInt(base)) * 100n
+  const magnitude = difference < 0n ? -difference : difference
+  const percent = Number((magnitude * 2n + BigInt(base)) / (2n * BigInt(base)))
+  if (!Number.isSafeInteger(percent)) throw new RangeError('The weekend adjustment is too large')
+  return difference < 0n && percent !== 0 ? -percent : percent
+}
+
 /** A night's price moved by a whole percent, rounded to its minor unit: the nights write and its read-back agree on this. */
 export function changeNightPrice(priceMinor: number, percent: number): number {
   // Exact integers, half up: floating point loses minor units on large amounts.

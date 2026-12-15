@@ -92,7 +92,7 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
       // An editor card: a status sits flat on the muted ground, every other card is raised, and the open one is ringed.
       ? { flexDirection: 'row', alignItems: 'center', gap: 16, padding: 20, marginBottom: 16, borderRadius: 12, borderWidth: 2, borderColor: active ? ink.secondary : 'transparent',
         backgroundColor: row.status ? ink.muted : ink.card, ...(row.status ? {} : { shadowColor: ink.shadow, shadowOpacity: 0.08, shadowRadius: 24, shadowOffset: { width: 0, height: 8 }, elevation: 3 }) }
-      : { flexDirection: 'row', alignItems: 'center', gap: doc.presentation.gap, minHeight: doc.compact_sheet ? 48 : 56, paddingVertical: doc.compact_sheet ? 8 : 12, ...overflow ? { flex: 1 } : cut ? {} : line, paddingStart: row.selected_marker ? 10 : undefined, backgroundColor: active && row.selected_marker ? ink.muted : active ? ink.card : undefined }}>
+      : { flexDirection: 'row', alignItems: 'center', gap: doc.presentation.gap, minHeight: doc.compact_sheet ? 48 : 56, paddingVertical: doc.compact_sheet ? 8 : 12, ...overflow ? { flex: 1 } : cut || row.outlined ? {} : line, paddingStart: row.selected_marker ? 10 : undefined, backgroundColor: active && row.selected_marker ? ink.muted : active ? ink.card : undefined }}>
     {active && row.selected_marker ? <View aria-hidden style={{ position: 'absolute', start: 0, top: 6, bottom: 6, width: 3, borderRadius: 2, backgroundColor: ink.accent }} /> : null}
     {doc.image_size || row.image_size || row.avatar ? row.avatar ? <Avatar image={row.image} label={row.label} size={row.image_size ?? doc.image_size ?? 40} ink={ink} mark={row.avatar_mark} more={row.avatar_more} />
       : row.image ? <Image accessibilityIgnoresInvertColors source={image(row.image)} resizeMode={row.image_fit ?? 'cover'} style={{ width: row.image_size ?? doc.image_size ?? 40, height: row.image_size ?? doc.image_size ?? 40, borderRadius: 12 }} />
@@ -132,6 +132,13 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
   if (cut) return <View style={line}>{body}
     <Pressable accessibilityRole="button" accessibilityHint={row.label} onPress={() => setExpanded(true)} style={{ alignSelf: 'flex-start', paddingBottom: 12 }}>
       <Text style={{ color: ink.text, fontSize: doc.presentation.body_size, textDecorationLine: 'underline', ...fontStyle('Poppins', 500) }}>{row.clamp!.more}</Text></Pressable></View>
+  if (row.outlined) return <View style={{ borderWidth: 1, borderColor: ink.border, borderRadius: 12, marginBottom: 12, paddingHorizontal: 12 }}>
+    {body}
+    {row.inline_action ? <Pressable accessibilityRole="button" accessibilityHint={row.label} disabled={busy}
+      onPress={() => press({ ...row, action: row.inline_action })} style={{ minHeight: 44, alignSelf: 'flex-start', justifyContent: 'center' }}>
+      <Text style={{ color: ink.text, textDecorationLine: 'underline' }}>{row.inline_action.label}</Text>
+    </Pressable> : null}
+  </View>
   if (!overflow) return body
   return <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, zIndex: open ? 2 : 0, ...line }}>
     {body}

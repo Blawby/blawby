@@ -1,11 +1,10 @@
-import { changeNightPrice } from './bookings'
+import { changeNightPrice, STAY_WEEKEND_ADJUSTMENT_MIN, STAY_WEEKEND_ADJUSTMENT_MAX } from './bookings'
 import { majorAmountToMinor } from './prices'
 import type { CurrencyCode } from './currencies'
 import { z } from 'zod/mini'
 import './zod'
 
-export const STAY_WEEKEND_ADJUSTMENT_MIN = -99
-export const STAY_WEEKEND_ADJUSTMENT_MAX = 999
+export { STAY_WEEKEND_ADJUSTMENT_MIN, STAY_WEEKEND_ADJUSTMENT_MAX } from './bookings'
 
 /** The entered price and adjustment are converted once to the stored nightly rates. */
 export function staySetupNightlyRates(base: string, currency: CurrencyCode, adjustment = 0) {

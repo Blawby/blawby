@@ -2,7 +2,7 @@ import React, { Suspense, lazy, useEffect, useId, useRef, useState } from 'react
 import * as z from 'zod/mini'
 import { newRequestId } from '../requestId'
 import { AccessibilityInfo, ActivityIndicator, findNodeHandle, Image, Platform, Pressable, Text, TextInput, View, ScrollView } from 'react-native'
-import { catalogStepsSchema, type CatalogField, type CatalogScreenDocument } from '../../../../shared/catalog-screen'
+import { catalogStepsSchema, type CatalogField, type CatalogRow, type CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { errorFromTelemetry } from '../../../../shared/error-telemetry'
 import { approvalRoute, refusal, refusedField, type DashboardHost, type PickedPhoto } from '../host'
 import { paletteContrast, type SitePalette } from '../../../../shared/site-palette'
@@ -321,7 +321,7 @@ function ChoiceGroups({ field, value, disabled, problem, choose, ink }: { field:
 }
 
 /** An editable catalog record — a section or a product's field — saved as one change and read back before it is reported saved. */
-export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsaved, waiting, reveal, render }: { reveal(target: React.ComponentRef<typeof View>): void; doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; saved(change?: import('../../../../shared/dashboard-document-change').DocumentChange): Promise<void>; go(to: string, replace?: boolean): void; announce(response: unknown, next: () => void): boolean; retitle?(title: string | undefined): void; unsaved?(unsaved: boolean): void; waiting?: ValuesWaiting; render(fields?: React.ReactNode, footer?: React.ReactNode): React.ReactNode }) {
+export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsaved, waiting, reveal, footerAction, render }: { footerAction?(row: CatalogRow): void; reveal(target: React.ComponentRef<typeof View>): void; doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; saved(change?: import('../../../../shared/dashboard-document-change').DocumentChange): Promise<void>; go(to: string, replace?: boolean): void; announce(response: unknown, next: () => void): boolean; retitle?(title: string | undefined): void; unsaved?(unsaved: boolean): void; waiting?: ValuesWaiting; render(fields?: React.ReactNode, footer?: React.ReactNode): React.ReactNode }) {
   const say = useMessage()
   const link = useLink()
   const commit = doc.commit?.kind === 'save_catalog_fields' || doc.commit?.kind === 'save_organization_settings' || doc.commit?.kind === 'submit_request' || doc.commit?.kind === 'start_checkout' ? doc.commit : undefined
@@ -443,7 +443,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
       return field.disabled || !text.trim() && Boolean(field.optional) || amount !== null && (field.kind !== 'number' ||
         (field.min === undefined || amount >= field.min || field.zero_allowed && amount === 0) && (field.max === undefined || amount <= field.max))
     }
-    if (field.kind === 'number') return field.disabled || !text.trim() && Boolean(field.optional) || Number.isFinite(Number(text)) && Boolean(text.trim()) && (!field.whole_number || /^\d+$/.test(text.trim())) && (field.min === undefined || Number(text) >= field.min || field.zero_allowed && Number(text) === 0) && (field.max === undefined || Number(text) <= field.max)
+    if (field.kind === 'number') return field.disabled || !text.trim() && Boolean(field.optional) || Number.isFinite(Number(text)) && Boolean(text.trim()) && (!field.whole_number || (field.signed ? /^[+-]?\d+$/ : /^\d+$/).test(text.trim())) && (field.min === undefined || Number(text) >= field.min || field.zero_allowed && Number(text) === 0) && (field.max === undefined || Number(text) <= field.max)
     if (field.kind === 'date' || field.kind === 'time' || field.kind === 'datetime') return Boolean(field.disabled) || !text && Boolean(field.optional) || dateTimeValid(field.kind, text)
     if (field.kind === 'money') return Boolean(field.disabled) || !text.trim() && Boolean(field.optional) || minorAmount(text.trim(), field.minor_digits ?? 2, field.signed, field.min === 0) !== null
     return field.disabled || (field.optional || Boolean(text.trim())) && (!field.max_length || text.length <= field.max_length) && (field.kind !== 'url' || !text.trim() || httpsUrl(text.trim())) && (field.kind !== 'email' || !text.trim() || isEmailAddress(text.trim()))
@@ -776,7 +776,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
       {/* A counter's label stands beside it on one line, as Airbnb's. */}
       {field.hide_label || field.kind === 'number' || field.pair || field.canvas || field.joined || field.text_editor || field.figure || singleField && (field.kind === 'radio' || field.choice_layout) && field.label === doc.title || stepShell && field.label === step.title ? null : <FieldLabel label={field.label} required={!field.optional} hint={field.hint} ink={ink} />}
       {!field.text_editor && field.max_length && field.remaining_label ? <Text style={{ color: ink.secondary, fontWeight: '600' }}>{field.max_length - (draft[field.key]?.length ?? 0)}/{field.max_length} {field.remaining_label}</Text> : null}
-      {grouped(field, problem, field.text_editor ? <TextLeafEditor field={field} value={draft[field.key] ?? ''} change={next => change(field, next)}
+      {grouped(field, problem, (field.text_editor || field.canvas === 'heading') ? <TextLeafEditor field={field} value={draft[field.key] ?? ''} change={next => change(field, next)}
         check={() => check(field.key)} disabled={busy || Boolean(field.disabled)} problem={problem} ink={ink} />
         : field.figure ? <HeroValueEditor field={field} value={draft[field.key] ?? ''} draft={draft} change={next => change(field, next)} check={() => check(field.key)}
           disabled={busy || Boolean(field.disabled)} problem={problem} ink={ink} go={go} titled={!step && field.label === doc.title} />
@@ -843,7 +843,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
             onSelectionChange={field.insertions ? ({ nativeEvent }) => { insertionAt.current[field.key] = nativeEvent.selection } : undefined}
             onChangeText={next => change(field, next)} onBlur={() => check(field.key)} suffix={field.suffix} problem={problem} ink={ink} frame={field.joined ? 'plain' : undefined}
             style={field.joined ? { minHeight: 36, paddingHorizontal: 0, paddingVertical: 6 }
-              : field.canvas ? { borderWidth: 0, paddingHorizontal: 0, ...(field.canvas === 'heading' ? { fontSize: 32, lineHeight: 40, ...fontStyle('Poppins', 600) } : field.canvas === 'lead' ? { fontSize: 18, lineHeight: 26, color: ink.secondary } : {}) } : undefined} />)}
+              : field.canvas ? { borderWidth: 0, paddingHorizontal: 0, ...(field.canvas === 'lead' ? { fontSize: 18, lineHeight: 26, color: ink.secondary } : {}) } : undefined} />)}
       {field.presets?.length ? <View accessibilityRole="radiogroup" accessibilityLabel={field.label} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
         {field.presets.map(preset => { const chosen = (draft[field.key] ?? '') === preset.value && (preset.value !== '' || draft[field.key] !== field.value)
           return <Pressable key={preset.label} accessibilityRole="radio" aria-checked={chosen} disabled={busy || Boolean(field.disabled)} onPress={() => change(field, preset.value)}
@@ -941,5 +941,6 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
       {doc.setup_step && doc.back_to && doc.back_label ? <TextStep testID="catalog-back" ink={ink} disabled={busy} label={doc.back_label} onPress={() => go(doc.back_to!)} /> : null}
       {commit.kind === 'submit_request' && commit.exit ? <TextStep testID="catalog-exit" ink={ink} disabled={busy} label={commit.exit.empty && !draft[commit.exit.empty.field] ? commit.exit.empty.label : commit.exit.label} onPress={() => void save(true)} /> : null}
       {doc.cancel_label ? <TextStep ink={ink} disabled={busy} label={doc.cancel_label} onPress={() => { reset(); host.closed?.() }} /> : null}
+      {doc.footer_action && footerAction ? <TextStep ink={ink} disabled={busy || Boolean(waiting)} label={doc.footer_action.label} onPress={() => footerAction(doc.footer_action!)} /> : null}
   </SheetFooter> : null)
 }

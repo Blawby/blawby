@@ -9,6 +9,7 @@ import { readRequiredBody, jsonResponse } from '~/server/utils/api-response'
 import { prepareStayCalendar, setStayNightsAtHomes, stayAccessFor } from '~/server/domain/stays'
 import { parseCalendarEditorHomeIds } from '~/shared/home-calendar-viewport'
 import { addLocalDays, isValidCalendarDate } from '~/shared/calendar-date'
+import { bookedPolicyFor, bookedPolicyTerms, STAY_NIGHT_CANCELLATION_POLICIES } from '~/shared/stay-cancellation'
 import { MAX_STAY_NIGHTS, NIGHT_PRICE_CHANGE_PERCENT, STAY_CALENDAR_DAYS } from '~/shared/bookings'
 import { currencyFractionDigits } from '~/shared/currencies'
 import { formatMinorAmount, minorAmountToMajor } from '~/shared/prices'
@@ -18,13 +19,14 @@ import { formatCalendarRange, localDateAt } from '~/utils/timezone'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
 import type { CatalogField, CatalogScreenDocument } from '~/shared/catalog-screen'
+import { airbnbNotice, connectedAssistants } from '~/server/utils/product-screen-pane'
 import { finishCatalogDocument } from '~/server/utils/dashboard-catalog'
 
 const NIGHTS_PATH = '/api/dashboard/stay-homes/nights'
 const weekdayOf = (date: string) => new Date(`${date}T00:00:00Z`).getUTCDay()
 const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'] as const
 /** The selection's summary, then one screen per setting it opens, as Vue's night inspector. */
-const CONCERNS = ['summary', 'dates', 'price', 'minimum', 'custom', 'maximum', 'arrival'] as const
+const CONCERNS = ['summary', 'dates', 'price', 'minimum', 'custom', 'maximum', 'arrival', 'cancellation'] as const
 type Concern = (typeof CONCERNS)[number]
 
 /** The most separate date ranges one selection holds. */
@@ -91,11 +93,12 @@ export function stayNightsPane(event: H3Event, slug: string, query: Record<strin
     return { slug, statements: [], read: () => Promise.reject(error) }
   }
   const plan = prepareStayCalendar({ from: chosen.from, to: chosen.to, productId: null, productIds: chosen.ids, explainMinimumGaps: true })
-  return { slug, statements: plan.queries, read: ({ env, organization, rows }) => stayNightsDocument(event, chosen, plan.read, { env, organization, rows }) }
+  return { slug, statements: [...plan.queries, connectedAssistants(chosen.ids)], read: ({ env, organization, rows }) =>
+    stayNightsDocument(event, chosen, plan.read, { env, organization, rows: rows.slice(0, -1) }, rows.at(-1)!.results) }
 }
 
 async function stayNightsDocument(event: H3Event, chosenNights: ReturnType<typeof selection>, readCalendar: ReturnType<typeof prepareStayCalendar>['read'],
-  { env, organization, rows }: Pick<MemberResources, 'env' | 'organization' | 'rows'>): Promise<CatalogScreenDocument> {
+  { env, organization, rows }: Pick<MemberResources, 'env' | 'organization' | 'rows'>, assistants: unknown[]): Promise<CatalogScreenDocument> {
   const { slug, ids, ranges, from, to, weekdays, calendar: route, concern, mode } = chosenNights
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
@@ -156,7 +159,8 @@ async function stayNightsDocument(event: H3Event, chosenNights: ReturnType<typeo
     ...(channel.length ? [{ group: 'channel', title: t('airbnb'), detail: channel.join(' ') }] : []),
     ...(gap && from >= gap.from && to <= gap.to ? [{ group: 'availability', title: t('minimum_nights'), detail: gap.detail }] : []),
   ]
-  const page = { presentation: dashboardPresentation, lead, date_chip, ...(issues.length ? { issues } : {}), save_label: t('save'), cancel_label: t('cancel'), desktop_cancel: true as const }
+  const airbnb_notice = airbnbNotice(locale, JSON.stringify(ids), organization.id, assistants)
+  const page = { airbnb_notice: airbnb_notice && { ...airbnb_notice, date_cancellation_policy_label: t('selected_dates_cancellation_policy'), date_cancellation_policy_prompt: t('finish_date_policy_on_airbnb_prompt') }, presentation: dashboardPresentation, lead, date_chip, ...(issues.length ? { issues } : {}), save_label: t('save'), cancel_label: t('cancel'), desktop_cancel: true as const }
   // A setting's screen saves the selection's nights and returns to its summary.
   const form = (title: string, fields: CatalogField[], rows: CatalogScreenDocument['rows'] = [], extra: Partial<CatalogScreenDocument> = {}) => finishCatalogDocument(event, {
     ...page, title, fields: [...fields, { key: 'weekdays', label: t('apply_to_weekdays'), kind: 'tags', value: '', values: weekdays?.map(String) ?? [], optional: true, empty_as_null: true as const,
@@ -196,6 +200,26 @@ async function stayNightsDocument(event: H3Event, chosenNights: ReturnType<typeo
       t('set_a_minimum_stay_for_specific_dates_it_applies_to_arrivals_on', { value_1: one ? t('the_home_default_of_value_1_value_2_stays_on_every_other', { value_1: one.min_nights, value_2: t(one.min_nights === 1 ? 'night' : 'nights') })
         : t('each_home_s_default_stays_on_every_other_night') })].join(' ') }])
 
+  const policies = new Set(free.map(({ home, night }) => bookedPolicyFor(1, home, night.cancellation_policy)))
+  const policy = policies.size === 1 ? [...policies][0]! : undefined
+  const policyLabel = policy === undefined ? t('mixed') : policy === null ? t('not_set') : bookedPolicyTerms(policy, locale).label
+  const policyTitle = t('cancellation_policy')
+  if (concern === 'cancellation') {
+    if (!prices) throw new HTTPError({ statusCode: 403, message: t('only_owners_and_admins_can_change_these_value_1', { value_1: nouns }) })
+    const custom = screen('custom')
+    const reset = t('reset_to_default')
+    return finishCatalogDocument(event, {
+      ...page, title: policyTitle, lead: t('selected_dates_cancellation_policy_lead'), back_to: custom, rows: [], require_valid_save: true,
+      fields: [{ key: 'cancellation_policy', label: policyTitle, kind: 'radio', value: policy && policy !== 'strict' ? policy : '', choice_layout: 'cards',
+        selected_features_only: true, choices: STAY_NIGHT_CANCELLATION_POLICIES.map(value => {
+          const { label, terms } = bookedPolicyTerms(value, locale)
+          return { value, label, features: [...terms] }
+        }) }],
+      footer_action: { id: 'reset-policy', label: reset, action: { ...request(reset, { cancellation_policy: null }), return_to: custom } },
+      commit: { kind: 'submit_request', path: write, method: 'POST', return_to: custom, base: { ...base, ...(weekdays ? { weekdays } : {}) } },
+    } satisfies CatalogScreenDocument)
+  }
+
   const maximum = same(night => night.max_stay)
   if (concern === 'maximum') return form(t('maximum_nights'), [{ key: 'max_stay', label: t('maximum_nights'), kind: 'number', value: maximum == null ? '' : String(maximum), optional: true, min: 1, max: MAX_STAY_NIGHTS,
     placeholder: maximum === undefined ? t('mixed_settings') : t('use_default'), suffix: nouns, figure: { step: 1 }, note: t('clear_this_override_to_remove_the_night_s_maximum') }])
@@ -209,6 +233,7 @@ async function stayNightsDocument(event: H3Event, chosenNights: ReturnType<typeo
     return finishCatalogDocument(event, { ...page, title: t('custom_settings'), fields: [], back_to: summary, compact_sheet: true, done_label: t('done'), rows: [
       { id: 'maximum', label: t('maximum_nights'), value: maximum === undefined ? t('mixed') : maximum === null ? t('not_set') : count(maximum), to: screen('maximum') },
       { id: 'arrival', label: t('check_in_and_checkout'), to: screen('arrival') },
+      { id: 'cancellation', label: policyTitle, value: policyLabel, ...(prices ? { to: screen('cancellation') } : {}) },
       ...(prices ? [{ id: 'reset', label: t('reset_all_night_settings'), action: request(t('reset_all_night_settings'), { reset: true }, { title: t('reset_all_night_settings'),
         detail: t('reset_value_1_remove_the_selected_nights_custom_prices_closures_and_stay', { value_1: nouns }), confirm_label: t('reset_all_night_settings'), cancel_label: t('cancel') }) }] : []),
     ] } satisfies CatalogScreenDocument)
@@ -241,7 +266,7 @@ async function stayNightsDocument(event: H3Event, chosenNights: ReturnType<typeo
       { id: 'dates', label: t('dates'), value: date_chip, to: screen('dates') },
       ...availability,
       ...[...new Set(chosen.flatMap(entry => entry.night.booking_id ? [entry.night.booking_id] : []))].map(id => ({ id: `stay:${id}`, label: t('view_stay'), to: calendarReservationPath(slug, id) })),
-      ...(editable ? [{ id: 'custom', label: t('custom_settings'), to: screen('custom') }] : []),
+      ...(editable ? [{ id: 'custom', label: t('custom_settings'), value: policyLabel, to: screen('custom') }] : []),
       ...(one && editable && ranges.length === 1 ? [{ id: 'add-stay', label: t('add_stay'), icon: 'i-lucide-plus', to: `/dashboard/${encodeURIComponent(slug)}/calendar/stays/new?${new URLSearchParams({ product_id: one.product_id, check_in_date: from, check_out_date: to })}` }] : []),
       ...(editor && prices ? [{ id: 'price', label: t('edit_default_price'), summary: basePrice, to: `${editor}/price` }] : []),
       ...(one ? [{ id: 'calendar', label: t('open_calendar'), to: businessCalendarLink(slug, { product_id: one.product_id, month: from.slice(0, 7), date: from }).to }] : []),
@@ -272,7 +297,7 @@ export async function writeStayNights(event: H3Event) {
   })
   if (!inputs.length) throw new HTTPError({ statusCode: 422, message: 'Every selected night is booked', data: { code: 'NO_EDITABLE_NIGHTS' } })
   const results = await setStayNightsAtHomes(db, env, access, inputs, { requireUnbooked: true, requireCurrentOrFuture: true })
-  return jsonResponse({ homes: results.map(result => ({ product_id: result.home.product_id, channel_push: result.channel_push })) })
+  return jsonResponse({ airbnb_unsynced: results.flatMap(result => result.airbnb_unsynced), homes: results.map(result => ({ product_id: result.home.product_id, channel_push: result.channel_push })) })
 }
 
 /** The selection a host's date ranges name: each range is its start and end night, and the response names the summary of those nights. */

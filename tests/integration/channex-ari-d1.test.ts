@@ -408,6 +408,14 @@ test('night changes on a connected home reach Channex, and what it took is on ea
     assert.deepEqual(offline.nights.map(night => night.channel), [null])
     assert.deepEqual(channex.take(), [])
 
+    const datePolicy = await setStayNights(db, env, manager, { product_id: connected, from: day(45), to: day(47), cancellation_policy: 'firm' })
+    assert.equal(datePolicy.channel_push, null)
+    assert.deepEqual(datePolicy.airbnb_unsynced.map(entry => [entry.field, entry.context.dates, entry.context.cancellation_policy]), [
+      ['date_cancellation_policy', [day(45), day(46)], 'firm'],
+    ])
+    assert.deepEqual(channex.take(), [])
+    assert.deepEqual((await readHomeCalendar(db, manager, { productId: connected, from: day(45), to: day(47) })).nights.map(night => night.cancellation_policy), ['firm', 'firm'])
+
     // A refused event send still leaves the committed inventory in the delivery outbox.
     await db.prepare("UPDATE channel_sync_log SET created_at = '2000-01-01T00:00:00.000Z' WHERE direction = 'outbound'").run()
     const original = await createStay(db, env, manager, { product_id: connected, idempotency_key: 'edit-without-event',
@@ -819,7 +827,7 @@ test("a home's discounts and Airbnb listing settings price direct stays and repl
     assert.deepEqual(channex.listingWrites.map(write => [write.path, (write.body.availability_settings as Record<string, unknown>).booking_lead_time]), [[availabilityPath, 0]])
     // A new price or weekend price is the listing's price on Airbnb, which sells a night its calendar holds no price for at it.
     channex.listingWrites = []
-    await updateStayHome(env, db, manager, connected, { base_price_minor: 179_00, calendar_rules: { ...listingRules, weekend_price_minor: 199_00 } })
+    await updateStayHome(env, db, manager, connected, { base_price_minor: 179_00, calendar_rules: { ...listingRules, weekend_adjustment_percent: 11 } })
     assert.deepEqual(channex.listingWrites.filter(write => write.path.endsWith('pricing_settings')).map(write => [write.body.pricing_settings!.default_daily_price, write.body.pricing_settings!.weekend_price]), [[179, 199]])
   } finally {
     globalThis.fetch = realFetch

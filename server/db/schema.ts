@@ -988,7 +988,8 @@ export const product_booking_configs = sqliteTable("product_booking_configs", {
 	// Nights only: the listing's default minimum stay, imported or supplied by its host.
 	min_nights: integer(),
 	// Nights only: actual optional weekday minimums; the default stays in min_nights.
-	calendar_rules: text({ mode: "json" }).$type<Omit<import("../../shared/bookings").StayCalendarRules, "weekend_price_minor">>(),
+	calendar_rules: text({ mode: "json" }).$type<Omit<import("../../shared/bookings").StayCalendarRules, "weekend_adjustment_percent">>(),
+	weekend_adjustment_percent: integer(),
 	// Nights only: for stays shorter than 28 nights, and for 28 or more.
 	cancellation_policy: text(),
 	long_term_cancellation_policy: text(),
@@ -1487,9 +1488,11 @@ export const message_templates = sqliteTable("message_templates", {
 //   are offered; a stay the host enters themselves is not refused by them.
 // A night’s own rate is a prices row for its date.
 // `source`: 'host' (edited in Blawby) or 'import' (read from a channel when
-//   the home was connected).
+//   the home was connected). A cancellation-policy-only row leaves the other
+//   fields open to channel import.
 // Deletion: cascades from the home.
 export const product_nights = sqliteTable("product_nights", {
+	cancellation_policy: text().$type<import("../../shared/stay-cancellation").StayNightCancellationPolicy>(),
 	organization_id: text().notNull().references(() => organization.id, { onDelete: "cascade" }),
 	product_id: text().notNull(),
 	date: text().notNull(),

@@ -26,7 +26,7 @@ export function HeroValueEditor({ field, value, draft, change, check, disabled, 
   problem?: Problem; ink: CatalogInk; go(to: string): void; titled?: boolean
 }) {
   const link = useLink()
-  const { range, step, consequence, help, money } = field.figure!
+  const { range, step, consequence, help, money, signed_percent } = field.figure!
   const label = field.accessible_label ?? field.label
   const amount = value.trim() ? Number(value) : undefined
   const currency = money && isCurrencyCode(money.currency) ? money.currency : undefined
@@ -34,14 +34,15 @@ export function HeroValueEditor({ field, value, draft, change, check, disabled, 
   const formatted = money && currency && entered !== null && entered >= 0
     ? formatMinorAmount(field.kind === 'number' ? majorAmountToMinor(String(entered), currency) : entered, currency, money.locale, 'omit_whole_fraction') : undefined
   const display = money ? { value: formatted, style: figureType }
-    : range && field.suffix === '%' ? { value: value.trim() ? `${value}%` : undefined, style: figureType } : undefined
+    : range && field.suffix === '%' ? { value: value.trim() ? `${signed_percent && amount !== undefined && amount >= 0 && !value.startsWith('+') ? '+' : ''}${value}%` : undefined, style: figureType } : undefined
   let detail = money?.caption && formatted ? money.caption.replace('{amount}', formatted) : undefined
+  const previewAmount = signed_percent && !value.trim() ? 0 : amount
   if (consequence && isCurrencyCode(consequence.currency) &&
-    amount !== undefined && Number.isInteger(amount) && (!range || amount >= range.min && amount <= range.max)) {
+    previewAmount !== undefined && Number.isInteger(previewAmount) && (!range || previewAmount >= range.min && previewAmount <= range.max)) {
     const base = 'base_price_minor' in consequence ? consequence.base_price_minor
       : minorAmount((draft[consequence.base_field] ?? '').trim(), currencyFractionDigits(consequence.currency), false, false, consequence.locale)
     if (base !== null && base > 0) {
-      const total = changeNightPrice(base, consequence.discount ? -amount : amount) * consequence.nights
+      const total = changeNightPrice(base, consequence.discount ? -previewAmount : previewAmount) * consequence.nights
       if (Number.isSafeInteger(total)) detail = consequence.label.replace('{amount}', formatMinorAmount(total, consequence.currency, consequence.locale, 'omit_whole_fraction'))
     }
   }

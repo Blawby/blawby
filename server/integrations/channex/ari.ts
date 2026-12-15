@@ -6,7 +6,7 @@ import { channexGet, channexRequest, ChannexError, type ChannexEnv } from './cli
 import { ChannexDataError, integer, object, string } from './data'
 import { AIRBNB_FEE_BASIS, isAirbnbFeeBasis, keptBookingSettings } from './airbnb-listing'
 import { HTTPError } from 'nitro'
-import { STAY_CALENDAR_DAYS, parseStayCalendarRules, stayListingRules, type StayCalendarRules } from '~/shared/bookings'
+import { stayWeekendPrice, STAY_CALENDAR_DAYS, parseStayCalendarRules, stayListingRules, type StayCalendarRules } from '~/shared/bookings'
 import type { ChannelPush, SuccessfulChannelPush } from '~/shared/channel-push'
 import { scheduleBusinessWake, type GuestInboxPublicationEnv } from '~/server/cloudflare/guest-inbox-events'
 import { addLocalDays } from '~/utils/timezone'
@@ -620,7 +620,7 @@ export async function pushAirbnbListingRules(env: ChannexEnv, row: Awaited<Retur
     const fees = Object.entries(held.standard_fees ?? {})
     const next = {
       // Airbnb drops a weekend price sent as 0 and keeps one sent as null; it then gives none as null.
-      ...(price.base_price_minor === null ? {} : { default_daily_price: listingPrice(price.base_price_minor), weekend_price: rules?.weekend_price_minor === undefined ? 0 : listingPrice(rules.weekend_price_minor) }),
+      ...(price.base_price_minor === null ? {} : { default_daily_price: listingPrice(price.base_price_minor), weekend_price: rules?.weekend_adjustment_percent === undefined ? 0 : listingPrice(stayWeekendPrice(price.base_price_minor, rules.weekend_adjustment_percent)!) }),
       // Channex takes and gives a discount here as a positive percent off.
       ...(sendDiscounts ? { default_pricing_rules: (held.pricing_rules ?? []).map(({ rule_type, threshold_one, price_change }) => ({ rule_type, threshold_one, price_change })) } : {}),
       ...(held.guests_included === undefined ? {} : { guests_included: held.guests_included }),

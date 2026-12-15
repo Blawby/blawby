@@ -26,10 +26,11 @@ export function ChoiceCards({ field, value, disabled, problem, choose, ink, orig
         const press = () => choose(choice.value)
         const consequence = checked && field.per_choice?.field === field.key ? field.per_choice.values[choice.value] : undefined
         const choiceLink = consequence?.link
-        const description = [choice.description, choice.price, ...choice.features ?? [], consequence?.note].filter(Boolean).join(' · ')
+        const features = checked || !field.selected_features_only ? choice.features : undefined
+        const description = [choice.description, choice.price, ...features ?? [], consequence?.note].filter(Boolean).join(' · ')
         const priceId = choice.price ? `${groupId}-${index}-price` : undefined
         const descriptionId = choice.description ? `${groupId}-${index}-description` : undefined
-        const featuresId = choice.features?.length ? `${groupId}-${index}-features` : undefined
+        const featuresId = features?.length ? `${groupId}-${index}-features` : undefined
         const noteId = consequence?.note ? `${groupId}-${index}-note` : undefined
         const describedBy = [descriptionId, priceId, featuresId, noteId].filter(Boolean).join(' ')
         return <React.Fragment key={choice.value}><Pressable ref={view => { if (view) cards.current.set(index, view); else cards.current.delete(index) }}
@@ -62,9 +63,9 @@ export function ChoiceCards({ field, value, disabled, problem, choose, ink, orig
               {choice.price ? <Text nativeID={priceId} style={{ color: ink.text, fontSize: 16, ...fontStyle('Poppins', 600) }}>{choice.price}</Text> : null}
             </View>
             {choice.description ? <Text nativeID={descriptionId} style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{choice.description}</Text> : null}
-            {choice.features?.length || (choice.image && choice.price) ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 10 }}>
-              <View nativeID={featuresId} style={{ flex: 1, gap: 6 }}>{choice.features?.map(feature => <View key={feature} style={{ flexDirection: 'row', gap: 8 }}>
-                <Check size={16} color={ink.secondary} /><Text style={{ flex: 1, color: ink.text, fontSize: 14 }}>{feature}</Text>
+            {features?.length || (choice.image && choice.price) ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 10 }}>
+              <View nativeID={featuresId} style={{ flex: 1, gap: 6 }}>{features?.map(feature => <View key={feature} style={{ flexDirection: 'row', gap: 8 }}>
+                {field.selected_features_only ? <Text aria-hidden style={{ color: ink.secondary }}>•</Text> : <Check size={16} color={ink.secondary} />}<Text style={{ flex: 1, color: ink.text, fontSize: 14 }}>{feature}</Text>
               </View>)}</View>
               {choice.image ? <Image aria-hidden source={{ uri: new URL(choice.image, origin).href }} resizeMode="contain" style={{ width: 72, height: 72 }} /> : null}
             </View> : null}

@@ -15,7 +15,7 @@ import { productLeafScreen } from '~/server/utils/listing-screen'
 import { platformText } from '~/shared/platform-locales'
 import { productFieldScreen } from '~/shared/dashboard-route'
 import { prepareDashboardProductRead, type DashboardProductRead, type ProductReadLeaf } from '~/server/utils/dashboard-editor-resources'
-import { AIRBNB_ONLY_FIELD_KEYS, type AirbnbOnlyField, type CatalogScreenDocument } from '~/shared/catalog-screen'
+import { AIRBNB_LISTING_ONLY_FIELD_KEYS, type CatalogScreenDocument } from '~/shared/catalog-screen'
 
 /**
  * A screen under a product's editor as a pane: its statements, chosen from the screen's name alone, and its document from their rows. The
@@ -100,19 +100,19 @@ function openedLeafPane(event: H3Event, slug: string, productId: string): Member
  * installed `@better-auth/core` adapter factory); consent is the signed-in member's own, and names the client by its public `clientId` (Better Auth's `findConsent`). ChatGPT's connector redirects to chatgpt.com and
  * Claude's to claude.ai, or claude.com as its documentation says it may move to.
  */
-const connectedAssistants = (productId: string) => ({ query: `SELECT
+export const connectedAssistants = (productId: string | string[]) => ({ query: `SELECT
     EXISTS (SELECT 1 FROM oauthConsent k JOIN oauthClient c ON c.clientId = k.clientId AND c.disabled = 0, json_each(c.redirectUris) u
       WHERE k.userId = (SELECT user_id FROM viewer) AND u.value LIKE 'https://chatgpt.com/%') AS chatgpt,
     EXISTS (SELECT 1 FROM oauthConsent k JOIN oauthClient c ON c.clientId = k.clientId AND c.disabled = 0, json_each(c.redirectUris) u
       WHERE k.userId = (SELECT user_id FROM viewer) AND (u.value LIKE 'https://claude.ai/%' OR u.value LIKE 'https://claude.com/%')) AS claude
-  WHERE EXISTS (SELECT 1 FROM product_airbnb_listings l WHERE l.organization_id = (SELECT organization_id FROM viewer) AND l.product_id = ? AND l.enabled = 1)`, params: [productId] })
+  WHERE EXISTS (SELECT 1 FROM product_airbnb_listings l WHERE l.organization_id = (SELECT organization_id FROM viewer) AND l.product_id IN (SELECT value FROM json_each(?)) AND l.enabled = 1)`, params: [JSON.stringify(Array.isArray(productId) ? productId : [productId])] })
 /** Each assistant's chat, which takes a first message in `q`, and its browser extension in the Chrome Web Store. */
 const ASSISTANTS = [
   { key: 'chatgpt', name: 'ChatGPT', chat: 'https://chatgpt.com/?q=', extension: 'https://chromewebstore.google.com/detail/hehggadaopoacecdllhhajmbjkdcmajg' },
   { key: 'claude', name: 'Claude', chat: 'https://claude.ai/new?q=', extension: 'https://chromewebstore.google.com/detail/fcoeoabgfenejglbffodgkkbkcdhcgfn' },
 ] as const
 /** Each Airbnb-only field's name in a sentence. */
-const AIRBNB_FIELD_LABELS: Record<AirbnbOnlyField, string> = {
+const AIRBNB_FIELD_LABELS: Record<(typeof AIRBNB_LISTING_ONLY_FIELD_KEYS)[number], string> = {
   name: 'airbnb_field_name', description: 'airbnb_field_description', photos: 'airbnb_field_photos', amenities: 'airbnb_field_amenities',
   max_guests: 'airbnb_field_max_guests', bedrooms: 'airbnb_field_bedrooms', bathrooms: 'airbnb_field_bathrooms', beds: 'airbnb_field_beds',
   check_in_method: 'airbnb_field_check_in_method', wifi: 'airbnb_field_wifi', directions: 'airbnb_field_directions', house_manual: 'airbnb_field_house_manual',
@@ -131,7 +131,7 @@ export function airbnbNotice(locale: string, productId: string, organizationId: 
   return { locale, title: t('airbnb_needs_this_change_made_on_their_site'),
     body: t('blawby_can_t_send_value_1_to_airbnb_directly_your_assistant_can_do_it_for_you_in_your_browser', { value_1: '{value_1}' }),
     locked: t('airbnb_has_this_locked_unlock_it_in_the_listing_s_preferences_then_make_the_same_change'),
-    fields: Object.fromEntries(AIRBNB_ONLY_FIELD_KEYS.map(field => [field, t(AIRBNB_FIELD_LABELS[field])])) as Record<AirbnbOnlyField, string>,
+    fields: Object.fromEntries(AIRBNB_LISTING_ONLY_FIELD_KEYS.map(field => [field, t(AIRBNB_FIELD_LABELS[field])])) as Record<(typeof AIRBNB_LISTING_ONLY_FIELD_KEYS)[number], string>,
     // The prompt names the home with its business, and the fields of the save it follows, which the screen fills in as `{value_2}`.
     prompt: t('finish_on_airbnb_prompt_value_1_value_2', { value_1: `${productId} (organization_id ${organizationId})`, value_2: '{value_2}' }),
     assistants: (connected.length ? connected : ASSISTANTS).map(assistant => ({ label: t('update_with_value_1', { value_1: assistant.name }), chat: assistant.chat })),

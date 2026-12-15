@@ -17,7 +17,8 @@ export {
 } from './catalog-routes'
 
 /** The listing fields Airbnb takes only on its own site: a save of one is finished there, by the host or their assistant. */
-export const AIRBNB_ONLY_FIELD_KEYS = ['name', 'description', 'photos', 'amenities', 'max_guests', 'bedrooms', 'bathrooms', 'beds', 'check_in_method', 'wifi', 'directions', 'house_manual'] as const
+export const AIRBNB_LISTING_ONLY_FIELD_KEYS = ['name', 'description', 'photos', 'amenities', 'max_guests', 'bedrooms', 'bathrooms', 'beds', 'check_in_method', 'wifi', 'directions', 'house_manual'] as const
+export const AIRBNB_ONLY_FIELD_KEYS = [...AIRBNB_LISTING_ONLY_FIELD_KEYS, 'date_cancellation_policy'] as const
 export type AirbnbOnlyField = typeof AIRBNB_ONLY_FIELD_KEYS[number]
 
 /** The blocks a writer can put at the cursor of a text block, as the Vue editor offered them. */
@@ -217,6 +218,7 @@ const catalogRowSchema = z.object({
     action: z.optional(catalogScreenActionSchema), disabled: z.optional(z.literal(true)) }))),
   /** What the row's own ••• menu is called, for a tile whose menu floats over its picture. */
   menu_label: z.optional(z.string()),
+  outlined: z.optional(z.literal(true)), inline_action: z.optional(catalogScreenActionSchema),
   screen: z.optional(z.literal(true)), document: z.optional(dashboardDocumentReferenceSchema), action: z.optional(catalogScreenActionSchema),
   remove_action: z.optional(deleteCatalogSectionSchema),
   device_value: z.optional(z.literal('appearance')),
@@ -252,6 +254,7 @@ const formBodySchema = z.record(z.string(), z.unknown())
 /** A large editable figure. A rate preview uses the same major amount and percentage as the draft. */
 const figureSchema = z.object({
   step: z.optional(z.number().check(z.positive())),
+  signed_percent: z.optional(z.literal(true)),
   money: z.optional(z.object({ locale: z.string(), currency: z.string(), caption: z.optional(z.string()) })),
   range: z.optional(z.object({ min: z.number(), max: z.number(), step: z.number().check(z.positive()), initial: z.optional(z.number()) })),
   consequence: z.optional(z.intersection(z.object({
@@ -267,6 +270,7 @@ const catalogFieldSchema = z.object({
   accepted_value: z.optional(z.string()), secret: z.optional(z.literal(true)),
   text_file: z.optional(z.object({ choose_label: z.string(), failure_label: z.string(), max_bytes: z.int().check(z.positive()) })),
   pair: z.optional(z.object({ none: z.string() })),
+  selected_features_only: z.optional(z.literal(true)),
   choice_layout: z.optional(z.enum(['cards', 'tiles'])),
   joined: z.optional(z.literal(true)),
   separated: z.optional(z.literal(true)),
@@ -571,6 +575,7 @@ const catalogScreenSchema = z.object({
   palette: z.optional(z.object({ title: z.string(), placeholder: z.string(), results_path: z.optional(z.string()), /** Other documents whose rows the palette also searches: the screens this Menu opens. */ documents: z.optional(z.array(z.string().check(z.startsWith('/api/')))), empty_label: z.string(), failure_label: z.string(), close_label: z.string(), groups: z.record(z.string(), z.string()), fallback_group: z.string() })),
   rows: z.array(catalogRowSchema), cards: z.optional(z.array(catalogRowSchema)), fields: z.array(catalogFieldSchema),
   /** The pane header's actions, last the primary: a picture alone is a round button (its `menu` opens choices), a label alone a text button. */
+  footer_action: z.optional(catalogRowSchema),
   header_actions: z.optional(z.array(catalogRowSchema)), insights: z.optional(z.nullable(insightsIndexSchema)),
   permissions: z.optional(z.object({ payments: z.boolean(), billing: z.boolean(), team: z.boolean(), invite: z.boolean() })),
   footer_links: z.optional(z.array(z.object({ label: z.string(), to: z.string() }))),
@@ -615,7 +620,8 @@ const catalogScreenSchema = z.object({
   /** Shown after a save the connected Airbnb listing does not receive: the owner makes the same change there. */
   /** Airbnb didn't take a saved change: `body` names the `fields` as `{value_1}`; `assistants` open their `chat` with `prompt`, its `{value_2}` the save's fields, to update it in the reader's browser, `extension` is
    * hidden once one is detected, phones get `desktop_only`, and `diy_label` opens the field's Airbnb page beside `help_label`'s article. */
-  airbnb_notice: z.optional(z.object({ locale: z.string(), title: z.string(), body: z.string(), locked: z.string(), fields: z.record(z.enum(AIRBNB_ONLY_FIELD_KEYS), z.string()),
+  airbnb_notice: z.optional(z.object({ locale: z.string(), title: z.string(), body: z.string(), locked: z.string(), fields: z.record(z.enum(AIRBNB_LISTING_ONLY_FIELD_KEYS), z.string()),
+    date_cancellation_policy_label: z.optional(z.string()), date_cancellation_policy_prompt: z.optional(z.string()),
     prompt: z.string(), review: z.string(), assistants: z.array(z.object({ label: z.string(), chat: z.string() })), extension: z.object({ text: z.string(), links: z.array(z.object({ label: z.string(), url: z.string() })) }),
     desktop_only: z.string(), diy_label: z.string(), help_label: z.string(), done_label: z.string() })),
   /** A form in steps: each step shows the named fields and is sent before the next opens. `apply` copies a response value into an empty field. */

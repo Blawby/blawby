@@ -4,12 +4,16 @@ import { bookedPolicyFor, nonRefundableNightPrice, nonRefundableOffered, stayCan
 
 // Three nights from Fri Oct 23 at a Los Angeles home checking in at 15:00 (22:00Z), booked a month ahead.
 const nightly = [{ date: '2026-10-23', price_minor: 10000 }, { date: '2026-10-24', price_minor: 10000 }, { date: '2026-10-25', price_minor: 12000 }]
-const home = { nightly, timezone: 'America/Los_Angeles', check_in_time: '15:00', booked_at: '2026-09-20T12:00:00Z' }
+const home = { nightly, timezone: 'America/Los_Angeles', check_in_time: '15:00', booked_at: '2026-09-20T12:00:00Z', confirmed_at: '2026-09-20T12:00:00Z' }
 const refund = (policy: StayBookedPolicy, now: string, extra: Partial<typeof home> = {}) => stayCancellationRefund({ ...home, ...extra, policy, now })
 
 test('the stay length chooses the home policy, and a missing one is missing', () => {
   const policies = { cancellation_policy: 'moderate', long_term_cancellation_policy: 'strict' } as const
   assert.equal(bookedPolicyFor(27, policies), 'moderate')
+  assert.equal(bookedPolicyFor(27, policies, null), 'moderate')
+  assert.equal(bookedPolicyFor(27, policies, 'firm'), 'firm')
+  assert.equal(bookedPolicyFor(27, policies, 'non_refundable'), 'non_refundable')
+  assert.equal(bookedPolicyFor(28, policies, 'non_refundable'), 'long_term_strict')
   assert.equal(bookedPolicyFor(28, policies), 'long_term_strict')
   assert.equal(bookedPolicyFor(28, { ...policies, long_term_cancellation_policy: null }), null)
 })
@@ -41,7 +45,14 @@ test('Strict returns half until 7 days before; every standard policy is free for
   assert.equal(refund('strict', '2026-10-20T00:00:00Z'), 0)
   assert.equal(refund('strict', '2026-09-21T11:00:00Z'), 32000)
   // Booked 3 days ahead: no free window.
-  assert.equal(refund('firm', '2026-10-20T13:00:00Z', { booked_at: '2026-10-20T12:00:00Z' }), 0)
+  assert.equal(refund('firm', '2026-10-20T13:00:00Z', { confirmed_at: '2026-10-20T12:00:00Z' }), 0)
+})
+
+test('a late confirmation sets both boundaries of the free cancellation window', () => {
+  const confirmed = { confirmed_at: '2026-10-16T22:00:00Z' }
+  assert.equal(refund('firm', '2026-10-17T22:00:00Z', confirmed), 32000)
+  assert.equal(refund('firm', '2026-10-17T22:00:01Z', confirmed), 0)
+  assert.equal(refund('firm', '2026-10-17T00:00:00Z', { confirmed_at: '2026-10-16T22:00:01Z' }), 0)
 })
 
 test('Long term: free until the cutoff, then the nights spent and the next 30 are kept', () => {

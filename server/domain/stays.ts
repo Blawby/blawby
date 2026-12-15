@@ -19,7 +19,7 @@ import { airbnbUnlistedTaskQueries, jobAssigneeSql, moveOutTurnoverQueries, read
 import { PRODUCT_LIMITS } from '~/shared/product-limits'
 import { formAnswersFingerprint, formAnswerSnapshotsSchema, formQuestionsRevision, parseStoredFormQuestions, type FormAnswerSnapshot, type FormQuestion } from '~/shared/form-questions'
 import { validateFormAnswers } from '~/server/domain/form-questions'
-import { MAX_STAY_NIGHTS, NIGHT_PRICE_CHANGE_PERCENT, STAY_CALENDAR_DAYS, stayPricingDiscount, STAY_GAP_NIGHTS, stayPushedCalendarRules, stayListingRules, changeNightPrice, parseStayCalendarRules, StayCalendarRuleError, resolveStayNightPolicy, type StayCalendarRules, STAY_CHANNELS, STAY_CHANNEL_LABELS, isChannelManagedStay, STAY_PAYMENT_METHODS, stayGuestFirstName, type StayChannel, type StayPaymentMethod } from '~/shared/bookings'
+import { MAX_STAY_NIGHTS, NIGHT_PRICE_CHANGE_PERCENT, STAY_CALENDAR_DAYS, stayPricingDiscount, STAY_GAP_NIGHTS, stayPushedCalendarRules, stayListingRules, stayWeekendAdjustment, stayWeekendPrice, changeNightPrice, parseStayCalendarRules, StayCalendarRuleError, resolveStayNightPolicy, type StayCalendarRules, STAY_CHANNELS, STAY_CHANNEL_LABELS, isChannelManagedStay, STAY_PAYMENT_METHODS, stayGuestFirstName, type StayChannel, type StayPaymentMethod } from '~/shared/bookings'
 import { d1JsonStringSet, execute, executeBatch, MERGED_SET, mergeStatements, presentProductSql, queryAll, queryFirst, withCte, type BatchQuery, type DbClient } from '~/server/db'
 import { agreementQueries, bookingAgreementFromRows } from '~/server/domain/agreements'
 import { assignedOperationsRoles, roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
@@ -34,7 +34,7 @@ import { visitRefundPaymentQuery, visitRefundQueries } from '~/server/domain/pay
 import { cancelStayInstallments, settleInstallmentOutside } from '~/server/domain/payments/installments'
 import { enteredStayInstallments, monthlyRatePeriods, monthlyRateTotal } from '~/shared/stay-installments'
 import { bookingDues, closedBookingPaymentTasksQuery, readStayMoney, type StayMoney, receiptsAre, stayMoneyTaskQueries, receiptsChanged, depositTaskQuery, stayMoney, stayMoneyColumns, stayPaymentTaskQueries, type StayMoneyRow } from '~/server/domain/unpaid'
-import { bookedPolicyFor, LONG_TERM_STAY_NIGHTS, NON_REFUNDABLE_PRICE_FACTOR, nonRefundableNightPrice, nonRefundableOffered, stayCancellationRefund, type StayBookedPolicy, type StayCancellationInput } from '~/shared/stay-cancellation'
+import { bookedPolicyFor, STAY_NIGHT_CANCELLATION_POLICIES, type StayNightCancellationPolicy, LONG_TERM_STAY_NIGHTS, NON_REFUNDABLE_PRICE_FACTOR, nonRefundableNightPrice, nonRefundableOffered, stayCancellationRefund, type StayBookedPolicy, type StayCancellationInput } from '~/shared/stay-cancellation'
 import { executeRefund, requirePayment, type Payment } from '~/server/domain/payments'
 import { paymentsStripe } from '~/server/utils/stripe-connect'
 import { isRecord } from '~/server/utils/type-guards'
@@ -43,7 +43,7 @@ import { stayNightlyGroups, AIRBNB_CANCELLATION_CATEGORIES, AIRBNB_LONG_TERM_CAN
 import { validateProductDetails, validateStayAlarmDetails, stayHouseRuleLines, type ProductDetails } from '~/shared/product-details'
 import { staySafetyLines, stayAlarmLines } from '~/shared/stay-safety'
 import { addLocalDays, dateTimeFormat, formatCalendarDate, formatCalendarRange, formatTime, isValidCalendarDate, isValidInstant, isValidTimezone, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
-import { createProduct, getProduct, readStayCalendarRules, setProductPublication, stayImportWrittenQuery, stayWeekendPriceSql, updateProduct, type StayImportWrite } from '~/server/utils/product-management'
+import { createProduct, getProduct, readStayCalendarRules, setProductPublication, stayImportWrittenQuery, updateProduct, type StayImportWrite } from '~/server/utils/product-management'
 import type { Product, ProductStayConfig, UpdateProductInput } from '~/server/types/products'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { currencyFractionDigits, isCurrencyCode, type CurrencyCode } from '~/shared/currencies'
@@ -51,7 +51,7 @@ import { selectPrice, type Price, type PriceTaxBehavior } from '~/shared/prices'
 import type { ChannexEnv } from '~/server/integrations/channex/client'
 import { activeAirbnbMappings, airbnbCalendarMappingsQuery, completeChannelPush, deliverStayNights, pendingChannelNightsQuery, pendingConnectedChannelNightsQuery, pushAirbnbBookingSettings, pushAirbnbListingRules, pushStayCalendar, pushStayNights, requireChannelPush, syncAirbnbListing, type AirbnbCalendarMapping, type ChannelPushCompletion, type ChannexMapping, type NightQueue } from '~/server/integrations/channex/ari'
 import type { ChannelPush, SuccessfulChannelPush } from '~/shared/channel-push'
-import { bookingContactQuery, bookingConversationQueries, bookingDay, isBookingDay, nightsBoundary, noStayRequestPaymentInFlightSql, requestInsertQueries, stayRequestPayBySql, stayRequestProgress, stayRequestRespondBySql, threadPayloadForGuest, validateGuestRequest } from '~/server/domain/requests'
+import { bookingContactQuery, bookingConversationQueries, bookingDay, isBookingDay, nightsBoundary, noStayRequestPaymentInFlightSql, requestInsertQueries, stayRequestPayBySql, stayRequestConfirmationKey, stayRequestProgress, stayRequestRespondBySql, threadPayloadForGuest, validateGuestRequest } from '~/server/domain/requests'
 import { bookingPolicy, parseBookingPolicy, type BookingPolicy } from '~/server/utils/booking-policy-summary'
 import { assertBookingBatchWrite, bookingBatchWriteRefused, requireBookingConfig } from '~/server/utils/availability'
 import { GUEST_NOTE_EVENT, openingMessageQueries, openingSentence } from '~/server/domain/guest-threads/opening'
@@ -365,6 +365,7 @@ export interface StayPhoto {
 }
 
 export interface StayNight {
+  cancellation_policy: StayNightCancellationPolicy | null
   date: string
   available: boolean
   booking_id: string | null
@@ -728,7 +729,7 @@ function stayHomeQueries(
     query: `
     SELECT p.id AS product_id, (SELECT json_group_array(v.id) FROM product_variants v WHERE v.organization_id = c.organization_id AND v.product_id = c.product_id) AS variant_ids,
            p.name, ${homeDisplayNameSql} AS internal_name, c.location_id, l.timezone, l.address, o.default_currency,
-           b.min_nights, b.calendar_rules, ${stayWeekendPriceSql('c')} AS weekend_price_minor, b.cancellation_policy, b.long_term_cancellation_policy, b.non_refundable_option
+           b.min_nights, b.calendar_rules, b.weekend_adjustment_percent, b.cancellation_policy, b.long_term_cancellation_policy, b.non_refundable_option
            ${full ? `, p.updated_at, p.description, p.details_json, l.latitude, l.longitude, l.stay_map_sharing,
            b.check_in_time, b.check_in_end_time, b.check_out_time, b.default_capacity AS max_guests,
            c.property_type_group, c.property_type, c.listing_type, c.total_floors, c.listing_floor, c.year_built, c.property_size, c.property_size_unit, c.bedrooms, c.beds, c.bathrooms, c.amenities,
@@ -794,7 +795,7 @@ function stayHomesFrom<T extends StayHomeSelection>(
     return project({
       product_id: String(row.product_id), variant_id: variants[0]!, name: String(row.name), internal_name: row.internal_name, location_id: String(row.location_id), timezone: String(row.timezone),
       currency: row.default_currency, base_price_minor: base ? base.unit_amount : null, base_price_tax_behavior: base ? base.tax_behavior : null,
-      min_nights: Number(row.min_nights), calendar_rules: readStayCalendarRules(row.calendar_rules, row.weekend_price_minor),
+      min_nights: Number(row.min_nights), calendar_rules: readStayCalendarRules(row.calendar_rules, row.weekend_adjustment_percent),
       address: stayAddress(row.address),
       cancellation_policy: nullableText(row.cancellation_policy) as StayCancellationPolicy | null,
       long_term_cancellation_policy: nullableText(row.long_term_cancellation_policy) as StayLongTermCancellationPolicy | null,
@@ -857,7 +858,11 @@ function airbnbEditorUrl(listingId: string, page: string): string {
  * and the `locked_attributes` names Airbnb gives it (`listing.` plus the listing_details key, read on STRUT's listings 2026-12-04).
  * Bedrooms and bathrooms are rooms of the photo tour and beds are its sleeping arrangements (read 2026-12-04).
  */
+const AIRBNB_DATE_POLICY_HELP = 'https://www.airbnb.com/help/article/4049'
+const airbnbDatePolicyUrl = (listingId: string) => `https://www.airbnb.com/multicalendar/${encodeURIComponent(listingId)}`
+
 const AIRBNB_ONLY_FIELDS = {
+  date_cancellation_policy: { page: '', locks: [], help: '', steps: 'Open the calendar, select the specified nights, and open Custom settings → Cancellation policy. For a null value choose Reset to default. Review the dates and policy with the host before saving.' },
   name: { page: 'details/title', locks: ['listing.name'], help: 'finish-airbnb-title',
     steps: 'Open Title. If it is empty, enter value and save; if it differs from value, show the host both and replace it only once they agree.' },
   description: { page: 'details/description', locks: ['listing.descriptions'], help: 'finish-airbnb-description',
@@ -884,7 +889,7 @@ const AIRBNB_ONLY_FIELDS = {
     steps: 'Open House manual. If it is empty, enter value and save; if it differs, show the host both and replace it only once they agree.' },
 } as const satisfies Record<AirbnbOnlyField, { page: string; locks: readonly string[]; help: string; steps: string }>
 /** Blawby's help article that shows the host how to make one Airbnb-only change themselves. */
-const airbnbHelpUrl = (field: AirbnbOnlyField) => `https://blawby.com/docs/${AIRBNB_ONLY_FIELDS[field].help}`
+const airbnbHelpUrl = (field: AirbnbOnlyField) => field === 'date_cancellation_policy' ? AIRBNB_DATE_POLICY_HELP : `https://blawby.com/docs/${AIRBNB_ONLY_FIELDS[field].help}`
 /** The Airbnb field each home field is part of. */
 const AIRBNB_FIELD_OF: Record<string, AirbnbOnlyField> = {
   name: 'name', description: 'description', photos: 'photos', amenities: 'amenities', amenity_answers: 'amenities', max_guests: 'max_guests',
@@ -936,7 +941,11 @@ export async function airbnbFinish(db: DbClient, env: { NUXT_PUBLIC_PLATFORM_DOM
     if (!url) throw new Error(`Photo ${picture.id} has no public file`)
     return { url, caption: picture.alt_text, bytes: asset.file_size, too_small: false }
   }
+  const datePolicies = fields.includes('date_cancellation_policy') ? await queryAll(db, `SELECT date, cancellation_policy FROM product_nights
+    WHERE product_id = ? AND date >= ? AND cancellation_policy IS NOT NULL ORDER BY date`,
+  [home.product_id, homeToday(home.timezone)]) : []
   const values: Record<AirbnbOnlyField, () => unknown> = {
+    date_cancellation_policy: () => datePolicies,
     name: () => home.name, description: () => home.description, amenities: () => home.amenities.map(code => ({ code, label: stayAmenities()[code].label })),
     max_guests: () => home.max_guests, bedrooms: () => home.bedrooms, bathrooms: () => home.bathrooms, beds: () => home.beds, photos: () => pictures.map(photo),
     check_in_method: () => ({ method: home.check_in_method, method_label: home.check_in_method && stayCheckInMethods()[home.check_in_method].label, instructions: home.check_in_instructions }),
@@ -945,7 +954,7 @@ export async function airbnbFinish(db: DbClient, env: { NUXT_PUBLIC_PLATFORM_DOM
     directions: () => home.directions, house_manual: () => home.house_manual,
   }
   return AIRBNB_ONLY_FIELD_KEYS.filter(field => fields.includes(field)).map(field => ({ field, value: values[field](), steps: AIRBNB_ONLY_FIELDS[field].steps,
-    airbnb_urls: listings.map(listing => airbnbEditorUrl(listing.listing_id, AIRBNB_ONLY_FIELDS[field].page)), help_url: airbnbHelpUrl(field) }))
+    airbnb_urls: listings.map(listing => field === 'date_cancellation_policy' ? airbnbDatePolicyUrl(listing.listing_id) : airbnbEditorUrl(listing.listing_id, AIRBNB_ONLY_FIELDS[field].page)), help_url: airbnbHelpUrl(field) }))
 }
 
 /**
@@ -1226,7 +1235,7 @@ function locationPatch(body: Record<string, unknown>): UpdateLocationInput {
  * connected home, a new base price or minimum stay is pushed for the nights
  * ahead, because nights without their own value use them.
  */
-export async function updateStayHome(env: CloudflareEnv, db: DbClient, access: StayAccess, productId: string, body: Record<string, unknown>, locale: string, stayImport?: StayImportWrite): Promise<{ home: StayHome; channel_push: SuccessfulChannelPush | null; airbnb_unsynced: AirbnbUnsynced }> {
+export async function updateStayHome(env: CloudflareEnv, db: DbClient, access: StayAccess, productId: string, body: Record<string, unknown>, locale: string, stayImport?: StayImportWrite, nativeWeekend = false): Promise<{ home: StayHome; channel_push: SuccessfulChannelPush | null; airbnb_unsynced: AirbnbUnsynced }> {
   requireManager(access)
   const home = await readStayHome(db, access, productId)
   const unknown = Object.keys(body).find(key => !(EDITABLE_HOME_FIELDS as readonly string[]).includes(key))
@@ -1254,7 +1263,22 @@ export async function updateStayHome(env: CloudflareEnv, db: DbClient, access: S
   if (guests !== null) stay.max_guests = guests
   const nights = minNights(false)
   if (nights !== null) stay.min_nights = nights
-  if ('calendar_rules' in body) stay.calendar_rules = homeCalendarRules(body.calendar_rules)
+  if ('calendar_rules' in body) {
+    const submitted = body.calendar_rules
+    if (nativeWeekend && isRecord(submitted) && 'weekend_price_minor' in submitted) {
+      const { weekend_price_minor, ...rules } = submitted
+      if ('weekend_adjustment_percent' in rules) fail(422, 'INVALID_STAY_FIELD', 'Enter one weekend adjustment', 'weekend_adjustment_percent')
+      if (weekend_price_minor !== null) {
+        const legacyAmount = amount(weekend_price_minor, 'calendar_rules.weekend_price_minor')
+        const base = 'base_price_minor' in body ? basePrice() : home.base_price_minor
+        if (!base) fail(422, 'INVALID_STAY_FIELD', 'Set a positive base price before setting a weekend adjustment', 'base_price_minor')
+        const previous = home.calendar_rules?.weekend_adjustment_percent
+        rules.weekend_adjustment_percent = previous !== undefined && legacyAmount === stayWeekendPrice(home.base_price_minor, previous)
+          ? previous : stayWeekendAdjustment(base, legacyAmount)
+      }
+      stay.calendar_rules = homeCalendarRules(rules)
+    } else stay.calendar_rules = homeCalendarRules(submitted)
+  }
   const arrival = arrivalPatch(body)
   const checkInPhotos = 'check_in_photo_ids' in body ? await checkInPhotoIds(db, access.organizationId, productId, body.check_in_photo_ids) : null
   const location = locationPatch(body)
@@ -1994,7 +2018,7 @@ function homeNightsQueries(organization: BatchQuery, products: BatchQuery, from:
       params: [...products.params!, ...organization.params!, from, to],
     }
     return [{
-      query: `SELECT n.product_id, n.date, n.closed, n.min_stay_arrival, n.max_stay, n.closed_to_arrival, n.closed_to_departure, n.source
+      query: `SELECT n.product_id, n.date, n.closed, n.min_stay_arrival, n.max_stay, n.closed_to_arrival, n.closed_to_departure, n.cancellation_policy, n.source
         FROM ${page} CROSS JOIN product_nights n ON n.product_id = page_home.product_id AND n.date >= ? AND n.date < ?
         WHERE n.organization_id = ${org} AND ((n.date >= ? AND n.date < ?) OR n.closed = 1 OR n.min_stay_arrival IS NOT NULL)`,
       params: [...products.params!, ...around, ...organization.params!, from, to],
@@ -2028,7 +2052,7 @@ function homeNightsQueries(organization: BatchQuery, products: BatchQuery, from:
       night_variants AS MATERIALIZED (
         SELECT product_id, ${stayNightVariantSql(org, 'night_homes.product_id')} AS variant_id FROM night_homes
       )
-      SELECT n.product_id, n.date, n.closed, n.min_stay_arrival, n.max_stay, n.closed_to_arrival, n.closed_to_departure, n.source,
+      SELECT n.product_id, n.date, n.closed, n.min_stay_arrival, n.max_stay, n.closed_to_arrival, n.closed_to_departure, n.cancellation_policy, n.source,
         CASE WHEN n.date >= ? AND n.date < ? THEN ${stayNightPriceSql('home.variant_id')} END AS price_minor
       FROM night_variants home CROSS JOIN product_nights n
         ON n.product_id = home.product_id AND n.date >= ? AND n.date < ?
@@ -2147,6 +2171,7 @@ function homeNightsFrom(homes: ReadonlyArray<Pick<StayHomeCore, 'product_id' | '
       nights.push({
         date: night, available: !closed && stayId === null, booking_id: stayId, closed,
         ...policy,
+        cancellation_policy: row ? row.cancellation_policy as StayNightCancellationPolicy | null : null,
         max_stay: row?.max_stay == null ? null : Number(row.max_stay),
         closed_to_arrival: Number(row?.closed_to_arrival ?? 0) === 1,
         closed_to_departure: Number(row?.closed_to_departure ?? 0) === 1,
@@ -2453,7 +2478,7 @@ export async function pushStayHomeChannel(db: DbClient, env: ChannexEnv & GuestI
       if (pushed) return pushed
     }
     if (!changes.nights) return null
-    if (home.calendar_rules?.weekend_price_minor !== undefined) await scheduleBusinessWake(env, access.organizationId, 'channex_ari', Date.now())
+    if (home.calendar_rules?.weekend_adjustment_percent !== undefined) await scheduleBusinessWake(env, access.organizationId, 'channex_ari', Date.now())
     const today = homeToday(home.timezone)
     return await pushNights(db, env, access, product.id, [[today, addLocalDays(today, STAY_CALENDAR_DAYS)]], alreadyQueued ? 'saved' : 'defaults')
   } catch (cause) {
@@ -2643,6 +2668,7 @@ async function publishBookingNights(env: StayMutationEnv, organizationId: string
 }
 
 export type StayCreationHome = TurnoverHome & Pick<StayHome, 'max_guests' | 'cancellation_policy' | 'long_term_cancellation_policy'>
+  & { night_cancellation_policy: StayNightCancellationPolicy | null }
   & Omit<Parameters<typeof bookingPolicy>[0], 'accessibility_contact_required' | 'online_payment_required'>
   & {
     organization_id: string
@@ -2658,6 +2684,7 @@ export function stayCreationHomeQuery(organization: BatchQuery, product: BatchQu
   return { query: `
     SELECT ${turnoverHomeColumns('?')}, c.organization_id, o.default_currency AS currency, b.default_capacity AS max_guests,
            b.cancellation_policy, b.long_term_cancellation_policy, b.questions, b.advance_notice_minutes,
+           (SELECT n.cancellation_policy FROM product_nights n WHERE n.organization_id = c.organization_id AND n.product_id = c.product_id AND n.date = ?) AS night_cancellation_policy,
            b.party_size_min, b.party_size_max, b.minimum_guest_age, b.accessibility_contact_required,
            b.online_payment_required, b.payment_basis, b.payment_min_party_size,
            (SELECT json_group_array(v.id) FROM product_variants v WHERE v.organization_id = c.organization_id AND v.product_id = c.product_id) AS variant_ids,
@@ -2666,7 +2693,7 @@ export function stayCreationHomeQuery(organization: BatchQuery, product: BatchQu
       JOIN organization o ON o.id = c.organization_id
      WHERE c.organization_id = ${organization.query} AND c.product_id = ${product.query} AND b.unit = 'nights'
   `,
-    params: [typeof checkIn === 'string' ? checkIn : null, key.trim(), ...organization.params ?? [], ...product.params ?? []] }
+    params: [typeof checkIn === 'string' ? checkIn : null, typeof checkIn === 'string' ? checkIn : null, key.trim(), ...organization.params ?? [], ...product.params ?? []] }
 }
 
 export async function createStay(db: DbClient, env: StayMutationEnv & CloudflareEnv, inputAccess: StayAccess, input: Record<string, unknown> & { product_id: string; idempotency_key: string }, options?: { imported: HostawayStaySource } | { home: StayCreationHome | undefined }): Promise<StayDetail> {
@@ -2729,7 +2756,7 @@ export async function createStay(db: DbClient, env: StayMutationEnv & Cloudflare
     answers: input.answers, questionsRevision: input.questions_revision, revisionRequired: false })
   const id = crypto.randomUUID()
   const now = new Date().toISOString()
-  const cancellation = imported ? null : bookedPolicyFor(days(fields.check_in_date, fields.check_out_date), home)
+  const cancellation = imported ? null : bookedPolicyFor(days(fields.check_in_date, fields.check_out_date), home, home.night_cancellation_policy)
   const policy = { ...bookingPolicy({ ...home, accessibility_contact_required: home.accessibility_contact_required === 1,
     online_payment_required: home.online_payment_required === 1 }, null), cancellation } satisfies BookingPolicy
   const conversationId = crypto.randomUUID()
@@ -3292,9 +3319,13 @@ function prepareOwnedPaidStay(organizationId: string | BoundTerm, stayId: string
   const owned = ownedDirectStayQuery(organization, boundTerm(stayId), buyerUserId)
   const queries: BatchQuery[] = [
     { query: `WITH owned_stay AS (${owned.query})
-        SELECT owned_stay.*, config.product_id IS NOT NULL AS has_cancellation_home, config.check_in_time
+        SELECT owned_stay.*, config.product_id IS NOT NULL AS has_cancellation_home, config.check_in_time,
+          CASE WHEN owned_stay.respond_by IS NULL THEN owned_stay.created_at ELSE (
+            SELECT occurred_at FROM activity_entries
+            WHERE organization_id = config.organization_id AND dedupe_key = replace(?, '__stay__', owned_stay.id)
+          ) END AS confirmed_at
         FROM owned_stay LEFT JOIN product_booking_configs config
-          ON config.organization_id = ${organization.sql} AND config.product_id = owned_stay.product_id`, params: [...owned.params, ...organization.params] },
+          ON config.organization_id = ${organization.sql} AND config.product_id = owned_stay.product_id`, params: [...owned.params, stayRequestConfirmationKey('__stay__'), ...organization.params] },
     { query: `WITH owned_stay AS (${owned.query})
         SELECT * FROM payments WHERE organization_id = ${organization.sql} AND subject_type = 'booking'
           AND subject_id IN (SELECT id FROM owned_stay) AND captured_amount > 0 ORDER BY created_at, id`, params: [...owned.params, ...organization.params] },
@@ -3302,13 +3333,13 @@ function prepareOwnedPaidStay(organizationId: string | BoundTerm, stayId: string
   return { queries, read }
 
   function read([stayRows, paymentRows]: Awaited<ReturnType<typeof executeBatch>>) {
-  const row = stayRows!.results[0] as (Record<string, unknown> & { has_cancellation_home: number; check_in_time: string | null }) | undefined
+  const row = stayRows!.results[0] as (Record<string, unknown> & { has_cancellation_home: number; check_in_time: string | null; confirmed_at: string | null }) | undefined
   if (!row) fail(404, 'STAY_NOT_FOUND', 'That stay is not yours to cancel', 'booking_id')
-  const { has_cancellation_home, check_in_time, ...stayRow } = row
+  const { has_cancellation_home, check_in_time, confirmed_at, ...stayRow } = row
   const stay = mapStay(stayRow)
   const payments = paymentRows!.results as unknown as Payment[]
   if (!payments[0]) fail(409, 'STAY_NOT_PAID_ONLINE', 'This stay was not paid on the site. Contact the host to cancel it.', 'booking_id')
-  return { stay, payments, home: has_cancellation_home ? { check_in_time } : null }
+  return { stay, payments, home: has_cancellation_home ? { check_in_time } : null, confirmed_at }
   }
 }
 
@@ -3346,7 +3377,7 @@ async function ownedDirectStay(db: DbClient, organizationId: string, stayId: str
   return mapStay(row)
 }
 
-function guestStayCancellationQuote(stay: Stay, payments: Payment[], home: { check_in_time: string | null } | null, now: string): StayCancellationQuote {
+function guestStayCancellationQuote(stay: Stay, payments: Payment[], home: { check_in_time: string | null } | null, confirmedAt: string | null, now: string): StayCancellationQuote {
   if (!stay.cancellation_policy) throw new Error(`Stay ${stay.id} was paid on the site without a cancellation policy`)
   // The checkout payment froze the stay's nights; later monthly payments carry only their period.
   const payment = payments[0]!
@@ -3357,7 +3388,8 @@ function guestStayCancellationQuote(stay: Stay, payments: Payment[], home: { che
   if (home.check_in_time === null) fail(409, 'STAY_CANCELLATION_TIME_REQUIRED', 'The home has no check-in time for calculating the cancellation refund. Contact the host to cancel.', 'check_in_time')
   const held = payments.reduce((sum, entry) => sum + entry.captured_amount - entry.refunded_amount, 0)
   const paid = payments.reduce((sum, entry) => sum + entry.captured_amount, 0)
-  const owed = stayCancellationRefund({ policy: stay.cancellation_policy, nightly: purchase.nightly as StayCancellationInput['nightly'], booked_at: stay.created_at, now, timezone: stay.timezone, check_in_time: home.check_in_time })
+  if (!confirmedAt || !isValidInstant(confirmedAt)) throw new Error(`Stay ${stay.id} has no valid confirmation time`)
+  const owed = stayCancellationRefund({ policy: stay.cancellation_policy, nightly: purchase.nightly as StayCancellationInput['nightly'], booked_at: stay.created_at, confirmed_at: confirmedAt, now, timezone: stay.timezone, check_in_time: home.check_in_time })
   // The policy keeps the stay's total less what it returns; whatever was paid beyond that comes back.
   // A stay paid in full gets the policy's refund; one paid monthly, what it paid beyond what the policy keeps.
   const total = typeof purchase.total_minor === 'number' ? purchase.total_minor : null
@@ -3512,7 +3544,7 @@ export function prepareGuestStay(account: string | BatchQuery, activityId: strin
       ? localDateAt(now, stay.timezone) <= stay.check_out_date : now.getTime() < Date.parse(stay.ends_at))
     const { internal_name: _internalName, ...house } = await home.read(env, homeRows, { showLocation: confirmed, showArrival })
     const paidStay = stay.status !== 'cancelled' && owned.paid_online === 1 && house.check_in_time !== null ? paid.read(paidRows) : null
-    const cancellation = paidStay ? guestStayCancellationQuote(paidStay.stay, paidStay.payments, paidStay.home, now.toISOString()) : null
+    const cancellation = paidStay ? guestStayCancellationQuote(paidStay.stay, paidStay.payments, paidStay.home, paidStay.confirmed_at, now.toISOString()) : null
     const { agreement, deposit } = await bookingAgreementFromRows(env, agreementRows, { ...viewer, canManage: false, guest: true }, null)
     const paymentProcessing = owned.payment_processing === 1
     // Actions offered to this buyer at this read; each write still checks its own current state.
@@ -3549,14 +3581,14 @@ export async function cancelStayAsGuest(db: DbClient, env: StayMutationEnv & Clo
     if (!withdrawn) fail(409, 'STAY_REQUEST_NOT_CANCELLABLE', 'This stay changed or its payment is processing.', 'booking_id')
     return { stay: withdrawn, refund_minor: 0 }
   }
-  const { stay: initial, payments, home } = await ownedPaidStay(db, organizationId, stayId, buyerUserId)
+  const { stay: initial, payments, home, confirmed_at } = await ownedPaidStay(db, organizationId, stayId, buyerUserId)
   const paymentIds = JSON.stringify(payments.map(entry => entry.id))
   let stay = initial
   let taskIds: string[] = []
   const key = `guest-cancelled-stay:${stayId}`
   if (stay.status !== 'cancelled') {
     if (version !== undefined && stay.version !== version) fail(409, 'STAY_VERSION_CONFLICT', 'This stay changed since you opened it; reload it and try again', 'version')
-    const quote = guestStayCancellationQuote(stay, payments, home, now)
+    const quote = guestStayCancellationQuote(stay, payments, home, confirmed_at, now)
     const next = stay.version + 1
     const shares = guestStayRefundShares(payments, quote.refund_minor)
     const cancellation = stayCancellationQueries(organizationId, stay, now, {
@@ -3833,10 +3865,10 @@ function nightAudit(home: StayHome, access: StayAccess, dates: readonly string[]
     query: `SELECT json_object('defaults', json(?), 'nights', json_group_array(json_object(
       'date', d.value, 'override', CASE WHEN n.date IS NULL THEN NULL ELSE json_object(
         'closed', n.closed, 'price_minor', ${stayNightPriceSql(stayNightVariantSql('n.organization_id', 'n.product_id'))}, 'min_stay_arrival', n.min_stay_arrival,
-        'max_stay', n.max_stay, 'closed_to_arrival', n.closed_to_arrival, 'closed_to_departure', n.closed_to_departure,
+        'max_stay', n.max_stay, 'cancellation_policy', n.cancellation_policy, 'closed_to_arrival', n.closed_to_arrival, 'closed_to_departure', n.closed_to_departure,
         'source', n.source, 'updated_at', n.updated_at, 'updated_by', n.updated_by) END)))
       FROM json_each(?) d LEFT JOIN product_nights n ON n.organization_id = ? AND n.product_id = ? AND n.date = d.value`,
-    params: [JSON.stringify({ currency: home.currency, base_price_minor: home.base_price_minor, min_nights: home.min_nights, calendar_rules: home.calendar_rules }), JSON.stringify([...dates].sort()), access.organizationId, home.product_id],
+    params: [JSON.stringify({ currency: home.currency, base_price_minor: home.base_price_minor, min_nights: home.min_nights, cancellation_policy: home.cancellation_policy, calendar_rules: home.calendar_rules }), JSON.stringify([...dates].sort()), access.organizationId, home.product_id],
   } satisfies BatchQuery
   return {
     before: organizationEventQuery({ id, organizationId: access.organizationId, locationId: home.location_id, actorId: access.actorId,
@@ -3849,10 +3881,10 @@ function nightAudit(home: StayHome, access: StayAccess, dates: readonly string[]
 /** One home's night write, validated and ready to commit: its statements, what a refused commit means for it, and what follows a committed one. */
 async function prepareStayNights(db: DbClient, env: StayMutationEnv, inputAccess: StayAccess, input: Record<string, unknown> & { product_id: string; from: unknown; to: unknown }, options?: { requireUnbooked: boolean; requireCurrentOrFuture?: boolean }) {
   const access = await stayOperationAccess(db, inputAccess, { listingId: input.product_id })
-  if (access.operationalOnly && ('price_minor' in input || 'price_change_percent' in input || input.reset === true)) {
+  if (access.operationalOnly && ('price_minor' in input || 'price_change_percent' in input || 'cancellation_policy' in input || input.reset === true)) {
     fail(403, 'STAY_ROLE_REQUIRED', 'Only workspace owners and admins can change prices')
   }
-  const unknown = Object.keys(input).find(key => !['organization_id', 'product_id', 'location_id', 'from', 'to', 'weekdays', 'exclude_dates', 'reset', 'closed', 'price_minor', 'price_change_percent', 'min_stay_arrival', 'max_stay', 'closed_to_arrival', 'closed_to_departure'].includes(key))
+  const unknown = Object.keys(input).find(key => !['organization_id', 'product_id', 'location_id', 'from', 'to', 'weekdays', 'exclude_dates', 'reset', 'closed', 'price_minor', 'price_change_percent', 'cancellation_policy', 'min_stay_arrival', 'max_stay', 'closed_to_arrival', 'closed_to_departure'].includes(key))
   if (unknown) fail(422, 'INVALID_STAY_FIELD', `${unknown} is not a night setting`, unknown)
   const { from, to } = range(input, STAY_CALENDAR_DAYS)
   // Weekdays narrow [from, to) to the nights falling on them, 0 Sunday to 6 Saturday.
@@ -3874,7 +3906,14 @@ async function prepareStayNights(db: DbClient, env: StayMutationEnv, inputAccess
   if (input.location_id !== undefined && input.location_id !== home.location_id) {
     fail(404, 'PRODUCT_NOT_FOUND', 'That place to stay is not at this location', 'location_id')
   }
-  const patch: Record<string, number | null> = {}
+  const patch: Record<string, number | StayNightCancellationPolicy | null> = {}
+  if (input.cancellation_policy !== undefined) {
+    const policy = input.cancellation_policy as StayNightCancellationPolicy | null
+    if (policy !== null && !STAY_NIGHT_CANCELLATION_POLICIES.includes(policy)) {
+      fail(422, 'INVALID_STAY_FIELD', 'Choose a cancellation policy for the selected nights', 'cancellation_policy')
+    }
+    patch.cancellation_policy = policy
+  }
   if (input.closed !== undefined) { if (typeof input.closed !== 'boolean') fail(422, 'INVALID_STAY_FIELD', 'closed must be true or false', 'closed'); patch.closed = input.closed ? 1 : 0 }
   const price = input.price_minor === undefined || input.price_minor === null ? input.price_minor : amount(input.price_minor, 'price_minor')
   let percent: number | null = null
@@ -3909,8 +3948,9 @@ async function prepareStayNights(db: DbClient, env: StayMutationEnv, inputAccess
   if (options?.requireCurrentOrFuture && dates[0]! < localToday) {
     fail(422, 'STAY_NIGHT_IN_PAST', 'Choose today or a future night in the home’s timezone', 'from')
   }
-  await requireChannelPush(db, env, access.organizationId, home.product_id)
   const columns = Object.keys(patch)
+  const touchesChannel = reset || price !== undefined || percent !== null || columns.some(column => column !== 'cancellation_policy')
+  if (touchesChannel) await requireChannelPush(db, env, access.organizationId, home.product_id)
   const nights = JSON.stringify(dates.map(date => ({
     id: crypto.randomUUID(), date, price_minor: percent === null ? price ?? null : listing.get(date) ?? null,
   })))
@@ -3951,15 +3991,19 @@ async function prepareStayNights(db: DbClient, env: StayMutationEnv, inputAccess
     audit.before,
     reset
       ? { query: `DELETE FROM product_nights WHERE organization_id = ? AND product_id = ? AND date IN (${datesSql})`, params: [access.organizationId, home.product_id, nights] }
+      : !touchesChannel && patch.cancellation_policy === null
+      ? { query: `UPDATE product_nights SET cancellation_policy = NULL, updated_at = ?, updated_by = ?
+          WHERE organization_id = ? AND product_id = ? AND date IN (${datesSql})`,
+        params: [now, access.actorId, access.organizationId, home.product_id, nights] }
       : {
           query: `INSERT INTO product_nights (organization_id, product_id, date, source, updated_at, updated_by${columns.map(column => `, ${column}`).join('')})
-                  SELECT ?, ?, json_extract(value, '$.date'), 'host', ?, ?${columns.map(() => ', ?').join('')} FROM json_each(?) WHERE true
-                  ON CONFLICT (product_id, date) DO UPDATE SET source = 'host', updated_at = excluded.updated_at, updated_by = excluded.updated_by${columns.map(column => `, ${column} = excluded.${column}`).join('')}`,
-          params: [access.organizationId, home.product_id, now, access.actorId, ...columns.map(column => patch[column]), nights],
+                  SELECT ?, ?, json_extract(value, '$.date'), ?, ?, ?${columns.map(() => ', ?').join('')} FROM json_each(?) WHERE true
+                  ON CONFLICT (product_id, date) DO UPDATE SET ${touchesChannel ? "source = 'host', " : ''}updated_at = excluded.updated_at, updated_by = excluded.updated_by${columns.map(column => `, ${column} = excluded.${column}`).join('')}`,
+          params: [access.organizationId, home.product_id, touchesChannel ? 'host' : 'import', now, access.actorId, ...columns.map(column => patch[column]), nights],
         },
     ...prices,
     audit.after,
-    pendingConnectedChannelNightsQuery(access.organizationId, home.product_id, dates.filter(day => day >= localToday), now),
+    ...(touchesChannel ? [pendingConnectedChannelNightsQuery(access.organizationId, home.product_id, dates.filter(day => day >= localToday), now)] : []),
   ]
   /** Throws the refusal a failed commit means for this home; returns when the failure says nothing about it. */
   const refusal = async (cause: unknown) => {
@@ -3969,7 +4013,11 @@ async function prepareStayNights(db: DbClient, env: StayMutationEnv, inputAccess
       fail(409, 'STAY_HOME_CHANGED', 'The listing changed while its nights were being edited. Reload the calendar and try again.', 'product_id')
     }
   }
-  const finish = async (): Promise<{ home: StayCalendarHome; nights: StayNight[]; stays: StayCalendarStay[]; channel_push: SuccessfulChannelPush | null }> => {
+  const airbnb_unsynced = home.channel?.status !== 'connected' || patch.cancellation_policy === undefined && !reset ? [] : home.airbnb_listings.filter(listing => listing.enabled).map(listing => ({
+    field: 'date_cancellation_policy' as const, airbnb_url: airbnbDatePolicyUrl(listing.listing_id), locked: false, help_url: AIRBNB_DATE_POLICY_HELP,
+    context: { listing_url: airbnbDatePolicyUrl(listing.listing_id), dates, cancellation_policy: patch.cancellation_policy ?? null },
+  }))
+  const finish = async () => {
     // The channel hears the runs of nights that changed.
     const ranges: Array<[string, string]> = []
     for (const night of dates) {
@@ -3977,25 +4025,26 @@ async function prepareStayNights(db: DbClient, env: StayMutationEnv, inputAccess
       if (last?.[1] === night) last[1] = addLocalDays(night, 1)
       else ranges.push([night, addLocalDays(night, 1)])
     }
-    const channelPush = await pushNights(db, env, access, home.product_id, ranges, 'saved')
-    return completeChannelPush(channelPush, { product_id: home.product_id, updated_at: now, ranges }, async () => {
+    const channelPush = touchesChannel ? await pushNights(db, env, access, home.product_id, ranges, 'saved') : null
+    const calendar = await completeChannelPush(channelPush, { product_id: home.product_id, updated_at: now, ranges }, async () => {
       await publishStayInvalidation(env, { type: 'nights.changed', organization_id: access.organizationId, location_id: home.location_id, product_id: home.product_id, booking_id: null }, { updated_at: now })
       // The home's calendar as the host Calendar reads it, after the write.
       return readHomeCalendar(db, inputAccess, { productId: home.product_id, from, to })
     })
+    return { ...calendar, airbnb_unsynced }
   }
-  return { home, queries, refusal, finish }
+  return { queries, refusal, finish }
 }
 
 /** Sets a home's nights: one D1 batch, then the channel push. */
-export async function setStayNights(db: DbClient, env: StayMutationEnv, inputAccess: StayAccess, input: Record<string, unknown> & { product_id: string; from: unknown; to: unknown }, options?: { requireUnbooked: boolean; requireCurrentOrFuture?: boolean }): Promise<{ home: StayCalendarHome; nights: StayNight[]; stays: StayCalendarStay[]; channel_push: SuccessfulChannelPush | null }> {
+export async function setStayNights(db: DbClient, env: StayMutationEnv, inputAccess: StayAccess, input: Record<string, unknown> & { product_id: string; from: unknown; to: unknown }, options?: { requireUnbooked: boolean; requireCurrentOrFuture?: boolean }) {
   const write = await prepareStayNights(db, env, inputAccess, input, options)
   await executeBatch(db, write.queries, { operation: 'Set stay nights' }).catch(async (cause: unknown) => { await write.refusal(cause); throw cause })
   return write.finish()
 }
 
 /** The same nights write across several homes: every home's statements in one D1 batch, so a refused night leaves every home as it was. */
-export async function setStayNightsAtHomes(db: DbClient, env: StayMutationEnv, inputAccess: StayAccess, inputs: Array<Record<string, unknown> & { product_id: string; from: unknown; to: unknown }>, options?: { requireUnbooked: boolean; requireCurrentOrFuture?: boolean }): Promise<Array<{ home: StayCalendarHome; nights: StayNight[]; stays: StayCalendarStay[]; channel_push: SuccessfulChannelPush | null }>> {
+export async function setStayNightsAtHomes(db: DbClient, env: StayMutationEnv, inputAccess: StayAccess, inputs: Array<Record<string, unknown> & { product_id: string; from: unknown; to: unknown }>, options?: { requireUnbooked: boolean; requireCurrentOrFuture?: boolean }) {
   const writes: Awaited<ReturnType<typeof prepareStayNights>>[] = []
   for (const input of inputs) writes.push(await prepareStayNights(db, env, inputAccess, input, options))
   await executeBatch(db, writes.flatMap(write => write.queries), { operation: 'Set stay nights' }).catch(async (cause: unknown) => {
@@ -4598,10 +4647,13 @@ export function quoteStayAvailability(home: StayHomeCore, input: StayQuoteInput,
   const discount = stayPricingDiscount(home.calendar_rules?.pricing_rules, count_, days(today, checkIn))
   const refundable = stayed.map(night => ({ date: night.date, price_minor: discount ? changeNightPrice(night.price_minor!, -discount) : night.price_minor! }))
   // A home that offers Airbnb's non-refundable option lets the guest pay 10% less for a stay under 28 nights, with no refund.
-  const offered = nonRefundableOffered(count_, home)
-  const rate: StayRate = input.rate === undefined || input.rate === null ? 'refundable'
+  const cancellationPolicy = bookedPolicyFor(count_, home, stayed[0]!.cancellation_policy)
+  const forced = cancellationPolicy === 'non_refundable'
+  const offered = !forced && nonRefundableOffered(count_, home)
+  const requested: StayRate = input.rate === undefined || input.rate === null ? 'refundable'
     : STAY_RATES.includes(input.rate as StayRate) ? input.rate as StayRate : fail(422, 'INVALID_STAY_RATE', 'rate must be refundable or non_refundable', 'rate')
-  if (rate === 'non_refundable' && !offered) fail(409, 'STAY_NON_REFUNDABLE_UNAVAILABLE', 'This home has no non-refundable rate for this stay', 'rate')
+  const rate = forced ? 'non_refundable' : requested
+  if (rate === 'non_refundable' && !forced && !offered) fail(409, 'STAY_NON_REFUNDABLE_UNAVAILABLE', 'This home has no non-refundable rate for this stay', 'rate')
   const nonRefundable = refundable.map(night => ({ date: night.date, price_minor: nonRefundableNightPrice(night.price_minor) }))
   const nightly = rate === 'non_refundable' ? nonRefundable : refundable
   const sumOf = (nights: typeof nightly) => nights.reduce((sum, night) => sum + night.price_minor, 0)
@@ -4615,7 +4667,6 @@ export function quoteStayAvailability(home: StayHomeCore, input: StayQuoteInput,
   const unit = 10 ** currencyFractionDigits(home.currency)
   const displayAmount = Number((BigInt(amount) + BigInt(unit) - 1n) / BigInt(unit) * BigInt(unit))
   if (!Number.isSafeInteger(amount) || !Number.isSafeInteger(displayAmount)) fail(409, 'STAY_TOTAL_INVALID', 'These nights have no valid comparison amount', 'check_in_date')
-  const cancellationPolicy = bookedPolicyFor(count_, home)
   if (!cancellationPolicy) fail(409, 'STAY_CANCELLATION_POLICY_REQUIRED', `This home has no cancellation policy for stays of ${count_ >= LONG_TERM_STAY_NIGHTS ? `${LONG_TERM_STAY_NIGHTS} nights or more` : `under ${LONG_TERM_STAY_NIGHTS} nights`}`, count_ >= LONG_TERM_STAY_NIGHTS ? 'long_term_cancellation_policy' : 'cancellation_policy')
   return {
     product_id: home.product_id, name: home.name, location_id: home.location_id, timezone: home.timezone, currency: home.currency, tax_behavior: home.base_price_tax_behavior,

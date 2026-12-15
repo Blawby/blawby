@@ -1,3 +1,4 @@
+import { viewerTimeZone } from '~/server/utils/request-scope'
 import { parseDate, type CalendarDate } from '@internationalized/date'
 import { HTTPError, type H3Event } from 'nitro'
 import { ACCOUNT_CALENDAR_PATH, accountCalendarLink, calendarMonthCells, type CalendarMode } from '~/shared/account-calendar'
@@ -7,7 +8,7 @@ import { prepareAgenda, type AgendaPayload } from '~/server/utils/dashboard-agen
 import type { AccountPane } from '~/server/utils/dashboard-context'
 import { applicationLocale } from '~/server/utils/localization'
 import { platformText } from '~/shared/platform-locales'
-import { formatCalendarDate, isValidCalendarDate, isValidTimezone, localDateAt, formatTimestamp } from '~/utils/timezone'
+import { formatCalendarDate, isValidCalendarDate, localDateAt, formatTimestamp } from '~/utils/timezone'
 import { todayIllustration } from '~/utils/today-illustration'
 
 const modes = ['list', 'month', 'year'] as const satisfies readonly CalendarMode[]
@@ -44,9 +45,7 @@ function accountCalendarScreen(event: H3Event, path: unknown, locale: string) {
   const rawMode = params.get('view') ?? 'month'
   const mode = modes.find(item => item === rawMode)
   if (!mode) throw new HTTPError({ statusCode: 400, message: t('the_calendar_view_could_not_be_opened') })
-  const cf = event.req.runtime?.cloudflare as { request?: { cf?: { timezone?: string } } } | undefined
-  const timezone = event.req.headers.get('x-blawby-timezone') ?? cf?.request?.cf?.timezone ?? 'UTC'
-  if (typeof timezone !== 'string' || !isValidTimezone(timezone)) throw new HTTPError({ statusCode: 400, message: t('choose_the_time_zone') })
+  const timezone = viewerTimeZone(event)
   const today = localDateAt(new Date(), timezone)
   const month = params.get('month') ?? (selectedDay ?? date ?? today).slice(0, 7)
   if (!isValidCalendarDate(month + '-01')) throw new HTTPError({ statusCode: 400, message: t('choose_a_valid_calendar_month') })

@@ -1,4 +1,4 @@
-import { E2E_ADMIN_ID } from '../../../../config/development-auth-fixtures.ts'
+import { E2E_ADMIN_ID, findE2eAuthFixture } from '../../../../config/development-auth-fixtures.ts'
 import { addLocalDays, localDateAt } from '../../../../utils/timezone.ts'
 import type { SeedClient } from '../client.ts'
 import type { CreateTenant } from '../seed.ts'
@@ -68,6 +68,7 @@ async function seedLodgingReservations(tool: Tool, tenant: SeedTenant) {
   const reservations = [
     { cabin: '01', arrival: 0, nights: 3, guest: 'Mali Arun' },
     { cabin: '01', arrival: 8, nights: 2, guest: 'Iris Tan' },
+    { cabin: '02', arrival: -1, nights: 3, guest: 'Demo Guest', email: findE2eAuthFixture('user-e2e-lodging-invitee').email },
     { cabin: '02', arrival: 2, nights: 4, guest: 'Niran Chai' },
     { cabin: '04', arrival: 4, nights: 2, guest: 'Anya Rao' },
     { cabin: '04', arrival: 18, nights: 5, guest: 'Mina Lee' },
@@ -91,13 +92,13 @@ async function seedLodgingReservations(tool: Tool, tenant: SeedTenant) {
     { cabin: '60', arrival: 8, nights: 3, guest: 'Nadia Aziz' },
     { cabin: '64', arrival: 2, nights: 3, guest: 'June Park' },
   ]
-  for (const { cabin, arrival, nights, guest } of reservations) {
+  for (const { cabin, arrival, nights, guest, email } of reservations) {
     const product = tenant.products[`cabin-${cabin}`]
     if (!product) throw new Error(`The Cove Cabins fixture is missing Cabin ${cabin}`)
     const check_in_date = addLocalDays(today, arrival)
     await tool('create_product_booking', {
       product_id: product.id, check_in_date, check_out_date: addLocalDays(check_in_date, nights),
-      guest_name: guest, adults: 2, children: 0, infants: 0, total_minor: coveCabinNightlyPrice(cabin) * nights,
+      guest_name: guest, ...(email ? { guest_email: email } : {}), adults: 2, children: 0, infants: 0, total_minor: coveCabinNightlyPrice(cabin) * nights,
       idempotency_key: `seed-cabin-${cabin}-${check_in_date}`,
     })
   }

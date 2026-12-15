@@ -1,3 +1,4 @@
+import { stayDeliveryTasksSql } from '~/server/domain/tasks'
 import { execute, queryAllPages, queryFirst } from '~/server/db'
 import { publishAirbnbSync, publishEvent, type DomainEvent } from '~/server/events'
 import type { CloudflareEnv } from '~/server/utils/auth'
@@ -23,6 +24,7 @@ export async function enqueueOutstandingWork(env: CloudflareEnv): Promise<void> 
       SELECT DISTINCT b.organization_id, 'reviews' AS kind
       FROM bookings b JOIN organization o ON o.id = b.organization_id
       WHERE ${automaticReviewRequestsSql('o')} AND b.channel = 'direct' AND b.status = 'confirmed' AND length(b.ends_at) > 10 AND b.ends_at > ?
+      UNION ALL SELECT DISTINCT t.organization_id, 'outbox' ${stayDeliveryTasksSql}
       UNION ALL SELECT DISTINCT organization_id, 'checkout'
       FROM bookings WHERE status = 'pending' AND product_session_id IS NULL
         AND owner = 'app' AND channel = 'direct' AND json_type(policy_json, '$.stay_request.respond_by') = 'text'

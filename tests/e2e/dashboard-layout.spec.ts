@@ -399,6 +399,47 @@ test('Today and Messages show accurate reservation details at phone and desktop 
   await expectPanes(page, ['organization-messages-thread', 'booking-details'])
 })
 
+test('Today shows a mid-stay reservation and the host and guest see their own sections', async ({ page, browser, baseURL }, testInfo) => {
+  const tenant = seededTenant('lodging')
+  const root = `/dashboard/${tenant.slug}`
+  await dismissPreviewToolbar(page)
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  await page.setExtraHTTPHeaders({ 'x-blawby-timezone': tenant.timezone })
+  let conversation = ''
+  for (const width of [375, 1280]) {
+    await page.setViewportSize({ width, height: width === 375 ? 812 : 900 })
+    await open(page, root)
+    const staying = page.locator('[data-testid^="today-item:staying:"]').filter({ hasText: 'Cove Cabin 02' })
+    await expect(staying).toContainText('All day')
+    await expect(staying).toContainText('stays for 2 more days')
+    await staying.scrollIntoViewIfNeeded()
+    await page.screenshot({ path: testInfo.outputPath(`stay-host-parity-today-${width}.png`) })
+    await staying.click()
+    await expect(page).toHaveURL(new RegExp(`${root}/messages/[^/?]+$`))
+    conversation = new URL(page.url()).pathname.split('/').at(-1)!
+    await page.getByRole('button', { name: 'Details', exact: true }).click()
+    await page.getByTestId('conversation-sheet').getByText('Show reservation', { exact: true }).click()
+    const record = page.locator('#dashboard-panel-booking-details')
+    await expect(record.getByText('Currently hosting · 2 days left', { exact: true })).toBeVisible()
+    for (const section of ['Getting there', 'Directions from your host', 'Checking in', 'House manual', 'Rules and instructions', 'Show listing', 'Get support anytime']) {
+      await expect(record.getByText(section, { exact: true })).toHaveCount(0)
+    }
+    await page.screenshot({ path: testInfo.outputPath(`stay-host-parity-host-pane-${width}.png`) })
+  }
+
+  const guest = await browser.newContext({ viewport: { width: 375, height: 812 } })
+  try {
+    const trip = await guest.newPage()
+    await dismissPreviewToolbar(trip)
+    await loginAs(trip.request, baseURL!, 'user-e2e-lodging-invitee')
+    await open(trip, `/dashboard/account/activity/stay/${conversation}`)
+    await expect(trip.getByRole('heading', { name: 'Getting there', exact: true })).toBeVisible()
+    await expect(trip.getByText('Directions from your host', { exact: true })).toBeVisible()
+    await expect(trip.getByText('House manual', { exact: true })).toBeVisible()
+    await trip.screenshot({ path: testInfo.outputPath('stay-host-parity-guest-trip-375.png') })
+  } finally { await guest.close() }
+})
+
 test('Upcoming opens the guest composer with the complete editable welcome draft', async ({ page, baseURL }, testInfo) => {
   const tenant = seededTenant('lodging')
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)

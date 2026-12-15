@@ -243,9 +243,9 @@ export async function dashboardBookingDetailsFrom(
     const home: TurnoverBookingHome = { name, internal_name, check_in_time, check_in_end_time, check_out_time, check_in_method, check_in_instructions,
       image_url: mediaStillUrl(photos.get(booking.product_id)?.[0]) }
     // stayDetailFrom keeps a turnover's fields when the viewer does not manage the stay.
-    return { booking: nightBooking(stayDetailFrom(access, stayRows!.results[0])), manage: false as const, home }
+    return { booking: nightBooking(stayDetailFrom(access, stayRows!.results[0], requestNow(event), applicationLocale(event))), manage: false as const, home }
   }
-  const stay = stayDetailFrom(access, stayRows!.results[0])
+  const stay = stayDetailFrom(access, stayRows!.results[0], requestNow(event), applicationLocale(event))
   const home = await plan.home.read(env, [houseRows!, rows[plan.photosAt]!], { showLocation: true, showArrival: true })
   const threadRow = threadRows!.results[0] as Record<string, unknown> | undefined
   if (!threadRow) throw new Error('The booking has no guest conversation')

@@ -1,6 +1,6 @@
 import { HTTPError } from 'nitro'
 import { execute, executeBatch, queryAllPages, queryFirst, type DbClient } from '~/server/db'
-import { messageDeliveryTaskQueries } from './tasks'
+import { expireStayDeliveryTasks, messageDeliveryTaskQueries } from './tasks'
 import { isValidInstant, localDateAt } from '~/utils/timezone'
 import { guestMessageDueAt, isScheduledFailureCode, messageText, messagingError, scheduledFailureRemedy, scheduledTemplateChangedSql, type GuestMessageSchedule, type ScheduleAnchor, type ScheduledFailureCode } from './guest-message-schedule'
 import { scheduledGuestMessage, SCHEDULED_MESSAGE_VIEW_SQL, templateSchedule, type MessageTemplateRow, type ScheduledGuestMessageRow } from './guest-messaging'
@@ -545,6 +545,7 @@ export async function sendDueOutbox(db: DbClient, env: SendEnv, organizationId: 
     }
   }
   if (failures.length) throw new AggregateError(failures, `${failures.length} scheduled message operations of ${organizationId} failed (sent ${counts.sent}, failed ${counts.failed}, needs review ${counts.needs_review}): ${failures.map(error => error.message).join('; ')}`)
+  const expiry = await expireStayDeliveryTasks(db, organizationId, now)
   const next = await queryFirst<{ next: string | null }>(db, "SELECT MIN(due_at) AS next FROM scheduled_guest_messages WHERE organization_id = ? AND status = 'pending'", [organizationId])
-  return { ...counts, next: next?.next ?? null }
+  return { ...counts, next: expiry && (!next?.next || expiry < next.next) ? expiry : next?.next ?? null }
 }

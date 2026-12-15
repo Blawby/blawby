@@ -118,6 +118,11 @@ export function formatTime(value: string, locale: string): string {
   const fraction = time.includes('.') ? time.slice(time.indexOf('.')) : ''
   return parts.map(part => part.type === 'second' ? part.value + fraction : part.value).join('').replace(/[\u00a0\u202f]/g, ' ')
 }
+export function shortTimeZone(value: string | Date, timeZone: string): string {
+  return dateTimeFormat('en-US', { timeZone, timeZoneName: 'short' }).formatToParts(new Date(value))
+    .find(part => part.type === 'timeZoneName')!.value
+}
+
 export function formatTimestamp(value: string | Date, locale: string, timeZone: string, options: Intl.DateTimeFormatOptions = { dateStyle: 'medium', timeStyle: 'short' }): string {
   if (!isValidTimezone(timeZone)) throw new Error('A valid explicit timezone is required')
   return dateTimeFormat(locale, { ...options, calendar: 'gregory', timeZone }).format(instantDate(value))

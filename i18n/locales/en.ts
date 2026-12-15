@@ -225,6 +225,18 @@ export default {
     "accessibility": "Please contact us before booking if you need accessibility arrangements."
   },
   "stay": {
+    "all_day": "All day",
+    "group_stays": "{group} stays for {count} more day | {group} stays for {count} more days",
+    "your_follow_ups": "Your follow-ups",
+    "phase_cancelled": "Reservation cancelled",
+    "phase_pending": "Awaiting your response",
+    "phase_confirmed": "Confirmed · Arrives in {count} day | Confirmed · Arrives in {count} days",
+    "phase_checkout": "Checks out today",
+    "phase_past": "Stay ended",
+    "phase_arrival": "Arrives today",
+    "phase_hosting": "Currently hosting · {count} day left | Currently hosting · {count} days left",
+    "your_notes": "Your notes",
+    "add_private_note": "Add a note to yourself",
     "awaiting_approval": "Waiting for host approval",
     "approve_request": "Approve request",
     "decline_request": "Decline request",

@@ -8,7 +8,7 @@ import { publishChangedJobs } from '~/server/events'
 import { HTTPError } from 'nitro'
 import type { ProductKind } from '~/shared/product-details'
 import { OWNER_PICTURE_SLOT } from '~/shared/media-placement-contract'
-import { d1JsonStringSet, executeBatch, mergeStatements, presentProductSql, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { d1JsonStringSet, execute, executeBatch, mergeStatements, presentProductSql, queryAll, queryAllPages, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { assertRoleAllows, BATCH_VIEWER, isOrganizationWideRole, locationMemberSql, membershipByIdQuery, organizationOwnerSql, roleAllows, withViewer, type MemberAccessPrincipal, type ViewerTerms } from '~/server/utils/member-access'
 import { creationDedupeKey, creationRecordOf, creationRecordQuery, creationRequestHash, organizationEventQuery, readCreationRecord } from '~/server/utils/organization-events'
 import { publishBusinessInvalidation, publishConversationEvent } from '~/server/cloudflare/guest-inbox-events'
@@ -19,7 +19,7 @@ import { discardMessagePhotos, groupMessagePhotos, MAX_MESSAGE_PHOTOS, messagePh
 import { bookingEditorPath, guestConversationPath } from '~/server/utils/dashboard-links'
 import { ownerPicture } from '~/server/notifications/hero'
 import { buildMediaPlacementInsertQuery, groupMediaPlacements, mediaPlacementsQuery } from '~/server/utils/media-asset-manager'
-import { addLocalDays, formatCalendarDate, formatTimestamp, isValidInstant, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
+import { addLocalDays, dateTimeFormat, formatCalendarDate, formatTimestamp, isValidInstant, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { BOOKING_RECORDS_SQL, bookingDay } from '~/server/domain/requests'
 import { resolveBookingPresentation } from '~/utils/booking-presentation'
@@ -391,7 +391,7 @@ export function moveOutTurnoverQueries(input: { organizationId: string; stayId: 
 }
 
 /**
- * An automatic message that failed or needs review is someone's work until it is sent, cancelled or skipped.
+ * An automatic message that failed or needs review is someone's work while the visit is actionable.
  * A member's own send-later reply that failed is shown to its author in its conversation instead.
  */
 export function messageDeliveryTaskQueries(messageId: string, now: string): BatchQuery[] {
@@ -412,6 +412,44 @@ export function messageDeliveryTaskQueries(messageId: string, now: string): Batc
         AND (SELECT status FROM scheduled_guest_messages WHERE id = ?) IN ('sent', 'cancelled', 'skipped')`,
     params: [now, now, messageId, messageId],
   }]
+}
+
+/** Open delivery tasks for a stay have the lifetime of that reservation. */
+export const stayDeliveryTasksSql = `FROM tasks t
+  JOIN scheduled_guest_messages m ON m.organization_id = t.organization_id AND m.id = t.subject_id
+  JOIN bookings b ON b.organization_id = m.organization_id AND b.id = m.booking_id
+  WHERE t.kind = 'message_delivery' AND t.status = 'open' AND b.product_session_id IS NULL`
+
+export async function expireStayDeliveryTasks(db: DbClient, organizationId: string, now: string): Promise<string | null> {
+  const rows = await queryAllPages<{
+    id: string; version: number; booking_id: string; booking_version: number; timezone: string; ends_at: string
+    actual_check_out_date: string | null; status: string
+  }>(db, `SELECT t.id, t.version, b.id AS booking_id, b.version AS booking_version, b.timezone, b.ends_at,
+      b.actual_check_out_date, b.status ${stayDeliveryTasksSql} AND t.organization_id = ? ORDER BY t.id`, [organizationId])
+  const expired = []
+  let next: string | null = null
+  for (const row of rows) {
+    let end = row.ends_at
+    if (row.ends_at.length === 10) {
+      end = localDateTimeToInstant(addLocalDays(row.actual_check_out_date ?? row.ends_at, 1), '00:00', row.timezone, 'compatible').toISOString()
+    } else if (row.actual_check_out_date) {
+      const clock = dateTimeFormat('en-GB', { timeZone: row.timezone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(row.ends_at))
+      end = localDateTimeToInstant(row.actual_check_out_date, clock, row.timezone, 'compatible').toISOString()
+    }
+    if (row.status === 'cancelled' || end <= now) expired.push(row)
+    else if (next === null || end < next) next = end
+  }
+  if (expired.length) await execute(db, `WITH expired AS (
+      SELECT json_extract(value, '$.id') AS id, json_extract(value, '$.version') AS version,
+        json_extract(value, '$.booking_id') AS booking_id, json_extract(value, '$.booking_version') AS booking_version
+      FROM json_each(?)
+    )
+    UPDATE tasks SET status = 'cancelled', closed_at = ?, closed_by_user_id = NULL, version = version + 1, updated_at = ?
+    WHERE organization_id = ? AND status = 'open' AND id IN (
+      SELECT expired.id FROM expired JOIN bookings b ON b.id = expired.booking_id AND b.version = expired.booking_version
+      JOIN tasks t ON t.id = expired.id AND t.version = expired.version
+    )`, [JSON.stringify(expired), now, now, organizationId])
+  return next
 }
 
 /**

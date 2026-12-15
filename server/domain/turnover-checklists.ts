@@ -192,11 +192,9 @@ export function submissionView(stored: unknown, photos: ReadonlyArray<{ id: stri
 }
 
 /**
- * The turnover before an arrival, as JSON `{ task_id, status, short }` or NULL: the turnover of the
- * last confirmed stay at the same home to check out on or before `booking` arrives. `booking` is the
- * alias of the arriving stay in a projection that reads it.
+ * Before arrival, read the preceding stay’s turnover. After checkout, read this stay’s own turnover.
  */
-export function turnoverBeforeSql(booking: string): string {
+export function stayTurnoverSql(booking: string, phase: 'before' | 'after'): string {
   return `(SELECT json_object('task_id', t.id, 'status', t.status,
       'confirmed', t.accepted_member_id IS NOT NULL AND t.accepted_member_id = t.assigned_member_id,
       'cleaner', (SELECT u.name FROM member m JOIN user u ON u.id = m.userId WHERE m.id = t.assigned_member_id),
@@ -204,8 +202,9 @@ export function turnoverBeforeSql(booking: string): string {
       WHERE m.organization_id = t.organization_id AND m.dedupe_key = 'task-closed:' || t.id || ':' || t.version AND CASE WHEN item.type = 'object' THEN json_extract(item.value, '$.flagged') END = 1))
     FROM tasks t JOIN bookings left_stay ON left_stay.organization_id = t.organization_id AND left_stay.id = t.subject_id
     WHERE t.organization_id = ${booking}.organization_id AND t.kind = 'turnover' AND t.product_id = ${booking}.product_id
-      AND left_stay.id <> ${booking}.id AND left_stay.status = 'confirmed' AND left_stay.product_session_id IS NULL
-      AND substr(COALESCE(left_stay.actual_check_out_date, left_stay.ends_at), 1, 10) <= substr(${booking}.starts_at, 1, 10)
+      AND ${phase === 'after' ? `left_stay.id = ${booking}.id` : `left_stay.id <> ${booking}.id
+        AND substr(COALESCE(left_stay.actual_check_out_date, left_stay.ends_at), 1, 10) <= substr(${booking}.starts_at, 1, 10)`}
+      AND left_stay.status = 'confirmed' AND left_stay.product_session_id IS NULL
     ORDER BY COALESCE(left_stay.actual_check_out_date, left_stay.ends_at) DESC, t.id DESC LIMIT 1)`
 }
 

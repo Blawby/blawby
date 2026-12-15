@@ -50,6 +50,7 @@ export function businessTodayScreen(
   organizationId: string, slug: string, range: 'today' | 'upcoming', data: BusinessToday,
   notification: { platforms: NotificationSheet['platforms']; detail: string } | null, locale: string,
   cleaningAssignments: ReadonlyArray<{ label: string; homes: Array<{ id: string; label: string }> }> = [],
+  reservationCount = 0,
 ): AgendaScreen {
   const base = `/dashboard/${encodeURIComponent(slug)}`
   const styles = agendaStyles()
@@ -69,8 +70,9 @@ export function businessTodayScreen(
   const site = range === 'today' && !data.cards.length ? data.website : null
   const title: Node = { ...text('today-title', data.title, 'heading'), role: 'heading' }
   const content: Node[] = []
+  const followUps: Node[] = []
   if (cleaningAssignments.length) {
-    content.push(group('column', 'cleaning-assignments', 'site', [
+    followUps.push(group('column', 'cleaning-assignments', 'site', [
       { ...text('cleaning-assignments-title', platformText(locale, 'cms.cleaning'), 'action_title'), role: 'heading' },
       ...cleaningAssignments.map(({ label, homes }) => group('column', `cleaning-group-${homes[0]!.id}`, 'labels', [
         text(`cleaning-assignee-${homes[0]!.id}`, label, 'action_title'),
@@ -88,10 +90,20 @@ export function businessTodayScreen(
         : { kind: 'route', to: site.action.to, presentation: 'external' } },
     ]))
   } else if (data.cards.length) {
-    content.push(title, { ...group('grid', 'today-list', 'grid', data.cards.map(card => agendaCard(card, locale, range === 'upcoming' && card.id.startsWith('booking:')))), role: 'list' })
-  } else if (!cleaningAssignments.length) {
+    const list = (id: string, cards: TodayItem[]): Node => ({
+      ...group('grid', id, 'grid', cards.map(card => agendaCard(card, locale, range === 'upcoming' && card.id.startsWith('booking:')))), role: 'list',
+    })
+    content.push(title)
+    if (reservationCount) content.push(list('today-reservations', data.cards.slice(0, reservationCount)))
+    const remaining = data.cards.slice(reservationCount)
+    if (remaining.length) followUps.push(list('today-list', remaining))
+  } else if (!followUps.length) {
     styles.empty_image = { width: 112, height: 112, image_fit: 'contain' }
     content.push(group('column', 'today-empty', 'empty', [{ id: 'today-empty-image', kind: 'image', url: '/images/empty-states/tasks.webp', style: 'empty_image' }, title]))
+  }
+  if (followUps.length) {
+    if (range === 'today') content.push({ ...text('today-follow-ups', platformText(locale, 'stay.your_follow_ups'), 'heading'), role: 'heading' })
+    content.push(...followUps)
   }
   const sheet = notification ? notificationSheet(notification.platforms, notification.detail, styles, locale) : undefined
   return agendaScreenSchema.parse({

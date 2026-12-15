@@ -1,9 +1,9 @@
 import { searchFieldsMatchSql } from '~/server/domain/search'
-import { turnoverBeforeSql } from '~/server/domain/turnover-checklists'
+import { stayTurnoverSql } from '~/server/domain/turnover-checklists'
 import { AIRBNB_ONLY_FIELD_KEYS, type AirbnbOnlyField } from '~/shared/catalog-screen'
 import { platformOrigin } from '~/server/utils/dashboard-notification-links'
 import { guestEmailRefusal } from '~/server/utils/email-delivery'
-import { turnoverReadiness, type StoredTurnover, type TurnoverReadiness } from '~/shared/turnover-checklist'
+import { stayReadinessPhase, turnoverReadiness, type StoredTurnover, type TurnoverReadiness } from '~/shared/turnover-checklist'
 import { PLATFORM_MESSAGE_AUTHOR_KIND } from '~/shared/messages-contract'
 import { platformText } from '~/shared/platform-locales'
 import { calendarDayOffset } from '~/shared/calendar-date'
@@ -1763,20 +1763,21 @@ export function stayDetailQuery(access: StayAccess, stayId: string): BatchQuery 
 export function stayDetailSelection(organization: BatchQuery, stay: string | BatchQuery, manage: boolean, scope: ReturnType<typeof visibleHomes> = { sql: '1 = 1', params: [] }): BatchQuery {
   const paymentColumns = manage ? `, ${stayMoneyColumns('s')}` : ''
   return {
-    query: `SELECT ${STAY_COLUMNS}, (SELECT u.image FROM user u WHERE u.id = s.user_id) AS guest_image_url, ${turnoverBeforeSql('s')} AS turnover_before ${paymentColumns}
+    query: `SELECT ${STAY_COLUMNS}, (SELECT u.image FROM user u WHERE u.id = s.user_id) AS guest_image_url, ${stayTurnoverSql('s', 'before')} AS turnover_before, ${stayTurnoverSql('s', 'after')} AS turnover_after ${paymentColumns}
       FROM ${STAY_FROM}
      WHERE s.organization_id = ${organization.query} AND s.id = ${typeof stay === 'string' ? '?' : stay.query} AND s.product_session_id IS NULL AND ${scope.sql}`,
     params: [...organization.params ?? [], ...(typeof stay === 'string' ? [stay] : stay.params ?? []), ...scope.params],
   }
 }
 
-export function stayDetailFrom<A extends StayAccess>(access: A, row: unknown): StayDetailView<A> {
+export function stayDetailFrom<A extends StayAccess>(access: A, row: unknown, now = new Date(), locale = 'en'): StayDetailView<A> {
   if (!row) fail(404, 'STAY_NOT_FOUND', 'That stay is not in this organization')
-  const { offline_payments_json: offline, online_payments_json: online, installments_json: plan, guest_image_url, turnover_before: before, ...record } = row as Record<string, unknown>
-    & Pick<StayDetail, 'guest_image_url'> & { offline_payments_json?: string; online_payments_json?: string; installments_json?: string | null; turnover_before: string | null }
+  const { offline_payments_json: offline, online_payments_json: online, installments_json: plan, guest_image_url, turnover_before: before, turnover_after: after, ...record } = row as Record<string, unknown>
+    & Pick<StayDetail, 'guest_image_url'> & { offline_payments_json?: string; online_payments_json?: string; installments_json?: string | null; turnover_before: string | null; turnover_after: string | null }
   const stay = mapStay(record)
-  // Whether the home is ready for this stay: the stored status of the turnover before it. A cancelled stay arrives at no home, so it has none.
-  const readiness = stay.status === 'cancelled' ? null : turnoverReadiness(before === null ? null : JSON.parse(before) as StoredTurnover, stay.starts_at, new Date())
+  const phase = stayReadinessPhase(stay.starts_at, localDateAt(now, stay.timezone), stay.actual_check_out_date ?? stay.check_out_date, now)
+  const turnover = stay.status === 'confirmed' && phase ? phase === 'after' ? after : before : null
+  const readiness = turnover == null ? null : turnoverReadiness(JSON.parse(turnover) as StoredTurnover, phase === 'after' ? stay.ends_at : stay.starts_at, now, locale)
   if (!access.manage) return { ...stayTurnover(stay), readiness } as StayDetailView<A>
   if (offline === undefined || online === undefined) throw new Error('The stay detail query did not return its payment data')
   const money = stayMoney(stay, { offline_payments_json: offline, online_payments_json: online, installments_json: plan ?? null })

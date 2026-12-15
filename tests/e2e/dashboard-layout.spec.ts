@@ -409,6 +409,7 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
   await page.addLocatorHandler(offer, () => offer.getByTestId('notification-dismiss').click())
   await page.setExtraHTTPHeaders({ 'x-blawby-timezone': tenant.timezone })
   let conversation = ''
+  let reservationPath = ''
   for (const width of [375, 1280]) {
     await page.setViewportSize({ width, height: width === 375 ? 812 : 900 })
     await open(page, root)
@@ -417,11 +418,18 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
     await expect(staying).toContainText('stays for 2 more days')
     await staying.scrollIntoViewIfNeeded()
     await page.screenshot({ path: testInfo.outputPath(`stay-host-parity-today-${width}.png`) })
+    const thread = await staying.getAttribute('href')
+    expect(thread).toMatch(new RegExp(`^${root}/messages/[^/?]+$`))
     await staying.click()
-    await expect(page).toHaveURL(new RegExp(`${root}/messages/[^/?]+$`))
-    conversation = new URL(page.url()).pathname.split('/').at(-1)!
-    await page.getByRole('button', { name: 'Details', exact: true }).click()
-    await page.getByTestId('conversation-sheet').getByText('Show reservation', { exact: true }).click()
+    await expect(page).toHaveURL(url => url.pathname === thread || (width === 1280 && url.pathname === reservationPath))
+    conversation = thread!.split('/').at(-1)!
+    // On desktop the same conversation can restore the reservation pane opened on the previous visit.
+    if (new URL(page.url()).pathname === thread) {
+      await page.getByRole('button', { name: 'Details', exact: true }).click()
+      await page.getByTestId('conversation-sheet').getByText('Show reservation', { exact: true }).click()
+      await expect(page).toHaveURL(new RegExp(`${thread}/reservation/[^/?]+$`))
+      reservationPath = new URL(page.url()).pathname
+    }
     const record = page.locator('#dashboard-panel-booking-details')
     await expect(record.getByText('Currently hosting · 2 days left', { exact: true })).toBeVisible()
     for (const section of ['Getting there', 'Directions from your host', 'Checking in', 'House manual', 'Rules and instructions', 'Show listing', 'Get support anytime']) {

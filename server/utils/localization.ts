@@ -1,5 +1,4 @@
-import type { HTTPEvent } from 'nitro/h3'
-import { getCookie } from 'nitro/h3'
+import { getCookie, type HTTPEvent } from 'nitro/h3'
 import { parseSiteNavigation, siteNavigationLabels } from '~/utils/site-navigation'
 import { RESOURCE_LOCALIZATIONS_SQL } from '~/shared/content-registries'
 import { HTTPError, type H3Event } from 'nitro'

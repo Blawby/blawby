@@ -2,13 +2,12 @@ import { platformText } from '~/shared/platform-locales'
 import { dashboardAppWords } from '~/shared/dashboard-app-words'
 import { getEventContext, type HTTPEvent } from 'nitro/h3'
 import { useStorage } from 'nitro/storage'
-import { calendarDocumentRenderers, dashboardDocumentTitle, dashboardTabTitle, DASHBOARD_PAYLOAD_ELEMENT, type DashboardPage } from '~/shared/dashboard-first-paint'
+import { calendarDocumentRenderers, dashboardDocumentTitle, dashboardTabTitle, DASHBOARD_PAYLOAD_ELEMENT, type DashboardPage, type DashboardUnavailable } from '~/shared/dashboard-first-paint'
 import { resolveDashboardLevels } from '~/shared/dashboard-route'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { DASHBOARD_INK_STYLE, dashboardInkCss, dashboardThemeScript, dashboardWidthCss } from '~/shared/dashboard-web-css'
 import type { DashboardAnswer } from '~/server/utils/dashboard-first-paint'
 import { personalWorkspace } from '~/server/utils/workspace-description'
-import type { DashboardUnavailable } from '~/shared/dashboard-first-paint'
 
 /** The Expo app's page, its fonts' CSS, the scripts of its root layout and those of each kind of screen (scripts/build-expo-web.mjs). */
 interface ExpoWebPage { html: string; fonts: string; font_preloads: string[]; route: string[]; screens: Record<string, string[]> }

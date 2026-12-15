@@ -153,8 +153,12 @@ test('a home saves its booking method and each request exception at 375 px', asy
     await expect(page).toHaveURL(url => url.pathname === availability)
     await page.goto(`${availability}/${path}`)
     await expect(exception).toBeChecked()
+    await exception.scrollIntoViewIfNeeded()
     await page.screenshot({ path: `${evidence}/${path}-375.png`, animations: 'disabled' })
   }
+  await page.goto(`${availability}/preparation-time`)
+  await expect(page.getByText('These nights are blocked before and after each reservation, for all bookings.', { exact: true })).toBeVisible()
+  await page.screenshot({ path: `${evidence}/preparation-time-375.png`, animations: 'disabled' })
 })
 
 // The editor's View mode wraps the real guest page in one iframe.

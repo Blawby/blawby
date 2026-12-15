@@ -269,6 +269,7 @@ export const platform: Platform = {
     if (!userId || !organizationId) return {}
     const key = `blawby.suggested-replies.${secureStoreScope(new URL(apiBaseUrl).origin)}.${secureStoreScope(userId)}.${secureStoreScope(organizationId)}`
     return {
+      async shareLink(url, title) { await Share.share({ title, message: url }) },
       suggestedReplies: {
         read() {
           const value = SecureStore.getItem(key)

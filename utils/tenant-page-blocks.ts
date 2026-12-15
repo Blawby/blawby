@@ -260,7 +260,7 @@ const gridItemFields = memoize((locale: string = 'en') => ({
   // so a feature row's headline number and icon could never be translated or
   // validated.
   value: text(platformText(locale, 'cms.value')),
-  icon: { kind: 'enum', label: platformText(locale, 'cms.icon'), translatable: false, section: 'icon' } as TenantPageField,
+  icon: text(platformText(locale, 'cms.icon'), { translatable: false, section: 'icon' }),
   media: { kind: 'media', label: platformText(locale, 'cms.image'), translatable: false, section: 'image', slot: 'image' } as TenantPageField,
   label: text(platformText(locale, 'cms.link_label'), { section: 'link', pairedWith: 'url' }),
   url: link(platformText(locale, 'cms.link_url'), { section: 'link', pairedWith: 'label' }),
@@ -289,7 +289,7 @@ export const tenantPageBlockRegistry = memoize((locale: string = 'en'): Record<T
 
   image: blockDefinitionWithMetadata('image', platformText(locale, 'cms.image'), 'i-lucide-image', platformText(locale, 'cms_metadata.registry.one_picture_1dcc2c'), ALL_RECIPES, {
     media: { kind: 'media', label: platformText(locale, 'cms.image'), translatable: false, section: 'content', slot: 'media' },
-    caption: text(platformText(locale, 'cms.caption'), { section: 'content' }),
+    caption: prose(platformText(locale, 'cms.caption'), { section: 'content' }),
   }),
 
   gallery: blockDefinitionWithMetadata('gallery', platformText(locale, 'cms.gallery'), 'i-lucide-images', platformText(locale, 'cms_metadata.registry.pictures_in_an_order_you_choose_6f5da1'), ALL_RECIPES, {
@@ -556,7 +556,7 @@ export const tenantPageBlockRegistry = memoize((locale: string = 'en'): Record<T
   }),
 
   // A video with the points it makes.
-  video_feature: blockDefinitionWithMetadata('video_feature', platformText(locale, 'cms_metadata.registry.video_d534be'), 'i-lucide-clapperboard', platformText(locale, 'cms_metadata.registry.a_video_and_what_it_shows_a417d9'), ALL_RECIPES, {
+  video_feature: blockDefinitionWithMetadata('video_feature', platformText(locale, 'cms.video_with_highlights'), 'i-lucide-clapperboard', platformText(locale, 'cms_metadata.registry.a_video_and_what_it_shows_a417d9'), ALL_RECIPES, {
     title: text(platformText(locale, 'cms_metadata.registry.section_title_13666c'), { section: 'settings' }),
     description: prose(platformText(locale, 'cms.description'), { section: 'settings' }),
     video_title: text(platformText(locale, 'cms_metadata.registry.video_title_ff9a99'), { section: 'video' }),

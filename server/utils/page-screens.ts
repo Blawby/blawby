@@ -31,7 +31,7 @@ export function pageScreenPane(event: H3Event, slug: string, leaf: 'pages' | 'pa
   if (leaf === 'page') {
     if (!variantId) throw new HTTPError({ statusCode: 400, message: 'A page is required' })
     const field = query.page_field
-    if (field !== undefined && field !== 'title' && field !== 'summary') throw new HTTPError({ statusCode: 404, message: 'Page field not found' })
+    if (field !== undefined && field !== 'title' && field !== 'summary' && field !== 'photo') throw new HTTPError({ statusCode: 404, message: 'Page field not found' })
     return editorPane(slug, variantId, [], editor => pageDocument(event, slug, editor, field))
   }
   const blockId = String(query.block_id ?? '')
@@ -45,7 +45,7 @@ export function pageScreenPane(event: H3Event, slug: string, leaf: 'pages' | 'pa
     if (creating && !(requested in registry)) throw new HTTPError({ statusCode: 404, message: 'Section not found' })
     // The page and the choices its sections point at are read in one batch, so a saved section reads every type's choices.
     return editorPane(slug, variantId, referencesOf(locale, creating ? [requested] : Object.keys(registry)) as Array<keyof BlockReferences>,
-      editor => sectionDocument(event, slug, editor, blockId, requested, String(query.after ?? '')))
+      editor => sectionDocument(event, slug, editor, blockId, requested, String(query.after ?? ''), String(query.before ?? ''), query.insert === '1'))
   }
   const collection = String(query.collection ?? '')
   const at = Number(query.record_index)
@@ -65,8 +65,8 @@ function pagesScreenPane(event: H3Event, slug: string, tasksOnly: boolean): Memb
     const sections = (count: number) => count === 0 ? t('no_sections_yet') : count === 1 ? t('1_section') : t('value_1_sections', { value_1: count })
     const tasks = pageTasks(pages, slug, locale)
     // The tasks open as their own list, each opening its page, as Airbnb's View your tasks.
-    if (tasksOnly) return { title: t('view_your_tasks_value_1', { value_1: tasks.length }), presentation: dashboardPresentation, fields: [], rows: tasks.map(({ group: _group, ...task }) => task),
-      back_to: base, empty_title: t('all_pages_ready'), empty_illustration: '/images/empty-states/pages.webp' }
+    if (tasksOnly) return { title: t('page_tasks'), presentation: dashboardPresentation, fields: [], rows: tasks,
+      groups: [{ id: 'tasks', label: '', empty_label: t('all_pages_ready'), empty_illustration: '/images/empty-states/pages.webp' }], back_to: base }
     // One line says what the pages still need and opens the tasks; the pages follow as Vue's portrait cards: photo, title and how many sections.
     return { title: t('pages'), lead: t('manage_pages_and_add_sections_guests_and_clients_will_only_see_content'), presentation: dashboardPresentation, fields: [], rows: [],
       ...tasks.length ? { intro: { rows: [{ id: 'page-tasks', label: t('view_your_tasks_value_1', { value_1: tasks.length }), summary: tasks.slice(0, 2).map(task => task.label).join(' · '),
@@ -91,8 +91,9 @@ export function pageTasks(pages: ListedPage[], slug: string, locale: string): Ca
     const title = page.path === '/' ? t('home') : page.title
     if (page.section_count === 0) return [{ id: `task-empty-${page.id}`, group: 'tasks', label: t('add_content_value_1', { value_1: title }), summary: t('this_page_is_empty_add_sections_so_visitors_learn_about_your_practice_and_offerings'),
       value_detail: t('add_sections'), ...(page.image_url ? { image: page.image_url } : {}), to: `${base}/${encodeURIComponent(page.id)}` }]
-    if (!page.image_url && ['/', '/about', '/services', '/contact'].includes(page.path)) return [{ id: `task-photo-${page.id}`, group: 'tasks', label: t('add_photo_value_1', { value_1: title }),
-      summary: t('pages_with_photos_build_client_trust_and_appear_in_search_result_previews'), value_detail: t('add_photo'), to: `${base}/${encodeURIComponent(page.id)}` }]
+    if (!page.image_url && !page.product_id && ['/', '/about', '/services', '/contact'].includes(page.path)) return [{ id: `task-photo-${page.id}`, group: 'tasks', label: t('add_photo_value_1', { value_1: title }),
+      summary: t('pages_with_photos_build_client_trust_and_appear_in_search_result_previews'), value_detail: t('add_photo'), to: page.path === '/'
+        ? `/dashboard/${encodeURIComponent(slug)}/website/brand/sharing-image` : `${base}/${encodeURIComponent(page.id)}/photo` }]
     return []
   })
 }
@@ -124,7 +125,7 @@ function prepareEditor(variantId: string, references: ReadonlyArray<keyof BlockR
       product: catalog ? catalog.read(slices[3]!).products.map(product => ({ value: product.id, label: product.name })) : [],
       collection: catalog ? catalog.read(slices[3]!).collections.map(collection => ({ value: collection.id, label: collection.name })) : [],
     }
-    return { organization, env, sourceLocale: list.source_locale, page: read?.page ?? null, publicUrl: read?.public_url ?? null, previewToken: read?.preview_token ?? null, references: resolved }
+    return { organization, env, sourceLocale: list.source_locale, page: read?.page ?? null, cover: list.media.get(variantId)?.find(item => item.slot === 'cover') ?? null, publicUrl: read?.public_url ?? null, previewToken: read?.preview_token ?? null, references: resolved }
   } }
 }
 
@@ -160,25 +161,41 @@ function previewOf(editor: Editor, page: SavedPage): string | null {
 }
 
 /** One page: its title and summary, its sections, the sections it can add, and where to preview or view it. */
-function pageDocument(event: H3Event, slug: string, editor: Editor, field?: 'title' | 'summary'): CatalogScreenDocument {
+function pageDocument(event: H3Event, slug: string, editor: Editor, field?: 'title' | 'summary' | 'photo'): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const { page, organization } = editor
   const api = `/api/editor/organizations/${encodeURIComponent(organization.id)}/pages`
   const base = `/dashboard/${encodeURIComponent(slug)}/website/pages`
+  const pathField = { key: 'path', label: t('url_path'), kind: 'text', trim: true, placeholder: '/about-us', hint: t('page_path_301_help') } as const
   if (!page) {
     if (field) throw new HTTPError({ statusCode: 404, message: 'Page not found' })
     return { title: t('add_a_page'), presentation: dashboardPresentation, back_to: base, groups: [],
-      fields: [{ key: 'title', label: t('title'), kind: 'text', value: '', trim: true, text_editor: {} }],
+      fields: [
+        { key: 'title', label: t('title'), kind: 'text', value: '', trim: true, max_length: 200 },
+        { ...pathField, value: '', optional: true, omit_empty: true },
+      ],
+      require_valid_save: true, required_label: t('this_field_is_required'),
       save_label: t('create'),
       commit: { kind: 'submit_request', path: api, method: 'POST', base: { locale: editor.sourceLocale, summary: '', page_type: 'custom', recipe: null, sort_order: 0, blocks: [] }, id_key: 'page.id', return_to: `${base}/{id}` },
       rows: [] }
   }
   const blocks = savedBlocks(page)
   const pageRoute = `${base}/${encodeURIComponent(page.id)}`
+  if (field === 'photo') {
+    if (page.path === '/' || page.product_id) throw new HTTPError({ statusCode: 404, message: 'Page photo not found' })
+    const media = `/api/editor/organizations/${encodeURIComponent(organization.id)}/media`
+    return { title: t('photo'), presentation: dashboardPresentation, back_to: pageRoute, rows: [],
+      fields: [{ key: 'asset_id', label: t('photo'), kind: 'upload', value: editor.cover?.asset_id ?? '', display_url: editor.cover?.public_url ?? null,
+        optional: true, empty_as_null: true, upload: { ...upload(organization.id, locale), replace_label: t('change_photo') } }],
+      save_label: t('save'), allow_unchanged: false,
+      commit: { kind: 'submit_request', path: `${media}/placements`, method: 'PUT',
+        base: { placement: { owner_type: 'content_document', owner_id: page.id, slot: 'cover' } }, return_to: pageRoute } }
+  }
   if (field) return {
     title: t(field), presentation: dashboardPresentation, back_to: pageRoute, rows: [],
-    fields: [{ key: field, label: t(field), kind: field === 'title' ? 'text' : 'textarea', value: page[field] ?? '', trim: true, optional: field === 'summary', text_editor: {} }],
+    fields: [{ key: field, label: t(field), kind: field === 'title' ? 'text' : 'textarea', value: page[field] ?? '', trim: true, optional: field === 'summary', text_editor: {}, max_length: field === 'title' ? 200 : undefined },
+      ...field === 'title' && page.id === page.page_id && page.path !== '/' && page.page_type !== 'system' ? [{ ...pathField, value: page.path }] : []],
     save_label: t('save'), cancel_label: t('cancel'), allow_unchanged: false, desktop_cancel: true,
     commit: { kind: 'submit_request', path: `${api}/${encodeURIComponent(page.id)}`, method: 'PATCH', base: pageBody(page, blocks), return_to: pageRoute },
   }
@@ -197,7 +214,8 @@ function pageDocument(event: H3Event, slug: string, editor: Editor, field?: 'tit
     key: `content:${block.id}:${field.path.join('.')}`, label: `${tenantPageBlockLabel(block.type, locale)} ${index + 1} · ${field.label}`, source: field.value, multiline: true, rows: 3 })))
   // The header previews the page and adds a section from its types; the page itself is a short index of its title, summary and sections.
   return { title: page.title || t('page'), presentation: dashboardPresentation, back_to: base, image_size: 48,
-    preview: catalogPreview(locale, t('value_1_preview', { value_1: page.title || t('page') }), preview, true),
+    preview: { ...catalogPreview(locale, t('value_1_preview', { value_1: page.title || t('page') }), preview, true),
+      ...editor.publicUrl ? { share: { url: editor.publicUrl, label: platformText(locale, 'site.experience_detail.share'), copied: platformText(locale, 'site.experience_detail.link_copied') } } : {} },
     header_actions: [
       ...preview ? [{ id: 'preview', label: t('preview'), icon: 'i-lucide-eye', to: previewRoute }] : [],
       ...addable.length ? [{ id: 'add-section', label: t('add_a_section'), icon: 'i-lucide-plus',
@@ -219,7 +237,7 @@ function pageDocument(event: H3Event, slug: string, editor: Editor, field?: 'tit
 }
 
 /** One section of a page: its own fields, a screen for each record of each list, and where it sits among the page's sections. */
-function sectionDocument(event: H3Event, slug: string, editor: Editor, blockId: string, requested: string, after: string): CatalogScreenDocument {
+function sectionDocument(event: H3Event, slug: string, editor: Editor, blockId: string, requested: string, after: string, before: string, insert: boolean): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const registry = tenantPageBlockRegistry(locale)
@@ -236,9 +254,11 @@ function sectionDocument(event: H3Event, slug: string, editor: Editor, blockId: 
   const fresh = creating ? createTenantPageBlock(type as TenantPageBlockType, createTenantPageEditorData(type as TenantPageBlockType), blocks.length) as PageBlock : null
   const block = (fresh ?? page.blocks.find(candidate => candidate.id === blockId)!) as PageBlock & { media: NonNullable<EditorBlock['media']> }
   // A new section goes after the one it was put after, or at the end.
-  const following = after ? blocks.findIndex(candidate => candidate.id === after) : -1
-  if (after && following < 0) throw new HTTPError({ statusCode: 404, message: 'Section not found' })
-  const index = creating ? after ? following + 1 : blocks.length : blocks.findIndex(candidate => candidate.id === blockId)
+  const anchor = before || after
+  const anchorIndex = anchor ? blocks.findIndex(candidate => candidate.id === anchor) : -1
+  if (anchor && anchorIndex < 0) throw new HTTPError({ statusCode: 404, message: 'Section not found' })
+  const index = creating ? anchor ? anchorIndex + Number(!before) : blocks.length : blocks.findIndex(candidate => candidate.id === blockId)
+  if (insert && (!creating || !after || before || blocks[anchorIndex]?.type !== 'markdown')) throw new HTTPError({ statusCode: 404, message: 'Text section not found' })
   const prefix = `blocks.${index}`
   const definition = registry[block.type as TenantPageBlockType]
   const own = blockMediaSlots(locale, block.type)
@@ -246,10 +266,10 @@ function sectionDocument(event: H3Event, slug: string, editor: Editor, blockId: 
   const body = (next: PageBlock[]) => pageBody(page, next)
   const patch = (next: PageBlock[]) => ({ path: api, method: 'PATCH' as const, body: body(next) })
   const fields = blockFields(locale, block, prefix, null, upload(editor.organization.id, locale), platform, { references: editor.references, recordScreens: true,
-    split: { list: 'blocks', index, rest: createTenantPageBlock('markdown', createTenantPageEditorData('markdown')) as unknown as Record<string, unknown>, to: type => `${base}/sections/new?${new URLSearchParams({ type, after: block.id })}` } })
+    sectionChoices: creating ? undefined : type => `${base}/sections/new?${new URLSearchParams({ type, after: block.id, insert: '1' })}` })
 
   const lists = Object.entries(definition.fields).flatMap(([name, field]) => field.kind === 'list' && field.of
-    && (!field.availableWhen || field.availableWhen.equals.includes(String(block.data[field.availableWhen.field] ?? ''))) ? [[name, field] as const] : [])
+    && (!field.availableWhen || field.availableWhen.equals.includes(String(block.data[field.availableWhen.field] ?? definition.fields[field.availableWhen.field]?.default ?? ''))) ? [[name, field] as const] : [])
   const recordBase = `${base}/sections/${encodeURIComponent(block.id)}`
   const recordRows = lists.flatMap(([name, field]) => {
     const records = Array.isArray(block.data[name]) ? block.data[name] as Array<Record<string, unknown>> : []
@@ -278,7 +298,8 @@ function sectionDocument(event: H3Event, slug: string, editor: Editor, blockId: 
         confirm: { title: t('remove'), detail: tenantPageBlockLabel(block.type, locale), confirm_label: t('remove'), cancel_label: t('cancel') },
         requests: [patch(blocks.filter(candidate => candidate.id !== block.id))] } }]],
     save_label: creating ? t('add') : t('save'),
-    commit: { kind: 'submit_request', path: api, method: 'PATCH', base: body(sent), ...creating ? { return_to: `${base}/sections/${encodeURIComponent(block.id)}` } : {} } }
+    commit: { kind: 'submit_request', path: api, method: 'PATCH', base: body(sent),
+      ...insert ? { section_insert: { index, revision: page.document.updated_at, rest: createTenantPageBlock('markdown', createTenantPageEditorData('markdown')) as unknown as Record<string, unknown>, failed: t('block_not_placed') } } : {}, ...creating ? { return_to: `${base}/sections/${encodeURIComponent(block.id)}` } : {} } }
 }
 
 /** One record of a section's list: its columns, its pictures, and where it sits among the others. */

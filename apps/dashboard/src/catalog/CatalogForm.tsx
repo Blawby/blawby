@@ -7,7 +7,7 @@ import { Text, TextInput } from '../Typography'
 import { catalogStepsSchema, type CatalogField, type CatalogRow, type CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { catalogListField, catalogRequestBody, getPath, setPath } from '../../../../shared/catalog-form-request'
 import { errorFromTelemetry } from '../../../../shared/error-telemetry'
-import { approvalRoute, refusal, refusedField, type DashboardHost, type PickedPhoto } from '../host'
+import { approvalRoute, receiveRouteDraft, refusal, refusedField, type DashboardHost, type PickedPhoto } from '../host'
 import { paletteContrast, type SitePalette } from '../../../../shared/site-palette'
 import { getOptimalForeground } from '../../../../utils/color-utils'
 import { localDateTimeToInstant, localNow } from '../../../../utils/timezone'
@@ -56,6 +56,7 @@ class EditorBoundary extends React.Component<{ children: React.ReactNode; failed
 
 /** A block put at a rich text field's cursor: the text before stays in the field, the text after follows the block. */
 type Split = { field: CatalogField; type: string; before: string; after: string }
+const sectionDraftSchema = z.object({ before: z.string(), after: z.string(), revision: z.string() })
 
 function suggestedEnd(field: CatalogField, values: Record<string, string>): string | undefined {
   const rule = field.suggested_end
@@ -328,10 +329,17 @@ function ChoiceGroups({ field, value, disabled, problem, choose, ink }: { field:
 }
 
 /** An editable catalog record — a section or a product's field — saved as one change and read back before it is reported saved. */
-export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsaved, waiting, reveal, footerAction, render }: { footerAction?(row: CatalogRow): void; reveal(target: React.ComponentRef<typeof View>): void; doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; saved(change?: import('../../../../shared/dashboard-document-change').DocumentChange): Promise<void>; go(to: string, replace?: boolean): void; announce(response: unknown, next: () => void): boolean; retitle?(title: string | undefined): void; unsaved?(unsaved: boolean): void; waiting?: ValuesWaiting; render(fields?: React.ReactNode, footer?: React.ReactNode): React.ReactNode }) {
+export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitle, unsaved, waiting, reveal, footerAction, render }: { route?: string; footerAction?(row: CatalogRow): void; reveal(target: React.ComponentRef<typeof View>): void; doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; saved(change?: import('../../../../shared/dashboard-document-change').DocumentChange): Promise<void>; go(to: string, replace?: boolean): void; announce(response: unknown, next: () => void): boolean; retitle?(title: string | undefined): void; unsaved?(unsaved: boolean): void; waiting?: ValuesWaiting; render(fields?: React.ReactNode, footer?: React.ReactNode): React.ReactNode }) {
   const say = useMessage()
   const link = useLink()
   const commit = doc.commit?.kind === 'save_catalog_fields' || doc.commit?.kind === 'save_organization_settings' || doc.commit?.kind === 'submit_request' || doc.commit?.kind === 'start_checkout' ? doc.commit : undefined
+  const insertion = commit?.kind === 'submit_request' ? commit.section_insert : undefined
+  const needsSectionDraft = Boolean(insertion)
+  const [sectionDraft, setSectionDraft] = useState<{ route: string | undefined; value: string }>()
+  useEffect(() => {
+    setSectionDraft(undefined)
+    if (needsSectionDraft) return receiveRouteDraft(route, value => setSectionDraft({ route, value }))
+  }, [route, needsSectionDraft])
   const photoParts = commit?.kind === 'submit_request' ? commit.photo_parts : undefined
   const photoPath = commit?.kind === 'submit_request' && photoParts ? commit.path : undefined
   const initial = (source: CatalogScreenDocument) => Object.fromEntries([...source.fields, ...source.steps?.flatMap(entry => entry.controls ?? []) ?? []].map(field => [field.key, initialValue(field)]))
@@ -606,6 +614,18 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
             setPath(body, insert.list, [...list.slice(0, insert.index + 1), rest, ...list.slice(insert.index + 1)])
           }
         }
+        if (insertion) {
+          if (!sectionDraft || sectionDraft.route !== route) throw new Said(insertion.failed)
+          const text = z.parse(sectionDraftSchema, JSON.parse(sectionDraft.value))
+          if (!text.before.trim() || text.revision !== insertion.revision || !Array.isArray(body.blocks)) throw new Said(insertion.failed)
+          setPath(body, `blocks.${insertion.index - 1}.data.markdown`, text.before)
+          if (text.after) {
+            const rest = structuredClone(insertion.rest)
+            setPath(rest, 'data.markdown', text.after)
+            body.blocks.splice(insertion.index + 1, 0, rest)
+            body.blocks = body.blocks.map((block, position) => ({ ...block, position }))
+          }
+        }
         if (commit.idempotency_key) body[commit.idempotency_key] = requestId
         if (commit.step_key && step) body[commit.step_key] = step.id
         if (leaving && commit.exit) Object.assign(body, commit.exit.base)
@@ -652,7 +672,6 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
           setStepId(next.id)
           return true
         }
-        // The block is saved: the field holds the text before the cursor from here, whether or not the reload below succeeds.
         if (split) setDraft(current => ({ ...current, [split.field.key]: split.before }))
         await saved(commit.refresh_documents && { documents: commit.refresh_documents })
         // A record this request created is named in the response; its screen's path says where with `{id}`.
@@ -816,8 +835,17 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
         <Suspense fallback={<ActivityIndicator style={{ minHeight: 170 }} />}>
           <RichText label={field.label} canvas={field.canvas === 'body'} invalid={Boolean(problem)} required={!field.optional} describedBy={problem?.id} value={draft[field.key] ?? ''} placeholder={field.placeholder ?? ''} editable={!busy && !field.disabled} labels={field.rich_text.labels}
             ink={{ text: ink.text, secondary: ink.secondary, border: ink.field_border, accent: ink.accent, muted: ink.muted, card: ink.card }}
-            inserts={field.rich_text.split_insert?.choices.map(({ value, label }) => ({ value, label })) ?? []}
-            onChange={async next => change(field, next)} onSplit={async (type, before, after) => { await save(false, { field, type, before, after }) }}
+            sectionBoundaries={Boolean(field.rich_text.section_choices)}
+            inserts={(field.rich_text.section_choices ?? field.rich_text.split_insert?.choices)?.map(({ value, label }) => ({ value, label })) ?? []}
+            onChange={async next => change(field, next)} onSplit={async (type, before, after) => {
+              if (field.rich_text?.split_insert) { await save(false, { field, type, before, after }); return }
+              const to = field.rich_text?.section_choices?.find(choice => choice.value === type)?.to
+              const revision = commit.kind === 'submit_request' ? commit.base?.updated_at : undefined
+              try {
+                if (!to || typeof revision !== 'string' || !before.trim()) throw new Said(field.rich_text!.labels.split_failed)
+                await host.openRoute({ to, presentation: 'page', draft: JSON.stringify({ before, after, revision }) })
+              } catch (cause) { setFailure(say(cause)) }
+            }}
             onSource={async () => setSource(current => new Set(current).add(field.key))} onFailure={async cause => editorFailed(field.key, errorFromTelemetry(cause))}
             dom={{ matchContents: true, scrollEnabled: false }} />
         </Suspense></EditorBoundary>

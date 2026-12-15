@@ -57,7 +57,7 @@ export interface Platform {
   /** Who is signed in, or in which business, changed: open `to` for that session. */
   land(to: string): Promise<void>
   openExternal(url: string): Promise<void>
-  extras(scope: Pick<ShellState, 'userId' | 'organizationId'>): Pick<DashboardHost, 'clipboard' | 'install' | 'download' | 'appearance' | 'suggestedReplies' | 'organizationCreated'>
+  extras(scope: Pick<ShellState, 'userId' | 'organizationId'>): Pick<DashboardHost, 'clipboard' | 'shareLink' | 'install' | 'download' | 'appearance' | 'suggestedReplies' | 'organizationCreated'>
   /** The shell's live state on this device: the Messages dot, the colour scheme and the documents the page arrived with. */
   /** A business the reader entered (`enter_organization`): its start, or the plan's checkout where the device sells one. */
   entered(slug: string, target: { plan?: string; redirect?: string }): Promise<void>

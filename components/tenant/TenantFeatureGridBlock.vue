@@ -179,6 +179,7 @@
 </template>
 
 <script setup lang="ts">
+import { tenantFeatureIcon } from '~/shared/tenant-feature-icons'
 import { pricingCalculatorColumns, pricingCalculatorConfig, pricingCalculatorRows, pricingCalculatorTable } from '~/utils/pricing-calculator'
 import type { PublicTenantPage } from '~/server/utils/public-tenant-pages'
 import type { TenantPageBlock, TenantPageMedia } from '~/utils/tenant-page-blocks'
@@ -214,7 +215,7 @@ const features = computed(() => blockRecords(props.block.data.items).map((item, 
     value: blockText(item.value),
     linkLabel: blockText(item.label),
     url: (() => { const url = blockText(item.url); return url && isInternalRoute(url) ? localePath(url) : url })(),
-    icon: blockText(item.icon),
+    icon: tenantFeatureIcon(blockText(item.icon)) ? blockText(item.icon) : '',
     media: mediaRecords.map(m => ({
       asset_id: blockText(m.asset_id) || '',
       slot: blockText(m.slot),

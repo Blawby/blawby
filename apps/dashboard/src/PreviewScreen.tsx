@@ -26,6 +26,7 @@ export function PreviewScreen({ host, documentPath, colorScheme, route, initialD
   const viewport = VIEWPORTS.find(value => value === requested)
   const { raw: doc, unread } = useCatalogDocument({ host, endpoint: documentPath, initialDocument, served, revalidate, unreadable })
   const [failure, setFailure] = useState('')
+  const [copied, setCopied] = useState(false)
   const { width } = useWindowDimensions()
   const systemScheme = useColorScheme()
   const ink = doc && inkOf(doc.presentation, (colorScheme ?? systemScheme) === 'dark' ? 'dark' : 'light')
@@ -40,6 +41,16 @@ export function PreviewScreen({ host, documentPath, colorScheme, route, initialD
   const openRow = (to: string) => { void host.openRoute({ to, presentation: 'page', replace: true }).catch(cause => setFailure(say(cause))) }
   const error = failure || unread || preview?.error || (preview && !viewport ? preview.labels.choose_device : '')
   const text = { color: ink?.text }
+  const share = preview?.share
+  const shareUrl = share?.url
+  async function sharePreview() {
+    setFailure('')
+    try {
+      const url = new URL(shareUrl!, host.apiBaseUrl).href
+      if (host.shareLink) await host.shareLink(url, preview!.title)
+      else if (host.clipboard) { await host.clipboard.write(url); setCopied(true) }
+    } catch (cause) { setFailure(say(cause)) }
+  }
   return <PageSheet label={preview?.title} background={ink?.background} close={close}>
     <View accessibilityViewIsModal style={{ flex: 1, backgroundColor: ink?.background }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: 12, borderBottomColor: ink?.border, borderBottomWidth: 1 }}>
@@ -47,13 +58,18 @@ export function PreviewScreen({ host, documentPath, colorScheme, route, initialD
           <X size={20} color={ink?.text} />
         </Pressable>
         <Text accessibilityRole="header" numberOfLines={1} style={{ ...text, fontSize: 16, fontWeight: '600', flexShrink: 1 }}>{preview?.title}</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
         {preview && width >= 1024 ? <View accessibilityRole="tablist" accessibilityLabel={preview.labels.device} style={{ flexDirection: 'row', gap: 4 }}>
           {VIEWPORTS.map(value => <Pressable key={value} accessibilityRole="tab" accessibilityState={{ selected: viewport === value }} onPress={() => void go({ previewViewport: value }).catch(cause => setFailure(say(cause)))}
             style={{ paddingHorizontal: 12, height: 40, justifyContent: 'center', borderRadius: 8, backgroundColor: viewport === value ? ink?.card : undefined }}>
             <Text style={text}>{preview.labels[value]}</Text>
           </Pressable>)}
-        </View> : <View style={{ width: 40 }} />}
+        </View> : null}
+        {share && shareUrl && (host.shareLink || host.clipboard) ? <Pressable testID="preview-share" accessibilityRole="button" onPress={() => void sharePreview()}
+          style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 8 }}><Text style={text}>{share.label}</Text></Pressable> : null}
+        </View>
       </View>
+      {copied && share ? <Text accessibilityRole="status" accessibilityLiveRegion="polite" style={{ ...text, padding: 8 }}>{share.copied}</Text> : null}
       <View style={{ flex: 1, alignItems: 'center', backgroundColor: ink?.card }}>
         {error ? <Text accessibilityRole="alert" style={{ ...text, padding: 24 }}>{error}</Text>
           : preview?.url ? <WebsitePreview interactive testID="content-preview-frame" embeddingOrigin={host.embeddingOrigin ?? host.apiBaseUrl} url={new URL(preview.url, host.apiBaseUrl).href} label={preview.title}

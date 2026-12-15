@@ -23,7 +23,7 @@ const PREPARE_LABELS = [
   'the_template_could_not_be_filled_from_this_booking', 'the_document_could_not_be_sent', 'page_value_1_could_not_be_shown', 'the_pages_could_not_be_shown',
   'agreement_host_last', 'cancel', 'add_a_copy_that_was_already_signed', 'uploading', 'the_signed_copy_could_not_be_added', 'add_a_signed_copy', 'loading_document_review',
 ] as const
-const SIGN_LABELS = [
+export const SIGN_LABELS = [
   'document_open_failed', 'review_sign_agreement', 'signature_adopted', 'one_signature_required', 'next_signature', 'close', 'loading_document_review', 'sign_here', 'date', 'dismiss_error',
   'signature_placed_finish', 'read_pages_then_sign', 'cancel', 'finish_signing', 'sign_agreement', 'prepared_for_booking', 'review_pdf', 'full_legal_name', 'type_full_name',
   'adopted_electronic_signature', 'your_name', 'electronic_signature_consent', 'adopt_sign', 'signer', 'agreement_open_failed', 'agreement_show_failed',

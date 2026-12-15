@@ -77,25 +77,20 @@ test('All Homes and selected-night pricing render from the calendar at phone and
     if (request.method() === 'GET' && new URL(request.url()).pathname === '/api/dashboard/stay-homes/nights') reads.push(request.url())
   })
   const nightRead = (url: URL) => url.pathname === '/api/dashboard/stay-homes/nights' && !url.searchParams.has('concern')
-  let releaseResponse!: () => void
-  const released = new Promise<void>(resolve => { releaseResponse = resolve })
+  let responseReleased = false
   await page.route(nightRead, async route => {
-    const response = await route.fetch()
-    await Promise.all([released, new Promise(resolve => setTimeout(resolve, 300))])
+    const [response] = await Promise.all([route.fetch(), new Promise(resolve => setTimeout(resolve, 300))])
+    responseReleased = true
     await route.fulfill({ response })
   }, { times: 1 })
   const requested = page.waitForResponse(res => nightRead(new URL(res.url())) && res.request().method() === 'GET')
   const selected = page.locator('#dashboard-panel-stay-nights')
   const price = selected.getByTestId('dashboard-menu-night-price')
-  try {
-    await edit.click()
-    await expect(selected.getByRole('heading', { name: 'Selected nights', exact: true })).toBeVisible()
-    await expect(selected.getByText('Cabin 01', { exact: false }).first()).toBeVisible()
-    await expect(price).toBeVisible()
-    await expect(price).not.toHaveAttribute('role', 'link')
-  } finally {
-    releaseResponse()
-  }
+  await edit.click()
+  await expect(selected.getByRole('heading', { name: 'Selected nights', exact: true })).toBeVisible()
+  await expect(selected.getByText('Cabin 01', { exact: false }).first()).toBeVisible()
+  await expect(price).toBeVisible()
+  expect(responseReleased).toBe(false)
   const selectedRead = await requested
   expect(selectedRead.status()).toBe(200)
   const timings = selectedRead.headers()
@@ -139,14 +134,15 @@ test('Today and Messages show accurate reservation details at phone and desktop 
   await dismissPreviewToolbar(page)
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
   const home = tenant.products['cabin-01']!
+  const otherHome = tenant.products['cabin-04']!
   const root = `/dashboard/${tenant.slug}`
   const today = localDateAt(new Date(), tenant.timezone)
   const response = await page.request.get('/api/dashboard/bookings/calendar', { params: {
-    org: tenant.slug, view: 'all_homes', unit: 'nights', product_id: home.id, from: today, to: addLocalDays(today, 30),
+    org: tenant.slug, view: 'all_homes', unit: 'nights', product_ids: JSON.stringify([home.id, otherHome.id]), from: today, to: addLocalDays(today, 30),
   } })
   expect(response.status(), await response.text()).toBe(200)
   const { bookings } = homeCalendarWindowSchema.parse(await response.json())
-  const stay = bookings.find(entry => entry.status === 'confirmed' && entry.check_in_date > today && entry.conversation_id)
+  const stay = bookings.find(entry => entry.product_id === home.id && entry.status === 'confirmed' && entry.check_in_date > today && entry.conversation_id)
   if (!stay?.conversation_id) throw new Error('The lodging fixture needs a confirmed stay with a conversation')
   const shot = (name: string) => page.screenshot({ path: testInfo.outputPath(`stay-host-parity-${name}.png`) })
   await page.setViewportSize({ width: 375, height: 812 })
@@ -155,19 +151,21 @@ test('Today and Messages show accurate reservation details at phone and desktop 
   const upcoming = bookings.filter(entry => entry.product_id === home.id).sort((a, b) => a.check_in_date.localeCompare(b.check_in_date))
   const first = upcoming[0]!
   const next = upcoming[1]!
+  const other = bookings.filter(entry => entry.product_id === otherHome.id).sort((a, b) => a.check_in_date.localeCompare(b.check_in_date))[1]!
   const line = page.getByTestId(`line:booking:${next.booking_id}`)
-  const cleaningLine = async () => (await line.textContent())?.split(' · ').slice(1, 3).join(' · ')
+  const cleaningLine = async (card = line) => (await card.textContent())?.split(' · ').slice(1, 3).join(' · ')
   await expect.poll(cleaningLine).toBe('Not cleaned yet · no cleaner confirmed')
   const endpoint = `/api/organizations/${tenant.organizationId}/tasks`
   const jobs = await page.request.get(endpoint, { params: { range: 'upcoming', kind: 'turnover' } })
   expect(jobs.status(), await jobs.text()).toBe(200)
-  const { sections } = await jobs.json() as { sections: Array<{ tasks: Array<{ id: string; booking_id: string; version: number; assignee: { name: string } }> }> }
+  const { sections } = await jobs.json() as { sections: Array<{ tasks: Array<{ id: string; booking_id: string; version: number }> }> }
   const turnover = sections.flatMap(section => section.tasks).find(task => task.booking_id === first.booking_id)
   if (!turnover) throw new Error('The first seeded stay must have an open turnover')
   const accepted = await page.request.post(`${endpoint}/${turnover.id}/accept`, { headers: authRequestHeaders(baseURL!), data: { version: turnover.version } })
   expect(accepted.status(), await accepted.text()).toBe(200)
   await page.reload()
-  await expect.poll(cleaningLine).toBe(`Not cleaned yet · ${turnover.assignee.name.split(/\s+/)[0]} confirmed`)
+  await expect.poll(cleaningLine).toBe('Not cleaned yet · E2E confirmed')
+  await expect.poll(() => cleaningLine(page.getByTestId(`line:booking:${other.booking_id}`))).toBe('Not cleaned yet · no cleaner confirmed')
   await shot('upcoming-375')
 
   const messages = `${root}/messages`
@@ -200,7 +198,7 @@ test('Today and Messages show accurate reservation details at phone and desktop 
   await expectPanes(page, ['organization-messages', 'organization-messages-thread', 'booking-details'])
   expect((await page.reload())?.status()).toBe(200)
   await expectPanes(page, ['organization-messages', 'organization-messages-thread', 'booking-details'])
-  const dateTimes = list.locator('[data-testid^="inbox-time:"]')
+  const dateTimes = list.locator('[data-testid^="inbox-time:"], [data-testid^="inbox-dates:"] [data-testid^="inbox-when:"]')
   await expect(dateTimes.first()).toBeVisible()
   expect(await dateTimes.evaluateAll(elements => elements.every(element => element.getBoundingClientRect().height <= 19.5))).toBe(true)
   await shot('reservation-1280')

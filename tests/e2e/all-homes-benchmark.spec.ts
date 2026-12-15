@@ -335,7 +335,8 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
         })
         editors.listing = await cold(async page => {
           await page.locator('#root').getByRole('link', { name: 'Catalog', exact: true }).click()
-          return timeTap(page, page.getByTestId(`selector-item-${cabin.home.product_id}`), '#dashboard-panel-product',
+          const tile = page.locator('#dashboard-panel-catalog').getByTestId(`selector-item-${cabin.home.product_id}`)
+          return timeTap(page, tile, '#dashboard-panel-product',
             '[data-testid="catalog-name"]')
         })
         editors.homeCalendar = await cold(page => timeTap(page, page.getByRole('button', { name: cabin.home.internal_name, exact: true }),

@@ -258,7 +258,7 @@ test('a place to stay is a Product at exactly one location, priced per night', {
       property_type_group: null, property_type: null, listing_type: null, total_floors: null, listing_floor: null, year_built: null, property_size: null, property_size_unit: null,
       bedrooms: null, beds: null, bathrooms: null, amenities: [], amenity_answers: [], cancellation_policy: 'flexible', long_term_cancellation_policy: 'firm', non_refundable_option: false, assigned_member_id: `m-${CLEANER}`, live: false, photo_rooms: [],
       accessibility: Object.keys(stayHomeAccessibilityDefinitions()).map(feature => ({ feature, available: null, photo_ids: [] })),
-      questions: [], questions_revision: formQuestionsRevision([]) })
+      questions: [], questions_revision: formQuestionsRevision([]), restricted_checkin_weekdays: [], restricted_checkout_weekdays: [] })
     // Property classification is either one authored pair or fully unknown.
     // A partial SQL write must refuse the whole edit before canonical readers
     // can encounter a contradictory property classification.

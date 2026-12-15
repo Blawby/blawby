@@ -1,5 +1,5 @@
 import { createContext, isValidElement, useContext, useMemo, type ComponentProps, type ReactNode } from 'react'
-import { Platform, StyleSheet, Text as NativeText, TextInput as NativeTextInput, type StyleProp, type TextStyle } from 'react-native'
+import { StyleSheet, Text as NativeText, TextInput as NativeTextInput, type StyleProp, type TextStyle } from 'react-native'
 import { dashboardFontFamily } from '../../../shared/dashboard-presentation'
 
 type Typeface = Pick<TextStyle, 'fontFamily' | 'fontWeight'>
@@ -29,7 +29,6 @@ function TypefaceProvider({ fontFamily, fontWeight, children }: Typeface & { chi
 }
 
 function platformTypeface(face: Typeface): Typeface {
-  if (Platform.OS === 'web') return face
   const { fontFamily, fontWeight } = face
   if (fontFamily !== dashboardFontFamily && fontFamily !== 'Jost') return face
   const weight = fontWeight === 'bold' ? 700 : fontWeight === 'normal' ? 400 : Number(fontWeight)

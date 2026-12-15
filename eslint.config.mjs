@@ -104,7 +104,7 @@ export default withNuxt(
   },
   {
     files: ['apps/dashboard/src/**/*.{ts,tsx}', 'apps/blawby/{app,src}/**/*.{ts,tsx}'],
-    ignores: ['apps/dashboard/src/Typography.tsx'],
+    ignores: ['apps/dashboard/src/Typography{,.web}.tsx'],
     rules: {
       'no-restricted-imports': ['error', {
         paths: [{

@@ -13,10 +13,6 @@ jobs:
   calendar:
     runs-on: ubuntu-latest
     container: mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
-    strategy:
-      fail-fast: false
-      matrix:
-        arm: [staging, candidate]
     env:
       DASHBOARD_CALENDAR_BENCHMARK: '1'
       YARN_ENABLE_GLOBAL_CACHE: "false"
@@ -42,21 +38,28 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
-      - if: matrix.arm == 'staging'
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.18.1'
+      - run: corepack enable
+      - run: corepack yarn install --immutable
+      - name: Measure candidate
+        run: |
+          corepack yarn playwright test --project=chromium --grep 'All Homes draws its first dates' --repeat-each=3
+          mv test-results /tmp/typeface-candidate
+      - name: Measure staging on the same runner
         run: |
           cp tests/e2e/dashboard-layout.spec.ts /tmp/calendar-benchmark.spec.ts
           cp playwright.config.ts /tmp/calendar-playwright.config.ts
           git -c safe.directory="$PWD" checkout --detach "${{ github.event.pull_request.base.sha }}"
           cp /tmp/calendar-benchmark.spec.ts tests/e2e/dashboard-layout.spec.ts
           cp /tmp/calendar-playwright.config.ts playwright.config.ts
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
-        with:
-          node-version: '24.18.1'
-      - run: corepack enable
-      - run: corepack yarn install --immutable
-      - run: corepack yarn playwright test --project=chromium --grep 'All Homes draws its first dates' --repeat-each=3
+          corepack yarn install --immutable
+          corepack yarn playwright test --project=chromium --grep 'All Homes draws its first dates' --repeat-each=3
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: calendar-benchmark-${{ matrix.arm }}
-          path: test-results/**/calendar-viewport-reads.json
+          name: calendar-benchmark-paired
+          path: |
+            /tmp/typeface-candidate/**/calendar-viewport-reads.json
+            test-results/**/calendar-viewport-reads.json

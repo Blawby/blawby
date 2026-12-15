@@ -289,12 +289,16 @@ async function importReviewPage(db: DbClient, home: ReviewHome, values: unknown[
 
 export async function syncChannexReviews(db: DbClient, env: ChannexEnv, home: ReviewHome, full = false): Promise<ReviewSyncResult> {
   const result = emptyReviewSync()
-  const previous = await queryFirst<{ id: string; review_sync: string | null }>(db, `SELECT id, review_sync FROM airbnb_sync_jobs
-    WHERE organization_id = ? AND product_id = ? ORDER BY updated_at DESC LIMIT 1`, [home.organization_id, home.product_id])
-  const failed = new Map(Object.entries(previous?.review_sync
-    ? z.object({ failed_reviews: z.record(z.string(), z.string()).optional() }).parse(JSON.parse(previous.review_sync)).failed_reviews ?? {}
-    : {}))
+  let jobId: string | undefined
+  const failed = new Map<string, string>()
   try {
+    const previous = await queryFirst<{ id: string; review_sync: string | null }>(db, `SELECT id, review_sync FROM airbnb_sync_jobs
+      WHERE organization_id = ? AND product_id = ? ORDER BY updated_at DESC LIMIT 1`, [home.organization_id, home.product_id])
+    jobId = previous?.id
+    if (previous?.review_sync) {
+      const checkpoint = z.object({ failed_reviews: z.record(z.string(), z.string()).optional() }).parse(JSON.parse(previous.review_sync))
+      for (const [id, version] of Object.entries(checkpoint.failed_reviews ?? {})) failed.set(id, version)
+    }
     for (let page = 1; ; page++) {
       const query = new URLSearchParams({ 'filter[property_id]': home.property_id, 'order[received_at]': 'desc',
         'pagination[page]': String(page), 'pagination[limit]': '100' })
@@ -316,8 +320,14 @@ export async function syncChannexReviews(db: DbClient, env: ChannexEnv, home: Re
     reportReviewFailure(result, error)
   }
   if (failed.size) result.failed_reviews = Object.fromEntries(failed)
-  if (full && previous) await execute(db, 'UPDATE airbnb_sync_jobs SET review_sync = ? WHERE id = ? AND organization_id = ?',
-    [JSON.stringify(result), previous.id, home.organization_id])
+  if (full && jobId) {
+    try {
+      await execute(db, 'UPDATE airbnb_sync_jobs SET review_sync = ? WHERE id = ? AND organization_id = ?',
+        [JSON.stringify(result), jobId, home.organization_id])
+    } catch (error) {
+      reportReviewFailure(result, error)
+    }
+  }
   return result
 }
 

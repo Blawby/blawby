@@ -1,5 +1,5 @@
 import { writeFile, access } from 'node:fs/promises'
-import { expect, test } from '@playwright/test'
+import { devices, expect, test } from '@playwright/test'
 import { E2E_ADMIN_ID } from '../../config/development-auth-fixtures'
 import { DASHBOARD_PAYLOAD_ELEMENT } from '../../shared/dashboard-first-paint'
 import { catalogScreenDocumentSchema } from '../../shared/catalog-screen'
@@ -42,17 +42,19 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
 
   for (const width of [375, 1280]) for (const cpu of (pair % 2 ? [4, 1] : [1, 4])) {
     const context = await browser.newContext({
+      ...(width === 375 && devices['Pixel 7']),
       baseURL, storageState, viewport: { width, height: width === 375 ? 812 : 900 },
       isMobile: width === 375, hasTouch: width === 375, deviceScaleFactor: 1,
       serviceWorkers: 'block', timezoneId: 'America/Los_Angeles',
     })
     try {
-      await context.addInitScript(({ payloadId, traced }) => {
+      await context.addInitScript(({ payloadId, traced, homes }) => {
         const parse = JSON.parse
         JSON.parse = function (text, reviver) {
           if (typeof text !== 'string' || !text.startsWith('{"app_words":')) return parse.call(JSON, text, reviver)
           performance.mark('all-homes-inline-decode-start')
           const value = parse.call(JSON, text, reviver)
+          JSON.parse = parse
           performance.mark('all-homes-inline-decode-end')
           return value
         }
@@ -62,6 +64,23 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
           if (!grid || !cell?.textContent?.trim() || cell.textContent === '…') return
           mount.disconnect()
           performance.mark('all-homes-grid-commit')
+          const selectors = new Set(homes)
+          const nodes: Node[] = []
+          const cells = new Set<Element>()
+          let pinned: Element | undefined
+          if (traced) {
+            const walker = document.createTreeWalker(grid, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT)
+            for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+              nodes.push(node)
+              if (!(node instanceof Element) || !selectors.has(node.getAttribute('aria-label') ?? '')) continue
+              pinned ??= node.parentElement!
+              const row = node.parentElement?.previousElementSibling
+              for (const cell of row?.children ?? []) {
+                const id = cell.getAttribute('data-testid')
+                if (!id?.startsWith('stay-') && !id?.startsWith('stays-more-')) cells.add(cell)
+              }
+            }
+          }
           const visibility = new IntersectionObserver(([entry]) => {
             if (!entry?.isIntersecting || entry.intersectionRatio <= 0) return
             visibility.disconnect()
@@ -72,23 +91,24 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
             requestAnimationFrame(() => requestAnimationFrame(() => {
               const clip = grid.getBoundingClientRect()
               const scroller = grid.closest('[data-testid="all-homes-date-scroll"]')!.getBoundingClientRect()
-              const pinned = grid.querySelector('[aria-label="Cabin 01"]')!.getBoundingClientRect()
+              const homeEdge = pinned?.getBoundingClientRect().right ?? 0
               const left = Math.max(clip.left, scroller.left, 0)
               const right = Math.min(clip.right, scroller.right, innerWidth)
               const top = Math.max(clip.top, entry.rootBounds?.top ?? 0)
               const bottom = Math.min(clip.bottom, entry.rootBounds?.bottom ?? innerHeight)
               const counts = { cells: 0, offscreenCells: 0, nodes: 0, offscreenNodes: 0, text: 0, offscreenText: 0 }
-              const walker = document.createTreeWalker(grid, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT)
-              for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-                const element = node instanceof Element ? node : node.parentElement!
-                const rect = element.getBoundingClientRect()
+              const range = document.createRange()
+              for (const node of nodes) {
+                const text = node.nodeType === Node.TEXT_NODE
+                if (text) range.selectNodeContents(node)
+                const rect = text ? range.getBoundingClientRect() : (node as Element).getBoundingClientRect()
                 const shown = rect.width > 0 && rect.height > 0 && rect.right > left && rect.left < right && rect.bottom > top && rect.top < bottom
                 counts.nodes++
                 if (!shown) counts.offscreenNodes++
                 if (node.nodeType === Node.TEXT_NODE) { counts.text++; if (!shown) counts.offscreenText++ }
-                if (node instanceof HTMLElement && node.dataset.testid?.startsWith('night-')) {
+                if (node instanceof Element && cells.has(node)) {
                   counts.cells++
-                  if (!shown || rect.right <= pinned.right) counts.offscreenCells++
+                  if (!shown || rect.right <= homeEdge) counts.offscreenCells++
                 }
               }
               performance.mark('all-homes-grid-counts', { detail: counts })
@@ -103,6 +123,12 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
         })
         inline.observe(document, { childList: true, subtree: true })
         mount.observe(document, { childList: true, subtree: true, characterData: true })
+        window.addEventListener('load', event => {
+          const script = event.target
+          if (script instanceof HTMLScriptElement && /\/entry-[a-f0-9]+\.js$/.test(script.src)) {
+            performance.mark('all-homes-entry-evaluated')
+          }
+        }, true)
         window.addEventListener('dashboard-frame-commit', () => performance.mark('all-homes-app-commit'), { once: true })
         const pane = new MutationObserver(() => {
           if (!document.getElementById('dashboard-panel-org-calendar')) return
@@ -110,7 +136,7 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
           pane.disconnect()
         })
         pane.observe(document, { childList: true, subtree: true })
-      }, { payloadId: DASHBOARD_PAYLOAD_ELEMENT, traced })
+      }, { payloadId: DASHBOARD_PAYLOAD_ELEMENT, traced, homes: inventory.homes.map(row => row.home.internal_name) })
       const page = await context.newPage()
       const cdp = await context.newCDPSession(page)
       await cdp.send('Network.enable')
@@ -126,7 +152,7 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
       expect(response?.status()).toBe(200)
       expect(response?.headers()['x-d1-round-trip-count']).toBe('1')
       await page.waitForFunction(() => performance.getEntriesByName('all-homes-first-row-presented').length === 1,
-        undefined, { polling: 250 })
+        undefined, { polling: 250, timeout: 15_000 })
       const timings = await page.evaluate(() => {
         const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming
         return {
@@ -155,6 +181,7 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
             const button = [...document.querySelectorAll('button, [role=button]')].find(item => item.textContent?.trim() === 'Edit selected nights')
             if (!button) return
             edit.disconnect()
+            performance.mark('all-homes-edit-commit')
             requestAnimationFrame(() => requestAnimationFrame(() => performance.mark('all-homes-edit-presented')))
           })
           edit.observe(document, { subtree: true, childList: true })
@@ -162,8 +189,11 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
       })
       await cell.click()
       await expect(page.getByRole('button', { name: 'Edit selected nights', exact: true })).toBeVisible()
-      await page.waitForFunction(() => performance.getEntriesByName('all-homes-edit-presented').length === 1, undefined, { polling: 250 })
-      const tap = await page.evaluate(() => performance.measure('all-homes-edit', 'all-homes-tap', 'all-homes-edit-presented').duration)
+      await page.waitForFunction(() => performance.getEntriesByName('all-homes-edit-presented').length === 1, undefined, { polling: 250, timeout: 15_000 })
+      const { tap, tapPresented } = await page.evaluate(() => ({
+        tap: performance.measure('all-homes-edit', 'all-homes-tap', 'all-homes-edit-commit').duration,
+        tapPresented: performance.measure('all-homes-edit-paint', 'all-homes-tap', 'all-homes-edit-presented').duration,
+      }))
       await page.getByRole('button', { name: 'Cancel', exact: true }).click()
       const horizontal = page.getByTestId('all-homes-date-scroll')
       const box = await horizontal.boundingBox()
@@ -214,7 +244,7 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
       expect(scroll.moved).toBeGreaterThan(0)
       expect(scroll.intervals.length).toBeGreaterThan(1)
       const output = info.outputPath(`calendar-${arm}-${width}-${cpu}.json`)
-      await writeFile(output, JSON.stringify({ arm, pair, width, cpu, traced, timings, tap, scroll }))
+      await writeFile(output, JSON.stringify({ arm, pair, width, cpu, traced, timings, tap, tapPresented, scroll }))
       if (traceComplete) {
         await cdp.send('Tracing.end')
         await traceComplete

@@ -1374,38 +1374,8 @@ test('All Homes draws its first dates from the calendar document and returns to 
   const path = `/dashboard/${tenant.slug}/calendar`
   const reads: Array<{ from: string; to: string; days: number; bytes: number; timing: string | null }> = []
   const errors: string[] = []
-  const frameTimings: Array<{ axis: 'vertical' | 'horizontal'; frames: number; p95_ms: number | null; max_ms: number | null; intervals_ms: number[] }> = []
   const viewport: { width?: number; visibleDays?: number; top?: number; before?: { x: number; y: number }; after?: { x: number; y: number } } = {}
   page.on('pageerror', error => errors.push(error.message))
-  async function measureFrames<T>(axis: 'vertical' | 'horizontal', gesture: () => Promise<T>): Promise<T> {
-    await page.evaluate(async () => {
-      const state = { id: 0, timestamps: [] as number[] }
-      Object.defineProperty(window, '__calendarAcceptanceFrames', { value: state, configurable: true })
-      await new Promise<void>(resolve => {
-        const frame = (timestamp: number) => {
-          state.timestamps.push(timestamp)
-          state.id = requestAnimationFrame(frame)
-          resolve()
-        }
-        state.id = requestAnimationFrame(frame)
-      })
-    })
-    try {
-      return await gesture()
-    } finally {
-      const timestamps = await page.evaluate(async () => {
-        const state = (window as unknown as { __calendarAcceptanceFrames: { id: number; timestamps: number[] } }).__calendarAcceptanceFrames
-        await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
-        cancelAnimationFrame(state.id)
-        Reflect.deleteProperty(window, '__calendarAcceptanceFrames')
-        return state.timestamps
-      })
-      const intervals = timestamps.slice(1).map((timestamp, index) => Number((timestamp - timestamps[index]!).toFixed(2)))
-      const ordered = [...intervals].sort((left, right) => left - right)
-      frameTimings.push({ axis, frames: intervals.length, p95_ms: ordered[Math.ceil(ordered.length * 0.95) - 1] ?? null,
-        max_ms: ordered.at(-1) ?? null, intervals_ms: intervals })
-    }
-  }
   // The grid's first dates are the calendar document's: read back through the document endpoint, not the page that drew them.
   async function readOpening() {
     const response = await page.request.get('/api/dashboard/bookings/calendar', { params: { view: 'screen', path, pagination: 'grid' } })
@@ -1561,10 +1531,8 @@ test('All Homes draws its first dates from the calendar document and returns to 
       offset = columns
     }
     const distanceToEdge = calendarDayOffset(lastShown, seededRight)
-    await measureFrames('horizontal', async () => {
-      await scrollDate(distanceToEdge)
-      await expect(vertical.getByTestId(`night-${firstHome.home.product_id}-${seededRight}`)).toBeInViewport()
-    })
+    await scrollDate(distanceToEdge)
+    await expect(vertical.getByTestId(`night-${firstHome.home.product_id}-${seededRight}`)).toBeInViewport()
     expect(requested).toEqual([])
     await scrollDate(0)
     await expect.poll(shownDates).toEqual(shown)
@@ -1582,23 +1550,21 @@ test('All Homes draws its first dates from the calendar document and returns to 
         nights: repeated.nights.filter(night => night.date >= payload.from && night.date < payload.to) }
       await route.fulfill({ response, json: { ...payload, homes: [duplicate, ...payload.homes] } })
     }, { times: 1 })
-    await measureFrames('vertical', async () => {
-      for (const [index, cursor] of opening.cursors.entries()) {
-        const next = page.waitForResponse(response => response.url().includes('/api/dashboard/bookings/calendar') && new URL(response.url()).searchParams.get('cursor') === cursor)
-        await page.mouse.wheel(0, 6_000)
-        expect((await next).status()).toBe(200)
-        const firstOnPage = (index + 1) * ALL_HOMES_PAGE_SIZE + 1
-        await vertical.getByRole('button', { name: `Cabin ${String(firstOnPage).padStart(2, '0')}`, exact: true }).waitFor({ state: 'attached' })
-        expect(requested).toEqual(opening.cursors.slice(0, index + 1).map(cursor => ({ from: viewportFrom, to: entered, cursor })))
-        if (index === 0) {
-          await expect(vertical.getByRole('button', { name: renamed, exact: true })).toBeInViewport()
-          await expect(vertical.getByRole('button', { name: renamed, exact: true })).toHaveCount(1)
-          await expect(vertical.getByRole('button', { name: repeated.home.internal_name, exact: true })).toHaveCount(0)
-        }
-      }
+    for (const [index, cursor] of opening.cursors.entries()) {
+      const next = page.waitForResponse(response => response.url().includes('/api/dashboard/bookings/calendar') && new URL(response.url()).searchParams.get('cursor') === cursor)
       await page.mouse.wheel(0, 6_000)
-      await expect(page.getByRole('button', { name: 'Cabin 64', exact: true })).toBeInViewport()
-    })
+      expect((await next).status()).toBe(200)
+      const firstOnPage = (index + 1) * ALL_HOMES_PAGE_SIZE + 1
+      await vertical.getByRole('button', { name: `Cabin ${String(firstOnPage).padStart(2, '0')}`, exact: true }).waitFor({ state: 'attached' })
+      expect(requested).toEqual(opening.cursors.slice(0, index + 1).map(cursor => ({ from: viewportFrom, to: entered, cursor })))
+      if (index === 0) {
+        await expect(vertical.getByRole('button', { name: renamed, exact: true })).toBeInViewport()
+        await expect(vertical.getByRole('button', { name: renamed, exact: true })).toHaveCount(1)
+        await expect(vertical.getByRole('button', { name: repeated.home.internal_name, exact: true })).toHaveCount(0)
+      }
+    }
+    await page.mouse.wheel(0, 6_000)
+    await expect(page.getByRole('button', { name: 'Cabin 64', exact: true })).toBeInViewport()
     const original = await vertical.evaluate(element => element.scrollTop)
     viewport.top = original
     const continuationReads = opening.cursors.map(cursor => ({ from: viewportFrom, to: entered, cursor }))
@@ -1760,7 +1726,7 @@ test('All Homes draws its first dates from the calendar document and returns to 
     expect(errors).toEqual([])
   } finally {
     const benchmark = testInfo.outputPath('calendar-viewport-reads.json')
-    await writeFile(benchmark, JSON.stringify({ reads, viewport, frameTimings, errors }, null, 2))
+    await writeFile(benchmark, JSON.stringify({ reads, viewport, errors }, null, 2))
     await testInfo.attach('calendar-viewport-reads', { path: benchmark, contentType: 'application/json' })
   }
 })

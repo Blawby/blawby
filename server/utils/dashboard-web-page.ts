@@ -4,7 +4,7 @@ import { getEventContext, type HTTPEvent } from 'nitro/h3'
 import { useStorage } from 'nitro/storage'
 import { calendarDocumentRenderers, dashboardInitialUnread, dashboardDocumentTitle, dashboardTabTitle, DASHBOARD_PAYLOAD_ELEMENT, type DashboardPage, type DashboardUnavailable } from '~/shared/dashboard-first-paint'
 import { resolveDashboardLevels } from '~/shared/dashboard-route'
-import { dashboardPresentation } from '~/shared/dashboard-presentation'
+import { dashboardFontFamily, dashboardPresentation } from '~/shared/dashboard-presentation'
 import { DASHBOARD_INK_STYLE, dashboardInkCss, dashboardThemeScript, dashboardWidthCss } from '~/shared/dashboard-web-css'
 import type { DashboardAnswer } from '~/server/utils/dashboard-first-paint'
 import { dashboardNavCss } from '~/shared/dashboard-web-nav'
@@ -72,7 +72,7 @@ export async function renderDashboardPage(event: HTTPEvent, url: URL, locale: st
     // The page's CSS holds each mode's colours, the shell's arrangement for the width and the fonts. The body has no margin from the start, as React
     // Native Web's reset leaves it once the scripts run, so nothing moves then. Text is drawn with grayscale smoothing, as on every other Blawby page.
     `<style id="${DASHBOARD_INK_STYLE}">${dashboardInkCss(presentation)}</style>`,
-    `<style>body{margin:0;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}${dashboardWidthCss}${dashboardNavCss}${expo.fonts}</style>`,
+    `<style>body{margin:0;font-family:${dashboardFontFamily};-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}button,input,textarea,select,option{font-family:inherit}${dashboardWidthCss}${dashboardNavCss}${expo.fonts}</style>`,
     '<link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/platform/blawby-180.png">',
   ].join('')
   let html = expo.html

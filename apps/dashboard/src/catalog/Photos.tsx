@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, Image, Pressable, Text, View, useWindowDimensions } from 'react-native'
+import { ActivityIndicator, Image, Pressable, View, useWindowDimensions } from 'react-native'
+import { Text } from '../Typography'
 import type { CatalogField } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
 import { useMessage, Said, type CatalogInk } from './ink'
@@ -9,7 +10,6 @@ import { ArrowLeft, X } from '../Glyphs'
 import { ArrowUp, Check, Images } from '../ScreenGlyphs'
 import { Backdrop } from '../Backdrop'
 import { Modal } from '../Dialog'
-import { fontStyle } from '../fonts'
 import { EmptyPanel } from './Chrome'
 import { mediaStillUrl } from '../../../../shared/media-placement-contract'
 
@@ -150,7 +150,7 @@ export function PhotosControl({ field, values, setValues, host, disabled, ink }:
           {marked ? <View style={{ position: 'absolute', bottom: 8, left: 8, borderRadius: 12, padding: 4, backgroundColor: ink.card }}><Check color={ink.text} size={16} /></View> : null}
         </Pressable> : picture}
         {/* The first photo is the cover, and says so on its picture. */}
-        {index === 0 && upload.cover_label ? <Text style={{ position: 'absolute', top: 8, left: 8, color: ink.text, backgroundColor: ink.card, fontSize: 12, lineHeight: 16, ...fontStyle('Poppins', 600),
+        {index === 0 && upload.cover_label ? <Text style={{ position: 'absolute', top: 8, left: 8, color: ink.text, backgroundColor: ink.card, fontSize: 12, lineHeight: 16, fontWeight: '600' as const,
           borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4, overflow: 'hidden' }}>{upload.cover_label}</Text> : null}
         {!selecting ? (
         <View style={{ position: 'absolute', top: 8, right: 8, flexDirection: 'row', gap: 8 }}>
@@ -185,8 +185,8 @@ export function PhotosControl({ field, values, setValues, host, disabled, ink }:
       style={({ hovered }: { hovered?: boolean }) => ({ minHeight: values.length || gallery ? undefined : 320, padding: gallery ? 16 : 40, gap: 12, borderRadius: 12, borderWidth: 2, borderStyle: 'dashed', borderColor: hovered || over ? ink.field_border : ink.border,
         backgroundColor: over ? ink.muted : 'transparent', alignItems: 'center', justifyContent: 'center' })}>
       {busy ? <ActivityIndicator color={disabled ? ink.disabled : ink.text} /> : <Images size={32} color={disabled ? ink.disabled : ink.text} />}
-      <Text style={{ color: disabled ? ink.disabled : ink.text, fontSize: 16, lineHeight: 24, textAlign: 'center', ...fontStyle('Poppins', 600) }}>{single && values.length ? upload.replace_label : dropping ? upload.drop_label : values.length ? upload.replace_label : upload.choose_label}</Text>
-      {dropping && upload.browse_label ? <Text style={{ color: disabled ? ink.disabled : ink.text, fontSize: 14, lineHeight: 20, textDecorationLine: 'underline', ...fontStyle('Poppins', 500) }}>{upload.browse_label}</Text> : null}</Pressable>}
+      <Text style={{ color: disabled ? ink.disabled : ink.text, fontSize: 16, lineHeight: 24, textAlign: 'center', fontWeight: '600' as const }}>{single && values.length ? upload.replace_label : dropping ? upload.drop_label : values.length ? upload.replace_label : upload.choose_label}</Text>
+      {dropping && upload.browse_label ? <Text style={{ color: disabled ? ink.disabled : ink.text, fontSize: 14, lineHeight: 20, textDecorationLine: 'underline', fontWeight: '500' as const }}>{upload.browse_label}</Text> : null}</Pressable>}
     {videoUpload && host.uploadVideo && !full ? <OutlineButton icon={ArrowUp} ink={ink} label={videoUpload.label} disabled={disabled || busy} onPress={() => { void add(true) }} /> : null}
     {!full && gallery?.video_unavailable && (!videoUpload || !host.uploadVideo) ? <Text style={{ color: ink.secondary }}>{gallery.video_unavailable}</Text> : null}
     <LibraryButton host={host} uploadPath={upload.path} accept={upload.accept} videoLabel={gallery?.video_label ?? field.library_video_label} disabled={disabled || busy || full} ink={ink}

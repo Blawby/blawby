@@ -1,6 +1,7 @@
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useMessage } from '../catalog/ink'
-import { ActivityIndicator, Animated, FlatList, Image, Platform, Pressable, ScrollView, StyleSheet, Text, View, useColorScheme, useWindowDimensions,  } from 'react-native'
+import { ActivityIndicator, Animated, FlatList, Image, Platform, Pressable, ScrollView, StyleSheet, View, useColorScheme, useWindowDimensions } from 'react-native'
+import { Text } from '../Typography'
 import { Modal, dialogOpen } from '../Dialog'
 import type { ListRenderItem, NativeScrollEvent, NativeSyntheticEvent } from 'react-native'
 import type { DashboardHost, DashboardProps, HostRoute } from '../host'
@@ -20,7 +21,6 @@ import { Backdrop } from '../Backdrop'
 import { SearchField, SelectField } from '../FormControls'
 import { EmptyPanel } from '../catalog/Chrome'
 import { FailureCard } from '../FailureCard'
-import { fontStyle } from '../fonts'
 import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { inkOf } from '../ink'
 import { Button } from '../agreement/ui'
@@ -130,7 +130,7 @@ const stayAt = (stays: StayParts, bookingId: string, productId: string, date: st
 type RowProps = {
   row: CalendarRow; columns: Column[]; stays: StayParts; bars?: VisibleStay[]
   left: number; homeWidth: number; cellWidth: number; rowHeight: number; trackWidth: number
-  offset: Animated.Value; colors: Colors; labels: Document['labels']; selected: Pick<Selected, 'start' | 'end' | 'ranges'> | null
+  compact: boolean; offset: Animated.Value; colors: Colors; labels: Document['labels']; selected: Pick<Selected, 'start' | 'end' | 'ranges'> | null
   press: (row: CalendarRow, day?: string, stay?: CalendarStay) => void
   drag: (phase: 'start' | 'extend', row: CalendarRow, day: string) => void
   keyDown: (event: GridKeyEvent, row: CalendarRow, day: string, stay?: CalendarStay) => void
@@ -144,7 +144,7 @@ function NightValue({ value, detail, active, colors, inset, struck }: {
   value: string; detail?: string; active: boolean; colors: Colors; inset: number; struck?: boolean
 }) {
   const textColor = active ? colors.background : colors.secondary
-  return <View style={[styles.nightValue, { paddingLeft: inset }]}>
+  return <View style={[styles.nightValue, inset > 0 && { paddingLeft: inset, paddingRight: 1 }]}>
     {detail && <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}
       style={[styles.nightAmount, styles.nightMinimum, { color: active ? colors.background : colors.text }]}>{detail}</Text>}
     <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}
@@ -154,11 +154,11 @@ function NightValue({ value, detail, active, colors, inset, struck }: {
 
 type NightProps = Pick<RowProps, 'row' | 'stays' | 'cellWidth' | 'rowHeight' | 'colors' | 'labels' | 'press' | 'drag' | 'keyDown'> & {
   date: string; label: string; today: boolean; active: boolean
-  /** A stay leaves this morning: its bar takes the cell's first third, so the night's value sits in the rest. */
-  departure: boolean
+  /** Where the departing stay's bar ends within this cell. */
+  checkoutInset: number
 }
 // A date entering the viewport mounts its own cells; the other dates' cells keep their props and skip rendering.
-const NightCell = memo(function NightCell({ row, stays, date, label, today, active, departure, cellWidth, rowHeight, colors, labels, press, drag, keyDown }: NightProps) {
+const NightCell = memo(function NightCell({ row, stays, date, label, today, active, checkoutInset, cellWidth, rowHeight, colors, labels, press, drag, keyDown }: NightProps) {
   const { home, nights } = row
   const night = nights.get(date)
   if (night?.booking_id && stayAt(stays, night.booking_id, home.product_id, date)) {
@@ -192,22 +192,26 @@ const NightCell = memo(function NightCell({ row, stays, date, label, today, acti
     style={[styles.night, { width: cellWidth, height: rowHeight, borderColor: colors.border,
       backgroundColor: active ? colors.accent : colors.background }]}>
     {!active && (blocked || today) && <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: blocked ? colors.closed_fill : colors.today_fill }]} />}
-    {blocked ? price && <NightValue value={price.visible} struck active={active} colors={colors} inset={departure ? cellWidth / 3 : 0} />
-      : <NightValue value={value} detail={minimum} active={active} colors={colors} inset={departure ? cellWidth / 3 : 0} />}
+    {blocked ? price && <NightValue value={price.visible} struck active={active} colors={colors} inset={checkoutInset} />
+      : <NightValue value={value} detail={minimum} active={active} colors={colors} inset={checkoutInset} />}
     {channel ? <View pointerEvents="none" testID={`stay-homes-channel-${channel.state}`} style={styles.channelMark}>
       {channel.state === 'pending' ? <ArrowUp size={12} color={active ? colors.background : colors.secondary} /> : <TriangleAlert size={12} color={active ? colors.background : colors.accent} />}
     </View> : null}
   </Pressable>
 })
 
-const HomeRow = memo(function HomeRow({ row, columns, stays, bars, left, homeWidth, cellWidth, rowHeight, trackWidth, offset, colors, labels, selected, press, drag, keyDown, blurStay }: RowProps) {
+const HomeRow = memo(function HomeRow({ row, columns, stays, bars, left, homeWidth, cellWidth, rowHeight, trackWidth, compact, offset, colors, labels, selected, press, drag, keyDown, blurStay }: RowProps) {
   const { home } = row
   const picked = selected !== null
+  const compactStatus = compact && Boolean(row.status_label)
   const homeMinimum = labels.minimum_nights.replace('{value_1}', String(home.min_nights))
-  const cells = columns.map(column => <NightCell key={column.date} row={row} stays={stays} date={column.date} label={column.label}
-    today={column.today} active={selected !== null && picks(selected, column.date)}
-    departure={Boolean(bars?.some(bar => bar.endsHere && bar.stay.check_out_date === column.date))}
-    cellWidth={cellWidth} rowHeight={rowHeight} colors={colors} labels={labels} press={press} drag={drag} keyDown={keyDown} />)
+  const cells = columns.map((column, index) => {
+    const departing = bars?.find(bar => bar.endsHere && bar.stay.check_out_date === column.date)
+    return <NightCell key={column.date} row={row} stays={stays} date={column.date} label={column.label}
+      today={column.today} active={selected !== null && picks(selected, column.date)}
+      checkoutInset={departing ? departing.right - index * cellWidth : 0}
+      cellWidth={cellWidth} rowHeight={rowHeight} colors={colors} labels={labels} press={press} drag={drag} keyDown={keyDown} />
+  })
   const shared = useMemo(() => bars && barParts(bars, rowHeight), [bars, rowHeight])
   return <View style={{ height: rowHeight, width: trackWidth, borderBottomColor: colors.border, borderBottomWidth: StyleSheet.hairlineWidth }}>
     <View style={[styles.cells, { left }]}>{cells}{bars?.map((bar) => {
@@ -228,15 +232,15 @@ const HomeRow = memo(function HomeRow({ row, columns, stays, bars, left, homeWid
     })}</View>
     <Animated.View style={[styles.pinned, { width: homeWidth, height: rowHeight, borderBottomColor: colors.border,
       borderBottomWidth: StyleSheet.hairlineWidth, backgroundColor: colors.background, transform: [{ translateX: offset }] }]}>
-      <Pressable style={styles.home} accessibilityRole="button" accessibilityLabel={home.internal_name}
+      <Pressable style={[styles.home, compactStatus && styles.compactHome]} accessibilityRole="button" accessibilityLabel={home.internal_name}
         accessibilityHint={[row.status_label, homeMinimum].filter(Boolean).join(', ')} accessibilityState={{ selected: picked }} onPress={() => press(row)}>
-        <View style={[styles.cover, { backgroundColor: colors.border }]}>
+        <View style={[styles.cover, compactStatus && styles.compactCover, { backgroundColor: colors.border }]}>
           {home.photos[0] ? <Image source={{ uri: home.photos[0].url }} resizeMethod="resize" accessible={false} style={styles.coverImage} />
             : <Text style={[styles.coverInitial, { color: colors.text }]}>{home.internal_name.slice(0, 1).toUpperCase()}</Text>}
         </View>
         <View style={styles.homeText}>
-          <Text numberOfLines={row.status_label ? 2 : 3} style={[styles.homeName, { color: picked ? colors.accent : colors.text }]}>{home.internal_name}</Text>
-          {row.status_label ? <Text numberOfLines={1} style={[styles.homeMinimum, { color: colors.secondary }]}>{row.status_label}</Text> : null}
+          <Text numberOfLines={compactStatus ? 1 : row.status_label ? 2 : 3} style={[styles.homeName, { color: picked ? colors.accent : colors.text }]}>{home.internal_name}</Text>
+          {row.status_label ? <Text numberOfLines={compactStatus ? 2 : 1} style={[styles.homeMinimum, { color: colors.secondary }]}>{row.status_label}</Text> : null}
           <Text numberOfLines={1} style={[styles.homeMinimum, { color: colors.secondary }]}>{homeMinimum}</Text>
         </View>
       </Pressable>
@@ -685,9 +689,9 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
   const renderRow = useCallback<ListRenderItem<CalendarRow>>(({ item }) => (
     <HomeRow row={item} columns={columns} stays={stays} bars={bars.get(item.home.product_id)} left={left}
       homeWidth={homeWidth} cellWidth={cellWidth} rowHeight={rowHeight} trackWidth={width}
-      offset={offset} colors={colors} labels={labels} selected={selected?.ids.includes(item.home.product_id) ? selected : null}
+      compact={!wide} offset={offset} colors={colors} labels={labels} selected={selected?.ids.includes(item.home.product_id) ? selected : null}
       press={press} drag={drag} keyDown={keyDown} blurStay={blurStay} />
-  ), [columns, stays, bars, left, homeWidth, cellWidth, rowHeight, width, offset, colors, labels, selected, press, drag, keyDown, blurStay])
+  ), [columns, stays, bars, left, homeWidth, cellWidth, rowHeight, width, wide, offset, colors, labels, selected, press, drag, keyDown, blurStay])
   const monthDate = new Date(firstDay + 'T00:00:00Z')
   const controlSize = p.filter_control_height
   const modes: Array<{ id: ModeID; label: string }> = [
@@ -895,9 +899,9 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
     </View>
     {selected && !shown && (refreshing || !window || data.loading || selectedRows.length > 0) && <View style={[styles.selectionFooter, { borderColor: colors.border }]}>
       <View>
-        <Text style={{ color: colors.text, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 500) }}>{selectionLabel(selected)}</Text>
-        {selectedRows.length !== selected.ids.length && labels.cannot_edit ? <Text style={{ color: colors.secondary, fontSize: 12, lineHeight: 16, ...fontStyle('Poppins', 400) }}>{labels.cannot_edit}</Text> : null}
-        {selectedGap ? <Text style={{ color: colors.text, fontSize: 12, lineHeight: 16, ...fontStyle('Poppins', 400) }}>{selectedGap.detail}</Text> : null}
+        <Text style={{ color: colors.text, fontSize: 14, lineHeight: 20, fontWeight: '500' as const }}>{selectionLabel(selected)}</Text>
+        {selectedRows.length !== selected.ids.length && labels.cannot_edit ? <Text style={{ color: colors.secondary, fontSize: 12, lineHeight: 16 }}>{labels.cannot_edit}</Text> : null}
+        {selectedGap ? <Text style={{ color: colors.text, fontSize: 12, lineHeight: 16 }}>{selectedGap.detail}</Text> : null}
       </View>
       <View style={[styles.selectionActions, wide && styles.wideSelectionActions]}>
         {labels.select_nights_by_dates ? <Button label={labels.select_nights_by_dates} ink={colors} disabled={selectedRows.length !== selected.ids.length}
@@ -958,6 +962,8 @@ const styles = StyleSheet.create({
   cells: { position: 'absolute', top: 0, bottom: 0, flexDirection: 'row', alignItems: 'center' },
   pinned: { position: 'absolute', zIndex: 1, top: 0, bottom: 0, left: 0 },
   home: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 8, paddingRight: 6 },
+  compactHome: { gap: 4, paddingLeft: 4, paddingRight: 3 },
+  compactCover: { width: 24, height: 24 },
   cover: { width: 32, height: 32, borderRadius: 6, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
   coverInitial: { fontSize: 14, fontWeight: '600' },
   coverImage: { width: '100%', height: '100%' },

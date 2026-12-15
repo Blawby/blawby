@@ -1,6 +1,7 @@
 import { ReadFailure } from '../ReadFailure'
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { ActivityIndicator, Image, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Image, Platform, Pressable, ScrollView, View } from 'react-native'
+import { Text, TextInput } from '../Typography'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { FormSheet } from './CatalogScreen'
 import { accountReservationPath, bookingEditorPath, conversationDeliveryFailed, guestConversationPath, type ConversationEntriesPage, type ConversationEntry, type ConversationMessage, type ConversationPage } from '../../../../shared/messages-contract'

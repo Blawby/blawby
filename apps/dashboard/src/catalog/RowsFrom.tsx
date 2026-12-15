@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, Text, View } from 'react-native'
+import { ActivityIndicator, View } from 'react-native'
+import { Text } from '../Typography'
 import { catalogRowsFromSchema, catalogValuesFromSchema, type CatalogRowsFrom, type CatalogScreenDocument, type CatalogValuesFrom } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
 import { ReadFailure } from '../ReadFailure'

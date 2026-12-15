@@ -1,5 +1,6 @@
 'use dom'
 import { errorChainForTelemetry, type ErrorTelemetryEntry } from '../../../../shared/error-telemetry'
+import { dashboardFontFamily } from '../../../../shared/dashboard-presentation'
 import React, { useEffect, useRef, useState } from 'react'
 import type { DOMProps } from 'expo/dom'
 import { Editor } from '@tiptap/core'
@@ -33,7 +34,7 @@ const BLOCK_ICONS: Record<SplitBlockType, LucideIcon> = { image: ImageIcon, faq:
  * it was. An Expo DOM component: the page on web and a
  * web view on iOS and Android run this one editor.
  */
-export default function RichText({ label, canvas, invalid, required, describedBy, value, placeholder, editable, labels, ink, inserts, onChange, onSplit, onSource, onFailure }: {
+export default function RichText({ label, canvas, invalid, required, describedBy, value, placeholder, editable, labels, ink, inserts, onChange, onSplit, onSource, onFailure, fontCss }: {
   label: string
   canvas?: boolean
   required: boolean
@@ -54,6 +55,7 @@ export default function RichText({ label, canvas, invalid, required, describedBy
   onSource(): Promise<void>
   /** The editor could not start: the field says so and cannot be saved. */
   onFailure(cause: ErrorTelemetryEntry[]): Promise<void>
+  fontCss?: string
   dom?: DOMProps
 }) {
   const element = useRef<HTMLDivElement>(null)
@@ -132,8 +134,8 @@ export default function RichText({ label, canvas, invalid, required, describedBy
   const on = (name: string, attributes?: Record<string, unknown>) => Boolean(editor?.isActive(name, attributes))
   const chain = () => editor!.chain().focus()
 
-  return <div style={{ border: canvas && !invalid ? undefined : `1px solid ${invalid ? ink.accent : ink.border}`, borderRadius: 8, background: canvas ? undefined : ink.card, color: ink.text, fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif' }}>
-    <style>{`
+  return <div style={{ border: canvas && !invalid ? undefined : `1px solid ${invalid ? ink.accent : ink.border}`, borderRadius: 8, background: canvas ? undefined : ink.card, color: ink.text, fontFamily: dashboardFontFamily }}>
+    <style>{`${fontCss ?? ''}
       .rich-text .ProseMirror { outline: none; min-height: 128px; padding: ${canvas ? '12px 0' : '12px 16px'}; font-size: 16px; line-height: 1.75; word-wrap: break-word; }
       .rich-text .ProseMirror > * + * { margin-top: 0.75em; }
       .rich-text .ProseMirror p { margin: 0; }

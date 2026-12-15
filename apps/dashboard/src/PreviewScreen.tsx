@@ -1,5 +1,6 @@
 import React, { useState } from 'react'
-import { ActivityIndicator, Pressable, ScrollView, Text, useColorScheme, useWindowDimensions, View } from 'react-native'
+import { ActivityIndicator, Pressable, ScrollView, useColorScheme, useWindowDimensions, View } from 'react-native'
+import { Text } from './Typography'
 import { PageSheet } from './FormControls'
 import { useCatalogDocument } from './catalog/useCatalogDocument'
 import type { DashboardProps } from './host'

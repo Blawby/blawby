@@ -1,5 +1,6 @@
 import React, { useMemo, useRef } from 'react'
-import { ActivityIndicator, Platform, Text, View } from 'react-native'
+import { ActivityIndicator, Platform, View } from 'react-native'
+import { Text } from '@blawby/dashboard/typography'
 import { SafeAreaInsetsContext, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useGlobalSearchParams } from 'expo-router/build/hooks/useGlobalSearchParams'
 import { useLocalSearchParams } from 'expo-router/build/hooks/useLocalSearchParams'

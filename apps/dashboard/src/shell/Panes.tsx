@@ -2,7 +2,8 @@ import type { createDocuments } from './documents'
 import { writeDocuments } from '../../../../shared/dashboard-document-change'
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { readRefused, useMessage } from '../catalog/ink'
-import { Image, Platform, Pressable, Text, View, type ViewStyle } from 'react-native'
+import { Image, Platform, Pressable, View, type ViewStyle } from 'react-native'
+import { Text } from '../Typography'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { Modal, dialogOpen } from '../Dialog'
 import { dashboardAutoOpens, isLeafLevel, resolveDashboardRoute, shownLevels, type DashboardLevel } from '../../../../shared/dashboard-route'
@@ -12,7 +13,6 @@ import type { CatalogHead, DashboardHost, ShellWorkspace } from '../host'
 import type { CatalogRow } from '../../../../shared/catalog-screen'
 import { ArrowLeft, Languages, Search, X } from '../Glyphs'
 import { Picture } from '../Picture'
-import { fontStyle } from '../fonts'
 import { LinkOrigin, useLink } from '../catalog/link'
 import { MenuPopover } from '../MenuPopover'
 import { data, useAt, useSheet, useShown, widthNow } from './breakpoints'
@@ -62,7 +62,7 @@ function Pill({ ink, label, testID, to, disabled, onPress, children }: { ink: In
   const link = useLink()
   return <Pressable accessibilityLabel={label} testID={testID} disabled={disabled} aria-disabled={disabled} {...(disabled ? { role: 'button' as const } : link(to, onPress))}
     style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 40, paddingHorizontal: 12, borderRadius: 999, backgroundColor: disabled ? ink.disabled_fill : ink.text }}>
-    {children}<Text numberOfLines={1} style={{ color: disabled ? ink.disabled : ink.background, fontSize: 16, lineHeight: 24, ...fontStyle('Poppins', 500) }}>{label}</Text></Pressable>
+    {children}<Text numberOfLines={1} style={{ color: disabled ? ink.disabled : ink.background, fontSize: 16, lineHeight: 24, fontWeight: '500' as const }}>{label}</Text></Pressable>
 }
 
 function Round({ ink, label, testID, to, disabled, expanded, onPress, children }: { ink: Ink; label: string; testID?: string; to?: string; disabled?: boolean; expanded?: boolean; onPress(): void; children: ReactNode }) {
@@ -77,7 +77,7 @@ function Label({ ink, label, testID, to, disabled, onPress }: { ink: Ink; label:
   const link = useLink()
   return <Pressable accessibilityLabel={label} testID={testID} disabled={disabled} {...(disabled ? { role: 'button' as const } : link(to, onPress))}
     style={({ hovered }: { hovered?: boolean }) => ({ height: 40, justifyContent: 'center', paddingHorizontal: 12, borderRadius: 999, backgroundColor: hovered ? ink.muted : ink.card })}>
-    <Text numberOfLines={1} style={{ color: disabled ? ink.disabled : ink.text, fontSize: 16, lineHeight: 24, ...fontStyle('Poppins', 500) }}>{label}</Text></Pressable>
+    <Text numberOfLines={1} style={{ color: disabled ? ink.disabled : ink.text, fontSize: 16, lineHeight: 24, fontWeight: '500' as const }}>{label}</Text></Pressable>
 }
 
 /** An action that opens its choices below it, as Vue's + offers adding photos or a room. */
@@ -252,7 +252,7 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
   const backTo = head?.back_to ?? up
   const large = at('lg', 24, 32)
   // A title takes focus only to move the keyboard into its pane; it is no control, so it draws no focus ring, as the sheet's own frame does not.
-  const heading = { color: ink.text, outlineStyle: 'solid' as const, outlineWidth: 0, ...fontStyle('Poppins', 600) }
+  const heading = { color: ink.text, outlineStyle: 'solid' as const, outlineWidth: 0, fontWeight: '600' as const }
   const open = (to: string) => void host.openRoute({ to, presentation: 'page' }).catch(report)
   // An action whose destination is already open beside it, as Add availability while its form is, is drawn off; one that changes this level's own state, as Manage photos, is not.
   const here = url.split('?')[0]
@@ -358,7 +358,7 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
       {/* A capped column sits in the middle of its pane, under its centred title, as Airbnb's account pages do. */}
       <View style={[{ ...filling, minHeight: 0, width: '100%' }, maxWidth ? { maxWidth, alignSelf: 'center' as const } : null]}>
         {/* The level's one muted sentence under its header, as Vue's photo tour says how it is managed, 32 px above the content. */}
-        {!ownsHeader && head?.lead ? <Text style={{ color: ink.secondary, fontSize: head.compact_sheet ? 13 : 16, lineHeight: head.compact_sheet ? 18 : 24, marginBottom: head.compact_sheet ? 8 : 32, paddingHorizontal: inside ? padding : 0, ...fontStyle('Poppins', 400) }}>{head.lead}</Text> : null}
+        {!ownsHeader && head?.lead ? <Text style={{ color: ink.secondary, fontSize: head.compact_sheet ? 13 : 16, lineHeight: head.compact_sheet ? 18 : 24, marginBottom: head.compact_sheet ? 8 : 32, paddingHorizontal: inside ? padding : 0 }}>{head.lead}</Text> : null}
         {failure ? <Text accessibilityRole="alert" style={{ color: ink.accent, paddingBottom: 12, paddingHorizontal: inside ? padding : 0 }}>{failure}</Text> : null}
         {drawn ? <ScreenBoundary failed={cause => void host.reportError(cause, 'Dashboard screen')} fallback={screenFailure}>
           <SurfaceBack.Provider value={close ?? back}><SurfaceInset.Provider value={inside ? padding : 0}><SurfaceFit.Provider value={fitted ? { column: filling, scroll: { flexGrow: asSheet(0, 1, true) } } : undefined}><Dashboard screen={level.screen} documentPath={level.documentPath} host={paneHost} route={url} colorScheme={colorScheme} initialDocument={seeded ? seed.document : undefined} served={seeded && !seed.revalidate} revalidate={seeded && seed.revalidate} unreadable={unreadable} /></SurfaceFit.Provider></SurfaceInset.Provider></SurfaceBack.Provider>

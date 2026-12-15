@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react'
-import { AccessibilityInfo, findNodeHandle, Platform, Text, View } from 'react-native'
-import { fontStyle } from '../fonts'
+import { AccessibilityInfo, findNodeHandle, Platform, View } from 'react-native'
+import { Text } from '../Typography'
 import type { CatalogInk } from './ink'
 
 export function SetupStepHeading({ title, detail, ink }: { title: string; detail?: string; ink: CatalogInk }) {
@@ -17,7 +17,7 @@ export function SetupStepHeading({ title, detail, ink }: { title: string; detail
   }, [title])
   return <View style={{ gap: 8, paddingTop: 16 }}>
     <Text ref={heading} accessibilityRole="header" aria-level={1} tabIndex={-1}
-      style={{ color: ink.text, fontSize: 30, lineHeight: 38, ...fontStyle('Poppins', 600) }}>{title}</Text>
+      style={{ color: ink.text, fontSize: 30, lineHeight: 38, fontWeight: '600' as const }}>{title}</Text>
     {detail ? <Text style={{ color: ink.secondary, fontSize: 16, lineHeight: 24 }}>{detail}</Text> : null}
   </View>
 }

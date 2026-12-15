@@ -8,10 +8,12 @@ export const dashboardButton: z.infer<typeof dashboardButtonSchema> = {
   corner_radius: 8, min_height: 48, horizontal_padding: 16, label_size: 15,
 }
 
+export const dashboardFontFamily = 'Poppins'
+
 /** The common filter pill, used by the dashboard renderer and its first frame. */
 export const dashboardFilterChip = {
   min_height: 44, padding_x: 16, radius: 22, border_width: 1,
-  font_family: 'Poppins', font_weight: 600, font_size: 14, line_height: 20,
+  font_family: dashboardFontFamily, font_weight: 600, font_size: 14, line_height: 20,
 } as const
 
 /**

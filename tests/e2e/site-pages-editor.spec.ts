@@ -59,6 +59,20 @@ test('the Pages screens add a page, a section and a record, and each is read bac
     await expect(page).toHaveURL(new RegExp(`/website/pages/${pageId}$`))
     expect(mcpData<{ page: SavedPage }>(await call('get_site_page', { variant_id: pageId })).page.blocks).toEqual([])
 
+    await page.getByRole('button', { name: 'Add a section', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'Text', exact: true }).click()
+    const newText = page.getByRole('textbox', { name: 'Text', exact: true })
+    await expect(newText).toHaveAttribute('contenteditable', 'true')
+    await expect(newText).toHaveCSS('font-family', 'Poppins')
+    const fonts = await page.evaluate(async () => {
+      await document.fonts.ready
+      const urls = performance.getEntriesByType('resource').map(entry => entry.name)
+      return urls.filter(url => /\.(woff2?|ttf)(?:\?|$)/.test(url)).map(url => new URL(url).pathname)
+    })
+    console.log('Rich text font requests:', JSON.stringify(fonts))
+    expect(fonts.some(url => url.startsWith('/_expo/static/fonts/'))).toBe(true)
+    expect(fonts.filter(url => /poppins/i.test(url) && !url.startsWith('/_expo/static/fonts/'))).toEqual([])
+    await page.goto(`/dashboard/${tenant.slug}/website/pages/${pageId}`)
     const website = `/dashboard/${tenant.slug}/website`
     const editor = `${website}/pages/${pageId}`
     const api = `/api/editor/organizations/${tenant.organizationId}`

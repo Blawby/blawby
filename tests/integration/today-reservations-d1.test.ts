@@ -18,6 +18,10 @@ import { addLocalDays, localDateAt, localDateTimeToInstant } from '../../utils/t
 import type { BusinessToday, TodayItem } from '../../shared/dashboard-today.ts'
 import type { OpportunityView } from '../../server/domain/opportunities.ts'
 import todayRoute from '../../server/api/dashboard/today.get.ts'
+import catalogRoute from '../../server/api/dashboard/catalog.get.ts'
+import { bookingScreenEndpoint, catalogScreenDocumentSchema, teamScreenEndpoint } from '../../shared/catalog-screen.ts'
+import { todayScreenResponseSchema } from '../../shared/today-screen.ts'
+import { getRequestDataMetrics } from '../../server/utils/request-metrics.ts'
 import bookingsRoute from '../../server/api/dashboard/bookings/index.get.ts'
 import taskFormRoute from '../../server/api/organizations/[organization_id]/tasks/form.get.ts'
 import { execFileSync } from 'node:child_process'
@@ -77,7 +81,10 @@ async function boot() {
   assert.ok(token)
   const cookie = [...new Map(signed.headers.getSetCookie().map(value => { const pair = value.split(';')[0]!; return [pair.slice(0, pair.indexOf('=')), pair] })).values()].join('; ')
   const app = new H3()
+  let documentEvent: H3Event | undefined
+  app.use(event => { documentEvent = event })
   app.get('/api/dashboard/today', todayRoute)
+  app.get('/api/dashboard/catalog', catalogRoute)
   app.get('/api/dashboard/bookings', bookingsRoute)
   app.get('/api/organizations/:organization_id/tasks/form', taskFormRoute)
   const today = async (org: Org, range: 'today' | 'upcoming', native = false): Promise<Today> => {
@@ -89,7 +96,10 @@ async function boot() {
     assert.equal(response.status, 200, await response.clone().text())
     return await response.json() as Today
   }
-  return { runtime, db, env, events, app, token, event: () => new H3Event(request()), today }
+  return { runtime, db, env, events, app, token, event: () => new H3Event(request()), metrics: () => {
+    assert.ok(documentEvent)
+    return getRequestDataMetrics(documentEvent)
+  }, today }
 }
 
 /** A scheduled offering at the organization's site, with a session on `day` at 10:00. */
@@ -131,7 +141,7 @@ async function releasedTaskFormSchema(): Promise<{ safeParse(value: unknown): { 
 const operator = (key: string) => ({ userId: OWNER, idempotencyKey: key, source: 'operator', externalReference: null, guestAcknowledgement: false })
 
 test('Today shows every booking type as one card for its own business, with the welcome as its action only where it applies', { timeout: 180_000 }, async () => {
-  const { runtime, db, env, events, app, token, event, today } = await boot()
+  const { runtime, db, env, events, app, token, event, metrics, today } = await boot()
   try {
     const nativeToday = await today('bistro', 'today', true)
     assert.ok(nativeToday.website)
@@ -182,7 +192,7 @@ test('Today shows every booking type as one card for its own business, with the 
     const directions = 'Take the coast road past the lighthouse; the cottage is the blue door.'
     await updateStayHome(env, db, manager, home.id, { directions, wifi_network: 'Seaview', wifi_password: 'saltwater' })
     const stay = await createStay(db, env, manager, { product_id: home.id, idempotency_key: 'diana-stay', check_in_date: inTwoDays, check_out_date: addLocalDays(inTwoDays, 3),
-      adults: 2, children: 0, guest_name: 'Diana Lee', guest_email: 'diana@proof.example', total_minor: 45_000 })
+      adults: 2, children: 0, guest_name: 'Diana Lee', guest_email: 'diana@proof.example', guest_phone: '+12025550101', total_minor: 45_000 })
     assert.ok(stay.conversation_id, 'a stay with a guest email has a conversation')
     await events.runNext(env, 'stay.changed')
 
@@ -239,6 +249,33 @@ test('Today shows every booking type as one card for its own business, with the 
     ])
     assert.equal(inn.title, 'You have 1 upcoming reservation and 1 upcoming home to clean')
     assert.equal(inn.cards[0]!.when, `${new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }).formatRange(new Date(`${inTwoDays}T00:00:00Z`), new Date(`${addLocalDays(inTwoDays, 3)}T00:00:00Z`)).replace(/[\u2009\u202f]/g, ' ')}`)
+    const readDocument = async (path: string) => {
+      const response = await app.request(Object.assign(new Request(new URL(path, 'https://proof.example'), {
+        headers: { authorization: `Bearer ${token}`, origin: 'https://proof.example' },
+      }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+      assert.equal(response.status, 200, await response.clone().text())
+      return await response.json()
+    }
+    const upcoming = todayScreenResponseSchema.parse(await readDocument('/api/dashboard/today?org=inn&range=upcoming&document=true'))
+    const upcomingCard = upcoming.screen.layout.body.children?.find(node => node.id === 'today-list')?.children?.find(node => node.id === `today-item:booking:${stay.id}`)
+    assert.deepEqual(upcomingCard?.children?.map(node => node.id.split(':')[0]), ['when', 'title', 'divider', 'action', 'image', 'line'])
+    assert.equal(upcomingCard?.action?.kind === 'route' && upcomingCard.action.to, inn.cards[0]!.to)
+
+    const reservation = catalogScreenDocumentSchema.parse(await readDocument(bookingScreenEndpoint('inn', stay.id, 'detail')))
+    assert.deepEqual(reservation.rows.slice(0, 3).map(row => row.id), ['summary', 'message', 'call'])
+    assert.deepEqual(reservation.rows.filter(row => row.id === 'message' || row.id === 'call').map(row => row.group), ['summary', 'summary'])
+    assert.equal(reservation.rows.find(row => row.id === 'call')?.external_url, 'tel:+12025550101')
+
+    const member = catalogScreenDocumentSchema.parse(await readDocument(teamScreenEndpoint('law', 'member', { member_id: 'law-owner' })))
+    const { batchRoundTrips, singleStatementRoundTrips } = metrics()
+    assert.deepEqual([batchRoundTrips, singleStatementRoundTrips], [1, 0])
+    const hours = member.rows.find(row => row.id === 'hours')
+    assert.equal(member.auto_open, undefined)
+    assert.equal(hours?.to, '/dashboard/law/team/law-owner/hours')
+    assert.deepEqual(hours?.lines?.map(line => line.split(' · ')[0]), ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'])
+    assert.ok(hours?.document)
+    const hoursEditor = catalogScreenDocumentSchema.parse(await readDocument(hours.document.endpoint))
+    assert.deepEqual(hours?.lines, hoursEditor.rows.slice(1).map(row => `${row.label} · ${row.summary}`))
     // A restaurant has no host-written preparation, so its reservation has no welcome.
     assert.deepEqual(bistro.cards.map(shape), [
       { id: `booking:${table.body.booking_id}`, headline: 'Nora’s group of 4', line: 'bistro office', action: { title: 'Say hello to your guests', detail: 'See if they have any questions' }, to: `/dashboard/bistro/messages/${table.body.conversation_id}` },

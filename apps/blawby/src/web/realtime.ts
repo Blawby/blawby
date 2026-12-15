@@ -263,7 +263,7 @@ export interface Unread {
 }
 
 /** The business context the page's HTML carries (`loadDashboardContext`), as far as the Messages dot reads it. */
-function pageContext(context: unknown) {
+function pageContext(context: unknown): { organization_id: string; user_id: string; has_unread: boolean | 'unavailable' } | null {
   if (context === null || context === undefined) return null
   const value = context as { organization?: { id?: unknown; userId?: unknown }; has_unread?: unknown }
   if (typeof value.organization?.id !== 'string' || typeof value.organization.userId !== 'string' || (typeof value.has_unread !== 'boolean' && value.has_unread !== 'unavailable')) {

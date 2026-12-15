@@ -14,7 +14,7 @@ Open source under [AGPL-3.0](LICENSE).
 - **Security:** [SECURITY.md](SECURITY.md).
 - **Contributing:** [CONTRIBUTING.md](CONTRIBUTING.md).
 
-Nuxt 5 nightly + Nitro 3 + Cloudflare Workers + D1. Public tenant websites are Nuxt; new dashboard screens are Expo in `apps/dashboard`, mounted by the one app in `apps/blawby`; screens not yet moved are still Vue pages under `pages/dashboard` (see `DESIGN.md`, "Where screens are built").
+Nuxt 5 nightly + Nitro 3 + Cloudflare Workers + D1. Nuxt serves public tenant websites, marketing, docs and web authentication. Nitro serves the Expo web build at `/dashboard`. The app in `apps/blawby` renders the shared screens in `apps/dashboard` (see `DESIGN.md`, "Where screens are built").
 
 **Package manager: yarn only.** Never npm or pnpm.
 

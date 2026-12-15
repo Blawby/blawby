@@ -1,3 +1,4 @@
+import { publicationChannels, publicationInstruction, publicationInstructions, type PublicationCode } from '~/server/utils/post-publication-feedback'
 import { photoUpload } from '~/server/utils/media-mime'
 import { HTTPError, type H3Event } from 'nitro'
 import { dashboardOrigin } from '~/server/utils/dashboard-notification-links'
@@ -35,20 +36,27 @@ export function postEditorScreenPane(event: H3Event, slug: string, query: Record
     const places = locations.read(rows.slice(offset, offset + locations.queries.length), organization.id).locations
     const channels = presentSocialConnections(organization.id, { dashboardBase: dashboardOrigin(env, { orgSlug: organization.slug, locationSlug: null }) },
       connections.read(rows.slice(offset + locations.queries.length), organization.id)).channels
-    return postEditorDocument(event, slug, organization, queryLocationId, post, places, channels)
+    return postEditorDocument(event, slug, organization, queryLocationId, post, places, channels, query.publish_failure)
   } }
 }
 
 type SavedPost = NonNullable<Awaited<ReturnType<ReturnType<typeof preparePost>['read']>>>
 
 function postEditorDocument(event: H3Event, slug: string, organization: DashboardOrganizationRow, queryLocationId: string | null, post: SavedPost | null,
-  places: Array<{ id: string; title: string }>, channels: ReturnType<typeof presentSocialConnections>['channels']): CatalogScreenDocument {
+  places: Array<{ id: string; title: string }>, channels: ReturnType<typeof presentSocialConnections>['channels'], failure: unknown): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const api = `/api/editor/organizations/${encodeURIComponent(organization.id)}/posts`
   const list = `/dashboard/${encodeURIComponent(slug)}/website/posts`
   const locationId = post ? post.location_id : queryLocationId
   const tail = queryLocationId ? `?${new URLSearchParams({ location_id: queryLocationId })}` : ''
+  const failures = new Map<string, PublicationCode>()
+  if (typeof failure === 'string') {
+    for (const entry of failure.split(',')) {
+      const [channel, code] = entry.split(':')
+      if (channel && code && Object.hasOwn(publicationChannels, channel) && Object.hasOwn(publicationInstructions, code)) failures.set(channel, code as PublicationCode)
+    }
+  }
   const upload = photoUpload(locale, organization.id)
   const media = post?.media ?? []
   const targets: Record<string, Record<string, string>> = { organization: { channel: 'organization' } }
@@ -61,7 +69,7 @@ function postEditorDocument(event: H3Event, slug: string, organization: Dashboar
     { key: 'media', label: t('photos_and_video'), kind: 'photos', value: '', optional: true, values: media.map(item => item.asset_id), upload,
       entry: { key: 'asset_id', first: { slot: 'cover' }, rest: { slot: 'gallery' } },
       display_urls: Object.fromEntries(media.flatMap(item => { const url = item.thumbnail_url ?? (item.kind === 'image' ? item.public_url : null); return url ? [[item.asset_id, url]] : [] })) },
-    { key: 'body', label: t('caption'), kind: 'textarea', value: post?.body ?? '', placeholder: t('write_a_caption'), optional: true, remaining_label: '', max_length: POST_BODY_MAX, selected_limits: { field: 'targets', values: SOCIAL_CAPTION_LIMITS } },
+    { key: 'body', label: t('caption'), kind: 'textarea', value: post?.body ?? '', placeholder: t('write_a_caption'), optional: true, remaining_label: '', max_length: POST_BODY_MAX, selected_limits: { field: 'targets', values: SOCIAL_CAPTION_LIMITS, call_to_action: { label: 'call_to_action.label', url: 'call_to_action.url' } } },
     { key: 'title', label: t('headline'), kind: 'text', value: post?.title ?? '', optional: true, trim: true, max_length: POST_TITLE_MAX },
     { key: 'call_to_action.label', label: t('link_button_label'), kind: 'text', value: post?.call_to_action?.label ?? '', optional: true, trim: true, max_length: POST_CALL_TO_ACTION_LABEL_MAX },
     { key: 'call_to_action.url', label: t('link_destination'), kind: 'text', value: post?.call_to_action?.url ?? '', optional: true, trim: true, placeholder: t('https_or_tel_66') },
@@ -73,30 +81,42 @@ function postEditorDocument(event: H3Event, slug: string, organization: Dashboar
 
   const destinations: CatalogRow[] = []
   if (post) {
-    const publish = (label: string, target: Record<string, string>): CatalogRow['action'] => ({ kind: 'request', label,
-      requests: [{ path: `${api}/${encodeURIComponent(post.id)}/publish`, method: 'POST', body: { updated_at: post.updated_at, targets: [target] } }] })
+    const savedPath = `${list}/${encodeURIComponent(post.id)}${tail}`
+    const publish = (label: string, destinations: Record<string, string>[]): CatalogRow['action'] => ({ kind: 'request', label, return_to: savedPath,
+      requests: [{ path: `${api}/${encodeURIComponent(post.id)}/publish`, method: 'POST', body: { updated_at: post.updated_at, targets: destinations } }] })
     const live = post.status === 'published'
     destinations.push({ id: 'organization', group: 'publish', label: t('website'), icon: 'globe', status: live ? 'success' : undefined,
-      summary: live ? t('live') : t('not_published'), ...(live && post.canonical_url ? { external_url: post.canonical_url } : {}),
-      ...(!live ? { action: publish(t('publish_to_value_1', { value_1: t('website') }), { channel: 'organization' }) } : {}) })
+      summary: live ? t('published_on_value_1', { value_1: t('website') }) : t('not_published'),
+      ...(failures.has('organization') ? { status: 'error' as const, lines: [publicationInstruction(locale, failures.get('organization')!, t('website'))] } : {}), ...(live && post.canonical_url ? { external_url: post.canonical_url } : {}),
+      ...(!live && !failures.has('organization') ? { action: publish(t('publish_to_value_1', { value_1: t('website') }), [targets.organization!]) } : {}) })
     for (const channel of channels) {
       const name = CHANNEL_NAMES[channel.channel]
       const publication = post.publications.find(item => item.channel === channel.channel)
       const blocked = !channel.connected || channel.problems.length > 0
+      const code = failures.get(channel.channel) ?? (publication?.state === 'failed' && publication.code && Object.hasOwn(publicationInstructions, publication.code) ? publication.code as PublicationCode : undefined)
+      const reason = code ? publicationInstruction(locale, code, name) : undefined
       if (blocked && !publication) {
-        destinations.push({ id: channel.channel, group: 'publish', label: name, summary: channel.problems.map(problem => problem.message).join(' ') || t('not_connected'),
-          ...(channel.connected ? {} : { external_url: channel.connect_url }) })
+        destinations.push({ id: channel.channel, group: 'publish', label: name, summary: reason || channel.problems.map(problem => publicationInstruction(locale, problem.code, name)).join(' '),
+          ...(code ? { status: 'error' as const } : {}),
+          ...(!channel.connected || channel.problems.some(problem => problem.code === 'account_unlinked' || problem.code === 'connection_incomplete') ? { external_url: channel.connect_url } : {}) })
         continue
       }
       const state = publication?.state
       destinations.push({ id: channel.channel, group: 'publish', label: name, ...(channel.target_name ? { value: channel.target_name } : {}),
-        status: state === 'published' ? 'success' : state === 'failed' ? 'error' : undefined,
+        status: state === 'published' ? 'success' : state === 'failed' || code ? 'error' : undefined,
         summary: state === 'published' ? t('live') : state === 'failed' ? t('not_published') : state === 'removed' ? t('removed_from_the_channel') : t('not_published'),
-        lines: [publication?.message ?? '', publication?.local_content_changed ? t('the_post_changed_here_after_it_was_sent_the_external_post_was_not_edited') : ''].filter(Boolean),
+        lines: [reason ?? '', publication?.local_content_changed ? t('the_post_changed_here_after_it_was_sent_the_external_post_was_not_edited') : ''].filter(Boolean),
         ...(publication?.public_url ? { external_url: publication.public_url } : {}),
-        ...(!blocked && (!publication || state === 'failed') && channel.target_id && channel.connection_revision
-          ? { action: publish(t('publish_to_value_1', { value_1: name }), { channel: channel.channel, target_id: channel.target_id, connection_revision: channel.connection_revision }) } : {}) })
+        ...(!blocked && !failures.has(channel.channel) && (!publication || state === 'failed') && channel.target_id && channel.connection_revision
+          ? { action: publish(t('publish_to_value_1', { value_1: name }), [targets[channel.channel]!]) } : {}) })
     }
+    const retry = [...failures].flatMap(([channel, code]) => {
+      if (code === 'removed' || code === 'target_conflict' || channel === 'organization' && live ||
+        post.publications.some(publication => publication.channel === channel && publication.state === 'published')) return []
+      return targets[channel] ? [targets[channel]!] : []
+    })
+    if (retry.length) destinations.push({ id: 'publish-again', group: 'publish', label: t('post_publish_again'), button: 'primary',
+      needs_saved: t('save_changes'), action: publish(t('post_publish_again'), retry) })
   }
   if (!post) {
     for (const channel of channels) {
@@ -106,7 +126,14 @@ function postEditorDocument(event: H3Event, slug: string, organization: Dashboar
   }
   const view = post ? post.status === 'published' ? post.canonical_url : post.preview_url : null
 
-  return { title: post ? t('post') : t('new_post'), presentation: dashboardPresentation, fields,
+  const feedback = post && failures.size ? [
+    ...post.status === 'published' ? [t('published_on_value_1', { value_1: t('website') })] : [],
+    ...[...failures].map(([channel, code]) => {
+      const name = channel === 'organization' ? t('website') : CHANNEL_NAMES[channel as keyof typeof CHANNEL_NAMES]
+      return `${name} · ${t('not_published')}. ${publicationInstruction(locale, code, name)}`
+    }),
+  ].join('\n') : undefined
+  return { title: post ? t('post') : t('new_post'), lead: feedback, presentation: dashboardPresentation, fields,
     groups: [{ id: 'publish', label: t('publish_to') }],
     rows: [...destinations,
       ...view ? [{ id: 'preview', group: 'publish', label: t('preview'), to: `${list}/${encodeURIComponent(post!.id)}?${new URLSearchParams({ ...queryLocationId ? { location_id: queryLocationId } : {}, editMode: 'preview', previewViewport: 'desktop' })}` }] : [],

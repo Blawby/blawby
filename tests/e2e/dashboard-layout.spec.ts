@@ -2757,6 +2757,13 @@ test.describe('dashboard pane hierarchy', () => {
     await discord.scrollIntoViewIfNeeded()
     await expect(editor.getByRole('button', { name: 'Publish', exact: true })).toBeEnabled()
     await saveDashboardFixesEvidence(page, testInfo, 'website-new-social-post-375.png')
+    const postsApi = `/api/editor/organizations/${tenant.organizationId}/posts`
+    await page.route(url => url.pathname.startsWith(postsApi + '/') && url.pathname.endsWith('/publish'), async route => {
+      const body = route.request().postDataJSON()
+      expect(body.targets).toEqual([{ channel: 'organization' }])
+      await route.continue({ postData: { ...body, targets: [...body.targets, { channel: 'instagram', target_id: 'disconnected-account', connection_revision: 'disconnected' }] } })
+    })
+    const publication = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/publish') && response.request().method() === 'POST')
     const created = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === `/api/editor/organizations/${tenant.organizationId}/posts`)
     await editor.getByRole('button', { name: 'Publish', exact: true }).click()
     const response = await created
@@ -2764,7 +2771,16 @@ test.describe('dashboard pane hierarchy', () => {
     const { post: { id } } = await response.json()
     const resource = `/api/editor/organizations/${tenant.organizationId}/posts/${id}`
     try {
-      await expect(page).toHaveURL(`/dashboard/${tenant.slug}/website/posts/${id}`)
+      const result = await (await publication).json()
+      expect(result).toMatchObject({ ok: false, outcomes: [
+        { channel: 'organization', status: 'published' },
+        { channel: 'instagram', status: 'skipped', code: 'not_connected' },
+      ] })
+      await expect(page).toHaveURL(`/dashboard/${tenant.slug}/website/posts/${id}?publish_failure=instagram%3Anot_connected`)
+      await expect(editor.getByText('Instagram · Not published. Reconnect Instagram, then publish again.', { exact: false })).toBeVisible()
+      await expect(editor.getByText('Published on Website', { exact: true })).toBeVisible()
+      await expect(editor.getByRole('button', { name: 'Publish again', exact: true })).toHaveCount(0)
+      await saveDashboardFixesEvidence(page, testInfo, 'website-post-partial-publish-375.png')
       const stored = await page.request.get(resource)
       expect(stored.status()).toBe(200)
       expect(await stored.json()).toMatchObject({ post: { id, status: 'published', body: 'A new post from the Website workspace.' } })

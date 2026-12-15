@@ -1,3 +1,4 @@
+import type { PublicationCode } from '~/server/utils/post-publication-feedback'
 import { HTTPError } from 'nitro'
 import { executeBatch, execute, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { readLinkedAccount, type CloudflareEnv } from '~/server/utils/auth'
@@ -57,7 +58,7 @@ export interface PublishOutcome {
   status: PublishOutcomeStatus
   publication_id?: string
   public_url?: string | null
-  code?: string
+  code?: PublicationCode
   message?: string
 }
 
@@ -182,7 +183,7 @@ export function presentSocialConnections(organizationId: string, links: { dashbo
   { entitled, connections }: ReturnType<ReturnType<typeof prepareSocialConnections>['read']>) {
   const channels = connections.map(connection => {
     const { channel } = connection
-    const problems: Array<{ code: string; message: string }> = []
+    const problems: Array<{ code: PublicationCode; message: string }> = []
     if (!entitled) problems.push({ code: 'growth_plan_required', message: GROWTH_PLAN_REQUIRED })
     if (!connection.connected) problems.push({ code: 'not_connected', message: NOT_CONNECTED[channel] })
     else if (!connection.account_linked) problems.push({ code: 'account_unlinked', message: `The ${channel} account this connection was made through is no longer linked. Connect it again.` })
@@ -240,7 +241,7 @@ const mentionCount = (text: string) => (text.match(/(^|\s)@[\w.]+/g) ?? []).leng
 /** The first rule this post breaks for this channel, precisely; null when it can be sent. */
 export const SOCIAL_CAPTION_LIMITS = { facebook: 63_206, instagram: 2200, discord: 2000 }
 
-export function formatViolation(channel: SocialChannel, caption: string, assets: AssetFacts[]): { code: string; message: string } | null {
+export function formatViolation(channel: SocialChannel, caption: string, assets: AssetFacts[]): { code: PublicationCode; message: string } | null {
   const images = assets.filter(asset => asset.kind === 'image')
   const videos = assets.filter(asset => asset.kind === 'video')
   const unreachable = assets.find(asset => !/^https:\/\//.test(asset.public_url))
@@ -326,8 +327,8 @@ const messageOf = (error: unknown) => error instanceof Error ? error.message : S
 
 /** The provider reported that what it was asked to publish will not be published, in its own words. */
 class PublicationFailure extends Error {
-  readonly code: string
-  constructor(code: string, message: string) {
+  readonly code: PublicationCode
+  constructor(code: PublicationCode, message: string) {
     super(message)
     this.code = code
   }
@@ -356,7 +357,7 @@ async function instagramTargetFor(env: CloudflareEnv, connection: ConnectionRead
 }
 
 /** The provider's failure, as publications and channel tools report it. */
-export function failureOf(error: unknown): { code: string; message: string } {
+export function failureOf(error: unknown): { code: PublicationCode; message: string } {
   if (error instanceof PublicationFailure) return { code: error.code, message: error.message }
   if (error instanceof MetaGraphError || error instanceof DiscordError) {
     if (error instanceof DiscordError && error.failure === 'rate_limited') {
@@ -529,7 +530,7 @@ async function publishExternal(
   await execute(db, started.query, started.params ?? [])
   const context: ChannelContext = { env, post, caption: providerCaption(post.body, post.call_to_action), assets }
   let published: Published | null = null
-  let failure: { code: string; message: string } | null = null
+  let failure: { code: PublicationCode; message: string } | null = null
   try {
     published = target.channel === 'facebook' ? await publishToFacebook(context, await facebookTargetFor(env, connection))
       : target.channel === 'discord' ? await publishToDiscord(context, await discordTargetFor(env, connection), id)
@@ -558,7 +559,7 @@ function receipt(publication: PublicationRecord): PublishOutcome {
   const base = { channel: publication.channel, target_id: publication.provider_target_id, publication_id: publication.id }
   if (publication.state === 'published') return { ...base, status: 'already_published', public_url: publication.provider_permalink }
   if (publication.state === 'removed') return { ...base, status: 'failed', code: 'removed', message: `The ${CHANNEL_NAMES[publication.channel]} post was removed. Create a new post to publish again.` }
-  return { ...base, status: 'failed', code: publication.error_code ?? undefined, message: publication.error_message ?? undefined }
+  return { ...base, status: 'failed', code: (publication.error_code ?? 'not_published') as PublicationCode, message: publication.error_message ?? undefined }
 }
 
 /**

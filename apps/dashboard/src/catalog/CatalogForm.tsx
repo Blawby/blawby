@@ -1,3 +1,4 @@
+import { parsePostInput, PostValidationError, providerCaption } from '../../../../shared/posts'
 import React, { Suspense, lazy, useEffect, useId, useRef, useState } from 'react'
 import * as z from 'zod/mini'
 import { newRequestId } from '../requestId'
@@ -474,11 +475,25 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
   const saveDisabled = Boolean(waiting) || Boolean((doc.require_valid_save || step?.controls) && !valid) || !sends && !dirty && !failure || Boolean(Object.keys(broken).length)
   const saveLabel = (doc.saved_label && !dirty && !failure ? doc.saved_label : undefined) ?? (finishing ? step?.finish?.label : step && !lastStep ? step.next_label : undefined) ?? doc.save_label
   const publish = doc.publish
-  const fieldLimit = (field: CatalogField) => Math.min(field.max_length ?? Infinity,
-    ...(field.selected_limits ? (lists[field.selected_limits.field] ?? []).map(value => field.selected_limits!.values[value] ?? Infinity) : []))
+  function countField(field: CatalogField) {
+    const body = draft[field.key] ?? ''
+    const limits = field.selected_limits
+    const providerLimits = limits ? (lists[limits.field] ?? []).flatMap(key => limits.values[key] ?? []) : []
+    if (!limits?.call_to_action || !providerLimits.length) return { length: body.length, limit: field.max_length ?? Infinity }
+    const label = draft[limits.call_to_action.label]?.trim() ?? ''
+    const url = draft[limits.call_to_action.url]?.trim() ?? ''
+    try {
+      const post = parsePostInput({ body, call_to_action: { label, url } }, 'create')
+      const length = providerCaption(post.body ?? null, post.call_to_action ?? null).length
+      return { length, limit: Math.min(...providerLimits) }
+    } catch (error) {
+      if (!(error instanceof PostValidationError)) throw error
+      return { length: body.length, limit: Math.min(...providerLimits), invalid: true }
+    }
+  }
   const canPublish = hasContent(publish?.any_content) && valid && !busy && !waiting && (!publish?.required_field || Boolean(draft[publish.required_field])) &&
     (!publish?.targets || Boolean(lists[publish.targets.field]?.length)) &&
-    formFields.every(field => (draft[field.key]?.length ?? 0) <= fieldLimit(field))
+    formFields.every(field => { const count = countField(field); return !count.invalid && count.length <= count.limit })
   const headerSave = doc.save_in_header ? host.formCommit : undefined
   const submit = useRef(() => {})
   submit.current = () => { void save() }
@@ -614,9 +629,11 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
             updated_at: revision,
             ...(publish.targets ? { targets: (lists[publish.targets.field] ?? []).map(key => publish.targets!.values[key]!) } : {}),
           })
-          if (isRecord(result) && result.ok === false && Array.isArray(result.outcomes)) {
-            const messages = result.outcomes.flatMap(outcome => isRecord(outcome) && typeof outcome.message === 'string' ? [outcome.message] : [])
-            throw messages.length ? new Said(messages.join('\n')) : new Error(publish.path)
+          if (isRecord(result) && result.ok === false) {
+            if (typeof result.failure_path !== 'string' || !result.failure_path.startsWith('/dashboard/')) throw new Error(publish.path)
+            await saved()
+            go(result.failure_path, true)
+            return false
           }
         }
         // A step that is not the last is sent to be checked; the response names the step that follows.
@@ -755,7 +772,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
   const renderField = (field: CatalogField) => {
     const filter = field.choices_by_field
     const choices = [...(field.choices ?? []), ...(addedChoices[field.key] ?? [])].filter(choice => !filter || !choice.value || filter.values[draft[filter.field] ?? '']?.includes(choice.value))
-    const limit = fieldLimit(field)
+    const { length, limit } = countField(field)
     const problem = problemOf(field); const example = field.choice_preview && (field.choice_preview.previews[draft[field.key] ?? ''] ?? field.choice_preview.empty)
       const plainSelect = field.kind === 'select' && !field.choice_layout
       const groupedChoices = !field.choices?.length || field.choices.some(choice => choice.group)
@@ -790,7 +807,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
       {field.section_heading ? <SectionHeading label={field.section_heading} ink={ink} style={{ marginTop: 12, marginBottom: 8 }} /> : null}
       {/* A counter's label stands beside it on one line, as Airbnb's. */}
       {field.hide_label || field.kind === 'number' || field.pair || field.canvas || field.joined || field.text_editor || field.figure || singleField && (field.kind === 'radio' || field.choice_layout) && field.label === doc.title || stepShell && field.label === step.title ? null : <FieldLabel label={field.label} required={!field.optional} hint={field.hint} ink={ink} />}
-      {!field.text_editor && field.remaining_label !== undefined && Number.isFinite(limit) ? <Text style={{ color: ink.secondary, fontWeight: '600' }}>{limit - (draft[field.key]?.length ?? 0)}/{limit} {field.remaining_label}</Text> : null}
+      {!field.text_editor && field.remaining_label !== undefined && Number.isFinite(limit) ? <Text style={{ color: ink.secondary, fontWeight: '600' }}>{limit - length}/{limit} {field.remaining_label}</Text> : null}
       {grouped(field, problem, (field.text_editor || field.canvas === 'heading') ? <TextLeafEditor field={field} value={draft[field.key] ?? ''} change={next => change(field, next)}
         check={() => check(field.key)} disabled={busy || Boolean(field.disabled)} problem={problem} ink={ink} />
         : field.figure ? <HeroValueEditor field={field} value={draft[field.key] ?? ''} draft={draft} change={next => change(field, next)} check={() => check(field.key)}

@@ -1,4 +1,6 @@
-import React, { memo, startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { finishDashboardFrame } from '../../../../shared/dashboard-frame'
+import { dashboardTabs } from '../../../../shared/dashboard-web-nav'
+import React, { memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Unreachable, useMessage } from '../catalog/ink'
 import { ActivityIndicator, Platform, Pressable, Text, useColorScheme, View } from 'react-native'
 import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
@@ -36,6 +38,7 @@ const autoOpen = (value: unknown) => {
  * redraw it.
  */
 export const DashboardShell = memo(function DashboardShell({ host, url, levels, workspace, personal, covered, scopeKnown, account, unread, impersonating, failure, alert, colorScheme, initialDocuments }: ShellProps) {
+  useLayoutEffect(finishDashboardFrame, [])
   const at = useAt()
   const systemScheme = useColorScheme()
   const scheme = (colorScheme ?? systemScheme) === 'dark' ? 'dark' : 'light'
@@ -88,7 +91,7 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
     host.changed?.(scope)
   } }), [host, store, web])
   // A flow that creates an organization has no tabs.
-  const tabs = !workspace || scopeKnown === false || levels.some(level => level.tabs === false) ? [] : workspace.sections
+  const tabs = dashboardTabs(workspace, levels, scopeKnown)
   const active = levels.at(-1)?.tab
   const menu = tabs.find(section => section.id === 'menu')
   // Each tab's document, read ahead after the first paint, again when the reader leaves a tab (the one left is then read too), and when the reader points at the tab, so opening it draws its content at once.

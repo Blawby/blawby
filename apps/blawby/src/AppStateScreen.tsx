@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Platform, Pressable, Text, useColorScheme, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import type { ErrorBoundaryProps } from 'expo-router'
@@ -8,6 +8,7 @@ import { FailureCard, inkOf, Offline, OfflineBanner } from '@blawby/dashboard/na
 import { readRefused } from '@blawby/dashboard/host'
 import { buildLoginUrl, buildPostLoginUrl } from '../../../shared/auth/return-target'
 import { dashboardUnavailable, type DashboardPage } from '../../../shared/dashboard-first-paint'
+import { finishDashboardFrame } from '../../../shared/dashboard-frame'
 import { dashboardPresentation } from '../../../shared/dashboard-presentation'
 export { appWords } from './app-words'
 import { appWords } from './app-words'
@@ -57,6 +58,7 @@ function goBack() {
  * Anything else is the failure screen, as on every other route.
  */
 export function DashboardFailureScreen(props: ErrorBoundaryProps) {
+  useLayoutEffect(finishDashboardFrame, [])
   const refused = readRefused(props.error)
   if (refused?.status === 401) return <SessionEnded retry={props.retry} />
   const unavailable = dashboardUnavailable(refused?.status ?? 500, refused?.code)

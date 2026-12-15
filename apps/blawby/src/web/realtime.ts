@@ -1,5 +1,5 @@
 import { isDashboardInvalidation, type DashboardInvalidation } from '../../../../shared/dashboard-invalidations'
-import type { DashboardPage } from '../../../../shared/dashboard-first-paint'
+import { dashboardInitialUnread, type DashboardPage } from '../../../../shared/dashboard-first-paint'
 import { dashboardOrganizationSlug } from '../../../../utils/dashboard-path'
 
 export type RealtimeStatus = 'closed' | 'connecting' | 'open' | 'failed'
@@ -263,10 +263,10 @@ export interface Unread {
 }
 
 /** The business context the page's HTML carries (`loadDashboardContext`), as far as the Messages dot reads it. */
-function pageContext(context: unknown) {
+function pageContext(context: unknown): { organization_id: string; user_id: string; has_unread: boolean | 'unavailable' } | null {
   if (context === null || context === undefined) return null
   const value = context as { organization?: { id?: unknown; userId?: unknown }; has_unread?: unknown }
-  if (typeof value.organization?.id !== 'string' || typeof value.organization.userId !== 'string' || typeof value.has_unread !== 'boolean') {
+  if (typeof value.organization?.id !== 'string' || typeof value.organization.userId !== 'string' || (typeof value.has_unread !== 'boolean' && value.has_unread !== 'unavailable')) {
     throw new Error('The dashboard page carries an invalid business context')
   }
   return { organization_id: value.organization.id, user_id: value.organization.userId, has_unread: value.has_unread }
@@ -279,7 +279,7 @@ function pageContext(context: unknown) {
 export function createUnread(realtime: Realtime, request: (path: string) => Promise<unknown>, page: DashboardPage | null): Unread {
   let initialContext = pageContext(page?.context)
   let first = page?.paint?.account_shell
-  const inboxes = new Map<string, boolean | null>()
+  const inboxes = new Map<string, boolean | 'unavailable' | null>()
   const personals = new Map<string, boolean | null>()
   const listeners = new Set<() => void>()
   let reader: string | undefined
@@ -304,7 +304,10 @@ export function createUnread(realtime: Realtime, request: (path: string) => Prom
     reader = initialContext.user_id
     orgId = initialContext.organization_id
     path = location.pathname
-    if (!inboxRoute()) inboxes.set(inboxKey(), initialContext.has_unread)
+    inboxes.set(inboxKey(), dashboardInitialUnread(page))
+  } else if (first) {
+    reader = first.user_id
+    personals.set(reader, first.unread.account_has_unread)
   }
   function notify() {
     const next = value()
@@ -312,7 +315,7 @@ export function createUnread(realtime: Realtime, request: (path: string) => Prom
     shown = next
     for (const listener of listeners) listener()
   }
-  const setInbox = (next: boolean | null) => { inboxes.set(inboxKey(), next); notify() }
+  const setInbox = (next: boolean | 'unavailable' | null) => { inboxes.set(inboxKey(), next); notify() }
   const setPersonal = (next: boolean | null) => { personals.set(reader ?? '', next); notify() }
   const setError = (next: unknown) => { error = next; notify() }
 
@@ -359,7 +362,7 @@ export function createUnread(realtime: Realtime, request: (path: string) => Prom
     queueMicrotask(() => {
       queued = false
       if (reader && initialContext?.user_id === reader && initialContext.organization_id === orgId) {
-        if (!inboxRoute()) setInbox(initialContext.has_unread)
+        setInbox(initialContext.has_unread)
         readConnectionEpoch = realtime.reconnectEpoch()
         initialContext = null
         return

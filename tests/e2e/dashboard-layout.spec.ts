@@ -380,6 +380,7 @@ test('All Homes and selected-night pricing render from the calendar at phone and
     const homeFrame = firstFrame.locator(`[data-calendar-home="${home.id}"]`)
     const staticDate = firstFrame.locator('[data-calendar-day]').first()
     const staticNight = homeFrame.locator(`[data-calendar-night="${night.date}"]`)
+    const staticStay = firstFrame.locator(`[data-calendar-reservation="${compactStay.booking_id}"]`).first()
     const box = async (element: ReturnType<typeof page.locator>) => {
       const rect = await element.boundingBox()
       if (!rect) throw new Error('The calendar comparison requires a painted element')
@@ -394,7 +395,8 @@ test('All Homes and selected-night pricing render from the calendar at phone and
         await shot(`calendar-static-${viewport.width}`)
         return {
           date, heading: await staticDate.innerText(), night: await staticNight.innerText(),
-          row: await box(homeFrame), dateBox: await box(staticDate), nightBox: await box(staticNight),
+          home: await homeFrame.locator('.cf-home').innerText(), stay: await staticStay.innerText(),
+          row: await box(homeFrame), dateBox: await box(staticDate), nightBox: await box(staticNight), stayBox: await box(staticStay),
         }
       } finally {
         releaseEntry()
@@ -405,12 +407,18 @@ test('All Homes and selected-night pricing render from the calendar at phone and
     const liveNight = grid.getByTestId(`night-${home.id}-${night.date}`)
     await expect(liveNight).toBeVisible()
     await expect(firstFrame).toHaveCount(0)
-    expect((await liveDate.innerText()).replace(/\s/g, '')).toBe(first.heading.replace(/\s/g, ''))
-    expect((await liveNight.innerText()).replace(/\s/g, '')).toBe(first.night.replace(/\s/g, ''))
+    for (const [before, after] of [[first.heading, liveDate], [first.night, liveNight], [first.home, liveHome], [first.stay, compact]] as const) {
+      expect((await after.innerText()).replace(/\s/g, '')).toBe(before.replace(/\s/g, ''))
+    }
     for (const [before, after] of [[first.dateBox, await box(liveDate)], [first.nightBox, await box(liveNight)]]) {
       for (const key of ['x', 'y', 'width', 'height'] as const) expect(Math.abs(before![key] - after![key])).toBeLessThanOrEqual(1)
     }
     expect(Math.abs(first.row.y - (await box(liveHome)).y)).toBeLessThanOrEqual(1)
+    const liveStay = await box(compact)
+    expect(Math.abs(first.stayBox.x - liveStay.x)).toBeLessThanOrEqual(1)
+    expect(Math.abs(first.stayBox.y - liveStay.y)).toBeLessThanOrEqual(1)
+    expect(Math.abs(first.stayBox.height - liveStay.height)).toBeLessThanOrEqual(1)
+    expect(Math.abs(Math.min(viewport.width, first.stayBox.x + first.stayBox.width) - Math.min(viewport.width, liveStay.x + liveStay.width))).toBeLessThanOrEqual(1)
     const shifts = await page.evaluate(() => new Promise<Array<{ value: number; at: number; sources: string[] }>>(resolve => {
       const entries: Array<{ value: number; at: number; sources: string[] }> = []
       const observer = new PerformanceObserver(list => {
@@ -427,7 +435,9 @@ test('All Homes and selected-night pricing render from the calendar at phone and
       observer.observe({ type: 'layout-shift', buffered: true })
       requestAnimationFrame(() => requestAnimationFrame(() => { observer.disconnect(); resolve(entries) }))
     }))
-    expect(shifts.reduce((score, entry) => score + entry.value, 0), JSON.stringify(shifts)).toBe(0)
+    const score = shifts.reduce((total, entry) => total + entry.value, 0)
+    if (score) console.log('[All Homes layout shifts]', viewport.width, JSON.stringify(shifts))
+    expect(score, JSON.stringify(shifts)).toBe(0)
     expect(read?.status()).toBe(200)
     const scripts = [...(await read!.text()).matchAll(/<script src="([^"]+)" defer(?: fetchpriority="high")?><\/script>/g)].map(match => match[1]!)
     const entry = scripts.findIndex(src => /\/entry-[a-f0-9]+\.js$/.test(src))

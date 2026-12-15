@@ -144,7 +144,7 @@ export function writeDashboardStaticFrame(html: string, workspace: ShellWorkspac
     const read=()=>{if(!document.querySelector('#${id}[data-calendar-frame] [data-first-calendar]'))return;
     for(const href of ${JSON.stringify(editorScripts).replace(/</g, '\\u003c')}){
       const link=document.createElement('link');link.rel='preload';link.as='script';link.fetchPriority='low';link.href=href;document.head.append(link)
-    }};(window.requestIdleCallback||window.setTimeout)(read)
+    }};if(window.requestIdleCallback)window.requestIdleCallback(read);else window.setTimeout(read,0)
   }))` : ''
   return html.replace('<head>', () => `<head><script>${boot}</script>`)
     .replace('</head>', () => `<style>${css}</style>${preview?.css ?? ''}</head>`)

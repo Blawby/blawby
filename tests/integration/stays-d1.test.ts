@@ -32,6 +32,7 @@ import accountStayRoute from '../../server/api/account/bookings/[booking_id].get
 import accountPayRoute from '../../server/api/account/bookings/[booking_id]/pay.post.ts'
 import dashboardBookingDetailsRoute from '../../server/api/dashboard/bookings/[booking_id].get.ts'
 import productPatchRoute from '../../server/api/editor/organizations/[organization_id]/products/[product_id].patch.ts'
+import settingsPatchRoute from '../../server/api/dashboard/settings.patch.ts'
 import bookingConfigRoute from '../../server/api/editor/organizations/[organization_id]/products/[product_id]/booking.put.ts'
 import dashboardBookingCreateRoute from '../../server/api/dashboard/bookings/index.post.ts'
 import dashboardBookingPatchRoute from '../../server/api/dashboard/bookings/[booking_id].patch.ts'
@@ -1176,7 +1177,7 @@ test('migration 0017 copies existing workspace booking settings only into existi
       ]),
     ]))
     const migration = await readFile(new URL('../../migrations/0017_stay_confirmation_mode.sql', import.meta.url), 'utf8')
-    await db.prepare(migration).run()
+    await db.batch(migration.split('--> statement-breakpoint').map(sql => db.prepare(sql)))
     const { results } = await db.prepare(`SELECT p.id, cfg.confirmation_mode FROM products p
       LEFT JOIN product_booking_configs cfg ON cfg.organization_id = p.organization_id AND cfg.product_id = p.id
       ORDER BY p.id`).all()
@@ -1188,6 +1189,8 @@ test('migration 0017 copies existing workspace booking settings only into existi
       { id: 'review-two', confirmation_mode: 'review' },
       { id: 'unconfigured', confirmation_mode: null },
     ])
+    const { results: stored } = await db.prepare("SELECT id FROM organization WHERE json_type(settings_json, '$.lodging_booking') IS NOT NULL").all()
+    assert.deepEqual(stored, [])
   } finally {
     await runtime.dispose()
   }
@@ -1251,6 +1254,7 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
     app.post('/api/account/bookings/:booking_id/cancel', accountCancelRoute)
     app.patch('/api/dashboard/bookings/:booking_id', dashboardBookingPatchRoute)
     app.patch('/api/editor/organizations/:organization_id/products/:product_id', productPatchRoute)
+    app.patch('/api/dashboard/settings', settingsPatchRoute)
     app.get('/api/dashboard/catalog', dashboardCatalogRoute)
     app.get('/api/public/products/:slug/availability', publicAvailabilityRoute)
     app.get('/api/public/products/:slug/quote', publicQuoteRoute)
@@ -1282,8 +1286,42 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
     assert.equal(refusedMode.status, 403, await refusedMode.clone().text())
     assert.equal((await refusedMode.json()).data.code, 'DEMO_ORGANIZATION_READ_ONLY')
     assert.equal((await getProduct(db, ORG, cabin.id)).stay?.confirmation_mode, 'instant')
+    const saveWorkspaceMode = (confirmation_mode: string, slug = 'org', extra: Record<string, unknown> = {}) => call(`/api/dashboard/settings?org=${slug}`, {
+      lodging_booking: { confirmation_mode }, ...extra,
+    }, ownerCookie, 'PATCH', true)
+    const refusedWorkspaceMode = await saveWorkspaceMode('review', 'demo')
+    assert.equal(refusedWorkspaceMode.status, 403, await refusedWorkspaceMode.clone().text())
+    assert.equal((await refusedWorkspaceMode.json()).data.code, 'DEMO_ORGANIZATION_READ_ONLY')
     await db.prepare("UPDATE organization SET subdomain='org' WHERE id=?").bind(ORG).run()
-    assert.equal((await loadSettingsPayload(db, env, ORG)).display.booking_summary, 'All homes use Instant Book')
+    const settings = async () => loadSettingsPayload(db, env, ORG)
+    assert.equal((await settings()).display.booking_summary, 'All homes use Instant Book')
+    assert.equal((await settings()).lodging_booking?.confirmation_mode, 'instant')
+
+    await db.prepare(`CREATE TRIGGER refuse_lake_method BEFORE UPDATE OF confirmation_mode ON product_booking_configs
+      WHEN OLD.product_id = '${instant.id}' BEGIN SELECT RAISE(ABORT, 'test refuses the second home'); END`).run()
+    const failedWorkspace = await saveWorkspaceMode('review', 'org', { brand_description: 'Must roll back' })
+    assert.equal(failedWorkspace.status, 500, await failedWorkspace.clone().text())
+    for (const product of [cabin, instant]) assert.equal((await getProduct(db, ORG, product.id)).stay?.confirmation_mode, 'instant')
+    assert.equal((await settings()).brand_description, null)
+    await db.prepare('DROP TRIGGER refuse_lake_method').run()
+
+    const savedWorkspace = await saveWorkspaceMode('review')
+    assert.equal(savedWorkspace.status, 200, await savedWorkspace.clone().text())
+    assert.equal((await savedWorkspace.json()).settings.lodging_booking.confirmation_mode, 'review')
+    for (const product of [cabin, instant]) assert.equal((await getProduct(db, ORG, product.id)).stay?.confirmation_mode, 'review')
+    const allReview = await settings()
+    assert.equal(allReview.display.booking_summary, 'All homes require approval')
+    assert.equal(allReview.lodging_booking?.confirmation_mode, 'review')
+    assert.deepEqual(allReview.lodging_booking_choices?.map(choice => choice.value), ['review', 'instant'])
+    const newHome = await home(db, env, { name: 'New Cottage', location: 'lake-site' })
+    assert.equal((await getProduct(db, ORG, newHome.id)).stay?.confirmation_mode, 'instant')
+    const mixed = await settings()
+    assert.equal(mixed.display.booking_summary, 'Homes use both booking methods')
+    assert.equal(mixed.lodging_booking?.confirmation_mode, 'review')
+    const storedSettings = await db.prepare('SELECT settings_json FROM organization WHERE id = ?').bind(ORG).first<string>('settings_json')
+    assert.equal(Object.hasOwn(JSON.parse(storedSettings!), 'lodging_booking'), false)
+    const resetWorkspace = await saveWorkspaceMode('instant')
+    assert.equal(resetWorkspace.status, 200, await resetWorkspace.clone().text())
     const savedMode = await saveMode()
     assert.equal(savedMode.status, 200, await savedMode.clone().text())
     assert.equal((await loadSettingsPayload(db, env, ORG)).display.booking_summary, 'Homes use both booking methods')

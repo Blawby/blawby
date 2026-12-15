@@ -5,11 +5,6 @@ import { platformText } from '~/shared/platform-locales'
 export const LODGING_CONFIRMATION_MODES = ['instant', 'review'] as const
 export type LodgingConfirmationMode = typeof LODGING_CONFIRMATION_MODES[number]
 
-export interface LodgingBookingPolicy {
-  confirmation_mode: LodgingConfirmationMode
-  online_payment_required: true
-}
-
 export interface LodgingBookingChoice {
   value: LodgingConfirmationMode
   label: string

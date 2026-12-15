@@ -300,7 +300,7 @@ test('a home added by hand is a new location and an unpublished stay, checked, r
         .bind(slug, ORG, slug, slug, cabin.timezone)))
     const guided = (body: Record<string, unknown>) => call(owner, 'POST', body, 'setup')
     const { address, city, state, country, zip_code, timezone, max_guests, min_nights } = cabin
-    const answers = { address, city, state, country, zip_code, timezone, max_guests, min_nights, name: 'Full slug',
+    const answers = { address, city, state, country, zip_code, timezone, max_guests, min_nights, name: 'Full slug', confirmation_mode: 'review',
       property_type: 'house', listing_type: 'entire_place', stay_map_sharing: 'general', bedrooms: 1, beds: 1, bathrooms: 1, base_price: '120' }
     const key = 'guided-slug-retry'
     assert.equal((await guided({ action: 'exit', step: 'disclosures', answers, idempotency_key: key })).status, 200)
@@ -316,6 +316,7 @@ test('a home added by hand is a new location and an unpublished stay, checked, r
     assert.equal(saved.status, 201, JSON.stringify(saved.body))
     const newHome = await getProduct(db, ORG, (saved.body.home as { product_id: string }).product_id)
     assert.equal(newHome.name, 'New cabin')
+    assert.equal(newHome.stay?.confirmation_mode, 'review')
     assert.equal((await guided({})).body.draft, null)
 
     // Imported durations may predate the editor's choices. Read the stored value in the signed document, then save a different rule.

@@ -1,5 +1,4 @@
 import { isLodgingConfirmationMode, stayConfirmationMode } from '~/shared/lodging-booking'
-import { readLodgingBookingPolicy } from '~/server/utils/lodging-booking-policy'
 import { searchIndexMatch, searchMatchSql } from '~/server/domain/search'
 import { changedTaskIds, publishChangedJobs } from '~/server/events'
 import { isStayAmenityCodes, NEW_HOME_CANCELLATION_POLICIES, parseStayAmenityAnswers, planStayAmenityAnswers, STAY_ALARM_AMENITIES, STAY_ALARM_DETAIL_KEYS, stayAmenityAvailability, stayCodes, stayCancellationPolicies, stayLongTermCancellationPolicies, stayListingTypes, stayPropertySizeUnits, isStayPropertyType, type StayCancellationPolicy, type StayLongTermCancellationPolicy, type StayPropertyType, type StayPropertyTypeGroup, type StayListingType, type StayPropertySizeUnit } from '~/shared/stay-listing'
@@ -1073,7 +1072,7 @@ async function planStayConfig(db: DbClient, organizationId: string, kind: Produc
   if (checkInEnd !== null && (typeof checkInEnd !== 'string' || !STAY_TIME.test(checkInEnd))) invalidStayField('check_in_end_time', 'stay.check_in_end_time must be a 24-hour HH:MM time, or null for a flexible end')
   if (checkInEnd !== null && checkInEnd === stay.check_in_time) invalidStayField('check_in_end_time', 'stay.check_in_end_time must differ from stay.check_in_time')
   const confirmationMode = stay.confirmation_mode === undefined
-    ? stored?.confirmation_mode ?? (await readLodgingBookingPolicy(db, organizationId)).confirmation_mode
+    ? stored?.confirmation_mode ?? 'instant'
     : isLodgingConfirmationMode(stay.confirmation_mode) ? stay.confirmation_mode : invalidStayField('confirmation_mode', 'Choose Instant Book or Approve all reservations')
   const maxGuests = stay.max_guests
   if (typeof maxGuests !== 'number' || !Number.isInteger(maxGuests) || maxGuests < 1 || maxGuests > 99) invalid('stay.max_guests must be a whole number from 1 to 99')
@@ -1583,6 +1582,40 @@ function productPageInput(product: Pick<CreateProductInput, 'kind' | 'name' | 'd
   return page ?? (product.kind === 'service'
     ? { data: { title: product.name, summary: product.description ?? null, page_type: 'recipe', recipe: 'services', blocks: [] }, env: env ?? invalid('The service page requires the organization environment') }
     : undefined)
+}
+
+export async function prepareWorkspaceHomeBookingMethod(db: DbClient, env: CloudflareEnv, organizationId: string, actorId: string, confirmation_mode: ProductStayConfig['confirmation_mode']) {
+  const homes = await listOrganizationProducts(db, { organizationId, kind: 'stay' })
+  const { airbnbUnsyncedProductSave } = await import('~/server/domain/stays')
+  const patch = { stay: { confirmation_mode } }
+  const actor = { actorId }
+  const now = new Date().toISOString()
+  const changedIds: string[] = []
+  const airbnb_unsynced: Array<AirbnbUnsynced[number] & { product_id: string }> = []
+  const writes: BatchQuery[] = [{
+    query: `SELECT CASE WHEN EXISTS (SELECT 1 FROM products p WHERE p.organization_id = ? AND p.kind = 'stay'
+      AND ${presentProductSql('p')} AND p.id NOT IN (SELECT value FROM json_each(?)))
+      THEN json_extract('{}', 'ORGANIZATION_SETTINGS_CHANGED') END`,
+    params: [organizationId, d1JsonArray(homes.map(home => home.id))],
+  }]
+  for (const current of homes) {
+    const plan = await planProductUpdate(db, { organizationId, current, patch, actor, env, now, cacheInvalidations: [] })
+    writes.push(...plan.writes)
+    if (!plan.changedFields.length) continue
+    changedIds.push(current.id)
+    const saved = { ...current, stay: { ...current.stay!, confirmation_mode } }
+    const notices = await airbnbUnsyncedProductSave(db, env, { organizationId, actorId, manage: true }, saved, current, patch)
+    airbnb_unsynced.push(...notices.map(notice => ({ ...notice, product_id: current.id })))
+    writes.push(organizationEventQuery({ organizationId, actorId, eventType: 'product.updated', entityType: 'product', entityId: current.id,
+      beforeState: { confirmation_mode: current.stay!.confirmation_mode }, afterState: { confirmation_mode },
+      metadata: { operation: 'updated', changed_fields: ['stay'], evidence_basis: 'persisted_change' } }))
+  }
+  if (changedIds.length) writes.push(publicResourceCacheInvalidationQuery(organizationId, 'product_updated'))
+  return { writes, airbnb_unsynced, async complete() {
+    if (!changedIds.length) return
+    await publishBusinessInvalidation(env, organizationId)
+    await publishStayProducts(env, await readProductBatch(db, organizationId, changedIds))
+  } }
 }
 
 export async function publishStayProducts(env: CloudflareEnv, products: readonly Product[]): Promise<void> {

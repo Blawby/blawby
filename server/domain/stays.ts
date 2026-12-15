@@ -915,9 +915,10 @@ export async function airbnbUnsynced(env: ChannexEnv, home: StayHome, fields: re
   const changed = [...new Set(fields.flatMap(field => AIRBNB_FIELD_OF[field] ? [AIRBNB_FIELD_OF[field]] : []))]
   if (!changed.length) return []
   const listings = home.airbnb_listings.filter(listing => listing.enabled)
-  const locks = await Promise.all(listings.map(listing => lockedListingAttributes(env, listing.channel_id, listing.listing_id)))
+  const locks = changed.some(field => AIRBNB_ONLY_FIELDS[field].locks.length)
+    ? await Promise.all(listings.map(listing => lockedListingAttributes(env, listing.channel_id, listing.listing_id))) : null
   return listings.flatMap((listing, index) => changed.map((field) => {
-    const locked = locks[index]!.some(attribute => AIRBNB_ONLY_FIELDS[field].locks.some(lock => attribute === lock || attribute.startsWith(`${lock}.`)))
+    const locked = locks?.[index]?.some(attribute => AIRBNB_ONLY_FIELDS[field].locks.some(lock => attribute === lock || attribute.startsWith(`${lock}.`))) ?? false
     return { field, airbnb_url: airbnbEditorUrl(listing.listing_id, locked ? 'preferences' : AIRBNB_ONLY_FIELDS[field].page), locked, help_url: airbnbHelpUrl(field) }
   }))
 }

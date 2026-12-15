@@ -86,8 +86,6 @@ export interface GoogleCalendarIntegration {
 export interface OrganizationSettings {
   automatic_review_requests?: boolean
   newsletter?: import('./newsletter').NewsletterSettings
-  /** How this business's website confirms direct stays for every home. */
-  lodging_booking?: Pick<import('./lodging-booking').LodgingBookingPolicy, 'confirmation_mode'>
   config?: {
     palette?: import('./site-palette').SitePalette
     font_preset?: import('./organization-fonts').OrganizationFontPreset

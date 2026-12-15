@@ -17,7 +17,7 @@ import { BookingSearch } from './BookingSearch'
 import { nightSheetPreview, stayCoversNight, useHomeCalendar } from './data'
 import { ReservationBar } from './ReservationBar'
 import { allHomesColumns, allHomesDateLabels, allHomesGeometry, allHomesVisual, barParts, calendarNightSelects, calendarOpensReservation, nightWords, staysInView, type VisibleStay } from '../../../../shared/all-homes-layout'
-import { dashboardFrameId, finishDashboardFrame, takeCalendarFrameNight } from '../../../../shared/dashboard-frame'
+import { calendarFramePressEnd, dashboardFrameId, finishDashboardFrame, takeCalendarFrameNight } from '../../../../shared/dashboard-frame'
 import type { CalendarRow, CalendarStay } from './data'
 import { Backdrop } from '../Backdrop'
 import { SearchField, SelectField } from '../FormControls'
@@ -470,12 +470,6 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
   }, [cellWidth, offset])
   const hasGridFrame = layout.width > 0 && layout.height > 0
   const hasVisibleRows = hasGridFrame && rows.length > 0
-  // React Native Web ignores contentOffset and delivers onContentSizeChange after layout.
-  // Place the first dates in the viewport when the scroll view commits.
-  useLayoutEffect(() => {
-    if (Platform.OS !== 'web' || !hasGridFrame) return
-    align()
-  }, [align, hasGridFrame])
   const onScroll = useMemo(() => Animated.event([{ nativeEvent: { contentOffset: { x: offset } } }], {
     useNativeDriver: Platform.OS !== 'web',
     listener: (event: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -629,11 +623,21 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
     } else select({ ids: [id], start: day, end: day })
   }, [open])
   useLayoutEffect(() => {
-    if (Platform.OS !== 'web' || !hasVisibleRows) return
-    const night = takeCalendarFrameNight()
-    if (night) press(night.home, night.date)
-    finishDashboardFrame('calendar')
-  }, [hasVisibleRows, press])
+    if (Platform.OS !== 'web' || !hasGridFrame) return
+    // React Native Web ignores contentOffset. Place the first dates before handing over.
+    align()
+    if (!hasVisibleRows) return
+    const replace = () => {
+      const night = takeCalendarFrameNight()
+      if (night) press(night.home, night.date)
+      finishDashboardFrame('calendar')
+    }
+    const frame = window.document.getElementById(dashboardFrameId)
+    if (!frame?.hasAttribute('data-calendar-pressing')) { replace(); return }
+    // Keep the native link or button under the pointer until it can receive its click.
+    frame.addEventListener(calendarFramePressEnd, replace, { once: true })
+    return () => frame.removeEventListener(calendarFramePressEnd, replace)
+  }, [align, hasGridFrame, hasVisibleRows, press])
   // Keyboard handlers read the current dates, so scrolling does not change the props of every cell.
   const visibleWindow = useRef(window)
   visibleWindow.current = window

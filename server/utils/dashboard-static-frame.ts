@@ -1,7 +1,7 @@
 import { icons } from '@iconify-json/lucide'
 import type { ShellWorkspace } from '../../apps/dashboard/src/host'
 import type { DashboardLevel } from '~/shared/dashboard-route'
-import { calendarFrameVisible, dashboardFrameCommit, dashboardFrameId as id } from '~/shared/dashboard-frame'
+import { calendarFramePressEnd, calendarFrameVisible, dashboardFrameCommit, dashboardFrameId as id } from '~/shared/dashboard-frame'
 import { dashboardGridCss, dashboardGridId, layoutGridSteps } from '~/shared/dashboard-grid'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { dashboardWidthQueries } from '~/shared/dashboard-web-css'
@@ -148,11 +148,26 @@ export function writeDashboardStaticFrame(html: string, workspace: ShellWorkspac
     };if(window.requestIdleCallback)window.requestIdleCallback(read,{timeout:32});else window.setTimeout(read,0)
   })` : ''
   // The opening words use the same face as the live grid. Reveal their first layout after its metrics are available.
-  const present = calendar ? `frame.addEventListener('click',event=>{
+  const present = calendar ? `const input=new AbortController(),options={capture:true,signal:input.signal};let pointer;
+  frame.addEventListener('pointerdown',event=>{
+    if(!event.isPrimary||event.button!==0||!event.target.closest('a,button'))return;
+    pointer=event.pointerId;frame.setAttribute('data-calendar-pressing','')
+  },options);
+  const settled=event=>{
+    if(pointer===undefined||(event.type!=='blur'&&event.pointerId!==pointer))return;
+    pointer=undefined;setTimeout(()=>{
+      if(pointer!==undefined)return;
+      frame.removeAttribute('data-calendar-pressing');frame.dispatchEvent(new Event('${calendarFramePressEnd}'))
+    },0)
+  };
+  for(const event of ['pointerup','pointercancel'])window.addEventListener(event,settled,options);
+  window.addEventListener('blur',settled,{signal:input.signal});
+  window.addEventListener('${dashboardFrameCommit}',()=>input.abort(),{once:true});
+  frame.addEventListener('click',event=>{
     const button=event.target.closest('[data-calendar-select]');if(!button)return;
     frame.querySelector('[data-calendar-select][aria-pressed="true"]')?.setAttribute('aria-pressed','false');
     button.setAttribute('aria-pressed','true')
-  });requestAnimationFrame(()=>{void frame.offsetWidth;document.fonts.ready.then(()=>{
+  },options);requestAnimationFrame(()=>{void frame.offsetWidth;document.fonts.ready.then(()=>{
     frame.removeAttribute('data-calendar-fonts');window.dispatchEvent(new Event('${calendarFrameVisible}'));${warm}
   })})` : ''
   const move = `{const frame=document.getElementById('${id}');frame.parentElement.before(frame);window.dispatchEvent(new Event('${id}'));${present}}`

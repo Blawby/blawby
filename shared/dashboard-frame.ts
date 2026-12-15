@@ -1,6 +1,7 @@
 export const dashboardFrameId = 'dashboard-static-frame'
 export const dashboardFrameCommit = 'dashboard-frame-commit'
 export const calendarFrameVisible = 'dashboard-calendar-frame-visible'
+export const calendarFramePressEnd = 'dashboard-calendar-frame-press-end'
 
 export function takeCalendarFrameNight() {
   const night = document.getElementById(dashboardFrameId)?.querySelector<HTMLElement>('[data-calendar-select][aria-pressed="true"]')

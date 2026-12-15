@@ -610,6 +610,24 @@ test('All Homes and selected-night pricing render from the calendar at phone and
   await expect(retry).toBeVisible()
   await retry.click()
   await expect(price).toHaveAttribute('role', 'link')
+
+  const releaseDuringPress = await holdEntry()
+  try {
+    await page.goto(gridPath, { waitUntil: 'commit' })
+    const opening = page.locator('[data-first-calendar]')
+    const target = opening.locator(`[data-calendar-home="${home.id}"] button[data-calendar-night="${night.date}"]`)
+    await target.hover()
+    await page.mouse.down()
+    await releaseDuringPress()
+    await expect(grid).toBeAttached()
+    await expect(target).toBeVisible()
+    await page.mouse.up()
+    await expect(opening).toHaveCount(0)
+    await expect(grid.getByTestId(`night-${home.id}-${night.date}`)).toHaveAttribute('aria-selected', 'true')
+    await expect(edit).toBeVisible()
+  } finally {
+    await releaseDuringPress()
+  }
 })
 
 test('Today and Messages show accurate reservation details at phone and desktop widths', async ({ page, baseURL }, testInfo) => {

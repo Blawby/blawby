@@ -116,7 +116,7 @@ test('the listing editor shows room arrangements, stay pricing and full gallery 
     [`${calendar}/turnover_days${scope}&category=availability`, 'calendar-preparation'],
   ] as const) {
     await open(page, path)
-    await expect(page.getByText('Choose how many nights Airbnb blocks before and after each reservation. This setting applies only to Airbnb.', { exact: true })).toBeVisible()
+    await expect(page.getByText('These nights are blocked before and after each reservation, for all bookings.', { exact: true })).toBeVisible()
     await expect(page.getByRole('radio', { name: '2 nights blocked before and after each reservation' })).toBeVisible()
     await picture(name)
   }

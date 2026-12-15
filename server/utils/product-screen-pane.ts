@@ -115,7 +115,7 @@ const ASSISTANTS = [
 const AIRBNB_FIELD_LABELS: Record<(typeof AIRBNB_LISTING_ONLY_FIELD_KEYS)[number], string> = {
   name: 'airbnb_field_name', description: 'airbnb_field_description', photos: 'airbnb_field_photos', amenities: 'airbnb_field_amenities',
   max_guests: 'airbnb_field_max_guests', bedrooms: 'airbnb_field_bedrooms', bathrooms: 'airbnb_field_bathrooms', beds: 'airbnb_field_beds',
-  check_in_method: 'airbnb_field_check_in_method', wifi: 'airbnb_field_wifi', directions: 'airbnb_field_directions', house_manual: 'airbnb_field_house_manual',
+  check_in_method: 'airbnb_field_check_in_method', wifi: 'airbnb_field_wifi', directions: 'airbnb_field_directions', house_manual: 'airbnb_field_house_manual', confirmation_mode: 'airbnb_field_booking_method',
 }
 
 /**

@@ -1,3 +1,4 @@
+import { mkdir } from 'node:fs/promises'
 import { expect, test, type APIRequestContext, type APIResponse, type Page } from '@playwright/test'
 import { authRequestHeaders, loginAs } from './helpers/auth'
 import { mcpRequest, publishOwnHostProfile } from './helpers/mcp'
@@ -114,6 +115,51 @@ async function createStayHome(page: Page, baseURL: string, options: { selectDiff
   const api = (path: string) => `${baseURL}/api/dashboard/${path}${path.includes('?') ? '&' : '?'}org=${encodeURIComponent(slug)}`
   return { request, headers, slug, organizationId, location, homeAddress, call, api, productId, unknownPropertyFacts, home, ownerMemberId, ownerName }
 }
+
+
+test('a home saves its booking method and each request exception at 375 px', async ({ page, baseURL }) => {
+  test.setTimeout(120_000)
+  test.skip(!['localhost', '127.0.0.1'].includes(new URL(baseURL!).hostname), 'Creates an organization; requires isolated local D1')
+  await page.setViewportSize({ width: 375, height: 900 })
+  const { slug, productId } = await createStayHome(page, baseURL!)
+  const home = `/dashboard/${slug}/products/${productId}`
+  const evidence = '.github/pr-evidence/booking-method-and-requests'
+  await mkdir(evidence, { recursive: true })
+  await page.getByRole('link', { name: /^Booking settings/ }).click()
+  const instant = page.getByRole('radio', { name: 'Instant Book', exact: true })
+  const review = page.getByRole('radio', { name: 'Approve all reservations', exact: true })
+  await expect(instant).toBeChecked()
+  await review.click()
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page).toHaveURL(url => url.pathname === home)
+  await expect(page.getByRole('link', { name: /^Booking settings.*Approve all reservations/ })).toBeVisible()
+  await page.getByRole('link', { name: /^Booking settings/ }).click()
+  await expect(review).toBeChecked()
+  await page.screenshot({ path: `${evidence}/booking-settings-375.png`, animations: 'disabled' })
+
+  const availability = `${home}/availability`
+  for (const { path, label, choice } of [
+    { path: 'maximum-nights', label: 'Allow requests for longer stays', choice: null },
+    { path: 'advance-notice', label: 'Allow requests inside the advance notice period', choice: 'At least 2 days' },
+    { path: 'availability-window', label: 'Allow requests beyond the availability window', choice: '90 days' },
+  ]) {
+    await page.goto(`${availability}/${path}`)
+    if (choice) await page.getByRole('radio', { name: choice, exact: true }).click()
+    else await page.getByRole('spinbutton', { name: 'Maximum nights', exact: true }).fill('28')
+    const exception = page.getByRole('switch', { name: label, exact: true })
+    await expect(exception).not.toBeChecked()
+    await exception.click()
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(page).toHaveURL(url => url.pathname === availability)
+    await page.goto(`${availability}/${path}`)
+    await expect(exception).toBeChecked()
+    await exception.scrollIntoViewIfNeeded()
+    await page.screenshot({ path: `${evidence}/${path}-375.png`, animations: 'disabled' })
+  }
+  await page.goto(`${availability}/preparation-time`)
+  await expect(page.getByText('These nights are blocked before and after each reservation, for all bookings.', { exact: true })).toBeVisible()
+  await page.screenshot({ path: `${evidence}/preparation-time-375.png`, animations: 'disabled' })
+})
 
 // The editor's View mode wraps the real guest page in one iframe.
 function previewLocators(page: Page) {

@@ -8,6 +8,7 @@ import { AIRBNB_AVAILABILITY_WINDOWS, MAX_STAY_NIGHTS, STAY_AVAILABILITY_WINDOW_
 import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
 import { formatMinorAmount } from '~/shared/prices'
 import { stayCancellationPolicies, stayAdditionalCancellationOptions, stayLongTermCancellationPolicies } from '~/shared/stay-listing'
+import { stayRequestExceptionField } from '~/shared/lodging-booking'
 import { prepareStayHomeCore, stayAccessFor } from '~/server/domain/stays'
 import { finishCatalogDocument } from './dashboard-catalog'
 import { stayDiscountRows, stayHomeForm, stayPriceScreen, stayWeekendSummary } from './stay-home-screen'
@@ -250,7 +251,7 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
       const setting = input.key.split('.').at(-1)! as keyof typeof rules
       const { [setting]: _changed, ...remaining } = rules
       const base = input.key.startsWith('calendar_rules.') ? { calendar_rules: remaining } : undefined
-      const form = stayHomeForm(slug, product, access, text)(input.label, index.to, [input], {
+      const form = stayHomeForm(slug, product, access, text)(input.label, index.to, [input, ...stayRequestExceptionField(home, input, locale)], {
         back_to: index.to, allow_unchanged: false, ...(key === 'turnover_days' && { lead: input.hint }),
       }, base)
       return [key, form] as const

@@ -255,8 +255,11 @@ test('Insights reads a restaurant from visit to payment: sources, bookings, valu
         { page: 'quality/service', key: 'service', label: 'Service', display: '4.0' },
       ])
       const food = await page('quality/food')
-      assert.deepEqual(metrics(food), { food: '3.5', ratings: '2' })
-      assert.equal(food.metrics[0]?.comparison, '-12.5% vs previous period')
+      assert.deepEqual(metrics(food), { five_star: '50%', food: '3.5', ratings: '2' })
+      assert.deepEqual(food.metrics.map(metric => metric.key), ['five_star', 'food', 'ratings'])
+      assert.equal(food.series.charts.food?.change_sentence, 'Your food rating is down 12.5% compared to the previous 2 days.')
+      assert.deepEqual(food.series.charts.food?.previous_points?.map(point => point.value), [null, 4])
+      assert.deepEqual(food.series.charts.five_star?.previous_points?.map(point => point.value), [null, 0])
       assert.deepEqual(food.series.charts.food?.points.map(point => point.value), [5, 2])
       assert.equal(food.list?.kind, 'reviews')
       assert.deepEqual(food.list.reviews.map(({ id, rating, category_rating, content }) => [id, rating, category_rating, content]), [
@@ -267,8 +270,9 @@ test('Insights reads a restaurant from visit to payment: sources, bookings, valu
       assert.equal(food.list.reviews[0]?.author, overall.list.reviews.find(review => review.id === 'beach-later')?.author)
 
       const empty = await page('quality/atmosphere')
-      assert.deepEqual(metrics(empty), { atmosphere: '—', ratings: '—' })
+      assert.deepEqual(metrics(empty), { five_star: '—', atmosphere: '—', ratings: '—' })
       assert.deepEqual(empty.series.charts.atmosphere?.points.map(point => point.value), [null, null])
+      assert.equal(empty.series.charts.atmosphere?.change_sentence, undefined)
       assert.deepEqual(empty.list, { kind: 'reviews', reviews: [], empty: 'No Atmosphere ratings in this period.' })
       assert.ok(empty.filters.offering?.choices.some(choice => choice.param === 'location_id' && choice.selected === 'loc-beach'))
       assert.equal(empty.filters.range.end_date, today)
@@ -345,8 +349,8 @@ test('Insights reads a home: occupancy, length of stay and nightly rate, and who
     }
     const occupancy = await read('rates/occupancy-rate')
     assert.equal((await insightsIndex(db, reader)).sections[1]!.title, 'Occupancy & rates')
-    // 20 nights, 2 closed: 5 of 18 open nights booked.
-    assert.deepEqual(metrics(occupancy), { occupancy: '27.8%', nights_booked: '5 nights', nights_blocked: '2 nights' })
+    // 20 nights, 2 closed: 5 of 18 open nights booked, 15 calendar nights unbooked.
+    assert.deepEqual(metrics(occupancy), { occupancy: '27.8%', nights_booked: '5 nights', nights_blocked: '2 nights', nights_unbooked: '15 nights' })
     const chart = occupancy.series.charts.occupancy!
     assert.deepEqual([chart.points[15], chart.points[5]], [{ value: null, display: 'No Occupancy rate' }, { value: 100, display: '100% Occupancy rate' }])
     assert.deepEqual(chart.axis.map(tick => tick.label), ['0%', '25%', '50%', '75%', '100%'])

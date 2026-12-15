@@ -18,7 +18,7 @@ const MEDIA_LIMIT = 100
  * the organization's own calendar days, read live from Instagram and never
  * stored. Instagram's own failures are thrown with its message.
  */
-export async function loadInstagramInsights(env: CloudflareEnv, organizationId: string, query: { startDate?: string; endDate?: string; locale?: string }): Promise<InstagramInsights> {
+export async function loadInstagramInsights(env: CloudflareEnv, organizationId: string, query: { startDate?: string; endDate?: string; locale?: string; compare?: boolean }): Promise<InstagramInsights & { previous_posts?: string[] }> {
   if (!(await hasOrganizationEntitlement(env, organizationId, 'managed_service'))) return { status: 'growth_plan_required', message: platformText(query.locale ?? 'en', 'cms.insights_instagram_insights_require_the_growth_plan') }
   const connection = await readIntegration(env.DB, organizationId, 'instagram')
   if (!connection) return { status: 'not_connected', message: platformText(query.locale ?? 'en', 'cms.insights_no_instagram_professional_account_is_connected_connect_one_in_settings_integrations_instagram') }
@@ -32,7 +32,11 @@ export async function loadInstagramInsights(env: CloudflareEnv, organizationId: 
   const until = new Date(localDateBounds(range.endDate, context.timezone).end)
   try {
     const target: InstagramTarget = { userId: connection.target_id, accessToken: await instagramAccessToken(env, connection.account_id) }
-    const [totals, posted] = await Promise.all([readAccountInsights(target, { since, until }), mediaPostedIn(target, since, until)])
+    const [totals, posted, previous] = await Promise.all([
+      readAccountInsights(target, { since, until }),
+      mediaPostedIn(target, since, until),
+      query.compare ? mediaPostedIn(target, new Date(localDateBounds(range.previousStartDate, context.timezone).start), since) : undefined,
+    ])
     const media = await inBatches(posted.items, 10, async (item) => {
       const carousel = item.media_type === 'CAROUSEL_ALBUM'
       const insights = carousel ? null : await readMediaInsights(target, item.id)
@@ -47,6 +51,7 @@ export async function loadInstagramInsights(env: CloudflareEnv, organizationId: 
       status: 'connected', username: connection.target_name, period: { startDate: range.startDate, endDate: range.endDate, timezone: context.timezone },
       account: Object.fromEntries(ACCOUNT_INSIGHT_METRICS.map(name => [name, totals[name] ?? null])) as Record<typeof ACCOUNT_INSIGHT_METRICS[number], number | null>,
       media, moreMedia: posted.more,
+      ...(previous ? { previous_posts: previous.items.map(item => item.timestamp) } : {}),
     }
   } catch (error) {
     if (!(error instanceof MetaGraphError)) throw error

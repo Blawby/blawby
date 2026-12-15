@@ -1,7 +1,8 @@
 import { ReadFailure } from '../ReadFailure'
 import { Asset } from 'expo-asset'
 import React, { useEffect, useRef, useState } from 'react'
-import { Pressable, Text, View } from 'react-native'
+import { Pressable, View } from 'react-native'
+import { Text } from '../Typography'
 import { alpha, useMessage } from './ink'
 import { readPin, findTown, startingView, writePin, type PinProps } from './pinShared'
 

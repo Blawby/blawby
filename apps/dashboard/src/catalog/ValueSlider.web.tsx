@@ -1,5 +1,6 @@
 import React from 'react'
-import { Text, View } from 'react-native'
+import { View } from 'react-native'
+import { Text } from '../Typography'
 import type { ValueSliderProps } from './ValueSlider'
 
 export function ValueSlider({ label, position, min, max, stepSize, disabled, setValue, ink, suffix, editor }: ValueSliderProps) {

@@ -1,6 +1,7 @@
 import { ReadFailure } from '../ReadFailure'
 import React, { useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Pressable, View } from 'react-native'
+import { Text, TextInput } from '../Typography'
 import type { CatalogField } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
 import { readPin, writePin } from './pinShared'

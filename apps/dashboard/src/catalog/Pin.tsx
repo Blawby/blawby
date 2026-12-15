@@ -1,6 +1,7 @@
 import { ReadFailure } from '../ReadFailure'
 import React, { useEffect, useState } from 'react'
-import { ActivityIndicator, Pressable, Text, View } from 'react-native'
+import { ActivityIndicator, Pressable, View } from 'react-native'
+import { Text } from '../Typography'
 import { Camera, Map } from '@maplibre/maplibre-react-native'
 import { alpha, useMessage } from './ink'
 import { readPin, findTown, startingView, writePin, type PinProps } from './pinShared'

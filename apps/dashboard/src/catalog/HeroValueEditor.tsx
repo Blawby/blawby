@@ -1,16 +1,16 @@
 import React from 'react'
-import { Pressable, Text, View } from 'react-native'
+import { Pressable, View } from 'react-native'
+import { Text } from '../Typography'
 import type { CatalogField } from '../../../../shared/catalog-screen'
 import { changeNightPrice, stayWeekendPrice } from '../../../../shared/bookings'
 import { currencyFractionDigits, isCurrencyCode } from '../../../../shared/currencies'
 import { formatMinorAmount, majorAmountToMinor, minorAmount } from '../../../../shared/prices'
 import { NumberStepper, TextField, type Problem } from '../FormControls'
-import { fontStyle } from '../fonts'
 import type { CatalogInk } from './ink'
 import { useLink } from './link'
 import { ValueSlider } from './ValueSlider'
 
-const figureType = { fontSize: 44, lineHeight: 56, ...fontStyle('Poppins', 600) }
+const figureType = { fontSize: 44, lineHeight: 56, fontWeight: '600' as const }
 type MoneyField = Pick<CatalogField, 'kind' | 'figure' | 'min' | 'signed' | 'zero_allowed'>
 
 /** Money fields save minor units. A whole-currency fee saves its whole units. */

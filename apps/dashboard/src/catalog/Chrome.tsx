@@ -1,8 +1,8 @@
 import React from 'react'
-import { Image, Pressable, Text, View, useWindowDimensions } from 'react-native'
+import { Image, Pressable, View, useWindowDimensions } from 'react-native'
+import { Text } from '../Typography'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { CatalogRow, CatalogScreenDocument } from '../../../../shared/catalog-screen'
-import { fontStyle } from '../fonts'
 import { Picture } from '../Picture'
 import { SelectField } from '../FormControls'
 import { Chip, ChipRow } from '../Chips'
@@ -25,7 +25,7 @@ export function ActionButton({ item, ink, go, compact = false }: { item: Catalog
     style={({ hovered }: { hovered?: boolean }) => ({ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 40, ...bare ? { width: 40 } : { paddingHorizontal: 14 },
       borderRadius: 8, borderWidth: 1, borderColor: ink.border, backgroundColor: hovered ? ink.muted : ink.background })}>
     {item.icon ? <Picture name={item.icon} size={bare ? 20 : 18} color={ink.text} /> : null}
-    {bare ? null : <Text style={{ color: ink.text, fontSize: 16, lineHeight: 24, ...fontStyle('Poppins', 500) }}>{item.label}</Text>}</Pressable>
+    {bare ? null : <Text style={{ color: ink.text, fontSize: 16, lineHeight: 24, fontWeight: '500' as const }}>{item.label}</Text>}</Pressable>
 }
 
 /** The document's action pill, as the listing editor's View: centred in the pane's footer, below the content, which scrolls clear of it, and clear of the home indicator. */
@@ -36,7 +36,7 @@ export function FooterAction({ item, ink, go }: { item: CatalogRow; ink: Catalog
     <Pressable testID={`catalog-${item.id}`} accessibilityLabel={item.label} disabled={!item.to} {...(item.to ? link(item.to, () => go(item.to!, item.replace)) : { role: 'button' as const })}
       style={{ flexDirection: 'row', alignItems: 'center', gap: 8, height: 48, paddingHorizontal: 24, borderRadius: 999, backgroundColor: ink.text }}>
       {item.icon ? <Picture name={item.icon} size={20} color={ink.background} /> : null}
-      <Text style={{ color: ink.background, fontSize: 16, lineHeight: 24, ...fontStyle('Poppins', 500) }}>{item.label}</Text></Pressable>
+      <Text style={{ color: ink.background, fontSize: 16, lineHeight: 24, fontWeight: '500' as const }}>{item.label}</Text></Pressable>
   </View>
 }
 
@@ -47,7 +47,7 @@ export function Steps({ items, ink, go }: { items: CatalogRow[]; ink: CatalogInk
     {items.map(item => {
       return <Pressable key={item.id} testID={`catalog-${item.id}`} accessibilityLabel={item.label} disabled={!item.to} {...(item.to ? link(item.to, () => go(item.to!, item.replace)) : { role: 'button' as const })}
         style={({ hovered }: { hovered?: boolean }) => ({ minHeight: 40, ...item.icon ? { width: 36 } : { minWidth: 40, paddingHorizontal: 12 }, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: hovered ? ink.muted : undefined })}>
-        {item.icon ? <Picture name={item.icon} size={20} color={ink.text} /> : <Text style={{ color: ink.text, fontSize: 16, lineHeight: 24, ...fontStyle('Poppins', 500) }}>{item.label}</Text>}</Pressable>
+        {item.icon ? <Picture name={item.icon} size={20} color={ink.text} /> : <Text style={{ color: ink.text, fontSize: 16, lineHeight: 24, fontWeight: '500' as const }}>{item.label}</Text>}</Pressable>
     })}
   </View>
 }
@@ -94,8 +94,8 @@ export function Filters({ doc, ink, go }: { doc: CatalogScreenDocument; ink: Cat
         style={segmented ? { flex: 1, height: 40, borderRadius: 999, alignItems: 'center', justifyContent: 'center',
           ...(active ? { backgroundColor: ink.card, shadowColor: ink.shadow, shadowOpacity: 0.06, shadowRadius: 3, shadowOffset: { width: 0, height: 1 }, elevation: 1 } : {}) }
           : { height: 40, paddingHorizontal: 9, borderRadius: 20, justifyContent: 'center', backgroundColor: active ? ink.text : ink.muted }}>
-        <Text style={segmented ? { color: active ? ink.text : ink.secondary, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 600) }
-          : { color: active ? ink.background : ink.text, fontSize: 13, lineHeight: 24, ...fontStyle('Poppins', 500) }}>{filter.label}</Text></Pressable>
+        <Text style={segmented ? { color: active ? ink.text : ink.secondary, fontSize: 14, lineHeight: 20, fontWeight: '600' as const }
+          : { color: active ? ink.background : ink.text, fontSize: 13, lineHeight: 24, fontWeight: '500' as const }}>{filter.label}</Text></Pressable>
     })}
   </View>
 }
@@ -121,13 +121,13 @@ export function EmptyPanel({ title, detail, action, illustration, size = 112, in
     borderRadius: 16, borderWidth: 1, borderColor: ink.border, backgroundColor: ink.background }}>
     {illustration ? <Image accessibilityIgnoresInvertColors source={typeof illustration === 'string' ? image(illustration) : illustration} resizeMode="contain" style={{ width: size, height: size }} /> : null}
     <View style={{ alignItems: 'center', gap: 4 }}>
-      <Text accessibilityRole="header" style={{ maxWidth: 384, textAlign: 'center', color: ink.text, fontSize: 16, lineHeight: 24, ...fontStyle('Poppins', 500) }}>{title}</Text>
+      <Text accessibilityRole="header" style={{ maxWidth: 384, textAlign: 'center', color: ink.text, fontSize: 16, lineHeight: 24, fontWeight: '500' as const }}>{title}</Text>
       {detail ? <Text style={{ maxWidth: 384, textAlign: 'center', color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{detail}</Text> : null}
     </View>
     {action ? <Pressable testID="empty-action" {...link(action.to, () => action.go(action.to))} style={({ hovered }: { hovered?: boolean }) => ({ flexDirection: 'row', alignItems: 'center', gap: 6,
       paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8, backgroundColor: ink.text, opacity: hovered ? 0.9 : 1 })}>
       <Picture name="i-lucide-plus" size={16} color={ink.background} />
-      <Text style={{ color: ink.background, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 500) }}>{action.label}</Text>
+      <Text style={{ color: ink.background, fontSize: 14, lineHeight: 20, fontWeight: '500' as const }}>{action.label}</Text>
     </Pressable> : null}
   </View>
 }

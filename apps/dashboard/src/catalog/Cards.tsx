@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { Image, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
+import { Image, Platform, Pressable, ScrollView, View } from 'react-native'
+import { Text, TextInput } from '../Typography'
 import { Modal } from '../Dialog'
 import Svg, { Polyline } from 'react-native-svg'
 import type { CatalogRow, CatalogScreenDocument } from '../../../../shared/catalog-screen'
@@ -9,7 +10,6 @@ import { ArrowLeft, ChevronRight } from '../Glyphs'
 import { ArrowRight, ChevronLeft, ImagePlus } from '../ScreenGlyphs'
 import { alpha, tones, useInkScheme, useMessage, type CatalogInk } from './ink'
 import { useImage, useLink } from './link'
-import { fontStyle } from '../fonts'
 import { useColumns, type ColumnStep } from '../shell/columns'
 
 type Go = (to: string, replace?: boolean) => void
@@ -57,7 +57,7 @@ export function Intro({ doc, ink, go }: { doc: CatalogScreenDocument; ink: Catal
         if (!choice.to && choice.icon) return <View key={choice.id} testID={`catalog-${choice.id}`} style={{ width: '100%', flexDirection: 'row', alignItems: 'flex-start', gap: 14 }}>
           <Picture name={choice.icon} size={24} color={ink.text} />
           <View style={{ flex: 1 }}>
-            <Text style={{ color: ink.text, fontSize: 16, lineHeight: 24, ...fontStyle('Poppins', 500) }}>{choice.label}</Text>
+            <Text style={{ color: ink.text, fontSize: 16, lineHeight: 24, fontWeight: '500' as const }}>{choice.label}</Text>
             {choice.summary ? <Text style={{ color: ink.secondary, fontSize: 15, lineHeight: 22 }}>{choice.summary}</Text> : null}
           </View>
         </View>
@@ -124,7 +124,7 @@ export function Tiles({ doc, ink, query, go, route }: { doc: CatalogScreenDocume
           {card.badge ? <View style={{ position: 'absolute', top: 12, left: 12, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999,
             backgroundColor: ink.card, boxShadow: [{ offsetX: 0, offsetY: 1, blurRadius: 4, spreadDistance: 0, color: alpha(ink.shadow, 0.18) }] }}>
             <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: tones(ink)[card.badge.tone] }} />
-            <Text style={{ color: ink.text, fontSize: 13, lineHeight: 18, ...fontStyle('Poppins', 500) }}>{card.badge.label}</Text>
+            <Text style={{ color: ink.text, fontSize: 13, lineHeight: 18, fontWeight: '500' as const }}>{card.badge.label}</Text>
           </View> : null}
         </View>
         {card.eyebrow ? <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{card.eyebrow}</Text> : null}
@@ -180,14 +180,14 @@ function Chart({ chart, ink, dark, go }: { chart: NonNullable<CatalogRow['chart'
         return <Pressable key={index} accessibilityLabel={bar.spoken ?? bar.label} aria-pressed={Boolean(bar.selected)} disabled={!bar.to} {...nav} style={{ flex: 1, minWidth: 0, alignItems: 'center' }}>
           <View style={{ flex: 1, width: '100%', paddingHorizontal: 1 }}>{column(bar)}</View>
           <View style={{ height: LABEL, justifyContent: 'center' }}>
-            <Text numberOfLines={1} style={bar.selected ? { color: ink.background, backgroundColor: ink.text, borderRadius: 999, overflow: 'hidden', paddingHorizontal: 4, paddingVertical: 1, fontSize: 11, ...fontStyle('Poppins', 600) }
-              : { color: ink.secondary, fontSize: 11, ...fontStyle('Poppins', 400) }}>{bar.label}</Text>
+            <Text numberOfLines={1} style={bar.selected ? { color: ink.background, backgroundColor: ink.text, borderRadius: 999, overflow: 'hidden', paddingHorizontal: 4, paddingVertical: 1, fontSize: 11, fontWeight: '600' as const }
+              : { color: ink.secondary, fontSize: 11 }}>{bar.label}</Text>
           </View>
         </Pressable>
       })}
     </View>
     {chart.ticks ? <View aria-hidden style={{ height: chart.height - LABEL, justifyContent: 'space-between', alignItems: 'flex-end', marginTop: -6, marginBottom: LABEL - 6 }}>
-      {chart.ticks.map((tick, index) => <Text key={index} style={{ color: ink.secondary, fontSize: 12, ...fontStyle('Poppins', 400) }}>{tick}</Text>)}
+      {chart.ticks.map((tick, index) => <Text key={index} style={{ color: ink.secondary, fontSize: 12 }}>{tick}</Text>)}
     </View> : null}
   </View>
     {narrow ? <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
@@ -244,9 +244,9 @@ export function Cards({ doc, ink, go, action, busy, showTable, toggleTable }: { 
       const nav = card.dialog || card.action ? { role: 'button' as const, onPress: press } : link(card.to, press)
       if (card.card_style === 'tile') {
         const tile = <>
-          <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 400) }}>{card.label}</Text>
-          {card.value ? <Text style={{ color: ink.text, fontSize: doc.compact_sheet ? 18 : 22, lineHeight: doc.compact_sheet ? 24 : 30, ...fontStyle('Poppins', 600) }}>{card.value}</Text> : null}
-          {card.summary ? <Text style={{ color: ink.secondary, fontSize: 12, lineHeight: 16, ...fontStyle('Poppins', 400) }}>{card.summary}</Text> : null}
+          <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{card.label}</Text>
+          {card.value ? <Text style={{ color: ink.text, fontSize: doc.compact_sheet ? 18 : 22, lineHeight: doc.compact_sheet ? 24 : 30, fontWeight: '600' as const }}>{card.value}</Text> : null}
+          {card.summary ? <Text style={{ color: ink.secondary, fontSize: 12, lineHeight: 16 }}>{card.summary}</Text> : null}
         </>
         const style = { flexGrow: 1, flexBasis: 140, gap: doc.compact_sheet ? 2 : 4, padding: doc.compact_sheet ? 10 : 16, borderRadius: 12, backgroundColor: ink.muted }
         return card.to ? <Pressable key={card.id} testID={`dashboard-menu-${card.id}`} accessibilityLabel={[card.label, card.value, card.summary].filter(Boolean).join(' ')} {...nav} style={style}>{tile}</Pressable>
@@ -295,21 +295,21 @@ export function Cards({ doc, ink, go, action, busy, showTable, toggleTable }: { 
       const legend = (margin: number) => card.columns?.length ? <View style={{ marginVertical: margin, gap: 12 }}>{card.columns.map(column => <View key={column.label} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flexShrink: 1 }}>
             <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: (dark ? column.dark : column.light) ?? 'transparent' }} />
-            <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 400) }}>{column.label}</Text>
+            <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{column.label}</Text>
           </View>
-          <Text style={{ color: ink.text, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 600) }}>{column.value}</Text>
+          <Text style={{ color: ink.text, fontSize: 14, lineHeight: 20, fontWeight: '600' as const }}>{column.value}</Text>
         </View>)}</View> : null
       if (card.card_style === 'summary') return <View key={card.id} testID={`dashboard-menu-${card.id}`} style={{ width: '100%', padding: p.card_padding, ...edge }}>
-        <Text accessibilityRole="header" style={{ textAlign: 'center', color: ink.text, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 600) }}>{card.label}</Text>
-        {card.value ? <Text style={{ marginTop: 12, textAlign: 'center', color: ink.text, fontSize: 36, lineHeight: 40, letterSpacing: -0.9, ...fontStyle('Poppins', 600) }}>{card.value}</Text> : null}
-        {card.summary ? <Text style={{ marginTop: 8, textAlign: 'center', color: ink.secondary, fontSize: 12, lineHeight: 16, ...fontStyle('Poppins', 400) }}>{card.summary}</Text> : null}
+        <Text accessibilityRole="header" style={{ textAlign: 'center', color: ink.text, fontSize: 14, lineHeight: 20, fontWeight: '600' as const }}>{card.label}</Text>
+        {card.value ? <Text style={{ marginTop: 12, textAlign: 'center', color: ink.text, fontSize: 36, lineHeight: 40, letterSpacing: -0.9, fontWeight: '600' as const }}>{card.value}</Text> : null}
+        {card.summary ? <Text style={{ marginTop: 8, textAlign: 'center', color: ink.secondary, fontSize: 12, lineHeight: 16 }}>{card.summary}</Text> : null}
         {card.chart ? <View style={{ marginTop: 20, alignSelf: 'center', alignItems: 'center', width: 176, paddingBottom: 8, borderBottomWidth: 1, borderBottomColor: ink.border }}>
           <View style={{ width: 64 }}><Chart chart={card.chart} ink={ink} dark={dark} go={go} /></View>
         </View> : null}
         {legend(20)}
         {card.open_label && card.to ? <Pressable testID={`dashboard-menu-${card.id}-open`} {...link(card.to, () => go(card.to!))}
           style={{ alignItems: 'center', paddingVertical: 8, borderRadius: 8, backgroundColor: ink.muted }}>
-          <Text style={{ color: ink.text, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 500) }}>{card.open_label}</Text>
+          <Text style={{ color: ink.text, fontSize: 14, lineHeight: 20, fontWeight: '500' as const }}>{card.open_label}</Text>
         </Pressable> : null}
       </View>
       const width = card.chart && card.card_style === 'report' ? p.minimum_card_width * 2 : p.minimum_card_width

@@ -1,6 +1,7 @@
 import { ReadFailure } from '../ReadFailure'
 import React, { useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, Image, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Image, Pressable, ScrollView, View } from 'react-native'
+import { Text, TextInput } from '../Typography'
 import type { ThreadScreen } from '../../../../shared/catalog-screen'
 import type { ConversationDetails, ConversationPage, ConversationParticipant } from '../../../../shared/messages-contract'
 import type { DashboardHost } from '../host'

@@ -1,7 +1,7 @@
 import React, { useState } from 'react'
-import { Image, Pressable, Text, View } from 'react-native'
+import { Image, Pressable, View } from 'react-native'
+import { Text } from '../Typography'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
-import { fontStyle } from '../fonts'
 import type { CatalogInk } from './ink'
 import { useLink } from './link'
 
@@ -25,15 +25,15 @@ export function DateGrid({ grid, ink, go, activeDay, selection, selectedNights, 
   return <View onLayout={aside ? event => setAvailableWidth(event.nativeEvent.layout.width) : undefined}
     style={{ gap: 24, flexDirection: hasRail ? 'row' : 'column', alignItems: hasRail ? 'flex-start' : 'stretch' }}>
     <View accessibilityLabel={grid.title} role="group" style={{ gap: 16, minWidth: 0, ...(hasRail ? { flex: 1 } : {}) }} onLayout={event => setWidth(event.nativeEvent.layout.width)}>
-      {!hideTitle ? <Text accessibilityRole="header" style={{ color: ink.body, fontSize: 20, lineHeight: 28, ...fontStyle('Poppins', 600) }}>{grid.title}</Text> : null}
+      {!hideTitle ? <Text accessibilityRole="header" style={{ color: ink.body, fontSize: 20, lineHeight: 28, fontWeight: '600' as const }}>{grid.title}</Text> : null}
       <View style={{ gap: 16, ...(columns > 1 ? { flexDirection: 'row', flexWrap: 'wrap' } : {}) }}>
         {grid.months.map(month => <View key={month.key} testID={`month-${month.key}`} style={{ gap: 3, ...(columns > 1 ? { width: Math.floor((width - (columns - 1) * 16) / columns) } : {}) }}>
           {compact ? <Pressable {...link(month.to, () => go(month.to))} style={{ minHeight: 36, justifyContent: 'center' }}>
-            <Text style={{ color: ink.text, fontSize: 14, ...fontStyle('Poppins', 600) }}>{month.label}</Text>
+            <Text style={{ color: ink.text, fontSize: 14, fontWeight: '600' as const }}>{month.label}</Text>
           </Pressable> : null}
           <View style={{ flexDirection: 'row' }}>
             {grid.weekdays.map((day, index) => <Text key={index} style={{ flex: 1, minWidth: 0, paddingVertical: 4, textAlign: 'center',
-              color: ink.secondary, fontSize: 11, lineHeight: 16, ...fontStyle('Poppins', 400) }}>{day}</Text>)}
+              color: ink.secondary, fontSize: 11, lineHeight: 16 }}>{day}</Text>)}
           </View>
           {Array.from({ length: Math.ceil(month.days.length / 7) }, (_, week) => {
             const days = month.days.slice(week * 7, week * 7 + 7)
@@ -61,7 +61,7 @@ export function DateGrid({ grid, ink, go, activeDay, selection, selectedNights, 
                         backgroundColor: picked ? ink.today_fill : day.unavailable ? ink.closed_fill : hovered && day.to ? ink.muted : undefined })}>
                       <View style={{ minWidth: compact ? 18 : 24, height: compact ? 18 : 24, borderRadius: 12, paddingHorizontal: 2,
                         alignItems: 'center', justifyContent: 'center', backgroundColor: day.today ? ink.accent : undefined }}>
-                        <Text style={{ color: day.today ? ink.on_scrim : tint, fontSize: compact ? 10 : 14, ...fontStyle('Poppins', day.today ? 600 : 400),
+                        <Text style={{ color: day.today ? ink.on_scrim : tint, fontSize: compact ? 10 : 14, fontWeight: day.today ? '600' as const : '400' as const,
                           textDecorationLine: day.unavailable ? 'line-through' : 'none' }}>{day.label}</Text>
                       </View>
                       {!compact && day.detail ? <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}
@@ -93,8 +93,8 @@ export function DateGrid({ grid, ink, go, activeDay, selection, selectedNights, 
                   const caption = <View pointerEvents="none" style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 6 }}>
                     {stay.image ? <Image accessible={false} source={{ uri: stay.image }} style={{ width: 16, height: 16, borderRadius: 8 }} />
                       : <View style={{ width: 16, height: 16, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.background }}>
-                        <Text style={{ color: ink.text, fontSize: 9, ...fontStyle('Poppins', 600) }}>{Array.from(stay.label)[0]?.toLocaleUpperCase()}</Text></View>}
-                    <Text numberOfLines={1} style={{ flex: 1, color: ink.background, fontSize: 11, ...fontStyle('Poppins', 600) }}>{stay.label}</Text>
+                        <Text style={{ color: ink.text, fontSize: 9, fontWeight: '600' as const }}>{Array.from(stay.label)[0]?.toLocaleUpperCase()}</Text></View>}
+                    <Text numberOfLines={1} style={{ flex: 1, color: ink.background, fontSize: 11, fontWeight: '600' as const }}>{stay.label}</Text>
                   </View>
                   return stay.to ? <Pressable key={stay.id} style={barStyle} accessibilityLabel={stay.accessibility_label}
                     accessible={firstSegment} focusable={firstSegment} importantForAccessibility={firstSegment ? 'yes' : 'no'}
@@ -105,7 +105,7 @@ export function DateGrid({ grid, ink, go, activeDay, selection, selectedNights, 
               {overflow ? <Pressable {...link(overflow.to, () => go(overflow.to))} accessibilityLabel={overflow.accessibility_label}
                 style={({ hovered }: { hovered?: boolean }) => ({ alignSelf: 'flex-start', minHeight: 36, justifyContent: 'center', paddingHorizontal: 10,
                   borderRadius: 8, backgroundColor: hovered ? ink.muted : undefined })}>
-                <Text style={{ color: ink.text, fontSize: 12, ...fontStyle('Poppins', 600) }}>{overflow.label}</Text>
+                <Text style={{ color: ink.text, fontSize: 12, fontWeight: '600' as const }}>{overflow.label}</Text>
               </Pressable> : null}
             </View>
           })}

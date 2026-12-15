@@ -1,6 +1,7 @@
 import { ReadFailure } from '../ReadFailure'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Pressable, View } from 'react-native'
+import { Text, TextInput } from '../Typography'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { DETAIL_FIELD_TITLES, importStageTitle, isInterruptedStage, type DetailField, type ImportStage } from '../../../../shared/airbnb-import'
 import type { DashboardHost } from '../host'

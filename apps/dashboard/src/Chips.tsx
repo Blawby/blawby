@@ -1,7 +1,8 @@
 import React from 'react'
-import { Platform, Pressable, ScrollView, Text, type TextStyle, type ViewStyle } from 'react-native'
+import { Platform, Pressable, ScrollView, type TextStyle, type ViewStyle } from 'react-native'
+import { Text } from './Typography'
 import { dashboardFilterChip as filter, type DashboardPresentation } from '../../../shared/dashboard-presentation'
-import { fontStyle } from './fonts'
+import { documentFont } from './fonts'
 
 type Ink = DashboardPresentation['light']
 
@@ -10,7 +11,7 @@ export function chipStyle(ink: Ink, selected: boolean): { box: ViewStyle; label:
   return {
     box: { minHeight: filter.min_height, paddingHorizontal: filter.padding_x, borderRadius: filter.radius, borderWidth: filter.border_width, alignItems: 'center', justifyContent: 'center',
       borderColor: selected ? ink.text : ink.border, backgroundColor: selected ? ink.text : ink.background },
-    label: { color: selected ? ink.background : ink.text, fontSize: filter.font_size, lineHeight: filter.line_height, textAlign: 'center', ...fontStyle(filter.font_family, filter.font_weight) },
+    label: { color: selected ? ink.background : ink.text, fontSize: filter.font_size, lineHeight: filter.line_height, textAlign: 'center', ...documentFont(filter) },
   }
 }
 

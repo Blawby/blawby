@@ -1,5 +1,6 @@
 import React, { useState } from 'react'
-import { Image, Pressable, Text, View } from 'react-native'
+import { Image, Pressable, View } from 'react-native'
+import { Text } from '../Typography'
 import type { CatalogField } from '../../../../shared/catalog-screen'
 import { optionCombinations, TooManyVariants, variantTitle, type ProductOption } from '../../../../shared/goods'
 import { DEFAULT_SITE_PALETTE, STARTER_PALETTES } from '../../../../shared/site-palette'

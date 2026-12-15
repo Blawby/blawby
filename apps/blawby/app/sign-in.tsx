@@ -1,6 +1,7 @@
 import { inkOf } from '@blawby/dashboard/native'
 import React, { useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, Image, Keyboard, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useColorScheme } from 'react-native'
+import { ActivityIndicator, Image, Keyboard, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, View, useColorScheme } from 'react-native'
+import { Text, TextInput } from '@blawby/dashboard/typography'
 import Svg, { Path } from 'react-native-svg'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import * as AppleAuthentication from 'expo-apple-authentication'
@@ -95,7 +96,7 @@ export default function SignIn({ callbackURL = '/' }: { callbackURL?: string }) 
   }
 
   if (isUnreachable(loadError?.cause)) return <OfflineScreen retry={load} />
-  if (loadError) return <SafeAreaView style={styles.page}><Text accessibilityRole="alert" style={styles.error}>{message(loadError.cause, appWords().unreachable)}</Text></SafeAreaView>
+  if (loadError) return <SafeAreaView style={styles.page}><Text accessibilityRole="alert" >{message(loadError.cause, appWords().unreachable)}</Text></SafeAreaView>
   if (!screen) return <SafeAreaView style={styles.page}><ActivityIndicator /></SafeAreaView>
   const theme = inkOf(screen.presentation, dark ? 'dark' : 'light')
   const ink = { backgroundColor: theme.background, color: theme.text, borderColor: theme.border }
@@ -177,16 +178,16 @@ const styles = StyleSheet.create({
   content: { flexGrow: 1, justifyContent: 'center', padding: 24 },
   form: { gap: 12 },
   logo: { width: 64, height: 64, borderRadius: 14, marginBottom: 4 },
-  title: { fontFamily: 'Jost-700', fontSize: 28, marginBottom: 12 },
+  title: { fontFamily: 'Jost', fontWeight: '700', fontSize: 28, marginBottom: 12 },
   field: { gap: 6 },
-  input: { borderWidth: 1, borderRadius: 10, padding: 12, fontFamily: 'Poppins-400', fontSize: 16 },
+  input: { borderWidth: 1, borderRadius: 10, padding: 12, fontSize: 16 },
   button: { minHeight: 48, padding: 12, alignItems: 'center', justifyContent: 'center' },
   provider: { flexDirection: 'row', gap: 10, borderWidth: 1 },
   apple: { height: 48 },
-  buttonText: { fontFamily: 'Poppins-600', fontSize: 16 },
-  or: { textAlign: 'center', fontFamily: 'Poppins-400' },
-  error: { fontFamily: 'Poppins-400', textAlign: 'center' },
-  link: { textAlign: 'center', fontFamily: 'Poppins-600' },
+  buttonText: { fontWeight: '600', fontSize: 16 },
+  or: { textAlign: 'center' },
+  error: { textAlign: 'center' },
+  link: { textAlign: 'center', fontWeight: '600' },
 })
 
 export { FailureScreen as ErrorBoundary } from '../src/AppStateScreen'

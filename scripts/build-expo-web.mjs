@@ -69,7 +69,7 @@ const screens = Object.fromEntries([...screensSource.matchAll(/^ {2}(\w+): \(\) 
   .map(([, kind, path]) => [kind, importOf(`/apps/dashboard/src/${path}.tsx`)]))
 if (!screens.today || !screens.catalog) throw new Error('The dashboard\'s screens were not found in apps/dashboard/src/screens.web.ts')
 // The dashboard's fonts for the browser (the apps' are apps/blawby/src/fonts.ts), as WOFF2 in the subsets the apps' TTFs cover: the browser downloads
-// a subset only once a page shows a character in its range. Family names are the ones fontStyle (apps/dashboard/src/fonts.ts) gives.
+// a subset only once a page shows a character in its range. Native font aliases are registered separately by Expo.
 const latin = 'U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD'
 const latinExt = 'U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF'
 const cyrillic = 'U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116'
@@ -85,20 +85,20 @@ function font(file) {
 }
 const face = (family, weight, url, range) =>
   `@font-face{font-family:"${family}";font-weight:${weight};font-display:swap;src:url("${url}") format("woff2");unicode-range:${range}}`
-// Jost is one variable font: each weight's family draws it at that weight.
+// Jost is a variable font.
 const jost = [['latin', latin], ['latin-ext', latinExt], ['cyrillic', cyrillic]].map(([subset, range]) => [font(`@fontsource-variable/jost/files/jost-${subset}-wght-normal.woff2`), range])
-const poppins = [400, 500, 600].map(weight => [weight, [['latin', latin], ['latin-ext', latinExt], ['devanagari', devanagari]]
+const poppins = [400, 500, 600, 700].map(weight => [weight, [['latin', latin], ['latin-ext', latinExt], ['devanagari', devanagari]]
   .map(([subset, range]) => [font(`@fontsource/poppins/files/poppins-${subset}-${weight}-normal.woff2`), range])])
 const fonts = [
-  ...[400, 600, 700].flatMap(weight => jost.map(([url, range]) => face(`Jost-${weight}`, weight, url, range))),
-  ...poppins.flatMap(([weight, subsets]) => subsets.map(([url, range]) => face(`Poppins-${weight}`, weight, url, range))),
+  ...jost.map(([url, range]) => face('Jost', '100 900', url, range)),
+  ...poppins.flatMap(([weight, subsets]) => subsets.map(([url, range]) => face('Poppins', weight, url, range))),
 ].join('')
 const page = {
   html,
   fonts,
   // The Latin faces the dashboard's text is drawn in, Poppins and Today's Jost titles: the page downloads them beside its scripts, so its first
   // paint is in them and nothing moves when a face arrives after it.
-  font_preloads: [...poppins.map(([, [[url]]]) => url), jost[0][0]],
+  font_preloads: [...poppins.filter(([weight]) => weight < 700).map(([, [[url]]]) => url), jost[0][0]],
   // Expo Router loads the root layout after its entry has run; the page names its scripts so they download beside it.
   route: importOf('/apps/blawby/app/_layout.tsx'),
   screens,

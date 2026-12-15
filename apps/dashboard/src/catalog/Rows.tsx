@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react'
-import { Image, Platform, Pressable, Text, View, type TextStyle } from 'react-native'
+import { Image, Platform, Pressable, View, type TextStyle } from 'react-native'
+import { Text } from '../Typography'
 import { DocumentSheet } from '../DocumentSheet'
 import { SectionHeading, ToggleRow } from '../FormControls'
 import type { CatalogRow, CatalogScreenDocument } from '../../../../shared/catalog-screen'
@@ -8,7 +9,6 @@ import { Ellipsis } from '../ScreenGlyphs'
 import { MenuPopover } from '../MenuPopover'
 import { alpha, tones, useInkScheme, type CatalogInk } from './ink'
 import { useImage, useLink } from './link'
-import { fontStyle } from '../fonts'
 import { Picture } from '../Picture'
 import { EmptyPanel } from './Chrome'
 import { CardSummary, TileGrid } from './OverviewCards'
@@ -28,8 +28,8 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
   const [clipped, setClipped] = useState(false)
   const [expanded, setExpanded] = useState(false)
   const card = doc.row_style === 'cards'
-  const bodyText = { color: ink.secondary, fontSize: doc.presentation.body_size, ...fontStyle('Poppins', 400) }
-  const inlineLink = { color: ink.text, fontSize: doc.presentation.body_size, textDecorationLine: 'underline' as const, ...fontStyle('Poppins', 500) }
+  const bodyText = { color: ink.secondary, fontSize: doc.presentation.body_size }
+  const inlineLink = { color: ink.text, fontSize: doc.presentation.body_size, textDecorationLine: 'underline' as const, fontWeight: '500' as const }
   if (row.explanation) {
     const { title, detail, close_label } = row.explanation
     return <>
@@ -40,7 +40,7 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
       {open ? <DocumentSheet sheet={{ id: 'catalog-explanation', accessibility_label: title, close_label, compact_below: 768, max_width: 480, corner_radius: 20 }}
         background={ink.background} foreground={ink.text} scrim={ink.scrim} busy={false} dismiss={() => setOpen(false)}>
         <View accessibilityViewIsModal style={{ width: '100%', padding: 24, gap: 12 }}>
-          <Text accessibilityRole="header" style={{ color: ink.text, paddingRight: 36, fontSize: 20, ...fontStyle('Poppins', 600) }}>{title}</Text>
+          <Text accessibilityRole="header" style={{ color: ink.text, paddingRight: 36, fontSize: 20, fontWeight: '600' as const }}>{title}</Text>
           <Text style={{ ...bodyText, lineHeight: doc.presentation.body_size * 1.5 }}>{detail}</Text>
         </View>
       </DocumentSheet> : null}
@@ -50,31 +50,31 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
   // A heading row is the record's bold title, with the line under it that names who it belongs to.
   if (row.heading) return <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingVertical: 8 }}>
     <View style={{ flex: 1 }}>
-      <Text accessibilityRole="header" aria-level={2} style={{ color: ink.text, fontSize: doc.presentation.title_size + 6, lineHeight: (doc.presentation.title_size + 6) * 1.3, ...fontStyle('Poppins', 600) }}>{row.label}</Text>
-      {row.summary ? <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size, ...fontStyle('Poppins', 400) }}>{row.summary}</Text> : null}
+      <Text accessibilityRole="header" aria-level={2} style={{ color: ink.text, fontSize: doc.presentation.title_size + 6, lineHeight: (doc.presentation.title_size + 6) * 1.3, fontWeight: '600' as const }}>{row.label}</Text>
+      {row.summary ? <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{row.summary}</Text> : null}
       {row.avatars?.length ? <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 16 }}>
         {row.avatars.map((person, index) => <View key={person.label + index} accessibilityLabel={person.label} style={{ width: 40, height: 40, borderRadius: 20, marginLeft: index ? -8 : 0, borderWidth: 2, borderColor: ink.background,
           alignItems: 'center', justifyContent: 'center', overflow: 'hidden', backgroundColor: ink.muted }}>
           <Avatar image={person.image} label={person.label} size={36} ink={ink} />
         </View>)}
         {row.avatars_more ? <View accessibilityLabel={row.avatars_more.spoken} style={{ width: 32, height: 32, borderRadius: 16, marginLeft: -8, borderWidth: 2, borderColor: ink.background, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.muted }}>
-          <Text style={{ color: ink.text, fontSize: 12, ...fontStyle('Poppins', 700) }}>{row.avatars_more.label}</Text></View> : null}
+          <Text style={{ color: ink.text, fontSize: 12, fontWeight: '600' as const }}>{row.avatars_more.label}</Text></View> : null}
       </View> : null}
     </View>
     {row.badge ? <Badge badge={row.badge} ink={ink} /> : null}
   </View>
   // A footnote is the card above's small print, its link underlined at the end, as Airbnb's Learn more.
   if (row.footnote) return <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 4, marginTop: card ? -8 : 0, marginBottom: 16 }}>
-    <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size, ...fontStyle('Poppins', 400) }}>{row.label}</Text>
+    <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{row.label}</Text>
     {row.value && row.external_url ? <Pressable testID={`catalog-${row.id}`} {...link(row.external_url, () => press(row))}>
-      <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size, textDecorationLine: 'underline', ...fontStyle('Poppins', 500) }}>{row.value}</Text></Pressable> : null}
+      <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size, textDecorationLine: 'underline', fontWeight: '500' as const }}>{row.value}</Text></Pressable> : null}
   </View>
   // Labelled values side by side on a muted card, as check-in beside checkout: the last column sits against the right edge.
   if (row.columns?.length && !card) return <View accessible accessibilityLabel={row.label} style={{ flexDirection: 'row', padding: 16, marginVertical: 8, borderRadius: 12, backgroundColor: ink.muted }}>
     {row.columns.map((column, index) => { const last = index === row.columns!.length - 1 && index > 0
       return <View key={column.label} style={{ flex: 1, alignItems: last ? 'flex-end' : 'flex-start', ...(index < row.columns!.length - 1 ? { borderRightWidth: 1, borderRightColor: ink.border, paddingRight: 16, marginRight: 16 } : {}) }}>
-        <Text style={{ color: ink.text, fontSize: doc.presentation.title_size, ...fontStyle('Poppins', 600) }}>{column.label}</Text>
-        <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size, lineHeight: doc.presentation.body_size * 1.5, textAlign: last ? 'right' : 'left', marginTop: 4, ...fontStyle('Poppins', 400) }}>{column.value}</Text>
+        <Text style={{ color: ink.text, fontSize: doc.presentation.title_size, fontWeight: '600' as const }}>{column.label}</Text>
+        <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size, lineHeight: doc.presentation.body_size * 1.5, textAlign: last ? 'right' : 'left', marginTop: 4 }}>{column.value}</Text>
       </View> })}
   </View>
   if (row.checked !== undefined) return <ToggleRow compact={doc.compact_sheet} label={row.label} value={row.checked} setValue={() => press(row)} disabled={busy} ink={ink} />
@@ -102,12 +102,12 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
     style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 22,
       borderWidth: 1, borderColor: ink.border, paddingHorizontal: 14 }}>
     {row.icon ? <Picture name={row.icon} size={18} color={ink.text} /> : null}
-    <Text style={{ color: ink.text, ...fontStyle('Poppins', 500) }}>{row.label}</Text>
+    <Text style={{ color: ink.text, fontWeight: '500' as const }}>{row.label}</Text>
   </Pressable>
   if (row.button === 'primary' && !editing) return <View style={{ gap: 8, marginVertical: 8 }}>
     <Pressable testID={`catalog-${row.id}`} accessibilityRole="button" disabled={busy || waiting} {...nav}
       style={{ minHeight: 44, justifyContent: 'center', alignItems: 'center', borderRadius: 8, padding: 12, backgroundColor: busy || waiting ? ink.disabled_fill : ink.text }}>
-      <Text style={{ color: busy || waiting ? ink.disabled : ink.background, ...fontStyle('Poppins', 600) }}>{row.label}</Text>
+      <Text style={{ color: busy || waiting ? ink.disabled : ink.background, fontWeight: '600' as const }}>{row.label}</Text>
     </Pressable>
     {shown ? <Text style={bodyText}>{shown}</Text> : null}
   </View>
@@ -129,7 +129,7 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
     {card ? <CardSummary row={row} ink={ink} shown={shown} /> : <View style={{ flex: 1, gap: 2 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
         {row.swatch ? <View testID={`swatch-${row.id}`} style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: scheme === 'dark' ? row.swatch.dark : row.swatch.light }} /> : null}
-        <Text style={{ flexShrink: 1, color: row.action?.kind === 'delete_account' || row.action?.kind === 'delete_workspace' ? ink.accent : tone ?? ink.text, fontSize: doc.presentation.title_size, ...fontStyle('Poppins', 500) }}>{row.label}</Text>
+        <Text style={{ flexShrink: 1, color: row.action?.kind === 'delete_account' || row.action?.kind === 'delete_workspace' ? ink.accent : tone ?? ink.text, fontSize: doc.presentation.title_size, fontWeight: '500' as const }}>{row.label}</Text>
       </View>
       {row.clamp && !editing ? <Clamped text={[shown, ...row.lines ?? []].filter(Boolean).join('\n')} lines={row.clamp.lines} open={expanded} measured={setClipped}
         style={bodyText} /> : <>
@@ -146,18 +146,18 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
         <View style={{ width: `${row.share}%`, height: 4, borderRadius: 2, backgroundColor: ink.accent }} /></View> : null}
     </View>}
     {endValue !== undefined || row.value_detail ? <View style={{ alignItems: 'flex-end', flexShrink: 0 }}>
-      {endValue !== undefined ? <Text style={{ color: ink.text, fontSize: doc.presentation.title_size, fontVariant: ['tabular-nums'], ...fontStyle('Poppins', 600) }}>{endValue}</Text> : null}
+      {endValue !== undefined ? <Text style={{ color: ink.text, fontSize: doc.presentation.title_size, fontVariant: ['tabular-nums'], fontWeight: '600' as const }}>{endValue}</Text> : null}
       {row.value_detail ? <Text style={bodyText}>{row.value_detail}</Text> : null}
     </View> : null}
     {/* A row's own action names itself at its end, as Airbnb's Connect or Log out this device, when its label says something the row does not. */}
-    {named ? <Text style={{ color: ink.text, fontSize: doc.presentation.body_size, textDecorationLine: 'underline', ...fontStyle('Poppins', 500) }}>{row.action!.label}</Text> : null}
+    {named ? <Text style={{ color: ink.text, fontSize: doc.presentation.body_size, textDecorationLine: 'underline', fontWeight: '500' as const }}>{row.action!.label}</Text> : null}
     {row.badge ? <Badge badge={row.badge} ink={ink} /> : null}
     {opens && (!card || row.status) && <ChevronRight size={20} color={ink.secondary} />}
   </Pressable>
   // Read more sits under the clamped words, outside the row's own control, and shows the rest in place.
   if (cut) return <View style={line}>{body}
     <Pressable accessibilityRole="button" accessibilityHint={row.label} onPress={() => setExpanded(true)} style={{ alignSelf: 'flex-start', paddingBottom: 12 }}>
-      <Text style={{ color: ink.text, fontSize: doc.presentation.body_size, textDecorationLine: 'underline', ...fontStyle('Poppins', 500) }}>{row.clamp!.more}</Text></Pressable></View>
+      <Text style={{ color: ink.text, fontSize: doc.presentation.body_size, textDecorationLine: 'underline', fontWeight: '500' as const }}>{row.clamp!.more}</Text></Pressable></View>
   if (row.outlined) return <View style={{ borderWidth: 1, borderColor: ink.border, borderRadius: 12, marginBottom: 12, paddingHorizontal: 12 }}>
     {body}
     {row.inline_action ? <Pressable accessibilityRole="button" accessibilityHint={row.label} disabled={busy}
@@ -182,7 +182,7 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
 export function Badge({ badge, ink }: { badge: NonNullable<CatalogRow['badge']>; ink: CatalogInk }) {
   const tone = tones(ink)[badge.tone]
   return <View style={{ alignSelf: 'center', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 6, backgroundColor: alpha(tone, 0.1) }}>
-    <Text style={{ color: tone, fontSize: 12, lineHeight: 16, ...fontStyle('Poppins', 500) }}>{badge.label}</Text></View>
+    <Text style={{ color: tone, fontSize: 12, lineHeight: 16, fontWeight: '500' as const }}>{badge.label}</Text></View>
 }
 
 /** A person's round picture over their name's first letter, as Vue's `UAvatar`: the letter shows while the picture loads, and in its place if it cannot. */
@@ -193,10 +193,10 @@ export function Avatar({ image, label, size, ink, mark, more }: { image?: string
     <View><Avatar image={image} label={label} size={size} ink={ink} />
       {mark ? <Image accessibilityLabel={mark.label} source={{ uri: mark.url }} style={{ position: 'absolute', right: -4, bottom: -4, width: 22, height: 22, borderRadius: 11, borderWidth: 2, borderColor: ink.background }} /> : null}</View>
     {more ? <View accessibilityLabel={more.label} style={{ marginLeft: -8, width: 32, height: 32, borderRadius: 16, borderWidth: 2, borderColor: ink.background, backgroundColor: ink.muted, alignItems: 'center', justifyContent: 'center' }}>
-      <Text style={{ color: ink.text, fontSize: 12, ...fontStyle('Poppins', 700) }}>{more.text}</Text></View> : null}
+      <Text style={{ color: ink.text, fontSize: 12, fontWeight: '600' as const }}>{more.text}</Text></View> : null}
   </View>
   return <View style={{ width: size, height: size, borderRadius: size / 2, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', backgroundColor: ink.muted }}>
-    <Text style={{ color: ink.text, ...fontStyle('Poppins', 600) }}>{label.slice(0, 1).toUpperCase()}</Text>
+    <Text style={{ color: ink.text, fontWeight: '600' as const }}>{label.slice(0, 1).toUpperCase()}</Text>
     {image && failed !== image ? <Image accessibilityIgnoresInvertColors source={{ uri: image }} onError={() => setFailed(image)} resizeMode="cover"
       style={{ position: 'absolute', top: 0, left: 0, width: size, height: size }} /> : null}
   </View>

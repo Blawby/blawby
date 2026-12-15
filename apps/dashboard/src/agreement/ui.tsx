@@ -1,7 +1,7 @@
 import React from 'react'
-import { ActivityIndicator, Pressable, Text, View } from 'react-native'
+import { ActivityIndicator, Pressable, View } from 'react-native'
+import { Text } from '../Typography'
 import { dashboardButton, dashboardPresentation } from '../../../../shared/dashboard-presentation'
-import { fontStyle } from '../fonts'
 
 export type Ink = (typeof dashboardPresentation)['light']
 /** A field drawn on the agreement's page is drawn on white paper in either mode: the light palette. */
@@ -17,7 +17,7 @@ export function Button({ ink, label, onPress, disabled, busy, primary, danger, c
   return <Pressable testID={testID} accessibilityRole="button" accessibilityState={{ disabled: Boolean(disabled) || Boolean(busy) }} disabled={disabled || busy} onPress={onPress}
     style={{ minHeight: dashboardButton.min_height, borderRadius: dashboardButton.corner_radius, paddingHorizontal: commit ? 24 : dashboardButton.horizontal_padding, alignItems: 'center', justifyContent: 'center',
       backgroundColor: fill ?? 'transparent', borderWidth: commit ? 0 : 1, borderColor: fill ?? ink.border }}>
-    {busy ? <ActivityIndicator color={words} /> : <Text style={{ color: words, fontSize: commit ? 16 : dashboardButton.label_size, ...commit && { lineHeight: 24 }, ...fontStyle('Poppins', 500) }}>{label}</Text>}
+    {busy ? <ActivityIndicator color={words} /> : <Text style={{ color: words, fontSize: commit ? 16 : dashboardButton.label_size, ...commit && { lineHeight: 24 }, fontWeight: '500' as const }}>{label}</Text>}
   </Pressable>
 }
 

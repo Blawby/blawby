@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Platform, Pressable, Text, useColorScheme, View } from 'react-native'
+import { Platform, Pressable, useColorScheme, View } from 'react-native'
+import { Text } from '@blawby/dashboard/typography'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import type { ErrorBoundaryProps } from 'expo-router'
 import { router } from 'expo-router/build/imperative-api'

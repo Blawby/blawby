@@ -1,5 +1,6 @@
 import React, { Suspense, lazy, useCallback, useMemo, useState } from 'react'
-import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Pressable, ScrollView, View } from 'react-native'
+import { Text, TextInput } from '../Typography'
 import { PageSheet } from '../FormControls'
 import type { AgreementScreen } from '../../../../shared/booking-agreement-screen'
 import type { DashboardProps } from '../host'

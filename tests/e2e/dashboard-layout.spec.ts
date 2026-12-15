@@ -1,6 +1,6 @@
-import { writeFile } from 'node:fs/promises'
+import { access, writeFile } from 'node:fs/promises'
 import { execFileSync } from 'node:child_process'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { pick } from 'zod/mini'
 import { dismissPreviewToolbar, embeddedDashboardDocument, openTenantPage, saveDashboardFixesEvidence } from './helpers'
 import { authRequestHeaders, loginAs } from './helpers/auth'
@@ -44,6 +44,16 @@ async function expectPanes(page: Page, panes: string[]) {
 async function open(page: Page, path: string) {
   const response = await page.goto(path)
   expect(response?.status()).toBe(200)
+}
+
+async function expectDashboardFont(target: Locator, weight?: string) {
+  await expect(target).toHaveCSS('font-family', 'Poppins')
+  if (weight !== undefined) await expect(target).toHaveCSS('font-weight', weight)
+  expect(await target.evaluate(async node => {
+    const { fontWeight, fontSize, fontFamily } = getComputedStyle(node)
+    const faces = await document.fonts.load(`${fontWeight} ${fontSize} ${fontFamily}`, node.textContent ?? '')
+    return faces.length > 0 && faces.every(face => face.status === 'loaded')
+  })).toBe(true)
 }
 
 test('listing pricing separates discount types and opens help from the price document', async ({ page, baseURL }, testInfo) => {
@@ -95,6 +105,9 @@ test('listing pricing separates discount types and opens help from the price doc
         await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible()
         await expect(page.getByTestId(`catalog-rule-${rule}`)).toContainText('per night at your base rate with this discount')
         await expect(page.getByTestId('catalog-add-discount')).toHaveText('Add')
+        if (section === 'early-bird') {
+          await expectDashboardFont(page.getByText('per night at your base rate with this discount', { exact: false }).first(), '400')
+        }
         await picture(section)
         if (section === 'trip-length') {
           await expect(page.getByTestId('catalog-rule-3')).toHaveCount(0)
@@ -106,6 +119,7 @@ test('listing pricing separates discount types and opens help from the price doc
           page.on('request', onRequest)
           await page.getByTestId('catalog-learn-more').click()
           await expect(page.getByTestId('catalog-explanation')).toContainText('Blawby counts a month as 30 days')
+          await expectDashboardFont(page.getByText(/Blawby counts a month as 30 days/), '400')
           await picture('learn-more')
           await page.getByTestId('dashboard-sheet-close').click()
           await expect(page.getByTestId('catalog-explanation')).toHaveCount(0)
@@ -346,9 +360,9 @@ test('All Homes and selected-night pricing render from the calendar at phone and
     expect(inventory.status()).toBe(200)
     const [stay] = homeCalendarWindowSchema.parse(await inventory.json()).bookings
     expect(stay).toBeDefined()
-    return page.getByTestId(`stay-${stay!.booking_id}`)
+    return { bar: page.getByTestId(`stay-${stay!.booking_id}`), stay: stay! }
   }
-  const [compact, hosting, roomy] = await Promise.all([stayBar('02'), stayBar('05'), stayBar('11')])
+  const [{ bar: compact, stay: compactStay }, { bar: hosting }, { bar: roomy }] = await Promise.all([stayBar('02'), stayBar('05'), stayBar('11')])
 
   const shot = (name: string) => page.screenshot({ path: testInfo.outputPath(`stay-host-parity-${name}.png`) })
   const phone = { width: 375, height: 812 }
@@ -375,6 +389,35 @@ test('All Homes and selected-night pricing render from the calendar at phone and
     console.log(`[All Homes status fit ${viewport.width}]`, geometry)
     if (viewport.width === 1280) {
       await expect(roomy.getByText('· Confirmed', { exact: true })).toHaveCSS('opacity', '1')
+    }
+    await expectDashboardFont(grid.getByText('Complete steps to publish', { exact: true }).first())
+    const checkout = grid.getByTestId(`night-${compactStay.product_id}-${compactStay.check_out_date}`).getByText(/\d/)
+    await expectDashboardFont(checkout, '400')
+    expect(await checkout.evaluate(node => node.scrollWidth)).toBe(await checkout.evaluate(node => node.clientWidth))
+    const ordinaryCell = grid.getByTestId(`night-${home.id}-${night.date}`)
+    const checkoutCell = grid.getByTestId(`night-${compactStay.product_id}-${compactStay.check_out_date}`)
+    await ordinaryCell.screenshot({ path: testInfo.outputPath(`stay-host-parity-ordinary-cell-${viewport.width}.png`) })
+    await checkoutCell.screenshot({ path: testInfo.outputPath(`stay-host-parity-checkout-cell-${viewport.width}.png`) })
+    if (viewport.width === 375) {
+      const homeRow = grid.getByRole('button', { name: 'Cabin 01', exact: true })
+      const status = homeRow.getByText('Complete steps to publish', { exact: true })
+      const dimensions = await status.evaluate(node => {
+        const box = node.getBoundingClientRect()
+        const unclamped = node.cloneNode(true) as HTMLElement
+        Object.assign(unclamped.style, { position: 'fixed', visibility: 'hidden', width: `${box.width}px`, display: 'block', webkitLineClamp: 'unset', overflow: 'visible' })
+        node.after(unclamped)
+        try {
+          const text = document.createRange()
+          text.selectNodeContents(unclamped)
+          return { lines: new Set([...text.getClientRects()].map(line => line.top)).size,
+            height: box.height, naturalHeight: unclamped.getBoundingClientRect().height, width: box.width }
+        } finally {
+          unclamped.remove()
+        }
+      })
+      console.log('All Homes publication label at 375 px', dimensions)
+      expect(dimensions).toMatchObject({ lines: 2, height: 26, naturalHeight: 26 })
+      await homeRow.screenshot({ path: testInfo.outputPath('stay-host-parity-publication-375.png') })
     }
     await shot(`all-homes-${viewport.width}`)
     if (viewport.width === 1280) {
@@ -551,6 +594,7 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
     const live = await page.locator('#root :is([data-testid^="today-item:"], [data-testid="today-follow-ups"])')
       .evaluateAll(nodes => nodes.map(node => node.getAttribute('data-testid')))
     expect(live.filter(id => prefix.includes(id ?? ''))).toEqual(prefix)
+    await expectDashboardFont(staying.getByText('All day', { exact: true }))
     await staying.scrollIntoViewIfNeeded()
     await page.screenshot({ path: testInfo.outputPath(`stay-host-parity-today-${width}.png`) })
     const thread = await staying.getAttribute('href')
@@ -571,6 +615,7 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
     for (const section of ['Getting there', 'Directions from your host', 'Checking in', 'House manual', 'Rules and instructions', 'Show listing', 'Get support anytime']) {
       await expect(record.getByText(section, { exact: true })).toHaveCount(0)
     }
+    await expectDashboardFont(record.getByText('Currently hosting · 2 days left', { exact: true }))
     await page.screenshot({ path: testInfo.outputPath(`stay-host-parity-host-pane-${width}.png`) })
   }
 
@@ -817,6 +862,7 @@ test('Insights displays an imported Airbnb review without adding D1 round trips'
     await open(page, reviewList)
     const visibility = page.getByRole('switch', { name: 'Show Airbnb reviews on your website' })
     await expect(visibility).toHaveAttribute('aria-checked', 'false')
+    await expectDashboardFont(page.getByText('Show Airbnb reviews on your website', { exact: true }))
     await visibility.click()
     const toggled = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === reviewsPath)
     const reread = page.waitForResponse(response => {
@@ -946,6 +992,8 @@ test('Insights restores a comparison and listing scope from the URL', async ({ p
   const plot = page.getByTestId('insights-chart').locator('svg:has(polyline)')
   await plot.waitFor({ state: 'visible' })
   await page.evaluate(() => document.fonts.ready.then(() => true))
+  await expectDashboardFont(compare.getByText('Same period last year', { exact: true }), '400')
+  await expectDashboardFont(page.getByText('Rooms and beds (1)', { exact: true }), '600')
   await page.screenshot({ path: '.github/pr-evidence/insights-filters-compare/occupancy-375.png' })
   await page.setViewportSize({ width: 1280, height: 900 })
   await page.reload()
@@ -959,13 +1007,7 @@ test('Insights restores a comparison and listing scope from the URL', async ({ p
     compare: compare.getByText('Same period last year', { exact: true }),
   }
   for (const [label, target] of Object.entries(fontSamples)) {
-    const sample = await target.evaluate(node => {
-      const style = getComputedStyle(node)
-      return { family: style.fontFamily, loaded: document.fonts.check(`${style.fontWeight} ${style.fontSize} ${style.fontFamily}`) }
-    })
-    console.log(`Insights font ${label}: ${sample.family} (loaded: ${sample.loaded})`)
-    expect(sample.family.replaceAll('"', '')).toBe(label === 'compare' ? 'Poppins-400' : 'Poppins-600')
-    expect(sample.loaded).toBe(true)
+    await expectDashboardFont(target, label === 'compare' ? '400' : '600')
   }
   await page.screenshot({ path: '.github/pr-evidence/insights-filters-compare/occupancy-1280.png' })
 })
@@ -1366,6 +1408,26 @@ test('member hours conflict loads the saved hours and discards the draft', async
 })
 
 test('All Homes draws its first dates from the calendar document and returns to Cabin 64 after opening its stay', async ({ page, baseURL }, testInfo) => {
+  const benchmarkCpu = process.env.DASHBOARD_CALENDAR_BENCHMARK === '1' ? 4 : undefined
+  const turns = process.env.DASHBOARD_CALENDAR_BENCHMARK_TURNS
+  const arm = process.env.DASHBOARD_CALENDAR_BENCHMARK_ARM
+  const pair = testInfo.repeatEachIndex
+  const trace = Boolean(turns && pair === 10)
+  if (benchmarkCpu) test.setTimeout(240_000)
+  if (turns) {
+    const ready = arm === 'candidate' ? `staging-${pair}` : pair === 0 ? 'candidate-ready' : `candidate-${pair - 1}`
+    if (arm === 'candidate' && pair === 0) await writeFile(`${turns}/candidate-ready`, '')
+    for (;;) {
+      const present = await access(`${turns}/${ready}`).then(() => true, (error: NodeJS.ErrnoException) => {
+        if (error.code === 'ENOENT') return false
+        throw error
+      })
+      if (present) break
+      await new Promise(resolve => setTimeout(resolve, 250))
+    }
+  }
+  let mountMs: number | undefined
+  let editVisibleMs: number | undefined
   const tenant = seededTenant('lodging')
   await dismissPreviewToolbar(page)
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
@@ -1464,6 +1526,24 @@ test('All Homes draws its first dates from the calendar document and returns to 
   await page.setViewportSize(WIDE)
   const horizontal = page.getByTestId('all-homes-date-scroll')
   const vertical = page.getByTestId('all-homes-grid')
+  const cdp = benchmarkCpu ? await page.context().newCDPSession(page) : undefined
+  if (cdp) {
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: benchmarkCpu! })
+    await page.addInitScript(() => {
+      const observer = new MutationObserver(() => {
+        if (!document.querySelector('#root [data-testid="all-homes-grid"]')) return
+        performance.mark('all-homes-mounted')
+        observer.disconnect()
+      })
+      observer.observe(document, { childList: true, subtree: true })
+    })
+  }
+  const traceEvents: unknown[] = []
+  const traceComplete = trace && cdp ? new Promise<void>(resolve => {
+    cdp.on('Tracing.dataCollected', ({ value }) => traceEvents.push(...value))
+    cdp.once('Tracing.tracingComplete', () => resolve())
+  }) : undefined
+  if (trace && cdp) await cdp.send('Tracing.start', { categories: 'devtools.timeline,blink.user_timing,disabled-by-default-v8.cpu_profiler' })
   try {
     await open(page, path)
     await expect(page.getByRole('button', { name: 'Cabin 01', exact: true })).toBeInViewport()
@@ -1471,6 +1551,9 @@ test('All Homes draws its first dates from the calendar document and returns to 
     expect(requested).toEqual([])
     // A lodging workspace's Calendar tab names its default view, so opening it reads the homes grid alone.
     await expect(page.getByRole('link', { name: 'Calendar', exact: true })).toHaveAttribute('href', `/dashboard/${tenant.slug}/calendar?view=homes`)
+    if (cdp) mountMs = await page.evaluate(() =>
+      performance.getEntriesByName('all-homes-mounted')[0]!.startTime
+      - (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming).responseEnd)
     const opening = await readOpening()
     const legacy = await page.request.get('/api/dashboard/bookings/calendar', { params: { view: 'screen', path } })
     expect(legacy.status(), await legacy.text()).toBe(200)
@@ -1561,11 +1644,13 @@ test('All Homes draws its first dates from the calendar document and returns to 
       offset = columns
     }
     const distanceToEdge = calendarDayOffset(lastShown, seededRight)
+    if (trace) await page.evaluate(() => performance.mark('calendar-horizontal-start'))
     await measureFrames('horizontal', async () => {
       await scrollDate(distanceToEdge)
       await expect(vertical.getByTestId(`night-${firstHome.home.product_id}-${seededRight}`)).toBeInViewport()
     })
     expect(requested).toEqual([])
+    if (trace) await page.evaluate(() => performance.mark('calendar-horizontal-end'))
     await scrollDate(0)
     await expect.poll(shownDates).toEqual(shown)
 
@@ -1758,10 +1843,37 @@ test('All Homes draws its first dates from the calendar document and returns to 
     await expect(page.getByRole('button', { name: 'Cabin 01', exact: true })).toBeInViewport()
     expect(requested.slice(readCount)).toEqual([])
     expect(errors).toEqual([])
+    if (cdp) {
+      const first = opening.payload.homes[0]!
+      const openNight = first.nights.find(night => night.date >= opening.anchor && night.available && !night.closed)
+      if (!openNight) throw new Error('The benchmark needs an open night')
+      const cell = vertical.getByTestId(`night-${first.home.product_id}-${openNight.date}`)
+      await cell.evaluate(node => {
+        const observer = new MutationObserver(() => {
+          if (![...document.querySelectorAll('[role="button"], button')].some(button =>
+            button.textContent?.trim() === 'Edit selected nights' && button.getClientRects().length > 0)) return
+          performance.mark('edit-selected-nights-visible')
+          observer.disconnect()
+        })
+        node.addEventListener('click', () => {
+          performance.mark('calendar-night-tap')
+          observer.observe(document, { childList: true, subtree: true, attributes: true })
+        }, { capture: true, once: true })
+      })
+      await cell.click()
+      await expect(page.getByRole('button', { name: 'Edit selected nights', exact: true })).toBeVisible()
+      editVisibleMs = await page.evaluate(() => performance.measure('calendar-night-edit', 'calendar-night-tap', 'edit-selected-nights-visible').duration)
+    }
   } finally {
     const benchmark = testInfo.outputPath('calendar-viewport-reads.json')
-    await writeFile(benchmark, JSON.stringify({ reads, viewport, frameTimings, errors }, null, 2))
+    if (traceComplete && cdp) {
+      await cdp.send('Tracing.end')
+      await traceComplete
+      await writeFile(testInfo.outputPath('calendar-trace.json'), JSON.stringify({ traceEvents }))
+    }
+    await writeFile(benchmark, JSON.stringify({ pair, trace, benchmarkCpu, mountMs, editVisibleMs, reads, viewport, frameTimings, errors }, null, 2))
     await testInfo.attach('calendar-viewport-reads', { path: benchmark, contentType: 'application/json' })
+    if (turns) await writeFile(`${turns}/${arm}-${pair}`, '')
   }
 })
 

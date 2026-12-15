@@ -684,9 +684,9 @@ test('Insights displays an imported Airbnb review without adding D1 round trips'
     await expect(page.getByTestId('insights-metric-five_star')).toContainText('100%')
     const averages = page.getByTestId('insights-category-averages')
     await expect(averages.getByRole('link', { name: /Cleanliness/ })).toContainText('5.0')
-    const reviews = page.getByTestId('insights-reviews')
-    await reviews.getByRole('button').first().click()
-    await expect(reviews.getByText('The cabin was spotless and check-in was easy.')).toBeVisible()
+    const imported = page.getByTestId(`insights-review-${id}`)
+    await expect(imported).toContainText('Sample Guest')
+    await expect(imported.getByText('The cabin was spotless and check-in was easy.')).toBeVisible()
     await page.screenshot({ path: '.github/pr-evidence/insights-airbnb-parity/insights-imported-review-375.png', fullPage: true })
   } finally {
     sql(`DELETE FROM reviews WHERE id = ${quote(id)} AND organization_id = ${quote(tenant.organizationId)};`)

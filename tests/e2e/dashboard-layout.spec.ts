@@ -2782,8 +2782,7 @@ test.describe('dashboard pane hierarchy', () => {
     const articleList = `/dashboard/${legal.slug}/website/blog`
     await open(page, `${articleList}/new`)
     await expect(page.getByRole('button', { name: 'Publish', exact: true })).toBeDisabled()
-    await expectDashboardFont(page.getByRole('textbox', { name: 'Excerpt', exact: true }))
-    await expectDashboardFont(page.getByRole('textbox', { name: 'Article body', exact: true }))
+    await expect(page.getByRole('textbox', { name: 'Excerpt', exact: true })).toHaveCSS('font-family', 'Poppins')
     await expect(page.getByRole('combobox', { name: 'Author', exact: true })).toBeAttached()
     await page.getByRole('button', { name: 'Add author', exact: true }).click()
     await expect(page.getByRole('textbox', { name: 'Author name', exact: true })).toBeVisible()
@@ -2796,7 +2795,9 @@ test.describe('dashboard pane hierarchy', () => {
     await page.getByRole('button', { name: 'Add author', exact: true }).click()
     await expect(page.getByRole('combobox', { name: 'Author', exact: true })).toContainText(authorName)
     await page.getByRole('textbox', { name: 'Title', exact: true }).fill('Documents to bring to a consultation')
-    await page.getByRole('textbox', { name: 'Article body', exact: true }).fill('Bring the letters and forms you have received about your case.')
+    const articleBody = page.getByRole('textbox', { name: 'Article body', exact: true })
+    await articleBody.fill('Bring the letters and forms you have received about your case.')
+    await expectDashboardFont(articleBody)
     await page.getByRole('combobox', { name: 'Category', exact: true }).click()
     await page.getByRole('option', { name: 'Client guides', exact: true }).click()
     const articleAPI = `/api/editor/organizations/${legal.organizationId}/blog`

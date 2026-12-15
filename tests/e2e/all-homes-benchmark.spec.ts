@@ -1,10 +1,24 @@
 import { writeFile, access } from 'node:fs/promises'
-import { devices, expect, test } from '@playwright/test'
+import { devices, expect, test, type Locator, type Page } from '@playwright/test'
 import { E2E_ADMIN_ID } from '../../config/development-auth-fixtures'
 import { DASHBOARD_PAYLOAD_ELEMENT } from '../../shared/dashboard-first-paint'
 import { catalogScreenDocumentSchema } from '../../shared/catalog-screen'
+import { resolveDashboardLevels } from '../../shared/dashboard-route'
+import { brotliCompressSync } from 'node:zlib'
 import { loginAs } from './helpers/auth'
 import { seededTenant } from './seed/manifest'
+
+async function timeTap(page: Page, button: Locator, destination: Locator, content: Locator) {
+  await button.evaluate(element => {
+    element.addEventListener('click', () => performance.mark('calendar-activation'), { once: true, capture: true })
+  })
+  await button.click()
+  await expect(destination).toBeVisible()
+  const placeholder = await destination.getByRole('progressbar').filter({ visible: true }).count() > 0
+  await expect(content).toBeVisible()
+  const visible = await page.evaluate(() => performance.measure('calendar-visible', 'calendar-activation').duration)
+  return { visible, placeholder }
+}
 
 const arm = process.env.ALL_HOMES_BENCHMARK_ARM
 const turns = process.env.ALL_HOMES_BENCHMARK_TURNS
@@ -37,6 +51,9 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
   const night = cabin.nights.find(day => day.date >= anchor && day.available && !day.closed && !day.booking_id)
   if (!night) throw new Error('The first fixture row needs an available night')
   const cellId = `night-${cabin.home.product_id}-${night.date}`
+  const stay = inventory.bookings.find(stay => stay.to && stay.check_in_date <= anchor && stay.check_out_date > anchor)
+  if (!stay?.to || !stay.guest_name) throw new Error('The fixture requires a visible reservation with a guest')
+  const reservePane = resolveDashboardLevels(stay.to).at(-1)!.id
   const storageState = await request.storageState()
   storageState.origins.push({ origin: baseURL!, localStorage: [{ name: `blawby.notification-offer.${E2E_ADMIN_ID}`, value: 'true' }] })
 
@@ -167,6 +184,8 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
         const diagnostics = await page.evaluate(() => performance.getEntriesByType('mark').map(mark => mark.name))
         throw new Error(JSON.stringify({ width, cpu, browserErrors, marks: diagnostics }), { cause: error })
       })
+      const html = await response!.body()
+      const htmlBytes = { decoded: html.length, brotli: brotliCompressSync(html).length }
       const timings = await page.evaluate(() => {
         const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming
         return {
@@ -257,8 +276,42 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
       })
       expect(scroll.moved).toBeGreaterThan(0)
       expect(scroll.intervals.length).toBeGreaterThan(1)
+      const editors: Record<string, unknown> = {}
+      if (cpu === 4 && !traced) {
+        const cold = async (measure: (page: Page) => Promise<unknown>) => {
+          const fresh = await browser.newContext({ baseURL, storageState, viewport: { width, height: width === 375 ? 812 : 900 },
+            colorScheme: 'light', serviceWorkers: 'block', timezoneId: 'America/Los_Angeles' })
+          try {
+            const page = await fresh.newPage()
+            const session = await fresh.newCDPSession(page)
+            await session.send('Network.enable')
+            await session.send('Network.setCacheDisabled', { cacheDisabled: true })
+            await session.send('Emulation.setCPUThrottlingRate', { rate: cpu })
+            await page.goto(path, { waitUntil: 'commit' })
+            return await measure(page)
+          } finally {
+            await fresh.close()
+          }
+        }
+        editors.reservation = await cold(page => {
+          const pane = page.locator('#dashboard-panel-' + reservePane)
+          return timeTap(page, page.getByTestId(`stay-${stay.booking_id}`), pane,
+            pane.getByText(stay.guest_name!, { exact: true }).first())
+        })
+        editors.selectedNights = await cold(async page => {
+          await page.getByTestId(cellId).click()
+          const pane = page.locator('#dashboard-panel-stay-nights')
+          return timeTap(page, page.getByRole('button', { name: 'Edit selected nights', exact: true }), pane,
+            pane.getByTestId('dashboard-menu-night-price'))
+        })
+        editors.homeCalendar = await cold(async page => {
+          const pane = page.locator('#dashboard-panel-org-calendar')
+          return timeTap(page, page.getByRole('button', { name: cabin.home.internal_name, exact: true }), pane,
+            pane.getByRole('heading', { name: cabin.home.internal_name, exact: true }).first())
+        })
+      }
       const output = info.outputPath(`calendar-${arm}-${width}-${cpu}.json`)
-      await writeFile(output, JSON.stringify({ arm, pair, width, cpu, traced, timings, tap, tapPresented, scroll }))
+      await writeFile(output, JSON.stringify({ arm, pair, width, cpu, traced, timings, htmlBytes, tap, tapPresented, scroll, editors }))
       if (traceComplete) {
         await cdp.send('Tracing.end')
         await traceComplete

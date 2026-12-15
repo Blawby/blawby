@@ -13,7 +13,7 @@ import { personalWorkspace } from '~/server/utils/workspace-description'
 
 /** The Expo app's page, its fonts' CSS, the scripts of its root layout and those of each kind of screen (scripts/build-expo-web.mjs). */
 interface ExpoWebPage { html: string; fonts: string; font_preloads: string[]; route: string[]; screens: Record<string, string[]> }
-let page: Promise<ExpoWebPage & { bootstrap: string[]; entry: string }> | undefined
+let page: Promise<ExpoWebPage & { bootstrap: string[]; entry: string; beforeEntry: string; fromEntry: string }> | undefined
 const readPage = () => page ??= useStorage('assets:expo-web').getItem<ExpoWebPage>('page.json').then((value) => {
   if (!value) throw new Error('The dashboard web build is missing (scripts/build-expo-web.mjs)')
   // The export's HTML lists the bootstrap scripts in execution order.
@@ -21,7 +21,12 @@ const readPage = () => page ??= useStorage('assets:expo-web').getItem<ExpoWebPag
   const entries = bootstrap.filter(src => /^\/_expo\/static\/js\/web\/entry-[a-f0-9]+\.js$/.test(src))
   if (entries.length !== 1) throw new Error('The dashboard web build must name exactly one deferred Expo entry')
   const entry = entries[0]!
-  return { ...value, bootstrap, entry, html: value.html.replace(`<script src="${entry}" defer>`, `<script src="${entry}" defer fetchpriority="high">`) }
+  const tag = `<script src="${entry}" defer></script>`
+  const at = value.html.indexOf(tag)
+  if (at < 0 || value.html.lastIndexOf(tag) !== at) throw new Error('Cannot locate the deferred Expo entry tag')
+  const beforeEntry = value.html.slice(0, at)
+  const fromEntry = `<script src="${entry}" defer fetchpriority="high"></script>` + value.html.slice(at + tag.length)
+  return { ...value, bootstrap, entry, beforeEntry, fromEntry }
 })
 
 const escapeHtml = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
@@ -78,8 +83,8 @@ export async function renderDashboardPage(event: HTTPEvent, url: URL, locale: st
   ].join('')
   // Expo's web runtime recognizes chunks registered by script tags. On All Homes, register the
   // opening route and grid after Metro's bootstrap and before its entry tries to import them.
-  const initial = homes ? expo.html.replace(`<script src="${expo.entry}"`, () =>
-    screenScripts.map(src => `<script src="${src}" defer></script>`).join('') + `<script src="${expo.entry}"`) : expo.html
+  const openingScripts = homes ? screenScripts.map(src => `<script src="${src}" defer></script>`).join('') : ''
+  const initial = expo.beforeEntry + openingScripts + expo.fromEntry
   let html = initial
     .replace('<html lang="en">', `<html lang="${locale}">`)
     .replace(/<title>[^<]*<\/title>/, () => head)

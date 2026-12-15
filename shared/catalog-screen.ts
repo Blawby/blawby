@@ -311,6 +311,9 @@ const catalogFieldSchema = z.object({
   /** Part of a writing canvas, drawn without a frame or label: the heading, the lead paragraph under it, or the body. */
   canvas: z.optional(z.enum(['heading', 'lead', 'body'])),
   section_heading: z.optional(z.string()),
+  choices_by_field: z.optional(z.object({ field: z.string(), values: z.record(z.string(), z.array(z.string())) })),
+  add_choice: z.optional(z.object({ path: z.string().check(z.startsWith('/api/')), label: z.string(), name_label: z.string(), response_key: z.string(), max_length: z.int() })),
+  selected_limits: z.optional(z.object({ field: z.string(), choices: z.optional(z.array(z.string())), values: z.record(z.string(), z.number()), call_to_action: z.optional(z.object({ label: z.string(), url: z.string() })) })),
   /** On a tags field picked from grouped choices: the first of the pills that narrow the list to one group. `empty_label` is what a search with no match says. */
   all_label: z.optional(z.string()),
   choice_style: z.optional(z.enum(['person', 'chips'])),
@@ -737,6 +740,14 @@ const catalogScreenSchema = z.object({
   /** The header's save, while nothing has changed since the last save, says this and waits, as a document's Saved. */
   saved_label: z.optional(z.string()),
   require_valid_save: z.optional(z.literal(true)),
+  require_one_of: z.optional(z.array(z.string())),
+  unsaved_label: z.optional(z.string()),
+  publish: z.optional(z.object({
+    label: z.string(), path: z.string().check(z.startsWith('/api/')), id_key: z.string(), revision_key: z.string(),
+    required_field: z.optional(z.string()),
+    any_content: z.optional(z.array(z.string())),
+    targets: z.optional(z.object({ field: z.string(), values: z.record(z.string(), z.record(z.string(), z.string())) })),
+  })),
   /** Edit related fields together before applying them to the current form draft. */
   field_sheet: z.optional(z.object({
     title: z.string(), fields: z.array(z.string()).check(z.minLength(1)),

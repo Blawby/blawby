@@ -1,3 +1,4 @@
+import { catalogFilterLink } from '~/shared/catalog-routes'
 import { uploadLimit } from '~/server/utils/media-mime'
 import { HTTPError, type H3Event } from 'nitro'
 import { cloudflareEnv } from '~/server/utils/api-response'
@@ -109,13 +110,15 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
           ...pages ? [{ id: 'website-pages-featured-card', label: pages.label, summary: `${site.pages.length} ${t(site.pages.length === 1 ? 'page_366031' : 'pages_bfa062')}`, to: pages.to, group: 'content',
             features: listed.slice(0, 3).map(page => ({ label: page.path === '/' ? t('home') : page.title, summary: sections(page.section_count), image: page.image_url, icon: 'i-lucide-file-text' })),
             ...(listed.length > 3 ? { more_label: t('value_1_more', { value_1: listed.length - 3 }) } : {}),
-            note: { label: tasks === 1 ? t('you_have_1_task') : tasks ? t('you_have_value_1_tasks', { value_1: tasks }) : t('all_pages_ready'), status: tasks ? 'warning' as const : 'success' as const } }] : [],
+            ...!tasks ? { note: { label: t('all_pages_ready'), status: 'success' as const } } : {} },
+            ...tasks ? [{ id: 'website-page-tasks', label: tasks === 1 ? t('you_have_1_task') : t('you_have_value_1_tasks', { value_1: tasks }), to: `${website}/pages/tasks`, group: 'content' }] : []] : [],
           ...recent('blog', 'i-lucide-newspaper', site.articles),
           ...recent('posts', 'i-lucide-megaphone', site.posts),
           { id: 'website-booking-card', label: display.booking_title, summary: display.booking_summary, to: `${website}/booking`, group: 'content' },
           ...site.content_editors.filter(editor => !['pages', 'blog', 'posts'].includes(editor.id)).map(editor => ({ id: editor.id, label: editor.label, summary: editor.summary, to: editor.to, group: 'content',
             ...editor.id === 'newsletter' ? { icon: 'i-lucide-mail-plus' } : {} })),
           { ...brandHeader(brand), id: 'website-brand-featured-card', group: 'brand' },
+          { id: 'website-view-reviews', label: t('view_reviews'), group: 'brand', to: `${website}/reviews` },
           // Reviews and the rating open the reviews; the years beside them are the business's own.
           { id: 'website-brand-reviews', label: t('view_rating_and_reviews'), group: 'brand', to: `${website}/reviews`, columns: [
             { label: String(settings.reviews_count ?? 0), value: t('reviews') }, { label: rating, value: t('rating') }, { label: String(years), value: t(years === 1 ? 'year_active' : 'years_active') }] },
@@ -126,6 +129,7 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
       const questions = settings.inquiry_questions
       const consultation = settings.consultation_mode && settings.consultation_choices?.length
       const rows: CatalogRow[] = [
+        ...settings.vertical === 'lodging' && settings.stay_booking_summary ? [{ id: 'home-booking-methods', label: display.booking_summary, ...catalogFilterLink(slug, 'stay') }] : [],
         ...settings.vertical === 'lodging' ? [{ id: 'payout', label: t('how_you_get_paid'), summary: t('manage_your_stripe_account_and_payouts'), to: `/dashboard/${encodeURIComponent(slug)}/payments/payout-method` }] : [],
         { id: 'booking-intake-questions-link', label: t('intake_questions'), summary: questions.length ? formQuestionsSummary(questions, locale) : t('no_custom_questions_contact_fields_only'), to: `${website}/inquiry-form` },
       ]
@@ -177,7 +181,7 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
     switch (screen) {
       case 'brand/name': return form(t('brand_name'), brand, [text('name', t('brand_name'), settings.name, { max_length: 50, text_editor: {} })], { commit: { ...settingsCommit, return_to: brand, social_cards: { path: `/api/editor/organizations/${encodeURIComponent(settings.id)}/social-cards/regenerate`, label_failed: t('the_name_was_saved_social_cards_still_need_updating'), retry_label: t('retry_social_cards'), updating_label: t('social_cards_are_updating'), done_label: t('social_cards_are_up_to_date') } } })
       case 'brand/description': return form(t('description'), brand, [field('brand_description', t('description'), settings.brand_description, 'textarea', { max_length: 500, optional: true })])
-      case 'brand/contact': return form(t('contact_details'), brand, [text('contact_email', t('contact_email'), settings.contact_email, { optional: true })])
+      case 'brand/contact': return form(t('contact_details'), brand, [field('contact_email', t('contact_email'), settings.contact_email, 'email', { optional: true, trim: true })])
       case 'brand/color': {
         if (!settings.palette) return form(t('colors'), brand, [], { lead: t('blawby_s_own_site_keeps_its_colors'), save_label: undefined, cancel_label: undefined })
         return form(t('colors'), brand, [field('palette', t('colors'), JSON.stringify(settings.palette), 'palette', { palette: {
@@ -321,8 +325,9 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
       }
       case 'preferences/currency': {
         const names = new Intl.DisplayNames([locale], { type: 'currency' })
+        const currencyKeys: Record<string, string> = { BRL: 'brl_r', CZK: 'czk_k', DKK: 'dkk_kr', GHS: 'ghs_gh', HUF: 'huf_ft', IDR: 'idr_rp', KES: 'kes_ksh', MYR: 'myr_rm', NOK: 'nok_kr', PEN: 'pen_s', PLN: 'pln_z', RON: 'ron_lei', SAR: 'sar_sr', ZAR: 'zar_r', SEK: 'sek_kr', UGX: 'ugx_ush', UYU: 'uyu_u' }
         return form(t('choose_a_currency'), `${website}/preferences`, [field('default_currency', t('choose_a_currency'), settings.default_currency, 'radio',
-          { choices: SETTINGS_CURRENCIES.map(code => ({ value: code, label: `${names.of(code)} (${code})` })) })])
+          { choices: SETTINGS_CURRENCIES.map(code => ({ value: code, label: `${names.of(code)} · ${t(currencyKeys[code] ?? code.toLowerCase())}` })) })])
       }
     }
     throw new HTTPError({ statusCode: 404, message: 'Website settings screen not found' })

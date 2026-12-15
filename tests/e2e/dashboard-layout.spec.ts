@@ -1,3 +1,4 @@
+import { writeFile } from 'node:fs/promises'
 import { expect, test, type Page } from '@playwright/test'
 import { pick } from 'zod/mini'
 import { dismissPreviewToolbar, embeddedDashboardDocument, saveDashboardFixesEvidence } from './helpers'
@@ -1182,9 +1183,9 @@ test('All Homes draws its first dates from the calendar document and returns to 
     expect(requested.slice(readCount)).toEqual([])
     expect(errors).toEqual([])
   } finally {
-    await testInfo.attach('calendar-viewport-reads.json', {
-      body: JSON.stringify({ reads, viewport, frameTimings, errors }, null, 2), contentType: 'application/json',
-    })
+    const benchmark = testInfo.outputPath('calendar-viewport-reads.json')
+    await writeFile(benchmark, JSON.stringify({ reads, viewport, frameTimings, errors }, null, 2))
+    await testInfo.attach('calendar-viewport-reads', { path: benchmark, contentType: 'application/json' })
   }
 })
 

@@ -165,9 +165,13 @@ test('Today and Messages show accurate reservation details at phone and desktop 
   const accepted = await page.request.post(`${endpoint}/${turnover.id}/accept`, { headers: authRequestHeaders(baseURL!), data: { version: turnover.version } })
   expect(accepted.status(), await accepted.text()).toBe(200)
   await page.reload()
+  const unaccepted = page.getByTestId(`line:booking:${other.booking_id}`)
   await expect.poll(cleaningLine).toBe('Not cleaned yet · E2E confirmed')
-  await expect.poll(() => cleaningLine(page.getByTestId(`line:booking:${other.booking_id}`))).toBe('Not cleaned yet · no cleaner confirmed')
+  await expect.poll(() => cleaningLine(unaccepted)).toBe('Not cleaned yet · no cleaner confirmed')
+  await line.scrollIntoViewIfNeeded()
   await shot('upcoming-375')
+  await unaccepted.scrollIntoViewIfNeeded()
+  await shot('upcoming-unaccepted-375')
 
   const messages = `${root}/messages`
   await open(page, messages)

@@ -621,7 +621,9 @@ export function prepareCalendarPlacePresence(event: H3Event, query: CalendarScop
     const base = { has_places: calendar.has_places, calendar }
     if (!calendar.modes.some(mode => mode.id === 'all_homes')) return { ...base, all_homes: undefined }
     const zones = rows[0]!.results.map(row => {
-      if (typeof row.timezone !== 'string' || !isValidTimezone(row.timezone)) throw new HTTPError({ statusCode: 409, message: 'The calendar home requires a valid timezone' })
+      if (!row || typeof row !== 'object' || !('timezone' in row) || typeof row.timezone !== 'string' || !isValidTimezone(row.timezone)) {
+        throw new HTTPError({ statusCode: 409, message: 'The calendar home requires a valid timezone' })
+      }
       return [row.timezone, localDateAt(now, row.timezone)] as const
     }).sort(([aZone, a], [bZone, b]) => a.localeCompare(b) || aZone.localeCompare(bZone))
     const timezone = zones[0]?.[0] ?? organization.timezone

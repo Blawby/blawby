@@ -499,6 +499,8 @@ test('All Homes and selected-night pricing render from the calendar at phone and
     }
   }
 
+  const cpu = await page.context().newCDPSession(page)
+  await cpu.send('Emulation.setCPUThrottlingRate', { rate: 4 })
   const entryUrl = /\/_expo\/static\/js\/web\/entry-[a-f0-9]+\.js$/
   const holdEntry = async () => {
     let release!: () => void
@@ -550,7 +552,9 @@ test('All Homes and selected-night pricing render from the calendar at phone and
   const edit = page.getByRole('button', { name: 'Edit selected nights', exact: true })
   await expect(edit).toBeVisible()
   await expect(grid.getByTestId(`night-${home.id}-${night.date}`)).toHaveAttribute('aria-selected', 'true')
-  console.log('[All Homes held entry taps]', JSON.stringify({ width: 375, reservationNavigation: reservationNavigation!, reservationContent, nightFeedback: nightFeedback!, nightSelection: await elapsed() }))
+  console.log('[All Homes held entry taps]', JSON.stringify({ width: 375, cpu: 4, reservationNavigation: reservationNavigation!, reservationContent, nightFeedback: nightFeedback!, nightSelection: await elapsed() }))
+  await cpu.send('Emulation.setCPUThrottlingRate', { rate: 1 })
+  await cpu.detach()
   const reads: string[] = []
   page.on('request', request => {
     if (request.method() === 'GET' && new URL(request.url()).pathname === '/api/dashboard/stay-homes/nights') reads.push(request.url())

@@ -1,3 +1,4 @@
+import { dashboardTabs } from '../../../../shared/dashboard-web-nav'
 import React, { memo, startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Unreachable, useMessage } from '../catalog/ink'
 import { ActivityIndicator, Platform, Pressable, Text, useColorScheme, View } from 'react-native'
@@ -87,7 +88,7 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
     host.changed?.(scope)
   } }), [host, store, web])
   // A flow that creates an organization has no tabs.
-  const tabs = !workspace || scopeKnown === false || levels.some(level => level.tabs === false) ? [] : workspace.sections
+  const tabs = dashboardTabs(workspace, levels, scopeKnown)
   const active = levels.at(-1)?.tab
   const menu = tabs.find(section => section.id === 'menu')
   // Each tab's document, read ahead after the first paint, again when the reader leaves a tab (the one left is then read too), and when the reader points at the tab, so opening it draws its content at once.

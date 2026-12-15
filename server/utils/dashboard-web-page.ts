@@ -7,6 +7,8 @@ import { resolveDashboardLevels } from '~/shared/dashboard-route'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { DASHBOARD_INK_STYLE, dashboardInkCss, dashboardThemeScript, dashboardWidthCss } from '~/shared/dashboard-web-css'
 import type { DashboardAnswer } from '~/server/utils/dashboard-first-paint'
+import { dashboardNavCss } from '~/shared/dashboard-web-nav'
+import { dashboardNavSymbols, writeDashboardStaticFrame } from './dashboard-static-frame'
 import { personalWorkspace } from '~/server/utils/workspace-description'
 
 /** The Expo app's page, its fonts' CSS, the scripts of its root layout and those of each kind of screen (scripts/build-expo-web.mjs). */
@@ -69,16 +71,22 @@ export async function renderDashboardPage(event: HTTPEvent, url: URL, locale: st
     // The page's CSS holds each mode's colours, the shell's arrangement for the width and the fonts. The body has no margin from the start, as React
     // Native Web's reset leaves it once the scripts run, so nothing moves then. Text is drawn with grayscale smoothing, as on every other Blawby page.
     `<style id="${DASHBOARD_INK_STYLE}">${dashboardInkCss(presentation)}</style>`,
-    `<style>body{margin:0;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}${dashboardWidthCss}${expo.fonts}</style>`,
+    `<style>body{margin:0;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}${dashboardWidthCss}${dashboardNavCss}${expo.fonts}</style>`,
     '<link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/platform/blawby-180.png">',
   ].join('')
-  return new Response(expo.html
+  let html = expo.html
     .replace('<html lang="en">', `<html lang="${locale}">`)
     .replace(/<title>[^<]*<\/title>/, () => head)
     // The mode the reader chose, on the root before anything is drawn: the head's last element, alone, so a browser that refuses storage stops
     // only this script.
     .replace('</head>', () => `<script>${dashboardThemeScript}</script></head>`)
-    .replace('</body>', () => `<script type="application/json" id="${DASHBOARD_PAYLOAD_ELEMENT}">${JSON.stringify(payload).replace(/</g, '\\u003c')}</script></body>`), {
+    .replace('</body>', () => `<script type="application/json" id="${DASHBOARD_PAYLOAD_ELEMENT}">${JSON.stringify(payload).replace(/</g, '\\u003c')}</script></body>`)
+  const screenTitle = dashboardDocumentTitle(document)
+  if (status === 200 && !unavailable && 'paint' in answer && screenTitle) {
+    const workspace = answer.context?.organization.workspace ?? answer.paint.personal_workspace
+    html = writeDashboardStaticFrame(html, workspace, levels, screenTitle, document, level?.tab === 'messages' ? false : answer.context?.has_unread, answer.paint.account)
+  } else html = dashboardNavSymbols(html)
+  return new Response(html, {
     status,
     headers,
   })

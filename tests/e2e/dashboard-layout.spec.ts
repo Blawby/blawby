@@ -599,6 +599,36 @@ test('Insights compares the current and previous periods on a phone', async ({ p
   await page.screenshot({ path: '.github/pr-evidence/insights-airbnb-parity/insights-occupancy-375.png', fullPage: true })
 })
 
+test('Insights restores a comparison and listing scope from the URL', async ({ page, baseURL }) => {
+  const tenant = seededTenant('lodging')
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  await page.setViewportSize(EVIDENCE_PHONE)
+  await page.emulateMedia({ colorScheme: 'light' })
+  const today = localDateAt(new Date(), tenant.timezone)
+  const range = new URLSearchParams({ start_date: today, end_date: addLocalDays(today, 2) })
+  await open(page, `/dashboard/${tenant.slug}/insights/rates/occupancy-rate?${range}`)
+
+  const compare = page.getByRole('combobox', { name: 'Compare' })
+  await compare.click()
+  await page.getByRole('option', { name: 'Same period last year' }).click()
+  await expect(page).toHaveURL(/compare=last_year/)
+  const listing = page.getByRole('link', { name: 'Rooms and beds' })
+  await listing.click()
+  const picker = page.getByRole('dialog', { name: 'Rooms and beds' })
+  await picker.getByRole('link', { name: 'Bedrooms: 2', exact: true }).click()
+  await picker.getByRole('button', { name: 'Apply' }).click()
+  await expect(page).toHaveURL(/bedrooms=%5B%222%22%5D/)
+  await page.reload()
+  await expect(compare).toHaveText('Same period last year')
+  await expect(page.getByRole('link', { name: 'Rooms and beds (1)', exact: true })).toBeVisible()
+  // Only Cabin 01 has two bedrooms. Its seeded reservation covers all three selected nights.
+  await expect(page.getByTestId('insights-metric-nights_booked')).toContainText('3 nights')
+
+  await page.screenshot({ path: '.github/pr-evidence/insights-filters-compare/occupancy-375.png' })
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.screenshot({ path: '.github/pr-evidence/insights-filters-compare/occupancy-1280.png' })
+})
+
 test('Today renders daily cleaning assignments from the workspace document', async ({ page, baseURL }, testInfo) => {
   const tenant = seededTenant('lodging')
   const home = tenant.products['cabin-03']!

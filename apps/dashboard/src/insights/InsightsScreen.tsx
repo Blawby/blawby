@@ -7,9 +7,9 @@ import { DateTimeField, dateTimeValid } from '../DateTimeField'
 import { ReadFailure } from '../ReadFailure'
 import { Backdrop } from '../Backdrop'
 import { Modal } from '../Dialog'
-import { OutlineButton } from '../FormControls'
+import { OutlineButton, SelectField } from '../FormControls'
 import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
-import { insightsOverviewSchema, insightsPageSchema, type InsightsIndex, type InsightsOverview, type InsightsPage } from '../../../../shared/insights-contract'
+import { INSIGHTS_LISTING_FILTERS, INSIGHTS_QUERY_KEYS, insightsOverviewSchema, insightsPageSchema, type InsightsIndex, type InsightsOverview, type InsightsPage } from '../../../../shared/insights-contract'
 import { inkOf } from '../ink'
 import Svg, { Circle, Line, Polyline } from 'react-native-svg'
 
@@ -85,12 +85,12 @@ export function InsightsScreen({ host, documentPath, colorScheme, route, initial
   const pageLink = (id: string) => {
     const query = new URLSearchParams()
     const range = shown && 'overview' in shown ? shown.overview.range : undefined
-    for (const name of ['start_date', 'end_date'] as const) {
+    for (const name of ['start_date', 'end_date', 'compare'] as const) {
       const value = range?.[name] ?? url.searchParams.get(name)
       if (value) query.set(name, value)
     }
     if (url.pathname.startsWith('/api/dashboard/insights/quality/') && id.startsWith('quality/')) {
-      for (const name of ['kind', 'location_id']) {
+      for (const name of ['kind', 'location_id', ...INSIGHTS_LISTING_FILTERS]) {
         const value = url.searchParams.get(name)
         if (value) query.set(name, value)
       }
@@ -250,6 +250,7 @@ function PageView({ data, numbers, url, base, route, open, pageLink, colors, bac
   const [listOpen, setListOpen] = useState(false)
   const [rangeOpen, setRangeOpen] = useState(false)
   const [offeringOpen, setOfferingOpen] = useState(false)
+  const [listingPicker, setListingPicker] = useState<{ choice: NonNullable<InsightsPage['filters']['listings']>[number]; selected: string[] }>()
   const query = useMemo(() => route ? new URL(route, url).searchParams : new URLSearchParams(), [route, url])
   const chartable = data.metrics.filter(metric => metric.chartable)
   const [metric, setMetric] = useState(query.get('metric'))
@@ -262,9 +263,10 @@ function PageView({ data, numbers, url, base, route, open, pageLink, colors, bac
   }, [focused, data])
   const filterLink = (changes: Record<string, string | undefined>) => {
     const next = new URLSearchParams()
-    for (const name of ['kind', 'location_id', 'currency', 'start_date', 'end_date']) { const value = url.searchParams.get(name); if (value) next.set(name, value) }
+    for (const name of INSIGHTS_QUERY_KEYS) { const value = url.searchParams.get(name); if (value) next.set(name, value) }
     const days = query.get('days')
     if (days) next.set('days', days)
+    if (metric) next.set('metric', metric)
     for (const [name, value] of Object.entries(changes)) { if (value === undefined || value === 'all') next.delete(name); else next.set(name, value) }
     return `${url.pathname.replace('/api/dashboard/insights', base)}${next.size ? `?${next}` : ''}`
   }
@@ -297,7 +299,36 @@ function PageView({ data, numbers, url, base, route, open, pageLink, colors, bac
       <View style={styles.row}>
         {data.filters.offering ? <Link colors={colors} label={data.filters.offering.label} testID="insights-offering-pill" onPress={() => setOfferingOpen(!offeringOpen)} /> : null}
         <Link colors={colors} label={`${data.filters.range.start_label} → ${data.filters.range.end_label}`} testID="insights-date-range-pill" onPress={toggleRange} />
+        {data.filters.listings?.map(choice => <Link key={choice.param} colors={colors}
+          label={choice.selected.length ? `${choice.label} (${choice.selected.length})` : choice.label}
+          selected={choice.selected.length > 0} onPress={() => setListingPicker({ choice, selected: choice.selected })} />)}
       </View>
+      {listingPicker ? <Modal visible transparent animationType="fade" presentationStyle="overFullScreen" onRequestClose={() => setListingPicker(undefined)}>
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+          <Backdrop onPress={() => setListingPicker(undefined)} color={colors.scrim} />
+          <View role="dialog" accessibilityViewIsModal accessibilityLabel={listingPicker.choice.label}
+            style={{ width: 480, maxWidth: '96%', maxHeight: '88%', borderRadius: 16, backgroundColor: colors.background, overflow: 'hidden' }}>
+            <ScrollView contentContainerStyle={{ padding: 20, gap: 12 }}>
+              <Text accessibilityRole="header" style={[styles.sectionTitle, { color: colors.text }]}>{listingPicker.choice.label}</Text>
+              <View style={styles.row}>
+                {listingPicker.choice.options.map(option => <Link key={option.value} colors={colors} label={option.label}
+                  selected={listingPicker.selected.includes(option.value)} onPress={() => setListingPicker({
+                    ...listingPicker, selected: listingPicker.selected.includes(option.value)
+                      ? listingPicker.selected.filter(value => value !== option.value) : [...listingPicker.selected, option.value],
+                  })} />)}
+              </View>
+              <View style={styles.row}>
+                <OutlineButton label={data.labels.reset} ink={colors} onPress={() => setListingPicker({ ...listingPicker, selected: [] })} />
+                <OutlineButton label={data.labels.apply} ink={colors} onPress={() => {
+                  setListingPicker(undefined)
+                  const { choice, selected } = listingPicker
+                  void open(filterLink({ [choice.param]: selected.length ? JSON.stringify(selected) : undefined }))
+                }} />
+              </View>
+            </ScrollView>
+          </View>
+        </View>
+      </Modal> : null}
       {offeringOpen && data.filters.offering ? data.filters.offering.choices.map(choice => <View key={choice.param} style={styles.column}>
         <Text style={{ color: colors.secondary }}>{choice.legend}</Text>
         <View style={styles.row}>{choice.options.map(option => <Link key={option.value} colors={colors} label={option.label} selected={choice.selected === option.value}
@@ -332,7 +363,8 @@ function PageView({ data, numbers, url, base, route, open, pageLink, colors, bac
             <Text style={{ color: candidate.key === selected?.key ? colors.text : colors.secondary, textDecorationLine: candidate.chartable ? 'underline' : 'none' }}>{candidate.label}</Text>
           </Pressable>)}
         </View>
-        {selected ? <Chart key={`${selected.key}:${range.start_date}:${range.end_date}`} page={data} metric={selected.key} label={selected.label} colors={colors} /> : null}
+        {selected ? <Chart key={`${selected.key}:${range.start_date}:${range.end_date}`} page={data} metric={selected.key} label={selected.label} colors={colors}
+          setCompare={compare => void open(filterLink({ compare }))} /> : null}
         <CategoryAverages categories={data.category_averages} colors={colors} open={open} pageLink={pageLink} />
         {data.list?.kind === 'reviews' ? <View testID="insights-reviews">
           {data.list.reviews.map(review => {
@@ -378,7 +410,7 @@ function Table({ table, colors }: { table: { heading: string; columns: Array<{ l
 }
 
 /** The periods share the same scale and align by day within each range. */
-function Chart({ page, metric, label, colors }: { page: InsightsPage; metric: string; label: string; colors: Colors }) {
+function Chart({ page, metric, label, colors, setCompare }: { page: InsightsPage; metric: string; label: string; colors: Colors; setCompare(value: string): void }) {
   const chart = page.series.charts[metric]!
   const [selected, setSelected] = useState<number>()
   const [width, setWidth] = useState(0)
@@ -408,6 +440,11 @@ function Chart({ page, metric, label, colors }: { page: InsightsPage; metric: st
   }
   return <View testID="insights-chart" style={[styles.card, { backgroundColor: colors.card, borderColor: colors.card_border }]}>
     <Text accessibilityRole="header" style={[styles.sectionTitle, { color: colors.text }]}>{label}</Text>
+    {page.filters.compare ? <View style={{ alignSelf: 'flex-start', minWidth: 220, gap: 6 }}>
+      <Text style={{ color: colors.text }}>{page.filters.compare.label}</Text>
+      <SelectField label={page.filters.compare.label} value={page.filters.compare.selected} choices={page.filters.compare.options}
+        setValue={setCompare} ink={colors} />
+    </View> : null}
     {chart.change_sentence ? <Text testID="insights-change" style={{ color: colors.secondary }}>{chart.change_sentence}</Text> : null}
     {page.series.period_labels ? <View style={[styles.row, { justifyContent: 'flex-end' }]} testID="insights-period-legend">
       {page.series.period_labels.map((period, index) => <View key={period} style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>

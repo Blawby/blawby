@@ -1,3 +1,4 @@
+import { INSIGHTS_QUERY_KEYS } from '~/shared/insights-contract'
 import { applicationLocale } from '~/server/utils/localization'
 import { defineHandler, HTTPError } from 'nitro'
 import { getQuery, getRouterParam } from 'nitro/h3'
@@ -14,7 +15,7 @@ export default defineHandler(async (event) => {
     return query[name] as string
   }
   const pageId = `${getRouterParam(event, 'section')}/${getRouterParam(event, 'page')}`
-  for (const name of ['kind', 'location_id', 'currency', 'start_date', 'end_date']) value(name)
+  for (const name of INSIGHTS_QUERY_KEYS) value(name)
   const env = cloudflareEnv(event)
   const providerValues = insightsPage(pageId)?.section === 'marketing'
   const slug = dashboardOrgQueryParam(event)

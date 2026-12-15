@@ -43,7 +43,7 @@ export function bookingGuestReviewPane(event: H3Event, slug: string, bookingId: 
     const back = typeof requested === 'string' && requested.startsWith(`/dashboard/${encodeURIComponent(slug)}/`) && !requested.includes('..')
       ? requested : defaultBack
     const dates = formatCalendarRange(bookingDay(state.starts_at, state.timezone), bookingDay(state.ends_at, state.timezone), locale)
-    const summary = [state.guest_name, dates, state.days_left !== null ? guestReviewDaysLeft(locale, state.days_left) : null].filter(Boolean).join('\n')
+    const summary = [state.guest_name, dates, !state.guest_review && state.days_left !== null ? guestReviewDaysLeft(locale, state.days_left) : null].filter(Boolean).join('\n')
     const title = guestReviewTitle(locale, state)
     const categoryLabel = (category: string) => t(`airbnb_guest_review_${category}`)
     const tagLabel = (code: string) => t(`airbnb_guest_review_${code.replace('host_review_guest_', '')}`)

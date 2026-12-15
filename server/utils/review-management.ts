@@ -152,13 +152,12 @@ export function guestReviewQuery(organization: BatchQuery, viewer: BatchQuery, b
 export function guestReviewState(row: GuestReviewRow | undefined, now: Date) {
   if (!row) return null
   const review = channexReviewSchema.parse(JSON.parse(row.channex_review))
-  if (review.guest_review) return { ...row, guest_review: review.guest_review, days_left: null }
   const checkout = Date.parse(bookingEndsInstant(row.ends_at))
   if (!Number.isFinite(checkout)) throw new Error('The Airbnb stay has an invalid checkout time')
   const daysLeft = 14 - (now.getTime() - checkout) / 86_400_000
-  return review.is_hidden && daysLeft > 0 && daysLeft <= 14
-    ? { ...row, guest_review: null, days_left: Math.ceil(daysLeft) }
-    : null
+  const days_left = daysLeft > 0 && daysLeft <= 14 ? Math.ceil(daysLeft) : null
+  if (review.guest_review) return { ...row, guest_review: review.guest_review, days_left }
+  return review.is_hidden && days_left !== null ? { ...row, guest_review: null, days_left } : null
 }
 
 export async function submitGuestReview(db: DbClient, principal: MemberAccessPrincipal, bookingId: string, body: unknown, platformAdmin: boolean, now: Date) {

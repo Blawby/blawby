@@ -2497,6 +2497,14 @@ test.describe('dashboard pane hierarchy', () => {
         await open(page, `/dashboard/${tenant.slug}/team`)
         await page.getByRole('link', { name: /E2E Demo Role Owner/ }).click()
         await page.getByRole('link', { name: /^Role for E2E Demo Role Owner/ }).click()
+        const save = page.getByTestId('catalog-save')
+        await expect(save).toBeDisabled()
+        if (add.source === '^Admin') {
+          await page.setViewportSize(EVIDENCE_PHONE)
+          await expect(page.getByRole('checkbox', { name: remove })).toBeVisible()
+          await page.screenshot({ path: testInfo.outputPath('menu-parity-team-role-375.png') })
+          await page.setViewportSize(WIDE)
+        }
         await page.getByRole('checkbox', { name: add }).click()
         await page.getByRole('checkbox', { name: remove }).click()
         await page.getByTestId('catalog-save').click()

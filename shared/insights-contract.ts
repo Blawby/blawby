@@ -1,5 +1,6 @@
 import { z } from 'zod/mini'
 import './zod'
+import { REVIEW_CATEGORIES, type ReviewSubject } from './review-categories'
 import { dashboardPresentationSchema } from './dashboard-presentation-contract'
 
 /** The Insights read contract web, iOS, Android and the MCP tool share: its pages and the documents they return. Wording lives in insights.ts. */
@@ -21,8 +22,12 @@ interface PageDefinition {
   orders?: true
 }
 
+export const INSIGHTS_CATEGORY_PAGES = (['lodging', 'restaurant', 'experience', 'legal_consultation'] as const satisfies readonly ReviewSubject[])
+  .flatMap(subject => REVIEW_CATEGORIES[subject].map(({ key: category }) => ({ id: `quality/${category}`, category, section: 'quality', kinds: null, filters: 'kind_location' } as const)))
+
 export const INSIGHTS_PAGES = [
   { id: 'quality/overall-rating', section: 'quality', kinds: null, filters: 'kind_location' },
+  ...INSIGHTS_CATEGORY_PAGES,
   { id: 'rates/occupancy-rate', section: 'rates', kinds: ['stay'], filters: 'kind_location' },
   { id: 'rates/bookings', section: 'rates', kinds: ['experience', 'service', 'table'], filters: 'kind_location' },
   { id: 'rates/cancellation-rate', section: 'rates', kinds: INSIGHTS_KINDS, filters: 'kind_location' },
@@ -73,6 +78,7 @@ export function pageShown(page: InsightsPageDefinition, booked: readonly Insight
 }
 
 const text = z.string()
+const overviewMetric = z.object({ page: z.string(), key: z.string(), label: text, display: text })
 const date = z.string().check(z.regex(/^\d{4}-\d{2}-\d{2}$/))
 
 /** GET /api/dashboard/insights: the sections and pages this member opens, in order, titled in the words of what the business books. */
@@ -80,7 +86,9 @@ export const insightsIndexSchema = z.object({
   sections: z.array(z.object({
     id: z.enum(['quality', 'rates', 'conversion', 'marketing']),
     title: text,
-    pages: z.array(z.object({ id: z.enum(INSIGHTS_PAGES.map(page => page.id) as [InsightsPageId, ...InsightsPageId[]]), title: text })),
+    pages: z.array(z.object({ id: z.enum(INSIGHTS_PAGES.filter(page => !('category' in page)).map(page => page.id)), title: text })),
+    /** Additive because installed renderers decode the original pages against a closed enum. */
+    category_pages: z.optional(z.array(z.object({ id: z.enum(INSIGHTS_CATEGORY_PAGES.map(page => page.id)), title: text }))),
   })),
 })
 export type InsightsIndex = z.infer<typeof insightsIndexSchema>
@@ -93,7 +101,6 @@ export const insightsLabelsSchema = z.object({
 })
 export type InsightsLabels = z.infer<typeof insightsLabelsSchema>
 
-const overviewMetric = z.object({ page: z.string(), key: z.string(), label: text, display: text })
 /** Performance's overview uses the same reads and words as its metric pages. */
 export const insightsOverviewSchema = z.object({
   index: insightsIndexSchema,
@@ -101,6 +108,7 @@ export const insightsOverviewSchema = z.object({
   presentation: dashboardPresentationSchema,
   range: z.object({ start_date: date, end_date: date, label: text }),
   summary: z.array(overviewMetric),
+  category_averages: z.optional(z.array(overviewMetric)),
   sections: z.array(z.object({ id: text, title: text, metrics: z.array(overviewMetric), rating_counts: z.optional(z.array(z.object({ label: text, count: z.int().check(z.nonnegative()) }))) })),
   recent_issues: z.array(z.object({ id: text, author: text, line: text, rating: z.number(), content: z.nullable(text), page: z.string() })),
   opportunities: z.array(z.object({ id: text, title: text, detail: text, path: text, progress: z.optional(z.object({ completed: z.int().check(z.nonnegative()), total: z.int().check(z.positive()), label: text })) })),
@@ -121,10 +129,11 @@ const rowsList = z.object({
  * their raw values for drawing.
  */
 export const insightsPageSchema = z.object({
-  /** Stored metric pages include navigation from their business snapshot. Provider pages return to Performance. */
+  /** Metric pages include navigation from their business snapshot. */
   index: z.nullable(insightsIndexSchema),
   labels: insightsLabelsSchema,
   title: text,
+  category_averages: z.optional(z.array(overviewMetric)),
   /** What the numbers cover when it is not every booking, such as "Website bookings". */
   subtitle: z.nullable(text),
   /** The menu note, the provider's note, or why the page cannot be read. */
@@ -142,7 +151,9 @@ export const insightsPageSchema = z.object({
     range: z.object({ today: date, start_date: date, end_date: date, start_label: text, end_label: text }),
   }),
   /** The headline numbers; a chartable one has a chart under its key. */
-  metrics: z.array(z.object({ key: z.string(), label: text, display: text, chartable: z.boolean() })),
+  metrics: z.array(z.object({ key: z.string(), label: text, display: text, chartable: z.boolean(),
+    comparison: z.optional(text),
+  })),
   series: z.object({
     dates: z.array(z.object({ date, label: text })),
     /** Per chartable metric: the y-axis ticks bottom to top, and one point per date (null: nothing to measure that day). */
@@ -165,6 +176,7 @@ export const insightsPageSchema = z.object({
         rating: z.int().check(z.gte(1)).check(z.lte(5)),
         /** "Awaiting review", "Not published", "Private"; none once published. */
         status: z.nullable(text),
+        category_rating: z.optional(text),
         /** What was reviewed and the day it was written: "Pottery class · Nov 3, 2026". */
         line: text,
         /** "Atmosphere 3 · Food 5". */

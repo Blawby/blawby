@@ -1,4 +1,6 @@
 import { platformText } from './platform-locales'
+import { reviewCategoryLabel } from './review-questions'
+import { insightsPage } from './insights-contract'
 
 /**
  * Insights: Airbnb's Performance pages for every kind of business. Each page is
@@ -84,6 +86,11 @@ export function pageTitle(id: InsightsPageId, booked: readonly InsightsKind[], k
     case 'marketing/instagram': return 'Instagram'
     case 'marketing/google-ads': return 'Google Ads'
     case 'marketing/youtube': return 'YouTube'
+    default: {
+      const page = insightsPage(id)
+      if (!page || !('category' in page)) throw new Error(`Unknown Insights page: ${id}`)
+      return reviewCategoryLabel(page.category, locale)
+    }
   }
 }
 

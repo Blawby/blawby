@@ -191,3 +191,43 @@ test('snapshot payload preserves destination auth for refreshes and carries sour
     rmSync(directory, { recursive: true, force: true })
   }
 })
+
+test('the delivery-task migration closes ended and cancelled stays and leaves their message history intact', () => {
+  const database = new Database(':memory:')
+  try {
+    const journal = JSON.parse(readFileSync('migrations/meta/_journal.json', 'utf8')) as { entries: Array<{ tag: string }> }
+    const migration = journal.entries.findIndex(entry => entry.tag.endsWith('_expire_stay_delivery_tasks'))
+    assert(migration > 0)
+    for (const { tag } of journal.entries.slice(0, migration)) database.exec(readFileSync(`migrations/${tag}.sql`, 'utf8'))
+    database.exec(`
+      INSERT INTO organization (id, name, slug, default_currency, timezone) VALUES ('org', 'Cabins', 'cabins', 'USD', 'America/Denver');
+      INSERT INTO business_locations (id, organization_id, slug, title, timezone) VALUES ('office', 'org', 'office', 'Cabins', 'America/Denver');
+      INSERT INTO products (id, organization_id, kind, name, slug, created_by, updated_by) VALUES ('home', 'org', 'stay', 'Home', 'home', 'fixture', 'fixture');
+      INSERT INTO product_variants (id, organization_id, product_id, name, created_by, updated_by) VALUES ('night', 'org', 'home', 'Night', 'fixture', 'fixture');
+    `)
+    const cases = [
+      ['ended', '2026-01-06T17:00:00.000Z', 'confirmed', null, 'cancelled'],
+      ['date-only', '2026-01-06', 'confirmed', null, 'cancelled'],
+      ['early-checkout', '2099-01-06T17:00:00.000Z', 'confirmed', '2026-01-06', 'cancelled'],
+      ['cancelled', '2099-01-06T17:00:00.000Z', 'cancelled', null, 'cancelled'],
+      ['upcoming', '2099-01-06T17:00:00.000Z', 'confirmed', null, 'open'],
+    ] as const
+    for (const [id, endsAt, status, actualCheckout] of cases) {
+      database.prepare(`INSERT INTO bookings (id, organization_id, product_id, product_variant_id, location_id, starts_at, ends_at, timezone, party_size, policy_json, total_minor, currency, status, actual_check_out_date, created_at)
+        VALUES (?, 'org', 'home', 'night', 'office', '2026-01-05', ?, 'America/Denver', 1, '{}', 1000, 'USD', ?, ?, '2026-01-01T00:00:00.000Z')`).run(id, endsAt, status, actualCheckout)
+      database.prepare(`INSERT INTO scheduled_guest_messages (id, organization_id, booking_id, product_id, template_title, template_version, body, timezone, status, reason, error_code, error_field, created_at, updated_at)
+        VALUES (?, 'org', ?, 'home', 'Check-in instructions', 1, 'Arrival details', 'America/Denver', 'failed', 'Could not deliver', 'DELIVERY_FAILED', 'delivery', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')`).run(id, id)
+      database.prepare(`INSERT INTO tasks (id, organization_id, kind, subject_type, subject_id, product_id, timezone, status, dedupe_key, version, created_at, updated_at)
+        VALUES (?, 'org', 'message_delivery', 'scheduled_guest_message', ?, 'home', 'America/Denver', 'open', ?, 1, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')`).run(id, id, 'message_delivery:' + id)
+    }
+    database.exec(readFileSync(`migrations/${journal.entries[migration]!.tag}.sql`, 'utf8'))
+    for (const [id, , , , expected] of cases) {
+      const task = database.prepare('SELECT status, version, closed_at, closed_by_user_id, updated_at FROM tasks WHERE id = ?').get(id) as { status: string; version: number; closed_at: string | null; closed_by_user_id: string | null; updated_at: string }
+      assert.equal(task.status, expected)
+      assert.equal(task.version, expected === 'cancelled' ? 2 : 1)
+      assert.equal(task.closed_at, expected === 'cancelled' ? task.updated_at : null)
+      assert.equal(task.closed_by_user_id, null)
+      assert.deepEqual(database.prepare('SELECT status, reason FROM scheduled_guest_messages WHERE id = ?').get(id), { status: 'failed', reason: 'Could not deliver' })
+    }
+  } finally { database.close() }
+})

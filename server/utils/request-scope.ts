@@ -1,3 +1,4 @@
+import { isValidTimezone } from '~/utils/timezone'
 import type { H3Event } from 'nitro'
 import { getEventContext, type HTTPEvent } from 'nitro/h3'
 
@@ -43,4 +44,9 @@ export function oncePerRequest<T>(event: H3Event | HTTPEvent, key: string, read:
 export function requestNow(event: H3Event | HTTPEvent): Date {
   const context = getEventContext(event) as Record<string, unknown>
   return (context.__requestNow ??= new Date()) as Date
+}
+
+export function viewerTimeZone(event: H3Event): string | null {
+  const timezone = event.req.headers.get('x-blawby-timezone')
+  return isValidTimezone(timezone) ? timezone : null
 }

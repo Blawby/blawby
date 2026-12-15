@@ -1870,7 +1870,7 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
     await db.prepare("INSERT INTO organization_locales(id,organization_id,locale,is_source,status) VALUES('org-en',?,'en',1,'published')").bind(ORG).run()
     const cabin = await home(db, env, { name: 'Cabin', location: 'cabin-site', member: `m-${CLEANER}` })
     await writeMemberScheduling({ env, userId: OWNER, organizationId: ORG }, `m-${CLEANER}`, { updated_at: null, public_name: 'Cabin host', public_approved: true })
-    await updateStayHome(env, db, manager, cabin.id, { cancellation_policy: 'moderate', long_term_cancellation_policy: 'firm' })
+    await updateStayHome(env, db, manager, cabin.id, { timezone: 'UTC', cancellation_policy: 'moderate', long_term_cancellation_policy: 'firm' })
     await setProductPublication(db, { env, organizationId: ORG, productId: cabin.id, published: true, actor: { actorId: OWNER } })
     const date = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10)
     const submit = async (key: string, offset: number) => {
@@ -1980,6 +1980,7 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
       event.context.organizationId = ORG
     })
     dashboard.get('/api/public/products/:slug/availability', publicAvailabilityRoute)
+    dashboard.get('/api/public/products/:slug/quote', publicQuoteRoute)
     dashboard.get('/api/dashboard/bookings/:booking_id', dashboardBookingDetailsRoute)
     dashboard.post('/api/dashboard/bookings', dashboardBookingCreateRoute)
     dashboard.patch('/api/dashboard/bookings/:booking_id', dashboardBookingPatchRoute)
@@ -1989,8 +1990,8 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
     dashboard.get('/api/dashboard/stay-homes/nights', stayNightsRoute)
     dashboard.post('/api/dashboard/stay-homes/nights', saveStayNightsRoute)
     dashboard.post('/api/dashboard/stay-homes/nights/dates', selectStayNightDatesRoute)
-    const hostRequest = (method: 'GET' | 'POST' | 'PATCH', path: string, body?: object, params: Record<string, string> = {}) => dashboard.request(Object.assign(new Request(`https://proof.example${path}?${new URLSearchParams({ org: ORG, ...params })}`, {
-      method, headers: { authorization: `Bearer ${token}`, origin: 'https://proof.example', 'content-type': 'application/json' }, body: JSON.stringify(body),
+    const hostRequest = (method: 'GET' | 'POST' | 'PATCH', path: string, body?: object, params: Record<string, string> = {}, locale = 'en') => dashboard.request(Object.assign(new Request(`https://proof.example${path}?${new URLSearchParams({ org: ORG, ...params })}`, {
+      method, headers: { authorization: `Bearer ${token}`, origin: 'https://proof.example', 'content-type': 'application/json', 'accept-language': locale }, body: JSON.stringify(body),
     }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
     const calendar = `/dashboard/${ORG}/calendar?${new URLSearchParams({ view: 'month', product_id: cabin.id })}`
     const selection = await hostRequest('POST', '/api/dashboard/stay-homes/nights/dates', {
@@ -2132,17 +2133,51 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
       { rule_type: 'BOOKED_WITHIN_AT_MOST_X_DAYS', threshold_one: 7, price_change: 15 },
       { rule_type: 'BOOKED_BEYOND_AT_LEAST_X_DAYS', threshold_one: 90, price_change: 12 },
       { rule_type: 'STAYED_AT_LEAST_X_DAYS', threshold_one: 7, price_change: 20 },
+      { rule_type: 'STAYED_AT_LEAST_X_DAYS', threshold_one: 28, price_change: 25 },
+      { rule_type: 'STAYED_AT_LEAST_X_DAYS', threshold_one: 4, price_change: 18 },
     ]
-    const configured = await hostRequest('PATCH', homePath, { calendar_rules: { pricing_rules } })
+    const configured = await hostRequest('PATCH', homePath, { timezone: 'UTC', calendar_rules: { pricing_rules } })
     assert.equal(configured.status, 200, await configured.clone().text())
     const discounts = await readStaySettings('', 'discounts')
     assert.deepEqual(discounts.rows.map(row => row.lines), [
       ['10% · For bookings made 3 days or less before arrival', '15% · For bookings made 7 days or less before arrival'],
       ['12% · For bookings made at least 3 months before arrival'],
-      ['20% · For stays of 7 nights or more'],
+      ['20% · For stays of 7 nights or more', '25% · For stays of 28 nights or more', '18% · For stays of 4 nights or more'],
     ])
     const lastMinute = await readStaySettings('/last-minute', 'discounts')
     assert.deepEqual(lastMinute.rows.map(row => row.label), ['10% off', '15% off', 'Add another'])
+
+    const duplicate = await hostRequest('PATCH', homePath, { calendar_rules: { pricing_rules: [...pricing_rules, pricing_rules[3]] } }, {}, 'fr')
+    assert.equal(duplicate.status, 422, await duplicate.clone().text())
+    assert.partialDeepStrictEqual(await duplicate.json(), {
+      message: 'Une réduction de ce type utilise déjà cette durée. Modifiez la réduction existante ou choisissez un autre nombre.',
+      data: { code: 'INVALID_DETAIL', field: 'calendar_rules.pricing_rules' },
+    })
+    const quote = async (offset: number, nights = 2) => {
+      const response = await hostRequest('GET', `/api/public/products/${cabin.slug}/quote`, undefined, {
+        check_in_date: date(offset), check_out_date: date(offset + nights), adults: '2',
+      })
+      assert.equal(response.status, 200, await response.clone().text())
+      return (await response.json() as { quote: StayQuote }).quote.nightly.map(night => night.price_minor)
+    }
+    // Both last-minute rules qualify on day 3. The 15% rule wins on its own.
+    assert.deepEqual(await quote(3), [12_750, 12_750])
+    assert.deepEqual(await quote(40, 3), [15_000, 15_000, 15_000])
+    assert.deepEqual(await quote(40, 4), [12_300, 12_300, 12_300, 12_300])
+
+    for (const [section, eligible, ineligible, nightly, preview] of [
+      ['last-minute', 7, 8, 12_750, '$127.50'],
+      ['early-bird', 90, 89, 13_200, '$132'],
+    ] as const) {
+      const response = await hostRequest('GET', '/api/dashboard/catalog', undefined, {
+        document: 'true', view: 'listing', product_id: cabin.id, screen: `price/${section}`,
+      })
+      assert.equal(response.status, 200, await response.clone().text())
+      const editor = catalogScreenDocumentSchema.parse(await response.json())
+      assert.ok(editor.rows.some(row => row.lines?.includes(`${preview} per night at your base rate with this discount`)))
+      assert.deepEqual(await quote(eligible), [nightly, nightly])
+      assert.deepEqual(await quote(ineligible), [15_000, 15_000])
+    }
 
     for (const [stored, displayed, summary, default_max_nights] of [[-81.4, '-81', '-81% · $28', 21], [71.94, '72', '+72% · $258', 22]] as const) {
       // Seed the migration's persisted representation. Host edits are limited to ±50%.
@@ -2164,6 +2199,29 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
       assert.equal(savedMaximum.status, 200, await savedMaximum.clone().text())
       assert.deepEqual((await getProduct(db, ORG, cabin.id)).stay?.calendar_rules, { pricing_rules, default_max_nights, weekend_adjustment_percent: stored })
     }
+  } finally {
+    await runtime.dispose()
+  }
+})
+
+test('All Homes gives an unpublished draft the listing editor’s publication wording', async () => {
+  const { runtime, db, env } = await boot()
+  try {
+    const cabin = await home(db, env, { name: 'Cabin', location: 'cabin-site' })
+    const password = 'LocalHostBookingProof123!'
+    await db.prepare("INSERT INTO account(id,accountId,providerId,userId,password) VALUES(?,?,'credential',?,?)").bind(OWNER, OWNER, OWNER, await hashPassword(password)).run()
+    const login = await createAuth(env).api.signInEmail({ body: { email: `${OWNER}@example.test`, password }, asResponse: true })
+    const token = login.headers.get('set-auth-token')
+    assert.ok(token)
+    const app = new H3()
+    app.get('/api/dashboard/bookings/calendar', dashboardCalendarRoute)
+    const query = new URLSearchParams({ org: ORG, unit: 'nights', ...stayWindow })
+    const response = await app.request(Object.assign(new Request(`https://proof.example/api/dashboard/bookings/calendar?${query}`, {
+      headers: { authorization: `Bearer ${token}`, 'accept-language': 'en' },
+    }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+    assert.equal(response.status, 200, await response.clone().text())
+    const { homes } = await response.json() as { homes: Array<{ home: { product_id: string }; status_label?: string }> }
+    assert.equal(homes.find(row => row.home.product_id === cabin.id)?.status_label, 'Complete steps to publish')
   } finally {
     await runtime.dispose()
   }

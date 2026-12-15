@@ -162,6 +162,8 @@ const catalogRowMapSchema = z.object({
 const catalogRowSchema = z.object({
   id: z.string(), label: z.string(), summary: z.optional(z.string()),
   map: z.optional(catalogRowMapSchema),
+  /** A link that opens the explanation supplied with this document. */
+  explanation: z.optional(z.object({ title: z.string(), detail: z.string(), close_label: z.string() })),
   /** Shows the row as a switch in this state; turning it runs the row's request action. */
   checked: z.optional(z.boolean()),
   /** The row acts on the saved document, so while the form above has unsaved changes it waits, showing this instead of its summary. */
@@ -179,6 +181,7 @@ const catalogRowSchema = z.object({
   search_text: z.optional(z.string()), lines: z.optional(z.array(z.string())), value: z.optional(z.string()), value_detail: z.optional(z.string()), value_align: z.optional(z.literal('end')),
   button: z.optional(z.literal('primary')),
   pill_action: z.optional(z.literal(true)),
+  wide_only: z.optional(z.literal(true)),
   selected_marker: z.optional(z.literal(true)),
   eyebrow: z.optional(z.string()), icon: z.optional(z.string()), symbol: z.optional(z.string()),
   optional_detail: z.optional(z.boolean()), image: z.optional(z.nullable(z.string())), image_fit: z.optional(z.enum(['contain', 'cover'])),
@@ -260,7 +263,7 @@ const figureSchema = z.object({
   range: z.optional(z.object({ min: z.number(), max: z.number(), step: z.number().check(z.positive()), initial: z.optional(z.number()) })),
   consequence: z.optional(z.intersection(z.object({
     label: z.string(), locale: z.string(), currency: z.string(),
-    nights: z.int().check(z.positive()), nights_field: z.optional(z.string()), saved_percent: z.optional(z.number()), discount: z.optional(z.literal(true)),
+    nights: z.int().check(z.positive()), saved_percent: z.optional(z.number()), discount: z.optional(z.literal(true)),
   }), z.union([z.object({ base_field: z.string() }), z.object({ base_price_minor: z.nullable(z.int().check(z.nonnegative())) })]))),
   help: z.optional(z.object({ label: z.string(), to: z.string() })),
 })
@@ -289,6 +292,7 @@ const catalogFieldSchema = z.object({
   values: z.optional(z.array(z.string())), max_items: z.optional(z.int().check(z.positive())),
   optional: z.optional(z.boolean()), disabled: z.optional(z.boolean()), zero_allowed: z.optional(z.literal(true)), min: z.optional(z.number()), max: z.optional(z.number()), minor_digits: z.optional(z.int().check(z.gte(0)).check(z.lte(4))), max_length: z.optional(z.int().check(z.positive())), trim: z.optional(z.literal(true)),
   whole_number: z.optional(z.literal(true)),
+  excluded_numbers: z.optional(z.object({ values: z.array(z.number()), label: z.string() })),
   empty_as_null: z.optional(z.literal(true)), section: z.optional(z.literal('details')), placeholder: z.optional(z.string()), remaining_label: z.optional(z.string()), display_url: z.optional(z.nullable(z.string())),
   playback_url: z.optional(z.nullable(z.string())), hint: z.optional(z.string()), timezone: z.optional(z.string()),
   /** A line under the control: the zone its times are in. */
@@ -535,7 +539,6 @@ const catalogScreenSchema = z.object({
   /** Below the pane width the sheet is as tall as what it holds, up to most of the screen, as Airbnb's sheet for one short decision. */
   fit_sheet: z.optional(z.literal(true)), date_chip: z.optional(z.string()),
   date_grid: z.optional(dateGridSchema), business_calendar: z.optional(businessCalendarSchema), thread: z.optional(threadSchema),
-  title_by_value: z.optional(z.object({ field: z.string(), labels: z.record(z.string(), z.string()), otherwise: z.string() })),
   title: z.string(), availability_context: z.optional(z.object({
     organization_id: z.string(), member_id: z.string(), can_manage: z.boolean(), calendar_sync: z.boolean(),
     scheduling: z.nullable(memberSchedulingSettingsSchema),
@@ -597,7 +600,7 @@ const catalogScreenSchema = z.object({
       choices: z.optional(z.array(z.object({ value: z.string(), label: z.string(), image: z.optional(z.nullable(z.string())), body: z.record(z.string(), z.unknown()) }))),
       save_label: z.optional(z.string()), cancel_label: z.optional(z.string()), confirm: z.optional(confirmationSchema) })) })),
   groups: z.optional(z.array(z.object({
-    id: z.string(), label: z.string(), pinned: z.optional(z.boolean()),
+    id: z.string(), label: z.string(), pinned: z.optional(z.boolean()), phone_footer: z.optional(z.literal(true)),
     /** The picture over a group’s empty label when it has no rows. */
     empty_illustration: z.optional(z.string()),
     /** Where the heading leads, as a calendar list's day opens that day. */

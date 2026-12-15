@@ -1,6 +1,6 @@
 import { ReadFailure } from '../ReadFailure'
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useContext } from 'react'
-import { ActivityIndicator, Pressable, ScrollView, Text, useColorScheme, View } from 'react-native'
+import { ActivityIndicator, Pressable, ScrollView, Text, useColorScheme, useWindowDimensions, View } from 'react-native'
 import { catalogScreenDocumentSchema, type ActivationReview, type CatalogListEdit, type CatalogRow, type CatalogScreenAction, type CatalogScreenDocument, type DeleteCatalogSection } from '../../../../shared/catalog-screen'
 import { approvalRoute, type DashboardHost } from '../host'
 import { CatalogReadPlaceholder } from './CatalogReadPlaceholder'
@@ -315,6 +315,9 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   const selectedFrom = search.get('from')
   const selectedTo = search.get('to')
   const selectedNights = search.has('product_ids') && selectedFrom && selectedTo ? { from: selectedFrom, to: selectedTo } : undefined
+  const phone = useWindowDimensions().width < 768
+  const footerGroups = phone ? doc?.groups?.filter(group => group.phone_footer) : undefined
+  const scrollGroups = phone || host.titled ? doc?.groups?.filter(group => !group.phone_footer) : doc?.groups
   const content = (doc: CatalogScreenDocument, ink: CatalogInk, form?: React.ReactNode) => <>
       {!!(failure || oauth) && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure || oauth}</Text>}
       {unread ? <ReadFailure message={unread} retry={() => void reload()} color={ink.accent} label={unreadable?.retry_label} /> : null}
@@ -348,7 +351,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
         <Text style={{ color: ink.text }}>{editing ? doc.done_label : doc.edit_label}</Text></Pressable> : null}
       {provided.failure && unreadable ? <CatalogReadPlaceholder unread={unreadable.title} unreadable={unreadable}
         retry={provided.retry} scheme={scheme} origin={host.apiBaseUrl} /> : <RowsFromState state={provided} ink={ink} />}
-      {!doc.selection && <RowGroups doc={doc} ink={ink} route={route} go={to => go(to)} busy={busy} unsaved={unsaved} editing={editing} copies={Boolean(host.clipboard)} visible={visible} valueFor={row => row.device_value === 'appearance' ? (host.appearance ? row.device_value_labels?.[host.appearance.read()] : undefined) : undefined} press={press}
+      {!doc.selection && <RowGroups doc={{ ...doc, groups: scrollGroups }} ink={ink} route={route} go={to => go(to)} busy={busy} unsaved={unsaved} editing={editing} copies={Boolean(host.clipboard)} visible={visible} valueFor={row => row.device_value === 'appearance' ? (host.appearance ? row.device_value_labels?.[host.appearance.read()] : undefined) : undefined} press={press}
         anchor={(id, view) => { if (view) anchors.current.set(id, view); else anchors.current.delete(id) }} />}
       {doc.groups?.filter(group => group.list).map(group => <EditableList key={group.id} doc={doc} group={group} host={host} ink={ink} go={to => go(to)} saved={saved}
         confirm={action => asking.confirm({ title: action.title, description: action.detail, confirmLabel: action.label, cancelLabel: action.cancel_label })} />)}
@@ -406,6 +409,9 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
             contentContainerStyle={{ flexGrow: 1, paddingHorizontal: inset, paddingBottom: inset }}>
             <View ref={scrolled} style={{ flexGrow: 1, gap: doc.compact_sheet ? 6 : doc.presentation.gap }}>{content(doc, ink, form)}</View>
           </ScrollView>}
+        {footerGroups?.length ? <View style={{ paddingHorizontal: inset, borderTopWidth: 1, borderTopColor: ink.border }}>
+          <RowGroups doc={{ ...doc, groups: footerGroups }} ink={ink} route={route} go={go} busy={busy} visible={visible} valueFor={() => undefined} press={press} />
+        </View> : null}
         {footer}
       </>} /> : <CatalogReadPlaceholder unread={unread} unreadable={unreadable} retry={() => void reload()} scheme={scheme} origin={host.apiBaseUrl} inset={inset} />}
     {doc?.compact_sheet && doc.done_label && doc.back_to && ink ? <View style={{ paddingHorizontal: inset }}>

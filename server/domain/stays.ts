@@ -1,10 +1,10 @@
 import { isLodgingConfirmationMode, stayConfirmationMode, type LodgingConfirmationMode } from '~/shared/lodging-booking'
 import { searchFieldsMatchSql } from '~/server/domain/search'
-import { turnoverBeforeSql } from '~/server/domain/turnover-checklists'
+import { stayTurnoverSql } from '~/server/domain/turnover-checklists'
 import { AIRBNB_ONLY_FIELD_KEYS, type AirbnbOnlyField } from '~/shared/catalog-screen'
 import { platformOrigin } from '~/server/utils/dashboard-notification-links'
 import { guestEmailRefusal } from '~/server/utils/email-delivery'
-import { turnoverReadiness, type StoredTurnover, type TurnoverReadiness } from '~/shared/turnover-checklist'
+import { stayReadinessPhase, turnoverReadiness, type StoredTurnover, type TurnoverReadiness } from '~/shared/turnover-checklist'
 import { PLATFORM_MESSAGE_AUTHOR_KIND } from '~/shared/messages-contract'
 import { platformText } from '~/shared/platform-locales'
 import { calendarDayOffset } from '~/shared/calendar-date'
@@ -20,7 +20,7 @@ import { airbnbUnlistedTaskQueries, jobAssigneeSql, moveOutTurnoverQueries, read
 import { PRODUCT_LIMITS } from '~/shared/product-limits'
 import { formAnswersFingerprint, formAnswerSnapshotsSchema, formQuestionsRevision, parseStoredFormQuestions, type FormAnswerSnapshot, type FormQuestion } from '~/shared/form-questions'
 import { validateFormAnswers } from '~/server/domain/form-questions'
-import { MAX_STAY_NIGHTS, NIGHT_PRICE_CHANGE_PERCENT, STAY_CALENDAR_DAYS, stayPricingDiscount, STAY_GAP_NIGHTS, stayPushedCalendarRules, stayListingRules, stayWeekendAdjustment, stayWeekendPrice, changeNightPrice, parseStayCalendarRules, StayCalendarRuleError, resolveStayNightPolicy, readStayRestrictedWeekdays, stayWeekday, STAY_ENDPOINT_RULES, type StayRestrictedWeekdays, type StayCalendarRules, STAY_CHANNELS, STAY_CHANNEL_LABELS, isChannelManagedStay, STAY_PAYMENT_METHODS, stayGuestFirstName, type StayChannel, type StayPaymentMethod } from '~/shared/bookings'
+import { MAX_STAY_NIGHTS, NIGHT_PRICE_CHANGE_PERCENT, STAY_CALENDAR_DAYS, STAY_PRICING_RULE_TYPES, stayPricingDiscount, STAY_GAP_NIGHTS, stayPushedCalendarRules, stayListingRules, stayWeekendAdjustment, stayWeekendPrice, changeNightPrice, parseStayCalendarRules, StayCalendarRuleError, resolveStayNightPolicy, readStayRestrictedWeekdays, stayWeekday, STAY_ENDPOINT_RULES, type StayRestrictedWeekdays, type StayCalendarRules, STAY_CHANNELS, STAY_CHANNEL_LABELS, isChannelManagedStay, STAY_PAYMENT_METHODS, stayGuestFirstName, type StayChannel, type StayPaymentMethod } from '~/shared/bookings'
 import { d1JsonStringSet, execute, executeBatch, MERGED_SET, mergeStatements, presentProductSql, queryAll, queryFirst, withCte, type BatchQuery, type DbClient } from '~/server/db'
 import { agreementQueries, bookingAgreementFromRows } from '~/server/domain/agreements'
 import { assignedOperationsRoles, roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
@@ -664,8 +664,8 @@ function stayHomeCardState(row: Record<string, unknown>) {
   }
 }
 
-export function stayHomeStatus(home: ReturnType<typeof stayHomeCardState>) {
-  return !home.live ? 'draft' : home.published ? 'listed' : home.channel?.status ?? 'unlisted'
+export function stayHomeStatus(home: Pick<ReturnType<typeof stayHomeCardState>, 'live' | 'published'>) {
+  return home.live || home.published ? 'listed' : 'draft'
 }
 
 export function prepareStayHomeDraftTargets(locationId?: string): BatchQuery {
@@ -1128,11 +1128,11 @@ export function stayHomeInput(body: Record<string, unknown>): NewStayHome {
   return home
 }
 
-function homeCalendarRules(value: unknown, retainedWeekend?: number): StayCalendarRules | null {
+function homeCalendarRules(value: unknown, retainedWeekend?: number, locale = 'en'): StayCalendarRules | null {
   try { return parseStayCalendarRules(value, retainedWeekend) }
   catch (error) {
     if (!(error instanceof StayCalendarRuleError)) throw error
-    fail(422, 'INVALID_DETAIL', error.message, error.field)
+    throw new HTTPError({ statusCode: 422, message: error.readerMessage(locale), data: { code: 'INVALID_DETAIL', field: error.field } })
   }
 }
 
@@ -1301,8 +1301,8 @@ export async function updateStayHome(env: CloudflareEnv, db: DbClient, access: S
         rules.weekend_adjustment_percent = previous !== undefined && legacyAmount === stayWeekendPrice(home.base_price_minor, previous, home.currency)
           ? previous : stayWeekendAdjustment(base, legacyAmount)
       }
-      stay.calendar_rules = homeCalendarRules(rules, home.calendar_rules?.weekend_adjustment_percent)
-    } else stay.calendar_rules = homeCalendarRules(submitted, home.calendar_rules?.weekend_adjustment_percent)
+      stay.calendar_rules = homeCalendarRules(rules, home.calendar_rules?.weekend_adjustment_percent, locale)
+    } else stay.calendar_rules = homeCalendarRules(submitted, home.calendar_rules?.weekend_adjustment_percent, locale)
   }
   const arrival = arrivalPatch(body)
   const checkInPhotos = 'check_in_photo_ids' in body ? await checkInPhotoIds(db, access.organizationId, productId, body.check_in_photo_ids) : null
@@ -1773,20 +1773,21 @@ export function stayDetailQuery(access: StayAccess, stayId: string): BatchQuery 
 export function stayDetailSelection(organization: BatchQuery, stay: string | BatchQuery, manage: boolean, scope: ReturnType<typeof visibleHomes> = { sql: '1 = 1', params: [] }): BatchQuery {
   const paymentColumns = manage ? `, ${stayMoneyColumns('s')}` : ''
   return {
-    query: `SELECT ${STAY_COLUMNS}, (SELECT u.image FROM user u WHERE u.id = s.user_id) AS guest_image_url, ${turnoverBeforeSql('s')} AS turnover_before ${paymentColumns}
+    query: `SELECT ${STAY_COLUMNS}, (SELECT u.image FROM user u WHERE u.id = s.user_id) AS guest_image_url, ${stayTurnoverSql('s', 'before')} AS turnover_before, ${stayTurnoverSql('s', 'after')} AS turnover_after ${paymentColumns}
       FROM ${STAY_FROM}
      WHERE s.organization_id = ${organization.query} AND s.id = ${typeof stay === 'string' ? '?' : stay.query} AND s.product_session_id IS NULL AND ${scope.sql}`,
     params: [...organization.params ?? [], ...(typeof stay === 'string' ? [stay] : stay.params ?? []), ...scope.params],
   }
 }
 
-export function stayDetailFrom<A extends StayAccess>(access: A, row: unknown): StayDetailView<A> {
+export function stayDetailFrom<A extends StayAccess>(access: A, row: unknown, now = new Date(), locale = 'en'): StayDetailView<A> {
   if (!row) fail(404, 'STAY_NOT_FOUND', 'That stay is not in this organization')
-  const { offline_payments_json: offline, online_payments_json: online, installments_json: plan, guest_image_url, turnover_before: before, ...record } = row as Record<string, unknown>
-    & Pick<StayDetail, 'guest_image_url'> & { offline_payments_json?: string; online_payments_json?: string; installments_json?: string | null; turnover_before: string | null }
+  const { offline_payments_json: offline, online_payments_json: online, installments_json: plan, guest_image_url, turnover_before: before, turnover_after: after, ...record } = row as Record<string, unknown>
+    & Pick<StayDetail, 'guest_image_url'> & { offline_payments_json?: string; online_payments_json?: string; installments_json?: string | null; turnover_before: string | null; turnover_after: string | null }
   const stay = mapStay(record)
-  // Whether the home is ready for this stay: the stored status of the turnover before it. A cancelled stay arrives at no home, so it has none.
-  const readiness = stay.status === 'cancelled' ? null : turnoverReadiness(before === null ? null : JSON.parse(before) as StoredTurnover, stay.starts_at, new Date())
+  const phase = stayReadinessPhase(stay.starts_at, localDateAt(now, stay.timezone), stay.actual_check_out_date ?? stay.check_out_date, now)
+  const turnover = stay.status === 'confirmed' && phase ? phase === 'after' ? after : before : null
+  const readiness = turnover == null ? null : turnoverReadiness(JSON.parse(turnover) as StoredTurnover, phase === 'after' ? stay.ends_at : stay.starts_at, now, locale)
   if (!access.manage) return { ...stayTurnover(stay), readiness } as StayDetailView<A>
   if (offline === undefined || online === undefined) throw new Error('The stay detail query did not return its payment data')
   const money = stayMoney(stay, { offline_payments_json: offline, online_payments_json: online, installments_json: plan ?? null })
@@ -1922,7 +1923,7 @@ export function prepareStayCalendar(
           live: Number(row.eligible) === 1 && (Number(row.published) === 1 || Number(channel?.channel_enabled) === 1) ? 1 : 0,
           channel_stage: channel?.channel_stage ?? null, channel_enabled: channel?.channel_enabled,
         }))
-        return { ...home, status, can_edit_nights: manage || Number(row.can_edit_nights) === 1 }
+        return { ...home, status, website_published: Number(row.published) === 1, can_edit_nights: manage || Number(row.can_edit_nights) === 1 }
       })
       const nights = homeNightsFrom(listed, nightData, input.from, input.to, input.explainMinimumGaps) as StayNight[][]
       const shown = new Set(listed.map(home => home.product_id))
@@ -1935,7 +1936,7 @@ export function prepareStayCalendar(
       const drawn: Array<StayCalendarStay | StayCalendarSegment> = [...stays.filter(stay => !moved.has(stay.booking_id)), ...segments]
         .sort((a, b) => a.check_in_date.localeCompare(b.check_in_date) || a.booking_id.localeCompare(b.booking_id))
       return {
-        homes: listed.map((home, index) => ({ home: Object.fromEntries(STAY_CALENDAR_HOME_FIELDS.map(field => [field, home[field]])) as StayCalendarHome, status: home.status, nights: nights[index]!, can_edit_nights: home.can_edit_nights })),
+        homes: listed.map((home, index) => ({ home: Object.fromEntries(STAY_CALENDAR_HOME_FIELDS.map(field => [field, home[field]])) as StayCalendarHome, status: home.status, website_published: home.website_published, nights: nights[index]!, can_edit_nights: home.can_edit_nights })),
         weekdayRules: new Map<string, StayRestrictedWeekdays>(listed.map(home => [home.product_id, home])),
         stays, segments, drawn, records: records as BookedRecordInRange[],
         hasNextHome: input.page ? Number((rows.at(-1)!.results[0] as { page_count: number }).page_count) > input.page.size : false,
@@ -2382,7 +2383,14 @@ export async function deliverPendingChannelNights(env: CloudflareEnv, organizati
   return Number.isFinite(next) ? next : null
 }
 
-/** A base price or minimum stay changes the same 500 future nights on every write surface. */
+const earlyBirdMonthDays = STAY_PRICING_RULE_TYPES.BOOKED_BEYOND_AT_LEAST_X_DAYS.step
+
+/** Airbnb's host pricing controls. Channex transports both windows in days. */
+export const AIRBNB_DISCOUNT_WINDOWS = {
+  BOOKED_BEYOND_AT_LEAST_X_DAYS: { min: earlyBirdMonthDays, max: 24 * earlyBirdMonthDays, refusal: 'cms.stay_price_airbnb_early_bird_limit' },
+  BOOKED_WITHIN_AT_MOST_X_DAYS: { min: 1, max: STAY_PRICING_RULE_TYPES.BOOKED_WITHIN_AT_MOST_X_DAYS.max, refusal: 'cms.stay_price_airbnb_last_minute_limit' },
+} as const
+
 /**
  * Refuse, before anything is written, settings a home syncing with Airbnb
  * cannot send. The same mapper validates and sends the normalized values.
@@ -2392,7 +2400,7 @@ export async function requireAirbnbAcceptable(db: DbClient, organizationId: stri
   const settings = airbnbListingSettings(product.stay, product.details, sections, locale)
   if (!('refusal' in settings)) return
   const syncing = await activeAirbnbMappings(db, organizationId, productId)
-  if (syncing.length) fail(422, 'AIRBNB_UNSUPPORTED_VALUE', settings.refusal, settings.field)
+  if (syncing.length) throw new HTTPError({ statusCode: 422, message: settings.refusal, data: { code: 'AIRBNB_UNSUPPORTED_VALUE', field: settings.field } })
 }
 /** House rules Airbnb takes as guest controls, by product detail. */
 const AIRBNB_GUEST_CONTROLS = { pets_allowed: 'allows_pets_as_host', smoking_allowed: 'allows_smoking_as_host', events_allowed: 'allows_events_as_host' } as const
@@ -2437,6 +2445,13 @@ type AirbnbHomeSettings = Pick<StayHome, 'check_in_time' | 'check_in_end_time' |
  * Airbnb with the nightly calendar.
  */
 function airbnbListingSettings(home: AirbnbHomeSettings, details: Product['details'], sections: AirbnbSettingSections, locale: string): { booking: Record<string, unknown> } | { refusal: string; field: string } {
+  if (sections.discounts) {
+    for (const rule of home.calendar_rules?.pricing_rules ?? []) {
+      if (rule.rule_type === 'STAYED_AT_LEAST_X_DAYS') continue
+      const { min, max, refusal } = AIRBNB_DISCOUNT_WINDOWS[rule.rule_type]
+      if (rule.threshold_one < min || rule.threshold_one > max) return { refusal: platformText(locale, refusal), field: 'calendar_rules.pricing_rules' }
+    }
+  }
   if (sections.listing || sections.booking) {
     // A fee Airbnb refuses is told under its field in the reader's language.
     const fees = home.calendar_rules?.standard_fees

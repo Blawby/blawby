@@ -7,10 +7,20 @@ const config = getDefaultConfig(__dirname)
 // compiler, which zod means an app to carry only when it imports `zod/compile`: Expo reads zod's `sideEffects` entry for that file as every
 // `compile.js`, keeps the compiler, and from it takes each contract to have side effects, so none could load when first used (below).
 const zodBarrels = new Set(['../locales/index.js', './compile.js'])
-config.resolver.resolveRequest = (context, moduleName, platform) =>
-  zodBarrels.has(moduleName) && /[\\/]zod[\\/]v4[\\/]/.test(context.originModulePath)
-    ? { type: 'empty' }
-    : context.resolveRequest(context, moduleName, platform)
+config.resolver.resolveRequest = (context, moduleName, platform) => {
+  if (zodBarrels.has(moduleName) && /[\\/]zod[\\/]v4[\\/]/.test(context.originModulePath)) return { type: 'empty' }
+  if (platform === 'web') {
+    // Toast uses only the tab bar height context. Resolve the same context without the navigator barrel.
+    if (moduleName === '../react-navigation/bottom-tabs' && /[\\/]expo-router[\\/]build[\\/]views[\\/]Toast\.js$/.test(context.originModulePath)) {
+      moduleName += '/utils/BottomTabBarHeightContext'
+    }
+    // React Native Web uses the same normalizeColor export as the router. Use React Native's installed copy on web.
+    if (moduleName === '@react-native/normalize-colors' && /[\\/]react-native-web[\\/]/.test(context.originModulePath)) {
+      moduleName = require.resolve(moduleName, { paths: [require.resolve('react-native/package.json')] })
+    }
+  }
+  return context.resolveRequest(context, moduleName, platform)
+}
 
 // The app's one stylesheet, MapLibre's, is a file the map links when it first draws (apps/dashboard/src/catalog/Pin.web.tsx). As source, Expo would put it
 // in every page's head, blocking the first paint of screens that have no map.

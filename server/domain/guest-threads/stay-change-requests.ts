@@ -278,9 +278,10 @@ export async function pendingStayChanges(db: DbClient, input: { bookingId: strin
   return pendingStayChangesFromRows(entries, input.bookingId, locale)
 }
 
-export function pendingStayChangesFromRows(rows: unknown[], bookingId: string, locale: string) {
+export function pendingStayChangesFromRows(rows: unknown[], bookingId: string, locale: string, canReadTotal = true) {
   const entries = rows as Pick<MessageRow, 'id' | 'payload_json'>[]
-  const side = (terms: Terms) => ({ dates: nightsLabel(terms, locale), guests: terms.adults + terms.children, total: formatMinorAmount(terms.total_minor, terms.currency, locale) })
+  const side = (terms: Terms) => ({ dates: nightsLabel(terms, locale), guests: terms.adults + terms.children,
+    ...(canReadTotal ? { total: formatMinorAmount(terms.total_minor, terms.currency, locale) } : {}) })
   return entries.map(entry => {
     const proposal = proposalSchema.parse(JSON.parse(entry.payload_json || '{}'))
     if (proposal.stay_id !== bookingId) throw new Error(`Change request ${entry.id} does not match its stay`)

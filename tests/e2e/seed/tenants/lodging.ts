@@ -1,4 +1,4 @@
-import { E2E_ADMIN_ID } from '../../../../config/development-auth-fixtures.ts'
+import { E2E_ADMIN_ID, findE2eAuthFixture } from '../../../../config/development-auth-fixtures.ts'
 import { addLocalDays, localDateAt } from '../../../../utils/timezone.ts'
 import type { SeedClient } from '../client.ts'
 import type { CreateTenant } from '../seed.ts'
@@ -29,17 +29,19 @@ export async function seedLodging(createTenant: CreateTenant): Promise<SeedTenan
       })
       recordProduct(tenant, `cabin-${cabin}`, product)
     }
-    await tool('update_stay_arrival_guide', {
-      product_id: tenant.products['cabin-02']!.id,
-      directions: 'Follow Cove Road to the gravel parking area. Take the lit path beside the garden to the cabin porch.',
-      house_manual: [
-        'The porch light switch is inside the front door. A flashlight and spare batteries are in the entry drawer.',
-        'Extra towels are in the hall cupboard. Please leave beach towels in the basket by the front door so we can wash them separately.',
-        'The kitchen tap is safe to drink from. Tea and coffee are on the shelf above the kettle. Please turn the kettle off at the wall when you leave.',
-        'Keep the windows closed when the air conditioning is running. To cool the cabin before bed, use the remote on the shelf beside the bedroom door.',
-        'The trail starts at the far end of the parking area. Please take a light if you are returning after dusk and close the garden gate behind you.',
-      ].join('\n\n'),
-    })
+    for (const key of ['cabin-02', 'cabin-05']) {
+      await tool('update_stay_arrival_guide', {
+        product_id: tenant.products[key]!.id,
+        directions: 'Follow Cove Road to the gravel parking area. Take the lit path beside the garden to the cabin porch.',
+        house_manual: [
+          'The porch light switch is inside the front door. A flashlight and spare batteries are in the entry drawer.',
+          'Extra towels are in the hall cupboard. Please leave beach towels in the basket by the front door so we can wash them separately.',
+          'The kitchen tap is safe to drink from. Tea and coffee are on the shelf above the kettle. Please turn the kettle off at the wall when you leave.',
+          'Keep the windows closed when the air conditioning is running. To cool the cabin before bed, use the remote on the shelf beside the bedroom door.',
+          'The trail starts at the far end of the parking area. Please take a light if you are returning after dusk and close the garden gate behind you.',
+        ].join('\n\n'),
+      })
+    }
     await seedLodgingPhotos(owner, tenant)
     await seedLodgingReservations(tool, tenant)
     return tenant
@@ -69,6 +71,7 @@ async function seedLodgingReservations(tool: Tool, tenant: SeedTenant) {
   const reservations = [
     { cabin: '01', arrival: 0, nights: 3, guest: 'Mali Arun' },
     { cabin: '01', arrival: 8, nights: 2, guest: 'Iris Tan' },
+    { cabin: '05', arrival: -1, nights: 3, guest: 'Demo Guest', email: findE2eAuthFixture('user-e2e-lodging-invitee').email },
     { cabin: '02', arrival: 2, nights: 4, guest: 'Niran Chai' },
     { cabin: '04', arrival: 4, nights: 2, guest: 'Anya Rao' },
     { cabin: '04', arrival: 18, nights: 5, guest: 'Mina Lee' },
@@ -92,13 +95,13 @@ async function seedLodgingReservations(tool: Tool, tenant: SeedTenant) {
     { cabin: '60', arrival: 8, nights: 3, guest: 'Nadia Aziz' },
     { cabin: '64', arrival: 2, nights: 3, guest: 'June Park' },
   ]
-  for (const { cabin, arrival, nights, guest } of reservations) {
+  for (const { cabin, arrival, nights, guest, email } of reservations) {
     const product = tenant.products[`cabin-${cabin}`]
     if (!product) throw new Error(`The Cove Cabins fixture is missing Cabin ${cabin}`)
     const check_in_date = addLocalDays(today, arrival)
     await tool('create_product_booking', {
       product_id: product.id, check_in_date, check_out_date: addLocalDays(check_in_date, nights),
-      guest_name: guest, adults: 2, children: 0, infants: 0, total_minor: coveCabinNightlyPrice(cabin) * nights,
+      guest_name: guest, ...(email ? { guest_email: email } : {}), adults: 2, children: 0, infants: 0, total_minor: coveCabinNightlyPrice(cabin) * nights,
       idempotency_key: `seed-cabin-${cabin}-${check_in_date}`,
     })
   }

@@ -142,9 +142,16 @@ export interface StayCalendarRules {
 
 export class StayCalendarRuleError extends TypeError {
   readonly field: string
-  constructor(message: string, field: string) {
+  private readonly messageKey?: string
+
+  constructor(message: string, field: string, messageKey?: string) {
     super(message)
     this.field = field
+    this.messageKey = messageKey
+  }
+
+  readerMessage(locale: string) {
+    return this.messageKey ? platformText(locale, this.messageKey) : this.message
   }
 }
 
@@ -174,18 +181,21 @@ export function parseStayCalendarRules(value: unknown, retainedWeekend?: number)
     result.weekend_adjustment_percent = adjustment as number
   }
   if (rules.pricing_rules !== undefined && rules.pricing_rules !== null) {
+    const refuse = (message: string, key: string): never => {
+      throw new StayCalendarRuleError(message, 'calendar_rules.pricing_rules', `cms.stay_price_${key}`)
+    }
     const list = rules.pricing_rules
-    if (!Array.isArray(list) || list.length > 20) invalid('pricing_rules must be a list of at most 20 rules')
+    if (!Array.isArray(list) || list.length > 20) refuse('pricing_rules must be a list of at most 20 rules', 'rule_limit')
     const seen = new Set<string>()
     result.pricing_rules = (list as unknown[]).map((entry) => {
       const rule = entry as Record<string, unknown>
       const type = typeof rule?.rule_type === 'string' && Object.hasOwn(STAY_PRICING_RULE_TYPES, rule.rule_type) ? STAY_PRICING_RULE_TYPES[rule.rule_type as StayPricingRuleType] : undefined
-      if (!type) return invalid(`pricing_rules rule_type must be one of ${Object.keys(STAY_PRICING_RULE_TYPES).join(', ')}`)
+      if (!type) return refuse('Invalid pricing rule type', 'rule_type')
       const threshold = rule.threshold_one, percent = rule.price_change
-      if (typeof threshold !== 'number' || !Number.isInteger(threshold) || threshold < 0 || threshold > type.max || threshold % type.step !== 0) invalid(`pricing_rules ${String(rule.rule_type)} threshold_one must be a whole number up to ${type.max}${type.step > 1 ? ` in steps of ${type.step}` : ''}`)
-      if (typeof percent !== 'number' || !Number.isInteger(percent) || percent < 1 || percent > 99) invalid('pricing_rules price_change must be a whole percent off from 1 to 99')
+      if (typeof threshold !== 'number' || !Number.isInteger(threshold) || threshold < 0 || threshold > type.max || threshold % type.step !== 0) refuse('Invalid pricing rule threshold', 'rule_window')
+      if (typeof percent !== 'number' || !Number.isInteger(percent) || percent < 1 || percent > 99) refuse('Invalid pricing rule percentage', 'rule_percent')
       const key = `${String(rule.rule_type)}:${String(threshold)}`
-      if (seen.has(key)) invalid(`pricing_rules has two ${String(rule.rule_type)} rules for ${String(threshold)}`)
+      if (seen.has(key)) refuse('Duplicate pricing rule threshold', 'rule_duplicate')
       seen.add(key)
       return { rule_type: rule.rule_type as StayPricingRuleType, threshold_one: threshold as number, price_change: percent as number }
     })

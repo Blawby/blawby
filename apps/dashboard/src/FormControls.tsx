@@ -84,8 +84,8 @@ export function FieldError({ problem, ink }: { problem?: Problem; ink: Ink }) {
  * A number between its bounds as Airbnb's counters: round minus and plus either side of the count, a step of one, and the count can also be typed. A blank number
  * stays blank until a step is pressed. Its field's label stands to its left on the same line.
  */
-export function NumberStepper({ label, value, setValue, min, max, optional, placeholder, disabled, problem, ink, stepSize = 1, figure, unit, display, onBlur, parseNumber }: {
-  label: string; value: string; setValue(next: string): void; min?: number; max?: number; optional?: boolean; placeholder?: string; disabled?: boolean; problem?: Problem; ink: Ink
+export function NumberStepper({ label, value, setValue, min, max, excluded, optional, placeholder, disabled, problem, ink, stepSize = 1, figure, unit, display, onBlur, parseNumber }: {
+  label: string; value: string; setValue(next: string): void; min?: number; max?: number; excluded?: number[]; optional?: boolean; placeholder?: string; disabled?: boolean; problem?: Problem; ink: Ink
   stepSize?: number; figure?: React.ComponentProps<typeof TextInput>['style']; unit?: React.ReactNode; display?: { value?: string; style: TextStyle }; onBlur?(): void;
   parseNumber?(value: string): number | null
 }) {
@@ -94,7 +94,8 @@ export function NumberStepper({ label, value, setValue, min, max, optional, plac
   const atMinimum = known && min !== undefined && number <= min
   const step = (by: number) => {
     if (by < 0 && atMinimum && optional) { setValue(''); return }
-    const next = known ? number + by * stepSize : min ?? by * stepSize
+    let next = known ? number + by * stepSize : min ?? by * stepSize
+    while (excluded?.includes(next)) next += by * stepSize
     setValue(String(Math.min(max ?? Infinity, Math.max(min ?? -Infinity, next))))
   }
   const button = (by: number, off: boolean) => <Pressable accessibilityRole="button" accessibilityLabel={`${label} ${by > 0 ? '+' : '−'}`} disabled={disabled || off} onPress={() => step(by)}

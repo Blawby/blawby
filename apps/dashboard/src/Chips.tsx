@@ -1,6 +1,6 @@
 import React from 'react'
 import { Platform, Pressable, ScrollView, Text, type TextStyle, type ViewStyle } from 'react-native'
-import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
+import { dashboardFilterChip as filter, type DashboardPresentation } from '../../../shared/dashboard-presentation'
 import { fontStyle } from './fonts'
 
 type Ink = DashboardPresentation['light']
@@ -8,9 +8,9 @@ type Ink = DashboardPresentation['light']
 /** A filter chip, the one every screen draws: an outlined pill, filled in the text colour when it is the chosen one. */
 export function chipStyle(ink: Ink, selected: boolean): { box: ViewStyle; label: TextStyle } {
   return {
-    box: { minHeight: 44, paddingHorizontal: 16, borderRadius: 22, borderWidth: 1, alignItems: 'center', justifyContent: 'center',
+    box: { minHeight: filter.min_height, paddingHorizontal: filter.padding_x, borderRadius: filter.radius, borderWidth: filter.border_width, alignItems: 'center', justifyContent: 'center',
       borderColor: selected ? ink.text : ink.border, backgroundColor: selected ? ink.text : ink.background },
-    label: { color: selected ? ink.background : ink.text, fontSize: 14, lineHeight: 20, textAlign: 'center', ...fontStyle('Poppins', 600) },
+    label: { color: selected ? ink.background : ink.text, fontSize: filter.font_size, lineHeight: filter.line_height, textAlign: 'center', ...fontStyle(filter.font_family, filter.font_weight) },
   }
 }
 

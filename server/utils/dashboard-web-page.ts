@@ -2,19 +2,26 @@ import { platformText } from '~/shared/platform-locales'
 import { dashboardAppWords } from '~/shared/dashboard-app-words'
 import { getEventContext, type HTTPEvent } from 'nitro/h3'
 import { useStorage } from 'nitro/storage'
-import { calendarDocumentRenderers, dashboardDocumentTitle, dashboardTabTitle, DASHBOARD_PAYLOAD_ELEMENT, type DashboardPage, type DashboardUnavailable } from '~/shared/dashboard-first-paint'
+import { calendarDocumentRenderers, dashboardInitialUnread, dashboardDocumentTitle, dashboardTabTitle, DASHBOARD_PAYLOAD_ELEMENT, type DashboardPage, type DashboardUnavailable } from '~/shared/dashboard-first-paint'
 import { resolveDashboardLevels } from '~/shared/dashboard-route'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { DASHBOARD_INK_STYLE, dashboardInkCss, dashboardThemeScript, dashboardWidthCss } from '~/shared/dashboard-web-css'
 import type { DashboardAnswer } from '~/server/utils/dashboard-first-paint'
+import { dashboardNavCss } from '~/shared/dashboard-web-nav'
+import { dashboardNavSymbols, writeDashboardStaticFrame } from './dashboard-static-frame'
 import { personalWorkspace } from '~/server/utils/workspace-description'
 
 /** The Expo app's page, its fonts' CSS, the scripts of its root layout and those of each kind of screen (scripts/build-expo-web.mjs). */
 interface ExpoWebPage { html: string; fonts: string; font_preloads: string[]; route: string[]; screens: Record<string, string[]> }
-let page: Promise<ExpoWebPage> | undefined
+let page: Promise<ExpoWebPage & { bootstrap: string[]; entry: string }> | undefined
 const readPage = () => page ??= useStorage('assets:expo-web').getItem<ExpoWebPage>('page.json').then((value) => {
   if (!value) throw new Error('The dashboard web build is missing (scripts/build-expo-web.mjs)')
-  return value
+  // The export's HTML lists the bootstrap scripts in execution order.
+  const bootstrap = [...value.html.matchAll(/<script src="(\/_expo\/static\/js\/web\/[^"<>]+\.js)" defer><\/script>/g)].map(([, src]) => src!)
+  const entries = bootstrap.filter(src => /^\/_expo\/static\/js\/web\/entry-[a-f0-9]+\.js$/.test(src))
+  if (entries.length !== 1) throw new Error('The dashboard web build must name exactly one deferred Expo entry')
+  const entry = entries[0]!
+  return { ...value, bootstrap, entry, html: value.html.replace(`<script src="${entry}" defer>`, `<script src="${entry}" defer fetchpriority="high">`) }
 })
 
 const escapeHtml = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
@@ -31,7 +38,8 @@ export async function renderDashboardPage(event: HTTPEvent, url: URL, locale: st
   const opened = 'paint' in answer ? answer.paint.opened.flatMap(url => resolveDashboardLevels(url)) : []
   const level = levels.at(-1)
   const document = level && 'paint' in answer ? answer.paint.documents[level.documentPath] : undefined
-  const title = dashboardTabTitle(dashboardDocumentTitle(document), level?.org ? answer.context?.organization.name : undefined)
+  const screenTitle = dashboardDocumentTitle(document)
+  const title = dashboardTabTitle(screenTitle, level?.org ? answer.context?.organization.name : undefined)
   const failure = 'unavailable' in answer && answer.unavailable === 'read' ? personalWorkspace(locale).chrome : undefined
   const unavailable = 'unavailable' in answer ? answer.unavailable : 'notFound' in answer ? answer.notFound : undefined
   const payload: DashboardPage = { app_words: dashboardAppWords(key => platformText(locale, 'cms.' + key)), context: answer.context, ...'paint' in answer && { paint: answer.paint },
@@ -43,6 +51,14 @@ export async function renderDashboardPage(event: HTTPEvent, url: URL, locale: st
     return level.screen === 'business_calendar'
       ? [...scripts, ...calendarDocumentRenderers(payload.paint?.documents[level.documentPath]).flatMap(renderer => expo.screens[renderer]!)] : scripts
   })
+  const screenScripts = [...new Set([...expo.route, ...paneScripts])]
+  const status = 'status' in answer ? answer.status : 'notFound' in answer ? 404 : 200
+  const headers = new Headers({ 'content-type': 'text/html; charset=utf-8', 'cache-control': 'private, no-store' })
+  if (status === 200) {
+    // Cloudflare can reuse these links as 103 Early Hints. They carry only immutable public assets.
+    const scripts = new Set([expo.entry, ...expo.bootstrap, ...screenScripts])
+    headers.set('Link', [...scripts].map(src => `<${src}>; rel=preload; as=script${src === expo.entry ? '; fetchpriority=high' : ''}`).join(', '))
+  }
   // The page's colours are its workspace's, as the shell draws them: the business's, an account page's own, or the platform's where there is neither.
   const presentation = answer.context?.organization.workspace.presentation ?? payload.paint?.personal_workspace.presentation ?? dashboardPresentation
   const head = [
@@ -50,23 +66,28 @@ export async function renderDashboardPage(event: HTTPEvent, url: URL, locale: st
     '<meta name="robots" content="noindex, nofollow">',
     // The scripts of the screens the page opens on download beside the app's own (a screen with no code of its own draws as Today does). They come
     // before the page's CSS, so the browser finds every one of them in the page's first bytes.
-    ...[...new Set([...expo.route, ...paneScripts])].map(src => `<link rel="preload" as="script" href="${src}">`),
+    ...screenScripts.map(src => `<link rel="preload" as="script" href="${src}">`),
     ...expo.font_preloads.map(src => `<link rel="preload" as="font" type="font/woff2" href="${src}" crossorigin>`),
     '<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="apple-mobile-web-app-title" content="Blawby">',
     // The page's CSS holds each mode's colours, the shell's arrangement for the width and the fonts. The body has no margin from the start, as React
     // Native Web's reset leaves it once the scripts run, so nothing moves then. Text is drawn with grayscale smoothing, as on every other Blawby page.
     `<style id="${DASHBOARD_INK_STYLE}">${dashboardInkCss(presentation)}</style>`,
-    `<style>body{margin:0;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}${dashboardWidthCss}${expo.fonts}</style>`,
+    `<style>body{margin:0;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}${dashboardWidthCss}${dashboardNavCss}${expo.fonts}</style>`,
     '<link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/platform/blawby-180.png">',
   ].join('')
-  return new Response(expo.html
+  let html = expo.html
     .replace('<html lang="en">', `<html lang="${locale}">`)
     .replace(/<title>[^<]*<\/title>/, () => head)
     // The mode the reader chose, on the root before anything is drawn: the head's last element, alone, so a browser that refuses storage stops
     // only this script.
     .replace('</head>', () => `<script>${dashboardThemeScript}</script></head>`)
-    .replace('</body>', () => `<script type="application/json" id="${DASHBOARD_PAYLOAD_ELEMENT}">${JSON.stringify(payload).replace(/</g, '\\u003c')}</script></body>`), {
-    status: 'status' in answer ? answer.status : 'notFound' in answer ? 404 : 200,
-    headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'private, no-store' },
+    .replace('</body>', () => `<script type="application/json" id="${DASHBOARD_PAYLOAD_ELEMENT}">${JSON.stringify(payload).replace(/</g, '\\u003c')}</script></body>`)
+  if (status === 200 && !unavailable && 'paint' in answer && screenTitle) {
+    const workspace = answer.context?.organization.workspace ?? answer.paint.personal_workspace
+    html = writeDashboardStaticFrame(html, workspace, levels, document, dashboardInitialUnread(payload), answer.paint.account, payload.app_words)
+  } else html = dashboardNavSymbols(html)
+  return new Response(html, {
+    status,
+    headers,
   })
 }

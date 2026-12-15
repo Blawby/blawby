@@ -296,6 +296,8 @@ export const PRODUCT_SCREENS: readonly ProductScreen[] = [
   { path: 'price/early-bird/:rule', id: 'product-early-bird-rule' },
   { path: 'price/last-minute', id: 'product-last-minute', index: true },
   { path: 'price/last-minute/:rule', id: 'product-last-minute-rule' },
+  { path: 'price/trip-length', id: 'product-trip-length', index: true },
+  { path: 'price/trip-length/:rule', id: 'product-trip-length-rule' },
   { path: 'price/:setting', id: 'product-price-:setting' },
   { path: 'property-type', id: 'product-property-type' },
   { path: 'publication', id: 'product-publication', field: true, index: true, column: 'leaf' },

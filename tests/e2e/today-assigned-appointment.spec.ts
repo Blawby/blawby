@@ -137,9 +137,20 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
 
     const memberPage = await memberContext.newPage()
     await dismissPreviewToolbar(memberPage)
-    // Measure the new document's first paint without a departing pane's tab prefetches.
-    const coldToday = await memberContext.newPage()
-    await coldToday.setViewportSize({ width: 1440, height: 900 })
+    const requestToday = await memberContext.newPage()
+    await requestToday.setViewportSize({ width: 1440, height: 900 })
+    const requestFrame = await requestToday.goto(DASHBOARD)
+    expect(requestFrame?.status()).toBe(200)
+    const frame = await requestFrame!.text()
+    expect(frame).toContain('data-first-part="today-list"')
+    expect(frame).not.toContain('data-first-part="today-follow-ups"')
+    await expect(requestToday.getByTestId('today-title')).toHaveText('You have 1 request')
+    await expect(requestToday.getByTestId('today-follow-ups')).toHaveCount(0)
+    for (const size of [{ width: 375, height: 812 }, { width: 1280, height: 900 }]) {
+      await requestToday.setViewportSize(size)
+      await requestToday.screenshot({ path: testInfo.outputPath(`stay-host-parity-legal-today-${size.width}.png`) })
+    }
+    await requestToday.close()
     expect((await memberPage.goto(new URL(`${DASHBOARD}/locations`, baseURL!).href))?.status()).toBe(200)
     const offices = memberPage.locator('#dashboard-panel-locations')
     await expect(offices.getByRole('heading', { name: 'Offices', exact: true })).toBeVisible()
@@ -291,6 +302,9 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     expect([upcoming.title, upcoming.cards.map(card => [card.id, card.headline, card.action.title, card.to])]).toEqual(['You have 1 upcoming consultation',
       [[`booking:${bookingId}`, `${guestFirstName}’s consultation`, 'Say hello to your client', conversationPath]]])
     await memberPage.setViewportSize({ width: 1440, height: 900 })
+    // Watch a fresh page so the pending-request capture cannot refresh during the cold read.
+    const coldToday = await memberContext.newPage()
+    await coldToday.setViewportSize({ width: 1440, height: 900 })
     const todayReads: string[] = []
     const watchTodayRead = (request: import('@playwright/test').Request) => {
       const path = new URL(request.url()).pathname

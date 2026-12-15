@@ -21,6 +21,7 @@ import { MAP_STYLE } from '~/server/utils/stay-setup-screen'
 import { platformText } from '~/shared/platform-locales'
 import { listingScreenEndpoint, locationsScreenEndpoint, type CatalogField, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
 
+import { stayPriceHelp } from '~/server/utils/stay-home-screen'
 import { BATCH_VIEWER } from '~/server/utils/member-access'
 
 const PRODUCT_SCREENS = new Set(['description', 'accessibility', 'location', 'internal-name', 'amenities', 'amenities/unavailable', 'property-type', 'security-deposit', 'arrival-time', 'house-rules', 'house-rules/arrival-time', 'guests', 'availability', 'rooms', 'additional-rules', 'cancellation', 'cancellation/standard', 'cancellation/long-term', 'cancellation/additional'])
@@ -355,14 +356,14 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
       const short = screen === 'cancellation/standard'
       const policies = short ? stayCancellationPolicies(locale) : stayLongTermCancellationPolicies(locale)
       return form(short ? t('short_term_stays') : t('long_term_stays'), `${base}/cancellation`, [{ key: short ? 'stay.cancellation_policy' : 'stay.long_term_cancellation_policy', label: short ? t('short_term_cancellation_policy') : t('long_term_cancellation_policy'),
-        kind: 'radio', value: (short ? stay.cancellation_policy : stay.long_term_cancellation_policy) ?? '', choices: policyChoices(policies) }], {}, { lead: short ? t('for_less_than_28_nights') : t('for_28_nights_or_more') })
+        kind: 'radio', value: (short ? stay.cancellation_policy : stay.long_term_cancellation_policy) ?? '', choices: policyChoices(policies) }], {}, { lead: short ? t('for_less_than_28_nights') : t('for_28_nights_or_more'), rows: [stayPriceHelp(t, t('cancellation_policy'), 'cancellation')] })
     }
     case 'cancellation/additional': {
       // Airbnb's additional policy options, for stays under 28 nights. Airbnb extended cancellation is Airbnb's own product and is not offered here.
       const options = stayAdditionalCancellationOptions(locale)
       return form(t('additional_policy_options'), `${base}/cancellation`, [{ key: 'stay.non_refundable_option', label: t('additional_policy_options'), kind: 'radio',
         value: stay.non_refundable_option ? 'non_refundable' : 'none', choices: (['none', 'non_refundable'] as const).map(value => ({
-          value, label: options[value].label, description: options[value].description, body: { non_refundable_option: value === 'non_refundable' } })) }], {}, { lead: t('for_less_than_28_nights') })
+          value, label: options[value].label, description: options[value].description, body: { non_refundable_option: value === 'non_refundable' } })) }], {}, { lead: t('for_less_than_28_nights'), rows: [stayPriceHelp(t, t('cancellation_policy'), 'cancellation')] })
     }
     case 'cancellation': {
       const row = (id: string, label: string, detail: string, selected: string, to: string): CatalogRow =>

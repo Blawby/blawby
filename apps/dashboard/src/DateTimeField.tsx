@@ -1,9 +1,10 @@
-import React, { createContext, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import React, { useContext, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
 import { isValidCalendarDate } from '../../../shared/calendar-date'
-import { Popover, type Problem, fieldFrame, problemProps } from './FormControls'
-import { CalendarDays, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Clock, X } from './Glyphs'
+import { EmptyDateLabel, Popover, type Problem, fieldFrame, problemProps } from './FormControls'
+import { CalendarDays, ChevronRight, X } from './Glyphs'
+import { ChevronLeft, ChevronsLeft, ChevronsRight, Clock } from './ScreenGlyphs'
 
 type Ink = DashboardPresentation['light']
 const DAY = 40
@@ -35,8 +36,6 @@ function formats() {
 const blank = (format: Intl.DateTimeFormat) => format.formatToParts(new Date(Date.UTC(2000, 0, 1, 9))).map(part => part.type === 'literal' ? part.value : '--').join('')
 let timeHint: string | undefined
 const emptyTime = () => timeHint ??= blank(format().time)
-/** An empty date's words, from the workspace's catalog: "Add date", as Airbnb's date fields read. */
-export const EmptyDateLabel = createContext<string | undefined>(undefined)
 let shared: ReturnType<typeof formats> | undefined
 const format = () => shared ??= formats()
 /** A typed time, any minute, as 9:10, 9:10 pm or 21:10; undefined when it is not one. */

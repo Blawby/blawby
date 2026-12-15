@@ -1,5 +1,4 @@
 import { isDashboardInvalidation, type DashboardInvalidation } from '../../../../shared/dashboard-invalidations'
-import { unreadMailboxesSchema } from '../../../../shared/unread-mailboxes'
 import type { DashboardPage } from '../../../../shared/dashboard-first-paint'
 import { dashboardOrganizationSlug } from '../../../../utils/dashboard-path'
 
@@ -329,7 +328,11 @@ export function createUnread(realtime: Realtime, request: (path: string) => Prom
         if (!reader || inboxRoute()) break
         readConnectionEpoch = realtime.reconnectEpoch()
         try {
-          const response = unreadMailboxesSchema.parse(await request('/api/messages?view=unread'))
+          const [raw, { unreadMailboxesSchema }] = await Promise.all([
+            request('/api/messages?view=unread'),
+            import('../../../../shared/unread-mailboxes'),
+          ])
+          const response = unreadMailboxesSchema.parse(raw)
           if (started === revision && workspace === orgId && !inboxRoute()) {
             setPersonal(response.account_has_unread)
             if (workspace) {

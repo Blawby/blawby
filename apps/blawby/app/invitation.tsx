@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { ActivityIndicator, Platform, Text } from 'react-native'
-import { router, useLocalSearchParams } from 'expo-router'
+import { router } from 'expo-router/build/imperative-api'
+import { useLocalSearchParams } from 'expo-router/build/hooks/useLocalSearchParams'
 import { isUnreachable, message } from '@blawby/dashboard/host'
 import { catalogScreenDocumentSchema } from '../../../shared/catalog-screen'
 import { appWords, OfflineScreen } from '../src/AppStateScreen'

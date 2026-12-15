@@ -1,10 +1,11 @@
 import { ReadFailure } from './ReadFailure'
-import React, { Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import React, { Suspense, use, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useMessage, Said } from './catalog/ink'
 import { ActivityIndicator, AppState, Platform, Pressable, ScrollView, Text, useColorScheme, View } from 'react-native'
 import { resolveDashboardLevels } from '../../../shared/dashboard-route'
-import { todayScreenResponseSchema, type TodayScreenResponse } from '../../../shared/today-screen'
-import { appendLayoutPage, layoutDocumentSchema, matchesExpectedFields, nextLayoutPage, type DashboardLayoutAction, type DashboardLayoutNode, type LayoutDocument } from '../../../shared/dashboard-layout'
+import type { TodayScreenResponse } from '../../../shared/today-screen'
+import type { DashboardLayoutAction, DashboardLayoutNode, LayoutDocument } from '../../../shared/dashboard-layout'
+import { appendLayoutPage, matchesExpectedFields, nextLayoutPage } from './layout-actions'
 import type { DashboardProps, DeviceCommand, DeviceSnapshot, RouteAction } from './host'
 import { DeviceView, Layout, type ItemFailure } from './Layout'
 import { DocumentSheet } from './DocumentSheet'
@@ -15,8 +16,11 @@ import { SurfaceBack } from './SaveBar'
 import { inkOf } from './ink'
 
 type ScreenDocument = TodayScreenResponse | LayoutDocument
-const parse = (screen: DashboardProps['screen'], value: unknown): ScreenDocument =>
-  screen === 'today' ? todayScreenResponseSchema.parse(value) : layoutDocumentSchema.parse(value)
+let layoutReader: Promise<typeof import('./layout-reader')> | undefined
+const loadLayoutReader = () => layoutReader ??= import('./layout-reader').catch((cause: unknown) => {
+  layoutReader = undefined
+  throw cause
+})
 function routeKey(path: string, origin: string) {
   const url = new URL(path, origin)
   url.searchParams.sort()
@@ -37,8 +41,14 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
   const say = useMessage(undefined, host)
   const paneDismiss = useContext(SurfaceBack)
   const [path, setPath] = useState(documentPath)
+  // The inline document arrives with the page. API documents use the decoder when the browser first has one to read.
+  const seedReader = initialDocument !== undefined && !served
+    ? Platform.OS === 'web' ? use(loadLayoutReader())
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      : require('./layout-reader') as typeof import('./layout-reader')
+    : undefined
   const [document, setDocument] = useState<ScreenDocument | undefined>(() =>
-    initialDocument === undefined ? undefined : served ? initialDocument as ScreenDocument : parse(kind, initialDocument))
+    seedReader ? seedReader.readLayout(kind, initialDocument) : initialDocument as ScreenDocument | undefined)
   const pages = useRef(1)
   const [device, setDevice] = useState<DeviceSnapshot>()
   // A failed read keeps its cause: drawn, a refusal says its sentence and anything else throws to the framework's error boundary.
@@ -69,12 +79,14 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     refreshing.current = read
     try {
       const reader = currentHost.current
-      let parsed = parse(kind, await reader.request(path))
+      const response = await reader.request(path)
+      const { readLayout } = await loadLayoutReader()
+      let parsed = readLayout(kind, response)
       // A refresh keeps the pages already loaded, in their current order.
       for (let count = 1; count < pages.current && latest.current === read; count++) {
         const next = nextLayoutPage(parsed.screen.layout.body)
         if (!next) break
-        parsed = appendLayoutPage(parsed, layoutDocumentSchema.parse(await reader.request(next.document.endpoint)), next)
+        parsed = appendLayoutPage(parsed, readLayout('layout', await reader.request(next.document.endpoint)), next)
       }
       if (latest.current === read) { loadedPath.current = path; setDocument(parsed); setDocumentError(null) }
     } catch (cause) {
@@ -179,7 +191,8 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
         let raw: unknown
         try { raw = await host.request(action.document.endpoint) }
         catch (cause) { if (latest.current === read) setPageError(say(cause, 'read')); return }
-        const next = layoutDocumentSchema.parse(raw)
+        const { readLayout } = await loadLayoutReader()
+        const next = readLayout('layout', raw)
         if (latest.current !== read) return
         setDocument(appendLayoutPage(first, next, action))
         pages.current++
@@ -264,7 +277,7 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
       <Screen key={dialog.document.endpoint} host={host} screen="layout" documentPath={dialog.document.endpoint} colorScheme={colorScheme}
         dismiss={() => void act(() => closeDialog(dialog.return_to))} />
     </PageSheet>}
-    {dialog?.document && dialog.document.kind !== 'layout' && <Suspense fallback={null}><FormSheet key={dialog.document.endpoint} host={host} colorScheme={colorScheme} endpoint={dialog.document.endpoint}
+    {dialog?.document && dialog.document.kind !== 'layout' && <Suspense fallback={<ActivityIndicator />}><FormSheet key={dialog.document.endpoint} host={host} colorScheme={colorScheme} endpoint={dialog.document.endpoint}
       close={(returnTo, saved) => closeDialog(returnTo ?? dialog.return_to, saved)} /></Suspense>}
   </View></DeviceView.Provider>
 }

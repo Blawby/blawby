@@ -1,5 +1,5 @@
 import React, { Suspense, useEffect } from 'react'
-import { useColorScheme } from 'react-native'
+import { ActivityIndicator, useColorScheme } from 'react-native'
 import { InkScheme } from './catalog/ink'
 import { settleRouteDraft, type DashboardProps } from './host'
 import { AgreementPrepareScreen, AgreementSignScreen, AllHomesScreen, BusinessCalendarScreen, CatalogScreen, InsightsScreen, PreviewScreen, Screen, SearchScreen } from './screens'
@@ -17,11 +17,11 @@ function catalogKey(documentPath: string) {
   return documentPath
 }
 
-/** A screen by its kind. The browser downloads each screen's code the first time it draws it, and draws nothing in its place until then. */
+/** A screen by its kind, with its loading indicator while its code arrives. */
 export function Dashboard(props: DashboardProps) {
   useEffect(() => settleRouteDraft(props.route), [props.route])
   const system = useColorScheme()
-  return <InkScheme.Provider value={(props.colorScheme ?? system) === 'dark' ? 'dark' : 'light'}><Suspense fallback={null}><ScreenOf {...props} /></Suspense></InkScheme.Provider>
+  return <InkScheme.Provider value={(props.colorScheme ?? system) === 'dark' ? 'dark' : 'light'}><Suspense fallback={<ActivityIndicator />}><ScreenOf {...props} /></Suspense></InkScheme.Provider>
 }
 
 function ScreenOf(props: DashboardProps) {

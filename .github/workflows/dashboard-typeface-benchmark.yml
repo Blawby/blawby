@@ -49,10 +49,10 @@ jobs:
           cp tests/e2e/dashboard-layout.spec.ts /tmp/typeface-staging/tests/e2e/dashboard-layout.spec.ts
           cp playwright.config.ts /tmp/typeface-staging/playwright.config.ts
           corepack yarn install --immutable
-          E2E_STATE_DIRECTORY=.wrangler/e2e-state-3000 corepack yarn e2e:local:prepare
+          DASHBOARD_PROFILE_MAPS=/tmp/calendar-maps/candidate E2E_STATE_DIRECTORY=.wrangler/e2e-state-3000 corepack yarn e2e:local:prepare
           cd /tmp/typeface-staging
           corepack yarn install --immutable
-          E2E_STATE_DIRECTORY=.wrangler/e2e-state-3001 corepack yarn e2e:local:prepare
+          DASHBOARD_PROFILE_MAPS=/tmp/calendar-maps/staging E2E_STATE_DIRECTORY=.wrangler/e2e-state-3001 corepack yarn e2e:local:prepare
       - name: Run ten interleaved pairs and one traced pair
         shell: bash
         run: |
@@ -76,5 +76,6 @@ jobs:
           name: calendar-benchmark-interleaved
           path: |
             /tmp/*-calendar.log
+            /tmp/calendar-maps/**/*.map
             /tmp/typeface-staging/test-results/**/calendar-*.json
             test-results/**/calendar-*.json

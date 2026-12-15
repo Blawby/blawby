@@ -34,7 +34,7 @@ const BLOCK_ICONS: Record<SplitBlockType, LucideIcon> = { image: ImageIcon, faq:
  * it was. An Expo DOM component: the page on web and a
  * web view on iOS and Android run this one editor.
  */
-export default function RichText({ label, canvas, invalid, required, describedBy, value, placeholder, editable, labels, ink, inserts, onChange, onSplit, onSource, onFailure, fontCss }: {
+export default function RichText({ label, canvas, invalid, required, describedBy, value, placeholder, editable, labels, ink, inserts, sectionBoundaries, onChange, onSplit, onSource, onFailure, fontCss }: {
   label: string
   canvas?: boolean
   required: boolean
@@ -48,8 +48,9 @@ export default function RichText({ label, canvas, invalid, required, describedBy
   labels: RichTextLabels
   ink: RichTextInk
   inserts: Array<{ value: SplitBlockType; label: string }>
+  sectionBoundaries?: boolean
   onChange(markdown: string): Promise<void>
-  /** Saves the text before the cursor as this field and the text after it as the next block; once saved, the field's value becomes `before`. */
+  /** Opens the section form with a draft split at the end of the selected top-level block. */
   onSplit(block: SplitBlockType, before: string, after: string): Promise<void>
   /** The stored Markdown holds what this editor cannot keep (a table, raw HTML, a heading below 3): it is edited as its source instead. */
   onSource(): Promise<void>
@@ -65,6 +66,7 @@ export default function RichText({ label, canvas, invalid, required, describedBy
   const reported = useRef<string[]>([value])
   const [, redraw] = useState(0)
   const [linking, setLinking] = useState<string | null>(null)
+  const placedCursor = useRef(false)
   const latest = useRef({ onChange, onSplit })
   latest.current = { onChange, onSplit }
 
@@ -85,6 +87,7 @@ export default function RichText({ label, canvas, invalid, required, describedBy
         reported.current.push(markdown)
         void latest.current.onChange(markdown)
       },
+      onFocus: () => { placedCursor.current = true },
       onSelectionUpdate: () => redraw(count => count + 1),
       onTransaction: () => redraw(count => count + 1),
     }) } catch (cause) {
@@ -107,23 +110,14 @@ export default function RichText({ label, canvas, invalid, required, describedBy
   useEffect(() => { editor?.setEditable(editable) }, [editor, editable])
   useEffect(() => { editor?.setOptions({ editorProps: { attributes: attributes() } }) }, [editor, label, invalid, required, describedBy])
 
-  /** The edge of the top-level block the cursor is in: its start when the cursor is at the block's start, otherwise its end. A list, quote or code block is never cut. */
-  const boundary = (() => {
-    if (!editor) return null
-    const { $from } = editor.state.selection
-    if ($from.depth === 0) return null
-    const start = $from.before(1)
-    const end = $from.after(1)
-    const edge = editor.state.doc.textBetween(start, $from.pos, '\n', '\ufffc') === '' ? start : end
-    // Nothing is offered where one side would be empty.
-    return edge > 0 && edge < editor.state.doc.content.size ? edge : null
-  })()
   async function split(block: SplitBlockType) {
-    if (!editor || boundary === null) return
-    const { doc } = editor.state
-    const before = editor.markdown!.serialize(doc.cut(0, boundary).toJSON())
-    const after = editor.markdown!.serialize(doc.cut(boundary, doc.content.size).toJSON())
-    // The field keeps all its text until the save has succeeded; then its value becomes `before`, which the value effect sets here.
+    if (!editor) return
+    const { doc, selection } = editor.state
+    const cursor = sectionBoundaries
+      ? editor.view.hasFocus() && selection.$from.depth ? selection.$from.after(1) : doc.content.size
+      : placedCursor.current ? selection.from : doc.content.size
+    const before = editor.markdown!.serialize(doc.cut(0, cursor).toJSON()).trim()
+    const after = editor.markdown!.serialize(doc.cut(cursor, doc.content.size).toJSON()).trim()
     await latest.current.onSplit(block, before, after)
   }
   function applyLink() {
@@ -134,10 +128,10 @@ export default function RichText({ label, canvas, invalid, required, describedBy
     setLinking(null)
   }
 
-  const button = (label: string, Icon: LucideIcon, active: boolean, run: () => void, text?: string, off = false) =>
-    <button key={label} type="button" aria-label={label} title={label} aria-pressed={active} disabled={!editable || !editor || off} onMouseDown={event => event.preventDefault()} onClick={run}
+  const button = (label: string, Icon: LucideIcon, active: boolean, run: () => void, text?: string) =>
+    <button key={label} type="button" aria-label={label} title={label} aria-pressed={active} disabled={!editable || !editor} onMouseDown={event => event.preventDefault()} onClick={run}
       style={{ display: 'inline-flex', alignItems: 'center', gap: 6, height: 32, minWidth: 32, justifyContent: 'center', padding: text ? '0 10px' : 0, border: 0, borderRadius: 6, cursor: 'pointer',
-        background: active ? ink.muted : 'transparent', color: ink.text, opacity: off ? 0.5 : 1, font: 'inherit', fontSize: 14 }}>
+        background: active ? ink.muted : 'transparent', color: ink.text, font: 'inherit', fontSize: 14 }}>
       <Icon size={16} strokeWidth={2} aria-hidden />{text}
     </button>
   const on = (name: string, attributes?: Record<string, unknown>) => Boolean(editor?.isActive(name, attributes))
@@ -171,7 +165,7 @@ export default function RichText({ label, canvas, invalid, required, describedBy
       {button(labels.numbered_list, ListOrdered, on('orderedList'), () => chain().toggleOrderedList().run())}
       {button(labels.divider, Minus, false, () => chain().setHorizontalRule().run())}
       {inserts.length ? <span aria-hidden style={{ width: 1, height: 20, margin: '0 4px', background: ink.border }} /> : null}
-      {inserts.map(insert => button(insert.label, BLOCK_ICONS[insert.value], false, () => void split(insert.value), insert.label, boundary === null))}
+      {inserts.map(insert => button(insert.label, BLOCK_ICONS[insert.value], false, () => void split(insert.value), insert.label))}
     </div> : null}
     {editable && linking !== null ? <form onSubmit={event => { event.preventDefault(); applyLink() }} style={{ display: 'flex', gap: 8, padding: 8, borderBottom: `1px solid ${ink.border}` }}>
       <input autoFocus type="url" inputMode="url" aria-label={labels.link_url} placeholder="https://" value={linking} onChange={event => setLinking(event.target.value)}

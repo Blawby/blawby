@@ -77,6 +77,7 @@ export interface DashboardHost {
   /** An organization a form created, reported to the host's analytics. */
   organizationCreated?(organizationId: string): void
   /** The device clipboard, for copying a link. */
+  shareLink?(url: string, title: string): Promise<void>
   clipboard?: { write(text: string): Promise<void> }
   /** Installing the web app, offered only while the browser can. */
   install?: { available(): boolean; prompt(): Promise<void>; subscribe(listener: () => void): () => void }

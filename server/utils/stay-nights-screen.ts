@@ -166,11 +166,12 @@ async function stayNightsDocument(event: H3Event, chosenNights: ReturnType<typeo
 
   // The dates of the selection as separate ranges, each a start and an end night; saving opens the selection those ranges name.
   if (concern === 'dates') return finishCatalogDocument(event, {
-    ...page, title: t('select_nights_by_dates'), rows: [], back_to: summary, require_valid_save: true, save_label: t('done'),
+    ...page, lead: one ? one.internal_name : `${ids.length} ${t('homes_cd6688')}`, date_chip: undefined,
+    title: t('select_nights_by_dates'), rows: [], back_to: summary, require_valid_save: true, save_label: t('edit_selected_nights'),
     fields: [{ key: 'ranges', label: t('dates'), hide_label: true, kind: 'records', today: localDateAt(new Date(), calendar.homes[0]!.home.timezone),
-      value: JSON.stringify(ranges.map(([start, end]) => ({ start, end: addLocalDays(end, -1) }))),
-      records: { columns: [{ key: 'start', label: t('start_date'), kind: 'date' }, { key: 'end', label: t('end_date'), kind: 'date', not_before: 'start' }],
-        as_arrays: true, item_label: t('dates_value_1'), remove_label: t('remove_value_1'), add_label: t('add_dates') } }],
+      value: JSON.stringify(ranges.map(([start, end]) => ({ start, end: end === addLocalDays(start, 1) ? '' : addLocalDays(end, -1) }))),
+      records: { columns: [{ key: 'start', label: t('start_night'), kind: 'date' }, { key: 'end', label: t('end_night_optional'), kind: 'date', optional: true, not_before: 'start' }],
+        as_arrays: true, min_rows: 1, item_label: t('dates_value_1'), remove_label: t('remove_value_1'), add_label: t('add_dates') } }],
     commit: { kind: 'submit_request', path: `${NIGHTS_PATH}/dates?${new URLSearchParams({ org: slug })}`, method: 'POST', return_key: 'to',
       base: { product_ids: ids, calendar: route, ...(weekdays ? { weekdays } : {}) } },
   } satisfies CatalogScreenDocument)
@@ -280,7 +281,12 @@ export async function selectStayNightDates(event: H3Event) {
   const locale = applicationLocale(event)
   // Only a member of the business chooses its nights.
   await readDashboardMemberResources(event)
-  const ranges = Array.isArray(body.ranges) ? body.ranges.map(pair => Array.isArray(pair) && pair.length === 2 && isValidCalendarDate(pair[1]) ? [pair[0], addLocalDays(pair[1], 1)] : pair) : body.ranges
+  const ranges = Array.isArray(body.ranges) ? body.ranges.map(pair => {
+    if (!Array.isArray(pair) || pair.length !== 2) return pair
+    const [start, end] = pair
+    const last = end === null ? start : end
+    return isValidCalendarDate(last) ? [start, addLocalDays(last, 1)] : pair
+  }) : body.ranges
   const chosen = selection({ ...getQuery(event), product_ids: JSON.stringify(body.product_ids), calendar: body.calendar, ranges,
     weekdays: Array.isArray(body.weekdays) && body.weekdays.length ? body.weekdays.join(',') : undefined }, locale)
   return jsonResponse({ to: selectionPath(chosen) })

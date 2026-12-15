@@ -452,6 +452,8 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
     if (!current) throw new HTTPError({ statusCode: 404, message: 'That place to stay is not in this workspace calendar' })
     const { home, nights, can_edit_nights: canEditNights } = current
     const homeToday = localDateAt(now, home.timezone)
+    screen.title = home.internal_name
+    control.scope_summary = [text('value_1_night_minimum', { value_1: home.min_nights }), home.currency, home.timezone].join(' · ')
     const nightsByDate = new Map(nights.map(night => [night.date, night]))
     const staysById = new Map(stays.filter(stay => stay.product_id === home.product_id).map(stay => [stay.booking_id, stay]))
     const byId = new Map(records.map(record => [record.id, record]))
@@ -578,7 +580,8 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
     groups.push({ id: 'booking-search', label: text('bookings_found'), empty_illustration: '/images/empty-states/search-empty.webp' })
     screen.rows.push(...results.bookings.map(booking => ({
       id: `search:${booking.booking_id}`, group: 'booking-search', label: booking.guest_name ?? booking.product_name,
-      summary: [booking.product_name, formatCalendarDate(booking.day, locale)].join(' · '),
+      summary: [booking.guest_name ? booking.product_name : undefined,
+        booking.end_day ? formatCalendarRange(booking.day, booking.end_day, locale) : formatCalendarDate(booking.day, locale)].filter(Boolean).join('\n'),
       ...(booking.status_label ? { badge: { label: booking.status_label, tone: booking.status === 'pending' ? 'warning' as const : 'neutral' as const } } : {}),
       to: reservation(booking.booking_id, { q: undefined, offset: undefined, date: booking.day, month: booking.day.slice(0, 7) }),
     })))

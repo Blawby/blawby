@@ -48,7 +48,9 @@ export function recordsValue(field: CatalogField, text: string): Array<Record<st
 }
 
 export function recordsValid(field: CatalogField, text: string): boolean {
-  return field.disabled || parse(text).filter(row => !empty(field, row)).every(row => field.records!.columns.every(column => {
+  if (field.disabled) return true
+  const rows = parse(text).filter(row => !empty(field, row))
+  return rows.length >= (field.records!.min_rows ?? 0) && rows.every(row => field.records!.columns.every(column => {
     const typed = (row[column.key] ?? '').trim()
     // A value is never earlier than the column it follows: an end date is on or after its start.
     const earliest = column.not_before ? (row[column.not_before] ?? '').trim() : ''

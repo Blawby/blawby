@@ -31,6 +31,9 @@ import accountPayRoute from '../../server/api/account/bookings/[booking_id]/pay.
 import dashboardBookingDetailsRoute from '../../server/api/dashboard/bookings/[booking_id].get.ts'
 import dashboardBookingCreateRoute from '../../server/api/dashboard/bookings/index.post.ts'
 import dashboardBookingPatchRoute from '../../server/api/dashboard/bookings/[booking_id].patch.ts'
+import stayNightsRoute from '../../server/api/dashboard/stay-homes/nights.get.ts'
+import selectStayNightDatesRoute from '../../server/api/dashboard/stay-homes/nights/dates.post.ts'
+import { catalogScreenDocumentSchema } from '../../shared/catalog-screen.ts'
 import paymentHandoffRoute from '../../server/api/public/payments/[payment_id].get.ts'
 import paymentConfirmRoute from '../../server/api/public/payments/[payment_id]/confirm.post.ts'
 import paymentReviewRoute from '../../server/api/public/payments/[payment_id]/review.post.ts'
@@ -1719,9 +1722,26 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
     dashboard.get('/api/dashboard/bookings/:booking_id', dashboardBookingDetailsRoute)
     dashboard.post('/api/dashboard/bookings', dashboardBookingCreateRoute)
     dashboard.patch('/api/dashboard/bookings/:booking_id', dashboardBookingPatchRoute)
+    dashboard.get('/api/dashboard/stay-homes/nights', stayNightsRoute)
+    dashboard.post('/api/dashboard/stay-homes/nights/dates', selectStayNightDatesRoute)
     const hostRequest = (method: 'GET' | 'POST' | 'PATCH', path: string, body?: object, params: Record<string, string> = {}) => dashboard.request(Object.assign(new Request(`https://proof.example${path}?${new URLSearchParams({ org: ORG, ...params })}`, {
       method, headers: { authorization: `Bearer ${token}`, origin: 'https://proof.example', 'content-type': 'application/json' }, body: JSON.stringify(body),
     }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+    const calendar = `/dashboard/${ORG}/calendar?${new URLSearchParams({ view: 'month', product_id: cabin.id })}`
+    const selection = await hostRequest('POST', '/api/dashboard/stay-homes/nights/dates', {
+      product_ids: [cabin.id], calendar, ranges: [[date(31), null], [date(33), date(34)]],
+    })
+    assert.equal(selection.status, 200, await selection.clone().text())
+    const selected = new URL((await selection.json() as { to: string }).to, 'https://proof.example')
+    assert.equal(selected.searchParams.get('product_id'), cabin.id)
+    const reopenedDates = await hostRequest('GET', '/api/dashboard/stay-homes/nights', undefined, {
+      ...Object.fromEntries(selected.searchParams), concern: 'dates', calendar,
+    })
+    assert.equal(reopenedDates.status, 200, await reopenedDates.clone().text())
+    const dates = catalogScreenDocumentSchema.parse(await reopenedDates.json())
+    assert.deepEqual(JSON.parse(dates.fields.find(field => field.key === 'ranges')!.value), [
+      { start: date(31), end: '' }, { start: date(33), end: date(34) },
+    ])
     const publicWindow = { from: date(30), to: date(31) }
     const availability = async () => {
       const response = await hostRequest('GET', `/api/public/products/${cabin.slug}/availability`, undefined, publicWindow)

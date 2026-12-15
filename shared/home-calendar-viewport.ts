@@ -35,7 +35,7 @@ export const homeCalendarViewportSchema = z.object({
   back_to: z.optional(path),
   labels: z.object({
     previous: z.string(), next: z.string(), today: z.string(), retry: z.string(), available: z.string(),
-    blocked: z.string(), held: z.string(), overbooked: z.optional(z.string()), edit_selection: z.string(), cancel: z.string(), loading: z.string(),
+    blocked: z.string(), held: z.string(), overbooked: z.optional(z.string()), edit_selection: z.string(), select_nights_by_dates: z.optional(z.string()), cancel: z.string(), loading: z.string(),
     load_error: z.string(), empty: z.string(), no_price: z.string(), select_nights: z.string(),
     search_homes: z.string(), add_stay: z.string(), close: z.string(), minimum_nights: z.string(),
     month: z.string(), previous_year: z.string(), next_year: z.string(), view: z.string(), places: z.string(),

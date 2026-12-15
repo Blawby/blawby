@@ -8,6 +8,8 @@ import { ReadFailure } from '../ReadFailure'
 import { Backdrop } from '../Backdrop'
 import { Modal } from '../Dialog'
 import { OutlineButton, SelectField } from '../FormControls'
+import { Chip } from '../Chips'
+import { fontStyle } from '../fonts'
 import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { INSIGHTS_LISTING_FILTERS, INSIGHTS_QUERY_KEYS, insightsOverviewSchema, insightsPage, supportsInsightsListingFilters, insightsPageSchema, type InsightsIndex, type InsightsOverview, type InsightsPage } from '../../../../shared/insights-contract'
 import { inkOf } from '../ink'
@@ -16,6 +18,8 @@ import Svg, { Circle, Line, Polyline } from 'react-native-svg'
 type Props = { host: DashboardHost; documentPath: string; colorScheme?: 'light' | 'dark'; route?: string; initialDocument?: unknown; unreadable?: DashboardProps['unreadable'] }
 type Reading = { overview: InsightsOverview } | { page: InsightsPage }
 const RANGES = [7, 30, 365] as const
+const bodyText = fontStyle('Poppins', 400)
+const strongText = fontStyle('Poppins', 600)
 
 /** Performance: the overview of every Insights page and each metric page, read from the server's one contract. */
 export function InsightsScreen({ host, documentPath, colorScheme, route, initialDocument, unreadable }: Props) {
@@ -124,8 +128,10 @@ type Colors = (typeof dashboardPresentation)['light']
 type Navigation = { open(to: string): Promise<void>; pageLink(id: string): string }
 
 function Link({ label, onPress, colors, selected, testID, pill }: { label: string; onPress(): void; colors: Colors; selected?: boolean; testID?: string; pill?: boolean }) {
-  return <Pressable accessibilityRole="link" accessibilityState={{ selected }} testID={testID} onPress={onPress} style={[styles.link, pill && { borderWidth: 1, borderColor: selected ? colors.text : colors.border }, selected && { backgroundColor: colors.text }]}>
-    <Text style={{ color: selected ? colors.background : colors.text, fontWeight: selected ? '600' : '400' }}>{label}</Text>
+  if (pill) return <Chip label={label} selected={Boolean(selected)} ink={colors} onPress={onPress}
+    accessibilityRole="link" accessibilityState={{ selected }} testID={testID} />
+  return <Pressable accessibilityRole="link" accessibilityState={{ selected }} testID={testID} onPress={onPress} style={[styles.link, selected && { backgroundColor: colors.text }]}>
+    <Text style={{ color: selected ? colors.background : colors.text, ...(selected ? strongText : bodyText) }}>{label}</Text>
   </Pressable>
 }
 
@@ -145,8 +151,8 @@ function CategoryAverages({ categories, colors, open, pageLink }: { categories: 
     {categories.map(category => <Pressable key={category.page} accessibilityRole="link"
       onPress={() => void open(pageLink(category.page))}
       style={[styles.review, { borderColor: colors.border, flexDirection: 'row', justifyContent: 'space-between' }]}>
-      <Text style={{ color: colors.text }}>{category.label}</Text>
-      <Text style={{ color: colors.text, fontWeight: '600' }}>{category.display}</Text>
+      <Text style={{ ...bodyText, color: colors.text }}>{category.label}</Text>
+      <Text style={{ color: colors.text, ...strongText }}>{category.display}</Text>
     </Pressable>)}
   </View>
 }
@@ -168,27 +174,27 @@ function Overview({ data, days, setDays, open, pageLink, colors }: { data: Insig
     Platform.OS === 'web' ? { boxShadow: `0 ${look.shadow_offset_y}px ${look.shadow_radius}px ${alpha(colors.shadow, look.shadow_opacity)}` }
       : { shadowColor: colors.shadow, shadowOpacity: look.shadow_opacity, shadowRadius: look.shadow_radius / 2, shadowOffset: { width: 0, height: look.shadow_offset_y } }]
   const underline = (text: string, onPress: () => void, expanded?: boolean) => <Pressable accessibilityRole="button" aria-expanded={expanded} onPress={onPress}>
-    <Text style={{ color: ink.text, fontSize: 14, fontWeight: '600', textDecorationLine: 'underline' }}>{text}</Text>
+    <Text style={{ color: ink.text, fontSize: 14, ...strongText, textDecorationLine: 'underline' }}>{text}</Text>
   </Pressable>
   const opportunity = (item: InsightsOverview['opportunities'][number], wide?: boolean) => <Pressable key={item.id} accessibilityRole="link" onPress={() => void follow(item.path)}
     style={[card, wide ? null : { width: 256 }]}>
-    <Text style={{ color: ink.text, fontWeight: '600', fontSize: 16 }}>{item.title}</Text>
-    <Text style={{ color: ink.secondary, fontSize: 14 }}>{item.detail}</Text>
+    <Text style={{ color: ink.text, ...strongText, fontSize: 16 }}>{item.title}</Text>
+    <Text style={{ ...bodyText, color: ink.secondary, fontSize: 14 }}>{item.detail}</Text>
     {item.progress ? <View style={{ marginTop: 'auto', gap: 6, paddingTop: 12 }}>
       <View accessibilityRole="progressbar" accessibilityLabel={item.progress.label} accessibilityValue={{ min: 0, max: item.progress.total, now: item.progress.completed }}
         style={{ height: 3, backgroundColor: ink.border, borderRadius: 2 }}>
         <View style={{ height: 3, width: `${Math.round(item.progress.completed / item.progress.total * 100)}%`, backgroundColor: ink.rating_accent, borderRadius: 2 }} />
       </View>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-        <Text style={{ color: ink.secondary, fontSize: 12 }}>{item.progress.label}</Text>
-        <Text style={{ color: ink.secondary, fontSize: 12 }}>{item.progress.completed}/{item.progress.total}</Text>
+        <Text style={{ ...bodyText, color: ink.secondary, fontSize: 12 }}>{item.progress.label}</Text>
+        <Text style={{ ...bodyText, color: ink.secondary, fontSize: 12 }}>{item.progress.completed}/{item.progress.total}</Text>
       </View>
     </View> : null}
   </Pressable>
   const metricLink = (metric: InsightsOverview['summary'][number], size: number) => <Pressable key={`${metric.page}:${metric.key}`} accessibilityRole="link"
     onPress={() => void open(pageLink(metric.page))} style={{ flex: 1, minWidth: 0, gap: 4 }}>
-    <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.65} style={{ color: ink.text, fontSize: Math.min(size, metric.display.length > 11 ? 14 : size), fontWeight: '700' }}>{metric.display}</Text>
-    <Text style={{ color: ink.secondary, fontSize: 12 }}>{metric.label}</Text>
+    <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.65} style={{ color: ink.text, fontSize: Math.min(size, metric.display.length > 11 ? 14 : size), ...strongText }}>{metric.display}</Text>
+    <Text style={{ ...bodyText, color: ink.secondary, fontSize: 12 }}>{metric.label}</Text>
   </Pressable>
   const pairs = <T,>(items: T[]) => items.reduce<T[][]>((rows, item, index) => { if (index % 2) rows[rows.length - 1]!.push(item); else rows.push([item]); return rows }, [])
   const opportunities = data.opportunities.length ? <View style={{ gap: 16 }}>
@@ -206,7 +212,7 @@ function Overview({ data, days, setDays, open, pageLink, colors }: { data: Insig
         <View accessibilityRole="tablist" aria-label={data.labels.performance_date_range} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}>
           {RANGES.map(range => <Link key={range} label={label(range)} colors={ink} selected={days === range} onPress={() => setDays(range)} />)}
         </View>
-        <Text style={{ color: ink.secondary, fontSize: 13 }}>{data.range.label}</Text>
+        <Text style={{ ...bodyText, color: ink.secondary, fontSize: 13 }}>{data.range.label}</Text>
       </View>
       <View style={{ flexDirection: 'row', gap: 16 }}>{data.summary.map(metric => metricLink(metric, narrow ? 18 : 24))}</View>
     </View>
@@ -234,17 +240,17 @@ function Overview({ data, days, setDays, open, pageLink, colors }: { data: Insig
         <View role="dialog" accessibilityViewIsModal accessibilityLabel={titles[dialog]}
           style={{ width: 480, maxWidth: '96%', maxHeight: '88%', borderRadius: 16, backgroundColor: ink.background, overflow: 'hidden' }}>
           <ScrollView contentContainerStyle={{ padding: 20, gap: 12 }}>
-            <Text accessibilityRole="header" style={{ color: ink.text, fontWeight: '600', fontSize: 20 }}>{titles[dialog]}</Text>
+            <Text accessibilityRole="header" style={{ color: ink.text, ...strongText, fontSize: 20 }}>{titles[dialog]}</Text>
             {dialog === 'opportunities' ? data.opportunities.map(item => opportunity(item, true))
               : dialog === 'pages' ? <PageList index={data.index} colors={ink} open={follow} pageLink={pageLink} />
               : data.recent_issues.length ? data.recent_issues.map(issue => <Pressable key={issue.id} accessibilityRole="link" onPress={() => {
                 const to = pageLink(issue.page)
                 void follow(`${to}${to.includes('?') ? '&' : '?'}review=${encodeURIComponent(issue.id)}`)
               }} style={{ gap: 4, paddingVertical: 8 }}>
-              <Text style={{ color: ink.text, fontWeight: '600' }}>{issue.line}</Text>
-              <Text style={{ color: ink.secondary }}>{issue.author} · {'★'.repeat(issue.rating)}</Text>
-              {issue.content ? <Text style={{ color: ink.secondary }}>{issue.content}</Text> : null}
-            </Pressable>) : <Text style={{ color: ink.secondary, fontSize: 14 }}>{data.labels.no_recent_issues_in_this_period}</Text>}
+              <Text style={{ color: ink.text, ...strongText }}>{issue.line}</Text>
+              <Text style={{ ...bodyText, color: ink.secondary }}>{issue.author} · {'★'.repeat(issue.rating)}</Text>
+              {issue.content ? <Text style={{ ...bodyText, color: ink.secondary }}>{issue.content}</Text> : null}
+            </Pressable>) : <Text style={{ ...bodyText, color: ink.secondary, fontSize: 14 }}>{data.labels.no_recent_issues_in_this_period}</Text>}
             <OutlineButton label={data.labels.cancel} onPress={closeDialog} ink={ink} />
           </ScrollView>
         </View>
@@ -296,7 +302,7 @@ function PageView({ data, numbers, url, base, route, open, pageLink, colors, bac
     void open(filterLink({ start_date: changes.start_date, end_date: changes.end_date }))
   }
   const comparison = data.filters.compare ? <View style={{ alignSelf: 'flex-start', minWidth: 220, gap: 6 }}>
-    <Text style={{ color: colors.text }}>{data.filters.compare.label}</Text>
+    <Text style={{ ...bodyText, color: colors.text }}>{data.filters.compare.label}</Text>
     <SelectField label={data.filters.compare.label} value={data.filters.compare.selected} choices={data.filters.compare.options}
       setValue={compare => void open(filterLink({ compare }))} ink={colors} />
   </View> : null
@@ -309,7 +315,7 @@ function PageView({ data, numbers, url, base, route, open, pageLink, colors, bac
       </View>
       {listOpen && data.index ? <PageList index={data.index} current={current} colors={colors} open={open} pageLink={pageLink} /> : null}
       {wide ? <Text accessibilityRole="header" style={[styles.title, { color: colors.text }]}>{data.title}</Text> : null}
-      {data.subtitle ? <Text style={{ color: colors.secondary }}>{data.subtitle}</Text> : null}
+      {data.subtitle ? <Text style={{ ...bodyText, color: colors.secondary }}>{data.subtitle}</Text> : null}
       <View style={styles.row}>
         {data.filters.offering ? <Link pill colors={colors} label={data.filters.offering.label} testID="insights-offering-pill" onPress={() => setOfferingOpen(!offeringOpen)} /> : null}
         <Link pill colors={colors} label={`${data.filters.range.start_label} → ${data.filters.range.end_label}`} testID="insights-date-range-pill" onPress={toggleRange} />
@@ -344,18 +350,18 @@ function PageView({ data, numbers, url, base, route, open, pageLink, colors, bac
         </View>
       </Modal> : null}
       {offeringOpen && data.filters.offering ? data.filters.offering.choices.map(choice => <View key={choice.param} style={styles.column}>
-        <Text style={{ color: colors.secondary }}>{choice.legend}</Text>
+        <Text style={{ ...bodyText, color: colors.secondary }}>{choice.legend}</Text>
         <View style={styles.row}>{choice.options.map(option => <Link key={option.value} colors={colors} label={option.label} selected={choice.selected === option.value}
           onPress={() => void open(filterLink({ [choice.param]: option.value }))} />)}</View>
       </View>) : null}
       {rangeOpen ? <View role="group" accessibilityLabel={data.labels.performance_date_range} style={styles.column}>
         <View style={styles.row}>
           <View style={styles.dateField}>
-            <Text style={{ color: colors.secondary }}>{data.labels.start_date}</Text>
+            <Text style={{ ...bodyText, color: colors.secondary }}>{data.labels.start_date}</Text>
             <DateTimeField kind="date" today={range.today} max={end} label={data.labels.start_date} value={start} setValue={setStart} ink={colors} />
           </View>
           <View style={styles.dateField}>
-            <Text style={{ color: colors.secondary }}>{data.labels.end_date}</Text>
+            <Text style={{ ...bodyText, color: colors.secondary }}>{data.labels.end_date}</Text>
             <DateTimeField kind="date" today={range.today} min={start} label={data.labels.end_date} value={end} setValue={setEnd} ink={colors} />
           </View>
         </View>
@@ -365,16 +371,16 @@ function PageView({ data, numbers, url, base, route, open, pageLink, colors, bac
           <OutlineButton ink={colors} label={data.labels.apply} disabled={!valid} onPress={() => applyRange({ start_date: start, end_date: end })} />
         </View>
       </View> : null}
-      {data.note && !data.action ? <Text style={{ color: colors.secondary }}>{data.note}</Text> : null}
+      {data.note && !data.action ? <Text style={{ ...bodyText, color: colors.secondary }}>{data.note}</Text> : null}
       {data.action ? <View style={styles.row}>
-        {data.note ? <Text style={{ color: colors.secondary }}>{data.note}</Text> : null}
+        {data.note ? <Text style={{ ...bodyText, color: colors.secondary }}>{data.note}</Text> : null}
         <Link colors={colors} label={data.action.label} onPress={() => void open(data.action!.to)} />
       </View> : numbers?.failure ? <ReadFailure color={colors.text} message={numbers.failure} retry={numbers.retry} /> : <>
         <View style={styles.row} testID="insights-metrics">
           {data.metrics.map(candidate => <Pressable key={candidate.key} accessibilityRole={candidate.chartable ? 'button' : 'text'} disabled={!candidate.chartable}
             accessibilityState={{ selected: candidate.key === selected?.key }} onPress={() => setMetric(candidate.key)} testID={`insights-metric-${candidate.key}`}>
             {numbers?.loading ? <ActivityIndicator style={styles.figure} /> : <Text style={[styles.figureValue, { color: colors.text }]}>{candidate.display}</Text>}
-            <Text style={{ color: candidate.key === selected?.key ? colors.text : colors.secondary, textDecorationLine: candidate.chartable ? 'underline' : 'none' }}>{candidate.label}</Text>
+            <Text style={{ ...bodyText, color: candidate.key === selected?.key ? colors.text : colors.secondary, textDecorationLine: candidate.chartable ? 'underline' : 'none' }}>{candidate.label}</Text>
           </Pressable>)}
         </View>
         {selected ? <Chart key={`${selected.key}:${range.start_date}:${range.end_date}`} page={data} metric={selected.key} label={selected.label} colors={colors}
@@ -389,20 +395,20 @@ function PageView({ data, numbers, url, base, route, open, pageLink, colors, bac
               style={[styles.review, { borderColor: colors.border }, focused === review.id && { backgroundColor: colors.card }]}>
               {scored ? <Pressable accessibilityRole="button" accessibilityState={{ expanded }}
                 onPress={() => setExpandedReview(expanded ? null : review.id)}>
-                <Text style={{ color: colors.text, fontWeight: '600' }}>{[review.author, `★ ${review.category_rating}`].filter(Boolean).join(' · ')}</Text>
-                <Text style={{ color: colors.secondary }}>{review.line}</Text>
-              </Pressable> : <Text style={{ color: colors.text, fontWeight: '600' }}>{rating}</Text>}
-              {!scored ? <Text style={{ color: colors.secondary }}>{review.line}</Text> : null}
+                <Text style={{ color: colors.text, ...strongText }}>{[review.author, `★ ${review.category_rating}`].filter(Boolean).join(' · ')}</Text>
+                <Text style={{ ...bodyText, color: colors.secondary }}>{review.line}</Text>
+              </Pressable> : <Text style={{ color: colors.text, ...strongText }}>{rating}</Text>}
+              {!scored ? <Text style={{ ...bodyText, color: colors.secondary }}>{review.line}</Text> : null}
               {expanded ? <>
-                {scored ? <Text style={{ color: colors.secondary }}>{['★'.repeat(review.rating), review.status].filter(Boolean).join(' · ')}</Text> : null}
-                {review.categories ? <Text style={{ color: colors.secondary }}>{review.categories}</Text> : null}
-                {review.title ? <Text style={{ color: colors.text, fontWeight: '600' }}>{review.title}</Text> : null}
-                {review.content ? <Text style={{ color: colors.secondary }}>{review.content}</Text> : null}
-                {review.private_feedback ? <Text style={{ color: colors.secondary }}>{data.labels.private_feedback}: {review.private_feedback}</Text> : null}
+                {scored ? <Text style={{ ...bodyText, color: colors.secondary }}>{['★'.repeat(review.rating), review.status].filter(Boolean).join(' · ')}</Text> : null}
+                {review.categories ? <Text style={{ ...bodyText, color: colors.secondary }}>{review.categories}</Text> : null}
+                {review.title ? <Text style={{ color: colors.text, ...strongText }}>{review.title}</Text> : null}
+                {review.content ? <Text style={{ ...bodyText, color: colors.secondary }}>{review.content}</Text> : null}
+                {review.private_feedback ? <Text style={{ ...bodyText, color: colors.secondary }}>{data.labels.private_feedback}: {review.private_feedback}</Text> : null}
               </> : null}
             </View>
           })}
-          {data.list.reviews.length ? null : <Text style={{ color: colors.secondary }}>{data.list.empty}</Text>}
+          {data.list.reviews.length ? null : <Text style={{ ...bodyText, color: colors.secondary }}>{data.list.empty}</Text>}
         </View> : data.list ? [data.list, ...data.list.also].map(table => <Table key={table.heading} table={table} colors={colors} />) : null}
       </>}
     </View>
@@ -419,7 +425,7 @@ function Table({ table, colors }: { table: { heading: string; columns: Array<{ l
       <Text style={[styles.cell, { flex: 2, color: colors.text }]}>{row.label}</Text>
       {row.cells.map((cell, position) => <Text key={position} style={[styles.cell, styles.numeric, { color: colors.text }]}>{cell}</Text>)}
     </View>)}
-    {table.rows.length ? null : <Text style={{ color: colors.secondary }}>{table.empty}</Text>}
+    {table.rows.length ? null : <Text style={{ ...bodyText, color: colors.secondary }}>{table.empty}</Text>}
   </View>
 }
 
@@ -457,18 +463,18 @@ function Chart({ page, metric, label, colors, comparison }: { page: InsightsPage
   return <View testID="insights-chart" style={[styles.card, { backgroundColor: colors.card, borderColor: colors.card_border }]}>
     <Text accessibilityRole="header" style={[styles.sectionTitle, { color: colors.text }]}>{label}</Text>
     {comparison}
-    {chart.change_sentence ? <Text testID="insights-change" style={{ color: colors.secondary }}>{chart.change_sentence}</Text> : null}
+    {chart.change_sentence ? <Text testID="insights-change" style={{ ...bodyText, color: colors.secondary }}>{chart.change_sentence}</Text> : null}
     {periods.length ? <View style={[styles.row, { justifyContent: 'flex-end' }]} testID="insights-period-legend">
       {periods.map((period, index) => <View key={period} style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
         <Svg width={18} height={8} accessible={false}>
           <Line x1={1} y1={4} x2={17} y2={4} stroke={index ? colors.secondary : colors.text} strokeWidth={2}
             strokeLinecap="round" strokeDasharray={index ? [1, 4] : undefined} />
         </Svg>
-        <Text style={{ color: colors.secondary, fontSize: 11 }}>{period}</Text>
+        <Text style={{ ...bodyText, color: colors.secondary, fontSize: 11 }}>{period}</Text>
       </View>)}
     </View> : null}
     <View style={styles.chart}>
-      <View style={[styles.axis, { height }]}>{[...chart.axis].reverse().map(tick => <Text key={tick.value} style={{ color: colors.secondary, fontSize: 11 }}>{tick.label}</Text>)}</View>
+      <View style={[styles.axis, { height }]}>{[...chart.axis].reverse().map(tick => <Text key={tick.value} style={{ ...bodyText, color: colors.secondary, fontSize: 11 }}>{tick.label}</Text>)}</View>
       <View style={{ flex: 1, minWidth: 0, gap: 8 }}>
         <View onLayout={event => setWidth(event.nativeEvent.layout.width)} style={{ height }}>
           {width > 0 ? <Svg width={width} height={height} accessible={false} style={StyleSheet.absoluteFill}>
@@ -488,15 +494,15 @@ function Chart({ page, metric, label, colors, comparison }: { page: InsightsPage
           </View>
         </View>
         <View style={[styles.row, { justifyContent: page.series.dates.length === 1 ? 'center' : 'space-between' }]}>
-          <Text style={{ color: colors.secondary, fontSize: 11 }}>{page.series.dates[0]?.label}</Text>
-          {page.series.dates.length > 1 ? <Text style={{ color: colors.secondary, fontSize: 11 }}>{page.series.dates.at(-1)!.label}</Text> : null}
+          <Text style={{ ...bodyText, color: colors.secondary, fontSize: 11 }}>{page.series.dates[0]?.label}</Text>
+          {page.series.dates.length > 1 ? <Text style={{ ...bodyText, color: colors.secondary, fontSize: 11 }}>{page.series.dates.at(-1)!.label}</Text> : null}
         </View>
       </View>
     </View>
     {at ? <View accessibilityLiveRegion="polite">
-      <Text style={{ color: colors.text }}>{at.date}</Text>
-      <Text style={{ color: colors.text }}>{at.current}</Text>
-      {at.previous ? <Text style={{ color: colors.secondary }}>{at.previousDate} · {at.previous}</Text> : null}
+      <Text style={{ ...bodyText, color: colors.text }}>{at.date}</Text>
+      <Text style={{ ...bodyText, color: colors.text }}>{at.current}</Text>
+      {at.previous ? <Text style={{ ...bodyText, color: colors.secondary }}>{at.previousDate} · {at.previous}</Text> : null}
     </View> : null}
   </View>
 }
@@ -505,18 +511,18 @@ const styles = StyleSheet.create({
   content: { padding: 16, paddingBottom: 48, maxWidth: 1100, width: '100%', alignSelf: 'center' },
   column: { gap: 16 },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, alignItems: 'center' },
-  title: { fontSize: 28, fontWeight: '700' },
+  title: { fontSize: 28, ...strongText },
   section: { marginBottom: 12 },
-  sectionTitle: { fontSize: 17, fontWeight: '600', paddingVertical: 8 },
+  sectionTitle: { fontSize: 17, ...strongText, paddingVertical: 8 },
   figure: { minWidth: 120, gap: 4 },
-  figureValue: { fontSize: 24, fontWeight: '700' },
+  figureValue: { fontSize: 24, ...strongText },
   link: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999, minHeight: 36, justifyContent: 'center' },
   card: { borderRadius: 16, borderWidth: 1, padding: 16, gap: 12 },
   aside: { width: 240, paddingEnd: 16 },
   dateField: { flexGrow: 1, minWidth: 146, gap: 4 },
   review: { borderBottomWidth: 1, paddingVertical: 12, gap: 4 },
   tableRow: { flexDirection: 'row', borderBottomWidth: 1, paddingVertical: 8, gap: 8 },
-  cell: { flex: 1 },
+  cell: { flex: 1, ...bodyText },
   numeric: { textAlign: 'right' },
   chart: { flexDirection: 'row', gap: 8 },
   axis: { justifyContent: 'space-between', alignItems: 'flex-end' },

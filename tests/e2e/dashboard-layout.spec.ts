@@ -818,11 +818,12 @@ test('Insights restores a comparison and listing scope from the URL', async ({ p
 
   const plot = page.getByTestId('insights-chart').locator('svg:has(polyline)')
   await plot.waitFor({ state: 'visible' })
+  await page.evaluate(() => document.fonts.ready.then(() => true))
   await page.screenshot({ path: '.github/pr-evidence/insights-filters-compare/occupancy-375.png' })
   await page.setViewportSize({ width: 1280, height: 900 })
   await page.reload()
   await plot.waitFor({ state: 'visible' })
-  await page.evaluate(async () => { await document.fonts.ready })
+  await page.evaluate(() => document.fonts.ready.then(() => true))
   const fontSamples = {
     title: page.locator('[aria-level="1"][tabindex="-1"]').and(page.getByRole('heading', { name: 'Occupancy rate', exact: true })),
     sidebar: page.getByTestId('insights-page-rates-occupancy-rate').getByText('Occupancy rate', { exact: true }),
@@ -831,7 +832,13 @@ test('Insights restores a comparison and listing scope from the URL', async ({ p
     compare: compare.getByText('Same period last year', { exact: true }),
   }
   for (const [label, target] of Object.entries(fontSamples)) {
-    console.log(`Insights font ${label}: ${await target.evaluate(node => getComputedStyle(node).fontFamily)}`)
+    const sample = await target.evaluate(node => {
+      const style = getComputedStyle(node)
+      return { family: style.fontFamily, loaded: document.fonts.check(`${style.fontWeight} ${style.fontSize} ${style.fontFamily}`) }
+    })
+    console.log(`Insights font ${label}: ${sample.family} (loaded: ${sample.loaded})`)
+    expect(sample.family.replaceAll('"', '')).toBe(label === 'compare' ? 'Poppins-400' : 'Poppins-600')
+    expect(sample.loaded).toBe(true)
   }
   await page.screenshot({ path: '.github/pr-evidence/insights-filters-compare/occupancy-1280.png' })
 })

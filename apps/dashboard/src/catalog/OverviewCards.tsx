@@ -50,7 +50,7 @@ export function CardSummary({ row, ink, shown }: { row: CatalogRow; ink: Catalog
     {/* Labelled columns name themselves, so the card's own label is not drawn above them. */}
     {row.columns?.length ? null : <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
       {row.status ? <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: tones(ink)[row.status] }} /> : null}
-      <Text style={{ color: ink.text, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 600) }}>{row.label}</Text>
+      <Text style={{ flexShrink: 1, color: ink.text, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 600) }}>{row.label}</Text>
     </View>}
     {/* A home with no photos yet asks for its first, in Vue's muted panel, where the fan would be. */}
     {row.photos && !row.photos.length && row.placeholder ? <View style={{ marginTop: 24, alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 32, borderRadius: 12, backgroundColor: ink.muted }}>
@@ -83,7 +83,7 @@ export function CardSummary({ row, ink, shown }: { row: CatalogRow; ink: Catalog
           </View> })}
         {row.more_label ? <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20, paddingTop: 12, ...fontStyle('Poppins', 400) }}>{row.more_label}</Text> : null}
       </View>
-      : row.lines?.length ? <View style={{ marginTop: 4, gap: 8 }}>{row.lines.map(line => <Text key={line} numberOfLines={1} style={body}>{line}</Text>)}</View>
+      : row.lines?.length ? <View style={{ marginTop: 4, gap: 8 }}>{row.lines.map(line => <Text key={line} numberOfLines={row.summary_lines ?? 1} style={body}>{line}</Text>)}</View>
         // A summary keeps its line breaks and shows four lines, as Vue's editor card; a title-sized one keeps two.
         : shown ? <Text numberOfLines={row.summary_style === 'title' ? 2 : 4} style={row.summary_style === 'title' ? { color: ink.text, fontSize: 20, lineHeight: 27.5, marginTop: 4, ...fontStyle('Poppins', 500) }
           : { ...body, marginTop: 4 }}>{shown}</Text> : null}

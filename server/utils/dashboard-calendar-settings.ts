@@ -3,13 +3,13 @@ import { accountAvailabilityPath, accountScreenReference } from '~/shared/accoun
 import { calendarSettingsLink, calendarSettingsQuery, CALENDAR_SETTINGS_LEAVES } from '~/shared/calendar-settings'
 import type { CatalogField, CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
 import { businessCalendarLink } from '~/shared/business-calendar'
-import { MAX_STAY_NIGHTS, STAY_AVAILABILITY_WINDOWS, STAY_BOOKING_LEAD_TIMES, STAY_EXTRA_PERSON_PRICE, STAY_STANDARD_FEE_TYPES, STAY_TURNOVER_DAYS, stayWeekendPrice, type StayStandardFeeType } from '~/shared/bookings'
+import { MAX_STAY_NIGHTS, STAY_AVAILABILITY_WINDOWS, STAY_BOOKING_LEAD_TIMES, STAY_EXTRA_PERSON_PRICE, STAY_PRICING_RULE_TYPES, STAY_STANDARD_FEE_TYPES, STAY_TURNOVER_DAYS, type StayPricingRuleType, type StayStandardFeeType } from '~/shared/bookings'
 import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
 import { formatMinorAmount } from '~/shared/prices'
 import { stayCancellationPolicies, stayAdditionalCancellationOptions, stayLongTermCancellationPolicies } from '~/shared/stay-listing'
 import { prepareStayHomeCore, stayAccessFor } from '~/server/domain/stays'
 import { finishCatalogDocument } from './dashboard-catalog'
-import { stayHomeForm, stayPriceScreen } from './stay-home-screen'
+import { stayDiscountRows, stayHomeForm, stayPriceScreen, stayWeekendSummary } from './stay-home-screen'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { INTEGRATION_SCOPES } from '~/shared/organization-settings'
 import { integrationDefinition } from '~/shared/integrations'
@@ -266,18 +266,26 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
     const row = (id: string, label: string, value: string, to?: string): CatalogRow => ({
       id, label, summary: value || undefined, ...(to ? { to } : calendarSettingsLink(slug, scope, '/stay/' + id)),
     })
+    const discountCard = (id: string, type: StayPricingRuleType, to?: string): CatalogRow => {
+      const { lead, entries } = stayDiscountRows(type, rules.pricing_rules ?? [], locale, text)
+      return {
+        ...row(id, platformText(locale, STAY_PRICING_RULE_TYPES[type].message), entries.length ? '' : lead, to),
+        ...(entries.length ? { lines: entries.map(entry => `${entry.percent} · ${entry.window}`), summary_lines: 3 }
+          : { badge: { tone: 'neutral', label: text('add') } }),
+      }
+    }
     const policies = stayCancellationPolicies(locale)
     const longPolicies = stayLongTermCancellationPolicies(locale)
     const fields = {
       pricing: () => [
         row('nightly', text('per_night'), home.base_price_minor === null ? text('not_set') : amount(home.base_price_minor)),
-        row('weekend', text('weekend_price'), rules.weekend_adjustment_percent === undefined || home.base_price_minor === null ? text('same_as_base_price') : amount(stayWeekendPrice(home.base_price_minor, rules.weekend_adjustment_percent, home.currency)!)),
+        row('weekend', text('weekend_price'), stayWeekendSummary(home, locale, text)),
         row('fees', text('fees'), text('fees_summary')),
       ],
       discounts: () => [
-        row('last-minute', text('discount_last_minute'), ''),
-        row('early-bird', text('discount_early_bird'), ''),
-        row('discounts', text('discount_length_of_stay'), '', `${listing}/price`),
+        discountCard('last-minute', 'BOOKED_WITHIN_AT_MOST_X_DAYS'),
+        discountCard('early-bird', 'BOOKED_BEYOND_AT_LEAST_X_DAYS'),
+        discountCard('discounts', 'STAYED_AT_LEAST_X_DAYS', `${listing}/price`),
       ],
       availability: () => [
         row('minimum', minimum.label, nights(home.min_nights)),

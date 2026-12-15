@@ -252,7 +252,7 @@ test('All Homes and selected-night pricing render from the calendar at phone and
   for (const viewport of [desktop, phone]) {
     await page.setViewportSize(viewport)
     await open(page, gridPath)
-    await expect(grid.getByText('Draft', { exact: true }).first()).toBeVisible()
+    await expect(grid.getByText('Complete steps to publish', { exact: true }).first()).toBeVisible()
     await shot(`all-homes-${viewport.width}`)
   }
 

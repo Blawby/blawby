@@ -24,7 +24,6 @@ export async function enqueueOutstandingWork(env: CloudflareEnv): Promise<void> 
       SELECT DISTINCT b.organization_id, 'reviews' AS kind
       FROM bookings b JOIN organization o ON o.id = b.organization_id
       WHERE ${automaticReviewRequestsSql('o')} AND b.channel = 'direct' AND b.status = 'confirmed' AND length(b.ends_at) > 10 AND b.ends_at > ?
-      UNION ALL SELECT DISTINCT t.organization_id, 'outbox' ${stayDeliveryTasksSql}
       UNION ALL SELECT DISTINCT organization_id, 'checkout'
       FROM bookings WHERE status = 'pending' AND product_session_id IS NULL
         AND owner = 'app' AND channel = 'direct' AND json_type(policy_json, '$.stay_request.respond_by') = 'text'
@@ -52,6 +51,7 @@ export async function enqueueOutstandingWork(env: CloudflareEnv): Promise<void> 
     SELECT organization_id, kind, job_id FROM (
       SELECT organization_id, kind, NULL AS job_id, 0 AS phase FROM deadlines
       UNION ALL SELECT organization_id, kind, NULL, 1 FROM projections
+      UNION ALL SELECT DISTINCT t.organization_id, 'outbox', NULL, 0 ${stayDeliveryTasksSql}
       UNION ALL SELECT organization_id, 'airbnb', id, 2 FROM airbnb_sync_jobs WHERE state = 'pending'
     )
     ORDER BY phase, kind, COALESCE(job_id, organization_id)

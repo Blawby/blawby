@@ -442,6 +442,14 @@ test('the business outbox sends due messages, leaves future ones pending and rec
 
     })
 
+    await sendDueOutbox(db, env, ORG, dee.ends_at)
+    assert.deepEqual(await db.prepare('SELECT status, closed_at FROM tasks WHERE kind = ? AND subject_id = ?')
+      .bind('message_delivery', failed.id).first(), { status: 'cancelled', closed_at: dee.ends_at })
+    assert.equal((await planned(dee.id, welcome.id))?.status, 'failed')
+    const checkoutToday = prepareToday({ slug: 'org', userId: OWNER, range: 'today', now: new Date(dee.ends_at) })
+    const checkoutFeed = await checkoutToday.read(await executeBatch(db, checkoutToday.queries))
+    assert.ok(checkoutFeed.cards.some(card => card.id === `departure:${dee.id}`))
+    assert.ok(!checkoutFeed.cards.some(card => card.id === `task:${deliveryTask?.id}`))
   } finally {
     await runtime.dispose()
   }

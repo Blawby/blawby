@@ -218,6 +218,17 @@ async function presentToday(
       const checkout = record.actual_check_out_date ?? record.ends_at
       const endsToday = checkout.length === 10 ? end === day : bookingDay(checkout, displayZone) === displayDay
       const currentHome = segments.find(part => part.from <= day && day < part.to)
+      // A mid-stay move adds work at two homes. The reservation itself is counted once.
+      segments.slice(0, -1).forEach((left, index) => {
+        if (left.to !== day) return
+        const next = segments[index + 1]!
+        add({ ...base, image_url: picture('product', left.product_id), line: left.name, day, id: `moves-out:${record.id}:${index}`,
+          noun: 'follow_up', order: [0, record.starts_at], bookings: [], when: null,
+          headline: platformText(locale, 'cms_metadata.today.group_moves_to_home', { group: Who, home: next.name }), action })
+        add({ ...base, image_url: picture('product', next.product_id), line: next.name, day, id: `moves-in:${record.id}:${index}`,
+          noun: 'follow_up', order: [0, record.starts_at], bookings: [], when: null,
+          headline: platformText(locale, 'cms_metadata.today.group_moves_in_from_home', { group: Who, home: left.name }), action: ready })
+      })
       if (endsToday) {
         const last = segments.at(-1)
         add({ ...base, day: end, image_url: last ? picture('product', last.product_id) : image, line: homeLine(last?.name ?? place, phase === 'after'),
@@ -383,7 +394,7 @@ async function presentToday(
     if (!work.assigned_to_viewer) {
       const held = work.kind === 'turnover' && work.booking_id ? byBooking.get(work.booking_id) : undefined
       const cleaner = first(work.assignee_name) ?? platformText(locale, 'cms_metadata.today.a_teammate')
-      if (held?.day === day) held.action = { title: offered ? platformText(locale, 'cms_metadata.today.available_to_accept') : confirmed ? platformText(locale, 'cms_metadata.today.cleaner_is_cleaning', { cleaner }) : platformText(locale, 'cms_metadata.today.cleaner_hasn_t_confirmed_yet', { cleaner }), detail: guest && work.viewer_seated ? platformText(locale, 'cms_metadata.today.message_guest', { guest }) : held.action.detail }
+      if (held?.day === day && !held.id.startsWith('staying:')) held.action = { title: offered ? platformText(locale, 'cms_metadata.today.available_to_accept') : confirmed ? platformText(locale, 'cms_metadata.today.cleaner_is_cleaning', { cleaner }) : platformText(locale, 'cms_metadata.today.cleaner_hasn_t_confirmed_yet', { cleaner }), detail: guest && work.viewer_seated ? platformText(locale, 'cms_metadata.today.message_guest', { guest }) : held.action.detail }
       continue
     }
     // Prep is the host's own preparation for a visit already on their list.

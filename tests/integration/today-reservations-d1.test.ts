@@ -264,7 +264,8 @@ test('Today shows every booking type as one card for its own business, with the 
     const reservation = catalogScreenDocumentSchema.parse(await readDocument(bookingScreenEndpoint('inn', stay.id, 'detail', { back: `/dashboard/inn/calendar/reservation/${stay.id}` })))
     assert.deepEqual(reservation.rows.slice(0, 3).map(row => row.id), ['summary', 'message', 'call'])
     assert.deepEqual(reservation.rows.filter(row => row.id === 'message' || row.id === 'call').map(row => [row.group, row.pill_action, row.label]),
-      [['summary', true, 'Message'], ['summary', true, 'Call']])
+      [['contact', true, 'Message'], ['contact', true, 'Call']])
+    assert.equal(reservation.groups?.find(group => group.id === 'contact')?.phone_footer, true)
     assert.equal(reservation.rows.find(row => row.id === 'message')?.to, `/dashboard/inn/messages/${stay.conversation_id}`)
     assert.equal(reservation.rows.find(row => row.id === 'call')?.external_url, 'tel:+12025550101')
 

@@ -7,7 +7,7 @@ type NightBooking<T> = Omit<T, 'id'> & { booking_id: string; unit: 'nights' }
 type StayChange = Awaited<ReturnType<typeof pendingStayChanges>>[number]
 type ManagedNightBooking = NightBooking<StayDetail> & { available_actions: string[]; pending_changes: StayChange[] }
 export type DashboardNightBooking =
-  | { booking: ManagedNightBooking; manage: true; can_message_guest: boolean; home: BookingHome }
+  | { booking: ManagedNightBooking; manage: true; can_message_guest: boolean; can_open_guest_conversation: boolean; home: BookingHome }
   | { booking: NightBooking<StayTurnover> & Pick<StayDetail, 'readiness'>; manage: false; home: TurnoverBookingHome }
 export type DashboardBooking = DashboardNightBooking | { booking: DashboardBookingDetails & { unit: 'slot' }; manage: boolean }
 

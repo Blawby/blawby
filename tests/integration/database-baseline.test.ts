@@ -22,6 +22,36 @@ test('the migration chain applies from zero and builds every table the schema de
   }
 })
 
+test('weekend prices migrate to signed two-decimal adjustments against the current scoped base', () => {
+  const database = new Database(':memory:')
+  try {
+    const journal = JSON.parse(readFileSync('migrations/meta/_journal.json', 'utf8')) as { entries: Array<{ tag: string }> }
+    const migration = journal.entries.findIndex(entry => entry.tag.endsWith('_stay_weekend_adjustment'))
+    assert(migration > 0)
+    const apply = ({ tag }: { tag: string }) => database.exec(readFileSync(`migrations/${tag}.sql`, 'utf8'))
+    journal.entries.slice(0, migration).forEach(apply)
+    database.exec(`
+      INSERT INTO organization (id, name, slug, default_currency, timezone) VALUES ('org', 'Homes', 'homes', 'USD', 'UTC');
+      INSERT INTO business_locations (id, organization_id, slug, title, timezone) VALUES ('location', 'org', 'location', 'Homes', 'UTC');
+      INSERT INTO products (id, organization_id, kind, name, slug, created_by, updated_by) VALUES ('home', 'org', 'stay', 'Home', 'home', 'fixture', 'fixture');
+      INSERT INTO product_locations (organization_id, product_id, location_id, created_by, updated_by) VALUES ('org', 'home', 'location', 'fixture', 'fixture');
+      INSERT INTO product_stay_configs (product_id, organization_id, location_id, created_by, updated_by) VALUES ('home', 'org', 'location', 'fixture', 'fixture');
+      INSERT INTO product_booking_configs (product_id, organization_id, unit, default_capacity, min_nights, scheduling_mode, created_by, updated_by)
+        VALUES ('home', 'org', 'nights', 2, 1, 'business', 'fixture', 'fixture');
+      INSERT INTO product_variants (id, organization_id, product_id, name, created_by, updated_by) VALUES ('night', 'org', 'home', 'Night', 'fixture', 'fixture');
+      INSERT INTO prices (id, organization_id, product_variant_id, location_id, weekend, currency, unit_amount, created_by, updated_by) VALUES
+        ('neutral', 'org', 'night', NULL, 0, 'USD', 12000, 'fixture', 'fixture'),
+        ('base', 'org', 'night', 'location', 0, 'USD', 10000, 'fixture', 'fixture'),
+        ('weekend', 'org', 'night', NULL, 1, 'USD', 9950, 'fixture', 'fixture');
+    `)
+    journal.entries.slice(migration).forEach(apply)
+    assert.deepEqual(database.prepare('SELECT weekend_adjustment_percent FROM product_booking_configs').all(), [{ weekend_adjustment_percent: -0.5 }])
+    assert.deepEqual(database.prepare('SELECT id, unit_amount FROM prices ORDER BY id').all(), [{ id: 'base', unit_amount: 10000 }, { id: 'neutral', unit_amount: 12000 }])
+  } finally {
+    database.close()
+  }
+})
+
 test('transfers keep the recorded order of existing night claims', async () => {
   const { transferDatabaseExport } = await import('../../scripts/transfer-database-export.mjs')
   const archive = 'migrations-history/v31'

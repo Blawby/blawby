@@ -1,5 +1,5 @@
 import { HTTPError } from 'nitro'
-import { MAX_STAY_NIGHTS, STAY_CALENDAR_DAYS, STAY_STANDARD_FEE_TYPES, parseStayCalendarRules, type StayCalendarRules } from '~/shared/bookings'
+import { stayWeekendAdjustment, MAX_STAY_NIGHTS, STAY_CALENDAR_DAYS, STAY_STANDARD_FEE_TYPES, parseStayCalendarRules, type StayCalendarRules } from '~/shared/bookings'
 import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
 import tzLookup from '@photostructure/tz-lookup'
 import { isValidTimezone, addLocalDays } from '~/utils/timezone'
@@ -224,7 +224,10 @@ function calendar_rules(listing: JsonRecord, currency: string): StayCalendarRule
   const pricing = object(listing.pricing_settings, 'Listing pricing settings')
   const rules: Record<string, unknown> = {}
   if (availability.day_of_week_min_nights !== undefined) rules.day_of_week_min_nights = availability.day_of_week_min_nights
-  if (pricing.weekend_price !== undefined && pricing.weekend_price !== null) rules.weekend_price_minor = minorUnits(amount(pricing.weekend_price, 'Weekend price'), currency)
+  if (pricing.weekend_price !== undefined && pricing.weekend_price !== null && pricing.weekend_price !== 0) {
+    rules.weekend_adjustment_percent = stayWeekendAdjustment(minorUnits(amount(pricing.default_daily_price, 'Base price'), currency),
+      minorUnits(amount(pricing.weekend_price, 'Weekend price'), currency))
+  }
   // Airbnb's discount rules are the home's pricing rules. listing_details gives a discount as a negative percent; a rule
   // that raises the price or changes it by an amount is not one. A home's discount is a whole percent, so Airbnb's is rounded.
   const pricingRules = pricing.default_pricing_rules ?? []

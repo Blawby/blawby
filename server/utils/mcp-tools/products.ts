@@ -1,6 +1,6 @@
 import { readAgreementTemplate, saveAgreementTemplate } from '~/server/domain/agreement-templates'
 import { AGREEMENT_TEMPLATE_FIELDS, MAX_AGREEMENT_TEMPLATE_LENGTH } from '~/shared/agreement-templates'
-import { AIRBNB_FINISH_FIELDS_INPUT, AIRBNB_FINISH_SCHEMA, AIRBNB_UNSYNCED_SCHEMA, STAY_CALENDAR_RULES_SCHEMA, STAY_HOME_ACCESSIBILITY_SCHEMA, STAY_LISTING_SCHEMA, STAY_LISTING_WRITE_SCHEMA, STAY_PHOTO_ROOM_SCHEMA } from './stays'
+import { AIRBNB_FINISH_FIELDS_INPUT, AIRBNB_FINISH_SCHEMA, AIRBNB_UNSYNCED_SCHEMA, STAY_CALENDAR_RULES_SCHEMA, STAY_CALENDAR_RULES_WRITE_SCHEMA, STAY_HOME_ACCESSIBILITY_SCHEMA, STAY_LISTING_SCHEMA, STAY_LISTING_WRITE_SCHEMA, STAY_PHOTO_ROOM_SCHEMA } from './stays'
 import type { McpToolDefinition } from './shared'
 import { HTTPError } from 'nitro'
 import type { AirbnbOnlyField } from '~/shared/catalog-screen'
@@ -263,8 +263,8 @@ const stayObject = { type: ['object', 'null'], description: 'Non-null exactly fo
   questions: { ...questionsRead, description: 'The host\'s own questions asked with each direct stay booking.' }, questions_revision: questionsRevisionRead },
   required: ['internal_name', 'location_id', 'check_in_time', 'check_in_end_time', 'check_out_time', 'max_guests', 'min_nights', 'calendar_rules', 'assigned_member_id', 'photo_rooms', 'accessibility', 'questions', 'questions_revision', ...Object.keys(STAY_LISTING_SCHEMA)] }
 const staySetup = { type: 'object', description: 'Required for kind stay and refused for every other kind: the location the home is at (fixed once created) and its stay settings. Guest-facing house rules go in details.house_rules. Base nightly rate is the variant price.',
-  properties: { location_id: { type: 'string' }, ...stayRules, ...STAY_LISTING_WRITE_SCHEMA }, required: ['location_id', 'check_in_time', 'check_out_time', 'max_guests', 'min_nights', 'assigned_member_id'], additionalProperties: false }
-const stayPatch = { type: 'object', description: 'Stay settings to change on a place to stay. Its location is fixed.', properties: { ...stayRules, ...STAY_LISTING_WRITE_SCHEMA,
+  properties: { location_id: { type: 'string' }, ...stayRules, calendar_rules: STAY_CALENDAR_RULES_WRITE_SCHEMA, ...STAY_LISTING_WRITE_SCHEMA }, required: ['location_id', 'check_in_time', 'check_out_time', 'max_guests', 'min_nights', 'assigned_member_id'], additionalProperties: false }
+const stayPatch = { type: 'object', description: 'Stay settings to change on a place to stay. Its location is fixed.', properties: { ...stayRules, calendar_rules: STAY_CALENDAR_RULES_WRITE_SCHEMA, ...STAY_LISTING_WRITE_SCHEMA,
   questions: { ...questionsWrite.questions, description: 'Replace the questions asked with each direct stay booking. Read get_product first and keep existing question IDs.' }, expected_questions_revision: { ...questionsWrite.expected_questions_revision, description: 'stay.questions_revision from get_product; required with questions.' } }, additionalProperties: false }
 
 const productObject = {

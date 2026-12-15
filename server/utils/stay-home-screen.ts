@@ -10,7 +10,7 @@ import { MAP_STYLE } from '~/server/utils/stay-setup-screen'
 import { prepareStayHomeCore, stayAccessFor, type StayAccess } from '~/server/domain/stays'
 import { stayCheckoutTasks, stayCheckInMethods, type StayCheckoutTask } from '~/shared/stay-listing'
 import { STAY_CHECKOUT_DETAILS_LIMIT, isStayCheckoutTask, STAY_ARRIVAL_TEXT_LIMITS } from '~/shared/stay-arrival'
-import { MAX_STAY_NIGHTS, STAY_PRICING_RULE_TYPES, type StayPricingRule } from '~/shared/bookings'
+import { MAX_STAY_NIGHTS, STAY_PRICING_RULE_TYPES, STAY_WEEKEND_ADJUSTMENT_MAX, STAY_WEEKEND_ADJUSTMENT_MIN, stayWeekendPrice, type StayPricingRule } from '~/shared/bookings'
 import { calendarSettingsLink } from '~/shared/calendar-settings'
 import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
 import { formatMinorAmount, minorAmountToMajor } from '~/shared/prices'
@@ -157,7 +157,7 @@ export function stayHomeForm(slug: string, productId: string, access: StayAccess
 /** The price index and its individual editors share the home's one price and rules. */
 export function stayPriceScreen(event: H3Event, slug: string, productId: string, screen: string, price: {
   currency: string; base_price_minor: number | null; calendar_rules: StayHomeRead['calendar_rules']; updated_at: string
-}, access: StayAccess): CatalogScreenDocument {
+}, access: StayAccess, calendar?: { back: string; link(path: string): Pick<CatalogRow, 'to' | 'document'> }): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const base = `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}`
@@ -173,11 +173,20 @@ export function stayPriceScreen(event: H3Event, slug: string, productId: string,
     value: amount === null ? '' : minorAmountToMajor(amount, currency),
     figure: { money: { currency, locale, caption: t('nightly_price_before_taxes', { amount: '{amount}' }) } },
   })
+  const adjustment = rules?.weekend_adjustment_percent
+  const weekendPrice = stayWeekendPrice(price.base_price_minor, adjustment, currency)
+  const weekend: CatalogField = {
+    key: 'calendar_rules.weekend_adjustment_percent', label: t('stay_setup_weekend_adjustment'), kind: 'number',
+    value: adjustment === undefined ? '' : String(Math.min(STAY_WEEKEND_ADJUSTMENT_MAX, Math.max(STAY_WEEKEND_ADJUSTMENT_MIN, Math.sign(adjustment) * Math.round(Math.abs(adjustment))))), optional: true, whole_number: true, signed: true, suffix: '%',
+    presets: [{ label: t('same_as_base_price'), value: '' }],
+    min: STAY_WEEKEND_ADJUSTMENT_MIN, max: STAY_WEEKEND_ADJUSTMENT_MAX, placeholder: t('same_as_base_price'),
+    figure: { signed_percent: true, range: { min: STAY_WEEKEND_ADJUSTMENT_MIN, max: STAY_WEEKEND_ADJUSTMENT_MAX, step: 1, initial: 0 },
+      consequence: { label: t('weekend_price_for_friday_and_saturday', { amount: '{amount}' }), locale, currency, base_price_minor: price.base_price_minor, nights: 1, saved_percent: adjustment } },
+  }
   const fields = [
     { id: 'nightly', field: night('base_price_minor', t('per_night'), price.base_price_minor, t('not_set')),
       summary: price.base_price_minor === null ? t('not_set') : t('value_1_per_night', { value_1: format(price.base_price_minor) }) },
-    { id: 'weekend', field: night('calendar_rules.weekend_price_minor', t('weekend_price'), rules?.weekend_price_minor ?? null, t('same_as_base_price'), t('friday_and_saturday_nights')),
-      summary: rules?.weekend_price_minor === undefined ? t('same_as_base_price') : format(rules.weekend_price_minor) },
+    { id: 'weekend', field: weekend, summary: adjustment === undefined || weekendPrice === null ? t('same_as_base_price') : format(weekendPrice) },
   ]
   const discounts = rules?.pricing_rules ?? []
   const percent = new Intl.NumberFormat(locale, { style: 'percent' })
@@ -187,10 +196,51 @@ export function stayPriceScreen(event: H3Event, slug: string, productId: string,
     id, label, summary, summary_style: 'title', to: `${index}/${path}`, document: { kind: 'catalog_screen', endpoint: listingScreenEndpoint(slug, productId, `price/${path}`) },
     ...(unset && access.manage ? { badge: { tone: 'neutral', label: t('add') } } : {}),
   })
+  const timing = /^price\/(early-bird|last-minute)(?:\/(new|0|[1-9]\d*))?$/.exec(screen)
+  if (timing) {
+    const section = timing[1]!
+    const early = section === 'early-bird'
+    const type = early ? 'BOOKED_BEYOND_AT_LEAST_X_DAYS' : 'BOOKED_WITHIN_AT_MOST_X_DAYS'
+    const config = STAY_PRICING_RULE_TYPES[type]
+    const title = discountTitle({ rule_type: type, threshold_one: 0, price_change: 0 })
+    const link = calendar?.link ?? ((path: string) => ({ to: `${index}/${path}`, document: { kind: 'catalog_screen' as const, endpoint: listingScreenEndpoint(slug, productId, `price/${path}`) } }))
+    const list = link(section).to!
+    const arrival = (rule: StayPricingRule) => t(early ? 'early_bird_arrival_window' : 'stay_setup_discount_days', { value_1: rule.threshold_one / config.step })
+    const write = { updated_at: price.updated_at, calendar_rules: { ...rules, pricing_rules: discounts } }
+    const remove = (at: number): NonNullable<CatalogRow['action']> => ({ kind: 'request', label: t('remove'), requests: [{
+      path: `/api/dashboard/stay-homes/${encodeURIComponent(productId)}?org=${encodeURIComponent(slug)}`, method: 'PATCH',
+      body: { ...write, calendar_rules: { ...rules, pricing_rules: discounts.filter((_, position) => position !== at) } },
+    }], return_to: list })
+    if (!timing[2]) return {
+      title, fields: [], presentation: dashboardPresentation, back_to: calendar?.back ?? index,
+      rows: [...discounts.flatMap((rule, at) => rule.rule_type !== type ? [] : [{
+        ...row(`rule-${at}`, t('discount_percentage_off', { value_1: percent.format(rule.price_change / 100) }), arrival(rule), false, `${section}/${at}`),
+        ...link(`${section}/${at}`), outlined: true as const, ...(access.manage ? { inline_action: remove(at) } : {}),
+      }]), ...(access.manage ? [{ ...row('add-another', t('add_another'), '', false, `${section}/new`), ...link(`${section}/new`), outlined: true as const }] : [])],
+    }
+    const adding = timing[2] === 'new'
+    const at = adding ? discounts.length : Number(timing[2])
+    const existing = discounts[at]
+    if (!adding && existing?.rule_type !== type) throw new HTTPError({ statusCode: 404, message: 'Discount not found' })
+    const rulePath = `calendar_rules.pricing_rules.${at}`
+    const threshold: CatalogField = early
+      ? { key: `${rulePath}.threshold_one`, label: t('months_before_arrival'), kind: 'select', value: existing ? String(existing.threshold_one) : '',
+          choices: Array.from({ length: config.max / config.step + 1 }, (_, months) => ({
+            value: String(months * config.step), label: new Intl.NumberFormat(locale).format(months), body: { threshold_one: months * config.step },
+          })) }
+      : { key: `${rulePath}.threshold_one`, label: t('days_before_arrival'), kind: 'number', value: existing ? String(existing.threshold_one) : '',
+          whole_number: true, min: 0, max: config.max }
+    return form(title, list, [threshold, { key: `${rulePath}.price_change`, label: t('discount'), kind: 'number',
+      value: existing ? String(existing.price_change) : '', suffix: '%', whole_number: true, min: 1, max: 99 }],
+    { back_to: list, allow_unchanged: false, ...(existing && access.manage ? { rows: [{ id: 'remove', label: t('remove'), action: remove(at) }] } : {}) },
+    { ...write, calendar_rules: { ...rules, pricing_rules: adding ? [...discounts, { rule_type: type }] : discounts } })
+  }
   if (screen === 'price') return {
     title: t('pricing'), presentation: dashboardPresentation, back_to: base, fields: [], row_style: 'cards',
     rows: [...fields.map(({ id, field, summary }) => row(id, field.label, summary, field.value === '')),
-      ...discounts.map((rule, at) => row(`discount-${at}`, discountTitle(rule), percent.format(rule.price_change / 100), false)),
+      ...discounts.flatMap((rule, at) => rule.rule_type === 'STAYED_AT_LEAST_X_DAYS' ? [row(`discount-${at}`, discountTitle(rule), percent.format(rule.price_change / 100), false)] : []),
+      row('early-bird', t('discount_early_bird'), '', false),
+      row('last-minute', t('discount_last_minute'), '', false),
       ...(access.manage ? [row('add-discount', t('add_discount_rule'), '', false, 'discount-new')] : []),
       // Airbnb keeps the home's fees in the calendar's pricing settings; the listing's price links there for members who can open them.
       ...(access.manage && !access.operationalOnly ? [{ id: 'calendar-settings', label: t('find_more_discounts_and_fees_in_the_calendar'), icon: 'i-lucide-external-link', ...calendarSettingsLink(slug, { product_id: productId }, '/stay') }] : [])],
@@ -200,16 +250,14 @@ export function stayPriceScreen(event: H3Event, slug: string, productId: string,
     const adding = discount[1] === 'new'
     const at = adding ? discounts.length : Number(discount[1])
     const existing = discounts[at]
-    if (!existing && !adding || adding && discount[2]) throw new HTTPError({ statusCode: 404, message: 'Discount not found' })
+    if (!adding && existing?.rule_type !== 'STAYED_AT_LEAST_X_DAYS' || adding && discount[2]) throw new HTTPError({ statusCode: 404, message: 'Discount not found' })
     const rulePath = `calendar_rules.pricing_rules.${at}`
     const path = `${index}/discount-${at}`
     const title = existing ? discountTitle(existing) : t('add_discount_rule')
     const eligibility: CatalogField[] = [
-      { key: `${rulePath}.rule_type`, label: t('discount_rule_type'), kind: 'select', value: existing?.rule_type ?? '',
-        choices: Object.entries(STAY_PRICING_RULE_TYPES).map(([value, rule]) => ({ value, label: platformText(locale, rule.message), description: platformText(locale, rule.detail) })) },
       { key: `${rulePath}.threshold_one`, label: t('discount_rule_threshold'), kind: 'number', value: existing ? String(existing.threshold_one) : '', whole_number: true, min: 0, max: MAX_STAY_NIGHTS },
     ]
-    const body = { updated_at: price.updated_at, calendar_rules: { ...rules, pricing_rules: discounts } }
+    const body = { updated_at: price.updated_at, calendar_rules: { ...rules, pricing_rules: adding ? [...discounts, { rule_type: 'STAYED_AT_LEAST_X_DAYS' }] : discounts } }
     if (discount[2]) return form(t('discount_rule_type'), path, eligibility, { allow_unchanged: false }, body)
     const nights = existing?.rule_type === 'STAYED_AT_LEAST_X_DAYS' ? existing.threshold_one : 1
     const consequence = nights === 1 ? t('value_1_per_night', { value_1: '{amount}' }) : t('stay_setup_discount_estimate', { value_1: '{amount}', value_2: nights })

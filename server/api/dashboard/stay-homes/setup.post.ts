@@ -183,7 +183,7 @@ export default defineHandler(async (event) => {
   const home = stayHomeInput({
     ...address, name: answers.name, internal_name: answers.name, max_guests: answers.max_guests,
     min_nights: minNights, base_price_minor: rates.basePrice,
-    calendar_rules: { ...(adjustment === 0 ? {} : { weekend_price_minor: rates.weekendPrice }), ...(pricingRules.length ? { pricing_rules: pricingRules } : {}) },
+    calendar_rules: { ...(adjustment === 0 ? {} : { weekend_adjustment_percent: adjustment }), ...(pricingRules.length ? { pricing_rules: pricingRules } : {}) },
     assigned_member_id: organization.memberId,
   })
   home.details = details

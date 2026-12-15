@@ -132,7 +132,13 @@ export const stayRequestRespondBySql = (booking: string) => `json_extract(${book
 export const stayRequestPayBySql = (conversation: string) => `(SELECT json_extract(approval.payload_json, '$.pay_by') FROM messages approval
   WHERE approval.conversation_id = ${conversation} AND approval.event_name = 'booking.confirm'
     AND json_type(approval.payload_json, '$.pay_by') = 'text' ORDER BY approval.sequence DESC LIMIT 1)`
-export const stayRequestConfirmationKey = (bookingId: string) => `stay:${bookingId}:request-paid`
+const STAY_REQUEST_CONFIRMATION_PREFIX = 'stay:'
+const STAY_REQUEST_CONFIRMATION_SUFFIX = ':request-paid'
+export const stayRequestConfirmationKey = (bookingId: string) => STAY_REQUEST_CONFIRMATION_PREFIX + bookingId + STAY_REQUEST_CONFIRMATION_SUFFIX
+export const bookingConfirmedAtSql = (booking: string) => `CASE WHEN ${stayRequestRespondBySql(booking)} IS NULL THEN ${booking}.received_at ELSE (
+  SELECT occurred_at FROM activity_entries WHERE organization_id = ${booking}.organization_id
+    AND dedupe_key = '${STAY_REQUEST_CONFIRMATION_PREFIX}' || ${booking}.id || '${STAY_REQUEST_CONFIRMATION_SUFFIX}'
+) END`
 /** Only a payment confirmation already sent to Stripe protects an expired request. */
 export const noStayRequestPaymentInFlightSql = (conversation: string) => `NOT EXISTS (
   SELECT 1 FROM payment_checkout_holds h JOIN payments p ON p.id=h.payment_id AND p.organization_id=h.organization_id
@@ -239,7 +245,7 @@ export const BOOKING_RECORDS_SQL = `(
            b.organization_id, b.status, b.channel, b.actual_check_out_date, b.party_size, b.party_size_is_minimum, b.starts_at, b.ends_at, b.timezone,
            b.location_id, b.product_id, CASE WHEN b.product_session_id IS NULL THEN 'nights' ELSE 'slot' END AS unit,
            p.kind AS product_kind, b.product_id AS offering_id, p.name AS product_name, sc.internal_name AS product_internal_name, c.assigned_member_id, b.user_id,
-           b.created_at, b.received_at, b.updated_at, b.version, ${stayRequestRespondBySql('b')} AS respond_by,
+           b.created_at, b.received_at, ${bookingConfirmedAtSql('b')} AS confirmed_at, b.updated_at, b.version, ${stayRequestRespondBySql('b')} AS respond_by,
            json_extract(b.policy_json, '$.advance_notice_minutes') AS advance_notice_minutes,
            json_array(b.version, b.status, b.product_id, b.product_session_id, b.starts_at, b.ends_at, b.timezone, b.channel, b.actual_check_out_date, b.updated_at) AS fingerprint
       FROM bookings b
@@ -258,6 +264,7 @@ export interface BookedRecord extends Omit<ThreadOperationalRecord, 'review_id' 
   actual_check_out_date: string | null
   created_at: string
   received_at: string | null
+  confirmed_at: string | null
   updated_at: string
   version: number
   fingerprint: string

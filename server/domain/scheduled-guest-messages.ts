@@ -9,7 +9,7 @@ import { appendChatMessage, assertConversationAccess, findMessageByDedupeKey, re
 import { deliverSessionReply } from './session-conversations'
 import { publishConversationEvent, type GuestInboxPublicationEnv } from '~/server/cloudflare/guest-inbox-events'
 import { ChannexError } from '~/server/integrations/channex/client'
-import { BOOKING_RECORDS_SQL, bookedRecordGuard, bookedRecordWindow, getGuestRequest, readBookedRecord, stayRequestConfirmationKey, type BookedRecord } from './requests'
+import { BOOKING_RECORDS_SQL, bookedRecordGuard, bookedRecordWindow, getGuestRequest, readBookedRecord, type BookedRecord } from './requests'
 import { memberAccessPrincipal, resolveMembership, type MemberAccessPrincipal } from '~/server/utils/member-access'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import type { StayAccess } from './stays'
@@ -39,13 +39,9 @@ function validTimestamp(value: string, field: string): void {
   if (!isValidInstant(value) || new Date(value).toISOString() !== value) messagingError(500, 'INVALID_MESSAGING_DATA', `The stored ${field} timestamp is invalid`, field)
 }
 
-async function bookingReceivedAt(db: DbClient, source: BookedRecord): Promise<string | null> {
-  const receivedAt = source.respond_by === null ? source.received_at : await queryFirst<{ occurred_at: string }>(db,
-    'SELECT occurred_at FROM activity_entries WHERE organization_id = ? AND dedupe_key = ?',
-    [source.organization_id, stayRequestConfirmationKey(source.id)]).then(confirmation => {
-      if (!confirmation) messagingError(500, 'INVALID_MESSAGE_SOURCE', 'The confirmed stay has no confirmation event.', 'source')
-      return confirmation.occurred_at
-    })
+function bookingReceivedAt(source: BookedRecord): string | null {
+  const receivedAt = source.confirmed_at
+  if (receivedAt === null && source.respond_by !== null) messagingError(500, 'INVALID_MESSAGE_SOURCE', 'The confirmed stay has no confirmation event.', 'source')
   if (receivedAt !== null) validTimestamp(receivedAt, 'receivedAt')
   return receivedAt
 }
@@ -81,7 +77,7 @@ async function plan(db: DbClient, template: MessageTemplateRow, source: BookedRe
   try {
     let due: string
     if (schedule.trigger === 'booking_received') {
-      const receivedAt = await bookingReceivedAt(db, source)
+      const receivedAt = bookingReceivedAt(source)
       if (receivedAt === null) {
         values = { due_at: null, status: 'skipped', reason: 'This stay was imported or was already known before new-reservation scheduling. No new-reservation message will be sent.', error_code: null, error_field: null }
         await savePlan(db, template, source, existing, values, now)
@@ -111,7 +107,7 @@ async function plan(db: DbClient, template: MessageTemplateRow, source: BookedRe
     let lateAfterCheckout = false
     if (past && checkout !== null && source.status === 'confirmed' && schedule.trigger === 'check_in' && schedule.send_if_booked_late) {
       if (template.schedule_enabled_at === null) messagingError(500, 'INVALID_MESSAGE_TEMPLATE', 'The schedule has no activation timestamp', 'scheduleEnabledAt')
-      const receivedAt = await bookingReceivedAt(db, source)
+      const receivedAt = bookingReceivedAt(source)
       // Only a new receipt can catch up. An import, edit or replay does not create a new booking event.
       if (receivedAt !== null && receivedAt > template.schedule_enabled_at && receivedAt > due && !afterCheckout(receivedAt)) {
         due = receivedAt

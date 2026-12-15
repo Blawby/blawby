@@ -54,14 +54,15 @@ export type BookingUnit = 'slot' | 'nights'
 const BOOKING_UNITS: Record<string, BookingUnit> = { experience: 'slot', service: 'slot', table: 'slot', stay: 'nights' }
 
 /** A home's night settings, null on every slot unit. */
-export const NIGHTS_BOOKING_FIELDS = ['check_in_time', 'check_in_end_time', 'check_out_time', 'min_nights', 'calendar_rules', 'cancellation_policy', 'long_term_cancellation_policy', 'non_refundable_option'] as const
+export const NIGHTS_BOOKING_FIELDS = ['check_in_time', 'check_in_end_time', 'check_out_time', 'min_nights', 'calendar_rules', 'weekend_adjustment_percent', 'cancellation_policy', 'long_term_cancellation_policy', 'non_refundable_option'] as const
 export interface NightsBookingSettings {
   check_in_time: string | null
   /** Null is a flexible end. */
   check_in_end_time: string | null
   check_out_time: string | null
   min_nights: number | null
-  calendar_rules: Omit<StayCalendarRules, 'weekend_price_minor'> | null
+  calendar_rules: Omit<StayCalendarRules, 'weekend_adjustment_percent'> | null
+  weekend_adjustment_percent: number | null
   cancellation_policy: StayCancellationPolicy | null
   long_term_cancellation_policy: StayLongTermCancellationPolicy | null
   /** Guests may choose a non-refundable rate, 10% less, for a stay under 28 nights; false on every slot unit. */
@@ -264,7 +265,6 @@ export async function prepareProductBookingConfig(db: DbClient, input: {
   // The organization owns direct-stay confirmation and payment settings for all its homes.
   if (unit === 'nights' && slotFields.some(field => patch[field] !== undefined)) badRequest('A place to stay is booked by the night; it takes no session length, scheduling, notice, confirmation or payment setting')
   if (unit === 'slot' && NIGHTS_BOOKING_FIELDS.some(field => patch[field] !== undefined)) badRequest('Only a place to stay takes check-in, checkout, minimum nights and cancellation settings')
-  if (patch.calendar_rules && 'weekend_price_minor' in patch.calendar_rules) badRequest('Set the weekend price with the home’s pricing settings')
   if (patch.expected_questions_revision !== undefined && patch.questions === undefined) badRequest('expected_questions_revision is only sent with questions')
   for (const field of ['duration_minutes', 'default_capacity', 'advance_notice_minutes', 'minimum_guest_age'] as const) {
     const value = patch[field]
@@ -341,11 +341,11 @@ export async function prepareProductBookingConfig(db: DbClient, input: {
     confirmation_mode: 'instant', online_payment_required: true, held_online: false, scheduling_mode: 'business', assigned_member_id: assignedMember, advance_notice_minutes: null,
     questions, questions_revision: formQuestionsRevision(questions), ...guestTerms,
     check_in_time: night('check_in_time'), check_in_end_time: night('check_in_end_time'), check_out_time: night('check_out_time'), min_nights: night('min_nights'),
-    calendar_rules: night('calendar_rules'), cancellation_policy: night('cancellation_policy'), long_term_cancellation_policy: night('long_term_cancellation_policy'),
+    calendar_rules: night('calendar_rules'), weekend_adjustment_percent: night('weekend_adjustment_percent'), cancellation_policy: night('cancellation_policy'), long_term_cancellation_policy: night('long_term_cancellation_policy'),
     non_refundable_option: patch.non_refundable_option ?? (saved ? saved.non_refundable_option : false),
   } : {
     product_id: input.productId, organization_id: input.organizationId, unit,
-    check_in_time: null, check_in_end_time: null, check_out_time: null, min_nights: null, calendar_rules: null, cancellation_policy: null, long_term_cancellation_policy: null, non_refundable_option: false,
+    check_in_time: null, check_in_end_time: null, check_out_time: null, min_nights: null, calendar_rules: null, weekend_adjustment_percent: null, cancellation_policy: null, long_term_cancellation_policy: null, non_refundable_option: false,
     duration_minutes: patch.duration_minutes === undefined ? current?.duration_minutes ?? null : patch.duration_minutes as number | null,
     seating_interval_minutes: patch.seating_interval_minutes === undefined ? current?.seating_interval_minutes ?? null : patch.seating_interval_minutes as number | null,
     default_capacity: patch.default_capacity === undefined ? current?.default_capacity ?? null : patch.default_capacity as number | null,

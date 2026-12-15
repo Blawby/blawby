@@ -78,6 +78,12 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
   const tone = row.status && !card && row.status !== 'neutral' ? tones(ink)[row.status] : undefined
   const cut = Boolean(row.clamp && clipped && !expanded)
   const named = Boolean(!card && !editing && !menu && row.action?.label && row.action.label !== row.label && row.action.label !== shown && !row.value_detail)
+  if (row.pill_action && !editing) return <Pressable testID={`catalog-${row.id}`} disabled={busy || waiting} {...nav}
+    style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 22,
+      borderWidth: 1, borderColor: ink.border, paddingHorizontal: 14 }}>
+    {row.icon ? <Picture name={row.icon} size={18} color={ink.text} /> : null}
+    <Text style={{ color: ink.text, ...fontStyle('Poppins', 500) }}>{row.label}</Text>
+  </Pressable>
   if (row.button === 'primary' && !editing) return <View style={{ gap: 8, marginVertical: 8 }}>
     <Pressable testID={`catalog-${row.id}`} accessibilityRole="button" disabled={busy || waiting} {...nav}
       style={{ minHeight: 44, justifyContent: 'center', alignItems: 'center', borderRadius: 8, padding: 12, backgroundColor: busy || waiting ? ink.disabled_fill : ink.text }}>
@@ -92,7 +98,7 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
       // An editor card: a status sits flat on the muted ground, every other card is raised, and the open one is ringed.
       ? { flexDirection: 'row', alignItems: 'center', gap: 16, padding: 20, marginBottom: 16, borderRadius: 12, borderWidth: 2, borderColor: active ? ink.secondary : 'transparent',
         backgroundColor: row.status ? ink.muted : ink.card, ...(row.status ? {} : { shadowColor: ink.shadow, shadowOpacity: 0.08, shadowRadius: 24, shadowOffset: { width: 0, height: 8 }, elevation: 3 }) }
-      : { flexDirection: 'row', alignItems: 'center', gap: doc.presentation.gap, minHeight: doc.compact_sheet ? 48 : 56, paddingVertical: doc.compact_sheet ? 8 : 12, ...overflow ? { flex: 1 } : cut ? {} : line, paddingStart: row.selected_marker ? 10 : undefined, backgroundColor: active && row.selected_marker ? ink.muted : active ? ink.card : undefined }}>
+      : { flexDirection: 'row', alignItems: 'center', gap: doc.presentation.gap, minHeight: doc.compact_sheet ? 48 : 56, paddingVertical: doc.compact_sheet ? 8 : 12, ...overflow ? { flex: 1 } : cut || row.outlined ? {} : line, paddingStart: row.selected_marker ? 10 : undefined, backgroundColor: active && row.selected_marker ? ink.muted : active ? ink.card : undefined }}>
     {active && row.selected_marker ? <View aria-hidden style={{ position: 'absolute', start: 0, top: 6, bottom: 6, width: 3, borderRadius: 2, backgroundColor: ink.accent }} /> : null}
     {doc.image_size || row.image_size || row.avatar ? row.avatar ? <Avatar image={row.image} label={row.label} size={row.image_size ?? doc.image_size ?? 40} ink={ink} mark={row.avatar_mark} more={row.avatar_more} />
       : row.image ? <Image accessibilityIgnoresInvertColors source={image(row.image)} resizeMode={row.image_fit ?? 'cover'} style={{ width: row.image_size ?? doc.image_size ?? 40, height: row.image_size ?? doc.image_size ?? 40, borderRadius: 12 }} />
@@ -132,6 +138,13 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
   if (cut) return <View style={line}>{body}
     <Pressable accessibilityRole="button" accessibilityHint={row.label} onPress={() => setExpanded(true)} style={{ alignSelf: 'flex-start', paddingBottom: 12 }}>
       <Text style={{ color: ink.text, fontSize: doc.presentation.body_size, textDecorationLine: 'underline', ...fontStyle('Poppins', 500) }}>{row.clamp!.more}</Text></Pressable></View>
+  if (row.outlined) return <View style={{ borderWidth: 1, borderColor: ink.border, borderRadius: 12, marginBottom: 12, paddingHorizontal: 12 }}>
+    {body}
+    {row.inline_action ? <Pressable accessibilityRole="button" accessibilityHint={row.label} disabled={busy}
+      onPress={() => press({ ...row, action: row.inline_action })} style={{ minHeight: 44, alignSelf: 'flex-start', justifyContent: 'center' }}>
+      <Text style={{ color: ink.text, textDecorationLine: 'underline' }}>{row.inline_action.label}</Text>
+    </Pressable> : null}
+  </View>
   if (!overflow) return body
   return <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, zIndex: open ? 2 : 0, ...line }}>
     {body}
@@ -216,10 +229,18 @@ export function RowGroups({ doc, ink, valueFor, route, busy, editing, visible, p
       {group.empty_illustration ? <EmptyPanel title={group.empty_label} illustration={group.empty_illustration} ink={ink} />
         : <Text style={{ color: ink.secondary, paddingVertical: 8 }}>{group.empty_label}</Text>}</View>
     const tiles = doc.row_style === 'grid' ? rows.filter(row => row.image) : []
+    const list = rows.filter(row => !tiles.includes(row))
     return rows.length ? <View key={group.id ?? 'screen'} ref={group.id && anchor ? view => anchor(group.id!, view) : undefined}>
       {heading(group)}
       {tiles.length ? <TileGrid rows={tiles} ink={ink} press={row => { setAdding(false); press(row) }} /> : null}
-      {rows.filter(row => !tiles.includes(row)).map(row => button(row))}
+      {list.map((row, index) => {
+        if (editing || !row.pill_action) return button(row)
+        if (list[index - 1]?.pill_action) return null
+        const nextRow = list.findIndex((candidate, at) => at > index && !candidate.pill_action)
+        return <View key={row.id} style={{ flexDirection: 'row', justifyContent: 'center', flexWrap: 'wrap', gap: 8, marginVertical: 12 }}>
+          {list.slice(index, nextRow === -1 ? undefined : nextRow).map(action => button(action))}
+        </View>
+      })}
     </View> : null
   })}{optional.length ? <View key="add-detail">
     <Pressable accessibilityRole="button" aria-expanded={adding} onPress={() => setAdding(open => !open)} style={{ minHeight: 56, justifyContent: 'center' }}>

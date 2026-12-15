@@ -1,3 +1,5 @@
+import type { CurrencyCode } from '~/shared/currencies'
+import { stayWeekendPrice, type StayCalendarRules } from '~/shared/bookings'
 import { applicationLocale } from '~/server/utils/localization'
 import { prepareCalendarCapabilities } from '~/server/utils/dashboard-context-service'
 import { ChannexConnection, prepareChannexStatus } from '~/server/integrations/channex/channel-connection'
@@ -15,6 +17,14 @@ import { getPlanEntitlements } from '~/server/utils/billing-entitlements'
 import { productEditorPath } from '~/server/utils/dashboard-links'
 import { prepareStayHomeSetupDraft } from '~/server/utils/stay-home-setup-draft'
 
+/** Released Swift home documents display the former amount in their pricing editor. */
+export function dashboardStayHome<T extends { calendar_rules: StayCalendarRules | null; base_price_minor: number | null; currency: CurrencyCode }>(home: T) {
+  const adjustment = home.calendar_rules?.weekend_adjustment_percent
+  return adjustment === undefined ? home : {
+    ...home, calendar_rules: { ...home.calendar_rules, weekend_price_minor: stayWeekendPrice(home.base_price_minor, adjustment, home.currency) },
+  }
+}
+
 // The places to stay this caller may see, with their stay rules and base price.
 export async function readDashboardStayHomes(event: H3Event, orgSlug?: string, calendar = false) {
   const plan = prepareDashboardStayHomes({ calendar, locale: applicationLocale(event) })
@@ -22,7 +32,8 @@ export async function readDashboardStayHomes(event: H3Event, orgSlug?: string, c
   if (!slug) throw new HTTPError({ statusCode: 400, message: 'Choose a workspace', data: { code: 'ORGANIZATION_REQUIRED', field: 'org' } })
   const { env, organization, userId, rows } = await readDashboardMemberResources(event, { slug }, plan.queries)
   await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
-  return plan.read(rows, organization, { env, userId })
+  const result = await plan.read(rows, organization, { env, userId })
+  return { ...result, homes: result.homes.map(dashboardStayHome) }
 }
 
 export function prepareDashboardStayHomes({ calendar = false, locale = 'en' }: { calendar?: boolean; locale?: string } = {}) {

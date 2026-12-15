@@ -82,6 +82,7 @@ class FakeChannex {
   listingId = LISTING
   /** More listings on the same Airbnb account. */
   nightlyRate = 189.5
+  weekendPrice: number | null = null
   /** Airbnb's fees and extra-guest price, as both the listing and its mapping's pricing settings give them. */
   standardFees: Array<Record<string, unknown>> = []
   extraPersonPrice = 0
@@ -198,11 +199,11 @@ class FakeChannex {
         check_in_option: { category: 'smartlock', instruction: 'Door code 0126' },
         quiet_hours: [{ start_time: '23', end_time: '7' }],
       }
-      return json({ data: { listing: { id: listingId, has_availability: true, locked_attributes: this.lockedAttributes, name: 'Cliff Cabin', person_capacity: 4, lat: 38.5733, lng: -109.5498, country_code: 'US', state: 'UT', city: 'Moab', street: '1 Cliff Rd', zipcode: '84532', property_type_category: this.category, availability_rules: this.availabilityRules, booking_settings: this.booking, pricing_settings: { listing_currency: this.currency, guests_included: 2, price_per_extra_person: this.extraPersonPrice, default_daily_price: this.nightlyRate, weekend_price: null, standard_fees: this.standardFees, weekly_price_factor: 15, monthly_price_factor: 40, default_pricing_rules: [['STAYED_AT_LEAST_X_DAYS', 7, -14.6], ['STAYED_AT_LEAST_X_DAYS', 28, -40], ['BOOKED_WITHIN_AT_MOST_X_DAYS', 14, -9], ['BOOKED_WITHIN_AT_MOST_X_DAYS', 1, -5], ['BOOKED_BEYOND_AT_LEAST_X_DAYS', 90, -5]].map(([rule_type, threshold_one, price_change]) => ({ rule_type, threshold_one, price_change, price_change_type: 'PERCENT' })) }, ...content } } })
+      return json({ data: { listing: { id: listingId, has_availability: true, locked_attributes: this.lockedAttributes, name: 'Cliff Cabin', person_capacity: 4, lat: 38.5733, lng: -109.5498, country_code: 'US', state: 'UT', city: 'Moab', street: '1 Cliff Rd', zipcode: '84532', property_type_category: this.category, availability_rules: this.availabilityRules, booking_settings: this.booking, pricing_settings: { listing_currency: this.currency, guests_included: 2, price_per_extra_person: this.extraPersonPrice, default_daily_price: this.nightlyRate, weekend_price: this.weekendPrice, standard_fees: this.standardFees, weekly_price_factor: 15, monthly_price_factor: 40, default_pricing_rules: [['STAYED_AT_LEAST_X_DAYS', 7, -14.6], ['STAYED_AT_LEAST_X_DAYS', 28, -40], ['BOOKED_WITHIN_AT_MOST_X_DAYS', 14, -9], ['BOOKED_WITHIN_AT_MOST_X_DAYS', 1, -5], ['BOOKED_BEYOND_AT_LEAST_X_DAYS', 90, -5]].map(([rule_type, threshold_one, price_change]) => ({ rule_type, threshold_one, price_change, price_change_type: 'PERCENT' })) }, ...content } } })
     }
     if (method === 'GET' && path === '/channels/chan-1/action/get_listing_calendar') {
       const from = url.searchParams.get('date_from')!
-      const days = Array.from({ length: 500 }, (_, i) => ({ date: addDays(from, i), availability: i === 3 || i === 7 || i >= 400 ? 'unavailable' : 'available', availability_type: i === 3 ? 'busy' : i === 7 ? 'reservation' : i >= 400 ? 'rule' : 'available', daily_price: Number(this.restrictions[addDays(from, i)]?.rate ?? (i === 0 ? this.nightlyRate + 20.5 : this.nightlyRate)), min_nights: this.restrictions[addDays(from, i)]?.min_stay_arrival ?? 2, max_nights: 30, closed_to_arrival: false, closed_to_departure: i === 5 }))
+      const days = Array.from({ length: 500 }, (_, i) => ({ date: addDays(from, i), availability: i === 3 || i === 7 || i >= 400 ? 'unavailable' : 'available', availability_type: i === 3 ? 'busy' : i === 7 ? 'reservation' : i >= 400 ? 'rule' : 'available', daily_price: Number(this.restrictions[addDays(from, i)]?.rate ?? (i === 0 ? this.nightlyRate + 20.5 : [5, 6].includes(new Date(addDays(from, i)).getUTCDay()) ? this.weekendPrice ?? this.nightlyRate : this.nightlyRate)), min_nights: this.restrictions[addDays(from, i)]?.min_stay_arrival ?? 2, max_nights: 30, closed_to_arrival: false, closed_to_departure: i === 5 }))
       return json({ data: { calendar: { listing_id: url.searchParams.get('listing_id'), start_date: from, end_date: url.searchParams.get('date_to'), days } } })
     }
     // The room type and rate plan the inventory reads are about are the last ones created.
@@ -762,6 +763,8 @@ test('a listing priced in another currency stops before anything is created', { 
 test('a sync request is checked against the plan once, then Blawby imports, activates and stops listings in the background', { timeout: 120_000 }, async () => {
   const { runtime, db, env, queue, syncs } = await boot()
   const channex = new FakeChannex()
+  channex.nightlyRate = 150
+  channex.weekendPrice = 151
   const realFetch = globalThis.fetch
   globalThis.fetch = channex.fetch as typeof fetch
   try {
@@ -866,6 +869,15 @@ test('a sync request is checked against the plan once, then Blawby imports, acti
     assert.deepEqual(completed.map(listing => [listing.product_id, listing.action, listing.status, listing.stage, listing.error]), [[productId, 'sync', 'done', 'complete', null]])
     assert.equal(channex.photoFetches, 11)
     assert.equal((await readStayHome(db, manager, productId)).photos.length, 11)
+    const imported = await readStayHome(db, manager, productId)
+    assert.equal(imported.calendar_rules?.weekend_adjustment_percent, 0.67)
+    const weekendOverrides = await db.prepare(`SELECT stay_date FROM prices WHERE product_variant_id = ? AND stay_date > ? AND strftime('%w', stay_date) IN ('5', '6')`)
+      .bind(imported.variant_id, today()).all()
+    assert.deepEqual(weekendOverrides.results, [])
+    await updateStayHome(env, db, manager, productId, { calendar_rules: { ...imported.calendar_rules, guests_included: 3 } }, 'en')
+    const pushed = [...channex.listingSettings].find(([path]) => path.endsWith('/pricing_settings'))
+    assert.equal(pushed?.[1].weekend_price, 151)
+
     assert.equal(await countActiveHomes(db, ORG), 3)
     assert.equal(channex.channel.ratePlans.length, 1)
 

@@ -4,7 +4,7 @@ import { AIRBNB_ONLY_FIELD_KEYS, type AirbnbOnlyField, type CatalogScreenDocumen
 import type { DashboardHost } from '../host'
 import type { CatalogInk } from './ink'
 
-export interface Unsynced { field: AirbnbOnlyField; airbnb_url: string; locked: boolean; help_url?: string }
+export interface Unsynced { field: AirbnbOnlyField; airbnb_url: string; locked: boolean; help_url?: string; context?: Record<string, unknown> }
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
 /** The changes a save made that Airbnb does not receive, as the home, product or save itself reports them. */
@@ -38,9 +38,15 @@ export function AirbnbNotice({ notice, entries, host, ink, done }: { notice: Non
   const computer = Platform.OS === 'web' && width >= 768
   const extended = useChatGptExtension(computer)
   const open = (to: string) => void host.openRoute({ to, presentation: 'external' })
-  const fields = new Intl.ListFormat(notice.locale, { type: 'conjunction' }).format([...new Set(entries.map(entry => notice.fields[entry.field]))])
+  const labels = entries.map(({ field }) => field === 'date_cancellation_policy' ? notice.date_cancellation_policy_label : notice.fields[field])
+  if (labels.some(label => label === undefined)) throw new Error('The Airbnb notice has no label for a saved field')
+  const fields = new Intl.ListFormat(notice.locale, { type: 'conjunction' }).format([...new Set(labels as string[])])
   // The assistant is given only what this save changed, by the names its airbnb_finish uses.
-  const prompt = notice.prompt.replace('{value_2}', [...new Set(entries.map(entry => entry.field))].join(', '))
+  const context = entries.flatMap(entry => entry.context ? [entry.context] : [])
+  const fieldsToUpdate = [...new Set(entries.map(entry => entry.field))].join(', ')
+  const datePolicyPrompt = notice.date_cancellation_policy_prompt
+  if (context.length && !datePolicyPrompt) throw new Error('The Airbnb notice has no prompt for the selected dates')
+  const prompt = context.length ? `${datePolicyPrompt}\n${JSON.stringify(context)}` : notice.prompt.replace('{value_2}', fieldsToUpdate)
   const button = (label: string, onPress: () => void) => <Pressable key={label} accessibilityRole="button" onPress={onPress} style={{ padding: 12, borderRadius: 8, borderWidth: 1, borderColor: ink.border }}><Text style={{ color: ink.text }}>{label}</Text></Pressable>
   // A Pressable, so Enter opens a link on the web as a click does.
   const link = (label: string, onPress: () => void) => <Pressable key={label} accessibilityRole="link" onPress={onPress}><Text style={{ color: ink.text, textDecorationLine: 'underline' }}>{label}</Text></Pressable>

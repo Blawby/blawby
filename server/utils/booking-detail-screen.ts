@@ -165,10 +165,12 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
     ...(statusLabel ? { badge: { label: statusLabel, tone: pending ? 'warning' : 'neutral' } } : {}) })
   const conversation = managed?.conversation_id ?? timed?.conversation_id
   const canMessage = conversation && (!managed || managedRead?.can_message_guest)
+  // A direct stay's conversation is useful even when the guest has no reply destination.
+  const canOpenConversation = conversation && (managed?.channel === 'direct' ? managedRead?.can_open_guest_conversation : canMessage)
   // Beside its own conversation, the reservation does not offer to open it.
-  if (canMessage && !base.startsWith(`/dashboard/${org}/messages/${encodeURIComponent(conversation)}/`)) add({ id: 'message', group: 'summary', label: t('message_value_1', { value_1: copy?.guestLabel ?? t('guest_84983c') }), icon: 'i-lucide-message-circle', to: `/dashboard/${org}/messages/${encodeURIComponent(conversation)}` })
+  if (canOpenConversation && !base.startsWith(`/dashboard/${org}/messages/${encodeURIComponent(conversation)}/`)) add({ id: 'message', group: 'summary', label: t('message'), pill_action: true, icon: 'i-lucide-message-circle', to: `/dashboard/${org}/messages/${encodeURIComponent(conversation)}` })
   const phone = timed?.guest_phone ?? managed?.guest_phone
-  if (phone) add({ id: 'call', group: 'summary', label: t('call_value_1', { value_1: copy?.guestLabel ?? t('guest_84983c') }), icon: 'i-lucide-phone', external_url: `tel:${phone}` })
+  if (phone) add({ id: 'call', group: 'summary', label: t('call'), pill_action: true, icon: 'i-lucide-phone', external_url: `tel:${phone}` })
   const readiness = stay?.readiness ?? null
   if (readiness) add({ id: 'readiness', group: 'summary', label: readiness.label, icon: readiness.state === 'ready' ? 'i-lucide-sparkles' : 'i-lucide-brush-cleaning',
     status: readiness.state === 'ready' ? readiness.shortage ? 'warning' : 'success' : readiness.urgent ? 'error' : 'neutral' })

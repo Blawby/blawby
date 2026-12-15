@@ -1,7 +1,7 @@
 import React from 'react'
 import { Pressable, Text, View } from 'react-native'
 import type { CatalogField } from '../../../../shared/catalog-screen'
-import { changeNightPrice } from '../../../../shared/bookings'
+import { changeNightPrice, stayWeekendPrice } from '../../../../shared/bookings'
 import { currencyFractionDigits, isCurrencyCode } from '../../../../shared/currencies'
 import { formatMinorAmount, majorAmountToMinor, minorAmount } from '../../../../shared/prices'
 import { NumberStepper, TextField, type Problem } from '../FormControls'
@@ -21,12 +21,12 @@ export function enteredFigureAmount(field: MoneyField, text: string): number | n
 }
 
 export function HeroValueEditor({ field, value, draft, change, check, disabled, problem, ink, go, titled }: {
-  field: MoneyField & Pick<CatalogField, 'label' | 'accessible_label' | 'max' | 'optional' | 'placeholder' | 'suffix' | 'hint'>;
+  field: MoneyField & Pick<CatalogField, 'label' | 'accessible_label' | 'max' | 'optional' | 'value' | 'placeholder' | 'suffix' | 'hint'>;
   value: string; draft: Record<string, string>; change(value: string): void; check?(): void; disabled: boolean;
   problem?: Problem; ink: CatalogInk; go(to: string): void; titled?: boolean
 }) {
   const link = useLink()
-  const { range, step, consequence, help, money } = field.figure!
+  const { range, step, consequence, help, money, signed_percent } = field.figure!
   const label = field.accessible_label ?? field.label
   const amount = value.trim() ? Number(value) : undefined
   const currency = money && isCurrencyCode(money.currency) ? money.currency : undefined
@@ -34,14 +34,15 @@ export function HeroValueEditor({ field, value, draft, change, check, disabled, 
   const formatted = money && currency && entered !== null && entered >= 0
     ? formatMinorAmount(field.kind === 'number' ? majorAmountToMinor(String(entered), currency) : entered, currency, money.locale, 'omit_whole_fraction') : undefined
   const display = money ? { value: formatted, style: figureType }
-    : range && field.suffix === '%' ? { value: value.trim() ? `${value}%` : undefined, style: figureType } : undefined
+    : range && field.suffix === '%' ? { value: value.trim() ? `${signed_percent && amount !== undefined && amount >= 0 && !value.startsWith('+') ? '+' : ''}${value}%` : undefined, style: figureType } : undefined
   let detail = money?.caption && formatted ? money.caption.replace('{amount}', formatted) : undefined
+  const previewAmount = signed_percent && !value.trim() ? 0 : amount
   if (consequence && isCurrencyCode(consequence.currency) &&
-    amount !== undefined && Number.isInteger(amount) && (!range || amount >= range.min && amount <= range.max)) {
+    previewAmount !== undefined && Number.isInteger(previewAmount) && (!range || previewAmount >= range.min && previewAmount <= range.max)) {
     const base = 'base_price_minor' in consequence ? consequence.base_price_minor
       : minorAmount((draft[consequence.base_field] ?? '').trim(), currencyFractionDigits(consequence.currency), false, false, consequence.locale)
     if (base !== null && base > 0) {
-      const total = changeNightPrice(base, consequence.discount ? -amount : amount) * consequence.nights
+      const total = (signed_percent ? stayWeekendPrice(base, !value.trim() ? undefined : value === field.value ? consequence.saved_percent ?? previewAmount : previewAmount, consequence.currency)! : changeNightPrice(base, consequence.discount ? -previewAmount : previewAmount)) * consequence.nights
       if (Number.isSafeInteger(total)) detail = consequence.label.replace('{amount}', formatMinorAmount(total, consequence.currency, consequence.locale, 'omit_whole_fraction'))
     }
   }

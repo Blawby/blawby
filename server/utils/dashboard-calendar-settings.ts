@@ -3,7 +3,7 @@ import { accountAvailabilityPath, accountScreenReference } from '~/shared/accoun
 import { calendarSettingsLink, calendarSettingsQuery, CALENDAR_SETTINGS_LEAVES } from '~/shared/calendar-settings'
 import type { CatalogField, CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
 import { businessCalendarLink } from '~/shared/business-calendar'
-import { MAX_STAY_NIGHTS, STAY_AVAILABILITY_WINDOWS, STAY_BOOKING_LEAD_TIMES, STAY_EXTRA_PERSON_PRICE, STAY_STANDARD_FEE_TYPES, STAY_TURNOVER_DAYS, type StayStandardFeeType } from '~/shared/bookings'
+import { MAX_STAY_NIGHTS, STAY_AVAILABILITY_WINDOWS, STAY_BOOKING_LEAD_TIMES, STAY_EXTRA_PERSON_PRICE, STAY_STANDARD_FEE_TYPES, STAY_TURNOVER_DAYS, stayWeekendPrice, type StayStandardFeeType } from '~/shared/bookings'
 import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
 import { formatMinorAmount } from '~/shared/prices'
 import { stayCancellationPolicies, stayAdditionalCancellationOptions, stayLongTermCancellationPolicies } from '~/shared/stay-listing'
@@ -237,6 +237,11 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
       if (commit?.kind !== 'submit_request') throw new Error('The calendar price editor cannot save')
       return finishCatalogDocument(event, { ...document, back_to: index.to, commit: { ...commit, return_to: index.to } })
     }
+    if (/^(early-bird|last-minute)(?:\/.*)?$/.test(field)) {
+      return finishCatalogDocument(event, stayPriceScreen(event, slug, product, `price/${field}`, home, access, {
+        back: index.to, link: path => calendarSettingsLink(slug, scope, `/stay/${path}`),
+      }))
+    }
     const minimum: CatalogField = { key: 'min_nights', label: text('minimum_nights'), kind: 'number', min: 1, max: MAX_STAY_NIGHTS, value: String(home.min_nights) }
     const maximum: CatalogField = { key: 'calendar_rules.default_max_nights', label: text('maximum_nights'), kind: 'number', min: 1, max: MAX_STAY_NIGHTS,
       value: rules.default_max_nights === undefined ? '' : String(rules.default_max_nights), optional: true, omit_empty: true, placeholder: text('not_set') }
@@ -266,11 +271,14 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
     const fields = {
       pricing: () => [
         row('nightly', text('per_night'), home.base_price_minor === null ? text('not_set') : amount(home.base_price_minor)),
-        row('weekend', text('weekend_price'), rules.weekend_price_minor === undefined ? text('same_as_base_price') : amount(rules.weekend_price_minor)),
+        row('weekend', text('weekend_price'), rules.weekend_adjustment_percent === undefined || home.base_price_minor === null ? text('same_as_base_price') : amount(stayWeekendPrice(home.base_price_minor, rules.weekend_adjustment_percent, home.currency)!)),
         row('fees', text('fees'), text('fees_summary')),
       ],
-      discounts: () => [row('discounts', text('discount_rules'),
-        rules.pricing_rules?.map(rule => new Intl.NumberFormat(locale, { style: 'percent' }).format(rule.price_change / 100)).join(' · ') || text('not_set'), `${listing}/price`)],
+      discounts: () => [
+        row('last-minute', text('discount_last_minute'), ''),
+        row('early-bird', text('discount_early_bird'), ''),
+        row('discounts', text('discount_length_of_stay'), '', `${listing}/price`),
+      ],
       availability: () => [
         row('minimum', minimum.label, nights(home.min_nights)),
         row('maximum', maximum.label, rules.default_max_nights === undefined ? text('not_set') : nights(rules.default_max_nights)),
@@ -283,7 +291,7 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
       ],
     }
     return {
-      title: text('settings'), lead: home.internal_name, presentation: dashboardPresentation, fields: [], rows: fields[category as keyof typeof fields](), back_to: calendar, back_label: text('done'),
+      title: text('settings'), lead: home.internal_name, presentation: dashboardPresentation, fields: [], ...(category === 'discounts' ? { row_style: 'cards' as const } : {}), rows: fields[category as keyof typeof fields](), back_to: calendar, back_label: text('done'),
       filter_label: text('settings'), filter_style: 'pills', active_filter: category,
       filters: Object.entries(STAY_CATEGORIES).map(([value, label]) => ({ value, label: text(label), ...calendarSettingsLink(slug, { ...scope, category: value }, '/stay') })),
     }

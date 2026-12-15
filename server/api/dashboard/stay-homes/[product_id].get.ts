@@ -1,3 +1,4 @@
+import { dashboardStayHome } from '~/server/utils/dashboard-stay-homes'
 import { defineHandler, HTTPError } from 'nitro'
 import { getQuery, getRouterParam } from 'nitro/h3'
 import { jsonResponse } from '~/server/utils/api-response'
@@ -14,5 +15,5 @@ export default defineHandler(async event => {
   const plan = prepareStayHomeDocument(productId)
   const { env, organization, rows } = await readDashboardMemberResources(event, { slug }, plan.queries)
   const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
-  return jsonResponse({ home: plan.read(rows), manage: access.manage, ...(view === 'editor' ? { vocabulary: STAY_HOME_VOCABULARY } : {}) }, { headers: { 'cache-control': 'private, no-store' } })
+  return jsonResponse({ home: dashboardStayHome(plan.read(rows)), manage: access.manage, ...(view === 'editor' ? { vocabulary: STAY_HOME_VOCABULARY } : {}) }, { headers: { 'cache-control': 'private, no-store' } })
 })

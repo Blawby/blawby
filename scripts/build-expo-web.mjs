@@ -96,9 +96,9 @@ const fonts = [
 const page = {
   html,
   fonts,
-  // The faces the dashboard's text is drawn in: the page downloads them beside its scripts, so its first paint is in them and nothing moves when a
-  // face arrives after it.
-  font_preloads: poppins.map(([, [[url]]]) => url),
+  // The Latin faces the dashboard's text is drawn in, Poppins and Today's Jost titles: the page downloads them beside its scripts, so its first
+  // paint is in them and nothing moves when a face arrives after it.
+  font_preloads: [...poppins.map(([, [[url]]]) => url), jost[0][0]],
   // Expo Router loads the root layout after its entry has run; the page names its scripts so they download beside it.
   route: importOf('/apps/blawby/app/_layout.tsx'),
   screens,

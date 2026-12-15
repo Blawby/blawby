@@ -29,7 +29,6 @@ import accountCancelRoute from '../../server/api/account/bookings/[booking_id]/c
 import accountStayRoute from '../../server/api/account/bookings/[booking_id].get.ts'
 import accountPayRoute from '../../server/api/account/bookings/[booking_id]/pay.post.ts'
 import dashboardBookingDetailsRoute from '../../server/api/dashboard/bookings/[booking_id].get.ts'
-import dashboardCalendarRoute from '../../server/api/dashboard/bookings/calendar.get.ts'
 import bookingConfigRoute from '../../server/api/editor/organizations/[organization_id]/products/[product_id]/booking.put.ts'
 import dashboardBookingCreateRoute from '../../server/api/dashboard/bookings/index.post.ts'
 import dashboardBookingPatchRoute from '../../server/api/dashboard/bookings/[booking_id].patch.ts'

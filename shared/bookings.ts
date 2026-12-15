@@ -68,7 +68,7 @@ export const STAY_STANDARD_FEE_TYPES = {
 export type StayStandardFeeType = keyof typeof STAY_STANDARD_FEE_TYPES
 /** Airbnb takes an extra-guest price of 0 (none) or 5 to 300, in whole units of the listing's currency. */
 export const STAY_EXTRA_PERSON_PRICE = { min: 5, max: 300 } as const
-/** The home's settings that are its Airbnb listing's own, sent whole on every sync. */
+/** Recurring restrictions use the home’s local weekday, from Sunday (0) to Saturday (6). */
 export const STAY_RESTRICTED_WEEKDAY_FIELDS = ['restricted_checkin_weekdays', 'restricted_checkout_weekdays'] as const
 export type StayRestrictedWeekdays = Record<typeof STAY_RESTRICTED_WEEKDAY_FIELDS[number], number[]>
 
@@ -86,6 +86,7 @@ export function readStayRestrictedWeekdays(row: Readonly<Partial<Record<keyof St
   return { restricted_checkin_weekdays: read('restricted_checkin_weekdays'), restricted_checkout_weekdays: read('restricted_checkout_weekdays') }
 }
 
+/** The home's settings that are its Airbnb listing's own, sent whole on every sync. */
 export const STAY_LISTING_SETTING_FIELDS = ['pricing_rules', 'booking_lead_time', 'max_days_notice', 'turnover_days', 'default_max_nights', 'allow_rtb_below_booking_lead_time', 'guests_included', 'price_per_extra_person', 'standard_fees'] as const
 
 /** A home fills the free nights between two bookings: a gap of up to `max` nights takes a stay of any length. */

@@ -4587,7 +4587,8 @@ function directStayLimits(home: StayHomeCore, now: Date, today: string, results:
   const latestArrival = window > 0 && !(review && rules?.allow_rtb_beyond_max_days_notice) ? addLocalDays(today, Math.min(window, STAY_CALENDAR_DAYS)) : null
   const maximum = rules?.default_max_nights ?? null
   const buffer = rules?.turnover_days ?? 0
-  const occupied = buffer > 0 ? new Set((results[1]?.results ?? []).map(row => row.date as string)) : new Set<string>()
+  const occupiedRows = (results[1] as D1Result<{ date: string }> | undefined)?.results ?? []
+  const occupied = buffer > 0 ? new Set(occupiedRows.map(row => Date.parse(`${row.date}T00:00:00Z`))) : new Set<number>()
   const arrivalMs = (day: string) => localDateTimeToInstant(day, home.check_in_time ?? '00:00', home.timezone, 'earlier').getTime()
   return {
     arrivalRefusal(day: string): PublicStayNight['arrival_refusal'] {
@@ -4596,7 +4597,8 @@ function directStayLimits(home: StayHomeCore, now: Date, today: string, results:
     },
     preparation: (night: Pick<StayNight, 'date' | 'available'>) => {
       if (!night.available) return false
-      for (const date of occupied) if (Math.abs(days(date, night.date)) <= buffer) return true
+      const nightTime = Date.parse(`${night.date}T00:00:00Z`)
+      for (const date of occupied) if (Math.abs(date - nightTime) <= buffer * 86_400_000) return true
       return false
     },
     arrivalOpen: (day: string) => !review || arrivalMs(day) > now.getTime(),

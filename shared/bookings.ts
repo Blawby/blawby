@@ -48,7 +48,9 @@ export function stayPricingDiscount(rules: readonly StayPricingRule[] | undefine
 
 /** Airbnb's own advance notice, availability window and turnover options (Channex `availability_settings`). */
 export const STAY_BOOKING_LEAD_TIMES = [...Array.from({ length: 25 }, (_, hour) => hour), 48, 72, 168] as const
-export const STAY_AVAILABILITY_WINDOWS = [-1, 0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330, 365] as const
+export const STAY_AVAILABILITY_WINDOW_24_MONTHS = 730
+export const AIRBNB_AVAILABILITY_WINDOWS = [-1, 0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330, 365] as const
+export const STAY_AVAILABILITY_WINDOWS = [...AIRBNB_AVAILABILITY_WINDOWS, STAY_AVAILABILITY_WINDOW_24_MONTHS] as const
 export const STAY_TURNOVER_DAYS = [0, 1, 2] as const
 
 /**

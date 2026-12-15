@@ -7,7 +7,7 @@ import { channexGet, channexRequest, ChannexError, type ChannexEnv } from './cli
 import { ChannexDataError, integer, object, string } from './data'
 import { AIRBNB_FEE_BASIS, isAirbnbFeeBasis, keptBookingSettings } from './airbnb-listing'
 import { HTTPError } from 'nitro'
-import { stayWeekendPrice, STAY_CALENDAR_DAYS, STAY_ENDPOINT_RULES, stayListingRules, stayWeekday, type StayCalendarRules, type StayRestrictedWeekdays } from '~/shared/bookings'
+import { stayWeekendPrice, AIRBNB_AVAILABILITY_WINDOWS, STAY_CALENDAR_DAYS, STAY_ENDPOINT_RULES, stayListingRules, stayWeekday, type StayCalendarRules, type StayRestrictedWeekdays } from '~/shared/bookings'
 import type { ChannelPush, SuccessfulChannelPush } from '~/shared/channel-push'
 import { scheduleBusinessWake, type GuestInboxPublicationEnv } from '~/server/cloudflare/guest-inbox-events'
 import { addLocalDays } from '~/utils/timezone'
@@ -633,6 +633,10 @@ type ListingPrice = Pick<StayHome, 'base_price_minor' | 'currency'>
  * from Channex's copy; `resend` sends the home's settings regardless, which is how a change made on Airbnb itself is undone.
  */
 export async function pushAirbnbListingRules(env: ChannexEnv, row: Awaited<ReturnType<typeof activeAirbnbMappings>>[number], rules: StayCalendarRules | null, price: ListingPrice, { discountsRemoved, resend }: { discountsRemoved: boolean; resend: boolean }): Promise<ChannelPush> {
+  const window = rules?.max_days_notice
+  if (window !== undefined && !(AIRBNB_AVAILABILITY_WINDOWS as readonly number[]).includes(window)) {
+    return { state: 'needs_review', detail: 'Choose an Airbnb availability window supported by Channex' }
+  }
   const path = `/channels/${encodeURIComponent(row.channel_id)}`
   const channel = object((await channexRequest(env, path)).data, 'channel')
   const ratePlans = object(channel.attributes, 'channel.attributes').rate_plans

@@ -108,6 +108,11 @@ jobs:
       # global setup seeds the synthetic businesses through the app's own
       # boundaries (tests/e2e/seed). No production data reaches a pull request.
       - run: yarn test:e2e
+      - name: Collect stay host parity screenshots
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        run: |
+          mkdir -p .github/pr-evidence/stay-host-parity
+          find test-results -name 'stay-host-parity-*.png' -exec cp {} .github/pr-evidence/stay-host-parity/ \;
       - name: Save dashboard screenshots for pull request review
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -124,6 +129,8 @@ jobs:
             test-results/**/automatic-message-preview.png
             test-results/**/home-price-and-fees.png
             .github/pr-evidence/booking-method-and-requests/*-375.png
+            .github/pr-evidence/stay-host-parity/*.png
+            test-results/**/calendar-viewport-reads*.json
           retention-days: 14
           if-no-files-found: error
       # Wrangler's own log names why the local Worker stopped serving; run

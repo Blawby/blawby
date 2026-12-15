@@ -2034,6 +2034,7 @@ export default {
       "team_person_job_title": "Role"
     },
     "stay": {
+      "total_for_nights": "Total for {count} night | Total for {count} nights",
       "full_refund_at_least_1_day_before_check_in": "Full refund at least 1 day before check-in",
       "partial_refund_within_1_day_of_check_in": "Partial refund within 1 day of check-in",
       "guests_who_cancel_within_1_day_of_check_in_will_be_charged_for_1_night_if_guests_cancel_during_their": "Guests who cancel within 1 day of check-in will be charged for 1 night. If guests cancel during their trip, they’ll be charged 1 extra night and be refunded the rest.",
@@ -2316,7 +2317,6 @@ export default {
       "name_s_group_of_count": "{name}’s group of {count}",
       "ready_shortage_flagged": "Ready · shortage flagged",
       "not_cleaned_yet_cleaner_confirmed": "Not cleaned yet · {cleaner} confirmed",
-      "not_cleaned_yet_not_confirmed_yet": "Not cleaned yet · not confirmed yet",
       "count_reservation_count_reservations": "{count} reservation | {count} reservations",
       "count_upcoming_reservation_count_upcoming_reservations": "{count} upcoming reservation | {count} upcoming reservations",
       "count_consultation_count_consultations": "{count} consultation | {count} consultations",
@@ -2347,6 +2347,7 @@ export default {
       "review_the_request": "Review the request",
       "accept_or_decline": "Accept or decline",
       "not_cleaned_yet": "Not cleaned yet",
+      "not_cleaned_yet_no_cleaner_confirmed": "Not cleaned yet · no cleaner confirmed",
       "message_guests": "Message guests",
       "write_once_to_everyone_booked": "Write once to everyone booked",
       "review_availability": "Review availability",
@@ -3127,6 +3128,7 @@ export default {
     "the_membership_could_not_be_added": "The membership could not be added",
     "the_membership_could_not_be_removed": "The membership could not be removed",
     "the_item_could_not_be_read_again": "The item could not be read again",
+    "current_guest_total_before_taxes": "Current guest total before taxes · {amount}",
     "nightly_price_before_taxes": "Nightly price before taxes · {amount}",
     "offering_setup_active_location_not_found": "Active location not found",
     "offering_setup_add_venue": "Add a venue",

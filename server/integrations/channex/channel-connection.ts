@@ -2,7 +2,7 @@ import { NON_REFUNDABLE_PRICE_FACTOR } from '~/shared/stay-cancellation'
 import { AIRBNB_MAPPINGS } from './listing-mappings'
 import { APIError } from 'better-auth/api'
 import { HTTPError } from 'nitro'
-import { STAY_CALENDAR_DAYS, STAY_LISTING_SETTING_FIELDS, STAY_STANDARD_FEE_TYPES, resolveStayNightPolicy, stayChannelCalendarRules, type StayCalendarRules, type StayStandardFeeType } from '~/shared/bookings'
+import { AIRBNB_AVAILABILITY_WINDOWS, STAY_CALENDAR_DAYS, STAY_LISTING_SETTING_FIELDS, STAY_STANDARD_FEE_TYPES, resolveStayNightPolicy, stayChannelCalendarRules, type StayCalendarRules, type StayStandardFeeType } from '~/shared/bookings'
 import { executeWithinCapacity, hasOrganizationEntitlement, requireHomeCapacity } from '~/server/utils/billing'
 import { d1JsonStringSet, execute, executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import type { CloudflareEnv } from '~/server/utils/auth'
@@ -956,6 +956,11 @@ export class ChannexConnection {
     else report.kept_host_edits.push('min_nights')
     if (written.calendar_rules !== undefined || stayChannelCalendarRules(home.calendar_rules) === null) body.calendar_rules = stayChannelCalendarRules(content.calendar_rules)
     else report.kept_host_edits.push('calendar_rules')
+    const heldWindow = home.calendar_rules?.max_days_notice
+    if ('calendar_rules' in body && heldWindow !== undefined && !(AIRBNB_AVAILABILITY_WINDOWS as readonly number[]).includes(heldWindow)) {
+      body.calendar_rules = { ...(body.calendar_rules as StayCalendarRules | null), max_days_notice: heldWindow }
+      report.kept_host_edits.push('calendar_rules.max_days_notice')
+    }
     const texts = content.descriptions
     // Airbnb's Listing description is the home's description; Airbnb's other texts are the home's sections of the same names.
     if (texts.summary) body.description = within('description', texts.summary.trim(), PRODUCT_LIMITS.description)

@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { useMessage } from '../catalog/ink'
+import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
+import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { addLocalDays, calendarDayOffset } from '../../../../shared/calendar-date'
 import {
   homeCalendarWindowSchema,
   type CalendarNight, type CalendarPresentation, type CalendarPriceLabel, type CalendarStay, type CalendarStaySegment, type CalendarWindow,
-  type HomeCalendarOperation, type HomeCalendarWindow,
+  type HomeCalendarOperation, type HomeCalendarWindow, type NightSheetWords,
 } from '../../../../shared/home-calendar-viewport'
 
 export { addLocalDays as addCalendarDays, calendarDayOffset } from '../../../../shared/calendar-date'
@@ -13,6 +15,22 @@ export type {
   CalendarHome, CalendarNight, CalendarPresentation, CalendarStay, CalendarWindow,
   HomeCalendarOperation, HomeCalendarViewport, NightEditor,
 } from '../../../../shared/home-calendar-viewport'
+
+export function nightSheetPreview(words: NightSheetWords | undefined, lead: string): CatalogScreenDocument | undefined {
+  if (!words) return undefined
+  return {
+    title: words.title, lead, presentation: dashboardPresentation, compact_sheet: true, fields: [],
+    cards: [
+      { id: 'night-price', label: words.price, card_style: 'tile' },
+      { id: 'night-minimum', label: words.minimum, card_style: 'tile' },
+    ],
+    rows: [
+      { id: 'dates', label: words.dates },
+      { id: 'availability', label: words.availability },
+      { id: 'custom', label: words.custom },
+    ],
+  }
+}
 
 type DisplayNight = CalendarNight & { priceLabel: CalendarPriceLabel | null }
 

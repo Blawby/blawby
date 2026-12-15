@@ -2,7 +2,7 @@ import React, { memo, startTransition, useCallback, useEffect, useMemo, useRef, 
 import { Unreachable, useMessage } from '../catalog/ink'
 import { ActivityIndicator, Platform, Pressable, Text, useColorScheme, View } from 'react-native'
 import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
-import { dashboardAutoOpens, resolveDashboardLevels, type DashboardLevel } from '../../../../shared/dashboard-route'
+import { dashboardAutoOpens, resolveDashboardLevels, resolveDashboardRoute, type DashboardLevel } from '../../../../shared/dashboard-route'
 import { Dashboard } from '../Dashboard'
 import { DialogsHidden } from '../Dialog'
 import { preloadScreen } from '../screens'
@@ -63,10 +63,29 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
   const documents = useRef<ReturnType<typeof createDocuments>>(undefined)
   documents.current ??= createDocuments(() => latestHost.current.request)
   const store = documents.current
-  const paneHost = useMemo<DashboardHost>(() => ({ ...host, changed(scope) {
+  const seeds = useRef({ source: initialDocuments, documents: initialDocuments })
+  if (seeds.current.source !== initialDocuments) seeds.current = { source: initialDocuments, documents: initialDocuments }
+  const preparedNight = useRef<{ path: string; generation: number; preview: unknown; take?: () => Promise<unknown>; shown?: true }>(undefined)
+  const paneHost = useMemo<DashboardHost>(() => ({ ...host, async openRoute(action) {
+    const level = web && action.presentation === 'page' ? resolveDashboardRoute(action.to) : undefined
+    if (level && (level.id === 'stay-nights' || level.id === 'stay-night-setting')) {
+      const path = level.documentPath
+      const generation = store.generation(path)
+      const flight = (store.arriving(path, FRESH_MS) ?? store.read(path)).then(
+        value => ({ value }), error => ({ error }),
+      )
+      preparedNight.current = { path, generation, preview: action.pendingDocument, async take() {
+        const result = await flight
+        if ('error' in result) throw result.error
+        return result.value
+      } }
+      void preloadScreen(level.screen).catch(error => host.reportError(error, 'Dashboard screen'))
+    }
+    await host.openRoute(action)
+  }, changed(scope) {
     if (scope) changeDocuments(scope)
     host.changed?.(scope)
-  } }), [host])
+  } }), [host, store, web])
   // A flow that creates an organization has no tabs.
   const tabs = !workspace || scopeKnown === false || levels.some(level => level.tabs === false) ? [] : workspace.sections
   const active = levels.at(-1)?.tab
@@ -95,8 +114,6 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
     return () => clearTimeout(timer)
   }, [drawingAhead])
   const [, setInvalidated] = useState(0)
-  const seeds = useRef({ source: initialDocuments, documents: initialDocuments })
-  if (seeds.current.source !== initialDocuments) seeds.current = { source: initialDocuments, documents: initialDocuments }
   useEffect(() => subscribeChanges(scope => {
     const documents = seeds.current.documents
     if (documents) seeds.current.documents = Object.fromEntries(Object.entries(documents).filter(([path]) => !affectedDocument(scope, path)))
@@ -108,6 +125,10 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
     store.refresh(scope)
   }), [store])
   const seeded = seeds.current.documents
+  const prepared = preparedNight.current
+  const pending = prepared && prepared.path === levels.at(-1)?.documentPath && prepared.generation === store.generation(prepared.path) ? prepared : undefined
+  if (pending) pending.shown = true
+  else if (prepared?.shown) preparedNight.current = undefined
   // Beside an empty pane a wide screen opens the row a document names (Panes), and that row the one its own document names (a conversation, then
   // its reservation), so each of those documents is read ahead with it. The width is read as the reading starts.
   /** Reads ahead the rows a document opens beside it, as many as Panes follows; one the page already drew is not read again. */
@@ -171,7 +192,15 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
       if (web) window.removeEventListener('focusin', focus)
     }
   }, [tabDocuments, store, active])
-  const arrivingDocument = useMemo(() => (path: string) => store.arriving(path, FRESH_MS), [store])
+  const arrivingDocument = useMemo(() => (path: string) => {
+    const entry = preparedNight.current
+    if (entry?.path === path && entry.generation === store.generation(path) && entry.take) {
+      const take = entry.take
+      entry.take = undefined
+      return take()
+    }
+    return store.arriving(path, FRESH_MS)
+  }, [store])
   const go = (to: string) => { host.openRoute({ to, presentation: 'page' }).then(() => setNavigationError(''), (cause: unknown) => setNavigationError(say(cause))) }
   // Search reads the Menu of the workspace the reader is in; account screens are the personal one, even inside a business's shell.
   const searchDocument = chrome && (personal || path.startsWith('/dashboard/account') || !menu) ? chrome.account_menu : menu?.document.endpoint
@@ -207,7 +236,7 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
     {/* Keep open screens and their refresh subscriptions alive while the offline state covers their content. */}
     {/* The panes stack over the bar, so a leaf's sheet covers the bottom tab bar as a dialog does; the shell's own notices stack over both. */}
     <View style={{ flex: 1, minHeight: 0, zIndex: 1, display: hideContent ? 'none' : 'flex' }}>
-      {levels.length ? <Panes host={paneHost} url={url} levels={levels} ink={ink} labels={chrome} colorScheme={scheme} initialDocuments={seeded} store={store}
+      {levels.length ? <Panes host={paneHost} url={url} levels={levels} ink={ink} labels={chrome} colorScheme={scheme} initialDocuments={seeded} pendingDocument={pending} store={store}
         arrivingDocument={arrivingDocument} covered={covered} menuTo={menu?.to} organizationName={workspace?.organization_name} openSearch={openSearch} /> : <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
       </View>}
     </View>

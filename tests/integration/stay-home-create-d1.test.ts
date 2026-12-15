@@ -346,7 +346,15 @@ test('a home added by hand is a new location and an unpublished stay, checked, r
     assert.deepEqual(body, { turnover_days: 1 })
     assert.equal((await edit(owner, { calendar_rules: { ...(preparation.commit?.base?.calendar_rules as object), ...body } })).status, 200)
     assert.equal((await readSettings()).rows.find(row => row.id === 'turnover_days')?.summary, '1 night')
-    assert.deepEqual((await readStayHome(db, { organizationId: ORG, actorId: 'owner', manage: true }, made.product_id)).calendar_rules, { ...legacy, turnover_days: 1 })
+    const window = await readSettings('/max_days_notice')
+    assert.equal(window.commit?.kind, 'submit_request')
+    const twoYears = window.fields[0]?.choices?.find(option => option.label === '24 months')
+    assert.deepEqual(twoYears?.body, { max_days_notice: 730 })
+    assert.equal((await edit(owner, { calendar_rules: { ...(window.commit?.base?.calendar_rules as object), ...twoYears?.body } })).status, 200)
+    assert.equal((await readSettings()).rows.find(row => row.id === 'max_days_notice')?.summary, '24 months')
+    assert.deepEqual((await readStayHome(db, { organizationId: ORG, actorId: 'owner', manage: true }, made.product_id)).calendar_rules,
+      { ...legacy, turnover_days: 1, max_days_notice: 730 })
+
   } finally {
     await runtime.dispose()
   }

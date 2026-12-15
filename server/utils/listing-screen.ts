@@ -8,7 +8,7 @@ import { formatTime, timezoneLabel } from '~/utils/timezone'
 import { productDetailFields, STAY_DESCRIPTION_DETAIL_KEYS, STAY_LOCATION_DETAIL_KEYS, STAY_QUIET_HOUR_TIMES, stayHouseRuleToggles } from '~/shared/product-details'
 import type { DashboardProductRead, ProductReadLeaf } from '~/server/utils/dashboard-editor-resources'
 import { stayArrivalSummary } from '~/shared/stay-arrival'
-import { MAX_STAY_NIGHTS, STAY_GAP_NIGHTS, STAY_LAST_MINUTE, STAY_TURNOVER_DAYS } from '~/shared/bookings'
+import { AIRBNB_AVAILABILITY_WINDOWS, STAY_AVAILABILITY_WINDOWS, STAY_AVAILABILITY_WINDOW_24_MONTHS, MAX_STAY_NIGHTS, STAY_GAP_NIGHTS, STAY_LAST_MINUTE, STAY_TURNOVER_DAYS } from '~/shared/bookings'
 import { STAY_SAFETY_DETAILS_LIMIT, stayAlarmLines, staySafetyDetailFields, staySafetyFields, staySafetyLines, staySafetySections, type StaySafetySection } from '~/shared/stay-safety'
 import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
 import { PRODUCT_LIMITS } from '~/shared/product-limits'
@@ -20,6 +20,8 @@ import { MAP_STYLE } from '~/server/utils/stay-setup-screen'
 import { platformText } from '~/shared/platform-locales'
 import { listingScreenEndpoint, locationsScreenEndpoint, type CatalogField, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
 
+import { BATCH_VIEWER } from '~/server/utils/member-access'
+
 const PRODUCT_SCREENS = new Set(['description', 'accessibility', 'location', 'internal-name', 'amenities', 'amenities/unavailable', 'property-type', 'security-deposit', 'arrival-time', 'house-rules', 'house-rules/arrival-time', 'guests', 'availability', 'rooms', 'additional-rules', 'cancellation', 'cancellation/standard', 'cancellation/long-term', 'cancellation/additional'])
 
 /** The leaves that save the stay's own fields or details through the one product operation, drawn from the product's editor read. */
@@ -29,10 +31,12 @@ export function productLeafScreen(event: H3Event, slug: string, productId: strin
   const section = screen.startsWith('description/') ? screen.slice('description/'.length) : detail === 'address' || detail === 'sharing' || detail === 'pin' ? null : detail
   const safety = screen === 'guest-safety' || screen.startsWith('guest-safety/')
   if (!PRODUCT_SCREENS.has(screen) && !section && !safety && !accessibility && !screen.startsWith('amenities/') && !screen.startsWith('availability/')) return null
-  return { statements: [], read: ({ product, locations }, { organization }) => productLeaf(event, slug, productId, screen, section, safety, product, locations, organization) }
+  const availability = screen === 'availability' || screen.startsWith('availability/')
+  return { statements: availability ? [{ query: `SELECT 1 FROM product_airbnb_listings WHERE organization_id = ${BATCH_VIEWER.organization} AND product_id = ? LIMIT 1`, params: [productId] }] : [],
+    read: ({ product, locations }, { organization, rows }) => productLeaf(event, slug, productId, screen, section, safety, product, locations, organization, availability && rows.at(-1)!.results.length > 0) }
 }
 
-function productLeaf(event: H3Event, slug: string, productId: string, screen: string, section: string | null, safety: boolean, product: DashboardProductRead['product'], locations: DashboardProductRead['locations'], organization: MemberResources['organization']): CatalogScreenDocument {
+function productLeaf(event: H3Event, slug: string, productId: string, screen: string, section: string | null, safety: boolean, product: DashboardProductRead['product'], locations: DashboardProductRead['locations'], organization: MemberResources['organization'], mapped: boolean): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const stay = product.stay
@@ -243,7 +247,7 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
       const rules = stay.calendar_rules
       const index = `${base}/availability`
       const numberFormat = new Intl.NumberFormat(locale)
-      const units = (value: number, unit: 'hour' | 'day') => new Intl.NumberFormat(locale, { style: 'unit', unit, unitDisplay: 'long' }).format(value)
+      const units = (value: number, unit: 'hour' | 'day' | 'month') => new Intl.NumberFormat(locale, { style: 'unit', unit, unitDisplay: 'long' }).format(value)
       const inNights = (value: number) => value === 1 ? t('1_night') : t('stay_preparation_nights', { value_1: numberFormat.format(value) })
       const nightRule = (id: string, key: string, label: string, value: number | undefined, max: number, extra: Partial<CatalogField> = {}) => ({
         id, field: number(key, t(label), value ?? null, 1, max, { figure: { step: 1 }, optional: true, placeholder: t('not_set'), ...extra }),
@@ -257,8 +261,8 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
       const settings = [
         { id: 'advance-notice', key: 'booking_lead_time', offered: [0, 24, 48, 72, 168], label: 'advance_notice', hint: 'stay_advance_notice_detail',
           choice: (hours: number) => hours === 0 ? t('stay_same_day') : t('at_least_value_1', { value_1: hours < 24 ? units(hours, 'hour') : units(hours / 24, 'day') }) },
-        { id: 'availability-window', key: 'max_days_notice', offered: [-1, 90, 180, 270, 365, 0], label: 'stay_availability_window', hint: 'stay_availability_window_detail',
-          choice: (days: number) => days === -1 ? t('stay_all_future_dates') : days === 0 ? t('stay_dates_unavailable') : units(days, 'day') },
+        { id: 'availability-window', key: 'max_days_notice', offered: mapped ? AIRBNB_AVAILABILITY_WINDOWS : STAY_AVAILABILITY_WINDOWS, label: 'stay_availability_window', hint: 'stay_availability_window_detail',
+          choice: (days: number) => days === -1 ? t('stay_all_future_dates') : days === 0 ? t('stay_dates_unavailable') : days === STAY_AVAILABILITY_WINDOW_24_MONTHS ? units(24, 'month') : units(days, 'day') },
         { id: 'preparation-time', key: 'turnover_days', offered: STAY_TURNOVER_DAYS, label: 'stay_preparation_time', hint: 'calendar_settings_preparation_help',
           choice: (nights: number) => nights === 0 ? t('none') : inNights(nights) },
       ] as const
@@ -276,7 +280,7 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
         ...settings.map(({ id, key, offered, label, hint, choice }) => {
           const saved = rules?.[key]
           const values = new Set<number>(offered)
-          if (saved !== undefined) values.add(saved)
+          if (saved !== undefined && !(mapped && key === 'max_days_notice')) values.add(saved)
           const field: CatalogField = { key: `stay.calendar_rules.${key}`, label: t(label), hint: t(hint), hide_label: true, kind: 'select', choice_layout: 'cards', optional: true,
             value: saved === undefined ? '' : String(saved),
             choices: [...values].map(value => ({ value: String(value), label: choice(value), body: { [key]: value } })) }

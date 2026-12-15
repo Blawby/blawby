@@ -140,7 +140,7 @@ export function tableColumnsSql(table: Table, alias: string): string {
 }
 
 /** The names a SELECT returns, read from its outermost select list. */
-function selectedColumnNames(query: string): string[] {
+export function selectedColumnNames(query: string): string[] {
   const items: string[] = []
   let depth = 0
   let start = -1

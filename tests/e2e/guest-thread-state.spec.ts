@@ -194,7 +194,7 @@ test('an older-messages read can fail and retry without losing the draft reply',
   const tenant = seededTenant('experience')
   const nonce = crypto.randomUUID()
   const name = `History ${nonce.slice(0, 8)}`
-  const firstMessage = 'The first message in the conversation'
+  const firstMessage = 'The first message in the conversation asks about studio availability next month, group sizes, accessible facilities, and how to get there using public transport.'
   const submitted = await request.post('/api/public/contact', {
     headers: seededSiteHeaders('experience'),
     data: { name, email: `thread-history-${nonce}@playwright.example`, subject: 'partnerships', message: firstMessage, location_id: tenant.locations['ao-nang']!.id },
@@ -205,6 +205,15 @@ test('an older-messages read can fail and retry without losing the draft reply',
   expect(threads).toHaveLength(1)
   const conversation = threads[0]!.id
   const transcript = `/api/messages/${conversation}`
+
+  const viewport = page.viewportSize()!
+  await page.setViewportSize({ width: 375, height: 812 })
+  expect((await page.goto(`/dashboard/${tenant.slug}/messages?q=${encodeURIComponent(name)}`))?.status()).toBe(200)
+  const preview = page.getByTestId(`inbox-preview:${conversation}`)
+  await expect(preview).toContainText(firstMessage)
+  await expect(preview).toHaveCSS('-webkit-line-clamp', '2')
+  await page.screenshot({ path: testInfo.outputPath('stay-host-parity-experience-preview-375.png') })
+  await page.setViewportSize(viewport)
   for (let index = 0; index < 40; index++) {
     await expectStatus(await page.request.post(transcript, {
       headers: authRequestHeaders(baseURL), data: { body: `A reply in the conversation history ${index}`, idempotency_key: crypto.randomUUID() },
@@ -232,7 +241,7 @@ test('an older-messages read can fail and retry without losing the draft reply',
   await expect(composer).toHaveValue('Keep my unsent reply')
 
   // Starring from In this conversation flips the row in place: the thread keeps its header and title, and the sheet does not move.
-  await page.getByRole('button', { name: 'In this conversation', exact: true }).click()
+  await page.getByRole('button', { name: 'Details', exact: true }).click()
   const sheet = page.getByTestId('conversation-sheet')
   await expect(sheet.getByRole('button', { name: 'Mark as unread', exact: true })).toBeVisible()
   await expect(page).toHaveTitle(new RegExp(name))

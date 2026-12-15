@@ -116,6 +116,7 @@ export const insightsOverviewSchema = z.object({
 export type InsightsOverview = z.infer<typeof insightsOverviewSchema>
 
 const option = z.object({ value: z.string(), label: text })
+const chartPoint = z.object({ value: z.nullable(z.number()), display: text })
 const rowsList = z.object({
   heading: text,
   columns: z.array(z.object({ label: text })),
@@ -151,15 +152,17 @@ export const insightsPageSchema = z.object({
     range: z.object({ today: date, start_date: date, end_date: date, start_label: text, end_label: text }),
   }),
   /** The headline numbers; a chartable one has a chart under its key. */
-  metrics: z.array(z.object({ key: z.string(), label: text, display: text, chartable: z.boolean(),
-    comparison: z.optional(text),
-  })),
+  metrics: z.array(z.object({ key: z.string(), label: text, display: text, chartable: z.boolean() })),
   series: z.object({
     dates: z.array(z.object({ date, label: text })),
+    previous_date_labels: z.optional(z.array(text)),
+    period_labels: z.optional(z.tuple([text, text])),
     /** Per chartable metric: the y-axis ticks bottom to top, and one point per date (null: nothing to measure that day). */
     charts: z.record(z.string(), z.object({
       axis: z.array(z.object({ value: z.number(), label: text })),
-      points: z.array(z.object({ value: z.nullable(z.number()), display: text })),
+      points: z.array(chartPoint),
+      previous_points: z.optional(z.array(chartPoint)),
+      change_sentence: z.optional(text),
     })),
   }),
   list: z.nullable(z.discriminatedUnion('kind', [

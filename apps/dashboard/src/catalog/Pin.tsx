@@ -1,12 +1,12 @@
 import { ReadFailure } from '../ReadFailure'
 import React, { useEffect, useState } from 'react'
-import { ActivityIndicator, Text, View } from 'react-native'
+import { ActivityIndicator, Pressable, Text, View } from 'react-native'
 import { Camera, Map } from '@maplibre/maplibre-react-native'
 import { alpha, useMessage } from './ink'
-import { findTown, startingView, writePin, type PinProps } from './pinShared'
+import { readPin, findTown, startingView, writePin, type PinProps } from './pinShared'
 
 /** The place a home sits: the map moves under a fixed marker, and where it stops is the pin. */
-export function PinControl({ field, value, setValue, draft, ink }: PinProps) {
+export function PinControl({ field, value, setValue, draft, disabled, ink }: PinProps) {
   const say = useMessage()
   const config = field.pin!
   const [view, setView] = useState<{ center: [number, number]; zoom: number } | null>(null)
@@ -22,11 +22,14 @@ export function PinControl({ field, value, setValue, draft, ink }: PinProps) {
       .catch((cause: unknown) => { if (live) setFailure(say(cause, 'read', config.lookup_failed_label)) })
     return () => { live = false }
   }, [attempt])
-  return <View accessibilityLabel={config.interactive ? config.move_label : field.label} style={{ height: config.interactive ? 400 : 240, borderRadius: 12, overflow: 'hidden', borderWidth: 1, borderColor: ink.border }}>
+  return <View style={{ gap: 8 }}><View accessibilityLabel={config.interactive ? config.move_label : field.label} style={{ height: config.interactive ? 400 : 240, borderRadius: 12, overflow: 'hidden', borderWidth: 1, borderColor: ink.border }}>
     {view ? <Map style={{ flex: 1 }} mapStyle={config.style_url} dragPan={config.interactive} touchRotate={false} touchPitch={false}
       onRegionDidChange={event => {
         const { userInteraction, center, zoom } = event.nativeEvent
-        if (config.interactive && userInteraction && zoom >= 10) setValue(writePin(center[1]!, center[0]!))
+        if (!disabled && config.interactive && userInteraction && zoom >= 10) {
+          const moved = writePin(center[1]!, center[0]!)
+          setValue(readPin(moved) ? moved : '')
+        }
       }}>
       <Camera initialViewState={view} />
     </Map> : failure ? null : <ActivityIndicator style={{ flex: 1 }} />}
@@ -35,5 +38,10 @@ export function PinControl({ field, value, setValue, draft, ink }: PinProps) {
         : <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: ink.shadow, alignItems: 'center', justifyContent: 'center' }}><Text style={{ color: ink.on_scrim }}>⌂</Text></View>}
     </View> : null}
     {failure ? <View style={{ padding: 12 }}><ReadFailure message={failure} retry={() => setAttempt(count => count + 1)} color={ink.accent} /></View> : null}
+  </View>
+    {view && config.center && config.confirm_label && !value ? <Pressable accessibilityRole="button" disabled={disabled}
+      onPress={() => setValue(writePin(config.center!.latitude, config.center!.longitude))} style={{ minHeight: 44, justifyContent: 'center' }}>
+      <Text style={{ color: ink.text, textAlign: 'center', textDecorationLine: 'underline' }}>{config.confirm_label}</Text>
+    </Pressable> : null}
   </View>
 }

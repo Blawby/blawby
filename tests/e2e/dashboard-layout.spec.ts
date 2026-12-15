@@ -38,6 +38,85 @@ async function open(page: Page, path: string) {
   expect(response?.status()).toBe(200)
 }
 
+test('the listing editor shows room arrangements, stay pricing and full gallery titles on a phone', async ({ page, baseURL }, testInfo) => {
+  const tenant = seededTenant('lodging')
+  const home = tenant.products['cabin-01']!
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  await page.setViewportSize({ width: 375, height: 844 })
+  const dashboard = `/dashboard/${tenant.slug}`
+  const listing = `${dashboard}/products/${home.id}`
+  const homeApi = `/api/dashboard/stay-homes/${home.id}`
+  const picture = (name: string) => page.screenshot({ path: testInfo.outputPath(`listing-editor-${name}-375.png`) })
+
+  await open(page, `${dashboard}/products?kind=stay`)
+  await expect(page.getByRole('heading', { name: 'Your listings', exact: true })).toBeVisible()
+  await expect(page.getByText('Shipping and pickup', { exact: true })).toHaveCount(0)
+  await picture('listings')
+
+  await open(page, `${listing}/availability/check-in-day/0`)
+  const minimum = page.getByRole('spinbutton', { name: 'Minimum nights when checking in on Monday' })
+  await expect(minimum).toHaveAttribute('placeholder', '1 night (Default)')
+  await expect(minimum).toBeVisible()
+  await picture('weekday')
+
+  await open(page, `${listing}/price/discount-new`)
+  await page.getByRole('spinbutton', { name: 'Minimum nights' }).fill('7')
+  await page.getByRole('textbox', { name: 'Discount (%)' }).fill('20')
+  await expect(page.getByRole('heading', { name: 'Weekly discount', exact: true })).toBeVisible()
+  await expect(page.getByText('7-night total · ฿13,580', { exact: true })).toBeVisible()
+  await expect(page.getByText('Estimated earnings before provider fees · ฿13,580', { exact: true })).toBeVisible()
+  await picture('discount')
+
+  for (const [path, title] of [['photos', 'All photos'], ['additional-photos', 'Additional photos']] as const) {
+    await open(page, `${listing}/photo/${path}`)
+    await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible()
+    if (path === 'additional-photos') await expect(page.getByText('Photos without a room still appear on your listing.')).toBeVisible()
+    await picture(path)
+  }
+
+  await open(page, `${listing}/house-rules`)
+  await expect(page.getByText(/Service animals stay for free/)).toBeVisible()
+  await picture('house-rules')
+
+  const fees = `${dashboard}/calendar/settings/stay/fees?product_id=${home.id}`
+  await open(page, fees)
+  await page.getByTestId('catalog-extra-guest').click()
+  await expect(page.getByRole('spinbutton', { name: 'Guests included' })).toHaveValue('4')
+  await picture('extra-guest')
+
+  const release = await acquireTenantMutationLock(testInfo, tenant.organizationId)
+  const params = { org: tenant.slug }
+  let roomId: string | undefined
+  try {
+    const invalid = await page.request.patch(homeApi, { params, data: { latitude: 0, longitude: 0 } })
+    expect(invalid.status()).toBe(422)
+    const room = await page.request.post(`${homeApi}/rooms`, { params, data: { type: 'bedroom' } })
+    expect(room.status()).toBe(201)
+    roomId = (await room.json()).room.id as string
+    await open(page, `${listing}/rooms`)
+    await page.getByTestId(`catalog-${roomId}`).click()
+    await page.getByRole('button', { name: 'Queen +', exact: true }).click()
+    await page.getByRole('button', { name: 'Single +', exact: true }).click()
+    await picture('sleeping-arrangements')
+    await page.getByTestId('catalog-save').click()
+    await expect(page).toHaveURL(new URL(`${listing}/photo/rooms/${roomId}`, baseURL).href)
+    const saved = await page.request.get(homeApi, { params })
+    expect(saved.status()).toBe(200)
+    expect((await saved.json()).home).toMatchObject({ bedrooms: 1, beds: 2,
+      photo_rooms: [{ id: roomId, sleeping_arrangements: [{ type: 'single', count: 1 }, { type: 'queen', count: 1 }] }],
+    })
+  } finally {
+    try {
+      if (roomId) {
+        const removed = await page.request.delete(`${homeApi}/rooms/${roomId}`, { params })
+        expect(removed.status()).toBe(200)
+      }
+    } finally {
+      await release()
+    }
+  }
+})
+
 test('Insights Quality opens the scored category and its inline reviews on a phone', async ({ page, baseURL }, testInfo) => {
   const tenant = seededTenant('lodging')
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)

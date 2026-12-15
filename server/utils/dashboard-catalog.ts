@@ -460,14 +460,14 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
   const listing_context = organization.vertical === 'lodging' ? await data.listingContext(organization) : null
   const ships = products.some(product => product.kind === 'item')
   const pickup = products.some(product => product.kind === 'dish')
-  const settings = wide && (ships || pickup) ? {
+  const settings = wide && kind !== 'stay' && (ships || pickup) ? {
     label: t(ships ? 'shipping_and_pickup' : 'local_pickup'),
     to: `/dashboard/${encodeURIComponent(organization.slug)}/shipping${ships ? '' : '/pickup'}`,
   } : null
   const dashboard = `/dashboard/${encodeURIComponent(organization.slug)}`
   const listings = layout === 'listings' ? listing_context : null
   const document: CatalogScreenDocument = {
-    title: screen.title, presentation: dashboardPresentation, rows: [], fields: [], toolbar: [],
+    title: kind === 'stay' ? t('stay_your_listings') : screen.title, presentation: dashboardPresentation, rows: [], fields: [], toolbar: [],
     ...(!isMenu ? { filters: filters.map(filter => ({ ...filter, ...catalogFilterLink(slug, filter.value, location?.id) })), active_filter: kind, filter_label: t('kind') } : {}),
     image_size: 48, card_image_size: 72,
   }

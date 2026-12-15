@@ -5,6 +5,7 @@ export function coordinatesFailure(input: { latitude?: number | null; longitude?
   if ((input.latitude === undefined) !== (input.longitude === undefined) || (input.latitude === null) !== (input.longitude === null)) {
     return { error: "latitude and longitude are set together.", field: input.latitude === undefined || input.latitude === null ? 'latitude' : 'longitude' };
   }
+  if (input.latitude === 0 && input.longitude === 0) return { error: 'The map pin cannot be at 0,0.', field: 'latitude' }
   for (const [field, limit] of [["latitude", 90], ["longitude", 180]] as const) {
     const value = input[field];
     if (value !== undefined && value !== null && (typeof value !== "number" || !Number.isFinite(value) || Math.abs(value) > limit)) {

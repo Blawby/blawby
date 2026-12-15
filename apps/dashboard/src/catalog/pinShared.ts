@@ -7,7 +7,7 @@ export type Coordinates = { latitude: number; longitude: number }
 export function readPin(value: string): Coordinates | null {
   if (!value) return null
   const pin = JSON.parse(value) as Partial<Coordinates>
-  return typeof pin.latitude === 'number' && typeof pin.longitude === 'number' ? { latitude: pin.latitude, longitude: pin.longitude } : null
+  return typeof pin.latitude === 'number' && typeof pin.longitude === 'number' && (pin.latitude !== 0 || pin.longitude !== 0) ? { latitude: pin.latitude, longitude: pin.longitude } : null
 }
 export const writePin = (latitude: number, longitude: number) => JSON.stringify({ latitude: Number(latitude.toFixed(6)), longitude: Number(longitude.toFixed(6)) })
 
@@ -30,7 +30,7 @@ export async function findTown(city: string, region: string, country: string): P
 
 /** Where the map first looks: the saved pin, else the town the address names, else the world. */
 export function startingView(field: CatalogField, value: string, draft: Record<string, string>) {
-  const pin = readPin(value)
+  const pin = readPin(value) ?? field.pin!.center ?? null
   const approximate = Boolean(field.pin!.approximate_when && draft[field.pin!.approximate_when.field] === field.pin!.approximate_when.value)
   return { pin, approximate, town: { city: draft[field.pin!.city_key ?? ''] ?? '', region: draft[field.pin!.region_key ?? ''] ?? '', country: draft[field.pin!.country_key ?? ''] ?? '' } }
 }

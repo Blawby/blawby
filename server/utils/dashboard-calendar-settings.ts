@@ -181,7 +181,7 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
       choice('booking_lead_time', 'advance_notice', 'calendar_settings_notice_help', STAY_BOOKING_LEAD_TIMES,
         hours => hours === 0 ? text('calendar_settings_same_day') : hours % 24 ? units(hours, 'hour') : units(hours / 24, 'day')),
       choice('turnover_days', 'calendar_settings_preparation', 'calendar_settings_preparation_help', STAY_TURNOVER_DAYS,
-        value => value === 0 ? text('none') : nights(value)),
+        value => value === 0 ? text('stay_no_nights_blocked') : text('stay_blocked_nights_before_and_after', { value_1: nights(value) })),
       choice('max_days_notice', 'calendar_settings_window', 'calendar_settings_window_help', STAY_AVAILABILITY_WINDOWS,
         value => value < 0 ? text('calendar_settings_all_dates') : value === 0 ? text('calendar_settings_dates_closed') : units(value, 'day')),
     ]
@@ -203,9 +203,9 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
         ...calendarSettingsLink(slug, scope, `/stay/fees/${id}`),
       })
       const heading = (id: string, label: string): CatalogRow => ({ id, label, heading: true })
-      const guests = rules.guests_included
-      // Airbnb's card counts the guests the price includes; with none saved yet, none is sent, so the card names no count.
-      const extraGuests = guests === undefined ? text('per_night') : guests === 1 ? text('after_1_guest_per_night') : text('after_value_1_guests_per_night', { value_1: new Intl.NumberFormat(locale).format(guests) })
+      // A home with no extra-guest rule includes every guest it can host.
+      const guests = rules.guests_included ?? home.max_guests
+      const extraGuests = guests === 1 ? text('after_1_guest_per_night') : text('after_value_1_guests_per_night', { value_1: new Intl.NumberFormat(locale).format(guests) })
       const additional = (Object.keys(STAY_STANDARD_FEE_TYPES) as StayStandardFeeType[]).filter(type => !['PASS_THROUGH_CLEANING_FEE', 'PASS_THROUGH_SHORT_TERM_CLEANING_FEE', 'PASS_THROUGH_PET_FEE'].includes(type))
       const form = stayHomeForm(slug, product, access, text)
       const save = (title: string, inputs: CatalogField[]) => finishCatalogDocument(event, form(title, feesIndex.to, inputs, { back_to: feesIndex.to, allow_unchanged: false }, { updated_at: home.updated_at, calendar_rules: rules }))
@@ -224,7 +224,7 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
         ],
       }
       if (fee === 'extra-guest') return save(text('extra_guest_fee'), [
-        { key: 'calendar_rules.guests_included', label: text('guests_included'), kind: 'number', value: guests === undefined ? '' : String(guests), min: 1, max: 99, figure: { step: 1 } },
+        { key: 'calendar_rules.guests_included', label: text('guests_included'), kind: 'number', value: String(guests), min: 1, max: 99, figure: { step: 1 } },
         amountField('price_per_extra_person', text('price_per_extra_person'), rules.price_per_extra_person, true),
       ])
       const type = (Object.keys(STAY_STANDARD_FEE_TYPES) as StayStandardFeeType[]).find(candidate => feeId(candidate) === fee)

@@ -61,7 +61,7 @@ import { planHomeMessages, planSourceMessages } from '~/server/domain/scheduled-
 import { listingCalendar, lockedListingAttributes } from '~/server/integrations/channex/airbnb-listing'
 import { joinBookingConversationQueries } from '~/server/domain/guest-threads/channel-messages'
 import { toE164 } from '~/utils/phone'
-import { arrangeProductPhotos, productPhotosFromPlacements, readProductPhotos, prepareStayHomeAccessibility, prepareStayPhotoRooms, type MediaPlacementItem } from '~/server/utils/media-placement'
+import { arrangeProductPhotos, productPhotosFromPlacements, readProductPhotos, prepareStayHomeAccessibility, prepareStayPhotoRooms, stayRoomTotalsColumns, type MediaPlacementItem } from '~/server/utils/media-placement'
 import { addStayPhotoRoomPlacementsQuery, buildDeleteOwnerPlacementsQuery, buildMediaPlacementInsertQuery, deleteMediaAsset, getMediaAsset, groupMediaPlacements, mediaPlacementsQuery, productCoverPlacementIdSql, updateMediaAssetMetadata } from '~/server/utils/media-asset-manager'
 import { sanitizeFilename, uploadResolvedMediaToAssetStore } from '~/server/utils/media-upload'
 import { MAX_IMAGE_BYTES, RESOLVED_MEDIA_IMAGE_TYPES, sniffMediaMimeType } from '~/server/utils/media-mime'
@@ -732,7 +732,7 @@ function stayHomeQueries(
            b.min_nights, b.calendar_rules, b.weekend_adjustment_percent, b.restricted_checkin_weekdays, b.restricted_checkout_weekdays, b.cancellation_policy, b.long_term_cancellation_policy, b.non_refundable_option
            ${full ? `, p.updated_at, p.description, p.details_json, l.latitude, l.longitude, l.stay_map_sharing,
            b.check_in_time, b.check_in_end_time, b.check_out_time, b.default_capacity AS max_guests,
-           c.property_type_group, c.property_type, c.listing_type, c.total_floors, c.listing_floor, c.year_built, c.property_size, c.property_size_unit, c.bedrooms, c.beds, c.bathrooms, c.amenities,
+           c.property_type_group, c.property_type, c.listing_type, c.total_floors, c.listing_floor, c.year_built, c.property_size, c.property_size_unit, ${stayRoomTotalsColumns('c')}, c.bathrooms, c.amenities,
            c.check_in_method, c.check_in_instructions, c.wifi_network, c.wifi_password,
            p.tax_code, b.advance_notice_minutes, b.party_size_min, b.party_size_max, b.minimum_guest_age, b.accessibility_contact_required,
            c.directions, c.house_manual, c.checkout_instructions, json_array_length(c.turnover_checklist) AS turnover_checklist_items, assigned_member.id AS assigned_member_id, assigned_user.name AS assigned_member_name, b.questions,
@@ -879,7 +879,7 @@ const AIRBNB_ONLY_FIELDS = {
   bathrooms: { page: 'details/photo-tour', locks: ['listing.bathrooms', 'listing.rooms'], help: 'finish-airbnb-rooms',
     steps: 'Open Photo tour, add or remove full bathrooms until there are value (a .5 is a half bath), and save.' },
   beds: { page: 'details/sleeping-arrangements', locks: ['listing.beds', 'listing.rooms'], help: 'finish-airbnb-beds',
-    steps: 'Open Sleeping arrangements and count the beds in all rooms. Blawby keeps only the number of beds, not their types, so do not change them: tell the host if the count differs from value.' },
+    steps: 'Open Sleeping arrangements and compare the bed counts with the host. Make any agreed changes in Airbnb\'s photo tour.' },
   check_in_method: { page: 'arrival/check-in-method', locks: ['listing.check_in_option'], help: 'finish-airbnb-check-in-method',
     steps: 'Open Check-in method, choose value.method_label, enter value.instructions as its instructions if Airbnb has none (show the host both if it differs), and save.' },
   wifi: { page: 'arrival/wifi-details', locks: ['listing.wifi_network', 'listing.wifi_password', 'listing.amenities.wireless_internet'], help: 'finish-airbnb-wifi',
@@ -1618,7 +1618,7 @@ export async function updateStayHomeAccessibility(db: DbClient, env: CloudflareE
   return { home: await readStayHome(db, access, productId) }
 }
 
-/** Room bed quantities allocate the declared listing inventory; they never replace its total. */
+/** Save the room facts and derive the listing bed count from the rooms. */
 export async function updateStayPhotoRoom(db: DbClient, env: CloudflareEnv & GuestInboxPublicationEnv, access: StayAccess, productId: string, roomId: string, body: unknown): Promise<{ home: StayHome; room: StayPhotoRoom }> {
   const home = await managedHome(db, access, productId)
   const current = home.photo_rooms.find(room => room.id === roomId)
@@ -1661,6 +1661,10 @@ export async function removeStayPhotoRoom(db: DbClient, env: CloudflareEnv & Gue
   if (!home.photo_rooms.some(room => room.id === roomId)) fail(404, 'PHOTO_ROOM_NOT_FOUND', 'That room is not on this home', 'room_id')
   const [removed] = await executeBatch(db, [
     { query: 'DELETE FROM product_stay_photo_rooms WHERE organization_id = ? AND product_id = ? AND id = ? RETURNING id', params: [access.organizationId, productId, roomId] },
+    ...home.photo_rooms.find(room => room.id === roomId)?.type === 'bedroom' ? [{
+      query: 'UPDATE product_stay_configs SET bedrooms = NULL WHERE organization_id = ? AND product_id = ? AND bedrooms IS NOT NULL',
+      params: [access.organizationId, productId],
+    }] : [],
     buildDeleteOwnerPlacementsQuery({ organizationId: access.organizationId, ownerType: 'stay_photo_room', ownerId: roomId }),
     buildDeleteOwnerPlacementsQuery({ organizationId: access.organizationId, ownerType: 'stay_room_accessibility', ownerId: roomId }),
     publicResourceCacheInvalidationQuery(access.organizationId, 'stay-photo-room-delete'),

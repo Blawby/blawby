@@ -363,7 +363,9 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
   const step = doc.setup_step ?? steps?.[stepIndex]
   const finishing = step?.finish?.when.every(rule => rule.values.includes(draft[rule.field] ?? '')) ?? false
   const lastStep = !steps || stepIndex === steps.length - 1 || finishing
-  useEffect(() => { retitle?.(step?.title) }, [retitle, step?.title])
+  const draftTitle = doc.title_by_value
+  const title = step?.title ?? (draftTitle && draftTitle.labels[draft[draftTitle.field] ?? ''])
+  useEffect(() => { retitle?.(title) }, [retitle, title])
   const [fileNames, setFileNames] = useState<Record<string, string>>({})
   const formFields = [...doc.fields, ...steps?.flatMap(entry => entry.controls ?? []) ?? []]
   const [baseline, setBaseline] = useState(doc)

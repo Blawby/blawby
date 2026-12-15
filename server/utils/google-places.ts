@@ -275,7 +275,7 @@ export async function getPlaceDetails(
   const response = await fetch(`${PLACES_BASE}/${encodeURIComponent(placeId)}?${query}`, {
     headers: {
       'X-Goog-Api-Key': apiKey,
-      'X-Goog-FieldMask': options.purpose === 'address' ? 'id,postalAddress,timeZone' : DETAIL_FIELD_MASK,
+      'X-Goog-FieldMask': options.purpose === 'address' ? 'id,postalAddress,timeZone,location' : DETAIL_FIELD_MASK,
     },
   })
 

@@ -118,7 +118,7 @@ test('Calendar, Today and Messages show the host’s stay details at phone and d
   await page.setViewportSize(desktop)
   await shot('selected-price-1280')
 
-  const windowPath = `${root}/calendar/settings/stay/max_days_notice?product_id=${home.id}`
+  const windowPath = `${root}/calendar/settings/stay/max_days_notice?product_id=${home.id}&category=availability`
   await open(page, windowPath)
   await expect(page.getByRole('radio', { name: '24 months', exact: true })).toBeVisible()
   await shot('availability-window-1280')

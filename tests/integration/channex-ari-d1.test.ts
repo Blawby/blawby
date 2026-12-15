@@ -862,7 +862,7 @@ test("a home's discounts and Airbnb listing settings price direct stays and repl
     await updateStayHome(env, db, manager, connected, { calendar_rules: { pricing_rules, booking_lead_time: 0 } })
     assert.deepEqual(channex.listingWrites, [])
     // The listing's fees, guests, longest stay and request-to-book rule are the home's too.
-    const listingRules = { pricing_rules, booking_lead_time: 0, default_max_nights: 700, allow_rtb_below_booking_lead_time: true, guests_included: 2, price_per_extra_person: 5,
+    const listingRules = { pricing_rules, booking_lead_time: 0, max_days_notice: 730, default_max_nights: 700, allow_rtb_below_booking_lead_time: true, guests_included: 2, price_per_extra_person: 5,
       standard_fees: { PASS_THROUGH_CLEANING_FEE: 75, PASS_THROUGH_SHORT_TERM_CLEANING_FEE: 30 } }
     await updateStayHome(env, db, manager, connected, { calendar_rules: listingRules })
     const sent = new Map(channex.listingWrites.map(write => [write.path.split('/').at(-1), write.body]))

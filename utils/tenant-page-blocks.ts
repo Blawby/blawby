@@ -260,7 +260,7 @@ const gridItemFields = memoize((locale: string = 'en') => ({
   // so a feature row's headline number and icon could never be translated or
   // validated.
   value: text(platformText(locale, 'cms.value')),
-  icon: text(platformText(locale, 'cms.icon'), { translatable: false, section: 'icon', description: platformText(locale, 'cms.page_feature_icon_help') }),
+  icon: text(platformText(locale, 'cms.icon'), { translatable: false, section: 'icon' }),
   media: { kind: 'media', label: platformText(locale, 'cms.image'), translatable: false, section: 'image', slot: 'image' } as TenantPageField,
   label: text(platformText(locale, 'cms.link_label'), { section: 'link', pairedWith: 'url' }),
   url: link(platformText(locale, 'cms.link_url'), { section: 'link', pairedWith: 'label' }),

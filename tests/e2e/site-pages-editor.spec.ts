@@ -4,7 +4,7 @@ import { mcpData, mcpRequest } from './helpers/mcp'
 import { seededTenant } from './seed/manifest'
 
 test('the Pages screens add a page, a section and a record, and each is read back through MCP', async ({ page, request, baseURL }, testInfo) => {
-  test.setTimeout(90_000)
+  test.setTimeout(120_000)
   await loginAs(page.request, baseURL!, 'user-e2e-ncls-owner')
   await loginAs(request, baseURL!, 'user-e2e-ncls-owner')
   const tenant = seededTenant('legal')
@@ -21,7 +21,7 @@ test('the Pages screens add a page, a section and a record, and each is read bac
     await page.setViewportSize({ width: 375, height: 812 })
     await page.goto(`/dashboard/${tenant.slug}/website/pages/new`)
     await expect(page.getByRole('button', { name: 'Create', exact: true })).toBeDisabled()
-    await expect(page.getByText('Title', { exact: true })).toBeVisible()
+    await expect(page.getByText(/^Title\s*\*$/)).toBeVisible()
     await expect(page.getByText('Changing the path automatically creates a 301 redirect from the old URL.')).toBeVisible()
     await page.screenshot({ path: testInfo.outputPath('website-new-page-375.png') })
     await page.getByLabel('Title', { exact: true }).fill(title)

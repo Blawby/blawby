@@ -65,7 +65,7 @@ function pagesScreenPane(event: H3Event, slug: string, tasksOnly: boolean): Memb
     const sections = (count: number) => count === 0 ? t('no_sections_yet') : count === 1 ? t('1_section') : t('value_1_sections', { value_1: count })
     const tasks = pageTasks(pages, slug, locale)
     // The tasks open as their own list, each opening its page, as Airbnb's View your tasks.
-    if (tasksOnly) return { title: t('page_tasks'), presentation: dashboardPresentation, fields: [], rows: tasks.map(task => ({ ...task, inline_action: { kind: 'dismiss_row', label: t('dismiss_task') } })),
+    if (tasksOnly) return { title: t('page_tasks'), presentation: dashboardPresentation, fields: [], rows: tasks.map(task => ({ ...task, outlined: true, inline_action: { kind: 'dismiss_row', label: t('dismiss_task') } })),
       groups: [{ id: 'tasks', label: '', empty_label: t('all_pages_ready'), empty_illustration: '/images/empty-states/pages.webp' }], back_to: base }
     // One line says what the pages still need and opens the tasks; the pages follow as Vue's portrait cards: photo, title and how many sections.
     return { title: t('pages'), lead: t('manage_pages_and_add_sections_guests_and_clients_will_only_see_content'), presentation: dashboardPresentation, fields: [], rows: [],

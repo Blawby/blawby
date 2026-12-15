@@ -151,7 +151,7 @@ export function recordFields(locale: string, block: EditorBlock, collection: str
     }
     if (column.kind === 'url') return [{ key, label: column.label, kind: 'url', value: String(record[name] ?? ''), optional, trim: true, ...omitWhenUnset(record[name]) }]
     if (column.kind === 'text' || column.kind === 'markdown') {
-      return [{ key, label: column.label, kind: column.multiline || column.kind === 'markdown' ? 'textarea' : 'text', value: String(record[name] ?? ''), optional, trim: true, hint: column.description }]
+      return [{ key, label: column.label, kind: column.multiline || column.kind === 'markdown' ? 'textarea' : 'text', value: String(record[name] ?? ''), optional, trim: true, hint: name === 'icon' ? platformText(locale, 'cms.page_feature_icon_help') : column.description }]
     }
     throw new Error(`${block.type}.${collection}.${name} (${column.kind}) cannot be edited in a form.`)
   })

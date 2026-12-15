@@ -333,18 +333,19 @@ test('a home added by hand is a new location and an unpublished stay, checked, r
     }
     const stored = await readSettings()
     assert.deepEqual(stored.rows.slice(-4).map(row => [row.id, row.summary]), [
-      ['booking_lead_time', '36 hours'], ['turnover_days', '3 nights'], ['max_days_notice', '45 days'], ['restricted-check-in-checkout', 'None'],
+      ['booking_lead_time', '36 hours'], ['turnover_days', '3 nights blocked before and after each reservation'], ['max_days_notice', '45 days'], ['restricted-check-in-checkout', 'None'],
     ])
     const lead = (await readSettings('/booking_lead_time')).fields[0]!
     assert.equal(lead.value, '36')
     assert.deepEqual(lead.choices?.filter(option => option.value === lead.value), [{ value: '36', label: '36 hours', body: { booking_lead_time: 36 } }])
     const preparation = await readSettings('/turnover_days')
+    assert.equal(preparation.lead, 'How many nights should Airbnb block before and after each reservation?')
     assert.equal(preparation.commit?.kind, 'submit_request')
     assert.equal(preparation.fields[0]?.value, '3')
     const body = preparation.fields[0]?.choices?.find(option => option.value === '1')?.body
     assert.deepEqual(body, { turnover_days: 1 })
     assert.equal((await edit(owner, { calendar_rules: { ...(preparation.commit?.base?.calendar_rules as object), ...body } })).status, 200)
-    assert.equal((await readSettings()).rows.find(row => row.id === 'turnover_days')?.summary, '1 night')
+    assert.equal((await readSettings()).rows.find(row => row.id === 'turnover_days')?.summary, '1 night blocked before and after each reservation')
     assert.deepEqual((await readStayHome(db, { organizationId: ORG, actorId: 'owner', manage: true }, made.product_id)).calendar_rules, { ...legacy, turnover_days: 1 })
   } finally {
     await runtime.dispose()

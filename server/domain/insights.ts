@@ -466,8 +466,9 @@ function formatInsightsPage(context: PageContext, read: PageRead, categories: Ro
         periodLabel(range.previousStartDate, range.previousEndDate, context.reader.locale),
       ] } : {}),
       charts: Object.fromEntries(read.metrics.filter(metric => metric.daily).map(metric => {
-        const comparable = metric.format !== 'money' || (read.currency !== null && read.currency === prior?.currency)
-        const previous = metric.previous ?? (comparable ? prior?.metrics.find(candidate => candidate.key === metric.key) : undefined)
+        const historical = prior?.metrics.find(candidate => candidate.key === metric.key)
+        const comparable = metric.format !== 'money' || historical?.has_data === false || read.currency === prior?.currency
+        const previous = metric.previous ?? (comparable ? historical : undefined)
         return [metric.key, chart(metric, previous, show(metric.format), context.reader.locale, range.dates.length)]
       })),
     },

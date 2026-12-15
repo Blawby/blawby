@@ -2717,7 +2717,8 @@ export async function createStay(db: DbClient, env: StayMutationEnv & Cloudflare
   const channelBookingId = imported?.channel_booking_id ?? null
   if (!STAY_CHANNELS.includes(channel) || (channel !== 'direct' && !channelBookingId)) fail(422, 'INVALID_STAY_FIELD', 'An imported channel booking needs its actual channel confirmation reference', 'channel_booking_id')
   const publish = (stay: StayDetail, taskIds: string[] = []) => publishBookingNights(env, access.organizationId, stay, taskIds, imported !== undefined)
-  const homeQuery = stayCreationHomeQuery({ query: '?', params: [access.organizationId] }, { query: '?', params: [input.product_id] }, input, key)
+  const homeQuery = stayCreationHomeQuery({ query: '?', params: [access.organizationId] }, { query: '?', params: [input.product_id] },
+    { check_in_date: input.check_in_date, check_out_date: input.check_out_date }, key)
   const home = options && 'home' in options ? options.home : await queryFirst<StayCreationHome>(db, homeQuery.query, homeQuery.params)
   if (!home || home.organization_id !== access.organizationId || home.product_id !== input.product_id) {
     fail(404, 'PRODUCT_NOT_FOUND', 'That place to stay is not in this organization')

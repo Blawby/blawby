@@ -77,7 +77,7 @@ export function isStayWeekdayList(value: unknown): value is number[] {
     && new Set(value).size === value.length
 }
 
-export function readStayRestrictedWeekdays(row: Readonly<Record<string, unknown>>): StayRestrictedWeekdays {
+export function readStayRestrictedWeekdays(row: Readonly<Partial<Record<keyof StayRestrictedWeekdays, unknown>>>): StayRestrictedWeekdays {
   const read = (key: typeof STAY_RESTRICTED_WEEKDAY_FIELDS[number]) => {
     const value: unknown = JSON.parse(String(row[key]))
     if (!isStayWeekdayList(value)) throw new Error(`Invalid stored ${key}`)

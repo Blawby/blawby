@@ -824,7 +824,9 @@ test('Insights restores a comparison and listing scope from the URL', async ({ p
   await plot.waitFor({ state: 'visible' })
   await page.evaluate(async () => { await document.fonts.ready })
   const fontSamples = {
-    title: page.getByRole('heading', { level: 1, name: 'Occupancy rate', exact: true }),
+    title: page.locator('[aria-level="1"][tabindex="-1"]').and(page.getByRole('heading', { name: 'Occupancy rate', exact: true })),
+    sidebar: page.getByTestId('insights-page-rates-occupancy-rate').getByText('Occupancy rate', { exact: true }),
+    headline: page.getByTestId('insights-metric-nights_booked').getByText('3 nights', { exact: true }),
     chip: page.getByText('Rooms and beds (1)', { exact: true }),
     compare: compare.getByText('Same period last year', { exact: true }),
   }

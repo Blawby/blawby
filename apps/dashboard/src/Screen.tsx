@@ -221,7 +221,8 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
   const deviceView = useMemo(() => ({ device, states: sheet?.states }), [device, sheet?.states])
   const header = screen?.layout.header
   const refreshControl = screen?.refresh_control
-  const head = header && (refreshControl ? { ...header, children: [...(header.children ?? []), refreshControl] } : header)
+  // The header with its refresh control is one node across the screen's renders, so a device reading or a running action does not redraw it.
+  const head = useMemo(() => header && (refreshControl ? { ...header, children: [...(header.children ?? []), refreshControl] } : header), [header, refreshControl])
   function renderNode(node: DashboardLayoutNode) {
     if (!screen || !layoutInk) return null
     return <Layout key={node.id} node={node} styles={screen.layout.styles}

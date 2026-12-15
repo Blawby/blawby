@@ -1,4 +1,4 @@
-import React, { createContext, memo, useContext, useEffect, useImperativeHandle, useInsertionEffect, useRef, useState } from 'react'
+import React, { createContext, memo, useContext, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { ActivityIndicator, Image, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View, type LayoutChangeEvent, type TextStyle, type ViewStyle } from 'react-native'
 import { Modal } from './Dialog'
 import { Toggle } from './FormControls'
@@ -11,7 +11,8 @@ import { fontStyle } from './fonts'
 import { alpha } from './catalog/ink'
 import { WebsitePreview } from './WebsitePreview'
 import { MenuPopover } from './MenuPopover'
-import { data, useBreakpoints } from './shell/breakpoints'
+import { useBreakpoints } from './shell/breakpoints'
+import { useColumns, type ColumnStep } from './shell/columns'
 import { ChipRow, chipStyle } from './Chips'
 
 type Ink = DashboardPresentation['light'] & { error: string }
@@ -45,23 +46,15 @@ export const commands = {
 } as const
 const aligned = { start: 'flex-start', center: 'center', end: 'flex-end', stretch: 'stretch', between: 'space-between' } as const
 
-const gridRules = new Set<string>()
 /**
- * A grid's cells on the web, as the apps lay them out from the grid's measured width: one column below `single_column_below`, otherwise as many of
- * `min_column_width` as fit, each at most `max_column_width`. The page's CSS sizes them from the grid's own width (a container query), so the first
- * frame has its columns and nothing moves once it is measured. The grid fills its row, as a container of its inline size must.
+ * A grid's columns as the apps lay them out from its measured width: one below `single_column_below`, otherwise as many of `min_column_width` as
+ * fit with their gaps, each at most `max_column_width`. The grid fills its row, as a container of its inline size must.
  */
-function gridRule(s: DashboardLayoutStyle) {
-  const gap = s.gap ?? 0, single = s.single_column_below ?? 0, min = s.min_column_width, max = s.max_column_width
-  const key = [gap, single, min, max, s.padding_x ?? 0, s.border_width ?? 0].join('-')
-  const cell = `[data-grid-cell="${key}"]`
-  let css = `[data-grid="${key}"]{container-type:inline-size}${cell}{width:100cqw}`
-  // Columns change where one more cell of the least width and its gap fit; the container's width is its content box, the apps' available width.
-  if (min) for (let columns = 2; columns <= 12; columns++) {
-    const share = `calc((100cqw - ${(columns - 1) * gap}px) / ${columns})`
-    css += `@container (min-width: ${Math.max(single, columns * min + (columns - 1) * gap)}px){${cell}{width:${max ? `min(${max}px, ${share})` : share}}}`
-  }
-  return { key, css }
+function gridSteps(s: DashboardLayoutStyle): ColumnStep[] {
+  const gap = s.gap ?? 0, single = s.single_column_below ?? 0, min = s.min_column_width
+  const steps: ColumnStep[] = [[0, 1]]
+  if (min) for (let columns = 2; columns <= 12; columns++) steps.push([Math.max(single, columns * min + (columns - 1) * gap), columns, s.max_column_width])
+  return steps
 }
 
 function nativeStyle(s: DashboardLayoutStyle, ink: Ink): ViewStyle {
@@ -121,14 +114,7 @@ function LayoutNode(props: Props & { device?: DeviceSnapshot; deviceStates?: Not
   }, [node.role, node.selected, node.id])
   const s = node.style ? styles[node.style] : {}
   if (!s) throw new Error('Missing dashboard style ' + node.style)
-  const grid = node.kind === 'grid' && Platform.OS === 'web' ? gridRule(s) : undefined
-  useInsertionEffect(() => {
-    if (!grid || gridRules.has(grid.key)) return
-    gridRules.add(grid.key)
-    const style = document.createElement('style')
-    style.textContent = grid.css
-    document.head.appendChild(style)
-  }, [grid?.key])
+  const grid = useColumns('layout', s.gap ?? 0, node.kind === 'grid' ? gridSteps(s) : undefined)
   const open = node.role === 'listitem' && props.here !== undefined && opensHere(node, props.here, props.origin)
   // Words that are chosen or not, and change that when pressed, are a filter chip: the one chip every screen draws.
   const chip = node.kind === 'text' && node.action && node.selected !== undefined ? chipStyle(ink, node.selected) : undefined
@@ -187,8 +173,8 @@ function LayoutNode(props: Props & { device?: DeviceSnapshot; deviceStates?: Not
     </Pressable>
     return <View {...aria} style={previewStyle} onLayout={onLayout} pointerEvents="none">{preview}</View>
   }
-  if (grid) return <View {...aria} {...data({ grid: grid.key })} style={[frame, { flexDirection: 'row', flexWrap: 'wrap' }]}>
-    {node.children?.map(child => <View key={child.id} {...data({ gridCell: grid.key })}>{renderChild(child)}</View>)}</View>
+  if (grid) return <View {...aria} {...grid.grid} style={[frame, { flexDirection: 'row', flexWrap: 'wrap' }]}>
+    {node.children?.map(child => <View key={child.id} {...grid.cell}>{renderChild(child)}</View>)}</View>
   if (node.kind === 'grid') {
     const gap = s.gap ?? 0
     const availableWidth = Math.max(0, width - 2 * ((s.padding_x ?? 0) + (s.border_width ?? 0)))

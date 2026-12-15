@@ -9,7 +9,9 @@ import { chromium } from 'playwright'
 import { credentialCookie } from './utils/e2e-auth.mjs'
 
 const profiles = [['phone', 390, 844, 4], ['desktop', 1440, 900, 1]]
-const screens = ['today', 'calendar']
+// All Homes is the Homes tab's listing grid; Calendar opens on the workspace's default view.
+const screens = ['today', 'calendar', 'homes']
+const paths = { today: '', calendar: '/calendar', homes: '/products' }
 const [host, workspace, resultFile, build] = process.argv.slice(2)
 const measurements = []
 const quantile = (values, p) => values.toSorted((a, b) => a - b)[Math.ceil(values.length * p) - 1]
@@ -113,6 +115,7 @@ try {
         const ready=()=>{
           if(screen==='today') return visible(document.querySelector('[data-testid=today-title]'))
             && ['today-list','today-website','today-empty'].some(id=>visible(document.querySelector(`[data-testid=${id}]`)))
+          if(screen==='homes') return visible(document.querySelector('[data-testid=catalog-grid] [data-testid^=selector-item-]'))
           return Array.from(document.querySelectorAll('button[aria-label], [role=button][aria-label]')).some(el=>/^[A-Za-z]+ \d{4}$/.test(el.getAttribute('aria-label') ?? '') && visible(el))
             && Array.from(document.querySelectorAll('[data-testid^=night-]')).some(el=>el.textContent?.trim() && el.textContent?.trim()!=='…' && visible(el))
         }
@@ -128,7 +131,7 @@ try {
         })
         observer.observe(document,{subtree:true,childList:true,attributes:true,characterData:true})
       },screen)
-      const path='/dashboard/'+workspace+(screen==='calendar'?'/calendar':'')
+      const path='/dashboard/'+workspace+paths[screen]
       const events = []
       let tracing
       if (trace) {
@@ -206,7 +209,7 @@ function reportComparison(baselineFile, candidateFile) {
 
 function timingsTable(arms, expected) {
   const rows = [
-    '| Build | Profile | Screen | Contexts | Paint p50 / p95 | Paint after first byte p50 / p95 | HTML first byte p50 / p95 | HTML end | JS transfer window | JS after HTML | Encoded bytes | Decoded bytes | JS CPU | Compile CPU | Style / layout CPU | After scripts and documents | After last completed resource | Other tab started by the mark | Layout shift p50 / p95 |',
+    '| Build | Profile | Screen | Contexts | Paint p50 / p90 | Paint after first byte p50 / p90 | HTML first byte p50 / p90 | HTML end | JS transfer window | JS after HTML | Encoded bytes | Decoded bytes | JS CPU | Compile CPU | Style / layout CPU | After scripts and documents | After last completed resource | Other tab started by the mark | Layout shift p50 / p90 |',
     '| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |',
   ]
   for (const [profile] of profiles) for (const screen of screens) for (const [arm, records] of arms) {
@@ -214,8 +217,8 @@ function timingsTable(arms, expected) {
     if (cell.length !== expected) throw new Error(`${arm} ${profile} ${screen} must have ${expected} samples, found ${cell.length}`)
     const median = key => Math.round(quantile(cell.map(run => run[key]), .5))
     const transferTail = Math.round(quantile(cell.map(run => run.jsEnd - run.html), .5))
-    const spread = values => `${Math.round(quantile(values, .5))} / ${Math.round(quantile(values, .95))}`
-    const shift = values => `${quantile(values, .5).toFixed(3)} / ${quantile(values, .95).toFixed(3)}`
+    const spread = values => `${Math.round(quantile(values, .5))} / ${Math.round(quantile(values, .9))}`
+    const shift = values => `${quantile(values, .5).toFixed(3)} / ${quantile(values, .9).toFixed(3)}`
     const otherTab = screen === 'today' ? '/api/dashboard/bookings/calendar' : '/api/dashboard/today'
     const otherTabRequests = cell.filter(run => run.requests.includes(otherTab)).length
     rows.push(`| ${arm} | ${profile} | ${screen} | ${cell.length} | ${spread(cell.map(run => run.paint))} | ${spread(cell.map(run => run.paint - run.ttfb))} | ${spread(cell.map(run => run.ttfb))} | ${median('html')} | ${median('jsWindow')} | ${transferTail} | ${median('jsEncodedBytes')} | ${median('jsRawBytes')} | ${median('scriptMs')} | ${median('compileMs')} | ${median('styleLayoutMs')} | ${median('postResources')} | ${median('afterNetwork')} | ${otherTabRequests} | ${shift(cell.map(run => run.layoutShift))} |`)

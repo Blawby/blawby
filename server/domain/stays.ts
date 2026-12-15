@@ -20,7 +20,7 @@ import { airbnbUnlistedTaskQueries, jobAssigneeSql, moveOutTurnoverQueries, read
 import { PRODUCT_LIMITS } from '~/shared/product-limits'
 import { formAnswersFingerprint, formAnswerSnapshotsSchema, formQuestionsRevision, parseStoredFormQuestions, type FormAnswerSnapshot, type FormQuestion } from '~/shared/form-questions'
 import { validateFormAnswers } from '~/server/domain/form-questions'
-import { MAX_STAY_NIGHTS, NIGHT_PRICE_CHANGE_PERCENT, STAY_CALENDAR_DAYS, stayPricingDiscount, STAY_GAP_NIGHTS, stayPushedCalendarRules, stayListingRules, stayWeekendAdjustment, stayWeekendPrice, changeNightPrice, parseStayCalendarRules, StayCalendarRuleError, resolveStayNightPolicy, readStayRestrictedWeekdays, stayWeekday, STAY_ENDPOINT_RULES, type StayRestrictedWeekdays, type StayCalendarRules, STAY_CHANNELS, STAY_CHANNEL_LABELS, isChannelManagedStay, STAY_PAYMENT_METHODS, stayGuestFirstName, type StayChannel, type StayPaymentMethod } from '~/shared/bookings'
+import { MAX_STAY_NIGHTS, NIGHT_PRICE_CHANGE_PERCENT, STAY_CALENDAR_DAYS, STAY_PRICING_RULE_TYPES, stayPricingDiscount, STAY_GAP_NIGHTS, stayPushedCalendarRules, stayListingRules, stayWeekendAdjustment, stayWeekendPrice, changeNightPrice, parseStayCalendarRules, StayCalendarRuleError, resolveStayNightPolicy, readStayRestrictedWeekdays, stayWeekday, STAY_ENDPOINT_RULES, type StayRestrictedWeekdays, type StayCalendarRules, STAY_CHANNELS, STAY_CHANNEL_LABELS, isChannelManagedStay, STAY_PAYMENT_METHODS, stayGuestFirstName, type StayChannel, type StayPaymentMethod } from '~/shared/bookings'
 import { d1JsonStringSet, execute, executeBatch, MERGED_SET, mergeStatements, presentProductSql, queryAll, queryFirst, withCte, type BatchQuery, type DbClient } from '~/server/db'
 import { agreementQueries, bookingAgreementFromRows } from '~/server/domain/agreements'
 import { assignedOperationsRoles, roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
@@ -1128,11 +1128,11 @@ export function stayHomeInput(body: Record<string, unknown>): NewStayHome {
   return home
 }
 
-function homeCalendarRules(value: unknown, retainedWeekend?: number): StayCalendarRules | null {
+function homeCalendarRules(value: unknown, retainedWeekend?: number, locale = 'en'): StayCalendarRules | null {
   try { return parseStayCalendarRules(value, retainedWeekend) }
   catch (error) {
     if (!(error instanceof StayCalendarRuleError)) throw error
-    fail(422, 'INVALID_DETAIL', error.message, error.field)
+    throw new HTTPError({ statusCode: 422, message: error.readerMessage(locale), data: { code: 'INVALID_DETAIL', field: error.field } })
   }
 }
 
@@ -1301,8 +1301,8 @@ export async function updateStayHome(env: CloudflareEnv, db: DbClient, access: S
         rules.weekend_adjustment_percent = previous !== undefined && legacyAmount === stayWeekendPrice(home.base_price_minor, previous, home.currency)
           ? previous : stayWeekendAdjustment(base, legacyAmount)
       }
-      stay.calendar_rules = homeCalendarRules(rules, home.calendar_rules?.weekend_adjustment_percent)
-    } else stay.calendar_rules = homeCalendarRules(submitted, home.calendar_rules?.weekend_adjustment_percent)
+      stay.calendar_rules = homeCalendarRules(rules, home.calendar_rules?.weekend_adjustment_percent, locale)
+    } else stay.calendar_rules = homeCalendarRules(submitted, home.calendar_rules?.weekend_adjustment_percent, locale)
   }
   const arrival = arrivalPatch(body)
   const checkInPhotos = 'check_in_photo_ids' in body ? await checkInPhotoIds(db, access.organizationId, productId, body.check_in_photo_ids) : null
@@ -2382,7 +2382,14 @@ export async function deliverPendingChannelNights(env: CloudflareEnv, organizati
   return Number.isFinite(next) ? next : null
 }
 
-/** A base price or minimum stay changes the same 500 future nights on every write surface. */
+const earlyBirdMonthDays = STAY_PRICING_RULE_TYPES.BOOKED_BEYOND_AT_LEAST_X_DAYS.step
+
+/** Airbnb's host pricing controls. Channex transports both windows in days. */
+export const AIRBNB_DISCOUNT_WINDOWS = {
+  BOOKED_BEYOND_AT_LEAST_X_DAYS: { min: earlyBirdMonthDays, max: 24 * earlyBirdMonthDays, refusal: 'cms.stay_price_airbnb_early_bird_limit' },
+  BOOKED_WITHIN_AT_MOST_X_DAYS: { min: 1, max: STAY_PRICING_RULE_TYPES.BOOKED_WITHIN_AT_MOST_X_DAYS.max, refusal: 'cms.stay_price_airbnb_last_minute_limit' },
+} as const
+
 /**
  * Refuse, before anything is written, settings a home syncing with Airbnb
  * cannot send. The same mapper validates and sends the normalized values.
@@ -2392,7 +2399,7 @@ export async function requireAirbnbAcceptable(db: DbClient, organizationId: stri
   const settings = airbnbListingSettings(product.stay, product.details, sections, locale)
   if (!('refusal' in settings)) return
   const syncing = await activeAirbnbMappings(db, organizationId, productId)
-  if (syncing.length) fail(422, 'AIRBNB_UNSUPPORTED_VALUE', settings.refusal, settings.field)
+  if (syncing.length) throw new HTTPError({ statusCode: 422, message: settings.refusal, data: { code: 'AIRBNB_UNSUPPORTED_VALUE', field: settings.field } })
 }
 /** House rules Airbnb takes as guest controls, by product detail. */
 const AIRBNB_GUEST_CONTROLS = { pets_allowed: 'allows_pets_as_host', smoking_allowed: 'allows_smoking_as_host', events_allowed: 'allows_events_as_host' } as const
@@ -2437,6 +2444,13 @@ type AirbnbHomeSettings = Pick<StayHome, 'check_in_time' | 'check_in_end_time' |
  * Airbnb with the nightly calendar.
  */
 function airbnbListingSettings(home: AirbnbHomeSettings, details: Product['details'], sections: AirbnbSettingSections, locale: string): { booking: Record<string, unknown> } | { refusal: string; field: string } {
+  if (sections.discounts) {
+    for (const rule of home.calendar_rules?.pricing_rules ?? []) {
+      if (rule.rule_type === 'STAYED_AT_LEAST_X_DAYS') continue
+      const { min, max, refusal } = AIRBNB_DISCOUNT_WINDOWS[rule.rule_type]
+      if (rule.threshold_one < min || rule.threshold_one > max) return { refusal: platformText(locale, refusal), field: 'calendar_rules.pricing_rules' }
+    }
+  }
   if (sections.listing || sections.booking) {
     // A fee Airbnb refuses is told under its field in the reader's language.
     const fees = home.calendar_rules?.standard_fees

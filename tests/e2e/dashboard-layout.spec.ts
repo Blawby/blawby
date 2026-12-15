@@ -62,6 +62,9 @@ test('listing pricing separates discount types and opens help from the price doc
       { rule_type: 'BOOKED_BEYOND_AT_LEAST_X_DAYS', threshold_one: 90, price_change: 10 },
       { rule_type: 'BOOKED_WITHIN_AT_MOST_X_DAYS', threshold_one: 3, price_change: 15 },
       { rule_type: 'STAYED_AT_LEAST_X_DAYS', threshold_one: 5, price_change: 12 },
+      { rule_type: 'STAYED_AT_LEAST_X_DAYS', threshold_one: 7, price_change: 20 },
+      { rule_type: 'STAYED_AT_LEAST_X_DAYS', threshold_one: 28, price_change: 25 },
+      { rule_type: 'BOOKED_BEYOND_AT_LEAST_X_DAYS', threshold_one: 120, price_change: 15 },
     ] } } })
     expect(saved.status()).toBe(200)
     for (const width of [375, 1280]) {
@@ -69,8 +72,10 @@ test('listing pricing separates discount types and opens help from the price doc
       const picture = (name: string) => page.screenshot({ animations: 'disabled', path: testInfo.outputPath(`listing-editor-pricing-${name}-${width}.png`) })
       await open(page, price)
       await expect(page.getByRole('heading', { name: 'More discounts', exact: true })).toBeVisible()
-      await expect(page.getByTestId('catalog-weekly')).toContainText('Not set')
+      await expect(page.getByTestId('catalog-weekly')).toContainText('20%')
       await expect(page.getByTestId('catalog-early-bird')).toContainText('10% · 3 months before arrival')
+      await expect(page.getByTestId('catalog-early-bird')).toContainText('+ 1 more')
+      await expect(page.getByTestId('catalog-trip-length')).toContainText('12% · 5 nights or more')
       await picture('index')
       for (const [section, title] of [['weekly', 'Weekly discount'], ['monthly', 'Monthly discount']] as const) {
         await page.getByTestId(`catalog-${section}`).click()
@@ -89,6 +94,10 @@ test('listing pricing separates discount types and opens help from the price doc
         await expect(page.getByTestId(`catalog-rule-${rule}`)).toContainText('per night at your base rate with this discount')
         await expect(page.getByTestId('catalog-add-discount')).toHaveText('Add')
         await picture(section)
+        if (section === 'trip-length') {
+          await expect(page.getByTestId('catalog-rule-3')).toHaveCount(0)
+          await expect(page.getByTestId('catalog-rule-4')).toHaveCount(0)
+        }
         if (section === 'early-bird') {
           const requests: string[] = []
           const onRequest = (request: { url(): string }) => { if (new URL(request.url()).pathname.startsWith('/api/')) requests.push(request.url()) }
@@ -103,7 +112,18 @@ test('listing pricing separates discount types and opens help from the price doc
         }
         await page.getByTestId('catalog-add-discount').click()
         await expect(page).toHaveURL(new RegExp(`/price/${section}/new$`))
-        await expect(page.getByRole(section === 'early-bird' ? 'combobox' : 'spinbutton', { name: label, exact: true })).toBeVisible()
+        const threshold = page.getByRole(section === 'early-bird' ? 'combobox' : 'spinbutton', { name: label, exact: true })
+        await expect(threshold).toBeVisible()
+        if (section === 'trip-length') {
+          await threshold.fill('6')
+          await page.getByRole('button', { name: 'Minimum nights +', exact: true }).click()
+          await expect(threshold).toHaveValue('8')
+          await page.getByRole('textbox', { name: 'Discount (%)' }).fill('10')
+          await expect(page.getByTestId('catalog-save')).toBeEnabled()
+          await threshold.fill('28')
+          await expect(page.getByText('Use the Weekly or Monthly discount to set a discount for 7 or 28 nights.')).toBeVisible()
+          await expect(page.getByTestId('catalog-save')).toBeDisabled()
+        }
         await open(page, price)
       }
     }
@@ -157,13 +177,12 @@ test('the listing editor shows room arrangements, stay pricing and full gallery 
   await page.screenshot({ path: testInfo.outputPath('listing-editor-weekday-1280.png') })
   await page.setViewportSize({ width: 375, height: 844 })
 
-  await open(page, `${listing}/price/discount-new`)
-  await page.getByRole('spinbutton', { name: 'Minimum nights' }).fill('7')
+  await open(page, `${listing}/price/weekly`)
   const discount = page.getByRole('textbox', { name: 'Discount (%)' })
   await discount.fill('20')
   await discount.blur()
   await expect(page.getByRole('heading', { name: 'Weekly discount', exact: true })).toBeVisible()
-  await expect(page.getByText('7 nights at your base price · ฿13,580', { exact: true })).toBeVisible()
+  await expect(page.getByText('฿1,940 per night at your base rate with this discount', { exact: true })).toBeVisible()
   await picture('discount')
 
   for (const [path, title] of [['photos', 'All photos'], ['additional-photos', 'Additional photos']] as const) {

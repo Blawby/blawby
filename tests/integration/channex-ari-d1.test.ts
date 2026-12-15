@@ -864,10 +864,14 @@ test("a home's discounts and Airbnb listing settings price direct stays and repl
     channex.listingWrites = []
     await updateStayHome(env, db, manager, connected, { calendar_rules: { pricing_rules, booking_lead_time: 0 } })
     assert.deepEqual(channex.listingWrites, [])
-    for (const threshold_one of [0, 750]) {
-      const rejectedRules = [pricing_rules[0]!, { ...pricing_rules[1]!, threshold_one }]
+    for (const [rule_type, threshold_one, message] of [
+      ['BOOKED_BEYOND_AT_LEAST_X_DAYS', 0, 'For a home connected to Airbnb, choose between 1 and 24 months before arrival for an early bird discount.'],
+      ['BOOKED_BEYOND_AT_LEAST_X_DAYS', 750, 'For a home connected to Airbnb, choose between 1 and 24 months before arrival for an early bird discount.'],
+      ['BOOKED_WITHIN_AT_MOST_X_DAYS', 0, 'For a home connected to Airbnb, choose between 1 and 28 days before arrival for a last-minute discount.'],
+    ] as const) {
+      const rejectedRules = [pricing_rules[0]!, { rule_type, threshold_one, price_change: 20 }]
       await assert.rejects(updateStayHome(env, db, manager, connected, { calendar_rules: { pricing_rules: rejectedRules } }),
-        { status: 422, data: { code: 'AIRBNB_UNSUPPORTED_VALUE', field: 'calendar_rules.pricing_rules' } })
+        { status: 422, message, data: { code: 'AIRBNB_UNSUPPORTED_VALUE', field: 'calendar_rules.pricing_rules' } })
       assert.deepEqual((await readStayHome(db, manager, connected)).calendar_rules?.pricing_rules, pricing_rules)
       assert.deepEqual(channex.listingWrites, [])
     }
@@ -878,7 +882,13 @@ test("a home's discounts and Airbnb listing settings price direct stays and repl
     })
     const notice = [{ field: 'confirmation_mode', airbnb_url: 'https://www.airbnb.com/hosting/listings/editor/listing-1/details/instant-book',
       help_url: 'https://www.airbnb.com/help/article/484', locked: false }]
+    const storedRules = [pricing_rules[0]!, { ...pricing_rules[1]!, threshold_one: 750 }]
+    await db.prepare("UPDATE product_booking_configs SET calendar_rules = json_set(calendar_rules, '$.pricing_rules', json(?)) WHERE organization_id = ? AND product_id = ?")
+      .bind(JSON.stringify(storedRules), ORG, connected).run()
     assert.deepEqual((await setBookingMode('review')).airbnb_unsynced, notice)
+    const afterUnrelatedSave = await readStayHome(db, manager, connected)
+    assert.equal(afterUnrelatedSave.confirmation_mode, 'review')
+    assert.deepEqual(afterUnrelatedSave.calendar_rules?.pricing_rules, storedRules)
     assert.deepEqual(channex.settings, [])
     assert.deepEqual(channex.listingWrites, [])
     // The listing's fees, guests, longest stay and request-to-book rule are the home's too.

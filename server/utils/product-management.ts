@@ -8,8 +8,7 @@ import { assertPublishedHost } from '~/server/utils/public-provider'
 import type { ProductBookingSetupInput } from '~/server/utils/availability'
 import type { PaymentBasis } from '~/shared/booking-payment'
 import { HTTPError } from 'nitro'
-import { platformText } from '~/shared/platform-locales'
-import { AIRBNB_EARLY_BIRD_MAX_MONTHS, BOOKING_HORIZON_DAYS, MAX_STAY_NIGHTS, STAY_PRICING_RULE_TYPES, STAY_REQUEST_EXCEPTION_FIELDS, STAY_WEEKEND_ADJUSTMENT_MIN, STAY_WEEKEND_ADJUSTMENT_MAX, stayWeekendPrice, parseStayCalendarRules, readStayRestrictedWeekdays, type StayCalendarRules } from '~/shared/bookings'
+import { BOOKING_HORIZON_DAYS, MAX_STAY_NIGHTS, STAY_REQUEST_EXCEPTION_FIELDS, STAY_WEEKEND_ADJUSTMENT_MIN, STAY_WEEKEND_ADJUSTMENT_MAX, stayWeekendPrice, parseStayCalendarRules, StayCalendarRuleError, readStayRestrictedWeekdays, type StayCalendarRules } from '~/shared/bookings'
 import { d1JsonArray, d1JsonValue, executeBatch, MERGED_SET, mergeStatements, presentProductSql, queryAll, queryFirst, schema, tableColumnsSql, type BatchQuery, type DbClient } from '~/server/db'
 import { MAX_D1_BATCH_STATEMENTS } from '~/server/db/d1-limits'
 import { resourceLocalizationDeletionQueries } from '~/server/utils/localization'
@@ -23,7 +22,7 @@ import { creationDedupeKey, creationRequestHash, isUniqueDedupeConflict, organiz
 import { assertTenantPagePathAvailable, isProductPageConflict, prepareTenantPageCreate, prepareTenantPageDelete, refreshTenantPageCard, preparePublishedProductPage, type TenantPageEditorInput } from '~/server/utils/content/pages'
 import { loadOrganizationSite } from '~/server/utils/content/publishing'
 import { publishAccessInvalidation, publishBusinessInvalidation, publishStayInvalidation } from '~/server/cloudflare/guest-inbox-events'
-import { activeAirbnbMappings, completeChannelPush, pendingConnectedChannelCalendarQuery, requireChannelPush, type ChannelPushCompletion } from '~/server/integrations/channex/ari'
+import { completeChannelPush, pendingConnectedChannelCalendarQuery, requireChannelPush, type ChannelPushCompletion } from '~/server/integrations/channex/ari'
 import type { AirbnbSettingSections, AirbnbUnsynced, pushStayHomeChannel } from '~/server/domain/stays'
 import { executeWithinCapacity, liveHomeSql, reportBillingUsage } from '~/server/utils/billing'
 import type { SuccessfulChannelPush } from '~/shared/channel-push'
@@ -1057,7 +1056,7 @@ function stayUnitLabel(kind: ProductKind, unitLabel: string | null): string | nu
 }
 
 /** A place to stay is at one location of this organization, with stay settings the calendar and channels enforce. */
-async function planStayConfig(db: DbClient, organizationId: string, kind: ProductKind, value: unknown, stored?: { assigned_member_id: string | null; calendar_rules?: StayCalendarRules | null; confirmation_mode: ProductStayConfig['confirmation_mode'] }): Promise<Omit<ProductStayConfig, 'photo_rooms' | 'accessibility' | 'live'> | null> {
+async function planStayConfig(db: DbClient, organizationId: string, kind: ProductKind, value: unknown, stored?: { assigned_member_id: string | null; calendar_rules?: StayCalendarRules | null; confirmation_mode: ProductStayConfig['confirmation_mode'] }, locale = 'en'): Promise<Omit<ProductStayConfig, 'photo_rooms' | 'accessibility' | 'live'> | null> {
   if (kind !== 'stay') {
     if (value !== undefined && value !== null) invalid('Only a place to stay takes stay settings')
     return null
@@ -1084,8 +1083,8 @@ async function planStayConfig(db: DbClient, organizationId: string, kind: Produc
   let calendarRules: ProductStayConfig['calendar_rules']
   try { calendarRules = parseStayCalendarRules(stay.calendar_rules ?? null, stored?.calendar_rules?.weekend_adjustment_percent) }
   catch (error) {
-    if (!(error instanceof TypeError)) throw error
-    invalidStayField('calendar_rules', error.message)
+    if (!(error instanceof StayCalendarRuleError)) throw error
+    invalidStayField(error.field, error.readerMessage(locale))
   }
   if (confirmationMode === 'instant' && (stored?.confirmation_mode === 'review' || STAY_REQUEST_EXCEPTION_FIELDS.some(field => calendarRules?.[field] || stored?.calendar_rules?.[field]))) {
     calendarRules = { ...calendarRules }
@@ -1292,6 +1291,7 @@ async function planProduct(
   input: CreateProductInput,
   context: {
     organizationId?: string
+    locale?: string
     existingId?: string
     existingSlug?: string
     defaultCurrency?: CurrencyCode | null
@@ -1333,7 +1333,7 @@ async function planProduct(
   // A variant's photo is one of this organization's images; the foreign key alone would admit another's.
   const variantPhotos = [...new Set(plannedVariants.flatMap(variant => variant.media_asset_id ? [variant.media_asset_id] : []))]
   await hydrateMediaAssetRefs(db, { organizationId, refs: variantPhotos.map(asset_id => ({ asset_id })), allowedKinds: ['image'], fieldName: 'variants.media_asset_id' })
-  const stay = await planStayConfig(db, organizationId, kind, input.stay && { ...input.stay, internal_name: Object.hasOwn(input.stay, 'internal_name') ? input.stay.internal_name : name }, context.stayResponsibility)
+  const stay = await planStayConfig(db, organizationId, kind, input.stay && { ...input.stay, internal_name: Object.hasOwn(input.stay, 'internal_name') ? input.stay.internal_name : name }, context.stayResponsibility, context.locale)
   if (stay) {
     const adjustment = stay.calendar_rules?.weekend_adjustment_percent
     if (defaultCurrency && adjustment !== undefined && adjustment >= STAY_WEEKEND_ADJUSTMENT_MIN && adjustment <= STAY_WEEKEND_ADJUSTMENT_MAX) {
@@ -2086,7 +2086,7 @@ async function planProductUpdate(db: DbClient, input: {
   if (current.stay && patchedLocation !== undefined && patchedLocation !== current.stay.location_id) conflict('A place to stay keeps its location; create a new place to stay instead')
   if ((current.kind === 'stay') !== (merged.kind === 'stay')) invalid('A place to stay keeps its kind, and another kind cannot become one; create a new place to stay instead')
   const planned = await planProduct(db, organizationId, merged, {
-    organizationId: input.organizationId, existingId: productId, existingSlug: nextSlug, defaultCurrency: input.defaultCurrency,
+    organizationId: input.organizationId, locale: input.locale, existingId: productId, existingSlug: nextSlug, defaultCurrency: input.defaultCurrency,
     takenSlugs: input.takenSlugs,
     idOwners: input.idOwners ?? (variants.every(variant => !variant.id || current.variants.some(saved => saved.id === variant.id))
       ? new Map(current.variants.map(variant => [variant.id, `${organizationId}:${current.id}`])) : undefined),
@@ -2100,13 +2100,6 @@ async function planProductUpdate(db: DbClient, input: {
   const resendListing = patch.stay?.confirmation_mode === undefined || patch.stay.calendar_rules !== undefined
   const airbnbSettings = touchesAirbnbSettings({ stay: planned.stay ?? undefined, details: planned.details }, { stay: current.stay ?? undefined, details: current.details }, resendListing)
   await requireAirbnbAcceptable(db, organizationId, current.id, planned, airbnbSettings, input.locale ?? 'en')
-  if (airbnbSettings?.discounts && planned.stay?.calendar_rules?.pricing_rules?.some(rule =>
-    rule.rule_type === 'BOOKED_BEYOND_AT_LEAST_X_DAYS' && (rule.threshold_one === 0 ||
-      rule.threshold_one > AIRBNB_EARLY_BIRD_MAX_MONTHS * STAY_PRICING_RULE_TYPES[rule.rule_type].step)) &&
-    (await activeAirbnbMappings(db, organizationId, current.id)).length) {
-    throw new HTTPError({ statusCode: 422, message: platformText(input.locale ?? 'en', 'cms.stay_price_airbnb_early_bird_limit'),
-      data: { code: 'AIRBNB_UNSUPPORTED_VALUE', field: 'calendar_rules.pricing_rules' } })
-  }
 
   if (current.publications.some(publication => publication.organization_id === organizationId && publication.published)) await assertStayBookable(db, organizationId, { ...current, ...planned })
   const guardPublication = !input.booking && planned.kind === 'experience' && !planned.order_url

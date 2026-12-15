@@ -28,18 +28,20 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
   const [clipped, setClipped] = useState(false)
   const [expanded, setExpanded] = useState(false)
   const card = doc.row_style === 'cards'
+  const bodyText = { color: ink.secondary, fontSize: doc.presentation.body_size, ...fontStyle('Poppins', 400) }
+  const inlineLink = { color: ink.text, fontSize: doc.presentation.body_size, textDecorationLine: 'underline' as const, ...fontStyle('Poppins', 500) }
   if (row.explanation) {
     const { title, detail, close_label } = row.explanation
     return <>
       <Pressable accessibilityRole="button" testID={`catalog-${row.id}`} onPress={() => setOpen(true)}
         style={{ minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' }}>
-        <Text style={{ color: ink.text, textDecorationLine: 'underline' }}>{row.label}</Text>
+        <Text style={inlineLink}>{row.label}</Text>
       </Pressable>
       {open ? <DocumentSheet sheet={{ id: 'catalog-explanation', accessibility_label: title, close_label, compact_below: 768, max_width: 480, corner_radius: 20 }}
         background={ink.background} foreground={ink.text} scrim={ink.scrim} busy={false} dismiss={() => setOpen(false)}>
         <View accessibilityViewIsModal style={{ width: '100%', padding: 24, gap: 12 }}>
           <Text accessibilityRole="header" style={{ color: ink.text, paddingRight: 36, fontSize: 20, ...fontStyle('Poppins', 600) }}>{title}</Text>
-          <Text style={{ color: ink.secondary, fontSize: 15, lineHeight: 23 }}>{detail}</Text>
+          <Text style={{ ...bodyText, lineHeight: doc.presentation.body_size * 1.5 }}>{detail}</Text>
         </View>
       </DocumentSheet> : null}
     </>
@@ -107,7 +109,7 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
       style={{ minHeight: 44, justifyContent: 'center', alignItems: 'center', borderRadius: 8, padding: 12, backgroundColor: busy || waiting ? ink.disabled_fill : ink.text }}>
       <Text style={{ color: busy || waiting ? ink.disabled : ink.background, ...fontStyle('Poppins', 600) }}>{row.label}</Text>
     </Pressable>
-    {shown ? <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{shown}</Text> : null}
+    {shown ? <Text style={bodyText}>{shown}</Text> : null}
   </View>
   const body = <Pressable testID={testID ?? `catalog-${row.id}`} accessibilityLabel={row.action?.kind === 'request' && row.action.label === row.label ? row.label : [row.label, shown, row.photo_summary, ...(row.lines ?? []), row.note?.label, endValue, row.value_detail, row.badge?.label, named && row.action!.label].filter(Boolean).join(' ')}
     accessibilityHint={row.action?.kind === 'request' && row.action.label === row.label ? [shown, ...(row.lines ?? [])].filter(Boolean).join(' ') || undefined : undefined} aria-disabled={busy || waiting} aria-selected={active}
@@ -127,16 +129,16 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
     {card ? <CardSummary row={row} ink={ink} shown={shown} /> : <View style={{ flex: 1, gap: 2 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
         {row.swatch ? <View testID={`swatch-${row.id}`} style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: scheme === 'dark' ? row.swatch.dark : row.swatch.light }} /> : null}
-        <Text style={{ flexShrink: 1, color: row.action?.kind === 'delete_account' || row.action?.kind === 'delete_workspace' ? ink.accent : tone ?? ink.text, fontSize: doc.presentation.title_size, fontWeight: '500' }}>{row.label}</Text>
+        <Text style={{ flexShrink: 1, color: row.action?.kind === 'delete_account' || row.action?.kind === 'delete_workspace' ? ink.accent : tone ?? ink.text, fontSize: doc.presentation.title_size, ...fontStyle('Poppins', 500) }}>{row.label}</Text>
       </View>
       {row.clamp && !editing ? <Clamped text={[shown, ...row.lines ?? []].filter(Boolean).join('\n')} lines={row.clamp.lines} open={expanded} measured={setClipped}
-        style={{ color: ink.secondary, fontSize: doc.presentation.body_size }} /> : <>
-        {shown ? <Text numberOfLines={row.summary_lines} style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{shown}</Text> : null}
+        style={bodyText} /> : <>
+        {shown ? <Text numberOfLines={row.summary_lines} style={bodyText}>{shown}</Text> : null}
         {row.note ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
           <View aria-hidden style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: tones(ink)[row.note.status] }} />
-          <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{row.note.label}</Text>
+          <Text style={bodyText}>{row.note.label}</Text>
         </View> : null}
-        {row.lines?.map(line => <Text key={line} style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{line}</Text>)}</>}
+        {row.lines?.map(line => <Text key={line} style={bodyText}>{line}</Text>)}</>}
       {row.photos?.length ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
         {row.photos.map((photo, index) => <Image key={photo + index} accessibilityIgnoresInvertColors source={{ uri: photo }} resizeMode="cover"
           style={{ width: 96, height: 96, borderRadius: 8, backgroundColor: ink.muted }} />)}</View> : null}
@@ -145,7 +147,7 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
     </View>}
     {endValue !== undefined || row.value_detail ? <View style={{ alignItems: 'flex-end', flexShrink: 0 }}>
       {endValue !== undefined ? <Text style={{ color: ink.text, fontSize: doc.presentation.title_size, fontVariant: ['tabular-nums'], ...fontStyle('Poppins', 600) }}>{endValue}</Text> : null}
-      {row.value_detail ? <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{row.value_detail}</Text> : null}
+      {row.value_detail ? <Text style={bodyText}>{row.value_detail}</Text> : null}
     </View> : null}
     {/* A row's own action names itself at its end, as Airbnb's Connect or Log out this device, when its label says something the row does not. */}
     {named ? <Text style={{ color: ink.text, fontSize: doc.presentation.body_size, textDecorationLine: 'underline', ...fontStyle('Poppins', 500) }}>{row.action!.label}</Text> : null}
@@ -160,7 +162,7 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
     {body}
     {row.inline_action ? <Pressable accessibilityRole="button" accessibilityHint={row.label} disabled={busy}
       onPress={() => press({ ...row, action: row.inline_action })} style={{ minHeight: 44, alignSelf: 'flex-start', justifyContent: 'center' }}>
-      <Text style={{ color: ink.text, textDecorationLine: 'underline' }}>{row.inline_action.label}</Text>
+      <Text style={inlineLink}>{row.inline_action.label}</Text>
     </Pressable> : null}
   </View>
   if (!overflow) return body

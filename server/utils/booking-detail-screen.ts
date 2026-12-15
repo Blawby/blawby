@@ -395,7 +395,9 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   const labels: Record<string, string> = { summary: phase ?? '', changes: tx('booking.change_review'), when: '', notes: '', actions: '', details: legal ? bookingWords!.label : t('reservation_details'), getting_there: t('getting_there'),
     checking_in: t('checking_in'), rules: t('rules_and_instructions'), host: host ? legal ? t('booking_attorney') : t('hosted_by_value_1', { value_1: host.name }) : '', party: legal ? bookingWords!.partyLabel : t('who_s_coming'), payments: t('payment_info'), policy: timed?.policy?.heading ?? '', support: t('get_support_anytime') }
   const photos = place?.photo_urls ?? (turnover?.image_url ? [turnover.image_url] : timed?.resource_photo_urls ?? [])
+  const contact = rows.filter(row => row.group === 'contact')
   return { title: legal ? bookingWords!.label : t('reservation_b456e6'), presentation: dashboardPresentation, fields: [], rows,
+    ...(contact.length ? { header_actions: contact.map(row => ({ ...row, wide_only: true as const })) } : {}),
     ...(itinerary ? { itinerary } : managed && place && managed.status === 'confirmed' && !isChannelManagedStay(managed) ? { itinerary: stayItinerary(managed, place, code) } : {}),
     ...(photos.length ? { gallery: { label: t('photos'), urls: photos, previous_label: t('previous_photo'), next_label: t('next_photo') } } : {}),
     ...(issues.length ? { issues } : {}),

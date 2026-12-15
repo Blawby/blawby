@@ -5512,6 +5512,7 @@
   "stay.phase_checkout": "Reist heute ab",
   "stay.phase_past": "Aufenthalt beendet",
   "stay.phase_arrival": "Reist heute an",
+  "stay.currently_hosting": "Derzeit zu Gast",
   "stay.phase_hosting": "Derzeit zu Gast · Noch {count} Tag | Derzeit zu Gast · Noch {count} Tage",
   "stay.your_notes": "Ihre Notizen",
   "stay.add_private_note": "Notiz für sich selbst hinzufügen",

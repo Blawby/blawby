@@ -1,3 +1,4 @@
+import { isCurrencyCode } from '~/shared/currencies'
 import { currencyFractionDigits } from '../../shared/currencies.ts'
 import { formatMinorAmount } from '~/shared/prices'
 import { parseCalendarEditorHomeIds, type HomeCalendarViewport, type HomeCalendarWindow, ALL_HOMES_FIRST_WINDOW_DAYS, ALL_HOMES_PHONE_FIRST_WINDOW_DAYS, ALL_HOMES_PAGE_SIZE, ALL_HOMES_VISIBLE_DESKTOP_DAYS, ALL_HOMES_VISIBLE_PHONE_DAYS, allHomesFirstReadRange, allHomesFirstWindow } from '~/shared/home-calendar-viewport'
@@ -86,7 +87,7 @@ async function bookingAccessFrom(event: H3Event, env: MemberResources['env'], or
   const principal = memberAccessPrincipal(organization, { env, event })
   const workspace = await stayAccessFor(principal)
   const booking = row?.results[0] as Pick<BookedRecord, 'unit' | 'status' | 'respond_by' | 'product_id' | 'location_id' | 'product_kind'>
-    & { conversation_id: string; conversation_location_id: string | null; can_open_conversation: number; assigned: number; granted: number; operates: number } | undefined
+    & { conversation_id: string; conversation_location_id: string | null; can_open_conversation: number; can_read_payments: number; assigned: number; granted: number; operates: number } | undefined
   const hasReadAccess = booking?.granted || booking?.assigned || workspace.manage
   const hasUpdateAccess = booking?.operates || booking?.assigned || workspace.manage
   if (!booking || (action === 'read' ? !hasReadAccess : !hasUpdateAccess || (alsoRead && !hasReadAccess))) {
@@ -163,9 +164,9 @@ export function prepareDashboardBookingDatesRead(bookingId: string) {
     query: facts.query,
     async read(event: H3Event, member: Pick<MemberResources, 'env' | 'organization'>, result: D1Result) {
       const [accessRows, dates] = facts.read(result)
-      const { access } = await bookingAccessFrom(event, member.env, member.organization, accessRows, 'read')
+      const { access, booking: scope } = await bookingAccessFrom(event, member.env, member.organization, accessRows, 'read')
       const row = dates?.results[0] as StayDatesRow | undefined
-      if (!access.manage || !row) throw new HTTPError({ statusCode: 404, message: 'This reservation has no dates to change' })
+      if (!access.manage || !scope.can_read_payments || !row) throw new HTTPError({ statusCode: 404, message: 'This reservation has no dates to change' })
       const { check_in_time, ...booking } = row
       if (booking.adults === null || booking.children === null || booking.infants === null || booking.total_minor === null || booking.currency === null) {
         throw new Error(`Stay ${bookingId} has no party breakdown or total`)
@@ -235,7 +236,7 @@ export async function dashboardBookingDetailsFrom(
   }
   if (!plan.home) throw new HTTPError({ statusCode: 404, message: 'This booking cannot be changed' })
   const [stayRows, houseRows, threadRows, mapping, channelRows, accountRows, operations, changes] = rows.slice(plan.stayOffset, plan.agreementOffset)
-  if (!access.manage) {
+  if (!access.manage || !booking.can_read_payments) {
     const house = houseRows!.results[0] as TurnoverBookingHome | undefined
     if (!house) throw new Error('The booking has no home')
     const { name, internal_name, check_in_time, check_in_end_time, check_out_time, check_in_method, check_in_instructions } = house
@@ -243,7 +244,7 @@ export async function dashboardBookingDetailsFrom(
     const home: TurnoverBookingHome = { name, internal_name, check_in_time, check_in_end_time, check_out_time, check_in_method, check_in_instructions,
       image_url: mediaStillUrl(photos.get(booking.product_id)?.[0]) }
     // stayDetailFrom keeps a turnover's fields when the viewer does not manage the stay.
-    return { booking: nightBooking(stayDetailFrom(access, stayRows!.results[0], requestNow(event), applicationLocale(event))), manage: false as const, home }
+    return { booking: nightBooking(stayDetailFrom({ ...access, manage: false, userId: session.user.id }, stayRows!.results[0], requestNow(event), applicationLocale(event))), manage: false as const, home }
   }
   const stay = stayDetailFrom(access, stayRows!.results[0], requestNow(event), applicationLocale(event))
   const home = await plan.home.read(env, [houseRows!, rows[plan.photosAt]!], { showLocation: true, showArrival: true })
@@ -454,13 +455,13 @@ function prepareHomesCalendar(event: H3Event, window: HomesWindow, slug: string,
       ? await new ChannexConnection(env.DB, env, organization.id, userId).status(connection.read(rows.slice(plan.queries.length + context!.queries.length, -1))) : null
     const locale = applicationLocale(event)
     const readable = new Set(calendar.records.filter(record => record.viewer_can_read_details).map(record => record.id))
-    const homes = calendar.homes.map(({ home, nights, status, can_edit_nights }) => {
+    const homes = calendar.homes.map(({ home, nights, status, website_published, can_edit_nights }) => {
       const query = new URLSearchParams({ org: slug, unit: 'nights', product_id: home.product_id,
         ...(window.locationId ? { location_id: window.locationId } : {}) })
       const route = `/dashboard/${encodeURIComponent(slug)}/calendar?${new URLSearchParams({ product_id: home.product_id, view: 'month',
         ...(window.locationId ? { location_id: window.locationId } : {}) })}`
       return {
-        home, ...(status !== 'listed' ? { status_label: platformText(locale, `cms.${status}`) } : {}), currency_fraction_digits: currencyFractionDigits(home.currency),
+        home, ...(status !== 'listed' || !website_published ? { status_label: platformText(locale, `cms.${status}`) } : {}), currency_fraction_digits: currencyFractionDigits(home.currency),
         nights: nights.filter(night => night.date >= shown.from && night.date < shown.to).map(night => dashboardCalendarNight(night, locale)), to: route + '&month=' + shown.from.slice(0, 7),
         ...(can_edit_nights ? { night_editor: {
           path: `/api/dashboard/stay-homes/${encodeURIComponent(home.product_id)}/nights?${new URLSearchParams({ org: slug, ...(window.locationId ? { location_id: window.locationId } : {}) })}`,
@@ -468,10 +469,24 @@ function prepareHomesCalendar(event: H3Event, window: HomesWindow, slug: string,
         } } : {}),
       }
     })
+    const records = new Map(calendar.records.map(record => [record.id, record]))
+    const now = requestNow(event)
     const labelled = <T extends (typeof calendar.stays)[number]>(stay: T) => {
       const count = stay.adults + stay.children
+      const record = records.get(stay.booking_id)!
+      const day = localDateAt(now, record.timezone)
+      const hosting = bookingDay(record.starts_at, record.timezone) <= day && day < (record.actual_check_out_date ?? bookingDay(record.ends_at, record.timezone))
+        && (record.starts_at.length === 10 || record.starts_at <= now.toISOString())
+      const status_label = platformText(locale, record.request_status ? `stay.${record.request_status}`
+        : stay.status === 'pending' ? 'cms_metadata.registry.pending_331551' : hosting ? 'stay.currently_hosting' : 'cms.confirmed')
+      const { total_minor } = stay
+      let total_label: string | undefined
+      if (total_minor !== undefined) {
+        if (!isCurrencyCode(record.currency)) throw new Error(`Reservation ${stay.booking_id} has no currency`)
+        total_label = formatMinorAmount(total_minor, record.currency, locale)
+      }
       return { ...stay, guest_count_label: platformText(locale, 'cms_metadata.stay.value_guest_value_guests', { count, value: count }),
-        ...(readable.has(stay.booking_id) ? { to: calendarReservationPath(slug, stay.booking_id) } : {}) }
+        ...(readable.has(stay.booking_id) ? { status_label, total_label, to: calendarReservationPath(slug, stay.booking_id) } : {}) }
     }
     const inWindow = (stay: { check_in_date: string; check_out_date: string }) => stay.check_in_date < shown.to && stay.check_out_date > shown.from
     const stays = calendar.stays.filter(inWindow).map(labelled)

@@ -5512,6 +5512,7 @@
   "stay.phase_checkout": "Parte oggi",
   "stay.phase_past": "Soggiorno terminato",
   "stay.phase_arrival": "Arriva oggi",
+  "stay.currently_hosting": "Soggiorno in corso",
   "stay.phase_hosting": "Soggiorno in corso · Manca {count} giorno | Soggiorno in corso · Mancano {count} giorni",
   "stay.your_notes": "Le tue note",
   "stay.add_private_note": "Aggiungi una nota personale",

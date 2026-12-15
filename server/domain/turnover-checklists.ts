@@ -195,15 +195,18 @@ export function submissionView(stored: unknown, photos: ReadonlyArray<{ id: stri
  * Before arrival, read the preceding stay’s turnover. After checkout, read this stay’s own turnover.
  */
 export function stayTurnoverSql(booking: string, phase: 'before' | 'after'): string {
-  return `(SELECT json_object('task_id', t.id, 'status', t.status,
+  const task = `json_object('task_id', t.id, 'status', t.status,
       'confirmed', t.accepted_member_id IS NOT NULL AND t.accepted_member_id = t.assigned_member_id,
       'cleaner', (SELECT u.name FROM member m JOIN user u ON u.id = m.userId WHERE m.id = t.assigned_member_id),
       'short', EXISTS (SELECT 1 FROM messages m, json_each(m.payload_json, '$.checklist.items') item
-      WHERE m.organization_id = t.organization_id AND m.dedupe_key = 'task-closed:' || t.id || ':' || t.version AND CASE WHEN item.type = 'object' THEN json_extract(item.value, '$.flagged') END = 1))
-    FROM tasks t JOIN bookings left_stay ON left_stay.organization_id = t.organization_id AND left_stay.id = t.subject_id
-    WHERE t.organization_id = ${booking}.organization_id AND t.kind = 'turnover' AND t.product_id = ${booking}.product_id
-      AND ${phase === 'after' ? `left_stay.id = ${booking}.id` : `left_stay.id <> ${booking}.id
-        AND substr(COALESCE(left_stay.actual_check_out_date, left_stay.ends_at), 1, 10) <= substr(${booking}.starts_at, 1, 10)`}
+      WHERE m.organization_id = t.organization_id AND m.dedupe_key = 'task-closed:' || t.id || ':' || t.version AND CASE WHEN item.type = 'object' THEN json_extract(item.value, '$.flagged') END = 1))`
+  if (phase === 'after') return `(SELECT ${task} FROM tasks t
+    WHERE t.dedupe_key = 'turnover:' || ${booking}.id AND t.organization_id = ${booking}.organization_id)`
+  return `(SELECT ${task}
+    FROM bookings left_stay INDEXED BY bookings_org_starts_idx JOIN tasks t ON left_stay.organization_id = t.organization_id AND left_stay.id = t.subject_id
+    WHERE left_stay.organization_id = ${booking}.organization_id AND left_stay.starts_at <= ${booking}.starts_at AND t.kind = 'turnover' AND t.subject_type = 'booking' AND t.product_id = ${booking}.product_id
+      AND left_stay.id <> ${booking}.id
+      AND substr(COALESCE(left_stay.actual_check_out_date, left_stay.ends_at), 1, 10) <= substr(${booking}.starts_at, 1, 10)
       AND left_stay.status = 'confirmed' AND left_stay.product_session_id IS NULL
     ORDER BY COALESCE(left_stay.actual_check_out_date, left_stay.ends_at) DESC, t.id DESC LIMIT 1)`
 }

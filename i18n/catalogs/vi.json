@@ -5512,6 +5512,7 @@
   "stay.phase_checkout": "Trả phòng hôm nay",
   "stay.phase_past": "Kỳ lưu trú đã kết thúc",
   "stay.phase_arrival": "Đến hôm nay",
+  "stay.currently_hosting": "Đang lưu trú",
   "stay.phase_hosting": "Đang lưu trú · Còn {count} ngày | Đang lưu trú · Còn {count} ngày",
   "stay.your_notes": "Ghi chú của bạn",
   "stay.add_private_note": "Thêm ghi chú riêng",

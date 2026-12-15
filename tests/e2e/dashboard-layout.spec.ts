@@ -322,6 +322,10 @@ test('All Homes and selected-night pricing render from the calendar at phone and
   const tenant = seededTenant('lodging')
   await dismissPreviewToolbar(page)
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  const timing = await page.request.get('/api/dashboard/today', { params: { org: tenant.slug, range: 'today', document: 'true' } })
+  expect(timing.status()).toBe(200)
+  expect(timing.headers()['x-d1-batch-count']).toBe('1')
+  console.log('[64-home Today]', ...['x-total-duration-ms', 'x-d1-duration-ms'].map(key => timing.headers()[key]))
   const home = tenant.products['cabin-01']!
   const root = `/dashboard/${tenant.slug}`
   const today = localDateAt(new Date(), tenant.timezone)
@@ -340,7 +344,9 @@ test('All Homes and selected-night pricing render from the calendar at phone and
   const grid = page.getByTestId('all-homes-grid')
   for (const viewport of [desktop, phone]) {
     await page.setViewportSize(viewport)
-    await open(page, gridPath)
+    const read = await page.goto(gridPath)
+    expect(read?.status()).toBe(200)
+    console.log(`[64-home All Homes ${viewport.width}]`, ...['x-total-duration-ms', 'x-d1-duration-ms', 'x-d1-batch-count'].map(key => read?.headers()[key]))
     await expect(grid.getByText('Draft', { exact: true }).first()).toBeVisible()
     await shot(`all-homes-${viewport.width}`)
   }
@@ -521,6 +527,7 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
     }
     const record = page.locator('#dashboard-panel-booking-details')
     await expect(record.getByText('Currently hosting · 2 days left', { exact: true })).toBeVisible()
+    await expect(record.getByTestId(width === 375 ? 'catalog-message' : 'dashboard-action-message')).toBeVisible()
     for (const section of ['Getting there', 'Directions from your host', 'Checking in', 'House manual', 'Rules and instructions', 'Show listing', 'Get support anytime']) {
       await expect(record.getByText(section, { exact: true })).toHaveCount(0)
     }
@@ -546,6 +553,8 @@ test('Upcoming opens the guest composer with the complete editable welcome draft
   await dismissPreviewToolbar(page)
   await page.addLocatorHandler(page.getByTestId('notification-offer'), sheet => sheet.getByTestId('notification-dismiss').click())
   await page.setViewportSize(EVIDENCE_PHONE)
+  // Open Messages first so the deployed shell also has its read-ahead panes.
+  await open(page, `/dashboard/${tenant.slug}/messages`)
   await page.emulateMedia({ colorScheme: 'light' })
   const to = `/dashboard/${tenant.slug}?range=upcoming`
   const response = await page.goto(to)
@@ -571,6 +580,7 @@ test('Upcoming opens the guest composer with the complete editable welcome draft
   expect(await composer.evaluate(input => input.scrollHeight > input.clientHeight)).toBe(true)
   await expect(page.getByRole('button', { name: 'Send reply', exact: true })).toBeEnabled()
   await saveDashboardFixesEvidence(page, testInfo, 'today-composer-draft.png')
+  await page.screenshot({ path: testInfo.outputPath('stay-host-parity-today-draft-375.png') })
   await composer.fill(action.draft + '\nSee you soon!')
   await expect(composer).toHaveValue(action.draft + '\nSee you soon!')
   await composer.fill('Short reply')

@@ -50,7 +50,7 @@ export function businessTodayScreen(
   organizationId: string, slug: string, range: 'today' | 'upcoming', data: BusinessToday,
   notification: { platforms: NotificationSheet['platforms']; detail: string } | null, locale: string,
   cleaningAssignments: ReadonlyArray<{ label: string; homes: Array<{ id: string; label: string }> }> = [],
-  reservationCount = 0,
+  scheduleCount = 0,
 ): AgendaScreen {
   const base = `/dashboard/${encodeURIComponent(slug)}`
   const styles = agendaStyles()
@@ -94,8 +94,8 @@ export function businessTodayScreen(
       ...group('grid', id, 'grid', cards.map(card => agendaCard(card, locale, range === 'upcoming' && card.id.startsWith('booking:')))), role: 'list',
     })
     content.push(title)
-    if (reservationCount) content.push(list('today-reservations', data.cards.slice(0, reservationCount)))
-    const remaining = data.cards.slice(reservationCount)
+    if (scheduleCount) content.push(list('today-schedule', data.cards.slice(0, scheduleCount)))
+    const remaining = data.cards.slice(scheduleCount)
     if (remaining.length) followUps.push(list('today-list', remaining))
   } else if (!followUps.length) {
     styles.empty_image = { width: 112, height: 112, image_fit: 'contain' }

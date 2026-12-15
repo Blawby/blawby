@@ -5512,6 +5512,7 @@
   "stay.phase_checkout": "เช็กเอาต์วันนี้",
   "stay.phase_past": "สิ้นสุดการเข้าพักแล้ว",
   "stay.phase_arrival": "มาถึงวันนี้",
+  "stay.currently_hosting": "กำลังเข้าพัก",
   "stay.phase_hosting": "กำลังเข้าพัก · เหลืออีก {count} วัน | กำลังเข้าพัก · เหลืออีก {count} วัน",
   "stay.your_notes": "บันทึกของคุณ",
   "stay.add_private_note": "เพิ่มบันทึกส่วนตัว",

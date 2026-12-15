@@ -5512,6 +5512,7 @@
   "stay.phase_checkout": "本日チェックアウト",
   "stay.phase_past": "滞在終了",
   "stay.phase_arrival": "本日到着",
+  "stay.currently_hosting": "滞在中",
   "stay.phase_hosting": "滞在中・残り{count}日 | 滞在中・残り{count}日",
   "stay.your_notes": "自分用のメモ",
   "stay.add_private_note": "自分用のメモを追加",

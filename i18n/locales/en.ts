@@ -234,6 +234,7 @@ export default {
     "phase_checkout": "Checks out today",
     "phase_past": "Stay ended",
     "phase_arrival": "Arrives today",
+    "currently_hosting": "Currently hosting",
     "phase_hosting": "Currently hosting · {count} day left | Currently hosting · {count} days left",
     "your_notes": "Your notes",
     "add_private_note": "Add a note to yourself",

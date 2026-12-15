@@ -19,9 +19,9 @@ import { discardMessagePhotos, groupMessagePhotos, MAX_MESSAGE_PHOTOS, messagePh
 import { bookingEditorPath, guestConversationPath } from '~/server/utils/dashboard-links'
 import { ownerPicture } from '~/server/notifications/hero'
 import { buildMediaPlacementInsertQuery, groupMediaPlacements, mediaPlacementsQuery } from '~/server/utils/media-asset-manager'
-import { addLocalDays, dateTimeFormat, formatCalendarDate, formatTimestamp, isValidInstant, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
+import { addLocalDays, formatCalendarDate, formatTimestamp, isValidInstant, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
 import type { CloudflareEnv } from '~/server/utils/auth'
-import { BOOKING_RECORDS_SQL, bookingDay } from '~/server/domain/requests'
+import { BOOKING_RECORDS_SQL, bookingDay, type BookedRecord } from '~/server/domain/requests'
 import { resolveBookingPresentation } from '~/utils/booking-presentation'
 import { getVerticalCopy } from '~/utils/vertical-copy'
 import { guestGroup } from '~/shared/dashboard-today'
@@ -394,7 +394,8 @@ export function moveOutTurnoverQueries(input: { organizationId: string; stayId: 
  * An automatic message that failed or needs review is someone's work while the visit is actionable.
  * A member's own send-later reply that failed is shown to its author in its conversation instead.
  */
-export function messageDeliveryTaskQueries(messageId: string, now: string): BatchQuery[] {
+export function messageDeliveryTaskQueries(messageId: string, now: string, stay?: Pick<BookedRecord, 'organization_id' | 'timezone' | 'ends_at' | 'actual_check_out_date' | 'status'>): BatchQuery[] {
+  const deadline = stay ? stayDeliveryDeadline(stay) : null
   return [{
     // The place is the booked record's (none for an online consultation).
     query: `INSERT INTO tasks (id, organization_id, kind, subject_type, subject_id, product_id, location_id, timezone, status, dedupe_key, version, created_at, updated_at)
@@ -402,40 +403,44 @@ export function messageDeliveryTaskQueries(messageId: string, now: string): Batc
           (SELECT b.location_id FROM bookings b WHERE b.organization_id = m.organization_id AND b.id = m.booking_id),
           m.timezone, 'open', 'message_delivery:' || m.id, 1, ?, ?
         FROM scheduled_guest_messages m
-       WHERE m.id = ? AND m.status IN ('failed', 'needs_review') AND m.author_user_id IS NULL
-      ON CONFLICT (dedupe_key) DO NOTHING`,
-    params: [crypto.randomUUID(), now, now, messageId],
+       WHERE m.id = ? AND m.status IN ('failed', 'needs_review') AND m.author_user_id IS NULL AND (? IS NULL OR ? > ?)
+      ON CONFLICT (dedupe_key) DO UPDATE SET status = 'open', closed_at = NULL, closed_by_user_id = NULL, version = tasks.version + 1, updated_at = excluded.updated_at
+        WHERE ? IS NOT NULL AND tasks.status IN ('open', 'cancelled')`,
+    params: [crypto.randomUUID(), now, now, messageId, deadline, deadline, now, deadline],
+    ...(stay && deadline && deadline > now ? { event: { type: 'business.wake', organization_id: stay.organization_id, kind: 'outbox', due_at: Date.parse(deadline) } } : {}),
   }, {
     query: `UPDATE tasks SET status = CASE WHEN (SELECT status FROM scheduled_guest_messages WHERE id = tasks.subject_id) = 'sent' THEN 'done' ELSE 'cancelled' END,
         closed_at = ?, closed_by_user_id = NULL, version = version + 1, updated_at = ?
       WHERE dedupe_key = 'message_delivery:' || ? AND status = 'open'
-        AND (SELECT status FROM scheduled_guest_messages WHERE id = ?) IN ('sent', 'cancelled', 'skipped')`,
-    params: [now, now, messageId, messageId],
+        AND ((SELECT status FROM scheduled_guest_messages WHERE id = ?) IN ('sent', 'cancelled', 'skipped') OR ? <= ?)`,
+    params: [now, now, messageId, messageId, deadline, now],
   }]
 }
 
 /** Open delivery tasks for a stay have the lifetime of that reservation. */
-export const stayDeliveryTasksSql = `FROM tasks t
+const stayDeliveryTasksSql = `FROM tasks t
   JOIN scheduled_guest_messages m ON m.organization_id = t.organization_id AND m.id = t.subject_id
   JOIN bookings b ON b.organization_id = m.organization_id AND b.id = m.booking_id
   WHERE t.kind = 'message_delivery' AND t.status = 'open' AND b.product_session_id IS NULL`
 
+function stayDeliveryDeadline(stay: Pick<BookedRecord, 'timezone' | 'ends_at' | 'actual_check_out_date' | 'status'>): string {
+  // Releasing nights records that the guest has already left.
+  if (stay.status === 'cancelled' || stay.actual_check_out_date) return '0000-01-01'
+  return stay.ends_at.length === 10
+    ? localDateTimeToInstant(addLocalDays(stay.ends_at, 1), '00:00', stay.timezone, 'compatible').toISOString()
+    : stay.ends_at
+}
+
 export async function expireStayDeliveryTasks(db: DbClient, organizationId: string, now: string): Promise<string | null> {
   const rows = await queryAllPages<{
     id: string; version: number; booking_id: string; booking_version: number; timezone: string; ends_at: string
-    actual_check_out_date: string | null; status: string
+    actual_check_out_date: string | null; status: BookedRecord['status']
   }>(db, `SELECT t.id, t.version, b.id AS booking_id, b.version AS booking_version, b.timezone, b.ends_at,
       b.actual_check_out_date, b.status ${stayDeliveryTasksSql} AND t.organization_id = ? ORDER BY t.id`, [organizationId])
   const expired = []
   let next: string | null = null
   for (const row of rows) {
-    let end = row.ends_at
-    if (row.ends_at.length === 10) {
-      end = localDateTimeToInstant(addLocalDays(row.actual_check_out_date ?? row.ends_at, 1), '00:00', row.timezone, 'compatible').toISOString()
-    } else if (row.actual_check_out_date) {
-      const clock = dateTimeFormat('en-GB', { timeZone: row.timezone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(row.ends_at))
-      end = localDateTimeToInstant(row.actual_check_out_date, clock, row.timezone, 'compatible').toISOString()
-    }
+    const end = stayDeliveryDeadline(row)
     if (row.status === 'cancelled' || end <= now) expired.push(row)
     else if (next === null || end < next) next = end
   }

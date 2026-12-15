@@ -1,5 +1,5 @@
 import { isValidTimezone } from '~/utils/timezone'
-import { HTTPError, type H3Event } from 'nitro'
+import type { H3Event } from 'nitro'
 import { getEventContext, type HTTPEvent } from 'nitro/h3'
 
 const STORE_KEY = '__requestScopedReads'
@@ -46,9 +46,7 @@ export function requestNow(event: H3Event | HTTPEvent): Date {
   return (context.__requestNow ??= new Date()) as Date
 }
 
-export function viewerTimeZone(event: H3Event): string {
-  const cf = event.req.runtime?.cloudflare as { request?: { cf?: { timezone?: string } } } | undefined
-  const timezone = event.req.headers.get('x-blawby-timezone') ?? cf?.request?.cf?.timezone ?? 'UTC'
-  if (!isValidTimezone(timezone)) throw new HTTPError({ statusCode: 400, message: 'Invalid viewer time zone' })
-  return timezone
+export function viewerTimeZone(event: H3Event): string | null {
+  const timezone = event.req.headers.get('x-blawby-timezone')
+  return isValidTimezone(timezone) ? timezone : null
 }

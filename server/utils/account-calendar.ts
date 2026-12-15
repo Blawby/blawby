@@ -46,6 +46,7 @@ function accountCalendarScreen(event: H3Event, path: unknown, locale: string) {
   const mode = modes.find(item => item === rawMode)
   if (!mode) throw new HTTPError({ statusCode: 400, message: t('the_calendar_view_could_not_be_opened') })
   const timezone = viewerTimeZone(event)
+  if (!timezone) throw new HTTPError({ statusCode: 400, message: t('choose_the_time_zone') })
   const today = localDateAt(new Date(), timezone)
   const month = params.get('month') ?? (selectedDay ?? date ?? today).slice(0, 7)
   if (!isValidCalendarDate(month + '-01')) throw new HTTPError({ statusCode: 400, message: t('choose_a_valid_calendar_month') })

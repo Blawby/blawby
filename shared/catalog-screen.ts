@@ -181,6 +181,7 @@ const catalogRowSchema = z.object({
   search_text: z.optional(z.string()), lines: z.optional(z.array(z.string())), value: z.optional(z.string()), value_detail: z.optional(z.string()), value_align: z.optional(z.literal('end')),
   button: z.optional(z.literal('primary')),
   pill_action: z.optional(z.literal(true)),
+  wide_only: z.optional(z.literal(true)),
   selected_marker: z.optional(z.literal(true)),
   eyebrow: z.optional(z.string()), icon: z.optional(z.string()), symbol: z.optional(z.string()),
   optional_detail: z.optional(z.boolean()), image: z.optional(z.nullable(z.string())), image_fit: z.optional(z.enum(['contain', 'cover'])),

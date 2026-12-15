@@ -8,7 +8,7 @@ import { DialogsHidden } from '../Dialog'
 import { preloadScreen } from '../screens'
 import { FailureCard } from '../FailureCard'
 import { Offline, OfflineBanner } from '../Offline'
-import type { DashboardHost, ShellProps } from '../host'
+import { settleRouteDraft, type DashboardHost, type ShellProps } from '../host'
 import { CircleAlert, X } from '../Glyphs'
 import { CloseLabel, LinkOrigin } from '../catalog/link'
 import { ShellNav } from './Nav'
@@ -51,6 +51,7 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
   const [stopping, setStopping] = useState(false)
   const [stopError, setStopError] = useState('')
   const [navigationError, setNavigationError] = useState('')
+  useEffect(() => settleRouteDraft(url), [url])
   const path = url.split('?')[0]!
   const chrome = workspace?.chrome
   const unreachable = chrome?.unreachable_label ?? ''

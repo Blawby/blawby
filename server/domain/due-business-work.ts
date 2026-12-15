@@ -1,4 +1,3 @@
-import { stayDeliveryTasksSql } from '~/server/domain/tasks'
 import { execute, queryAllPages, queryFirst } from '~/server/db'
 import { publishAirbnbSync, publishEvent, type DomainEvent } from '~/server/events'
 import type { CloudflareEnv } from '~/server/utils/auth'
@@ -51,7 +50,6 @@ export async function enqueueOutstandingWork(env: CloudflareEnv): Promise<void> 
     SELECT organization_id, kind, job_id FROM (
       SELECT organization_id, kind, NULL AS job_id, 0 AS phase FROM deadlines
       UNION ALL SELECT organization_id, kind, NULL, 1 FROM projections
-      UNION ALL SELECT DISTINCT t.organization_id, 'outbox', NULL, 0 ${stayDeliveryTasksSql}
       UNION ALL SELECT organization_id, 'airbnb', id, 2 FROM airbnb_sync_jobs WHERE state = 'pending'
     )
     ORDER BY phase, kind, COALESCE(job_id, organization_id)

@@ -664,8 +664,8 @@ function stayHomeCardState(row: Record<string, unknown>) {
   }
 }
 
-export function stayHomeStatus(home: ReturnType<typeof stayHomeCardState>) {
-  return !home.live ? 'draft' : home.published ? 'listed' : home.channel?.status ?? 'unlisted'
+export function stayHomeStatus(home: Pick<ReturnType<typeof stayHomeCardState>, 'live' | 'published'>) {
+  return home.live || home.published ? 'listed' : 'draft'
 }
 
 export function prepareStayHomeDraftTargets(locationId?: string): BatchQuery {
@@ -1923,7 +1923,7 @@ export function prepareStayCalendar(
           live: Number(row.eligible) === 1 && (Number(row.published) === 1 || Number(channel?.channel_enabled) === 1) ? 1 : 0,
           channel_stage: channel?.channel_stage ?? null, channel_enabled: channel?.channel_enabled,
         }))
-        return { ...home, status, can_edit_nights: manage || Number(row.can_edit_nights) === 1 }
+        return { ...home, status, website_published: Number(row.published) === 1, can_edit_nights: manage || Number(row.can_edit_nights) === 1 }
       })
       const nights = homeNightsFrom(listed, nightData, input.from, input.to, input.explainMinimumGaps) as StayNight[][]
       const shown = new Set(listed.map(home => home.product_id))
@@ -1936,7 +1936,7 @@ export function prepareStayCalendar(
       const drawn: Array<StayCalendarStay | StayCalendarSegment> = [...stays.filter(stay => !moved.has(stay.booking_id)), ...segments]
         .sort((a, b) => a.check_in_date.localeCompare(b.check_in_date) || a.booking_id.localeCompare(b.booking_id))
       return {
-        homes: listed.map((home, index) => ({ home: Object.fromEntries(STAY_CALENDAR_HOME_FIELDS.map(field => [field, home[field]])) as StayCalendarHome, status: home.status, nights: nights[index]!, can_edit_nights: home.can_edit_nights })),
+        homes: listed.map((home, index) => ({ home: Object.fromEntries(STAY_CALENDAR_HOME_FIELDS.map(field => [field, home[field]])) as StayCalendarHome, status: home.status, website_published: home.website_published, nights: nights[index]!, can_edit_nights: home.can_edit_nights })),
         weekdayRules: new Map<string, StayRestrictedWeekdays>(listed.map(home => [home.product_id, home])),
         stays, segments, drawn, records: records as BookedRecordInRange[],
         hasNextHome: input.page ? Number((rows.at(-1)!.results[0] as { page_count: number }).page_count) > input.page.size : false,

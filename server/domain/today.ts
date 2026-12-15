@@ -55,6 +55,7 @@ const NOUNS = {
   task: { today: 'cms_metadata.today.count_task_count_tasks', upcoming: 'cms_metadata.today.count_upcoming_task_count_upcoming_tasks' },
   payment: { today: 'cms_metadata.today.count_payment_to_collect_count_payments_to_collect', upcoming: 'cms_metadata.today.count_upcoming_payment_to_collect_count_upcoming_payments_to_collect' },
   setup: { today: '', upcoming: '' },
+  move: { today: '', upcoming: '' },
 } as const
 
 type Noun = keyof typeof NOUNS
@@ -96,7 +97,7 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
         UNION SELECT location_id FROM tasks WHERE organization_id = ${org} AND status = 'open' AND kind = 'maintenance' AND product_id IS NULL`, params: [wideTo, wideFrom] } })),
     withViewer(membership, bookingWelcomesQuery(managed, { now })),
     // Whether each arriving stay's home is ready: the stored status of the turnover before it.
-    withViewer(membership, { query: `SELECT b.id, ${stayTurnoverSql('b', 'before')} AS before, ${stayTurnoverSql('b', 'after')} AS after FROM bookings b
+    withViewer(membership, { query: `SELECT b.id, ${stayTurnoverSql('b', 'before')} AS before, ${stayTurnoverSql('b', 'after')} AS after FROM bookings b INDEXED BY bookings_org_starts_idx
       WHERE b.organization_id = ${org} AND b.product_session_id IS NULL AND b.status = 'confirmed' AND b.starts_at <= ? AND b.ends_at >= ?`, params: [wideTo, wideFrom] }),
     ...(input.document
       ? (range === 'today' ? [withViewer(membership, publishedFirstOfferingQuery(management))] : [])
@@ -192,11 +193,12 @@ async function presentToday(
       continue
     }
     if (record.unit === 'nights') {
-      const displayZone = viewerZone ?? zone
       const timed = (value: string) => {
         if (value.length === 10) return platformText(locale, 'stay.all_day')
-        const viewerTime = time(value, displayZone)
-        return displayZone === zone ? viewerTime : `${viewerTime} (${time(value, zone)}, ${shortTimeZone(value, zone)})`
+        const homeTime = time(value, zone)
+        const abbreviation = shortTimeZone(value, zone)
+        if (!viewerZone) return `${homeTime} ${abbreviation}`
+        return viewerZone === zone ? homeTime : `${time(value, viewerZone)} (${homeTime}, ${abbreviation})`
       }
       const phase = stayReadinessPhase(record.starts_at, today(zone), end, now)
       const stored = phase ? turnovers.get(record.id)?.[phase] : null
@@ -213,28 +215,25 @@ async function presentToday(
       }
       const segments = staySegmentsFrom(record.segments_json) ?? []
       const day = today(zone)
-      const displayDay = today(displayZone)
-      const startsToday = record.starts_at.length === 10 ? start === day : bookingDay(record.starts_at, displayZone) === displayDay
       const checkout = record.actual_check_out_date ?? record.ends_at
-      const endsToday = checkout.length === 10 ? end === day : bookingDay(checkout, displayZone) === displayDay
       const currentHome = segments.find(part => part.from <= day && day < part.to)
       // A mid-stay move adds work at two homes. The reservation itself is counted once.
       segments.slice(0, -1).forEach((left, index) => {
         if (left.to !== day) return
         const next = segments[index + 1]!
         add({ ...base, image_url: picture('product', left.product_id), line: left.name, day, id: `moves-out:${record.id}:${index}`,
-          noun: 'follow_up', order: [0, record.starts_at], bookings: [], when: null,
+          noun: 'move', order: [0, record.starts_at], bookings: [], when: null,
           headline: platformText(locale, 'cms_metadata.today.group_moves_to_home', { group: Who, home: next.name }), action })
         add({ ...base, image_url: picture('product', next.product_id), line: next.name, day, id: `moves-in:${record.id}:${index}`,
-          noun: 'follow_up', order: [0, record.starts_at], bookings: [], when: null,
+          noun: 'move', order: [0, record.starts_at], bookings: [], when: null,
           headline: platformText(locale, 'cms_metadata.today.group_moves_in_from_home', { group: Who, home: left.name }), action: ready })
       })
-      if (endsToday) {
+      if (end === day) {
         const last = segments.at(-1)
         add({ ...base, day: end, image_url: last ? picture('product', last.product_id) : image, line: homeLine(last?.name ?? place, phase === 'after'),
           id: `departure:${record.id}`, noun: 'reservation', order: [0, checkout], when: timed(checkout),
           headline: platformText(locale, 'cms_metadata.today.group_checks_out', { group: Who }), action: guest && opens ? { title: platformText(locale, 'cms_metadata.today.message_guest', { guest }), detail: platformText(locale, 'cms_metadata.today.see_if_they_have_any_questions') } : named })
-      } else if (startsToday) {
+      } else if (start === day) {
         const firstHome = segments[0]
         add({ ...arriving, image_url: firstHome ? picture('product', firstHome.product_id) : image, line: homeLine(firstHome?.name ?? place, phase === 'before'),
           id: `arrival:${record.id}`, noun: 'reservation', order: [0, record.starts_at], when: timed(record.starts_at),
@@ -243,7 +242,7 @@ async function presentToday(
         const count = calendarDayOffset(day, end)
         add({ ...base, day, draft: null, image_url: currentHome ? picture('product', currentHome.product_id) : image, line: currentHome?.name ?? place,
           id: `staying:${record.id}`, noun: 'reservation', order: [1, String(count).padStart(6, '0')],
-          when: platformText(locale, 'stay.all_day'), headline: platformText(locale, 'stay.group_stays', { group: Who, count }), action: named })
+          when: platformText(locale, 'stay.all_day'), headline: platformText(locale, 'stay.group_stays', { group: Who, count }), action: { title: guest && opens ? platformText(locale, 'cms_metadata.today.message_guest', { guest }) : named.title, detail: '' } })
       }
       continue
     }
@@ -488,8 +487,8 @@ async function presentToday(
       headline: step.title, line: null, action: { title: step.detail.replace(/\.$/, ''), detail: step.status_line }, to: step.path, destination: step.destination, draft: null })
   }
 
-  const isReservation = (card: Card) => card.noun === 'reservation'
-  cards.sort((a, b) => (range === 'today' ? Number(isReservation(b)) - Number(isReservation(a)) : 0) || a.order[0] - b.order[0] || a.order[1].localeCompare(b.order[1]) || a.id.localeCompare(b.id))
+  const scheduled = (card: Card) => card.noun === 'reservation' || card.noun === 'consultation' || card.noun === 'class' || card.noun === 'move'
+  cards.sort((a, b) => (range === 'today' ? Number(scheduled(b)) - Number(scheduled(a)) : 0) || a.order[0] - b.order[0] || a.order[1].localeCompare(b.order[1]) || a.id.localeCompare(b.id))
   const canUpdateOperations = await roleAllows({ organizationId: viewer.organization_id, role: viewer.role, permissions: { operations: ['update'] } })
   const response: BusinessToday = {
     title: heading(cards, range, locale), cards: cards.map(({ noun: _noun, order: _order, bookings: _bookings, day: _day, ...card }) => card),
@@ -537,7 +536,7 @@ async function presentToday(
   const feed = { ...response, website }
   const document = input.document ? {
     screen: (await import('~/server/utils/agenda-layout')).businessTodayScreen(
-      viewer.organization_id, viewer.slug, range, feed, notification, locale, [...cleaningAssignments.values()], range === 'today' ? cards.filter(isReservation).length : 0,
+      viewer.organization_id, viewer.slug, range, feed, notification, locale, [...cleaningAssignments.values()], range === 'today' ? cards.filter(scheduled).length : 0,
     ),
   } : null
   return { ...feed, document,
@@ -551,12 +550,12 @@ async function presentToday(
  * left reads "Finish setting up to take bookings".
  */
 function heading(cards: Card[], range: Range, locale: string): string {
-  const counted = cards.filter(card => card.noun !== 'setup')
+  const counted = cards.filter(card => NOUNS[card.noun][range])
   if (!counted.length) {
     if (cards.some(card => /^(product.create|product.readiness):/.test(card.id))) return platformText(locale, 'cms_metadata.today.finish_setting_up_to_take_bookings')
     return platformText(locale, range === 'today' ? 'cms_metadata.today.nothing_needs_you_today' : 'cms_metadata.today.nothing_needs_you_in_the_coming_days')
   }
-  const parts = (Object.keys(NOUNS) as Noun[]).filter(noun => noun !== 'setup').flatMap((noun) => {
+  const parts = (Object.keys(NOUNS) as Noun[]).flatMap((noun) => {
     const count = counted.filter(card => card.noun === noun).length
     return count ? [platformText(locale, NOUNS[noun][range], { count })] : []
   })
@@ -565,6 +564,7 @@ function heading(cards: Card[], range: Range, locale: string): string {
 
 /** What an owner or admin reads of a booking's money, only when there is some: "$1,240 paid", "$200 of $380 paid", "free", a request's price. */
 function money(record: Pick<BookedRecordInRange, 'status' | 'unit' | 'owner' | 'channel' | 'total_minor' | 'currency' | 'paid_minor' | 'id'>, locale: string): string | null {
+  if (record.unit === 'nights' && record.total_minor === 0) return null
   if (record.unit === 'nights' && isChannelManagedStay(record)) return record.channel === 'direct' ? null : platformText(locale, 'cms_metadata.today.paid_through_channel', { channel: STAY_CHANNEL_LABELS[record.channel] })
   if (record.total_minor === 0) return platformText(locale, 'cms_metadata.today.free')
   const format = (amount: number) => {

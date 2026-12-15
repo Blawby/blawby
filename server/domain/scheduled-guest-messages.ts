@@ -222,7 +222,7 @@ async function savePlan(db: DbClient, template: MessageTemplateRow, source: Book
       ON CONFLICT(template_id, booking_id) DO NOTHING`,
     params: [id, source.organization_id, source.product_id, source.id, template.id, template.title, template.version,
       template.body, values.due_at, source.timezone, values.status, values.reason, values.error_code, values.error_field, now, now, ...guards],
-  }, ...messageDeliveryTaskQueries(id, now)], { operation: 'Plan scheduled guest message' })
+  }, ...messageDeliveryTaskQueries(id, now, source.unit === 'nights' ? source : undefined)], { operation: 'Plan scheduled guest message' })
 }
 
 export const CHECK_IN_MESSAGE_TITLE = 'Check-in instructions'
@@ -385,11 +385,12 @@ function sendFailure(outcome: Exclude<OperationOutcome, { ok: true }>): SendFail
 
 async function finishSend(db: DbClient, env: SendEnv, row: ScheduledGuestMessageRow, values: { status: 'sent' | 'failed' | 'needs_review'; reason: string | null; error_code: ScheduledFailureCode | null; error_field: string | null; message_id: string | null; sent_at: string | null }): Promise<void> {
   const now = new Date().toISOString()
+  const source = row.booking_id && values.status !== 'sent' ? await readBookedRecord(db, row.organization_id, row.booking_id) : null
   const [result] = await executeBatch(db, [{
     query: `UPDATE scheduled_guest_messages SET status = ?, reason = ?, error_code = ?, error_field = ?, message_id = ?, sent_at = ?, updated_at = ?
       WHERE id = ? AND status = 'sending'`,
     params: [values.status, values.reason, values.error_code, values.error_field, values.message_id, values.sent_at, now, row.id],
-  }, ...messageDeliveryTaskQueries(row.id, now)], { operation: 'Record scheduled message outcome' })
+  }, ...messageDeliveryTaskQueries(row.id, now, source?.unit === 'nights' ? source : undefined)], { operation: 'Record scheduled message outcome' })
   if (result?.meta.changes !== 1) messagingError(409, 'SCHEDULED_MESSAGE_NOT_SENDING', 'The scheduled message outcome could not be recorded because it is no longer sending', 'status')
   if (row.conversation_id !== null) await publishScheduledGuestMessageChange(db, env, row, values.message_id === null ? 'MESSAGE_UPDATE' : 'MESSAGE_CREATE')
 }
@@ -544,8 +545,8 @@ export async function sendDueOutbox(db: DbClient, env: SendEnv, organizationId: 
       failures.push(new Error(`Scheduled message ${row.id} failed: ${error instanceof Error ? error.message : String(error)}`, { cause: error }))
     }
   }
-  if (failures.length) throw new AggregateError(failures, `${failures.length} scheduled message operations of ${organizationId} failed (sent ${counts.sent}, failed ${counts.failed}, needs review ${counts.needs_review}): ${failures.map(error => error.message).join('; ')}`)
   const expiry = await expireStayDeliveryTasks(db, organizationId, now)
+  if (failures.length) throw new AggregateError(failures, `${failures.length} scheduled message operations of ${organizationId} failed (sent ${counts.sent}, failed ${counts.failed}, needs review ${counts.needs_review}): ${failures.map(error => error.message).join('; ')}`)
   const next = await queryFirst<{ next: string | null }>(db, "SELECT MIN(due_at) AS next FROM scheduled_guest_messages WHERE organization_id = ? AND status = 'pending'", [organizationId])
   return { ...counts, next: expiry && (!next?.next || expiry < next.next) ? expiry : next?.next ?? null }
 }

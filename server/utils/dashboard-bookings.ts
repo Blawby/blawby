@@ -6,6 +6,7 @@ import { calendarReservationPath } from '~/shared/messages-contract'
 import { applicationLocale } from '~/server/utils/localization'
 import { localizedCalendarPresentation, prepareCalendarCapabilities } from '~/server/utils/dashboard-context-service'
 import { ChannexConnection, prepareChannexStatus } from '~/server/integrations/channex/channel-connection'
+import { conversationMemberSql } from '~/server/domain/conversations'
 import { listingGrantSql } from '~/server/domain/listing-access'
 import { assignedOperationsRoles, roleMatchesSql, rolesAllowing, workspaceManagementRoles } from '~/utils/organization-access'
 import type { H3Event } from 'nitro'
@@ -80,7 +81,7 @@ async function bookingAccessFrom(event: H3Event, env: MemberResources['env'], or
   const principal = memberAccessPrincipal(organization, { env, event })
   const workspace = await stayAccessFor(principal)
   const booking = row?.results[0] as Pick<BookedRecord, 'unit' | 'status' | 'respond_by' | 'product_id' | 'location_id' | 'product_kind'>
-    & { conversation_id: string; conversation_location_id: string | null; assigned: number; granted: number; operates: number } | undefined
+    & { conversation_id: string; conversation_location_id: string | null; can_open_conversation: number; assigned: number; granted: number; operates: number } | undefined
   const hasReadAccess = booking?.granted || booking?.assigned || workspace.manage
   const hasUpdateAccess = booking?.operates || booking?.assigned || workspace.manage
   if (!booking || (action === 'read' ? !hasReadAccess : !hasUpdateAccess || (alsoRead && !hasReadAccess))) {
@@ -98,6 +99,7 @@ function bookingAccessQuery(bookingId: string | BatchQuery): BatchQuery {
     query: `SELECT b.id AS booking_id, b.organization_id, b.unit,
         ${BATCH_VIEWER.organizationWide} AS manages,
         ${roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ payments: ['read'] }))} AS can_read_payments, c.id AS conversation_id, c.location_id AS conversation_location_id, b.status, b.respond_by, b.product_id, b.location_id, b.product_kind,
+        ${conversationMemberSql('c', BATCH_VIEWER.user)} AS can_open_conversation,
         (${roleMatchesSql(BATCH_VIEWER.role!, assignedOperationsRoles)} AND ${assignedMemberSql('b', BATCH_VIEWER.user)}) AS assigned,
         ${listingGrantSql('b.organization_id', 'b.product_id', BATCH_VIEWER.member, 'details', BATCH_VIEWER.role)} AS granted,
         ${listingGrantSql('b.organization_id', 'b.product_id', BATCH_VIEWER.member, 'update', BATCH_VIEWER.role)} AS operates
@@ -109,7 +111,7 @@ function bookingAccessQuery(bookingId: string | BatchQuery): BatchQuery {
 }
 
 const BOOKING_ACCESS_COLUMNS = ['booking_id', 'organization_id', 'unit', 'manages', 'can_read_payments', 'conversation_id', 'conversation_location_id', 'status',
-  'respond_by', 'product_id', 'location_id', 'product_kind', 'assigned', 'granted', 'operates']
+  'respond_by', 'product_id', 'location_id', 'product_kind', 'can_open_conversation', 'assigned', 'granted', 'operates']
 
 function bookingDetailReadParts(booking: string | BatchQuery) {
   const access = bookingAccessQuery(booking)
@@ -259,7 +261,7 @@ export async function dashboardBookingDetailsFrom(
   const pending_changes = stay.channel === 'airbnb' && channelOwned && changes!.results.length
     ? pendingStayChangesFromRows(changes!.results, bookingId, applicationLocale(event))
     : []
-  return { booking: { ...nightBooking(stay), available_actions, pending_changes, ...await agreementOf() }, manage: true, home: { ...home, image_url: home.photo_urls[0] ?? null }, can_message_guest: canMessageGuest,
+  return { booking: { ...nightBooking(stay), available_actions, pending_changes, ...await agreementOf() }, manage: true, home: { ...home, image_url: home.photo_urls[0] ?? null }, can_message_guest: canMessageGuest, can_open_guest_conversation: Boolean(booking.can_open_conversation),
     may_overbook: !access.operationalOnly }
 }
 

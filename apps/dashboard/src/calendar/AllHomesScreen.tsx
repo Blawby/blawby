@@ -138,15 +138,15 @@ type GridKeyEvent = Parameters<NonNullable<React.ComponentProps<typeof Pressable
 const nightId = (id: string, date: string) => 'night-' + id + '-' + date
 const homeKey = (row: CalendarRow) => row.home.product_id
 
-function NightValue({ value, detail, active, colors, inset }: {
-  value: string; detail?: string; active: boolean; colors: Colors; inset: number
+function NightValue({ value, detail, active, colors, inset, struck }: {
+  value: string; detail?: string; active: boolean; colors: Colors; inset: number; struck?: boolean
 }) {
   const textColor = active ? colors.background : colors.secondary
   return <View style={[styles.nightValue, { paddingLeft: inset }]}>
     {detail && <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}
       style={[styles.nightAmount, styles.nightMinimum, { color: active ? colors.background : colors.text }]}>{detail}</Text>}
     <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}
-      style={[styles.nightAmount, { color: textColor }]}>{value}</Text>
+      style={[styles.nightAmount, { color: textColor }, struck && styles.struckPrice]}>{value}</Text>
   </View>
 }
 
@@ -190,7 +190,8 @@ const NightCell = memo(function NightCell({ row, stays, date, label, today, acti
     style={[styles.night, { width: cellWidth, height: rowHeight, borderColor: colors.border,
       backgroundColor: active ? colors.accent : colors.background }]}>
     {!active && (blocked || today) && <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: blocked ? colors.closed_fill : colors.today_fill }]} />}
-    <NightValue value={blockedLabel && price ? price.visible : value} detail={blockedLabel && price ? blockedLabel : minimum} active={active} colors={colors} inset={departure ? cellWidth / 3 : 0} />
+    {blocked ? price && <NightValue value={price.visible} struck active={active} colors={colors} inset={departure ? cellWidth / 3 : 0} />
+      : <NightValue value={value} detail={minimum} active={active} colors={colors} inset={departure ? cellWidth / 3 : 0} />}
     {channel ? <View pointerEvents="none" testID={`stay-homes-channel-${channel.state}`} style={styles.channelMark}>
       {channel.state === 'pending' ? <ArrowUp size={12} color={active ? colors.background : colors.secondary} /> : <TriangleAlert size={12} color={active ? colors.background : colors.accent} />}
     </View> : null}
@@ -334,8 +335,10 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
   }, [])
   const fontScale = useWindowDimensions().fontScale
   const wide = layout.width >= 720 * Math.max(1, fontScale)
-  const cellWidth = Math.ceil(p.day_column_width * Math.max(1, fontScale))
-  const homeWidth = wide ? Math.min(p.home_column_width, Math.floor(layout.width * 0.48)) : (p.compact_home_column_width ?? p.home_column_width)
+  const cellWidth = wide ? Math.ceil(p.day_column_width * Math.max(1, fontScale)) : p.day_column_width
+  const compactHomeWidth = p.compact_home_column_width ?? p.home_column_width
+  const homeWidth = wide ? Math.min(p.home_column_width, Math.floor(layout.width * 0.48))
+    : layout.width >= 360 ? Math.min(compactHomeWidth, layout.width - 4 * cellWidth) : compactHomeWidth
   const bodyWidth = layout.width - homeWidth
   const rowHeight = Math.ceil(p.row_height * Math.max(1, fontScale))
   const dayCount = Math.max(1, Math.ceil(bodyWidth / cellWidth))
@@ -949,6 +952,7 @@ const styles = StyleSheet.create({
   night: { justifyContent: 'center', alignItems: 'stretch', borderLeftWidth: StyleSheet.hairlineWidth },
   nightValue: { paddingHorizontal: 2, minWidth: 0, overflow: 'hidden' },
   nightAmount: { textAlign: 'center', fontSize: 12, fontVariant: ['tabular-nums'] },
+  struckPrice: { textDecorationLine: 'line-through' },
   nightMinimum: { fontSize: 11, fontWeight: '600' },
   overlay: { position: 'absolute', top: 64, left: 0, right: 0, alignItems: 'center' },
   notice: { alignItems: 'center', justifyContent: 'center', padding: 8 },

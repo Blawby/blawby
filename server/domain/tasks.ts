@@ -1857,7 +1857,7 @@ export async function declineTask(db: DbClient, viewer: TaskViewer, taskId: stri
   if (body.version !== current.version) fail(409, 'TASK_VERSION_CONFLICT', 'This task changed since you opened it; reload it and try again', 'version')
   if (current.status !== 'open') fail(409, 'TASK_CLOSED', `This task is already ${current.status}`, 'status')
   if (current.assigned_member_id !== viewer.memberId) fail(403, 'TASK_SCOPE_DENIED', 'This clean is not yours to hand on', 'task_id')
-  if (current.claim_role !== null) fail(409, 'TASK_CLAIM_UNAVAILABLE', 'This clean is already offered', 'task_id')
+  if (current.claim_role !== null && current.accepted_member_id === null) fail(409, 'TASK_CLAIM_UNAVAILABLE', 'This clean is already offered', 'task_id')
   const reason = text(body.reason, 'reason', DECLINE_REASON_MAX)
   const organizationId = viewer.principal.organizationId
   const [cleanerRows, hostRows] = (await executeBatch(db, [

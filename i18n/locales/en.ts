@@ -5898,6 +5898,8 @@ export default {
     "insights_name_spend_is_as_google_ads_reports_it": "{name} · Spend is as Google Ads reports it.",
     "insights_channel_youtube_counts_days_in_pacific_time_and_reports_them_up_to_two_days_late": "{channel} · YouTube counts days in Pacific Time and reports them up to two days late.",
     "insights_change": "Change",
+    "insights_no_category_ratings": "No {category} ratings in this period.",
+    "insights_previous_period_change": "{change} vs previous period",
     "insights_recorded_by_you": "Recorded by you",
     "insights_organic_search": "Organic search",
     "insights_referral": "Referral",

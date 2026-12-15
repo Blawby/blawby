@@ -602,7 +602,7 @@ test('Insights compares the current and previous periods on a phone', async ({ p
 test('Insights restores a comparison and listing scope from the URL', async ({ page, baseURL }) => {
   const tenant = seededTenant('lodging')
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
-  await page.setViewportSize(EVIDENCE_PHONE)
+  await page.setViewportSize({ ...EVIDENCE_PHONE, height: 980 })
   await page.emulateMedia({ colorScheme: 'light' })
   const today = localDateAt(new Date(), tenant.timezone)
   const range = new URLSearchParams({ start_date: today, end_date: addLocalDays(today, 2) })
@@ -622,10 +622,14 @@ test('Insights restores a comparison and listing scope from the URL', async ({ p
   await expect(compare).toHaveText('Same period last year')
   await expect(page.getByRole('link', { name: 'Rooms and beds (1)', exact: true })).toBeVisible()
   // Only Cabin 01 has two bedrooms. Its seeded reservation covers all three selected nights.
-  await expect(page.getByTestId('insights-metric-nights_booked')).toContainText('3 nights')
+  await expect(page.getByTestId('insights-metric-nights_booked').getByText('3 nights', { exact: true })).toBeVisible()
 
+  const plot = page.getByTestId('insights-chart').locator('svg:has(polyline)')
+  await plot.waitFor({ state: 'visible' })
   await page.screenshot({ path: '.github/pr-evidence/insights-filters-compare/occupancy-375.png' })
   await page.setViewportSize({ width: 1280, height: 900 })
+  await page.reload()
+  await plot.waitFor({ state: 'visible' })
   await page.screenshot({ path: '.github/pr-evidence/insights-filters-compare/occupancy-1280.png' })
 })
 

@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:de24dedf3e237b83a59e88f80d3a856650a98a383869ef04050b45f456410f8d",
-  "documentationFingerprint": "sha256:51acb50f1331802aa1ece23f34176ed7de09b077a7664f1c5fc5715040e3633f",
+  "fingerprint": "sha256:b99e56d5b649c8bc75b8652c489e17fd99cdc378f879c1fcd1178725fad50aa2",
+  "documentationFingerprint": "sha256:f17e4554c658fccbc8bc66c35c0234e2400c07c65ccbceaa503e32b44f60ff73",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -57920,6 +57920,99 @@
           "filters": {
             "additionalProperties": false,
             "properties": {
+              "compare": {
+                "additionalProperties": false,
+                "properties": {
+                  "label": {
+                    "type": "string"
+                  },
+                  "options": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "label": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "value",
+                        "label"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "selected": {
+                    "enum": [
+                      "previous_period",
+                      "last_year",
+                      "none"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "label",
+                  "selected",
+                  "options"
+                ],
+                "type": "object"
+              },
+              "listings": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "label": {
+                      "type": "string"
+                    },
+                    "options": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "label": {
+                            "type": "string"
+                          },
+                          "value": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "value",
+                          "label"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "param": {
+                      "enum": [
+                        "product_id",
+                        "bedrooms",
+                        "region",
+                        "amenities"
+                      ],
+                      "type": "string"
+                    },
+                    "selected": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "param",
+                    "label",
+                    "options",
+                    "selected"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
               "offering": {
                 "anyOf": [
                   {
@@ -58571,6 +58664,9 @@
                   "type": "string"
                 },
                 "type": "object"
+              },
+              "current_period_label": {
+                "type": "string"
               },
               "dates": {
                 "items": {
@@ -151335,7 +151431,7 @@
       "toolContracts": {
         "create_post": "sha256:a2a95f5e752b47a10f2d42dfaaca0caca19afd2a4110adc3fd97dad2eb8a763a",
         "get_conversation": "sha256:b0da81e73c18e216396459dc2ca6aff858c7924d5b18c7544dda4e1d4ac90cfd",
-        "get_organization_analytics": "sha256:8458dbd673282dac69c7bb7709d7de862b6bbc65c2fda876c09024586b6d1061",
+        "get_organization_analytics": "sha256:cd74fe160e74ea671798f8f3dcffdef08834cdd329c9fece494e17fab1f69963",
         "get_product": "sha256:eeb296b0d152463876cf9f1f7010b2bb1734c0af09f6260aeaa119099dff56f4",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_conversations": "sha256:e1792661d9adbc3536776dc81e35e094a4c803876dc1a684ef970573bb79b8d0",

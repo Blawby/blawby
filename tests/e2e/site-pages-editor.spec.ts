@@ -140,7 +140,7 @@ test('the Pages screens add a page, a section and a record, and each is read bac
     await shot('text')
     const richText = page.getByRole('textbox', { name: 'Text', exact: true })
     await richText.press('Control+Home')
-    for (const _ of 'Some') await richText.press('ArrowRight')
+    for (let index = 0; index < 'Some'.length; index++) await richText.press('ArrowRight')
     await page.getByRole('toolbar').getByRole('button', { name: 'Image', exact: true }).click()
     await expect(page).toHaveURL(url => url.pathname.endsWith('/sections/new') && url.searchParams.get('type') === 'image')
     const split = mcpData<{ page: { blocks: Array<{ type: string; data: { markdown?: string } }> } }>(await call('get_site_page', { variant_id: pageId }))

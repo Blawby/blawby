@@ -46,6 +46,11 @@ export function nightBooking<T extends { id: string }>({ id, ...record }: T) {
 }
 
 /** Released native decoders require both keys. No checkout or linked calendar owns nights now. */
+export function nightSheetWords(text: (key: string) => string) {
+  return { title: text('selected_nights'), price: text('nightly_price'), minimum: text('minimum_nights'),
+    dates: text('dates'), availability: text('availability'), custom: text('custom_settings') }
+}
+
 export function dashboardCalendarNight({ minimum_gap: gap, ...night }: StayNight, locale: string) {
   return { ...night, held_until: null, calendar: null, ...(gap ? { minimum_gap: { from: gap.from, to: gap.to,
     detail: platformText(locale, 'cms.minimum_gap_explanation', { count: gap.nights, minimum: gap.first_minimum }) } } : {}) }
@@ -615,7 +620,7 @@ export function prepareCalendarPlacePresence(event: H3Event, query: CalendarScop
       },
       presentation: localizedCalendarPresentation(locale),
       labels: {
-        night_sheet: { title: text('selected_nights'), price: text('nightly_price'), minimum: text('minimum_nights'), dates: text('dates'), availability: text('availability'), custom: text('custom_settings') },
+        night_sheet: nightSheetWords(text),
         previous: text('previous_day'), next: text('next_day'), today: text('today'), retry: text('try_again'),
         available: text('available'), blocked: text('blocked'), held: text('reserved'), overbooked: text('overbooked'), edit_selection: text('edit_selected_nights'), select_nights_by_dates: text('select_nights_by_dates'),
         cancel: text('cancel'), loading: text('loading_calendar'), load_error: text('the_calendar_could_not_be_loaded'),

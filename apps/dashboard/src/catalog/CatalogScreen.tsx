@@ -180,7 +180,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
     return true
   }
   // A preview is a mode of the screen it opens from, so it takes that screen's place in history: closing it leaves one entry, not two.
-  const go = (to: string, replace = new URLSearchParams(to.split('?')[1]).get('editMode') === 'preview') => void act(() => host.openRoute({ to, presentation: to.startsWith('https://') ? 'external' : 'page', replace }))
+  const go = (to: string, replace = new URLSearchParams(to.split('?')[1]).get('editMode') === 'preview', pendingDocument?: CatalogScreenDocument) => void act(() => host.openRoute({ to, presentation: to.startsWith('https://') ? 'external' : 'page', replace, pendingDocument }))
   // A document with nothing to show names the screen that replaces it.
   useEffect(() => { if (doc?.redirect_to) go(doc.redirect_to, true) }, [doc?.redirect_to])
   // A row whose action the host can't perform is not drawn, so there is no dead button: billing, the account, saving a file, printing.

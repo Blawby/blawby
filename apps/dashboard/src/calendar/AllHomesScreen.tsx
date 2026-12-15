@@ -13,7 +13,7 @@ import type { CalendarCapabilities } from '../../../../shared/calendar-capabilit
 import { addLocalDays, isValidCalendarDate } from '../../../../shared/calendar-date'
 import { NIGHTS_SELECTION } from '../../../../shared/dashboard-route'
 import { BookingSearch } from './BookingSearch'
-import { stayCoversNight, useHomeCalendar } from './data'
+import { nightSheetPreview, stayCoversNight, useHomeCalendar } from './data'
 import { barParts, ReservationBar, staysInView, type VisibleStay } from './ReservationBar'
 import type { CalendarRow, CalendarStay } from './data'
 import { Backdrop } from '../Backdrop'
@@ -765,18 +765,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
     const gridFrom = !editing ? address?.searchParams.get('from') : null
     if (gridFrom && !calendar.date) calendar.date = gridFrom
     const dates: Record<string, string> = nights.ranges ? { ranges: JSON.stringify(nights.ranges.map(([start, end]) => [start, addLocalDays(end, 1)])) } : { from: nights.start, to: addLocalDays(nights.end, 1) }
-    const words = labels.night_sheet
-    const pending = words && to === selectedRows[0]?.night_editor?.to ? {
-      title: words.title, lead: selectionLabel(nights), presentation: dashboardPresentation, compact_sheet: true as const,
-      fields: [], cards: [
-        { id: 'night-price', label: words.price, card_style: 'tile' as const },
-        { id: 'night-minimum', label: words.minimum, card_style: 'tile' as const },
-      ], rows: [
-        { id: 'dates', label: words.dates },
-        { id: 'availability', label: words.availability },
-        { id: 'custom', label: words.custom },
-      ],
-    } : undefined
+    const pending = to === selectedRows[0]?.night_editor?.to ? nightSheetPreview(labels.night_sheet, selectionLabel(nights)) : undefined
     void open(to, { ...calendar, ...dates, product_ids: JSON.stringify(selectedRows.map(row => row.home.product_id)) }, undefined, pending)
   }
 

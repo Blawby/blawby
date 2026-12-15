@@ -543,6 +543,13 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     await assert.rejects(updateTask(db, cara, halClean.id, { version: offeredHal.version, claim: true }), {
       data: { code: 'TASK_CLAIM_UNAVAILABLE', field: 'version' },
     })
+    // Holding the job for the home does not grant access to the claim pool.
+    await db.prepare("UPDATE member SET role = 'property_manager,cleaner' WHERE id = 'm-cook'").run()
+    const hostCleaner = await taskViewer(principal('cook', 'property_manager,cleaner'))
+    assert.equal((await getTask(db, hostCleaner, halClean.id)).can.accept, false)
+    await assert.rejects(acceptTask(db, hostCleaner, halClean.id, { version: offeredHal.version }), {
+      data: { code: 'TASK_CLAIM_UNAVAILABLE', field: 'version' },
+    })
     const readHalToday = (userId: string) => readToday({ slug: ORG, userId, range: 'today', now: at(day(29), '09:00'), document: true })
     const managerToday = await readHalToday('dot')
     assert.equal(managerToday.cards.find(card => card.id === `task:${halClean.id}`)?.claim?.version, offeredHal.version)

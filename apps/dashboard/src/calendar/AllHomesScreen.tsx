@@ -3,7 +3,7 @@ import { useMessage } from '../catalog/ink'
 import { ActivityIndicator, Animated, FlatList, Image, Platform, Pressable, ScrollView, StyleSheet, Text, View, useColorScheme, useWindowDimensions,  } from 'react-native'
 import { Modal, dialogOpen } from '../Dialog'
 import type { ListRenderItem, NativeScrollEvent, NativeSyntheticEvent } from 'react-native'
-import type { DashboardHost, DashboardProps } from '../host'
+import type { DashboardHost, DashboardProps, HostRoute } from '../host'
 import { CatalogReadPlaceholder } from '../catalog/CatalogReadPlaceholder'
 import { ArrowLeft, ChevronRight, Plus, X } from '../Glyphs'
 import { ArrowUp, ChevronDown, ChevronLeft, List, Settings, SlidersHorizontal, TriangleAlert } from '../ScreenGlyphs'
@@ -13,7 +13,7 @@ import type { CalendarCapabilities } from '../../../../shared/calendar-capabilit
 import { addLocalDays, isValidCalendarDate } from '../../../../shared/calendar-date'
 import { NIGHTS_SELECTION } from '../../../../shared/dashboard-route'
 import { BookingSearch } from './BookingSearch'
-import { stayCoversNight, useHomeCalendar } from './data'
+import { nightSheetPreview, stayCoversNight, useHomeCalendar } from './data'
 import { barParts, ReservationBar, staysInView, type VisibleStay } from './ReservationBar'
 import type { CalendarRow, CalendarStay } from './data'
 import { Backdrop } from '../Backdrop'
@@ -229,13 +229,14 @@ const HomeRow = memo(function HomeRow({ row, columns, stays, bars, left, homeWid
     <Animated.View style={[styles.pinned, { width: homeWidth, height: rowHeight, borderBottomColor: colors.border,
       borderBottomWidth: StyleSheet.hairlineWidth, backgroundColor: colors.background, transform: [{ translateX: offset }] }]}>
       <Pressable style={styles.home} accessibilityRole="button" accessibilityLabel={home.internal_name}
-        accessibilityHint={homeMinimum} accessibilityState={{ selected: picked }} onPress={() => press(row)}>
+        accessibilityHint={[row.status_label, homeMinimum].filter(Boolean).join(', ')} accessibilityState={{ selected: picked }} onPress={() => press(row)}>
         <View style={[styles.cover, { backgroundColor: colors.border }]}>
           {home.photos[0] ? <Image source={{ uri: home.photos[0].url }} resizeMethod="resize" accessible={false} style={styles.coverImage} />
             : <Text style={[styles.coverInitial, { color: colors.text }]}>{home.internal_name.slice(0, 1).toUpperCase()}</Text>}
         </View>
         <View style={styles.homeText}>
-          <Text numberOfLines={3} style={[styles.homeName, { color: picked ? colors.accent : colors.text }]}>{home.internal_name}</Text>
+          <Text numberOfLines={row.status_label ? 2 : 3} style={[styles.homeName, { color: picked ? colors.accent : colors.text }]}>{home.internal_name}</Text>
+          {row.status_label ? <Text numberOfLines={1} style={[styles.homeMinimum, { color: colors.secondary }]}>{row.status_label}</Text> : null}
           <Text numberOfLines={1} style={[styles.homeMinimum, { color: colors.secondary }]}>{homeMinimum}</Text>
         </View>
       </Pressable>
@@ -528,7 +529,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
     measurement[axis] = size
     restoreRow()
   }, [restoreRow])
-  const open = useCallback(async (to: string, query?: Record<string, string>, reveal?: GridPosition) => {
+  const open = useCallback(async (to: string, query?: Record<string, string>, reveal?: GridPosition, pendingDocument?: HostRoute['pendingDocument']) => {
     if (reveal && openingResult.current) return
     if (reveal) openingResult.current = true
     const index = Math.floor(liveColumn.current)
@@ -558,7 +559,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
           url.search = calendar.search
         }
       }
-      await host.openRoute({ to: url.pathname + url.search, presentation: 'page' })
+      await host.openRoute({ to: url.pathname + url.search, presentation: 'page', pendingDocument })
       if (reveal && Platform.OS !== 'web' && mounted.current) {
         previousSearch.current = ''
         pendingRow.current = rowPosition.current = position.row
@@ -764,7 +765,8 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
     const gridFrom = !editing ? address?.searchParams.get('from') : null
     if (gridFrom && !calendar.date) calendar.date = gridFrom
     const dates: Record<string, string> = nights.ranges ? { ranges: JSON.stringify(nights.ranges.map(([start, end]) => [start, addLocalDays(end, 1)])) } : { from: nights.start, to: addLocalDays(nights.end, 1) }
-    void open(to, { ...calendar, ...dates, product_ids: JSON.stringify(selectedRows.map(row => row.home.product_id)) })
+    const pending = to === selectedRows[0]?.night_editor?.to ? nightSheetPreview(labels.night_sheet, selectionLabel(nights)) : undefined
+    void open(to, { ...calendar, ...dates, product_ids: JSON.stringify(selectedRows.map(row => row.home.product_id)) }, undefined, pending)
   }
 
   return <View style={[styles.screen, { backgroundColor: colors.background }]}

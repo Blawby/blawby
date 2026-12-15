@@ -1,6 +1,6 @@
 import { z } from 'zod/mini'
 import './zod'
-import { homeCalendarScopeSchema } from './home-calendar-viewport'
+import { homeCalendarScopeSchema, nightSheetWordsSchema } from './home-calendar-viewport'
 import { calendarPresentationSchema, dashboardDocumentReferenceSchema, dashboardPresentationSchema } from './dashboard-presentation-contract'
 import type { DashboardDocumentLink } from './dashboard-presentation'
 import { notificationControlSchema } from './device-notifications'
@@ -466,7 +466,7 @@ const businessCalendarSchema = z.object({
     period: z.string(), locale: z.string(), filters_label: z.string(), close_label: z.string(),
     previous_year: z.string(), next_year: z.string(),
   })), home_picker: z.optional(z.object({ ...calendarLink, label: z.string() })),
-  night_selection: z.optional(z.object({ label: z.string(), edit_label: z.string(), cancel_label: z.string(), to: z.string() })),
+  night_selection: z.optional(z.object({ label: z.string(), edit_label: z.string(), cancel_label: z.string(), to: z.string(), sheet: z.optional(nightSheetWordsSchema) })),
   location_hint: z.optional(z.string()), location_filter: z.optional(calendarFilterSchema), kind_filter: z.optional(calendarFilterSchema),
   assignee_filter: z.optional(calendarFilterSchema), clear_filters: z.optional(z.object({ ...calendarLink, label: z.string() })),
   date_picker: z.optional(z.object({ ...calendarLink, label: z.string(), value: z.string(), input_key: z.literal('month'), path_parameter: z.literal('path') })),

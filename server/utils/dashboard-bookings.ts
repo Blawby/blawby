@@ -46,6 +46,11 @@ export function nightBooking<T extends { id: string }>({ id, ...record }: T) {
 }
 
 /** Released native decoders require both keys. No checkout or linked calendar owns nights now. */
+export function nightSheetWords(text: (key: string) => string) {
+  return { title: text('selected_nights'), price: text('nightly_price'), minimum: text('minimum_nights'),
+    dates: text('dates'), availability: text('availability'), custom: text('custom_settings') }
+}
+
 export function dashboardCalendarNight({ minimum_gap: gap, ...night }: StayNight, locale: string) {
   return { ...night, held_until: null, calendar: null, ...(gap ? { minimum_gap: { from: gap.from, to: gap.to,
     detail: platformText(locale, 'cms.minimum_gap_explanation', { count: gap.nights, minimum: gap.first_minimum }) } } : {}) }
@@ -419,7 +424,7 @@ async function dashboardHomesCalendar(event: H3Event, window: HomesWindow, orgSl
   const slug = orgSlug ?? dashboardOrgQueryParam(event)
   if (!slug) throw new HTTPError({ statusCode: 400, message: 'Organization is required', data: { code: 'ORGANIZATION_REQUIRED', field: 'org' } })
   const homes = prepareHomesCalendar(event, window, slug, includeHomes)
-  const { env, organization, userId, rows } = await readDashboardMemberResources(event, { slug }, homes.queries)
+  const { env, organization, userId, rows } = await readDashboardMemberResources(event, { slug }, homes.queries, window.page ? { singleStatement: true } : undefined)
   return homes.read(rows, { env, organization, userId })
 }
 
@@ -449,13 +454,13 @@ function prepareHomesCalendar(event: H3Event, window: HomesWindow, slug: string,
       ? await new ChannexConnection(env.DB, env, organization.id, userId).status(connection.read(rows.slice(plan.queries.length + context!.queries.length, -1))) : null
     const locale = applicationLocale(event)
     const readable = new Set(calendar.records.filter(record => record.viewer_can_read_details).map(record => record.id))
-    const homes = calendar.homes.map(({ home, nights, can_edit_nights }) => {
+    const homes = calendar.homes.map(({ home, nights, status, can_edit_nights }) => {
       const query = new URLSearchParams({ org: slug, unit: 'nights', product_id: home.product_id,
         ...(window.locationId ? { location_id: window.locationId } : {}) })
       const route = `/dashboard/${encodeURIComponent(slug)}/calendar?${new URLSearchParams({ product_id: home.product_id, view: 'month',
         ...(window.locationId ? { location_id: window.locationId } : {}) })}`
       return {
-        home, currency_fraction_digits: currencyFractionDigits(home.currency),
+        home, ...(status !== 'listed' ? { status_label: platformText(locale, `cms.${status}`) } : {}), currency_fraction_digits: currencyFractionDigits(home.currency),
         nights: nights.filter(night => night.date >= shown.from && night.date < shown.to).map(night => dashboardCalendarNight(night, locale)), to: route + '&month=' + shown.from.slice(0, 7),
         ...(can_edit_nights ? { night_editor: {
           path: `/api/dashboard/stay-homes/${encodeURIComponent(home.product_id)}/nights?${new URLSearchParams({ org: slug, ...(window.locationId ? { location_id: window.locationId } : {}) })}`,
@@ -615,6 +620,7 @@ export function prepareCalendarPlacePresence(event: H3Event, query: CalendarScop
       },
       presentation: localizedCalendarPresentation(locale),
       labels: {
+        night_sheet: nightSheetWords(text),
         previous: text('previous_day'), next: text('next_day'), today: text('today'), retry: text('try_again'),
         available: text('available'), blocked: text('blocked'), held: text('reserved'), overbooked: text('overbooked'), edit_selection: text('edit_selected_nights'), select_nights_by_dates: text('select_nights_by_dates'),
         cancel: text('cancel'), loading: text('loading_calendar'), load_error: text('the_calendar_could_not_be_loaded'),

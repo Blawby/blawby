@@ -19,7 +19,7 @@ export type CatalogHead = Pick<CatalogScreenDocument, 'title' | 'lead' | 'compac
 export type RouteAction = Extract<DashboardLayoutAction, { kind: 'route' }>
 export type PickedPhotos = { photos: PickedPhoto[]; refused: string[] }
 export type CameraPhotoErrors = { permissionDenied: string; unavailable: string }
-export type HostRoute = Omit<RouteAction, 'kind'>
+export type HostRoute = Omit<RouteAction, 'kind'> & { pendingDocument?: CatalogScreenDocument }
 export type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE'
 export type DeviceCommand = 'notificationState' | 'enableNotifications' | 'dismissNotifications' | 'disableNotifications' | 'openSettings'
 export interface DeviceSnapshot {

@@ -82,6 +82,7 @@ export const THREAD_LABEL_KEYS = [
   'cms.next_photo',
   'cms.no_photo_a13be0',
   'cms.not_confirmed_yet',
+  'cms.details',
   'cms.not_done',
   'cms.not_sent',
   'cms.note',

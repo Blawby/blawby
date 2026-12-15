@@ -28,7 +28,7 @@ import { readStayHomeSetupScreen } from '~/server/utils/stay-setup-screen'
 import { readOfferingSetupScreen } from '~/server/utils/offering-setup-screen'
 import { prepareDashboardCatalogHomes } from '~/server/utils/dashboard-stay-homes'
 import { listingGrantSql } from '~/server/domain/listing-access'
-import { prepareStayHomeDraftTargets } from '~/server/domain/stays'
+import { prepareStayHomeDraftTargets, stayHomeStatus } from '~/server/domain/stays'
 import { presentProductSql, withCte, type BatchQuery } from '~/server/db'
 import { HTTPError, type H3Event } from 'nitro'
 import { getQuery } from 'nitro/h3'
@@ -506,9 +506,7 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
     const homeCard = (home: NonNullable<typeof listing_context>['homes'][number]): CatalogRow => {
       const label = home.internal_name
       const place = [home.address?.city, home.address?.country].filter(Boolean).join(', ')
-      // Every status a channel reports has its own words; a new one fails here, not on screen.
-      const channelStatus: Record<NonNullable<typeof home.channel>['status'], string> = { importing: t('importing'), connected: t('connected'), disconnected: t('disconnected') }
-      const status = !home.live ? t('draft') : home.published ? t('listed') : home.channel ? channelStatus[home.channel.status] : t('unlisted')
+      const status = t(stayHomeStatus(home))
       return { id: home.product_id, label, summary: place || t('address_not_set'), search_text: [label, home.name, home.address?.address, place].filter(Boolean).join(' '),
         image: home.photos[0]?.url ?? null, image_fit: 'cover', to: `${base}/${encodeURIComponent(home.product_id)}?kind=stay`, native: 'stay', query: { product_id: home.product_id },
         badge: { label: status, tone: home.live && home.published ? 'success' : 'neutral' } }

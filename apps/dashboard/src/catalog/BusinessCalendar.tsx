@@ -1,6 +1,7 @@
 import { ReadFailure } from '../ReadFailure'
 import React, { useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, Text, View } from 'react-native'
+import { nightSheetPreview } from '../calendar/data'
 import { addLocalDays, isValidCalendarDate } from '../../../../shared/calendar-date'
 import { catalogScreenDocumentSchema, type BusinessCalendarScreen, type CatalogRow, type CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
@@ -17,7 +18,7 @@ import { useBreakpoints } from '../shell/breakpoints'
 
 type Control = BusinessCalendarScreen
 type Filter = NonNullable<Control['location_filter']>
-type Go = (to: string, replace?: boolean) => void
+type Go = (to: string, replace?: boolean, pendingDocument?: CatalogScreenDocument) => void
 
 /** The document as the calendar shows it: booking-search rows and the append control belong to the search results, not the grid. */
 export function calendarMain(doc: CatalogScreenDocument): CatalogScreenDocument {
@@ -224,7 +225,8 @@ export function BusinessCalendarControls({ doc, host, ink, go, saved, selection,
     </View>}
     {selection.selecting && nightPicking ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
       {button(nightPicking.cancel_label, selection.stop)}
-      {button(nightPicking.edit_label, () => chosen && go(withValue(withValue(nightPicking.to, 'from', chosen.from), 'to', addLocalDays(chosen.to, 1))), { disabled: !chosen, solid: true })}
+      {button(nightPicking.edit_label, () => chosen && go(withValue(withValue(nightPicking.to, 'from', chosen.from), 'to', addLocalDays(chosen.to, 1)), false,
+        nightSheetPreview(nightPicking.sheet, [doc.lead, chosen.from === chosen.to ? chosen.from : `${chosen.from} – ${chosen.to}`].filter(Boolean).join(' · '))), { disabled: !chosen, solid: true })}
     </View> : null}
     {control.day && control.location_filter?.choices.length === 2 ? <Text style={{ color: ink.secondary }}>{control.location_filter.choices[1]?.label}</Text> : null}
     {control.location_hint ? <Text style={{ color: ink.secondary }}>{control.location_hint}</Text> : null}

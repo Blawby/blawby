@@ -85,6 +85,7 @@ class FakeChannex {
   /** The listings Airbnb reports as unlisted. */
   unlisted = new Set<string>()
   settingsAnswer?: () => Response
+  bookingCategory = 'everyone'
 
   fetch = async (input: string | URL | Request, init: RequestInit = {}): Promise<Response> => {
     const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url)
@@ -116,11 +117,13 @@ class FakeChannex {
     }
     // Airbnb's own instant-booking setting, guest controls and guest expectations, which every booking-settings update restates.
     if ((init.method ?? 'GET') === 'GET' && (path as string) === '/channels/chan-1/action/listing_details') {
-      return Response.json({ data: { listing: { id: url.searchParams.get('listing_id'), has_availability: !this.unlisted.has(url.searchParams.get('listing_id')!), images: null, rooms: [], descriptions: null, pricing_settings: { default_daily_price: 150, listing_currency: 'USD', standard_fees: [], weekly_price_factor: 0, monthly_price_factor: 0 }, availability_rules: { ...AIRBNB_AVAILABILITY, default_min_nights: this.minimums.get(url.searchParams.get('listing_id')!) }, booking_settings: { instant_booking_allowed_category: 'everyone', instant_book_welcome_message: null, check_in_time_start: '16', check_in_time_end: '21', check_out_time: 10, cancellation_policy_settings: { cancellation_policy_category: 'flexible', lts_cancellation_policy_id: 'CANCEL_LONG_TERM_FAIR', non_refundable_price_factor: null }, listing_expectations_for_guests: [{ type: 'requires_stairs', added_details: null }], guest_controls: { allows_children_as_host: true, allows_infants_as_host: true, allows_pets_as_host: false, allows_events_as_host: false, allows_smoking_as_host: false, children_not_allowed_details: null, pet_capacity: null } } } } })
+      return Response.json({ data: { listing: { id: url.searchParams.get('listing_id'), has_availability: !this.unlisted.has(url.searchParams.get('listing_id')!), images: null, rooms: [], descriptions: null, pricing_settings: { default_daily_price: 150, listing_currency: 'USD', standard_fees: [], weekly_price_factor: 0, monthly_price_factor: 0 }, availability_rules: { ...AIRBNB_AVAILABILITY, default_min_nights: this.minimums.get(url.searchParams.get('listing_id')!) }, booking_settings: { instant_booking_allowed_category: this.bookingCategory, instant_book_welcome_message: null, check_in_time_start: '16', check_in_time_end: '21', check_out_time: 10, cancellation_policy_settings: { cancellation_policy_category: 'flexible', lts_cancellation_policy_id: 'CANCEL_LONG_TERM_FAIR', non_refundable_price_factor: null }, listing_expectations_for_guests: [{ type: 'requires_stairs', added_details: null }], guest_controls: { allows_children_as_host: true, allows_infants_as_host: true, allows_pets_as_host: false, allows_events_as_host: false, allows_smoking_as_host: false, children_not_allowed_details: null, pet_capacity: null } } } } })
     }
     if (init.method === 'PUT' && (path as string) === '/channels/chan-1/execute/update_booking_setting') {
-      this.settings.push({ path, body: JSON.parse(init.body as string) })
-      return this.settingsAnswer ? this.settingsAnswer() : Response.json({ data: {} })
+      const body = JSON.parse(init.body as string)
+      this.settings.push({ path, body })
+      const response = this.settingsAnswer ? this.settingsAnswer() : Response.json({ data: {} })
+      return response
     }
     const listingSetting = /^\/channels\/chan-1\/mappings\/map-\d\/(pricing_settings|availability_settings)$/.exec(path)
     if (listingSetting) {
@@ -868,6 +871,16 @@ test("a home's discounts and Airbnb listing settings price direct stays and repl
       assert.deepEqual((await readStayHome(db, manager, connected)).calendar_rules?.pricing_rules, pricing_rules)
       assert.deepEqual(channex.listingWrites, [])
     }
+    channex.settings = []
+    channex.bookingCategory = 'well_reviewed_guests'
+    const setBookingMode = (confirmation_mode: 'instant' | 'review') => updateProduct(db, {
+      env, organizationId: ORG, productId: connected, actor: { actorId: OWNER }, patch: { stay: { confirmation_mode } },
+    })
+    const notice = [{ field: 'confirmation_mode', airbnb_url: 'https://www.airbnb.com/hosting/listings/editor/listing-1/details/instant-book',
+      help_url: 'https://www.airbnb.com/help/article/484', locked: false }]
+    assert.deepEqual((await setBookingMode('review')).airbnb_unsynced, notice)
+    assert.deepEqual(channex.settings, [])
+    assert.deepEqual(channex.listingWrites, [])
     // The listing's fees, guests, longest stay and request-to-book rule are the home's too.
     const listingRules = { pricing_rules, booking_lead_time: 0, max_days_notice: 365, default_max_nights: 700, allow_rtb_below_booking_lead_time: true, guests_included: 2, price_per_extra_person: 5,
       standard_fees: { PASS_THROUGH_CLEANING_FEE: 75, PASS_THROUGH_SHORT_TERM_CLEANING_FEE: 30 } }
@@ -891,6 +904,35 @@ test("a home's discounts and Airbnb listing settings price direct stays and repl
     channex.listingWrites = []
     await updateStayHome(env, db, manager, connected, { base_price_minor: 179_00, calendar_rules: { ...listingRules, weekend_adjustment_percent: 11 } })
     assert.deepEqual(channex.listingWrites.filter(write => write.path.endsWith('pricing_settings')).map(write => [write.body.pricing_settings!.default_daily_price, write.body.pricing_settings!.weekend_price]), [[179, 199]])
+    channex.listingWrites = []
+    await updateStayHome(env, db, manager, connected, { calendar_rules: {
+      ...listingRules, weekend_adjustment_percent: 11, max_days_notice: 90, default_max_nights: 28,
+      allow_rtb_above_max_nights: true, allow_rtb_beyond_max_days_notice: true,
+    } })
+    assert.deepEqual(channex.listingWrites.find(write => write.path.endsWith('availability_settings'))?.body, { availability_settings: {
+      booking_lead_time: 0, max_days_notice: 90, turnover_days: 0, default_max_nights: 28, seasonal_min_nights: [],
+      allow_rtb_below_booking_lead_time: true, allow_rtb_above_max_nights: true, allow_rtb_beyond_max_days_notice: true,
+    } })
+    channex.listingWrites = []
+    channex.settings = []
+    const exceptionsOff = { allow_rtb_below_booking_lead_time: false, allow_rtb_above_max_nights: false, allow_rtb_beyond_max_days_notice: false }
+    assert.deepEqual((await setBookingMode('instant')).airbnb_unsynced, notice)
+    const saved = await readStayHome(db, manager, connected)
+    assert.equal(saved.confirmation_mode, 'instant')
+    assert.partialDeepStrictEqual(saved.calendar_rules, exceptionsOff)
+    assert.deepEqual(channex.settings, [])
+    assert.deepEqual(channex.listingWrites, [{ path: availabilityPath, body: { availability_settings: {
+      booking_lead_time: 0, max_days_notice: 90, turnover_days: 0, default_max_nights: 28, seasonal_min_nights: [], ...exceptionsOff,
+    } } }])
+    channex.settings = []
+    await updateStayHome(env, db, manager, connected, { check_in_time: '17:00' })
+    assert.deepEqual(channex.settings.map(write => write.body), [{
+      channel_rate_plan_id: 'map-1', data: { check_in_time_start: '17', check_in_time_end: 'FLEXIBLE', check_out_time: 10,
+        instant_booking_allowed_category: 'well_reviewed_guests', listing_expectations_for_guests: [{ type: 'requires_stairs', added_details: null }],
+        guest_controls: { allows_children_as_host: true, allows_infants_as_host: true, allows_pets_as_host: true, allows_events_as_host: false,
+          allows_smoking_as_host: false, children_not_allowed_details: null, pet_capacity: null },
+      },
+    }])
     channex.listingWrites = []
     await syncAirbnbListing(db, env, ORG, connected, async () => ({ booking: {}, price: await readStayHome(db, manager, connected) }))
     assert.deepEqual(channex.listingWrites.filter(write => write.path.endsWith('pricing_settings')).map(write => write.body.pricing_settings!.weekend_price), [199])

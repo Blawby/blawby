@@ -12,7 +12,6 @@ import { BATCH_VIEWER, assertOrganizationWideAccess, memberAccessPrincipal } fro
 import { applicationLocale, translationControl } from '~/server/utils/localization'
 import { siteNavigationLabelKey, siteNavigationLabels } from '~/utils/site-navigation'
 import { formQuestionsSummary } from '~/utils/form-question-editing'
-import { lodgingBookingChoices } from '~/shared/lodging-booking'
 import { consultationChoiceDefinitions, websitePreferencesRows, websiteSettingsDisplay } from '~/shared/organization-settings'
 import { SITE_PALETTE_MODES, SITE_PALETTE_ROLES, STARTER_PALETTES } from '~/shared/site-palette'
 import { organizationFontOptions } from '~/shared/organization-fonts'
@@ -125,20 +124,16 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
     if (screen === 'booking') {
       const display = websiteSettingsDisplay(settings, locale)
       const questions = settings.inquiry_questions
-      const stay = settings.vertical === 'lodging' && settings.lodging_booking_choices?.length
       const consultation = settings.consultation_mode && settings.consultation_choices?.length
       const rows: CatalogRow[] = [
         ...settings.vertical === 'lodging' ? [{ id: 'payout', label: t('how_you_get_paid'), summary: t('manage_your_stripe_account_and_payouts'), to: `/dashboard/${encodeURIComponent(slug)}/payments/payout-method` }] : [],
         { id: 'booking-intake-questions-link', label: t('intake_questions'), summary: questions.length ? formQuestionsSummary(questions, locale) : t('no_custom_questions_contact_fields_only'), to: `${website}/inquiry-form` },
       ]
-      const choices = stay ? settings.lodging_booking_choices!.map(choice => lodgingBookingChoices(locale).find(option => option.value === choice.value)!)
-        : consultation ? settings.consultation_choices!.map(choice => consultationChoiceDefinitions(locale)[choice.value]) : []
+      const choices = consultation ? settings.consultation_choices!.map(choice => consultationChoiceDefinitions(locale)[choice.value]) : []
       const base = { title: display.booking_title, presentation: dashboardPresentation, rows, back_to: website }
       if (!choices.length) return { ...base, fields: [] }
       const options = choices.map(choice => ({ value: choice.value, label: choice.label, description: choice.description }))
-      return stay
-        ? form(display.booking_title, website, [field('lodging_booking.confirmation_mode', display.booking_title, settings.lodging_booking?.confirmation_mode, 'radio', { choices: options })], { ...base, rows, commit: { ...settingsCommit, return_to: website } })
-        : form(display.booking_title, website, [field('mode', display.booking_title, settings.consultation_mode, 'radio', { choices: options })],
+      return form(display.booking_title, website, [field('mode', display.booking_title, settings.consultation_mode, 'radio', { choices: options })],
           { ...base, rows, commit: { kind: 'submit_request', path: `/api/editor/organizations/${encodeURIComponent(settings.id)}/consultation`, method: 'PUT' } })
     }
     if (screen === 'brand') {

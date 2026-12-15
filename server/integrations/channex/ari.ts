@@ -1,3 +1,4 @@
+import { LONG_TERM_STAY_NIGHTS } from '~/shared/stay-cancellation'
 import { AIRBNB_MAPPINGS } from './listing-mappings'
 import { d1JsonStringSet, execute, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import type { StayHome, StayNight } from '~/server/domain/stays'
@@ -6,7 +7,7 @@ import { channexGet, channexRequest, ChannexError, type ChannexEnv } from './cli
 import { ChannexDataError, integer, object, string } from './data'
 import { AIRBNB_FEE_BASIS, isAirbnbFeeBasis, keptBookingSettings } from './airbnb-listing'
 import { HTTPError } from 'nitro'
-import { stayWeekendPrice, AIRBNB_AVAILABILITY_WINDOWS, STAY_CALENDAR_DAYS, STAY_ENDPOINT_RULES, stayListingRules, stayWeekday, type StayCalendarRules, type StayRestrictedWeekdays } from '~/shared/bookings'
+import { stayWeekendPrice, AIRBNB_AVAILABILITY_WINDOWS, STAY_CALENDAR_DAYS, STAY_ENDPOINT_RULES, STAY_REQUEST_EXCEPTION_FIELDS, stayListingRules, stayWeekday, type StayCalendarRules, type StayRestrictedWeekdays } from '~/shared/bookings'
 import type { ChannelPush, SuccessfulChannelPush } from '~/shared/channel-push'
 import { scheduleBusinessWake, type GuestInboxPublicationEnv } from '~/server/cloudflare/guest-inbox-events'
 import { addLocalDays } from '~/utils/timezone'
@@ -620,7 +621,7 @@ export async function syncAirbnbListing(db: DbClient, env: ChannexEnv, organizat
   return results.flatMap(result => result.status === 'fulfilled' ? [result.value] : [])
 }
 
-type ListingPrice = Pick<StayHome, 'base_price_minor' | 'currency'>
+type ListingPrice = Pick<StayHome, 'base_price_minor' | 'currency' | 'confirmation_mode'>
 
 /**
  * Send a connected home's listing settings to its Airbnb listing (Channex `pricing_settings` and
@@ -670,10 +671,17 @@ export async function pushAirbnbListingRules(env: ChannexEnv, row: Awaited<Retur
         : field === 'weekend_price' ? (pricing[field] ?? 0) === value : pricing[field] === value
     if (resend || !Object.entries(next).every(([field, value]) => same(field, value))) await channexRequest(env, `${mapping}/pricing_settings`, 'PUT', { pricing_settings: { ...pricing, ...next } })
   }
-  const settings = Object.fromEntries((['booking_lead_time', 'max_days_notice', 'turnover_days', 'default_max_nights', 'allow_rtb_below_booking_lead_time'] as const).flatMap(field => held[field] === undefined ? [] : [[field, held[field]]]))
-  if (Object.keys(settings).length) {
+  const settings = Object.fromEntries((['booking_lead_time', 'max_days_notice', 'turnover_days', 'default_max_nights', ...STAY_REQUEST_EXCEPTION_FIELDS] as const).flatMap(field => held[field] === undefined ? [] : [[field, held[field]]]))
+  if (Object.keys(settings).length || price.confirmation_mode === 'instant') {
     const availability = object(object((await channexRequest(env, `${mapping}/availability_settings`)).data, 'availability_settings').attributes, 'availability_settings.attributes')
-    if (resend || Object.entries(settings).some(([field, value]) => availability[field] !== value)) await channexRequest(env, `${mapping}/availability_settings`, 'PUT', { availability_settings: { ...availability, ...settings } })
+    if (price.confirmation_mode === 'instant') {
+      for (const field of STAY_REQUEST_EXCEPTION_FIELDS) if (settings[field] !== undefined || availability[field] === true) settings[field] = false
+    }
+    const maximum = settings.default_max_nights ?? availability.default_max_nights
+    if (typeof maximum === 'number' && maximum < LONG_TERM_STAY_NIGHTS && (Object.hasOwn(settings, 'allow_rtb_above_max_nights') || Object.hasOwn(availability, 'allow_rtb_above_max_nights'))) settings.allow_rtb_above_max_nights = false
+    const window = settings.max_days_notice ?? availability.max_days_notice
+    if ((window === -1 || window === 0) && Object.hasOwn(settings, 'allow_rtb_beyond_max_days_notice')) settings.allow_rtb_beyond_max_days_notice = false
+    if (Object.keys(settings).length && (resend || Object.entries(settings).some(([field, value]) => availability[field] !== value))) await channexRequest(env, `${mapping}/availability_settings`, 'PUT', { availability_settings: { ...availability, ...settings } })
   }
   return { state: 'pushed', detail: null }
 }
@@ -694,6 +702,9 @@ export async function pushAirbnbBookingSettings(env: ChannexEnv, row: Awaited<Re
   const has = (current: unknown, value: unknown): boolean => value !== null && typeof value === 'object'
     ? Object.entries(value).every(([key, part]) => has(object(current ?? {}, 'Booking settings')[key], part)) : current === value
   if (has(kept.current, booking)) return { state: 'pushed', detail: null }
+  if (kept.instantBooking !== 'everyone' && kept.instantBooking !== 'well_reviewed_guests') {
+    return { state: 'needs_review', detail: 'The listing’s Instant Book category cannot be written through Channex' }
+  }
   await channexRequest(env, `${path}/execute/update_booking_setting`, 'PUT', { channel_rate_plan_id: listing.id, data: {
     ...booking, instant_booking_allowed_category: kept.instantBooking, listing_expectations_for_guests: kept.expectations,
     ...(controls === undefined ? {} : { guest_controls: { ...kept.guestControls, ...object(controls, 'guest_controls') } }),

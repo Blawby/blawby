@@ -1,3 +1,4 @@
+import { assertDemoWriteAccess } from '~/server/utils/platform-admin-users'
 import type { UpdateProductInput } from '~/server/types/products'
 import { jsonResponse, readRequiredBody, rethrowHttpError } from '~/server/utils/api-response'
 import { requireProductAccess } from '~/server/utils/location-access'
@@ -14,6 +15,7 @@ export default defineHandler(async (event) => {
   try {
     const body = await readRequiredBody<UpdateProductInput>(event)
     const { env, db, session, organization } = await requireProductAccess(event, organizationId, productId, body as unknown as Record<string, unknown>)
+    if (body.stay?.confirmation_mode !== undefined) await assertDemoWriteAccess(event, env, organization)
     const idempotencyKey = event.req.headers.get('idempotency-key')?.trim()
     if (idempotencyKey !== undefined && (!idempotencyKey || idempotencyKey.length > 200)) {
       return jsonResponse({ error: 'Idempotency-Key must be 1 to 200 characters', code: 'VALIDATION_ERROR', field: 'idempotency_key' }, { status: 400 })

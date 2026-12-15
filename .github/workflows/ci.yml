@@ -131,6 +131,7 @@ jobs:
             test-results/**/catalog-paged-*.png
             test-results/**/automatic-message-preview.png
             test-results/**/home-price-and-fees.png
+            .github/pr-evidence/booking-method-and-requests/*-375.png
             .github/pr-evidence/stay-host-parity/*.png
             test-results/**/calendar-viewport-reads*.json
           retention-days: 14

@@ -264,6 +264,8 @@ export function useStayBooking(input: MaybeRefOrGetter<StayBookingContext>) {
 
   function checkInHint(date: string): string {
     const arrival = night(date)
+    if (arrival?.arrival_refusal) return stayRuleReason(arrival.arrival_refusal)
+    if (arrival?.preparation) return stayRuleReason('STAY_PREPARATION_TIME')
     if (!calendar.value || date < calendar.value.home.today || !arrival?.available) return t('dates.date_unavailable')
     if (!canCheckIn(date)) return t('stay.error_no_check_in')
     return ''
@@ -279,6 +281,8 @@ export function useStayBooking(input: MaybeRefOrGetter<StayBookingContext>) {
     const minimum = arrival.min_stay_arrival
     for (let day = checkIn.value; day < date; day = addLocalDays(day, 1)) {
       const stayed = night(day)
+      if (stayed?.arrival_refusal === 'STAY_OUTSIDE_AVAILABILITY_WINDOW') return stayRuleReason(stayed.arrival_refusal)
+      if (stayed?.preparation) return stayRuleReason('STAY_PREPARATION_TIME')
       if (!stayed?.available) return t('stay.error_unavailable')
       nights++
     }
@@ -302,6 +306,14 @@ export function useStayBooking(input: MaybeRefOrGetter<StayBookingContext>) {
     dateField.value = 'checkIn'
   }
 
+  function stayRuleReason(code: NonNullable<PublicStayNight['arrival_refusal']> | 'STAY_PREPARATION_TIME') {
+    return t({
+      STAY_OUTSIDE_AVAILABILITY_WINDOW: 'stay.error_availability_window',
+      STAY_ADVANCE_NOTICE_REQUIRED: 'stay.error_advance_notice',
+      STAY_PREPARATION_TIME: 'stay.error_preparation_time',
+    }[code])
+  }
+
   /** The guest-facing words for a refusal the server named by its code. */
   function refusal(error: unknown): string {
     const failure = normalizeApiError(error)
@@ -309,6 +321,11 @@ export function useStayBooking(input: MaybeRefOrGetter<StayBookingContext>) {
     const data = isRecord(failure.data.data) ? failure.data.data : failure.data
     const count = typeof data.min_nights === 'number' ? data.min_nights : typeof data.max_nights === 'number' ? data.max_nights : typeof data.max_guests === 'number' ? data.max_guests : null
     switch (failure.code) {
+      case 'STAY_OUTSIDE_AVAILABILITY_WINDOW':
+      case 'STAY_ADVANCE_NOTICE_REQUIRED':
+      case 'STAY_PREPARATION_TIME': return stayRuleReason(failure.code)
+      case 'STAY_REQUEST_CHECK_IN_PASSED': return t('stay.error_request_check_in_passed')
+      case 'STAY_BOOKING_MODE_CHANGED': return t('stay.error_booking_mode_changed')
       case 'STAY_NIGHTS_UNAVAILABLE': return t('stay.error_unavailable')
       case 'STAY_MIN_NIGHTS': return count === null ? failure.message : t('stay.error_min_nights', { count })
       case 'STAY_MAX_NIGHTS': return count === null ? failure.message : t('stay.error_max_nights', { count })

@@ -2,13 +2,14 @@
 // Avoids the generic dashboard proxy hop for this request path.
 import { jsonResponse, rethrowHttpError } from '~/server/utils/api-response'
 import { getDashboardContext } from '~/server/utils/dashboard-context'
-import { isDemoOrganization } from '~/shared/demo'
 import { updateOrganizationSettingsFields } from '~/server/utils/organization-settings'
 import type { UpdateOrganizationSettingsRequest } from '~/server/types/organization'
-import { defineHandler } from 'nitro'
+import { defineHandler, HTTPError } from 'nitro'
 import {  readBody } from 'nitro/h3';
-import { assertOrganizationWideAccess, memberAccessPrincipal } from '~/server/utils/member-access'
-import { hasPlatformEventPermission } from '~/server/utils/platform-admin-users'
+import { assertRoleAllows } from '~/server/utils/member-access'
+import { assertDemoWriteAccess } from '~/server/utils/platform-admin-users'
+import { isRecord } from '~/server/utils/type-guards'
+import { applicationLocale } from '~/server/utils/localization'
 
 export default defineHandler(async (event) => {
   const body = await readBody(event) as UpdateOrganizationSettingsRequest
@@ -20,20 +21,20 @@ export default defineHandler(async (event) => {
 
   const { env, db, session, organization } = await getDashboardContext(event)
 
-  await assertOrganizationWideAccess(db, memberAccessPrincipal(organization, { env, event }))
-
-
   try {
-    const isPlatformAdmin = await hasPlatformEventPermission(event, env, { platform: ['access'] })
-    if (isDemoOrganization(organization) && !isPlatformAdmin) {
-      return jsonResponse({ error: 'Demo organization is read-only', code: 'DEMO_ORGANIZATION_READ_ONLY' }, { status: 403 })
+    if (body.lodging_booking !== undefined) {
+      await assertRoleAllows({ organizationId: organization.id, role: organization.role, permissions: { products: ['update'] } })
     }
+    await assertDemoWriteAccess(event, env, organization)
 
     const result = await updateOrganizationSettingsFields(
-      db, env, organization.id, body, session.user.id, )
+      db, env, organization.id, body, session.user.id, applicationLocale(event))
 
     return jsonResponse(result.data, { status: result.status })
   } catch (error) {
+    if (HTTPError.isError(error) && isRecord(error.data) && error.data.code === 'DEMO_ORGANIZATION_READ_ONLY') {
+      return jsonResponse({ error: 'Demo organization is read-only', code: error.data.code }, { status: 403 })
+    }
     // A refusal the writer explains (a conflict, an invalid question) reaches the caller as itself.
     rethrowHttpError(error)
     console.error('Failed to update organization settings:', error)

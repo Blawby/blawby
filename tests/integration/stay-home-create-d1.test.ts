@@ -93,7 +93,7 @@ test('a home added by hand is a new location and an unpublished stay, checked, r
 
     const unspecifiedPropertyDetails = { listing_type: null, total_floors: null, listing_floor: null, year_built: null, property_size: null, property_size_unit: null }
     const home = {
-      name: 'Cliff Cabin', internal_name: 'Cliff Cabin', timezone: 'America/Denver', currency: 'USD', base_price_minor: 189_50, base_price_tax_behavior: 'unspecified', check_in_time: '15:00', check_in_end_time: null, check_out_time: '11:00', max_guests: 4, min_nights: 2, calendar_rules: null, check_in_instructions: null, assigned_member_id: 'm-owner', assigned_member_name: 'owner', channel: null, photos: [], photo_rooms: [], stay_map_sharing: 'general',
+      name: 'Cliff Cabin', internal_name: 'Cliff Cabin', timezone: 'America/Denver', currency: 'USD', base_price_minor: 189_50, base_price_tax_behavior: 'unspecified', check_in_time: '15:00', check_in_end_time: null, check_out_time: '11:00', max_guests: 4, min_nights: 2, confirmation_mode: 'instant', calendar_rules: null, check_in_instructions: null, assigned_member_id: 'm-owner', assigned_member_name: 'owner', channel: null, photos: [], photo_rooms: [], stay_map_sharing: 'general',
       accessibility: Object.keys(stayHomeAccessibilityDefinitions()).map(feature => ({ feature, available: null, photo_ids: [] })),
       address: { address: '1 Cliff Rd', city: 'Moab', state: 'UT', country: 'US', zip_code: '84532' }, latitude: null, longitude: null,
       questions: [], questions_revision: formQuestionsRevision([]), host_profile_published: false,
@@ -153,7 +153,7 @@ test('a home added by hand is a new location and an unpublished stay, checked, r
     assert.equal(edited.status, 200)
     const changed = {
       product_id: made.product_id, variant_id: catalogHome.variants[0]!.id, updated_at: (await getProduct(db, ORG, made.product_id)).updated_at, location_id: made.location_id, name: 'Cliff Cabin North', internal_name: 'Cliff Cabin', timezone: 'America/Los_Angeles', currency: 'USD', base_price_minor: 210_00, base_price_tax_behavior: 'unspecified',
-      check_in_time: '16:00', check_in_end_time: '21:00', check_out_time: '10:00', max_guests: 6, min_nights: 3, calendar_rules: null, check_in_instructions: null, assigned_member_id: 'm-helper', assigned_member_name: 'helper', channel: null, photos: [], photo_rooms: [], stay_map_sharing: 'general',
+      check_in_time: '16:00', check_in_end_time: '21:00', check_out_time: '10:00', max_guests: 6, min_nights: 3, confirmation_mode: home.confirmation_mode, calendar_rules: null, check_in_instructions: null, assigned_member_id: 'm-helper', assigned_member_name: 'helper', channel: null, photos: [], photo_rooms: [], stay_map_sharing: 'general',
       accessibility: home.accessibility, questions: home.questions, questions_revision: home.questions_revision, host_profile_published: false,
       restricted_checkin_weekdays: home.restricted_checkin_weekdays, restricted_checkout_weekdays: home.restricted_checkout_weekdays,
       address: home.address, latitude: null, longitude: null, description: '', published: false, live: false, airbnb_listings: [], airbnb_listing_id: null, airbnb_editor_url: null, property_type_group: null, property_type: null, ...unspecifiedPropertyDetails, bedrooms: null, beds: null, bathrooms: null, amenities: [], amenity_answers: [], smoke_detector_details: null, carbon_monoxide_detector_details: null, cancellation_policy: 'flexible', long_term_cancellation_policy: 'firm', non_refundable_option: false, check_in_method: null, wifi_network: null, wifi_password: null, directions: null, house_manual: null, checkout_instructions: [], turnover_checklist_items: 0,
@@ -302,9 +302,16 @@ test('a home added by hand is a new location and an unpublished stay, checked, r
         .bind(slug, ORG, slug, slug, cabin.timezone)))
     const guided = (body: Record<string, unknown>) => call(owner, 'POST', body, 'setup')
     const { address, city, state, country, zip_code, timezone, max_guests, min_nights } = cabin
-    const answers = { address, city, state, country, zip_code, timezone, max_guests, min_nights, name: 'Full slug',
+    const answers = { address, city, state, country, zip_code, timezone, max_guests, min_nights, name: 'Full slug', confirmation_mode: 'review',
       property_type: 'house', listing_type: 'entire_place', stay_map_sharing: 'general', bedrooms: 1, beds: 1, bathrooms: 1, base_price: '120' }
     const key = 'guided-slug-retry'
+    await db.prepare("UPDATE organization SET subdomain = 'demo' WHERE id = ?").bind(ORG).run()
+    assert.equal((await guided({ step: 'booking', answers: { ...answers, confirmation_mode: 'instant' } })).status, 200)
+    const demoChange = await guided({ step: 'booking', answers })
+    assert.deepEqual(refusal(demoChange), { status: 403, code: 'DEMO_ORGANIZATION_READ_ONLY', field: 'confirmation_mode' })
+    assert.equal(demoChange.body.message, 'Demo organization is read-only')
+    assert.equal((await guided({ step: 'pricing', answers: { ...answers, confirmation_mode: 'instant' } })).status, 200)
+    await db.prepare("UPDATE organization SET subdomain = 'org' WHERE id = ?").bind(ORG).run()
     assert.equal((await guided({ action: 'exit', step: 'disclosures', answers, idempotency_key: key })).status, 200)
     const initial = (await guided({})).body.draft as { revision: string }
     const beforeRefusal = [await count('business_locations'), await count('products')]
@@ -318,6 +325,7 @@ test('a home added by hand is a new location and an unpublished stay, checked, r
     assert.equal(saved.status, 201, JSON.stringify(saved.body))
     const newHome = await getProduct(db, ORG, (saved.body.home as { product_id: string }).product_id)
     assert.equal(newHome.name, 'New cabin')
+    assert.equal(newHome.stay?.confirmation_mode, 'review')
     assert.equal((await guided({})).body.draft, null)
 
     // Imported durations may predate the editor's choices. Read the stored value in the signed document, then save a different rule.
@@ -341,7 +349,7 @@ test('a home added by hand is a new location and an unpublished stay, checked, r
     assert.equal(lead.value, '36')
     assert.deepEqual(lead.choices?.filter(option => option.value === lead.value), [{ value: '36', label: '36 hours', body: { booking_lead_time: 36 } }])
     const preparation = await readSettings('/turnover_days')
-    assert.equal(preparation.lead, 'Choose how many nights Airbnb blocks before and after each reservation. This setting applies only to Airbnb.')
+    assert.equal(preparation.lead, 'These nights are blocked before and after each reservation, for all bookings.')
     assert.equal(preparation.commit?.kind, 'submit_request')
     assert.equal(preparation.fields[0]?.value, '3')
     const body = preparation.fields[0]?.choices?.find(option => option.value === '1')?.body

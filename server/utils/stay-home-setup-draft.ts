@@ -13,8 +13,7 @@ import { MAX_STAY_NIGHTS, type StayPricingRule } from '~/shared/bookings'
 import { staySafetyFields, STAY_SAFETY_DETAILS_LIMIT } from '~/shared/stay-safety'
 import { platformText } from '~/shared/platform-locales'
 import { currencySymbol } from '~/server/utils/offering-setup'
-import { lodgingBookingChoices } from '~/shared/lodging-booking'
-import { LODGING_BOOKING_POLICY_COLUMNS, lodgingBookingPolicy } from '~/server/utils/lodging-booking-policy'
+import { lodgingBookingChoices, stayConfirmationMode } from '~/shared/lodging-booking'
 
 export const propertyGroups = Object.entries(stayPropertyTypeGroups())
 
@@ -132,6 +131,16 @@ export function stayHomeSetupAddressDefaults(main: StayHomeSetupLocation | null 
   }
 }
 
+export function stayHomeSetupWorkspaceQuery(organization: string, params: unknown[] = []) {
+  return { query: `SELECT o.timezone, o.default_currency,
+    CASE WHEN NOT EXISTS (SELECT 1 FROM product_stay_configs WHERE organization_id = o.id) THEN (
+      SELECT json_extract(d.payload_json, '$.source.details.confirmation_mode')
+      FROM onboarding_drafts d WHERE d.organization_id = o.id AND d.status IN ('active', 'committed')
+      ORDER BY d.updated_at DESC, d.id DESC LIMIT 1
+    ) END AS confirmation_mode
+    FROM organization o WHERE o.id = ${organization}`, params }
+}
+
 export function prepareStayHomeSetup(viewer: ViewerTerms, locale = 'en') {
   const org = { sql: viewer.organization }
   const draft = `SELECT payload_json, revision FROM stay_home_setup_drafts WHERE organization_id = ${viewer.organization} AND member_id = ${viewer.member}`
@@ -139,7 +148,7 @@ export function prepareStayHomeSetup(viewer: ViewerTerms, locale = 'en') {
   return {
     queries: [
       organizationFeaturesQuery(org),
-      { query: `SELECT id, timezone, default_currency, vertical, ${LODGING_BOOKING_POLICY_COLUMNS} FROM organization WHERE id = ${viewer.organization}`, params: [] },
+      stayHomeSetupWorkspaceQuery(viewer.organization),
       { query: `SELECT id, address, timezone, latitude, longitude, stay_map_sharing FROM business_locations
         WHERE organization_id = ${viewer.organization} AND slug = 'main' AND status = 'active'
           AND NOT EXISTS (SELECT 1 FROM product_stay_configs WHERE organization_id = ${viewer.organization})`, params: [] },
@@ -147,7 +156,7 @@ export function prepareStayHomeSetup(viewer: ViewerTerms, locale = 'en') {
     ],
     read([features, workspaceRows, mainRows, draftRows, photoRows]: D1Result[]): Extract<StayHomeSetupResponse, { steps: unknown }> {
       if (!organizationFeaturesFromRow(features!.results[0] as Parameters<typeof organizationFeaturesFromRow>[0]).includes('stays')) throw new HTTPError({ statusCode: 422, message: 'This business has no places to stay', data: { code: 'STAYS_REQUIRED' } })
-      const workspace = workspaceRows!.results[0] as { id: string; timezone: string | null; default_currency: string; vertical: string; policy_type: string | null; confirmation_mode: unknown } | undefined
+      const workspace = workspaceRows!.results[0] as { timezone: string | null; default_currency: string; confirmation_mode: unknown } | undefined
       if (!isCurrencyCode(workspace?.default_currency)) throw new Error('Workspace is missing its pricing currency')
       const currency = workspace.default_currency
       const main = mainRows!.results[0] as StayHomeSetupLocation | undefined
@@ -161,7 +170,7 @@ export function prepareStayHomeSetup(viewer: ViewerTerms, locale = 'en') {
         steps: stayHomeSetupSteps(locale).map(step => step.id === 'pricing' ? { ...step, currency, currency_symbol: currencySymbol(currency) } : step),
         defaults: { ...stayHomeSetupAddressDefaults(main),
           ...(main ? { location_id: main.id } : {}), ...(main?.latitude != null && main.longitude != null ? { latitude: main.latitude, longitude: main.longitude } : {}), stay_map_sharing: main?.stay_map_sharing ?? 'general', timezone: main?.timezone || workspace.timezone || '', min_nights: 1,
-          ...(workspace.vertical === 'lodging' ? { confirmation_mode: lodgingBookingPolicy(workspace.id, workspace).confirmation_mode } : {}), max_guests: 1, bedrooms: 0, beds: 0, bathrooms: 0 },
+          confirmation_mode: stayConfirmationMode(workspace.confirmation_mode ?? 'instant'), max_guests: 1, bedrooms: 0, beds: 0, bathrooms: 0 },
         exit_label: platformText(locale, 'cms.save_and_exit'), back_label: platformText(locale, 'cms.back'), draft,
       }
     },

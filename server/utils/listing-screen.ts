@@ -1,3 +1,4 @@
+import { stayRequestExceptionField } from '~/shared/lodging-booking'
 import { HTTPError, type H3Event } from 'nitro'
 import type { MemberResources } from '~/server/utils/dashboard-context'
 import { applicationLocale } from '~/server/utils/localization'
@@ -285,7 +286,7 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
           const saved = rules?.[key]
           const values = new Set<number>(offered)
           if (saved !== undefined && !(mapped && key === 'max_days_notice')) values.add(saved)
-          const field: CatalogField = { key: `stay.calendar_rules.${key}`, label: t(label), hint: t(hint), kind: 'select', choice_layout: 'cards', optional: true,
+          const field: CatalogField = { key: `stay.calendar_rules.${key}`, label: t(label), hint: t(hint), hide_label: true, kind: 'select', choice_layout: 'cards', optional: true,
             value: saved === undefined ? '' : String(saved),
             choices: [...values].map(value => ({ value: String(value), label: choice(value), body: { [key]: value } })) }
           return { id, field, summary: saved === undefined ? t('not_set') : choice(saved) }
@@ -316,7 +317,8 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
       const lastMinute = entry === window || entry === lastMinimum
       // The window and shorter minimum become one rule. A host adding it must name both.
       const companion = entry === window ? lastMinimum.field : window.field
-      const fields = lastMinute && companion.value === '' ? [field, { ...companion, figure: undefined }] : [field]
+      const fields = lastMinute && companion.value === '' ? [field, { ...companion, figure: undefined }]
+        : [field, ...stayRequestExceptionField(stay, field, locale)]
       const calendarRules = { ...rules, ...(id.startsWith('check-in-day/') && { day_of_week_min_nights: weekdays }) }
       const rows: CatalogRow[] = lastMinute && fields.length === 1 ? [{
         id: 'clear', label: t('clear'), action: { kind: 'request', label: t('clear'), return_to: index, requests: [{

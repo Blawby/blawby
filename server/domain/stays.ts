@@ -1224,7 +1224,7 @@ function locationPatch(body: Record<string, unknown>): UpdateLocationInput {
   if ('stay_map_sharing' in body) {
     try { patch.stay_map_sharing = parseStayMapSharing(body.stay_map_sharing) } catch (error) { fail(422, 'INVALID_DETAIL', error instanceof Error ? error.message : 'Invalid location sharing', 'stay_map_sharing') }
   }
-  const pin = coordinatesFailure(patch)
+  const pin = coordinatesFailure(patch, 'write')
   if (pin) fail(422, 'INVALID_DETAIL', pin.error, pin.field)
   return patch
 }
@@ -1584,7 +1584,7 @@ async function changedStayPhotoRooms(db: DbClient, env: CloudflareEnv & GuestInb
   return updated
 }
 
-/** Add exactly the room the host named; aggregate bedroom and bathroom counts are unchanged. */
+/** Add exactly the room the host named. */
 export async function createStayPhotoRoom(db: DbClient, env: CloudflareEnv & GuestInboxPublicationEnv, access: StayAccess, productId: string, body: unknown): Promise<{ home: StayHome; room: StayPhotoRoom }> {
   const home = await managedHome(db, access, productId)
   if (!isRecord(body)) fail(422, 'INVALID_PHOTO_ROOM', 'Choose a room or space type', 'type')
@@ -1658,10 +1658,11 @@ export async function updateStayPhotoRoom(db: DbClient, env: CloudflareEnv & Gue
 /** Deleting a room returns its photos to Additional photos and keeps their Product placements. */
 export async function removeStayPhotoRoom(db: DbClient, env: CloudflareEnv & GuestInboxPublicationEnv, access: StayAccess, productId: string, roomId: string): Promise<StayHome> {
   const home = await managedHome(db, access, productId)
-  if (!home.photo_rooms.some(room => room.id === roomId)) fail(404, 'PHOTO_ROOM_NOT_FOUND', 'That room is not on this home', 'room_id')
+  const room = home.photo_rooms.find(entry => entry.id === roomId)
+  if (!room) fail(404, 'PHOTO_ROOM_NOT_FOUND', 'That room is not on this home', 'room_id')
   const [removed] = await executeBatch(db, [
     { query: 'DELETE FROM product_stay_photo_rooms WHERE organization_id = ? AND product_id = ? AND id = ? RETURNING id', params: [access.organizationId, productId, roomId] },
-    ...home.photo_rooms.find(room => room.id === roomId)?.type === 'bedroom' ? [{
+    ...room.type === 'bedroom' ? [{
       query: 'UPDATE product_stay_configs SET bedrooms = NULL WHERE organization_id = ? AND product_id = ? AND bedrooms IS NOT NULL',
       params: [access.organizationId, productId],
     }] : [],

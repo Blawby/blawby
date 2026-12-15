@@ -315,7 +315,7 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
       ...(product.kind === 'stay' ? {} : { document: { kind: 'catalog_screen' as const, endpoint: listingScreenEndpoint(organization.slug, product.id, 'index', locationId) } }),
     }
   }
-  const screen: CatalogScreen = { title: location ? t('value_1_catalog', { value_1: location.title }) : t('catalog'), fields: [], rows: [], empty_title: t('no_offerings') }
+  const screen: CatalogScreen = { title: !isMenu && kind === 'stay' ? t('stay_your_listings') : location ? t('value_1_catalog', { value_1: location.title }) : t('catalog'), fields: [], rows: [], empty_title: t('no_offerings') }
   const wide = isOrganizationWideRole(organization.role)
   const sectionId = typeof query.section_id === 'string' ? query.section_id : undefined
   const collectionNoun = query.section_kind === 'collection' ? 'collection' : 'section'
@@ -467,7 +467,7 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
   const dashboard = `/dashboard/${encodeURIComponent(organization.slug)}`
   const listings = layout === 'listings' ? listing_context : null
   const document: CatalogScreenDocument = {
-    title: kind === 'stay' ? t('stay_your_listings') : screen.title, presentation: dashboardPresentation, rows: [], fields: [], toolbar: [],
+    title: screen.title, presentation: dashboardPresentation, rows: [], fields: [], toolbar: [],
     ...(!isMenu ? { filters: filters.map(filter => ({ ...filter, ...catalogFilterLink(slug, filter.value, location?.id) })), active_filter: kind, filter_label: t('kind') } : {}),
     image_size: 48, card_image_size: 72,
   }

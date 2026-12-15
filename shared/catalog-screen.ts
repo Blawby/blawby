@@ -535,7 +535,7 @@ const catalogScreenSchema = z.object({
   /** Below the pane width the sheet is as tall as what it holds, up to most of the screen, as Airbnb's sheet for one short decision. */
   fit_sheet: z.optional(z.literal(true)), date_chip: z.optional(z.string()),
   date_grid: z.optional(dateGridSchema), business_calendar: z.optional(businessCalendarSchema), thread: z.optional(threadSchema),
-  title_by_value: z.optional(z.object({ field: z.string(), labels: z.record(z.string(), z.string()) })),
+  title_by_value: z.optional(z.object({ field: z.string(), labels: z.record(z.string(), z.string()), otherwise: z.string() })),
   title: z.string(), availability_context: z.optional(z.object({
     organization_id: z.string(), member_id: z.string(), can_manage: z.boolean(), calendar_sync: z.boolean(),
     scheduling: z.nullable(memberSchedulingSettingsSchema),

@@ -1,6 +1,6 @@
 import { parseStayMapSharing, type StayMapSharing } from '~/shared/stay-listing'
 import type { PublicLocationDisclosure, PublicLocationArea } from '~/types/public-location'
-import { calculateMapEmbedUrl, coordinatesFailure } from '~/utils/location-map'
+import { calculateMapEmbedUrl, coordinatesFailure, mapPin } from '~/utils/location-map'
 import { getPhoneCountry } from '~/utils/phone'
 import type { PostalAddress } from '~/utils/postal-address'
 
@@ -31,8 +31,7 @@ type LocationInput = {
 const coordinatePair = (location: LocationInput): { latitude: number; longitude: number } | null => {
   const coordinates = coordinatesFailure(location)
   if (coordinates) throw new TypeError(coordinates.error)
-  if (location.latitude == null || location.longitude == null) return null
-  return { latitude: location.latitude, longitude: location.longitude }
+  return mapPin(location)
 }
 
 /** Call after localization, before constructing a map or serializing any public location. */

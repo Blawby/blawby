@@ -1,6 +1,7 @@
 import { HTTPError, type H3Event } from 'nitro'
 import type { MemberResources } from '~/server/utils/dashboard-context'
 import { applicationLocale } from '~/server/utils/localization'
+import { mapPin } from '~/utils/location-map'
 import { formatPostalAddress } from '~/utils/postal-address'
 import { isStayAmenity, type StayAmenity, parseStayMapSharing, stayAdditionalCancellationOptions, stayCancellationPolicies, stayListingTypes, stayLongTermCancellationPolicies, stayPropertySizeUnits, stayPropertyTypeGroups, stayPropertyTypes, stayAmenities, stayAmenityGroups, STAY_ALARM_AMENITIES, STAY_ALARM_DETAIL_KEYS, stayAmenityAvailability } from '~/shared/stay-listing'
 import { formatTime, timezoneLabel } from '~/utils/timezone'
@@ -189,8 +190,7 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
       if (!place) throw new Error(t('the_listing_s_saved_location_could_not_be_found'))
       const names = (group: keyof ReturnType<typeof stayAmenityGroups>) => stay.amenities.filter(code => (stayAmenityGroups(locale)[group].amenities as readonly string[]).includes(code)).map(code => stayAmenities(locale)[code].label).join(', ')
       const sharing = parseStayMapSharing(place.stay_map_sharing)
-      const { latitude, longitude } = place
-      const pin = latitude !== null && longitude !== null && (latitude !== 0 || longitude !== 0) ? { latitude, longitude } : null
+      const pin = mapPin(place)
       return { title: t('location'), presentation: dashboardPresentation, fields: [], back_to: base, lead: platformText(locale, 'cms.every_place_to_stay_at_value_1_uses_this_address', { value_1: place.title }), rows: [
         // The map leads, as Airbnb's: the pin or the area guests are shown, and Adjust to move the pin.
         // Without a pin there is no map, as Airbnb shows one only once there is a location: the row says so and opens the pin editor.

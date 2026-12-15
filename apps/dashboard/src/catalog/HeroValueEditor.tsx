@@ -43,7 +43,8 @@ export function HeroValueEditor({ field, value, draft, change, check, disabled, 
     previewAmount !== undefined && Number.isInteger(previewAmount) && (savedPercent !== undefined || !range || previewAmount >= range.min && previewAmount <= range.max)) {
     const base = 'base_price_minor' in consequence ? consequence.base_price_minor
       : minorAmount((draft[consequence.base_field] ?? '').trim(), currencyFractionDigits(consequence.currency), false, false, consequence.locale)
-    const nights = consequence.nights_field ? Number(draft[consequence.nights_field]) : consequence.nights
+    const duration = consequence.nights_field ? draft[consequence.nights_field]?.trim() : undefined
+    const nights = consequence.nights_field ? duration ? Math.max(1, Number(duration)) : NaN : consequence.nights
     if (base !== null && base > 0 && Number.isSafeInteger(nights) && nights > 0) {
       const total = (signed_percent ? stayWeekendPrice(base, !value.trim() ? undefined : savedPercent ?? previewAmount, consequence.currency)! : changeNightPrice(base, consequence.discount ? -previewAmount : previewAmount)) * nights
       if (Number.isSafeInteger(total)) {

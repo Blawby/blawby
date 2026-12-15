@@ -39,6 +39,7 @@ async function open(page: Page, path: string) {
 }
 
 test('the listing editor shows room arrangements, stay pricing and full gallery titles on a phone', async ({ page, baseURL }, testInfo) => {
+  test.setTimeout(60_000)
   const tenant = seededTenant('lodging')
   const home = tenant.products['cabin-01']!
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
@@ -58,10 +59,16 @@ test('the listing editor shows room arrangements, stay pricing and full gallery 
   await expect(minimum).toHaveAttribute('placeholder', '1 night (Default)')
   await expect(minimum).toBeVisible()
   await picture('weekday')
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await expect(minimum).toBeVisible()
+  await page.screenshot({ path: testInfo.outputPath('listing-editor-weekday-1280.png') })
+  await page.setViewportSize({ width: 375, height: 844 })
 
   await open(page, `${listing}/price/discount-new`)
   await page.getByRole('spinbutton', { name: 'Minimum nights' }).fill('7')
-  await page.getByRole('textbox', { name: 'Discount (%)' }).fill('20')
+  const discount = page.getByRole('textbox', { name: 'Discount (%)' })
+  await discount.fill('20')
+  await discount.blur()
   await expect(page.getByRole('heading', { name: 'Weekly discount', exact: true })).toBeVisible()
   await expect(page.getByText('7-night total · ฿13,580', { exact: true })).toBeVisible()
   await expect(page.getByText('Estimated earnings before provider fees · ฿13,580', { exact: true })).toBeVisible()
@@ -70,7 +77,7 @@ test('the listing editor shows room arrangements, stay pricing and full gallery 
   for (const [path, title] of [['photos', 'All photos'], ['additional-photos', 'Additional photos']] as const) {
     await open(page, `${listing}/photo/${path}`)
     await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible()
-    if (path === 'additional-photos') await expect(page.getByText('Photos without a room still appear on your listing.')).toBeVisible()
+    if (path === 'additional-photos') await expect(page.getByText('Unassigned photos appear on your listing.')).toBeVisible()
     await picture(path)
   }
 
@@ -78,9 +85,22 @@ test('the listing editor shows room arrangements, stay pricing and full gallery 
   await expect(page.getByText(/Service animals stay for free/)).toBeVisible()
   await picture('house-rules')
 
-  const fees = `${dashboard}/calendar/settings/stay/fees?product_id=${home.id}`
-  await open(page, fees)
-  await page.getByTestId('catalog-extra-guest').click()
+  const calendar = `${dashboard}/calendar/settings/stay`
+  const scope = `?product_id=${home.id}`
+  for (const [path, name] of [
+    [`${listing}/availability/preparation-time`, 'listing-preparation'],
+    [`${calendar}/turnover_days${scope}&category=availability`, 'calendar-preparation'],
+  ] as const) {
+    await open(page, path)
+    await expect(page.getByText('How many nights should Airbnb block before and after each reservation?', { exact: true })).toBeVisible()
+    await expect(page.getByRole('radio', { name: '2 nights blocked before and after each reservation' })).toBeVisible()
+    await picture(name)
+  }
+
+  await open(page, `${calendar}/fees${scope}`)
+  const extraGuest = page.getByTestId('catalog-extra-guest')
+  await expect(extraGuest).toContainText('After 4 guests, per night')
+  await extraGuest.click()
   await expect(page.getByRole('spinbutton', { name: 'Guests included' })).toHaveValue('4')
   await picture('extra-guest')
 
@@ -90,6 +110,9 @@ test('the listing editor shows room arrangements, stay pricing and full gallery 
   try {
     const invalid = await page.request.patch(homeApi, { params, data: { latitude: 0, longitude: 0 } })
     expect(invalid.status()).toBe(422)
+    const afterInvalidPin = await page.request.get(homeApi, { params })
+    expect(afterInvalidPin.status()).toBe(200)
+    expect((await afterInvalidPin.json()).home).toMatchObject({ latitude: null, longitude: null })
     const room = await page.request.post(`${homeApi}/rooms`, { params, data: { type: 'bedroom' } })
     expect(room.status()).toBe(201)
     roomId = (await room.json()).room.id as string

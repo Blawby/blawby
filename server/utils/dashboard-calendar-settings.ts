@@ -251,7 +251,7 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
       const { [setting]: _changed, ...remaining } = rules
       const base = input.key.startsWith('calendar_rules.') ? { calendar_rules: remaining } : undefined
       const form = stayHomeForm(slug, product, access, text)(input.label, index.to, [input], {
-        back_to: index.to, allow_unchanged: false,
+        back_to: index.to, allow_unchanged: false, ...(key === 'turnover_days' && { lead: input.hint }),
       }, base)
       return [key, form] as const
     }

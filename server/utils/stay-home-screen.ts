@@ -15,6 +15,7 @@ import { MAX_STAY_NIGHTS, STAY_PRICING_RULE_TYPES, STAY_WEEKEND_ADJUSTMENT_MAX, 
 import { calendarSettingsLink } from '~/shared/calendar-settings'
 import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
 import { formatMinorAmount, minorAmountToMajor } from '~/shared/prices'
+import { mapPin } from '~/utils/location-map'
 import { projectPublicLocation } from '~/shared/location-sharing'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
@@ -40,7 +41,7 @@ export function stayHomeScreenPane(event: H3Event, slug: string, productId: stri
     const checkInPhotos = photos ? await Promise.all((resources.rows[plan.queries.length]!.results as unknown as LinkedMediaAsset[])
       .map(async asset => ({ id: asset.id, url: (await mediaLinks(resources.env, asset, { owner_type: 'product', slot: 'check_in' })).url }))) : []
     let center: { latitude: number; longitude: number } | undefined
-    if (screen === 'location/pin' && !savedHomePin(home) && home.address) {
+    if (screen === 'location/pin' && !mapPin(home) && home.address) {
       const apiKey = resources.env.GOOGLE_PLACES_API_KEY as string | undefined
       if (!apiKey) throw new HTTPError({ statusCode: 503, message: 'Google Maps search is unavailable here.' })
       const { address, city, state, zip_code, country } = home.address
@@ -48,7 +49,7 @@ export function stayHomeScreenPane(event: H3Event, slug: string, productId: stri
       const suggestions = await autocompletePlaces(apiKey, [address, city, state, zip_code, country].filter(Boolean).join(', '), sessionToken, 'address')
       if (suggestions[0]) {
         const place = await getPlaceDetails(apiKey, suggestions[0].google_place_id, { sessionToken, purpose: 'address' })
-        if (place.lat !== null && place.lng !== null && (place.lat !== 0 || place.lng !== 0)) center = { latitude: place.lat, longitude: place.lng }
+        if (place.address?.regionCode === country) center = mapPin({ latitude: place.lat, longitude: place.lng }) ?? undefined
       }
     }
     return stayHomeScreen(event, slug, productId, screen, home, access, sharing, { organizationId: resources.organization.id, photos: checkInPhotos }, center)
@@ -61,10 +62,6 @@ function checkInPhotosQuery(productId: string) {
     FROM media_placements mp JOIN media_assets ma ON ma.organization_id = mp.organization_id AND ma.id = mp.asset_id AND ma.status = 'active'
     WHERE mp.organization_id = ${BATCH_VIEWER.organization} AND mp.owner_type = 'product' AND mp.owner_id = ? AND mp.slot = 'check_in' AND mp.status = 'active'
     ORDER BY mp.sort_order`, params: [productId] }
-}
-
-function savedHomePin({ latitude, longitude }: StayHomeRead) {
-  return latitude !== null && longitude !== null && (latitude !== 0 || longitude !== 0) ? { latitude, longitude } : null
 }
 
 /** The leaf `screen` of a home, from its stay home read. */
@@ -113,7 +110,7 @@ function stayHomeScreen(event: H3Event, slug: string, productId: string, screen:
   }
   switch (screen) {
     case 'location/pin': {
-      const saved = savedHomePin(home)
+      const saved = mapPin(home)
       if (!saved && !center) return form(t('saved_location_pin'), `${base}/location`, [], { commit: undefined, lead: t('stay_pin_address_missing') })
       return form(t('saved_location_pin'), `${base}/location`, [{ key: 'pin', label: t('saved_location_pin'), kind: 'pin', value: saved ? JSON.stringify(saved) : '', pin: { target: '', interactive: true, style_url: MAP_STYLE,
         ...center && { center, confirm_label: t('stay_confirm_pin') },
@@ -238,8 +235,10 @@ export function stayPriceScreen(event: H3Event, slug: string, productId: string,
   ]
   const discounts = rules?.pricing_rules ?? []
   const percent = new Intl.NumberFormat(locale, { style: 'percent' })
-  const discountTitle = (rule: StayPricingRule) => rule.rule_type === 'STAYED_AT_LEAST_X_DAYS' && rule.threshold_one === 7 ? t('stay_setup_weekly_discount')
-    : rule.rule_type === 'STAYED_AT_LEAST_X_DAYS' && rule.threshold_one === 28 ? t('stay_setup_monthly_discount') : rule.rule_type === 'STAYED_AT_LEAST_X_DAYS' ? t('stay_custom_discount') : platformText(locale, STAY_PRICING_RULE_TYPES[rule.rule_type].message)
+  const durationTitles: Record<string, string> = { '7': t('stay_setup_weekly_discount'), '28': t('stay_setup_monthly_discount') }
+  const customDiscount = t('stay_custom_discount')
+  const discountTitle = (rule: StayPricingRule) => rule.rule_type === 'STAYED_AT_LEAST_X_DAYS'
+    ? durationTitles[String(rule.threshold_one)] ?? customDiscount : platformText(locale, STAY_PRICING_RULE_TYPES[rule.rule_type].message)
   const row = (id: string, label: string, summary: string, unset: boolean, path = id): CatalogRow => ({
     id, label, summary, summary_style: 'title', to: `${index}/${path}`, document: { kind: 'catalog_screen', endpoint: listingScreenEndpoint(slug, productId, `price/${path}`) },
     ...(unset && access.manage ? { badge: { tone: 'neutral', label: t('add') } } : {}),
@@ -293,37 +292,30 @@ export function stayPriceScreen(event: H3Event, slug: string, productId: string,
       // Airbnb keeps the home's fees in the calendar's pricing settings; the listing's price links there for members who can open them.
       ...(access.manage && !access.operationalOnly ? [{ id: 'calendar-settings', label: t('find_more_discounts_and_fees_in_the_calendar'), icon: 'i-lucide-external-link', ...calendarSettingsLink(slug, { product_id: productId }, '/stay') }] : [])],
   }
-  const discount = /^price\/discount-(new|0|[1-9]\d*)(\/eligibility)?$/.exec(screen)
+  const discount = /^price\/discount-(new|0|[1-9]\d*)$/.exec(screen)
   if (discount) {
     const adding = discount[1] === 'new'
     const at = adding ? discounts.length : Number(discount[1])
     const existing = discounts[at]
-    if (!adding && existing?.rule_type !== 'STAYED_AT_LEAST_X_DAYS' || adding && discount[2]) throw new HTTPError({ statusCode: 404, message: 'Discount not found' })
+    if (!adding && existing?.rule_type !== 'STAYED_AT_LEAST_X_DAYS') throw new HTTPError({ statusCode: 404, message: 'Discount not found' })
     const rulePath = `calendar_rules.pricing_rules.${at}`
-    const path = `${index}/discount-${at}`
-    const title = existing ? discountTitle(existing) : t('stay_custom_discount')
-    const eligibility: CatalogField[] = [
-      { key: `${rulePath}.threshold_one`, label: t('stay_discount_threshold_nights'), kind: 'number', value: existing ? String(existing.threshold_one) : '', whole_number: true, min: 0, max: MAX_STAY_NIGHTS },
-    ]
+    const threshold: CatalogField = { key: `${rulePath}.threshold_one`, label: t('stay_discount_threshold_nights'), kind: 'number',
+      value: existing ? String(existing.threshold_one) : '', whole_number: true, min: existing?.threshold_one === 0 ? 0 : 1, max: MAX_STAY_NIGHTS }
     const body = { updated_at: price.updated_at, calendar_rules: { ...rules, pricing_rules: adding ? [...discounts, { rule_type: 'STAYED_AT_LEAST_X_DAYS' }] : discounts } }
-    if (discount[2]) return form(t('discount_rule_type'), path, eligibility, { allow_unchanged: false }, body)
-    const nights = existing?.rule_type === 'STAYED_AT_LEAST_X_DAYS' ? existing.threshold_one : 1
+    const nights = Math.max(1, existing?.threshold_one ?? 1)
     const consequence = t('stay_discount_stay_total', { amount: '{amount}', nights: '{nights}' })
     const amount: CatalogField = { key: `${rulePath}.price_change`, label: t('discount'), kind: 'number', suffix: '%', whole_number: true, min: 1, max: 99,
       value: existing ? String(existing.price_change) : '', placeholder: t('not_set'), figure: {
         range: { min: 1, max: 99, step: 1 },
         consequence: { label: consequence, locale, currency, base_price_minor: price.base_price_minor, nights, discount: true,
-          ...adding && { nights_field: eligibility[0]!.key }, earnings_label: t('stay_discount_estimated_earnings', { amount: '{amount}' }) },
+          nights_field: threshold.key, earnings_label: t('stay_discount_estimated_earnings', { amount: '{amount}' }) },
       } }
-    const rows = existing ? [
-      row('eligibility', t('discount_rule_type'), platformText(locale, STAY_PRICING_RULE_TYPES[existing.rule_type].message), false, `discount-${at}/eligibility`),
-      ...(access.manage ? [{ id: 'remove', label: t('remove'), action: { kind: 'request' as const, label: t('remove'), requests: [{
-        path: `/api/dashboard/stay-homes/${encodeURIComponent(productId)}?org=${encodeURIComponent(slug)}`, method: 'PATCH' as const,
-        body: { ...body, calendar_rules: { ...rules, pricing_rules: discounts.filter((_, index) => index !== at) } },
-      }], return_to: index } }] : []),
-    ] : []
-    return form(title, index, adding ? [...eligibility, amount] : [amount], { allow_unchanged: false, rows,
-      ...adding && { title_by_value: { field: eligibility[0]!.key, labels: { '7': t('stay_setup_weekly_discount'), '28': t('stay_setup_monthly_discount') } } } }, body)
+    const rows: CatalogRow[] = existing && access.manage ? [{ id: 'remove', label: t('remove'), action: { kind: 'request', label: t('remove'), requests: [{
+      path: `/api/dashboard/stay-homes/${encodeURIComponent(productId)}?org=${encodeURIComponent(slug)}`, method: 'PATCH',
+      body: { ...body, calendar_rules: { ...rules, pricing_rules: discounts.filter((_, index) => index !== at) } },
+    }], return_to: index } }] : []
+    return form(existing ? discountTitle(existing) : customDiscount, index, [threshold, amount], { allow_unchanged: false, rows,
+      title_by_value: { field: threshold.key, labels: durationTitles, otherwise: customDiscount } }, body)
   }
   const field = fields.find(({ id }) => screen === `price/${id}`)?.field
   if (!field) throw new HTTPError({ statusCode: 404, message: 'Price not found' })

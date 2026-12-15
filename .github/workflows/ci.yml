@@ -119,6 +119,7 @@ jobs:
             test-results/**/calendar-*.png
             test-results/**/insights-quality-*-375.png
             test-results/**/listing-editor-*-375.png
+            test-results/**/listing-editor-weekday-1280.png
             test-results/**/catalog-paged-*.png
             test-results/**/automatic-message-preview.png
             test-results/**/home-price-and-fees.png

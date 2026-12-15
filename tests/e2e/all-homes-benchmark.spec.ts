@@ -67,12 +67,13 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
   storageState.origins.push({ origin: baseURL!, localStorage: [{ name: `blawby.notification-offer.${E2E_ADMIN_ID}`, value: 'true' }] })
 
   for (const width of [375, 1280]) for (const cpu of (pair % 2 ? [4, 1] : [1, 4])) {
-    const context = await browser.newContext({
+    const options = {
       ...(width === 375 && devices['Pixel 7']),
       baseURL, storageState, viewport: { width, height: width === 375 ? 812 : 900 },
       isMobile: width === 375, hasTouch: width === 375, deviceScaleFactor: 1,
-      serviceWorkers: 'block', timezoneId: 'America/Los_Angeles',
-    })
+      serviceWorkers: 'block' as const, timezoneId: 'America/Los_Angeles',
+    }
+    const context = await browser.newContext(options)
     try {
       await context.addInitScript(({ payloadId, traced, homes }) => {
         const parse = JSON.parse
@@ -305,8 +306,7 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
       const editors: Record<string, unknown> = {}
       if (!traced) {
         const cold = async (measure: (page: Page) => Promise<unknown>) => {
-          const fresh = await browser.newContext({ baseURL, storageState, viewport: { width, height: width === 375 ? 812 : 900 },
-            colorScheme: 'light', serviceWorkers: 'block', timezoneId: 'America/Los_Angeles' })
+          const fresh = await browser.newContext(options)
           try {
             const page = await fresh.newPage()
             const session = await fresh.newCDPSession(page)

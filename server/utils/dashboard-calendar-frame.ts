@@ -1,5 +1,5 @@
 import { icons } from '@iconify-json/lucide'
-import { allHomesBreakpoints, allHomesColumns, allHomesDateLabels, allHomesGeometry, allHomesVisual as visual, barParts, nightWords, staysInView } from '~/shared/all-homes-layout'
+import { allHomesBreakpoints, allHomesColumns, allHomesDateLabels, allHomesGeometry, allHomesVisual as visual, barParts, nightWords, reservationCorners, staysInView } from '~/shared/all-homes-layout'
 import { calendarDayOffset } from '~/shared/calendar-date'
 import type { CatalogScreenDocument } from '~/shared/catalog-screen'
 import { dashboardFrameId } from '~/shared/dashboard-frame'
@@ -77,7 +77,7 @@ export function calendarFrame(value: unknown) {
       const channel = night.channel?.state
       return `<div data-calendar-night="${day.date}" class="cf-night${!covered && blocked ? ' cf-blocked' : day.today ? ' cf-today' : ''}"${inset > 0 ? ` style="padding-left:${px(inset)};padding-right:1px"` : ''}>${
         covered ? '' : (minimum && !blocked ? text(minimum, 'cf-minimum') : '') + (blocked ? price ? text(price, 'cf-struck') : '' : text(value, 'cf-amount'))
-          + (channel === 'pending' || channel === 'needs_review' ? `<span class="cf-channel">${icon(channel === 'pending' ? 'arrow-up' : 'triangle-alert', 12)}</span>` : '')
+          + (channel === 'pending' || channel === 'needs_review' ? `<span class="cf-channel cf-${channel}">${icon(channel === 'pending' ? 'arrow-up' : 'triangle-alert', 12)}</span>` : '')
       }</div>`
     }).join('')
     const reservations = homeBars.map(bar => {
@@ -90,9 +90,7 @@ export function calendarFrame(value: unknown) {
       const image = channel === 'booking_com' ? '<b>B.</b>' : channel ? `<img alt="" width="12" height="12" src="${channelImages[channel]}">` : ''
       return sections.map((part, index) => {
         const width = part.right - part.left
-        const radius = Math.min(16, part.height / 2)
-        const start = bar.startsHere && part.left === bar.left ? radius : 0
-        const end = bar.endsHere && part.right === bar.right ? radius : 0
+        const { start, end } = reservationCorners(bar, part)
         const fill = channel && channel !== 'direct' ? STAY_CHANNEL_COLORS[channel] : channel ? 'var(--ink-text)' : 'var(--ink-secondary)'
         const foreground = channel && channel !== 'direct' ? 'var(--ink-on-scrim)' : 'var(--ink-background)'
         return `<div class="cf-bar" data-calendar-reservation="${esc(bar.key)}" style="left:${px(part.left)};top:${px(part.top)};width:${px(width)};height:${px(part.height)};border-radius:${start}px ${end}px ${end}px ${start}px;background:${fill};color:${foreground}">
@@ -112,6 +110,7 @@ export function calendarFrame(value: unknown) {
   const compact = p.compact_home_column_width ?? p.home_column_width
   const rules = `
 ${root}[data-calendar-frame] .ds-content{cursor:progress}
+${root}[data-calendar-frame]~#root{visibility:hidden}
 ${root} .cf-calendar{--cf-cell:${cellWidth}px;--cf-home:${compact}px;--cf-row:${rowHeight}px;--cf-control:${p.filter_control_height}px;align-self:stretch;flex:1;min-height:0;overflow:hidden}
 ${root} .cf-wide{display:none}
 ${root} .cf-header{${css(visual.header)}}
@@ -152,10 +151,12 @@ ${root} .cf-night>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis
 ${root} .cf-minimum{${css(visual.nightMinimum)};color:var(--ink-text)}
 ${root} .cf-struck{text-decoration:line-through}
 ${root} .cf-channel{${css(visual.channelMark)};display:flex}
+${root} .cf-needs_review{color:var(--ink-accent)}
 ${root} .cf-bar{position:absolute;overflow:hidden;display:flex;align-items:center}
-${root} .cf-caption{display:flex;flex-wrap:wrap;align-items:center;column-gap:6px;padding-inline:8px;overflow:hidden;width:100%;max-height:1lh;font-size:12px;font-weight:600}
+${root} .cf-caption{display:flex;flex-wrap:wrap;${css(visual.reservationCaption)};${css(visual.reservationName)};overflow:hidden;width:100%;max-height:1lh}
+${root} .cf-caption b{${css(visual.reservationInitial)}}
 ${root} .cf-caption span{white-space:nowrap}
-${root} .cf-overdue{position:absolute;top:2px;right:3px;width:9px;height:9px;border-radius:5px;border:1px solid currentColor;background:var(--ink-accent)}
+${root} .cf-overdue{${css(visual.reservationOverdue)};border-style:solid;border-color:currentColor;background:var(--ink-accent)}
 ${root} .cf-crowd{justify-content:center;border-radius:5px;background:var(--ink-secondary);color:var(--ink-background);font-size:12px;font-weight:600}
 @media(min-width:${allHomesBreakpoints.compactFit}px){${root} .cf-calendar{--cf-home:min(${compact}px,calc(100dvw - ${allHomesBreakpoints.compactDays * cellWidth}px))}}
 @media(min-width:${allHomesBreakpoints.wide}px){

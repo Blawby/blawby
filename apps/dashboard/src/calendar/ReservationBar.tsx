@@ -4,7 +4,7 @@ import { Text } from '../Typography'
 import type { ImageSourcePropType } from 'react-native'
 import { STAY_CHANNEL_COLORS, STAY_CHANNEL_LABELS } from '../../../../shared/stay-channels'
 import { stayGuestFirstName } from '../../../../shared/bookings'
-import type { VisibleStay, BarPart } from '../../../../shared/all-homes-layout'
+import { allHomesVisual, reservationCorners, type VisibleStay, type BarPart } from '../../../../shared/all-homes-layout'
 import type { DashboardPresentation } from '../../../../shared/dashboard-presentation'
 
 const marks: Record<'airbnb' | 'vrbo' | 'direct', ImageSourcePropType> = {
@@ -18,7 +18,7 @@ export function ReservationBar({ bar, parts, offset, start, cellWidth, home, res
   bar: VisibleStay; parts: readonly BarPart[]; offset: Animated.Value; start: number; cellWidth: number
   home: string; reserved: string; overbooked?: string; colors: DashboardPresentation['light']; open: () => void; onKeyDown: KeyHandler; onBlur: () => void
 }) {
-  const { stay, key: barKey, day, left, right, startsHere, endsHere } = bar
+  const { stay, key: barKey, day, left } = bar
   const channel = stay.channel
   const name = stayGuestFirstName(stay.guest_name) || (channel ? STAY_CHANNEL_LABELS[channel] : reserved)
   const labels = [name, ...(stay.total_label ? [stay.total_label] : []), ...(stay.status_label ? [stay.status_label] : [])]
@@ -44,8 +44,7 @@ export function ReservationBar({ bar, parts, offset, start, cellWidth, home, res
     inputRange: [from, from + travel], outputRange: [0, travel], extrapolate: 'clamp',
   }) : undefined, [offset, from, travel])
   return <>{parts.map((part, index) => {
-    const round = Math.min(16, part.height / 2)
-    const starts = startsHere && part.left === left, ends = endsHere && part.right === right
+    const { start: startRadius, end: endRadius } = reservationCorners(bar, part)
     // The stay is one control to a keyboard and a screen reader, its first stretch; every stretch opens it.
     // A visible column entering or leaving changes the relative offset of an existing stay.
     // Use its track position so React keeps the DOM and its measured caption.
@@ -56,8 +55,8 @@ export function ReservationBar({ bar, parts, offset, start, cellWidth, home, res
         ...(Platform.OS === 'web' ? { onKeyDown, onBlur } : {}) })}
       onPress={open}
       style={[styles.bar, { left: part.left, width: part.right - part.left, top: part.top, height: part.height, backgroundColor: fill,
-        borderTopLeftRadius: starts ? round : 0, borderBottomLeftRadius: starts ? round : 0,
-        borderTopRightRadius: ends ? round : 0, borderBottomRightRadius: ends ? round : 0 }]}>
+        borderTopLeftRadius: startRadius, borderBottomLeftRadius: startRadius,
+        borderTopRightRadius: endRadius, borderBottomRightRadius: endRadius }]}>
       {/* A stay that left on the first visible morning is only its last third of a day: too narrow for a name. */}
       {part === named && width >= 16 + (channel ? 12 : 0) ? <Animated.View pointerEvents="none" style={[styles.caption, inset && { transform: [{ translateX: inset }] }]}>
         {channel === 'booking_com' ? <Text style={[styles.initial, { color: foreground }]}>B.</Text>
@@ -74,9 +73,9 @@ export function ReservationBar({ bar, parts, offset, start, cellWidth, home, res
 
 const styles = StyleSheet.create({
   bar: { position: 'absolute', overflow: 'hidden', justifyContent: 'center' },
-  caption: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 8 },
-  name: { fontSize: 12, fontWeight: '600' as const, flexShrink: 0 },
+  caption: allHomesVisual.reservationCaption,
+  name: allHomesVisual.reservationName,
   logo: { width: 12, height: 12 },
-  initial: { fontWeight: 'bold', fontSize: 13 },
-  overdue: { position: 'absolute', top: 2, right: 3, width: 9, height: 9, borderRadius: 5, borderWidth: 1 },
+  initial: allHomesVisual.reservationInitial,
+  overdue: allHomesVisual.reservationOverdue,
 })

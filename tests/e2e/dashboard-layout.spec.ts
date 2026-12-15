@@ -411,17 +411,23 @@ test('All Homes and selected-night pricing render from the calendar at phone and
       for (const key of ['x', 'y', 'width', 'height'] as const) expect(Math.abs(before![key] - after![key])).toBeLessThanOrEqual(1)
     }
     expect(Math.abs(first.row.y - (await box(liveHome)).y)).toBeLessThanOrEqual(1)
-    const shift = await page.evaluate(() => new Promise<number>(resolve => {
-      let score = 0
+    const shifts = await page.evaluate(() => new Promise<Array<{ value: number; at: number; sources: string[] }>>(resolve => {
+      const entries: Array<{ value: number; at: number; sources: string[] }> = []
       const observer = new PerformanceObserver(list => {
-        for (const entry of list.getEntries() as Array<PerformanceEntry & { hadRecentInput: boolean; value: number }>) {
-          if (!entry.hadRecentInput) score += entry.value
+        for (const entry of list.getEntries() as Array<PerformanceEntry & {
+          hadRecentInput: boolean; value: number; sources: Array<{ node: Node | null }>
+        }>) {
+          if (entry.hadRecentInput) continue
+          entries.push({ value: entry.value, at: entry.startTime, sources: entry.sources.map(({ node }) => {
+            const element = node instanceof Element ? node : node?.parentElement
+            return element ? element.getAttribute('data-testid') ?? element.getAttribute('class') ?? element.tagName : ''
+          }) })
         }
       })
       observer.observe({ type: 'layout-shift', buffered: true })
-      requestAnimationFrame(() => requestAnimationFrame(() => { observer.disconnect(); resolve(score) }))
+      requestAnimationFrame(() => requestAnimationFrame(() => { observer.disconnect(); resolve(entries) }))
     }))
-    expect(shift).toBe(0)
+    expect(shifts.reduce((score, entry) => score + entry.value, 0), JSON.stringify(shifts)).toBe(0)
     expect(read?.status()).toBe(200)
     const scripts = [...(await read!.text()).matchAll(/<script src="([^"]+)" defer(?: fetchpriority="high")?><\/script>/g)].map(match => match[1]!)
     const entry = scripts.findIndex(src => /\/entry-[a-f0-9]+\.js$/.test(src))

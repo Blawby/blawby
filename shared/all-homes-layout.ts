@@ -109,7 +109,19 @@ export const allHomesVisual = {
   nightValue: { paddingHorizontal: 2, minWidth: 0, overflow: 'hidden' },
   nightAmount: { textAlign: 'center', fontSize: 12, fontVariant: ['tabular-nums'] as 'tabular-nums'[] },
   nightMinimum: { fontSize: 11, fontWeight: '600' },
+  reservationCaption: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 8 },
+  reservationName: { fontSize: 12, fontWeight: '600', flexShrink: 0 },
+  reservationInitial: { fontWeight: 'bold', fontSize: 13 },
+  reservationOverdue: { position: 'absolute', top: 2, right: 3, width: 9, height: 9, borderRadius: 5, borderWidth: 1 },
 } as const
+
+export function reservationCorners(bar: VisibleStay, part: BarPart) {
+  const radius = Math.min(16, part.height / 2)
+  return {
+    start: bar.startsHere && part.left === bar.left ? radius : 0,
+    end: bar.endsHere && part.right === bar.right ? radius : 0,
+  }
+}
 
 export function allHomesDateLabels(locale: string) {
   return {

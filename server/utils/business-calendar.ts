@@ -19,7 +19,7 @@ import { calendarLocationAccessSql } from '~/server/domain/places'
 import { prepareMemberSchedulingList } from '~/server/domain/member-scheduling'
 import { prepareStayCalendar, stayAccessFor, stayHomeMemberScope } from '~/server/domain/stays'
 import { rolesAllowing, roleMatchesSql } from '~/utils/organization-access'
-import { addLocalDays, formatCalendarDate, formatCalendarRange, formatTimestamp, isValidCalendarDate, isValidTimezone, localDateAt, timezoneLabel } from '~/utils/timezone'
+import { addLocalDays, formatCalendarDate, formatCalendarRange, formatTimestamp, isValidCalendarDate, isValidTimezone, localDateAt } from '~/utils/timezone'
 import { getVerticalCopy } from '~/utils/vertical-copy'
 import { resolveAggregateBookingPresentation, resolveBookingPresentation } from '~/utils/booking-presentation'
 import { AGENDA_KINDS, agendaStaff, prepareAgenda, type AgendaItem } from './dashboard-agenda'
@@ -454,7 +454,6 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
     const homeToday = localDateAt(now, home.timezone)
     screen.title = home.internal_name
     const minimumStay = (count: number) => platformText(locale, 'cms_metadata.stay.minimum_stay_count_night_minimum_stay_count_nights', { count })
-    control.scope_summary = [minimumStay(home.min_nights), home.currency, timezoneLabel(home.timezone)].join(' · ')
     const nightsByDate = new Map(nights.map(night => [night.date, night]))
     const staysById = new Map(stays.filter(stay => stay.product_id === home.product_id).map(stay => [stay.booking_id, stay]))
     const byId = new Map(records.map(record => [record.id, record]))

@@ -3,7 +3,7 @@ import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } 
 import { ActivityIndicator, Image, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { FormSheet } from './CatalogScreen'
-import { accountReservationPath, bookingEditorPath, conversationDeliveryFailed, type ConversationEntriesPage, type ConversationEntry, type ConversationMessage, type ConversationPage } from '../../../../shared/messages-contract'
+import { accountReservationPath, bookingEditorPath, conversationDeliveryFailed, guestConversationPath, type ConversationEntriesPage, type ConversationEntry, type ConversationMessage, type ConversationPage } from '../../../../shared/messages-contract'
 import { threadLabel, type ThreadLabelKey } from '../../../../shared/thread-labels'
 import { receiveRouteDraft, type DashboardHost, type PickedPhoto, type PickedPhotos } from '../host'
 import { DateTimeField } from '../DateTimeField'
@@ -255,7 +255,11 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
   useEffect(() => { setSuggestions([]); setSuggestFailure('') }, [latestGuestMessage])
   useEffect(() => { if (!draft.trim()) setUsedSuggestion(null) }, [draft])
   // A card on Today opens the conversation with its message written; the owner reviews and sends it.
-  useEffect(() => receiveRouteDraft(route, written => setDraft(current => current.trim() ? `${current}\n${written}` : written)), [route])
+  const conversationPath = guestConversationPath(data.personal ? 'account' : data.org_slug!, data.conversation_id)
+  useEffect(() => {
+    if (route === undefined) return
+    return receiveRouteDraft(conversationPath, written => setDraft(current => current.trim() ? `${current}\n${written}` : written))
+  }, [conversationPath, route])
   // Chosen, pasted or picked, photos join up to the message's limit; any that do not fit, and any the device could not read, are said by name.
   const photoLimit = channel === 'airbnb' ? L('cms.send_one_photo_at_a_time_to_airbnb') : L('cms.a_message_can_carry_at_most_10_photos')
   const attach = useRef((_picked: PickedPhotos) => {})
@@ -268,6 +272,8 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
   // Instagram and Facebook replies carry text only; every other conversation, a team's included, carries photos.
   const photosAllowed = Boolean(host.photos) && channel !== 'instagram' && channel !== 'facebook'
   const composer = useRef<React.ComponentRef<typeof TextInput>>(null)
+  const [composerHeight, setComposerHeight] = useState(44)
+  const composerBox = { padding: 12, borderWidth: 1, fontSize: 14, lineHeight: 20 } as const
   // A paste into the composer adds the images copied with it, where the device pastes files.
   useEffect(() => {
     const node = composer.current as unknown as Pick<EventTarget, 'addEventListener' | 'removeEventListener'> | null
@@ -565,9 +571,15 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
       {suggestionsOn ? <View style={{ flexDirection: 'row' }}>{button(L('cms.suggest_a_reply'), () => void suggest(), suggesting || sending)}</View> : null}
       <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8 }}>
         {photosAllowed || (!data.personal && guestThread) ? round(L('cms.attach'), Plus, () => setAdding(!adding), sending) : null}
-        <TextInput ref={composer} accessibilityLabel={conversation.kind === 'team' ? L('cms.message_your_team') : L('cms.default_write_a_message')} multiline value={draft} onChangeText={setDraft} editable={!sending}
-          placeholder={sendAt ? L('cms.send_later') : conversation.kind === 'team' ? L('cms.message_your_team') : L('cms.default_write_a_message')} placeholderTextColor={ink.secondary}
-          style={{ flex: 1, minWidth: 0, minHeight: 44, maxHeight: 160, padding: 12, borderRadius: 22, borderWidth: 1, borderColor: ink.border, backgroundColor: ink.card, color: ink.text }} />
+        <View style={{ flex: 1, minWidth: 0 }}>
+          {/* Measure the wrapped text like the text editor so both typed and prefilled drafts resize. */}
+          <Text aria-hidden importantForAccessibility="no-hide-descendants" onLayout={event => setComposerHeight(event.nativeEvent.layout.height)}
+            style={{ ...composerBox, position: 'absolute', left: 0, right: 0, opacity: 0, pointerEvents: 'none' }}>{draft + '\u200b'}</Text>
+          <TextInput ref={composer} accessibilityLabel={conversation.kind === 'team' ? L('cms.message_your_team') : L('cms.default_write_a_message')} multiline value={draft} onChangeText={setDraft} editable={!sending}
+            placeholder={sendAt ? L('cms.send_later') : conversation.kind === 'team' ? L('cms.message_your_team') : L('cms.default_write_a_message')} placeholderTextColor={ink.secondary}
+            scrollEnabled={composerHeight > 160} textAlignVertical="top"
+            style={{ ...composerBox, height: Math.max(44, Math.min(160, composerHeight)), borderRadius: 22, borderColor: ink.border, backgroundColor: ink.card, color: ink.text }} />
+        </View>
         {compact ? round(sendLabel, ArrowUp, () => void send(), sendDisabled, true) : button(sendLabel, () => void send(), sendDisabled)}
       </View>
       {adding ? <View style={{ flexDirection: 'row', gap: 8 }}>

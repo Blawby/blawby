@@ -201,12 +201,13 @@ function LayoutNode(props: Props & { device?: DeviceSnapshot; deviceStates?: Not
     const action = node.action
     const link = action.kind === 'route' && action.presentation !== 'dialog'
     // On web a link is a real anchor, so open-in-new-tab and middle-click work; a plain click still navigates through the host.
+    // A composed draft needs the host's in-app handoff, which an anchor opened by the browser cannot make.
     const target = link ? new URL(action.to, props.origin) : undefined
-    const anchor = Platform.OS === 'web' && target ? { href: target.origin === props.origin ? target.pathname + target.search : target.href } : undefined
+    const anchor = Platform.OS === 'web' && target && action.kind === 'route' && !action.draft ? { href: target.origin === props.origin ? target.pathname + target.search : target.href } : undefined
     // A listitem that opens a route keeps its list role on the item and carries the link inside it, so a screen reader announces both;
     // the item draws the box and the link inside it lays out the item's children.
     const nested = link && node.role === 'listitem'
-    const opensHereLink = link && props.here !== undefined && (() => { const path = target!.pathname; return props.here === path || props.here!.startsWith(path + '/') })()
+    const opensHereLink = target && props.here !== undefined && (() => { const path = target.pathname; return props.here === path || props.here!.startsWith(path + '/') })()
     // Only the chosen tab is in the Tab order; the arrow keys move between tabs, as Vue's range toggle.
     const roving = node.role === 'tab' && Platform.OS === 'web' ? { tabIndex: node.selected ? 0 : -1 } as object : undefined
     const rowMenu = link ? props.rowMenu : undefined
@@ -232,7 +233,7 @@ function LayoutNode(props: Props & { device?: DeviceSnapshot; deviceStates?: Not
         rowMenu.open.current?.(focusRow)
       } } : {}),
     } : undefined
-    const pressable = <Pressable ref={roving || rowMenu ? control : undefined} {...(nested ? { testID: node.id, accessibilityLabel: node.accessibility_label } : aria)} aria-current={opensHereLink ? 'page' : undefined} {...anchor} {...roving} {...gestures} role={nested ? 'link' : node.role ?? (link ? 'link' : 'button')} disabled={busy}
+    const pressable = <Pressable ref={roving || rowMenu ? control : undefined} {...(nested ? { testID: node.id, accessibilityLabel: node.accessibility_label } : aria)} aria-current={opensHereLink ? 'page' : undefined} {...anchor} {...roving} {...gestures} role={action.kind === 'route' && action.draft ? 'button' : nested ? 'link' : node.role ?? (link ? 'link' : 'button')} disabled={busy}
       style={nested ? { flexDirection: layout[1].flexDirection, alignSelf: 'stretch', alignItems: frame.alignItems, justifyContent: frame.justifyContent, gap: frame.gap } : layout} onPress={event => { if (anchor) (event as { preventDefault?(): void }).preventDefault?.(); void props.action(action, node.id, item) }}>{children}</Pressable>
     return nested ? <View role="listitem" style={frame}>{pressable}{note(failure)}</View> : pressable
   }

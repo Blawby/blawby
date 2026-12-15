@@ -867,7 +867,7 @@ export class ChannexConnection {
     await publishStayInvalidation(this.env, { type: 'nights.changed', organization_id: this.organizationId, product_id: productId, location_id: home.location_id, booking_id: null }, { updated_at: now() })
     const channel_push = await this.deliverCalendar(mapping)
     if (channel_push.state !== 'pending') {
-      await syncChannexReviews(this.db, this.env, { organization_id: this.organizationId, product_id: productId, property_id: string(mapping.property_id, 'property_id') })
+      await this.syncHomeReviews(productId, string(mapping.property_id, 'property_id'))
     }
     return { product_id: productId, stage: 'complete', content: report, channel_push }
   }
@@ -1176,17 +1176,22 @@ export class ChannexConnection {
   private async syncHomeMessages(productId: string, propertyId: string) {
     await installChannexMessages(this.env, propertyId)
     const messages = await backfillChannexMessages(this.db, this.env, propertyId, this.organizationId)
-    await syncChannexReviews(this.db, this.env, { organization_id: this.organizationId, product_id: productId, property_id: propertyId })
+    await this.syncHomeReviews(productId, propertyId)
     return messages
   }
 
-  /** Resend a connected home's calendar without changing its Airbnb mapping or Messages installation. */
+  private syncHomeReviews(productId: string, propertyId: string) {
+    return syncChannexReviews(this.db, this.env, { organization_id: this.organizationId, product_id: productId, property_id: propertyId })
+  }
+
+  /** Refresh a connected home's reviews and resend its full calendar on request. */
   async syncFullCalendar(productId: string): Promise<{ product_id: string; channel_push: SuccessfulChannelPush }> {
     await this.requireChannelSync()
     const mapping = await queryFirst<MappingRow>(this.db, "SELECT * FROM product_channel_mappings WHERE organization_id = ? AND product_id = ? AND provider = 'channex'", [this.organizationId, productId])
     if (!mapping) fail(404, 'IMPORT_NOT_FOUND', 'Listing import not found')
     if (mapping.import_stage !== 'complete' || mapping.enabled !== 1) fail(409, 'CHANNEL_PROPERTY_NOT_READY', 'Finish connecting this home before syncing its full calendar.')
     for (const field of ['property_id', 'room_type_id', 'rate_plan_id'] as const) string(mapping[field], field)
+    await this.syncHomeReviews(productId, string(mapping.property_id, 'property_id'))
     const pushed = await this.deliverCalendar(mapping, true)
     return { product_id: productId, channel_push: pushed }
   }

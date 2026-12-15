@@ -390,19 +390,21 @@ function Chart({ page, metric, label, colors }: { page: InsightsPage; metric: st
     <Text style={{ color: colors.secondary, minHeight: 36 }} accessibilityLiveRegion="polite">{at ? `${at.date.label}\n${at.point.display}` : ''}</Text>
     <View style={styles.chart}>
       <View style={styles.axis}>{[...chart.axis].reverse().map(tick => <Text key={tick.value} style={{ color: colors.secondary, fontSize: 11 }}>{tick.label}</Text>)}</View>
-      <View style={styles.bars}>
-        {page.series.dates.map((date, position) => {
-          const point = chart.points[position]!
-          return <Pressable key={date.date} accessibilityRole="button" accessibilityLabel={`${date.label}: ${point.display}`} onPress={() => setSelected(position)}
-            style={[styles.barSlot, selected === position && { backgroundColor: colors.border }]}>
-            {point.value ? <View style={{ width: '70%', height: `${Math.max(point.value / top * 100, 1)}%`, backgroundColor: colors.text, borderTopLeftRadius: 2, borderTopRightRadius: 2 }} /> : null}
-          </Pressable>
-        })}
+      <View style={{ flex: 1, minWidth: 0, gap: 12 }}>
+        <View style={styles.bars}>
+          {page.series.dates.map((date, position) => {
+            const point = chart.points[position]!
+            return <Pressable key={date.date} accessibilityRole="button" accessibilityLabel={`${date.label}: ${point.display}`} onPress={() => setSelected(position)}
+              style={[styles.barSlot, selected === position && { backgroundColor: colors.border }]}>
+              {point.value ? <View style={{ width: '70%', height: `${Math.max(point.value / top * 100, 1)}%`, backgroundColor: colors.text, borderTopLeftRadius: 2, borderTopRightRadius: 2 }} /> : null}
+            </Pressable>
+          })}
+        </View>
+        <View style={[styles.row, { justifyContent: page.series.dates.length === 1 ? 'center' : 'space-between' }]}>
+          <Text style={{ color: colors.secondary, fontSize: 11 }}>{page.series.dates[0]?.label}</Text>
+          {page.series.dates.length > 1 ? <Text style={{ color: colors.secondary, fontSize: 11 }}>{page.series.dates.at(-1)!.label}</Text> : null}
+        </View>
       </View>
-    </View>
-    <View style={styles.row}>
-      <Text style={{ color: colors.secondary, fontSize: 11 }}>{page.series.dates[0]?.label}</Text>
-      <Text style={{ color: colors.secondary, fontSize: 11 }}>{page.series.dates.at(-1)?.label}</Text>
     </View>
   </View>
 }
@@ -424,8 +426,8 @@ const styles = StyleSheet.create({
   tableRow: { flexDirection: 'row', borderBottomWidth: 1, paddingVertical: 8, gap: 8 },
   cell: { flex: 1 },
   numeric: { textAlign: 'right' },
-  chart: { flexDirection: 'row', height: 240, gap: 8 },
-  axis: { justifyContent: 'space-between', alignItems: 'flex-end' },
-  bars: { flex: 1, flexDirection: 'row', alignItems: 'flex-end', borderBottomWidth: StyleSheet.hairlineWidth },
+  chart: { flexDirection: 'row', gap: 8 },
+  axis: { height: 240, justifyContent: 'space-between', alignItems: 'flex-end' },
+  bars: { height: 240, flexDirection: 'row', alignItems: 'flex-end', borderBottomWidth: StyleSheet.hairlineWidth },
   barSlot: { flex: 1, height: '100%', alignItems: 'center', justifyContent: 'flex-end' },
 })

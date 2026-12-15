@@ -157,6 +157,7 @@ test('the listing editor shows room arrangements, stay pricing and full gallery 
     const streetAddress = await street.inputValue()
     expect(streetAddress).toBeTruthy()
     await street.fill(`${streetAddress} East`)
+    await picture('manual-address')
     const addressSaved = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === locationApi)
     await page.getByTestId('catalog-save').click()
     expect((await addressSaved).status()).toBe(200)

@@ -609,7 +609,7 @@ test('Upcoming opens the guest composer with the complete editable welcome draft
   page.on('request', request => {
     if (request.method() === 'POST' && new URL(request.url()).pathname === messagesPath) replies.push(request.url())
   })
-  await page.getByTestId('dashboard-nav').locator(`a[href="${root}"]`).click()
+  await page.getByTestId('dashboard-nav').getByRole('link', { name: 'Today', exact: true }).click()
   await page.getByTestId('today-range-upcoming').click()
   await expect(page).toHaveURL(new URL(to, baseURL).href)
   await page.getByTestId(card.id).click()

@@ -1,6 +1,8 @@
 import React, { useEffect, useRef } from 'react'
 import { ActivityIndicator, Platform, StatusBar, useColorScheme } from 'react-native'
-import { Slot, Stack, usePathname } from 'expo-router'
+import { Stack } from 'expo-router/stack'
+import { Slot } from 'expo-router/build/views/Navigator'
+import { usePathname } from 'expo-router/build/hooks/usePathname'
 import { buildLoginUrl } from '../../../shared/auth/return-target'
 import { authClient } from '../src/auth'
 // The browser's platform starts the arriving screens' code as it loads, ahead of the first draw.
@@ -42,7 +44,7 @@ export default function Layout() {
   if (!fontsReady || (session.isPending && (web || !sessionRestored.current)) || signedOut) return <ActivityIndicator />
   // The browser keeps its own history and its reader is signed in by now. Its one dashboard screen follows the address, keeping what it has read
   // and drawn; the router beneath records each visit in the browser's history.
-  if (web) return <><DashboardScreen /><Slot /></>
+  if (Platform.OS === 'web') return <><DashboardScreen /><Slot /></>
   // Android draws the app under a transparent status bar whose icons are white unless asked otherwise; a sheet copies the app's choice.
   return <><StatusBar barStyle={dark ? 'light-content' : 'dark-content'} /><Stack screenOptions={{ headerShown: false }}>
     <Stack.Protected guard={signedIn}>

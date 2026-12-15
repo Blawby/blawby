@@ -7,7 +7,7 @@ import type { CatalogScreenDocument, UploadLimit } from '../../../../shared/cata
 import type { DashboardHost } from '../host'
 import { useMessage, Said, type CatalogInk } from './ink'
 import { Backdrop } from '../Backdrop'
-import { Play } from '../Glyphs'
+import { Play } from '../ScreenGlyphs'
 import { mediaStillUrl } from '../../../../shared/media-placement-contract'
 
 export function VideoMark({ ink }: { ink: CatalogInk }) {

@@ -1,24 +1,32 @@
 import React, { useEffect, useState } from 'react'
-import { Text } from 'react-native'
+import { Text, View } from 'react-native'
 import { icons } from './icons'
 import { useMessage } from './catalog/ink'
 
 type Glyph = (props: { size?: number; color?: string }) => React.ReactNode
+type Props = { name?: string; size: number; color: string; required?: boolean }
 let pictures: Record<string, Glyph> | undefined
 let loading: Promise<Record<string, Glyph>> | undefined
 
 /** The picture a document names: the shell's glyph, or one from the pictures chunk, fetched the first time a screen names a picture outside the shell set. */
-export function Picture({ name, size, color }: { name?: string; size: number; color: string }) {
-  const say = useMessage()
+export function Picture({ name, size, color, required }: Props) {
   const Shell = name ? (icons as Record<string, Glyph>)[name] : undefined
+  if (Shell) return <Shell size={size} color={color} />
+  return name || required ? <DeferredPicture name={name} size={size} color={color} required={required} /> : null
+}
+
+function DeferredPicture({ name, size, color, required }: Props) {
+  const say = useMessage()
   const [loaded, setLoaded] = useState(pictures)
   const [failure, setFailure] = useState('')
   useEffect(() => {
-    if (!name || Shell || loaded) return
+    if (!name || loaded) return
     setFailure('')
     ;(loading ??= import('./pictures').then(module => pictures = module.pictures as Record<string, Glyph>)).then(setLoaded, (cause: unknown) => { loading = undefined; setFailure(say(cause)) })
-  }, [name, Shell, loaded])
-  const Icon = Shell ?? (name ? loaded?.[name] : undefined)
+  }, [name, loaded])
+  const Icon = name ? loaded?.[name] : undefined
   if (Icon) return <Icon size={size} color={color} />
+  if (required && (!name || loaded)) throw new Error('Unrecognized dashboard icon ' + name)
+  if (required && !failure) return <View style={{ width: size, height: size }} />
   return failure ? <Text accessibilityRole="alert" style={{ color, fontSize: 14 }}>{failure}</Text> : null
 }

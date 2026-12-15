@@ -1,10 +1,10 @@
 import { Linking, Platform as System } from 'react-native'
-import { router, type Href } from 'expo-router'
+import type { Href } from 'expo-router'
+import { router } from 'expo-router/build/imperative-api'
 import { handRouteDraft, Said, type CameraPhotoErrors, type DashboardHost, type ShellProps } from '@blawby/dashboard/host'
 import { buildLoginUrl } from '../../../shared/auth/return-target'
 import type { PhotoUploadLimit, UploadLimit } from '../../../shared/catalog-screen'
 import type { DashboardLevel } from '../../../shared/dashboard-route'
-import { MEMBER_BUSY_SCOPES } from '../../../shared/member-scheduling'
 import { nativeInvitationRoute, validInvitationId } from '../app/+native-intent'
 import { api, send } from './api'
 import { apiBaseUrl, authClient } from './auth'
@@ -212,6 +212,7 @@ export function createHost(context: Pick<ShellState, 'userId' | 'organizationId'
       linkProvider: async (provider, returnPath) => { await link(provider, [], undefined, returnPath) },
       connectIntegration: async (provider, scopes, params, returnPath) => { await link(provider, scopes, params, returnPath) },
       connectCalendar: async (linkedAccountId) => {
+        const { MEMBER_BUSY_SCOPES } = await import('../../../shared/member-scheduling')
         let loginHint: string | undefined
         if (linkedAccountId) {
           const { data, error } = await authClient.listAccounts()

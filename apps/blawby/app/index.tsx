@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { ActivityIndicator } from 'react-native'
-import { Redirect, type Href } from 'expo-router'
+import type { Href } from 'expo-router'
+import { Redirect } from 'expo-router/build/link/Redirect'
 import { isUnreachable } from '@blawby/dashboard/host'
 import { OfflineScreen } from '../src/AppStateScreen'
 import { api } from '../src/api'

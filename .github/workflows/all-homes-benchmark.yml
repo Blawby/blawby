@@ -48,6 +48,7 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         shell: bash
         run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
           git cat-file -e "$BASE_SHA^{commit}" || git fetch --no-tags origin "$BASE_SHA"
           corepack yarn install --immutable
           DASHBOARD_PROFILE_MAPS=/tmp/calendar-maps/candidate E2E_STATE_DIRECTORY=.wrangler/e2e-state-3000 corepack yarn e2e:local:prepare
@@ -62,19 +63,23 @@ jobs:
         run: |
           export PLAYWRIGHT_LOCAL_PREPARED=true
           if [[ ! -d /tmp/all-homes-staging ]]; then
-            ALL_HOMES_BENCHMARK_ARM=baseline corepack yarn playwright test all-homes-benchmark --repeat-each=11
+            ALL_HOMES_BENCHMARK_ARM=baseline corepack yarn playwright test all-homes-benchmark --repeat-each=11 --max-failures=1
             exit
           fi
           export ALL_HOMES_BENCHMARK_TURNS=/tmp/calendar-turns
           mkdir -p "$ALL_HOMES_BENCHMARK_TURNS"
-          (cd /tmp/all-homes-staging && ALL_HOMES_BENCHMARK_ARM=baseline PLAYWRIGHT_PORT=3001 corepack yarn playwright test all-homes-benchmark --repeat-each=11) > /tmp/staging-calendar.log 2>&1 &
+          (cd /tmp/all-homes-staging && ALL_HOMES_BENCHMARK_ARM=baseline PLAYWRIGHT_PORT=3001 corepack yarn playwright test all-homes-benchmark --repeat-each=11 --max-failures=1) > /tmp/staging-calendar.log 2>&1 &
           staging=$!
-          ALL_HOMES_BENCHMARK_ARM=candidate corepack yarn playwright test all-homes-benchmark --repeat-each=11 > /tmp/candidate-calendar.log 2>&1 &
+          ALL_HOMES_BENCHMARK_ARM=candidate corepack yarn playwright test all-homes-benchmark --repeat-each=11 --max-failures=1 > /tmp/candidate-calendar.log 2>&1 &
           candidate=$!
           trap 'kill "$staging" "$candidate" 2>/dev/null || true' EXIT
           result=0
-          wait "$staging" || result=1
-          wait "$candidate" || result=1
+          if ! wait -n "$staging" "$candidate"; then
+            result=1
+            kill "$staging" "$candidate" 2>/dev/null || true
+          fi
+          wait "$staging" || [[ "$?" == 127 ]] || result=1
+          wait "$candidate" || [[ "$?" == 127 ]] || result=1
           tail -100 /tmp/staging-calendar.log
           tail -100 /tmp/candidate-calendar.log
           exit "$result"

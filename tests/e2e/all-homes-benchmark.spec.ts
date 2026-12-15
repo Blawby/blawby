@@ -71,8 +71,10 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
             // Collect geometry only after the paint probe in traced samples.
             requestAnimationFrame(() => requestAnimationFrame(() => {
               const clip = grid.getBoundingClientRect()
-              const left = Math.max(clip.left, entry.rootBounds?.left ?? 0)
-              const right = Math.min(clip.right, entry.rootBounds?.right ?? innerWidth)
+              const scroller = grid.closest('[data-testid="all-homes-date-scroll"]')!.getBoundingClientRect()
+              const pinned = grid.querySelector('[aria-label="Cabin 01"]')!.getBoundingClientRect()
+              const left = Math.max(clip.left, scroller.left, 0)
+              const right = Math.min(clip.right, scroller.right, innerWidth)
               const top = Math.max(clip.top, entry.rootBounds?.top ?? 0)
               const bottom = Math.min(clip.bottom, entry.rootBounds?.bottom ?? innerHeight)
               const counts = { cells: 0, offscreenCells: 0, nodes: 0, offscreenNodes: 0, text: 0, offscreenText: 0 }
@@ -86,7 +88,7 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
                 if (node.nodeType === Node.TEXT_NODE) { counts.text++; if (!shown) counts.offscreenText++ }
                 if (node instanceof HTMLElement && node.dataset.testid?.startsWith('night-')) {
                   counts.cells++
-                  if (!shown) counts.offscreenCells++
+                  if (!shown || rect.right <= pinned.right) counts.offscreenCells++
                 }
               }
               performance.mark('all-homes-grid-counts', { detail: counts })
@@ -101,8 +103,9 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
         })
         inline.observe(document, { childList: true, subtree: true })
         mount.observe(document, { childList: true, subtree: true, characterData: true })
+        window.addEventListener('dashboard-frame-commit', () => performance.mark('all-homes-app-commit'), { once: true })
         const pane = new MutationObserver(() => {
-          if (!document.getElementById('dashboard-panel-business-calendar')) return
+          if (!document.getElementById('dashboard-panel-org-calendar')) return
           performance.mark('all-homes-route-pane')
           pane.disconnect()
         })

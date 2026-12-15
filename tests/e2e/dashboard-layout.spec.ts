@@ -90,6 +90,10 @@ test('Calendar, Today and Messages show the host’s stay details at phone and d
   await edit.click()
   const selectedRead = await requested
   expect(selectedRead.status()).toBe(200)
+  const timings = selectedRead.headers()
+  expect(timings['x-d1-batch-count']).toBe('1')
+  expect(timings['x-d1-single-count']).toBe('0')
+  expect(Number(timings['x-total-duration-ms'])).toBeLessThan(100)
   const selected = page.locator('#dashboard-panel-stay-nights')
   await expect(selected.getByRole('heading', { name: 'Selected nights', exact: true })).toBeVisible()
   const price = selected.getByTestId('dashboard-menu-night-price')

@@ -2666,7 +2666,9 @@ test.describe('dashboard pane hierarchy', () => {
     const website = `/dashboard/${tenant.slug}/website`
     await page.setViewportSize(EVIDENCE_PHONE)
 
-    await open(page, `${website}/blog/new`)
+    const legal = seededTenant('legal')
+    const articleList = `/dashboard/${legal.slug}/website/blog`
+    await open(page, `${articleList}/new`)
     await expect(page.getByRole('button', { name: 'Publish', exact: true })).toBeDisabled()
     await expect(page.getByRole('combobox', { name: 'Author', exact: true })).toBeAttached()
     await page.getByRole('button', { name: 'Add author', exact: true }).click()
@@ -2675,6 +2677,28 @@ test.describe('dashboard pane hierarchy', () => {
     const collection = page.getByRole('combobox', { name: 'Collection', exact: true })
     await collection.scrollIntoViewIfNeeded()
     await saveDashboardFixesEvidence(page, testInfo, 'website-article-collection-375.png')
+    const authorName = `Editorial byline ${crypto.randomUUID()}`
+    await page.getByRole('textbox', { name: 'Author name', exact: true }).fill(authorName)
+    await page.getByRole('button', { name: 'Add author', exact: true }).click()
+    await expect(page.getByRole('combobox', { name: 'Author', exact: true })).toContainText(authorName)
+    await page.getByRole('textbox', { name: 'Title', exact: true }).fill('Documents to bring to a consultation')
+    await page.getByRole('textbox', { name: 'Article body', exact: true }).fill('Bring the letters and forms you have received about your case.')
+    await page.getByRole('combobox', { name: 'Category', exact: true }).click()
+    await page.getByRole('option', { name: 'Client guides', exact: true }).click()
+    const articleAPI = `/api/editor/organizations/${legal.organizationId}/blog`
+    const articleCreated = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === `${articleAPI}/posts`)
+    await page.getByRole('button', { name: 'Publish', exact: true }).click()
+    const response = await articleCreated
+    expect(response.status()).toBe(200)
+    const { id } = await response.json()
+    try {
+      await expect(page).toHaveURL(`${articleList}/${id}`)
+      const read = await page.request.get(`${articleAPI}/${id}`)
+      expect(read.status()).toBe(200)
+      expect(await read.json()).toMatchObject({ post: { id, status: 'published', author_name: authorName } })
+    } finally {
+      expect((await page.request.delete(`${articleAPI}/${id}`)).status()).toBe(200)
+    }
 
     await open(page, `${website}/blog/categories/new`)
     const create = page.getByRole('button', { name: 'Create', exact: true })

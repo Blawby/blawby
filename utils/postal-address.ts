@@ -1,3 +1,5 @@
+import { listPhoneCountries } from './phone.ts'
+
 /**
  * A postal address, exactly as the Places API (New) returns it.
  *
@@ -33,9 +35,8 @@ const OPTIONAL_TEXT = ['languageCode', 'locality', 'sublocality', 'administrativ
  * Read a stored or submitted address.
  *
  * D1 has no JSON type, so the column hands us text and a request body hands us
- * the parsed object; both arrive here and leave as one shape. An address that
- * does not match throws, because the column's CHECK constraint permits nothing
- * else — an unreadable value is a real failure, not a value to guess at.
+ * the parsed object. Stored addresses may carry an older English country name,
+ * which is read as its ISO code. Submitted addresses use the ISO code.
  */
 export function parsePostalAddress(value: unknown): PostalAddress | null {
   if (value === null || value === undefined || value === '') return null
@@ -46,7 +47,12 @@ export function parsePostalAddress(value: unknown): PostalAddress | null {
   const record = source as Record<string, unknown>
   const unsupportedField = Object.keys(record).find(field => field !== 'regionCode' && field !== 'addressLines' && !OPTIONAL_TEXT.some(allowed => allowed === field))
   if (unsupportedField) throw new TypeError(`A postal address does not support ${unsupportedField}`)
-  if (typeof record.regionCode !== 'string' || !new RegExp(POSTAL_REGION_CODE_PATTERN).test(record.regionCode)) {
+  let regionCode = record.regionCode
+  if (typeof value === 'string' && typeof regionCode === 'string' && !/^[A-Z]{2}$/.test(regionCode)) {
+    const name = regionCode.trim().toLowerCase()
+    regionCode = listPhoneCountries().find(country => country.name.toLowerCase() === name)?.code
+  }
+  if (typeof regionCode !== 'string' || !new RegExp(POSTAL_REGION_CODE_PATTERN).test(regionCode)) {
     throw new TypeError('A postal address regionCode uses two uppercase letters')
   }
   if (!Array.isArray(record.addressLines) || !record.addressLines.every(line => typeof line === 'string')) {
@@ -55,7 +61,7 @@ export function parsePostalAddress(value: unknown): PostalAddress | null {
   const addressLines = record.addressLines.filter(line => line.trim().length > 0)
   if (!addressLines.length) throw new TypeError('addressLines must contain at least one nonblank address line')
   const address: PostalAddress = {
-    regionCode: record.regionCode,
+    regionCode,
     addressLines,
   }
   for (const field of OPTIONAL_TEXT) {

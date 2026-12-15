@@ -49,10 +49,11 @@ if (!auth.ok) throw new Error(`Session check failed with ${auth.status}`)
 const userId = (await auth.json())?.user?.id
 if (!userId) throw new Error('The canary session has no user')
 // A deploy reaches the edge over several seconds, and until it has, a page from the version it replaced names scripts the new version does not
-// serve, so that page never draws. Sampling starts once the deployed version's page and every script it names have answered five checks running:
-// the version it replaced answers whole too, so a check that accepted any version passed before the new one had arrived.
-for (let check = 0, served = 0; served < 5; check++) {
-  if (check === 120) throw new Error('The deployed dashboard did not serve its page and the scripts it names for five checks running')
+// serve, so that page never draws. Sampling starts once the deployed version's page and every script it names have answered every check for 15
+// seconds running, one a second: five checks in the first second after a deploy all reached the new version while a browser's page then reached
+// the old one. The version it replaced answers whole too, so a check that accepted any version passed before the new one had arrived.
+for (let check = 0, served = 0; served < 15; check++) {
+  if (check === 180) throw new Error('The deployed dashboard did not serve its page and the scripts it names for 15 seconds running')
   const page = await fetch(`${origin}/dashboard/${workspace}`, { headers: { cookie } })
   if (page.status !== 200) throw new Error(`The dashboard page answered ${page.status}`)
   // Every script the page names: the entry it runs (`<script src>`) as well as the chunks it preloads. Two builds share most chunks, so the entry
@@ -72,7 +73,7 @@ for (let check = 0, served = 0; served < 5; check++) {
     .map(path => new URL(path, origin)).filter(chunk => !scripts.some(src => src.href === chunk.href))
   const later = await Promise.all(chunks.map(chunk => fetch(chunk, { method: 'HEAD' })))
   served = [...answers, ...later].every(answer => answer.status === 200 && answer.headers.get('content-type')?.includes('javascript')) ? served + 1 : 0
-  if (!served) await new Promise(resolve => setTimeout(resolve, 1000))
+  await new Promise(resolve => setTimeout(resolve, 1000))
 }
 const cookies = cookie.split('; ').map(value => ({name:value.slice(0,value.indexOf('=')),value:value.slice(value.indexOf('=')+1),url:origin}))
 const browser=await chromium.launch({channel:'chromium'})

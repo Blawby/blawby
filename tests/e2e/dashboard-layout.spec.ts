@@ -804,7 +804,7 @@ test('Insights displays an imported Airbnb review without adding D1 round trips'
     await page.getByRole('radio', { name: /Published/ }).click()
     await page.screenshot({ path: '.github/pr-evidence/insights-airbnb-parity/airbnb-review-visibility-375.png', fullPage: true })
     await page.getByTestId('catalog-save').click()
-    await expect(page.getByText('Published', { exact: true })).toBeVisible()
+    await expect(page.getByRole('link', { name: /Sample Guest/ })).toContainText('Published')
 
   } finally {
     sql(`DELETE FROM reviews WHERE id = ${quote(id)} AND organization_id = ${quote(tenant.organizationId)};`)

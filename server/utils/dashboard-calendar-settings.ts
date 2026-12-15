@@ -1,9 +1,10 @@
+import { CalendarDate, getDayOfWeek } from '@internationalized/date'
 import { HTTPError, type H3Event } from 'nitro'
 import { accountAvailabilityPath, accountScreenReference } from '~/shared/account-screen'
 import { calendarSettingsLink, calendarSettingsQuery, CALENDAR_SETTINGS_LEAVES } from '~/shared/calendar-settings'
 import type { CatalogField, CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
 import { businessCalendarLink } from '~/shared/business-calendar'
-import { MAX_STAY_NIGHTS, STAY_AVAILABILITY_WINDOWS, STAY_BOOKING_LEAD_TIMES, STAY_EXTRA_PERSON_PRICE, STAY_PRICING_RULE_TYPES, STAY_STANDARD_FEE_TYPES, STAY_TURNOVER_DAYS, type StayPricingRuleType, type StayStandardFeeType } from '~/shared/bookings'
+import { MAX_STAY_NIGHTS, STAY_AVAILABILITY_WINDOWS, STAY_BOOKING_LEAD_TIMES, STAY_EXTRA_PERSON_PRICE, STAY_PRICING_RULE_TYPES, STAY_RESTRICTED_WEEKDAY_FIELDS, STAY_STANDARD_FEE_TYPES, STAY_TURNOVER_DAYS, type StayPricingRuleType, type StayStandardFeeType } from '~/shared/bookings'
 import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
 import { formatMinorAmount } from '~/shared/prices'
 import { stayCancellationPolicies, stayAdditionalCancellationOptions, stayLongTermCancellationPolicies } from '~/shared/stay-listing'
@@ -17,7 +18,7 @@ import { offer, offerDestination, offerRow } from '~/shared/offers'
 import { hoursSummary } from '~/shared/availability-settings'
 import { platformText } from '~/shared/platform-locales'
 import { parseOpeningHours } from '~/shared/reservation-hours'
-import { formatCalendarDate, isValidCalendarDate } from '~/utils/timezone'
+import { addLocalDays, formatCalendarDate, isValidCalendarDate } from '~/utils/timezone'
 import { rolesAllowing, roleMatchesSql } from '~/utils/organization-access'
 import { prepareOrganizationPlan } from './billing-access'
 import { getPlanEntitlements } from './billing-entitlements'
@@ -254,6 +255,30 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
       }, base)
       return [key, form] as const
     }
+    const restrictionsTitle = text('restricted_checkin_and_checkout')
+    const restrictionsId = 'restricted-check-in-checkout'
+    const restrictedGroups = [
+      { key: STAY_RESTRICTED_WEEKDAY_FIELDS[0], label: 'restricted_checkin', help: 'restricted_checkin_help', summary: 'no_checkin_on' },
+      { key: STAY_RESTRICTED_WEEKDAY_FIELDS[1], label: 'restricted_checkout', help: 'restricted_checkout_help', summary: 'no_checkout_on' },
+    ] as const
+    const sunday = new CalendarDate(2024, 1, 7)
+    const weekdays = Array.from({ length: 7 }, (_, index) => (index + 7 - getDayOfWeek(sunday, locale)) % 7)
+    const weekday = (day: number, width: 'long' | 'short') => formatCalendarDate(addLocalDays(sunday.toString(), day), locale, { weekday: width })
+    if (field === restrictionsId && category === 'availability') {
+      const fields = restrictedGroups.map(({ key, label, help }): CatalogField => ({
+        key, label: text(label), section_heading: text(label), hide_label: true, hint: text(help),
+        kind: 'tags', choice_style: 'chips', optional: true, value: '',
+        values: weekdays.filter(day => home[key].includes(day)).map(String),
+        choices: weekdays.map(day => ({ value: String(day), label: weekday(day, 'long') })),
+        submit: { key, format: 'integer_list' },
+      }))
+      const document = stayHomeForm(slug, product, access, text)(restrictionsTitle, index.to, fields, {
+        back_to: index.to, allow_unchanged: false,
+        commit: { kind: 'submit_request', method: 'PUT', return_to: index.to,
+          path: `/api/editor/organizations/${encodeURIComponent(organization.id)}/products/${encodeURIComponent(product)}/booking` },
+      })
+      return finishCatalogDocument(event, document)
+    }
     const byId = new Map([
       ...choices.map(({ key, input }) => editor(key, input)),
       editor('minimum', minimum), editor('maximum', maximum),
@@ -291,6 +316,9 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
         row('minimum', minimum.label, nights(home.min_nights)),
         row('maximum', maximum.label, rules.default_max_nights === undefined ? text('not_set') : nights(rules.default_max_nights)),
         ...choices.map(({ key, input, summary }) => row(key, input.label, summary)),
+        row(restrictionsId, restrictionsTitle, restrictedGroups.flatMap(({ key, summary }) => home[key].length
+          ? [text(summary, { value_1: new Intl.ListFormat(locale).format(weekdays.filter(day => home[key].includes(day)).map(day => weekday(day, 'short'))) })]
+          : []).join(' · ') || text('none')),
       ],
       cancellations: () => [
         row('short-term', text('short_term_stays'), home.cancellation_policy ? policies[home.cancellation_policy].label : text('not_set'), `${listing}/cancellation/standard`),

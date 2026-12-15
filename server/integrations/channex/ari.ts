@@ -6,7 +6,7 @@ import { channexGet, channexRequest, ChannexError, type ChannexEnv } from './cli
 import { ChannexDataError, integer, object, string } from './data'
 import { AIRBNB_FEE_BASIS, isAirbnbFeeBasis, keptBookingSettings } from './airbnb-listing'
 import { HTTPError } from 'nitro'
-import { stayWeekendPrice, STAY_CALENDAR_DAYS, stayListingRules, type StayCalendarRules } from '~/shared/bookings'
+import { stayWeekendPrice, STAY_CALENDAR_DAYS, STAY_ENDPOINT_RULES, stayListingRules, stayWeekday, type StayCalendarRules, type StayRestrictedWeekdays } from '~/shared/bookings'
 import type { ChannelPush, SuccessfulChannelPush } from '~/shared/channel-push'
 import { scheduleBusinessWake, type GuestInboxPublicationEnv } from '~/server/cloudflare/guest-inbox-events'
 import { addLocalDays } from '~/utils/timezone'
@@ -97,7 +97,7 @@ interface OutboxRow { date: string; state: 'pending' | 'pushed' | 'needs_review'
 type Outcome = { state: 'pending' | 'needs_review'; detail: string }
 
 /** Reads a home's nights over [from, to) as they are now. */
-type AriHome = Pick<StayHome, 'product_id' | 'timezone' | 'currency' | 'min_nights' | 'calendar_rules' | 'base_price_minor'>
+type AriHome = StayRestrictedWeekdays & Pick<StayHome, 'product_id' | 'timezone' | 'currency' | 'min_nights' | 'calendar_rules' | 'base_price_minor'>
 type NightDelivery = { next: number | null; failure?: HTTPError }
 export type NightQueue = 'dates' | 'defaults' | 'saved'
 
@@ -145,12 +145,42 @@ function dateRanges(nights: ReadonlyArray<{ date: string; change: Record<string,
   return ranges.map(range => ({ date_from: range.date_from, date_to: range.date_to, ...range.change }))
 }
 
+const CHANNEX_WEEKDAYS = ['su', 'mo', 'tu', 'we', 'th', 'fr', 'sa'] as const
+type RestrictionChange = { date: string; change: Record<string, unknown> }
+
+/** Pack consecutive occurrences of the standing rule into Channex's weekday-filtered date ranges. */
+function restrictionRanges(nights: RestrictionChange[], home: StayRestrictedWeekdays) {
+  const weekly: Array<{ date_from: string; date_to: string; days: string[] } & Record<string, unknown>> = []
+  for (const field of ['closed_to_arrival', 'closed_to_departure'] as const) {
+    for (const day of home[STAY_ENDPOINT_RULES[field]]) {
+      const weekday = CHANNEX_WEEKDAYS[day]!
+      const dates = nights.filter(night => night.change[field] === true && stayWeekday(night.date) === day)
+      const runs: RestrictionChange[][] = []
+      for (const night of dates) {
+        const run = runs.at(-1)
+        if (run && addLocalDays(run.at(-1)!.date, 7) === night.date) run.push(night)
+        else runs.push([night])
+      }
+      for (const run of runs) {
+        if (run.length < 2) continue
+        weekly.push({ date_from: run[0]!.date, date_to: run.at(-1)!.date, days: [weekday], [field]: true })
+        for (const night of run) {
+          const { [field]: _weekly, ...dated } = night.change
+          night.change = dated
+        }
+      }
+    }
+  }
+  return [...dateRanges(nights.filter(night => Object.keys(night.change).length)), ...weekly]
+}
+
 /** The nights of this call a warning names by its echoed date or date range; null when it echoes no date. */
 function warnedDates(warning: unknown, dates: readonly string[]): string[] | null {
   if (!warning || typeof warning !== 'object' || Array.isArray(warning)) return null
   const echo = warning as Record<string, unknown>
   if (typeof echo.date === 'string') return dates.filter(date => date === echo.date)
-  if (typeof echo.date_from === 'string' && typeof echo.date_to === 'string') return dates.filter(date => date >= (echo.date_from as string) && date <= (echo.date_to as string))
+  if (typeof echo.date_from === 'string' && typeof echo.date_to === 'string') return dates.filter(date => date >= (echo.date_from as string) && date <= (echo.date_to as string)
+    && (!Array.isArray(echo.days) || echo.days.includes(CHANNEX_WEEKDAYS[stayWeekday(date)])))
   return null
 }
 
@@ -349,8 +379,8 @@ export function pendingConnectedChannelNightsQuery(organizationId: string, produ
   return { ...pending, event: { type: 'business.wake', organization_id: organizationId, kind: 'channex_ari', due_at: Date.parse(updatedAt) + RATE_WINDOW_MS } }
 }
 
-export function pendingConnectedChannelCalendarQuery(organizationId: string, productId: string, timezone: string, updatedAt: string): BatchQuery {
-  return pendingConnectedChannelNightsQuery(organizationId, productId, calendarDates(today(timezone, new Date(updatedAt))), updatedAt, DEFAULTS_PENDING)
+export function pendingConnectedChannelCalendarQuery(organizationId: string, productId: string, timezone: string, updatedAt: string, defaults = true): BatchQuery {
+  return pendingConnectedChannelNightsQuery(organizationId, productId, calendarDates(today(timezone, new Date(updatedAt))), updatedAt, defaults ? DEFAULTS_PENDING : null)
 }
 
 async function queueAndDeliver(db: DbClient, env: ChannexEnv & GuestInboxPublicationEnv, organizationId: string, home: AriHome, mapping: Mapping, dates: readonly string[], read: StayNightReader, queue: NightQueue = 'dates'): Promise<ChannelPush | null> {
@@ -464,9 +494,9 @@ async function deliver(db: DbClient, env: ChannexEnv, organizationId: string, ho
 
   const requests = [
     ['restrictions', changes.filter(change => change.restrictions.length), (batch: typeof changes) => channexRequest(env, '/restrictions', 'POST', { values: [
-      ...dateRanges(batch.map(change => ({
+      ...restrictionRanges(batch.map(change => ({
         date: change.row.date, change: Object.fromEntries(change.restrictions.map(field => [field, change.values[field]])),
-      }))).map(range => ({ property_id: mapping.property_id, rate_plan_id: mapping.rate_plan_id, ...range })),
+      })), home).map(range => ({ property_id: mapping.property_id, rate_plan_id: mapping.rate_plan_id, ...range })),
     ] }),
     (change: typeof changes[number]) => { for (const field of change.restrictions) Object.assign(confirmed.get(change.row.date)!, { [field]: change.values[field] }) }],
     ['availability', changes.filter(change => change.availability), (batch: typeof changes) => channexRequest(env, '/availability', 'POST', { values: dateRanges(batch.map(change => ({

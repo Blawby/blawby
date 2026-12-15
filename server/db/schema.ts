@@ -986,6 +986,8 @@ export const product_booking_configs = sqliteTable("product_booking_configs", {
 	check_in_end_time: text(),
 	check_out_time: text(),
 	// Nights only: the listing's default minimum stay, imported or supplied by its host.
+	restricted_checkin_weekdays: text().default("[]").notNull(),
+	restricted_checkout_weekdays: text().default("[]").notNull(),
 	min_nights: integer(),
 	// Nights only: actual optional weekday minimums; the default stays in min_nights.
 	calendar_rules: text({ mode: "json" }).$type<Omit<import("../../shared/bookings").StayCalendarRules, "weekend_adjustment_percent">>(),

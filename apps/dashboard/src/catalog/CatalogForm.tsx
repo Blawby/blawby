@@ -3,6 +3,7 @@ import * as z from 'zod/mini'
 import { newRequestId } from '../requestId'
 import { AccessibilityInfo, ActivityIndicator, findNodeHandle, Image, Platform, Pressable, Text, TextInput, View, ScrollView } from 'react-native'
 import { catalogStepsSchema, type CatalogField, type CatalogRow, type CatalogScreenDocument } from '../../../../shared/catalog-screen'
+import { catalogListField, catalogRequestBody, getPath, setPath } from '../../../../shared/catalog-form-request'
 import { errorFromTelemetry } from '../../../../shared/error-telemetry'
 import { approvalRoute, refusal, refusedField, type DashboardHost, type PickedPhoto } from '../host'
 import { paletteContrast, type SitePalette } from '../../../../shared/site-palette'
@@ -74,20 +75,6 @@ function suggestedEnd(field: CatalogField, values: Record<string, string>): stri
   }
 }
 
-/** A dotted path into a request body: a numeric step is an array index. */
-function setPath(target: Record<string, unknown>, path: string, value: unknown) {
-  const keys = path.split('.')
-  const last = keys.pop()!
-  let node = target as Record<string, unknown>
-  keys.forEach((key, at) => {
-    const next = keys[at + 1] ?? last
-    node = (typeof node[key] === 'object' && node[key] !== null ? node[key] : node[key] = /^\d+$/.test(next) ? [] : {}) as Record<string, unknown>
-  })
-  node[last] = value
-}
-function getPath(source: Record<string, unknown>, path: string): unknown {
-  return path.split('.').reduce<unknown>((node, key) => typeof node === 'object' && node !== null ? (node as Record<string, unknown>)[key] : undefined, source)
-}
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 const httpsUrl = (text: string) => { try { return new URL(text).protocol === 'https:' } catch { return false } }
 /** The last moment of a `YYYY-MM-DD` day where the reader's device is, as an instant. */
@@ -129,6 +116,24 @@ function ChoicePicker({ field, values, setValues, disabled, ink }: { field: Cata
   const [query, setQuery] = useState('')
   const [only, setOnly] = useState('')
   const [searching, setSearching] = useState(false)
+  if (field.choice_style === 'chips') {
+    const choices = field.choices ?? []
+    return <View role="group" accessibilityLabel={field.label} style={{ gap: 12 }}>
+      {field.hint ? <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{field.hint}</Text> : null}
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        {choices.map(choice => {
+          const on = values.includes(choice.value)
+          return <Pressable key={choice.value} role="checkbox" accessibilityLabel={choice.label} aria-checked={on} disabled={disabled || choice.disabled}
+            onPress={() => setValues(choices.filter(item => item.value === choice.value ? !on : values.includes(item.value)).map(item => item.value))}
+            style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 14, borderRadius: 999,
+              borderWidth: on ? 2 : 1, borderColor: on ? ink.text : ink.border, backgroundColor: on ? ink.muted : undefined }}>
+            {on ? <Check size={14} color={ink.text} /> : null}
+            <Text style={{ color: disabled ? ink.disabled : ink.text, fontSize: 16 }}>{choice.label}</Text>
+          </Pressable>
+        })}
+      </View>
+    </View>
+  }
   const needle = query.trim().toLocaleLowerCase()
   // A search looks through every group; the pills narrow the list only while nothing is searched for, as Vue's did.
   const every = [...new Set((field.choices ?? []).map(choice => choice.group ?? '').filter(Boolean))]
@@ -540,12 +545,9 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
         return true
       }
       const sourceFields = step?.controls ? [...baseline.fields, ...steps!.slice(0, stepIndex + 1).flatMap(entry => entry.controls ?? [])] : baseline.fields
-      const sent = sourceFields.filter(field => !field.disabled && !field.display_only && shown(field)).map(field => {
-        if (field.kind === 'tags' || field.kind === 'photos') {
-          const entries = lists[field.key] ?? []
-          const entry = field.entry
-          return { key: field.key, section: field.section, value: !entries.length && field.empty_as_null ? null : entry ? entries.map((id, index) => ({ [entry.key]: id, ...(index === 0 ? entry.first : entry.rest) })) : entries }
-        }
+      const visibleFields = sourceFields.filter(field => !field.disabled && !field.display_only && shown(field))
+      const sent = visibleFields.map(field => {
+        if (field.kind === 'tags' || field.kind === 'photos') return catalogListField(field, lists[field.key] ?? [])
         const text = split?.field.key === field.key ? split.before : draft[field.key] ?? ''
         if (field.kind === 'navigation') return { key: field.key, section: field.section, value: navigationValue(text) as unknown }
         if (field.kind === 'pin') return { key: field.key, section: field.section, value: text ? JSON.parse(text) as unknown : null }
@@ -563,29 +565,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
         return { key: field.key, section: field.section, value: field.kind === 'toggle' ? value === 'true' : field.kind === 'number' ? (value ? Number(value) : null) : field.kind === 'money' ? (value.trim() ? minorAmount(value.trim(), field.minor_digits ?? 2, field.signed, field.min === 0) : null) : !value && field.empty_as_null ? null : value }
       }).filter(entry => !(sourceFields.find(field => field.key === entry.key)?.omit_empty && (entry.value === '' || entry.value === null)))
       if (commit.kind === 'submit_request') {
-        const body: Record<string, unknown> = structuredClone({ ...commit.base, ...step?.base })
-        const optioned = new Set(sourceFields.filter(field => field.choices?.some(choice => choice.body)).map(field => field.key))
-        for (const field of sent) {
-          // An options field is the product save itself: its parts sit at the body's top level.
-          const kind = sourceFields.find(entry => entry.key === field.key)
-          if (kind?.kind === 'options') Object.assign(body, field.value)
-          else if (kind?.kind === 'pin') { for (const [axis, degrees] of Object.entries(field.value as Record<string, unknown>)) setPath(body, kind.pin!.target ? `${kind.pin!.target}.${axis}` : axis, degrees) }
-          else if (kind?.entry?.into) { const into = getPath(body, kind.entry.into); setPath(body, kind.entry.into, [...Array.isArray(into) ? into : [], ...field.value as unknown[]]) }
-          else if (!optioned.has(field.key)) setPath(body, kind?.submit?.key ?? field.key, field.value)
-        }
-        // A chosen option's own body lands beside its field: a redirect's type sets its status code or its behavior.
-        for (const field of sourceFields.filter(entry => optioned.has(entry.key) && !entry.disabled && shown(entry))) {
-          const parent = field.key.split('.').slice(0, -1).join('.')
-          for (const [key, value] of Object.entries(field.choices?.find(choice => choice.value === draft[field.key])?.body ?? {})) setPath(body, parent ? `${parent}.${key}` : key, value)
-        }
-        for (const entry of sent) {
-          const copy = sourceFields.find(field => field.key === entry.key)?.submit?.copy
-          for (const [target, source] of Object.entries(copy ?? {})) {
-            const value = getPath(body, source)
-            if (value === undefined) throw new Error(`The form's request is missing ${source}`)
-            setPath(body, target, value)
-          }
-        }
+        const body = catalogRequestBody({ ...commit.base, ...step?.base }, sourceFields, sent, draft, shown)
         // A block put at the cursor: the text after it is saved as the next block, and the chosen block's form opens between the two.
         const insert = split?.field.rich_text?.split_insert
         const splitTo = split && insert?.choices.find(entry => entry.value === split.type)?.to

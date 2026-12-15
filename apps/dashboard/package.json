@@ -5,7 +5,10 @@
   "main": "index.js",
   "exports": {
     "./fonts": "./src/useDashboardFonts.ts",
-    "./typography": "./src/Typography.tsx",
+    "./typography": {
+      "browser": "./src/Typography.web.tsx",
+      "default": "./src/Typography.tsx"
+    },
     "./host": "./src/host.ts",
     "./native": "./src/native.ts"
   },

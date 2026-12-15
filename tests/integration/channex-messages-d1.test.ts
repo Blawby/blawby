@@ -31,6 +31,9 @@ import { prepareToday } from '../../server/domain/today.ts'
 import { listOrganizationReviews, setAirbnbReviewVisibility, setReviewStatus, readPublicLocationReviews } from '../../server/utils/organization-reviews.ts'
 import { refreshSocialCard } from '../../server/utils/social-card.ts'
 import insightsRoute from '../../server/api/dashboard/insights/[section]/[page].get.ts'
+import catalogRoute from '../../server/api/dashboard/catalog.get.ts'
+import { catalogScreenDocumentSchema } from '../../shared/catalog-screen.ts'
+import { contentScreenEndpoint } from '../../shared/catalog-routes.ts'
 import { getRequestDataMetrics } from '../../server/utils/request-metrics.ts'
 import { insightsPageSchema } from '../../shared/insights.ts'
 import { loadPublicProductReviews, type PublicProductDetail } from '../../server/utils/public-products.ts'
@@ -762,6 +765,7 @@ test('Airbnb review sync and update feed the same rated reviews to Quality and t
     const token = login.headers.get('set-auth-token')
     assert.ok(token)
     const app = new H3()
+    app.get('/api/dashboard/catalog', catalogRoute)
     app.get('/api/dashboard/insights/:section/:page', async event => {
       const response = await insightsRoute(event)
       const { batchRoundTrips, singleStatementRoundTrips } = getRequestDataMetrics(event)
@@ -835,6 +839,14 @@ test('Airbnb review sync and update feed the same rated reviews to Quality and t
     const beforeVisibility = Number(await invalidations())
     await setAirbnbReviewVisibility(db, ORG, true)
     assert.equal(Number(await invalidations()), beforeVisibility + 1)
+    await db.prepare("INSERT INTO reviews (id, organization_id, rating, status) VALUES ('anonymous-direct', ?, 5, 'pending')").bind(ORG).run()
+    const reviewDocument = await app.request(Object.assign(new Request(`https://proof.example${contentScreenEndpoint(ORG, 'reviews')}`, {
+      headers: { authorization: `Bearer ${token}`, 'accept-language': 'en' },
+    }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+    assert.equal(reviewDocument.status, 200, await reviewDocument.clone().text())
+    const reviewsScreen = catalogScreenDocumentSchema.parse(await reviewDocument.json())
+    assert.equal(reviewsScreen.fields.find(field => field.key === 'show_airbnb_reviews')?.value, 'true')
+    assert.equal(reviewsScreen.rows.find(row => row.id === 'anonymous-direct')?.label, 'Guest')
     const publishedHistory = await listOrganizationReviews(db, ORG, { publishedOnly: true })
     assert.equal(publishedHistory.length, 100)
     assert.equal(publishedHistory.find(review => review.id === 'channex:historical')?.content, null)

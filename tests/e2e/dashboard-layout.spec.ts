@@ -819,13 +819,22 @@ test('Insights displays an imported Airbnb review without adding D1 round trips'
     await expect(visibility).toHaveAttribute('aria-checked', 'false')
     await visibility.click()
     const toggled = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === reviewsPath)
+    const reread = page.waitForResponse(response => {
+      const url = new URL(response.url())
+      return response.request().method() === 'GET' && url.pathname === '/api/dashboard/catalog'
+        && url.searchParams.get('org') === tenant.slug && url.searchParams.get('leaf') === 'reviews'
+    })
     await page.getByTestId('catalog-save').click()
     expect((await toggled).status()).toBe(200)
+    const reviewsDocument = await reread
+    expect(reviewsDocument.status()).toBe(200)
+    const savedVisibility = catalogScreenDocumentSchema.parse(await reviewsDocument.json())
+    expect(savedVisibility.fields.find(field => field.key === 'show_airbnb_reviews')?.value).toBe('true')
     await expect(visibility).toHaveAttribute('aria-checked', 'true')
+    await expect(page.getByText('Page could not be loaded')).toHaveCount(0)
     await page.screenshot({ path: `${evidence}/airbnb-review-switch-375.png`, fullPage: true })
     await visit()
     await expect(guestReview).toBeVisible()
-    await guestReview.scrollIntoViewIfNeeded()
     await guest.screenshot({ path: `${evidence}/airbnb-public-home-after-375.png`, fullPage: true })
 
     await open(page, `${reviewList}/${encodeURIComponent(id)}`)

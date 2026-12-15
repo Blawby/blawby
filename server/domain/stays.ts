@@ -898,7 +898,7 @@ const AIRBNB_ONLY_FIELDS = {
   bathrooms: { page: 'details/photo-tour', locks: ['listing.bathrooms', 'listing.rooms'], help: 'finish-airbnb-rooms',
     steps: 'Open Photo tour, add or remove full bathrooms until there are value (a .5 is a half bath), and save.' },
   beds: { page: 'details/sleeping-arrangements', locks: ['listing.beds', 'listing.rooms'], help: 'finish-airbnb-beds',
-    steps: 'Open Sleeping arrangements and count the beds in all rooms. Blawby keeps only the number of beds, not their types, so do not change them: tell the host if the count differs from value.' },
+    steps: 'Open Sleeping arrangements and compare the bed counts with the host. Make any agreed changes in Airbnb\'s photo tour.' },
   check_in_method: { page: 'arrival/check-in-method', locks: ['listing.check_in_option'], help: 'finish-airbnb-check-in-method',
     steps: 'Open Check-in method, choose value.method_label, enter value.instructions as its instructions if Airbnb has none (show the host both if it differs), and save.' },
   wifi: { page: 'arrival/wifi-details', locks: ['listing.wifi_network', 'listing.wifi_password', 'listing.amenities.wireless_internet'], help: 'finish-airbnb-wifi',
@@ -1249,7 +1249,7 @@ function locationPatch(body: Record<string, unknown>): UpdateLocationInput {
   if ('stay_map_sharing' in body) {
     try { patch.stay_map_sharing = parseStayMapSharing(body.stay_map_sharing) } catch (error) { fail(422, 'INVALID_DETAIL', error instanceof Error ? error.message : 'Invalid location sharing', 'stay_map_sharing') }
   }
-  const pin = coordinatesFailure(patch)
+  const pin = coordinatesFailure(patch, 'write')
   if (pin) fail(422, 'INVALID_DETAIL', pin.error, pin.field)
   return patch
 }
@@ -1609,7 +1609,7 @@ async function changedStayPhotoRooms(db: DbClient, env: CloudflareEnv & GuestInb
   return updated
 }
 
-/** Add exactly the room the host named; aggregate bedroom and bathroom counts are unchanged. */
+/** Add exactly the room the host named. */
 export async function createStayPhotoRoom(db: DbClient, env: CloudflareEnv & GuestInboxPublicationEnv, access: StayAccess, productId: string, body: unknown): Promise<{ home: StayHome; room: StayPhotoRoom }> {
   const home = await managedHome(db, access, productId)
   if (!isRecord(body)) fail(422, 'INVALID_PHOTO_ROOM', 'Choose a room or space type', 'type')
@@ -1653,7 +1653,7 @@ export async function updateStayPhotoRoom(db: DbClient, env: CloudflareEnv & Gue
   if (unknown) fail(422, 'INVALID_ROOM_DETAILS', `${unknown} cannot be changed here`, unknown)
   if (!Number.isInteger(body.expected_details_version) || (body.expected_details_version as number) < 1) fail(422, 'INVALID_ROOM_DETAILS', 'Provide the room details_version from the latest read', 'expected_details_version')
   // A bed type at none is no bed: the screen sends every type and the room keeps the ones with beds.
-  if (Array.isArray(body.sleeping_arrangements)) body.sleeping_arrangements = body.sleeping_arrangements.filter(entry => !(isRecord(entry) && entry.count === 0))
+  if (Array.isArray(body.sleeping_arrangements)) body.sleeping_arrangements = body.sleeping_arrangements.filter(entry => !(isRecord(entry) && (entry.count === 0 || entry.count === null)))
   const sleeping = Object.hasOwn(body, 'sleeping_arrangements')
   const privacy = Object.hasOwn(body, 'private_attached_bathroom')
   const amenities = Object.hasOwn(body, 'amenities')

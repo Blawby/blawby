@@ -2589,7 +2589,10 @@ export async function updateProduct(db: DbClient, input: {
     if (evidenceError !== error) throw evidenceError
     const photoError = photoPlan?.writeError(error)
     if (photoPlan && photoError !== error) throw photoError
-    if (isStayBedAllocationConflict(error)) throw new HTTPError({ statusCode: 409, statusMessage: 'The listing bed total must cover its assigned room beds. Reduce room quantities or update the listing total.', data: { code: 'STAY_BED_ALLOCATION_EXCEEDED', field: roomUpdate ? 'sleeping_arrangements' : 'stay.beds', product_id: input.productId }, cause: error })
+    if (isStayBedAllocationConflict(error)) {
+      const message = 'The listing bed total must cover its assigned room beds. Reduce room quantities or update the listing total.'
+      throw new HTTPError({ statusCode: 409, statusMessage: message, message, data: { code: 'STAY_BED_ALLOCATION_EXCEEDED', field: roomUpdate ? 'sleeping_arrangements' : 'stay.beds', product_id: input.productId }, cause: error })
+    }
     if (/NOT NULL constraint failed: products\.updated_at/.test(error instanceof Error ? error.message : String(error))) {
       if (await replay()) return
       if (roomUpdate) roomChanged()

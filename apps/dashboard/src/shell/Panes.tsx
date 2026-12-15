@@ -314,7 +314,7 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
       : record || backTo && head?.back_style !== 'button' ? <View style={{ zIndex: 1, flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 64, paddingVertical: 12, paddingHorizontal: gutter, ...record && { borderBottomWidth: 1, borderBottomColor: ink.border } }}>
         {record ? null : <View style={{ minWidth: 40 }}>{back}</View>}
         <View style={{ flex: 1, minWidth: 0 }}>
-          <Text {...titleProps} numberOfLines={1} style={[heading, { fontSize: record ? 20 : 16, textAlign: record ? 'left' : 'center' }]}>{head?.title ?? ''}</Text>
+          <Text {...titleProps} style={[heading, { fontSize: record ? 20 : 16, textAlign: record ? 'left' : 'center' }]}>{head?.title ?? ''}</Text>
         </View>
         {actions(false)}
         {/* A record closes back to the list it was opened from, as Vue's record panes did. */}

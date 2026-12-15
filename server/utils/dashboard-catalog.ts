@@ -41,7 +41,7 @@ import { formatProductPriceRange, summarizeProductPrices } from '~/utils/product
 import { isCurrencyCode } from '~/shared/currencies'
 import { PRODUCT_KINDS } from '~/shared/product-kinds'
 import { VERTICAL_PRODUCT_KINDS } from '~/config/cms-registry'
-import { normalizeVertical, type OrganizationVertical } from '~/utils/vertical-copy'
+import { getVerticalCopy, normalizeVertical, type OrganizationVertical } from '~/utils/vertical-copy'
 import { PRICING_NOTE_HANDLE } from '~/shared/product-details'
 import { PRODUCT_LIMITS } from '~/shared/product-limits'
 import { mediaStillUrl } from '~/shared/media-placement-contract'
@@ -315,7 +315,8 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
       ...(product.kind === 'stay' ? {} : { document: { kind: 'catalog_screen' as const, endpoint: listingScreenEndpoint(organization.slug, product.id, 'index', locationId) } }),
     }
   }
-  const screen: CatalogScreen = { title: location ? t('value_1_catalog', { value_1: location.title }) : t('catalog'), fields: [], rows: [], empty_title: t('no_offerings') }
+  const layout = !isMenu && organization.vertical === 'lodging' && (kind === 'stay' || kind === 'all' && scopedProducts.every(product => product.kind === 'stay')) ? 'listings' : 'catalog'
+  const screen: CatalogScreen = { title: layout === 'listings' ? getVerticalCopy(organization.vertical, locale).listingCatalogTitle : location ? t('value_1_catalog', { value_1: location.title }) : t('catalog'), fields: [], rows: [], empty_title: t('no_offerings') }
   const wide = isOrganizationWideRole(organization.role)
   const sectionId = typeof query.section_id === 'string' ? query.section_id : undefined
   const collectionNoun = query.section_kind === 'collection' ? 'collection' : 'section'
@@ -456,11 +457,10 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
     const images = new Map(offerings.map(entry => [entry.product.id, entry.image]))
     for (const row of dishRows) row.image = mediaStillUrl(images.get(row.id))
   }
-  const layout = !isMenu && organization.vertical === 'lodging' && (kind === 'stay' || kind === 'all' && products.every(product => product.kind === 'stay')) ? 'listings' : 'catalog'
   const listing_context = organization.vertical === 'lodging' ? await data.listingContext(organization) : null
   const ships = products.some(product => product.kind === 'item')
   const pickup = products.some(product => product.kind === 'dish')
-  const settings = wide && (ships || pickup) ? {
+  const settings = wide && layout !== 'listings' && kind !== 'stay' && (ships || pickup) ? {
     label: t(ships ? 'shipping_and_pickup' : 'local_pickup'),
     to: `/dashboard/${encodeURIComponent(organization.slug)}/shipping${ships ? '' : '/pickup'}`,
   } : null

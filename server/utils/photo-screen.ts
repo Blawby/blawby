@@ -119,7 +119,7 @@ async function photoScreen(event: H3Event, slug: string, productId: string, part
     ...Object.entries(roomTypes).map(([type, entry]) => ({ value: `new:${type}`, label: `${t('add_new')} ${entry.label}`, image: entry.artwork, body: { new_room_type: type } }))]
   // A grid of photos is headed by Manage photos and its +; managing picks photos to move to a room or take off the home, each in one request.
   const photoGrid = (here: string, list: typeof photos, add: string): Partial<CatalogScreenDocument> => manage ? {
-    header_actions: [...(list.length ? [{ id: 'manage', label: t('manage_photos'), to: `${here}?select=1` }] : []),
+    header_actions: [...(list.length ? [{ id: 'manage', label: t('manage_photos'), icon: 'i-lucide-list-checks', to: `${here}?select=1` }] : []),
       { id: 'add', label: t('add_photos'), icon: 'i-lucide-plus', to: `${base}/${add}`, document: link(add) }],
     ...(list.length ? { bulk_edit: { title: t('select_photos'), close_label: t('close_value_1', { value_1: t('select_photos') }), deselect_label: t('deselect'),
       count_label: t('value_1_selected', { value_1: '{value_1}' }), select_label: t('select_value_1', { value_1: '{value_1}' }), actions: [
@@ -144,7 +144,7 @@ async function photoScreen(event: H3Event, slug: string, productId: string, part
     { id: 'additional', label: t('additional_photos'), summary: count(additional.length), image: mediaStillUrl(additional[0]) ?? '/images/empty-states/photos.webp', image_fit: additional.length ? 'cover' : 'contain',
       to: `${index}/additional-photos`, document: link('photo/additional-photos') }] }
   if (area === 'photos' && !parts[2]) return { title: t('all_photos'), presentation: dashboardPresentation, fields: [], back_to: index, row_style: 'grid', ...(photos.length ? {} : emptyPhotos), ...photoGrid(`${index}/photos`, photos, 'photo/add'), rows: photoRows(photos, true) }
-  if (area === 'additional-photos') return { title: t('additional_photos'), presentation: dashboardPresentation, fields: [], back_to: index, row_style: 'grid', ...(additional.length ? {} : emptyPhotos), ...photoGrid(`${index}/additional-photos`, additional, 'photo/add'), rows: photoRows(additional) }
+  if (area === 'additional-photos') return { title: t('additional_photos'), lead: t('stay_additional_photos_explanation'), presentation: dashboardPresentation, fields: [], back_to: index, row_style: 'grid', ...(additional.length ? {} : emptyPhotos), ...photoGrid(`${index}/additional-photos`, additional, 'photo/add'), rows: photoRows(additional) }
   if (area === 'add') { const add = await addFields(photosPath, {}); return form(t('add_photos'), add.fields, add.path, 'POST', add.base, `${index}/photos`) }
 
   if (area === 'rooms') {

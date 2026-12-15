@@ -94,7 +94,7 @@ export default defineHandler(async (event) => {
   if (step.id === 'access') return next()
 
   const pin = { latitude: (answers.latitude ?? null) as number | null, longitude: (answers.longitude ?? null) as number | null }
-  const pinError = coordinatesFailure(pin)
+  const pinError = coordinatesFailure(pin, 'write')
   if (pinError) return invalid(pinError.field, pinError.error)
   if (step.id === 'pin') return next()
   if (answers.stay_map_sharing !== 'general' && answers.stay_map_sharing !== 'specific') return invalid('stay_map_sharing', 'Choose how to show your location')

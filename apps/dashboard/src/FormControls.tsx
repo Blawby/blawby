@@ -104,7 +104,7 @@ export function NumberStepper({ label, value, setValue, min, max, optional, plac
     {button(-1, !known || atMinimum && !optional)}
     <TextField ink={ink} frame="plain" accessibilityLabel={label} role="spinbutton" inputMode="decimal" editable={!disabled} value={value} placeholder={placeholder} onChangeText={setValue}
       onBlur={onBlur} problem={problem} display={display} aria-valuetext={display?.value} accessibilityValue={display?.value ? { text: display.value } : undefined}
-      style={[{ width: figure ? display ? 208 : 132 : placeholder ? 128 : 64, flexShrink: figure ? 1 : 0, minHeight: 32, padding: 0, paddingHorizontal: 0, paddingVertical: 0,
+      style={[{ width: figure ? display || placeholder ? 208 : 132 : placeholder ? 128 : 64, flexShrink: figure ? 1 : 0, minHeight: 32, padding: 0, paddingHorizontal: 0, paddingVertical: 0,
         textAlign: 'center', fontSize: 16, color: disabled ? ink.disabled : ink.text, borderRadius: 8 }, figure, figure && !value && placeholder ? { fontSize: 18 } : null]} />
     {unit}
     {button(1, known && max !== undefined && number >= max)}

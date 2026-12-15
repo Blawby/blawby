@@ -145,7 +145,8 @@ function locationDocument(event: H3Event, slug: string, leaf: string, query: Rec
     case 'address': {
       const a = loc.address
       const lines = a?.addressLines ?? []
-      return form(t('address'), ([
+      return form(t('address'), [addressSearch(t, { country: 'address.regionCode', address: 'address.addressLines.0', address_line_2: 'address.addressLines.1',
+        city: 'address.locality', state: 'address.administrativeArea', zip_code: 'address.postalCode', latitude: 'latitude', longitude: 'longitude' }), ...([
         { key: 'address.regionCode', label: t('country'), kind: 'select', value: a?.regionCode ?? '', placeholder: t('select_country'), choices: listPhoneCountries().map(country => ({ value: country.code, label: country.name })) },
         // Every stored line, then one empty line to add another: an address has as many lines as it needs.
         ...Array.from({ length: Math.max(2, lines.length) + 1 }, (_, at) => text(`address.addressLines.${at}`,
@@ -154,9 +155,9 @@ function locationDocument(event: H3Event, slug: string, leaf: string, query: Rec
         text('address.locality', t('city_or_town'), a?.locality ?? '', { optional: true }),
         text('address.administrativeArea', t('state_or_territory'), a?.administrativeArea ?? '', { optional: true }),
         text('address.postalCode', t('postal_code'), a?.postalCode ?? '', { optional: true }),
-      ] satisfies CatalogField[]).map(field => ({ ...field, joined: true })),
+      ] satisfies CatalogField[]).map(field => ({ ...field, joined: true as const, clears: ['latitude', 'longitude'] }))],
       { updated_at: loc.updated_at }, a ? { rows: [{ id: 'clear', label: t('clear_address'),
-        action: { kind: 'request', label: t('clear_address'), return_to: returnTo, requests: [{ path: patch, method: 'PATCH', body: { address: null, updated_at: loc.updated_at } }] } }] } : {})
+        action: { kind: 'request', label: t('clear_address'), return_to: returnTo, requests: [{ path: patch, method: 'PATCH', body: { address: null, latitude: null, longitude: null, updated_at: loc.updated_at } }] } }] } : {})
     }
     case 'photos': {
       const media = (overview.gallery?.media ?? []) as MediaAsset[]
@@ -228,4 +229,13 @@ function locationDocument(event: H3Event, slug: string, leaf: string, query: Rec
       throw new HTTPError({ statusCode: 404, message: 'Page not found' })
     }
   }
+}
+
+/** The address picker shared by location editing and pin placement. */
+export function addressSearch(t: (key: string) => string, targets: NonNullable<CatalogField['place']>['targets']): CatalogField {
+  return { key: 'address_search', label: t('stay_setup_address_placeholder'), kind: 'place', value: '', optional: true, display_only: true,
+    place: { autocomplete_path: '/api/dashboard/google-places/autocomplete', details_path: '/api/dashboard/google-places/details',
+      purpose: 'address', min_length: 3, attribution: 'Google Maps', targets,
+      empty_label: t('no_matching_places_on_google_maps'), no_address_label: t('this_result_has_no_street_address_choose_another_result_or_enter_it'),
+      search_failed_label: t('google_maps_search_failed_try_again'), details_failed_label: t('could_not_load_that_place_from_google_maps_try_again') } }
 }

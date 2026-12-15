@@ -799,9 +799,10 @@ test('Insights displays an imported Airbnb review without adding D1 round trips'
     await expect(averages.getByRole('link', { name: /Location/ })).toContainText('5.0')
     await expect(averages.getByRole('link', { name: /Value/ })).toContainText('4.0')
     const reviewList = `/dashboard/${tenant.slug}/website/reviews`
+    await page.setViewportSize({ ...EVIDENCE_PHONE, height: 820 })
     await open(page, `${reviewList}/${encodeURIComponent(id)}`)
-    await expect(page.getByText('Shown on your site', { exact: true })).toBeVisible()
-    await expect(page.getByText('Hidden from your site', { exact: true })).toBeVisible()
+    await expect(page.getByText('Shown on your site.', { exact: true })).toBeVisible()
+    await expect(page.getByText('Hidden from your site.', { exact: true })).toBeVisible()
     await page.getByRole('radio', { name: /Published/ }).click()
     await page.screenshot({ path: '.github/pr-evidence/insights-airbnb-parity/airbnb-review-visibility-375.png', fullPage: true })
     await page.getByTestId('catalog-save').click()

@@ -1,4 +1,3 @@
-import { dashboardPaneHeading } from '../../../../shared/dashboard-presentation'
 import type { createDocuments } from './documents'
 import { writeDocuments } from '../../../../shared/dashboard-document-change'
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -249,9 +248,9 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
   const record = column === 'record'
   const capped = !column || column === 'frame' || leaf || mode === 'pair' && !record ? undefined : column
   const maxWidth = !capped ? undefined : capped === 'record' ? COLUMN.record : at('lg', undefined, COLUMN[capped])
-  const gutter = at('sm', 16, dashboardPaneHeading.wideGutter)
+  const gutter = at('sm', 16, 24)
   const backTo = head?.back_to ?? up
-  const large = at('lg', dashboardPaneHeading.compactSize, dashboardPaneHeading.wideSize)
+  const large = at('lg', 24, 32)
   // A title takes focus only to move the keyboard into its pane; it is no control, so it draws no focus ring, as the sheet's own frame does not.
   const heading = { color: ink.text, outlineStyle: 'solid' as const, outlineWidth: 0, ...fontStyle('Poppins', 600) }
   const open = (to: string) => void host.openRoute({ to, presentation: 'page' }).catch(report)
@@ -325,7 +324,7 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
         // A tab root opens on its large title with its actions on the same row.
         : <View style={[{ zIndex: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, rowGap: 16, paddingHorizontal: gutter, paddingTop: gutter, paddingBottom: 8 }, columnTitle]}>
           <View style={{ flex: 1, minWidth: 0 }}>
-            <Text {...titleProps} style={[heading, { fontSize: large, lineHeight: at('lg', dashboardPaneHeading.compactLine, dashboardPaneHeading.wideLine) }]}>{head?.title ?? ''}</Text>
+            <Text {...titleProps} style={[heading, { fontSize: large, lineHeight: at('lg', 32, 40) }]}>{head?.title ?? ''}</Text>
           </View>
           {actions(true)}
         </View>

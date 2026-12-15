@@ -218,19 +218,20 @@ try {
         return release
       }
       const first = part => `#${root} [data-first-part="${part}"]`
-      for (const width of [375, 1280]) await cold(4, width === 1280, async page => {
+      for (const screen of ['today', 'calendar']) for (const width of [375, 1280]) await cold(4, width === 1280, async page => {
+        const today = screen === 'today'
         const release = await holdEntry(page)
-        assert.equal((await page.goto(host + path, { waitUntil: 'commit' })).status(), 200)
-        await page.locator(first('today-title')).waitFor()
+        assert.equal((await page.goto(host + path + (today ? '' : '/calendar'), { waitUntil: 'commit' })).status(), 200)
+        await page.locator(today ? first('today-title') : `#${root} nav`).waitFor()
         await page.evaluate(() => document.fonts.ready.then(() => true))
-        const pairs = [
-          [`#${root} nav`, '[data-testid="dashboard-nav"]'],
+        const pairs = [[`#${root} nav`, '[data-testid="dashboard-nav"]']]
+        if (today) pairs.push(
           [first('today-range-today'), '[data-testid="today-range-today"]'],
           [first('today-range-upcoming'), '[data-testid="today-range-upcoming"]'],
           [first('today-launcher'), '[data-testid="today-add"], [data-testid="today-add-task"]'],
           [first('today-title'), '[data-testid="today-title"]'],
           [first('today-card'), '[data-testid="today-list"] [role="listitem"]'],
-        ]
+        )
         const rect = async selector => {
           const box = await page.locator(selector).first().boundingBox()
           assert(box, selector)
@@ -238,18 +239,23 @@ try {
         }
         assert.equal(await page.getByRole('navigation').count(), 1)
         assert.equal(await page.getByTestId('dashboard-nav').count(), 0)
-        assert.equal(await page.locator(`#${root} main[inert][aria-hidden="true"]`).count(), 1)
+        if (today) assert.equal(await page.locator(`#${root} main[inert][aria-hidden="true"]`).count(), 1)
+        else assert(await page.locator(`#${root}`).evaluate(frame => {
+          const content = frame.cloneNode(true)
+          for (const node of content.querySelectorAll('nav, template')) node.remove()
+          return !content.textContent.trim() && !content.querySelector('main, h1, [role="heading"]')
+        }), `${width}px Calendar frame must contain chrome only`)
         const before = await Promise.all(pairs.map(([selector]) => rect(selector)))
         release()
         await page.locator(`#${root}`).waitFor({ state: 'detached' })
-        await page.getByTestId('today-title').waitFor()
+        await page.getByTestId(today ? 'today-title' : 'all-homes-grid').waitFor()
         assert.equal(await page.getByRole('navigation').count(), 1)
         const after = await Promise.all(pairs.map(([, selector]) => rect(selector)))
         for (const [index, box] of before.entries()) {
           assert(box.every((value, dimension) => Math.abs(value - after[index][dimension]) <= 0.25),
             `${width}px ${pairs[index][1]} moved: ${JSON.stringify({ before: box, after: after[index] })}`)
         }
-        proof[`todayGeometry${width}`] = true
+        proof[`${screen}Geometry${width}`] = true
       }, width)
       await cold(4, false, async page => {
         const release = await holdEntry(page)

@@ -38,7 +38,8 @@ export async function renderDashboardPage(event: HTTPEvent, url: URL, locale: st
   const opened = 'paint' in answer ? answer.paint.opened.flatMap(url => resolveDashboardLevels(url)) : []
   const level = levels.at(-1)
   const document = level && 'paint' in answer ? answer.paint.documents[level.documentPath] : undefined
-  const title = dashboardTabTitle(dashboardDocumentTitle(document), level?.org ? answer.context?.organization.name : undefined)
+  const screenTitle = dashboardDocumentTitle(document)
+  const title = dashboardTabTitle(screenTitle, level?.org ? answer.context?.organization.name : undefined)
   const failure = 'unavailable' in answer && answer.unavailable === 'read' ? personalWorkspace(locale).chrome : undefined
   const unavailable = 'unavailable' in answer ? answer.unavailable : 'notFound' in answer ? answer.notFound : undefined
   const payload: DashboardPage = { app_words: dashboardAppWords(key => platformText(locale, 'cms.' + key)), context: answer.context, ...'paint' in answer && { paint: answer.paint },
@@ -81,10 +82,9 @@ export async function renderDashboardPage(event: HTTPEvent, url: URL, locale: st
     // only this script.
     .replace('</head>', () => `<script>${dashboardThemeScript}</script></head>`)
     .replace('</body>', () => `<script type="application/json" id="${DASHBOARD_PAYLOAD_ELEMENT}">${JSON.stringify(payload).replace(/</g, '\\u003c')}</script></body>`)
-  const screenTitle = dashboardDocumentTitle(document)
   if (status === 200 && !unavailable && 'paint' in answer && screenTitle) {
     const workspace = answer.context?.organization.workspace ?? answer.paint.personal_workspace
-    html = writeDashboardStaticFrame(html, workspace, levels, screenTitle, document, dashboardInitialUnread(payload), answer.paint.account, payload.app_words)
+    html = writeDashboardStaticFrame(html, workspace, levels, document, dashboardInitialUnread(payload), answer.paint.account, payload.app_words)
   } else html = dashboardNavSymbols(html)
   return new Response(html, {
     status,

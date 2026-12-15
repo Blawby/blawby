@@ -3,7 +3,7 @@ import type { ShellWorkspace } from '../../apps/dashboard/src/host'
 import type { DashboardLevel } from '~/shared/dashboard-route'
 import { dashboardFrameCommit, dashboardFrameId as id } from '~/shared/dashboard-frame'
 import { dashboardGridCss, dashboardGridId, layoutGridSteps } from '~/shared/dashboard-grid'
-import { dashboardPresentation, dashboardPaneHeading } from '~/shared/dashboard-presentation'
+import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { dashboardWidthQueries } from '~/shared/dashboard-web-css'
 import type { DashboardPage } from '~/shared/dashboard-first-paint'
 import type { DashboardLayout, DashboardLayoutNode, DashboardLayoutStyle } from '~/shared/dashboard-layout'
@@ -22,10 +22,8 @@ const css = `#${id}{position:fixed;inset:0;z-index:20;display:flex;flex-directio
 #${id} .ds-content{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;align-items:center}
 #${id} .ds-content *{flex-shrink:0}
 #${id} h1,#${id} p{margin:0;font-weight:normal}
-#${id} .ds-title{font:${dashboardPaneHeading.compactSize}px/${dashboardPaneHeading.compactLine}px Poppins-600,sans-serif;align-self:stretch;padding:var(--ds-gutter);padding-bottom:0}
 #${id}{--ds-gutter:${dashboardPresentation.card_padding}px}
-@media ${dashboardWidthQueries.sm}{#${id}{--ds-gutter:${dashboardPaneHeading.wideGutter}px}}
-@media ${dashboardWidthQueries.lg}{#${id} .ds-title{font-size:${dashboardPaneHeading.wideSize}px;line-height:${dashboardPaneHeading.wideLine}px}}
+@media ${dashboardWidthQueries.sm}{#${id}{--ds-gutter:24px}}
 #${id} .ds-ranges{overflow:auto;scrollbar-width:none;flex-shrink:1;max-width:100%}
 #${id} .ds-ranges a{text-decoration:none;flex:none}
 #${id} .ds-launcher svg{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
@@ -130,13 +128,12 @@ function todayFrame(document: unknown) {
   return { css: `${gridStyle}<style>${styles.join('')}</style>`, content }
 }
 
-export function writeDashboardStaticFrame(html: string, workspace: ShellWorkspace, levels: readonly DashboardLevel[], title: string,
+export function writeDashboardStaticFrame(html: string, workspace: ShellWorkspace, levels: readonly DashboardLevel[],
   document: unknown, unread: boolean | 'unavailable', account: { name: string; image: string | null }, words: DashboardPage['app_words']) {
   const level = levels.at(-1)
   const today = level?.screen === 'today' ? todayFrame(document) : undefined
   const failure = `<template><div class="ds-failure" role="alert"><h1>${esc(words.failed)}</h1><p>${esc(words.detail)}</p><button type="button">${esc(words.retry)}</button></div></template>`
-  const content = today?.content ?? `<main aria-hidden="true" inert class="ds-title">${esc(title)}</main>`
-  const frame = `<div id="${id}">${dashboardNavMarkup(workspace, dashboardTabs(workspace, levels), level?.tab, unread, account, false)}<div class="ds-content">${content}</div>${failure}</div>`
+  const frame = `<div id="${id}">${dashboardNavMarkup(workspace, dashboardTabs(workspace, levels), level?.tab, unread, account, false)}<div class="ds-content">${today?.content ?? ''}</div>${failure}</div>`
   const move = `{const frame=document.getElementById('${id}');frame.parentElement.before(frame);window.dispatchEvent(new Event('${id}'))}`
   return html.replace('<head>', () => `<head><script>${boot}</script>`)
     .replace('</head>', () => `<style>${css}</style>${today?.css ?? ''}</head>`)

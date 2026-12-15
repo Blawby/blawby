@@ -8,8 +8,6 @@ export const dashboardButton: z.infer<typeof dashboardButtonSchema> = {
   corner_radius: 8, min_height: 48, horizontal_padding: 16, label_size: 15,
 }
 
-export const dashboardPaneHeading = { compactSize: 24, wideSize: 32, compactLine: 32, wideLine: 40, wideGutter: 24 } as const
-
 /** The common filter pill, used by the dashboard renderer and its first frame. */
 export const dashboardFilterChip = {
   min_height: 44, padding_x: 16, radius: 22, border_width: 1,

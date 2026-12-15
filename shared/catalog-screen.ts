@@ -462,7 +462,7 @@ const calendarFilterSchema = z.object({
 const calendarDateChange = { path: z.string().check(z.startsWith('/api/dashboard/places/')), method: z.literal('PUT'), location_id: z.string(), label: z.string() }
 const businessCalendarSchema = z.object({
   view: z.enum(['list', 'month', 'year', 'homes', 'places', 'availability']), month: z.string(), date: z.string(), timezone: z.string(), day: z.optional(z.string()),
-  organization_id: z.string(), scope_summary: z.optional(z.string()), header: z.optional(z.object({
+  organization_id: z.string(), header: z.optional(z.object({
     period: z.string(), locale: z.string(), filters_label: z.string(), close_label: z.string(),
     previous_year: z.string(), next_year: z.string(),
   })), home_picker: z.optional(z.object({ ...calendarLink, label: z.string() })),

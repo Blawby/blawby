@@ -454,11 +454,13 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
     const tenant = tenantResult!.results[0] as TenantRow | undefined
     if (!tenant) return null
     await readPublicSourceLocale(event, db, tenant.id, JSON.parse(tenant.source_locale_rows) as unknown[])
-    const viewer = viewerResult!.results[0]
+    const viewer = await readDashboardMembership(event, slug, async () => viewerResult!.results[0])
+    // The Expo handler serves the unavailable-business state from this batch’s missing membership.
+    if (!viewer) return tenant
     const organization = dashboardOrganizationFrom(viewer)
     const userId = session.user.id
     if (organization.userId !== userId) throw new Error('Dashboard membership does not match the Better Auth session')
-    await readDashboardMembership(event, slug, async () => viewer)
+    event.context.dashboardWorkspaceSlug = organization.slug
     await readDashboardWorkspaceAccess(event, { db, env, organization }, true, workspace.read(rest.slice(0, workspace.queries.length), organization.id))
     const panelRows = rest.slice(workspace.queries.length)
     if (today) {

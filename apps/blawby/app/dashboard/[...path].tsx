@@ -4,15 +4,17 @@ import { SafeAreaInsetsContext, SafeAreaView, useSafeAreaInsets } from 'react-na
 import { useGlobalSearchParams } from 'expo-router/build/hooks/useGlobalSearchParams'
 import { useLocalSearchParams } from 'expo-router/build/hooks/useLocalSearchParams'
 import { usePathname } from 'expo-router/build/hooks/usePathname'
+import { useUnstableGlobalHref } from 'expo-router/build/hooks/useUnstableGlobalHref'
 import { useIsFocused } from 'expo-router/build/useIsFocused'
 import { useNavigation } from 'expo-router/build/useNavigation'
 import { DashboardShell, inkOf } from '@blawby/dashboard/native'
 import { isUnreachable, message } from '@blawby/dashboard/host'
 import { resolveDashboardLevels } from '../../../../shared/dashboard-route'
-import { appWords, BusinessUnavailableScreen, OfflineScreen, NotFoundScreen } from '../../src/AppStateScreen'
+import { appWords, BusinessUnavailableScreen, DashboardReadFailureScreen, PageForbiddenScreen, OfflineScreen, NotFoundScreen } from '../../src/AppStateScreen'
 import { authClient } from '../../src/auth'
 import { createHost, dashboardAddress } from '../../src/host'
 import { platform } from '../../src/platform'
+import { readDashboardPage } from '../../src/page'
 import { useWorkspace } from '../../src/workspace'
 
 const web = Platform.OS === 'web'
@@ -21,10 +23,32 @@ const web = Platform.OS === 'web'
  * Every dashboard URL: resolved to its panes by the dashboard's route table and drawn by the shared shell, under the workspace's own tabs. The apps
  * stack one per screen they push; the browser draws one, from the root layout, that follows its address (app/_layout.tsx).
  */
+export function useDashboardPageUnavailable() {
+  const href = useUnstableGlobalHref()
+  const page = web ? readDashboardPage() : null
+  if (!page?.unavailable || !href) return null
+  // Expo publishes the new address before it updates browser history.
+  const address = (value: string) => {
+    const url = new URL(value, window.location.origin)
+    url.searchParams.sort()
+    return url.pathname + url.search
+  }
+  return address(page.unavailable.url) === address(href) ? page : null
+}
+
 export function DashboardScreen() {
+  const pathname = usePathname()
+  const initial = useDashboardPageUnavailable()
+  if (initial?.unavailable?.state === 'business') return <BusinessUnavailableScreen />
+  if (initial?.unavailable?.state === 'forbidden') return <PageForbiddenScreen to={initial.unavailable.return_to} />
+  if (initial?.unavailable?.state === 'page') return <NotFoundScreen />
+  if (initial?.read_failure) return <DashboardReadFailureScreen failure={initial.read_failure} retry={() => window.location.reload()} />
+  return <DashboardRoute top={pathname} />
+}
+
+function DashboardRoute({ top }: { top: string }) {
   const { path, ...params } = (web ? useGlobalSearchParams : useLocalSearchParams)<{ path: string[] } & Record<string, string>>()
   // The router's pathname is the top screen's; a screen the apps stack under another keeps drawing its own address.
-  const top = usePathname()
   const pathname = web ? top : dashboardAddress({ path })
   const session = authClient.useSession()
   // A screen the app has pushed another over keeps its sheet closed; the browser has one screen.

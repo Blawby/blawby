@@ -58,7 +58,8 @@ export function blockFields(locale: string, block: EditorBlock, prefix: string, 
     const hint = field.description
     if (field.kind === 'media') {
       const media = (block.media ?? []).filter(item => item.slot === field.slot)
-      return [{ key: `${prefix}.media:${field.slot}`, label: label(field), kind: 'photos', value: '', optional: true, values: media.map(item => item.asset_id), upload, max_items: field.slot === 'gallery' ? undefined : 1,
+      return [{ key: `${prefix}.media:${field.slot}`, label: label(field), kind: 'photos', value: '', optional: true, values: media.map(item => item.asset_id), upload: field.slot === 'gallery' ? upload : { ...upload, replace_label: t('change_photo') },
+        library_video_label: field.accept === 'any' ? tenantPageBlockRegistry(locale).video.label : undefined, max_items: field.slot === 'gallery' ? undefined : 1,
         entry: { key: 'asset_id', first: { slot: field.slot! }, rest: { slot: field.slot! }, into: `${prefix}.media` },
         display_urls: Object.fromEntries(media.flatMap(item => { const url = item.thumbnail_url ?? item.public_url; return url ? [[item.asset_id, url]] : [] })), ...(hint ? { hint } : {}) }]
     }
@@ -140,7 +141,7 @@ export function recordFields(locale: string, block: EditorBlock, collection: str
     if (column.kind === 'media') {
       const slot = `${collection}.${index}.${column.slot}`
       const media = (block.media ?? []).filter(item => item.slot === slot)
-      return [{ key: `${prefix}.media:${slot}`, label: column.label, kind: 'photos', value: '', optional: true, values: media.map(item => item.asset_id), upload, max_items: 1,
+      return [{ key: `${prefix}.media:${slot}`, label: column.label, kind: 'photos', value: '', optional: true, values: media.map(item => item.asset_id), upload: { ...upload, replace_label: platformText(locale, 'cms.change_photo') }, max_items: 1,
         entry: { key: 'asset_id', first: { slot }, rest: { slot }, into: `${prefix}.media` },
         display_urls: Object.fromEntries(media.flatMap(item => { const url = item.thumbnail_url ?? item.public_url; return url ? [[item.asset_id, url]] : [] })) }]
     }
@@ -150,7 +151,7 @@ export function recordFields(locale: string, block: EditorBlock, collection: str
     }
     if (column.kind === 'url') return [{ key, label: column.label, kind: 'url', value: String(record[name] ?? ''), optional, trim: true, ...omitWhenUnset(record[name]) }]
     if (column.kind === 'text' || column.kind === 'markdown') {
-      return [{ key, label: column.label, kind: column.multiline || column.kind === 'markdown' ? 'textarea' : 'text', value: String(record[name] ?? ''), optional, trim: true }]
+      return [{ key, label: column.label, kind: column.multiline || column.kind === 'markdown' ? 'textarea' : 'text', value: String(record[name] ?? ''), optional, trim: true, hint: column.description }]
     }
     throw new Error(`${block.type}.${collection}.${name} (${column.kind}) cannot be edited in a form.`)
   })

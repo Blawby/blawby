@@ -6,6 +6,7 @@ import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
 import { useMessage, type CatalogInk } from './ink'
 import { Backdrop } from '../Backdrop'
+import { SelectField } from '../FormControls'
 
 interface Language { locale: string; label: string | null; status: string; is_source: boolean | number }
 type Values = Record<string, string | string[]>
@@ -102,13 +103,13 @@ export function Localization({ doc, host, ink, route, saved, header }: { doc: Ca
             {source ? <Text style={{ color: ink.secondary }}>{labels.source!.replace('{language}', source)}</Text> : null}
             <Text style={{ color: ink.text }}>{labels.language}</Text>
             {languageFailure ? <ReadFailure message={languageFailure} retry={() => setLanguagesAttempt(count => count + 1)} color={ink.accent} label={labels.reload} /> : !languages ? <View style={{ flexDirection: 'row', gap: 8 }}><ActivityIndicator /><Text style={{ color: ink.secondary }}>{labels.loading_languages}</Text></View>
-              : !options.length ? <View style={{ gap: 12 }}><Text style={{ color: ink.secondary }}>{labels.none}</Text>
-                {button(labels.manage!, () => void host.openRoute({ to: control.settings_path, presentation: 'page' }).then(close))}</View>
-              : <View accessibilityRole="radiogroup" accessibilityLabel={labels.language} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                {options.map(item => <Pressable key={item.locale} accessibilityRole="radio" accessibilityState={{ selected: locale === item.locale }} disabled={saving} testID={`localize-language-${item.locale}`}
-                  onPress={() => void mode({ editMode: 'translations', locale: item.locale }, true)}
-                  style={{ padding: 12, borderRadius: 8, borderWidth: 1, borderColor: locale === item.locale ? ink.text : ink.border }}>
-                  <Text style={{ color: ink.text }}>{item.label}{item.status === 'published' ? '' : labels.unpublished}</Text></Pressable>)}</View>}
+              : <SelectField label={labels.language!} value={locale} placeholder={labels.choose} disabled={saving || !options.length} ink={ink}
+                choices={options.map(item => ({ value: item.locale, label: item.label! + (item.status === 'published' ? '' : labels.unpublished) }))}
+                setValue={next => { void mode({ editMode: 'translations', locale: next }, true).catch(cause => setFailure(say(cause))) }} />}
+            {languages && !options.length ? <Text style={{ color: ink.secondary }}>{labels.none}</Text> : null}
+            {languages ? <Pressable accessibilityRole="link" disabled={saving} onPress={() => {
+              void host.openRoute({ to: control.settings_path, presentation: 'page', replace: true }).catch(cause => setFailure(say(cause)))
+            }}><Text style={{ color: ink.text, textDecorationLine: 'underline' }}>{labels.manage}</Text></Pressable> : null}
             {options.find(item => item.locale === locale)?.status === 'disabled' ? <Text style={{ color: ink.secondary }}>{labels.private}</Text> : null}
             {loading ? <View style={{ flexDirection: 'row', gap: 8 }}><ActivityIndicator /><Text style={{ color: ink.secondary }}>{labels.loading}</Text></View> : null}
             {loaded ? control.fields.map(field => <View key={field.key} style={{ gap: 6 }}>

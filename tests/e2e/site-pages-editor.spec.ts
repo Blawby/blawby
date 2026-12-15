@@ -3,7 +3,8 @@ import { loginAs } from './helpers/auth'
 import { mcpData, mcpRequest } from './helpers/mcp'
 import { seededTenant } from './seed/manifest'
 
-test('the Pages screens add a page, a section and a record, and each is read back through MCP', async ({ page, request, baseURL }) => {
+test('the Pages screens add a page, a section and a record, and each is read back through MCP', async ({ page, request, baseURL }, testInfo) => {
+  test.setTimeout(90_000)
   await loginAs(page.request, baseURL!, 'user-e2e-ncls-owner')
   await loginAs(request, baseURL!, 'user-e2e-ncls-owner')
   const tenant = seededTenant('legal')
@@ -14,21 +15,33 @@ test('the Pages screens add a page, a section and a record, and each is read bac
     return response.json()
   }
   type SavedPage = { id: string; title: string; updated_at: string; blocks: Array<{ id: string; type: string; data: { title?: string; items?: Array<{ title: string; description?: string }> } }> }
+  const path = '/' + title.toLowerCase().replaceAll(' ', '-') + '-custom'
   let pageId = ''
   try {
+    await page.setViewportSize({ width: 375, height: 812 })
     await page.goto(`/dashboard/${tenant.slug}/website/pages/new`)
+    await expect(page.getByRole('button', { name: 'Create', exact: true })).toBeDisabled()
+    await expect(page.getByText('Title', { exact: true })).toBeVisible()
+    await expect(page.getByText('Changing the path automatically creates a 301 redirect from the old URL.')).toBeVisible()
+    await page.screenshot({ path: testInfo.outputPath('website-new-page-375.png') })
     await page.getByLabel('Title', { exact: true }).fill(title)
+    await page.getByLabel('URL path', { exact: true }).fill(path)
     await page.getByRole('button', { name: 'Create', exact: true }).click()
     await expect(page).toHaveURL(/\/website\/pages\/[0-9a-f-]{36}$/)
     pageId = new URL(page.url()).pathname.split('/').at(-1)!
 
     await page.getByRole('button', { name: 'Add a section', exact: true }).click()
+    await expect(page.getByRole('menuitem', { name: 'Video', exact: true })).toHaveCount(1)
+    await expect(page.getByRole('menuitem', { name: 'Video with highlights', exact: true })).toBeVisible()
+    await page.screenshot({ path: testInfo.outputPath('website-add-section-375.png') })
     await page.getByRole('menuitem', { name: 'Questions & answers', exact: true }).click()
     await expect(page.getByRole('heading', { name: 'Questions & answers', level: 1 })).toBeVisible()
     await page.locator('#dashboard-panel-organization-page-section').getByLabel('Title', { exact: true }).fill('E2E questions')
     await page.getByRole('button', { name: 'Add', exact: true }).click()
     await expect(page).toHaveURL(/\/sections\/[0-9a-f-]{36}$/)
-    const section = mcpData<{ page: SavedPage }>(await call('get_site_page', { variant_id: pageId })).page.blocks
+    const saved = mcpData<{ page: SavedPage & { path: string } }>(await call('get_site_page', { variant_id: pageId })).page
+    expect(saved.path).toBe(path)
+    const section = saved.blocks
     expect(section).toHaveLength(1)
     expect(section[0]).toMatchObject({ type: 'faq', data: { title: 'E2E questions' } })
 
@@ -45,7 +58,136 @@ test('the Pages screens add a page, a section and a record, and each is read bac
     await page.getByRole('dialog', { name: /^Remove/ }).getByRole('button', { name: 'Remove', exact: true }).click()
     await expect(page).toHaveURL(new RegExp(`/website/pages/${pageId}$`))
     expect(mcpData<{ page: SavedPage }>(await call('get_site_page', { variant_id: pageId })).page.blocks).toEqual([])
+
+    const website = `/dashboard/${tenant.slug}/website`
+    const editor = `${website}/pages/${pageId}`
+    const api = `/api/editor/organizations/${tenant.organizationId}`
+    const media = await page.request.get(`${api}/media?kind=image`)
+    expect(media.status()).toBe(200)
+    const assets = (await media.json()).media as Array<{ id: string; alt_text?: string; file_name?: string }>
+    const [first, replacement] = assets
+    expect(first).toBeDefined()
+    expect(replacement).toBeDefined()
+    const caption = 'The sunlit entrance to the office is at the end of the courtyard, past the garden and the blue gate.'
+    const featureTitles = ['Easy access', 'Clear pricing', 'Flexible appointments', 'Direct contact']
+    const append = async (type: string, data: Record<string, unknown>, slot?: string) => {
+      await call('append_content_block', { document_id: pageId, type, data, ...(slot ? { media: [{ asset_id: first!.id, slot }] } : {}) })
+    }
+    await append('feature_grid', { title: 'What to expect', items: featureTitles.map(title => ({ title, icon: 'ScaleIcon' })) })
+    await append('hero', { title: 'Welcome' }, 'media')
+    await append('image', { caption }, 'media')
+    await append('team_grid', { items: [{ first_name: 'Alex', last_name: 'Reed' }] }, 'items.0.image')
+    await append('markdown', { markdown: 'Some practical information about your visit.', editor_mode: 'rich' })
+    const blocks = mcpData<{ page: SavedPage }>(await call('get_site_page', { variant_id: pageId })).page.blocks
+    const sectionPath = (type: string) => `${editor}/sections/${blocks.find(block => block.type === type)!.id}`
+    const shot = async (name: string) => { await page.screenshot({ path: testInfo.outputPath(`website-${name}-375.png`) }) }
+
+    await page.goto(sectionPath('feature_grid'))
+    for (const label of featureTitles) await expect(page.getByRole('link', { name: label, exact: true })).toBeVisible()
+    const add = page.getByRole('link', { name: 'Add an item', exact: true })
+    await add.scrollIntoViewIfNeeded()
+    await shot('features')
+    await page.getByRole('link', { name: featureTitles[0], exact: true }).click()
+    await expect(page.getByRole('textbox', { name: 'Icon', exact: true })).toHaveValue('ScaleIcon')
+    await shot('feature-item')
+
+    const browse = page.getByRole('button', { name: 'Browse your media library', exact: true })
+    const removePhoto = page.getByRole('button', { name: 'Remove photo', exact: true })
+    await page.goto(sectionPath('hero'))
+    await expect(browse.first()).toBeEnabled()
+    await expect(removePhoto).toBeVisible()
+    await browse.first().scrollIntoViewIfNeeded()
+    await shot('hero-media')
+    await page.goto(sectionPath('image'))
+    const captionField = page.getByRole('textbox', { name: 'Caption', exact: true })
+    await expect(captionField).toHaveValue(caption)
+    expect(await captionField.evaluate(node => node.tagName)).toBe('TEXTAREA')
+    await expect(removePhoto).toBeVisible()
+    await expect(browse).toBeEnabled()
+    await shot('image')
+    await browse.click()
+    await page.getByRole('button', { name: replacement!.alt_text || replacement!.file_name || replacement!.id, exact: true }).click()
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect.poll(async () => {
+      const edited = mcpData<{ page: { blocks: Array<{ type: string; media: Array<{ asset_id: string }> }> } }>(await call('get_site_page', { variant_id: pageId }))
+      return edited.page.blocks.find(block => block.type === 'image')!.media.map(item => item.asset_id)
+    }).toEqual([replacement!.id])
+
+    await page.goto(`${sectionPath('team_grid')}/items/0`)
+    await expect(removePhoto).toBeVisible()
+    await expect(browse).toBeEnabled()
+    await browse.scrollIntoViewIfNeeded()
+    await shot('team-person')
+
+    await page.goto(sectionPath('markdown'))
+    for (const label of ['Image', 'Questions & answers', 'How-to', 'Newsletter signup']) {
+      await expect(page.getByRole('toolbar').getByRole('button', { name: label, exact: true })).toBeEnabled()
+    }
+    await shot('text')
+    await page.getByRole('toolbar').getByRole('button', { name: 'Image', exact: true }).click()
+    await expect(page).toHaveURL(url => url.pathname.endsWith('/sections/new') && url.searchParams.get('type') === 'image')
+
+    await page.goto(`${editor}?editMode=preview&previewViewport=desktop`)
+    await expect(page.getByTestId('content-preview-frame')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Share', exact: true })).toBeEnabled()
+    await shot('page-preview')
+
+    for (const [name, route] of [['page', editor], ['brand', `${website}/brand`]]) {
+      await page.goto(`${route}?editMode=translations`)
+      await expect(page.getByRole('combobox', { name: 'Language', exact: true })).toHaveText('Choose a language')
+      await shot(`${name}-translations`)
+      await page.getByRole('link', { name: 'Manage languages', exact: true }).click()
+      await expect(page).toHaveURL(`${website}/preferences/localization`)
+      await expect(page.getByRole('heading', { name: 'Languages', exact: true })).toBeVisible()
+    }
+
+    await page.goto(`${website}/pages/tasks`)
+    const dismiss = page.getByRole('button', { name: 'Dismiss task', exact: true })
+    await expect(dismiss.first()).toBeVisible()
+    await shot('page-tasks')
+    const count = await dismiss.count()
+    await dismiss.first().click()
+    await expect(dismiss).toHaveCount(count - 1)
+    await page.goto(`${editor}/photo`)
+    await expect(browse).toBeEnabled()
+    await shot('page-photo')
   } finally {
     if (pageId) await call('delete_site_page', { variant_id: pageId, updated_at: mcpData<{ page: SavedPage }>(await call('get_site_page', { variant_id: pageId })).page.updated_at })
   }
+})
+
+test('Redirects shows its empty state and lists the 301 made through its form', async ({ page, baseURL }, testInfo) => {
+  const tenant = seededTenant('legal')
+  await loginAs(page.request, baseURL!, 'user-e2e-ncls-owner')
+  await page.setViewportSize({ width: 375, height: 812 })
+  const api = `/api/editor/organizations/${tenant.organizationId}/redirects`
+  const fromPath = `/old-${crypto.randomUUID()}`
+  const read = async () => {
+    const response = await page.request.get(api)
+    expect(response.status()).toBe(200)
+    return (await response.json()).redirects as Array<{ id: string; from_path: string; to_path: string; status_code: number }>
+  }
+  expect(await read()).toEqual([])
+  const response = await page.goto(`/dashboard/${tenant.slug}/website/preferences/redirects`)
+  expect(response?.status()).toBe(200)
+  await expect(page.getByText('No redirects', { exact: true })).toBeVisible()
+  await expect(page.getByRole('combobox', { name: 'Type', exact: true })).toHaveText('301 Permanent')
+  await expect(page.getByRole('button', { name: 'Add redirect', exact: true })).toBeDisabled()
+  await page.screenshot({ path: testInfo.outputPath('website-redirects-empty-375.png') })
+  try {
+    await page.getByRole('textbox', { name: 'From', exact: true }).fill(fromPath)
+    await page.getByRole('textbox', { name: 'To', exact: true }).fill('/pricing')
+    const posted = page.waitForResponse(entry => entry.url().endsWith(api) && entry.request().method() === 'POST')
+    await page.getByRole('button', { name: 'Add redirect', exact: true }).click()
+    expect((await posted).status()).toBe(201)
+    expect(await read()).toEqual([expect.objectContaining({ from_path: fromPath, to_path: '/pricing', status_code: 301 })])
+    await expect(page.getByText(fromPath, { exact: true })).toBeVisible()
+    await page.getByText(fromPath, { exact: true }).scrollIntoViewIfNeeded()
+    await page.screenshot({ path: testInfo.outputPath('website-redirects-list-375.png') })
+  } finally {
+    const created = (await read()).find(entry => entry.from_path === fromPath)
+    if (created) expect((await page.request.delete(`${api}/${created.id}`)).status()).toBe(200)
+  }
+  await page.reload()
+  await expect(page.getByText('No redirects', { exact: true })).toBeVisible()
 })

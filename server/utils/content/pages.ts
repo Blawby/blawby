@@ -420,7 +420,7 @@ export function prepareTenantPages(organizationId: string | { sql: string }, req
     const media = groupMediaPlacements(placements!.results)
     const orgMedia = groupMediaPlacements(organizationPlacements!.results).get(id) ?? []
 
-    return { source_locale, pages: rows.map(row => ({
+    return { source_locale, media, pages: rows.map(row => ({
       id: row.id,
       page_id: row.page_id,
       locale: row.locale,

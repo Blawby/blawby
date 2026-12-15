@@ -30,7 +30,8 @@ export function PhotosControl({ field, values, setValues, host, disabled, ink }:
   const [failure, setFailure] = useState('')
   const itemLabel = (id: string) => `${(videoIds.has(id) && gallery?.video_label) || field.label} ${values.indexOf(id) + 1}`
   const editingLabel = editing ? itemLabel(editing.id) : undefined
-  const full = field.max_items !== undefined && values.length >= field.max_items
+  const single = field.max_items === 1
+  const full = !single && field.max_items !== undefined && values.length >= field.max_items
   // Vue's grid: two columns, three from 640 px, 16 apart; the cover spans the row at 2:1 and the rest are square.
   const [width, setWidth] = useState(0)
   const columns = useWindowDimensions().width >= 640 ? 3 : 2
@@ -40,7 +41,7 @@ export function PhotosControl({ field, values, setValues, host, disabled, ink }:
     if (kind === 'video') setVideoIds(current => new Set([...current, id]))
     if (url) setUrls(current => ({ ...current, [id]: url }))
     if (category) setCategories(current => ({ ...current, [id]: category }))
-    if (!values.includes(id)) setValues([...values, id])
+    if (!values.includes(id)) setValues(single ? [id] : [...values, id])
   }
   const remove = (ids: string[]) => {
     setValues(values.filter(id => !ids.includes(id)))
@@ -80,12 +81,12 @@ export function PhotosControl({ field, values, setValues, host, disabled, ink }:
     }
     node.addEventListener('dragover', hover); node.addEventListener('dragleave', leave); node.addEventListener('drop', drop)
     return () => { node.removeEventListener('dragover', hover); node.removeEventListener('dragleave', leave); node.removeEventListener('drop', drop) }
-  }, [dropping, full])
+  }, [dropping, full, single])
   async function receive(event: Event) {
     setBusy(true); setFailure('')
     try {
       const picked = await carried!(event, { max_bytes: upload.max_bytes, too_large_label: upload.too_large_label, unreadable_label: upload.unreadable_label! })
-      const room = field.max_items === undefined ? picked.photos.length : Math.max(0, field.max_items - latest.current.values.length)
+      const room = single ? 1 : field.max_items === undefined ? picked.photos.length : Math.max(0, field.max_items - latest.current.values.length)
       // Each posted photo joins the field in the order dropped, onto the values as they stand after the one before.
       for (const photo of picked.photos.slice(0, room)) {
         const response = await host.photos!.post(upload.path, {}, [[upload.field, photo]])
@@ -93,7 +94,7 @@ export function PhotosControl({ field, values, setValues, host, disabled, ink }:
         const asset = response as { asset_id: string; kind?: string; thumbnail_url?: string; public_url?: string; url?: string }
         const url = mediaStillUrl(asset) ?? asset.thumbnail_url ?? asset.url
         if (url) setUrls(current => ({ ...current, [asset.asset_id]: url }))
-        const next = latest.current.values.includes(asset.asset_id) ? latest.current.values : [...latest.current.values, asset.asset_id]
+        const next = single ? [asset.asset_id] : latest.current.values.includes(asset.asset_id) ? latest.current.values : [...latest.current.values, asset.asset_id]
         latest.current.values = next
         setValues(next)
       }
@@ -184,11 +185,11 @@ export function PhotosControl({ field, values, setValues, host, disabled, ink }:
       style={({ hovered }: { hovered?: boolean }) => ({ minHeight: values.length || gallery ? undefined : 320, padding: gallery ? 16 : 40, gap: 12, borderRadius: 12, borderWidth: 2, borderStyle: 'dashed', borderColor: hovered || over ? ink.field_border : ink.border,
         backgroundColor: over ? ink.muted : 'transparent', alignItems: 'center', justifyContent: 'center' })}>
       {busy ? <ActivityIndicator color={disabled ? ink.disabled : ink.text} /> : <Images size={32} color={disabled ? ink.disabled : ink.text} />}
-      <Text style={{ color: disabled ? ink.disabled : ink.text, fontSize: 16, lineHeight: 24, textAlign: 'center', ...fontStyle('Poppins', 600) }}>{dropping ? upload.drop_label : values.length ? upload.replace_label : upload.choose_label}</Text>
+      <Text style={{ color: disabled ? ink.disabled : ink.text, fontSize: 16, lineHeight: 24, textAlign: 'center', ...fontStyle('Poppins', 600) }}>{single && values.length ? upload.replace_label : dropping ? upload.drop_label : values.length ? upload.replace_label : upload.choose_label}</Text>
       {dropping && upload.browse_label ? <Text style={{ color: disabled ? ink.disabled : ink.text, fontSize: 14, lineHeight: 20, textDecorationLine: 'underline', ...fontStyle('Poppins', 500) }}>{upload.browse_label}</Text> : null}</Pressable>}
     {videoUpload && host.uploadVideo && !full ? <OutlineButton icon={ArrowUp} ink={ink} label={videoUpload.label} disabled={disabled || busy} onPress={() => { void add(true) }} /> : null}
     {!full && gallery?.video_unavailable && (!videoUpload || !host.uploadVideo) ? <Text style={{ color: ink.secondary }}>{gallery.video_unavailable}</Text> : null}
-    <LibraryButton host={host} uploadPath={upload.path} accept={upload.accept} videoLabel={gallery?.video_label} disabled={disabled || busy || full} ink={ink}
+    <LibraryButton host={host} uploadPath={upload.path} accept={upload.accept} videoLabel={gallery?.video_label ?? field.library_video_label} disabled={disabled || busy || full} ink={ink}
       pick={choice => append(choice.asset_id, choice.url, choice.category, choice.kind)} />
     {!editing && !!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
   </View>

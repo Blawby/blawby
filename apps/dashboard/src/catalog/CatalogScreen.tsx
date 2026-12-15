@@ -247,7 +247,8 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
         }
         else if (row.to) await host.openRoute({ to: row.to, presentation: 'page' })
         else if (row.copy_value && host.clipboard) await host.clipboard.write(row.copy_value)
-      } else if (action.kind === 'sign_out') await account().signOut()
+      } else if (action.kind === 'dismiss_row') edit(previous => ({ ...previous, rows: previous.rows.filter(entry => entry.id !== row.id) }))
+      else if (action.kind === 'sign_out') await account().signOut()
       else if (isConfirmation(action)) setConfirmation(action)
       else if (action.kind === 'join_invitation') setInvitation(action)
       else if (action.kind === 'enter_organization') await account().enterOrganization(action.organization_id, { plan: action.plan, redirect: action.redirect })

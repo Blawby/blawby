@@ -64,6 +64,7 @@ export type DeleteCatalogSection = z.infer<typeof deleteCatalogSectionSchema>
 const confirmationSchema = z.object({ title: z.string(), detail: z.string(), confirm_label: z.string(), cancel_label: z.string() })
 const catalogScreenActionSchema = z.discriminatedUnion('kind', [
   catalogListEditSchema, deleteCatalogSectionSchema,
+  z.object({ kind: z.literal('dismiss_row'), label: z.string() }),
   z.object({ kind: z.literal('remove_product_location'), label: z.string(), title: z.string(), detail: z.string(), cancel_label: z.string(),
     path: z.string().check(z.startsWith('/api/editor/organizations/')), product_id: z.string(), location_id: z.string(), return_to: z.string(),
     return_document: dashboardDocumentReferenceSchema }),
@@ -352,6 +353,7 @@ const catalogFieldSchema = z.object({
     labels: z.record(z.string(), z.string()),
   })),
   /** An upload field's value is the asset id the upload answers with: a photo or a PDF chosen on the device and posted to `path` as `field`. */
+  library_video_label: z.optional(z.string()),
   upload: z.optional(z.object({ path: z.string().check(z.startsWith('/api/')), field: z.enum(['image', 'file']), accept: z.enum(['image', 'pdf']), ...uploadLimit,
     choose_label: z.string(), replace_label: z.string(), remove_label: z.string(), file_name: z.optional(z.string()),
     /** The words of a photos field: moving a photo earlier, and the two ways choosing a file fails. */
@@ -558,7 +560,7 @@ const catalogScreenSchema = z.object({
     weekday: z.optional(z.int().check(z.gte(0)).check(z.lte(6))), max_length: z.optional(z.number().check(z.positive())),
     options: z.optional(z.array(z.object({ value: z.string(), label: z.string() }))),
   })), /** A preview in a full-screen frame: a signed website, or rows of private content or choices from its document. */
-  preview: z.optional(z.object({ url: z.nullable(z.string()), title: z.string(), error: z.optional(z.string()), rows: z.optional(z.array(catalogRowSchema)),
+  preview: z.optional(z.object({ url: z.nullable(z.string()), title: z.string(), share: z.optional(z.object({ label: z.string(), copied: z.string() })), error: z.optional(z.string()), rows: z.optional(z.array(catalogRowSchema)),
     labels: z.object({ close: z.string(), desktop: z.string(), mobile: z.string(), device: z.string(), choose_device: z.string() }) })),
   destination: z.optional(z.object({ view: z.string(), query: z.record(z.string(), z.string()) })),
   toolbar: z.optional(z.array(catalogRowSchema)),

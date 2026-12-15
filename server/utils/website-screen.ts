@@ -5,7 +5,7 @@ import type { MemberPane } from '~/server/utils/dashboard-context'
 import { prepareOrganizationLanguageSettings } from '~/server/utils/organization-languages'
 import { prepareOrganizationPlan } from '~/server/utils/billing-access'
 import { organizationDomainsDashboardPayload, prepareOrganizationDomains } from '~/server/utils/domain-read-model'
-import { redirectsQuery, type SiteRedirect } from '~/server/utils/content/redirects'
+import { REDIRECT_STATUS_CODES, redirectsQuery, type SiteRedirect } from '~/server/utils/content/redirects'
 import { prepareTenantPages } from '~/server/utils/content/pages'
 import { prepareSettingsPayload, prepareWebsiteSettings } from '~/server/utils/organization-settings'
 import { BATCH_VIEWER, assertOrganizationWideAccess, memberAccessPrincipal } from '~/server/utils/member-access'
@@ -222,13 +222,13 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
         const redirects = extraRows[0]!.results as SiteRedirect[]
         const type = (behavior: string, status: number) => t(behavior === 'gone' ? '410_gone' : `${status}_${status === 301 || status === 308 ? 'permanent' : 'temporary'}`)
         const base = `/api/editor/organizations/${encodeURIComponent(settings.id)}/redirects`
-        const redirecting = ['301', '302', '307', '308']
+        const redirecting = REDIRECT_STATUS_CODES.map(String)
         return { ...form(t('redirects'), preferences, [
-          text('redirects.0.from_path', t('from'), '', { placeholder: t('old_page') }),
+          text('redirects.0.from_path', t('from'), '', { placeholder: t('old_page'), optional: false }),
+          text('redirects.0.to_path', t('to'), '', { placeholder: t('new_page'), optional: false, visible_when: [{ field: 'redirects.0.type', values: redirecting }] }),
           field('redirects.0.type', t('type'), '301', 'select', { choices: [...redirecting.map(code => ({ value: code, label: type('redirect', Number(code)), body: { status_code: Number(code) } })), { value: 'gone', label: t('410_gone'), body: { behavior: 'gone' } }] }),
-          text('redirects.0.to_path', t('to'), '', { placeholder: t('new_page'), visible_when: [{ field: 'redirects.0.type', values: redirecting }] }),
-        ], { save_label: t('add_redirect'), cancel_label: undefined, desktop_cancel: undefined, commit: { kind: 'submit_request', path: base, method: 'POST' }, empty_title: t('no_redirects'), empty_illustration: '/images/empty-states/domains.webp' }),
-        rows: redirects.map(row => ({ id: row.id, label: row.from_path, summary: row.to_path ?? undefined, badge: { label: type(row.behavior, row.status_code), tone: 'neutral' as const },
+        ], { require_valid_save: true, save_label: t('add_redirect'), groups: [{ id: 'redirects', label: '', empty_label: t('no_redirects'), empty_illustration: '/images/empty-states/domains.webp' }], cancel_label: undefined, desktop_cancel: undefined, commit: { kind: 'submit_request', path: base, method: 'POST' } }),
+        rows: redirects.map(row => ({ id: row.id, group: 'redirects', label: row.from_path, summary: row.to_path ?? undefined, badge: { label: type(row.behavior, row.status_code), tone: 'neutral' as const },
           value_detail: dateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(row.created_at)),
           action: { kind: 'request' as const, label: t('delete_redirect'), requests: [{ path: `${base}/${encodeURIComponent(row.id)}`, method: 'DELETE' as const }],
             confirm: { title: platformText(locale, 'cms.delete_the_redirect_from_value_1', { value_1: row.from_path }), detail: t('visitors_to_the_old_path_will_no_longer_be_sent_on'), confirm_label: t('delete_redirect'), cancel_label: t('keep_redirect') } } })) }

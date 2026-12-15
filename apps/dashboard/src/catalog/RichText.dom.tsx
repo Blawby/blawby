@@ -112,9 +112,7 @@ export default function RichText({ label, canvas, invalid, required, describedBy
     if ($from.depth === 0) return null
     const start = $from.before(1)
     const end = $from.after(1)
-    const edge = editor.state.doc.textBetween(start, $from.pos, '\n', '\ufffc') === '' ? start : end
-    // Nothing is offered where one side would be empty.
-    return edge > 0 && edge < editor.state.doc.content.size ? edge : null
+    return start > 0 && editor.state.doc.textBetween(start, $from.pos, '\n', '\ufffc') === '' ? start : end
   })()
   async function split(block: SplitBlockType) {
     if (!editor || boundary === null) return

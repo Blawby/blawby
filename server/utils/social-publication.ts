@@ -238,14 +238,17 @@ const hashtagCount = (text: string) => (text.match(/(^|\s)#[\p{L}\p{N}_]+/gu) ??
 const mentionCount = (text: string) => (text.match(/(^|\s)@[\w.]+/g) ?? []).length
 
 /** The first rule this post breaks for this channel, precisely; null when it can be sent. */
+export const SOCIAL_CAPTION_LIMITS = { facebook: 63_206, instagram: 2200, discord: 2000 }
+
 export function formatViolation(channel: SocialChannel, caption: string, assets: AssetFacts[]): { code: string; message: string } | null {
   const images = assets.filter(asset => asset.kind === 'image')
   const videos = assets.filter(asset => asset.kind === 'video')
   const unreachable = assets.find(asset => !/^https:\/\//.test(asset.public_url))
   if (unreachable) return { code: 'media_not_public', message: `${channel} media is fetched from its public https URL; asset ${unreachable.asset_id} is at ${unreachable.public_url}` }
-  if (channel === 'discord') return null
+  if (channel === 'discord') return caption.length > SOCIAL_CAPTION_LIMITS.discord
+    ? { code: 'caption_too_long', message: `Discord captions are limited to ${SOCIAL_CAPTION_LIMITS.discord} characters; this is ${caption.length}` } : null
   if (channel === 'facebook') {
-    if (caption.length > 63_206) return { code: 'caption_too_long', message: `Facebook text is limited to 63206 characters; this is ${caption.length}` }
+    if (caption.length > SOCIAL_CAPTION_LIMITS.facebook) return { code: 'caption_too_long', message: `Facebook text is limited to 63206 characters; this is ${caption.length}` }
     if (videos.length && (videos.length > 1 || images.length)) return { code: 'unsupported_combination', message: 'A Facebook post carries photos or one video, not both and not several videos' }
     const image = images.find(asset => !['image/jpeg', 'image/png', 'image/gif', 'image/bmp', 'image/tiff'].includes(asset.mime_type ?? ''))
     if (image) return { code: 'unsupported_media_type', message: `Facebook photos are JPEG, PNG, GIF, BMP or TIFF; asset ${image.asset_id} is ${image.mime_type ?? 'of unknown type'}` }
@@ -257,7 +260,7 @@ export function formatViolation(channel: SocialChannel, caption: string, assets:
   }
   if (!assets.length) return { code: 'media_required', message: 'Instagram posts need at least one image or video' }
   if (assets.length > 10) return { code: 'too_many_media', message: `An Instagram carousel holds at most 10 items; this post has ${assets.length}` }
-  if (caption.length > 2200) return { code: 'caption_too_long', message: `Instagram captions are limited to 2200 characters; this is ${caption.length}` }
+  if (caption.length > SOCIAL_CAPTION_LIMITS.instagram) return { code: 'caption_too_long', message: `Instagram captions are limited to 2200 characters; this is ${caption.length}` }
   if (hashtagCount(caption) > 30) return { code: 'too_many_hashtags', message: `Instagram allows 30 hashtags; this caption has ${hashtagCount(caption)}` }
   if (mentionCount(caption) > 20) return { code: 'too_many_mentions', message: `Instagram allows 20 @mentions; this caption has ${mentionCount(caption)}` }
   const image = images.find(asset => !asset.jpeg_url)

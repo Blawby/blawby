@@ -6,7 +6,7 @@ import { catalogPreview } from '~/server/utils/dashboard-editor-resources'
 import { applicationLocale, translationControl } from '~/server/utils/localization'
 import { BATCH_VIEWER } from '~/server/utils/member-access'
 import { preparePost } from '~/server/utils/post-management'
-import { prepareSocialConnections, presentSocialConnections } from '~/server/utils/social-publication'
+import { prepareSocialConnections, presentSocialConnections, SOCIAL_CAPTION_LIMITS } from '~/server/utils/social-publication'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
 import { POST_BODY_MAX, POST_CALL_TO_ACTION_LABEL_MAX, POST_TITLE_MAX } from '~/shared/posts'
@@ -51,16 +51,24 @@ function postEditorDocument(event: H3Event, slug: string, organization: Dashboar
   const tail = queryLocationId ? `?${new URLSearchParams({ location_id: queryLocationId })}` : ''
   const upload = photoUpload(locale, organization.id)
   const media = post?.media ?? []
+  const targets: Record<string, Record<string, string>> = { organization: { channel: 'organization' } }
+  for (const channel of channels) {
+    if (channel.connected && !channel.problems.length && channel.target_id && channel.connection_revision) {
+      targets[channel.channel] = { channel: channel.channel, target_id: channel.target_id, connection_revision: channel.connection_revision }
+    }
+  }
   const fields: CatalogField[] = [
     { key: 'media', label: t('photos_and_video'), kind: 'photos', value: '', optional: true, values: media.map(item => item.asset_id), upload,
       entry: { key: 'asset_id', first: { slot: 'cover' }, rest: { slot: 'gallery' } },
       display_urls: Object.fromEntries(media.flatMap(item => { const url = item.thumbnail_url ?? (item.kind === 'image' ? item.public_url : null); return url ? [[item.asset_id, url]] : [] })) },
-    { key: 'body', label: t('caption'), kind: 'textarea', value: post?.body ?? '', placeholder: t('write_a_caption'), optional: true, max_length: POST_BODY_MAX },
+    { key: 'body', label: t('caption'), kind: 'textarea', value: post?.body ?? '', placeholder: t('write_a_caption'), optional: true, remaining_label: '', max_length: POST_BODY_MAX, selected_limits: { field: 'targets', values: SOCIAL_CAPTION_LIMITS } },
     { key: 'title', label: t('headline'), kind: 'text', value: post?.title ?? '', optional: true, trim: true, max_length: POST_TITLE_MAX },
     { key: 'call_to_action.label', label: t('link_button_label'), kind: 'text', value: post?.call_to_action?.label ?? '', optional: true, trim: true, max_length: POST_CALL_TO_ACTION_LABEL_MAX },
-    { key: 'call_to_action.url', label: t('link_destination'), kind: 'url', value: post?.call_to_action?.url ?? '', optional: true, trim: true, placeholder: t('https_or_tel_66') },
-    { key: 'location_id', label: t('location'), kind: 'select', value: locationId ?? '', optional: true,
+    { key: 'call_to_action.url', label: t('link_destination'), kind: 'text', value: post?.call_to_action?.url ?? '', optional: true, trim: true, placeholder: t('https_or_tel_66') },
+    { key: 'location_id', label: t('location'), kind: 'select', value: locationId ?? '', optional: true, empty_as_null: true,
       choices: [{ value: '', label: t('whole_website') }, ...places.map(place => ({ value: place.id, label: place.title }))] },
+    ...!post ? [{ key: 'targets', label: t('publish_to'), kind: 'tags' as const, choice_style: 'chips' as const, value: '', values: ['organization'], optional: true, display_only: true as const,
+      choices: Object.keys(targets).map(value => ({ value, label: value === 'organization' ? t('website') : CHANNEL_NAMES[value as keyof typeof CHANNEL_NAMES] })) }] : [],
   ]
 
   const destinations: CatalogRow[] = []
@@ -90,6 +98,12 @@ function postEditorDocument(event: H3Event, slug: string, organization: Dashboar
           ? { action: publish(t('publish_to_value_1', { value_1: name }), { channel: channel.channel, target_id: channel.target_id, connection_revision: channel.connection_revision }) } : {}) })
     }
   }
+  if (!post) {
+    for (const channel of channels) {
+      if (!channel.connected && channel.connect_url) destinations.push({ id: channel.channel, group: 'publish',
+        label: t('connect_value_1', { value_1: CHANNEL_NAMES[channel.channel] }), external_url: channel.connect_url })
+    }
+  }
   const view = post ? post.status === 'published' ? post.canonical_url : post.preview_url : null
 
   return { title: post ? t('post') : t('new_post'), presentation: dashboardPresentation, fields,
@@ -97,6 +111,8 @@ function postEditorDocument(event: H3Event, slug: string, organization: Dashboar
     rows: [...destinations,
       ...view ? [{ id: 'preview', group: 'publish', label: t('preview'), to: `${list}/${encodeURIComponent(post!.id)}?${new URLSearchParams({ ...queryLocationId ? { location_id: queryLocationId } : {}, editMode: 'preview', previewViewport: 'desktop' })}` }] : [],
       ...post?.canonical_url ? [{ id: 'view', group: 'publish', label: t('view'), external_url: post.canonical_url }] : []],
+    ...!post ? { require_valid_save: true, require_one_of: ['title', 'body', 'media', 'call_to_action.url'], publish: { label: t('publish'), path: `${api}/{id}/publish`, id_key: 'post.id', revision_key: 'post.updated_at',
+      any_content: ['body', 'media', 'call_to_action.url'], targets: { field: 'targets', values: targets } } } : {},
     save_label: post?.status === 'published' ? t('save_changes') : t('save_draft'),
     commit: post
       ? { kind: 'submit_request', path: `${api}/${encodeURIComponent(post.id)}`, method: 'PATCH', base: { updated_at: post.updated_at } }

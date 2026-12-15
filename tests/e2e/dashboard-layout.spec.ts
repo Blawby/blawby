@@ -2518,15 +2518,19 @@ test.describe('dashboard pane hierarchy', () => {
     try {
       const before = await read()
       try {
-        await page.setViewportSize(PHONE)
+        await page.setViewportSize(EVIDENCE_PHONE)
         await open(page, `/dashboard/${tenant.slug}/website/brand/contact`)
         const contact = page.locator('#dashboard-panel-organization-contact')
+        await expect(contact.getByRole('textbox', { name: 'Contact email', exact: true })).toHaveAttribute('autocomplete', 'email')
+        await saveDashboardFixesEvidence(page, testInfo, 'website-contact-375.png')
         await contact.getByRole('textbox', { name: 'Contact email', exact: true }).fill('settings-leaf@example.test')
         await contact.getByTestId('catalog-save').click()
         await expect(page).toHaveURL(`/dashboard/${tenant.slug}/website/brand`)
         expect((await read()).contact_email).toBe('settings-leaf@example.test')
         await open(page, `/dashboard/${tenant.slug}/website/preferences/currency`)
         const currency = page.locator('#dashboard-panel-organization-currency')
+        await expect(currency.getByRole('radio', { name: /USD – \$/ })).toBeVisible()
+        await saveDashboardFixesEvidence(page, testInfo, 'website-currency-375.png')
         await currency.getByRole('radio', { name: /^Euro/ }).check()
         await currency.getByTestId('catalog-save').click()
         await expect(page).toHaveURL(`/dashboard/${tenant.slug}/website/preferences`)
@@ -2619,7 +2623,7 @@ test.describe('dashboard pane hierarchy', () => {
 
   test('an empty phone Posts screen offers existing social connections and a first post', async ({ page }, testInfo) => {
     const tenant = seededTenant('restaurant')
-    await page.setViewportSize(PHONE)
+    await page.setViewportSize(EVIDENCE_PHONE)
     await open(page, `/dashboard/${tenant.slug}/website`)
     await page.getByTestId('catalog-website-posts-featured-card').click()
     await expect(page).toHaveURL(`/dashboard/${tenant.slug}/website/posts`)
@@ -2629,6 +2633,74 @@ test.describe('dashboard pane hierarchy', () => {
     await expect(posts.getByRole('link', { name: 'Connect Instagram', exact: true })).toBeVisible()
     await expect(posts.getByRole('link', { name: 'Write a post', exact: true })).toHaveAttribute('href', `/dashboard/${tenant.slug}/website/posts/new`)
     await page.screenshot({ path: testInfo.outputPath('posts-phone.png'), fullPage: true })
+    await posts.getByRole('link', { name: 'Write a post', exact: true }).click()
+    const editor = page.locator('#dashboard-panel-post-editor')
+    await expect(editor.getByRole('checkbox', { name: 'Website', exact: true })).toBeChecked()
+    await expect(editor.getByText('5000/5000', { exact: false })).toBeVisible()
+    await expect(editor.getByRole('button', { name: 'Publish', exact: true })).toBeDisabled()
+    await expect(editor.getByRole('button', { name: 'Save draft', exact: true })).toBeDisabled()
+    await editor.getByRole('textbox', { name: 'Caption' }).fill('A new post from the Website workspace.')
+    const discord = editor.getByRole('link', { name: 'Connect Discord' })
+    await expect(discord).toBeAttached()
+    await discord.scrollIntoViewIfNeeded()
+    await expect(editor.getByRole('button', { name: 'Publish', exact: true })).toBeEnabled()
+    await saveDashboardFixesEvidence(page, testInfo, 'website-new-social-post-375.png')
+    const created = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === `/api/editor/organizations/${tenant.organizationId}/posts`)
+    await editor.getByRole('button', { name: 'Publish', exact: true }).click()
+    const response = await created
+    expect(response.status()).toBe(201)
+    const { post: { id } } = await response.json()
+    const resource = `/api/editor/organizations/${tenant.organizationId}/posts/${id}`
+    try {
+      await expect(page).toHaveURL(`/dashboard/${tenant.slug}/website/posts/${id}`)
+      const stored = await page.request.get(resource)
+      expect(stored.status()).toBe(200)
+      expect(await stored.json()).toMatchObject({ post: { id, status: 'published', body: 'A new post from the Website workspace.' } })
+    } finally {
+      expect((await page.request.delete(resource)).status()).toBe(200)
+    }
+  })
+
+  test('Website create forms and shortcuts expose their actions on a phone', async ({ page }, testInfo) => {
+    const tenant = seededTenant('lodging')
+    const website = `/dashboard/${tenant.slug}/website`
+    await page.setViewportSize(EVIDENCE_PHONE)
+
+    await open(page, `${website}/blog/new`)
+    await expect(page.getByRole('button', { name: 'Publish', exact: true })).toBeDisabled()
+    await expect(page.getByRole('combobox', { name: 'Author', exact: true })).toBeAttached()
+    await page.getByRole('button', { name: 'Add author', exact: true }).click()
+    await expect(page.getByRole('textbox', { name: 'Author name', exact: true })).toBeVisible()
+    await saveDashboardFixesEvidence(page, testInfo, 'website-new-article-375.png')
+    const collection = page.getByRole('combobox', { name: 'Collection', exact: true })
+    await collection.scrollIntoViewIfNeeded()
+    await saveDashboardFixesEvidence(page, testInfo, 'website-article-collection-375.png')
+
+    await open(page, `${website}/blog/categories/new`)
+    const create = page.getByRole('button', { name: 'Create', exact: true })
+    await expect(create).toBeDisabled()
+    await saveDashboardFixesEvidence(page, testInfo, 'website-new-category-375.png')
+    await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Walks')
+    await expect(create).toBeEnabled()
+
+    await open(page, `${website}/careers/new`)
+    await expect(page.getByRole('button', { name: 'Save draft', exact: true })).toBeDisabled()
+    await saveDashboardFixesEvidence(page, testInfo, 'website-new-job-375.png')
+
+    await open(page, `${website}/booking`)
+    const methods = page.getByTestId('catalog-home-booking-methods')
+    await expect(methods).toHaveAttribute('href', `/dashboard/${tenant.slug}/products?kind=stay`)
+    await saveDashboardFixesEvidence(page, testInfo, 'website-booking-methods-375.png')
+    await methods.click()
+    await expect(page).toHaveURL(`/dashboard/${tenant.slug}/products?kind=stay`)
+
+    await open(page, website)
+    const reviews = page.getByRole('link', { name: 'View reviews', exact: true })
+    await expect(reviews).toHaveAttribute('href', `${website}/reviews`)
+    await reviews.scrollIntoViewIfNeeded()
+    await saveDashboardFixesEvidence(page, testInfo, 'website-overview-reviews-375.png')
+    await reviews.click()
+    await expect(page).toHaveURL(`${website}/reviews`)
   })
 
   test('an unconnected business offers optional payment setup without an empty debt warning', async ({ page }, testInfo) => {

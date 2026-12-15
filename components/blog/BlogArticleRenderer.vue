@@ -10,11 +10,13 @@
         the latest edition's: an update replaces the publication date rather
         than sitting beside it. The site's own name is not repeated on its own site.
       -->
-      <div v-if="showMeta && (authorName || authorImage || publishedAt || $slots.author || $slots.share)" class="mt-7 flex flex-wrap items-center justify-between gap-4 border-y border-current/15 py-4">
+      <div v-if="showMeta && (authorName || publishedAt || $slots.author || $slots.share)" class="mt-7 flex flex-wrap items-center justify-between gap-4 border-y border-current/15 py-4">
         <slot name="author">
           <div class="flex items-center gap-3">
-            <img v-if="authorImage" :src="authorImage" :alt="authorName || t('cms.authoring_author')" class="size-11 shrink-0 rounded-full object-cover">
-            <span v-else class="grid size-11 shrink-0 place-items-center rounded-full bg-current/10 text-sm font-semibold">{{ authorInitials }}</span>
+            <template v-if="authorName">
+              <img v-if="authorImage" :src="authorImage" alt="" class="size-11 shrink-0 rounded-full object-cover">
+              <span v-else aria-hidden="true" class="grid size-11 shrink-0 place-items-center rounded-full bg-current/10 text-sm font-semibold">{{ authorInitials }}</span>
+            </template>
             <div>
               <p v-if="authorName" class="font-semibold">{{ authorName }}</p>
               <p class="flex flex-wrap items-center gap-x-2 text-sm opacity-65">

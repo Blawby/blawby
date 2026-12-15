@@ -94,7 +94,7 @@ test('the Pages screens add a page, a section and a record, and each is read bac
     await append('markdown', { markdown: 'Some practical information about your visit.', editor_mode: 'rich' })
     const blocks = mcpData<{ page: SavedPage }>(await call('get_site_page', { variant_id: pageId })).page.blocks
     const sectionPath = (type: string) => `${editor}/sections/${blocks.find(block => block.type === type)!.id}`
-    const shot = async (name: string) => { await page.screenshot({ path: testInfo.outputPath(`website-${name}-375.png`) }) }
+    const shot = async (name: string) => { await page.screenshot({ path: testInfo.outputPath(`website-${name}-375.png`), animations: 'disabled' }) }
 
     await page.goto(sectionPath('feature_grid'))
     for (const label of featureTitles) await expect(page.getByRole('link', { name: label, exact: true })).toBeVisible()
@@ -147,7 +147,9 @@ test('the Pages screens add a page, a section and a record, and each is read bac
     expect(split.page.blocks.filter(block => block.type === 'markdown').map(block => block.data.markdown)).toEqual(['Some', 'practical information about your visit.'])
 
     await page.goto(`${editor}?editMode=preview&previewViewport=desktop`)
-    await expect(page.getByTestId('content-preview-frame')).toBeVisible()
+    const frame = page.getByTestId('content-preview-frame')
+    await expect(frame).toBeVisible()
+    await expect(frame.contentFrame().getByRole('heading', { name: 'Welcome', exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Share', exact: true })).toBeEnabled()
     await shot('page-preview')
 

@@ -1,5 +1,6 @@
 import React, { useState } from 'react'
-import { Pressable, Text, View } from 'react-native'
+import { Pressable, View } from 'react-native'
+import { Text } from '../Typography'
 import type { CatalogScreenAction } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
 import { useMessage, type CatalogInk } from './ink'

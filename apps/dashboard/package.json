@@ -4,6 +4,7 @@
   "private": true,
   "main": "index.js",
   "exports": {
+    "./fonts": "./src/useDashboardFonts.ts",
     "./host": "./src/host.ts",
     "./native": "./src/native.ts"
   },

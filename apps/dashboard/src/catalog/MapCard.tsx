@@ -1,7 +1,7 @@
 import React from 'react'
-import { Pressable, Text, View } from 'react-native'
+import { Pressable, View } from 'react-native'
+import { Text } from '../Typography'
 import type { CatalogField, CatalogRow } from '../../../../shared/catalog-screen'
-import { fontStyle } from '../fonts'
 import { alpha, type CatalogInk } from './ink'
 import { useLink } from './link'
 import { PinControl } from './Pin'
@@ -20,7 +20,7 @@ export function MapCard({ row, ink, press }: { row: CatalogRow & { map: NonNulla
     {row.to ? <Pressable {...link(row.to, () => press(row))} accessibilityLabel={`${map.adjust_label} ${row.label}`}
       style={{ position: 'absolute', top: 12, right: 12, paddingHorizontal: 16, paddingVertical: 8, borderRadius: 999, backgroundColor: ink.card,
         boxShadow: [{ offsetX: 0, offsetY: 2, blurRadius: 8, spreadDistance: 0, color: alpha(ink.shadow, 0.2) }] }}>
-      <Text style={{ color: ink.text, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 600) }}>{map.adjust_label}</Text>
+      <Text style={{ color: ink.text, fontSize: 14, lineHeight: 20, fontWeight: '600' as const }}>{map.adjust_label}</Text>
     </Pressable> : null}
   </View>
 }

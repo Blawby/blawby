@@ -1,6 +1,7 @@
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useMessage } from '../catalog/ink'
-import { ActivityIndicator, Animated, FlatList, Image, Platform, Pressable, ScrollView, StyleSheet, Text, View, useColorScheme, useWindowDimensions,  } from 'react-native'
+import { ActivityIndicator, Animated, FlatList, Image, Platform, Pressable, ScrollView, StyleSheet, View, useColorScheme, useWindowDimensions } from 'react-native'
+import { Text } from '../Typography'
 import { Modal, dialogOpen } from '../Dialog'
 import type { ListRenderItem, NativeScrollEvent, NativeSyntheticEvent } from 'react-native'
 import type { DashboardHost, DashboardProps, HostRoute } from '../host'
@@ -20,7 +21,6 @@ import { Backdrop } from '../Backdrop'
 import { SearchField, SelectField } from '../FormControls'
 import { EmptyPanel } from '../catalog/Chrome'
 import { FailureCard } from '../FailureCard'
-import { fontStyle } from '../fonts'
 import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { inkOf } from '../ink'
 import { Button } from '../agreement/ui'
@@ -895,9 +895,9 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
     </View>
     {selected && !shown && (refreshing || !window || data.loading || selectedRows.length > 0) && <View style={[styles.selectionFooter, { borderColor: colors.border }]}>
       <View>
-        <Text style={{ color: colors.text, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 500) }}>{selectionLabel(selected)}</Text>
-        {selectedRows.length !== selected.ids.length && labels.cannot_edit ? <Text style={{ color: colors.secondary, fontSize: 12, lineHeight: 16, ...fontStyle('Poppins', 400) }}>{labels.cannot_edit}</Text> : null}
-        {selectedGap ? <Text style={{ color: colors.text, fontSize: 12, lineHeight: 16, ...fontStyle('Poppins', 400) }}>{selectedGap.detail}</Text> : null}
+        <Text style={{ color: colors.text, fontSize: 14, lineHeight: 20, fontWeight: '500' as const }}>{selectionLabel(selected)}</Text>
+        {selectedRows.length !== selected.ids.length && labels.cannot_edit ? <Text style={{ color: colors.secondary, fontSize: 12, lineHeight: 16 }}>{labels.cannot_edit}</Text> : null}
+        {selectedGap ? <Text style={{ color: colors.text, fontSize: 12, lineHeight: 16 }}>{selectedGap.detail}</Text> : null}
       </View>
       <View style={[styles.selectionActions, wide && styles.wideSelectionActions]}>
         {labels.select_nights_by_dates ? <Button label={labels.select_nights_by_dates} ink={colors} disabled={selectedRows.length !== selected.ids.length}

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react'
-import { Text, View } from 'react-native'
+import { View } from 'react-native'
+import { Text } from './Typography'
 import { icons } from './icons'
 import { useMessage } from './catalog/ink'
 

@@ -1,6 +1,7 @@
 import { ReadFailure } from '../ReadFailure'
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useContext } from 'react'
-import { ActivityIndicator, Pressable, ScrollView, Text, useColorScheme, useWindowDimensions, View } from 'react-native'
+import { ActivityIndicator, Pressable, ScrollView, useColorScheme, useWindowDimensions, View } from 'react-native'
+import { Text } from '../Typography'
 import { catalogScreenDocumentSchema, type ActivationReview, type CatalogListEdit, type CatalogRow, type CatalogScreenAction, type CatalogScreenDocument, type DeleteCatalogSection } from '../../../../shared/catalog-screen'
 import { approvalRoute, type DashboardHost } from '../host'
 import { CatalogReadPlaceholder } from './CatalogReadPlaceholder'

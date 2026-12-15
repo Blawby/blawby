@@ -1,9 +1,9 @@
 import React, { useMemo, useState } from 'react'
-import { Animated, Image, Platform, Pressable, StyleSheet, Text, View } from 'react-native'
+import { Animated, Image, Platform, Pressable, StyleSheet, View } from 'react-native'
+import { Text } from '../Typography'
 import type { ImageSourcePropType } from 'react-native'
 import { STAY_CHANNEL_COLORS, STAY_CHANNEL_LABELS } from '../../../../shared/stay-channels'
 import { stayGuestFirstName } from '../../../../shared/bookings'
-import { fontStyle } from '../fonts'
 import type { CalendarStay } from './data'
 import type { DashboardPresentation } from '../../../../shared/dashboard-presentation'
 
@@ -144,7 +144,7 @@ export function ReservationBar({ bar, parts, offset, start, cellWidth, home, res
 const styles = StyleSheet.create({
   bar: { position: 'absolute', overflow: 'hidden', justifyContent: 'center' },
   caption: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 8 },
-  name: { fontSize: 12, ...fontStyle('Poppins', 600), flexShrink: 0 },
+  name: { fontSize: 12, fontWeight: '600' as const, flexShrink: 0 },
   logo: { width: 12, height: 12 },
   initial: { fontWeight: 'bold', fontSize: 13 },
   overdue: { position: 'absolute', top: 2, right: 3, width: 9, height: 9, borderRadius: 5, borderWidth: 1 },

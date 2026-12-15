@@ -1,10 +1,10 @@
 import React, { useId, useRef } from 'react'
-import { Image, Platform, Pressable, Text, View } from 'react-native'
+import { Image, Platform, Pressable, View } from 'react-native'
+import { Text } from '../Typography'
 import type { CatalogField } from '../../../../shared/catalog-screen'
 import { problemProps, spacePresses, type Problem } from '../FormControls'
 import { Check } from '../ScreenGlyphs'
 import { Picture } from '../Picture'
-import { fontStyle } from '../fonts'
 import type { CatalogInk } from './ink'
 import { useLink } from './link'
 
@@ -59,8 +59,8 @@ export function ChoiceCards({ field, value, disabled, problem, choose, ink, orig
           </View> : null}
           <View style={{ flex: tiles ? undefined : 1, alignSelf: tiles ? 'stretch' : undefined, gap: 3 }}>
             <View style={{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 }}>
-              <Text style={{ flexShrink: 1, color: choice.disabled ? ink.disabled : ink.text, fontSize: tiles ? 13 : choice.price ? 20 : 16, lineHeight: tiles ? 18 : 24, ...fontStyle('Poppins', 600) }}>{choice.label}</Text>
-              {choice.price ? <Text nativeID={priceId} style={{ color: ink.text, fontSize: 16, ...fontStyle('Poppins', 600) }}>{choice.price}</Text> : null}
+              <Text style={{ flexShrink: 1, color: choice.disabled ? ink.disabled : ink.text, fontSize: tiles ? 13 : choice.price ? 20 : 16, lineHeight: tiles ? 18 : 24, fontWeight: '600' as const }}>{choice.label}</Text>
+              {choice.price ? <Text nativeID={priceId} style={{ color: ink.text, fontSize: 16, fontWeight: '600' as const }}>{choice.price}</Text> : null}
             </View>
             {choice.description ? <Text nativeID={descriptionId} style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{choice.description}</Text> : null}
             {features?.length || (choice.image && choice.price) ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 10 }}>

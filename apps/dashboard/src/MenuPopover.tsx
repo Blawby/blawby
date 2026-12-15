@@ -1,9 +1,9 @@
 import React from 'react'
-import { Pressable, Text, View } from 'react-native'
+import { Pressable, View } from 'react-native'
+import { Text } from './Typography'
 import type { CatalogRow } from '../../../shared/catalog-screen'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
 import { Picture } from './Picture'
-import { fontStyle } from './fonts'
 import { useLink } from './catalog/link'
 
 export type MenuChoice = NonNullable<CatalogRow['menu']>[number]
@@ -27,7 +27,7 @@ export function MenuPopover({ ink, choices, testID, top, choose, onLayout }: {
         style={({ hovered }: { hovered?: boolean }) => ({ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 8, paddingVertical: 6, borderRadius: 4,
           backgroundColor: hovered && !choice.disabled ? ink.muted : undefined })}>
         {choice.icon ? <Picture name={choice.icon} size={16} color={choice.disabled ? ink.disabled : ink.text} /> : null}
-        <Text numberOfLines={1} style={{ color: choice.disabled ? ink.disabled : ink.text, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 400) }}>{choice.label}</Text>
+        <Text numberOfLines={1} style={{ color: choice.disabled ? ink.disabled : ink.text, fontSize: 14, lineHeight: 20 }}>{choice.label}</Text>
       </Pressable>
     })}
   </View>

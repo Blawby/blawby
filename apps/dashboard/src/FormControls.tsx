@@ -1,9 +1,9 @@
 import React, { createContext, useLayoutEffect, useRef, useState } from 'react'
-import { Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions, type TextStyle } from 'react-native'
+import { Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type TextStyle } from 'react-native'
+import { Text, TextInput } from './Typography'
 import { Modal } from './Dialog'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
-import { fontStyle } from './fonts'
 import { Plus, Search, X } from './Glyphs'
 import { Picture } from './Picture'
 
@@ -73,7 +73,7 @@ export function TextField({ ink, style, multiline, rows = 3, problem, suffix, di
 /** What a field says under it when its value cannot be saved, in the accent colour, under the id its control names: Vue's `UFormField` error. */
 /** A section's heading over its rows, Vue's `h2` `text-lg font-semibold text-highlighted`: Poppins 600 at 18/28 in the text colour. */
 export function SectionHeading({ label, ink, style }: { label: string; ink: Ink; style?: React.ComponentProps<typeof Text>['style'] }) {
-  return <Text accessibilityRole="header" aria-level={2} style={[{ color: ink.text, fontSize: 18, lineHeight: 28, ...fontStyle('Poppins', 600) }, style]}>{label}</Text>
+  return <Text accessibilityRole="header" aria-level={2} style={[{ color: ink.text, fontSize: 18, lineHeight: 28, fontWeight: '600' as const }, style]}>{label}</Text>
 }
 
 export function FieldError({ problem, ink }: { problem?: Problem; ink: Ink }) {
@@ -169,7 +169,7 @@ export function SelectField({ label, value, choices, setValue, placeholder, disa
         ...frame && { borderWidth: 0, paddingHorizontal: 0 }, ...pill && { borderRadius: 999, paddingHorizontal: 11, gap: 8 }, ...disabled && { borderColor: ink.disabled_fill } }}>
       {Icon ? <Icon size={20} color={disabled ? ink.disabled : ink.text} /> : null}
       {/* A pill is Vue's: its text 40 px in from the edge, the chevron at the far end. */}
-      <Text numberOfLines={1} style={{ flexShrink: 1, flexGrow: 1, fontSize: 16, ...fontStyle('Poppins', 400), ...pill && { lineHeight: 20 }, color: disabled ? ink.disabled : chosen ? ink.text : ink.secondary }}>{chosen?.label ?? placeholder ?? ''}</Text>
+      <Text numberOfLines={1} style={{ flexShrink: 1, flexGrow: 1, fontSize: 16, ...pill && { lineHeight: 20 }, color: disabled ? ink.disabled : chosen ? ink.text : ink.secondary }}>{chosen?.label ?? placeholder ?? ''}</Text>
       <Picture name="i-lucide-chevron-down" required size={20} color={ink.text} />
     </Pressable>
     <Popover anchor={anchor} open={open && !disabled} close={close} width={listWidth} ink={ink}>
@@ -178,8 +178,8 @@ export function SelectField({ label, value, choices, setValue, placeholder, disa
         {shown.map(choice => <Pressable key={choice.value} role="option" accessibilityLabel={choice.label} aria-selected={choice.value === value}
           onPress={() => { setValue(choice.value); close() }} {...spacePresses(() => { setValue(choice.value); close() })} style={({ hovered }: { hovered?: boolean }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8, backgroundColor: hovered ? ink.muted : undefined })}>
           <View style={{ flex: 1 }}>
-            <Text style={{ color: ink.text, fontSize: 16, ...fontStyle('Poppins', 400) }}>{choice.label}</Text>
-            {choice.description ? <Text style={{ color: ink.secondary, fontSize: 14, ...fontStyle('Poppins', 400) }}>{choice.description}</Text> : null}
+            <Text style={{ color: ink.text, fontSize: 16 }}>{choice.label}</Text>
+            {choice.description ? <Text style={{ color: ink.secondary, fontSize: 14 }}>{choice.description}</Text> : null}
           </View>
           {choice.value === value ? <Picture name="i-lucide-check" required size={18} color={ink.text} /> : null}
         </Pressable>)}
@@ -254,7 +254,7 @@ export function Checkbox({ label, description, checked, setChecked, disabled, pr
       {checked ? <Picture name="i-lucide-check" required size={14} color={ink.background} /> : null}
     </View>
     <View style={{ flex: 1, minWidth: 0 }}>
-      <Text style={{ color: disabled ? ink.disabled : ink.text, fontSize: 16, lineHeight: 24, ...fontStyle('Poppins', 500) }}>{label}</Text>
+      <Text style={{ color: disabled ? ink.disabled : ink.text, fontSize: 16, lineHeight: 24, fontWeight: '500' as const }}>{label}</Text>
       {description ? <Text style={{ color: disabled ? ink.disabled : ink.secondary, fontSize: 14, lineHeight: 20 }}>{description}</Text> : null}
     </View>
   </Pressable>
@@ -281,14 +281,14 @@ export function OutlineButton({ icon: Icon, label, onPress, disabled, ink, testI
     style={({ hovered }: { hovered?: boolean }) => ({ alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 40, paddingHorizontal: 12,
       borderRadius: 8, borderWidth: 1, borderColor: disabled ? ink.disabled_fill : ink.field_border, backgroundColor: hovered && !disabled ? ink.muted : undefined })}>
     {Icon ? <Icon size={20} color={disabled ? ink.disabled : ink.text} /> : null}
-    <Text style={{ color: disabled ? ink.disabled : ink.text, fontSize: 16, lineHeight: 20, ...fontStyle('Poppins', 500) }}>{label}</Text>
+    <Text style={{ color: disabled ? ink.disabled : ink.text, fontSize: 16, lineHeight: 20, fontWeight: '500' as const }}>{label}</Text>
   </Pressable>
 }
 
 /** A field's label: a red mark when it must be filled, and its hint at the end of the line, wrapping below when long. */
 export function FieldLabel({ label, required, hint, ink }: { label: string; required: boolean; hint?: string; ink: Ink }) {
   return <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', columnGap: 12, rowGap: 2 }}>
-    <Text style={{ color: ink.text, fontSize: 16, lineHeight: 24, ...fontStyle('Poppins', 500) }}>{label}{required ? <Text style={{ color: ink.accent }}>&#8201;*</Text> : null}</Text>
+    <Text style={{ color: ink.text, fontSize: 16, lineHeight: 24, fontWeight: '500' as const }}>{label}{required ? <Text style={{ color: ink.accent }}>&#8201;*</Text> : null}</Text>
     {hint ? <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{hint}</Text> : null}
   </View>
 }

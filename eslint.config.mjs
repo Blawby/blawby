@@ -101,5 +101,18 @@ export default withNuxt(
         }]
       }]
     }
+  },
+  {
+    files: ['apps/dashboard/src/**/*.{ts,tsx}'],
+    ignores: ['apps/dashboard/src/Typography.tsx'],
+    rules: {
+      'no-restricted-imports': ['error', {
+        paths: [{
+          name: 'react-native',
+          importNames: ['Text', 'TextInput', 'Button'],
+          message: 'Use the dashboard typography primitives or the shared form controls.'
+        }]
+      }]
+    }
   }
 )

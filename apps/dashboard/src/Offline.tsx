@@ -1,13 +1,13 @@
 import React, { useEffect } from 'react'
-import { Pressable, Text, View, type ImageSourcePropType } from 'react-native'
+import { Pressable, View, type ImageSourcePropType } from 'react-native'
+import { Text } from './Typography'
 import { EmptyPanel } from './catalog/Chrome'
 import type { CatalogInk } from './catalog/ink'
-import { fontStyle } from './fonts'
 import type { DashboardHost } from './host'
 
 export function OfflineBanner({ status, ink }: { status: string; ink: CatalogInk }) {
   return <View testID="dashboard-offline" accessibilityRole="alert" style={{ minHeight: 40, alignItems: 'center', justifyContent: 'center', padding: 8, backgroundColor: ink.text }}>
-    <Text style={{ color: ink.background, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 600) }}>{status}</Text>
+    <Text style={{ color: ink.background, fontSize: 14, lineHeight: 20, fontWeight: '600' as const }}>{status}</Text>
   </View>
 }
 

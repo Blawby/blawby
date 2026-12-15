@@ -1,5 +1,5 @@
 import { writeFile } from 'node:fs/promises'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { pick } from 'zod/mini'
 import { dismissPreviewToolbar, embeddedDashboardDocument, saveDashboardFixesEvidence } from './helpers'
 import { authRequestHeaders, loginAs } from './helpers/auth'
@@ -42,6 +42,16 @@ async function expectPanes(page: Page, panes: string[]) {
 async function open(page: Page, path: string) {
   const response = await page.goto(path)
   expect(response?.status()).toBe(200)
+}
+
+async function expectDashboardFont(target: Locator, weight?: string) {
+  await expect(target).toHaveCSS('font-family', 'Poppins')
+  if (weight !== undefined) await expect(target).toHaveCSS('font-weight', weight)
+  expect(await target.evaluate(async node => {
+    const { fontWeight, fontSize, fontFamily } = getComputedStyle(node)
+    const faces = await document.fonts.load(`${fontWeight} ${fontSize} ${fontFamily}`, node.textContent ?? '')
+    return faces.length > 0 && faces.every(face => face.status === 'loaded')
+  })).toBe(true)
 }
 
 test('listing pricing separates discount types and opens help from the price document', async ({ page, baseURL }, testInfo) => {
@@ -93,6 +103,9 @@ test('listing pricing separates discount types and opens help from the price doc
         await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible()
         await expect(page.getByTestId(`catalog-rule-${rule}`)).toContainText('per night at your base rate with this discount')
         await expect(page.getByTestId('catalog-add-discount')).toHaveText('Add')
+        if (section === 'early-bird') {
+          await expectDashboardFont(page.getByText('per night at your base rate with this discount', { exact: false }).first(), '400')
+        }
         await picture(section)
         if (section === 'trip-length') {
           await expect(page.getByTestId('catalog-rule-3')).toHaveCount(0)
@@ -104,6 +117,7 @@ test('listing pricing separates discount types and opens help from the price doc
           page.on('request', onRequest)
           await page.getByTestId('catalog-learn-more').click()
           await expect(page.getByTestId('catalog-explanation')).toContainText('Blawby counts a month as 30 days')
+          await expectDashboardFont(page.getByText(/Blawby counts a month as 30 days/), '400')
           await picture('learn-more')
           await page.getByTestId('dashboard-sheet-close').click()
           await expect(page.getByTestId('catalog-explanation')).toHaveCount(0)
@@ -374,6 +388,7 @@ test('All Homes and selected-night pricing render from the calendar at phone and
     if (viewport.width === 1280) {
       await expect(roomy.getByText('· Confirmed', { exact: true })).toHaveCSS('opacity', '1')
     }
+    await expectDashboardFont(grid.getByText('Complete steps to publish', { exact: true }).first())
     await shot(`all-homes-${viewport.width}`)
     if (viewport.width === 1280) {
       await open(page, `${root}/calendar?date=${today}`)
@@ -549,6 +564,7 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
     const live = await page.locator('#root :is([data-testid^="today-item:"], [data-testid="today-follow-ups"])')
       .evaluateAll(nodes => nodes.map(node => node.getAttribute('data-testid')))
     expect(live.filter(id => prefix.includes(id ?? ''))).toEqual(prefix)
+    await expectDashboardFont(staying.getByText('All day', { exact: true }))
     await staying.scrollIntoViewIfNeeded()
     await page.screenshot({ path: testInfo.outputPath(`stay-host-parity-today-${width}.png`) })
     const thread = await staying.getAttribute('href')
@@ -569,6 +585,7 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
     for (const section of ['Getting there', 'Directions from your host', 'Checking in', 'House manual', 'Rules and instructions', 'Show listing', 'Get support anytime']) {
       await expect(record.getByText(section, { exact: true })).toHaveCount(0)
     }
+    await expectDashboardFont(record.getByText('Currently hosting · 2 days left', { exact: true }))
     await page.screenshot({ path: testInfo.outputPath(`stay-host-parity-host-pane-${width}.png`) })
   }
 
@@ -819,6 +836,8 @@ test('Insights restores a comparison and listing scope from the URL', async ({ p
   const plot = page.getByTestId('insights-chart').locator('svg:has(polyline)')
   await plot.waitFor({ state: 'visible' })
   await page.evaluate(() => document.fonts.ready.then(() => true))
+  await expectDashboardFont(compare.getByText('Same period last year', { exact: true }), '400')
+  await expectDashboardFont(page.getByText('Rooms and beds (1)', { exact: true }), '600')
   await page.screenshot({ path: '.github/pr-evidence/insights-filters-compare/occupancy-375.png' })
   await page.setViewportSize({ width: 1280, height: 900 })
   await page.reload()
@@ -832,13 +851,7 @@ test('Insights restores a comparison and listing scope from the URL', async ({ p
     compare: compare.getByText('Same period last year', { exact: true }),
   }
   for (const [label, target] of Object.entries(fontSamples)) {
-    const sample = await target.evaluate(node => {
-      const style = getComputedStyle(node)
-      return { family: style.fontFamily, loaded: document.fonts.check(`${style.fontWeight} ${style.fontSize} ${style.fontFamily}`) }
-    })
-    console.log(`Insights font ${label}: ${sample.family} (loaded: ${sample.loaded})`)
-    expect(sample.family.replaceAll('"', '')).toBe(label === 'compare' ? 'Poppins-400' : 'Poppins-600')
-    expect(sample.loaded).toBe(true)
+    await expectDashboardFont(target, label === 'compare' ? '400' : '600')
   }
   await page.screenshot({ path: '.github/pr-evidence/insights-filters-compare/occupancy-1280.png' })
 })

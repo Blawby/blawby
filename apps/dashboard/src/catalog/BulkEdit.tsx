@@ -1,12 +1,12 @@
 import React, { useRef, useState } from 'react'
-import { ActivityIndicator, Image, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native'
+import { ActivityIndicator, Image, Pressable, ScrollView, useWindowDimensions, View } from 'react-native'
+import { Text } from '../Typography'
 import { Modal } from '../Dialog'
 import { PageSheet } from '../FormControls'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
 import { X } from '../Glyphs'
 import { Picture } from '../Picture'
-import { fontStyle } from '../fonts'
 import { useMessage, type CatalogInk } from './ink'
 import { TileGrid } from './OverviewCards'
 import { useConfirm } from './Actions'
@@ -56,7 +56,7 @@ export function BulkEdit({ doc, bulk, host, ink, close, saved, announce }: { doc
       announce(response, () => {})
     } finally { locked.current = false; setBusy(false) }
   }
-  const title = { color: ink.text, fontSize: 16, lineHeight: 24, textAlign: 'center' as const, ...fontStyle('Poppins', 600) }
+  const title = { color: ink.text, fontSize: 16, lineHeight: 24, textAlign: 'center' as const, fontWeight: '600' as const }
   // Vue's header buttons: Move a 36 px button with a 20 px icon, Remove and Close its small 28 px button with a 16 px icon.
   const square = (small: boolean) => ({ width: small ? 28 : 36, height: small ? 28 : 36, borderRadius: 6, alignItems: 'center' as const, justifyContent: 'center' as const })
   return <PageSheet background={ink.background} close={() => { if (!busy) void leave() }}>
@@ -65,7 +65,7 @@ export function BulkEdit({ doc, bulk, host, ink, close, saved, announce }: { doc
         {selected.length ? <>
           <View style={{ flex: 1, alignItems: 'flex-start' }}>
             <Pressable accessibilityRole="button" disabled={busy} onPress={() => setSelected([])} style={{ paddingHorizontal: 10, paddingVertical: 6, borderRadius: 6 }}>
-              <Text style={{ color: ink.text, fontSize: 12, lineHeight: 16, ...fontStyle('Poppins', 500) }}>{bulk.deselect_label}</Text></Pressable>
+              <Text style={{ color: ink.text, fontSize: 12, lineHeight: 16, fontWeight: '500' as const }}>{bulk.deselect_label}</Text></Pressable>
           </View>
           <Text accessibilityRole="header" numberOfLines={1} style={title}>{count(bulk.count_label)}</Text>
           <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 4 }}>
@@ -93,13 +93,13 @@ export function BulkEdit({ doc, bulk, host, ink, close, saved, announce }: { doc
     {asking?.choices ? <Modal visible transparent animationType="fade" onRequestClose={() => { if (!busy) setAsking(undefined) }}>
       <View style={{ flex: 1, justifyContent: 'center', padding: 16, backgroundColor: ink.scrim }}>
         <View role="dialog" accessibilityLabel={asking.label} accessibilityViewIsModal style={{ maxHeight: '90%', gap: 12, padding: 20, borderRadius: 16, backgroundColor: ink.background, maxWidth: 480, width: '100%', alignSelf: 'center' }}>
-          <Text accessibilityRole="header" style={{ color: ink.text, fontSize: 20, ...fontStyle('Poppins', 600) }}>{asking.label}</Text>
+          <Text accessibilityRole="header" style={{ color: ink.text, fontSize: 20, fontWeight: '600' as const }}>{asking.label}</Text>
           <ScrollView contentContainerStyle={{ gap: 8 }}>
             {asking.choices.map(option => <Pressable key={option.value} accessibilityRole="radio" aria-checked={choice === option.value} disabled={busy} onPress={() => setChoice(option.value)}
               style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 8, borderRadius: 12, borderWidth: 1, borderColor: choice === option.value ? ink.text : ink.border }}>
               {option.image ? <Image accessibilityIgnoresInvertColors source={{ uri: option.image }} resizeMode="cover" style={{ width: 48, height: 48, borderRadius: 8, backgroundColor: ink.muted }} />
                 : <View style={{ width: 48, height: 48, borderRadius: 8, backgroundColor: ink.muted }} />}
-              <Text style={{ flex: 1, color: ink.text, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 500) }}>{option.label}</Text>
+              <Text style={{ flex: 1, color: ink.text, fontSize: 14, lineHeight: 20, fontWeight: '500' as const }}>{option.label}</Text>
             </Pressable>)}
           </ScrollView>
           {failure ? <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text> : null}

@@ -1,5 +1,6 @@
 import React, { useContext, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native'
+import { Pressable, ScrollView, View, useWindowDimensions } from 'react-native'
+import { Text, TextInput } from './Typography'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
 import { isValidCalendarDate } from '../../../shared/calendar-date'
 import { EmptyDateLabel, Popover, type Problem, fieldFrame, problemProps } from './FormControls'

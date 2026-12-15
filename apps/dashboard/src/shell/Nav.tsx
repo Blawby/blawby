@@ -1,8 +1,8 @@
 import React from 'react'
-import { Image, Pressable, Text, View, type ViewStyle } from 'react-native'
+import { Image, Pressable, View, type TextStyle, type ViewStyle } from 'react-native'
+import { Text } from '../Typography'
 import type { ShellWorkspace } from '../host'
 import { icons } from '../icons'
-import { fontStyle } from '../fonts'
 import { CircleAlert, Menu } from '../Glyphs'
 import { alpha } from '../catalog/ink'
 import { useLink } from '../catalog/link'
@@ -44,7 +44,7 @@ export function ShellNav({ workspace, tabs, active, unread, ink, account, origin
     ? { ...link(section.to, () => go(section.to)), 'aria-current': selected ? 'page' as const : undefined }
     : { accessibilityRole: 'tab' as const, accessibilityState: { selected }, onPress: () => go(section.to) }
   const label = (section: Section, selected: boolean, top: string) => <Text testID="dashboard-nav-label" style={{ color: pick(selected ? ink.accent : ink.secondary, top),
-    fontFamily: pick(fontStyle(nav.font_family, selected ? nav.selected_font_weight : nav.font_weight).fontFamily, fontStyle('Poppins', 500).fontFamily), fontSize: pick(nav.font_size, 14), lineHeight: pick(undefined, 20) }}>{section.label}</Text>
+    fontFamily: nav.font_family, fontWeight: String(selected ? nav.selected_font_weight : nav.font_weight) as TextStyle['fontWeight'], fontSize: pick(nav.font_size, 14), lineHeight: pick(undefined, 20) }}>{section.label}</Text>
   // The unread mark sits on a tab's picture in the bottom bar and after its label in the top bar.
   const mark = (section: Section, place: 'picture' | 'label') => {
     const marked = section.indicator === 'unread_conversations' ? unread : false
@@ -68,7 +68,7 @@ export function ShellNav({ workspace, tabs, active, unread, ink, account, origin
     <View style={{ display: shown(false, true), flex: 1, flexDirection: 'row', minHeight: 32 }}>
       <Pressable accessibilityLabel={chrome.home_label} {...link(home, () => go(home))} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
         <Image accessibilityIgnoresInvertColors source={{ uri: new URL(chrome.mark, origin).href }} style={{ width: 32, height: 32, borderRadius: 9 }} />
-        <Text style={{ display: at('lg', 'none', 'flex'), color: ink.body, fontSize: 20, lineHeight: 28, letterSpacing: -0.2, ...fontStyle('Jost', 400) }}>{chrome.wordmark}</Text>
+        <Text style={{ display: at('lg', 'none', 'flex'), color: ink.body, fontSize: 20, lineHeight: 28, letterSpacing: -0.2, fontFamily: 'Jost', fontWeight: '400' as const }}>{chrome.wordmark}</Text>
       </Pressable>
     </View>
     {others.length ? <View style={{ flexGrow: pick(others.length, 0, true), flexBasis: pick<number | 'auto'>(0, 'auto'), alignSelf: 'stretch', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: pick(0, 24) }}>
@@ -101,5 +101,5 @@ export function ShellNav({ workspace, tabs, active, unread, ink, account, origin
 function Avatar({ name, image, ink }: { name: string; image: string | null; ink: Ink }) {
   return image ? <Image accessibilityIgnoresInvertColors source={{ uri: image }} style={{ width: 40, height: 40, borderRadius: 20 }} />
     : <View style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.card }}>
-      <Text style={{ color: ink.secondary, fontSize: 16, lineHeight: 24, ...fontStyle('Poppins', 500) }}>{name.split(/\s+/).map(part => part.slice(0, 1)).join('').slice(0, 2).toUpperCase()}</Text></View>
+      <Text style={{ color: ink.secondary, fontSize: 16, lineHeight: 24, fontWeight: '500' as const }}>{name.split(/\s+/).map(part => part.slice(0, 1)).join('').slice(0, 2).toUpperCase()}</Text></View>
 }

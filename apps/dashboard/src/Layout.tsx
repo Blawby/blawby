@@ -1,6 +1,7 @@
 import { layoutGridSteps } from '../../../shared/dashboard-grid'
 import React, { createContext, memo, useContext, useEffect, useImperativeHandle, useRef, useState } from 'react'
-import { ActivityIndicator, Image, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View, type LayoutChangeEvent, type TextStyle, type ViewStyle } from 'react-native'
+import { ActivityIndicator, Image, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View, type LayoutChangeEvent, type TextStyle, type ViewStyle } from 'react-native'
+import { Text, TextInput } from './Typography'
 import { Modal } from './Dialog'
 import { Toggle } from './FormControls'
 import { Picture } from './Picture'
@@ -8,7 +9,7 @@ import type { DashboardLayoutAction, DashboardLayoutNode, DashboardLayoutStyle, 
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
 import type { NotificationSheet } from '../../../shared/today-screen'
 import type { DashboardHost, DeviceSnapshot, DeviceCommand } from './host'
-import { fontStyle } from './fonts'
+import { documentFont } from './fonts'
 import { alpha } from './catalog/ink'
 import { WebsitePreview } from './WebsitePreview'
 import { MenuPopover } from './MenuPopover'
@@ -61,7 +62,7 @@ function nativeStyle(s: DashboardLayoutStyle, ink: Ink): ViewStyle {
 }
 function textStyle(s: DashboardLayoutStyle, ink: Ink): TextStyle {
   return {
-    color: s.foreground ? ink[s.foreground] : ink.text, ...fontStyle(s.font_family, s.font_weight), fontSize: s.font_size, lineHeight: s.line_height,
+    color: s.foreground ? ink[s.foreground] : ink.text, ...documentFont(s), fontSize: s.font_size, lineHeight: s.line_height,
     textAlign: s.text_align === 'start' ? 'auto' : s.text_align === 'end' ? 'right' : s.text_align,
   }
 }

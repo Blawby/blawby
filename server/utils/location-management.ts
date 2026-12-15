@@ -495,7 +495,7 @@ export async function prepareLocationUpdate(db: D1Database, organizationId: stri
       },
     };
   }
-  const coordinates = coordinatesFailure(input);
+  const coordinates = coordinatesFailure(input, 'write');
   if (coordinates) return { status: 400, data: { ...coordinates, code: 'INVALID_LOCATION_FIELD' } };
   const normalizedTimezone = input.timezone === undefined
     ? undefined

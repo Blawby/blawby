@@ -14,8 +14,9 @@ export function TextLeafEditor({ field, value, change, check, disabled, problem,
   const [height, setHeight] = useState(0)
   const web = Platform.OS === 'web'
   const type = field.canvas === 'heading' ? { fontSize: 32, lineHeight: 40, ...fontStyle('Poppins', 600) } : { fontSize: multiline ? 20 : 26, lineHeight: multiline ? 30 : 36, ...fontStyle('Poppins', multiline ? 400 : 500) }
-  const counter = field.max_length === undefined ? undefined : field.text_editor?.counter
-    ?.replace('{remaining}', String(field.max_length - value.length)).replace('{limit}', String(field.max_length))
+  const counterLimit = field.text_editor?.counter_limit ?? field.max_length
+  const counter = counterLimit === undefined ? undefined : field.text_editor?.counter
+    ?.replace('{remaining}', String(counterLimit - value.length)).replace('{limit}', String(counterLimit))
   const label = field.accessible_label ?? field.label
   return <View style={{ gap: 8 }}>
     {field.hint ? <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{field.hint}</Text> : null}

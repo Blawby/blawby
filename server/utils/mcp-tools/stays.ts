@@ -32,7 +32,7 @@ export const STAY_CALENDAR_RULES_SCHEMA = { type: ['object', 'null'], descriptio
       price_change: { type: 'integer', minimum: 1, maximum: 99, description: 'Percent off.' } } } },
   booking_lead_time: { type: ['integer', 'null'], enum: [...STAY_BOOKING_LEAD_TIMES, null], description: "Airbnb's advance notice in hours: 0 to 24, 48, 72 or 168. Sent to the home's Airbnb listing." },
   max_days_notice: { type: ['integer', 'null'], enum: [...STAY_AVAILABILITY_WINDOWS, null], description: 'How many days ahead guests can book on Airbnb; -1 is all future dates. Sent to the home\'s Airbnb listing.' },
-  turnover_days: { type: ['integer', 'null'], enum: [...STAY_TURNOVER_DAYS, null], description: 'Nights Airbnb keeps free after each stay. Sent to the home\'s Airbnb listing.' },
+  turnover_days: { type: ['integer', 'null'], enum: [...STAY_TURNOVER_DAYS, null], description: 'Nights Airbnb blocks before and after each reservation. Sent to the home\'s Airbnb listing.' },
   default_max_nights: { type: ['integer', 'null'], minimum: 1, maximum: MAX_STAY_NIGHTS, description: "The longest stay Airbnb takes. Sent to the home's Airbnb listing." },
   allow_rtb_below_booking_lead_time: { type: ['boolean', 'null'], description: "Whether Airbnb takes a request to book for an arrival sooner than the advance notice. Sent to the home's Airbnb listing." },
   guests_included: { type: ['integer', 'null'], minimum: 1, maximum: 99, description: "Guests the nightly price covers on Airbnb; each guest beyond pays price_per_extra_person a night. Sent to the home's Airbnb listing." },

@@ -1,9 +1,9 @@
 import { ReadFailure } from '../ReadFailure'
 import { Asset } from 'expo-asset'
 import React, { useEffect, useRef, useState } from 'react'
-import { Text, View } from 'react-native'
+import { Pressable, Text, View } from 'react-native'
 import { alpha, useMessage } from './ink'
-import { findTown, startingView, writePin, type PinProps } from './pinShared'
+import { readPin, findTown, startingView, writePin, type PinProps } from './pinShared'
 
 // MapLibre GL JS draws its canvas and controls with its own stylesheet, a Metro asset (apps/blawby/metro.config.js) the page links with the first map.
 let stylesheet: Promise<void> | undefined
@@ -15,26 +15,29 @@ const linkStylesheet = () => stylesheet ??= new Promise((resolve, reject) => {
 })
 
 /** The place a home sits: the map moves under a fixed marker, and where it stops is the pin. */
-export function PinControl({ field, value, setValue, draft, ink }: PinProps) {
+export function PinControl({ field, value, setValue, draft, disabled, ink }: PinProps) {
   const say = useMessage()
   const config = field.pin!
   const container = useRef<HTMLDivElement>(null)
   const [ready, setReady] = useState(false)
   const [attempt, setAttempt] = useState(0)
+  const [suggestion, setSuggestion] = useState<string>('')
   const [failure, setFailure] = useState('')
   const start = startingView(field, value, draft)
-  const latest = useRef(setValue)
-  latest.current = setValue
+  const selectedCenter = draft[config.center_key ?? '']
+  const latest = useRef({ setValue, disabled })
+  latest.current = { setValue, disabled }
   useEffect(() => {
     let map: { remove(): void } | undefined
     let live = true
     setFailure('')
     setReady(false)
+    setSuggestion(start.pin ? writePin(start.pin.latitude, start.pin.longitude) : '')
     void (async () => {
       try {
         const [{ default: maplibregl }] = await Promise.all([import('maplibre-gl'), linkStylesheet()])
         if (!live || !container.current) return
-        const instance = new maplibregl.Map({ container: container.current, style: config.style_url, center: start.pin ? [start.pin.longitude, start.pin.latitude] : [0, 20],
+        const instance = new maplibregl.Map({ container: container.current, style: config.style_url, ...(start.pin && { center: [start.pin.longitude, start.pin.latitude] }),
           zoom: start.pin ? start.approximate ? 12 : 16 : 2, interactive: config.interactive, scrollZoom: false, dragRotate: false, touchPitch: false, maxPitch: 0 })
         map = instance
         instance.on('load', () => setReady(true))
@@ -46,25 +49,34 @@ export function PinControl({ field, value, setValue, draft, ink }: PinProps) {
             const center = instance.getCenter().wrap()
             const moved = center.lat !== previous.lat || center.lng !== previous.lng
             previous = center
-            if (moved && event.originalEvent && instance.getZoom() >= 10) latest.current(writePin(center.lat, center.lng))
+            if (moved && event.originalEvent && instance.getZoom() >= 10 && !latest.current.disabled) {
+              const candidate = writePin(center.lat, center.lng)
+              setSuggestion('')
+              latest.current.setValue(readPin(candidate) ? candidate : '')
+            }
           })
         }
         if (!start.pin) {
           try {
             const town = await findTown(start.town.city, start.town.region, start.town.country)
-            if (town && live && instance.getZoom() === 2) instance.jumpTo({ center: town, zoom: 13 })
+            if (town && live && instance.getZoom() === 2) { setSuggestion(writePin(town[1], town[0])); instance.jumpTo({ center: town, zoom: 13 }) }
           } catch (cause) { if (live) setFailure(say(cause, 'read', config.lookup_failed_label)) }
         }
       } catch { if (live) setFailure(config.failed_label) }
     })()
     return () => { live = false; map?.remove() }
-  }, [attempt])
-  return <View accessibilityLabel={config.interactive ? config.move_label : field.label} style={{ borderRadius: 12, overflow: 'hidden', borderWidth: 1, borderColor: ink.border, position: 'relative' }}>
-    <div ref={container} data-testid="stay-setup-map" data-pin-placed={Boolean(start.pin)} style={{ width: '100%', height: config.interactive ? 400 : 240 }} />
-    {ready ? <View pointerEvents="none" style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, alignItems: 'center', justifyContent: 'center' }}>
+  }, [attempt, selectedCenter])
+  return <View style={{ gap: 8 }}><View accessibilityLabel={config.interactive ? config.move_label : field.label} style={{ borderRadius: 12, overflow: 'hidden', borderWidth: 1, borderColor: ink.border, position: 'relative' }}>
+    <div ref={container} data-testid="stay-setup-map" data-pin-placed={Boolean(readPin(value))} style={{ width: '100%', height: config.interactive ? 400 : 240 }} />
+    {ready && (value || suggestion) ? <View pointerEvents="none" style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, alignItems: 'center', justifyContent: 'center' }}>
       {start.approximate ? <View style={{ width: 112, height: 112, borderRadius: 56, borderWidth: 1, borderColor: ink.accent, backgroundColor: alpha(ink.accent, 0.15) }} />
         : <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: ink.shadow, alignItems: 'center', justifyContent: 'center' }}><Text style={{ color: ink.on_scrim }}>⌂</Text></View>}
-    </View> : <Text style={{ position: 'absolute', top: '50%', left: 0, right: 0, textAlign: 'center', color: ink.secondary }}>{config.loading_label}</Text>}
+    </View> : ready ? null : <Text style={{ position: 'absolute', top: '50%', left: 0, right: 0, textAlign: 'center', color: ink.secondary }}>{config.loading_label}</Text>}
     {failure ? <View style={{ position: 'absolute', left: 12, right: 12, top: 12, padding: 8, borderRadius: 8, backgroundColor: ink.background }}><ReadFailure message={failure} retry={() => setAttempt(count => count + 1)} color={ink.accent} /></View> : null}
+  </View>
+    {ready && suggestion && config.confirm_label && !value ? <Pressable accessibilityRole="button" disabled={disabled}
+      onPress={() => setValue(suggestion)} style={{ minHeight: 44, justifyContent: 'center' }}>
+      <Text style={{ color: ink.text, textAlign: 'center', textDecorationLine: 'underline' }}>{config.confirm_label}</Text>
+    </Pressable> : null}
   </View>
 }

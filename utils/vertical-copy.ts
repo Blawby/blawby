@@ -39,6 +39,7 @@ export type VerticalCopy = {
   reservationExploreRoute: string
   experiencesPageTitle: string
   staysPageTitle: string
+  listingCatalogTitle: string
   locationGroupLine: (count: number) => string
   otherLocationsHeading: string
   seoReservationDescription: (name: string) => string
@@ -79,6 +80,7 @@ const shared = {
   temporarilyUnavailableLabel: "site.common.temporarily_unavailable",
   goodToKnowKicker: "site.location.good_to_know",
   staysPageTitle: "site.footer.stays",
+  listingCatalogTitle: "cms.catalog",
   thankYouLabel: "vertical.thank_you",
 } as const satisfies Partial<VerticalKeys>
 
@@ -136,6 +138,7 @@ const KEYS: Record<OrganizationVertical, VerticalKeys> = {
   // Lodging lists homes at /stays; business address records are not properties.
   lodging: {
     ...experience,
+    listingCatalogTitle: "cms.stay_your_listings",
     contactSubtitle: "vertical.lodging.contact_subtitle",
     contactSubjectCatering: "vertical.lodging.contact_subject",
     reserveCta: "stay.check_availability",
@@ -254,6 +257,7 @@ export function getVerticalCopy(vertical: string | null | undefined, locale: str
     reservationExploreLabel: text(keys.reservationExploreLabel),
     experiencesPageTitle: text(keys.experiencesPageTitle),
     staysPageTitle: text(keys.staysPageTitle),
+    listingCatalogTitle: text(keys.listingCatalogTitle),
     locationGroupLine: (count: number) => t(keys.locationGroupLine, { count }),
     otherLocationsHeading: text(keys.otherLocationsHeading),
     seoReservationDescription: (name: string) => t(keys.seoReservationDescription, { name }),

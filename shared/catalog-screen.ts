@@ -260,7 +260,7 @@ const figureSchema = z.object({
   range: z.optional(z.object({ min: z.number(), max: z.number(), step: z.number().check(z.positive()), initial: z.optional(z.number()) })),
   consequence: z.optional(z.intersection(z.object({
     label: z.string(), locale: z.string(), currency: z.string(),
-    nights: z.int().check(z.positive()), saved_percent: z.optional(z.number()), discount: z.optional(z.literal(true)),
+    nights: z.int().check(z.positive()), nights_field: z.optional(z.string()), saved_percent: z.optional(z.number()), discount: z.optional(z.literal(true)),
   }), z.union([z.object({ base_field: z.string() }), z.object({ base_price_minor: z.nullable(z.int().check(z.nonnegative())) })]))),
   help: z.optional(z.object({ label: z.string(), to: z.string() })),
 })
@@ -303,7 +303,7 @@ const catalogFieldSchema = z.object({
   phone: z.optional(z.object({ country_label: z.string(), search_label: z.string(), code_label: z.string(), country: z.optional(z.string().check(z.length(2))) })),
   figure: z.optional(figureSchema),
   /** Edit the value directly. The optional localized counter names `{remaining}` and `{limit}`. */
-  text_editor: z.optional(z.object({ counter: z.optional(z.string()) })),
+  text_editor: z.optional(z.object({ counter_limit: z.optional(z.int().check(z.positive())), counter: z.optional(z.string()) })),
   /** Part of a writing canvas, drawn without a frame or label: the heading, the lead paragraph under it, or the body. */
   canvas: z.optional(z.enum(['heading', 'lead', 'body'])),
   section_heading: z.optional(z.string()),
@@ -424,11 +424,11 @@ const catalogFieldSchema = z.object({
   /** Each chosen photo is sent as an object of `key` (its asset) and these members. With `into` they are appended to the array at that path of the request body instead of replacing the field's own key, so several photo fields can fill one list. */
   entry: z.optional(z.object({ key: z.string(), first: z.record(z.string(), z.string()), rest: z.record(z.string(), z.string()), into: z.optional(z.string()) })),
   /** A pin's value is `{latitude, longitude}` JSON, sent under `target` (at the top of the body when `target` is empty). The reader moves the map under a fixed marker; `approximate_when` shows an area in place of the marker. */
-  pin: z.optional(z.object({ target: z.string(), interactive: z.boolean(), source: z.optional(z.string()), city_key: z.optional(z.string()), region_key: z.optional(z.string()), country_key: z.optional(z.string()),
+  pin: z.optional(z.object({ target: z.string(), interactive: z.boolean(), source: z.optional(z.string()), center_key: z.optional(z.string()), town: z.optional(z.object({ city: z.string(), region: z.string(), country: z.string() })), confirm_label: z.optional(z.string()), city_key: z.optional(z.string()), region_key: z.optional(z.string()), country_key: z.optional(z.string()),
     approximate_when: z.optional(z.object({ field: z.string(), value: z.string() })), style_url: z.url(), move_label: z.string(), loading_label: z.string(), failed_label: z.string(), lookup_failed_label: z.string() })),
   /** A place search fills the address fields it names from the place the reader chooses. */
   place: z.optional(z.object({ autocomplete_path: z.string().check(z.startsWith('/api/')), details_path: z.string().check(z.startsWith('/api/')), /** `address` searches street addresses; left out, the search finds businesses. */
-    purpose: z.optional(z.literal('address')), targets: z.partialRecord(z.enum(['country', 'address', 'address_line_2', 'city', 'state', 'zip_code', 'timezone', 'name', 'place_id']), z.string()),
+    purpose: z.optional(z.literal('address')), targets: z.partialRecord(z.enum(['country', 'address', 'address_line_2', 'city', 'state', 'zip_code', 'timezone', 'name', 'place_id', 'pin', 'latitude', 'longitude']), z.string()),
     attribution: z.string(), no_address_label: z.string(), search_failed_label: z.string(), details_failed_label: z.string(), empty_label: z.string(), min_length: z.int().check(z.positive()) })),
   edit: z.optional(catalogFieldEditSchema), media_kind: z.optional(z.enum(['image', 'video', 'any', 'document'])),
 }).check(z.refine(field => field.kind !== 'tags' || field.values !== undefined, { path: ['values'], message: 'Tag controls require saved values' })).check(z.refine(field => field.kind !== 'rich_text' || field.rich_text !== undefined, { path: ['rich_text'], message: 'A rich text field names its controls' })).check(z.refine(field => (field.kind !== 'date' && field.kind !== 'datetime' && !field.records?.columns.some(column => column.kind === 'date')) || field.today !== undefined, { path: ['today'], message: 'A date field names its today' })).check(z.refine(field => field.kind !== 'radio' || (Boolean(field.choices?.length) && !field.choices!.some(choice => choice.group)) || field.empty_label !== undefined, { path: ['empty_label'], message: 'A radio of grouped or no choices names its empty label' }))
@@ -535,6 +535,7 @@ const catalogScreenSchema = z.object({
   /** Below the pane width the sheet is as tall as what it holds, up to most of the screen, as Airbnb's sheet for one short decision. */
   fit_sheet: z.optional(z.literal(true)), date_chip: z.optional(z.string()),
   date_grid: z.optional(dateGridSchema), business_calendar: z.optional(businessCalendarSchema), thread: z.optional(threadSchema),
+  title_by_value: z.optional(z.object({ field: z.string(), labels: z.record(z.string(), z.string()), otherwise: z.string() })),
   title: z.string(), availability_context: z.optional(z.object({
     organization_id: z.string(), member_id: z.string(), can_manage: z.boolean(), calendar_sync: z.boolean(),
     scheduling: z.nullable(memberSchedulingSettingsSchema),

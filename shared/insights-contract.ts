@@ -115,6 +115,15 @@ export const insightsOverviewSchema = z.object({
 })
 export type InsightsOverview = z.infer<typeof insightsOverviewSchema>
 
+export const INSIGHTS_COMPARISONS = ['previous_period', 'last_year', 'none'] as const
+export type InsightsComparison = typeof INSIGHTS_COMPARISONS[number]
+export const supportsInsightsListingFilters = (page: InsightsPageDefinition) =>
+  page.section !== 'marketing' && !('orders' in page) && pageKinds(page, 'all').includes('stay')
+
+export const INSIGHTS_LISTING_FILTERS = ['product_id', 'bedrooms', 'region', 'amenities'] as const
+export type InsightsListingFilter = typeof INSIGHTS_LISTING_FILTERS[number]
+export const INSIGHTS_QUERY_KEYS = ['kind', 'location_id', 'currency', 'start_date', 'end_date', 'compare', ...INSIGHTS_LISTING_FILTERS] as const
+
 const option = z.object({ value: z.string(), label: text })
 const chartPoint = z.object({ value: z.nullable(z.number()), display: text })
 const rowsList = z.object({
@@ -149,6 +158,10 @@ export const insightsPageSchema = z.object({
       label: text,
       choices: z.array(z.object({ param: z.enum(['kind', 'location_id', 'currency']), legend: text, options: z.array(option), selected: z.string() })),
     })),
+    compare: z.optional(z.object({ label: text, selected: z.enum(INSIGHTS_COMPARISONS), options: z.array(option) })),
+    listings: z.optional(z.array(z.object({
+      param: z.enum(INSIGHTS_LISTING_FILTERS), label: text, options: z.array(option), selected: z.array(text),
+    }))),
     range: z.object({ today: date, start_date: date, end_date: date, start_label: text, end_label: text }),
   }),
   /** The headline numbers; a chartable one has a chart under its key. */
@@ -156,6 +169,7 @@ export const insightsPageSchema = z.object({
   series: z.object({
     dates: z.array(z.object({ date, label: text })),
     previous_date_labels: z.optional(z.array(text)),
+    current_period_label: z.optional(text),
     period_labels: z.optional(z.tuple([text, text])),
     /** Per chartable metric: the y-axis ticks bottom to top, and one point per date (null: nothing to measure that day). */
     charts: z.record(z.string(), z.object({

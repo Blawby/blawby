@@ -24,7 +24,8 @@ export async function seedLodging(createTenant: CreateTenant): Promise<SeedTenan
         kind: 'stay', name: `Cove Cabin ${cabin}`, active: true, idempotency_key: `seed-cabin-${cabin}`,
         variants: [{ name: 'Night', prices: [{ unit_amount: coveCabinNightlyPrice(cabin), currency: tenant.currency }] }],
         stay: { internal_name: `Cabin ${cabin}`, location_id: location.id, assigned_member_id: memberId,
-          check_in_time: '15:00', check_out_time: '11:00', max_guests: 4, min_nights: 1 },
+          check_in_time: '15:00', check_out_time: '11:00', max_guests: 4, min_nights: 1,
+          bedrooms: number === 1 ? 2 : 1, ...(number === 1 ? { amenities: ['wireless_internet'] } : {}) },
       })
       recordProduct(tenant, `cabin-${cabin}`, product)
     }

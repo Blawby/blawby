@@ -18,7 +18,7 @@ const MEDIA_LIMIT = 100
  * the organization's own calendar days, read live from Instagram and never
  * stored. Instagram's own failures are thrown with its message.
  */
-export async function loadInstagramInsights(env: CloudflareEnv, organizationId: string, query: { startDate?: string; endDate?: string; locale?: string; compare?: boolean }): Promise<InstagramInsights & { previous_posts?: string[] }> {
+export async function loadInstagramInsights(env: CloudflareEnv, organizationId: string, query: { startDate?: string; endDate?: string; locale?: string; previous?: { startDate: string; endDate: string } }): Promise<InstagramInsights & { previous_posts?: string[] }> {
   if (!(await hasOrganizationEntitlement(env, organizationId, 'managed_service'))) return { status: 'growth_plan_required', message: platformText(query.locale ?? 'en', 'cms.insights_instagram_insights_require_the_growth_plan') }
   const connection = await readIntegration(env.DB, organizationId, 'instagram')
   if (!connection) return { status: 'not_connected', message: platformText(query.locale ?? 'en', 'cms.insights_no_instagram_professional_account_is_connected_connect_one_in_settings_integrations_instagram') }
@@ -35,7 +35,7 @@ export async function loadInstagramInsights(env: CloudflareEnv, organizationId: 
     const [totals, posted, previous] = await Promise.all([
       readAccountInsights(target, { since, until }),
       mediaPostedIn(target, since, until),
-      query.compare ? mediaPostedIn(target, new Date(localDateBounds(range.previousStartDate, context.timezone).start), since) : undefined,
+      query.previous ? mediaPostedIn(target, new Date(localDateBounds(query.previous.startDate, context.timezone).start), new Date(localDateBounds(query.previous.endDate, context.timezone).end)) : undefined,
     ])
     const media = await inBatches(posted.items, 10, async (item) => {
       const carousel = item.media_type === 'CAROUSEL_ALBUM'

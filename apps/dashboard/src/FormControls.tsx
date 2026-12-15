@@ -169,7 +169,7 @@ export function SelectField({ label, value, choices, setValue, placeholder, disa
         ...frame && { borderWidth: 0, paddingHorizontal: 0 }, ...pill && { borderRadius: 999, paddingHorizontal: 11, gap: 8 }, ...disabled && { borderColor: ink.disabled_fill } }}>
       {Icon ? <Icon size={20} color={disabled ? ink.disabled : ink.text} /> : null}
       {/* A pill is Vue's: its text 40 px in from the edge, the chevron at the far end. */}
-      <Text numberOfLines={1} style={{ flexShrink: 1, flexGrow: 1, fontSize: 16, ...pill && { lineHeight: 20 }, color: disabled ? ink.disabled : chosen ? ink.text : ink.secondary }}>{chosen?.label ?? placeholder ?? ''}</Text>
+      <Text numberOfLines={1} style={{ flexShrink: 1, flexGrow: 1, fontSize: 16, ...fontStyle('Poppins', 400), ...pill && { lineHeight: 20 }, color: disabled ? ink.disabled : chosen ? ink.text : ink.secondary }}>{chosen?.label ?? placeholder ?? ''}</Text>
       <Picture name="i-lucide-chevron-down" required size={20} color={ink.text} />
     </Pressable>
     <Popover anchor={anchor} open={open && !disabled} close={close} width={listWidth} ink={ink}>
@@ -178,8 +178,8 @@ export function SelectField({ label, value, choices, setValue, placeholder, disa
         {shown.map(choice => <Pressable key={choice.value} role="option" accessibilityLabel={choice.label} aria-selected={choice.value === value}
           onPress={() => { setValue(choice.value); close() }} {...spacePresses(() => { setValue(choice.value); close() })} style={({ hovered }: { hovered?: boolean }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8, backgroundColor: hovered ? ink.muted : undefined })}>
           <View style={{ flex: 1 }}>
-            <Text style={{ color: ink.text, fontSize: 16 }}>{choice.label}</Text>
-            {choice.description ? <Text style={{ color: ink.secondary, fontSize: 14 }}>{choice.description}</Text> : null}
+            <Text style={{ color: ink.text, fontSize: 16, ...fontStyle('Poppins', 400) }}>{choice.label}</Text>
+            {choice.description ? <Text style={{ color: ink.secondary, fontSize: 14, ...fontStyle('Poppins', 400) }}>{choice.description}</Text> : null}
           </View>
           {choice.value === value ? <Picture name="i-lucide-check" required size={18} color={ink.text} /> : null}
         </Pressable>)}

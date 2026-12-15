@@ -112,7 +112,7 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
       if (read === deviceRevision.current) {
         setDevice(undefined)
         setDeviceError(true)
-        void host.reportError(cause, 'Dashboard background refresh')
+        void host.reportError(cause, 'Check browser notifications')
       }
     }
   }, [host])

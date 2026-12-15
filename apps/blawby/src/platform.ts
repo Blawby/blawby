@@ -73,7 +73,7 @@ async function registration(): Promise<Registration | null> {
 async function snapshot(): Promise<DeviceSnapshot> {
   const [permission, dismissed, registered] = await Promise.all([
     Notifications.getPermissionsAsync().catch(cause => {
-      void reportExpoError(cause, 'Dashboard background refresh')
+      void reportExpoError(cause, 'Check browser notifications')
       return 'check_failed' as const
     }), SecureStore.getItemAsync(dismissedKey), registration(),
   ])

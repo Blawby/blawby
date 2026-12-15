@@ -846,14 +846,15 @@ const PAGE_READS: Record<Exclude<InsightsStoredPageId, `quality/${string}`>, (co
     const separated = context.compare === 'last_year' && previousEndDate < startDate
     const dates = separated ? [previousStartDate, previousEndDate, startDate, endDate] : [previousStartDate, endDate]
     const dateWindow = separated ? '(n.date BETWEEN ? AND ? OR n.date BETWEEN ? AND ?)' : 'n.date BETWEEN ? AND ?'
-    const listing = listingScope(context, 'c.organization_id', 'c.product_id')
+    const inventory = listingScope(context, 'p.organization_id', 'p.id')
+    const listing = listingScope(context, 'n.organization_id', 'n.product_id')
     const home = `JOIN product_stay_configs c ON c.organization_id = n.organization_id AND c.product_id = n.product_id ${locationId ? 'AND c.location_id = ?' : ''}`
     const homeParams = locationId ? [locationId] : []
     const queries: BatchQuery[] = [
       {
         query: `SELECT p.id, p.name FROM products p JOIN product_stay_configs c ON c.organization_id = p.organization_id AND c.product_id = p.id
-          WHERE p.organization_id = ${context.organization.sql} AND p.kind = 'stay' AND p.active = 1 ${locationId ? 'AND c.location_id = ?' : ''} ${listing.sql}`,
-        params: [...context.organization.params, ...homeParams, ...listing.params]
+          WHERE p.organization_id = ${context.organization.sql} AND p.kind = 'stay' AND p.active = 1 ${locationId ? 'AND c.location_id = ?' : ''} ${inventory.sql}`,
+        params: [...context.organization.params, ...homeParams, ...inventory.params]
       },
       // stay_nights holds each reservation's nights once, on the home it is on; a merged home's reservations moved there with it.
       {

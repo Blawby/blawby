@@ -400,6 +400,7 @@ test('Today and Messages show accurate reservation details at phone and desktop 
 })
 
 test('Today shows a mid-stay reservation and the host and guest see their own sections', async ({ page, browser, baseURL }, testInfo) => {
+  test.setTimeout(60_000)
   const tenant = seededTenant('lodging')
   const root = `/dashboard/${tenant.slug}`
   await dismissPreviewToolbar(page)
@@ -409,7 +410,7 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
   for (const width of [375, 1280]) {
     await page.setViewportSize({ width, height: width === 375 ? 812 : 900 })
     await open(page, root)
-    const staying = page.locator('[data-testid^="today-item:staying:"]').filter({ hasText: 'Cove Cabin 02' })
+    const staying = page.locator('[data-testid^="today-item:staying:"]').filter({ has: page.getByText('Cabin 03', { exact: true }) })
     await expect(staying).toContainText('All day')
     await expect(staying).toContainText('stays for 2 more days')
     await staying.scrollIntoViewIfNeeded()

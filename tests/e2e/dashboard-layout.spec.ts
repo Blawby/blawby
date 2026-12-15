@@ -18,7 +18,7 @@ import { BROWSER_ERROR_PATH, errorChainForTelemetry, type ExpoErrorReport } from
 import { taskCollectionPath } from '../../shared/task-form'
 import { agreementScreenEndpoint } from '../../shared/catalog-routes'
 import { bookingEditorPath } from '../../shared/messages-contract'
-import { agendaScreenSchema } from '../../shared/today-screen'
+import { todayScreenResponseSchema } from '../../shared/today-screen'
 import { DASHBOARD_PAYLOAD_ELEMENT, type DashboardPage } from '../../shared/dashboard-first-paint'
 import { resolveDashboardLevels } from '../../shared/dashboard-route'
 const WIDE = { width: 1440, height: 900 }
@@ -62,7 +62,7 @@ test('Upcoming opens the guest composer with the complete editable welcome draft
   const response = await page.goto(to)
   expect(response?.status()).toBe(200)
   const payload = JSON.parse((await page.locator(`#${DASHBOARD_PAYLOAD_ELEMENT}`).textContent())!) as DashboardPage
-  const agenda = agendaScreenSchema.parse(payload.paint?.documents[resolveDashboardLevels(to).at(-1)!.documentPath])
+  const { screen: agenda } = todayScreenResponseSchema.parse(payload.paint?.documents[resolveDashboardLevels(to).at(-1)!.documentPath])
   const cards = agenda.layout.body.children?.find(node => node.id === 'today-list')?.children
   const card = cards?.find(node => node.action?.kind === 'route' && node.action.draft)
   const action = card?.action

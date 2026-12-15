@@ -734,9 +734,9 @@ function stayHomeQueries(
   const card = projection === 'card'
   const selected = paged && target
   const published = 'COALESCE(pp.published, 0)'
-  const calendarStatus = `, ${published} AS published,
-    (p.kind = 'stay' AND p.active = 1 AND l.status = 'active' AND (${published} = 1 OR m.enabled = 1)) AS live,
-    m.enabled AS channel_enabled, m.import_stage AS channel_stage`
+  const eligible = "p.kind = 'stay' AND p.active = 1 AND l.status = 'active'"
+  const calendarStatus = `, ${published} AS published, (${eligible}) AS eligible
+    ${paged ? '' : ', m.enabled AS channel_enabled, m.import_stage AS channel_stage'}`
   const cardStatus = `, COALESCE((SELECT pp.published FROM product_publications pp WHERE pp.organization_id = c.organization_id AND pp.product_id = c.product_id), 0) AS published,
     ${liveHomeSql('p')} AS live, m.enabled AS channel_enabled, m.import_stage AS channel_stage`
   return [{
@@ -767,7 +767,7 @@ function stayHomeQueries(
       ${full ? `LEFT JOIN member assigned_member ON assigned_member.organizationId = b.organization_id AND assigned_member.id = b.assigned_member_id
       LEFT JOIN user assigned_user ON assigned_user.id = assigned_member.userId` : ''}
       ${projection === 'calendar' ? 'LEFT JOIN product_publications pp ON pp.organization_id = c.organization_id AND pp.product_id = c.product_id' : ''}
-      LEFT JOIN product_channel_mappings m ON m.organization_id = c.organization_id AND m.product_id = c.product_id AND m.provider = 'channex'
+      ${projection === 'calendar' && paged ? '' : "LEFT JOIN product_channel_mappings m ON m.organization_id = c.organization_id AND m.product_id = c.product_id AND m.provider = 'channex'"}
      WHERE c.organization_id = ${organization.query} AND ${presentProductSql('p')} ${selected ? '' : target ? `AND c.product_id IN (${target.query})` : 'AND p.active = 1'} AND ${scope.sql}
      ORDER BY ${homeDisplayNameSql}, p.id`,
     params: selected ? [...selected.params ?? [], ...organization.params!, ...scope.params] : [...organization.params!, ...target?.params ?? [], ...scope.params],
@@ -1904,7 +1904,16 @@ export function prepareStayCalendar(
       const [bookingRows, ...rows] = merged.read(mergedRow!)
       const records = bookingRows!.results as CalendarBookedRecord[]
       const nightData = input.page ? rows.slice(homeQueries.length, -1) : nightRows
-      const listed = homesWithPhotosFrom(rows, (home, row) => ({ ...home, status: stayHomeStatus(stayHomeCardState(row)), can_edit_nights: manage || Number(row.can_edit_nights) === 1 }))
+      const mapped = input.page ? new Map((nightData[2]!.results as Array<{ product_id: string; channel_enabled: number; channel_stage: string }>).map(row => [row.product_id, row])) : null
+      const listed = homesWithPhotosFrom(rows, (home, row) => {
+        const channel = mapped ? mapped.get(home.product_id) : row
+        const status = stayHomeStatus(stayHomeCardState({
+          ...row,
+          live: Number(row.eligible) === 1 && (Number(row.published) === 1 || Number(channel?.channel_enabled) === 1) ? 1 : 0,
+          channel_stage: channel?.channel_stage ?? null, channel_enabled: channel?.channel_enabled,
+        }))
+        return { ...home, status, can_edit_nights: manage || Number(row.can_edit_nights) === 1 }
+      })
       const nights = homeNightsFrom(listed, nightData, input.from, input.to, input.explainMinimumGaps) as StayNight[][]
       const shown = new Set(listed.map(home => home.product_id))
       // The first morning includes the end of a stay that checks out that day.
@@ -2026,13 +2035,13 @@ function homeNightsQueries(organization: BatchQuery, products: BatchQuery, from:
   if (visiblePage) {
     const page = `(${homes}) page_home`
     const channelPushes = {
-      query: `SELECT push.product_id, push.date, push.state, push.detail,
+      query: `SELECT mapping.product_id, mapping.enabled AS channel_enabled, mapping.import_stage AS channel_stage, push.date, push.state, push.detail,
           CASE WHEN mapping.enabled = 1 AND push.state = 'pushed'
             THEN json_extract(push.sent_json, '$.min_stay_arrival') END AS sent_minimum
         FROM ${page}
         CROSS JOIN product_channel_mappings mapping ON mapping.product_id = page_home.product_id
           AND mapping.provider = 'channex' AND mapping.organization_id = ${org}
-        CROSS JOIN channel_night_pushes push ON push.product_id = mapping.product_id AND push.provider = mapping.provider
+        LEFT JOIN channel_night_pushes push ON push.product_id = mapping.product_id AND push.provider = mapping.provider
           AND push.organization_id = mapping.organization_id AND push.date >= ? AND push.date < ?`,
       params: [...products.params!, ...organization.params!, from, to],
     }
@@ -2109,10 +2118,10 @@ function homeNightsFrom(homes: ReadonlyArray<StayRestrictedWeekdays & Pick<StayH
   const [overrides, claims = [], pushes, datedPrices] = results.map(result => result.results) as [
     Array<Record<string, unknown>>,
     Array<{ product_id: string; date: string; booking_id: string }>,
-    Array<{ product_id: string; date: string; state: 'pending' | 'pushed' | 'needs_review'; detail: string | null; sent_minimum: number | null }> | undefined,
+    Array<{ product_id: string; date: string | null; state: 'pending' | 'pushed' | 'needs_review'; detail: string | null; sent_minimum: number | null }> | undefined,
     Array<{ product_id: string; date: string; price_minor: number }> | undefined,
   ]
-  const pushByNight = pushes && new Map(pushes.map(row => [`${row.product_id} ${row.date}`, row]))
+  const pushByNight = pushes && new Map(pushes.filter(row => row.date !== null).map(row => [`${row.product_id} ${row.date}`, row]))
   const priceByNight = datedPrices && new Map(datedPrices.map(row => [`${row.product_id} ${row.date}`, row.price_minor]))
   const overrideByNight = new Map(overrides.map(row => {
     const key = `${String(row.product_id)} ${String(row.date)}`

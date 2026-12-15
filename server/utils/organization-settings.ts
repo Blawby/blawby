@@ -4,8 +4,8 @@ import { publishEvent } from '~/server/events'
 import { automaticReviewRequestsSql } from '~/server/utils/review-requests'
 import { websiteContentEditors } from '~/config/cms-registry'
 import { platformText } from '~/shared/platform-locales'
+import { bookingBatchWriteRefused } from '~/server/utils/availability'
 import { isLodgingConfirmationMode, lodgingBookingChoices } from '~/shared/lodging-booking'
-import { LODGING_BOOKING_POLICY_COLUMNS, lodgingBookingPolicy } from '~/server/utils/lodging-booking-policy'
 import { isLegalPracticeSite, isPlatformSite, resolvePublicSite } from '~/utils/site-routing'
 import { publicConsultationChoices, publicConsultationFromJson } from '~/server/utils/professional-services'
 import { CONFIG_COLUMNS, getConfig, parseConfig, type ConfigRow } from '~/server/utils/organization-config'
@@ -17,7 +17,8 @@ import { organizationFontOptions, ORGANIZATION_FONT_PRESETS, isOrganizationFontP
 import { purgePublicResourceCacheNow } from '~/server/utils/public-resource-cache'
 import type { UpdateOrganizationSettingsRequest } from '~/server/types/organization'
 import { integrationSummary, integrationsFromRows, integrationsQuery } from '~/server/utils/organization-integrations'
-import { executeBatch, queryFirst, type DbClient } from '~/server/db'
+import { executeBatch, MAX_D1_BATCH_STATEMENTS, presentProductSql, queryFirst, type DbClient } from '~/server/db'
+import { prepareWorkspaceHomeBookingMethod } from '~/server/utils/product-management'
 import { formatPostalAddress, parsePostalAddress } from '~/utils/postal-address'
 import { buildSingleMediaPlacementQueries, groupMediaPlacements, hydrateMediaAssetRefs, mediaPlacementsQuery } from '~/server/utils/media-asset-manager'
 import { applySitePalettePatch, resolveSitePalette } from '~/shared/site-palette'
@@ -61,8 +62,7 @@ interface FullOrganizationRow extends OrganizationSettingsRow {
   consultation_settings_json: string | null
   address_visibility: string | null
   questions: string | null
-  policy_type: string | null
-  confirmation_mode: unknown
+  stay_booking_summary: 'instant' | 'review' | 'mixed' | null
   contact_email: string | null
   seo_title: string | null
   seo_description: string | null
@@ -187,7 +187,9 @@ export function prepareSettingsPayload(organizationId: string | { sql: string },
            json_extract(o.settings_json, '$.config.announcement') AS announcement_json,
            json_extract(o.settings_json, '$.config.navigation') AS navigation_json,
            ${CONFIG_COLUMNS},
-           ${LODGING_BOOKING_POLICY_COLUMNS},
+           (SELECT CASE WHEN MIN(b.confirmation_mode) <> MAX(b.confirmation_mode) THEN 'mixed' ELSE MIN(b.confirmation_mode) END
+              FROM product_booking_configs b JOIN products p ON p.id = b.product_id AND p.organization_id = b.organization_id
+             WHERE b.organization_id = o.id AND b.unit = 'nights' AND p.kind = 'stay' AND ${presentProductSql('p')}) AS stay_booking_summary,
            json_extract(o.settings_json, '$.inquiry.questions') AS questions,
            json_extract(o.settings_json, '$.compliance.address_visibility') AS address_visibility,
            CASE WHEN json_type(o.consultation_settings_json) = 'object' THEN o.consultation_settings_json END AS consultation_settings_json,
@@ -222,12 +224,9 @@ export function prepareSettingsPayload(organizationId: string | { sql: string },
     const navigation = updatedOrganization.navigation_json === null ? null : parseSiteNavigation(JSON.parse(updatedOrganization.navigation_json))
     if (!['active', 'inactive', 'suspended'].includes(updatedOrganization.status)) throw new HTTPError({ statusCode: 409, message: 'The website status is invalid', data: { code: 'INVALID_WEBSITE_SETTINGS', field: 'status' } })
     if (!ALL_VERTICALS.includes(updatedOrganization.vertical as OrganizationVertical)) throw new HTTPError({ statusCode: 409, message: 'The website business type is invalid', data: { code: 'INVALID_WEBSITE_SETTINGS', field: 'vertical' } })
-    const lodging_booking = updatedOrganization.vertical === 'lodging' ? lodgingBookingPolicy(id, updatedOrganization) : null
-    const lodgingChoice = lodging_booking ? lodgingBookingChoices().find(choice => choice.value === lodging_booking.confirmation_mode) : null
-    if (lodging_booking && !lodgingChoice) throw new HTTPError({ statusCode: 409, message: 'The stay confirmation choice is missing', data: { code: 'INVALID_WEBSITE_SETTINGS', field: 'lodging_booking.confirmation_mode' } })
     const consultation_choices = consultation ? publicConsultationChoices(consultation) : null
     const display = websiteSettingsDisplay({ status: updatedOrganization.status, vertical: updatedOrganization.vertical,
-      font_preset, consultation_mode: updatedOrganization.consultation_mode, consultation_choices, lodging_booking, inquiry_questions: questions })
+      font_preset, consultation_mode: updatedOrganization.consultation_mode, consultation_choices, stay_booking_summary: updatedOrganization.stay_booking_summary, inquiry_questions: questions })
 
     return {
       id: updatedOrganization.id,
@@ -263,7 +262,12 @@ export function prepareSettingsPayload(organizationId: string | { sql: string },
       consultation_mode: updatedOrganization.consultation_mode,
       consultation_choices,
       ...(updatedOrganization.vertical === 'lodging' ? {
-        lodging_booking: lodging_booking!,
+        stay_booking_summary: updatedOrganization.stay_booking_summary,
+        lodging_booking: {
+          // Released apps accept only the two home methods. Review keeps the stricter choice visible for mixed homes.
+          confirmation_mode: updatedOrganization.stay_booking_summary === 'instant' || updatedOrganization.stay_booking_summary === null ? 'instant' as const : 'review' as const,
+          online_payment_required: true as const,
+        },
         lodging_booking_choices: lodgingBookingChoices(),
       } : {}),
       ...(consultation ? { address_visibility: updatedOrganization.address_visibility === 'visible' ? 'visible' as const : 'hidden' as const } : {}),
@@ -371,6 +375,7 @@ async function attemptOrganizationUpdate(
   subdomain: string | null,
   /** The stored navigation the caller's revision was checked against: the guard holds the write to it. */
   navigationRead: string | null,
+  locale: string,
 ): Promise<OrganizationSettingsUpdateResult> {
   const setParts: string[] = []
   const params: Array<string | null> = []
@@ -383,9 +388,6 @@ async function attemptOrganizationUpdate(
 
   const settingsPatch: Record<string, unknown> = {}
   if (updates.automatic_review_requests !== undefined) settingsPatch.automatic_review_requests = updates.automatic_review_requests
-  if (updates.lodging_booking) {
-    settingsPatch.lodging_booking = { confirmation_mode: updates.lodging_booking.confirmation_mode }
-  }
   if (updates.font_preset !== undefined) settingsPatch.config = { font_preset: updates.font_preset }
   for (const key of SITE_RECIPE_KEYS) {
     if (updates[key] !== undefined) settingsPatch.config = { ...(settingsPatch.config as Record<string, unknown> | undefined), [key]: updates[key] }
@@ -524,18 +526,6 @@ async function attemptOrganizationUpdate(
     setParts.push('seo_description = ?')
     params.push(updates.seo_description ?? null)
   }
-  if (setParts.length === 0 && organizationMedia === undefined) {
-    const settings = await loadSettingsPayload(db, env, organizationId)
-    return {
-      status: 200,
-      data: {
-        success: true,
-        settings,
-        message: 'Organization settings updated successfully',
-      },
-    }
-  }
-
   const now = new Date().toISOString()
   if (setParts.length > 0) {
     setParts.push('updated_at = ?', 'updated_by = ?')
@@ -557,12 +547,17 @@ async function attemptOrganizationUpdate(
       .map(item => ({ asset_id: String(item.asset_id), presentation: item.presentation ?? null })),
     now,
   }))
+  const homeBooking = updates.lodging_booking && await prepareWorkspaceHomeBookingMethod(db, env, organizationId, userId, updates.lodging_booking.confirmation_mode)
   const organizationWrites = [
-    organizationUpdate,
+    ...(setParts.length > 0 ? [organizationUpdate] : []),
     ...(guards.length === 0 ? [] : [{ query: "SELECT CASE WHEN changes() = 1 THEN NULL ELSE json_extract('{}', 'ORGANIZATION_SETTINGS_CHANGED') END" }]),
     ...(socialCardRefresh?.queries ?? []),
     ...mediaWrites,
+    ...(homeBooking?.writes ?? []),
   ]
+  if (organizationWrites.length > MAX_D1_BATCH_STATEMENTS) {
+    return { status: 422, data: { error: platformText(locale, 'cms.edit_home_booking_methods_individually') } }
+  }
 
   // A guard that matched nothing means the row no longer answers to this
   // write — a suspended tenant being told to go Live. Reporting success would
@@ -579,17 +574,19 @@ async function attemptOrganizationUpdate(
   try {
     if (isRename && setParts.length > 0) {
       await createSystemSubdomain(env, db, organizationId, subdomain, { organizationWrites })
-    } else if (setParts.length > 0) {
+    } else if (organizationWrites.length > 0) {
       await executeBatch(db, organizationWrites, { operation: 'Update organization settings' })
-    } else if (mediaWrites.length > 0) {
-      await executeBatch(db, mediaWrites, { operation: 'Update organization media' })
     }
   } catch (error) {
-    if (error instanceof Error && error.message.includes('ORGANIZATION_SETTINGS_CHANGED')) {
+    if (bookingBatchWriteRefused(error)) {
+      return { status: 409, data: { code: 'WORKSPACE_HOMES_CHANGED', error: platformText(locale, 'cms.workspace_homes_changed') } }
+    }
+    if (error instanceof Error && /ORGANIZATION_SETTINGS_CHANGED|NOT NULL constraint failed: (products|product_booking_configs)\.updated_at/.test(error.message)) {
       return { status: 409, data: { error: 'Organization settings changed while saving. Read them again.' } }
     }
     throw error
   }
+  await homeBooking?.complete()
 
   // A guarded question write that lost the race changed nothing; saying it saved would hide that.
   if (inquiryQuestions !== null) {
@@ -640,6 +637,7 @@ async function attemptOrganizationUpdate(
     data: {
       success: true,
       settings,
+      ...(homeBooking ? { airbnb_unsynced: homeBooking.airbnb_unsynced } : {}),
       message: 'Organization settings updated successfully',
     },
   }
@@ -650,7 +648,8 @@ export async function updateOrganizationSettingsFields(
   env: SetupEnv & CloudflareEnv,
   organizationId: string,
   updates: UpdateOrganizationSettingsRequest,
-  userId: string
+  userId: string,
+  locale = 'en',
 ): Promise<OrganizationSettingsUpdateResult> {
   if (Object.keys(updates).length === 0) {
     return {
@@ -837,7 +836,7 @@ export async function updateOrganizationSettingsFields(
     // The platform hostname is deployment configuration. Its stored alias
     // remains routable across a display name change.
     if (isPlatformSite({ themeId: organization.theme_id })) {
-      return attemptOrganizationUpdate(db, env, organization, organizationId, updates, userId, null, navigationRead)
+      return attemptOrganizationUpdate(db, env, organization, organizationId, updates, userId, null, navigationRead, locale)
     }
 
     for (let attempt = 0; attempt < MAX_SLUG_ATTEMPTS; attempt += 1) {
@@ -853,7 +852,7 @@ export async function updateOrganizationSettingsFields(
       if (await isSystemSubdomainSpent(env, db, subdomain)) continue
 
       try {
-        return await attemptOrganizationUpdate(db, env, organization, organizationId, updates, userId, subdomain, navigationRead)
+        return await attemptOrganizationUpdate(db, env, organization, organizationId, updates, userId, subdomain, navigationRead, locale)
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
         if (/UNIQUE constraint failed/i.test(message)) continue
@@ -876,5 +875,6 @@ export async function updateOrganizationSettingsFields(
     userId,
     null,
     navigationRead,
+    locale,
   )
 }

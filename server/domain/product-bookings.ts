@@ -4,7 +4,7 @@ import { publishEvent } from '~/server/events'
 import { bookingReviewDueAt } from '~/server/utils/review-requests'
 import { publishConversationEvent, scheduleBusinessWake } from '~/server/cloudflare/guest-inbox-events'
 import { planSourceMessages } from '~/server/domain/scheduled-guest-messages'
-import { bookingOpeningInstant, bookableSessions, resolveCalendarOpening, slotCalendars, slotReadQueries, CapacityUnavailableError, claimSessionCapacity, partyPaysOnline, partySizeRefusal, savedBookingOpeningQuery, type ResolvedBookingSession, type SavedBookingOpening } from '~/server/utils/availability'
+import { assertBookingBatchWrite, bookingBatchWriteRefused, bookingOpeningInstant, bookableSessions, resolveCalendarOpening, slotCalendars, slotReadQueries, CapacityUnavailableError, claimSessionCapacity, partyPaysOnline, partySizeRefusal, savedBookingOpeningQuery, type ResolvedBookingSession, type SavedBookingOpening } from '~/server/utils/availability'
 import { cloudflareEnv, cleanString } from '~/server/utils/api-response'
 import { guestEmailRefusal } from '~/server/utils/email-delivery'
 import { notifyBookingCreated, raiseSettledFailures } from '~/server/utils/notifications'
@@ -39,8 +39,7 @@ import { paidOnline } from '~/server/domain/payments'
 import { checkoutSellerFromRows, checkoutSellerQuery, prepareOrganizationPlan } from '~/server/utils/billing-access'
 import { getPlanEntitlements } from '~/server/utils/billing-entitlements'
 import { isRecord } from '~/server/utils/type-guards'
-import { createStay, createStayRequest, overbookedStaySql, staySegmentsSql, publicStayHomeFrom, publicStayHomeQueries, publishStayRequest, quoteStayAvailability, stayAccessFor, stayCheckoutPolicy, stayCreationHomeQuery, stayQuoteNightQueries, type StayCreationHome } from '~/server/domain/stays'
-import { LODGING_BOOKING_POLICY_COLUMNS, lodgingBookingPolicy } from '~/server/utils/lodging-booking-policy'
+import { createStay, createStayRequest, overbookedStaySql, staySegmentsSql, publicStayHomeFrom, publicStayHomeQueries, publishStayRequest, quoteStayAvailability, stayAccessFor, stayBookingConfigGuard, stayCheckoutPolicy, stayCreationHomeQuery, stayQuoteNightQueries, type StayCreationHome } from '~/server/domain/stays'
 import { requireStripeCheckoutAcceptance } from '~/server/utils/stripe-connect'
 import { accountActivityPath } from '~/shared/account-activity'
 import { localizeStoredFormQuestions, validateFormAnswers } from '~/server/domain/form-questions'
@@ -284,7 +283,7 @@ export async function notifyProductBookingCreated(env: CloudflareEnv, db: DbClie
 }
 
 type BookingOrganization = { id: string; slug: string; default_currency: string; vertical: string | null; source_locale: string | null;
-  locale_status: string | null; policy_type: string | null; confirmation_mode: unknown }
+  locale_status: string | null }
 
 type BookingReplay = { id: string; status: string; fingerprint: string | null; completed: number | null; creation_status: string | null; product_session_id: string; product_variant_id: string; party_size: number }
 
@@ -307,8 +306,7 @@ export function prepareBookingCreation(organization: BatchQuery, input: {
 }, membership: BatchQuery | null, includeStayHome: boolean) {
   const offeringQuery = bookingOfferingQuery(organization, input)
   const organizationQuery: BatchQuery = { query: `
-    SELECT o.id, o.slug, o.default_currency, o.vertical, source.locale AS source_locale, source.status AS locale_status,
-      ${LODGING_BOOKING_POLICY_COLUMNS}
+    SELECT o.id, o.slug, o.default_currency, o.vertical, source.locale AS source_locale, source.status AS locale_status
     FROM organization o LEFT JOIN organization_locales source ON source.organization_id=o.id AND source.is_source=1
     WHERE o.id=${organization.query} AND o.status='active'`, params: organization.params }
   const selection = readTimedSelection(input.body)
@@ -425,7 +423,7 @@ async function createBookingFrom(event: H3Event, env: CloudflareEnv, context: Bo
     if (operator || context.financialWritesAllowed === false) {
       throw new HTTPError({ statusCode: 409, statusMessage: 'Book these nights through the business’s payment workflow', data: { code: 'financial_action_required' } })
     }
-    return createNightBooking(event, env, db, context, offering.id, { name: guestName, email: guestEmail, phone: normalizedGuestPhone, notes, locale, idempotencyKey }, organization, sourceLocale)
+    return createNightBooking(event, env, db, context, offering.id, { name: guestName, email: guestEmail, phone: normalizedGuestPhone, notes, locale, idempotencyKey }, sourceLocale)
   }
 
   const selection = readTimedSelection(body)
@@ -656,8 +654,7 @@ function stayBookingError(statusCode: number, code: string, message: string, fie
 }
 
 /** Price an instant stay checkout or submit a request for the host to approve. */
-async function createNightBooking(event: H3Event, env: CloudflareEnv, db: DbClient, context: BookingCreationContext, productId: string, contact: BookingContact,
-  organization: Parameters<typeof lodgingBookingPolicy>[1], sourceLocale: string) {
+async function createNightBooking(event: H3Event, env: CloudflareEnv, db: DbClient, context: BookingCreationContext, productId: string, contact: BookingContact, sourceLocale: string) {
   const { organizationId, slug, body } = context
   const { name, email, phone, notes, locale, idempotencyKey } = contact
 
@@ -670,11 +667,9 @@ async function createNightBooking(event: H3Event, env: CloudflareEnv, db: DbClie
     params: [organizationId, idempotencyKey],
   }
   const dates = { check_in_date: body.check_in_date, check_out_date: body.check_out_date }
-  const currentPolicy = lodgingBookingPolicy(organizationId, organization)
-  const quoteOptions = { checkInventory: currentPolicy.confirmation_mode === 'review' }
   const [homes, prices, saved, attempts, ...nights] = await executeBatch(db, [
     ...publicStayHomeQueries(organizationId, productId), savedRequestQuery, checkoutAttemptQuery(organizationId, idempotencyKey),
-    ...stayQuoteNightQueries(organizationId, productId, dates, quoteOptions),
+    ...stayQuoteNightQueries(organizationId, productId, dates),
   ], { operation: 'Read stay checkout terms and saved purchase' })
   const home = publicStayHomeFrom(homes!, prices!)
   const request = { product_id: home.product_id, ...dates, adults: body.adults, children: body.children ?? 0, infants: body.infants ?? 0, ...(body.rate === undefined ? {} : { rate: body.rate }) }
@@ -710,8 +705,9 @@ async function createNightBooking(event: H3Event, env: CloudflareEnv, db: DbClie
   const existing = await replayRequest(saved!.results[0] as SavedRequest | undefined)
   if (existing) return existing
   const retrying = attempts!.results[0] as CheckoutAttempt | undefined
-  const policy = retrying ? null : currentPolicy
-  if (policy && (body.confirmation_mode !== undefined || policy.confirmation_mode === 'review') && body.confirmation_mode !== policy.confirmation_mode) {
+  const policy = retrying ? null : home.confirmation_mode
+  const quoteOptions = { checkInventory: policy === 'review' }
+  if (policy && (body.confirmation_mode !== undefined || policy === 'review') && body.confirmation_mode !== policy) {
     stayBookingError(409, 'STAY_BOOKING_MODE_CHANGED', 'Refresh this listing to see the host’s current booking settings.', 'confirmation_mode')
   }
   // A new checkout checks and freezes the answers with the purchase; a retry is
@@ -731,7 +727,7 @@ async function createNightBooking(event: H3Event, env: CloudflareEnv, db: DbClie
     if (!retrying && !await publicPurchaseBuyerAllowed(db, organizationId, 'stay', buyer.id)) {
       stayBookingError(429, 'RATE_LIMITED', PUBLIC_PURCHASE_RATE_LIMIT_MESSAGE, 'guest_email')
     }
-    if (policy?.confirmation_mode === 'review') {
+    if (policy === 'review') {
       if (!quote) throw new Error('A new stay request needs its quote')
       await requireStripeCheckoutAcceptance(db, env, organizationId)
       const stay = await createStayRequest(db, env, {
@@ -742,7 +738,7 @@ async function createNightBooking(event: H3Event, env: CloudflareEnv, db: DbClie
       return requestResult(stay.id, stay.conversation_id, false, false)
     }
   } catch (error) {
-    if (policy?.confirmation_mode === 'review' && error instanceof HTTPError && isRecord(error.data) && error.data.code === 'STAY_NIGHTS_UNAVAILABLE') {
+    if (policy === 'review' && error instanceof HTTPError && isRecord(error.data) && error.data.code === 'STAY_NIGHTS_UNAVAILABLE') {
       const raced = await replayRequest(await queryFirst<SavedRequest>(db, savedRequestQuery.query, savedRequestQuery.params), buyer?.id)
       if (raced) return raced
     }
@@ -751,9 +747,12 @@ async function createNightBooking(event: H3Event, env: CloudflareEnv, db: DbClie
   const stay = quote ?? { product_id: home.product_id, check_in_date: String(request.check_in_date), check_out_date: String(request.check_out_date), adults: Number(request.adults), children: Number(request.children), infants: Number(request.infants) }
   const checkout = await createPaymentCheckout(db, env, {
     unit: 'nights', organizationId, buyerUserId: buyer.id, buyer, requestId: null, requestFingerprint: fingerprint,
-    quantity: stay.adults + stay.children, idempotencyKey, previous: retrying, following: () => [],
+    quantity: stay.adults + stay.children, idempotencyKey, previous: retrying, following: () => [assertBookingBatchWrite(stayBookingConfigGuard(organizationId, home))],
     origin: { request: event.req, pageEventId: readPageEventId(body.page_event_id) },
     stay, guest, ...(quote ? { terms: { quote, policy: stayCheckoutPolicy(home.guestTerms, quote), taxCode: home.tax_code } } : {}),
+  }).catch(error => {
+    if (bookingBatchWriteRefused(error)) stayBookingError(409, 'STAY_BOOKING_MODE_CHANGED', 'Refresh this listing to see the host’s current booking settings.', 'confirmation_mode')
+    throw error
   })
   return { body: { success: true, status: 'checkout', replayed: Boolean(retrying), ...checkout }, status: retrying ? 200 : 201 }
 }

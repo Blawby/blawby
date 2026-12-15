@@ -1,3 +1,4 @@
+import { isDemoOrganization } from '~/shared/demo'
 import { isAPIError } from 'better-auth/api'
 import { HTTPError, type H3Event } from 'nitro'
 import { createAuth, type CloudflareEnv } from '~/server/utils/auth'
@@ -21,3 +22,13 @@ export async function hasPlatformEventPermission(
   }
 }
 
+
+export function assertDemoOrganizationWriteAccess(organization: { subdomain?: string | null }, platformAdmin: boolean, field?: string) {
+  if (isDemoOrganization(organization) && !platformAdmin) {
+    throw new HTTPError({ status: 403, message: 'Demo organization is read-only', data: { code: 'DEMO_ORGANIZATION_READ_ONLY', ...(field && { field }) } })
+  }
+}
+
+export async function assertDemoWriteAccess(event: H3Event, env: CloudflareEnv, organization: { subdomain?: string | null }) {
+  if (isDemoOrganization(organization)) assertDemoOrganizationWriteAccess(organization, await hasPlatformEventPermission(event, env, { platform: ['access'] }))
+}

@@ -1,3 +1,4 @@
+import { isLodgingConfirmationMode, stayConfirmationMode } from '~/shared/lodging-booking'
 import { searchIndexMatch, searchMatchSql } from '~/server/domain/search'
 import { changedTaskIds, publishChangedJobs } from '~/server/events'
 import { isStayAmenityCodes, NEW_HOME_CANCELLATION_POLICIES, parseStayAmenityAnswers, planStayAmenityAnswers, STAY_ALARM_AMENITIES, STAY_ALARM_DETAIL_KEYS, stayAmenityAvailability, stayCodes, stayCancellationPolicies, stayLongTermCancellationPolicies, stayListingTypes, stayPropertySizeUnits, isStayPropertyType, type StayCancellationPolicy, type StayLongTermCancellationPolicy, type StayPropertyType, type StayPropertyTypeGroup, type StayListingType, type StayPropertySizeUnit } from '~/shared/stay-listing'
@@ -7,7 +8,7 @@ import { assertPublishedHost } from '~/server/utils/public-provider'
 import type { ProductBookingSetupInput } from '~/server/utils/availability'
 import type { PaymentBasis } from '~/shared/booking-payment'
 import { HTTPError } from 'nitro'
-import { BOOKING_HORIZON_DAYS, MAX_STAY_NIGHTS, STAY_WEEKEND_ADJUSTMENT_MIN, STAY_WEEKEND_ADJUSTMENT_MAX, stayWeekendPrice, parseStayCalendarRules, readStayRestrictedWeekdays, type StayCalendarRules } from '~/shared/bookings'
+import { BOOKING_HORIZON_DAYS, MAX_STAY_NIGHTS, STAY_REQUEST_EXCEPTION_FIELDS, STAY_WEEKEND_ADJUSTMENT_MIN, STAY_WEEKEND_ADJUSTMENT_MAX, stayWeekendPrice, parseStayCalendarRules, readStayRestrictedWeekdays, type StayCalendarRules } from '~/shared/bookings'
 import { d1JsonArray, d1JsonValue, executeBatch, MERGED_SET, mergeStatements, presentProductSql, queryAll, queryFirst, schema, tableColumnsSql, type BatchQuery, type DbClient } from '~/server/db'
 import { MAX_D1_BATCH_STATEMENTS } from '~/server/db/d1-limits'
 import { resourceLocalizationDeletionQueries } from '~/server/utils/localization'
@@ -308,7 +309,7 @@ function productHydrationQueries(organizationId: string | { sql: string }, selec
     { query: `SELECT product_id, id, path, title FROM content_documents
       WHERE organization_id = ${org} AND row_role = 'root' AND kind = 'page' AND product_id IN (${selection.query})`, params },
     // How a home is booked is its booking configuration, presented here with what the home is.
-    { query: `SELECT c.product_id, c.internal_name, c.location_id, b.check_in_time, b.check_in_end_time, b.check_out_time, b.default_capacity AS max_guests, b.min_nights, b.calendar_rules, b.weekend_adjustment_percent, b.restricted_checkin_weekdays, b.restricted_checkout_weekdays, c.property_type_group, c.property_type,
+    { query: `SELECT c.product_id, c.internal_name, c.location_id, b.check_in_time, b.check_in_end_time, b.check_out_time, b.default_capacity AS max_guests, b.min_nights, b.confirmation_mode, b.calendar_rules, b.weekend_adjustment_percent, b.restricted_checkin_weekdays, b.restricted_checkout_weekdays, c.property_type_group, c.property_type,
         c.listing_type, c.total_floors, c.listing_floor, c.year_built, c.property_size, c.property_size_unit, c.bedrooms, c.beds, c.bathrooms, c.amenities,
         b.cancellation_policy, b.long_term_cancellation_policy, b.non_refundable_option, b.assigned_member_id, b.questions, b.deposit_minor, ${liveHomeSql('p')} AS live
       FROM product_stay_configs c CROSS JOIN products p ON p.organization_id = c.organization_id AND p.id = c.product_id
@@ -383,7 +384,7 @@ function hydrateProductRows(
       internal_name: requireTrimmedProductString(row.internal_name, 'stay.internal_name', PRODUCT_LIMITS.name),
       location_id: String(row.location_id), check_in_time: row.check_in_time === null ? null : String(row.check_in_time),
       check_in_end_time: row.check_in_end_time === null ? null : String(row.check_in_end_time), check_out_time: row.check_out_time === null ? null : String(row.check_out_time),
-      max_guests: Number(row.max_guests), min_nights: Number(row.min_nights), calendar_rules: readStayCalendarRules(row.calendar_rules, row.weekend_adjustment_percent),
+      max_guests: Number(row.max_guests), confirmation_mode: stayConfirmationMode(row.confirmation_mode), min_nights: Number(row.min_nights), calendar_rules: readStayCalendarRules(row.calendar_rules, row.weekend_adjustment_percent),
       ...readStayRestrictedWeekdays(row),
       deposit_minor: row.deposit_minor === null ? null : Number(row.deposit_minor),
       ...storedStayListing(row),
@@ -1055,7 +1056,7 @@ function stayUnitLabel(kind: ProductKind, unitLabel: string | null): string | nu
 }
 
 /** A place to stay is at one location of this organization, with stay settings the calendar and channels enforce. */
-async function planStayConfig(db: DbClient, organizationId: string, kind: ProductKind, value: unknown, stored?: { assigned_member_id: string | null; calendar_rules?: StayCalendarRules | null }): Promise<Omit<ProductStayConfig, 'photo_rooms' | 'accessibility' | 'live'> | null> {
+async function planStayConfig(db: DbClient, organizationId: string, kind: ProductKind, value: unknown, stored?: { assigned_member_id: string | null; calendar_rules?: StayCalendarRules | null; confirmation_mode: ProductStayConfig['confirmation_mode'] }): Promise<Omit<ProductStayConfig, 'photo_rooms' | 'accessibility' | 'live'> | null> {
   if (kind !== 'stay') {
     if (value !== undefined && value !== null) invalid('Only a place to stay takes stay settings')
     return null
@@ -1070,6 +1071,9 @@ async function planStayConfig(db: DbClient, organizationId: string, kind: Produc
   const checkInEnd = stay.check_in_end_time ?? null
   if (checkInEnd !== null && (typeof checkInEnd !== 'string' || !STAY_TIME.test(checkInEnd))) invalidStayField('check_in_end_time', 'stay.check_in_end_time must be a 24-hour HH:MM time, or null for a flexible end')
   if (checkInEnd !== null && checkInEnd === stay.check_in_time) invalidStayField('check_in_end_time', 'stay.check_in_end_time must differ from stay.check_in_time')
+  const confirmationMode = stay.confirmation_mode === undefined
+    ? stored?.confirmation_mode ?? 'instant'
+    : isLodgingConfirmationMode(stay.confirmation_mode) ? stay.confirmation_mode : invalidStayField('confirmation_mode', 'Choose Instant Book or Approve all reservations')
   const maxGuests = stay.max_guests
   if (typeof maxGuests !== 'number' || !Number.isInteger(maxGuests) || maxGuests < 1 || maxGuests > 99) invalid('stay.max_guests must be a whole number from 1 to 99')
   const minNights = stay.min_nights
@@ -1082,6 +1086,10 @@ async function planStayConfig(db: DbClient, organizationId: string, kind: Produc
     if (!(error instanceof TypeError)) throw error
     invalidStayField('calendar_rules', error.message)
   }
+  if (confirmationMode === 'instant' && (stored?.confirmation_mode === 'review' || STAY_REQUEST_EXCEPTION_FIELDS.some(field => calendarRules?.[field] || stored?.calendar_rules?.[field]))) {
+    calendarRules = { ...calendarRules }
+    for (const field of STAY_REQUEST_EXCEPTION_FIELDS) calendarRules[field] = false
+  }
   const location = await queryFirst<{ id: string }>(db, 'SELECT id FROM business_locations WHERE organization_id = ? AND id = ?', [organizationId, locationId])
   if (!location) notFound('That location is not in this organization')
   // An edit names the responsibility it changes; the stored target it keeps is carried, not re-checked.
@@ -1093,7 +1101,7 @@ async function planStayConfig(db: DbClient, organizationId: string, kind: Produc
     if (!(error instanceof FormQuestionDefinitionError)) throw error
     invalidStayField('questions', error.message)
   }
-  return { internal_name: requireTrimmedProductString(stay.internal_name, 'stay.internal_name', PRODUCT_LIMITS.name), location_id: locationId, check_in_time: stay.check_in_time as string | null, check_in_end_time: checkInEnd as string | null, check_out_time: stay.check_out_time as string | null, max_guests: maxGuests, min_nights: minNights, calendar_rules: calendarRules, deposit_minor: depositMinor as number | null,
+  return { internal_name: requireTrimmedProductString(stay.internal_name, 'stay.internal_name', PRODUCT_LIMITS.name), location_id: locationId, check_in_time: stay.check_in_time as string | null, check_in_end_time: checkInEnd as string | null, check_out_time: stay.check_out_time as string | null, max_guests: maxGuests, confirmation_mode: confirmationMode, min_nights: minNights, calendar_rules: calendarRules, deposit_minor: depositMinor as number | null,
     ...planStayListing(stay), assigned_member_id: assignedMember, questions, questions_revision: formQuestionsRevision(questions) }
 }
 
@@ -1291,7 +1299,7 @@ async function planProduct(
     idOwners?: SuppliedIdOwners
     knownSlugs?: ReadonlyMap<string, string>
     /** An edited place to stay's saved responsibility, which the edit keeps unless it names another. */
-    stayResponsibility?: { assigned_member_id: string | null; calendar_rules: StayCalendarRules | null }
+    stayResponsibility?: { assigned_member_id: string | null; calendar_rules: StayCalendarRules | null; confirmation_mode: ProductStayConfig['confirmation_mode'] }
   },
 ): Promise<PlannedProduct> {
   if (!context.existingId && input.stay && Object.hasOwn(input.stay, 'accessibility')) invalid('Use the home accessibility operation to author accessibility information')
@@ -1363,7 +1371,7 @@ async function planProduct(
 }
 
 /** A home's stay settings that are how it is booked: its booking configuration's, unit nights. */
-const STAY_BOOKING_FIELDS = ['check_in_time', 'check_in_end_time', 'check_out_time', 'max_guests', 'min_nights', 'calendar_rules', 'cancellation_policy', 'long_term_cancellation_policy', 'non_refundable_option', 'assigned_member_id', 'questions', 'deposit_minor'] as const
+const STAY_BOOKING_FIELDS = ['confirmation_mode', 'check_in_time', 'check_in_end_time', 'check_out_time', 'max_guests', 'min_nights', 'calendar_rules', 'cancellation_policy', 'long_term_cancellation_policy', 'non_refundable_option', 'assigned_member_id', 'questions', 'deposit_minor'] as const
 
 /**
  * A home's booking settings, through the one booking-configuration writer, in
@@ -1387,6 +1395,7 @@ async function stayBookingWrites(db: DbClient, input: {
     patch.calendar_rules = parseStayCalendarRules(bookingRules)
     patch.weekend_adjustment_percent = weekend_adjustment_percent ?? null
   }
+  if (named('confirmation_mode')) patch.confirmation_mode = stay.confirmation_mode
   if (named('max_guests')) patch.default_capacity = stay.max_guests
   if (named('assigned_member_id')) patch.assigned_member_id = stay.assigned_member_id
   if (named('deposit_minor')) patch.deposit_minor = stay.deposit_minor
@@ -1577,6 +1586,48 @@ function productPageInput(product: Pick<CreateProductInput, 'kind' | 'name' | 'd
   return page ?? (product.kind === 'service'
     ? { data: { title: product.name, summary: product.description ?? null, page_type: 'recipe', recipe: 'services', blocks: [] }, env: env ?? invalid('The service page requires the organization environment') }
     : undefined)
+}
+
+export async function prepareWorkspaceHomeBookingMethod(db: DbClient, env: CloudflareEnv, organizationId: string, actorId: string, confirmation_mode: ProductStayConfig['confirmation_mode']) {
+  const homes = await listOrganizationProducts(db, { organizationId, kind: 'stay' })
+  const { airbnbUnsyncedProductSave, pushStayHomeChannel } = await import('~/server/domain/stays')
+  const { assertBookingBatchWrite } = await import('~/server/utils/availability')
+  const patch = { stay: { confirmation_mode } }
+  const actor = { actorId }
+  const now = new Date().toISOString()
+  const changedIds: string[] = []
+  const channelSettings = new Map<string, AirbnbSettingSections>()
+  const airbnb_unsynced: Array<AirbnbUnsynced[number] & { product_id: string }> = []
+  const writes: BatchQuery[] = [assertBookingBatchWrite({
+    query: `NOT EXISTS (SELECT 1 FROM products p WHERE p.organization_id = ? AND p.kind = 'stay'
+      AND ${presentProductSql('p')} AND p.id NOT IN (SELECT value FROM json_each(?)))`,
+    params: [organizationId, d1JsonArray(homes.map(home => home.id))],
+  })]
+  for (const current of homes) {
+    const plan = await planProductUpdate(db, { organizationId, current, patch, actor, env, now, cacheInvalidations: [] })
+    writes.push(...plan.writes)
+    if (!plan.changedFields.length) continue
+    changedIds.push(current.id)
+    if (plan.airbnbSettings) channelSettings.set(current.id, plan.airbnbSettings)
+    const saved = { ...current, stay: { ...current.stay!, confirmation_mode } }
+    const notices = await airbnbUnsyncedProductSave(db, env, { organizationId, actorId, manage: true }, saved, current, patch)
+    airbnb_unsynced.push(...notices.map(notice => ({ ...notice, product_id: current.id })))
+    writes.push(organizationEventQuery({ organizationId, actorId, eventType: 'product.updated', entityType: 'product', entityId: current.id,
+      beforeState: { confirmation_mode: current.stay!.confirmation_mode }, afterState: { confirmation_mode },
+      metadata: { operation: 'updated', changed_fields: ['stay'], evidence_basis: 'persisted_change' } }))
+  }
+  if (changedIds.length) writes.push(publicResourceCacheInvalidationQuery(organizationId, 'product_updated'))
+  return { writes, airbnb_unsynced, async complete() {
+    if (!changedIds.length) return
+    await publishBusinessInvalidation(env, organizationId)
+    const products = await readProductBatch(db, organizationId, changedIds)
+    await publishStayProducts(env, products)
+    await Promise.all(products.flatMap(product => {
+      const settings = channelSettings.get(product.id)
+      return settings ? [pushStayHomeChannel(db, env, { organizationId, actorId, manage: true }, product, { nights: false, settings })
+        .then(result => completeChannelPush(result, { product_id: product.id, updated_at: product.updated_at }, async () => ({})))] : []
+    }))
+  } }
 }
 
 export async function publishStayProducts(env: CloudflareEnv, products: readonly Product[]): Promise<void> {
@@ -2039,12 +2090,14 @@ async function planProductUpdate(db: DbClient, input: {
     idOwners: input.idOwners ?? (variants.every(variant => !variant.id || current.variants.some(saved => saved.id === variant.id))
       ? new Map(current.variants.map(variant => [variant.id, `${organizationId}:${current.id}`])) : undefined),
     knownSlugs: input.knownSlugs,
-    stayResponsibility: current.stay ? { assigned_member_id: current.stay.assigned_member_id, calendar_rules: current.stay.calendar_rules } : undefined,
+    stayResponsibility: current.stay ? { assigned_member_id: current.stay.assigned_member_id, calendar_rules: current.stay.calendar_rules, confirmation_mode: current.stay.confirmation_mode } : undefined,
   })
   planned.source = current.source
   assertVariantPricesConsistent(planned)
   const { requireAirbnbAcceptable, touchesAirbnbSettings } = await import('~/server/domain/stays')
-  const airbnbSettings = touchesAirbnbSettings({ stay: planned.stay ?? undefined, details: planned.details }, { stay: current.stay ?? undefined, details: current.details })
+  // Changing the direct booking method must not restate Airbnb's settings.
+  const resendListing = patch.stay?.confirmation_mode === undefined || patch.stay.calendar_rules !== undefined
+  const airbnbSettings = touchesAirbnbSettings({ stay: planned.stay ?? undefined, details: planned.details }, { stay: current.stay ?? undefined, details: current.details }, resendListing)
   await requireAirbnbAcceptable(db, organizationId, current.id, planned, airbnbSettings, input.locale ?? 'en')
 
   if (current.publications.some(publication => publication.organization_id === organizationId && publication.published)) await assertStayBookable(db, organizationId, { ...current, ...planned })
@@ -2066,6 +2119,8 @@ async function planProductUpdate(db: DbClient, input: {
   }
 
   const keptVariants = d1JsonArray(planned.variants.map(variant => variant.id))
+  const bookingFields = Object.keys(patch.stay ?? {})
+  if (!bookingFields.includes('calendar_rules') && STAY_REQUEST_EXCEPTION_FIELDS.some(field => planned.stay?.calendar_rules?.[field] !== current.stay?.calendar_rules?.[field])) bookingFields.push('calendar_rules')
 
   // A patch that says nothing about variants says nothing about money. Its
   // prices keep their rows, their identity and their scopes; only a caller
@@ -2103,7 +2158,7 @@ async function planProductUpdate(db: DbClient, input: {
     }),
     // A home's questions are replaced whole by the booking writer, against the revision the caller read.
     ...await stayBookingWrites(db, { organizationId, planned, actorId: input.actor.actorId, env: input.env,
-      edit: { fields: Object.keys(patch.stay ?? {}), questions: patch.stay?.questions, expectedQuestionsRevision: patch.stay?.expected_questions_revision } }),
+      edit: { fields: bookingFields, questions: patch.stay?.questions, expectedQuestionsRevision: patch.stay?.expected_questions_revision } }),
   ] : [{
     // An unchanged save still names the Product it read, but must not
     // replace its revision, editor or child rows merely to check that fact.

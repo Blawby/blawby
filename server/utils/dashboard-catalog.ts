@@ -478,11 +478,12 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
   const newKind = kind === 'menu' ? 'dish' : kind === 'all' && offered.length === 1 ? offered[0]! : kind
   const newQuery = new URLSearchParams()
   if (newKind !== 'all') newQuery.set('kind', newKind)
-  const add = { ...newOffering, id: 'add', label: t('add'), icon: 'i-lucide-plus', symbol: 'plus', to: base + '/new' + (newQuery.size ? '?' + newQuery : '') }
+  const specific = kind === 'experience' || kind === 'item' ? kind : undefined
+  const add = { ...newOffering, id: 'add', label: t(specific === 'experience' ? 'add_experience' : specific === 'item' ? 'add_product' : 'add'), icon: 'i-lucide-plus', symbol: 'plus', to: base + '/new' + (newQuery.size ? '?' + newQuery : '') }
   const addHome: CatalogRow = { id: 'add-home', label: t('add_home'), native: 'add-home', icon: 'i-lucide-house-plus', symbol: 'house', to: base + '/new?kind=stay&setup=guided' }
   if (can_create && !isMenu) {
-    if (listings?.manage) document.toolbar!.push(addHome)
-    if ((kind !== 'stay' || !listings?.manage) && (kind !== 'all' || offered.length)) document.toolbar!.push(add)
+    if ((kind === 'all' || kind === 'stay') && listing_context?.manage) document.toolbar!.push(addHome)
+    if ((kind !== 'stay' || !listing_context?.manage) && (kind !== 'all' || offered.length)) document.toolbar!.push(add)
   }
   if (settings && !isMenu) document.toolbar!.push({ ...settings, id: 'settings', icon: 'i-lucide-settings', symbol: 'gearshape', native: 'shipping-pickup' })
   const setup = location || page?.search ? undefined : listing_context?.first_home_setup
@@ -523,7 +524,6 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
     if (listings) {
       const ids = location ? new Set(scopedProducts.map(product => product.id)) : null
       document.cards = listings.homes.filter(home => !ids || ids.has(home.product_id)).map(homeCard)
-      if (document.cards.length > 1 || page?.search) document.search = { label: t('search_listings'), empty_label: t('no_listings_match_your_search') }
       const drafts = page ? data.drafts : listings.homes.filter(home => !home.live && (!ids || ids.has(home.product_id)))
         .map(home => {
           if (!('airbnb_listings' in home)) throw new Error('The full listings read is missing its activation targets')
@@ -537,8 +537,12 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
           targets: drafts } })
       }
     }
+    if (kind === 'stay' || kind === 'all' && listing_context) {
+      document.search = { label: t('search_listings'), empty_label: t('no_listings_match_your_search') }
+    }
     if (page) {
-      document.search ??= { label: t('search'), empty_label: t('no_value_1_match_your_search', { value_1: t('offerings') }) }
+      document.search ??= { label: t(specific === 'experience' ? 'search_experiences' : specific === 'item' ? 'search_products' : 'search'),
+          empty_label: t('no_value_1_match_your_search', { value_1: t(specific === 'experience' ? 'experiences' : specific === 'item' ? 'products' : 'offerings') }) }
       const more = document.cards.length > page.size
       document.cards = document.cards.slice(0, page.size)
       const last = document.cards.at(-1)

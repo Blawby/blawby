@@ -403,6 +403,11 @@ export async function readScheduledMessagesScreen(event: H3Event, path: unknown)
     if (message.due_at) lines.push(label('scheduled-due:' + id, at(message.due_at, message.display_timezone), 'detail'))
     if (message.author_user_id !== null || !hasGuestMessageVariables(message.body)) lines.push(label('scheduled-body:' + id, message.body))
     if (message.sent_at) lines.push(label('scheduled-sent:' + id, t('sent_value_1', { value_1: at(message.sent_at, message.display_timezone) }), 'detail'))
+    if (message.status === 'cancelled' && message.reason) {
+      const reason = message.reason === 'Cancelled by a workspace manager.' ? t('scheduled_cancelled_by_manager')
+        : message.reason === 'Cancelled by its author.' ? t('scheduled_cancelled_by_author') : message.reason
+      lines.push(label('scheduled-reason:' + id, reason, 'detail'))
+    }
     if (failing) lines.push(label('scheduled-reason:' + id, t(SCHEDULED_FAILURE_REASONS[message.error_code!]), 'detail'))
     const controls: Node[] = []
     if (!conversationId && message.conversation_id) controls.push({ ...label('scheduled-open:' + id, t('open_conversation'), 'action'), action: link(base + '/' + encodeURIComponent(message.conversation_id), 'conversation') })

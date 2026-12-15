@@ -405,7 +405,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
     {doc && ink ? <CatalogForm route={route} doc={doc} host={host} ink={ink} saved={saved} go={go} announce={announce} retitle={setRetitled} unsaved={setUnsaved} waiting={valued?.waiting} reveal={reveal} footerAction={row => void press(row)}
       render={(form, footer) => <>
         {fit ? <View style={{ gap: doc.presentation.gap, paddingHorizontal: inset, paddingBottom: inset }}>{content(doc, ink, form)}</View>
-          : <ScrollView ref={scroller} keyboardShouldPersistTaps="handled" style={fitted?.scroll}
+          : <ScrollView ref={scroller} keyboardShouldPersistTaps="handled" style={[fitted?.scroll, doc.floating_action && { flex: 1, minHeight: 0 }]}
             testID={cardPage ? 'catalog-card-scroll' : undefined}
             onLayout={cardPage ? ({ nativeEvent }) => { cardExtent.current.height = nativeEvent.layout.height; fillCards() } : undefined}
             onContentSizeChange={cardPage ? (_width, height) => { cardExtent.current.content = height; fillCards() } : undefined}
@@ -419,11 +419,11 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
           <RowGroups doc={{ ...doc, groups: footerGroups }} ink={ink} route={route} go={go} busy={busy} visible={visible} valueFor={() => undefined} press={press} />
         </View> : null}
         {footer}
+        {doc.floating_action && !editing ? <FooterAction item={doc.floating_action} ink={ink} go={go} /> : null}
       </>} /> : <CatalogReadPlaceholder unread={unread} unreadable={unreadable} retry={() => void reload()} scheme={scheme} origin={host.apiBaseUrl} inset={inset} />}
     {doc?.compact_sheet && doc.done_label && doc.back_to && ink ? <View style={{ paddingHorizontal: inset }}>
       <SaveBar ink={ink} save={<Button ink={ink} label={doc.done_label} primary onPress={() => { void act(() => host.dismiss(doc.back_to!)) }} />} />
     </View> : null}
-    {doc?.floating_action && ink && !editing ? <FooterAction item={doc.floating_action} ink={ink} go={go} /> : null}
   </View></MediaLibraryLabels.Provider></LinkOrigin.Provider>
 }
 

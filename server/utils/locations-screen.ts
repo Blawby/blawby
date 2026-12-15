@@ -114,8 +114,12 @@ function locationDocument(event: H3Event, slug: string, leaf: string, query: Rec
     }
     case 'settings': {
       return screen(t('settings'), { groups: [{ id: 'main', label: '' }],
-        rows: [{ id: 'status', group: 'main', label: t('status'), summary: loc.status === 'active' ? t('published') : t('draft'), ...to('/settings/status', 'status') }],
-        localization: { ...translationControl(locale, slug), organization_id: organization.id, resource_type: 'business_location', resource_id: loc.id, resource_label: 'location', row_trigger: true,
+        rows: [
+          { id: 'status', group: 'main', label: t('status'), summary: loc.status === 'active' ? t('published') : t('draft'), ...to('/settings/status', 'status') },
+          { id: 'languages', group: 'main', label: t('languages'), summary: t('translate_the_name_description_and_address'),
+            icon: 'i-lucide-languages', to: `${place}/settings?editMode=translations` },
+        ],
+        localization: { ...translationControl(locale, slug), organization_id: organization.id, resource_type: 'business_location', resource_id: loc.id, resource_label: loc.title, row_trigger: true,
           settings_path: `/dashboard/${encodeURIComponent(slug)}/website/preferences/localization`,
           fields: [
             { key: 'title', label: t('name'), source: loc.title },

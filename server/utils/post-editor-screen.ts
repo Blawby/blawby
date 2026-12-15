@@ -134,7 +134,7 @@ function postEditorDocument(event: H3Event, slug: string, organization: Dashboar
     }),
   ].join('\n') : undefined
   return { title: post ? t('post') : t('new_post'), lead: feedback, presentation: dashboardPresentation, fields,
-    groups: [{ id: 'publish', label: t('publish_to') }],
+    groups: [{ id: 'publish', label: post ? t('publish_to') : '' }],
     rows: [...destinations,
       ...view ? [{ id: 'preview', group: 'publish', label: t('preview'), to: `${list}/${encodeURIComponent(post!.id)}?${new URLSearchParams({ ...queryLocationId ? { location_id: queryLocationId } : {}, editMode: 'preview', previewViewport: 'desktop' })}` }] : [],
       ...post?.canonical_url ? [{ id: 'view', group: 'publish', label: t('view'), external_url: post.canonical_url }] : []],

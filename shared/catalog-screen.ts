@@ -319,6 +319,7 @@ const catalogFieldSchema = z.object({
   choice_style: z.optional(z.enum(['person', 'chips'])),
   hide_label: z.optional(z.literal(true)),
   rows: z.optional(z.int().check(z.positive())),
+  character_count: z.optional(z.object({ label: z.string(), locale: z.string() })),
   insertions: z.optional(z.array(z.object({ label: z.string(), value: z.string() }))),
   inline_toggle: z.optional(z.literal(true)),
   /** The field's name as a screen reader says it, the label with its unit in the reader's language. Sent for a field with a `suffix`. */

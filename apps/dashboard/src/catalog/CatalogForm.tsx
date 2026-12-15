@@ -406,6 +406,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
   const [checked, setChecked] = useState<ReadonlySet<string>>(new Set())
   const check = (...keys: string[]) => setChecked(current => keys.every(key => current.has(key)) ? current : new Set([...current, ...keys]))
   const formId = useId()
+  const [inserted, setInserted] = useState<{ key: string; start: number; end: number }>()
   const insertionAt = useRef<Record<string, { start: number; end: number }>>({})
   const [unfinishedRefresh, setUnfinishedRefresh] = useState('')
   const previous = useRef(doc)
@@ -464,7 +465,11 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
     }
     if (field.kind === 'number') return field.disabled || !text.trim() && Boolean(field.optional) || Number.isFinite(Number(text)) && Boolean(text.trim()) && (!field.whole_number || (field.signed ? /^[+-]?\d+$/ : /^\d+$/).test(text.trim())) && (field.min === undefined || Number(text) >= field.min || field.zero_allowed && Number(text) === 0) && (field.max === undefined || Number(text) <= field.max) && !field.excluded_numbers?.values.includes(Number(text))
     if (field.kind === 'date' || field.kind === 'time' || field.kind === 'datetime') return Boolean(field.disabled) || !text && Boolean(field.optional) || dateTimeValid(field.kind, text)
-    if (field.kind === 'money') return Boolean(field.disabled) || !text.trim() && Boolean(field.optional) || minorAmount(text.trim(), field.minor_digits ?? 2, field.signed, field.min === 0) !== null
+    if (field.kind === 'money') {
+      const amount = minorAmount(text.trim(), field.minor_digits ?? 2, field.signed, field.min === 0)
+      return Boolean(field.disabled) || !text.trim() && Boolean(field.optional) || amount !== null
+        && (field.min === undefined || amount >= field.min) && (field.max === undefined || amount <= field.max)
+    }
     return field.disabled || (field.optional || Boolean(text.trim())) && (!field.max_length || text.length <= field.max_length) && (field.kind !== 'url' || !text.trim() || httpsUrl(text.trim())) && (field.kind !== 'email' || !text.trim() || isEmailAddress(text.trim()))
   }
   const hasContent = (keys: string[] | undefined) => !keys || keys.some(key => Boolean(draft[key]?.trim() || lists[key]?.length))
@@ -479,8 +484,10 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
     if (Platform.OS === 'web') (view as unknown as HTMLElement).focus({ preventScroll: true })
     else { const node = findNodeHandle(view); if (node) AccessibilityInfo.setAccessibilityFocus(node) }
   }, [override])
-  const sends = commit?.kind === 'submit_request' && doc.allow_unchanged !== false || commit?.kind === 'start_checkout'
-  const saveDisabled = Boolean(waiting) || Boolean((doc.require_valid_save || step?.controls) && !valid) || !sends && !dirty && !failure || Boolean(Object.keys(broken).length)
+  // A command or a guide can submit its displayed values. An editor saves a change.
+  const sends = commit?.kind === 'submit_request' && (doc.allow_unchanged ?? (commit.method === 'POST' || Boolean(step) || !formFields.length))
+    || commit?.kind === 'start_checkout'
+  const saveDisabled = Boolean(waiting) || !valid || !sends && !dirty
   const saveLabel = (doc.saved_label && !dirty && !failure ? doc.saved_label : undefined) ?? (finishing ? step?.finish?.label : step && !lastStep ? step.next_label : undefined) ?? doc.save_label
   const publish = doc.publish
   function countField(field: CatalogField) {
@@ -563,10 +570,9 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
       await saved()
     } catch (cause) { setFailure(say(cause)) } finally { setBusy(false) }
   }
-  // A request-sending form is a step the reader answers as shown, so it needs no edit unless the document says it sends changes; leaving a guide sends what is filled in.
   /** Resolves true when the change was saved; a failure is said on the form and resolves false. */
   async function save(leaving = false, split?: Split, overriding = false, publishing = false): Promise<boolean> {
-    if (!commit || waiting || (!publishing && !split && !sends && !dirty && !failure) || busy || publishing && !canPublish) return false
+    if (!commit || waiting || (!publishing && !split && !sends && !dirty) || busy || publishing && !canPublish) return false
     // A Save that cannot send says why under each field that stops it.
     if (!valid && !leaving) { check(...formFields.filter(here).map(field => field.key)); return false }
     setBusy(true)
@@ -827,6 +833,23 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
       {/* A counter's label stands beside it on one line, as Airbnb's. */}
       {field.hide_label || field.kind === 'number' || field.pair || field.canvas || field.joined || field.text_editor || field.figure || singleField && (field.kind === 'radio' || field.choice_layout) && field.label === doc.title || stepShell && field.label === step.title ? null : <FieldLabel label={field.label} required={!field.optional} hint={field.hint} ink={ink} />}
       {!field.text_editor && field.remaining_label !== undefined && Number.isFinite(limit) ? <Text style={{ color: ink.secondary, fontWeight: '600' }}>{limit - length}/{limit} {field.remaining_label}</Text> : null}
+      {field.insertions?.length ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingTop: 4 }}>
+        {field.insertions.map(insertion => {
+          const value = draft[field.key] ?? ''
+          return <Pressable key={insertion.value} accessibilityRole="button" disabled={busy || field.disabled}
+            onPress={() => {
+              const { start, end } = insertionAt.current[field.key] ?? { start: value.length, end: value.length }
+              const next = value.slice(0, start) + insertion.value + value.slice(end)
+              if (field.max_length && next.length > field.max_length) return
+              const cursor = start + insertion.value.length
+              insertionAt.current[field.key] = { start: cursor, end: cursor }
+              setInserted({ key: field.key, start: cursor, end: cursor })
+              change(field, next)
+            }} style={{ minHeight: 36, paddingHorizontal: 12, justifyContent: 'center', borderWidth: 1, borderColor: ink.border, borderRadius: 18 }}>
+            <Text style={{ color: ink.text, fontSize: 14 }}>{insertion.label}</Text>
+          </Pressable>
+        })}
+      </View> : null}
       {grouped(field, problem, (field.text_editor || field.canvas === 'heading') ? <TextLeafEditor field={field} value={draft[field.key] ?? ''} change={next => change(field, next)}
         check={() => check(field.key)} disabled={busy || Boolean(field.disabled)} problem={problem} ink={ink} />
         : field.figure ? <HeroValueEditor field={field} value={draft[field.key] ?? ''} draft={draft} change={next => change(field, next)} check={() => check(field.key)}
@@ -922,7 +945,11 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
           : field.kind === 'text' && field.display_only && doc.save_in_header ? <Text style={{ color: ink.secondary }}>{field.display_value ?? field.value}</Text>
           : <TextField secureTextEntry={field.secret} accessibilityLabel={field.accessible_label ?? field.label} editable={!busy && !field.disabled} multiline={field.kind === 'textarea' || field.kind === 'rich_text'} rows={field.rows} maxLength={field.max_length} placeholder={field.placeholder}
             inputMode={field.kind === 'url' || field.kind === 'email' ? field.kind : field.kind === 'phone' ? 'tel' : field.kind === 'money' ? 'decimal' : 'text'} autoComplete={field.kind === 'email' ? 'email' : undefined} autoCapitalize={field.kind === 'url' || field.kind === 'email' ? 'none' : undefined} value={field.display_only && field.display_value ? field.display_value : draft[field.key] ?? ''}
-            onSelectionChange={field.insertions ? ({ nativeEvent }) => { insertionAt.current[field.key] = nativeEvent.selection } : undefined}
+            selection={inserted?.key === field.key ? inserted : undefined}
+            onSelectionChange={field.insertions ? ({ nativeEvent }) => {
+              insertionAt.current[field.key] = nativeEvent.selection
+              setInserted(undefined)
+            } : undefined}
             onChangeText={next => change(field, next)} onBlur={() => check(field.key)} suffix={field.suffix} problem={problem} ink={ink} frame={field.joined ? 'plain' : undefined}
             style={field.joined ? { minHeight: 36, paddingHorizontal: 0, paddingVertical: 6 }
               : field.canvas ? { borderWidth: 0, paddingHorizontal: 0, ...(field.canvas === 'lead' ? { fontSize: 18, lineHeight: 26, color: ink.secondary } : {}) } : undefined} />)}
@@ -933,21 +960,9 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
             style={{ height: 36, paddingHorizontal: 14, borderRadius: 999, justifyContent: 'center', borderWidth: 1, borderColor: chosen ? ink.text : ink.border, backgroundColor: chosen ? ink.text : undefined }}>
             <Text style={{ color: chosen ? ink.background : ink.text, fontSize: 14, lineHeight: 20, fontWeight: '500' as const }}>{preset.label}</Text></Pressable> })}
       </View> : null}
-      {field.insertions?.length ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingTop: 4 }}>
-        {field.insertions.map(insertion => {
-          const value = draft[field.key] ?? ''
-          const { start, end } = insertionAt.current[field.key] ?? { start: value.length, end: value.length }
-          const next = value.slice(0, start) + insertion.value + value.slice(end)
-          return <Pressable key={insertion.value} accessibilityRole="button" disabled={busy || field.disabled || Boolean(field.max_length && next.length > field.max_length)}
-            onPress={() => {
-              const cursor = start + insertion.value.length
-              insertionAt.current[field.key] = { start: cursor, end: cursor }
-              change(field, next)
-            }} style={{ minHeight: 36, paddingHorizontal: 12, justifyContent: 'center', borderWidth: 1, borderColor: ink.border, borderRadius: 18 }}>
-            <Text style={{ color: ink.text, fontSize: 14 }}>{insertion.label}</Text>
-          </Pressable>
-        })}
-      </View> : null}
+      {field.character_count && Number.isFinite(limit) ? <Text style={{ color: ink.secondary, alignSelf: 'flex-end' }}>
+        {field.character_count.label.replace('{length}', length.toLocaleString(field.character_count.locale)).replace('{limit}', limit.toLocaleString(field.character_count.locale))}
+      </Text> : null}
       {choiceNote ? <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{choiceNote}</Text> : null}
       {choiceLink ? <Pressable {...link(choiceLink.to, () => go(choiceLink.to))} style={{ alignSelf: 'flex-start' }}>
         <Text style={{ color: ink.text, textDecorationLine: 'underline' }}>{choiceLink.label}</Text>

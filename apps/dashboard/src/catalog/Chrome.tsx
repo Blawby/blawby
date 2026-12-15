@@ -70,8 +70,8 @@ export function ViewBar({ doc, ink, go, headless }: { doc: CatalogScreenDocument
 
 export function Filters({ doc, ink, go }: { doc: CatalogScreenDocument; ink: CatalogInk; go: Go }) {
   const linked = doc.filters?.filter(filter => filter.to) ?? []
-  if (doc.filter_menus?.length) return <View style={{ flexDirection: 'row', gap: 6 }}>
-    {doc.filter_menus.map(menu => <View key={menu.id} style={{ flex: 1, minWidth: 0, maxWidth: 192 }}>
+  if (doc.filter_menus?.length) return <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+    {doc.filter_menus.map(menu => <View key={menu.id} style={{ maxWidth: '100%' }}>
       <SelectField label={menu.label} value={menu.value} choices={menu.choices} pill ink={ink} setValue={value => {
         const choice = menu.choices.find(choice => choice.value === value)
         if (choice && choice.value !== menu.value) go(choice.to)

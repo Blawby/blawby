@@ -1,3 +1,4 @@
+import { platformText } from '~/shared/platform-locales'
 import { isRecord } from '~/utils/api-clients'
 import type { ProductKind } from '~/shared/product-details'
 
@@ -16,22 +17,22 @@ export type AgreementTemplateField = typeof AGREEMENT_TEMPLATE_FIELDS[number]
 export const MAX_AGREEMENT_TEMPLATE_LENGTH = 20_000
 
 const COMMON_LABELS: Record<AgreementTemplateField, string> = {
-  business_name: 'Business name', client_name: 'Guest name', client_email: 'Guest email', host_name: 'Host',
-  offering: 'Listing', address: 'Address', start_date: 'Start date', end_date: 'End date', price: 'Price', payment_schedule: 'Payment schedule',
-  deposit: 'Security deposit', cancellation_policy: 'Cancellation policy', today: 'Today’s date',
+  business_name: 'business_name', client_name: 'hostaway_guest_name', client_email: 'agreement_template_guest_email', host_name: 'offering_setup_host',
+  offering: 'listing', address: 'address', start_date: 'start_date', end_date: 'end_date', price: 'price', payment_schedule: 'agreement_template_payment_schedule',
+  deposit: 'security_deposit', cancellation_policy: 'cancellation_policy', today: 'agreement_template_today_s_date',
 }
 const KIND_LABELS: Partial<Record<ProductKind, Partial<Record<AgreementTemplateField, string>>>> = {
-  stay: { client_name: 'Tenant name', client_email: 'Tenant email', host_name: 'Landlord', offering: 'Home', address: 'Property address', start_date: 'Move-in date', end_date: 'Move-out date', price: 'Rent total', payment_schedule: 'Monthly rent' },
-  service: { business_name: 'Firm name', client_name: 'Client name', client_email: 'Client email', host_name: 'Attorney', offering: 'Practice area', address: 'Office address', start_date: 'Consultation date', end_date: 'Consultation ends', price: 'Fee', deposit: 'Retainer in trust' },
-  experience: { client_name: 'Participant name', client_email: 'Participant email', offering: 'Experience', start_date: 'Date', end_date: 'Ends' },
-  table: { client_name: 'Guest name', offering: 'Reservation', start_date: 'Date', end_date: 'Ends' },
+  stay: { client_name: 'agreement_template_tenant_name', client_email: 'agreement_template_tenant_email', host_name: 'agreement_template_landlord', offering: 'home', address: 'agreement_template_property_address', start_date: 'agreement_template_move_in_date', end_date: 'agreement_template_move_out_date', price: 'agreement_template_rent_total', payment_schedule: 'agreement_template_monthly_rent' },
+  service: { business_name: 'agreement_template_firm_name', client_name: 'message_client_name', client_email: 'agreement_template_client_email', host_name: 'booking_attorney', offering: 'agreement_template_practice_area', address: 'agreement_template_office_address', start_date: 'message_consultation_date', end_date: 'agreement_template_consultation_ends', price: 'agreement_template_fee', deposit: 'retainer_in_trust' },
+  experience: { client_name: 'agreement_template_participant_name', client_email: 'agreement_template_participant_email', offering: 'agreement_template_experience', start_date: 'date', end_date: 'ends' },
+  table: { client_name: 'hostaway_guest_name', offering: 'reservation_b456e6', start_date: 'date', end_date: 'ends' },
 }
 
-export function agreementTemplatePresentation(kind: ProductKind) {
+export function agreementTemplatePresentation(kind: ProductKind, locale = 'en') {
   return {
-    agreement_template_fields: AGREEMENT_TEMPLATE_FIELDS.map(key => ({ key, label: agreementTemplateFieldLabel(kind, key) })),
+    agreement_template_fields: AGREEMENT_TEMPLATE_FIELDS.map(key => ({ key, label: agreementTemplateFieldLabel(kind, key, locale) })),
     agreement_template_max_length: MAX_AGREEMENT_TEMPLATE_LENGTH,
-    agreement_template_intro: kind === 'service' ? 'What clients sign for this consultation.' : 'What guests sign for this listing.',
+    agreement_template_intro: platformText(locale, kind === 'service' ? 'cms.agreement_template_clients_intro' : 'cms.agreement_template_guests_intro'),
   }
 }
 export type AgreementTemplateRead = ReturnType<typeof agreementTemplatePresentation> & { agreement_template_text: string | null }
@@ -44,8 +45,8 @@ export function isAgreementTemplateRead(value: unknown): value is AgreementTempl
 }
 
 /** The field's name as this kind of business says it. */
-export function agreementTemplateFieldLabel(kind: ProductKind, field: AgreementTemplateField): string {
-  return KIND_LABELS[kind]?.[field] ?? COMMON_LABELS[field]
+export function agreementTemplateFieldLabel(kind: ProductKind, field: AgreementTemplateField, locale = 'en'): string {
+  return platformText(locale, `cms.${KIND_LABELS[kind]?.[field] ?? COMMON_LABELS[field]}`)
 }
 
 // Anything between double braces is a placeholder; one that names no field is refused, never left in the document.

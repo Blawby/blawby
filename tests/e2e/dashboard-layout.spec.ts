@@ -20,7 +20,7 @@ import { agreementScreenEndpoint } from '../../shared/catalog-routes'
 import { bookingEditorPath } from '../../shared/messages-contract'
 import { formatMinorAmount } from '../../shared/prices'
 import { todayScreenResponseSchema } from '../../shared/today-screen'
-import { DASHBOARD_PAYLOAD_ELEMENT, type DashboardPage } from '../../shared/dashboard-first-paint'
+import { DASHBOARD_PAYLOAD_ELEMENT } from '../../shared/dashboard-first-paint'
 import { resolveDashboardLevels } from '../../shared/dashboard-route'
 const WIDE = { width: 1440, height: 900 }
 const PHONE = { width: 390, height: 844 }
@@ -347,7 +347,7 @@ test('All Homes and selected-night pricing render from the calendar at phone and
     const read = await page.goto(gridPath)
     expect(read?.status()).toBe(200)
     console.log(`[64-home All Homes ${viewport.width}]`, ...['x-total-duration-ms', 'x-d1-duration-ms', 'x-d1-batch-count'].map(key => read?.headers()[key]))
-    await expect(grid.getByText('Draft', { exact: true }).first()).toBeVisible()
+    await expect(grid.getByText('Complete steps to publish', { exact: true }).first()).toBeVisible()
     await shot(`all-homes-${viewport.width}`)
   }
 
@@ -553,14 +553,14 @@ test('Upcoming opens the guest composer with the complete editable welcome draft
   await dismissPreviewToolbar(page)
   await page.addLocatorHandler(page.getByTestId('notification-offer'), sheet => sheet.getByTestId('notification-dismiss').click())
   await page.setViewportSize(EVIDENCE_PHONE)
-  // Open Messages first so the deployed shell also has its read-ahead panes.
-  await open(page, `/dashboard/${tenant.slug}/messages`)
   await page.emulateMedia({ colorScheme: 'light' })
-  const to = `/dashboard/${tenant.slug}?range=upcoming`
-  const response = await page.goto(to)
-  expect(response?.status()).toBe(200)
-  const payload = JSON.parse((await page.locator(`#${DASHBOARD_PAYLOAD_ELEMENT}`).textContent())!) as DashboardPage
-  const { screen: agenda } = todayScreenResponseSchema.parse(payload.paint?.documents[resolveDashboardLevels(to).at(-1)!.documentPath])
+  const root = `/dashboard/${tenant.slug}`
+  const to = root + '?range=upcoming'
+  const messages = root + '/messages'
+  await open(page, messages)
+  const agendaResponse = await page.request.get(resolveDashboardLevels(to).at(-1)!.documentPath)
+  expect(agendaResponse.status()).toBe(200)
+  const { screen: agenda } = todayScreenResponseSchema.parse(await agendaResponse.json())
   const cards = agenda.layout.body.children?.find(node => node.id === 'today-list')?.children
   const card = cards?.find(node => node.action?.kind === 'route' && node.action.draft)
   const action = card?.action
@@ -571,6 +571,9 @@ test('Upcoming opens the guest composer with the complete editable welcome draft
   page.on('request', request => {
     if (request.method() === 'POST' && new URL(request.url()).pathname === messagesPath) replies.push(request.url())
   })
+  await page.getByTestId('dashboard-nav').locator(`a[href="${root}"]`).click()
+  await page.getByTestId('today-range-upcoming').click()
+  await expect(page).toHaveURL(new URL(to, baseURL).href)
   await page.getByTestId(card.id).click()
   await expect(page).toHaveURL(new URL(action.to, baseURL).href)
   const composer = page.getByRole('textbox', { name: 'Write a message…' })

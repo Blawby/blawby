@@ -1786,21 +1786,15 @@ test.describe('dashboard pane hierarchy', () => {
       await expect(cleaning).toHaveValue('25')
       await expect(cleaning).toHaveAttribute('aria-valuetext', '฿25')
       await page.screenshot({ path: testInfo.outputPath('home-fees.png') })
-      const saveCleaning = async (value: number | null) => {
-        const write = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === new URL(homeApi, baseURL).pathname)
-        await page.getByTestId('catalog-save').click()
-        const response = await write
-        expect(response.status(), await response.text()).toBe(200)
-        const home = await readHome() as { calendar_rules: { standard_fees?: Record<string, number> } | null }
-        expect(home.calendar_rules?.standard_fees?.PASS_THROUGH_CLEANING_FEE).toBe(value ?? undefined)
-        await feeCard.click()
-        await expect(cleaning).toHaveValue(value === null ? '' : String(value))
-      }
+      // Like Airbnb, a fee is never blank: clearing it is $0, which is saved and stays.
       await cleaning.fill('0')
-      await saveCleaning(0)
-      await page.getByRole('button', { name: 'Cleaning fee (THB) −', exact: true }).click()
-      await expect(cleaning).toHaveAttribute('placeholder', 'Not set')
-      await saveCleaning(null)
+      await expect(page.getByRole('button', { name: 'Cleaning fee (THB) −', exact: true })).toBeDisabled()
+      const clearing = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === new URL(homeApi, baseURL).pathname)
+      await page.getByTestId('catalog-save').click()
+      const cleared = await clearing
+      expect(cleared.status(), await cleared.text()).toBe(200)
+      expect(await readHome()).toMatchObject({ calendar_rules: { standard_fees: { PASS_THROUGH_CLEANING_FEE: 0 } } })
+      await expect(feeCard).toContainText('฿0')
     } finally {
       try {
         if (created) expect((await page.request.delete(`${templates}/${created.id}`, { params: { org: tenant.slug }, data: { version: created.version } })).status()).toBe(200)

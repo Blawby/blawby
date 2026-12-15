@@ -1042,10 +1042,11 @@ export class ChannexConnection {
       : hostCalendarRules?.[field] === undefined))) homeWrite.calendar_rules = withDiscounts(stayChannelCalendarRules(home.calendar_rules))
     const detailsWrite = await unedited(details)
     const stayImport = { channelId, listingId: mapping.listing_id, written }
-    if (Object.keys(homeWrite).length) await updateStayHome(this.env, this.db, access, mapping.product_id, homeWrite, 'en', stayImport)
+    // House rules first: a pet fee Airbnb charges needs the pets Airbnb allows already on the home.
     if (Object.keys(detailsWrite).length) {
       await updateProduct(this.db, { organizationId: this.organizationId, productId: mapping.product_id, patch: { details_mode: 'merge', details: detailsWrite }, actor: { actorId: this.userId }, env: this.env, stayImport })
     }
+    if (Object.keys(homeWrite).length) await updateStayHome(this.env, this.db, access, mapping.product_id, homeWrite, 'en', stayImport)
     return { report, done: true, written }
   }
 

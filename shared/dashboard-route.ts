@@ -199,6 +199,7 @@ const SPECIAL = ([
   ['calendar/settings', (context, slug) => catalog(calendarSettingsLink(slug, context.query).document.endpoint, slug)],
   ['calendar/settings/stay', (context, slug) => catalog(calendarSettingsLink(slug, context.query, '/stay').document.endpoint, slug)],
   ['calendar/settings/stay/:field', (context, slug) => catalog(calendarSettingsLink(slug, context.query, '/stay/' + encodeURIComponent(context.params.field!)).document.endpoint, slug)],
+  ['calendar/settings/stay/fees', (context, slug) => catalog(calendarSettingsLink(slug, context.query, '/stay/fees').document.endpoint, slug)],
   ['calendar/settings/stay/fees/:fee', (context, slug) => catalog(calendarSettingsLink(slug, context.query, '/stay/fees/' + encodeURIComponent(context.params.fee!)).document.endpoint, slug)],
   ['calendar/settings/availability', (context, slug) => catalog(calendarSettingsLink(slug, context.query, '/availability').document.endpoint, slug)],
   ['calendar/settings/availability/google-calendar', (context, slug) => catalog(calendarSettingsLink(slug, context.query, '/availability/google-calendar').document.endpoint, slug)],

@@ -104,3 +104,12 @@ test('workspace writers expire their dependent panes and preserve unrelated reco
     ['/bookings/other', '/website'], [doc(root + '/bookings/booking')])
   check('/bookings/booking/payment', ['', '/earnings/refunds', '/bookings/booking'], ['/bookings/other', '/website'])
 })
+
+test('the calendar Fees list is an index level that opens each fee as a leaf', () => {
+  const settings = (path: string) => `/api/dashboard/bookings/calendar?view=settings&path=${encodeURIComponent(`/dashboard/fixture/calendar/settings/stay${path}?product_id=home`)}`
+  assert.deepEqual(resolveDashboardLevels('/dashboard/fixture/calendar/settings/stay/fees/pet?product_id=home').slice(-3).map(level => [level.id, level.index, level.documentPath]), [
+    ['calendar-stay-settings', true, settings('')],
+    ['calendar-stay-fees', true, settings('/fees')],
+    ['calendar-stay-fee', false, settings('/fees/pet')],
+  ])
+})

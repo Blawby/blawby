@@ -192,8 +192,8 @@ export function stayPriceScreen(event: H3Event, slug: string, productId: string,
     rows: [...fields.map(({ id, field, summary }) => row(id, field.label, summary, field.value === '')),
       ...discounts.map((rule, at) => row(`discount-${at}`, discountTitle(rule), percent.format(rule.price_change / 100), false)),
       ...(access.manage ? [row('add-discount', t('add_discount_rule'), '', false, 'discount-new')] : []),
-      // Airbnb keeps the home's fees in the calendar's pricing settings; the listing's price links there.
-      { id: 'calendar-settings', label: t('find_more_discounts_and_fees_in_the_calendar'), icon: 'i-lucide-external-link', ...calendarSettingsLink(slug, { product_id: productId }, '/stay') }],
+      // Airbnb keeps the home's fees in the calendar's pricing settings; the listing's price links there for members who can open them.
+      ...(access.manage && !access.operationalOnly ? [{ id: 'calendar-settings', label: t('find_more_discounts_and_fees_in_the_calendar'), icon: 'i-lucide-external-link', ...calendarSettingsLink(slug, { product_id: productId }, '/stay') }] : [])],
   }
   const discount = /^price\/discount-(new|0|[1-9]\d*)(\/eligibility)?$/.exec(screen)
   if (discount) {

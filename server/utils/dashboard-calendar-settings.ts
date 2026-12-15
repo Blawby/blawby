@@ -192,13 +192,13 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
       const feesIndex = calendarSettingsLink(slug, scope, '/stay/fees')
       const whole = (value: number) => amount(value * 10 ** currencyFractionDigits(currency))
       const feeId = (type: StayStandardFeeType) => type.slice('PASS_THROUGH_'.length, -'_FEE'.length).toLowerCase().replace(/_/g, '-')
+      // Like Airbnb, a fee is never blank: one not charged is $0, and clearing it saves $0.
       const amountField = (key: string, label: string, value: number | undefined, extraGuest = false): CatalogField => ({
-        key: `calendar_rules.${key}`, label, kind: 'number', value: value === undefined ? '' : String(value), optional: true,
-        placeholder: text('not_set'), suffix: currency, figure: { step: 1, money: { currency, locale } },
+        key: `calendar_rules.${key}`, label, kind: 'number', value: String(value ?? 0), suffix: currency, figure: { step: 1, money: { currency, locale } },
         min: extraGuest ? STAY_EXTRA_PERSON_PRICE.min : 0, max: extraGuest ? STAY_EXTRA_PERSON_PRICE.max : 100_000, ...(extraGuest && { zero_allowed: true }),
       })
-      const card = (id: string, label: string, value: number | undefined, unset = text('not_set')): CatalogRow => ({
-        id, label, ...value === undefined ? { summary: unset, badge: { tone: 'neutral' as const, label: text('add') } } : { summary: whole(value), summary_style: 'title' as const },
+      const card = (id: string, label: string, value: number | undefined, unset?: string): CatalogRow => ({
+        id, label, ...unset !== undefined && !value ? { summary: unset, badge: { tone: 'neutral' as const, label: text('add') } } : { summary: whole(value ?? 0), summary_style: 'title' as const },
         ...calendarSettingsLink(slug, scope, `/stay/fees/${id}`),
       })
       const heading = (id: string, label: string): CatalogRow => ({ id, label, heading: true })
@@ -222,7 +222,7 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
         ],
       }
       if (fee === 'extra-guest') return save(text('extra_guest_fee'), [
-        { key: 'calendar_rules.guests_included', label: text('guests_included'), kind: 'number', optional: true, value: guests === undefined ? '' : String(guests), min: 1, max: 99, figure: { step: 1 }, placeholder: text('not_set') },
+        { key: 'calendar_rules.guests_included', label: text('guests_included'), kind: 'number', value: guests === undefined ? '' : String(guests), min: 1, max: 99, figure: { step: 1 } },
         amountField('price_per_extra_person', text('price_per_extra_person'), rules.price_per_extra_person, true),
       ])
       const type = (Object.keys(STAY_STANDARD_FEE_TYPES) as StayStandardFeeType[]).find(candidate => feeId(candidate) === fee)

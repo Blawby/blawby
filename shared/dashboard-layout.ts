@@ -17,7 +17,7 @@ export const dashboardLayoutStyleSchema = z.strictObject({
   background: z.optional(ink), foreground: z.optional(ink),
   shadow: z.optional(z.object({ blur: length, offset_y: z.number(), opacity: z.number().check(z.gte(0)).check(z.lte(1)) })),
   font_family: z.optional(z.enum(['Poppins', 'Jost'])), font_size: z.optional(length), font_weight: z.optional(z.int().check(z.gte(100)).check(z.lte(900))),
-  line_height: z.optional(length), text_lines: z.optional(z.int().check(z.positive())), text_align: z.optional(z.enum(['start', 'center', 'end'])),
+  line_height: z.optional(length), text_align: z.optional(z.enum(['start', 'center', 'end'])),
   preview_viewport_width: z.optional(z.number().check(z.positive())),
   image_ratio: z.optional(z.number().check(z.positive())), image_fit: z.optional(z.enum(['cover', 'contain'])),
   min_column_width: z.optional(length), max_column_width: z.optional(length), single_column_below: z.optional(length),

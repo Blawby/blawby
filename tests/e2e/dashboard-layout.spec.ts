@@ -1,3 +1,4 @@
+import { writeFile } from 'node:fs/promises'
 import { expect, test, type Page } from '@playwright/test'
 import { pick } from 'zod/mini'
 import { dismissPreviewToolbar, embeddedDashboardDocument } from './helpers'
@@ -17,6 +18,7 @@ import { BROWSER_ERROR_PATH, errorChainForTelemetry, type ExpoErrorReport } from
 import { taskCollectionPath } from '../../shared/task-form'
 import { agreementScreenEndpoint } from '../../shared/catalog-routes'
 import { bookingEditorPath } from '../../shared/messages-contract'
+import { formatMinorAmount } from '../../shared/prices'
 const WIDE = { width: 1440, height: 900 }
 const PHONE = { width: 390, height: 844 }
 const homeCalendarSelectionSchema = pick(homeCalendarWindowSchema, { homes: true })
@@ -104,11 +106,14 @@ test('Calendar, Today and Messages show the host’s stay details at phone and d
   }, selectedRead.url())
   expect(timing.sheet_to_ready_ms).toBe(0)
   expect(reads).toEqual([selectedRead.url()])
-  await testInfo.attach('selected-nights-timing.json', { body: JSON.stringify(timing, null, 2), contentType: 'application/json' })
+  const timingFile = testInfo.outputPath('selected-nights-timing.json')
+  await writeFile(timingFile, JSON.stringify(timing, null, 2))
+  await testInfo.attach('selected-nights-timing', { path: timingFile, contentType: 'application/json' })
   console.log('Selected nights timing', JSON.stringify(timing))
   await shot('selected-nights-375')
   await price.click()
-  await expect(page.getByText(/^Current guest total before taxes · /)).toBeVisible()
+  const amount = formatMinorAmount(night.price_minor!, tenant.currency, 'en', 'omit_whole_fraction')
+  await expect(page.getByText(`Current guest total before taxes · ${amount}`, { exact: false })).toBeVisible()
   await shot('selected-price-375')
   await page.setViewportSize(desktop)
   await shot('selected-price-1280')

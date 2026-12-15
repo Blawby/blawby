@@ -1,6 +1,7 @@
 import { ReadFailure } from '../ReadFailure'
 import React, { useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, Pressable, Text, View } from 'react-native'
+import { ActivityIndicator, Pressable, View } from 'react-native'
+import { Text } from '../Typography'
 import { nightSheetPreview } from '../calendar/data'
 import { addLocalDays, isValidCalendarDate } from '../../../../shared/calendar-date'
 import { catalogScreenDocumentSchema, type BusinessCalendarScreen, type CatalogRow, type CatalogScreenDocument } from '../../../../shared/catalog-screen'
@@ -11,7 +12,6 @@ import { Popover, SearchField, SelectField } from '../FormControls'
 import { ArrowLeft, ChevronRight, LayoutGrid } from '../Glyphs'
 import { Check, ChevronDown, ChevronLeft, MapPin, SlidersHorizontal } from '../ScreenGlyphs'
 import { Picture } from '../Picture'
-import { fontStyle } from '../fonts'
 import { ActionButton, EmptyPanel, Steps, toolbarActions } from './Chrome'
 import { RowButton } from './Rows'
 import { useBreakpoints } from '../shell/breakpoints'
@@ -66,7 +66,7 @@ function HeaderButton({ label, icon: Icon, ink, onPress, expanded, showLabel, te
     {...(to ? link(to, onPress) : { accessibilityRole: 'button' as const, onPress })}
     style={({ hovered }: { hovered?: boolean }) => ({ minHeight: title ? 36 : 44, minWidth: 40, paddingHorizontal: title ? 0 : 8, flexDirection: 'row', flexShrink: 1, gap: 5,
       alignItems: 'center', justifyContent: 'center', borderRadius: 8, backgroundColor: expanded || hovered ? ink.muted : undefined })}>
-    {showLabel ? <Text numberOfLines={1} style={{ flexShrink: 1, color: ink.text, fontSize: title ? 18 : 15, ...fontStyle('Poppins', 600) }}>{label}</Text> : null}
+    {showLabel ? <Text numberOfLines={1} style={{ flexShrink: 1, color: ink.text, fontSize: title ? 18 : 15, fontWeight: '600' as const }}>{label}</Text> : null}
     {typeof Icon === 'string' ? <Picture name={Icon} size={18} color={ink.text} /> : <Icon size={18} color={ink.text} />}
   </Pressable>
 }
@@ -149,7 +149,7 @@ export function BusinessCalendarControls({ doc, host, ink, go, saved, selection,
   const datePicker = control.date_picker
   const filterContents = <>
     {filters.map(filter => <View key={filter.label} style={{ gap: 4, minWidth: 160 }}>
-      <Text style={{ color: ink.secondary, ...fontStyle('Poppins', 500) }}>{filter.label}</Text>
+      <Text style={{ color: ink.secondary, fontWeight: '500' as const }}>{filter.label}</Text>
       <SelectField label={filter.label} value={filter.value} choices={filter.choices} pill icon={filter === control.location_filter ? MapPin : undefined} ink={ink}
         setValue={value => { const choice = filter.choices.find(entry => entry.value === value); if (choice) { closePicker(); go(choice.to, true) } }} />
     </View>)}
@@ -170,14 +170,14 @@ export function BusinessCalendarControls({ doc, host, ink, go, saved, selection,
         {scopeTitle ? <HeaderButton testID="calendar-back" label={doc.back_label!} icon={ArrowLeft} ink={ink} to={scopeTitle} onPress={() => go(scopeTitle)} /> : null}
         <View style={{ flexGrow: 1, flexShrink: 1, minWidth: scopedPhone ? 0 : 110 }}>
           {(scopeTitle || !datePicker) ? <Text accessibilityRole="header" accessibilityLabel={doc.title} numberOfLines={scopedPhone ? 1 : 2}
-            style={{ color: scopedPhone ? ink.secondary : ink.text, fontSize: scopedPhone ? 12 : 17, ...fontStyle('Poppins', 600) }}>{doc.title}</Text> : null}
+            style={{ color: scopedPhone ? ink.secondary : ink.text, fontSize: scopedPhone ? 12 : 17, fontWeight: '600' as const }}>{doc.title}</Text> : null}
           {datePicker ? <View ref={monthAnchor} style={{ alignSelf: 'flex-start', maxWidth: '100%' }}>
             <HeaderButton label={header.period} icon={ChevronDown} ink={ink} showLabel title={scopedPhone} expanded={picker === 'month'} testID="calendar-month-picker"
               onPress={() => { setYear(Number(control.month.slice(0, 4))); setPicker('month') }} />
             <Popover anchor={monthAnchor} open={picker === 'month'} close={closePicker} width={304} ink={ink}>
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
                 <HeaderButton label={header.previous_year} icon={ChevronLeft} ink={ink} onPress={() => setYear(value => Math.max(1, value - 1))} />
-                <Text accessibilityLiveRegion="polite" style={{ color: ink.text, ...fontStyle('Poppins', 600) }}>{yearFormat!.format(year)}</Text>
+                <Text accessibilityLiveRegion="polite" style={{ color: ink.text, fontWeight: '600' as const }}>{yearFormat!.format(year)}</Text>
                 <HeaderButton label={header.next_year} icon={ChevronRight} ink={ink} onPress={() => setYear(value => Math.min(9999, value + 1))} />
               </View>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
@@ -267,8 +267,8 @@ function SelectionFooter({ picking, selection, ink, button, write }: {
   const title = !range ? labels.choose_start : !selection.to ? labels.choose_end.replace('{value_1}', from!) : length === 1 ? from! : `${from} – ${day.format(Date.parse(range.to))}`
   return <View testID="calendar-selection" style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
     <View style={{ flexShrink: 1, minWidth: 0 }}>
-      <Text style={{ color: ink.text, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 500) }}>{title}</Text>
-      <Text style={{ color: ink.secondary, fontSize: 12, lineHeight: 16, ...fontStyle('Poppins', 400) }}>{range ? labels.selected_days.replace('{value_1}', count) : labels.start_hint}</Text>
+      <Text style={{ color: ink.text, fontSize: 14, lineHeight: 20, fontWeight: '500' as const }}>{title}</Text>
+      <Text style={{ color: ink.secondary, fontSize: 12, lineHeight: 16 }}>{range ? labels.selected_days.replace('{value_1}', count) : labels.start_hint}</Text>
     </View>
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
       {button(labels.cancel, () => selection.stop())}

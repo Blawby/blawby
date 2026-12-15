@@ -1,5 +1,6 @@
 import React from 'react'
-import { Pressable, Text, View } from 'react-native'
+import { Pressable, View } from 'react-native'
+import { Text } from '../Typography'
 import { IconButton, OutlineButton, TextField, ToggleRow } from '../FormControls'
 import { DateTimeField, dateKind } from '../DateTimeField'
 import { isValidCalendarDate } from '../../../../shared/calendar-date'

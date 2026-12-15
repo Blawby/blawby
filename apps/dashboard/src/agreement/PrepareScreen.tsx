@@ -1,5 +1,6 @@
 import React, { Suspense, lazy, useCallback, useMemo, useRef, useState } from 'react'
-import { ActivityIndicator, PanResponder, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native'
+import { ActivityIndicator, PanResponder, Pressable, ScrollView, View, useWindowDimensions } from 'react-native'
+import { Text } from '../Typography'
 import type { AgreementPlacedField, AgreementScreen } from '../../../../shared/booking-agreement-screen'
 import type { DashboardProps, PickedPdf } from '../host'
 import { bytesFromBase64 } from './pdf'

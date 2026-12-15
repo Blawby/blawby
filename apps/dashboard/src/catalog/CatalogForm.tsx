@@ -1,7 +1,8 @@
 import React, { Suspense, lazy, useEffect, useId, useRef, useState } from 'react'
 import * as z from 'zod/mini'
 import { newRequestId } from '../requestId'
-import { AccessibilityInfo, ActivityIndicator, findNodeHandle, Image, Platform, Pressable, Text, TextInput, View, ScrollView } from 'react-native'
+import { AccessibilityInfo, ActivityIndicator, findNodeHandle, Image, Platform, Pressable, View, ScrollView } from 'react-native'
+import { Text, TextInput } from '../Typography'
 import { catalogStepsSchema, type CatalogField, type CatalogRow, type CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { catalogListField, catalogRequestBody, getPath, setPath } from '../../../../shared/catalog-form-request'
 import { errorFromTelemetry } from '../../../../shared/error-telemetry'
@@ -38,11 +39,10 @@ import { Button } from '../agreement/ui'
 import { Avatar, RowButton } from './Rows'
 import type { ValuesWaiting } from './RowsFrom'
 import { useLink } from './link'
-import { fontStyle } from '../fonts'
 import { isEmailAddress } from '../../../../shared/email-address'
 
 // TipTap is its own chunk: only a screen with a rich text field loads it.
-const RichText = lazy(() => import('./RichText.dom'))
+const RichText = lazy(() => import('./RichText'))
 const PhoneControl = lazy(() => import('./Phone'))
 
 /** A rich text field whose editor could not load: the field says so in its place. */
@@ -100,7 +100,7 @@ function Tags({ field, values, setValues, disabled, ink }: { field: CatalogField
     ...fieldFrame(ink), ...focused && focusRing(ink) }}>
     {values.map(value => <View key={value} style={{ flexDirection: 'row', alignItems: 'center', gap: 2, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4,
       borderWidth: 1, borderColor: ink.border, backgroundColor: ink.muted }}>
-      <Text style={{ color: disabled ? ink.disabled : ink.text, fontSize: 12, lineHeight: 16, ...fontStyle('Poppins', 500) }}>{value}</Text>
+      <Text style={{ color: disabled ? ink.disabled : ink.text, fontSize: 12, lineHeight: 16, fontWeight: '500' as const }}>{value}</Text>
       <Pressable accessibilityRole="button" accessibilityLabel={value} disabled={disabled} hitSlop={15}
         onPress={() => setValues(values.filter(entry => entry !== value))} style={({ hovered }: { hovered?: boolean }) => ({ borderRadius: 2, backgroundColor: hovered ? ink.border : undefined })}>
         <X size={14} color={disabled ? ink.disabled : ink.secondary} /></Pressable>
@@ -150,7 +150,7 @@ function ChoicePicker({ field, values, setValues, disabled, ink }: { field: Cata
     {pills.length && !needle ? <ScrollView horizontal showsHorizontalScrollIndicator={false} role="radiogroup" aria-label={field.label} contentContainerStyle={{ gap: 8, paddingBottom: 8 }}>
       {pills.map(pill => <Pressable key={pill.value} role="radio" aria-checked={only === pill.value} accessibilityLabel={pill.label} onPress={() => setOnly(pill.value)}
         style={{ minHeight: 36, justifyContent: 'center', paddingHorizontal: 14, borderRadius: 999, borderWidth: 1, borderColor: only === pill.value ? ink.text : ink.border, backgroundColor: only === pill.value ? ink.muted : undefined }}>
-        <Text style={{ color: ink.text, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 500) }}>{pill.label}</Text></Pressable>)}
+        <Text style={{ color: ink.text, fontSize: 14, lineHeight: 20, fontWeight: '500' as const }}>{pill.label}</Text></Pressable>)}
     </ScrollView> : null}
     {!shown.length && field.empty_label ? <Text testID="choice-picker-empty" style={{ color: ink.secondary, fontSize: 16, lineHeight: 24, textAlign: 'center', paddingVertical: 32 }}>{field.empty_label}</Text> : null}
     {groups.map(group => <View key={group}>
@@ -310,17 +310,17 @@ function PairControl({ field, value, disabled, problem, choose, ink }: { field: 
  */
 function ChoiceGroups({ field, value, disabled, problem, choose, ink }: { field: CatalogField; value: string; disabled: boolean; problem: Problem | undefined; choose(value: string): void; ink: CatalogInk }) {
   const choices = field.choices ?? []
-  if (!choices.length) return <Text style={{ color: ink.secondary, fontSize: 16, lineHeight: 24, ...fontStyle('Poppins', 400) }}>{field.empty_label}</Text>
+  if (!choices.length) return <Text style={{ color: ink.secondary, fontSize: 16, lineHeight: 24 }}>{field.empty_label}</Text>
   const groups = [...new Set(choices.map(choice => choice.group ?? ''))]
   return <View accessibilityRole="radiogroup" accessibilityLabel={field.label} {...problemProps(problem)} style={{ gap: 20 }}>
     {groups.map(group => <View key={group} role="group" aria-label={group || field.label} style={{ gap: 10 }}>
-      {group ? <Text style={{ color: ink.text, fontSize: 16, lineHeight: 24, ...fontStyle('Poppins', 600) }}>{group}</Text> : null}
+      {group ? <Text style={{ color: ink.text, fontSize: 16, lineHeight: 24, fontWeight: '600' as const }}>{group}</Text> : null}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         {choices.filter(choice => (choice.group ?? '') === group).map(choice => { const on = value === choice.value
           return <Pressable key={choice.value} accessibilityRole="radio" accessibilityLabel={group ? `${choice.label}, ${group}` : choice.label} aria-checked={on} disabled={disabled} onPress={() => choose(choice.value)}
             {...spacePresses(() => choose(choice.value), disabled)}
             style={{ height: 40, paddingHorizontal: 16, borderRadius: 999, justifyContent: 'center', borderWidth: 1, borderColor: on ? ink.text : problem ? ink.accent : ink.border, backgroundColor: on ? ink.text : undefined }}>
-            <Text style={{ color: on ? ink.background : ink.text, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 500) }}>{choice.label}</Text></Pressable> })}
+            <Text style={{ color: on ? ink.background : ink.text, fontSize: 14, lineHeight: 20, fontWeight: '500' as const }}>{choice.label}</Text></Pressable> })}
       </View>
     </View>)}
   </View>
@@ -841,7 +841,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
           return <Pressable key={preset.label} accessibilityRole="radio" aria-checked={chosen} disabled={busy || Boolean(field.disabled)} onPress={() => change(field, preset.value)}
             {...spacePresses(() => change(field, preset.value), busy || Boolean(field.disabled))}
             style={{ height: 36, paddingHorizontal: 14, borderRadius: 999, justifyContent: 'center', borderWidth: 1, borderColor: chosen ? ink.text : ink.border, backgroundColor: chosen ? ink.text : undefined }}>
-            <Text style={{ color: chosen ? ink.background : ink.text, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 500) }}>{preset.label}</Text></Pressable> })}
+            <Text style={{ color: chosen ? ink.background : ink.text, fontSize: 14, lineHeight: 20, fontWeight: '500' as const }}>{preset.label}</Text></Pressable> })}
       </View> : null}
       {field.insertions?.length ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingTop: 4 }}>
         {field.insertions.map(insertion => {

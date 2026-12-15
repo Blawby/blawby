@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { useMessage } from '../catalog/ink'
 import { EmptyPanel } from '../catalog/Chrome'
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native'
+import { Text } from '../Typography'
 import {
   homeCalendarBookingSearchSchema, type HomeCalendarBookingSearch, type HomeCalendarViewport,
 } from '../../../../shared/home-calendar-viewport'

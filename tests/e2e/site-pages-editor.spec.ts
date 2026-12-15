@@ -45,6 +45,20 @@ test('the Pages screens add a page, a section and a record, and each is read bac
     await page.getByRole('dialog', { name: /^Remove/ }).getByRole('button', { name: 'Remove', exact: true }).click()
     await expect(page).toHaveURL(new RegExp(`/website/pages/${pageId}$`))
     expect(mcpData<{ page: SavedPage }>(await call('get_site_page', { variant_id: pageId })).page.blocks).toEqual([])
+
+    await page.getByRole('button', { name: 'Add a section', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'Text', exact: true }).click()
+    const editor = page.getByRole('textbox', { name: 'Text', exact: true })
+    await expect(editor).toHaveAttribute('contenteditable', 'true')
+    await expect(editor).toHaveCSS('font-family', 'Poppins')
+    const fonts = await page.evaluate(async () => {
+      await document.fonts.ready
+      const urls = performance.getEntriesByType('resource').map(entry => entry.name)
+      return urls.filter(url => /\.(woff2?|ttf)(?:\?|$)/.test(url)).map(url => new URL(url).pathname)
+    })
+    console.log('Rich text font requests:', JSON.stringify(fonts))
+    expect(fonts.some(url => url.startsWith('/_expo/static/fonts/'))).toBe(true)
+    expect(fonts.filter(url => /poppins/i.test(url) && !url.startsWith('/_expo/static/fonts/'))).toEqual([])
   } finally {
     if (pageId) await call('delete_site_page', { variant_id: pageId, updated_at: mcpData<{ page: SavedPage }>(await call('get_site_page', { variant_id: pageId })).page.updated_at })
   }

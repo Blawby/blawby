@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useMessage } from '../catalog/ink'
-import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View, useColorScheme, useWindowDimensions } from 'react-native'
+import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, View, useColorScheme, useWindowDimensions } from 'react-native'
+import { Text } from '../Typography'
 import type { DashboardHost } from '../host'
 import { ChevronRight } from '../Glyphs'
 import { ChevronLeft, ChevronsLeft, ChevronsRight } from '../ScreenGlyphs'

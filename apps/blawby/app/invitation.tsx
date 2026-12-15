@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react'
-import { ActivityIndicator, Platform, Text } from 'react-native'
+import { ActivityIndicator, Platform } from 'react-native'
+import { Text } from '@blawby/dashboard/typography'
 import { router } from 'expo-router/build/imperative-api'
 import { useLocalSearchParams } from 'expo-router/build/hooks/useLocalSearchParams'
 import { isUnreachable, message } from '@blawby/dashboard/host'

@@ -27,7 +27,7 @@ const css = `#${id}{position:fixed;inset:0;z-index:20;display:flex;flex-directio
 #${id} .ds-ranges{overflow:auto;scrollbar-width:none;flex-shrink:1;max-width:100%}
 #${id} .ds-ranges a{text-decoration:none;flex:none}
 #${id} .ds-launcher svg{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-#${id} .ds-failure{margin:auto;padding:var(--ds-gutter);display:flex;flex-direction:column;align-items:center;gap:${dashboardPresentation.gap}px;text-align:center;font:${dashboardPresentation.body_size}px Poppins-400,sans-serif}
+#${id} .ds-failure{margin:auto;padding:var(--ds-gutter);display:flex;flex-direction:column;align-items:center;gap:${dashboardPresentation.gap}px;text-align:center;font:${dashboardPresentation.body_size}px Poppins,sans-serif}
 #${id} .ds-failure button{background:var(--ink-text);color:var(--ink-background);border:0;padding:var(--ds-gutter);border-radius:${dashboardPresentation.corner_radius}px;cursor:pointer}
 `
 
@@ -61,7 +61,8 @@ function box(style: DashboardLayoutStyle, direction: 'row' | 'column' = 'column'
     'border-radius': px(style.radius), border: style.border_width ? `${px(style.border_width)} solid ${ink(style.border_color) ?? 'transparent'}` : undefined,
     background: ink(style.background), 'aspect-ratio': style.image_ratio === undefined ? undefined : dashboardCssNumber(style.image_ratio),
     color: text ? ink(style.foreground ?? 'text') : undefined,
-    'font-family': text && style.font_family !== undefined ? `${dashboardCssFont(style.font_family, style.font_weight ?? 400)},sans-serif` : undefined,
+    'font-family': text && style.font_family !== undefined ? `${dashboardCssFont(style.font_family)},sans-serif` : undefined,
+    'font-weight': text && style.font_weight !== undefined ? dashboardCssNumber(style.font_family === 'Poppins' && style.font_weight === 700 ? 600 : style.font_weight) : undefined,
     'font-size': text ? px(style.font_size) : undefined, 'line-height': text ? px(style.line_height) : undefined,
     'text-align': text && style.text_align === 'center' ? 'center' : undefined,
   }

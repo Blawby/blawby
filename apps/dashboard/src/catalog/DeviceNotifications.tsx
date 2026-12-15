@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { Pressable, Text, View } from 'react-native'
+import { Pressable, View } from 'react-native'
+import { Text } from '../Typography'
 import type { NotificationControl } from '../../../../shared/device-notifications'
 import type { DashboardHost, DeviceCommand, DeviceSnapshot } from '../host'
 import { commands } from '../Layout'

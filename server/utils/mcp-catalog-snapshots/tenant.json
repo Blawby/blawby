@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:8c58f266b86dfe3e3723aeb789a3e547190ca6bf16663dca8a3771ec4a4cbb81",
-  "documentationFingerprint": "sha256:2d138a38c61a514cbac4b8af739a92ed8892e3b651e4201d465c03f7c39d9b9e",
+  "fingerprint": "sha256:e39d5dfed03836e6b13858b6d4dfa06dd65e85bccb347481b90808a2a3b830d5",
+  "documentationFingerprint": "sha256:09b991764a9cf3976d97ce0bf92b4a035aa88cbc0ab8897e2a624caf69bc4d94",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -58500,6 +58500,9 @@
                               "maximum": 5,
                               "minimum": 1,
                               "type": "integer"
+                            },
+                            "rating_label": {
+                              "type": "string"
                             },
                             "status": {
                               "type": [
@@ -151722,7 +151725,7 @@
       "toolContracts": {
         "create_post": "sha256:a2a95f5e752b47a10f2d42dfaaca0caca19afd2a4110adc3fd97dad2eb8a763a",
         "get_conversation": "sha256:b0da81e73c18e216396459dc2ca6aff858c7924d5b18c7544dda4e1d4ac90cfd",
-        "get_organization_analytics": "sha256:8458dbd673282dac69c7bb7709d7de862b6bbc65c2fda876c09024586b6d1061",
+        "get_organization_analytics": "sha256:565f70c889b8bf59cd198331bee6a53d67711b24f68048872546c2e0ebe6151c",
         "get_product": "sha256:18df106b36052b34542266ab29a35ae0d12dcc30a4e733f03226988dd9b13cd8",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_conversations": "sha256:e1792661d9adbc3536776dc81e35e094a4c803876dc1a684ef970573bb79b8d0",

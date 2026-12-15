@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Creates or refreshes Saltleaf Stays through the dashboard APIs.
+// Creates or refreshes Saltleaf Stays through the dashboard and guest APIs.
+// Cloudflare account credentials are used only to find existing review invites.
 //
 //   node --env-file=.env --experimental-strip-types scripts/provision-lodging-demo.ts --staging
 //   node --env-file=.env --experimental-strip-types scripts/provision-lodging-demo.ts --production
@@ -8,6 +9,8 @@
 // demo preserves its bookings, publication and nightly prices on listed homes.
 
 import { parseArgs } from 'node:util'
+import { unstable_readConfig as readWranglerConfig } from 'wrangler'
+import { REVIEW_CATEGORIES } from '../shared/review-categories.ts'
 import { listingScreenEndpoint } from '../shared/catalog-routes.ts'
 import type { StayPhotoRoom, StaySleepingArrangement } from '../shared/stay-photos.ts'
 import type { StayPropertyType, StayPropertyTypeGroup } from '../shared/stay-listing.ts'
@@ -257,6 +260,84 @@ async function saveTurnover(home: Home, q: string) {
   console.log(`Verified ${home.name}: Today shows a check-in, an open clean and a checkout on ${day}`)
 }
 
+async function readReviewInvitations(organizationId: string, homeIds: string[]) {
+  const account = process.env.CLOUDFLARE_ACCOUNT_ID || process.env.CF_ACCOUNT_ID
+  const token = process.env.CLOUDFLARE_API_TOKEN
+  const { name } = readWranglerConfig({ config: 'wrangler.toml', env: values.staging ? 'staging' : undefined }, { hideWarnings: true })
+  if (!account || !token || !name) throw new StepError('Review invitation lookup requires the Cloudflare account, API token and Worker name')
+
+  const accountUrl = `https://api.cloudflare.com/client/v4/accounts/${account}`
+  const headers = { authorization: `Bearer ${token}` }
+  const response = await fetch(`${accountUrl}/workers/scripts/${name}/settings`, { headers, signal: AbortSignal.timeout(30_000) })
+  const { result } = await response.json() as { result?: { bindings?: Array<{ name: string; type: string; id: string }> } }
+  const database = result?.bindings?.find(binding => binding.name === 'DB' && binding.type === 'd1')?.id
+  if (!response.ok || !database) throw new StepError(`Could not resolve the deployed DB binding for ${name}: HTTP ${response.status}`)
+
+  const now = new Date().toISOString()
+  // Keep completed invitations in their issued order so reruns skip the same
+  // bookings without shifting the ratings of later invitations.
+  const read = await fetch(`${accountUrl}/d1/database/${database}/query`, {
+    method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, signal: AbortSignal.timeout(30_000),
+    body: JSON.stringify({
+      sql: `SELECT rr.booking_id, CASE WHEN rr.submitted_at IS NULL AND rr.revoked_at IS NULL AND rr.expires_at > ?
+                   AND rv.id IS NULL THEN rr.token END AS token
+            FROM review_requests rr
+            JOIN bookings b ON b.organization_id = rr.organization_id AND b.id = rr.booking_id
+            JOIN organization o ON o.id = rr.organization_id
+            LEFT JOIN reviews rv ON rv.organization_id = b.organization_id AND rv.booking_id = b.id
+            WHERE o.id = ? AND o.slug = ? AND o.subdomain = ? AND o.vertical = 'lodging'
+              AND b.product_id IN (SELECT value FROM json_each(?)) AND b.status = 'confirmed' AND b.ends_at < ?
+              AND (rr.token IS NOT NULL OR rv.id IS NOT NULL)
+            ORDER BY rr.created_at, rr.id`,
+      params: [now, organizationId, DEMO.slug, DEMO.slug, JSON.stringify(homeIds), now],
+    }),
+  })
+  const payload = await read.json() as { success?: boolean; result?: Array<{ success?: boolean; results?: Array<{ booking_id: string; token: string | null }> }> }
+  const rows = payload.result?.[0]
+  if (!read.ok || !payload.success || !rows?.success || !rows.results) throw new StepError(`Could not read Saltleaf review invitations: HTTP ${read.status}`)
+  return rows.results
+}
+
+async function saveGuestReviews(organizationId: string, homeIds: string[]) {
+  const invitations = await readReviewInvitations(organizationId, homeIds)
+  const questions = REVIEW_CATEGORIES.lodging.map(question => question.key)
+  const comments = [
+    'The room was spotless, and the check-in directions were easy to follow.',
+    'We slept well. A clearer note about the entrance would have helped.',
+    'The photos matched the place, and we got a quick answer to our question.',
+    'The place was comfortable, but we had to ask twice about getting in.',
+  ]
+  const submitted: Array<{ overall: number } & Record<typeof questions[number], number>> = []
+  for (const [index, invitation] of invitations.entries()) {
+    if (!invitation.token) continue
+    const query = new URLSearchParams({ token: invitation.token, locale: DEMO.sourceLocale })
+    const validation = await fetch(`${TARGET.site}/api/public/review-requests/validate?${query}`, {
+      signal: AbortSignal.timeout(30_000), redirect: 'error',
+    })
+    if (!validation.ok) throw new StepError(`Guest review invitation for booking ${invitation.booking_id} returned HTTP ${validation.status}`)
+    const form = await validation.json() as { organization: { id: string }; visit: { subject: string }; questions: Array<{ key: string }> }
+    if (form.organization.id !== organizationId || form.visit.subject !== 'lodging'
+      || questions.length !== form.questions.length || !questions.every(key => form.questions.some(question => question.key === key))) {
+      throw new StepError(`Guest review form for booking ${invitation.booking_id} did not match Saltleaf lodging`)
+    }
+
+    const rating = index === 3 ? 3 : index % 4 === 1 ? 4 : 5
+    const categories = { cleanliness: rating, accuracy: Math.min(5, rating + 1), check_in: Math.max(3, rating - 1), communication: rating }
+    const review = await fetch(`${TARGET.site}/api/public/review-requests/submit`, {
+      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(30_000), headers: { 'content-type': 'application/json', origin: TARGET.site },
+      body: JSON.stringify({ token: invitation.token, rating, categories, publish: false, privateFeedback: comments[index % comments.length] }),
+    })
+    if (review.status !== 201) throw new StepError(`Guest review submission for booking ${invitation.booking_id} returned HTTP ${review.status}`)
+    submitted.push({ overall: rating, ...categories })
+  }
+  console.log(`Submitted ${submitted.length} guest review(s); skipped ${invitations.length - submitted.length} used, expired or revoked invitation(s)`)
+  for (const key of ['overall', ...questions] as const) {
+    if (!submitted.length) break
+    const scores = submitted.map(review => review[key])
+    console.log(`${key}: ${scores.length} rating(s), average ${(scores.reduce((sum, score) => sum + score, 0) / scores.length).toFixed(1)}, ${(100 * scores.filter(score => score === 5).length / scores.length).toFixed(0)}% five-star`)
+  }
+}
+
 async function organization() {
   type Listed = { organizations: Array<{ id: string; slug: string; member_id: string }> }
   const listed = await call<Listed>('GET', '/api/account/organizations')
@@ -370,9 +451,11 @@ async function main() {
   const day = today(home.timezone)
   const { homes: grid } = (await call<{ homes: Array<{ home: Pick<Home, 'product_id'>; status_label?: string }> }>('GET',
     `/api/dashboard/bookings/calendar?${q}&unit=nights&from=${day}&to=${addDays(day, 1)}`)).data
-  if (grid.find(row => row.home.product_id === home.product_id)?.status_label !== 'Draft') throw new StepError(`${home.name} did not appear as a draft in the All Homes calendar`)
-  console.log(`Verified ${home.name}: unpublished and shown as Draft in All Homes`)
+  const status = grid.find(row => row.home.product_id === home.product_id)?.status_label
+  if (!status) throw new StepError(`${home.name} did not show its publication status in All Homes`)
+  console.log(`Verified ${home.name}: unpublished, shown as “${status}” in All Homes`)
   await saveTurnover(home, q)
+  await saveGuestReviews(org.id, HOMES.map(spec => homes.get(spec.name)!.product_id))
   console.log(`Site: ${TARGET.site}`)
 }
 

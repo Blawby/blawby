@@ -460,7 +460,7 @@ function prepareHomesCalendar(event: H3Event, window: HomesWindow, slug: string,
       const route = `/dashboard/${encodeURIComponent(slug)}/calendar?${new URLSearchParams({ product_id: home.product_id, view: 'month',
         ...(window.locationId ? { location_id: window.locationId } : {}) })}`
       return {
-        home, ...(status !== 'listed' ? { status_label: platformText(locale, `cms.${status}`) } : {}), currency_fraction_digits: currencyFractionDigits(home.currency),
+        home, ...(status !== 'listed' ? { status_label: platformText(locale, `cms.${status === 'draft' ? 'complete_steps_to_publish' : status}`) } : {}), currency_fraction_digits: currencyFractionDigits(home.currency),
         nights: nights.filter(night => night.date >= shown.from && night.date < shown.to).map(night => dashboardCalendarNight(night, locale)), to: route + '&month=' + shown.from.slice(0, 7),
         ...(can_edit_nights ? { night_editor: {
           path: `/api/dashboard/stay-homes/${encodeURIComponent(home.product_id)}/nights?${new URLSearchParams({ org: slug, ...(window.locationId ? { location_id: window.locationId } : {}) })}`,

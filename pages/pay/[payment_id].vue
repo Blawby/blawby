@@ -163,7 +163,6 @@ import { loadStripe, type Stripe, type StripeElements, type StripePaymentElement
 import { hasSiteProductPage, presentationForProduct } from '~/utils/product-presentation'
 import type { ProductKind } from '~/shared/product-details'
 import { paymentMoney } from '~/shared/payment-display'
-import { cardBrandLabel } from '~/composables/usePaymentsSettings'
 import { formatCalendarDate, formatTimestamp } from '~/utils/timezone'
 import { stayNightlyGroups } from '~/shared/stay-listing'
 import { bookedPolicyTerms } from '~/shared/stay-cancellation'
@@ -265,12 +264,13 @@ const mountAttempt = ref(0)
 let elements: StripeElements | null = null
 let paymentElement: StripePaymentElement | null = null
 
+const cardBrands: Record<string, string> = { visa: 'Visa', mastercard: 'Mastercard', amex: 'Amex', discover: 'Discover', jcb: 'JCB', unionpay: 'UnionPay', diners: 'Diners' }
 const methodLabel = computed(() => {
   const method = review.value?.method
   if (!method) return ''
   if (method.wallet) return method.wallet.replace('_', ' ')
   if (method.bank_name && method.last4) return `${method.bank_name} •••• ${method.last4}`
-  return method.brand && method.last4 ? `${cardBrandLabel(method.brand)} •••• ${method.last4}` : method.type
+  return method.brand && method.last4 ? `${cardBrands[method.brand] ?? method.brand} •••• ${method.last4}` : method.type
 })
 
 const money = (minor: number) => paymentMoney(minor, handoff.value!.currency, locale.value)

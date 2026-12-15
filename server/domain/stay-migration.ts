@@ -276,7 +276,7 @@ export async function importStayMigration(db: DbClient, env: MigrationEnv, acces
     if (!listing.product_id || writes >= WRITES_PER_CALL) continue
     const home = planned.homes.find(home => home.product_id === listing.product_id)!
     if (listing.rules_pending) {
-      await updateStayHome(env, db, access, home.product_id, { min_nights: listing.rules.min_nights, calendar_rules: calendarRules(home, listing.rules) })
+      await updateStayHome(env, db, access, home.product_id, { min_nights: listing.rules.min_nights, calendar_rules: calendarRules(home, listing.rules) }, 'en')
       writes++
     }
     const nightWrites = [

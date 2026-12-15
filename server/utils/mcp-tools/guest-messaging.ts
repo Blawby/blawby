@@ -103,7 +103,7 @@ export async function handleGuestMessagingTools(ctx: McpExecutorContext): Promis
     }
     case 'update_stay_arrival_guide': {
       const { product_id: _productId, ...guide } = args
-      const saved = await updateStayHome(env, db, access, requiredString(args, 'product_id'), guide)
+      const saved = await updateStayHome(env, db, access, requiredString(args, 'product_id'), guide, 'en')
       const { check_in_photo_ids: photos, ...fields } = guide
       return { product_id: saved.home.product_id, guide: Object.fromEntries(Object.keys(fields).map(key => [key, saved.home[key as keyof typeof saved.home]])),
         ...'check_in_photo_ids' in guide ? { check_in_photo_ids: photos } : {}, channel_push: saved.channel_push, airbnb_unsynced: saved.airbnb_unsynced,

@@ -1226,7 +1226,7 @@ function locationPatch(body: Record<string, unknown>): UpdateLocationInput {
  * connected home, a new base price or minimum stay is pushed for the nights
  * ahead, because nights without their own value use them.
  */
-export async function updateStayHome(env: CloudflareEnv, db: DbClient, access: StayAccess, productId: string, body: Record<string, unknown>, stayImport?: StayImportWrite): Promise<{ home: StayHome; channel_push: SuccessfulChannelPush | null; airbnb_unsynced: AirbnbUnsynced }> {
+export async function updateStayHome(env: CloudflareEnv, db: DbClient, access: StayAccess, productId: string, body: Record<string, unknown>, locale: string, stayImport?: StayImportWrite): Promise<{ home: StayHome; channel_push: SuccessfulChannelPush | null; airbnb_unsynced: AirbnbUnsynced }> {
   requireManager(access)
   const home = await readStayHome(db, access, productId)
   const unknown = Object.keys(body).find(key => !(EDITABLE_HOME_FIELDS as readonly string[]).includes(key))
@@ -1290,7 +1290,7 @@ export async function updateStayHome(env: CloudflareEnv, db: DbClient, access: S
   // but creates no product pricing patch for updateProduct to preflight.
   if (pushes && patch.variants === undefined && patch.stay?.min_nights === undefined) await requireChannelPush(db, env, access.organizationId, productId)
   const saved = Object.keys(patch).length ? await updateProduct(db, { organizationId: access.organizationId, productId,
-    patch: { ...patch, updated_at: updatedAt }, actor: { actorId: access.actorId }, env, deferStayNightPush: true, stayImport }) : null
+    patch: { ...patch, updated_at: updatedAt }, actor: { actorId: access.actorId }, env, deferStayNightPush: true, stayImport, locale }) : null
   const touched = saved ? touchesAirbnbSettings({ stay: saved.stay ?? undefined }, { stay: home }) : null
   // An import writes what Airbnb's listing already has: its discounts and listing settings are not sent back.
   // Airbnb's own non-refundable option read in by an import is not sent back either.
@@ -2291,7 +2291,7 @@ export async function deliverPendingChannelNights(env: CloudflareEnv, organizati
       try {
         const listings = await syncAirbnbListing(db, env, organizationId, home.product_id, async () => {
           const current = await readStayHome(db, { organizationId, actorId: 'system', manage: true }, home.product_id)
-          const settings = airbnbListingSettings(current, (await getProduct(db, organizationId, home.product_id)).details, { booking: true, cancellation: false, availability: false, discounts: false, listing: false })
+          const settings = airbnbListingSettings(current, (await getProduct(db, organizationId, home.product_id)).details, { booking: true, cancellation: false, availability: false, discounts: false, listing: false }, 'en')
           if ('refusal' in settings) throw new Error(settings.refusal)
           return { booking: settings.booking, price: current }
         })
@@ -2316,9 +2316,9 @@ export async function deliverPendingChannelNights(env: CloudflareEnv, organizati
  * Refuse, before anything is written, settings a home syncing with Airbnb
  * cannot send. The same mapper validates and sends the normalized values.
  */
-export async function requireAirbnbAcceptable(db: DbClient, organizationId: string, productId: string, product: { stay: AirbnbHomeSettings | null; details: Product['details'] }, sections: AirbnbSettingSections | null): Promise<void> {
+export async function requireAirbnbAcceptable(db: DbClient, organizationId: string, productId: string, product: { stay: AirbnbHomeSettings | null; details: Product['details'] }, sections: AirbnbSettingSections | null, locale: string): Promise<void> {
   if (!product.stay || !sections) return
-  const settings = airbnbListingSettings(product.stay, product.details, sections)
+  const settings = airbnbListingSettings(product.stay, product.details, sections, locale)
   if (!('refusal' in settings)) return
   const syncing = await activeAirbnbMappings(db, organizationId, productId)
   if (syncing.length) fail(422, 'AIRBNB_UNSUPPORTED_VALUE', settings.refusal, settings.field)
@@ -2365,14 +2365,15 @@ type AirbnbHomeSettings = Pick<StayHome, 'check_in_time' | 'check_in_end_time' |
  * unset house rule is left as Airbnb has it. Prices and minimum stays reach
  * Airbnb with the nightly calendar.
  */
-function airbnbListingSettings(home: AirbnbHomeSettings, details: Product['details'], sections: AirbnbSettingSections): { booking: Record<string, unknown> } | { refusal: string; field: string } {
+function airbnbListingSettings(home: AirbnbHomeSettings, details: Product['details'], sections: AirbnbSettingSections, locale: string): { booking: Record<string, unknown> } | { refusal: string; field: string } {
   if (sections.listing || sections.booking) {
+    // A fee Airbnb refuses is told under its field in the reader's language.
     const fees = home.calendar_rules?.standard_fees
     const pet = fees?.PASS_THROUGH_PET_FEE
-    if (pet && details.pets_allowed !== true) return { refusal: 'Airbnb requires pets to be allowed before you can charge a pet fee.', field: 'calendar_rules.standard_fees.PASS_THROUGH_PET_FEE' }
+    if (pet && details.pets_allowed !== true) return { refusal: platformText(locale, 'cms.airbnb_requires_pets_to_be_allowed_before_you_can_charge_a_pet_fee'), field: 'calendar_rules.standard_fees.PASS_THROUGH_PET_FEE' }
     const short = fees?.PASS_THROUGH_SHORT_TERM_CLEANING_FEE
     const cleaning = fees?.PASS_THROUGH_CLEANING_FEE
-    if (short && cleaning !== undefined && short >= cleaning) return { refusal: 'Airbnb requires the short-stay cleaning fee to be lower than the cleaning fee.', field: 'calendar_rules.standard_fees.PASS_THROUGH_SHORT_TERM_CLEANING_FEE' }
+    if (short && cleaning !== undefined && short >= cleaning) return { refusal: platformText(locale, 'cms.airbnb_requires_the_short_stay_cleaning_fee_to_be_lower_than_the_cleaning_fee'), field: 'calendar_rules.standard_fees.PASS_THROUGH_SHORT_TERM_CLEANING_FEE' }
   }
   const hours = sections.booking ? airbnbBookingSettings(home, details) : {}
   if ('refusal' in hours) return hours as { refusal: string; field: string }
@@ -2442,7 +2443,7 @@ export async function pushStayHomeChannel(db: DbClient, env: ChannexEnv & GuestI
     const airbnb = changes.nights || changes.settings?.booking || changes.settings?.cancellation || changes.settings?.non_refundable || changes.settings?.discounts || changes.settings?.listing
       ? await activeAirbnbMappings(db, access.organizationId, product.id) : []
     if (airbnb.length && changes.settings && (changes.settings.booking || changes.settings.cancellation || changes.settings.non_refundable)) {
-      const settings = airbnbListingSettings(home, (await getProduct(db, access.organizationId, product.id)).details, changes.settings)
+      const settings = airbnbListingSettings(home, (await getProduct(db, access.organizationId, product.id)).details, changes.settings, 'en')
       const pushed: ChannelPush | null = 'refusal' in settings ? { state: 'needs_review', detail: settings.refusal } : (await Promise.all(airbnb.map(mapping => pushAirbnbBookingSettings(env, mapping, settings.booking)))).find(result => result?.state === 'needs_review') ?? null
       if (pushed) return pushed
     }

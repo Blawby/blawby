@@ -1760,7 +1760,8 @@ test.describe('dashboard pane hierarchy', () => {
       created = entries.find(entry => entry.title === title)
       expect(created).toMatchObject({ body: 'Hey {{guest_first_name}}', schedule: { product_ids: [home.id], channels: ['direct'], offset_days: 10 } })
 
-      const fees = `/dashboard/${tenant.slug}/products/${home.id}/price`
+      // A home's fees are kept where Airbnb keeps them: the calendar's pricing settings.
+      const fees = `/dashboard/${tenant.slug}/calendar/settings/stay/fees?product_id=${encodeURIComponent(home.id)}`
       const readHome = async () => {
         const response = await page.request.get(homeApi)
         expect(response.status()).toBe(200)
@@ -1768,8 +1769,9 @@ test.describe('dashboard pane hierarchy', () => {
       }
       await page.setViewportSize({ width: WIDE.width, height: 1050 })
       await open(page, fees)
-      await expect(page.getByRole('heading', { name: 'Price & fees', exact: true })).toBeVisible()
-      const feeCard = page.getByTestId('catalog-pass-through-cleaning-fee')
+      await expect(page.getByRole('heading', { name: 'Fees', exact: true })).toBeVisible()
+      await expect(page.getByRole('heading', { name: 'Additional fees', exact: true })).toBeVisible()
+      const feeCard = page.getByTestId('catalog-cleaning')
       await feeCard.click()
       const cleaning = page.getByRole('spinbutton', { name: 'Cleaning fee (THB)', exact: true })
       await cleaning.fill('25')
@@ -1783,7 +1785,7 @@ test.describe('dashboard pane hierarchy', () => {
       await feeCard.click()
       await expect(cleaning).toHaveValue('25')
       await expect(cleaning).toHaveAttribute('aria-valuetext', '฿25')
-      await page.screenshot({ path: testInfo.outputPath('home-price-and-fees.png') })
+      await page.screenshot({ path: testInfo.outputPath('home-fees.png') })
       const saveCleaning = async (value: number | null) => {
         const write = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === new URL(homeApi, baseURL).pathname)
         await page.getByTestId('catalog-save').click()

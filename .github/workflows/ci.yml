@@ -113,6 +113,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: dashboard-screenshots
+          include-hidden-files: true
           path: |
             .github/pr-evidence/dashboard-fixes-10/*.png
             test-results/**/inbox-desktop.png

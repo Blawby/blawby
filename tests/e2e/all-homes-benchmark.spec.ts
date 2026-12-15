@@ -58,63 +58,71 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
           performance.mark('all-homes-inline-decode-end')
           return value
         }
-        const mount = new MutationObserver(() => {
-          const cell = document.querySelector<HTMLElement>('[data-testid="all-homes-grid"] [data-testid^="night-"]')
-          const grid = cell?.closest<HTMLElement>('[data-testid="all-homes-grid"]')
-          if (!grid || !cell?.textContent?.trim() || cell.textContent === '…') return
+        const inventory = new Set(homes)
+        const nodes: Node[] = []
+        const cells = new Set<Element>()
+        let target: Element | undefined
+        let initialGrid: HTMLElement | undefined
+        const visibility = new IntersectionObserver(entries => {
+          const entry = entries.find(entry => entry.target === target && entry.isIntersecting && entry.intersectionRatio > 0)
+          const grid = target?.closest<HTMLElement>('[data-testid="all-homes-grid"]')
+          if (!entry || !grid) return
+          visibility.disconnect()
           mount.disconnect()
-          performance.mark('all-homes-grid-commit')
-          const selectors = new Set(homes)
-          const nodes: Node[] = []
-          const cells = new Set<Element>()
-          let pinned: Element | undefined
-          if (traced) {
-            const walker = document.createTreeWalker(grid, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT)
-            for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-              nodes.push(node)
-              if (!(node instanceof Element) || !selectors.has(node.getAttribute('aria-label') ?? '')) continue
-              pinned ??= node.parentElement!
-              const row = node.parentElement?.previousElementSibling
-              for (const cell of row?.children ?? []) {
-                const id = cell.getAttribute('data-testid')
-                if (!id?.startsWith('stay-') && !id?.startsWith('stays-more-')) cells.add(cell)
+          performance.mark('all-homes-first-row-rendered', { startTime: entry.time })
+          requestAnimationFrame(() => performance.mark('all-homes-first-row-presented'))
+          if (!traced) return
+          // Collect geometry only after the paint probe in traced samples.
+          requestAnimationFrame(() => requestAnimationFrame(() => {
+            const clip = grid.getBoundingClientRect()
+            const scroller = grid.closest('[data-testid="all-homes-date-scroll"]')!.getBoundingClientRect()
+            const homeEdge = target!.getBoundingClientRect().right
+            const left = Math.max(clip.left, scroller.left, 0)
+            const right = Math.min(clip.right, scroller.right, innerWidth)
+            const top = Math.max(clip.top, entry.rootBounds?.top ?? 0)
+            const bottom = Math.min(clip.bottom, entry.rootBounds?.bottom ?? innerHeight)
+            const counts = { cells: 0, offscreenCells: 0, nodes: 0, offscreenNodes: 0, text: 0, offscreenText: 0 }
+            const range = document.createRange()
+            for (const node of nodes) {
+              const text = node.nodeType === Node.TEXT_NODE
+              if (text) range.selectNodeContents(node)
+              const rect = text ? range.getBoundingClientRect() : (node as Element).getBoundingClientRect()
+              const shown = rect.width > 0 && rect.height > 0 && rect.right > left && rect.left < right && rect.bottom > top && rect.top < bottom
+              counts.nodes++
+              if (!shown) counts.offscreenNodes++
+              if (text) { counts.text++; if (!shown) counts.offscreenText++ }
+              if (node instanceof Element && cells.has(node)) {
+                counts.cells++
+                if (!shown || rect.right <= homeEdge) counts.offscreenCells++
+              }
+            }
+            performance.mark('all-homes-grid-counts', { detail: counts })
+          }))
+        })
+        const mount = new MutationObserver(() => {
+          const grid = document.querySelector<HTMLElement>('[data-testid="all-homes-grid"]')
+          const home = grid?.querySelector(`[aria-label="${CSS.escape(homes[0]!)}"]`)
+          if (!grid || !home) return
+          if (!initialGrid) {
+            initialGrid = grid
+            performance.mark('all-homes-grid-commit')
+            if (traced) {
+              const walker = document.createTreeWalker(grid, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT)
+              for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+                nodes.push(node)
+                if (!(node instanceof Element) || !inventory.has(node.getAttribute('aria-label') ?? '')) continue
+                const row = node.parentElement?.previousElementSibling
+                for (const cell of row?.children ?? []) {
+                  const id = cell.getAttribute('data-testid')
+                  if (!id?.startsWith('stay-') && !id?.startsWith('stays-more-')) cells.add(cell)
+                }
               }
             }
           }
-          const visibility = new IntersectionObserver(([entry]) => {
-            if (!entry?.isIntersecting || entry.intersectionRatio <= 0) return
-            visibility.disconnect()
-            performance.mark('all-homes-first-row-rendered', { startTime: entry.time })
-            requestAnimationFrame(() => performance.mark('all-homes-first-row-presented'))
-            if (!traced) return
-            // Collect geometry only after the paint probe in traced samples.
-            requestAnimationFrame(() => requestAnimationFrame(() => {
-              const clip = grid.getBoundingClientRect()
-              const scroller = grid.closest('[data-testid="all-homes-date-scroll"]')!.getBoundingClientRect()
-              const homeEdge = pinned?.getBoundingClientRect().right ?? 0
-              const left = Math.max(clip.left, scroller.left, 0)
-              const right = Math.min(clip.right, scroller.right, innerWidth)
-              const top = Math.max(clip.top, entry.rootBounds?.top ?? 0)
-              const bottom = Math.min(clip.bottom, entry.rootBounds?.bottom ?? innerHeight)
-              const counts = { cells: 0, offscreenCells: 0, nodes: 0, offscreenNodes: 0, text: 0, offscreenText: 0 }
-              const range = document.createRange()
-              for (const node of nodes) {
-                const text = node.nodeType === Node.TEXT_NODE
-                if (text) range.selectNodeContents(node)
-                const rect = text ? range.getBoundingClientRect() : (node as Element).getBoundingClientRect()
-                const shown = rect.width > 0 && rect.height > 0 && rect.right > left && rect.left < right && rect.bottom > top && rect.top < bottom
-                counts.nodes++
-                if (!shown) counts.offscreenNodes++
-                if (node.nodeType === Node.TEXT_NODE) { counts.text++; if (!shown) counts.offscreenText++ }
-                if (node instanceof Element && cells.has(node)) {
-                  counts.cells++
-                  if (!shown || rect.right <= homeEdge) counts.offscreenCells++
-                }
-              }
-              performance.mark('all-homes-grid-counts', { detail: counts })
-            }))
-          })
-          visibility.observe(cell)
+          if (target === home) return
+          if (target) visibility.unobserve(target)
+          target = home
+          visibility.observe(target)
         })
         const inline = new MutationObserver(() => {
           if (!document.getElementById(payloadId)) return
@@ -138,6 +146,8 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
         pane.observe(document, { childList: true, subtree: true })
       }, { payloadId: DASHBOARD_PAYLOAD_ELEMENT, traced, homes: inventory.homes.map(row => row.home.internal_name) })
       const page = await context.newPage()
+      const browserErrors: string[] = []
+      page.on('pageerror', error => browserErrors.push(error.message))
       const cdp = await context.newCDPSession(page)
       await cdp.send('Network.enable')
       await cdp.send('Network.setCacheDisabled', { cacheDisabled: true })
@@ -151,8 +161,12 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
       const response = await page.goto(path, { waitUntil: 'commit' })
       expect(response?.status()).toBe(200)
       expect(response?.headers()['x-d1-round-trip-count']).toBe('1')
-      await page.waitForFunction(() => performance.getEntriesByName('all-homes-first-row-presented').length === 1,
-        undefined, { polling: 250, timeout: 15_000 })
+      await expect.poll(() => page.evaluate(traced => Boolean(performance.getEntriesByName(
+        traced ? 'all-homes-grid-counts' : 'all-homes-first-row-presented',
+      ).length), traced), { timeout: 15_000 }).toBe(true).catch(async (error: unknown) => {
+        const diagnostics = await page.evaluate(() => performance.getEntriesByType('mark').map(mark => mark.name))
+        throw new Error(JSON.stringify({ width, cpu, browserErrors, marks: diagnostics }), { cause: error })
+      })
       const timings = await page.evaluate(() => {
         const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming
         return {

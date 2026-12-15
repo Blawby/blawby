@@ -115,6 +115,6 @@ export default defineConfig({
   projects: [
     // The local suite measures the site's own analytics, so its browser is a visitor:
     // without the automation flag, which the collector reads as not one (automatedBrowser()).
-    { name: 'chromium', use: { ...devices['Desktop Chrome'], launchOptions: { args: ['--disable-blink-features=AutomationControlled'] } } },
+    { name: 'chromium', use: { ...devices['Desktop Chrome'], ...process.env.DASHBOARD_CALENDAR_BENCHMARK === '1' && { channel: 'chromium' as const }, launchOptions: { args: ['--disable-blink-features=AutomationControlled'] } } },
   ]
 })

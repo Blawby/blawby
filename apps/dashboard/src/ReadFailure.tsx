@@ -1,5 +1,6 @@
 import React from 'react'
-import { Pressable, Text, View } from 'react-native'
+import { Pressable, View } from 'react-native'
+import { Text } from './Typography'
 import { useRetryLabel } from './catalog/ink'
 
 export function ReadFailure({ message, retry, color, label }: { message: string; retry(): void; color?: string; label?: string }) {

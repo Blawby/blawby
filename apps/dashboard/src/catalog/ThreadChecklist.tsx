@@ -1,5 +1,6 @@
 import React, { useState } from 'react'
-import { Image, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
+import { Image, Pressable, ScrollView, View } from 'react-native'
+import { Text, TextInput } from '../Typography'
 import type { ChecklistPhoto, ChecklistSubmissionView, TaskChecklist } from '../../../../shared/turnover-checklist-types'
 import { IconButton } from '../FormControls'
 import { X } from '../Glyphs'

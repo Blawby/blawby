@@ -1,6 +1,7 @@
 import { ReadFailure } from '../ReadFailure'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { Pressable, Text, View } from 'react-native'
+import { Pressable, View } from 'react-native'
+import { Text } from '../Typography'
 import { TextField } from '../FormControls'
 import type { ThreadScreen } from '../../../../shared/catalog-screen'
 import { pickupOrderStatus, shippingAddressLines, type OrderFulfillment } from '../../../../shared/goods'

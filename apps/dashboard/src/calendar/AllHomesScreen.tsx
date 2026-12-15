@@ -1,6 +1,7 @@
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useMessage } from '../catalog/ink'
-import { ActivityIndicator, Animated, FlatList, Image, Platform, Pressable, ScrollView, StyleSheet, Text, View, useColorScheme, useWindowDimensions,  } from 'react-native'
+import { ActivityIndicator, Animated, FlatList, Image, Platform, Pressable, ScrollView, StyleSheet, View, useColorScheme, useWindowDimensions } from 'react-native'
+import { Text } from '../Typography'
 import { Modal, dialogOpen } from '../Dialog'
 import type { ListRenderItem, NativeScrollEvent, NativeSyntheticEvent } from 'react-native'
 import type { DashboardHost, DashboardProps, HostRoute } from '../host'
@@ -20,7 +21,6 @@ import { Backdrop } from '../Backdrop'
 import { SearchField, SelectField } from '../FormControls'
 import { EmptyPanel } from '../catalog/Chrome'
 import { FailureCard } from '../FailureCard'
-import { fontStyle } from '../fonts'
 import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { inkOf } from '../ink'
 import { Button } from '../agreement/ui'
@@ -134,7 +134,7 @@ function nightStyles(cellWidth: number, rowHeight: number, colors: Colors) {
     selected: { backgroundColor: colors.accent },
     today: { backgroundColor: colors.today_fill },
     closed: { backgroundColor: colors.closed_fill },
-    departure: { paddingLeft: cellWidth / 3 },
+
     amount: { color: colors.secondary },
     minimum: { color: colors.text },
     activeText: { color: colors.background },
@@ -144,7 +144,7 @@ function nightStyles(cellWidth: number, rowHeight: number, colors: Colors) {
 type RowProps = {
   row: CalendarRow; columns: Column[]; stays: StayParts; bars?: VisibleStay[]
   left: number; homeWidth: number; cellWidth: number; rowHeight: number; trackWidth: number
-  offset: Animated.Value; pinnedTransform: { transform: { translateX: Animated.Value }[] }; colors: Colors; nightsStyle: ReturnType<typeof nightStyles>; labels: Document['labels']; selected: Pick<Selected, 'start' | 'end' | 'ranges'> | null
+  compact: boolean; offset: Animated.Value; pinnedTransform: { transform: { translateX: Animated.Value }[] }; colors: Colors; nightsStyle: ReturnType<typeof nightStyles>; labels: Document['labels']; selected: Pick<Selected, 'start' | 'end' | 'ranges'> | null
   press: (home: string, day?: string, stay?: CalendarStay) => void
   drag: (phase: 'start' | 'extend', home: string, day: string) => void
   keyDown: (event: GridKeyEvent, home: string, day: string, stay?: CalendarStay) => void
@@ -158,11 +158,11 @@ type NightProps = Pick<RowProps, 'nightsStyle' | 'colors' | 'labels' | 'press' |
   homeId: string; homeName: string; minNights: number
   night: ReturnType<CalendarRow['nights']['get']>; covered: boolean
   date: string; label: string; today: boolean; active: boolean
-  /** A stay leaves this morning: its bar takes the cell's first third, so the night's value sits in the rest. */
-  departure: boolean
+  /** Where the departing stay's bar ends within this cell. */
+  checkoutInset: number
 }
 // A date entering the viewport mounts its own cells; the other dates' cells keep their props and skip rendering.
-const NightCell = memo(function NightCell({ homeId, homeName, minNights, night, covered, date, label, today, active, departure, nightsStyle, colors, labels, press, drag, keyDown }: NightProps) {
+const NightCell = memo(function NightCell({ homeId, homeName, minNights, night, covered, date, label, today, active, checkoutInset, nightsStyle, colors, labels, press, drag, keyDown }: NightProps) {
   if (covered) {
     return <View style={[styles.night, nightsStyle.size]}>
       {today && <View style={[StyleSheet.absoluteFill, nightsStyle.today]} />}
@@ -191,7 +191,7 @@ const NightCell = memo(function NightCell({ homeId, homeName, minNights, night, 
         if (nativeEvent.pointerType === 'mouse' && nativeEvent.buttons === 1) drag('extend', homeId, date)
       },
     } : {})}
-    style={[styles.night, nightsStyle.size, styles.nightValue, departure && nightsStyle.departure,
+    style={[styles.night, nightsStyle.size, styles.nightValue, checkoutInset > 0 && { paddingLeft: checkoutInset, paddingRight: 1 },
       active ? nightsStyle.selected : nightsStyle.normal]}>
     {!active && (blocked || today) && <View pointerEvents="none" style={[StyleSheet.absoluteFill, blocked ? nightsStyle.closed : nightsStyle.today]} />}
     {!blocked && minimum ? <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}
@@ -204,16 +204,18 @@ const NightCell = memo(function NightCell({ homeId, homeName, minNights, night, 
   </Pressable>
 })
 
-const HomeRow = memo(function HomeRow({ row, columns, stays, bars, left, homeWidth, cellWidth, rowHeight, trackWidth, offset, pinnedTransform, colors, nightsStyle, labels, selected, press, drag, keyDown, blurStay }: RowProps) {
+const HomeRow = memo(function HomeRow({ row, columns, stays, bars, left, homeWidth, cellWidth, rowHeight, trackWidth, compact, offset, pinnedTransform, colors, nightsStyle, labels, selected, press, drag, keyDown, blurStay }: RowProps) {
   const { home } = row
   const picked = selected !== null
+  const compactStatus = compact && Boolean(row.status_label)
   const homeMinimum = labels.minimum_nights.replace('{value_1}', String(home.min_nights))
-  const cells = columns.map(column => {
+  const cells = columns.map((column, index) => {
     const night = row.nights.get(column.date)
+    const departing = bars?.find(bar => bar.endsHere && bar.stay.check_out_date === column.date)
     return <NightCell key={column.date} homeId={home.product_id} homeName={home.internal_name} minNights={home.min_nights}
       night={night} covered={Boolean(night?.booking_id && stayAt(stays, night.booking_id, home.product_id, column.date))}
       date={column.date} label={column.label} today={column.today} active={selected !== null && picks(selected, column.date)}
-      departure={Boolean(bars?.some(bar => bar.endsHere && bar.stay.check_out_date === column.date))}
+      checkoutInset={departing ? departing.right - index * cellWidth : 0}
       nightsStyle={nightsStyle} colors={colors} labels={labels} press={press} drag={drag} keyDown={keyDown} />
   })
   const shared = useMemo(() => bars && barParts(bars, rowHeight), [bars, rowHeight])
@@ -236,15 +238,15 @@ const HomeRow = memo(function HomeRow({ row, columns, stays, bars, left, homeWid
     })}</View>
     <Animated.View style={[styles.pinned, pinnedTransform, { width: homeWidth, height: rowHeight, borderBottomColor: colors.border,
       borderBottomWidth: StyleSheet.hairlineWidth, backgroundColor: colors.background }]}>
-      <Pressable style={styles.home} accessibilityRole="button" accessibilityLabel={home.internal_name}
+      <Pressable style={[styles.home, compactStatus && styles.compactHome]} accessibilityRole="button" accessibilityLabel={home.internal_name}
         accessibilityHint={[row.status_label, homeMinimum].filter(Boolean).join(', ')} accessibilityState={{ selected: picked }} onPress={() => press(home.product_id)}>
-        <View style={[styles.cover, { backgroundColor: colors.border }]}>
+        <View style={[styles.cover, compactStatus && styles.compactCover, { backgroundColor: colors.border }]}>
           {home.photos[0] ? <Image source={{ uri: home.photos[0].url }} resizeMethod="resize" accessible={false} style={styles.coverImage} />
             : <Text style={[styles.coverInitial, { color: colors.text }]}>{home.internal_name.slice(0, 1).toUpperCase()}</Text>}
         </View>
         <View style={styles.homeText}>
-          <Text numberOfLines={row.status_label ? 2 : 3} style={[styles.homeName, { color: picked ? colors.accent : colors.text }]}>{home.internal_name}</Text>
-          {row.status_label ? <Text numberOfLines={1} style={[styles.homeMinimum, { color: colors.secondary }]}>{row.status_label}</Text> : null}
+          <Text numberOfLines={compactStatus ? 1 : row.status_label ? 2 : 3} style={[styles.homeName, { color: picked ? colors.accent : colors.text }]}>{home.internal_name}</Text>
+          {row.status_label ? <Text numberOfLines={compactStatus ? 2 : 1} style={[styles.homeMinimum, { color: colors.secondary }]}>{row.status_label}</Text> : null}
           <Text numberOfLines={1} style={[styles.homeMinimum, { color: colors.secondary }]}>{homeMinimum}</Text>
         </View>
       </Pressable>
@@ -715,9 +717,9 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
   const renderRow = useCallback<ListRenderItem<CalendarRow>>(({ item }) => (
     <HomeRow row={item} columns={columns} stays={stays} bars={bars.get(item.home.product_id)} left={left}
       homeWidth={homeWidth} cellWidth={cellWidth} rowHeight={rowHeight} trackWidth={width}
-      offset={offset} pinnedTransform={pinnedTransform} colors={colors} nightsStyle={nightsStyle} labels={labels} selected={selected?.ids.includes(item.home.product_id) ? selected : null}
+      compact={!wide} offset={offset} pinnedTransform={pinnedTransform} colors={colors} nightsStyle={nightsStyle} labels={labels} selected={selected?.ids.includes(item.home.product_id) ? selected : null}
       press={press} drag={drag} keyDown={keyDown} blurStay={blurStay} />
-  ), [columns, stays, bars, left, homeWidth, cellWidth, rowHeight, width, offset, pinnedTransform, colors, nightsStyle, labels, selected, press, drag, keyDown, blurStay])
+  ), [columns, stays, bars, left, homeWidth, cellWidth, rowHeight, width, wide, offset, pinnedTransform, colors, nightsStyle, labels, selected, press, drag, keyDown, blurStay])
   const monthDate = new Date(firstDay + 'T00:00:00Z')
   const controlSize = p.filter_control_height
   const modes: Array<{ id: ModeID; label: string }> = [
@@ -925,9 +927,9 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
     </View>
     {selected && !shown && (refreshing || !window || data.loading || selectedRows.length > 0) && <View style={[styles.selectionFooter, { borderColor: colors.border }]}>
       <View>
-        <Text style={{ color: colors.text, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 500) }}>{selectionLabel(selected)}</Text>
-        {selectedRows.length !== selected.ids.length && labels.cannot_edit ? <Text style={{ color: colors.secondary, fontSize: 12, lineHeight: 16, ...fontStyle('Poppins', 400) }}>{labels.cannot_edit}</Text> : null}
-        {selectedGap ? <Text style={{ color: colors.text, fontSize: 12, lineHeight: 16, ...fontStyle('Poppins', 400) }}>{selectedGap.detail}</Text> : null}
+        <Text style={{ color: colors.text, fontSize: 14, lineHeight: 20, fontWeight: '500' as const }}>{selectionLabel(selected)}</Text>
+        {selectedRows.length !== selected.ids.length && labels.cannot_edit ? <Text style={{ color: colors.secondary, fontSize: 12, lineHeight: 16 }}>{labels.cannot_edit}</Text> : null}
+        {selectedGap ? <Text style={{ color: colors.text, fontSize: 12, lineHeight: 16 }}>{selectedGap.detail}</Text> : null}
       </View>
       <View style={[styles.selectionActions, wide && styles.wideSelectionActions]}>
         {labels.select_nights_by_dates ? <Button label={labels.select_nights_by_dates} ink={colors} disabled={selectedRows.length !== selected.ids.length}
@@ -988,6 +990,8 @@ const styles = StyleSheet.create({
   cells: { position: 'absolute', top: 0, bottom: 0, flexDirection: 'row', alignItems: 'center' },
   pinned: { position: 'absolute', zIndex: 1, top: 0, bottom: 0, left: 0 },
   home: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 8, paddingRight: 6 },
+  compactHome: { gap: 4, paddingLeft: 4, paddingRight: 3 },
+  compactCover: { width: 24, height: 24 },
   cover: { width: 32, height: 32, borderRadius: 6, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
   coverInitial: { fontSize: 14, fontWeight: '600' },
   coverImage: { width: '100%', height: '100%' },
@@ -995,7 +999,7 @@ const styles = StyleSheet.create({
   homeName: { fontSize: 13, lineHeight: 16, fontWeight: '600' },
   homeMinimum: { fontSize: 10, lineHeight: 13 },
   night: { justifyContent: 'center', alignItems: 'stretch', borderLeftWidth: StyleSheet.hairlineWidth },
-  nightValue: { paddingRight: 2, minWidth: 0, overflow: 'hidden' },
+  nightValue: { paddingHorizontal: 2, minWidth: 0, overflow: 'hidden' },
   nightAmount: { textAlign: 'center', fontSize: 12, fontVariant: ['tabular-nums'] },
   struckPrice: { textDecorationLine: 'line-through' },
   nightMinimum: { fontSize: 11, fontWeight: '600' },

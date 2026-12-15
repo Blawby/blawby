@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react'
-import { Platform, Pressable, Text, useWindowDimensions, View } from 'react-native'
+import { Platform, Pressable, useWindowDimensions, View } from 'react-native'
+import { Text } from '../Typography'
 import { AIRBNB_ONLY_FIELD_KEYS, type AirbnbOnlyField, type CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
 import type { CatalogInk } from './ink'

@@ -1,16 +1,10 @@
 import React, { useEffect, useMemo, useSyncExternalStore } from 'react'
 import { ActivityIndicator, Platform } from 'react-native'
-import { useFonts } from 'expo-font'
-import { Jost_400Regular } from '@expo-google-fonts/jost/400Regular'
-import { Jost_600SemiBold } from '@expo-google-fonts/jost/600SemiBold'
-import { Jost_700Bold } from '@expo-google-fonts/jost/700Bold'
-import { Poppins_400Regular } from '@expo-google-fonts/poppins/400Regular'
-import { Poppins_500Medium } from '@expo-google-fonts/poppins/500Medium'
-import { Poppins_600SemiBold } from '@expo-google-fonts/poppins/600SemiBold'
 import * as Brownfield from 'expo-brownfield'
 import { uuid } from 'expo'
 import { BROWSER_ERROR_PATH, confirmErrorReport, expoErrorReport } from '../../../shared/error-telemetry'
 import { Dashboard } from './Dashboard'
+import { useDashboardFonts } from './useDashboardFonts'
 import { newRequestId } from './requestId'
 import { apiPath, handRouteDraft, type DashboardHost, type DashboardProps, type DeviceSnapshot } from './host'
 
@@ -102,10 +96,7 @@ function connect({ hostId, apiBaseUrl, calendarModeSelection }: NativeProps) {
 }
 
 function NativeToday(props: DashboardProps) {
-  const [fontsReady, fontError] = useFonts({
-    'Jost-400': Jost_400Regular, 'Jost-600': Jost_600SemiBold, 'Jost-700': Jost_700Bold,
-    'Poppins-400': Poppins_400Regular, 'Poppins-500': Poppins_500Medium, 'Poppins-600': Poppins_600SemiBold,
-  })
+  const [fontsReady, fontError] = useDashboardFonts()
   if (fontError) throw fontError
   if (!fontsReady) return <ActivityIndicator />
   return <Dashboard {...props} />

@@ -1,5 +1,6 @@
 import React from 'react'
-import { ActivityIndicator, Text, View, type DimensionValue } from 'react-native'
+import { ActivityIndicator, View, type DimensionValue } from 'react-native'
+import { Text } from '../Typography'
 import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { FailureCard } from '../FailureCard'
 import type { DashboardProps } from '../host'

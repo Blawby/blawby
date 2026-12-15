@@ -1,8 +1,8 @@
 import React, { useState } from 'react'
-import { Platform, Text, View } from 'react-native'
+import { Platform, View } from 'react-native'
+import { Text } from '../Typography'
 import type { CatalogField } from '../../../../shared/catalog-screen'
 import { TextField, type Problem } from '../FormControls'
-import { fontStyle } from '../fonts'
 import type { CatalogInk } from './ink'
 
 export function TextLeafEditor({ field, value, change, check, disabled, problem, ink }: {
@@ -13,7 +13,7 @@ export function TextLeafEditor({ field, value, change, check, disabled, problem,
   // The apps report the height of what is typed; a browser's box only ever reports growing, so there the same words are measured in a hidden copy.
   const [height, setHeight] = useState(0)
   const web = Platform.OS === 'web'
-  const type = field.canvas === 'heading' ? { fontSize: 32, lineHeight: 40, ...fontStyle('Poppins', 600) } : { fontSize: multiline ? 20 : 26, lineHeight: multiline ? 30 : 36, ...fontStyle('Poppins', multiline ? 400 : 500) }
+  const type = field.canvas === 'heading' ? { fontSize: 32, lineHeight: 40, fontWeight: '600' as const } : { fontSize: multiline ? 20 : 26, lineHeight: multiline ? 30 : 36, fontWeight: multiline ? '400' as const : '500' as const }
   const counterLimit = field.text_editor?.counter_limit ?? field.max_length
   const counter = counterLimit === undefined ? undefined : field.text_editor?.counter
     ?.replace('{remaining}', String(counterLimit - value.length)).replace('{limit}', String(counterLimit))

@@ -43,7 +43,7 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
   const [device, setDevice] = useState<DeviceSnapshot>()
   // A failed read keeps its cause: drawn, a refusal says its sentence and anything else throws to the framework's error boundary.
   const [documentError, setDocumentError] = useState<string | null>(null)
-  const [deviceError, setDeviceError] = useState<unknown>(null)
+  const [deviceError, setDeviceError] = useState(false)
   const [pageError, setPageError] = useState('')
   const [actionError, setActionError] = useState<{ detail: string } | null>(null)
   const [failures, setFailures] = useState<ReadonlyMap<string, ItemFailure>>(new Map())
@@ -107,17 +107,18 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     const read = ++deviceRevision.current
     try {
       const snapshot = await host.device('notificationState', retry)
-      if (read === deviceRevision.current) { setDevice(snapshot); setDeviceError(null) }
+      if (read === deviceRevision.current) { setDevice(snapshot); setDeviceError(false) }
     } catch (cause) {
       if (read === deviceRevision.current) {
         setDevice(undefined)
-        setDeviceError(cause)
+        setDeviceError(true)
+        void host.reportError(cause, 'Check browser notifications')
       }
     }
   }, [host])
   useEffect(() => { current.current = { refresh, readDevice, available } }, [refresh, readDevice, available])
   useEffect(() => {
-    if (!available) { setDevice(undefined); setDeviceError(null); return }
+    if (!available) { setDevice(undefined); setDeviceError(false); return }
     const unsubscribe = host.subscribeDevice(() => void readDevice())
     void readDevice()
     return () => { deviceRevision.current++; unsubscribe() }
@@ -192,12 +193,12 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
   }
   async function updateDevice(command: DeviceCommand) {
     const revision = ++deviceRevision.current
-    const snapshot = await host.device(command, command === 'notificationState')
-    if (deviceRevision.current === revision) { setDevice(snapshot); setDeviceError(null) }
+    const snapshot = await host.device(command)
+    if (deviceRevision.current === revision) { setDevice(snapshot); setDeviceError(false) }
     else if (current.current.available) await current.current.readDevice()
   }
   function deviceAction(command: DeviceCommand) {
-    return act(() => updateDevice(command), 'device')
+    return act(() => command === 'notificationState' ? readDevice(true) : updateDevice(command), 'device')
   }
   const screen = document?.screen
   async function closeDialog(returnTo: string | undefined, saved?: boolean) {
@@ -224,11 +225,10 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
   }
   const showSheet = available && !dialog && sheet && device && !device.dismissed && !device.registered && sheet.states[device.status].show_in_offer
   const alertStyle = { color: ink?.text, padding: 16 }
+  const deviceReadFailure = deviceError && sheet?.states.check_failed
   const alerts = <>
     {documentError && <View style={{ padding: 16 }}><ReadFailure message={documentError} color={ink?.text} retry={() => void refresh()} /></View>}
-    {deviceError !== null && <Pressable accessibilityRole="button" onPress={() => void readDevice(true)}>
-      <Text accessibilityRole="alert" style={alertStyle}>{say(deviceError)}</Text>
-    </Pressable>}
+    {deviceReadFailure && <ReadFailure message={deviceReadFailure.detail} color={ink?.text} retry={() => void readDevice(true)} label={deviceReadFailure.actions[0]?.label} />}
     {!!actionError && <Text accessibilityRole="alert" style={alertStyle}>{actionError.detail}</Text>}
   </>
   return <View style={{ flex: 1, backgroundColor: ink?.background, minHeight: 0 }}>

@@ -75,12 +75,12 @@ test('All Homes and selected-night pricing render from the calendar at phone and
   })
   await page.evaluate(() => {
     document.addEventListener('click', () => performance.mark('parity-night-click'), { once: true, capture: true })
-    const measure = () => {
+    const measure = (frameTime: number) => {
       const panel = document.querySelector('#dashboard-panel-stay-nights')
       if (!panel?.getBoundingClientRect().width) { requestAnimationFrame(measure); return }
-      if (!performance.getEntriesByName('parity-night-sheet').length) performance.mark('parity-night-sheet')
+      if (!performance.getEntriesByName('parity-night-sheet').length) performance.mark('parity-night-sheet', { startTime: frameTime })
       if (panel.querySelector('[role="heading"]')?.textContent === 'Selected nights' && panel.querySelector('[data-testid="dashboard-menu-night-price"]')) {
-        performance.mark('parity-night-ready')
+        performance.mark('parity-night-ready', { startTime: frameTime })
       } else requestAnimationFrame(measure)
     }
     requestAnimationFrame(measure)
@@ -97,6 +97,7 @@ test('All Homes and selected-night pricing render from the calendar at phone and
   await expect(selected.getByRole('heading', { name: 'Selected nights', exact: true })).toBeVisible()
   const price = selected.getByTestId('dashboard-menu-night-price')
   await expect(price).toBeVisible()
+  await page.waitForFunction(() => performance.getEntriesByName('parity-night-ready').length === 1)
   const timing = await page.evaluate(endpoint => {
     const resource = performance.getEntriesByName(endpoint, 'resource').at(-1) as PerformanceResourceTiming | undefined
     const click = performance.getEntriesByName('parity-night-click').at(-1)?.startTime

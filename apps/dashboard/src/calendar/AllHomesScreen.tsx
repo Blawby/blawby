@@ -22,6 +22,7 @@ import { FailureCard } from '../FailureCard'
 import { fontStyle } from '../fonts'
 import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { inkOf } from '../ink'
+import { Button } from '../agreement/ui'
 
 type Document = ReturnType<typeof homeCalendarViewportSchema.parse>
 type HomeCalendarScope = ReturnType<typeof homeCalendarScopeSchema.parse>
@@ -889,22 +890,28 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
         {!search && !refreshing && !data.loading && document.airbnb_setup && <Control colors={colors} label={document.airbnb_setup.label} action={() => { void open(document.airbnb_setup!.to) }} />}
       </View>}
     </View>
-    {selected && !shown && (refreshing || !window || data.loading || selectedRows.length > 0) && <View style={[styles.toolbar, { borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.border }]}>
-      <View style={{ flexShrink: 1, minWidth: 0, paddingHorizontal: 8 }}>
+    {selected && !shown && (refreshing || !window || data.loading || selectedRows.length > 0) && <View style={[styles.selectionFooter, { borderColor: colors.border }]}>
+      <View>
         <Text style={{ color: colors.text, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 500) }}>{selectionLabel(selected)}</Text>
         {selectedRows.length !== selected.ids.length && labels.cannot_edit ? <Text style={{ color: colors.secondary, fontSize: 12, lineHeight: 16, ...fontStyle('Poppins', 400) }}>{labels.cannot_edit}</Text> : null}
         {selectedGap ? <Text style={{ color: colors.text, fontSize: 12, lineHeight: 16, ...fontStyle('Poppins', 400) }}>{selectedGap.detail}</Text> : null}
       </View>
-      <Control label={labels.edit_selection} colors={colors} disabled={selectedRows.length !== selected.ids.length}
-        action={() => editNights(selectedRows[0]!.night_editor!.to, selected)} />
-      {labels.select_nights_by_dates ? <Control label={labels.select_nights_by_dates} colors={colors} disabled={selectedRows.length !== selected.ids.length}
-        action={() => editNights(selectedRows[0]!.night_editor!.to + '/dates', selected)} /> : null}
-      {selectedGap && labels.change_minimum_nights ? <Control label={labels.change_minimum_nights} colors={colors}
-        action={() => editNights(selectedRows[0]!.night_editor!.to + '/minimum', { ids: selected.ids, start: selectedGap.from, end: addLocalDays(selectedGap.to, -1) })} /> : null}
-      {addStay && selected.ids.length === 1 && <Control label={labels.add_stay} colors={colors} disabled={Boolean(selected.ranges && selected.ranges.length > 1)} action={() => {
-        void open(addStay, { product_id: selected.ids[0]!, check_in_date: selected.start, check_out_date: addLocalDays(selected.end, 1) })
-      }} />}
-      <Control label={labels.cancel} colors={colors} action={() => { selectionAnchor.current = undefined; select(null) }} />
+      <View style={[styles.selectionActions, wide && styles.wideSelectionActions]}>
+        {labels.select_nights_by_dates ? <Button label={labels.select_nights_by_dates} ink={colors} disabled={selectedRows.length !== selected.ids.length}
+          onPress={() => editNights(selectedRows[0]!.night_editor!.to + '/dates', selected)} /> : null}
+        {selectedGap && labels.change_minimum_nights ? <Button label={labels.change_minimum_nights} ink={colors}
+          onPress={() => editNights(selectedRows[0]!.night_editor!.to + '/minimum', { ids: selected.ids, start: selectedGap.from, end: addLocalDays(selectedGap.to, -1) })} /> : null}
+        <View style={styles.selectionAuxiliary}>
+          <Button label={labels.cancel} ink={colors} commit onPress={() => { selectionAnchor.current = undefined; select(null) }} />
+          {addStay && selected.ids.length === 1 && <View style={wide ? undefined : styles.selectionAction}>
+            <Button label={labels.add_stay} ink={colors} disabled={Boolean(selected.ranges && selected.ranges.length > 1)} onPress={() => {
+              void open(addStay, { product_id: selected.ids[0]!, check_in_date: selected.start, check_out_date: addLocalDays(selected.end, 1) })
+            }} />
+          </View>}
+        </View>
+        <Button label={labels.edit_selection} ink={colors} primary commit disabled={selectedRows.length !== selected.ids.length}
+          onPress={() => editNights(selectedRows[0]!.night_editor!.to, selected)} />
+      </View>
     </View>}
   </View>
 }
@@ -912,7 +919,11 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
 const styles = StyleSheet.create({
   screen: { flex: 1, minHeight: 0, minWidth: 0 },
   collapsedCalendar: { height: 0, overflow: 'hidden' },
-  toolbar: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', paddingHorizontal: 8, gap: 4 },
+  selectionFooter: { paddingHorizontal: 16, paddingVertical: 8, gap: 8, borderTopWidth: StyleSheet.hairlineWidth },
+  selectionActions: { gap: 8 },
+  wideSelectionActions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', alignItems: 'center' },
+  selectionAuxiliary: { flexDirection: 'row', gap: 8 },
+  selectionAction: { flex: 1, minWidth: 0 },
   header: { paddingHorizontal: 16, paddingVertical: 8 },
   headerLine: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   period: { flexDirection: 'row', flexGrow: 1, flexShrink: 1, minWidth: 0, alignItems: 'center', gap: 8 },

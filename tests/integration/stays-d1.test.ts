@@ -31,6 +31,9 @@ import accountPayRoute from '../../server/api/account/bookings/[booking_id]/pay.
 import dashboardBookingDetailsRoute from '../../server/api/dashboard/bookings/[booking_id].get.ts'
 import dashboardBookingCreateRoute from '../../server/api/dashboard/bookings/index.post.ts'
 import dashboardBookingPatchRoute from '../../server/api/dashboard/bookings/[booking_id].patch.ts'
+import dashboardCalendarRoute from '../../server/api/dashboard/bookings/calendar.get.ts'
+import dashboardCatalogRoute from '../../server/api/dashboard/catalog.get.ts'
+import stayHomePatchRoute from '../../server/api/dashboard/stay-homes/[product_id].patch.ts'
 import stayNightsRoute from '../../server/api/dashboard/stay-homes/nights.get.ts'
 import saveStayNightsRoute from '../../server/api/dashboard/stay-homes/nights.post.ts'
 import selectStayNightDatesRoute from '../../server/api/dashboard/stay-homes/nights/dates.post.ts'
@@ -1753,6 +1756,9 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
     dashboard.get('/api/dashboard/bookings/:booking_id', dashboardBookingDetailsRoute)
     dashboard.post('/api/dashboard/bookings', dashboardBookingCreateRoute)
     dashboard.patch('/api/dashboard/bookings/:booking_id', dashboardBookingPatchRoute)
+    dashboard.get('/api/dashboard/bookings/calendar', dashboardCalendarRoute)
+    dashboard.get('/api/dashboard/catalog', dashboardCatalogRoute)
+    dashboard.patch('/api/dashboard/stay-homes/:product_id', stayHomePatchRoute)
     dashboard.get('/api/dashboard/stay-homes/nights', stayNightsRoute)
     dashboard.post('/api/dashboard/stay-homes/nights', saveStayNightsRoute)
     dashboard.post('/api/dashboard/stay-homes/nights/dates', selectStayNightDatesRoute)
@@ -1872,6 +1878,65 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
     const adjacent = await submit('stay-ota-adjacent', 25)
     assert.equal((await decide(adjacent, 'confirm')).ok, true)
     assert.equal((await getStay(db, manager, adjacent.id)).request_status, 'awaiting_payment')
+
+    const readStaySettings = async (section: string, category: string) => {
+      const path = `/dashboard/${ORG}/calendar/settings/stay${section}?${new URLSearchParams({ product_id: cabin.id, category })}`
+      const response = await hostRequest('GET', '/api/dashboard/bookings/calendar', undefined, { view: 'settings', path })
+      assert.equal(response.status, 200, await response.clone().text())
+      const metrics = getRequestDataMetrics(dashboardEvent!)
+      assert.deepEqual([metrics.batchRoundTrips, metrics.singleStatementRoundTrips], [1, 0])
+      return catalogScreenDocumentSchema.parse(await response.json())
+    }
+    const homePath = `/api/dashboard/stay-homes/${cabin.id}`
+    const emptyDiscounts = await readStaySettings('', 'discounts')
+    assert.deepEqual(emptyDiscounts.rows.map(row => [row.id, row.summary, row.badge?.label]), [
+      ['last-minute', 'For guests who book close to arrival', 'Add'],
+      ['early-bird', 'For guests who book well ahead of arrival', 'Add'],
+      ['discounts', 'For guests who book longer stays', 'Add'],
+    ])
+    for (const card of emptyDiscounts.rows.slice(0, 2)) {
+      const empty = await readStaySettings('/' + card.id, 'discounts')
+      assert.equal(empty.lead, card.summary)
+      assert.deepEqual(empty.rows.map(row => row.label), ['Add discount'])
+    }
+
+    const pricing_rules = [
+      { rule_type: 'BOOKED_WITHIN_AT_MOST_X_DAYS', threshold_one: 3, price_change: 10 },
+      { rule_type: 'BOOKED_WITHIN_AT_MOST_X_DAYS', threshold_one: 7, price_change: 15 },
+      { rule_type: 'BOOKED_BEYOND_AT_LEAST_X_DAYS', threshold_one: 90, price_change: 12 },
+      { rule_type: 'STAYED_AT_LEAST_X_DAYS', threshold_one: 7, price_change: 20 },
+    ]
+    const configured = await hostRequest('PATCH', homePath, { calendar_rules: { pricing_rules } })
+    assert.equal(configured.status, 200, await configured.clone().text())
+    const discounts = await readStaySettings('', 'discounts')
+    assert.deepEqual(discounts.rows.map(row => row.lines), [
+      ['10% · For bookings made 3 days or less before arrival', '15% · For bookings made 7 days or less before arrival'],
+      ['12% · For bookings made at least 3 months before arrival'],
+      ['20% · For stays of 7 nights or more'],
+    ])
+    const lastMinute = await readStaySettings('/last-minute', 'discounts')
+    assert.deepEqual(lastMinute.rows.map(row => row.label), ['10% off', '15% off', 'Add another'])
+
+    for (const [stored, displayed, summary, default_max_nights] of [[-81.4, '-81', '-81% · $28', 21], [71.94, '72', '+72% · $258', 22]] as const) {
+      // Seed the migration's persisted representation. Host edits are limited to ±50%.
+      await db.prepare('UPDATE product_booking_configs SET weekend_adjustment_percent = ? WHERE product_id = ?').bind(stored, cabin.id).run()
+      const weekend = await readStaySettings('/weekend', 'pricing')
+      assert.equal(weekend.fields[0]?.value, displayed)
+      assert.equal(weekend.fields[0]?.figure?.consequence?.saved_percent, stored)
+      assert.equal((await readStaySettings('', 'pricing')).rows.find(row => row.id === 'weekend')?.summary, summary)
+      const listingPrice = await hostRequest('GET', '/api/dashboard/catalog', undefined, { document: 'true', view: 'listing', product_id: cabin.id, screen: 'price' })
+      assert.equal(listingPrice.status, 200, await listingPrice.clone().text())
+      assert.equal(catalogScreenDocumentSchema.parse(await listingPrice.json()).rows.find(row => row.id === 'weekend')?.summary, summary)
+
+      const maximum = await readStaySettings('/maximum', 'availability')
+      assert.equal(maximum.commit?.kind, 'submit_request')
+      if (maximum.commit?.kind !== 'submit_request') throw new Error('Missing maximum nights form')
+      const savedMaximum = await hostRequest('PATCH', homePath, {
+        ...maximum.commit.base, calendar_rules: { ...maximum.commit.base?.calendar_rules as object, default_max_nights },
+      })
+      assert.equal(savedMaximum.status, 200, await savedMaximum.clone().text())
+      assert.deepEqual((await getProduct(db, ORG, cabin.id)).stay?.calendar_rules, { pricing_rules, default_max_nights, weekend_adjustment_percent: stored })
+    }
   } finally {
     await runtime.dispose()
   }

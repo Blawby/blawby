@@ -10,7 +10,7 @@ import { MAP_STYLE } from '~/server/utils/stay-setup-screen'
 import { prepareStayHomeCore, stayAccessFor, type StayAccess } from '~/server/domain/stays'
 import { stayCheckoutTasks, stayCheckInMethods, type StayCheckoutTask } from '~/shared/stay-listing'
 import { STAY_CHECKOUT_DETAILS_LIMIT, isStayCheckoutTask, STAY_ARRIVAL_TEXT_LIMITS } from '~/shared/stay-arrival'
-import { MAX_STAY_NIGHTS, STAY_PRICING_RULE_TYPES, STAY_WEEKEND_ADJUSTMENT_MAX, STAY_WEEKEND_ADJUSTMENT_MIN, stayWeekendPrice, type StayPricingRule } from '~/shared/bookings'
+import { MAX_STAY_NIGHTS, STAY_PRICING_RULE_TYPES, STAY_WEEKEND_ADJUSTMENT_MAX, STAY_WEEKEND_ADJUSTMENT_MIN, stayWeekendPrice, type StayPricingRule, type StayPricingRuleType } from '~/shared/bookings'
 import { calendarSettingsLink } from '~/shared/calendar-settings'
 import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
 import { formatMinorAmount, minorAmountToMajor } from '~/shared/prices'
@@ -154,6 +154,36 @@ export function stayHomeForm(slug: string, productId: string, access: StayAccess
   })
 }
 
+const DISCOUNT_WINDOWS = {
+  BOOKED_WITHIN_AT_MOST_X_DAYS: { window: 'stay_setup_discount_days', lead: 'discount_last_minute_lead' },
+  BOOKED_BEYOND_AT_LEAST_X_DAYS: { window: 'early_bird_arrival_window', lead: 'discount_early_bird_lead' },
+  STAYED_AT_LEAST_X_DAYS: { window: 'stay_setup_discount_nights', lead: 'discount_length_of_stay_lead' },
+} satisfies Record<StayPricingRuleType, { window: string; lead: string }>
+
+type PriceText = (key: string, values?: Record<string, string | number>) => string
+
+export function stayDiscountRows(type: StayPricingRuleType, rules: StayPricingRule[], locale: string, text: PriceText) {
+  const { window, lead } = DISCOUNT_WINDOWS[type]
+  const number = new Intl.NumberFormat(locale)
+  const percent = new Intl.NumberFormat(locale, { style: 'percent' })
+  return {
+    lead: text(lead),
+    entries: rules.flatMap((rule, index) => rule.rule_type === type ? [{
+      index,
+      percent: percent.format(rule.price_change / 100),
+      window: text(window, { value_1: number.format(rule.threshold_one / STAY_PRICING_RULE_TYPES[type].step) }),
+    }] : []),
+  }
+}
+
+export function stayWeekendSummary(price: { base_price_minor: number | null; calendar_rules: StayHomeRead['calendar_rules']; currency: StayHomeRead['currency'] }, locale: string, text: PriceText) {
+  const adjustment = price.calendar_rules?.weekend_adjustment_percent
+  if (adjustment === undefined) return text('same_as_base_price')
+  const percent = new Intl.NumberFormat(locale, { style: 'percent', signDisplay: 'exceptZero' }).format(adjustment / 100)
+  const amount = stayWeekendPrice(price.base_price_minor, adjustment, price.currency)
+  return amount === null ? percent : `${percent} · ${formatMinorAmount(amount, price.currency, locale, 'omit_whole_fraction')}`
+}
+
 /** The price index and its individual editors share the home's one price and rules. */
 export function stayPriceScreen(event: H3Event, slug: string, productId: string, screen: string, price: {
   currency: string; base_price_minor: number | null; calendar_rules: StayHomeRead['calendar_rules']; updated_at: string
@@ -174,10 +204,9 @@ export function stayPriceScreen(event: H3Event, slug: string, productId: string,
     figure: { money: { currency, locale, caption: t('nightly_price_before_taxes', { amount: '{amount}' }) } },
   })
   const adjustment = rules?.weekend_adjustment_percent
-  const weekendPrice = stayWeekendPrice(price.base_price_minor, adjustment, currency)
   const weekend: CatalogField = {
     key: 'calendar_rules.weekend_adjustment_percent', label: t('stay_setup_weekend_adjustment'), kind: 'number',
-    value: adjustment === undefined ? '' : String(Math.min(STAY_WEEKEND_ADJUSTMENT_MAX, Math.max(STAY_WEEKEND_ADJUSTMENT_MIN, Math.sign(adjustment) * Math.round(Math.abs(adjustment))))), optional: true, whole_number: true, signed: true, suffix: '%',
+    value: adjustment === undefined ? '' : String(Math.sign(adjustment) * Math.round(Math.abs(adjustment))), optional: true, whole_number: true, signed: true, suffix: '%',
     presets: [{ label: t('same_as_base_price'), value: '' }],
     min: STAY_WEEKEND_ADJUSTMENT_MIN, max: STAY_WEEKEND_ADJUSTMENT_MAX, placeholder: t('same_as_base_price'),
     figure: { signed_percent: true, range: { min: STAY_WEEKEND_ADJUSTMENT_MIN, max: STAY_WEEKEND_ADJUSTMENT_MAX, step: 1, initial: 0 },
@@ -186,7 +215,7 @@ export function stayPriceScreen(event: H3Event, slug: string, productId: string,
   const fields = [
     { id: 'nightly', field: night('base_price_minor', t('per_night'), price.base_price_minor, t('not_set')),
       summary: price.base_price_minor === null ? t('not_set') : t('value_1_per_night', { value_1: format(price.base_price_minor) }) },
-    { id: 'weekend', field: weekend, summary: adjustment === undefined || weekendPrice === null ? t('same_as_base_price') : format(weekendPrice) },
+    { id: 'weekend', field: weekend, summary: stayWeekendSummary({ ...price, currency }, locale, t) },
   ]
   const discounts = rules?.pricing_rules ?? []
   const percent = new Intl.NumberFormat(locale, { style: 'percent' })
@@ -205,18 +234,18 @@ export function stayPriceScreen(event: H3Event, slug: string, productId: string,
     const title = discountTitle({ rule_type: type, threshold_one: 0, price_change: 0 })
     const link = calendar?.link ?? ((path: string) => ({ to: `${index}/${path}`, document: { kind: 'catalog_screen' as const, endpoint: listingScreenEndpoint(slug, productId, `price/${path}`) } }))
     const list = link(section).to!
-    const arrival = (rule: StayPricingRule) => t(early ? 'early_bird_arrival_window' : 'stay_setup_discount_days', { value_1: rule.threshold_one / config.step })
+    const { lead, entries } = stayDiscountRows(type, discounts, locale, t)
     const write = { updated_at: price.updated_at, calendar_rules: { ...rules, pricing_rules: discounts } }
     const remove = (at: number): NonNullable<CatalogRow['action']> => ({ kind: 'request', label: t('remove'), requests: [{
       path: `/api/dashboard/stay-homes/${encodeURIComponent(productId)}?org=${encodeURIComponent(slug)}`, method: 'PATCH',
       body: { ...write, calendar_rules: { ...rules, pricing_rules: discounts.filter((_, position) => position !== at) } },
     }], return_to: list })
     if (!timing[2]) return {
-      title, fields: [], presentation: dashboardPresentation, back_to: calendar?.back ?? index,
-      rows: [...discounts.flatMap((rule, at) => rule.rule_type !== type ? [] : [{
-        ...row(`rule-${at}`, t('discount_percentage_off', { value_1: percent.format(rule.price_change / 100) }), arrival(rule), false, `${section}/${at}`),
+      title, lead, fields: [], presentation: dashboardPresentation, back_to: calendar?.back ?? index,
+      rows: [...entries.map(({ index: at, percent, window }) => ({
+        ...row(`rule-${at}`, t('discount_percentage_off', { value_1: percent }), window, false, `${section}/${at}`),
         ...link(`${section}/${at}`), outlined: true as const, ...(access.manage ? { inline_action: remove(at) } : {}),
-      }]), ...(access.manage ? [{ ...row('add-another', t('add_another'), '', false, `${section}/new`), ...link(`${section}/new`), outlined: true as const }] : [])],
+      })), ...(access.manage ? [{ ...row(entries.length ? 'add-another' : 'add-discount', t(entries.length ? 'add_another' : 'add_discount_rule'), '', false, `${section}/new`), ...link(`${section}/new`), outlined: true as const }] : [])],
     }
     const adding = timing[2] === 'new'
     const at = adding ? discounts.length : Number(timing[2])
@@ -277,7 +306,7 @@ export function stayPriceScreen(event: H3Event, slug: string, productId: string,
   }
   const field = fields.find(({ id }) => screen === `price/${id}`)?.field
   if (!field) throw new HTTPError({ statusCode: 404, message: 'Price not found' })
-  return form(field.label, index, [field], { allow_unchanged: false }, {
+  return form(field.label, index, [field], { allow_unchanged: false, ...(field === weekend && { require_valid_save: true }) }, {
     updated_at: price.updated_at, ...(field.key.startsWith('calendar_rules.') && { calendar_rules: rules ?? {} }),
   })
 }

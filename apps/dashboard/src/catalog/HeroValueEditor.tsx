@@ -37,12 +37,13 @@ export function HeroValueEditor({ field, value, draft, change, check, disabled, 
     : range && field.suffix === '%' ? { value: value.trim() ? `${signed_percent && amount !== undefined && amount >= 0 && !value.startsWith('+') ? '+' : ''}${value}%` : undefined, style: figureType } : undefined
   let detail = money?.caption && formatted ? money.caption.replace('{amount}', formatted) : undefined
   const previewAmount = signed_percent && !value.trim() ? 0 : amount
+  const savedPercent = signed_percent && value === field.value ? consequence?.saved_percent : undefined
   if (consequence && isCurrencyCode(consequence.currency) &&
-    previewAmount !== undefined && Number.isInteger(previewAmount) && (!range || previewAmount >= range.min && previewAmount <= range.max)) {
+    previewAmount !== undefined && Number.isInteger(previewAmount) && (savedPercent !== undefined || !range || previewAmount >= range.min && previewAmount <= range.max)) {
     const base = 'base_price_minor' in consequence ? consequence.base_price_minor
       : minorAmount((draft[consequence.base_field] ?? '').trim(), currencyFractionDigits(consequence.currency), false, false, consequence.locale)
     if (base !== null && base > 0) {
-      const total = (signed_percent ? stayWeekendPrice(base, !value.trim() ? undefined : value === field.value ? consequence.saved_percent ?? previewAmount : previewAmount, consequence.currency)! : changeNightPrice(base, consequence.discount ? -previewAmount : previewAmount)) * consequence.nights
+      const total = (signed_percent ? stayWeekendPrice(base, !value.trim() ? undefined : savedPercent ?? previewAmount, consequence.currency)! : changeNightPrice(base, consequence.discount ? -previewAmount : previewAmount)) * consequence.nights
       if (Number.isSafeInteger(total)) detail = consequence.label.replace('{amount}', formatMinorAmount(total, consequence.currency, consequence.locale, 'omit_whole_fraction'))
     }
   }

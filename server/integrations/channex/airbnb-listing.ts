@@ -160,7 +160,7 @@ async function listingRecord(env: ChannexEnv, channelId: string, listingId: stri
  * Channex refuses a booking-settings update without (422s seen on staging
  * 2026-10-30): who may book instantly, and the guest controls beside the pets,
  * smoking and events rules (children, infants, pet capacity). Every update
- * keeps those values unless the host explicitly sets a new booking method. Airbnb also clears the guest expectations it shows
+ * keeps the existing instant-book category. Airbnb also clears the guest expectations it shows
  * (water nearby, stairs...) from any update that leaves them out, so they are
  * restated as the listing has them.
  */

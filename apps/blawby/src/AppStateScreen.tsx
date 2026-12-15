@@ -20,7 +20,6 @@ import { platform } from './platform'
 const useInk = () => inkOf(dashboardPresentation, useColorScheme() === 'dark' ? 'dark' : 'light')
 
 export function OfflineScreen({ retry }: { retry(): void }) {
-  useLayoutEffect(() => finishDashboardFrame('failure'), [])
   const ink = useInk()
   const { offline, retry: label } = appWords()
   return <SafeAreaView style={{ flex: 1, backgroundColor: ink.background }}>

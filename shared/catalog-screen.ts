@@ -274,7 +274,7 @@ const catalogFieldSchema = z.object({
   text_file: z.optional(z.object({ choose_label: z.string(), failure_label: z.string(), max_bytes: z.int().check(z.positive()) })),
   pair: z.optional(z.object({ none: z.string() })),
   selected_features_only: z.optional(z.literal(true)),
-  choice_layout: z.optional(z.enum(['cards', 'tiles'])),
+  choice_layout: z.optional(z.enum(['cards', 'tiles', 'compact'])),
   joined: z.optional(z.literal(true)),
   separated: z.optional(z.literal(true)),
   choices: z.optional(z.array(z.object({ value: z.string(), label: z.string(), group: z.optional(z.string()), description: z.optional(z.string()),

@@ -305,7 +305,7 @@ export function threadOperationalRecordQuery(requestId: string | { sql: string }
     SELECT br.unit, br.id, br.status, br.party_size, br.party_size_is_minimum, br.starts_at, br.ends_at, br.timezone, br.location_id, br.product_id, br.product_kind, br.product_name, br.product_internal_name,
            br.assigned_member_id, br.organization_id, br.user_id, br.version, br.respond_by, ${stayRequestPayBySql(conversationRef)} AS pay_by,
            CASE WHEN br.status='pending' AND br.respond_by IS NOT NULL THEN NOT (${noStayRequestPaymentInFlightSql(conversationRef)}) ELSE 0 END AS payment_processing,
-           (SELECT rv.id FROM reviews rv WHERE rv.organization_id = br.organization_id AND rv.booking_id = br.id ORDER BY rv.created_at LIMIT 1) AS review_id, br.advance_notice_minutes
+           (SELECT rv.id FROM reviews rv WHERE rv.organization_id = br.organization_id AND rv.booking_id = br.id AND rv.rating IS NOT NULL ORDER BY rv.created_at LIMIT 1) AS review_id, br.advance_notice_minutes
       FROM ${authorized ? `${BOOKING_RECORDS_SQL} br` : `conversations owner JOIN ${BOOKING_RECORDS_SQL} br ON br.id = owner.booking_id AND br.organization_id = owner.organization_id`}
      WHERE ${authorized ? 'br.id = ? AND br.organization_id = ?' : `owner.id = ${requestSql} AND owner.kind = 'booking'`}
      LIMIT 1

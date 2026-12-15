@@ -9,6 +9,7 @@ import { phoneFieldWords, platformText } from '~/shared/platform-locales'
 import { isValidCalendarDate } from '~/shared/calendar-date'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { prepareDashboardBookingChangeRead, prepareDashboardBookingDatesRead } from '~/server/utils/dashboard-bookings'
+import { bookingGuestReviewPane } from '~/server/utils/guest-review-screen'
 import { bookingPane, bookingScreenBase, type BookingDraw } from '~/server/utils/booking-detail-screen'
 import type { MemberPane } from '~/server/utils/dashboard-context'
 import { BOOKING_HORIZON_DAYS, STAY_PAYMENT_METHODS, isChannelManagedStay, stayGuestFirstName, stayPaymentMethodLabels } from '~/shared/bookings'
@@ -37,6 +38,7 @@ const notFound = (message: string) => new HTTPError({ statusCode: 404, message }
  * First paint shares its reservation read with the visible detail pane. Standalone date and time forms read only their own fields.
  */
 export function bookingLeafPane(event: H3Event, slug: string, bookingId: string, leaf: string, readMode: 'page' | 'standalone' = 'page'): MemberPane<CatalogScreenDocument> {
+  if (leaf === 'guest-review') return bookingGuestReviewPane(event, slug, bookingId)
   const query = new URLSearchParams(Object.entries(getQuery(event)).flatMap(([key, value]) => typeof value === 'string' ? [[key, value]] : []))
   if (leaf === 'dates' && readMode === 'standalone') {
     const booking = prepareDashboardBookingDatesRead(bookingId)

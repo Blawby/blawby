@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:b38aa36623b1ba98750c325f0519560287d376410d74fca422b624397577b42a",
-  "documentationFingerprint": "sha256:21fee2a3c097933386f80c7b081dab9f05a5f56ec4c7c8ed41dd35434be45fc4",
+  "fingerprint": "sha256:6f7aa51408c17320d3f8d0dffb63eab0fc4511dc221841a994f6be3b892d02c5",
+  "documentationFingerprint": "sha256:0ffb1a7436ec6c28f9d3c185d7c774edc1c5454d4738d5699e7e1ea09a379771",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -122284,6 +122284,223 @@
         }
       ],
       "domain": "conversations",
+      "minimumRole": "member",
+      "requiredEntitlement": null,
+      "fileParams": [],
+      "uiResourceUri": null
+    },
+    {
+      "name": "submit_guest_review",
+      "title": "Submit guest review",
+      "description": "Send your review of the guest to Airbnb for an eligible checked-out Airbnb stay within its review window. Only send when the host asks to submit the final ratings and text. Use the booking_id of the stay.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "booking_id": {
+            "type": "string"
+          },
+          "guest_review": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false,
+            "properties": {
+              "is_reviewee_recommended": {
+                "type": "boolean"
+              },
+              "private_review": {
+                "type": "string"
+              },
+              "public_review": {
+                "type": "string"
+              },
+              "scores": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "category": {
+                      "enum": [
+                        "respect_house_rules",
+                        "communication",
+                        "cleanliness"
+                      ],
+                      "type": "string"
+                    },
+                    "rating": {
+                      "maximum": 5,
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "category",
+                    "rating"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 3,
+                "minItems": 3,
+                "type": "array"
+              },
+              "tags": {
+                "items": {
+                  "enum": [
+                    "host_review_guest_positive_neat_and_tidy",
+                    "host_review_guest_positive_kept_in_good_condition",
+                    "host_review_guest_positive_took_care_of_garbage",
+                    "host_review_guest_negative_ignored_checkout_directions",
+                    "host_review_guest_negative_garbage",
+                    "host_review_guest_negative_messy_kitchen",
+                    "host_review_guest_negative_damage",
+                    "host_review_guest_negative_ruined_bed_linens",
+                    "host_review_guest_positive_helpful_messages",
+                    "host_review_guest_positive_respectful",
+                    "host_review_guest_positive_always_responded",
+                    "host_review_guest_negative_unhelpful_messages",
+                    "host_review_guest_negative_disrespectful",
+                    "host_review_guest_negative_unreachable",
+                    "host_review_guest_negative_slow_responses",
+                    "host_review_guest_negative_arrived_early",
+                    "host_review_guest_negative_stayed_past_checkout",
+                    "host_review_guest_negative_unapproved_guests",
+                    "host_review_guest_negative_unapproved_pet",
+                    "host_review_guest_negative_did_not_respect_quiet_hours",
+                    "host_review_guest_negative_unapproved_filming",
+                    "host_review_guest_negative_unapproved_event",
+                    "host_review_guest_negative_smoking"
+                  ],
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "scores",
+              "public_review",
+              "is_reviewee_recommended"
+            ],
+            "type": "object"
+          },
+          "organization_id": {
+            "description": "Internal organization ID from get_workspace_context or list_organizations. If omitted, uses the accessible organization saved by set_workspace_context, or the only accessible organization when no saved selection applies. Otherwise the call fails and requires a selection. Read get_workspace_context before relying on the default. A URL, domain, slug or business name is not an ID.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "booking_id",
+          "guest_review"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "booking_id": {
+            "type": "string"
+          },
+          "guest_review": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false,
+            "properties": {
+              "is_reviewee_recommended": {
+                "type": "boolean"
+              },
+              "private_review": {
+                "type": "string"
+              },
+              "public_review": {
+                "type": "string"
+              },
+              "scores": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "category": {
+                      "enum": [
+                        "respect_house_rules",
+                        "communication",
+                        "cleanliness"
+                      ],
+                      "type": "string"
+                    },
+                    "rating": {
+                      "maximum": 5,
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "category",
+                    "rating"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 3,
+                "minItems": 3,
+                "type": "array"
+              },
+              "tags": {
+                "items": {
+                  "enum": [
+                    "host_review_guest_positive_neat_and_tidy",
+                    "host_review_guest_positive_kept_in_good_condition",
+                    "host_review_guest_positive_took_care_of_garbage",
+                    "host_review_guest_negative_ignored_checkout_directions",
+                    "host_review_guest_negative_garbage",
+                    "host_review_guest_negative_messy_kitchen",
+                    "host_review_guest_negative_damage",
+                    "host_review_guest_negative_ruined_bed_linens",
+                    "host_review_guest_positive_helpful_messages",
+                    "host_review_guest_positive_respectful",
+                    "host_review_guest_positive_always_responded",
+                    "host_review_guest_negative_unhelpful_messages",
+                    "host_review_guest_negative_disrespectful",
+                    "host_review_guest_negative_unreachable",
+                    "host_review_guest_negative_slow_responses",
+                    "host_review_guest_negative_arrived_early",
+                    "host_review_guest_negative_stayed_past_checkout",
+                    "host_review_guest_negative_unapproved_guests",
+                    "host_review_guest_negative_unapproved_pet",
+                    "host_review_guest_negative_did_not_respect_quiet_hours",
+                    "host_review_guest_negative_unapproved_filming",
+                    "host_review_guest_negative_unapproved_event",
+                    "host_review_guest_negative_smoking"
+                  ],
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "scores",
+              "public_review",
+              "is_reviewee_recommended"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "booking_id",
+          "guest_review"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": false,
+        "title": "Submit guest review"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "reviews",
       "minimumRole": "member",
       "requiredEntitlement": null,
       "fileParams": [],

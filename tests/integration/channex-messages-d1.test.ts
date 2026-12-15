@@ -24,6 +24,10 @@ import selectNightDatesRoute from '../../server/api/dashboard/stay-homes/nights/
 import { joinedMemberPrincipal, memberAccessPrincipal } from '../../server/utils/member-access.ts'
 import { applySchema } from './support/schema.ts'
 
+import { guestReviewQuery, guestReviewState, mirrorChannexGuestReview, submitGuestReview, type GuestReviewRow } from '../../server/utils/review-management.ts'
+import { bound, queryFirst } from '../../server/db/index.ts'
+import { listOrganizationReviews } from '../../server/utils/organization-reviews.ts'
+
 const ORG = 'org', OWNER = 'owner'
 const hostConversation = (db: D1Database, env: CloudflareEnv, id: string) => conversationPageFor(db, env, memberAccessPrincipal({ userId: OWNER, organizationId: ORG, role: 'owner' }, { env }), id)
 const hostMessages = async (db: D1Database, env: CloudflareEnv, id: string) => (await hostConversation(db, env, id)).entries.filter(entry => entry.type === 'message')
@@ -517,4 +521,60 @@ test('a reply is sent with the message id Channex returns, and any Channex error
     assert.deepEqual(await db.prepare('SELECT status, provider_message_id, error FROM guest_thread_deliveries WHERE message_id = ?').bind(refusedEntry.id).first(),
       { status: 'accepted', provider_message_id: `accepted-${provider.sends}`, error: null })
   } finally { releaseRetry?.(); globalThis.fetch = realFetch; await runtime.dispose() }
+})
+
+test('an Airbnb guest review is recorded only after Channex accepts the exact review', async t => {
+  const { runtime, db, env, productId } = await boot()
+  const realFetch = globalThis.fetch
+  const now = new Date('2027-01-05T17:00:00.000Z')
+  const guestReview = {
+    scores: [
+      { category: 'respect_house_rules', rating: 5 },
+      { category: 'communication', rating: 4 },
+      { category: 'cleanliness', rating: 5 },
+    ],
+    public_review: 'The cabin was left tidy.',
+    private_review: 'Thanks for taking care of the cabin.',
+    is_reviewee_recommended: true,
+    tags: ['host_review_guest_positive_neat_and_tidy'],
+  }
+  let status = 401, accepted = false, calls = 0
+  t.mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
+    if (!String(input).startsWith('https://channex.test/')) return realFetch(input, init)
+    calls++
+    assert.equal(String(input), 'https://channex.test/api/v1/reviews/airbnb-review/guest_review')
+    assert.equal(init?.method, 'POST')
+    assert.equal(new Headers(init?.headers).get('user-api-key'), 'test-provider-key')
+    assert.deepEqual(JSON.parse(String(init?.body)), { review: guestReview })
+    return Response.json(status === 200 ? { success: accepted } : { errors: { code: 'unauthorized' } }, { status })
+  })
+  try {
+    const stay = await applyChannelBooking(db, env, ORG, productId, booking())
+    const providerReview = { id: 'airbnb-review', property_id: 'property', booking_id: 'booking', ota: 'AirBNB', is_hidden: true }
+    await mirrorChannexGuestReview(db, 'property', providerReview)
+    const principal = memberAccessPrincipal({ organizationId: ORG, userId: OWNER, role: 'owner', memberId: 'owner-member' }, { env })
+    const review = guestReviewQuery(bound(ORG), bound(OWNER), stay.id)
+    const read = async (at = now) => guestReviewState(await queryFirst<GuestReviewRow>(db, review.query, review.params) ?? undefined, at)
+    const send = (at = now) => submitGuestReview(db, principal, stay.id, guestReview, false, at)
+    assert.equal((await read())?.days_left, 12)
+    assert.equal(await read(new Date('2027-01-17T17:00:00.000Z')), null)
+    await assert.rejects(send(new Date('2027-01-17T17:00:00.000Z')), code('GUEST_REVIEW_UNAVAILABLE'))
+    await assert.rejects(submitGuestReview(db, { ...principal, userId: 'other-user' }, stay.id, guestReview, false, now), code('GUEST_REVIEW_UNAVAILABLE'))
+    assert.equal(calls, 0)
+
+    await assert.rejects(send(), { status: 502, providerStatus: 401 })
+    assert.equal((await read())?.guest_review, null)
+    status = 200
+    await assert.rejects(send(), code('CHANNEX_REQUEST_FAILED'))
+    assert.equal((await read())?.guest_review, null)
+
+    accepted = true
+    await send()
+    await mirrorChannexGuestReview(db, 'property', { ...providerReview, is_hidden: false })
+    await mirrorChannexGuestReview(db, 'property', providerReview)
+    assert.deepEqual((await read())?.guest_review, guestReview)
+    assert.deepEqual(await listOrganizationReviews(db, ORG), [])
+    await assert.rejects(send(), code('GUEST_REVIEW_SENT'))
+    assert.equal(calls, 3)
+  } finally { await runtime.dispose() }
 })

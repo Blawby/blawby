@@ -23,6 +23,7 @@ import { formatMinorAmount } from '~/shared/prices'
 import { paymentRows } from '~/shared/payment-display'
 import { cloudflareEnv } from '~/server/utils/api-response'
 import { tenantOrganizationOrigin } from '~/utils/tenant-organization-origin'
+import { bookingGuestReviewFrom, bookingGuestReviewQuery, guestReviewTitle } from '~/server/utils/guest-review-screen'
 import { requestNow } from '~/server/utils/request-scope'
 import { STAY_PRESENTATION } from '~/utils/product-presentation'
 import { isBookingDay } from '~/server/domain/requests'
@@ -107,10 +108,10 @@ const staffReads = new WeakMap<D1Result, Promise<{ bookingId: string; details: B
 
 /** A reservation's detail as a pane; it goes back to the page its document path names. */
 export const bookingDetailPane = (event: H3Event, slug: string, booking: string | BatchQuery, timedOnly = false, view: 'record' | 'manage' = 'record'): MemberPane<CatalogScreenDocument> =>
-  bookingPane(event, slug, booking, ({ read, bookingId, query }) => bookingDetailDocument(event, slug, bookingId, read as DashboardBooking, query.get('back') ?? undefined, view), [], timedOnly)
+  bookingPane(event, slug, booking, ({ read, bookingId, query, rows }) => bookingDetailDocument(event, slug, bookingId, read as DashboardBooking, query.get('back') ?? undefined, view, bookingGuestReviewFrom(event, rows[0])), timedOnly ? [] : [bookingGuestReviewQuery(booking)], timedOnly)
 
 /** The reservation as the business reads it, or (`manage`) the one destination its changes and cancellation open from, as Airbnb's Manage reservation. */
-function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, read: DashboardBooking, back: unknown = getQuery(event).back, view: 'record' | 'manage' = 'record'): CatalogScreenDocument {
+function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, read: DashboardBooking, back: unknown = getQuery(event).back, view: 'record' | 'manage' = 'record', guestReview?: ReturnType<typeof bookingGuestReviewFrom>): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t: Text = (key, values) => platformText(locale, `cms.${key}`, values)
   const tx: Text = (key, values) => platformText(locale, key, values)
@@ -170,6 +171,7 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
     ...(headerName ? { avatars: [{ label: headerName, image: headerImage ?? null }], ...(headerParty && headerParty > 1 ? { avatars_more: { label: `+${headerParty - 1}`,
       spoken: legal ? bookingWords!.formatCount(headerParty - 1) : t('count_more_guest_count_more_guests', { count: headerParty - 1 }) } } : {}) } : {}),
     ...(statusLabel ? { badge: { label: statusLabel, tone: pending ? 'warning' : 'neutral' } } : {}) })
+  if (guestReview && view === 'record') add({ id: 'guest-review', label: guestReviewTitle(locale, guestReview), ...link('guest-review') })
   const conversation = managed?.conversation_id ?? timed?.conversation_id
   const canMessage = conversation && (!managed || managedRead?.can_message_guest)
   // A direct stay's conversation is useful even when the guest has no reply destination.

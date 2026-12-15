@@ -9,7 +9,7 @@ import { Backdrop } from '../Backdrop'
 import { Modal } from '../Dialog'
 import { OutlineButton, SelectField } from '../FormControls'
 import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
-import { INSIGHTS_LISTING_FILTERS, INSIGHTS_QUERY_KEYS, insightsOverviewSchema, insightsPageSchema, type InsightsIndex, type InsightsOverview, type InsightsPage } from '../../../../shared/insights-contract'
+import { INSIGHTS_LISTING_FILTERS, INSIGHTS_QUERY_KEYS, insightsOverviewSchema, insightsPage, supportsInsightsListingFilters, insightsPageSchema, type InsightsIndex, type InsightsOverview, type InsightsPage } from '../../../../shared/insights-contract'
 import { inkOf } from '../ink'
 import Svg, { Circle, Line, Polyline } from 'react-native-svg'
 
@@ -85,12 +85,21 @@ export function InsightsScreen({ host, documentPath, colorScheme, route, initial
   const pageLink = (id: string) => {
     const query = new URLSearchParams()
     const range = shown && 'overview' in shown ? shown.overview.range : undefined
-    for (const name of ['start_date', 'end_date', 'compare'] as const) {
+    for (const name of ['start_date', 'end_date'] as const) {
       const value = range?.[name] ?? url.searchParams.get(name)
       if (value) query.set(name, value)
     }
+    const compare = url.searchParams.get('compare')
+    if (compare) query.set('compare', compare)
     if (url.pathname.startsWith('/api/dashboard/insights/quality/') && id.startsWith('quality/')) {
-      for (const name of ['kind', 'location_id', ...INSIGHTS_LISTING_FILTERS]) {
+      for (const name of ['kind', 'location_id']) {
+        const value = url.searchParams.get(name)
+        if (value) query.set(name, value)
+      }
+    }
+    const destination = insightsPage(id)
+    if (destination && supportsInsightsListingFilters(destination)) {
+      for (const name of INSIGHTS_LISTING_FILTERS) {
         const value = url.searchParams.get(name)
         if (value) query.set(name, value)
       }
@@ -114,8 +123,8 @@ export function InsightsScreen({ host, documentPath, colorScheme, route, initial
 type Colors = (typeof dashboardPresentation)['light']
 type Navigation = { open(to: string): Promise<void>; pageLink(id: string): string }
 
-function Link({ label, onPress, colors, selected, testID }: { label: string; onPress(): void; colors: Colors; selected?: boolean; testID?: string }) {
-  return <Pressable accessibilityRole="link" accessibilityState={{ selected }} testID={testID} onPress={onPress} style={[styles.link, selected && { backgroundColor: colors.text }]}>
+function Link({ label, onPress, colors, selected, testID, pill }: { label: string; onPress(): void; colors: Colors; selected?: boolean; testID?: string; pill?: boolean }) {
+  return <Pressable accessibilityRole="link" accessibilityState={{ selected }} testID={testID} onPress={onPress} style={[styles.link, pill && { borderWidth: 1, borderColor: selected ? colors.text : colors.border }, selected && { backgroundColor: colors.text }]}>
     <Text style={{ color: selected ? colors.background : colors.text, fontWeight: selected ? '600' : '400' }}>{label}</Text>
   </Pressable>
 }
@@ -286,6 +295,11 @@ function PageView({ data, numbers, url, base, route, open, pageLink, colors, bac
     setRangeOpen(false)
     void open(filterLink({ start_date: changes.start_date, end_date: changes.end_date }))
   }
+  const comparison = data.filters.compare ? <View style={{ alignSelf: 'flex-start', minWidth: 220, gap: 6 }}>
+    <Text style={{ color: colors.text }}>{data.filters.compare.label}</Text>
+    <SelectField label={data.filters.compare.label} value={data.filters.compare.selected} choices={data.filters.compare.options}
+      setValue={compare => void open(filterLink({ compare }))} ink={colors} />
+  </View> : null
   return <View style={[styles.row, { alignItems: 'flex-start' }]} testID={`insights-${url.pathname.split('/').slice(-2).join('-')}`}>
     {wide && data.index ? <View style={styles.aside}><PageList index={data.index} current={current} colors={colors} open={open} pageLink={pageLink} /></View> : null}
     <View style={[styles.column, { flex: 1, minWidth: 0 }]}>
@@ -297,9 +311,9 @@ function PageView({ data, numbers, url, base, route, open, pageLink, colors, bac
       {wide ? <Text accessibilityRole="header" style={[styles.title, { color: colors.text }]}>{data.title}</Text> : null}
       {data.subtitle ? <Text style={{ color: colors.secondary }}>{data.subtitle}</Text> : null}
       <View style={styles.row}>
-        {data.filters.offering ? <Link colors={colors} label={data.filters.offering.label} testID="insights-offering-pill" onPress={() => setOfferingOpen(!offeringOpen)} /> : null}
-        <Link colors={colors} label={`${data.filters.range.start_label} → ${data.filters.range.end_label}`} testID="insights-date-range-pill" onPress={toggleRange} />
-        {data.filters.listings?.map(choice => <Link key={choice.param} colors={colors}
+        {data.filters.offering ? <Link pill colors={colors} label={data.filters.offering.label} testID="insights-offering-pill" onPress={() => setOfferingOpen(!offeringOpen)} /> : null}
+        <Link pill colors={colors} label={`${data.filters.range.start_label} → ${data.filters.range.end_label}`} testID="insights-date-range-pill" onPress={toggleRange} />
+        {data.filters.listings?.map(choice => <Link pill key={choice.param} colors={colors}
           label={choice.selected.length ? `${choice.label} (${choice.selected.length})` : choice.label}
           selected={choice.selected.length > 0} onPress={() => setListingPicker({ choice, selected: choice.selected })} />)}
       </View>
@@ -364,7 +378,7 @@ function PageView({ data, numbers, url, base, route, open, pageLink, colors, bac
           </Pressable>)}
         </View>
         {selected ? <Chart key={`${selected.key}:${range.start_date}:${range.end_date}`} page={data} metric={selected.key} label={selected.label} colors={colors}
-          setCompare={compare => void open(filterLink({ compare }))} /> : null}
+          comparison={comparison} /> : comparison}
         <CategoryAverages categories={data.category_averages} colors={colors} open={open} pageLink={pageLink} />
         {data.list?.kind === 'reviews' ? <View testID="insights-reviews">
           {data.list.reviews.map(review => {
@@ -410,7 +424,7 @@ function Table({ table, colors }: { table: { heading: string; columns: Array<{ l
 }
 
 /** The periods share the same scale and align by day within each range. */
-function Chart({ page, metric, label, colors, setCompare }: { page: InsightsPage; metric: string; label: string; colors: Colors; setCompare(value: string): void }) {
+function Chart({ page, metric, label, colors, comparison }: { page: InsightsPage; metric: string; label: string; colors: Colors; comparison: React.ReactNode }) {
   const chart = page.series.charts[metric]!
   const [selected, setSelected] = useState<number>()
   const [width, setWidth] = useState(0)
@@ -425,6 +439,8 @@ function Chart({ page, metric, label, colors, setCompare }: { page: InsightsPage
     previous: chart.previous_points?.[selected]?.display,
     previousDate: page.series.previous_date_labels?.[selected],
   }
+  const periods = chart.previous_points && page.series.period_labels ? page.series.period_labels
+    : page.series.current_period_label ? [page.series.current_period_label] : []
   const draw = (points: typeof chart.points, dotted: boolean) => {
     const segments: Array<Array<{ x: number; y: number }>> = []
     points.forEach(({ value }, index) => {
@@ -440,14 +456,10 @@ function Chart({ page, metric, label, colors, setCompare }: { page: InsightsPage
   }
   return <View testID="insights-chart" style={[styles.card, { backgroundColor: colors.card, borderColor: colors.card_border }]}>
     <Text accessibilityRole="header" style={[styles.sectionTitle, { color: colors.text }]}>{label}</Text>
-    {page.filters.compare ? <View style={{ alignSelf: 'flex-start', minWidth: 220, gap: 6 }}>
-      <Text style={{ color: colors.text }}>{page.filters.compare.label}</Text>
-      <SelectField label={page.filters.compare.label} value={page.filters.compare.selected} choices={page.filters.compare.options}
-        setValue={setCompare} ink={colors} />
-    </View> : null}
+    {comparison}
     {chart.change_sentence ? <Text testID="insights-change" style={{ color: colors.secondary }}>{chart.change_sentence}</Text> : null}
-    {page.series.period_labels ? <View style={[styles.row, { justifyContent: 'flex-end' }]} testID="insights-period-legend">
-      {page.series.period_labels.map((period, index) => <View key={period} style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
+    {periods.length ? <View style={[styles.row, { justifyContent: 'flex-end' }]} testID="insights-period-legend">
+      {periods.map((period, index) => <View key={period} style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
         <Svg width={18} height={8} accessible={false}>
           <Line x1={1} y1={4} x2={17} y2={4} stroke={index ? colors.secondary : colors.text} strokeWidth={2}
             strokeLinecap="round" strokeDasharray={index ? [1, 4] : undefined} />

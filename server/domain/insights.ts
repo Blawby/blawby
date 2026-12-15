@@ -8,7 +8,7 @@ import type { CloudflareEnv } from '~/server/utils/auth'
 import type { MemberPane } from '~/server/utils/dashboard-context'
 import { prepareOrganizationPlan } from '~/server/utils/billing-access'
 import { getPlanEntitlements } from '~/server/utils/billing-entitlements'
-import { INSIGHTS_COMPARISONS, INSIGHTS_LISTING_FILTERS, INSIGHTS_QUERY_KEYS, type InsightsComparison, type InsightsListingFilter, type InsightsOverview } from '~/shared/insights-contract'
+import { INSIGHTS_COMPARISONS, INSIGHTS_LISTING_FILTERS, INSIGHTS_QUERY_KEYS, supportsInsightsListingFilters, type InsightsComparison, type InsightsListingFilter, type InsightsOverview } from '~/shared/insights-contract'
 import { isStayAmenity, stayAmenities } from '~/shared/stay-listing'
 import { localDateBounds, parseAnalyticsRange } from '~/server/utils/analytics-calendar'
 import { assignedGuestThreadScope, BATCH_VIEWER, roleAllows } from '~/server/utils/member-access'
@@ -346,9 +346,6 @@ const atEachHome = (rows: BookingRow[]): BookingRow[] => rows.flatMap(row => {
  * start in the range; Conversion counts the bookings made in it (received live:
  * a channel's imported history has no time it was made).
  */
-const supportsListingFilters = (page: InsightsPageDefinition) => page.section !== 'marketing'
-  && !('orders' in page) && pageKinds(page, 'all').includes('stay')
-
 const listingBedrooms = "CASE WHEN c.bedrooms >= 5 THEN '5+' ELSE CAST(c.bedrooms AS TEXT) END"
 const listingRegion = "COALESCE(NULLIF(trim(l.address ->> '$.locality'), ''), NULLIF(trim(l.address ->> '$.administrativeArea'), ''))"
 const listingLocations = 'LEFT JOIN business_locations l ON l.organization_id = c.organization_id AND l.id = c.location_id'
@@ -417,7 +414,7 @@ function insightsFilters(pageId: string, query: InsightsQuery) {
     }
     return [{ param, selected: [...new Set(selected)] }]
   })
-  if (listings.length && !supportsListingFilters(definition)) throw new HTTPError({ statusCode: 400, message: 'This report cannot be filtered by listing', data: { code: 'INVALID_FILTER', field: listings[0]!.param } })
+  if (listings.length && !supportsInsightsListingFilters(definition)) throw new HTTPError({ statusCode: 400, message: 'This report cannot be filtered by listing', data: { code: 'INVALID_FILTER', field: listings[0]!.param } })
   return { definition, kind, locationId, currency, compare: compare as InsightsComparison, listings }
 }
 
@@ -432,7 +429,7 @@ export function prepareStoredInsightsPage(db: DbClient, pageId: string, query: I
   const queryRange = comparisonRange(parseAnalyticsRange({ startDate: query.start_date ?? (query.end_date ? undefined : addLocalDays(utc, -30)), endDate: query.end_date ?? addLocalDays(utc, 1), timeZone: 'UTC', now }, 367), compare)
   const range = {
     ...queryRange, startDate: addLocalDays(queryRange.startDate, -1), endDate: addLocalDays(queryRange.endDate, 1),
-    previousStartDate: addLocalDays(queryRange.previousStartDate, -1)
+    previousStartDate: addLocalDays(queryRange.previousStartDate, -1), previousEndDate: addLocalDays(queryRange.previousEndDate, 1),
   }
   let reader: InsightsReader | undefined
   const context: PageContext = {
@@ -443,7 +440,7 @@ export function prepareStoredInsightsPage(db: DbClient, pageId: string, query: I
   }
   const plan = pageReadPlan(context)
   return {
-    queries: [businessQuery(access.organization, supportsListingFilters(definition)), reviewCategoryQuery(access.organization), ...plan.queries], read(resolved: InsightsReader, results: D1Result[]) {
+    queries: [businessQuery(access.organization, supportsInsightsListingFilters(definition)), reviewCategoryQuery(access.organization), ...plan.queries], read(resolved: InsightsReader, results: D1Result[]) {
       reader = resolved
       if (!reader.analytics && definition.section !== 'quality') throw new HTTPError({ statusCode: 403, message: 'Access denied', data: { code: 'FORBIDDEN', field: 'permissions' } })
       context.range = comparisonRange(parseAnalyticsRange({ startDate: query.start_date, endDate: query.end_date, timeZone: reader.timezone, now }), compare)
@@ -464,7 +461,7 @@ export async function readInsightsPage(db: DbClient, reader: InsightsReader, pag
   const context: PageContext = { db, reader, organization: organizationScope(reader.organizationId), reviewScope: reader.analytics ? null : assignedReviewScope(assignedGuestThreadScope('q', reader.userId)), definition, kind, locationId, currency, compare, listings, dates: range.dates, range, window, business: { booked: [], hasMenu: false, takesOrders: false, locations: [] } }
   const plan = definition.section === 'marketing' ? null : pageReadPlan(context)
   const [businessRows, categories, ...rows] = (await executeBatch(db, [
-    businessQuery(context.organization, supportsListingFilters(definition)), reviewCategoryQuery(context.organization), ...(plan?.queries ?? []),
+    businessQuery(context.organization, supportsInsightsListingFilters(definition)), reviewCategoryQuery(context.organization), ...(plan?.queries ?? []),
   ], { operation: 'read Insights page' })).map(rowsOf)
   context.business = business(businessRows![0])
   return plan ? formatStoredInsightsPage(context, plan, rows, categories!)
@@ -495,7 +492,10 @@ function formatInsightsPage(context: PageContext, read: PageRead, categories: Ro
   }
   const compare = context.compare ?? 'previous_period'
   const priorDates = previousDates(range)
-  const priorIndices = range.dates.map((date, index) => compare === 'last_year' ? priorDates.indexOf(lastYear(date)) : index)
+  const priorIndex = new Map(priorDates.map((date, index) => [date, index]))
+  const priorIndices = range.dates.map((date, index) => compare === 'last_year'
+    ? priorIndex.get(date === range.startDate ? lastYearBoundary(date) : lastYear(date)) ?? -1 : index)
+  const currentPeriodLabel = periodLabel(range.startDate, range.endDate, locale)
   // A page is there only for a business that books what it reads; the refusal names what this one books and its pages.
   const booksWords = booked.length ? `books ${booked.join(', ')}` : 'books nothing yet'
   if (!pageShown(definition, booked, takesOrders)) throw new HTTPError({ statusCode: 404, message: `${definition.id} reads ${definition.kinds?.join(', ')}; this business ${booksWords}. Its pages: ${INSIGHTS_PAGES.filter(page => pageShown(page, booked, takesOrders)).map(page => page.id).join(', ')}`, data: { code: 'INSIGHTS_PAGE_NOT_FOUND', field: 'page' } })
@@ -544,7 +544,7 @@ function formatInsightsPage(context: PageContext, read: PageRead, categories: Ro
         label: platformText(locale, 'cms.insights_compare'), selected: compare,
         options: INSIGHTS_COMPARISONS.map(value => ({ value, label: platformText(locale, `cms.insights_compare_${value}`) })),
       },
-      listings: context.business.vertical === 'lodging' && supportsListingFilters(definition) ? listingOptions(context) : undefined,
+      listings: context.business.vertical === 'lodging' && supportsInsightsListingFilters(definition) ? listingOptions(context) : undefined,
       range: { today: localDateAt(new Date(), context.reader.timezone), start_date: range.startDate, end_date: range.endDate,
         start_label: shortDate(range.startDate, context.reader.locale), end_label: shortDate(range.endDate, context.reader.locale) },
     },
@@ -553,10 +553,11 @@ function formatInsightsPage(context: PageContext, read: PageRead, categories: Ro
       display: metric.format === 'text' ? metric.text ?? '—' : metric.value === null ? '—' : show(metric.format)(metric.value)
     })),
     series: {
-      dates: range.dates.map(date => ({ date, label: shortDate(date, context.reader.locale) })),
+      dates: range.dates.map(date => ({ date, label: shortDate(date, locale) })),
+      current_period_label: currentPeriodLabel,
       ...(prior || read.metrics.some(metric => metric.previous) ? { previous_date_labels: priorIndices.map(index => priorDates[index] ? shortDate(priorDates[index], locale) : ''), period_labels: [
-        periodLabel(range.startDate, range.endDate, context.reader.locale),
-        periodLabel(range.previousStartDate, range.previousEndDate, context.reader.locale),
+        currentPeriodLabel,
+        periodLabel(range.previousStartDate, range.previousEndDate, locale),
       ] } : {}),
       charts: Object.fromEntries(read.metrics.filter(metric => metric.daily).map(metric => {
         const historical = prior?.metrics.find(candidate => candidate.key === metric.key)
@@ -841,6 +842,10 @@ function pageReadPlan(context: PageContext, overview = false): PageReadPlan {
 const PAGE_READS: Record<Exclude<InsightsStoredPageId, `quality/${string}`>, (context: PageContext) => PageReadPlan> = {
   'rates/occupancy-rate': (context) => {
     const { locationId } = context
+    const { previousStartDate, previousEndDate, startDate, endDate } = context.range
+    const separated = context.compare === 'last_year' && previousEndDate < startDate
+    const dates = separated ? [previousStartDate, previousEndDate, startDate, endDate] : [previousStartDate, endDate]
+    const dateWindow = separated ? '(n.date BETWEEN ? AND ? OR n.date BETWEEN ? AND ?)' : 'n.date BETWEEN ? AND ?'
     const listing = listingScope(context, 'c.organization_id', 'c.product_id')
     const home = `JOIN product_stay_configs c ON c.organization_id = n.organization_id AND c.product_id = n.product_id ${locationId ? 'AND c.location_id = ?' : ''}`
     const homeParams = locationId ? [locationId] : []
@@ -853,12 +858,12 @@ const PAGE_READS: Record<Exclude<InsightsStoredPageId, `quality/${string}`>, (co
       // stay_nights holds each reservation's nights once, on the home it is on; a merged home's reservations moved there with it.
       {
         query: `SELECT n.product_id, n.date FROM stay_nights n ${home}
-          WHERE n.organization_id = ${context.organization.sql} AND n.date BETWEEN ? AND ? ${listing.sql}`,
-        params: [...homeParams, ...context.organization.params, context.range.previousStartDate, context.range.endDate, ...listing.params]
+          WHERE n.organization_id = ${context.organization.sql} AND ${dateWindow} ${listing.sql}`,
+        params: [...homeParams, ...context.organization.params, ...dates, ...listing.params]
       },
       {
-        query: `SELECT n.product_id, n.date FROM product_nights n ${home} WHERE n.organization_id = ${context.organization.sql} AND n.date BETWEEN ? AND ? AND n.closed = 1 ${listing.sql}`,
-        params: [...homeParams, ...context.organization.params, context.range.previousStartDate, context.range.endDate, ...listing.params]
+        query: `SELECT n.product_id, n.date FROM product_nights n ${home} WHERE n.organization_id = ${context.organization.sql} AND ${dateWindow} AND n.closed = 1 ${listing.sql}`,
+        params: [...homeParams, ...context.organization.params, ...dates, ...listing.params]
       },
     ]
     return {

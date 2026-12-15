@@ -117,6 +117,9 @@ export type InsightsOverview = z.infer<typeof insightsOverviewSchema>
 
 export const INSIGHTS_COMPARISONS = ['previous_period', 'last_year', 'none'] as const
 export type InsightsComparison = typeof INSIGHTS_COMPARISONS[number]
+export const supportsInsightsListingFilters = (page: InsightsPageDefinition) =>
+  page.section !== 'marketing' && !('orders' in page) && pageKinds(page, 'all').includes('stay')
+
 export const INSIGHTS_LISTING_FILTERS = ['product_id', 'bedrooms', 'region', 'amenities'] as const
 export type InsightsListingFilter = typeof INSIGHTS_LISTING_FILTERS[number]
 export const INSIGHTS_QUERY_KEYS = ['kind', 'location_id', 'currency', 'start_date', 'end_date', 'compare', ...INSIGHTS_LISTING_FILTERS] as const
@@ -166,6 +169,7 @@ export const insightsPageSchema = z.object({
   series: z.object({
     dates: z.array(z.object({ date, label: text })),
     previous_date_labels: z.optional(z.array(text)),
+    current_period_label: z.optional(text),
     period_labels: z.optional(z.tuple([text, text])),
     /** Per chartable metric: the y-axis ticks bottom to top, and one point per date (null: nothing to measure that day). */
     charts: z.record(z.string(), z.object({

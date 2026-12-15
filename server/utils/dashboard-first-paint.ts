@@ -228,7 +228,8 @@ function accountPaneOf(event: H3Event, level: DashboardLevel): AccountPane | und
     const view = query.path === undefined ? undefined : accountScreenView(query.path)
     return view ? accountScreenPane(event, view, true, target.searchParams) : undefined
   }
-  if (target.pathname === '/api/account/agenda' && query.path !== undefined) return accountCalendarPane(event, query.path)
+  // The browser's document request includes its time zone. A direct navigation has no such header.
+  if (target.pathname === '/api/account/agenda' && query.path !== undefined && event.req.headers.has('x-blawby-timezone')) return accountCalendarPane(event, query.path)
   if (target.pathname === '/api/account/today') return accountTodayPane(applicationLocale(event), query.range === 'upcoming' ? 'upcoming' : 'today', query.document === 'true')
   return undefined
 }

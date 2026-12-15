@@ -21,7 +21,7 @@ const css = `#${id}{position:fixed;inset:0;z-index:20;display:flex;flex-directio
 #${id} *{box-sizing:border-box}
 #${id} .ds-content{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;align-items:center}
 #${id} .ds-content *{flex-shrink:0}
-#${id} h1,#${id} p{margin:0;font-weight:normal}
+#${id} h1,#${id} h2,#${id} p{margin:0;font-weight:normal}
 #${id}{--ds-gutter:${dashboardPresentation.card_padding}px}
 @media ${dashboardWidthQueries.sm}{#${id}{--ds-gutter:24px}}
 #${id} .ds-ranges{overflow:auto;scrollbar-width:none;flex-shrink:1;max-width:100%}
@@ -102,30 +102,30 @@ function todayFrame(document: unknown) {
   function cardContent(node: DashboardLayoutNode): string {
     if (node.kind === 'image' || node.kind === 'icon' || node.kind === 'divider') return `<span class="${style(node)}"></span>`
     if (node.kind === 'text' && node.text) {
-      const heading = node.id === 'today-title'
-      const tag = heading ? 'h1' : 'p'
+      const heading = node.role === 'heading'
+      const tag = node.id === 'today-title' ? 'h1' : heading ? 'h2' : 'p'
       // The browser's text element is a block; flex geometry belongs to its parent.
-      return `<${tag}${heading ? ' data-first-part="today-title"' : ''} class="${style(node, 'text')}">${esc(node.text)}</${tag}>`
+      return `<${tag}${heading ? ` data-first-part="${esc(node.id)}"` : ''} class="${style(node, 'text')}">${esc(node.text)}</${tag}>`
     }
     const children = node.id === 'today-list' ? node.children?.slice(0, 3) : node.children
-    return `<div class="${style(node, node.kind === 'row' ? 'row' : 'column')}"${node.role === 'listitem' ? ' data-first-part="today-card"' : ''}>${children?.map(cardContent).join('') ?? ''}</div>`
+    return `<div class="${style(node, node.kind === 'row' ? 'row' : 'column')}"${node.role === 'listitem' ? ` data-first-part="today-card" data-first-card="${esc(node.id)}"` : ''}>${children?.map(cardContent).join('') ?? ''}</div>`
   }
 
-  let gridStyle = ''
+  const gridStyles = new Map<string, string>()
   const body = layout.body.children?.map(node => {
-    if (node.id !== 'today-list' || node.kind !== 'grid') {
-      return ['today-title', 'today-empty', 'today-website', 'cleaning-assignments', 'today-list'].includes(node.id) ? cardContent(node) : ''
+    if (node.kind !== 'grid' || (node.id !== 'today-schedule' && node.id !== 'today-list')) {
+      return ['today-title', 'today-empty', 'today-website', 'cleaning-assignments', 'today-list', 'today-follow-ups'].includes(node.id) ? cardContent(node) : ''
     }
     const settings = styleOf(node)
     const steps = layoutGridSteps(settings)
     const gap = dashboardCssNumber(settings.gap ?? 0)
     const key = dashboardGridId('layout', gap, steps)
-    gridStyle = `<style id="dashboard-grid-${key}">${dashboardGridCss(key, gap, steps)}</style>`
+    gridStyles.set(key, `<style id="dashboard-grid-${key}">${dashboardGridCss(key, gap, steps)}</style>`)
     const cards = node.children?.slice(0, 3).map(card => `<div data-grid-cell="${key}" style="display:flex;flex-direction:column">${cardContent(card)}</div>`).join('')
-    return `<div data-grid="${key}" class="${style(node, 'grid')}">${cards}</div>`
+    return `<div data-first-part="${esc(node.id)}" data-grid="${key}" class="${style(node, 'grid')}">${cards}</div>`
   }).join('')
   const content = `${header}<main aria-hidden="true" inert class="${style(layout.body)}">${body}</main>`
-  return { css: `${gridStyle}<style>${styles.join('')}</style>`, content }
+  return { css: `${[...gridStyles.values()].join('')}<style>${styles.join('')}</style>`, content }
 }
 
 export function writeDashboardStaticFrame(html: string, workspace: ShellWorkspace, levels: readonly DashboardLevel[],

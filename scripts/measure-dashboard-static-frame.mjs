@@ -230,8 +230,11 @@ try {
           [first('today-range-upcoming'), '[data-testid="today-range-upcoming"]'],
           [first('today-launcher'), '[data-testid="today-add"], [data-testid="today-add-task"]'],
           [first('today-title'), '[data-testid="today-title"]'],
-          [first('today-card'), '[data-testid="today-list"] [role="listitem"]'],
+          [first('today-card'), ':is([data-testid="today-schedule"], [data-testid="today-list"]) [role="listitem"]'],
         )
+        const firstParts = today ? await page.locator(
+          `#${root} main :is([data-first-card], [data-first-part="today-follow-ups"])`,
+        ).evaluateAll(nodes => nodes.map(node => node.dataset.firstCard ?? node.dataset.firstPart)) : []
         const rect = async selector => {
           const box = await page.locator(selector).first().boundingBox()
           assert(box, selector)
@@ -249,6 +252,12 @@ try {
         release()
         await page.locator(`#${root}`).waitFor({ state: 'detached' })
         await page.getByTestId(today ? 'today-title' : 'all-homes-grid').waitFor()
+        if (today) {
+          const liveParts = await page.locator(
+            '[data-testid^="today-item:"], [data-testid="today-follow-ups"]',
+          ).evaluateAll(nodes => nodes.map(node => node.dataset.testid))
+          assert.deepEqual(liveParts.filter(part => firstParts.includes(part)), firstParts)
+        }
         assert.equal(await page.getByRole('navigation').count(), 1)
         const after = await Promise.all(pairs.map(([, selector]) => rect(selector)))
         for (const [index, box] of before.entries()) {

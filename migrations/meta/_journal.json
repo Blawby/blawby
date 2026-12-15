@@ -127,6 +127,13 @@
       "when": 1797329160945,
       "tag": "0017_stay_confirmation_mode",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "6",
+      "when": 1797343178996,
+      "tag": "0018_expire_stay_delivery_tasks",
+      "breakpoints": true
     }
   ]
 }

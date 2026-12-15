@@ -506,10 +506,10 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
     const homeCard = (home: NonNullable<typeof listing_context>['homes'][number]): CatalogRow => {
       const label = home.internal_name
       const place = [home.address?.city, home.address?.country].filter(Boolean).join(', ')
-      const status = t(stayHomeStatus(home))
+      const status = stayHomeStatus(home)
       return { id: home.product_id, label, summary: place || t('address_not_set'), search_text: [label, home.name, home.address?.address, place].filter(Boolean).join(' '),
         image: home.photos[0]?.url ?? null, image_fit: 'cover', to: `${base}/${encodeURIComponent(home.product_id)}?kind=stay`, native: 'stay', query: { product_id: home.product_id },
-        badge: { label: status, tone: home.live && home.published ? 'success' : 'neutral' } }
+        badge: { label: t(status), tone: status === 'listed' ? 'success' : 'neutral' } }
     }
     const homes = new Map(listing_context?.homes.map(home => [home.product_id, home]))
     document.cards = screen.rows.filter(row => row.to).map(row => {

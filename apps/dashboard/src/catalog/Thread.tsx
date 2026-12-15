@@ -257,9 +257,9 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
   // A card on Today opens the conversation with its message written; the owner reviews and sends it.
   const conversationPath = guestConversationPath(data.personal ? 'account' : data.org_slug!, data.conversation_id)
   useEffect(() => {
-    if (route === undefined) return
+    if (route === undefined || !visible) return
     return receiveRouteDraft(conversationPath, written => setDraft(current => current.trim() ? `${current}\n${written}` : written))
-  }, [conversationPath, route])
+  }, [conversationPath, route, visible])
   // Chosen, pasted or picked, photos join up to the message's limit; any that do not fit, and any the device could not read, are said by name.
   const photoLimit = channel === 'airbnb' ? L('cms.send_one_photo_at_a_time_to_airbnb') : L('cms.a_message_can_carry_at_most_10_photos')
   const attach = useRef((_picked: PickedPhotos) => {})

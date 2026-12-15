@@ -1,5 +1,5 @@
 import { listingGrantSql } from '~/server/domain/listing-access'
-import { assignedOperationsRoles, roleMatchesSql, workspaceManagementRoles } from '~/utils/organization-access'
+import { assignedOperationsRoles, roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { publishEvent } from '~/server/events'
 import { bookingReviewDueAt } from '~/server/utils/review-requests'
 import { publishConversationEvent, scheduleBusinessWake } from '~/server/cloudflare/guest-inbox-events'
@@ -27,7 +27,7 @@ import { formatTenantLocalePath } from '~/utils/tenant-locale-path'
 import { buildOwnerThreadInboxUrl } from '~/server/utils/dashboard-notification-links'
 import { createReplayableReservationCancelToken, hashReservationCancelToken } from '~/server/utils/reservation-cancel-token'
 import { ensureInteractionUser, getAuthSession, type CloudflareEnv } from '~/server/utils/auth'
-import { bookingDay, getGuestRequest, getThreadOperationalRecord, requestInsertQueries, stayRequestProgress, threadPayloadForGuest, type BookingOperator } from '~/server/domain/requests'
+import { bookingDay, getGuestRequest, getThreadOperationalRecord, requestInsertQueries, stayRequestProgress, stayRequestPayBySql, stayRequestRespondBySql, threadPayloadForGuest, type BookingOperator } from '~/server/domain/requests'
 import { conversationTaskQueries } from '~/server/domain/guest-threads/repository'
 import { GUEST_NOTE_EVENT, openingSentence } from '~/server/domain/guest-threads/opening'
 import { getClientIp, hashClientIp, hashIdentifier, PUBLIC_PURCHASE_RATE_LIMIT_MESSAGE, publicPurchaseBuyerAllowed, publicPurchaseNetworkAllowed } from '~/server/utils/hourly-rate-limit'
@@ -777,6 +777,7 @@ export interface BookedRecordInRange {
   starts_at: string
   ends_at: string
   actual_check_out_date: string | null
+  request_status?: ReturnType<typeof stayRequestProgress>['request_status']
   timezone: string
   party_size: number
   /** A stay's adults and children; a visit's are null. */
@@ -839,7 +840,7 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string
   const privateColumn = (expression: string) => range.guest ? expression : `CASE WHEN ${known} THEN ${expression} END`
   // What was paid toward the booking's total, and what it owes, only for the people who manage the business.
   // A deposit, held or kept for damage, is not payment for the booking.
-  const management = range.includePayments && viewer.role ? roleMatchesSql(viewer.role, workspaceManagementRoles) : null
+  const management = range.includePayments && viewer.role ? roleMatchesSql(viewer.role, rolesAllowing({ payments: ['read'] })) : null
   const homes = range.calendarHomes
   if (homes?.paged && range.from && range.to) {
     // Drive from the page's homes. The product/window index can seek both ends of the start range.
@@ -849,7 +850,10 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string
     const last = `${addLocalDays(range.to, 1)}T23:59:59.999Z`
     const tracksMoney = 'b.total_minor IS NOT NULL'
     const gridColumns = `b.id, b.product_id, b.status, b.starts_at, b.ends_at, b.actual_check_out_date, b.timezone,
-          b.adults, b.children, b.channel, b.owner, b.total_minor, b.monthly_rate_minor, b.created_at, b.deposit_minor, b.organization_id,
+          b.adults, b.children, b.channel, b.owner, b.total_minor, b.monthly_rate_minor, b.created_at, b.deposit_minor, b.organization_id, b.currency,
+          CASE WHEN b.status = 'pending' AND ${stayRequestRespondBySql('b')} IS NOT NULL THEN
+            CASE WHEN ${stayRequestPayBySql('r.id')} IS NULL THEN 'awaiting_approval' ELSE 'awaiting_payment' END
+          END AS request_status,
           ${privateColumn("json_extract(r.payload_json, '$.guest.name')")} AS guest_name, r.id AS conversation_id,
           ${conversationMemberSql('r', viewer.user)} AS viewer_seated, ${known} AS viewer_can_read_details`
     const gridJoins = `LEFT JOIN product_booking_configs c ON c.organization_id = b.organization_id AND c.product_id = b.product_id
@@ -886,7 +890,7 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string
         ) GROUP BY subject_id
       ) SELECT b.id, b.product_id, 'stay' AS product_kind, 'nights' AS unit, b.status, b.starts_at, b.ends_at,
         b.actual_check_out_date, b.timezone, b.adults, b.children, b.channel, b.owner, b.guest_name, b.conversation_id,
-        b.viewer_seated, b.viewer_can_read_details, b.total_minor, b.monthly_rate_minor, b.created_at, b.deposit_minor,
+        b.viewer_seated, b.viewer_can_read_details, b.total_minor, b.monthly_rate_minor, b.created_at, b.deposit_minor, b.currency, b.request_status,
         ${overbookedStaySql('b')} AS overbooked, ${staySegmentsSql('b')} AS segments_json,
         ${stayCalendarMoneySql('b', 'grid_payments', `${management} AND ${tracksMoney}`)} AS calendar_money,
         ${management} AS viewer_manages_money

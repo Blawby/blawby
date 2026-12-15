@@ -198,9 +198,6 @@ export function parseStayCalendarRules(value: unknown, retainedWeekend?: number)
   duration('booking_lead_time', 0)
   duration('max_days_notice', -1)
   duration('turnover_days', 0)
-  if (result.turnover_days !== undefined && !STAY_TURNOVER_DAYS.some(days => days === result.turnover_days)) {
-    invalid('turnover_days must be 0, 1 or 2', 'calendar_rules.turnover_days')
-  }
   const whole = (value: unknown, min: number, max: number): value is number => typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max
   if (rules.default_max_nights !== undefined && rules.default_max_nights !== null) {
     if (!minimum(rules.default_max_nights)) invalid(`default_max_nights must be a whole number from 1 to ${MAX_STAY_NIGHTS}`)

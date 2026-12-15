@@ -1363,6 +1363,11 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
     }
     await accepted(await quote(instant.slug, 16, 18), 2)
     await accepted(await quote(instant.slug, 24, 26), 2)
+    await saveRules(instant.id, { turnover_days: 70 })
+    assert.deepEqual((await calendar(instant.slug, 90, 94)).nights.filter(night => night.preparation).map(night => night.date), [90, 91].map(date))
+    await refusal(await quote(instant.slug, 91, 93), 'STAY_PREPARATION_TIME')
+    await accepted(await quote(instant.slug, 92, 94), 2)
+    await saveRules(instant.id, { turnover_days: 2 })
     t.mock.timers.setTime(now)
 
     const subtotal = 30_000

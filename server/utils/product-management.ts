@@ -2050,7 +2050,9 @@ async function planProductUpdate(db: DbClient, input: {
   planned.source = current.source
   assertVariantPricesConsistent(planned)
   const { requireAirbnbAcceptable, touchesAirbnbSettings } = await import('~/server/domain/stays')
-  const airbnbSettings = touchesAirbnbSettings({ stay: planned.stay ?? undefined, details: planned.details }, { stay: current.stay ?? undefined, details: current.details })
+  // Changing the direct booking method must not restate Airbnb's settings.
+  const resendListing = patch.stay?.confirmation_mode === undefined || patch.stay.calendar_rules !== undefined
+  const airbnbSettings = touchesAirbnbSettings({ stay: planned.stay ?? undefined, details: planned.details }, { stay: current.stay ?? undefined, details: current.details }, resendListing)
   await requireAirbnbAcceptable(db, organizationId, current.id, planned, airbnbSettings, input.locale ?? 'en')
 
   if (current.publications.some(publication => publication.organization_id === organizationId && publication.published)) await assertStayBookable(db, organizationId, { ...current, ...planned })

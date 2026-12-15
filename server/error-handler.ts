@@ -1,4 +1,4 @@
-import { defineErrorHandler } from 'nitro'
+import { defineErrorHandler, HTTPError } from 'nitro'
 import { useNitroApp } from 'nitro/app'
 import { getEventContext } from 'nitro/h3'
 import { buildLoginUrl } from '~/shared/auth/return-target'
@@ -24,8 +24,9 @@ export default defineErrorHandler(async (error, event, helpers) => {
       const locale = isRecord(error.data) && error.data.code === 'INVALID_LOCALE' ? 'en' : applicationLocale(event)
       return await renderDashboardPage(event, url, locale, { status, unavailable, context: null })
     } catch (assembly) {
-      useNitroApp().captureError?.(assembly, { event })
-      throw assembly
+      const failure = HTTPError.isError(assembly) ? assembly : new HTTPError({ cause: assembly, unhandled: true })
+      useNitroApp().captureError?.(failure, { event })
+      return nuxtErrorHandler(failure, event, helpers)
     }
   }
   if (!context?.organization || !event.req.headers.get('accept')?.includes('text/html') || new URL(event.req.url).pathname.startsWith('/api/')) {

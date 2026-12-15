@@ -273,7 +273,6 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
   const composer = useRef<React.ComponentRef<typeof TextInput>>(null)
   const [composerHeight, setComposerHeight] = useState(44)
   const composerBox = { padding: 12, borderWidth: 1, fontSize: 14, lineHeight: 20 } as const
-  const web = Platform.OS === 'web'
   // A paste into the composer adds the images copied with it, where the device pastes files.
   useEffect(() => {
     const node = composer.current as unknown as Pick<EventTarget, 'addEventListener' | 'removeEventListener'> | null
@@ -569,12 +568,11 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
       <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8 }}>
         {photosAllowed || (!data.personal && guestThread) ? round(L('cms.attach'), Plus, () => setAdding(!adding), sending) : null}
         <View style={{ flex: 1, minWidth: 0 }}>
-          {/* Measure wrapped text on web like the text editor. Native TextInput reports its own content size. */}
-          {web ? <Text aria-hidden onLayout={event => setComposerHeight(event.nativeEvent.layout.height)}
-            style={{ ...composerBox, position: 'absolute', left: 0, right: 0, opacity: 0, pointerEvents: 'none' }}>{draft + '\u200b'}</Text> : null}
+          {/* Measure the wrapped text like the text editor so both typed and prefilled drafts resize. */}
+          <Text aria-hidden importantForAccessibility="no-hide-descendants" onLayout={event => setComposerHeight(event.nativeEvent.layout.height)}
+            style={{ ...composerBox, position: 'absolute', left: 0, right: 0, opacity: 0, pointerEvents: 'none' }}>{draft + '\u200b'}</Text>
           <TextInput ref={composer} accessibilityLabel={conversation.kind === 'team' ? L('cms.message_your_team') : L('cms.default_write_a_message')} multiline value={draft} onChangeText={setDraft} editable={!sending}
             placeholder={sendAt ? L('cms.send_later') : conversation.kind === 'team' ? L('cms.message_your_team') : L('cms.default_write_a_message')} placeholderTextColor={ink.secondary}
-            onContentSizeChange={web ? undefined : event => setComposerHeight(event.nativeEvent.contentSize.height)}
             scrollEnabled={composerHeight > 160} textAlignVertical="top"
             style={{ ...composerBox, height: Math.max(44, Math.min(160, composerHeight)), borderRadius: 22, borderColor: ink.border, backgroundColor: ink.card, color: ink.text }} />
         </View>

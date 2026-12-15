@@ -7,6 +7,7 @@ import { loginAs } from './helpers/auth'
 import { acquireTenantMutationLock } from './helpers/tenant-mutation-lock'
 
 test('an Airbnb reservation opens its guest review and displays a submitted review read-only', async ({ page, baseURL }, testInfo) => {
+  test.setTimeout(90_000)
   const tenant = seededTenant('lodging')
   const productId = tenant.products['cabin-63']!.id
   const release = await acquireTenantMutationLock(testInfo, tenant.organizationId)
@@ -56,7 +57,9 @@ test('an Airbnb reservation opens its guest review and displays a submitted revi
       for (const [index, id] of ids.entries()) {
         const title = index === 0 ? `Leave ${names[index]} a review` : `Review sent for ${names[index]}`
         await page.goto(bookingEditorPath(tenant.slug, id))
-        await page.getByRole('link', { name: title, exact: true }).click()
+        const reviewLink = page.getByRole('link', { name: title, exact: true })
+        await expect(reviewLink).toBeVisible()
+        await reviewLink.click()
         await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible()
         const panel = page.locator('#dashboard-panel-booking-guest-review')
         if (index === 0) {

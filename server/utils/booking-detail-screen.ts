@@ -171,7 +171,7 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
     ...(headerName ? { avatars: [{ label: headerName, image: headerImage ?? null }], ...(headerParty && headerParty > 1 ? { avatars_more: { label: `+${headerParty - 1}`,
       spoken: legal ? bookingWords!.formatCount(headerParty - 1) : t('count_more_guest_count_more_guests', { count: headerParty - 1 }) } } : {}) } : {}),
     ...(statusLabel ? { badge: { label: statusLabel, tone: pending ? 'warning' : 'neutral' } } : {}) })
-  if (guestReview?.days_left != null && view === 'record') add({ id: 'guest-review', label: guestReviewTitle(locale, guestReview), ...link('guest-review') })
+  if (guestReview?.days_left != null && view === 'record') add({ id: 'guest-review', group: 'actions', label: guestReviewTitle(locale, guestReview), ...link('guest-review') })
   const conversation = managed?.conversation_id ?? timed?.conversation_id
   const canMessage = conversation && (!managed || managedRead?.can_message_guest)
   // A direct stay's conversation is useful even when the guest has no reply destination.

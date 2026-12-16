@@ -212,13 +212,13 @@ export async function saveMessageTemplate<Kind extends MessageTemplateKind = 'au
       WHERE organization_id = ? AND id = ? AND version = ? AND ${kindGuard} AND ${offerings} RETURNING *`,
     params: [title, body, storedSchedule, enabledAt, now, access.organizationId, id, current.version, ...offeringGuard],
   }
-  const results = await executeBatch(db, [write, ...(schedule === null ? [{
+  const results = await executeBatch(db, [write, organizationEventQuery({ organizationId: access.organizationId, actorId: access.actorId,
+    eventType: current === null ? 'message_template.created' : 'message_template.updated', entityType: 'message_template', entityId: id, onlyIfPreviousChangedOneRow: true }), ...(schedule === null ? [{
     query: `UPDATE scheduled_guest_messages SET status = 'cancelled', error_code = 'cancelled_by_manager', reason = NULL, updated_at = ?
       WHERE organization_id = ? AND template_id = ? AND status = 'pending'
       AND EXISTS (SELECT 1 FROM message_templates WHERE id = ? AND version = ? AND schedule_json IS NULL)`,
     params: [now, access.organizationId, id, id, current === null ? 1 : current.version + 1],
-  }] : []), organizationEventQuery({ organizationId: access.organizationId, actorId: access.actorId,
-    eventType: current === null ? 'message_template.created' : 'message_template.updated', entityType: 'message_template', entityId: id, onlyIfPreviousChangedOneRow: true })], { operation: 'Save message template' })
+  }] : [])], { operation: 'Save message template' })
   if (results[0]?.meta.changes !== 1) messagingError(409, 'MESSAGE_TEMPLATE_WRITE_CONFLICT', 'This automatic message or one of its offerings changed before saving; reload before editing', 'template')
   const saved = results[0]?.results[0] as MessageTemplateRow | undefined
   if (!saved || saved.id !== id || saved.organization_id !== access.organizationId || saved.version !== (current === null ? 1 : current.version + 1)) {

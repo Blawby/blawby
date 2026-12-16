@@ -639,6 +639,13 @@ test('a studio listing shows Studio instead of zero bedrooms', async ({ page, ba
   await expectStatus(reloaded, 200)
   expect((await reloaded.json()).home).toMatchObject({ check_in_method: 'lockbox', check_in_instructions: 'Collect the key beside the entrance.' })
   await page.screenshot({ path: testInfo.outputPath('check-in-method-167-375.png'), animations: 'disabled' })
+  await page.goto(`/dashboard/${slug}/products/${productId}/team`)
+  await expect(page.getByTestId('profile-stat-card')).toBeVisible()
+  await page.screenshot({ path: testInfo.outputPath('host-profile-143-375.png'), animations: 'disabled' })
+  await page.goto(`/dashboard/${slug}/products/${productId}/photo/add`)
+  await expect(page.getByRole('button', { name: 'Add photos', exact: true })).toBeVisible()
+  await page.screenshot({ path: testInfo.outputPath('add-photos-17-upload-photos-375.png'), animations: 'disabled' })
+
 
 })
 

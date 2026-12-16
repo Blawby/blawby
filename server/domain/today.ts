@@ -202,7 +202,7 @@ async function presentToday(
         if (value.length === 10) return platformText(locale, 'stay.all_day')
         const homeTime = time(value, zone)
         if (!viewerZone) return `${homeTime} ${shortTimeZone(value, zone)}`
-        const viewerTime = time(value, viewerZone)
+        const viewerTime = viewerZone === zone ? homeTime : time(value, viewerZone)
         return viewerTime === homeTime ? homeTime : `${homeTime} (${viewerTime}, ${shortTimeZone(value, viewerZone)})`
       }
       // An arrival card represents the whole arrival day, including a late check-in.

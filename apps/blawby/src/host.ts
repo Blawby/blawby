@@ -42,6 +42,7 @@ export interface Platform {
   videoPoster?(video: PickedFile): Promise<PickedFile>
   /** The images a paste event carries, up to `count`, each made small enough to send, where the device pastes files. */
   carried?(event: unknown, limit: PhotoUploadLimit): Promise<Picked>
+  currentLocation: NonNullable<DashboardHost['currentLocation']>
   device: DashboardHost['device']
   subscribeDevice: DashboardHost['subscribeDevice']
   subscribeRefresh: DashboardHost['subscribeRefresh']
@@ -151,6 +152,7 @@ export function createHost(context: Pick<ShellState, 'userId' | 'organizationId'
       handRouteDraft(action.to, action.draft)
       open(action.to, action.replace)
     },
+    currentLocation: platform.currentLocation,
     device: platform.device,
     subscribeDevice: platform.subscribeDevice,
     subscribeRefresh: platform.subscribeRefresh,

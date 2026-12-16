@@ -3,6 +3,7 @@ import { Image, Platform, Pressable, View } from 'react-native'
 import { Text } from '../Typography'
 import type { CatalogField } from '../../../../shared/catalog-screen'
 import { problemProps, spacePresses, type Problem } from '../FormControls'
+import { ToggleRow } from '../FormControls'
 import { Check } from '../ScreenGlyphs'
 import { Picture } from '../Picture'
 import type { CatalogInk } from './ink'
@@ -18,6 +19,12 @@ export function ChoiceCards({ field, value, disabled, problem, choose, ink, orig
   const selected = Math.max(0, choices.findIndex(choice => choice.value === value))
   const tiles = field.choice_layout === 'tiles'
   const compact = field.choice_layout === 'compact'
+  if (field.choice_layout === 'switch') {
+    const precise = choices[1]!
+    return <View style={{ padding: 16, borderRadius: 20, borderWidth: 1, borderColor: ink.border, backgroundColor: ink.card }}>
+      <ToggleRow label={precise.label} hint={precise.description} value={value === precise.value} setValue={on => choose(choices[on ? 1 : 0]!.value)} disabled={disabled} last ink={ink} />
+    </View>
+  }
   return <View accessibilityRole="radiogroup" accessibilityLabel={field.label} aria-required={!field.optional} {...problemProps(problem, field.hint)} style={{ gap: 12 }}>
     <View style={tiles || compact ? { flexDirection: 'row', flexWrap: 'wrap', gap: 10 } : { gap: 10 }}>
       {choices.map((choice, index) => {

@@ -5,6 +5,7 @@ import { Modal } from '../Dialog'
 import Svg, { Polyline } from 'react-native-svg'
 import type { CatalogRow, CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
+import { Avatar } from './Rows'
 import { Picture } from '../Picture'
 import { ArrowLeft, ChevronRight } from '../Glyphs'
 import { ArrowRight, ChevronLeft, ImagePlus } from '../ScreenGlyphs'
@@ -243,6 +244,17 @@ export function Cards({ doc, ink, go, action, busy, showTable, toggleTable }: { 
       }
       const unavailable = busy && Boolean(card.action && !card.dialog)
       const nav = card.dialog || card.action ? { role: 'button' as const, onPress: press } : link(card.to, press)
+      if (card.stat_card) return <View key={card.id} testID="profile-stat-card" style={{ width: '100%', flexDirection: 'row', alignItems: 'center', padding: 24, borderRadius: 24, backgroundColor: ink.card, boxShadow: [{ offsetX: 0, offsetY: 6, blurRadius: 20, color: alpha(ink.shadow, 0.12) }] }}>
+        <View style={{ flex: 1, alignItems: 'center', gap: 12 }}>
+          <View><Avatar image={card.image} label={card.label} size={96} ink={ink} />
+            {card.stat_card.verified ? <View style={{ position: 'absolute', bottom: 0, right: -4, borderRadius: 20, padding: 6, backgroundColor: ink.accent }}><Picture name="i-lucide-shield-check" size={20} color={ink.on_scrim} /></View> : null}
+          </View>
+          <Text style={{ color: ink.text, fontSize: 25, fontWeight: '700', textAlign: 'center' }}>{card.label}</Text>
+        </View>
+        {card.stat_card.figures.length ? <View style={{ flex: 0.7, marginLeft: 24 }}>{card.stat_card.figures.map((figure, index) => <View key={figure.label} testID={`profile-figure-${index}`} style={{ paddingVertical: 12, borderTopWidth: index ? 1 : 0, borderColor: ink.border }}>
+          <Text style={{ color: ink.text, fontSize: 25, fontWeight: '700' }}>{figure.value}</Text><Text style={{ color: ink.secondary, fontSize: 12 }}>{figure.label}</Text>
+        </View>)}</View> : null}
+      </View>
       if (card.card_style === 'tile') {
         const tile = <>
           <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{card.label}</Text>
@@ -257,7 +269,7 @@ export function Cards({ doc, ink, go, action, busy, showTable, toggleTable }: { 
       const p = doc.presentation
       const edge = { borderRadius: p.corner_radius, backgroundColor: ink.card, borderWidth: p.card_border_width, borderColor: ink.card_border,
         boxShadow: [{ offsetX: 0, offsetY: p.shadow_offset_y, blurRadius: p.shadow_radius, color: alpha(ink.shadow, p.shadow_opacity) }] }
-      if ((card.card_style === 'banner' || card.card_style === 'offer') && !card.eyebrow) return <Pressable key={card.id}
+      if ((card.card_style === 'banner' || card.card_style === 'offer') && !card.eyebrow && (card.to || card.action || card.dialog)) return <Pressable key={card.id}
         testID={card.dialog ? `offer-${card.id}` : `dashboard-menu-${card.id}`} accessibilityLabel={card.label} disabled={unavailable} {...nav}
         style={{ width: '100%', flexDirection: 'row', alignItems: 'center', gap: p.gap, padding: 20, borderRadius: 16, backgroundColor: ink.card }}>
         {card.image ? <Image accessibilityIgnoresInvertColors source={image(card.image)} resizeMode="contain" style={{ width: card.image_size, height: card.image_size }} /> : null}
@@ -270,8 +282,8 @@ export function Cards({ doc, ink, go, action, busy, showTable, toggleTable }: { 
       if (card.card_style === 'banner' || card.card_style === 'offer') {
         const banner = card.card_style === 'banner'
         const content = <>
-          {card.image ? <Image accessibilityIgnoresInvertColors source={image(card.image)} resizeMode="contain"
-            style={banner ? { width: '100%', height: card.image_size ?? 116, backgroundColor: ink.muted } : { width: card.image_size ?? 80, height: card.image_size ?? 80 }} /> : null}
+          {card.avatar ? <Avatar image={card.image} label={card.label} size={card.image_size ?? 80} ink={ink} /> : card.image ? <Image accessibilityIgnoresInvertColors source={image(card.image)} resizeMode="contain"
+            style={banner ? { width: '100%', height: card.image_size ?? 116, backgroundColor: ink.muted } : { width: card.image_size ?? 80, height: card.image_size ?? 80, ...(card.avatar ? { borderRadius: (card.image_size ?? 80) / 2 } : {}) }} /> : null}
           <View style={{ flex: 1, gap: 6, padding: 16 }}>
             {card.eyebrow ? <Text style={{ color: ink.secondary, fontSize: p.body_size }}>{card.eyebrow}</Text> : null}
             <Text accessibilityRole="header" style={{ color: ink.text, fontWeight: '600', fontSize: p.title_size }}>{card.label}</Text>

@@ -1,12 +1,13 @@
 import { HTTPError, type H3Event } from 'nitro'
+import { presentProductSql } from '~/server/db'
 import { prepareMemberSchedulingSettings } from '~/server/domain/member-scheduling'
 import type { DashboardOrganizationRow, MemberPane } from '~/server/utils/dashboard-context'
 import { prepareOrganizationMembersData } from '~/server/utils/dashboard-members'
-import { accountAvailabilityScreen, availabilityOpens } from '~/server/utils/account-screen'
+import { accountAvailabilityScreen, availabilityOpens, memberProfilePlan } from '~/server/utils/account-screen'
 import { applicationLocale } from '~/server/utils/localization'
 import { assertRoleAllows, BATCH_VIEWER, roleAllows } from '~/server/utils/member-access'
 import { accountAvailabilityPath } from '~/shared/account-screen'
-import { teamScreenEndpoint, type CatalogRow, type CatalogScreenDocument, type TeamLeaf } from '~/shared/catalog-screen'
+import { listingScreenEndpoint, teamScreenEndpoint, type CatalogRow, type CatalogScreenDocument, type TeamLeaf } from '~/shared/catalog-screen'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
 import { organizationRoleLabel } from '~/utils/organization-access'
@@ -26,27 +27,44 @@ export function organizationTeamPane(event: H3Event, slug: string, leaf: TeamLea
   if (leaf === 'member' && typeof query.section === 'string') {
     const settings = prepareMemberSchedulingSettings({ sql: BATCH_VIEWER.organization }, memberId)
     const concern = typeof query.concern === 'string' ? query.concern : undefined
+    const profile = query.section === 'profile' ? memberProfilePlan({ sql: BATCH_VIEWER.organization }, memberId, locale) : null
     const opened = availabilityOpens(query.section, concern)
     // The row it opens beside it on a wide screen is planned in the same batch.
     return { slug, ...opened ? { opens: `/dashboard/${encodeURIComponent(slug)}/team/${encodeURIComponent(memberId)}${opened}` } : {},
-      statements: [{ query: `SELECT id, userId FROM member WHERE id = ? AND organizationId = ${BATCH_VIEWER.organization}`, params: [memberId] }, settings.query],
-      read: async ({ organization, userId, rows: [target, saved] }) => {
+      statements: [{ query: `SELECT id, userId FROM member WHERE id = ? AND organizationId = ${BATCH_VIEWER.organization}`, params: [memberId] }, settings.query, ...profile ? [profile.query] : []],
+      read: async ({ organization, userId, rows: [target, saved, identity] }) => {
         const member = target!.results[0] as { id: string; userId: string } | undefined
         if (!member) throw new HTTPError({ statusCode: 404, message: 'Member not found' })
         const canManage = await roleAllows({ organizationId: organization.id, role: organization.role, permissions: { members: ['update'] } })
         await assertRoleAllows({ organizationId: organization.id, role: organization.role, permissions: member.userId === userId ? { scheduling: ['own'] } : { members: ['update'] } })
         const path = `/dashboard/${encodeURIComponent(slug)}/team/${encodeURIComponent(memberId)}`
         return accountAvailabilityScreen(path, { organization_id: organization.id, member_id: memberId, can_manage: canManage, calendar_sync: false, scheduling: settings.read(saved!) },
-          { slug, name: organization.name, canManageBilling: false, own: memberId === organization.memberId }, locale, query.section as string, concern, undefined,
+          { slug, name: organization.name, canManageBilling: false, own: memberId === organization.memberId, ...(profile ? { profile: profile.read(identity!) } : {}) }, locale, query.section as string, concern, undefined,
           full => { const [section, concern] = full.slice(path.length + 1).split('/'); return { kind: 'catalog_screen', endpoint: teamScreenEndpoint(slug, 'member', { member_id: memberId, section, concern }) } })
       } }
   }
   const team = prepareOrganizationMembersData({ query: BATCH_VIEWER.organization, params: [] })
   const settings = leaf === 'member' ? prepareMemberSchedulingSettings({ sql: BATCH_VIEWER.organization }, memberId) : undefined
-  return { slug, statements: [...team.queries, ...settings ? [settings.query] : []], read: async ({ env, organization, userId, rows }) => {
+  const homes = { query: `SELECT p.id, COALESCE(NULLIF(s.internal_name, ''), p.name) AS name, b.assigned_member_id, g.member_id, m.role, g.access
+    FROM products p JOIN product_stay_configs s ON s.product_id = p.id AND s.organization_id = p.organization_id
+    JOIN product_booking_configs b ON b.product_id = p.id AND b.organization_id = p.organization_id
+    LEFT JOIN listing_message_members g ON g.listing_id = p.id AND g.organization_id = p.organization_id
+    LEFT JOIN member m ON m.id = g.member_id AND m.organizationId = p.organization_id
+    WHERE p.organization_id = ${BATCH_VIEWER.organization} AND p.kind = 'stay' AND ${presentProductSql('p')} ORDER BY lower(name), p.id`, params: [] }
+  return { slug, statements: [...team.queries, ...settings ? [settings.query] : [], homes], read: async ({ env, organization, userId, rows }) => {
     const data = await team.read(env, organization, userId, rows)
-    return leaf === 'index' ? teamIndexDocument(locale, slug, organization.id, data)
-      : teamDocument(locale, slug, leaf, query, organization, userId, data, settings ? settings.read(rows[team.queries.length]!) : undefined)
+    const canManage = await roleAllows({ organizationId: organization.id, role: organization.role, permissions: { members: ['update'] } })
+    const assignments = (rows.at(-1)!.results as Array<{ id: string; name: string; assigned_member_id: string | null; member_id: string | null; role: string | null; access: string | null }>).filter(home => canManage || home.member_id === organization.memberId || home.assigned_member_id === organization.memberId)
+    const screen = leaf === 'index' ? teamIndexDocument(locale, slug, organization.id, data)
+      : await teamDocument(locale, slug, leaf, query, organization, userId, data, settings ? settings.read(rows[team.queries.length]!) : undefined)
+    const homeRows = (memberId: string, available = false): CatalogRow[] => [...new Map(assignments.filter(home => available || home.member_id === memberId || home.assigned_member_id === memberId).map(home => [home.id, assignments.find(candidate => candidate.id === home.id && candidate.member_id === memberId) ?? home])).values()].map(home => ({
+      id: `home-${home.id}`, label: home.name, summary: home.assigned_member_id === memberId ? platformText(locale, 'cms.looked_after_by') : home.member_id === memberId ? organizationRoleLabel(home.role!, locale) : platformText(locale, 'cms.unassigned'),
+      to: `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(home.id)}/team`,
+      document: { kind: 'catalog_screen', endpoint: listingScreenEndpoint(slug, home.id, 'team') },
+    }))
+    if (leaf === 'index') return { ...screen, rows: screen.rows.map(row => ({ ...row, lines: homeRows(row.id).map(home => `${home.label} · ${home.summary}`) })) }
+    if (leaf === 'member' && assignments.length) return { ...screen, groups: [...screen.groups ?? [], { id: 'homes', label: platformText(locale, 'cms.places_to_stay') }], rows: [...screen.rows, ...homeRows(memberId, canManage).map(row => ({ ...row, group: 'homes' }))] }
+    return screen
   } }
 }
 
@@ -69,7 +87,7 @@ async function teamDocument(locale: string, slug: string, leaf: TeamLeaf, query:
       { slug, name: organization.name, canManageBilling: false, own: memberId === organization.memberId }, locale, undefined, undefined, undefined,
       full => { const [section, concern] = full.slice(path.length + 1).split('/'); return { kind: 'catalog_screen', endpoint: teamScreenEndpoint(slug, 'member', { member_id: memberId, section, concern }) } })
     const access: CatalogRow[] = [
-      ...member.roleChoices.length ? [{ id: 'role', group: 'access', label: t('role_for_value_1', { value_1: name }), summary: organizationRoleLabel(member.role, locale), ...link(`${path}/role`, teamScreenEndpoint(slug, 'role', { member_id: memberId })) }] : [],
+      ...member.roleChoices.length ? [{ id: 'role', group: 'access', label: t('role'), summary: organizationRoleLabel(member.role, locale), ...link(`${path}/role`, teamScreenEndpoint(slug, 'role', { member_id: memberId })) }] : [],
       ...member.canRemove ? [{ id: 'remove', group: 'access', label: t('remove_member'), action: removeMember(t, base, organization.id, member) }] : [],
     ]
     // Your own Google Calendar sync lives in your account's availability; another member's is theirs to connect.

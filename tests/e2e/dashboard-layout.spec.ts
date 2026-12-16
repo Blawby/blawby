@@ -500,6 +500,8 @@ test('All Homes and selected-night pricing render from the calendar at phone and
   }
 
   const cpu = await page.context().newCDPSession(page)
+  await cpu.send('Network.enable')
+  await cpu.send('Network.setCacheDisabled', { cacheDisabled: true })
   await cpu.send('Emulation.setCPUThrottlingRate', { rate: 4 })
   let pausedEntries = 0
   cpu.on('Fetch.requestPaused', () => { pausedEntries++ })
@@ -629,6 +631,7 @@ test('All Homes and selected-night pricing render from the calendar at phone and
     await expect(edit).toBeVisible()
   } finally {
     await releaseDuringPress()
+    await cpu.send('Network.setCacheDisabled', { cacheDisabled: false })
     await cpu.detach()
   }
 })

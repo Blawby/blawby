@@ -58,3 +58,19 @@ test('navigation requires exact translations for every typed label and preserves
   assert.equal(translated.header_action?.label, 'Kontakt')
   assert.equal(translated.footer_columns?.[0]?.title, 'Arbeit')
 })
+
+
+test('published navigation cannot execute unsupported targets already stored in URL or path fields', () => {
+  for (const value of ['javascript:alert(1)', 'data:text/html,x', '//example.com', '/\\example.com']) {
+    for (const target of [{ url: value }, { path: value }]) {
+      const resolved = resolveSiteNavigation({ header: [{ label: 'Open', target }], header_action: null, footer_columns: null }, { pageLinks, automatic })
+      assert.deepEqual(resolved.header, [])
+    }
+  }
+})
+
+
+test('a URL record containing a site path stays internal in published navigation', () => {
+  const stored = parseSiteNavigation({ header: [{ label: 'Contact', target: { url: '/contact' } }] })
+  assert.deepEqual(resolveSiteNavigation(stored, { pageLinks, automatic }).header, [{ label: 'Contact', href: '/contact', external: false }])
+})

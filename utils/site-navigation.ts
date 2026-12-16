@@ -1,4 +1,4 @@
-import { isSiteLink, siteHref } from '../shared/site-link'
+import { isInternalRoute, isSiteLink, siteHref } from '../shared/site-link'
 import type { PublicPageLink } from '~/types/public-site'
 
 /**
@@ -162,10 +162,13 @@ export function resolveSiteNavigation(stored: StoredSiteNavigation | null, input
   const follow = (entry: StoredNavigationLink): NavigationLink | null => {
     if ('page_id' in entry.target) {
       const page = pages.get(entry.target.page_id)
-      return page ? { label: entry.label || page.title, href: page.path, external: false } : null
+      return page && isInternalRoute(page.path) ? { label: entry.label || page.title, href: page.path, external: false } : null
     }
-    if ('url' in entry.target) return { label: entry.label!, href: siteHref(entry.target.url), external: true }
-    return { label: entry.label!, href: entry.target.path, external: false }
+    if ('url' in entry.target) {
+      const href = siteHref(entry.target.url)
+      return href ? { label: entry.label!, href, external: !isInternalRoute(href) } : null
+    }
+    return isInternalRoute(entry.target.path) ? { label: entry.label!, href: entry.target.path, external: false } : null
   }
   const links = (entries: StoredNavigationLink[]) => entries.map(follow).filter((entry): entry is NavigationLink => entry !== null)
   const header = stored?.header

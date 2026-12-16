@@ -1,5 +1,8 @@
+import { listingScreenEndpoint } from './catalog-routes'
 import { businessCalendarLink } from './business-calendar'
 import { resolveDashboardLevels, type DashboardLevel } from './dashboard-route'
+import { parseCalendarEditorHomeIds } from './home-calendar-viewport'
+import { INSIGHTS_PAGES } from './insights-contract'
 import { taskCollectionPath } from './task-form'
 
 /** A write names the documents it changes. The writer takes its response or reloads its own document. */
@@ -9,6 +12,7 @@ export interface DocumentChange {
   kind?: 'order'
   assignmentOrg?: string
   assignmentOrganizationId?: string
+  refreshBeside?: string
   access?: { slug: string | null; organizationId: string | null }
 }
 
@@ -26,6 +30,22 @@ function identity(path: string): string {
   if (url.pathname === '/api/dashboard/catalog' && (view === 'earnings' && leaf !== 'refund-approval'
     || view === 'locations' && leaf === 'index' || view === 'content' && leaf === 'reviews' || view === 'menu')) {
     return JSON.stringify([url.pathname, query.get('org'), view, leaf])
+  }
+  if (url.pathname.startsWith('/api/dashboard/insights/')) {
+    return JSON.stringify([url.pathname, query.get('org')])
+  }
+  if (url.pathname === '/api/dashboard/catalog' && view === 'listing') {
+    return JSON.stringify([url.pathname, query.get('org'), query.get('product_id'), query.get('screen')])
+  }
+  if (url.pathname === '/api/dashboard/stay-homes/nights') {
+    query.delete('concern')
+    query.sort()
+    return url.pathname + '?' + query
+  }
+  if (url.pathname === calendarEndpoint && view === 'settings' && query.has('path')) {
+    const route = new URL(query.get('path')!, base)
+    const settings = route.pathname.match(/^\/dashboard\/[^/]+\/calendar\/settings\/stay(?:\/|$)/)?.[0].replace(/\/$/, '')
+    return JSON.stringify([url.pathname, view, settings ?? route.pathname, route.searchParams.get('product_id')])
   }
   if (url.pathname.startsWith('/api/dashboard/message-templates/')) return JSON.stringify([url.pathname, query.get('org')])
   if (url.pathname === '/api/dashboard/message-templates' || url.pathname === '/api/dashboard/scheduled-guest-messages') {
@@ -50,14 +70,21 @@ export function affectedDocument(scope: DocumentChange, path: string): boolean {
     const route = target.searchParams.get('path')
     const routeScope = route ? new URL(route, base).pathname.split('/')[2] : undefined
     if (slug) return target.searchParams.get('org') === slug || routeScope === encodeURIComponent(slug)
-      || Boolean(organizationId && target.pathname.startsWith(`/api/organizations/${encodeURIComponent(organizationId)}/`))
+      || Boolean(organizationId && ['/api/organizations/', '/api/editor/organizations/']
+        .some(prefix => target.pathname.startsWith(prefix + encodeURIComponent(organizationId) + '/')))
     return target.pathname.startsWith('/api/account/') || target.searchParams.get('scope') === 'account'
   }
   if (scope.assignmentOrganizationId && target.pathname === taskCollectionPath(scope.assignmentOrganizationId) + '/form') return true
   if (scope.assignmentOrg && target.searchParams.get('org') === scope.assignmentOrg &&
     (target.pathname === '/api/dashboard/catalog' && (view === 'team' || view === 'team-conversation' || view === 'tasks' || view === 'product_create' || view === 'stay_setup'
-      || view === 'listing' && /^(team|host|booking|availability|setup)(\/|$)/.test(target.searchParams.get('screen') ?? ''))
+      || view === 'listing' && /^(index|team|host|booking|availability|setup)(\/|$)/.test(target.searchParams.get('screen') ?? ''))
       || target.pathname === '/api/dashboard/sessions/form')) return true
+  if (target.pathname === '/api/dashboard/catalog' && view === 'listing' && target.searchParams.get('screen') === 'index' &&
+    scope.documents.some(document => {
+      const location = new URL(document, base)
+      return location.pathname === '/api/dashboard/catalog' && location.searchParams.get('view') === 'locations'
+        && location.searchParams.get('org') === target.searchParams.get('org')
+    })) return true
   if (target.pathname === calendarEndpoint && target.searchParams.get('view') === 'screen' && target.searchParams.has('path')) {
     const calendar = new URL(target.searchParams.get('path')!, base)
     const workspace = calendar.pathname.split('/')[2]
@@ -81,18 +108,26 @@ export function writeDocuments(level: DashboardLevel, parents: readonly Dashboar
   const root = level.path.split('/').slice(0, 3).join('/')
   const target = new URL(level.documentPath, 'https://dashboard.local')
   const view = target.searchParams.get('view')
-  const productId = view === 'listing' ? target.searchParams.get('product_id') : null
-  const products = view === 'listing' || view === 'product_create' || view === 'stay_setup' || target.searchParams.get('owner') === 'booking'
+  const leaf = target.searchParams.get('leaf')
+  const route = new URL(target.searchParams.get('path') ?? level.path, base)
+  const settings = route.pathname.startsWith(root + '/calendar/settings/stay')
+  const nights = level.id === 'stay-nights' || level.id === 'stay-night-setting'
+  const listing = view === 'listing' || target.searchParams.get('owner') === 'booking'
+  const productId = listing ? target.searchParams.get('product_id') : settings ? route.searchParams.get('product_id') : null
+  const productIds = productId ? [productId] : nights ? parseCalendarEditorHomeIds(target.searchParams.get('product_ids')) ?? [] : []
+  const products = listing || settings || view === 'product_create' || view === 'stay_setup'
   const team = level.org && (view === 'team' || target.pathname === '/api/dashboard/members/invitations')
   const location = view === 'locations'
   const template = target.pathname.startsWith('/api/dashboard/message-templates/')
   const website = view === 'website' || level.path.startsWith(root + '/website/')
   const review = view === 'content' && target.searchParams.get('leaf') === 'review'
-  const payment = view === 'purchase' || view === 'payments' || target.searchParams.get('leaf') === 'refund-approval'
-    || view === 'booking' && level.path.endsWith('/payment')
-  const related = view === 'booking' || view === 'purchase' || level.path.includes('/calendar/sessions/') ? ['', '/calendar', '/messages']
+  const booking = ['booking', 'booking_new', 'stay_new', 'purchase'].includes(view ?? '') || level.path.includes('/calendar/sessions/')
+  const payment = view === 'purchase' || view === 'payments' || leaf === 'refund-approval' || change?.kind === 'order'
+    || booking && !['guest', 'private-note', 'guest-review'].includes(leaf ?? '')
+  const related = booking ? ['', '/calendar', '/messages']
     : view === 'tasks' ? ['', '/tasks'] : change?.kind === 'order' ? ['', '/messages']
       : target.pathname.startsWith('/api/messages') ? ['/messages'] : products ? ['/products', '/products/menu'] : team ? ['/team', ''] : []
+  if (view === 'product_create' || view === 'stay_setup') related.push('/calendar')
   if (location) related.push('/locations', '/calendar', '/products', '/products/menu', '/website')
   if (website) related.push('/website')
   if (level.path === root + '/website' || level.path === root + '/website/preferences/status')
@@ -102,13 +137,37 @@ export function writeDocuments(level: DashboardLevel, parents: readonly Dashboar
     if (target.searchParams.get('kind') === 'quick_reply') related.push('/messages/quick-replies')
     else related.push('/messages/automatic', '/messages/scheduled')
   }
-  if (payment) related.push('', '/earnings', '/earnings/transactions', '/earnings/refunds', '/earnings/performance', '/earnings/booking-value', '/payments')
+  if (payment) related.push('', '/menu', '/earnings', '/earnings/transactions', '/earnings/refunds', '/earnings/performance', '/earnings/booking-value', '/payments', '/payments/unpaid')
+  if (booking || payment) {
+    related.push('/insights')
+    const pages = INSIGHTS_PAGES.filter(page => booking
+      ? page.section === 'rates' || ['conversion/booking-conversion', 'conversion/lead-time', 'conversion/returning'].includes(page.id)
+      : ['rates/orders', 'rates/income-by-channel'].includes(page.id))
+    related.push(...pages.map(page => '/insights/' + page.id))
+  }
+  if (level.org && template) related.push('/messages')
+  if (level.org && (template || target.pathname.startsWith('/api/messages'))) paths.push('/api/messages?view=unread')
   for (const suffix of related) {
     const index = resolveDashboardLevels(root + suffix).at(-1)
     if (index) paths.push(index.documentPath)
   }
-  if (level.org && productId) paths.push(businessCalendarLink(level.org, { product_id: productId }).document.endpoint)
-  // A nights panel refreshes only its selected dates in the grid.
-  return { documents: [...new Set(level.aside ? paths.filter(path => !path.startsWith('/api/dashboard/bookings/calendar?')) : paths)],
+  const screen = target.searchParams.get('screen') ?? ''
+  const area = screen.split('/')[0]
+  if (level.org) for (const id of productIds) {
+    paths.push(businessCalendarLink(level.org, { product_id: id }).document.endpoint)
+    if (!nights) paths.push(listingScreenEndpoint(level.org, id, 'index'))
+    if (settings) for (const family of ['price', 'availability']) paths.push(listingScreenEndpoint(level.org, id, family))
+    if (area === 'price' || area === 'availability') {
+      const settings = resolveDashboardLevels(root + '/calendar/settings/stay?' + new URLSearchParams({ product_id: id })).at(-1)
+      if (settings) paths.push(settings.documentPath)
+    }
+    if (area === 'agreement') {
+      for (const family of ['agreement', 'agreement/template', 'agreement/pdf']) paths.push(listingScreenEndpoint(level.org, id, family))
+      if (organizationId) paths.push(`/api/editor/organizations/${encodeURIComponent(organizationId)}/products/${encodeURIComponent(id)}/agreement-template`)
+    }
+  }
+  // The visible nights grid already reads its edited dates through the beside notification.
+  const refreshBeside = nights ? parents.find(pane => pane.id === 'org-calendar')?.documentPath : undefined
+  return { documents: [...new Set(paths.filter(path => path !== refreshBeside))], refreshBeside,
     ...(team ? { assignmentOrg: level.org!, assignmentOrganizationId: organizationId ?? undefined } : {}) }
 }

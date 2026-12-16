@@ -111,10 +111,10 @@ export function createHost(context: Pick<ShellState, 'userId' | 'organizationId'
     organizationId: context.organizationId,
     reportError: (error, reason) => reportExpoError(error, reason, context.here.current.path),
     ...platform.embeddingOrigin && { embeddingOrigin: platform.embeddingOrigin },
-    async request(path, method, body, signal) {
+    async request(path, method, body, signal, priority) {
       const accept = path === '/api/auth/organization/accept-invitation'
       const decline = path === '/api/auth/organization/reject-invitation'
-      if (System.OS === 'web' || method !== 'POST' || (!accept && !decline)) return api(path, method, body, signal)
+      if (System.OS === 'web' || method !== 'POST' || (!accept && !decline)) return api(path, method, body, signal, priority)
       const invitationId = body?.invitationId
       if (typeof invitationId !== 'string' || !invitationId) throw new Error('Choose an invitation')
       if (decline) return authClient.organization.rejectInvitation({ invitationId }, { throw: true, signal })

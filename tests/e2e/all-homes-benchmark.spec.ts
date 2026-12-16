@@ -56,8 +56,9 @@ test.use({ channel: 'chromium', trace: 'off' })
 test('All Homes cold mount, horizontal scroll and night selection', async ({ browser, request, baseURL }, info) => {
   const pair = info.repeatEachIndex
   const traced = pair === 10
-  // The diagnostic pair waits for the other arm and profiles every cold navigation.
-  test.setTimeout(traced ? 360_000 : 240_000)
+  // The diagnostic pair profiles every cold navigation. A turn waits up to the whole of its predecessor's run, then runs its own.
+  const run = traced ? 360_000 : 240_000
+  test.setTimeout(2 * run)
   // Arms alternate which goes first in a pair, so neither always reads right after the other's turn.
   const order = (index: number) => index % 2 ? ['candidate', 'baseline'] : ['baseline', 'candidate']
   const predecessor = arm === order(pair)[1] ? `${order(pair)[0]}-${pair}` : pair ? `${order(pair - 1)[1]}-${pair - 1}` : undefined
@@ -67,7 +68,7 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
         if ((cause as NodeJS.ErrnoException).code === 'ENOENT') return false
         throw cause
       }
-    }, { timeout: 180_000, intervals: [200] }).toBe(true)
+    }, { timeout: run, intervals: [200] }).toBe(true)
   }
   const tenant = seededTenant('lodging')
   await loginAs(request, baseURL!, undefined, tenant.organizationId)

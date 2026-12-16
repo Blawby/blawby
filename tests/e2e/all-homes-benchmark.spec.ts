@@ -72,6 +72,9 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
   if (operation?.kind !== 'inventory' || !operation.scope) throw new Error('The fixture requires a calendar inventory document')
   const { all_homes: { viewport: { anchor } }, all_homes_window: inventory } = operation.scope
   expect(inventory.pagination?.total).toBe(64)
+  if (pair === 0 && arm === 'candidate') {
+    await writeFile(info.outputPath('calendar-viewport.json'), JSON.stringify(operation.scope.all_homes))
+  }
   const cabin = inventory.homes[0]!
   const night = cabin.nights.find(day => day.date >= anchor && day.available && !day.closed && !day.booking_id)
   if (!night) throw new Error('The first fixture row needs an available night')
@@ -367,6 +370,15 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
         })
         editors.homeCalendar = await cold('home-calendar', page => timeTap(page, page.getByRole('button', { name: cabin.home.internal_name, exact: true }),
           '#dashboard-panel-org-calendar', '[data-testid="calendar-month-picker"]'))
+        if (width === 375) {
+          const tab = async (page: Page, name: string, pane: string, content: string, title?: string) => {
+            await expect(page.getByTestId(cellId)).toBeVisible()
+            return timeTap(page, page.locator('#root').getByRole('link', { name, exact: true }), pane, content, title)
+          }
+          editors.today = await cold('tab-today', page => tab(page, 'Today', '#dashboard-panel-today', '[data-testid="today-title"]'))
+          editors.messages = await cold('tab-messages', page => tab(page, 'Messages', '#dashboard-panel-organization-messages',
+            ':is(h1,h2,[role="heading"])', 'Messages'))
+        }
       }
       if (pair === 0 && cpu === 1) {
         await page.route(path, async route => {

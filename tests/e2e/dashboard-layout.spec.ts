@@ -615,6 +615,37 @@ test('All Homes and selected-night pricing render from the calendar at phone and
   await retry.click()
   await expect(price).toHaveAttribute('role', 'link')
 
+  const releaseStaleNight = await holdEntry()
+  const bookedDate = compactStay.check_in_date > night.date ? compactStay.check_in_date : night.date
+  expect(bookedDate < compactStay.check_out_date).toBe(true)
+  try {
+    await page.goto(gridPath, { waitUntil: 'commit' })
+    await expect.poll(() => pausedEntries).toBeGreaterThan(0)
+    const opening = page.locator('[data-first-calendar]')
+    const booked = opening.locator(`[data-calendar-home="${tenant.products['cabin-02']!.id}"] [data-calendar-night="${bookedDate}"]`)
+    // The static frame is stale. Keep the real booked night in the live document.
+    await booked.evaluate(node => {
+      const stale = document.createElement('button')
+      stale.type = 'button'
+      stale.className = node.className
+      stale.textContent = '฿2,550'
+      stale.setAttribute('data-calendar-night', node.getAttribute('data-calendar-night')!)
+      stale.setAttribute('data-calendar-select', '')
+      stale.setAttribute('aria-pressed', 'false')
+      node.parentElement!.querySelectorAll('[data-calendar-reservation]').forEach(bar => bar.remove())
+      node.replaceWith(stale)
+    })
+    await booked.click()
+    await expect(booked).toHaveAttribute('aria-pressed', 'true')
+  } finally {
+    await releaseStaleNight()
+  }
+  await expect(page.locator('[data-first-calendar]')).toHaveCount(0)
+  await expect(compact).toBeVisible()
+  await expect(grid.locator('[aria-selected="true"]')).toHaveCount(0)
+  await expect(edit).toHaveCount(0)
+  await expect(page).toHaveURL(new URL(gridPath, baseURL!).href)
+
   const releaseDuringPress = await holdEntry()
   try {
     await page.goto(gridPath, { waitUntil: 'commit' })

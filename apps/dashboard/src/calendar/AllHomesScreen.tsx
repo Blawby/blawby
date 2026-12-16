@@ -9,7 +9,7 @@ import { CatalogReadPlaceholder } from '../catalog/CatalogReadPlaceholder'
 import { ArrowLeft, ChevronRight, Plus, X } from '../Glyphs'
 import { ArrowUp, ChevronDown, ChevronLeft, List, Settings, SlidersHorizontal, TriangleAlert } from '../ScreenGlyphs'
 import type { BusinessCalendarScreen as CalendarDocument } from '../../../../shared/catalog-screen'
-import { homeCalendarScopeSchema, type homeCalendarViewportSchema, type HomeCalendarWindow } from '../../../../shared/home-calendar-viewport'
+import { homeCalendarToday, homeCalendarScopeSchema, type homeCalendarViewportSchema, type HomeCalendarWindow } from '../../../../shared/home-calendar-viewport'
 import type { CalendarCapabilities } from '../../../../shared/calendar-capabilities'
 import { addLocalDays, isValidCalendarDate } from '../../../../shared/calendar-date'
 import { NIGHTS_SELECTION } from '../../../../shared/dashboard-route'
@@ -403,7 +403,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
   const window = useMemo(() => bodyWidth > 0 ? { from: firstDay, to: addLocalDays(firstDay, count) } : null, [bodyWidth, firstDay, count])
   const read = useCallback((path: string, signal: AbortSignal) => host.request(path, 'GET', undefined, signal), [host])
   const paged = Boolean(firstDates?.pagination) || new URLSearchParams(viewport.endpoint.split('?')[1]).get('view') === 'homes_page'
-  const data = useHomeCalendar({ scope, operation: viewport, viewport: refreshing ? null : window, read, say, revision, first: firstDates, search: searchQuery, initialSearch: document.search ?? '' })
+  const data = useHomeCalendar({ scope, operation: viewport, todayByTimezone: document.today_by_timezone, viewport: refreshing ? null : window, read, say, revision, first: firstDates, search: searchQuery, initialSearch: document.search ?? '' })
   // The panel saved: its dates are read again, so the cells it changed redraw and nothing else does. A failed read is the grid's to show.
   const { reread } = data
   useEffect(() => host.subscribeBeside?.(() => {
@@ -601,6 +601,13 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
     if (!anchor || (anchor.date === day && anchor.home === target.home)) return
     if (selectRange(anchor, target)) dragged.current = true
   }, [selectRange])
+  const selectNight = useCallback((id: string, day: string) => {
+    const selected = selection.current
+    selectionAnchor.current = undefined
+    if (selected?.ids.includes(id)) {
+      select({ ids: selected.ids, start: day < selected.start ? day : selected.start, end: day < selected.start ? selected.start : day })
+    } else select({ ids: [id], start: day, end: day })
+  }, [])
   const press = useCallback((id: string, day?: string, stay?: CalendarStay) => {
     const { open } = gridRoutes.current
     selectionAnchor.current = undefined
@@ -622,10 +629,8 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
     const night = row.nights.get(day)
     if (!night) return
     if (!calendarNightSelects(night, Boolean(row.night_editor))) { void open(row.to, { date: day }); return }
-    if (selected?.ids.includes(id)) {
-      select({ ids: selected.ids, start: day < selected.start ? day : selected.start, end: day < selected.start ? selected.start : day })
-    } else select({ ids: [id], start: day, end: day })
-  }, [])
+    selectNight(id, day)
+  }, [selectNight])
   useLayoutEffect(() => {
     if (Platform.OS !== 'web' || !hasGridFrame) return
     // React Native Web ignores contentOffset. Place the first dates before handing over.
@@ -633,7 +638,11 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
     if (!hasVisibleRows) return
     const replace = () => {
       const night = takeCalendarFrameNight()
-      if (night) press(night.home, night.date)
+      if (night) {
+        const row = displayed.current.rows.find(row => row.home.product_id === night.home)
+        const live = row?.nights.get(night.date)
+        if (row?.night_editor && live && calendarNightSelects(live, true)) selectNight(night.home, night.date)
+      }
       finishDashboardFrame('calendar')
     }
     const frame = globalThis.document.getElementById(dashboardFrameId)
@@ -641,7 +650,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
     // Keep the native link or button under the pointer until it can receive its click.
     frame.addEventListener(calendarFramePressEnd, replace, { once: true })
     return () => frame.removeEventListener(calendarFramePressEnd, replace)
-  }, [align, hasGridFrame, hasVisibleRows, press])
+  }, [align, hasGridFrame, hasVisibleRows, selectNight])
   // Keyboard handlers read the current dates, so scrolling does not change the props of every cell.
   const visibleWindow = useRef(window)
   visibleWindow.current = window
@@ -718,9 +727,9 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
   const renderRow = useCallback<ListRenderItem<CalendarRow>>(({ item }) => (
     <HomeRow row={item} columns={columns} stays={stays} bars={bars.get(item.home.product_id)} left={left}
       homeWidth={homeWidth} cellWidth={cellWidth} rowHeight={rowHeight} trackWidth={width}
-      today={document.today_by_timezone?.[item.home.timezone] ?? document.today} compact={!wide} offset={offset} pinnedTransform={pinnedTransform} colors={colors} nightsStyle={nightsStyle} labels={labels} selected={selected?.ids.includes(item.home.product_id) ? selected : null}
+      today={homeCalendarToday(document.today_by_timezone, item.home.timezone)} compact={!wide} offset={offset} pinnedTransform={pinnedTransform} colors={colors} nightsStyle={nightsStyle} labels={labels} selected={selected?.ids.includes(item.home.product_id) ? selected : null}
       press={press} drag={drag} keyDown={keyDown} blurStay={blurStay} />
-  ), [columns, stays, bars, left, homeWidth, cellWidth, rowHeight, width, wide, offset, pinnedTransform, colors, nightsStyle, labels, selected, press, drag, keyDown, blurStay, document.today, document.today_by_timezone])
+  ), [columns, stays, bars, left, homeWidth, cellWidth, rowHeight, width, wide, offset, pinnedTransform, colors, nightsStyle, labels, selected, press, drag, keyDown, blurStay, document.today_by_timezone])
   const monthDate = new Date(firstDay + 'T00:00:00Z')
   const controlSize = p.filter_control_height
   const modes: Array<{ id: ModeID; label: string }> = [

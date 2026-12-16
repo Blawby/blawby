@@ -369,11 +369,14 @@ test('All Homes uses the business homes’ civil dates in one calendar batch', {
       stay: { location_id: location, check_in_time: '16:00', check_out_time: '10:00', max_guests: 6, min_nights: 1, assigned_member_id: 'inn-owner' },
     } })
     await create('inn-east', 'Eastern home')
-    const read = async () => {
+    const request = () => {
       const query = new URLSearchParams({ view: 'screen', path: '/dashboard/inn/calendar?view=homes', pagination: 'grid' })
-      const response = await app.request(Object.assign(new Request('https://proof.example/api/dashboard/bookings/calendar?' + query, {
+      return app.request(Object.assign(new Request('https://proof.example/api/dashboard/bookings/calendar?' + query, {
         headers: { authorization: `Bearer ${token}`, 'x-blawby-timezone': 'America/New_York' },
       }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+    }
+    const read = async () => {
+      const response = await request()
       assert.equal(response.status, 200, await response.clone().text())
       const operation = catalogScreenDocumentSchema.parse(await response.json()).business_calendar?.operation
       if (operation?.kind !== 'inventory' || !operation.scope) throw new Error('The calendar did not send its opening inventory')
@@ -391,6 +394,11 @@ test('All Homes uses the business homes’ civil dates in one calendar batch', {
     assert.equal(mixed.all_homes.viewport.anchor, '2026-12-15')
     assert.deepEqual(mixed.all_homes.today_by_timezone, { 'America/Los_Angeles': '2026-12-15', 'Asia/Bangkok': '2026-12-16' })
     assert.deepEqual(mixed.all_homes_window.homes.map(row => row.home.timezone), ['Asia/Bangkok', 'America/Los_Angeles'])
+    await db.prepare("UPDATE business_locations SET timezone = 'Unknown/Missing' WHERE id = 'inn-east'").run()
+    const invalid = await request()
+    assert.equal(invalid.status, 409, await invalid.clone().text())
+    assert.match(await invalid.text(), /The calendar home requires a valid timezone/)
+    assert.deepEqual([metrics().batchRoundTrips, metrics().singleStatementRoundTrips], [1, 0])
   } finally {
     await runtime.dispose()
   }

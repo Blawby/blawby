@@ -1,5 +1,4 @@
-import { finishDashboardFrame } from '../../../../shared/dashboard-frame'
-import { calendarHomesOperation } from '../../../../shared/dashboard-first-paint'
+import { dashboardFrameCommit, dashboardFrameId, finishDashboardFrame } from '../../../../shared/dashboard-frame'
 import { dashboardTabs } from '../../../../shared/dashboard-web-nav'
 import React, { memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Unreachable, useMessage } from '../catalog/ink'
@@ -103,7 +102,7 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
   // A tab's screen draws once, hidden, after its document is read ahead, so the first click on it pays no first-use cost: the browser's style rules,
   // the document's schema and the screen's code are ready.
   // On a cold All Homes load, keep other tabs' reads and code warm without rendering their hidden trees beside the interactive grid.
-  const openingCalendar = useRef(web && Boolean(calendarHomesOperation(initialDocuments?.[levels.at(-1)?.documentPath ?? ''])))
+  const openingCalendar = () => web && document.getElementById(dashboardFrameId)?.hasAttribute('data-calendar-frame')
   const drawnAhead = useRef(new Set<string>())
   const shownPaths = useRef(new Set<string>())
   for (const level of levels) shownPaths.current.add(level.documentPath)
@@ -170,11 +169,11 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
       preloadScreen(level.screen),
     ])
     if (store.generation(level.documentPath) !== mark) return
-    if (web && !openingCalendar.current && value !== undefined && !drawnAhead.current.has(level.documentPath) && !shownPaths.current.has(level.documentPath)) {
+    if (web && !openingCalendar() && value !== undefined && !drawnAhead.current.has(level.documentPath) && !shownPaths.current.has(level.documentPath)) {
       drawnAhead.current.add(level.documentPath)
       startTransition(() => setDrawingAhead(drawing => [...drawing, { level, document: value }]))
     }
-    if (!openingCalendar.current) await follow(level, value, level.path)
+    if (!openingCalendar()) await follow(level, value, level.path)
   }
   const intent = (to: string) => { const level = tabDocuments.get(to); if (level && level.tab !== activeTab.current) void readAhead(level) }
   useEffect(() => {
@@ -186,18 +185,28 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
         intent(link.pathname + link.search)
       }
     }
-    if (web) window.addEventListener('focusin', focus)
-    let cancel: () => void
-    if (typeof requestIdleCallback === 'function') {
-      const idle = requestIdleCallback(ahead, { timeout: 1000 })
-      cancel = () => cancelIdleCallback(idle)
-    } else {
-      const timer = setTimeout(ahead, 0)
-      cancel = () => clearTimeout(timer)
+    let cancel = () => {}
+    const schedule = () => {
+      cancel()
+      if (typeof requestIdleCallback === 'function') {
+        const idle = requestIdleCallback(ahead, { timeout: 1000 })
+        cancel = () => cancelIdleCallback(idle)
+      } else {
+        const timer = setTimeout(ahead, 0)
+        cancel = () => clearTimeout(timer)
+      }
     }
+    if (web) {
+      window.addEventListener('focusin', focus)
+      if (openingCalendar()) window.addEventListener(dashboardFrameCommit, schedule, { once: true })
+    }
+    schedule()
     return () => {
       cancel()
-      if (web) window.removeEventListener('focusin', focus)
+      if (web) {
+        window.removeEventListener('focusin', focus)
+        window.removeEventListener(dashboardFrameCommit, schedule)
+      }
     }
   }, [tabDocuments, store, active])
   const arrivingDocument = useMemo(() => (path: string) => {

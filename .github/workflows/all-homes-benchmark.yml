@@ -83,6 +83,25 @@ jobs:
           tail -100 /tmp/staging-calendar.log
           tail -100 /tmp/candidate-calendar.log
           exit "$result"
+      - name: Decode the calendar viewport with iOS 1.9.6 build 74
+        if: ${{ hashFiles('test-results/**/calendar-viewport.json') != '' }}
+        shell: bash
+        run: |
+          # ios/dashboard-revision in blawby-ios-app contract/1.9.6-74
+          revision=684181c5d53d88270f84082b0a2e4607c5f05d01
+          git cat-file -e "$revision^{commit}" || git fetch --no-tags origin "$revision"
+          git worktree add --detach /tmp/all-homes-ios-contract "$revision"
+          ln -s "$GITHUB_WORKSPACE/node_modules" /tmp/all-homes-ios-contract/node_modules
+          node --import ./tests/unit/support/register-aliases.mjs --input-type=module - <<'EOF'
+          import assert from 'node:assert/strict'
+          import { readFileSync, globSync } from 'node:fs'
+          import { homeCalendarViewportSchema } from '/tmp/all-homes-ios-contract/shared/home-calendar-viewport.ts'
+          const [file] = globSync('test-results/**/calendar-viewport.json')
+          const viewport = JSON.parse(readFileSync(file, 'utf8'))
+          assert.ok(Object.hasOwn(viewport.today_by_timezone, viewport.timezone))
+          assert.equal(homeCalendarViewportSchema.parse(viewport).today, viewport.today)
+          console.log('iOS 1.9.6 (74) decoded the candidate viewport with its home-local date map present')
+          EOF
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:

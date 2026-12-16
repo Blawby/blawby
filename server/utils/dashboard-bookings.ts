@@ -1,7 +1,7 @@
 import { isCurrencyCode } from '~/shared/currencies'
 import { currencyFractionDigits } from '../../shared/currencies.ts'
 import { formatMinorAmount } from '~/shared/prices'
-import { parseCalendarEditorHomeIds, type HomeCalendarViewport, type HomeCalendarWindow, ALL_HOMES_FIRST_WINDOW_DAYS, ALL_HOMES_PHONE_FIRST_WINDOW_DAYS, ALL_HOMES_PAGE_SIZE, ALL_HOMES_VISIBLE_DESKTOP_DAYS, ALL_HOMES_VISIBLE_PHONE_DAYS, allHomesFirstReadRange, allHomesFirstWindow } from '~/shared/home-calendar-viewport'
+import { homeCalendarToday, parseCalendarEditorHomeIds, type HomeCalendarViewport, type HomeCalendarWindow, ALL_HOMES_FIRST_WINDOW_DAYS, ALL_HOMES_PHONE_FIRST_WINDOW_DAYS, ALL_HOMES_PAGE_SIZE, ALL_HOMES_VISIBLE_DESKTOP_DAYS, ALL_HOMES_VISIBLE_PHONE_DAYS, allHomesFirstReadRange, allHomesFirstWindow } from '~/shared/home-calendar-viewport'
 import { platformText } from '~/shared/platform-locales'
 import { calendarReservationPath } from '~/shared/messages-contract'
 import { applicationLocale } from '~/server/utils/localization'
@@ -606,7 +606,7 @@ export function prepareCalendarPlacePresence(event: H3Event, query: CalendarScop
   const scopeQueries = [
     { query: `SELECT DISTINCT l.timezone FROM (${ids.query}) home
         JOIN product_stay_configs c ON c.product_id = home.id AND c.organization_id = ${BATCH_VIEWER.organization}
-        JOIN business_locations l ON l.id = c.location_id AND l.organization_id = c.organization_id`, params: ids.params },
+        LEFT JOIN business_locations l ON l.id = c.location_id AND l.organization_id = c.organization_id`, params: ids.params },
     ...(location ? [location] : []),
     ...(setup ? [setup] : []),
   ]
@@ -679,6 +679,7 @@ export function prepareCalendarPlacePresence(event: H3Event, query: CalendarScop
     const window = await first.read(all.slice(scopeQueries.length), { env, organization, userId },
       { ...(from ? read : allHomesFirstWindow(now, timezone, firstDays)), anchor: all_homes.viewport.anchor })
     if (!('price_labels' in window)) throw new Error('The first All Homes window is not a nights window')
+    for (const { home } of window.homes) homeCalendarToday(all_homes.today_by_timezone, home.timezone)
     return { ...base, all_homes, all_homes_window: window, session_id: session.session.id }
   } }
 }

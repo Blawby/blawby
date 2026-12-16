@@ -1,5 +1,6 @@
 import React, { Suspense, useEffect, useMemo } from 'react'
 import { useColorScheme, View } from 'react-native'
+import { hasHomeCalendarToday } from '../../../../shared/home-calendar-viewport'
 import { calendarHomesOperation } from '../../../../shared/dashboard-first-paint'
 import { SurfaceInset } from '../SaveBar'
 import { useBreakpoints } from '../shell/breakpoints'
@@ -25,8 +26,12 @@ export function BusinessCalendarScreen({ host, documentPath, route, colorScheme,
   useEffect(() => {
     if (document) host.titled?.({ title: document.title, lead: document.lead, back_to: document.back_to, back_style: document.back_style, header_actions: document.header_actions, palette: document.palette, owns_header: ownsHeader })
   }, [host, document?.title, document?.lead, document?.back_to, document?.back_style, document?.header_actions, document?.palette, ownsHeader])
-  const placeholder = <CatalogReadPlaceholder unread={reading.unread} unreadable={unreadable} retry={() => void reading.reload()} scheme={colorScheme ?? systemScheme} origin={host.apiBaseUrl} />
+  const scope = homes?.scope
+  const invalidHomeDates = scope && (!scope.all_homes.today_by_timezone || scope.all_homes_window.homes.some(({ home }) =>
+    !hasHomeCalendarToday(scope.all_homes.today_by_timezone, home.timezone)))
+  const placeholder = <CatalogReadPlaceholder unread={invalidHomeDates ? scope.all_homes.labels.load_error : reading.unread} unreadable={unreadable} retry={() => void reading.reload()} scheme={colorScheme ?? systemScheme} origin={host.apiBaseUrl} />
 
+  if (invalidHomeDates) return placeholder
   return <View style={{ flex: 1, minHeight: 0 }}>
     {!document ? placeholder : homes ? null : <View style={operation ? undefined : { flex: 1, minHeight: 0 }}>
       <SurfaceInset.Provider value={ownsHeader ? inset : 24}><Suspense fallback={placeholder}><CatalogDocumentView host={controls} endpoint={documentPath} route={route} colorScheme={colorScheme} document={reading} unreadable={unreadable} headless={ownsHeader || !host.titled} /></Suspense></SurfaceInset.Provider>

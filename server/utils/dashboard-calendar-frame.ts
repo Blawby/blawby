@@ -1,3 +1,4 @@
+import { homeCalendarToday } from '~/shared/home-calendar-viewport'
 import { icons } from '@iconify-json/lucide'
 import { allHomesBreakpoints, allHomesColumns, allHomesDateLabels, allHomesGeometry, allHomesVisual as visual, barParts, calendarNightSelects, calendarOpensReservation, nightWords, reservationCorners, staysInView } from '~/shared/all-homes-layout'
 import { calendarDayOffset } from '~/shared/calendar-date'
@@ -49,9 +50,15 @@ export function calendarFrame(value: unknown, url: URL) {
   const stays = [...inventory.bookings.filter(stay => !moved.has(stay.booking_id)), ...segments]
   const bars = staysInView(stays, columns, cellWidth)
   const title = Date.parse(viewport.anchor + 'T00:00:00Z')
+  const destination = (to: string, day?: string) => {
+    const link = new URL(to, url)
+    if (day) link.searchParams.set('date', day)
+    if (calendarOpensReservation(link, url)) link.search = url.search
+    return esc(link.pathname + link.search)
+  }
   const controls = (content: string, round = false, link?: { to: string; label: string }) => {
     const classes = `class="cf-control${round ? ' cf-round' : ''}"`
-    return link ? `<a href="${esc(link.to)}" aria-label="${esc(link.label)}" ${classes}>${content}</a>` : `<span ${classes}>${content}</span>`
+    return link ? `<a href="${destination(link.to)}" aria-label="${esc(link.label)}" ${classes}>${content}</a>` : `<span ${classes}>${content}</span>`
   }
   const arrowControls = `<div class="cf-date-controls">${controls(icon('chevron-left', 19))}${controls(esc(labels.today))}${controls(icon('chevron-right', 19))}</div>`
   const showViews = ((value as CatalogScreenDocument).filters?.filter(choice => choice.to).length ?? 0) > 1
@@ -65,16 +72,10 @@ export function calendarFrame(value: unknown, url: URL) {
   const dates = columns.map(day => `<div data-calendar-day="${day.date}" class="cf-date${day.today ? ' cf-today' : ''}">${text(day.weekday, 'cf-weekday')}${text(day.day, 'cf-number')}</div>`).join('')
   const rows = inventory.homes.map(row => {
     const { home } = row
-    const homeToday = localToday?.[home.timezone] ?? today
+    const homeToday = homeCalendarToday(localToday, home.timezone)
     const nights = new Map(row.nights.map(night => [night.date, night]))
     const homeBars = bars.get(home.product_id) ?? []
     const { parts, crowds } = barParts(homeBars, rowHeight)
-    const destination = (to: string, day?: string) => {
-      const link = new URL(to, url)
-      if (day) link.searchParams.set('date', day)
-      if (calendarOpensReservation(link, url)) link.search = url.search
-      return esc(link.pathname + link.search)
-    }
     const cells = columns.map((day, index) => {
       const night = nights.get(day.date)
       if (!night) throw new Error('Opening calendar night missing for ' + day.date)

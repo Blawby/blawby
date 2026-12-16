@@ -4,9 +4,9 @@ import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { addLocalDays, calendarDayOffset } from '../../../../shared/calendar-date'
 import {
-  homeCalendarWindowSchema,
+  homeCalendarToday, homeCalendarWindowSchema,
   type CalendarNight, type CalendarPresentation, type CalendarPriceLabel, type CalendarStay, type CalendarStaySegment, type CalendarWindow,
-  type HomeCalendarOperation, type HomeCalendarWindow, type NightSheetWords,
+  type HomeCalendarOperation, type HomeCalendarViewport, type HomeCalendarWindow, type NightSheetWords,
 } from '../../../../shared/home-calendar-viewport'
 
 export { addLocalDays as addCalendarDays, calendarDayOffset } from '../../../../shared/calendar-date'
@@ -90,7 +90,7 @@ function inventoryScope(endpoint: string) {
   return { root: '/dashboard/' + encodeURIComponent(slug) + '/', product: params.get('product_id') }
 }
 
-function checkCalendarPayload(payload: HomeCalendarWindow, window: CalendarWindow, root: string, product: string | null): HomeCalendarWindow {
+function checkCalendarPayload(payload: HomeCalendarWindow, window: CalendarWindow, root: string, product: string | null, todayByTimezone: HomeCalendarViewport['today_by_timezone']): HomeCalendarWindow {
   if (payload.from !== window.from || payload.to !== window.to) throw new Error('Unexpected calendar dates.')
   const dates = Array.from({ length: calendarDayOffset(window.from, window.to) }, (_, index) => addLocalDays(window.from, index))
   const homes = new Set<string>()
@@ -100,6 +100,7 @@ function checkCalendarPayload(payload: HomeCalendarWindow, window: CalendarWindo
       nights.length !== dates.length || nights.some((night, index) => night.date !== dates[index])) {
       throw new Error('Unexpected calendar home or nights.')
     }
+    homeCalendarToday(todayByTimezone, home.timezone)
     homes.add(home.product_id)
     if (editor && !withinDashboard(editor.to)) throw new Error('Unexpected calendar editor destination.')
     const prices = payload.price_labels[home.currency]
@@ -221,9 +222,10 @@ function extendCache(key: string, previous: CalendarCache | undefined, payload: 
     can_create_stay: payload.calendar.can_create_stay, presentation: payload.presentation, next_cursor: payload.pagination?.next_cursor }
 }
 
-export function useHomeCalendar({ scope, operation, viewport, read, say, revision, first, search, initialSearch }: {
+export function useHomeCalendar({ scope, operation, todayByTimezone, viewport, read, say, revision, first, search, initialSearch }: {
   scope: string
   operation: HomeCalendarOperation
+  todayByTimezone: HomeCalendarViewport['today_by_timezone']
   viewport: CalendarWindow | null
   read: (endpoint: string, signal: AbortSignal) => Promise<unknown>
   say: ReturnType<typeof useMessage>
@@ -241,8 +243,8 @@ export function useHomeCalendar({ scope, operation, viewport, read, say, revisio
   const seeded = useMemo(() => {
     if (!first || reset || (paged && search !== initialSearch)) return []
     const dates = { from: first.from, to: first.to }
-    return [extendCache(key, undefined, checkCalendarPayload(first, dates, root, product), dates)]
-  }, [first, initialSearch, key, paged, product, reset, root, search])
+    return [extendCache(key, undefined, checkCalendarPayload(first, dates, root, product, todayByTimezone), dates)]
+  }, [first, initialSearch, key, paged, product, reset, root, search, todayByTimezone])
   const pages = saved?.key === key ? saved.pages : seeded
   const [wanted, setWanted] = useState<{ key: string; count: number }>()
   const [failure, setFailure] = useState<{ key: string; index: number; request: AbortController; message: string }>()
@@ -295,7 +297,7 @@ export function useHomeCalendar({ scope, operation, viewport, read, say, revisio
       try {
         const result = await read(endpoint.split('?')[0] + '?' + query, controller.signal)
         if (controller.signal.aborted) return
-        const payload = checkCalendarPayload(homeCalendarWindowSchema.parse(result), window!, root, product)
+        const payload = checkCalendarPayload(homeCalendarWindowSchema.parse(result), window!, root, product, todayByTimezone)
         const limit = { from: visible.from < window!.from ? visible.from : window!.from, to: visible.to > window!.to ? visible.to : window!.to }
         setSaved(current => {
           const loaded = current?.key === key ? [...current.pages] : [...seeded]
@@ -311,7 +313,7 @@ export function useHomeCalendar({ scope, operation, viewport, read, say, revisio
       }
     }
     void load()
-  }, [endpoint, error, failure, from, key, maxDays, nextCursor, paged, pages, product, read, refresh, root, saved, say, search, seeded, to, wanted])
+  }, [endpoint, error, failure, from, key, maxDays, nextCursor, paged, pages, product, read, refresh, root, saved, say, search, seeded, to, todayByTimezone, wanted])
 
   const rows = useMemo(() => [...new Map(pages.flatMap(page => page.rows.map(row => [row.home.product_id, row] as const))).values()], [pages])
   const bookings = useMemo(() => new Map(pages.flatMap(page => [...page.bookings])), [pages])

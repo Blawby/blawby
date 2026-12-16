@@ -2405,6 +2405,12 @@ export async function updateProduct(db: DbClient, input: {
   locale?: string
 }): Promise<ProductUpdate> {
   const env = input.env
+  if (input.patch.stay && Object.hasOwn(input.patch.stay, 'unit_id')) {
+    if (Object.keys(input.patch).some(key => key !== 'stay' && key !== 'updated_at') || Object.keys(input.patch.stay).some(key => key !== 'unit_id') || input.booking || input.stayRoomUpdate || input.stayAccessibilityUpdate) invalid('Save stay.unit_id separately')
+    const { setStayUnit } = await import('~/server/domain/stays')
+    const result = await setStayUnit(db, env, { organizationId: input.organizationId, actorId: input.actor.actorId, manage: true }, input.productId, input.patch.stay.unit_id)
+    return { ...await getProduct(db, input.organizationId, input.productId), airbnb_unsynced: result.airbnb_unsynced, channel_push: result.channel_push }
+  }
   const roomUpdate = input.stayRoomUpdate
   const homeUpdate = input.stayAccessibilityUpdate
   let photoPlan: Awaited<ReturnType<typeof prepareArrangeProductPhotos>> | undefined

@@ -858,9 +858,9 @@ const PAGE_READS: Record<Exclude<InsightsStoredPageId, `quality/${string}`>, (co
           WHERE p.organization_id = ${context.organization.sql} AND p.kind = 'stay' AND p.active = 1 ${locationId ? 'AND c.location_id = ?' : ''} ${inventory.sql} GROUP BY COALESCE(c.unit_id, p.id)`,
         params: [...context.organization.params, ...homeParams, ...inventory.params]
       },
-      // stay_nights holds each reservation's nights once, on the home it is on; a merged home's reservations moved there with it.
+      // The occupied projection respects a selected sibling; unit/date keys count its inventory once.
       {
-        query: `SELECT DISTINCT COALESCE(c.unit_id, n.product_id) AS product_id, n.date FROM stay_nights n ${home}
+        query: `SELECT DISTINCT COALESCE(c.unit_id, n.product_id) AS product_id, n.date FROM occupied_stay_nights n ${home}
           WHERE n.organization_id = ${context.organization.sql} AND ${dateWindow} ${listing.sql}`,
         params: [...homeParams, ...context.organization.params, ...dates, ...listing.params]
       },

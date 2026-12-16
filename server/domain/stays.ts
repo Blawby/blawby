@@ -1278,11 +1278,15 @@ export async function setStayUnit(db: DbClient, env: CloudflareEnv, access: Stay
     { query: 'UPDATE product_stay_configs SET unit_id = ?, updated_at = ?, updated_by = ? WHERE organization_id = ? AND product_id = ?', params: [group, now, access.actorId, access.organizationId, productId] },
     ...affected.map(other => pendingConnectedChannelNightsQuery(access.organizationId, other.product_id, dates, now)),
   ], { operation: 'Set home unit' })
-  for (const other of affected) await completeChannelPush(await pushNights(db, env, access, other.product_id, [[from, to]], 'saved'), { product_id: other.product_id, ranges: [[from, to]] }, async () => {
-    await publishStayInvalidation(env, { type: 'nights.changed', organization_id: access.organizationId, location_id: home.location_id, product_id: other.product_id, booking_id: null }, { updated_at: now })
-    return {}
-  })
-  return { home: await readStayHome(db, access, productId), channel_push: null, airbnb_unsynced: [] }
+  let channel_push: SuccessfulChannelPush | null = null
+  for (const other of affected) {
+    const completed = await completeChannelPush(await pushNights(db, env, access, other.product_id, [[from, to]], 'saved'), { product_id: other.product_id, ranges: [[from, to]] }, async () => {
+      await publishStayInvalidation(env, { type: 'nights.changed', organization_id: access.organizationId, location_id: home.location_id, product_id: other.product_id, booking_id: null }, { updated_at: now })
+      return {}
+    })
+    if (channel_push?.state !== 'pending' || completed.channel_push?.state === 'pending') channel_push = completed.channel_push
+  }
+  return { home: await readStayHome(db, access, productId), channel_push, airbnb_unsynced: [] }
 }
 
 /**

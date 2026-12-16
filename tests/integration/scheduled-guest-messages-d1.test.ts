@@ -196,7 +196,7 @@ test('the business outbox sends due messages, leaves future ones pending and rec
     const outboxBefore = (await db.prepare('SELECT * FROM scheduled_guest_messages ORDER BY id').all()).results
     const indexes = () => db.prepare("SELECT name, sql FROM sqlite_schema WHERE type = 'index' AND tbl_name IN ('message_templates', 'scheduled_guest_messages') ORDER BY name").all()
     const indexesBefore = (await indexes()).results
-    for (const file of ['0008_booking_received_delays.sql', '0009_guest_message_event_time.sql']) {
+    for (const file of ['0008_booking_received_delays.sql', '0009_guest_message_event_time.sql', '0023_mysterious_skreet.sql']) {
       const change = readFileSync('migrations/' + file, 'utf8')
       await db.batch(change.split('--> statement-breakpoint').map(sql => db.prepare(sql)))
       assert.deepEqual((await db.prepare('SELECT * FROM message_templates ORDER BY id').all()).results, templatesBefore)

@@ -3260,7 +3260,17 @@ test.describe('dashboard pane hierarchy', () => {
     const { home: original } = await before.json()
     try {
       await page.setViewportSize(EVIDENCE_PHONE)
+      expect((await page.request.patch(api, { data: { calendar_rules: { ...original.calendar_rules, max_days_notice: 30 } } })).status()).toBe(200)
       await open(page, path)
+      await expect(page.getByRole('radio', { name: '30 days', exact: true })).toBeChecked()
+      await page.getByRole('radio', { name: 'Dates closed', exact: true }).click()
+      await page.getByTestId('catalog-save').click()
+      await expect(page).not.toHaveURL(path)
+      const closed = await page.request.get(api)
+      expect(closed.status()).toBe(200)
+      expect((await closed.json()).home.calendar_rules.max_days_notice).toBe(0)
+      await open(page, path)
+      await expect(page.getByRole('radio', { name: 'Dates closed', exact: true })).toBeChecked()
       for (const label of ['24 months', '12 months', '9 months', '6 months', '3 months', 'All future dates']) {
         await expect(page.getByRole('radio', { name: label, exact: true })).toBeAttached()
       }
@@ -3315,7 +3325,7 @@ test.describe('dashboard pane hierarchy', () => {
     expect(response.status()).toBe(200)
     const created = (await response.json()).templates.find((entry: { title: string }) => entry.title === title)
     await writeFile(testInfo.outputPath('calendar-saved-message-scheduled.json'), JSON.stringify(created))
-    expect(created.schedule).toMatchObject({ trigger: 'check_in', offset_days: -1, local_time: '10:00', product_ids: [home.id] })
+    expect(created.schedule).toMatchObject({ trigger: 'check_in', offset_days: -1, local_time: '10:00', send_if_booked_late: true, product_ids: [home.id] })
     try {
       await open(page, path + '/' + created.id)
       await page.getByRole('button', { name: /^Scheduling/ }).click()

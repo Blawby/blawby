@@ -335,7 +335,7 @@ test('public profile edits all authored fields together and reloads the saved pr
 })
 
 test('earnings performance expands the selected month and preserves the future earnings choice', async ({ page, baseURL }, info) => {
-  for (const vertical of ['lodging', 'restaurant', 'service'] as const) {
+  for (const vertical of ['lodging', 'restaurant', 'legal'] as const) {
     const tenant = seededTenant(vertical)
     await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
     const month = new Date().toISOString().slice(0, 7)

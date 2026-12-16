@@ -280,7 +280,7 @@ test('Today shows every booking type as one card for its own business, with the 
       }
       const pane = catalogScreenDocumentSchema.parse(await readDocument(bookingScreenEndpoint('inn', stay.id, 'detail')))
       assert.equal(pane.rows.some(row => row.id === 'call' || row.id === 'total'), false)
-      assert.ok(pane.rows.some(row => row.id === 'manage'))
+      assert.equal(pane.rows.find(row => row.id === 'dates')?.document?.endpoint, bookingScreenEndpoint('inn', stay.id, 'dates'))
       const dates = catalogScreenDocumentSchema.parse(await readDocument(bookingScreenEndpoint('inn', stay.id, 'dates')))
       assert.ok(dates.fields.some(field => field.key === 'check_in_date'))
       assert.equal(dates.fields.some(field => field.key === 'total_minor' || field.key === 'monthly_rate_minor'), false)

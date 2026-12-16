@@ -1,0 +1,14 @@
+{
+  "head": "eb198d8f9",
+  "run": 49722590113,
+  "surface": "Cove Cabins reservation; Worker E2E fixture",
+  "requests": [
+    "/api/dashboard/today?document=true&range=today&org=cove-cabins",
+    "/api/dashboard/menu?view=screen&org=cove-cabins",
+    "/api/dashboard/catalog?org=cove-cabins&document=true&pagination=grid",
+    "/api/messages?view=screen&mailbox=current&org=cove-cabins",
+    "/api/messages/c5ae1174-0598-4d52-aaa1-96a9b708f3ca/screen?org=cove-cabins",
+    "/api/dashboard/catalog?org=cove-cabins&document=true&view=booking&booking=7f6cd1e8-029b-4efb-9898-3f6ecf7d46a7&leaf=detail&back=%2Fdashboard%2Fcove-cabins%2Fmessages%2Fc5ae1174-0598-4d52-aaa1-96a9b708f3ca%2Freservation%2F7f6cd1e8-029b-4efb-9898-3f6ecf7d46a7",
+    "/api/messages?view=unread"
+  ]
+}

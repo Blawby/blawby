@@ -137,6 +137,7 @@ jobs:
             .github/pr-evidence/booking-method-and-requests/*-375.png
             .github/pr-evidence/stay-host-parity/*.png
             test-results/**/stay-host-parity-guest-review-timing.json
+            test-results/**/stay-host-parity-reservation-*.json
             test-results/**/calendar-viewport-reads*.json
           retention-days: 14
           if-no-files-found: error

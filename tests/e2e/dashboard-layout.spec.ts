@@ -572,6 +572,12 @@ test('Today and Messages show accurate reservation details at phone and desktop 
 
 test('Today shows a mid-stay reservation and the host and guest see their own sections', async ({ page, browser, baseURL }, testInfo) => {
   test.setTimeout(60_000)
+  let printedItinerary = ''
+  await page.exposeFunction('captureItinerary', (body: string) => { printedItinerary = body })
+  await page.addInitScript(() => {
+    window.print = () => { void (window as unknown as { captureItinerary(body: string): Promise<void> }).captureItinerary(document.body.innerText) }
+  })
+
   const tenant = seededTenant('lodging')
   const root = `/dashboard/${tenant.slug}`
   await dismissPreviewToolbar(page)
@@ -642,7 +648,7 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
       await record.getByTestId('catalog-dates').scrollIntoViewIfNeeded()
       await page.screenshot({ path: testInfo.outputPath('stay-host-parity-reservation-actions-375.png') })
     }
-    for (const [id, leaf] of [['getting-there', 'directions'], ['inside', 'check-in-method'], ['rules', 'house-rules'], ['checkout', 'checkout-instructions']] as const) {
+    for (const [id, leaf] of [['getting-there', 'directions'], ['inside', 'check-in-method'], ['rules', 'house-rules'], ['checkout', 'checkout-instructions'], ['safety', 'guest-safety']] as const) {
       await record.getByTestId(`catalog-${id}`).click()
       await expect(page).toHaveURL(new RegExp(`/products/[^/]+/${leaf}$`))
       await page.goto(reservationPath)
@@ -654,7 +660,11 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
     const copied = await page.evaluate(() => navigator.clipboard.readText())
     expect(copied.length).toBeGreaterThan(0)
     expect(addressText).toContain(copied)
-    for (const id of ['directions', 'listing']) {
+    const bookingResponse = await page.request.get(`/api/dashboard/bookings/${reservationPath.split('/').at(-1)}`, { params: { org: tenant.slug } })
+    expect(bookingResponse.status()).toBe(200)
+    const listingAvailable = Boolean((await bookingResponse.json()).home.listing)
+    await expect(record.getByTestId('catalog-listing')).toHaveCount(listingAvailable ? 1 : 0)
+    for (const id of ['directions', ...listingAvailable ? ['listing'] : [], 'help']) {
       const row = record.getByTestId(`catalog-${id}`)
       const href = await row.getAttribute('href')
       expect(href).toBeTruthy()
@@ -665,9 +675,10 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
       const destination = await popup
       await destination.close()
     }
-    await record.getByTestId('catalog-help').click()
-    await expect(page).toHaveURL(/\/help$/)
-    await page.goto(reservationPath)
+    printedItinerary = ''
+    await record.getByTestId('catalog-itinerary').click()
+    await expect.poll(() => printedItinerary).toContain('Travel itinerary')
+    expect(printedItinerary).toContain('Cabin 05')
     await expectDashboardFont(record.getByText('Currently hosting · 2 days left', { exact: true }))
     await page.screenshot({ path: testInfo.outputPath(`stay-host-parity-host-pane-${width}.png`) })
   }
@@ -2161,7 +2172,12 @@ test('A host moves a guest to another free home from the reservation, and All Ho
 
     await page.setViewportSize(WIDE)
     const path = `/dashboard/${tenant.slug}/calendar`
+    const coldRequests: string[] = []
+    const observeCold = (request: import('@playwright/test').Request) => { if (new URL(request.url()).pathname.startsWith('/api/')) coldRequests.push(new URL(request.url()).pathname + new URL(request.url()).search) }
+    page.on('request', observeCold)
     await open(page, `${path}/reservation/${added}?date=${checkIn}`)
+    page.off('request', observeCold)
+    await writeFile(testInfo.outputPath('stay-host-parity-reservation-cold-requests.json'), JSON.stringify(coldRequests, null, 2))
     const details = page.locator('#dashboard-panel-booking-details')
     await details.getByRole('link', { name: /^Change home/ }).click()
     await expect(page).toHaveURL(url => url.pathname === `${path}/reservation/${added}/home`)
@@ -3479,7 +3495,11 @@ test('Unread replaces All with only unread conversations and shows its empty sta
   await page.goto(`/dashboard/${tenant.slug}/messages`)
   await page.getByTestId('inbox-unread').click()
   await expect(page).toHaveURL(/unread=1/)
-  while (await page.getByTestId('inbox-more').count()) await page.getByTestId('inbox-more').click()
+  while (await page.getByTestId('inbox-more').count()) {
+    const shown = await page.locator('[data-testid^="inbox-open:"]').count()
+    await page.getByTestId('inbox-more').click()
+    await expect(page.locator('[data-testid^="inbox-open:"]')).toHaveCount(Math.min(shown + 15, expected.threads.length))
+  }
   await expect(page.locator('[data-testid^="inbox-open:"]')).toHaveCount(expected.threads.length)
   for (const thread of expected.threads) await expect(page.getByTestId(`inbox-open:${thread.id}`)).toBeVisible()
   if (!expected.threads.length) await expect(page.getByText('No unread messages', { exact: true })).toBeVisible()

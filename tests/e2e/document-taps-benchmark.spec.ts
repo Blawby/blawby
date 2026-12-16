@@ -214,7 +214,7 @@ test('fourteen dashboard taps across a fresh read, a held read and a revisit', a
     const results: unknown[] = []
     const paints: unknown[] = []
     const start = Date.now()
-    for (const [route, marker] of [[root, id('today-title')], [inbox, id('inbox-title')], [all, `[data-calendar-home], ${id('calendar-home-' + cabin.home.product_id)}`], [listing, id('catalog-name')]] as const) {
+    for (const [route, marker] of [[root, `[data-first-part="today-title"], ${id('today-title')}`], [inbox, id('inbox-title')], [all, `[data-calendar-home], ${id('calendar-home-' + cabin.home.product_id)}`], [listing, `${id('catalog-publication')}, ${id('catalog-name')}`]] as const) {
       const context = await browser.newContext({ baseURL, storageState, viewport: { width, height: 900 }, isMobile: width === 375, hasTouch: width === 375, serviceWorkers: 'block' })
       try {
         const page = await context.newPage()
@@ -223,7 +223,10 @@ test('fourteen dashboard taps across a fresh read, a held read and a revisit', a
         await session.send('Network.setCacheDisabled', { cacheDisabled: true })
         if (cpu > 1) await session.send('Emulation.setCPUThrottlingRate', { rate: cpu })
         await page.goto(route, { waitUntil: 'commit' })
-        await page.waitForFunction(target => [...document.querySelectorAll(target)].some(node => node.getBoundingClientRect().width > 0 && node.getBoundingClientRect().height > 0), marker, { polling: 'raf', timeout: 15_000 })
+        await page.waitForFunction(target => [...document.querySelectorAll(target)].some(node => {
+          const box = node.getBoundingClientRect()
+          return box.width > 0 && box.height > 0 && box.top < innerHeight && box.bottom > 0 && getComputedStyle(node).visibility === 'visible'
+        }), marker, { polling: 'raf', timeout: 15_000 })
         const painted = await page.evaluate(() => ({
           html: (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming).responseEnd, visible: performance.now(),
         }))

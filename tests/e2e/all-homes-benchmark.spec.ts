@@ -443,9 +443,9 @@ test('Today and reservation document timing', async ({ request, baseURL }, info)
     const operation = catalogScreenDocumentSchema.parse(await inventory.json()).business_calendar?.operation
     if (operation?.kind !== 'inventory' || !operation.scope) throw new Error('Inventory fixture missing')
     expect(operation.scope.all_homes_window.pagination?.total).toBe(64)
-    const booking = operation.scope.all_homes_window.bookings.find(row => row.to)
+    const booking = operation.scope.all_homes_window.bookings.find(row => row.to && row.product_id === tenant.products['cabin-01']!.id && row.check_in_date > operation.scope!.all_homes.viewport.anchor)
     if (!booking?.to) throw new Error('Reservation fixture missing')
-    const id = booking.to.split('/').at(-1)!
+    const id = booking.booking_id
     const samples = []
     for (const [document, path] of [
       ['Today', '/api/dashboard/today?' + new URLSearchParams({ org: tenant.slug, range: 'today', document: 'true' })],
@@ -454,6 +454,7 @@ test('Today and reservation document timing', async ({ request, baseURL }, info)
       const response = await request.get(path!)
       expect(response.status(), await response.text()).toBe(200)
       expect(response.headers()['x-d1-batch-count']).toBe('1')
+      if (document === 'Reservation') expect(catalogScreenDocumentSchema.parse(await response.json()).rows.some(row => row.id === 'readiness')).toBe(true)
       const wall = Number(response.headers()['x-total-duration-ms'])
       const d1 = Number(response.headers()['x-d1-duration-ms'])
       expect(Number.isFinite(wall)).toBe(true)

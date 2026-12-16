@@ -203,15 +203,17 @@ export function stayTurnoverSql(booking: string, phase: 'before' | 'after'): str
   if (phase === 'after') return `(SELECT json_object('status', t.status, 'cleaner',
     (SELECT u.name FROM member m JOIN user u ON u.id = m.userId WHERE m.id = t.assigned_member_id)) FROM tasks t
     WHERE t.dedupe_key = 'turnover:' || ${booking}.id AND t.organization_id = ${booking}.organization_id)`
-  const arrival = `(SELECT MIN(arrival.date) FROM stay_nights arrival INDEXED BY sqlite_autoindex_stay_nights_1 WHERE arrival.booking_id = ${booking}.id AND arrival.product_id = ${booking}.product_id)`
-  return `(SELECT ${task}
-    FROM bookings left_stay JOIN tasks t ON t.dedupe_key = 'turnover:' || left_stay.id AND t.organization_id = left_stay.organization_id
+  return `(WITH arrival AS MATERIALIZED (
+      SELECT MIN(n.date) AS day FROM stay_nights n INDEXED BY sqlite_autoindex_stay_nights_1
+      WHERE n.booking_id = ${booking}.id AND n.product_id = ${booking}.product_id
+    ) SELECT ${task}
+    FROM arrival CROSS JOIN bookings left_stay JOIN tasks t ON t.dedupe_key = 'turnover:' || left_stay.id AND t.organization_id = left_stay.organization_id
     WHERE left_stay.id = (SELECT previous.booking_id FROM stay_nights previous INDEXED BY stay_nights_home_date_idx
-      WHERE previous.product_id = ${booking}.product_id AND previous.date < ${arrival}
+      WHERE previous.product_id = ${booking}.product_id AND previous.date < arrival.day
       ORDER BY previous.date DESC, previous.booking_id DESC LIMIT 1)
       AND left_stay.organization_id = ${booking}.organization_id AND left_stay.status = 'confirmed' AND left_stay.product_session_id IS NULL
       AND t.kind = 'turnover' AND t.product_id = ${booking}.product_id
-      AND NOT EXISTS (SELECT 1 FROM stay_nights later INDEXED BY sqlite_autoindex_stay_nights_1 WHERE later.booking_id = left_stay.id AND later.product_id = ${booking}.product_id AND later.date >= ${arrival}))`
+      AND NOT EXISTS (SELECT 1 FROM stay_nights later INDEXED BY sqlite_autoindex_stay_nights_1 WHERE later.booking_id = left_stay.id AND later.product_id = ${booking}.product_id AND later.date >= arrival.day))`
 }
 
 /** An open turnover whose next guests' arrival has passed: shown as Not marked done, and no longer open work. */

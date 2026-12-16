@@ -1107,7 +1107,7 @@ test('a member refused a dashboard page returns to that business’s Today', asy
   }
 })
 
-test('a failed dashboard first paint uses the Expo document failure at HTTP 503 and retries the address', async ({ page, baseURL }, testInfo) => {
+for (const status of [500, 503]) test(`a failed dashboard first paint uses the Expo document failure at HTTP ${status} and retries the address`, async ({ page, baseURL }, testInfo) => {
   const tenant = seededTenant('lodging')
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
   await page.setViewportSize(EVIDENCE_PHONE)
@@ -1115,10 +1115,10 @@ test('a failed dashboard first paint uses the Expo document failure at HTTP 503 
   const path = `/dashboard/${tenant.slug}`
   const url = new URL(path, baseURL).href
   await page.route(url, async route => route.continue({ headers: {
-    ...route.request().headers(), ...devLoginHeaders(), 'x-e2e-document-read-failure': '503',
+    ...route.request().headers(), ...devLoginHeaders(), 'x-e2e-document-read-failure': String(status),
   } }), { times: 1 })
   const response = await page.goto(path)
-  expect(response?.status()).toBe(503)
+  expect(response?.status()).toBe(status)
   expect(await response!.text()).not.toContain('E2E document read refused')
   await expect(page).toHaveURL(url)
   await expect(page.locator(`#${DASHBOARD_PAYLOAD_ELEMENT}`)).toBeAttached()

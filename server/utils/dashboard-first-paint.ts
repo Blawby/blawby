@@ -130,7 +130,7 @@ export async function readDashboardAnswer(event: H3Event): Promise<DashboardAnsw
       const deepest = panes.at(-1)!
       const next = openedFrom(deepest, documents[deepest.documentPath], at, desktop)
       if (!next) break
-      panes = arrivalLevels(resolve(next), desktop)
+      panes = paintedLevels(resolve(next), desktop)
       await read(panes)
       opened.push(next)
       at = next

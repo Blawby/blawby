@@ -31,5 +31,5 @@ export async function writeMessageTemplateForm(event: H3Event, templateId: strin
     }
     input = draft
   }
-  return jsonResponse({ template: await saveMessageTemplate(db, env, access, id, input, undefined, messageTemplateKind(event)) }, { status: id === null ? 201 : 200 })
+  return jsonResponse({ template: await saveMessageTemplate(db, env, access, id, input) }, { status: id === null ? 201 : 200 })
 }

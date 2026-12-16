@@ -165,7 +165,7 @@ export async function previewMessageTemplate(db: DbClient, access: StayAccess, p
 }
 
 /** A full write names the message's text and its schedule; every automatic message has one. */
-export async function saveMessageTemplate(db: DbClient, env: GuestInboxPublicationEnv, access: StayAccess, templateId: string | null, value: unknown, now = new Date().toISOString(), _kind?: MessageTemplateKind): Promise<MessageTemplate> {
+export async function saveMessageTemplate(db: DbClient, env: GuestInboxPublicationEnv, access: StayAccess, templateId: string | null, value: unknown, now = new Date().toISOString()): Promise<MessageTemplate> {
   manager(access)
   const current = templateId === null ? null : await getMessageTemplate(db, access.organizationId, templateId)
   if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(key => !['title', 'body', 'schedule', 'version'].includes(key))) {
@@ -228,7 +228,7 @@ export async function saveMessageTemplate(db: DbClient, env: GuestInboxPublicati
   return messageTemplate(saved)
 }
 
-export async function deleteMessageTemplate(db: DbClient, env: GuestInboxPublicationEnv, access: StayAccess, templateId: string, suppliedVersion: unknown, now = new Date().toISOString(), _kind: MessageTemplateKind = 'automatic'): Promise<void> {
+export async function deleteMessageTemplate(db: DbClient, env: GuestInboxPublicationEnv, access: StayAccess, templateId: string, suppliedVersion: unknown, now = new Date().toISOString()): Promise<void> {
   manager(access)
   const current = await getMessageTemplate(db, access.organizationId, templateId)
   messageTemplate(current)

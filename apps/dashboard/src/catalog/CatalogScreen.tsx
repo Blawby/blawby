@@ -2,7 +2,7 @@ import { ReadFailure } from '../ReadFailure'
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useContext } from 'react'
 import { ActivityIndicator, Pressable, ScrollView, useColorScheme, useWindowDimensions, View } from 'react-native'
 import { Text } from '../Typography'
-import { catalogScreenDocumentSchema, catalogValuesFromSchema, type ActivationReview, type CatalogListEdit, type CatalogRow, type CatalogScreenAction, type CatalogScreenDocument, type DeleteCatalogSection } from '../../../../shared/catalog-screen'
+import { catalogScreenDocumentSchema, type ActivationReview, type CatalogListEdit, type CatalogRow, type CatalogScreenAction, type CatalogScreenDocument, type DeleteCatalogSection } from '../../../../shared/catalog-screen'
 import { approvalRoute, type DashboardHost } from '../host'
 import { CatalogReadPlaceholder } from './CatalogReadPlaceholder'
 import { useCatalogDocument, type CatalogDocumentProps } from './useCatalogDocument'
@@ -47,6 +47,9 @@ const parseCatalogDocument = catalogScreenDocumentSchema.parse.bind(catalogScree
 /** One server catalog document, the contract installed iOS decodes, rendered once for every family that uses it. */
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
+const destination = (to: string, replace = new URLSearchParams(to.split('?')[1]).get('editMode') === 'preview', pendingDocument?: CatalogScreenDocument) =>
+    ({ to, presentation: to.startsWith('https://') ? 'external' as const : 'page' as const, replace, pendingDocument })
+
 type CatalogViewProps = Pick<CatalogDocumentProps, 'host' | 'endpoint' | 'unreadable'> & {
   route?: string; colorScheme?: 'light' | 'dark'; headless?: boolean
 }
@@ -72,6 +75,12 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   const [unsaved, setUnsaved] = useState(false)
   const [confirmation, setConfirmation] = useState<ConfirmationAction>()
   const [busy, setBusy] = useState(false)
+  const activeAction = useRef<symbol>(undefined)
+  const queued = useRef<Parameters<DashboardHost['openRoute']>[0]>(undefined)
+  useLayoutEffect(() => {
+    setBusy(false)
+    return () => { activeAction.current = undefined; queued.current = undefined }
+  }, [endpoint])
   const [query, setQuery] = useState('')
   const cardPage = raw?.card_page
   const term = query.trim()
@@ -162,18 +171,34 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   useLayoutEffect(() => { if (doc) onTitle.current?.({ title: retitled ?? doc.title, lead: doc.lead, compact_sheet: doc.compact_sheet, fit_sheet: doc.fit_sheet, date_chip: doc.date_chip, auto_open: doc.auto_open, back_to: doc.back_to, back_style: doc.back_style, create_open: doc.create_open, header_actions: doc.header_actions, palette: doc.palette,
     step_heading: Boolean((doc.steps || doc.setup_step) && doc.setup_progress_label),
     owns_header: Boolean(doc.thread), translate: doc.localization && !doc.localization.row_trigger ? doc.localization.labels?.open : undefined }) }, [retitled, doc])
-  async function act(run: () => Promise<void>) {
-    if (busy) return
+  async function act(run: () => Promise<boolean | void>): Promise<boolean> {
+    if (activeAction.current) return false
+    const action = Symbol()
+    activeAction.current = action
     setBusy(true)
     setFailure('')
     setFailedRead(undefined)
     setSucceeded('')
-    try { await run() } catch (cause) {
+    let succeeded = false
+    try {
+      succeeded = await run() !== false
+      return succeeded
+    } catch (cause) {
+      if (activeAction.current !== action) return false
       // A request refused until its refund is approved opens the screen that approves it.
       const approval = approvalRoute(cause)
       if (approval) await host.openRoute({ to: approval, presentation: 'page' }).catch((opening: unknown) => setFailure(say(opening)))
       else setFailure(say(cause, 'write'))
-    } finally { setBusy(false) }
+      return false
+    } finally {
+      if (activeAction.current === action) {
+        activeAction.current = undefined
+        const destination = queued.current
+        queued.current = undefined
+        setBusy(false)
+        if (succeeded && destination) void host.openRoute(destination).catch(cause => setFailure(say(cause)))
+      }
+    }
   }
   // A save Airbnb does not receive keeps its screen until the owner has read where to make the same change.
   const [notice, setNotice] = useState<{ entries: Unsynced[]; next(): void }>()
@@ -183,19 +208,16 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
     setNotice({ entries, next })
     return true
   }
-  // A preview is a mode of the screen it opens from, so it takes that screen's place in history: closing it leaves one entry, not two.
-  const queued = useRef<Parameters<DashboardHost['openRoute']>[0]>(undefined)
-  const go = useCallback((to: string, replace = new URLSearchParams(to.split('?')[1]).get('editMode') === 'preview', pendingDocument?: CatalogScreenDocument) => {
-    const action = { to, presentation: to.startsWith('https://') ? 'external' as const : 'page' as const, replace, pendingDocument }
-    if (busy) queued.current = action
+  // A preview is a mode of the screen it opens from, so it takes that screen's place in history.
+  const go = useCallback((to: string, replace?: boolean, pendingDocument?: CatalogScreenDocument) => {
+    const action = destination(to, replace, pendingDocument)
+    if (activeAction.current) queued.current = action
     else void host.openRoute(action).catch(cause => setFailure(say(cause)))
-  }, [host, busy, say])
-  useEffect(() => {
-    if (busy || !queued.current) return
-    const action = queued.current
+  }, [host, say])
+  const goAfterSave = (to: string, replace?: boolean) => {
     queued.current = undefined
-    void host.openRoute(action).catch(cause => setFailure(say(cause)))
-  }, [busy, host, say])
+    void host.openRoute(destination(to, replace)).catch(cause => setFailure(say(cause)))
+  }
   // A document with nothing to show names the screen that replaces it.
   useEffect(() => { if (doc?.redirect_to) go(doc.redirect_to, true) }, [doc?.redirect_to])
   // A row whose action the host can't perform is not drawn, so there is no dead button: billing, the account, saving a file, printing.
@@ -228,7 +250,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
       go(row.to, row.replace ?? false)
       return
     }
-    if (busy) return
+    if (activeAction.current) return
     // A confirmation is answered before the row turns busy: the row stays enabled, so the dialog returns focus to it when cancelled.
     const question = action?.kind === 'remove_product_location' ? { title: action.title, description: action.detail, confirmLabel: action.label, cancelLabel: action.cancel_label }
       : action?.kind === 'request' && action.confirm ? { title: action.confirm.title, description: action.confirm.detail, confirmLabel: action.confirm.confirm_label, cancelLabel: action.confirm.cancel_label }
@@ -248,7 +270,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
           // Show more appends the next page's rows under this page's, in place, and takes that page's own Show more; the rest of the screen stays as read.
           const group = row.append_group
           const response = await host.request(row.document.endpoint).catch(cause => { setFailedRead({ message: say(cause, 'read'), retry: () => void press(row) }); return undefined })
-          if (response === undefined) return
+          if (response === undefined) return false
           const page = parseCatalogDocument(response)
           edit(previous => {
             const rows = previous.rows.filter(entry => entry.id !== row.id)
@@ -273,7 +295,8 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
       else if (action.kind === 'switch_workspace') await account().switchWorkspace(action.organization_id, action.to)
       else if (action.kind === 'review_home_activation') {
         const response = await host.request(action.quote_path).catch(cause => { setFailedRead({ message: say(cause, 'read'), retry: () => void press(row) }); return undefined })
-        if (response !== undefined) setActivation({ action, review: parseActivationReview(response) })
+        if (response === undefined) return false
+        setActivation({ action, review: parseActivationReview(response) })
       }
       else if (action.kind === 'catalog_list_edit') {
         if (!action.selected_ids?.length) throw new Error('The product to edit was not supplied.')
@@ -291,7 +314,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
         if (isRecord(response) && response.ok === false && typeof response.failure_path === 'string' && response.failure_path.startsWith('/dashboard/')) {
           await saved()
           await host.openRoute({ to: response.failure_path, presentation: 'page', replace: true })
-          return
+          return false
         }
         if (action.open_response_url) {
           await host.openRoute({ to: (response as Record<string, string>)[action.open_response_url]!, presentation: 'external' })
@@ -345,7 +368,8 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   const content = (doc: CatalogScreenDocument, ink: CatalogInk, form?: React.ReactNode) => <>
       {!!(failure || oauth) && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure || oauth}</Text>}
       {unread ? <ReadFailure message={unread} retry={() => void reload()} color={ink.accent} label={unreadable?.retry_label} /> : null}
-      {failedRead ? <ReadFailure {...failedRead} color={ink.accent} /> : null}
+      {stored.result && stored.failure ? <ReadFailure message={stored.failure} retry={stored.retry} color={ink.accent} label={unreadable?.retry_label} /> : null}
+      {failedRead ? <ReadFailure {...failedRead} disabled={busy} color={ink.accent} /> : null}
       {!!succeeded && !(failure || unread || oauth) && <Text accessibilityRole="alert" testID="catalog-succeeded" style={{ color: ink.success_accent }}>{succeeded}</Text>}
       {doc.date_chip && !doc.compact_sheet ? <View style={{ alignSelf: 'flex-start', borderRadius: 999, paddingHorizontal: 12, paddingVertical: 5, backgroundColor: ink.muted }}>
         <Text style={{ color: ink.text }}>{doc.date_chip}</Text>
@@ -439,15 +463,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   return <LinkOrigin.Provider value={host.apiBaseUrl}><MediaLibraryLabels.Provider value={doc?.media_library}><View style={{ ...fit ? {} : fitted ? fitted.column : { flex: 1 }, minHeight: 0, backgroundColor: ink?.background }}>
     {doc && ink ? doc.selection === 'single' && doc.rows.some(row => row.action?.kind === 'set_device_appearance')
       ? <Settings doc={doc} host={host} ink={ink} saved={saved} closed={() => host.closed?.()} render={render(doc, ink)} />
-      : <CatalogForm route={route} doc={doc} waiting={valued?.waiting} settled={async () => {
-          const latest = await document.settled()
-          if (!latest) return undefined
-          if (!latest.values_from) return calendarMain(latest)
-          const result = latest.values_from.path === raw?.values_from?.path
-            ? await stored.settled()
-            : catalogValuesFromSchema.parse(await (host.readValues?.(latest.values_from.path) ?? host.request(latest.values_from.path)))
-          return result ? withValuesFrom(latest, { ...stored, result }).document : undefined
-        }} host={host} ink={ink} saved={saved} go={go} announce={announce} retitle={setRetitled} unsaved={setUnsaved} reveal={reveal} footerAction={row => void press(row)}
+      : <CatalogForm route={route} doc={doc} waiting={valued?.waiting} runSave={act} host={host} ink={ink} saved={saved} go={goAfterSave} announce={announce} retitle={setRetitled} unsaved={setUnsaved} reveal={reveal} footerAction={row => void press(row)}
         render={render(doc, ink)} /> : <CatalogReadPlaceholder unread={unread} unreadable={unreadable} retry={() => void reload()} scheme={scheme} origin={host.apiBaseUrl} inset={inset} />}
     {doc?.compact_sheet && doc.done_label && doc.back_to && ink ? <View style={{ paddingHorizontal: inset }}>
       <SaveBar ink={ink} save={<Button ink={ink} label={doc.done_label} primary onPress={() => { void act(() => host.dismiss(doc.back_to!)) }} />} />

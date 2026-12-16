@@ -847,15 +847,13 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
       await expect(page).toHaveURL(new RegExp(`${thread}/reservation/[^/?]+$`))
       reservationPath = new URL(page.url()).pathname
       await expect(page.locator('#dashboard-panel-booking-details').getByText('Currently hosting · 2 days left', { exact: true })).toBeVisible()
-      if (width === 375) {
-        const dates = resolveDashboardRoute(reservationPath + '/dates')!.documentPath
-        await expect.poll(() => reservationReads).toEqual(['/api/analytics/interactions', dates])
-      }
+      const reservation = resolveDashboardRoute(reservationPath)!.documentPath
+      const dates = resolveDashboardRoute(reservationPath + '/dates')!.documentPath
+      const expected = width === 375 ? ['/api/analytics/interactions', reservation, dates] : [reservation]
+      await expect.poll(() => reservationReads.slice().sort()).toEqual(expected.sort())
       page.off('request', countReservationRead)
       await writeFile(testInfo.outputPath(`stay-host-parity-reservation-requests-${width}.json`), JSON.stringify(reservationReads, null, 2))
-      if (width === 375) {
-        expect(reservationReads.filter(path => path.startsWith('/api/dashboard/catalog?'))).toHaveLength(1)
-      } else expect(reservationReads).toEqual([])
+      expect(reservationReads.filter(path => path.startsWith('/api/dashboard/catalog?'))).toHaveLength(width === 375 ? 2 : 1)
     }
     const record = page.locator('#dashboard-panel-booking-details')
     await expect(record.getByText('Currently hosting · 2 days left', { exact: true })).toBeVisible()
@@ -864,7 +862,7 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
     expect(journeyRequests.filter(path => {
       const query = new URLSearchParams(path.split('?')[1])
       return path.startsWith('/api/dashboard/catalog?') && query.get('booking') === bookingId && query.get('leaf') === 'detail'
-    })).toHaveLength(1)
+    })).toHaveLength(width === 375 ? 2 : 1)
     await writeFile(testInfo.outputPath(`stay-host-parity-reservation-journey-${width}.json`), JSON.stringify(journeyRequests, null, 2))
 
     await expect(record.getByText('Currently hosting · 2 days left', { exact: true })).toBeVisible()

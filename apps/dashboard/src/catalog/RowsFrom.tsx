@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, View } from 'react-native'
 import { Text } from '../Typography'
 import { catalogRowsFromSchema, catalogValuesFromSchema, type CatalogRowsFrom, type CatalogScreenDocument, type CatalogValuesFrom } from '../../../../shared/catalog-screen'
@@ -14,26 +14,30 @@ type Reading<T> = { source: string | CatalogScreenDocument | undefined; result?:
  */
 function useAfterPaint<T>(host: DashboardHost, document: CatalogScreenDocument | undefined, request: { path: string; loading_label: string } | undefined, parse: (value: unknown) => T, held = false) {
   const say = useMessage(undefined, host)
-  const [reading, setReading] = useState<Reading<T>>()
   const [attempt, setAttempt] = useState(0)
   const currentHost = useRef(host)
   currentHost.current = host
   const path = request?.path
-  const active = useRef<Promise<Reading<T> | undefined>>(undefined)
   // A stored-value read belongs to the endpoint, even if the form's document was refreshed.
   const source = held ? path : document
+  const seed = (): Reading<T> => {
+    const value = held && path ? host.heldDocument?.(path) : undefined
+    return { source, result: value === undefined ? undefined : parse(value) }
+  }
+  const [reading, setReading] = useState(seed)
+  if (held && reading.source !== source) setReading(seed())
   useEffect(() => {
     if (!document || !path) return
     const controller = new AbortController()
     const read = held && currentHost.current.readValues
       ? currentHost.current.readValues(path, controller.signal)
       : currentHost.current.request(path, 'GET', undefined, controller.signal)
-    active.current = read.then(value => ({ source, result: parse(value) })).catch(cause => {
-      if (controller.signal.aborted) return undefined
-      return { source, failure: say(cause, 'read') }
-    }).then(result => {
-      if (result && !controller.signal.aborted) setReading(result)
-      return result
+    void read.then(value => {
+      if (!controller.signal.aborted) setReading({ source, result: parse(value) })
+    }).catch(cause => {
+      if (controller.signal.aborted) return
+      const failure = say(cause, held ? 'document' : 'read')
+      setReading(previous => ({ source, failure, result: previous.source === source ? previous.result : undefined }))
     })
     return () => controller.abort()
   }, [source, path, attempt, parse, say, held])
@@ -41,20 +45,9 @@ function useAfterPaint<T>(host: DashboardHost, document: CatalogScreenDocument |
     if (held && path) return currentHost.current.subscribeDocument?.(path, () => setAttempt(count => count + 1))
   }, [path, held, host.subscribeDocument])
   const current = reading?.source === source ? reading : undefined
-  const seeded = held && path ? host.heldDocument?.(path) : undefined
-  const initial = useMemo(() => seeded !== undefined ? parse(seeded) : undefined, [seeded, parse])
-  const result = current?.result ?? (!current?.failure ? initial : undefined)
+  const result = current?.result
   const retry = useCallback(() => setAttempt(count => count + 1), [])
-  return { result, failure: current?.failure, loading: Boolean(path && !result && !current?.failure), label: request?.loading_label, retry,
-    settled: async () => {
-      let pending = active.current
-      while (pending) {
-        const answered = await pending
-        if (pending === active.current) return answered?.result
-        pending = active.current
-      }
-      return result
-    } }
+  return { result, failure: current?.failure, loading: Boolean(path && !result && !current?.failure), label: request?.loading_label, retry }
 }
 
 const parseRows = (value: unknown) => catalogRowsFromSchema.parse(value)

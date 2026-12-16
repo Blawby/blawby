@@ -334,7 +334,7 @@ function formCommit(doc: CatalogScreenDocument) {
 }
 
 /** An editable catalog record, saved as one change and read back before it is reported saved. */
-export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitle, unsaved, waiting, settled, reveal, footerAction, render }: { route?: string; footerAction?(row: CatalogRow): void; reveal(target: React.ComponentRef<typeof View>): void; doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; saved(change?: import('../../../../shared/dashboard-document-change').DocumentChange): Promise<void>; go(to: string, replace?: boolean): void; announce(response: unknown, next: () => void): boolean; retitle?(title: string | undefined): void; unsaved?(unsaved: boolean): void; waiting?: ValuesWaiting; settled?(): Promise<CatalogScreenDocument | undefined>; render(fields?: React.ReactNode, footer?: React.ReactNode): React.ReactNode }) {
+export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitle, unsaved, waiting, runSave, reveal, footerAction, render }: { route?: string; footerAction?(row: CatalogRow): void; reveal(target: React.ComponentRef<typeof View>): void; doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; saved(change?: import('../../../../shared/dashboard-document-change').DocumentChange): Promise<void>; go(to: string, replace?: boolean): void; announce(response: unknown, next: () => void): boolean; retitle?(title: string | undefined): void; unsaved?(unsaved: boolean): void; waiting?: ValuesWaiting; runSave(run: () => Promise<boolean>): Promise<boolean>; render(fields?: React.ReactNode, footer?: React.ReactNode): React.ReactNode }) {
   const say = useMessage()
   const link = useLink()
   const commit = formCommit(doc)
@@ -568,35 +568,37 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
   /** Resolves true when the change was saved; a failure is said on the form and resolves false. */
   async function save(leaving = false, split?: Split, overriding = false, publishing = false): Promise<boolean> {
     if (!commit || waiting || Object.keys(broken).length || (!publishing && !split && !canSubmit) || busy || publishing && !canPublish) return false
+    return runSave(() => performSave(commit, leaving, split, overriding, publishing))
+  }
+
+  async function performSave(commit: NonNullable<ReturnType<typeof formCommit>>, leaving: boolean, split: Split | undefined, overriding: boolean, publishing: boolean): Promise<boolean> {
     setBusy(true)
     setFailure('')
     setOverride(null)
-    let submittedCommit = commit
     const editedDraft = draft, editedLists = lists
+    const savedForm: typeof saved = change => {
+      touched.current.clear()
+      return saved(change)
+    }
     try {
-      const refreshed = settled ? await settled() : doc
-      const commit = refreshed && formCommit(refreshed)
-      if (!refreshed || !commit) return false
-      submittedCommit = commit
-      const draft = keepDraft(initial({ ...refreshed, steps: refreshed.steps ?? steps }), editedDraft)
-      const lists = keepDraft(initialLists(refreshed), editedLists)
-      const step = refreshed.setup_step ?? refreshed.steps?.find(entry => entry.id === stepId) ?? steps?.[stepIndex]
-      const activeFields = [...refreshed.fields, ...step?.controls ?? []].filter(field => shown(field, draft, lists) && (!step || step.fields.includes(field.key)))
-      const filled = !refreshed.require_one_of || refreshed.require_one_of.some(key => Boolean(draft[key]?.trim() || lists[key]?.length))
+      const draft = keepDraft(initial({ ...doc, steps }), editedDraft)
+      const lists = keepDraft(initialLists(doc), editedLists)
+      const activeFields = [...doc.fields, ...step?.controls ?? []].filter(field => shown(field, draft, lists) && (!step || step.fields.includes(field.key)))
+      const filled = !doc.require_one_of || doc.require_one_of.some(key => Boolean(draft[key]?.trim() || lists[key]?.length))
       if (!leaving && (!filled || !activeFields.every(field => fieldValid(field, draft, lists)))) {
         check(...activeFields.map(field => field.key))
         return false
       }
       const insertion = commit.kind === 'submit_request' ? commit.section_insert : undefined
       const photoParts = commit.kind === 'submit_request' ? commit.photo_parts : undefined
-      const publish = refreshed.publish
+      const publish = doc.publish
       if (split && commit.kind !== 'submit_request') throw new Said(split.field.rich_text!.labels.split_failed)
       if (commit.kind === 'start_checkout') {
         if (!host.billing || !draft.plan) return false
         await host.billing.startCheckout(draft.plan, commit.service)
         return true
       }
-      const sourceFields = step?.controls ? [...refreshed.fields, ...(refreshed.steps ?? steps)?.slice(0, stepIndex + 1).flatMap(entry => entry.controls ?? []) ?? []] : refreshed.fields
+      const sourceFields = step?.controls ? [...doc.fields, ...steps?.slice(0, stepIndex + 1).flatMap(entry => entry.controls ?? []) ?? []] : doc.fields
       const visibleFields = sourceFields.filter(field => !field.disabled && !field.display_only && shown(field, draft, lists))
       const sent = visibleFields.map(field => {
         if (field.kind === 'tags' || field.kind === 'photos') return catalogListField(field, lists[field.key] ?? [])
@@ -693,7 +695,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
           return true
         }
         if (split) setDraft(current => ({ ...current, [split.field.key]: split.before }))
-        await saved(commit.refresh_documents && { documents: commit.refresh_documents })
+        await savedForm(commit.refresh_documents && { documents: commit.refresh_documents })
         // A record this request created is named in the response; its screen's path says where with `{id}`.
         const created = isRecord(response) ? commit.id_key ? getPath(response, commit.id_key) : isRecord(response.product) ? response.product.id : response.id : undefined
         const named = commit.return_key && isRecord(response) ? response[commit.return_key] : undefined
@@ -705,11 +707,11 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
         return true
       }
       if (commit.kind === 'save_notification_preferences') {
-        const channels = Object.fromEntries(refreshed.fields.filter(field => field.kind === 'toggle').map(field =>
+        const channels = Object.fromEntries(doc.fields.filter(field => field.kind === 'toggle').map(field =>
           [field.key, (field.disabled ? initialValue(field) : draft[field.key]) === 'true']))
         await host.request(commit.path, commit.method, { ...commit.body, ...channels })
-        await saved()
-        if (refreshed.close_on_save) host.closed?.()
+        await savedForm()
+        if (doc.close_on_save) host.closed?.()
         return true
       }
       if (commit.kind === 'save_organization_settings') {
@@ -722,9 +724,9 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
           await finishSocialCards(commit.social_cards.path, refresh.id)
           setUnfinishedRefresh('')
         }
-        await saved()
+        await savedForm()
         if (commit.return_to) go(commit.return_to, true)
-        else if (refreshed.close_on_save) host.closed?.()
+        else if (doc.close_on_save) host.closed?.()
         return true
       }
       const body: Record<string, unknown> = { ...commit.body }
@@ -733,13 +735,12 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
       for (const field of sent) if (!field.section) body[field.key] = field.value
       const response = await host.request(commit.path, commit.method, body) as Record<string, { id: string }>
       const record = response[commit.resource]!
-      await saved()
+      await savedForm()
       const to = commit.return_path_template?.replace('{record_id}', record.id)
       if (to) go(to, true)
-      else if (refreshed.close_on_save) host.closed?.()
+      else if (doc.close_on_save) host.closed?.()
       return true
     } catch (cause) {
-      const commit = submittedCommit
       // A paid cancellation is refused until its refund is approved: the owner is taken to approve it.
       const approval = approvalRoute(cause)
       if (approval) { go(approval); return false }

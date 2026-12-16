@@ -172,7 +172,7 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
     ...host,
     formCommit: setFormCommit,
     heldDocument: store.held,
-    readValues: store.values,
+    readValues: store.read,
     subscribeDocument: (path, listener) => store.subscribe(writer, path, listener),
     request: (path, method, body, signal) => {
       const read = async (signal?: AbortSignal) => {
@@ -510,7 +510,7 @@ export const Panes = memo(function Panes({ host, url, levels, ink, labels, color
       up={upOf(index)} exit={exitOf(index)}
       besideEditor={levels[index - 1]?.pane === 'editor'} head={headFor(level)} host={host} url={url} ink={ink} labels={labels} colorScheme={colorScheme}
       initialDocument={served ?? earlier ?? pending} served={served !== undefined}
-      revalidate={served === undefined && (earlier !== undefined ? !store.prefetched(level.documentPath) : pending !== undefined)} arrivingDocument={arrivingDocument} titled={titled} parents={levels.slice(0, index)} store={store} beside={beside} openSearch={openSearch} />
+      revalidate={served === undefined && (earlier !== undefined || pending !== undefined)} arrivingDocument={arrivingDocument} titled={titled} parents={levels.slice(0, index)} store={store} beside={beside} openSearch={openSearch} />
   }
   const [failure, setFailure] = useState('')
   const leave = (to: string | null) => { if (to) host.dismiss(to).catch((cause: unknown) => setFailure(say(cause))) }

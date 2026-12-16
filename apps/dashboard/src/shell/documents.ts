@@ -186,16 +186,8 @@ export function createDocuments(request: () => DashboardHost['request']) {
     generation,
     read: currentRead,
     held: (path: string) => held.get(path)?.value,
-    prefetched(path: string) { return held.get(path)?.opened === 0 },
     arriving(path: string): Promise<unknown> | undefined {
       if (opening?.path === path || reading.has(path)) return currentRead(path)
-    },
-    async values(path: string, signal?: AbortSignal) {
-      const entry = held.get(path)
-      if (!entry) return currentRead(path, signal)
-      const alreadyOpened = Boolean(entry.opened)
-      entry.opened = ++visit
-      return alreadyOpened ? currentRead(path, signal) : entry.value
     },
     prefetch(path: string, signal?: AbortSignal): Promise<unknown> {
       if (signal?.aborted) throw aborted(signal)

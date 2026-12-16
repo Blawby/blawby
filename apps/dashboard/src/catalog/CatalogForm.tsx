@@ -531,11 +531,9 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
     if (field.key in broken) return field.rich_text?.labels.unavailable
     const refusal = refused[field.key]
     if (refusal && refusal.sent === submission()) return refusal.message
-    const base = step?.controls?.find(entry => entry.key === field.key) ?? baseline.fields.find(entry => entry.key === field.key)
-    const edited = field.kind === 'tags' || field.kind === 'photos' ? current(field) !== JSON.stringify(base?.values ?? []) : current(field) !== (base && initialValue(base))
     if (fieldValid(field)) return undefined
     const empty = field.kind === 'tags' || field.kind === 'photos' ? !(lists[field.key] ?? []).length : !(draft[field.key] ?? '').trim()
-    if (!checked.has(field.key) && (field.accepted_value !== undefined || !edited && (empty || doc.creates_record || step?.controls))) return undefined
+    if (!checked.has(field.key) && (empty || field.accepted_value !== undefined || doc.creates_record || step?.controls)) return undefined
     // The server finishes every catalog document with these words, and refuses to send one that lacks them.
     if (field.excluded_numbers?.values.includes(Number(draft[field.key]))) return field.excluded_numbers.label
     return empty && !field.optional ? doc.required_label : field.invalid_label
@@ -796,6 +794,10 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
       return field.kind === 'date' ? { ...values, ...outrun(field, values) } : values
     })
   }
+  const changeList = (field: CatalogField, next: string[]) => {
+    check(field.key)
+    setLists(current => ({ ...current, [field.key]: next }))
+  }
   const stepShell = step && doc.setup_progress_label
   const singleField = !step && !toggles.length && fields.length === 1
   const focusedFigure = singleField && fields[0]!.figure
@@ -877,10 +879,10 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
             onSource={async () => setSource(current => new Set(current).add(field.key))} onFailure={async cause => editorFailed(field.key, errorFromTelemetry(cause))}
             dom={{ matchContents: true, scrollEnabled: false }} />
         </Suspense></EditorBoundary>
-        : field.kind === 'navigation' && field.navigation ? <NavigationControl field={field} value={draft[field.key] ?? field.value} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} />
-        : field.kind === 'palette' && field.palette ? <PaletteControl field={field} value={draft[field.key] ?? field.value} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} reset={commit.kind === 'save_organization_settings' ? () => void resetPalette() : undefined} />
-        : field.kind === 'records' && field.records ? <RecordsControl field={field} value={draft[field.key] ?? field.value} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} />
-        : field.kind === 'options' && field.goods_options ? <OptionsControl field={field} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} />
+        : field.kind === 'navigation' && field.navigation ? <NavigationControl field={field} value={draft[field.key] ?? field.value} setValue={next => change(field, next)} disabled={busy || Boolean(field.disabled)} ink={ink} />
+        : field.kind === 'palette' && field.palette ? <PaletteControl field={field} value={draft[field.key] ?? field.value} setValue={next => change(field, next)} disabled={busy || Boolean(field.disabled)} ink={ink} reset={commit.kind === 'save_organization_settings' ? () => void resetPalette() : undefined} />
+        : field.kind === 'records' && field.records ? <RecordsControl field={field} value={draft[field.key] ?? field.value} setValue={next => change(field, next)} disabled={busy || Boolean(field.disabled)} ink={ink} />
+        : field.kind === 'options' && field.goods_options ? <OptionsControl field={field} setValue={next => change(field, next)} disabled={busy || Boolean(field.disabled)} ink={ink} />
         : field.kind === 'text_file' && field.text_file ? <View style={{ gap: 6 }}>
           <OutlineButton label={field.text_file.choose_label} disabled={busy || !host.pickTextFile} ink={ink} onPress={() => {
             setFailure('')
@@ -895,16 +897,16 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
           }} />
           {fileNames[field.key] ? <Text style={{ color: ink.secondary }}>{fileNames[field.key]}</Text> : null}
         </View>
-        : field.kind === 'upload' && field.upload ? <UploadControl field={field} value={draft[field.key] ?? field.value} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} host={host} disabled={busy || Boolean(field.disabled)} ink={ink} />
-        : field.kind === 'pin' && field.pin ? <PinControl field={field} value={draft[field.pin.source ?? field.key] ?? ''} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} draft={draft} disabled={busy || Boolean(field.disabled)} ink={ink} />
+        : field.kind === 'upload' && field.upload ? <UploadControl field={field} value={draft[field.key] ?? field.value} setValue={next => change(field, next)} host={host} disabled={busy || Boolean(field.disabled)} ink={ink} />
+        : field.kind === 'pin' && field.pin ? <PinControl field={field} value={draft[field.pin.source ?? field.key] ?? ''} setValue={next => change(field, next)} draft={draft} disabled={busy || Boolean(field.disabled)} ink={ink} />
         : field.kind === 'place' && field.place ? <PlaceControl field={field} value={draft[field.key] ?? ''} host={host} setValues={next => setDraft(current => {
           const center = field.place!.targets.pin
           const pin = center && formFields.find(entry => entry.pin?.center_key === center)
           return { ...current, ...pin && center && next[center] && { [pin.key]: '' }, ...next }
         })} disabled={busy || Boolean(field.disabled)} ink={ink} />
-        : field.kind === 'photos' && field.upload ? <PhotosControl field={field} values={lists[field.key] ?? []} setValues={next => setLists(current => ({ ...current, [field.key]: next }))} host={host} disabled={busy || Boolean(field.disabled)} ink={ink} />
-        : field.kind === 'tags' && field.choices ? <ChoicePicker field={field} values={lists[field.key] ?? []} setValues={next => setLists(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} />
-        : field.kind === 'tags' ? <Tags field={field} values={lists[field.key] ?? []} setValues={next => setLists(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} />
+        : field.kind === 'photos' && field.upload ? <PhotosControl field={field} values={lists[field.key] ?? []} setValues={next => changeList(field, next)} host={host} disabled={busy || Boolean(field.disabled)} ink={ink} />
+        : field.kind === 'tags' && field.choices ? <ChoicePicker field={field} values={lists[field.key] ?? []} setValues={next => changeList(field, next)} disabled={busy || Boolean(field.disabled)} ink={ink} />
+        : field.kind === 'tags' ? <Tags field={field} values={lists[field.key] ?? []} setValues={next => changeList(field, next)} disabled={busy || Boolean(field.disabled)} ink={ink} />
         : field.kind === 'radio' && field.pair ? <PairControl field={field} value={draft[field.key] ?? ''} disabled={busy || Boolean(field.disabled)} problem={problem} choose={next => change(field, next)} ink={ink} />
         : field.kind === 'select' || field.kind === 'radio' ? <View style={{ gap: 8 }}>
           {plainSelect ? <SelectField label={field.label} value={draft[field.key] ?? ''} choices={choices} placeholder={field.placeholder} disabled={busy || Boolean(field.disabled)} problem={problem} setValue={next => change(field, next)} ink={ink} frame={field.joined ? 'plain' : undefined} />

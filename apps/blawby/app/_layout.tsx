@@ -1,7 +1,10 @@
-import React, { useEffect, useLayoutEffect, useRef } from 'react'
+import React, { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { ActivityIndicator, Platform, StatusBar, useColorScheme } from 'react-native'
 import { Stack } from 'expo-router/stack'
 import { Slot } from 'expo-router/build/views/Navigator'
+import { usePathname } from 'expo-router/build/hooks/usePathname'
+import { createDocuments, DashboardDocuments } from '@blawby/dashboard/native'
+import { api } from '../src/api'
 import { finishDashboardFrame } from '../../../shared/dashboard-frame'
 import { buildLoginUrl } from '../../../shared/auth/return-target'
 import { authClient } from '../src/auth'
@@ -44,8 +47,14 @@ export default function Layout() {
   // The browser keeps its own history and its reader is signed in by now. Its one dashboard screen follows the address, keeping what it has read
   // and drawn; the router beneath records each visit in the browser's history.
   if (Platform.OS === 'web') return <><DashboardScreen /><Slot /></>
+  return <NativeStack signedIn={signedIn} dark={dark} sessionId={session.data?.session.id} userId={session.data?.user.id} />
+}
+
+function NativeStack({ signedIn, dark, sessionId, userId }: { signedIn: boolean; dark: boolean; sessionId?: string; userId?: string }) {
+  const scope = usePathname().split('/')[2]
+  const documents = useMemo(() => createDocuments(() => api), [scope, sessionId, userId])
   // Android draws the app under a transparent status bar whose icons are white unless asked otherwise; a sheet copies the app's choice.
-  return <><StatusBar barStyle={dark ? 'light-content' : 'dark-content'} /><Stack screenOptions={{ headerShown: false }}>
+  return <DashboardDocuments.Provider value={documents}><StatusBar barStyle={dark ? 'light-content' : 'dark-content'} /><Stack screenOptions={{ headerShown: false }}>
     <Stack.Protected guard={signedIn}>
       <Stack.Screen name="index" />
       <Stack.Screen name="dashboard/[...path]" />
@@ -54,5 +63,5 @@ export default function Layout() {
       <Stack.Screen name="sign-in" />
     </Stack.Protected>
     <Stack.Screen name="invitation" />
-  </Stack></>
+  </Stack></DashboardDocuments.Provider>
 }

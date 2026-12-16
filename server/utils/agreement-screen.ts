@@ -37,7 +37,7 @@ export function agreementScreenPane(event: H3Event, slug: string, productId: str
 
     if (!leaf) {
       const mode = key !== null ? 'template' : product.agreement ? 'pdf' : 'none'
-      return { title: label, lead: presentation.agreement_template_intro, presentation: dashboardPresentation, fields: [], back_to: base,
+      return { title: label, lead: presentation.agreement_template_intro, presentation: dashboardPresentation, fields: [], back_to: base, read_ahead: [`${index}/template`],
         rows: [
           { id: 'pdf', label: t('upload_a_pdf'), summary: product.agreement ? product.agreement.file_name ?? label : t('the_same_document_for_every_booking'), to: `${index}/pdf`, document: link('agreement/pdf') },
           { id: 'template', label: t('write_your_template'), summary: key !== null ? t('your_template') : t('your_own_wording_filled_in_from_each_booking_value_1', { value_1: product.kind === 'service' ? t('names_dates_fees') : '.' }), to: `${index}/template`, document: link('agreement/template') },

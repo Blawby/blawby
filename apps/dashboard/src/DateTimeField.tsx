@@ -3,7 +3,7 @@ import { Pressable, ScrollView, View, useWindowDimensions } from 'react-native'
 import { Text, TextInput } from './Typography'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
 import { isValidCalendarDate } from '../../../shared/calendar-date'
-import { EmptyDateLabel, Popover, type Problem, fieldFrame, problemProps } from './FormControls'
+import { EmptyDateLabel, FieldFocus, Popover, type Problem, fieldFrame, problemProps } from './FormControls'
 import { CalendarDays, ChevronRight, X } from './Glyphs'
 import { ChevronLeft, ChevronsLeft, ChevronsRight, Clock } from './ScreenGlyphs'
 
@@ -75,6 +75,7 @@ export function DateTimeField(props: {
 )) {
   const { kind, label, value, setValue, placeholder, disabled, optional, clearable = optional, problem, min, max, dateFrom, ink } = props
   const emptyDate = useContext(EmptyDateLabel)
+  const trackFocus = useContext(FieldFocus)
   if (kind !== 'time' && !emptyDate) throw new Error('A date field is drawn inside a workspace that names its empty date')
   const [open, setOpen] = useState(false)
   const [day, setDay] = useState('')
@@ -85,7 +86,7 @@ export function DateTimeField(props: {
   const valid = dateTimeValid(kind, value)
   const shown = !valid ? '' : kind === 'date' ? format().date.format(utc(value)) : kind === 'time' ? clock(value) : `${format().date.format(utc(valueDay))}, ${clock(valueTime)}`
   const Icon = kind === 'time' ? Clock : CalendarDays
-  const close = () => { setOpen(false); setDay('') }
+  const close = () => { setOpen(false); setDay(''); trackFocus?.(false) }
   // A date-and-time with no day of its own yet shows the form's date as its day.
   const chosenDay = day || (isDate(valueDay) ? valueDay : kind === 'datetime' && dateFrom && isDate(dateFrom) ? dateFrom : '')
   const pickDay = (next: string) => {
@@ -105,7 +106,7 @@ export function DateTimeField(props: {
   return <View ref={anchor}>
     <View style={{ flexDirection: 'row', alignItems: 'center', ...fieldFrame(ink, open, Boolean(problem) || Boolean(value && !valid)), ...disabled && { borderColor: ink.disabled_fill } }}>
       <Pressable accessibilityRole="button" accessibilityLabel={label} {...problemProps(problem)} aria-invalid={Boolean(problem) || Boolean(value && !valid)} accessibilityValue={{ text: shown }} accessibilityState={{ disabled: Boolean(disabled), expanded: open }}
-        disabled={disabled} onPress={() => open ? close() : setOpen(true)}
+        disabled={disabled} onPress={() => { if (open) close(); else { setOpen(true); trackFocus?.(true) } }}
         style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 42, paddingHorizontal: 12 }}>
         <Text numberOfLines={1} style={{ flex: 1, fontSize: 16, color: disabled ? ink.disabled : shown ? ink.text : ink.secondary }}>{shown || placeholder || (value && !valid ? value : kind === 'time' ? emptyTime() : emptyDate)}</Text>
         <Icon size={20} color={disabled ? ink.disabled : ink.text} />

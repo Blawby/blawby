@@ -288,9 +288,11 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
     } else if (timed.status === 'confirmed') manage.push({ id: 'cancel', label: t('cancel_value_1', { value_1: noun }), icon: 'i-lucide-ban', ...link('cancel') })
   }
   const manageLabel = timed ? t('manage_value_1', { value_1: noun }) : t('manage_reservation')
+  const dates = manage.find(row => row.id === 'dates')?.to
   if (view === 'manage') {
     // With nothing left to change, the manage address opens the reservation itself.
-    return { title: manageLabel, presentation: dashboardPresentation, fields: [], rows: manage, back_to: base, ...!manage.length && { redirect_to: base } }
+    return { title: manageLabel, presentation: dashboardPresentation, fields: [], rows: manage, back_to: base,
+      read_ahead: dates ? [dates] : [], ...!manage.length && { redirect_to: base } }
   }
   if (managed) for (const row of manage) add({ ...row, group: 'actions' })
   else if (manage.length) add({ id: 'manage', group: 'actions', label: manageLabel, icon: 'i-lucide-pencil', ...link('manage') })
@@ -424,6 +426,7 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   const photos = place?.photo_urls ?? (turnover?.image_url ? [turnover.image_url] : timed?.resource_photo_urls ?? [])
   const contact = rows.filter(row => row.group === 'contact')
   return { title: legal ? bookingWords!.label : t('reservation_b456e6'), presentation: dashboardPresentation, fields: [], rows,
+    read_ahead: [...new Set(rows.flatMap(row => row.to && (row.to === dates || row.id === 'manage') ? [row.to] : []))],
     ...(guestReview?.guest_review_claimed_at && !guestReview.guest_review_submitted_at ? { refresh_interval_seconds: 15 } : {}),
     ...(contact.length ? { header_actions: contact.map(row => ({ ...row, wide_only: true as const })) } : {}),
     ...(itinerary ? { itinerary } : withPayments && place && withPayments.status === 'confirmed' && !isChannelManagedStay(withPayments) ? { itinerary: stayItinerary(withPayments, place, code) } : {}),

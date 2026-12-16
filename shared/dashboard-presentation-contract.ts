@@ -1,6 +1,9 @@
 import { DASHBOARD_COLOR } from './dashboard-web-css'
 import { z } from 'zod/mini'
 import './zod'
+import { DASHBOARD_READ_AHEAD_LIMIT } from './dashboard-presentation'
+
+export const dashboardReadAheadSchema = z.optional(z.array(z.string().check(z.startsWith('/dashboard/'))).check(z.maxLength(DASHBOARD_READ_AHEAD_LIMIT)))
 
 export const dashboardDocumentReferenceSchema = z.object({
   kind: z.enum(['catalog_screen', 'agenda', 'layout']),

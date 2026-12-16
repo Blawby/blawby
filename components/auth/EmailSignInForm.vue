@@ -6,7 +6,7 @@
     <UFormField :label="$t('cms.password')" name="login-password" size="lg">
       <UInput v-model="password" type="password" placeholder="••••••••" :disabled="loading" autocomplete="current-password" size="lg" class="w-full" />
     </UFormField>
-    <UButton type="submit" size="lg" block :ui="{ base: 'justify-start' }" :loading="loading"> {{ $t('cms.sign_in_with_email') }} <UBadge v-if="lastUsed" color="neutral" variant="subtle" size="sm" class="ml-auto shrink-0">{{ $t('cms.last_used') }}</UBadge>
+    <UButton type="submit" size="lg" block :ui="{ base: 'justify-start' }" :disabled="!mounted" :loading="loading"> {{ $t('cms.sign_in_with_email') }} <UBadge v-if="lastUsed" color="neutral" variant="subtle" size="sm" class="ml-auto shrink-0">{{ $t('cms.last_used') }}</UBadge>
     </UButton>
     <p class="text-sm">
       <NuxtLink to="/forgot-password" class="text-primary font-medium hover:underline no-underline">{{ $t('cms.forgot_password') }}</NuxtLink>
@@ -29,6 +29,8 @@ const typedBeforeHydration = (type: 'email' | 'password') => import.meta.client 
 const email = ref(props.initialEmail || typedBeforeHydration('email'))
 const password = ref(typedBeforeHydration('password'))
 const { loading, error, run } = useAuthOperation()
+const mounted = ref(false)
+onMounted(() => { mounted.value = true })
 
 async function submit() {
   const normalizedEmail = email.value.trim()

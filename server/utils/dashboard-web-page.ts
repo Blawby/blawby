@@ -63,7 +63,8 @@ export async function renderDashboardPage(event: HTTPEvent, url: URL, locale: st
   if (status === 200) {
     // Cloudflare can reuse these links as 103 Early Hints. They carry only immutable public assets.
     const scripts = new Set([expo.entry, ...expo.bootstrap, ...screenScripts])
-    headers.set('Link', [...scripts].map(src => `<${src}>; rel=preload; as=script${src === expo.entry ? '; fetchpriority=high' : ''}`).join(', '))
+    const fonts = homes ? expo.font_preloads.map(src => `<${src}>; rel=preload; as=font; type="font/woff2"; crossorigin; fetchpriority=high`) : []
+    headers.set('Link', [...fonts, ...[...scripts].map(src => `<${src}>; rel=preload; as=script${src === expo.entry && !homes ? '; fetchpriority=high' : ''}`)].join(', '))
   }
   // The page's colours are its workspace's, as the shell draws them: the business's, an account page's own, or the platform's where there is neither.
   const presentation = answer.context?.organization.workspace.presentation ?? payload.paint?.personal_workspace.presentation ?? dashboardPresentation
@@ -95,7 +96,7 @@ export async function renderDashboardPage(event: HTTPEvent, url: URL, locale: st
   if (status === 200 && !unavailable && 'paint' in answer && screenTitle) {
     const workspace = answer.context?.organization.workspace ?? answer.paint.personal_workspace
     const editorScripts = homes ? expo.screens.catalog!.filter(src => !screenScripts.includes(src) && !expo.bootstrap.includes(src)) : []
-    html = writeDashboardStaticFrame(html, workspace, levels, document, dashboardInitialUnread(payload), answer.paint.account, payload.app_words, url, editorScripts)
+    html = writeDashboardStaticFrame(html, workspace, levels, document, dashboardInitialUnread(payload), answer.paint.account, payload.app_words, url, editorScripts, expo.entry)
   } else html = dashboardNavSymbols(html)
   return new Response(html, {
     status,

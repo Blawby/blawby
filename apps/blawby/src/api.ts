@@ -19,17 +19,17 @@ function answered() {
 }
 
 /** A request to Blawby's API with this device's session (`requestInit`); a refusal throws with the server's message, its status and the body key it names as `field`. */
-export async function send(path: string, method: string, body: BodyInit | undefined, json: boolean, signal?: AbortSignal): Promise<unknown> {
-  if (method === 'GET') return answer(path, method, body, json, signal)
+export async function send(path: string, method: string, body: BodyInit | undefined, json: boolean, signal?: AbortSignal, priority?: 'low'): Promise<unknown> {
+  if (method === 'GET') return answer(path, method, body, json, signal, priority)
   writing++
   try { return await answer(path, method, body, json, signal) } finally { answered() }
 }
 
-async function answer(path: string, method: string, body: BodyInit | undefined, json: boolean, signal?: AbortSignal): Promise<unknown> {
+async function answer(path: string, method: string, body: BodyInit | undefined, json: boolean, signal?: AbortSignal, priority?: 'low'): Promise<unknown> {
   const init = await requestInit()
   // A request that never reached the server is marked so, in this one place: the dashboard says it in the document's own words.
   const response = await networkFetch(apiBaseUrl + apiPath(path, apiBaseUrl), {
-    method, signal, body, credentials: init.credentials,
+    method, signal, body, credentials: init.credentials, ...(priority && { priority }),
     headers: { accept: 'application/json', ...init.headers, ...(json && { 'content-type': 'application/json' }) },
   })
   const isJson = response.headers.get('content-type')?.includes('application/json')
@@ -59,5 +59,5 @@ async function answer(path: string, method: string, body: BodyInit | undefined, 
   return isJson ? await response.json() as unknown : await response.text()
 }
 
-export const api = (path: string, method = 'GET', body?: Record<string, unknown>, signal?: AbortSignal) =>
-  send(path, method, body && JSON.stringify(body), Boolean(body), signal)
+export const api = (path: string, method = 'GET', body?: Record<string, unknown>, signal?: AbortSignal, priority?: 'low') =>
+  send(path, method, body && JSON.stringify(body), Boolean(body), signal, priority)

@@ -1,5 +1,6 @@
 export { Dashboard } from './Dashboard'
 export { DashboardShell } from './shell/Shell'
+export { createDocuments, DashboardDocuments } from './shell/documents'
 export { inkOf } from './ink'
 export { preloadScreen } from './screens'
 export type { ShellProps, ShellWorkspace } from './host'

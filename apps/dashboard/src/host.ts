@@ -33,7 +33,7 @@ export interface DashboardHost {
   apiBaseUrl: string
   embeddingOrigin?: string
   /** A refusal rejects with an Error carrying the server's message, its `statusCode` and, when the server names the body key it refused, that key as `field`; a request that never reached the server rejects with `unreachable: true`. */
-  request(path: string, method?: HttpMethod, body?: Record<string, unknown>, signal?: AbortSignal): Promise<unknown>
+  request(path: string, method?: HttpMethod, body?: Record<string, unknown>, signal?: AbortSignal, priority?: 'low'): Promise<unknown>
   openRoute(action: HostRoute): Promise<void>
   /** Leaves a sheet or pane for `to`: back in history when that is where the reader came from, in its place otherwise. */
   dismiss(to: string): Promise<void>
@@ -107,6 +107,9 @@ export interface DashboardHost {
   appearance?: { read(): 'system' | 'light' | 'dark'; write(value: 'system' | 'light' | 'dark'): void }
   /** The reader's suggested-replies preference on this device. */
   suggestedReplies?: { read(): boolean; write(value: boolean): void }
+  heldDocument?(path: string): unknown
+  readValues?(path: string, signal?: AbortSignal): Promise<unknown>
+  subscribeDocument?(path: string, listener: () => void): () => void
   subscribeRefresh(listener: (reason?: 'document') => void): () => void
   /** Whether the device reaches the internet, told as soon as the host knows it and at each change: the shell's one offline state reads it. A host inside another app's own offline state (the frozen apps' screens) leaves it out. */
   connectivity?: { subscribe(listener: (online: boolean) => void): () => void }

@@ -626,6 +626,9 @@ test('guided home setup exits to its business Catalog on direct loads and resume
   const catalog = `/dashboard/${slug}/products?kind=stay`
   const setup = `/dashboard/${slug}/products/new?kind=stay&setup=guided`
   const api = `/api/dashboard/stay-homes/setup?org=${slug}`
+  const context = page.context()
+  await page.close()
+  page = await context.newPage()
   await page.setViewportSize({ width: 375, height: 844 })
   await page.goto(setup)
   await page.getByRole('button', { name: 'Save & exit', exact: true }).click()
@@ -644,8 +647,12 @@ test('guided home setup exits to its business Catalog on direct loads and resume
       ...(flow.draft ? { revision: flow.draft.revision } : {}), answers: { ...flow.defaults, ...flow.draft?.answers, address_query: 'Ocean Avenue', amenities: [], photo_ids: [] } } })
     await expectStatus(saved, 200)
     for (const entrance of ['direct', 'catalog']) {
-      if (entrance === 'direct') await page.goto(setup)
-      else {
+      if (entrance === 'direct') {
+        await page.close()
+        page = await context.newPage()
+        await page.setViewportSize({ width: 375, height: 844 })
+        await page.goto(setup)
+      } else {
         await page.goto(catalog)
         await page.getByRole('link', { name: /Continue your listing/ }).click()
       }

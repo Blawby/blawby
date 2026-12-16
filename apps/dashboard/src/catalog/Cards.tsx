@@ -257,7 +257,7 @@ export function Cards({ doc, ink, go, action, busy, showTable, toggleTable }: { 
       const p = doc.presentation
       const edge = { borderRadius: p.corner_radius, backgroundColor: ink.card, borderWidth: p.card_border_width, borderColor: ink.card_border,
         boxShadow: [{ offsetX: 0, offsetY: p.shadow_offset_y, blurRadius: p.shadow_radius, color: alpha(ink.shadow, p.shadow_opacity) }] }
-      if ((card.card_style === 'banner' || card.card_style === 'offer') && !card.eyebrow) return <Pressable key={card.id}
+      if ((card.card_style === 'banner' || card.card_style === 'offer') && !card.eyebrow && (card.to || card.action || card.dialog)) return <Pressable key={card.id}
         testID={card.dialog ? `offer-${card.id}` : `dashboard-menu-${card.id}`} accessibilityLabel={card.label} {...nav}
         style={{ width: '100%', flexDirection: 'row', alignItems: 'center', gap: p.gap, padding: 20, borderRadius: 16, backgroundColor: ink.card }}>
         {card.image ? <Image accessibilityIgnoresInvertColors source={image(card.image)} resizeMode="contain" style={{ width: card.image_size, height: card.image_size }} /> : null}

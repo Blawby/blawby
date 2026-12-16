@@ -674,6 +674,7 @@ test('guided home setup exits to its business Catalog on direct loads and resume
       }
       await expect(page.getByRole('heading', { name: step.title, exact: true })).toBeVisible()
       if (step.id === 'address-search') {
+        await context.clearPermissions()
         await context.grantPermissions([])
         await page.getByRole('button', { name: 'Use my current location', exact: true }).click()
         await expect(page.getByText('Location access was declined; you can still search for your address.', { exact: true })).toBeVisible()
@@ -708,7 +709,13 @@ test('guided home setup exits to its business Catalog on direct loads and resume
     flow = await read()
     expect(flow.draft?.answers.address_query).toBe('Ocean Avenue')
     if (step.id === 'address-search') expect(flow.draft?.answers).toMatchObject({ latitude: 34.01, longitude: -118.49 })
-    if (step.id === 'highlights') expect(flow.draft?.answers).toMatchObject({ peaceful: 1, unique: 1 })
+    if (step.id === 'highlights') {
+      expect(flow.draft?.answers).toMatchObject({ peaceful: 1, unique: 1 })
+      const rejected = await request.post(api, { headers, data: { step: step.id, action: 'exit', idempotency_key: flow.draft!.idempotency_key, revision: flow.draft!.revision,
+        answers: { ...flow.draft!.answers, amenities: [], photo_ids: [], family_friendly: 1 } } })
+      await expectStatus(rejected, 422)
+      expect((await read()).draft?.answers).toMatchObject({ peaceful: 1, unique: 1, family_friendly: 0 })
+    }
     if (step.id === 'visibility') expect(flow.draft?.answers.stay_map_sharing).toBe('specific')
   }
 })

@@ -316,5 +316,9 @@ test('public profile edits all authored fields together and reloads the saved pr
   await expect(page.getByTestId('catalog-name')).toContainText('Demo host')
   await expect(page.getByTestId('catalog-bio')).toContainText('Welcome to our home by the coast.')
   await expect(page.locator(`img[src="${tenant.media['cabin-room']!.public_url}"]`).first()).toBeAttached()
+  const sessionResponse = await page.request.get('/api/auth/get-session')
+  expect(sessionResponse.status()).toBe(200)
+  const session = await sessionResponse.json() as { user: { emailVerified: boolean } }
+  await expect(page.getByText(`Email · ${session.user.emailVerified ? 'Verified' : 'Not verified'}`, { exact: true })).toBeVisible()
   await page.screenshot({ path: info.outputPath('account-setup-public-profile-375.png'), fullPage: true })
 })

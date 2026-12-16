@@ -812,7 +812,7 @@
   "cms.choose_one_offering_with_a_non_empty_product_id": "product_idが空でないサービスを1つ選択してください。",
   "cms.choose_photos_or_drag_them_here": "写真を選択するか、ここにドラッグ",
   "cms.use_my_current_location": "現在地を使用",
-  "cms.location_access_refused": "位置情報へのアクセスが拒否されました。住所の検索は引き続き利用できます。",
+  "cms.location_access_refused": "位置情報へのアクセスが拒否されましたが、住所の検索は引き続き利用できます。",
   "cms.location_pin_selected": "現在地のピンを選択しました。住所を入力して続行してください。",
   "cms.location_lookup_failed": "現在地を取得できませんでした。住所を検索してください。",
   "cms.permission_location": "現在地を使って地図上に宿泊施設を配置します。",

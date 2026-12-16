@@ -1,4 +1,5 @@
 import { HTTPError, type H3Event } from 'nitro'
+import { presentProductSql } from '~/server/db'
 import { prepareMemberSchedulingSettings } from '~/server/domain/member-scheduling'
 import type { DashboardOrganizationRow, MemberPane } from '~/server/utils/dashboard-context'
 import { prepareOrganizationMembersData } from '~/server/utils/dashboard-members'
@@ -49,7 +50,7 @@ export function organizationTeamPane(event: H3Event, slug: string, leaf: TeamLea
     JOIN product_booking_configs b ON b.product_id = p.id AND b.organization_id = p.organization_id
     LEFT JOIN listing_message_members g ON g.listing_id = p.id AND g.organization_id = p.organization_id
     LEFT JOIN member m ON m.id = g.member_id AND m.organizationId = p.organization_id
-    WHERE p.organization_id = ${BATCH_VIEWER.organization} AND p.kind = 'stay' ORDER BY lower(name), p.id`, params: [] }
+    WHERE p.organization_id = ${BATCH_VIEWER.organization} AND p.kind = 'stay' AND ${presentProductSql('p')} ORDER BY lower(name), p.id`, params: [] }
   return { slug, statements: [...team.queries, ...settings ? [settings.query] : [], homes], read: async ({ env, organization, userId, rows }) => {
     const data = await team.read(env, organization, userId, rows)
     const canManage = await roleAllows({ organizationId: organization.id, role: organization.role, permissions: { members: ['update'] } })

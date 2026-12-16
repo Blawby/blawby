@@ -812,7 +812,7 @@
   "cms.choose_one_offering_with_a_non_empty_product_id": "Chọn một lĩnh vực pháp lý hoặc buổi tư vấn có product_id không trống.",
   "cms.choose_photos_or_drag_them_here": "Chọn ảnh hoặc kéo vào đây",
   "cms.use_my_current_location": "Sử dụng vị trí hiện tại",
-  "cms.location_access_refused": "Quyền truy cập vị trí đã bị từ chối. Bạn vẫn có thể tìm kiếm địa chỉ.",
+  "cms.location_access_refused": "Quyền truy cập vị trí đã bị từ chối; bạn vẫn có thể tìm kiếm địa chỉ.",
   "cms.location_pin_selected": "Đã chọn ghim vị trí. Nhập địa chỉ để tiếp tục.",
   "cms.location_lookup_failed": "Không thể lấy vị trí. Hãy tìm kiếm địa chỉ.",
   "cms.permission_location": "Sử dụng vị trí của bạn để đánh dấu chỗ ở trên bản đồ.",

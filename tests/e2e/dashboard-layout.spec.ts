@@ -604,7 +604,7 @@ test('All Homes and selected-night pricing render from the calendar at phone and
   await page.setViewportSize(phone)
   await twoYears.scrollIntoViewIfNeeded()
   await expect(twoYears).toBeInViewport()
-  await shot('availability-window-375')
+  await shot('calendar-111-airbnb-availability-window-expanded-375')
 
   await open(page, gridPath)
   await grid.getByTestId(`night-${home.id}-${night.date}`).click()
@@ -2601,12 +2601,15 @@ test('All Homes opens two homes\' selected nights as a summary whose price, mini
     const gridReads = requests.filter(url => url.pathname === '/api/dashboard/bookings/calendar')
     expect(gridReads.map(url => [url.searchParams.get('from'), url.searchParams.get('to')])).toEqual([[window.from, window.to]])
     expect(requests.filter(url => url.pathname !== '/api/dashboard/bookings/calendar' && url.pathname !== '/api/dashboard/stay-homes/nights').map(url => url.pathname)).toEqual([])
-    await summary.getByTestId('dashboard-menu-night-minimum').click()
+    await summary.getByTestId('catalog-custom').click()
+    await setting.getByTestId('catalog-minimum').click()
     await setting.getByRole('radio', { name: '3 nights', exact: true }).click()
     const minimum = page.waitForResponse(response => new URL(response.url()).pathname === '/api/dashboard/stay-homes/nights' && response.request().method() === 'POST')
     await setting.getByRole('button', { name: 'Save', exact: true }).click()
     expect((await minimum).status()).toBe(200)
-    await expect(summary.getByTestId('dashboard-menu-night-minimum')).toContainText('3 nights')
+    await summary.getByTestId('catalog-custom').click()
+    await expect(setting.getByTestId('catalog-minimum')).toContainText('3 nights')
+    await setting.getByRole('button', { name: 'Done', exact: true }).click()
     await page.setViewportSize(EVIDENCE_PHONE)
     const monthRoute = `/dashboard/${tenant.slug}/calendar?${new URLSearchParams({ product_id: ids[0]!, view: 'month', month: night.date.slice(0, 7) })}`
     await open(page, monthRoute)
@@ -2630,6 +2633,10 @@ test('All Homes opens two homes\' selected nights as a summary whose price, mini
     for (const id of ids) expect(after[id]).toEqual({ price_minor: price * 10 ** digits, min_stay_arrival: 3, source: 'host' })
 
     await summary.getByTestId('catalog-custom').click()
+    await expect(setting.getByTestId('catalog-minimum')).toContainText('Minimum nights')
+    await page.setViewportSize(EVIDENCE_PHONE)
+    await page.screenshot({ path: testInfo.outputPath('calendar-95-airbnb-day-custom-settings-375.png') })
+    await page.setViewportSize(WIDE)
     // Escape closes the topmost layer only: the confirmation goes, the panel under it stays, and focus is back on Reset.
     // The night panel is a dialog too, with a Reset of the same name: the confirmation is the modal one.
     const confirmation = page.locator('[aria-modal="true"]')
@@ -3240,6 +3247,141 @@ test.describe('dashboard pane hierarchy', () => {
       await expect(payments.getByRole('link', { name: /Payments to collect|Unpaid/ })).toHaveCount(0)
       await expect(payments.getByText('Nobody owes you money', { exact: true })).toHaveCount(0)
     } finally { await release() }
+  })
+
+  test('calendar availability months save and reload without changing storage units', async ({ page }, testInfo) => {
+    const tenant = seededTenant('lodging')
+    const home = tenant.products['cabin-64']!
+    const api = `/api/dashboard/stay-homes/${home.id}?org=${tenant.slug}`
+    const path = `/dashboard/${tenant.slug}/calendar/settings/stay/max_days_notice?product_id=${home.id}&category=availability`
+    const release = await acquireTenantMutationLock(testInfo, tenant.organizationId)
+    const before = await page.request.get(api)
+    expect(before.status()).toBe(200)
+    const { home: original } = await before.json()
+    try {
+      await page.setViewportSize(EVIDENCE_PHONE)
+      expect((await page.request.patch(api, { data: { calendar_rules: { ...original.calendar_rules, max_days_notice: 30 } } })).status()).toBe(200)
+      await open(page, path)
+      await expect(page.getByRole('radio', { name: '1 month', exact: true })).toBeChecked()
+      await page.getByRole('radio', { name: 'Dates unavailable by default', exact: true }).click()
+      await page.getByTestId('catalog-save').click()
+      await expect(page).not.toHaveURL(path)
+      const closed = await page.request.get(api)
+      expect(closed.status()).toBe(200)
+      expect((await closed.json()).home.calendar_rules.max_days_notice).toBe(0)
+      await open(page, path)
+      await expect(page.getByRole('radio', { name: 'Dates unavailable by default', exact: true })).toBeChecked()
+      for (const label of ['24 months', '12 months', '9 months', '6 months', '3 months', 'All future dates']) {
+        await expect(page.getByRole('radio', { name: label, exact: true })).toBeAttached()
+      }
+      await page.getByRole('radio', { name: '3 months', exact: true }).click()
+      await page.getByTestId('catalog-save').click()
+      await expect(page).not.toHaveURL(path)
+      const stored = await page.request.get(api)
+      expect(stored.status()).toBe(200)
+      expect((await stored.json()).home.calendar_rules.max_days_notice).toBe(90)
+      await open(page, path)
+      await expect(page.getByRole('radio', { name: '3 months', exact: true })).toBeChecked()
+      await page.screenshot({ path: testInfo.outputPath('calendar-111-airbnb-availability-window-expanded-375.png') })
+    } finally {
+      expect((await page.request.patch(api, { data: { calendar_rules: original.calendar_rules } })).status()).toBe(200)
+      await release()
+    }
+  })
+
+  test('quick reply presets save and reload their canonical schedule', async ({ page }, testInfo) => {
+    const tenant = seededTenant('lodging')
+    const home = tenant.products['cabin-64']!
+    const path = `/dashboard/${tenant.slug}/messages/quick-replies`
+    const api = `/api/dashboard/message-templates?org=${tenant.slug}&limit=100&offset=0`
+    await page.setViewportSize(EVIDENCE_PHONE)
+    await open(page, path + '/new')
+    const title = 'Arrival timing'
+    await page.getByRole('textbox', { name: 'Name', exact: true }).fill(title)
+    await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Your arrival details are ready.')
+    await page.getByRole('button', { name: /^Scheduling/ }).click()
+    await expect(page.getByRole('radio', { name: '5 minutes after a new reservation', exact: true })).toBeInViewport()
+    await expect(page.getByRole('radio', { name: 'Custom time', exact: true })).toBeInViewport()
+    await expect(page.getByRole('dialog', { name: 'Scheduling', exact: true }).getByRole('button', { name: 'Apply', exact: true })).toBeInViewport({ ratio: 1 })
+    await page.screenshot({ path: testInfo.outputPath('calendar-126-airbnb-scheduled-message-entry-375.png') })
+    await page.getByRole('radio', { name: 'Custom time', exact: true }).click()
+    const custom = page.getByRole('dialog', { name: 'Custom time', exact: true })
+    await expect(custom.getByRole('combobox', { name: 'Event', exact: true })).toBeVisible()
+    await expect(custom.getByText('Scheduled for 1 day before Check-in at 10:00 AM', { exact: true })).toBeVisible()
+    await expect(custom.getByRole('checkbox')).toHaveCount(0)
+    await expect(custom.getByRole('button', { name: 'Apply', exact: true })).toBeInViewport({ ratio: 1 })
+    await page.screenshot({ path: testInfo.outputPath('calendar-127-airbnb-schedule-custom-draft-375.png') })
+    await custom.getByRole('button', { name: 'Apply', exact: true }).click()
+    const formRead = await page.request.get(`/api/dashboard/message-templates/new?org=${tenant.slug}&kind=quick_reply&view=form`)
+    expect(formRead.status()).toBe(200)
+    const offering = (await formRead.json()).fields.find((field: { key: string }) => field.key === 'schedule.product_ids').choices.find((choice: { value: string }) => choice.value === home.id)
+    await page.getByRole('switch', { name: 'Send if booked late', exact: true }).click()
+    await expect(page.getByText(/or right after booking if booked later/)).toBeVisible()
+    await page.getByText(/or right after booking if booked later/).scrollIntoViewIfNeeded()
+    await page.screenshot({ path: testInfo.outputPath('calendar-late-booking-375.png') })
+    await page.getByRole('textbox', { name: 'Search homes', exact: true }).fill(offering.label)
+    await page.getByRole('checkbox', { name: offering.label, exact: true }).click()
+    await page.getByTestId('catalog-save').click()
+    await expect(page).toHaveURL(path)
+    const response = await page.request.get(api)
+    expect(response.status()).toBe(200)
+    const created = (await response.json()).templates.find((entry: { title: string }) => entry.title === title)
+    await writeFile(testInfo.outputPath('calendar-saved-message-scheduled.json'), JSON.stringify(created))
+    expect(created.schedule).toMatchObject({ trigger: 'check_in', offset_days: -1, local_time: '10:00', send_if_booked_late: true, product_ids: [home.id] })
+    const quickDocument = await page.request.get(`/api/dashboard/message-templates?path=${encodeURIComponent(path)}`)
+    expect(quickDocument.status()).toBe(200)
+    const quickList = await quickDocument.json()
+    expect(JSON.stringify(quickList)).toContain(title)
+    expect(JSON.stringify(quickList)).toContain('or right after booking if booked later')
+    await writeFile(testInfo.outputPath('calendar-saved-message-quick-document.json'), JSON.stringify(quickList))
+    const nativePage = await page.request.get(api)
+    expect(nativePage.status()).toBe(200)
+    const nativeList = await nativePage.json()
+    expect(nativeList.templates.every((entry: { schedule: unknown }) => entry.schedule !== null)).toBe(true)
+    await writeFile(testInfo.outputPath('calendar-saved-message-ios-list.json'), JSON.stringify(nativeList))
+    // Exact MessageTemplateWrite keys emitted by contract/1.9.6-74, with stayQuery's org only.
+    const nativeBody = { title: created.title, body: created.body, version: created.version,
+      schedule: { trigger: 'check_in', offset_days: -1, local_time: '10:00', product_ids: [home.id] } }
+    const nativeEdit = await page.request.put(`/api/dashboard/message-templates/${created.id}?org=${tenant.slug}`, { data: nativeBody })
+    expect(nativeEdit.status()).toBe(200)
+    await writeFile(testInfo.outputPath('calendar-saved-message-ios-write.json'), JSON.stringify(nativeBody))
+    await writeFile(testInfo.outputPath('calendar-saved-message-ios-response.json'), JSON.stringify(await nativeEdit.json()))
+    const readEdited = await page.request.get(api)
+    expect(readEdited.status()).toBe(200)
+    const held = (await readEdited.json()).templates.find((entry: { id: string }) => entry.id === created.id)
+    expect(held).toMatchObject({ title: created.title, body: created.body, schedule: created.schedule, version: created.version + 1 })
+    created.version = held.version
+    try {
+      await open(page, path + '/' + created.id)
+      await page.getByRole('button', { name: /^Scheduling/ }).click()
+      await expect(page.getByRole('radio', { name: '1 day before check-in at 10:00 AM', exact: true })).toBeChecked()
+      await page.getByRole('radio', { name: '1 day before checkout at 6:00 PM', exact: true }).click()
+      await page.getByRole('button', { name: 'Apply', exact: true }).click()
+      await expect(page.getByRole('switch', { name: 'Send if booked late', exact: true })).toHaveCount(0)
+      await page.getByRole('button', { name: /^Scheduling/ }).click()
+      await page.getByRole('radio', { name: 'Custom time', exact: true }).click()
+      const checkout = page.getByRole('dialog', { name: 'Custom time', exact: true })
+      await expect(checkout.getByRole('combobox', { name: 'Event', exact: true })).toHaveText('Checkout')
+      await expect(checkout.getByText('Scheduled for 1 day before Checkout at 6:00 PM', { exact: true })).toBeVisible()
+      await page.screenshot({ path: testInfo.outputPath('calendar-checkout-preset-375.png') })
+      await checkout.getByRole('button', { name: 'Cancel', exact: true }).click()
+      await page.getByRole('button', { name: /^Scheduling/ }).click()
+      await page.getByRole('radio', { name: "Don't schedule", exact: true }).click()
+      await expect(page.getByText(/\d+ scheduled sends? will be cancelled/)).toBeVisible()
+      await page.getByText(/\d+ scheduled sends? will be cancelled/).scrollIntoViewIfNeeded()
+      await page.screenshot({ path: testInfo.outputPath('calendar-cancel-scheduled-sends-375.png') })
+      await page.getByRole('button', { name: 'Apply', exact: true }).click()
+      await page.getByTestId('catalog-save').click()
+      await expect(page).toHaveURL(path)
+      const unscheduled = await page.request.get(api + '&kind=quick_reply')
+      expect(unscheduled.status()).toBe(200)
+      const stored = (await unscheduled.json()).templates.find((entry: { id: string }) => entry.id === created.id)
+      expect(stored).toMatchObject({ kind: 'quick_reply', schedule: null, version: created.version + 1 })
+      await writeFile(testInfo.outputPath('calendar-saved-message-unscheduled.json'), JSON.stringify(stored))
+      created.version = stored.version
+    } finally {
+      expect((await page.request.delete(`/api/dashboard/message-templates/${created.id}?org=${tenant.slug}&kind=quick_reply`, { data: { version: created.version } })).status()).toBe(200)
+    }
   })
 
   test('an automatic message is created, edited and deleted through its form in the vertical’s words', async ({ page }, testInfo) => {

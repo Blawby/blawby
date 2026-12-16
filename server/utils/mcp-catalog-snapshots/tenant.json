@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:6e3966b1f287ec6ea4e719f25c120fd9ee6ec7b32058360f0fa4672b60a706ef",
-  "documentationFingerprint": "sha256:9a9149c446b7039469fdf3cabf4c7edd82fb3da85c8be81892773dccb0370a93",
+  "fingerprint": "sha256:af5c04794cf32f897b38df2ff91f2acd0e23dcc4846e4f5e54b3835eca1f094c",
+  "documentationFingerprint": "sha256:dfd53780370724621f9f46ec0967a3bdaa7d97d58d91ee0ee206ec2aa95c2173",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -23744,7 +23744,7 @@
     {
       "name": "create_message_template",
       "title": "Create message template",
-      "description": "Create an automatic guest message, sent into the conversation of every stay, product booking (experience, consultation or restaurant table) on the named offerings, at the scheduled time in each booking’s own timezone. A cancelled booking’s pending messages are cancelled and a moved one’s follow it. It plans only eligible future events; ambiguous or nonexistent local times fail visibly. Every confirmed stay is already sent its home’s check-in instructions at 10:00 the day before arrival, so the name “Check-in instructions” is reserved.",
+      "description": "Create a saved message. Set schedule to null for an unscheduled quick reply, or provide a schedule, sent into the conversation of every stay, product booking (experience, consultation or restaurant table) on the named offerings, at the scheduled time in each booking’s own timezone. A cancelled booking’s pending messages are cancelled and a moved one’s follow it. It plans only eligible future events; ambiguous or nonexistent local times fail visibly. Every confirmed stay is already sent its home’s check-in instructions at 10:00 the day before arrival, so the name “Check-in instructions” is reserved.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -23761,250 +23761,15 @@
             "type": "string"
           },
           "schedule": {
-            "oneOf": [
+            "anyOf": [
               {
-                "additionalProperties": false,
-                "description": "On receipt of a new booking or 1 or 5 minutes later.",
-                "properties": {
-                  "channels": {
-                    "description": "The booking channels whose bookings get this message. Omit to include all channels.",
-                    "items": {
-                      "enum": [
-                        "airbnb",
-                        "vrbo",
-                        "booking_com",
-                        "direct"
-                      ],
-                      "type": "string"
-                    },
-                    "minItems": 1,
-                    "type": "array",
-                    "uniqueItems": true
-                  },
-                  "delay_minutes": {
-                    "enum": [
-                      0,
-                      1,
-                      5
-                    ],
-                    "type": "integer"
-                  },
-                  "product_ids": {
-                    "description": "The offerings whose bookings get this message.",
-                    "items": {
-                      "description": "A canonical product ID of a home, experience, consultation or restaurant table product (list_products); never a provider property ID.",
-                      "minLength": 1,
-                      "type": "string"
-                    },
-                    "maxItems": 100,
-                    "minItems": 1,
-                    "type": "array",
-                    "uniqueItems": true
-                  },
-                  "trigger": {
-                    "const": "booking_received"
-                  }
-                },
-                "required": [
-                  "trigger",
-                  "delay_minutes",
-                  "product_ids"
-                ],
-                "type": "object"
-              },
-              {
-                "additionalProperties": false,
-                "allOf": [
-                  {
-                    "if": {
-                      "required": [
-                        "send_if_booked_late"
-                      ]
-                    },
-                    "then": {
-                      "properties": {
-                        "trigger": {
-                          "const": "check_in"
-                        }
-                      }
-                    }
-                  }
-                ],
-                "description": "A number of days before or after the start or end, in the booking’s own timezone. Omit local_time to use the start or end clock, or provide a fixed local clock.",
-                "properties": {
-                  "channels": {
-                    "description": "The booking channels whose bookings get this message. Omit to include all channels.",
-                    "items": {
-                      "enum": [
-                        "airbnb",
-                        "vrbo",
-                        "booking_com",
-                        "direct"
-                      ],
-                      "type": "string"
-                    },
-                    "minItems": 1,
-                    "type": "array",
-                    "uniqueItems": true
-                  },
-                  "local_time": {
-                    "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
-                    "type": "string"
-                  },
-                  "offset_days": {
-                    "maximum": 365,
-                    "minimum": -365,
-                    "type": "integer"
-                  },
-                  "product_ids": {
-                    "description": "The offerings whose bookings get this message.",
-                    "items": {
-                      "description": "A canonical product ID of a home, experience, consultation or restaurant table product (list_products); never a provider property ID.",
-                      "minLength": 1,
-                      "type": "string"
-                    },
-                    "maxItems": 100,
-                    "minItems": 1,
-                    "type": "array",
-                    "uniqueItems": true
-                  },
-                  "send_if_booked_late": {
-                    "description": "For check-in messages to homes. Send when a newly received booking arrives after the scheduled time, provided checkout has not passed. Omit or set false to skip late bookings.",
-                    "type": "boolean"
-                  },
-                  "trigger": {
-                    "description": "check_in is when the booking starts: a stay’s check-in, or a consultation’s, class’s or table booking’s start time. check_out is when it ends.",
-                    "enum": [
-                      "check_in",
-                      "check_out"
-                    ],
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "trigger",
-                  "offset_days",
-                  "product_ids"
-                ],
-                "type": "object"
-              },
-              {
-                "additionalProperties": false,
-                "allOf": [
-                  {
-                    "if": {
-                      "required": [
-                        "send_if_booked_late"
-                      ]
-                    },
-                    "then": {
-                      "properties": {
-                        "trigger": {
-                          "const": "check_in"
-                        }
-                      }
-                    }
-                  }
-                ],
-                "description": "A number of hours before (negative) or after (positive) the start or end itself. A home needs its check-in or checkout time.",
-                "properties": {
-                  "channels": {
-                    "description": "The booking channels whose bookings get this message. Omit to include all channels.",
-                    "items": {
-                      "enum": [
-                        "airbnb",
-                        "vrbo",
-                        "booking_com",
-                        "direct"
-                      ],
-                      "type": "string"
-                    },
-                    "minItems": 1,
-                    "type": "array",
-                    "uniqueItems": true
-                  },
-                  "offset_hours": {
-                    "maximum": 72,
-                    "minimum": -72,
-                    "type": "integer"
-                  },
-                  "product_ids": {
-                    "description": "The offerings whose bookings get this message.",
-                    "items": {
-                      "description": "A canonical product ID of a home, experience, consultation or restaurant table product (list_products); never a provider property ID.",
-                      "minLength": 1,
-                      "type": "string"
-                    },
-                    "maxItems": 100,
-                    "minItems": 1,
-                    "type": "array",
-                    "uniqueItems": true
-                  },
-                  "send_if_booked_late": {
-                    "description": "For check-in messages to homes. Send when a newly received booking arrives after the scheduled time, provided checkout has not passed. Omit or set false to skip late bookings.",
-                    "type": "boolean"
-                  },
-                  "trigger": {
-                    "description": "check_in is when the booking starts: a stay’s check-in, or a consultation’s, class’s or table booking’s start time. check_out is when it ends.",
-                    "enum": [
-                      "check_in",
-                      "check_out"
-                    ],
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "trigger",
-                  "offset_hours",
-                  "product_ids"
-                ],
-                "type": "object"
-              }
-            ]
-          },
-          "title": {
-            "maxLength": 100,
-            "minLength": 1,
-            "type": "string"
-          }
-        },
-        "required": [
-          "title",
-          "body",
-          "schedule"
-        ],
-        "type": "object"
-      },
-      "outputSchema": {
-        "$defs": {},
-        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
-        "properties": {
-          "template": {
-            "properties": {
-              "body": {
-                "minLength": 1,
-                "type": "string"
-              },
-              "created_at": {
-                "minLength": 1,
-                "type": "string"
-              },
-              "id": {
-                "minLength": 1,
-                "type": "string"
-              },
-              "organization_id": {
-                "minLength": 1,
-                "type": "string"
-              },
-              "schedule": {
                 "oneOf": [
                   {
                     "additionalProperties": false,
                     "description": "On receipt of a new booking or 1 or 5 minutes later.",
                     "properties": {
                       "channels": {
-                        "description": "The booking channels whose bookings get this message. Omit to include all channels.",
+                        "description": "The booking channels whose bookings get this message. Omit to keep the stored channel selection on edits (all channels for a new message); null includes all channels.",
                         "items": {
                           "enum": [
                             "airbnb",
@@ -24015,7 +23780,10 @@
                           "type": "string"
                         },
                         "minItems": 1,
-                        "type": "array",
+                        "type": [
+                          "array",
+                          "null"
+                        ],
                         "uniqueItems": true
                       },
                       "delay_minutes": {
@@ -24070,7 +23838,7 @@
                     "description": "A number of days before or after the start or end, in the booking’s own timezone. Omit local_time to use the start or end clock, or provide a fixed local clock.",
                     "properties": {
                       "channels": {
-                        "description": "The booking channels whose bookings get this message. Omit to include all channels.",
+                        "description": "The booking channels whose bookings get this message. Omit to keep the stored channel selection on edits (all channels for a new message); null includes all channels.",
                         "items": {
                           "enum": [
                             "airbnb",
@@ -24081,7 +23849,10 @@
                           "type": "string"
                         },
                         "minItems": 1,
-                        "type": "array",
+                        "type": [
+                          "array",
+                          "null"
+                        ],
                         "uniqueItems": true
                       },
                       "local_time": {
@@ -24106,7 +23877,7 @@
                         "uniqueItems": true
                       },
                       "send_if_booked_late": {
-                        "description": "For check-in messages to homes. Send when a newly received booking arrives after the scheduled time, provided checkout has not passed. Omit or set false to skip late bookings.",
+                        "description": "For check-in messages to homes. Send when a newly received booking arrives after the scheduled time, provided checkout has not passed. Omit to keep the stored flag on edits (false for a new message); set false to skip late bookings.",
                         "type": "boolean"
                       },
                       "trigger": {
@@ -24146,7 +23917,7 @@
                     "description": "A number of hours before (negative) or after (positive) the start or end itself. A home needs its check-in or checkout time.",
                     "properties": {
                       "channels": {
-                        "description": "The booking channels whose bookings get this message. Omit to include all channels.",
+                        "description": "The booking channels whose bookings get this message. Omit to keep the stored channel selection on edits (all channels for a new message); null includes all channels.",
                         "items": {
                           "enum": [
                             "airbnb",
@@ -24157,7 +23928,10 @@
                           "type": "string"
                         },
                         "minItems": 1,
-                        "type": "array",
+                        "type": [
+                          "array",
+                          "null"
+                        ],
                         "uniqueItems": true
                       },
                       "offset_hours": {
@@ -24178,7 +23952,7 @@
                         "uniqueItems": true
                       },
                       "send_if_booked_late": {
-                        "description": "For check-in messages to homes. Send when a newly received booking arrives after the scheduled time, provided checkout has not passed. Omit or set false to skip late bookings.",
+                        "description": "For check-in messages to homes. Send when a newly received booking arrives after the scheduled time, provided checkout has not passed. Omit to keep the stored flag on edits (false for a new message); set false to skip late bookings.",
                         "type": "boolean"
                       },
                       "trigger": {
@@ -24196,6 +23970,272 @@
                       "product_ids"
                     ],
                     "type": "object"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "body",
+          "schedule"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "template": {
+            "properties": {
+              "body": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "created_at": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "id": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "kind": {
+                "description": "Derived from whether schedule is stored.",
+                "enum": [
+                  "quick_reply",
+                  "automatic"
+                ],
+                "type": "string"
+              },
+              "organization_id": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "schedule": {
+                "anyOf": [
+                  {
+                    "oneOf": [
+                      {
+                        "additionalProperties": false,
+                        "description": "On receipt of a new booking or 1 or 5 minutes later.",
+                        "properties": {
+                          "channels": {
+                            "description": "The booking channels whose bookings get this message. Omit to keep the stored channel selection on edits (all channels for a new message); null includes all channels.",
+                            "items": {
+                              "enum": [
+                                "airbnb",
+                                "vrbo",
+                                "booking_com",
+                                "direct"
+                              ],
+                              "type": "string"
+                            },
+                            "minItems": 1,
+                            "type": [
+                              "array",
+                              "null"
+                            ],
+                            "uniqueItems": true
+                          },
+                          "delay_minutes": {
+                            "enum": [
+                              0,
+                              1,
+                              5
+                            ],
+                            "type": "integer"
+                          },
+                          "product_ids": {
+                            "description": "The offerings whose bookings get this message.",
+                            "items": {
+                              "description": "A canonical product ID of a home, experience, consultation or restaurant table product (list_products); never a provider property ID.",
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "maxItems": 100,
+                            "minItems": 1,
+                            "type": "array",
+                            "uniqueItems": true
+                          },
+                          "trigger": {
+                            "const": "booking_received"
+                          }
+                        },
+                        "required": [
+                          "trigger",
+                          "delay_minutes",
+                          "product_ids"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "allOf": [
+                          {
+                            "if": {
+                              "required": [
+                                "send_if_booked_late"
+                              ]
+                            },
+                            "then": {
+                              "properties": {
+                                "trigger": {
+                                  "const": "check_in"
+                                }
+                              }
+                            }
+                          }
+                        ],
+                        "description": "A number of days before or after the start or end, in the booking’s own timezone. Omit local_time to use the start or end clock, or provide a fixed local clock.",
+                        "properties": {
+                          "channels": {
+                            "description": "The booking channels whose bookings get this message. Omit to keep the stored channel selection on edits (all channels for a new message); null includes all channels.",
+                            "items": {
+                              "enum": [
+                                "airbnb",
+                                "vrbo",
+                                "booking_com",
+                                "direct"
+                              ],
+                              "type": "string"
+                            },
+                            "minItems": 1,
+                            "type": [
+                              "array",
+                              "null"
+                            ],
+                            "uniqueItems": true
+                          },
+                          "local_time": {
+                            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+                            "type": "string"
+                          },
+                          "offset_days": {
+                            "maximum": 365,
+                            "minimum": -365,
+                            "type": "integer"
+                          },
+                          "product_ids": {
+                            "description": "The offerings whose bookings get this message.",
+                            "items": {
+                              "description": "A canonical product ID of a home, experience, consultation or restaurant table product (list_products); never a provider property ID.",
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "maxItems": 100,
+                            "minItems": 1,
+                            "type": "array",
+                            "uniqueItems": true
+                          },
+                          "send_if_booked_late": {
+                            "description": "For check-in messages to homes. Send when a newly received booking arrives after the scheduled time, provided checkout has not passed. Omit to keep the stored flag on edits (false for a new message); set false to skip late bookings.",
+                            "type": "boolean"
+                          },
+                          "trigger": {
+                            "description": "check_in is when the booking starts: a stay’s check-in, or a consultation’s, class’s or table booking’s start time. check_out is when it ends.",
+                            "enum": [
+                              "check_in",
+                              "check_out"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "trigger",
+                          "offset_days",
+                          "product_ids"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "allOf": [
+                          {
+                            "if": {
+                              "required": [
+                                "send_if_booked_late"
+                              ]
+                            },
+                            "then": {
+                              "properties": {
+                                "trigger": {
+                                  "const": "check_in"
+                                }
+                              }
+                            }
+                          }
+                        ],
+                        "description": "A number of hours before (negative) or after (positive) the start or end itself. A home needs its check-in or checkout time.",
+                        "properties": {
+                          "channels": {
+                            "description": "The booking channels whose bookings get this message. Omit to keep the stored channel selection on edits (all channels for a new message); null includes all channels.",
+                            "items": {
+                              "enum": [
+                                "airbnb",
+                                "vrbo",
+                                "booking_com",
+                                "direct"
+                              ],
+                              "type": "string"
+                            },
+                            "minItems": 1,
+                            "type": [
+                              "array",
+                              "null"
+                            ],
+                            "uniqueItems": true
+                          },
+                          "offset_hours": {
+                            "maximum": 72,
+                            "minimum": -72,
+                            "type": "integer"
+                          },
+                          "product_ids": {
+                            "description": "The offerings whose bookings get this message.",
+                            "items": {
+                              "description": "A canonical product ID of a home, experience, consultation or restaurant table product (list_products); never a provider property ID.",
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "maxItems": 100,
+                            "minItems": 1,
+                            "type": "array",
+                            "uniqueItems": true
+                          },
+                          "send_if_booked_late": {
+                            "description": "For check-in messages to homes. Send when a newly received booking arrives after the scheduled time, provided checkout has not passed. Omit to keep the stored flag on edits (false for a new message); set false to skip late bookings.",
+                            "type": "boolean"
+                          },
+                          "trigger": {
+                            "description": "check_in is when the booking starts: a stay’s check-in, or a consultation’s, class’s or table booking’s start time. check_out is when it ends.",
+                            "enum": [
+                              "check_in",
+                              "check_out"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "trigger",
+                          "offset_hours",
+                          "product_ids"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "null"
                   }
                 ]
               },
@@ -24217,6 +24257,7 @@
               "organization_id",
               "title",
               "body",
+              "kind",
               "schedule",
               "version",
               "created_at",
@@ -47945,7 +47986,7 @@
     {
       "name": "delete_message_template",
       "title": "Delete message template",
-      "description": "Delete an automatic message using its current version and cancel its pending messages. Earlier delivery snapshots remain recorded; an in-flight send cannot be recalled.",
+      "description": "Delete any saved message by id using its current version and cancel its pending messages. Earlier delivery snapshots remain recorded; an in-flight send cannot be recalled.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -81260,12 +81301,20 @@
     {
       "name": "list_message_templates",
       "title": "List message templates",
-      "description": "Read the workspace’s automatic guest messages: text the server sends every guest or client booked on the named homes, experiences, consultations or restaurant table products, on its own schedule. Follow page_info for every page.",
+      "description": "List saved messages, each of which may carry a schedule. Omit kind for all records; automatic selects scheduled records and quick_reply selects unscheduled records. Follow page_info for every page.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
           "cursor": {
             "description": "Opaque next_cursor from the previous page.",
+            "type": "string"
+          },
+          "kind": {
+            "description": "automatic lists scheduled messages; quick_reply lists unscheduled messages. The Quick replies screen includes both kinds. Omit to list all saved messages.",
+            "enum": [
+              "automatic",
+              "quick_reply"
+            ],
             "type": "string"
           },
           "limit": {
@@ -81321,209 +81370,233 @@
                   "minLength": 1,
                   "type": "string"
                 },
+                "kind": {
+                  "description": "Derived from whether schedule is stored.",
+                  "enum": [
+                    "quick_reply",
+                    "automatic"
+                  ],
+                  "type": "string"
+                },
                 "organization_id": {
                   "minLength": 1,
                   "type": "string"
                 },
                 "schedule": {
-                  "oneOf": [
+                  "anyOf": [
                     {
-                      "additionalProperties": false,
-                      "description": "On receipt of a new booking or 1 or 5 minutes later.",
-                      "properties": {
-                        "channels": {
-                          "description": "The booking channels whose bookings get this message. Omit to include all channels.",
-                          "items": {
-                            "enum": [
-                              "airbnb",
-                              "vrbo",
-                              "booking_com",
-                              "direct"
-                            ],
-                            "type": "string"
-                          },
-                          "minItems": 1,
-                          "type": "array",
-                          "uniqueItems": true
-                        },
-                        "delay_minutes": {
-                          "enum": [
-                            0,
-                            1,
-                            5
-                          ],
-                          "type": "integer"
-                        },
-                        "product_ids": {
-                          "description": "The offerings whose bookings get this message.",
-                          "items": {
-                            "description": "A canonical product ID of a home, experience, consultation or restaurant table product (list_products); never a provider property ID.",
-                            "minLength": 1,
-                            "type": "string"
-                          },
-                          "maxItems": 100,
-                          "minItems": 1,
-                          "type": "array",
-                          "uniqueItems": true
-                        },
-                        "trigger": {
-                          "const": "booking_received"
-                        }
-                      },
-                      "required": [
-                        "trigger",
-                        "delay_minutes",
-                        "product_ids"
-                      ],
-                      "type": "object"
-                    },
-                    {
-                      "additionalProperties": false,
-                      "allOf": [
+                      "oneOf": [
                         {
-                          "if": {
-                            "required": [
-                              "send_if_booked_late"
-                            ]
+                          "additionalProperties": false,
+                          "description": "On receipt of a new booking or 1 or 5 minutes later.",
+                          "properties": {
+                            "channels": {
+                              "description": "The booking channels whose bookings get this message. Omit to keep the stored channel selection on edits (all channels for a new message); null includes all channels.",
+                              "items": {
+                                "enum": [
+                                  "airbnb",
+                                  "vrbo",
+                                  "booking_com",
+                                  "direct"
+                                ],
+                                "type": "string"
+                              },
+                              "minItems": 1,
+                              "type": [
+                                "array",
+                                "null"
+                              ],
+                              "uniqueItems": true
+                            },
+                            "delay_minutes": {
+                              "enum": [
+                                0,
+                                1,
+                                5
+                              ],
+                              "type": "integer"
+                            },
+                            "product_ids": {
+                              "description": "The offerings whose bookings get this message.",
+                              "items": {
+                                "description": "A canonical product ID of a home, experience, consultation or restaurant table product (list_products); never a provider property ID.",
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "maxItems": 100,
+                              "minItems": 1,
+                              "type": "array",
+                              "uniqueItems": true
+                            },
+                            "trigger": {
+                              "const": "booking_received"
+                            }
                           },
-                          "then": {
-                            "properties": {
-                              "trigger": {
-                                "const": "check_in"
+                          "required": [
+                            "trigger",
+                            "delay_minutes",
+                            "product_ids"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "allOf": [
+                            {
+                              "if": {
+                                "required": [
+                                  "send_if_booked_late"
+                                ]
+                              },
+                              "then": {
+                                "properties": {
+                                  "trigger": {
+                                    "const": "check_in"
+                                  }
+                                }
                               }
                             }
-                          }
-                        }
-                      ],
-                      "description": "A number of days before or after the start or end, in the booking’s own timezone. Omit local_time to use the start or end clock, or provide a fixed local clock.",
-                      "properties": {
-                        "channels": {
-                          "description": "The booking channels whose bookings get this message. Omit to include all channels.",
-                          "items": {
-                            "enum": [
-                              "airbnb",
-                              "vrbo",
-                              "booking_com",
-                              "direct"
-                            ],
-                            "type": "string"
-                          },
-                          "minItems": 1,
-                          "type": "array",
-                          "uniqueItems": true
-                        },
-                        "local_time": {
-                          "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
-                          "type": "string"
-                        },
-                        "offset_days": {
-                          "maximum": 365,
-                          "minimum": -365,
-                          "type": "integer"
-                        },
-                        "product_ids": {
-                          "description": "The offerings whose bookings get this message.",
-                          "items": {
-                            "description": "A canonical product ID of a home, experience, consultation or restaurant table product (list_products); never a provider property ID.",
-                            "minLength": 1,
-                            "type": "string"
-                          },
-                          "maxItems": 100,
-                          "minItems": 1,
-                          "type": "array",
-                          "uniqueItems": true
-                        },
-                        "send_if_booked_late": {
-                          "description": "For check-in messages to homes. Send when a newly received booking arrives after the scheduled time, provided checkout has not passed. Omit or set false to skip late bookings.",
-                          "type": "boolean"
-                        },
-                        "trigger": {
-                          "description": "check_in is when the booking starts: a stay’s check-in, or a consultation’s, class’s or table booking’s start time. check_out is when it ends.",
-                          "enum": [
-                            "check_in",
-                            "check_out"
                           ],
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "trigger",
-                        "offset_days",
-                        "product_ids"
-                      ],
-                      "type": "object"
-                    },
-                    {
-                      "additionalProperties": false,
-                      "allOf": [
-                        {
-                          "if": {
-                            "required": [
-                              "send_if_booked_late"
-                            ]
+                          "description": "A number of days before or after the start or end, in the booking’s own timezone. Omit local_time to use the start or end clock, or provide a fixed local clock.",
+                          "properties": {
+                            "channels": {
+                              "description": "The booking channels whose bookings get this message. Omit to keep the stored channel selection on edits (all channels for a new message); null includes all channels.",
+                              "items": {
+                                "enum": [
+                                  "airbnb",
+                                  "vrbo",
+                                  "booking_com",
+                                  "direct"
+                                ],
+                                "type": "string"
+                              },
+                              "minItems": 1,
+                              "type": [
+                                "array",
+                                "null"
+                              ],
+                              "uniqueItems": true
+                            },
+                            "local_time": {
+                              "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+                              "type": "string"
+                            },
+                            "offset_days": {
+                              "maximum": 365,
+                              "minimum": -365,
+                              "type": "integer"
+                            },
+                            "product_ids": {
+                              "description": "The offerings whose bookings get this message.",
+                              "items": {
+                                "description": "A canonical product ID of a home, experience, consultation or restaurant table product (list_products); never a provider property ID.",
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "maxItems": 100,
+                              "minItems": 1,
+                              "type": "array",
+                              "uniqueItems": true
+                            },
+                            "send_if_booked_late": {
+                              "description": "For check-in messages to homes. Send when a newly received booking arrives after the scheduled time, provided checkout has not passed. Omit to keep the stored flag on edits (false for a new message); set false to skip late bookings.",
+                              "type": "boolean"
+                            },
+                            "trigger": {
+                              "description": "check_in is when the booking starts: a stay’s check-in, or a consultation’s, class’s or table booking’s start time. check_out is when it ends.",
+                              "enum": [
+                                "check_in",
+                                "check_out"
+                              ],
+                              "type": "string"
+                            }
                           },
-                          "then": {
-                            "properties": {
-                              "trigger": {
-                                "const": "check_in"
+                          "required": [
+                            "trigger",
+                            "offset_days",
+                            "product_ids"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "allOf": [
+                            {
+                              "if": {
+                                "required": [
+                                  "send_if_booked_late"
+                                ]
+                              },
+                              "then": {
+                                "properties": {
+                                  "trigger": {
+                                    "const": "check_in"
+                                  }
+                                }
                               }
                             }
-                          }
-                        }
-                      ],
-                      "description": "A number of hours before (negative) or after (positive) the start or end itself. A home needs its check-in or checkout time.",
-                      "properties": {
-                        "channels": {
-                          "description": "The booking channels whose bookings get this message. Omit to include all channels.",
-                          "items": {
-                            "enum": [
-                              "airbnb",
-                              "vrbo",
-                              "booking_com",
-                              "direct"
-                            ],
-                            "type": "string"
-                          },
-                          "minItems": 1,
-                          "type": "array",
-                          "uniqueItems": true
-                        },
-                        "offset_hours": {
-                          "maximum": 72,
-                          "minimum": -72,
-                          "type": "integer"
-                        },
-                        "product_ids": {
-                          "description": "The offerings whose bookings get this message.",
-                          "items": {
-                            "description": "A canonical product ID of a home, experience, consultation or restaurant table product (list_products); never a provider property ID.",
-                            "minLength": 1,
-                            "type": "string"
-                          },
-                          "maxItems": 100,
-                          "minItems": 1,
-                          "type": "array",
-                          "uniqueItems": true
-                        },
-                        "send_if_booked_late": {
-                          "description": "For check-in messages to homes. Send when a newly received booking arrives after the scheduled time, provided checkout has not passed. Omit or set false to skip late bookings.",
-                          "type": "boolean"
-                        },
-                        "trigger": {
-                          "description": "check_in is when the booking starts: a stay’s check-in, or a consultation’s, class’s or table booking’s start time. check_out is when it ends.",
-                          "enum": [
-                            "check_in",
-                            "check_out"
                           ],
-                          "type": "string"
+                          "description": "A number of hours before (negative) or after (positive) the start or end itself. A home needs its check-in or checkout time.",
+                          "properties": {
+                            "channels": {
+                              "description": "The booking channels whose bookings get this message. Omit to keep the stored channel selection on edits (all channels for a new message); null includes all channels.",
+                              "items": {
+                                "enum": [
+                                  "airbnb",
+                                  "vrbo",
+                                  "booking_com",
+                                  "direct"
+                                ],
+                                "type": "string"
+                              },
+                              "minItems": 1,
+                              "type": [
+                                "array",
+                                "null"
+                              ],
+                              "uniqueItems": true
+                            },
+                            "offset_hours": {
+                              "maximum": 72,
+                              "minimum": -72,
+                              "type": "integer"
+                            },
+                            "product_ids": {
+                              "description": "The offerings whose bookings get this message.",
+                              "items": {
+                                "description": "A canonical product ID of a home, experience, consultation or restaurant table product (list_products); never a provider property ID.",
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "maxItems": 100,
+                              "minItems": 1,
+                              "type": "array",
+                              "uniqueItems": true
+                            },
+                            "send_if_booked_late": {
+                              "description": "For check-in messages to homes. Send when a newly received booking arrives after the scheduled time, provided checkout has not passed. Omit to keep the stored flag on edits (false for a new message); set false to skip late bookings.",
+                              "type": "boolean"
+                            },
+                            "trigger": {
+                              "description": "check_in is when the booking starts: a stay’s check-in, or a consultation’s, class’s or table booking’s start time. check_out is when it ends.",
+                              "enum": [
+                                "check_in",
+                                "check_out"
+                              ],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "trigger",
+                            "offset_hours",
+                            "product_ids"
+                          ],
+                          "type": "object"
                         }
-                      },
-                      "required": [
-                        "trigger",
-                        "offset_hours",
-                        "product_ids"
-                      ],
-                      "type": "object"
+                      ]
+                    },
+                    {
+                      "type": "null"
                     }
                   ]
                 },
@@ -81545,6 +81618,7 @@
                 "organization_id",
                 "title",
                 "body",
+                "kind",
                 "schedule",
                 "version",
                 "created_at",
@@ -133701,7 +133775,7 @@
     {
       "name": "update_message_template",
       "title": "Update message template",
-      "description": "Replace an automatic message and its schedule using the current version. Completed, failed, skipped, cancelled and uncertain deliveries are never recreated by an edit.",
+      "description": "Edit any saved message by id using its current version. Set schedule to null to remove scheduling and cancel pending sends; kind is derived, never an edit restriction. Completed, failed, skipped, cancelled and uncertain deliveries are never recreated by an edit.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -133718,260 +133792,15 @@
             "type": "string"
           },
           "schedule": {
-            "oneOf": [
+            "anyOf": [
               {
-                "additionalProperties": false,
-                "description": "On receipt of a new booking or 1 or 5 minutes later.",
-                "properties": {
-                  "channels": {
-                    "description": "The booking channels whose bookings get this message. Omit to include all channels.",
-                    "items": {
-                      "enum": [
-                        "airbnb",
-                        "vrbo",
-                        "booking_com",
-                        "direct"
-                      ],
-                      "type": "string"
-                    },
-                    "minItems": 1,
-                    "type": "array",
-                    "uniqueItems": true
-                  },
-                  "delay_minutes": {
-                    "enum": [
-                      0,
-                      1,
-                      5
-                    ],
-                    "type": "integer"
-                  },
-                  "product_ids": {
-                    "description": "The offerings whose bookings get this message.",
-                    "items": {
-                      "description": "A canonical product ID of a home, experience, consultation or restaurant table product (list_products); never a provider property ID.",
-                      "minLength": 1,
-                      "type": "string"
-                    },
-                    "maxItems": 100,
-                    "minItems": 1,
-                    "type": "array",
-                    "uniqueItems": true
-                  },
-                  "trigger": {
-                    "const": "booking_received"
-                  }
-                },
-                "required": [
-                  "trigger",
-                  "delay_minutes",
-                  "product_ids"
-                ],
-                "type": "object"
-              },
-              {
-                "additionalProperties": false,
-                "allOf": [
-                  {
-                    "if": {
-                      "required": [
-                        "send_if_booked_late"
-                      ]
-                    },
-                    "then": {
-                      "properties": {
-                        "trigger": {
-                          "const": "check_in"
-                        }
-                      }
-                    }
-                  }
-                ],
-                "description": "A number of days before or after the start or end, in the booking’s own timezone. Omit local_time to use the start or end clock, or provide a fixed local clock.",
-                "properties": {
-                  "channels": {
-                    "description": "The booking channels whose bookings get this message. Omit to include all channels.",
-                    "items": {
-                      "enum": [
-                        "airbnb",
-                        "vrbo",
-                        "booking_com",
-                        "direct"
-                      ],
-                      "type": "string"
-                    },
-                    "minItems": 1,
-                    "type": "array",
-                    "uniqueItems": true
-                  },
-                  "local_time": {
-                    "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
-                    "type": "string"
-                  },
-                  "offset_days": {
-                    "maximum": 365,
-                    "minimum": -365,
-                    "type": "integer"
-                  },
-                  "product_ids": {
-                    "description": "The offerings whose bookings get this message.",
-                    "items": {
-                      "description": "A canonical product ID of a home, experience, consultation or restaurant table product (list_products); never a provider property ID.",
-                      "minLength": 1,
-                      "type": "string"
-                    },
-                    "maxItems": 100,
-                    "minItems": 1,
-                    "type": "array",
-                    "uniqueItems": true
-                  },
-                  "send_if_booked_late": {
-                    "description": "For check-in messages to homes. Send when a newly received booking arrives after the scheduled time, provided checkout has not passed. Omit or set false to skip late bookings.",
-                    "type": "boolean"
-                  },
-                  "trigger": {
-                    "description": "check_in is when the booking starts: a stay’s check-in, or a consultation’s, class’s or table booking’s start time. check_out is when it ends.",
-                    "enum": [
-                      "check_in",
-                      "check_out"
-                    ],
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "trigger",
-                  "offset_days",
-                  "product_ids"
-                ],
-                "type": "object"
-              },
-              {
-                "additionalProperties": false,
-                "allOf": [
-                  {
-                    "if": {
-                      "required": [
-                        "send_if_booked_late"
-                      ]
-                    },
-                    "then": {
-                      "properties": {
-                        "trigger": {
-                          "const": "check_in"
-                        }
-                      }
-                    }
-                  }
-                ],
-                "description": "A number of hours before (negative) or after (positive) the start or end itself. A home needs its check-in or checkout time.",
-                "properties": {
-                  "channels": {
-                    "description": "The booking channels whose bookings get this message. Omit to include all channels.",
-                    "items": {
-                      "enum": [
-                        "airbnb",
-                        "vrbo",
-                        "booking_com",
-                        "direct"
-                      ],
-                      "type": "string"
-                    },
-                    "minItems": 1,
-                    "type": "array",
-                    "uniqueItems": true
-                  },
-                  "offset_hours": {
-                    "maximum": 72,
-                    "minimum": -72,
-                    "type": "integer"
-                  },
-                  "product_ids": {
-                    "description": "The offerings whose bookings get this message.",
-                    "items": {
-                      "description": "A canonical product ID of a home, experience, consultation or restaurant table product (list_products); never a provider property ID.",
-                      "minLength": 1,
-                      "type": "string"
-                    },
-                    "maxItems": 100,
-                    "minItems": 1,
-                    "type": "array",
-                    "uniqueItems": true
-                  },
-                  "send_if_booked_late": {
-                    "description": "For check-in messages to homes. Send when a newly received booking arrives after the scheduled time, provided checkout has not passed. Omit or set false to skip late bookings.",
-                    "type": "boolean"
-                  },
-                  "trigger": {
-                    "description": "check_in is when the booking starts: a stay’s check-in, or a consultation’s, class’s or table booking’s start time. check_out is when it ends.",
-                    "enum": [
-                      "check_in",
-                      "check_out"
-                    ],
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "trigger",
-                  "offset_hours",
-                  "product_ids"
-                ],
-                "type": "object"
-              }
-            ]
-          },
-          "template_id": {
-            "minLength": 1,
-            "type": "string"
-          },
-          "title": {
-            "maxLength": 100,
-            "minLength": 1,
-            "type": "string"
-          },
-          "version": {
-            "minimum": 1,
-            "type": "integer"
-          }
-        },
-        "required": [
-          "template_id",
-          "version",
-          "title",
-          "body",
-          "schedule"
-        ],
-        "type": "object"
-      },
-      "outputSchema": {
-        "$defs": {},
-        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
-        "properties": {
-          "template": {
-            "properties": {
-              "body": {
-                "minLength": 1,
-                "type": "string"
-              },
-              "created_at": {
-                "minLength": 1,
-                "type": "string"
-              },
-              "id": {
-                "minLength": 1,
-                "type": "string"
-              },
-              "organization_id": {
-                "minLength": 1,
-                "type": "string"
-              },
-              "schedule": {
                 "oneOf": [
                   {
                     "additionalProperties": false,
                     "description": "On receipt of a new booking or 1 or 5 minutes later.",
                     "properties": {
                       "channels": {
-                        "description": "The booking channels whose bookings get this message. Omit to include all channels.",
+                        "description": "The booking channels whose bookings get this message. Omit to keep the stored channel selection on edits (all channels for a new message); null includes all channels.",
                         "items": {
                           "enum": [
                             "airbnb",
@@ -133982,7 +133811,10 @@
                           "type": "string"
                         },
                         "minItems": 1,
-                        "type": "array",
+                        "type": [
+                          "array",
+                          "null"
+                        ],
                         "uniqueItems": true
                       },
                       "delay_minutes": {
@@ -134037,7 +133869,7 @@
                     "description": "A number of days before or after the start or end, in the booking’s own timezone. Omit local_time to use the start or end clock, or provide a fixed local clock.",
                     "properties": {
                       "channels": {
-                        "description": "The booking channels whose bookings get this message. Omit to include all channels.",
+                        "description": "The booking channels whose bookings get this message. Omit to keep the stored channel selection on edits (all channels for a new message); null includes all channels.",
                         "items": {
                           "enum": [
                             "airbnb",
@@ -134048,7 +133880,10 @@
                           "type": "string"
                         },
                         "minItems": 1,
-                        "type": "array",
+                        "type": [
+                          "array",
+                          "null"
+                        ],
                         "uniqueItems": true
                       },
                       "local_time": {
@@ -134073,7 +133908,7 @@
                         "uniqueItems": true
                       },
                       "send_if_booked_late": {
-                        "description": "For check-in messages to homes. Send when a newly received booking arrives after the scheduled time, provided checkout has not passed. Omit or set false to skip late bookings.",
+                        "description": "For check-in messages to homes. Send when a newly received booking arrives after the scheduled time, provided checkout has not passed. Omit to keep the stored flag on edits (false for a new message); set false to skip late bookings.",
                         "type": "boolean"
                       },
                       "trigger": {
@@ -134113,7 +133948,7 @@
                     "description": "A number of hours before (negative) or after (positive) the start or end itself. A home needs its check-in or checkout time.",
                     "properties": {
                       "channels": {
-                        "description": "The booking channels whose bookings get this message. Omit to include all channels.",
+                        "description": "The booking channels whose bookings get this message. Omit to keep the stored channel selection on edits (all channels for a new message); null includes all channels.",
                         "items": {
                           "enum": [
                             "airbnb",
@@ -134124,7 +133959,10 @@
                           "type": "string"
                         },
                         "minItems": 1,
-                        "type": "array",
+                        "type": [
+                          "array",
+                          "null"
+                        ],
                         "uniqueItems": true
                       },
                       "offset_hours": {
@@ -134145,7 +133983,7 @@
                         "uniqueItems": true
                       },
                       "send_if_booked_late": {
-                        "description": "For check-in messages to homes. Send when a newly received booking arrives after the scheduled time, provided checkout has not passed. Omit or set false to skip late bookings.",
+                        "description": "For check-in messages to homes. Send when a newly received booking arrives after the scheduled time, provided checkout has not passed. Omit to keep the stored flag on edits (false for a new message); set false to skip late bookings.",
                         "type": "boolean"
                       },
                       "trigger": {
@@ -134163,6 +134001,282 @@
                       "product_ids"
                     ],
                     "type": "object"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "template_id": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          },
+          "version": {
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "template_id",
+          "version",
+          "title",
+          "body",
+          "schedule"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "template": {
+            "properties": {
+              "body": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "created_at": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "id": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "kind": {
+                "description": "Derived from whether schedule is stored.",
+                "enum": [
+                  "quick_reply",
+                  "automatic"
+                ],
+                "type": "string"
+              },
+              "organization_id": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "schedule": {
+                "anyOf": [
+                  {
+                    "oneOf": [
+                      {
+                        "additionalProperties": false,
+                        "description": "On receipt of a new booking or 1 or 5 minutes later.",
+                        "properties": {
+                          "channels": {
+                            "description": "The booking channels whose bookings get this message. Omit to keep the stored channel selection on edits (all channels for a new message); null includes all channels.",
+                            "items": {
+                              "enum": [
+                                "airbnb",
+                                "vrbo",
+                                "booking_com",
+                                "direct"
+                              ],
+                              "type": "string"
+                            },
+                            "minItems": 1,
+                            "type": [
+                              "array",
+                              "null"
+                            ],
+                            "uniqueItems": true
+                          },
+                          "delay_minutes": {
+                            "enum": [
+                              0,
+                              1,
+                              5
+                            ],
+                            "type": "integer"
+                          },
+                          "product_ids": {
+                            "description": "The offerings whose bookings get this message.",
+                            "items": {
+                              "description": "A canonical product ID of a home, experience, consultation or restaurant table product (list_products); never a provider property ID.",
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "maxItems": 100,
+                            "minItems": 1,
+                            "type": "array",
+                            "uniqueItems": true
+                          },
+                          "trigger": {
+                            "const": "booking_received"
+                          }
+                        },
+                        "required": [
+                          "trigger",
+                          "delay_minutes",
+                          "product_ids"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "allOf": [
+                          {
+                            "if": {
+                              "required": [
+                                "send_if_booked_late"
+                              ]
+                            },
+                            "then": {
+                              "properties": {
+                                "trigger": {
+                                  "const": "check_in"
+                                }
+                              }
+                            }
+                          }
+                        ],
+                        "description": "A number of days before or after the start or end, in the booking’s own timezone. Omit local_time to use the start or end clock, or provide a fixed local clock.",
+                        "properties": {
+                          "channels": {
+                            "description": "The booking channels whose bookings get this message. Omit to keep the stored channel selection on edits (all channels for a new message); null includes all channels.",
+                            "items": {
+                              "enum": [
+                                "airbnb",
+                                "vrbo",
+                                "booking_com",
+                                "direct"
+                              ],
+                              "type": "string"
+                            },
+                            "minItems": 1,
+                            "type": [
+                              "array",
+                              "null"
+                            ],
+                            "uniqueItems": true
+                          },
+                          "local_time": {
+                            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+                            "type": "string"
+                          },
+                          "offset_days": {
+                            "maximum": 365,
+                            "minimum": -365,
+                            "type": "integer"
+                          },
+                          "product_ids": {
+                            "description": "The offerings whose bookings get this message.",
+                            "items": {
+                              "description": "A canonical product ID of a home, experience, consultation or restaurant table product (list_products); never a provider property ID.",
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "maxItems": 100,
+                            "minItems": 1,
+                            "type": "array",
+                            "uniqueItems": true
+                          },
+                          "send_if_booked_late": {
+                            "description": "For check-in messages to homes. Send when a newly received booking arrives after the scheduled time, provided checkout has not passed. Omit to keep the stored flag on edits (false for a new message); set false to skip late bookings.",
+                            "type": "boolean"
+                          },
+                          "trigger": {
+                            "description": "check_in is when the booking starts: a stay’s check-in, or a consultation’s, class’s or table booking’s start time. check_out is when it ends.",
+                            "enum": [
+                              "check_in",
+                              "check_out"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "trigger",
+                          "offset_days",
+                          "product_ids"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "allOf": [
+                          {
+                            "if": {
+                              "required": [
+                                "send_if_booked_late"
+                              ]
+                            },
+                            "then": {
+                              "properties": {
+                                "trigger": {
+                                  "const": "check_in"
+                                }
+                              }
+                            }
+                          }
+                        ],
+                        "description": "A number of hours before (negative) or after (positive) the start or end itself. A home needs its check-in or checkout time.",
+                        "properties": {
+                          "channels": {
+                            "description": "The booking channels whose bookings get this message. Omit to keep the stored channel selection on edits (all channels for a new message); null includes all channels.",
+                            "items": {
+                              "enum": [
+                                "airbnb",
+                                "vrbo",
+                                "booking_com",
+                                "direct"
+                              ],
+                              "type": "string"
+                            },
+                            "minItems": 1,
+                            "type": [
+                              "array",
+                              "null"
+                            ],
+                            "uniqueItems": true
+                          },
+                          "offset_hours": {
+                            "maximum": 72,
+                            "minimum": -72,
+                            "type": "integer"
+                          },
+                          "product_ids": {
+                            "description": "The offerings whose bookings get this message.",
+                            "items": {
+                              "description": "A canonical product ID of a home, experience, consultation or restaurant table product (list_products); never a provider property ID.",
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "maxItems": 100,
+                            "minItems": 1,
+                            "type": "array",
+                            "uniqueItems": true
+                          },
+                          "send_if_booked_late": {
+                            "description": "For check-in messages to homes. Send when a newly received booking arrives after the scheduled time, provided checkout has not passed. Omit to keep the stored flag on edits (false for a new message); set false to skip late bookings.",
+                            "type": "boolean"
+                          },
+                          "trigger": {
+                            "description": "check_in is when the booking starts: a stay’s check-in, or a consultation’s, class’s or table booking’s start time. check_out is when it ends.",
+                            "enum": [
+                              "check_in",
+                              "check_out"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "trigger",
+                          "offset_hours",
+                          "product_ids"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "null"
                   }
                 ]
               },
@@ -134184,6 +134298,7 @@
               "organization_id",
               "title",
               "body",
+              "kind",
               "schedule",
               "version",
               "created_at",

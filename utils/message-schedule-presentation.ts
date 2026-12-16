@@ -40,13 +40,12 @@ function offsetLabel(unit: 'day' | 'hour', locale: string) {
 
 export function messageScheduleLabel(schedule: GuestMessageSchedule, vertical: string | null, locale: string): string {
   const words = scheduleVocabulary(vertical, locale)
-  if (schedule.trigger === 'booking_received') return words.received(schedule.delay_minutes)
-  const moment = words[schedule.trigger]
-  const timing = 'offset_hours' in schedule ? [offsetLabel('hour', locale)(schedule.offset_hours)]
-    : [offsetLabel('day', locale)(schedule.offset_days), schedule.local_time === undefined
-      ? platformText(locale, 'cms.schedule_event_clock')
-      : platformText(locale, 'cms.schedule_at_value_1', { value_1: schedule.local_time }), words.zone]
-  return [moment, ...timing, ...(schedule.send_if_booked_late ? [platformText(locale, 'cms.send_if_booked_late')] : [])].join(' · ')
+  const t = (key: string, values: Record<string, string>) => platformText(locale, `cms.${key}`, values)
+  const label = schedule.trigger === 'booking_received' ? t('quick_schedule_event_sentence', { value_1: words.received(schedule.delay_minutes) })
+    : 'offset_days' in schedule && schedule.local_time !== undefined
+      ? t('quick_schedule_sentence', { value_1: offsetLabel('day', locale)(schedule.offset_days), value_2: words[schedule.trigger], value_3: new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' }).format(new Date('2000-01-01T' + schedule.local_time + ':00Z')) })
+      : t('quick_schedule_relative_sentence', { value_1: 'offset_hours' in schedule ? offsetLabel('hour', locale)(schedule.offset_hours) : offsetLabel('day', locale)(schedule.offset_days), value_2: words[schedule.trigger] })
+  return label + (schedule.send_if_booked_late ? platformText(locale, 'cms.schedule_late_booking_sentence') : '')
 }
 
 /** The moments a message can follow and how far from each, in the vertical's words and the reader's language. */

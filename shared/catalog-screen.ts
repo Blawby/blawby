@@ -758,11 +758,15 @@ const catalogScreenSchema = z.object({
   /** Edit related fields together before applying them to the current form draft. */
   field_sheet: z.optional(z.object({
     title: z.string(), fields: z.array(z.string()).check(z.minLength(1)),
+    detail: z.optional(z.object({ field: z.string(), value: z.string(), title: z.string() })),
     summary_field: z.string(), apply_label: z.string(), cancel_label: z.string(), close_label: z.string(),
   })),
   field_summary: z.optional(z.object({
     label: z.string(), fields: z.array(z.string()), before: z.string(), separator: z.string(),
-    note: z.optional(z.string()),
+    suffix: z.optional(z.object({ field: z.string(), value: z.string(), text: z.string() })),
+    note: z.optional(z.string()), template: z.optional(z.string()), locale: z.optional(z.string()),
+    visible_when: z.optional(z.array(z.object({ field: z.string(), values: z.array(z.string()) }))),
+    templates: z.optional(z.array(z.object({ field: z.string(), values: z.array(z.string()), template: z.string() }))),
   })),
   /** Run once when the screen opens, as a plan chosen on the pricing page starts its checkout. */
   auto_action: z.optional(catalogScreenActionSchema),

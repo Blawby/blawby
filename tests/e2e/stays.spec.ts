@@ -763,7 +763,7 @@ test('reservation readiness stops after arrival day', async ({ page, baseURL }, 
 })
 
 
-test('arrival-day readiness uses the checkout on the same local day in a +07 home', async ({ page, baseURL }) => {
+test('arrival-day readiness uses the checkout on the same local day in a +07 home', async ({ page, baseURL }, info) => {
   test.setTimeout(180_000)
   const { slug, call, productId, request, organizationId } = await createStayHome(page, baseURL!)
   const prior = await call<{ booking_id: string }>('create_product_booking', {
@@ -782,6 +782,21 @@ test('arrival-day readiness uses the checkout on the same local day in a +07 hom
   const task = await request.get(`/api/organizations/${organizationId}/tasks/${detail.data!.record.readiness!.task_id}`)
   await expectStatus(task, 200)
   expect((await task.json()).task.booking_id).toBe(prior.data!.booking_id)
+  const session = await request.get('/api/auth/get-session')
+  await expectStatus(session, 200)
+  const name = (await session.json()).user.name
+  await page.setViewportSize({ width: 375, height: 844 })
+  await page.setExtraHTTPHeaders({ 'x-blawby-timezone': 'Asia/Ho_Chi_Minh' })
+  await page.goto(`/dashboard/${slug}`)
+  const checkout = page.getByTestId(`today-item:departure:${prior.data!.booking_id}`)
+  await expect(checkout.getByTestId(`when:departure:${prior.data!.booking_id}`)).toHaveText('11:00 AM')
+  await expect(checkout.getByTestId(`line:departure:${prior.data!.booking_id}`)).toHaveText(`Cliff Cabin · Clean scheduled with ${name}`)
+  await page.setExtraHTTPHeaders({ 'x-blawby-timezone': 'Asia/Taipei' })
+  await page.reload()
+  await expect(checkout.getByTestId(`when:departure:${prior.data!.booking_id}`)).toHaveText('11:00 AM (12:00 PM)')
+  await checkout.scrollIntoViewIfNeeded()
+  await page.screenshot({ path: info.outputPath('today-turnover-375.png') })
+
   await page.goto(`/dashboard/${slug}/bookings/${arrival.data!.booking_id}`)
   await expect(page.getByTestId('catalog-readiness')).toBeVisible()
 })

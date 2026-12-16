@@ -237,7 +237,7 @@ async function presentToday(
         const after = turnovers.get(record.id)?.after
         const job = after ? JSON.parse(after) as StoredTurnover : null
         const clean = job?.status === 'done' ? platformText(locale, 'cms_metadata.today.clean_done')
-          : job?.cleaner ? platformText(locale, 'cms_metadata.today.clean_scheduled', { cleaner: job.cleaner })
+          : job?.status === 'open' && job.cleaner ? platformText(locale, 'cms_metadata.today.clean_scheduled', { cleaner: job.cleaner })
             : platformText(locale, 'cms_metadata.today.clean_not_assigned')
         const last = segments.at(-1)
         add({ ...base, day: end, image_url: last ? picture('product', last.product_id) : image, line: [last?.name ?? place, clean].filter(Boolean).join(' · '),

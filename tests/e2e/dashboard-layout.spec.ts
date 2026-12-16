@@ -14,7 +14,7 @@ import { seed, seededTenant } from './seed/manifest'
 import { devLoginHeaders, readLocalTenant, seededSiteHeaders, seededSiteURL } from './test-env'
 import { addLocalDays, calendarDayOffset } from '../../shared/calendar-date'
 import { ALL_HOMES_FIRST_WINDOW_DAYS, ALL_HOMES_PAGE_SIZE, ALL_HOMES_VISIBLE_DESKTOP_DAYS, ALL_HOMES_VISIBLE_PHONE_DAYS, homeCalendarWindowSchema, placesCalendarWindowSchema } from '../../shared/home-calendar-viewport'
-import { formatCalendarDate, localDateAt, localDateTimeToInstant } from '../../utils/timezone'
+import { formatCalendarDate, localDateAt, localDateTimeToInstant, localPartsAt } from '../../utils/timezone'
 import { BROWSER_ERROR_PATH, errorChainForTelemetry, type ExpoErrorReport } from '../../shared/error-telemetry'
 import { taskCollectionPath } from '../../shared/task-form'
 import { agreementScreenEndpoint } from '../../shared/catalog-routes'
@@ -688,7 +688,7 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
       if (id !== 'directions') expect((await navigation.response())?.status()).toBe(200)
       const destination = await popup
       await destination.bringToFront()
-      await destination.waitForLoadState('domcontentloaded')
+      await destination.waitForURL(id === 'directions' ? /^https:\/\/www\.google\.com\/maps\?/ : expectedDestination, { waitUntil: 'domcontentloaded' })
       if (id === 'directions') {
         const maps = new URL(destination.url())
         expect(maps.origin).toBe('https://www.google.com')
@@ -3568,10 +3568,13 @@ test('a failed check-in send has the same reason in Today and its thread, where 
     await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
     await page.setViewportSize({ width: 375, height: 812 })
     await page.addLocatorHandler(page.getByTestId('notification-offer'), sheet => sheet.getByTestId('notification-dismiss').click())
-    const today = localDateAt(new Date(), tenant.timezone)
+    const now = new Date()
+    const today = localDateAt(now, tenant.timezone)
+    // The seeded home arrives at 15:00; instructions are due the day before at 10:00.
+    const arrival = addLocalDays(today, localPartsAt(now, tenant.timezone).hour >= 10 ? 1 : 0)
     const home = tenant.products['cabin-02']!
     const created = await page.request.post('/api/dashboard/bookings', { params: { org: tenant.slug }, data: {
-      product_id: home.id, check_in_date: today, check_out_date: addLocalDays(today, 1), guest_name: 'Delivery Guest', adults: 1, children: 0, infants: 0,
+      product_id: home.id, check_in_date: arrival, check_out_date: addLocalDays(arrival, 1), guest_name: 'Delivery Guest', adults: 1, children: 0, infants: 0,
       total_minor: 10_000, idempotency_key: crypto.randomUUID(),
     } })
     expect(created.status(), await created.text()).toBe(201)

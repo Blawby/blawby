@@ -22,6 +22,7 @@ export function PlaceControl({ field, value, host, setValues, disabled, ink }: {
   const [suggestions, setSuggestions] = useState<Suggestion[]>([])
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<{ message: string; retry(): void }>()
+  const [locationMessage, setLocationMessage] = useState('')
   const token = useRef<string | null>(null)
   const latest = useRef(0)
   const chosen = useRef<string | null>(null)
@@ -87,10 +88,23 @@ export function PlaceControl({ field, value, host, setValues, disabled, ink }: {
       if (request === latest.current) setValues(fill)
     } catch (cause) { chosen.current = null; if (request === latest.current) setFailure({ message: say(cause, 'read', place.details_failed_label), retry: () => void choose(suggestion) }) } finally { if (request === latest.current) setBusy(false) }
   }
+  async function currentLocation() {
+    const control = place.current_location!
+    setLocationMessage(''); setBusy(true)
+    try {
+      if (!host.currentLocation) { setLocationMessage(control.failed); return }
+      const point = await host.currentLocation()
+      if (!point) { setLocationMessage(control.denied); return }
+      setValues({ [control.pin_field]: writePin(point.latitude, point.longitude) })
+      setLocationMessage(control.selected)
+    } catch { setLocationMessage(control.failed) } finally { setBusy(false) }
+  }
   return <View style={{ gap: 8 }}>
     <TextInput accessibilityLabel={field.label} placeholder={field.placeholder} editable={!disabled} value={text} onChangeText={type} autoFocus={!place.targets.place_id && !field.display_only}
       style={{ color: ink.text, borderColor: ink.border, borderWidth: 1, borderRadius: 8, padding: 12 }} />
     {busy ? <ActivityIndicator /> : null}
+    {place.current_location ? <Pressable accessibilityRole="button" disabled={disabled || busy} onPress={() => void currentLocation()} style={{ minHeight: 48, justifyContent: 'center' }}><Text style={{ color: ink.text, textDecorationLine: 'underline' }}>{place.current_location.label}</Text></Pressable> : null}
+    {locationMessage ? <Text accessibilityLiveRegion="polite" style={{ color: ink.secondary }}>{locationMessage}</Text> : null}
     {suggestions.map(suggestion => <Pressable key={suggestion.google_place_id} accessibilityRole="button" accessibilityLabel={`${suggestion.name} ${suggestion.address_label}`} disabled={disabled} onPress={() => void choose(suggestion)}
       style={{ paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: ink.border }}>
       <Text style={{ color: ink.text, fontWeight: '500' }}>{suggestion.name}</Text><Text style={{ color: ink.secondary }}>{suggestion.address_label}</Text></Pressable>)}

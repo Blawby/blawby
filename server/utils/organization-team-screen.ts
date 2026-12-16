@@ -6,7 +6,7 @@ import { accountAvailabilityScreen, availabilityOpens } from '~/server/utils/acc
 import { applicationLocale } from '~/server/utils/localization'
 import { assertRoleAllows, BATCH_VIEWER, roleAllows } from '~/server/utils/member-access'
 import { accountAvailabilityPath } from '~/shared/account-screen'
-import { teamScreenEndpoint, type CatalogRow, type CatalogScreenDocument, type TeamLeaf } from '~/shared/catalog-screen'
+import { listingScreenEndpoint, teamScreenEndpoint, type CatalogRow, type CatalogScreenDocument, type TeamLeaf } from '~/shared/catalog-screen'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
 import { organizationRoleLabel } from '~/utils/organization-access'
@@ -43,10 +43,25 @@ export function organizationTeamPane(event: H3Event, slug: string, leaf: TeamLea
   }
   const team = prepareOrganizationMembersData({ query: BATCH_VIEWER.organization, params: [] })
   const settings = leaf === 'member' ? prepareMemberSchedulingSettings({ sql: BATCH_VIEWER.organization }, memberId) : undefined
-  return { slug, statements: [...team.queries, ...settings ? [settings.query] : []], read: async ({ env, organization, userId, rows }) => {
+  const homes = { query: `SELECT p.id, COALESCE(NULLIF(s.internal_name, ''), p.name) AS name, b.assigned_member_id, g.member_id, m.role, g.access
+    FROM products p JOIN product_stay_configs s ON s.product_id = p.id AND s.organization_id = p.organization_id
+    JOIN product_booking_configs b ON b.product_id = p.id AND b.organization_id = p.organization_id
+    LEFT JOIN listing_message_members g ON g.listing_id = p.id AND g.organization_id = p.organization_id
+    LEFT JOIN member m ON m.id = g.member_id AND m.organizationId = p.organization_id
+    WHERE p.organization_id = ${BATCH_VIEWER.organization} AND p.kind = 'stay' ORDER BY lower(name), p.id`, params: [] }
+  return { slug, statements: [...team.queries, ...settings ? [settings.query] : [], homes], read: async ({ env, organization, userId, rows }) => {
     const data = await team.read(env, organization, userId, rows)
-    return leaf === 'index' ? teamIndexDocument(locale, slug, organization.id, data)
-      : teamDocument(locale, slug, leaf, query, organization, userId, data, settings ? settings.read(rows[team.queries.length]!) : undefined)
+    const assignments = rows.at(-1)!.results as Array<{ id: string; name: string; assigned_member_id: string | null; member_id: string | null; role: string | null; access: string | null }>
+    const screen = leaf === 'index' ? teamIndexDocument(locale, slug, organization.id, data)
+      : await teamDocument(locale, slug, leaf, query, organization, userId, data, settings ? settings.read(rows[team.queries.length]!) : undefined)
+    const homeRows = (memberId: string): CatalogRow[] => [...new Map(assignments.filter(home => home.member_id === memberId || home.assigned_member_id === memberId).map(home => [home.id, home])).values()].map(home => ({
+      id: `home-${home.id}`, label: home.name, summary: home.assigned_member_id === memberId ? platformText(locale, 'cms.looked_after_by') : organizationRoleLabel(home.role!, locale),
+      to: `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(home.id)}/team`,
+      document: { kind: 'catalog_screen', endpoint: listingScreenEndpoint(slug, home.id, 'team') },
+    }))
+    if (leaf === 'index') return { ...screen, rows: screen.rows.map(row => ({ ...row, lines: homeRows(row.id).map(home => `${home.label} · ${home.summary}`) })) }
+    if (leaf === 'member') return { ...screen, groups: [...screen.groups ?? [], { id: 'homes', label: platformText(locale, 'cms.places_to_stay') }], rows: [...screen.rows, ...homeRows(memberId).map(row => ({ ...row, group: 'homes' }))] }
+    return screen
   } }
 }
 

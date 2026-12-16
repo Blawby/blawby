@@ -1260,6 +1260,7 @@ __metadata:
     expo-image-picker: "npm:~58.0.10"
     expo-linking: "npm:~58.0.16"
     expo-localization: "npm:~58.0.5"
+    expo-location: "npm:~58.0.0"
     expo-network: "npm:~58.0.4"
     expo-notifications: "npm:~58.1.8"
     expo-router: "npm:~58.0.30"
@@ -3111,6 +3112,20 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@expo/image-utils@npm:^0.12.7":
+  version: 0.12.7
+  resolution: "@expo/image-utils@npm:0.12.7"
+  dependencies:
+    "@expo/require-utils": "npm:^58.0.6"
+    "@expo/spawn-async": "npm:^1.8.0"
+    chalk: "npm:^4.0.0"
+    jimp-compact: "npm:0.16.1"
+    parse-png: "npm:^2.1.0"
+    semver: "npm:^7.7.4"
+  checksum: 10c0/af50e654fea31c25ca3293834e901fa39a21d6816d829aef07cd20c259d72b37e7ed888cf0fc42ed98ffa88f01bc9a61db77ce06dafd1d4f1d1a1d99c78ed357
+  languageName: node
+  linkType: hard
+
 "@expo/inline-modules@npm:^0.2.8":
   version: 0.2.8
   resolution: "@expo/inline-modules@npm:0.2.8"
@@ -3386,6 +3401,22 @@ __metadata:
     typescript:
       optional: true
   checksum: 10c0/2217314eef8750a04fb8965dfbe0bfe15f2b0efe4fba120c8c8b0bb1e69914f7ed6156ad3962154d728cc83f5f0e285061c98a44ad9804e849f3b09b18a97698
+  languageName: node
+  linkType: hard
+
+"@expo/require-utils@npm:^58.0.6":
+  version: 58.0.6
+  resolution: "@expo/require-utils@npm:58.0.6"
+  dependencies:
+    "@babel/code-frame": "npm:^7.20.0"
+    "@babel/core": "npm:^7.25.2"
+    "@babel/plugin-transform-modules-commonjs": "npm:^7.24.8"
+  peerDependencies:
+    typescript: ^5.0.0 || ^5.0.0-0 || ^6.0.0 || ^7.0.0
+  peerDependenciesMeta:
+    typescript:
+      optional: true
+  checksum: 10c0/dbb83cde07f12e520f92bfc1ed6bdb82de3a6a08404e41e0ed97719c6fa9e871f449949211587db1bfd760e9308d1843412856f23f7e26fbb4d9274087c39390
   languageName: node
   linkType: hard
 
@@ -12409,6 +12440,23 @@ __metadata:
     expo: "*"
     react: "*"
   checksum: 10c0/ea82b918a84ad9a5fd3eb220b5bd0f08cfa6960c99dbfdc27a1ae9fde1e37466415bb37e887617c44ae4a1196076c51badb2389952642f7ff70ef5bed4eb93da
+  languageName: node
+  linkType: hard
+
+"expo-location@npm:~58.0.0":
+  version: 58.0.22
+  resolution: "expo-location@npm:58.0.22"
+  dependencies:
+    "@expo/image-utils": "npm:^0.12.7"
+  peerDependencies:
+    expo: "*"
+    expo-task-manager: "*"
+    react: "*"
+    react-native: "*"
+  peerDependenciesMeta:
+    expo-task-manager:
+      optional: true
+  checksum: 10c0/48189ebf69e4aa4c4fe79c6d365bd4c26eb5f8ee73b6041a925709f55fa29d52e6891159746e0c8c94401ff6a812e823ba9fa2e6ebe12a58fd69ba1f50dc9083
   languageName: node
   linkType: hard
 

@@ -293,3 +293,23 @@ test('Hostaway starts without validation errors before the host supplies the exp
   await expect(page.getByText('Check the value in this field.', { exact: true })).toHaveCount(0)
   await picture(page, info, 'hostaway-pristine')
 })
+
+test('public profile edits all authored fields together and reloads the saved profile', async ({ page, baseURL }, info) => {
+  const tenant = seededTenant('lodging')
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  const profile = `/dashboard/account/profile/calendar/${tenant.organizationId}/profile`
+  await page.setViewportSize({ width: 375, height: 844 })
+  await page.goto(profile)
+  await page.getByRole('link', { name: 'Edit', exact: true }).click()
+  await expect(page).toHaveURL(new RegExp('/profile/edit$'))
+  const editor = page.getByRole('dialog')
+  await editor.getByRole('textbox', { name: 'Name', exact: true }).fill('Demo host')
+  await editor.getByRole('textbox', { name: 'About you', exact: true }).fill('Welcome to our home by the coast.')
+  await page.screenshot({ path: info.outputPath('account-setup-profile-editor-375.png'), fullPage: true })
+  await editor.getByTestId('catalog-save').click()
+  await page.goto(profile)
+  await page.reload()
+  await expect(page.getByTestId('catalog-name')).toContainText('Demo host')
+  await expect(page.getByTestId('catalog-bio')).toContainText('Welcome to our home by the coast.')
+  await page.screenshot({ path: info.outputPath('account-setup-public-profile-375.png'), fullPage: true })
+})

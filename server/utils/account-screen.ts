@@ -49,7 +49,7 @@ function accountText(locale: string) {
 
 /** The row an availability screen opens beside it on a wide screen, as a suffix of its path: hours, then their timezone; a profile, its name. */
 export function availabilityOpens(section?: string, concern?: string) {
-  return !section ? '/hours' : concern ? undefined : section === 'hours' ? '/hours/timezone' : section === 'profile' ? '/profile/name' : undefined
+  return !section ? '/hours' : concern ? undefined : section === 'hours' ? '/hours/timezone' : section === 'profile' ? undefined : undefined
 }
 
 export function accountAvailabilityScreen(
@@ -93,7 +93,10 @@ export function accountAvailabilityScreen(
     ] }
   }
   if (section === 'profile' && !concern) {
-    return { ...document, title: t('public_profile'), auto_open: destination(availabilityOpens(section)!),
+    return { ...document, title: t('public_profile'),
+      cards: schedule?.public_name ? [{ id: 'identity', label: schedule.public_name, card_style: 'banner', image_size: 96, image: schedule.public_photo_url, avatar: true,
+        summary: schedule.public_bio ?? undefined, badge: { label: schedule.public_approved ? t('published') : t('not_published'), tone: 'neutral' } }] : [],
+      header_actions: [{ id: 'edit', label: t('edit'), to: destination('/profile/edit'), document: reference(path + '/profile/edit', calendarReturn) }],
       rows: AVAILABILITY_PROFILE_CONCERNS.filter(id => id !== 'published' || context.can_manage).map(id => row(id, profileLabels[id], `/profile/${id}`, {
         name: schedule?.public_name ?? undefined, photo: undefined, bio: schedule?.public_bio ?? undefined,
         published: schedule?.public_approved ? t('published') : t('not_published'),
@@ -132,6 +135,13 @@ export function accountAvailabilityScreen(
   }
   if (section === 'profile') {
     const lead = t('account_profile_approval_after_edit')
+    if (concern === 'edit') return control(t('public_profile'), 'profile', {
+      name: profileLabels.name, bio: profileLabels.bio, photo: profileLabels.photo, published: profileLabels.published,
+      use_account: t('use_your_account_photo'), add: t('add_a_photo'), remove: t('remove_photo'),
+      unavailable: t('this_device_cannot_choose_a_file_here'), failed: t('the_photo_could_not_be_uploaded'), not_ready: t('this_photo_is_not_ready_yet'),
+    }, { lead, account_photo: organization.own ? true : undefined, media_upload: {
+      path: `/api/editor/organizations/${encodeURIComponent(context.organization_id)}/media/upload`, ...uploadLimit(locale, MAX_IMAGE_BYTES),
+    } })
     if (concern === 'name' || concern === 'bio') return control(profileLabels[concern], concern, {
       input: profileLabels[concern],
       characters_available: platformText(locale, 'cms.value_1_characters_available', { value_1: '{value_1}' }),

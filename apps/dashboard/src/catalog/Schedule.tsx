@@ -82,6 +82,7 @@ export function Schedule(props: Props) {
     : control.kind === 'weekly' ? (record?.timezone ? <Weekly {...editor} record={record} /> : <Text style={{ color: ink.secondary }}>{label(control, 'not_set')}</Text>)
     : control.kind === 'time_off' ? <TimeOff {...editor} busy={busy || Boolean(conflict)} setFailure={setFailure} discard={() => { setBaseline(undefined); setFailure(undefined) }} />
     : control.kind === 'name' || control.kind === 'bio' ? <Text_ {...editor} />
+    : control.kind === 'profile' ? <Profile {...editor} />
     : control.kind === 'photo' ? <Photo {...editor} />
     : control.kind === 'published' ? <Published {...editor} />
     : control.kind === 'google_calendar' ? <GoogleCalendar {...props} record={record} write={write} busy={busy} setFailure={setFailure} />
@@ -153,6 +154,29 @@ function Photo({ control, record, host, ink, doc, save, put, begin }: Part) {
       {photo ? <Pressable accessibilityRole="button" onPress={() => change(null)} style={{ padding: 12 }}><Text style={{ color: ink.accent }}>{label(control, 'remove')}</Text></Pressable> : null}
     </View>
     {save(control.save_label, () => void put({ public_photo_url: photo }), photo !== (record?.public_photo_url ?? null))}
+  </View>
+}
+
+function Profile({ control, context, record, host, ink, save, put, begin }: Part) {
+  const [name, setName] = useState(record?.public_name ?? '')
+  const [bio, setBio] = useState(record?.public_bio ?? '')
+  const [photo, setPhoto] = useState(record?.public_photo_url ?? null)
+  const [published, setPublished] = useState(Boolean(record?.public_approved))
+  const changePhoto = (value: string | null) => { begin(); setPhoto(value) }
+  const changed = name !== (record?.public_name ?? '') || bio !== (record?.public_bio ?? '') || photo !== (record?.public_photo_url ?? null) || published !== Boolean(record?.public_approved)
+  return <View style={{ gap: 20 }}>
+    {photo ? <Image accessibilityLabel={label(control, 'photo')} source={{ uri: photo }} style={{ width: 120, height: 120, borderRadius: 60, alignSelf: 'center' }} /> : null}
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
+      {control.account_photo && host.account?.image() ? <OutlineButton label={label(control, 'use_account')} ink={ink} onPress={() => changePhoto(host.account!.image())} /> : null}
+      {control.media_upload ? <LibraryButton host={host} uploadPath={control.media_upload.path} accept="image" disabled={false} ink={ink} pick={choice => changePhoto(choice.public_url)}
+        upload={{ ...control.media_upload, label: label(control, 'add'), unavailable: label(control, 'unavailable'), failed: label(control, 'failed'), notReady: label(control, 'not_ready') }} /> : null}
+      {photo ? <OutlineButton label={label(control, 'remove')} ink={ink} onPress={() => changePhoto(null)} /> : null}
+    </View>
+    <TextField accessibilityLabel={label(control, 'name')} placeholder={label(control, 'name')} maxLength={100} value={name} onChangeText={value => { begin(); setName(value) }} ink={ink} />
+    <TextField accessibilityLabel={label(control, 'bio')} placeholder={label(control, 'bio')} multiline maxLength={2000} value={bio} onChangeText={value => { begin(); setBio(value) }} ink={ink} />
+    {context.can_manage ? <ToggleRow label={label(control, 'published')} value={published} setValue={value => { begin(); setPublished(value) }} last ink={ink} /> : null}
+    {save(control.save_label, () => void put({ public_name: name.trim() || null, public_bio: bio || null, public_photo_url: photo,
+      ...(context.can_manage ? { public_approved: published } : {}) }), changed)}
   </View>
 }
 

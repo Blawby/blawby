@@ -270,7 +270,7 @@ export function Cards({ doc, ink, go, action, busy, showTable, toggleTable }: { 
         const banner = card.card_style === 'banner'
         const content = <>
           {card.image ? <Image accessibilityIgnoresInvertColors source={image(card.image)} resizeMode="contain"
-            style={banner ? { width: '100%', height: card.image_size ?? 116, backgroundColor: ink.muted } : { width: card.image_size ?? 80, height: card.image_size ?? 80 }} /> : null}
+            style={banner ? { width: '100%', height: card.image_size ?? 116, backgroundColor: ink.muted } : { width: card.image_size ?? 80, height: card.image_size ?? 80, ...(card.avatar ? { borderRadius: (card.image_size ?? 80) / 2 } : {}) }} /> : null}
           <View style={{ flex: 1, gap: 6, padding: 16 }}>
             {card.eyebrow ? <Text style={{ color: ink.secondary, fontSize: p.body_size }}>{card.eyebrow}</Text> : null}
             <Text accessibilityRole="header" style={{ color: ink.text, fontWeight: '600', fontSize: p.title_size }}>{card.label}</Text>

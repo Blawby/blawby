@@ -2,6 +2,7 @@ import { listingScreenEndpoint } from './catalog-routes'
 import { businessCalendarLink } from './business-calendar'
 import { resolveDashboardLevels, type DashboardLevel } from './dashboard-route'
 import { parseCalendarEditorHomeIds } from './home-calendar-viewport'
+import { INSIGHTS_PAGES } from './insights-contract'
 import { taskCollectionPath } from './task-form'
 
 /** A write names the documents it changes. The writer takes its response or reloads its own document. */
@@ -29,6 +30,9 @@ function identity(path: string): string {
   if (url.pathname === '/api/dashboard/catalog' && (view === 'earnings' && leaf !== 'refund-approval'
     || view === 'locations' && leaf === 'index' || view === 'content' && leaf === 'reviews' || view === 'menu')) {
     return JSON.stringify([url.pathname, query.get('org'), view, leaf])
+  }
+  if (url.pathname.startsWith('/api/dashboard/insights/')) {
+    return JSON.stringify([url.pathname, query.get('org')])
   }
   if (url.pathname === '/api/dashboard/catalog' && view === 'listing') {
     return JSON.stringify([url.pathname, query.get('org'), query.get('product_id'), query.get('screen')])
@@ -73,8 +77,14 @@ export function affectedDocument(scope: DocumentChange, path: string): boolean {
   if (scope.assignmentOrganizationId && target.pathname === taskCollectionPath(scope.assignmentOrganizationId) + '/form') return true
   if (scope.assignmentOrg && target.searchParams.get('org') === scope.assignmentOrg &&
     (target.pathname === '/api/dashboard/catalog' && (view === 'team' || view === 'team-conversation' || view === 'tasks' || view === 'product_create' || view === 'stay_setup'
-      || view === 'listing' && /^(team|host|booking|availability|setup)(\/|$)/.test(target.searchParams.get('screen') ?? ''))
+      || view === 'listing' && /^(index|team|host|booking|availability|setup)(\/|$)/.test(target.searchParams.get('screen') ?? ''))
       || target.pathname === '/api/dashboard/sessions/form')) return true
+  if (target.pathname === '/api/dashboard/catalog' && view === 'listing' && target.searchParams.get('screen') === 'index' &&
+    scope.documents.some(document => {
+      const location = new URL(document, base)
+      return location.pathname === '/api/dashboard/catalog' && location.searchParams.get('view') === 'locations'
+        && location.searchParams.get('org') === target.searchParams.get('org')
+    })) return true
   if (target.pathname === calendarEndpoint && target.searchParams.get('view') === 'screen' && target.searchParams.has('path')) {
     const calendar = new URL(target.searchParams.get('path')!, base)
     const workspace = calendar.pathname.split('/')[2]
@@ -112,11 +122,12 @@ export function writeDocuments(level: DashboardLevel, parents: readonly Dashboar
   const website = view === 'website' || level.path.startsWith(root + '/website/')
   const review = view === 'content' && target.searchParams.get('leaf') === 'review'
   const booking = ['booking', 'booking_new', 'stay_new', 'purchase'].includes(view ?? '') || level.path.includes('/calendar/sessions/')
-  const payment = view === 'purchase' || view === 'payments' || leaf === 'refund-approval'
+  const payment = view === 'purchase' || view === 'payments' || leaf === 'refund-approval' || change?.kind === 'order'
     || booking && !['guest', 'private-note', 'guest-review'].includes(leaf ?? '')
   const related = booking ? ['', '/calendar', '/messages']
     : view === 'tasks' ? ['', '/tasks'] : change?.kind === 'order' ? ['', '/messages']
       : target.pathname.startsWith('/api/messages') ? ['/messages'] : products ? ['/products', '/products/menu'] : team ? ['/team', ''] : []
+  if (view === 'product_create' || view === 'stay_setup') related.push('/calendar')
   if (location) related.push('/locations', '/calendar', '/products', '/products/menu', '/website')
   if (website) related.push('/website')
   if (level.path === root + '/website' || level.path === root + '/website/preferences/status')
@@ -126,8 +137,14 @@ export function writeDocuments(level: DashboardLevel, parents: readonly Dashboar
     if (target.searchParams.get('kind') === 'quick_reply') related.push('/messages/quick-replies')
     else related.push('/messages/automatic', '/messages/scheduled')
   }
-  if (payment) related.push('', '/earnings', '/earnings/transactions', '/earnings/refunds', '/earnings/performance', '/earnings/booking-value', '/payments', '/payments/unpaid')
-  if (level.org && (booking || payment)) paths.push('/api/dashboard/insights/overview?' + new URLSearchParams({ org: level.org }))
+  if (payment) related.push('', '/menu', '/earnings', '/earnings/transactions', '/earnings/refunds', '/earnings/performance', '/earnings/booking-value', '/payments', '/payments/unpaid')
+  if (booking || payment) {
+    related.push('/insights')
+    const pages = INSIGHTS_PAGES.filter(page => booking
+      ? page.section === 'rates' || ['conversion/booking-conversion', 'conversion/lead-time', 'conversion/returning'].includes(page.id)
+      : ['rates/orders', 'rates/income-by-channel'].includes(page.id))
+    related.push(...pages.map(page => '/insights/' + page.id))
+  }
   if (level.org && template) related.push('/messages')
   if (level.org && (template || target.pathname.startsWith('/api/messages'))) paths.push('/api/messages?view=unread')
   for (const suffix of related) {

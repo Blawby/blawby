@@ -111,18 +111,22 @@ test('the last waiter aborts the shared fetch and a later caller starts a new on
   assert.equal(reads.length, 2)
 })
 
-test('read-ahead keeps held documents and never evicts one that has been opened', async () => {
+test('read-ahead and refresh never make an opened document more recent', async () => {
   let reads = 0
-  const store = createDocuments(() => async path => { reads++; return path })
+  const store = createDocuments(() => async () => ++reads)
   for (let i = 0; i < 64; i++) await store.read('/' + i)
   store.visit('/0')
+  store.presented('/1')
   await store.prefetch('/1')
-  assert.equal(reads, 64)
   await store.prefetch('/unopened')
+  assert.equal(reads, 64)
   assert.equal(store.held('/unopened'), undefined)
-  assert.equal(store.held('/1'), '/1')
+  assert.equal(store.held('/1'), 2)
+  await store.read('/1')
+  store.presented('/1')
+  assert.equal(store.held('/1'), 65)
   await store.read('/new')
-  assert.equal(store.held('/0'), '/0')
+  assert.equal(store.held('/0'), 1)
   assert.equal(store.held('/1'), undefined)
 })
 
@@ -196,8 +200,8 @@ test('workspace writers expire their dependent panes and preserve unrelated reco
   assert.equal(affectedDocument(agreementWrite, '/api/editor/organizations/org-key/products/home/agreement-template'), true)
   assert.equal(affectedDocument(agreementWrite, '/api/editor/organizations/org-key/products/other/agreement-template'), false)
   check('/calendar/settings/stay/nightly?product_id=home', ['/calendar?product_id=home', '/products/home', '/products/home/price', '/products/home/availability'], ['/products/other/price'])
-  check('/bookings/booking/refund', ['/payments/unpaid', '/earnings/booking-value', '/insights'], ['/products/home'])
-  check('/locations/venue/name', ['/calendar?location_id=venue', '/products?kind=stay', '/website'], ['/earnings', '/messages'])
+  check('/bookings/booking/refund', ['/menu', '/payments/unpaid', '/earnings/booking-value', '/insights', '/insights/rates/nightly-rate?kind=stay'], ['/products/home'])
+  check('/locations/venue/name', ['/calendar?location_id=venue', '/products?kind=stay', '/products/home', '/website'], ['/earnings', '/messages'])
   check('/website/preferences/status', ['/website', '/website/preferences'], ['/locations', '/messages'])
   check('/messages/automatic/example', ['/messages/automatic?product_id=home', '/messages/scheduled?offset=20', '/messages/thread/scheduled'], ['/messages/thread', '/earnings'])
   check('/website/reviews/review', ['/website', '/website/reviews?location_id=venue'], ['/website/reviews/other', '/earnings'])

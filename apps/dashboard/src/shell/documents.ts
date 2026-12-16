@@ -9,6 +9,7 @@ const changes = new Set<(scope: DocumentChange) => void>()
 export function changeDocuments(scope: DocumentChange) { for (const listener of changes) listener(scope) }
 export function subscribeChanges(listener: (scope: DocumentChange) => void) { changes.add(listener); return () => { changes.delete(listener) } }
 
+const documentLimit = 64
 const discarded = Symbol()
 const aborted = (signal?: AbortSignal) => signal?.reason ?? Object.assign(new Error('The read was aborted'), { name: 'AbortError' })
 export const DashboardDocuments = createContext<ReturnType<typeof createDocuments> | undefined>(undefined)
@@ -36,7 +37,7 @@ export function createDocuments(request: () => DashboardHost['request']) {
     const unchanged = previous && (previous.value === value || JSON.stringify(previous.value) === JSON.stringify(value))
     const document = unchanged ? previous.value : value
     const opened = foreground ? ++visit : previous?.opened ?? 0
-    if (!previous && held.size >= 64) {
+    if (!previous && held.size >= documentLimit) {
       let oldest: [string, Held] | undefined
       for (const entry of held) if (!oldest || entry[1].opened < oldest[1].opened) oldest = entry
       if (!opened && oldest?.[1].opened) return document
@@ -144,8 +145,9 @@ export function createDocuments(request: () => DashboardHost['request']) {
         if (opening?.path === path) closeOpening()
         const outdated = reading.get(path)
         reading.delete(path)
-        forget(path)
+        held.delete(path)
         if (outdated?.foreground) outdated.replacement = flightFor(path, false)
+        trimGeneration(path)
         outdated?.discard()
       }
     },
@@ -167,7 +169,7 @@ export function createDocuments(request: () => DashboardHost['request']) {
       if (initial !== undefined && !generation(path) && !held.has(path)) remember(path, initial, true)
       const entry = held.get(path)
       if (!entry) return
-      if (!entry.presented) entry.opened = ++visit
+      if (!entry.opened) entry.opened = ++visit
       entry.presented = true
       for (const watch of watchers) watch(path, entry.value)
     },
@@ -190,16 +192,17 @@ export function createDocuments(request: () => DashboardHost['request']) {
     },
     async values(path: string, signal?: AbortSignal) {
       const entry = held.get(path)
-      if (entry && !entry.opened) {
-        entry.opened = ++visit
-        return entry.value
-      }
-      return currentRead(path, signal)
+      if (!entry) return currentRead(path, signal)
+      const alreadyOpened = Boolean(entry.opened)
+      entry.opened = ++visit
+      return alreadyOpened ? currentRead(path, signal) : entry.value
     },
     prefetch(path: string, signal?: AbortSignal): Promise<unknown> {
       if (signal?.aborted) throw aborted(signal)
       const entry = held.get(path)
-      return entry ? Promise.resolve(entry.value) : join(path, signal, true, flightFor(path, true))
+      if (entry) return Promise.resolve(entry.value)
+      if (held.size >= documentLimit && [...held.values()].every(entry => entry.opened)) return Promise.resolve(undefined)
+      return join(path, signal, true, flightFor(path, true))
     },
   }
   return store

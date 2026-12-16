@@ -1221,6 +1221,7 @@ test('unit updates resolve real member access, refuse a single-home grant withou
     await db.prepare("INSERT INTO listing_message_members (organization_id, listing_id, member_id, access, created_at) VALUES (?, ?, 'm-owner', 'operations', ?)").bind(ORG, a, new Date().toISOString()).run()
     const before = JSON.stringify((await db.prepare('SELECT * FROM channel_night_pushes ORDER BY product_id, date').all()).results)
     await assert.rejects(updateProduct(db, { env, organizationId: ORG, productId: a, actor: { actorId: OWNER }, patch: { stay: { unit_id: b } } }), (error: { status?: number; statusCode?: number }) => (error.status ?? error.statusCode) === 403)
+    await assert.rejects(updateStayHome(env, db, { organizationId: ORG, actorId: OWNER, manage: false, userId: OWNER, role: 'member' }, a, { unit_id: b }, 'en'), (error: { status?: number }) => error.status === 403)
     assert.equal((await db.prepare('SELECT COUNT(*) AS count FROM product_stay_configs WHERE unit_id IS NOT NULL').first())!.count, 0)
     assert.equal(JSON.stringify((await db.prepare('SELECT * FROM channel_night_pushes ORDER BY product_id, date').all()).results), before)
     assert.deepEqual(channex.take(), [])

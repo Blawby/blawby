@@ -8,6 +8,7 @@ import { stayGuestFirstName } from '../../shared/bookings'
 import { brotliCompressSync } from 'node:zlib'
 import { authRequestHeaders, loginAs } from './helpers/auth'
 import { readLocalTenant } from './test-env'
+import { publishOwnHostProfile } from './helpers/mcp'
 import { addLocalDays } from '../../utils/timezone'
 import { seededTenant } from './seed/manifest'
 
@@ -68,6 +69,12 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
   }
   const tenant = seededTenant('lodging')
   await loginAs(request, baseURL!, undefined, tenant.organizationId)
+  if (pair === 0) {
+    await publishOwnHostProfile(request, baseURL!, tenant.organizationId, 'Host')
+    const published = await request.put(`/api/editor/organizations/${tenant.organizationId}/products/${tenant.products['cabin-01']!.id}/publication`, { headers: authRequestHeaders(baseURL!), data: { published: true } })
+    expect(published.status(), await published.text()).toBe(200)
+  }
+
   const path = `/dashboard/${tenant.slug}/calendar`
   const read = await request.get('/api/dashboard/bookings/calendar', { params: { view: 'screen', path, pagination: 'grid' } })
   expect(read.status()).toBe(200)

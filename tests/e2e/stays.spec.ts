@@ -652,6 +652,7 @@ test('guided home setup exits to its business Catalog on direct loads and resume
   await expect(page).toHaveURL(new URL(catalog, baseURL).href)
   await expect(page.getByRole('link', { name: /Continue your listing/ })).toContainText('100 Ocean Avenue')
   await page.getByRole('link', { name: /Continue your listing/ }).click()
+  await expect(page).toHaveURL(new URL(setup, baseURL).href)
   await page.getByRole('button', { name: 'Next', exact: true }).click()
   await expect(page.getByRole('textbox', { name: /Street address/ })).toHaveValue('100 Ocean Avenue')
   await page.getByRole('button', { name: 'Save & exit', exact: true }).click()

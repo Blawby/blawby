@@ -140,9 +140,9 @@ async function stayNightsDocument(event: H3Event, chosenNights: ReturnType<typeo
   const days = weekdays ?? WEEKDAYS.map((_, index) => index)
   // Each range's `to` is the exclusive end: its last night is the day before it.
   const date_chip = ranges.map(([start, end]) => formatCalendarRange(start, addLocalDays(end, -1), locale)).join(', ')
-  const lead = [one ? one.internal_name : `${ids.length} ${t('homes_cd6688')}`, count(free.length),
+  const lead = [one ? one.internal_name : `${ids.length} ${t('homes_cd6688')}`, count(chosen.length),
     // With every night booked the summary's own row says so; the lead does not say it again.
-    ...(free.length && chosen.length > free.length ? [platformText(locale, 'cms_metadata.stay.count_booked_night_is_left_out_count_booked_nights_are_left_out', { count: chosen.length - free.length })] : []),
+    ...(free.length && chosen.length > free.length ? [chosen.some(entry => entry.night.sibling_closure) ? `${t('unavailable')}: ${count(chosen.length - free.length)}` : platformText(locale, 'cms_metadata.stay.count_booked_night_is_left_out_count_booked_nights_are_left_out', { count: chosen.length - free.length })] : []),
     ...(weekdays ? [days.map(day => platformText(locale, `cms.${WEEKDAYS[day]}`)).join(', ')] : [])].join(' · ')
   // Every screen writes the selection in one request; the nights booked when it opened are left out of it.
   const write = `${NIGHTS_PATH}?${new URLSearchParams({ org: slug })}`

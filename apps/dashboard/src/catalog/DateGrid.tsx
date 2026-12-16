@@ -71,7 +71,7 @@ export function DateGrid({ grid, ink, go, activeDay, selection, selectedNights, 
                       {!compact && day.detail ? <Text numberOfLines={day.detail.includes('\n') ? 2 : 1} adjustsFontSizeToFit minimumFontScale={0.8}
                         style={{ color: ink.secondary, fontSize: 11, lineHeight: 17, maxWidth: '100%', fontVariant: ['tabular-nums'],
                           textDecorationLine: day.unavailable ? 'line-through' : 'none' }}>{day.detail}</Text> : null}
-                      {!compact && day.note ? <Text numberOfLines={3} style={{ color: ink.secondary, fontSize: 11, lineHeight: 14, maxWidth: '100%', textAlign: 'center' }}>{day.note}</Text> : null}
+                      {!compact && day.note ? <Text numberOfLines={3} style={{ color: ink.secondary, fontSize: narrow ? 9 : 11, lineHeight: narrow ? 12 : 14, maxWidth: '100%', textAlign: 'center' }}>{day.note}</Text> : null}
                       {!compact && day.booking_count ? <View aria-hidden style={{ alignItems: 'center', maxWidth: '100%' }}>
                         <Text style={{ color: ink.secondary, fontSize: 11, lineHeight: 14, fontVariant: ['tabular-nums'] }}>{day.booking_count.value}</Text>
                         <Text numberOfLines={2} style={{ color: ink.secondary, fontSize: narrow ? 8 : 11, letterSpacing: narrow ? -0.5 : 0,

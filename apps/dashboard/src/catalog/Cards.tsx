@@ -243,6 +243,7 @@ export function Cards({ doc, ink, go, action, busy, showTable, toggleTable }: { 
         else if (card.action) action?.(card)
         else if (card.to) go(card.to)
       }
+      const unavailable = busy && Boolean(card.action && !card.dialog)
       const nav = card.dialog || card.action ? { role: 'button' as const, onPress: press } : link(card.to, press)
       if (card.stat_card) return <View key={card.id} testID="profile-stat-card" style={{ width: '100%', flexDirection: 'row', alignItems: 'center', padding: 24, borderRadius: 24, backgroundColor: ink.card, boxShadow: [{ offsetX: 0, offsetY: 6, blurRadius: 20, color: alpha(ink.shadow, 0.12) }] }}>
         <View style={{ flex: 1, alignItems: 'center', gap: 12 }}>
@@ -262,7 +263,7 @@ export function Cards({ doc, ink, go, action, busy, showTable, toggleTable }: { 
           {card.summary ? <Text style={{ color: ink.secondary, fontSize: 12, lineHeight: 16 }}>{card.summary}</Text> : null}
         </>
         const style = { flexGrow: 1, flexBasis: 140, gap: doc.compact_sheet ? 2 : 4, padding: doc.compact_sheet ? 10 : 16, borderRadius: 12, backgroundColor: ink.muted }
-        return card.to ? <Pressable key={card.id} testID={`dashboard-menu-${card.id}`} accessibilityLabel={[card.label, card.value, card.summary].filter(Boolean).join(' ')} {...nav} style={style}>{tile}</Pressable>
+        return card.to ? <Pressable key={card.id} testID={`dashboard-menu-${card.id}`} accessibilityLabel={[card.label, card.value, card.summary].filter(Boolean).join(' ')} disabled={unavailable} {...nav} style={style}>{tile}</Pressable>
           : <View key={card.id} testID={`dashboard-menu-${card.id}`} style={style}>{tile}</View>
       }
       // The card's edge is the document's shadow and border, as Vue's summary cards drew it.
@@ -270,7 +271,7 @@ export function Cards({ doc, ink, go, action, busy, showTable, toggleTable }: { 
       const edge = { borderRadius: p.corner_radius, backgroundColor: ink.card, borderWidth: p.card_border_width, borderColor: ink.card_border,
         boxShadow: [{ offsetX: 0, offsetY: p.shadow_offset_y, blurRadius: p.shadow_radius, color: alpha(ink.shadow, p.shadow_opacity) }] }
       if ((card.card_style === 'banner' || card.card_style === 'offer') && !card.eyebrow && (card.to || card.action || card.dialog)) return <Pressable key={card.id}
-        testID={card.dialog ? `offer-${card.id}` : `dashboard-menu-${card.id}`} accessibilityLabel={card.label} {...nav}
+        testID={card.dialog ? `offer-${card.id}` : `dashboard-menu-${card.id}`} accessibilityLabel={card.label} disabled={unavailable} {...nav}
         style={{ width: '100%', flexDirection: 'row', alignItems: 'center', gap: p.gap, padding: 20, borderRadius: 16, backgroundColor: ink.card }}>
         {card.image ? <Image accessibilityIgnoresInvertColors source={image(card.image)} resizeMode="contain" style={{ width: card.image_size, height: card.image_size }} /> : null}
         <View style={{ flex: 1 }}>
@@ -291,7 +292,7 @@ export function Cards({ doc, ink, go, action, busy, showTable, toggleTable }: { 
             {card.value ? <Text style={{ color: ink.text, fontSize: p.body_size, fontWeight: '600' }}>{card.value}</Text> : null}
             {card.badge ? <Text style={{ color: ink.rating_accent, fontSize: p.body_size }}>{card.badge.label}</Text> : null}
             {card.lines?.map(line => <Text key={line} style={{ color: ink.secondary, fontSize: p.body_size }}>{line}</Text>)}
-            {card.open_label ? <Pressable testID={`dashboard-menu-${card.id}-open`} disabled={busy} {...nav}
+            {card.open_label ? <Pressable testID={`dashboard-menu-${card.id}-open`} disabled={unavailable} {...nav}
               style={{ alignSelf: 'flex-start', padding: 10, borderWidth: 1, borderColor: ink.border, borderRadius: 8 }}>
               <Text style={{ color: ink.text, fontWeight: '500' }}>{card.open_label}</Text>
             </Pressable> : null}
@@ -301,7 +302,7 @@ export function Cards({ doc, ink, go, action, busy, showTable, toggleTable }: { 
           ...(banner ? { flexGrow: 1, flexBasis: 245, overflow: 'hidden' as const } : { width: '100%' as const, paddingEnd: 12 }) }
         const testID = card.dialog ? `offer-${card.id}` : `dashboard-menu-${card.id}`
         return card.open_label || !(card.to || card.action || card.dialog) ? <View key={card.id} testID={testID} style={box}>{content}</View>
-          : <Pressable key={card.id} testID={testID} accessibilityLabel={[card.eyebrow, card.label, card.summary, card.value].filter(Boolean).join(' ')} disabled={busy} {...nav} style={box}>{content}</Pressable>
+          : <Pressable key={card.id} testID={testID} accessibilityLabel={[card.eyebrow, card.label, card.summary, card.value].filter(Boolean).join(' ')} disabled={unavailable} {...nav} style={box}>{content}</Pressable>
       }
       const dark = scheme === 'dark'
       // A card's legend: each line led by a dot in its part's colour, with its amount at the end.
@@ -352,7 +353,7 @@ export function Cards({ doc, ink, go, action, busy, showTable, toggleTable }: { 
         {card.switch_link ? <ToggleRow label={card.switch_link.label} value={card.switch_link.value} setValue={() => go(card.switch_link!.to)} ink={ink} last /> : null}
       </>
       // A card that opens nothing is not a button, so a chart's own bars inside it stay pressable.
-      return card.to || card.dialog ? <Pressable key={card.id} testID={`dashboard-menu-${card.id}`} accessibilityLabel={card.label} {...nav} style={box}>{content}</Pressable>
+      return card.to || card.dialog ? <Pressable key={card.id} testID={`dashboard-menu-${card.id}`} accessibilityLabel={card.label} disabled={unavailable} {...nav} style={box}>{content}</Pressable>
         : <View key={card.id} testID={`dashboard-menu-${card.id}`} style={box}>{content}</View>
     })}
     <Modal visible={Boolean(dialog)} transparent animationType="fade" onRequestClose={() => setOpened(undefined)}>

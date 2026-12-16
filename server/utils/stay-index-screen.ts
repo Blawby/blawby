@@ -183,6 +183,7 @@ async function stayIndexScreen(event: H3Event, slug: string, productId: string, 
     confirm: { title: t('remove_value_1', { value_1: name }), detail: t(airbnbLinked ? 'remove_listing_detail' : 'remove_unlinked_listing_detail'), confirm_label: t('remove_value_1', { value_1: name }), cancel_label: t('cancel') },
     return_to: `/dashboard/${encodeURIComponent(slug)}/products` } }] : []
   return { ...frame, add_detail_label: t('add_detail'), rows: [...rows, ...details, ...remove],
+    read_ahead: ['price', 'availability', 'agreement'].flatMap(id => rows.find(row => row.id === id)?.to ?? []),
     ...(canPreview ? { localization: { ...translationControl(locale, slug), organization_id: organization.id, resource_type: 'product', resource_id: productId, resource_label: product.name,
       fields: [{ key: 'name', label: t('name'), source: product.name }, { key: 'description', label: t('description'), source: product.description, multiline: true, rows: 4 }],
       settings_path: `/dashboard/${encodeURIComponent(slug)}/website/preferences/localization` } } : {}) }

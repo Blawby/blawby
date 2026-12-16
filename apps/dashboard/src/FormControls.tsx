@@ -1,4 +1,4 @@
-import React, { createContext, useLayoutEffect, useRef, useState } from 'react'
+import React, { createContext, useContext, useLayoutEffect, useRef, useState } from 'react'
 import { Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type TextStyle } from 'react-native'
 import { Text, TextInput } from './Typography'
 import { Modal } from './Dialog'
@@ -11,6 +11,7 @@ type Ink = DashboardPresentation['light']
 
 /** The workspace's label for an empty date field. */
 export const EmptyDateLabel = createContext<string | undefined>(undefined)
+export const FieldFocus = createContext<((focused: boolean) => void) | undefined>(undefined)
 
 /**
  * react-native-web presses a Pressable on Space only when its role is button, so a switch, checkbox, combobox or option takes Space here, as the
@@ -51,12 +52,13 @@ export function TextField({ ink, style, multiline, grow, rows = 3, problem, suff
   /** The unit after the value, inside the frame in the secondary colour, as Vue's trailing slot: a currency, kg or %. It is part of the field's name, so a reader hears "Per night (THB)". */
   suffix?: string }) {
   const [focused, setFocused] = useState(false)
+  const trackFocus = useContext(FieldFocus)
   const [contentHeight, setContentHeight] = useState(0)
   const borderHeight = variant === 'plain' ? focused || problem ? 2 : 0 : 2 * fieldFrame(ink).borderWidth
   const formatted = !focused && display?.value
   const frame = [problem && { borderColor: ink.accent }, focused && focusRing(ink), props.editable === false && { borderColor: ink.disabled_fill, color: ink.disabled }]
   const input = <TextInput {...props} {...problemProps(problem, props.accessibilityHint)} multiline={multiline} scrollEnabled={grow ? false : props.scrollEnabled} onContentSizeChange={event => { if (grow) setContentHeight(event.nativeEvent.contentSize.height); props.onContentSizeChange?.(event) }} placeholderTextColor={props.placeholderTextColor ?? ink.secondary}
-    onFocus={event => { setFocused(true); onFocus?.(event) }} onBlur={event => { setFocused(false); onBlur?.(event) }}
+    onFocus={event => { setFocused(true); trackFocus?.(true); onFocus?.(event) }} onBlur={event => { setFocused(false); trackFocus?.(false); onBlur?.(event) }}
     style={suffix ? [inputStyle(ink), { flex: 1, minWidth: 0, borderWidth: 0, paddingRight: 0, minHeight: 42 }, Platform.OS === 'web' && { outlineColor: 'transparent' }, props.editable === false && { color: ink.disabled }, style]
       : [inputStyle(ink), multiline && { minHeight: rows * 20 + 24, textAlignVertical: 'top' }, ...(grow ? [{ height: Math.max(rows * 20 + 24, contentHeight + borderHeight), overflow: 'hidden' as const }] : []), ...frame, variant === 'plain' && {
         borderWidth: 0, borderBottomWidth: focused || problem ? 2 : 0,
@@ -213,8 +215,9 @@ export function SearchField({ label, value, setValue, ink, autoFocus, maxLength,
  */
 export function Toggle({ label, value, setValue, disabled, problem, ink, testID }: { label: string; value: boolean; setValue(next: boolean): void; disabled?: boolean; problem?: Problem; ink: Ink; testID?: string }) {
   const [focused, setFocused] = useState(false)
+  const trackFocus = useContext(FieldFocus)
   return <Pressable testID={testID} role="switch" accessibilityLabel={label} aria-checked={value} {...problemProps(problem)} accessibilityState={{ checked: value, disabled: Boolean(disabled) }} disabled={disabled}
-    onPress={() => setValue(!value)} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} hitSlop={11}
+    onPress={() => setValue(!value)} onFocus={() => { setFocused(true); trackFocus?.(true) }} onBlur={() => { setFocused(false); trackFocus?.(false) }} hitSlop={11}
     {...spacePresses(() => setValue(!value), disabled)}
     style={{ width: 40, height: 22, flexShrink: 0, borderRadius: 11,
       ...focused && Platform.OS === 'web' && { outlineStyle: 'solid', outlineWidth: 2, outlineOffset: 2, outlineColor: ink.text } }}>

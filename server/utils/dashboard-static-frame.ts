@@ -132,9 +132,13 @@ function todayFrame(document: unknown) {
 }
 
 export function writeDashboardStaticFrame(html: string, workspace: ShellWorkspace, levels: readonly DashboardLevel[],
-  document: unknown, unread: boolean | 'unavailable', account: { name: string; image: string | null }, words: DashboardPage['app_words'], url: URL, editorScripts: readonly string[]) {
+  document: unknown, unread: boolean | 'unavailable', account: { name: string; image: string | null }, words: DashboardPage['app_words'], url: URL, editorScripts: readonly string[], entry: string) {
   const level = levels.at(-1)
   const calendar = level?.screen === 'business_calendar' ? calendarFrame(document, url) : undefined
+  // Keep downloading the entry while the frame loads its fonts. The frame's script starts it after paint and after the other deferred chunks.
+  if (calendar) {
+    html = html.replace(`<script src="${entry}" defer fetchpriority="high"></script>`, `<link rel="preload" as="script" href="${entry}">`)
+  }
   const preview = calendar ?? (level?.screen === 'today' ? todayFrame(document) : undefined)
   const failure = `<template><div class="ds-failure" role="alert"><h1>${esc(words.failed)}</h1><p>${esc(words.detail)}</p><button type="button">${esc(words.retry)}</button></div></template>`
   const frame = `<div id="${id}"${calendar ? ' data-calendar-frame data-calendar-fonts' : ''}>${dashboardNavMarkup(workspace, dashboardTabs(workspace, levels), level?.tab, unread, account, false)}<div class="ds-content">${preview?.content ?? ''}</div>${failure}</div>`
@@ -149,6 +153,8 @@ export function writeDashboardStaticFrame(html: string, workspace: ShellWorkspac
   })` : ''
   // The opening words use the same face as the live grid. Reveal their first layout after its metrics are available.
   const present = calendar ? `const input=new AbortController(),options={capture:true,signal:input.signal};let pointer;
+  const parsed=new Promise(resolve=>document.addEventListener('DOMContentLoaded',resolve,{once:true}));
+  const open=()=>{const script=document.createElement('script');script.src=${JSON.stringify(entry)};document.head.append(script)};
   frame.addEventListener('pointerdown',event=>{
     if(!event.isPrimary||event.button!==0||!event.target.closest('a,button'))return;
     pointer=event.pointerId;frame.setAttribute('data-calendar-pressing','')
@@ -167,9 +173,11 @@ export function writeDashboardStaticFrame(html: string, workspace: ShellWorkspac
     const button=event.target.closest('[data-calendar-select]');if(!button)return;
     frame.querySelector('[data-calendar-select][aria-pressed="true"]')?.setAttribute('aria-pressed','false');
     button.setAttribute('aria-pressed','true')
-  },options);requestAnimationFrame(()=>{void frame.offsetWidth;document.fonts.ready.then(()=>{
-    frame.removeAttribute('data-calendar-fonts');window.dispatchEvent(new Event('${calendarFrameVisible}'));${warm}
-  })})` : ''
+  },options);void frame.offsetWidth;document.fonts.ready.then(()=>{
+    frame.removeAttribute('data-calendar-fonts');window.dispatchEvent(new Event('${calendarFrameVisible}'));
+    requestAnimationFrame(()=>requestAnimationFrame(()=>void parsed.then(open)));
+    ${warm}
+  })` : ''
   const move = `{const frame=document.getElementById('${id}');frame.parentElement.before(frame);window.dispatchEvent(new Event('${id}'));${present}}`
   return html.replace('<head>', () => `<head><script>${boot}</script>`)
     .replace('</head>', () => `<style>${css}</style>${preview?.css ?? ''}</head>`)

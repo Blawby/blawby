@@ -415,6 +415,7 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
   }
   const toolbar: CatalogRow[] = []
   screen.toolbar = toolbar
+  if (scope) screen.read_ahead = scope.all_homes_window.homes.slice(0, 3).map(home => home.to)
   const stepsByYear = view === 'year' || view === 'list' && product?.kind === 'stay'
   const periodTitle = weekLabel ?? (stepsByYear ? new Intl.NumberFormat(locale, { useGrouping: false }).format(window.first.year) : monthLabel)
   // The places grid steps its own weeks and months under its dates, as Vue's did, so the document draws no second stepper over it.
@@ -533,6 +534,13 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
               accessibility_label: [formatCalendarDate(cell.key, locale, dateLabel), ...entries, night.closed ? text('blocked') : undefined, detail, minimum ? minimumStay(night.min_stay_arrival) : undefined, sync].filter(Boolean).join(', ') }
           }) }
       }),
+    }
+    if (view === 'month') {
+      const reservation = bars.find(bar => bar.to && bar.check_out_date > homeToday)?.to
+      const openNights = screen.date_grid.months.flatMap(grid => grid.days)
+        .filter(night => night.in_month && night.selectable && !night.unavailable && !night.entries.length)
+        .slice(0, 2).flatMap(night => night.to ?? [])
+      screen.read_ahead = ['next', 'previous'].flatMap(id => toolbar.find(row => row.id === id)?.to ?? []).concat(reservation ?? [], openNights)
     }
     return screen
   }

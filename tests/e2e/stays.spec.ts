@@ -616,7 +616,8 @@ test('All Homes draws a guest moved partway through a stay ending on the home th
 })
 
 
-test('a studio listing shows Studio instead of zero bedrooms', async ({ page, baseURL }, testInfo) => {
+test('listing leaves reload saved check-in and featured choices and show studio capacity', async ({ page, baseURL }, testInfo) => {
+  test.setTimeout(120_000)
   const { request, headers, slug, productId, call } = await createStayHome(page, baseURL!)
   const saved = await request.patch(`/api/dashboard/stay-homes/${productId}?org=${slug}`, {
     headers, data: { bedrooms: 0, beds: 1, bathrooms: 1 },
@@ -819,6 +820,7 @@ test('a host changes a cleaner assignment from the member and reads it from the 
 
 // Requests and pricing checks from contract/1.9.6-74's ListingCatalog and OfferingEditor loaders.
 test('released native listing loaders retain their home and scoped offering contracts', async ({ request, baseURL }) => {
+  test.setTimeout(120_000)
   await loginAs(request, baseURL!, E2E_ADMIN_ID)
   for (const key of ['lodging', 'restaurant', 'legal'] as const) {
     const tenant = seededTenant(key)

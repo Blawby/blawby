@@ -6187,5 +6187,8 @@
   "cms.schedule_event": "事件",
   "cms.quick_schedule_check_in": "入住前1天 {value_1}",
   "cms.quick_schedule_check_out": "退房前1天 {value_1}",
-  "cms.quick_schedule_sentence": "排定於{value_2}{value_1} {value_3}傳送"
+  "cms.quick_schedule_sentence": "排定於{value_2}{value_1} {value_3}傳送",
+  "cms.quick_schedule_event_sentence": "排定於{value_1}傳送",
+  "cms.quick_schedule_relative_sentence": "排定於{value_2}{value_1}傳送",
+  "cms.quick_reply_dont_schedule": "不排定傳送"
 }

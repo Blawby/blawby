@@ -571,7 +571,7 @@ export async function readMessageTemplateForm(event: H3Event, slug: string, temp
       : 'offset_days' in schedule && schedule.offset_days === -1 && schedule.local_time === (schedule.trigger === 'check_in' ? '10:00' : '18:00') ? schedule.trigger : 'custom'
     const timingField = field('quick_schedule', text('when_to_send'), 'radio', selected, {
       display_only: true, choices: [
-        { value: 'none', label: text('quick_reply_not_scheduled'), body: { schedule: null } },
+        { value: 'none', label: text('quick_reply_dont_schedule'), body: { schedule: null } },
         ...presets,
         { value: 'custom', label: text('quick_reply_custom_schedule'), body: {} },
       ],
@@ -580,7 +580,7 @@ export async function readMessageTemplateForm(event: H3Event, slug: string, temp
     const scheduling = fields.slice(writing.length).filter(control => control.key !== 'day_clock').map(control => ({ ...control,
       ...(control.key === 'trigger' ? { label: text('schedule_event') } : {}),
       ...(control.key === 'timing' ? { label: text('when_to_send') } : {}),
-      ...(control.key === 'schedule.local_time' ? { label: text('time') } : {}),
+      ...(control.key === 'schedule.local_time' ? { label: text('time'), optional: true, omit_empty: true, value: 'offset_days' in schedule ? schedule.local_time ?? '' : '', placeholder: text('schedule_event_clock') } : {}),
       visible_when: [{ field: timingField.key, values: control.key === 'schedule.product_ids' || control.key === 'schedule.channels' ? active : control.key === 'schedule.send_if_booked_late' ? ['check_in', 'custom'] : ['custom'] },
         ...(control.visible_when ?? []).filter(rule => rule.field !== 'day_clock')],
     }))
@@ -591,6 +591,12 @@ export async function readMessageTemplateForm(event: H3Event, slug: string, temp
         summary_field: timingField.key, apply_label: text('apply'), cancel_label: text('cancel'), close_label: text('close') },
       field_summary: { label: text('automatic_schedule_preview'), fields: ['timing', 'trigger', 'schedule.local_time'],
         template: text('quick_schedule_sentence', { value_1: '{0}', value_2: '{1}', value_3: '{2}' }), locale,
+        visible_when: [{ field: timingField.key, values: ['custom'] }],
+        templates: [
+          { field: 'trigger', values: choices.triggers.filter(choice => choice.body['schedule.trigger'] === 'booking_received').map(choice => choice.value), template: text('quick_schedule_event_sentence', { value_1: '{1}' }) },
+          { field: 'timing', values: timings.filter(choice => choice.value.startsWith('h:')).map(choice => choice.value), template: text('quick_schedule_relative_sentence', { value_1: '{0}', value_2: '{1}' }) },
+          { field: 'schedule.local_time', values: [''], template: text('quick_schedule_relative_sentence', { value_1: '{0}', value_2: '{1}' }) },
+        ],
         separator: ' · ', before: 'schedule.product_ids', note: text('automatic_delivery_help') },
     })
   }

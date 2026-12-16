@@ -813,7 +813,8 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
       }
       return source?.choices?.find(choice => choice.value === value)?.label ?? value
     })
-    return summary.template ? summary.template.replace(/\{(\d+)\}/g, (_, index: string) => values[Number(index)] ?? '') : values.filter(Boolean).join(summary.separator)
+    const template = summary.templates?.find(entry => entry.values.includes(draft[entry.field] ?? ''))?.template ?? summary.template
+    return template ? template.replace(/\{(\d+)\}/g, (_, index: string) => values[Number(index)] ?? '') : values.filter(Boolean).join(summary.separator)
   }
   const renderField = (field: CatalogField) => {
     const filter = field.choices_by_field
@@ -831,7 +832,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
         <ToggleRow label={field.label} hint={field.hint} last disabled={busy || field.disabled} problem={problem} value={draft[field.key] === 'true'} setValue={on => change(field, String(on))} ink={ink} />
       </View>
       return <View key={field.key} style={{ gap: 4, ...(field.separated ? { paddingBottom: 16, borderBottomWidth: 1, borderBottomColor: ink.border } : {}) }}>
-      {doc.field_summary?.before === field.key ? <View style={{ paddingBottom: 12, gap: 4 }}>
+      {doc.field_summary?.before === field.key && (doc.field_summary.visible_when?.every(rule => rule.values.includes(draft[rule.field] ?? '')) ?? true) ? <View style={{ paddingBottom: 12, gap: 4 }}>
         <Text style={{ color: ink.text, fontWeight: '600' }}>{doc.field_summary.label}</Text>
         <Text accessibilityLiveRegion="polite" style={{ color: ink.text }}>{summaryText()}</Text>
         {doc.field_summary.note ? <Text style={{ color: ink.secondary }}>{doc.field_summary.note}</Text> : null}

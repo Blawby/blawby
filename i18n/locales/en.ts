@@ -2900,6 +2900,9 @@ export default {
     "schedule_event": "Event",
     "quick_schedule_check_in": "1 day before check-in at {value_1}",
     "quick_schedule_check_out": "1 day before checkout at {value_1}",
+    "quick_schedule_event_sentence": "Scheduled for {value_1}",
+    "quick_schedule_relative_sentence": "Scheduled for {value_1} {value_2}",
+    "quick_reply_dont_schedule": "Don't schedule",
     "quick_schedule_sentence": "Scheduled for {value_1} {value_2} at {value_3}",
 
     "quick_reply_variables_unavailable": "This conversation is missing some of the details this reply needs.",

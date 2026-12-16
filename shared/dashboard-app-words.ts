@@ -14,11 +14,8 @@ export function dashboardAppWords(word: (key: string, english: string) => string
     notFoundDetail: word('page_not_found_detail', en.page_not_found_detail),
     notFound: word('page_not_found', en.page_not_found),
     back: word('back', en.back),
-    pageForbidden: word('you_don_t_have_access_to_this_page', en.you_don_t_have_access_to_this_page),
     today: word('today', en.today),
     businessUnavailable: {
-      title: word('this_business_can_t_be_opened', en.this_business_can_t_be_opened),
-      detail: word('this_business_can_t_be_opened_detail', en.this_business_can_t_be_opened_detail),
       action: word('your_businesses', en.your_businesses),
     },
     unreachable: word('blawby_couldn_t_be_reached_check_your_connection_then_try_again', en.blawby_couldn_t_be_reached_check_your_connection_then_try_again),

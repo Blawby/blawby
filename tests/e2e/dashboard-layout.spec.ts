@@ -962,7 +962,7 @@ test('dashboard document 404s render the existing Expo states and return actions
     await expect(unavailable.getByRole('heading')).toHaveText('Page not found')
     await expect(unavailable.getByRole('button', { name: 'Your businesses' })).toBeVisible()
   }
-  await saveDashboardFixesEvidence(page, testInfo, 'dashboard-business-unavailable.png')
+  await saveDashboardFixesEvidence(page, testInfo, 'dashboard-missing-business.png')
   await page.getByRole('button', { name: 'Your businesses' }).click()
   await expect(page).toHaveURL(new URL('/dashboard/select-organization', baseURL).href)
 
@@ -985,14 +985,35 @@ test('missing dashboard records keep Expo chrome, HTTP 404 and their sign-in ret
   const tenant = seededTenant('lodging')
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
   const missing = '00000000-0000-0000-0000-000000000000'
+  const today = localDateAt(new Date(), tenant.timezone)
+  const inventory = await page.request.get('/api/dashboard/bookings/calendar', { params: {
+    org: tenant.slug, view: 'all_homes', unit: 'nights', product_ids: JSON.stringify([tenant.products['cabin-01']!.id]), from: today, to: addLocalDays(today, 30),
+  } })
+  expect(inventory.status()).toBe(200)
+  const stay = homeCalendarWindowSchema.parse(await inventory.json()).bookings.find(booking => booking.conversation_id)
+  if (!stay?.conversation_id) throw new Error('The lodging fixture requires a booked conversation')
+  const conversation = `/dashboard/${tenant.slug}/messages/${stay.conversation_id}`
   const paths = [
     '/dashboard/missing-e2e-workspace',
     `/dashboard/${tenant.slug}/bookings/${missing}`,
     `/dashboard/${tenant.slug}/messages/${missing}`,
     `/dashboard/${tenant.slug}/products/${missing}`,
+    `/dashboard/${tenant.slug}/messages/%E0%A4%A`,
+    `/dashboard/${tenant.slug}/bookings/not-an-id`,
+    `/dashboard/${tenant.slug}/messages/x`,
+    `/dashboard/${tenant.slug}/products/x`,
+    `${conversation}/reservation/${missing}`,
   ]
   for (const width of [375, 1280]) {
     await page.setViewportSize({ width, height: 900 })
+    const reservation = `${conversation}/reservation/${stay.booking_id}`
+    const valid = await page.goto(reservation)
+    expect(valid?.status()).toBe(200)
+    expect(valid!.headers()['x-d1-batch-count']).toBe('1')
+    const payload = JSON.parse(await page.locator(`#${DASHBOARD_PAYLOAD_ELEMENT}`).textContent() ?? '') as { paint: { documents: Record<string, unknown> } }
+    const third = resolveDashboardLevels(reservation).find(level => level.thirdPane)!
+    expect(payload.paint?.documents[third.documentPath]).toBeUndefined()
+    await testInfo.attach(`reservation-page-${width}`, { body: JSON.stringify(valid!.headers()), contentType: 'application/json' })
     for (const [index, path] of paths.entries()) {
       await open(page, `/dashboard/${tenant.slug}`)
       const response = await page.goto(path)
@@ -1073,7 +1094,7 @@ test('a member refused a dashboard page returns to that business’s Today', asy
       const forbidden = page.getByTestId('dashboard-not-found')
       await expect(forbidden.getByRole('heading')).toHaveText('Page not found')
       await expect(page.getByText('Only an owner can delete this organization')).toHaveCount(0)
-      await saveDashboardFixesEvidence(page, testInfo, 'dashboard-page-forbidden.png')
+      await saveDashboardFixesEvidence(page, testInfo, 'dashboard-inaccessible-page.png')
       await forbidden.getByRole('button', { name: 'Back', exact: true }).click()
       await expect(page).toHaveURL(new URL(`/dashboard/${tenant.slug}`, baseURL).href)
       await expect(page.getByTestId('today-title')).toBeVisible()

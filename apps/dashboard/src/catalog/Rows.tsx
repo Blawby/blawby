@@ -111,6 +111,10 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
     </Pressable>
     {shown ? <Text style={bodyText}>{shown}</Text> : null}
   </View>
+  if (row.paragraph) return <View testID={`catalog-${row.id}`} style={{ gap: 12, paddingVertical: 20 }}>
+    <Clamped text={row.label} lines={row.clamp?.lines ?? 4} open={expanded} measured={setClipped} style={bodyText} />
+    {row.clamp && clipped && !expanded ? <Pressable accessibilityRole="button" onPress={() => setExpanded(true)}><Text style={{ color: ink.text, textDecorationLine: 'underline', fontWeight: '600' }}>{row.clamp.more}</Text></Pressable> : null}
+  </View>
   const body = <Pressable testID={testID ?? `catalog-${row.id}`} accessibilityLabel={row.action?.kind === 'request' && row.action.label === row.label ? row.label : [row.label, shown, row.photo_summary, ...(row.lines ?? []), row.note?.label, endValue, row.value_detail, row.badge?.label, named && row.action!.label].filter(Boolean).join(' ')}
     accessibilityHint={row.action?.kind === 'request' && row.action.label === row.label ? [shown, ...(row.lines ?? [])].filter(Boolean).join(' ') || undefined : undefined} aria-disabled={busy || waiting} aria-selected={active}
     disabled={busy || waiting || !((!editing && row.action) || to || (!editing && row.external_url) || copying || row.jump)} {...nav} {...(menu ? { role: 'menuitem' as const } : {})}

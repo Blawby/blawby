@@ -30,6 +30,8 @@ import { personalWorkspace } from '~/server/utils/workspace-description'
 import { dashboardOrganizationSlug } from '~/utils/dashboard-path'
 import type { BatchQuery } from '~/server/db'
 import { HTTPError } from 'nitro'
+import { buildLoginUrl } from '~/shared/auth/return-target'
+import { bookingAccessPane } from '~/server/utils/dashboard-bookings'
 import { prepareAccountWorkspaces } from '~/server/utils/account-workspaces'
 import { withViewer } from '~/server/utils/member-access'
 import { prepareUnreadMailboxes } from '~/server/domain/guest-threads/repository'
@@ -54,84 +56,101 @@ export async function readDashboardAnswer(event: H3Event): Promise<DashboardAnsw
   const url = event.url.pathname + event.url.search
   const slug = dashboardOrganizationSlug(event.url.pathname)
   setHeader(event, 'cache-control', 'private, no-store')
-  if (slug) {
-    const redirect = dashboardRedirect(url)
-    if (redirect) {
-      await getDashboardContext(event, { organizationSlug: slug })
-      return { redirect }
+  let context: DashboardContext | null = null
+  try {
+    if (slug) {
+      const redirect = dashboardRedirect(url)
+      if (redirect) {
+        await getDashboardContext(event, { organizationSlug: slug })
+        return { redirect }
+      }
+      // A transaction is a record the business already has a screen for: the visit it paid for, or the purchase itself.
+      const payment = /^\/dashboard\/[^/]+\/earnings\/transactions\/([^/]+)\/?$/.exec(event.url.pathname)
+      if (payment) {
+        const { db, organization, userId } = await getDashboardContext(event, { organizationSlug: slug })
+        await authorizePayments({ organizationId: organization.id, userId, role: organization.role }, 'read')
+        return { redirect: (await paymentTransactionDestination(db, organization.id, organization.slug, decodeURIComponent(payment[1]!))).to }
+      }
     }
-    // A transaction is a record the business already has a screen for: the visit it paid for, or the purchase itself.
-    const payment = /^\/dashboard\/[^/]+\/earnings\/transactions\/([^/]+)\/?$/.exec(event.url.pathname)
-    if (payment) {
-      const { db, organization, userId } = await getDashboardContext(event, { organizationSlug: slug })
-      await authorizePayments({ organizationId: organization.id, userId, role: organization.role }, 'read')
-      return { redirect: (await paymentTransactionDestination(db, organization.id, organization.slug, decodeURIComponent(payment[1]!))).to }
+    context = slug ? await loadDashboardContext(event, { orgSlug: slug }) : null
+    const resolve = resolveDashboardLevels
+    const levels = resolve(url)
+    if (!levels.length) {
+      await readDashboardSession(event)
+      return { notFound: 'page', context }
     }
-  }
-  const context = slug ? await loadDashboardContext(event, { orgSlug: slug }) : null
-  const resolve = resolveDashboardLevels
-  const levels = resolve(url)
-  if (!levels.length) return { notFound: 'page', context }
 
-  async function readLevel(level: DashboardLevel): Promise<unknown> {
-    const painted = paintedPanes(event)
-    const kept = painted.get(level.documentPath)
-    if (kept) {
-      painted.delete(level.documentPath)
-      return kept()
+    async function readLevel(level: DashboardLevel): Promise<unknown> {
+      const painted = paintedPanes(event)
+      const kept = painted.get(level.documentPath)
+      if (kept) {
+        painted.delete(level.documentPath)
+        return kept()
+      }
+      const pane = memberPaneOf(event, level)
+      if (pane) return readMemberPane(event, pane, level.documentPath)
+      const account = accountPaneOf(event, level)
+      if (account) return readAccountPane(event, account)
+      const target = new URL(level.documentPath, event.url.origin)
+      const query = Object.fromEntries(target.searchParams)
+      const conversation = /^\/api\/messages\/([^/]+)\/screen$/.exec(target.pathname)
+      if (target.pathname === '/api/messages' && query.view === 'screen') return readInboxScreen(event, query)
+      if (target.pathname === '/api/account/invitation' && query.id) return readInvitationScreen(event, query.id)
+      if (conversation) return readThreadScreen(event, decodeURIComponent(conversation[1]!), new URLSearchParams(query))
+      if (level.org === null) return undefined
+      if (target.pathname === '/api/dashboard/today') return readDashboardTodayDocument(event, level.org)
+      if (target.pathname === '/api/dashboard/catalog') return (await readDashboardCatalogDocument(event, level.org, query)).document
+      if (target.pathname === '/api/dashboard/bookings/calendar') return readCalendarDocument(event, query)
+      return undefined
     }
-    const pane = memberPaneOf(event, level)
-    if (pane) return readMemberPane(event, pane, level.documentPath)
-    const account = accountPaneOf(event, level)
-    if (account) return readAccountPane(event, account)
-    const target = new URL(level.documentPath, event.url.origin)
-    const query = Object.fromEntries(target.searchParams)
-    const conversation = /^\/api\/messages\/([^/]+)\/screen$/.exec(target.pathname)
-    if (target.pathname === '/api/messages' && query.view === 'screen') return readInboxScreen(event, query)
-    if (target.pathname === '/api/account/invitation' && query.id) return readInvitationScreen(event, query.id)
-    if (conversation) return readThreadScreen(event, decodeURIComponent(conversation[1]!), new URLSearchParams(query))
-    if (level.org === null) return undefined
-    if (target.pathname === '/api/dashboard/today') return readDashboardTodayDocument(event, level.org)
-    if (target.pathname === '/api/dashboard/catalog') return (await readDashboardCatalogDocument(event, level.org, query)).document
-    if (target.pathname === '/api/dashboard/bookings/calendar') return readCalendarDocument(event, query)
-    return undefined
-  }
 
-  const documents: Record<string, unknown> = {}
-  const read = async (panes: DashboardLevel[]) => {
-    const fresh = panes.filter(level => readsOnArrival(level) && !(level.documentPath in documents))
-    // Each document's read is a phase of the request's timing, named by its endpoint.
-    const values = await Promise.all(fresh.map(level => timeRequestPhase(event, `paint${new URL(level.documentPath, event.url.origin).pathname.replace(/^\/api|\/(screen)$/g, '').replace(/\W+/g, '_')}`, () => readLevel(level))))
-    fresh.forEach((level, at) => { if (values[at] !== undefined) documents[level.documentPath] = values[at] })
+    const documents: Record<string, unknown> = {}
+    const read = async (panes: DashboardLevel[]) => {
+      const fresh = panes.filter(level => readsOnArrival(level) && !(level.documentPath in documents))
+      // Each document's read is a phase of the request's timing, named by its endpoint.
+      const values = await Promise.all(fresh.map(level => timeRequestPhase(event, `paint${new URL(level.documentPath, event.url.origin).pathname.replace(/^\/api|\/(screen)$/g, '').replace(/\W+/g, '_')}`, () => readLevel(level))))
+      fresh.forEach((level, at) => { if (values[at] !== undefined) documents[level.documentPath] = values[at] })
+    }
+    // Only the levels on screen at this width are drawn; a level stepped aside reads its own document once the shell mounts it.
+    const desktop = desktopDashboardRequest(event)
+    let panes = arrivalLevels(levels, desktop)
+    const [session, account, , accountShell] = await Promise.all([readDashboardSession(event), readDashboardAccount(event), read(panes),
+      slug ? undefined : readAccountShell(event)])
+    const reservation = panes.findLast(level => level.org !== null && level.thirdPane)
+    if (reservation) await readLevel(reservation)
+    // Each screen that opens a row on arrival is followed, so the panes it opens are drawn from this read too: a record being made at every width,
+    // an index's first row beside it on a desktop.
+    const opened: string[] = []
+    let at = url
+    for (let hop = 0; hop < OPENING_HOPS && panes.length; hop++) {
+      const deepest = panes.at(-1)!
+      const next = openedFrom(deepest, documents[deepest.documentPath], at, desktop)
+      if (!next) break
+      panes = paintedLevels(resolve(next), desktop)
+      await read(panes)
+      opened.push(next)
+      at = next
+    }
+    const paint: DashboardFirstPaint = {
+      url, opened, session, account: { name: account.name || account.email, image: account.image }, personal_workspace: personalWorkspace(applicationLocale(event)),
+      documents, ...accountShell && { account_shell: accountShell },
+    }
+    return { paint: finalizeRequestMetrics(event, 'dashboard-first-paint', paint), context }
+  } catch (error) {
+    if (!HTTPError.isError(error)) throw error
+    if (error.status === 401) return { redirect: buildLoginUrl({ redirect: url }) }
+    if (error.status !== 403 && error.status !== 404) throw error
+    return { notFound: isRecord(error.data) && error.data.code === 'ORGANIZATION_NOT_FOUND' || slug && !context ? 'business' : 'page', context }
   }
-  // Only the levels on screen at this width are drawn; a level stepped aside reads its own document once the shell mounts it.
-  const desktop = desktopDashboardRequest(event)
-  let panes = paintedLevels(levels, desktop)
-  const [session, account, , accountShell] = await Promise.all([readDashboardSession(event), readDashboardAccount(event), read(panes),
-    slug ? undefined : readAccountShell(event)])
-  // Each screen that opens a row on arrival is followed, so the panes it opens are drawn from this read too: a record being made at every width,
-  // an index's first row beside it on a desktop.
-  const opened: string[] = []
-  let at = url
-  for (let hop = 0; hop < OPENING_HOPS && panes.length; hop++) {
-    const deepest = panes.at(-1)!
-    const next = openedFrom(deepest, documents[deepest.documentPath], at, desktop)
-    if (!next) break
-    panes = paintedLevels(resolve(next), desktop)
-    await read(panes)
-    opened.push(next)
-    at = next
-  }
-  const paint: DashboardFirstPaint = {
-    url, opened, session, account: { name: account.name || account.email, image: account.image }, personal_workspace: personalWorkspace(applicationLocale(event)),
-    documents, ...accountShell && { account_shell: accountShell },
-  }
-  return { paint: finalizeRequestMetrics(event, 'dashboard-first-paint', paint), context }
 }
 
 /** A workspace pane whose statements the dashboard page's batch can carry: the inbox, the calendar and its nights and dates forms, the catalog's screens and a scheduled time's form. */
 function memberPaneOf(event: H3Event, level: DashboardLevel, opened?: DashboardLevel): MemberPane | undefined {
   if (level.org === null) return undefined
+  if (level.thirdPane) {
+    const bookingId = /\/reservation\/([^/]+)/.exec(level.path)?.[1]
+    if (bookingId) return bookingAccessPane(event, level.org, decodeURIComponent(bookingId))
+  }
   const target = new URL(level.documentPath, event.url.origin)
   const query = Object.fromEntries(target.searchParams)
   if (target.pathname === '/api/messages' && query.view === 'screen') return inboxScreenPane(event, query)
@@ -164,14 +183,12 @@ const paintedPanes = (event: H3Event) => (event.context[PAINTED_PANES] ??= new M
  * instead of reading it again.
  */
 export function prepareDashboardPanes(event: H3Event, slug: string, url: string) {
-  // A third pane (a conversation's reservation) is read by its own request, which the shell sends beside the page's: the page reads the list and
-  // the conversation only.
   const desktop = desktopDashboardRequest(event)
   const panesAt = (at: string) => {
-    const levels = paintedLevels(resolveDashboardLevels(at), desktop)
+    const levels = arrivalLevels(resolveDashboardLevels(at), desktop)
     const opened = levels.at(-1)
     return levels.flatMap(level => {
-      const pane = readsOnArrival(level) ? memberPaneOf(event, level, opened) : undefined
+      const pane = readsOnArrival(level) || level.org !== null && level.thirdPane ? memberPaneOf(event, level, opened) : undefined
       return pane && pane.slug === slug ? [{ level, pane }] : []
     })
   }
@@ -189,7 +206,7 @@ export function prepareDashboardPanes(event: H3Event, slug: string, url: string)
   const chosen: MemberPane[] = []
   for (let next = typeof opens === 'function' ? opens() : undefined; next; next = typeof next.opens === 'function' ? next.opens() : undefined) chosen.push(next)
   // The catalog list is read in the page's batch, by its own level's query, when it is on screen: an editor takes the frame, so beside one it is not.
-  const first = paintedLevels(resolveDashboardLevels(url), desktop)[0]
+  const first = arrivalLevels(resolveDashboardLevels(url), desktop)[0]
   const listed = first && new URL(first.documentPath, 'https://dashboard.local')
   return {
     list: listed?.pathname === '/api/dashboard/catalog' && !listed.searchParams.has('view') ? Object.fromEntries(listed.searchParams) : undefined,
@@ -216,9 +233,7 @@ export function prepareDashboardPanes(event: H3Event, slug: string, url: string)
     },
   }
 }
-/** A workspace conversation's reservation starts its own read in the shell, even when the URL names the reservation. */
-const readsOnArrival = (level: DashboardLevel) => !(level.org !== null && level.thirdPane)
-  && (level.screen === 'today' || level.screen === 'layout' || level.screen === 'catalog' || level.screen === 'business_calendar' || level.screen === 'insights')
+const readsOnArrival = (level: DashboardLevel) => !(level.org !== null && level.thirdPane) && (level.screen === 'today' || level.screen === 'layout' || level.screen === 'catalog' || level.screen === 'business_calendar' || level.screen === 'insights')
 
 /** A screen of the reader's own account whose statements the account page's batch can carry: its settings, calendar, Today and businesses. */
 function accountPaneOf(event: H3Event, level: DashboardLevel): AccountPane | undefined {
@@ -271,7 +286,7 @@ function readAccountShell(event: H3Event) {
  */
 export function prepareAccountPage(event: H3Event, url: string) {
   const desktop = desktopDashboardRequest(event)
-  const panesAt = (at: string) => paintedLevels(resolveDashboardLevels(at), desktop).flatMap(level => {
+  const panesAt = (at: string) => arrivalLevels(resolveDashboardLevels(at), desktop).flatMap(level => {
     const pane = readsOnArrival(level) ? accountPaneOf(event, level) : undefined
     return pane ? [{ path: level.documentPath, pane }] : []
   })
@@ -317,4 +332,14 @@ function openedFrom(level: DashboardLevel, document: unknown, at: string, deskto
   const head = level.screen === 'layout' && isRecord(document.screen) ? document.screen : document
   const target = !autoOnly && typeof head.create_open === 'string' ? head.create_open : desktop && dashboardAutoOpens(level, at) && typeof head.auto_open === 'string' ? head.auto_open : undefined
   return target && target.split('?')[0] !== level.path ? target : undefined
+}
+
+/** The shell reads reservation documents; first paint carries only their access check beside the conversation. */
+function arrivalLevels(levels: DashboardLevel[], desktop: boolean) {
+  const visible = paintedLevels(levels, desktop)
+  return visible.flatMap(level => {
+    if (!(level.org !== null && level.thirdPane)) return [level]
+    const thread = levels.find(candidate => /\/api\/messages\/[^/]+\/screen/.test(candidate.documentPath))
+    return thread && !visible.includes(thread) ? [thread, level] : [level]
+  })
 }

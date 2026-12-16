@@ -814,6 +814,15 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
       const cardConsequence = cards && field.per_choice?.field === field.key
       const choiceNote = (cardConsequence ? undefined : following(field)?.note) ?? field.note
       const choiceLink = cardConsequence ? undefined : following(field)?.link
+      if (field.kind === 'toggle' && field.selection_group) {
+        const on = draft[field.key] === 'true'
+        const group = field.selection_group
+        const off = busy || Boolean(field.disabled) || (!on && formFields.filter(item => item.selection_group?.id === group.id && draft[item.key] === 'true').length >= group.max)
+        return <Pressable key={field.key} accessibilityRole="checkbox" accessibilityLabel={field.label} aria-checked={on} disabled={off}
+          onPress={() => change(field, String(!on))} style={{ alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingHorizontal: 20, borderRadius: 999, borderWidth: on ? 2 : 1, borderColor: on ? ink.text : ink.border, backgroundColor: on ? ink.muted : undefined, opacity: off ? 0.5 : 1 }}>
+          <Picture name={group.icon} size={24} color={ink.text} /><Text style={{ color: ink.text, fontSize: 16 }}>{field.label}</Text>
+        </Pressable>
+      }
       if (field.kind === 'toggle') return <View key={field.key}>
         {field.section_heading ? <SectionHeading label={field.section_heading} ink={ink} style={{ marginTop: 12, marginBottom: 8 }} /> : null}
         <ToggleRow label={field.label} hint={field.hint} last disabled={busy || field.disabled} problem={problem} value={draft[field.key] === 'true'} setValue={on => change(field, String(on))} ink={ink} />

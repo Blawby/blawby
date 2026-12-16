@@ -2260,6 +2260,8 @@ function homeNightsFrom(homes: ReadonlyArray<StayRestrictedWeekdays & Pick<StayH
       const channel: StayNight['channel'] = push ? minimumDiffers
         ? { state: 'needs_review', detail: `Blawby has a ${policy.min_stay_arrival}-night minimum. Channex last confirmed a ${push.sent_minimum}-night minimum.` }
         : { state: push.state, detail: push.detail } : null
+      const delivered = push?.sent_json ? JSON.parse(push.sent_json) as Record<string, unknown> : null
+      if (delivered) delete delivered.delivered_at
       const minimumGap = minimumGaps?.get(night)
       nights.push({
         date: night, available: !closed && stayId === null, booking_id: sibling ? null : stayId, closed, closed_on_home: Number(row?.closed ?? 0) === 1, sibling_closure: sibling,
@@ -2269,7 +2271,7 @@ function homeNightsFrom(homes: ReadonlyArray<StayRestrictedWeekdays & Pick<StayH
         closed_to_arrival: stayEndpointClosed(night, row?.closed_to_arrival, home.restricted_checkin_weekdays),
         closed_to_departure: stayEndpointClosed(night, row?.closed_to_departure, home.restricted_checkout_weekdays),
         source: row && (row.cancellation_policy == null || Number(row.has_inventory) === 1 || row.price_minor != null) ? row.source as 'host' | 'import' : null,
-        ...(pushByNight ? { channel, channel_delivery: push?.sent_json ? { sent: JSON.parse(push.sent_json), pushed_at: push.pushed_at } : null } : {}),
+        ...(pushByNight ? { channel, channel_delivery: delivered ? { sent: delivered, pushed_at: push!.pushed_at } : null } : {}),
         ...(minimumGap ? { minimum_gap: minimumGap } : {}),
       })
     }

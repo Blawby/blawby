@@ -1041,7 +1041,7 @@ test('unit availability derives sibling bookings and blocks and delivers only ea
     assert.deepEqual(channex.take().filter(call => call.values.some(value => value.property_id === 'prop-3')), [
       { path: '/availability', values: [{ property_id: 'prop-3', room_type_id: 'room-3', date_from: day(10), date_to: day(11), availability: 0 }] },
     ])
-    assert.equal(nights[0]!.channel_delivery!.sent.availability, 0)
+    assert.deepEqual(nights[0]!.channel_delivery!.sent, { availability: 0, rate: '90.00', min_stay_arrival: 2, max_stay: 0, closed_to_arrival: false, closed_to_departure: false, stop_sell: false })
     assert.equal(nights[0]!.channel_delivery!.pushed_at, new Date().toISOString())
     for (const product_id of [a, b]) await assert.rejects(createStay(db, env, manager, { product_id, idempotency_key: `unit-refused-${product_id}`, check_in_date: day(10), check_out_date: day(12), adults: 1, guest_name: 'Other guest', total_minor: 30000 }), (error: { status?: number }) => error.status === 409)
     assert.equal(await unchanged(), before)

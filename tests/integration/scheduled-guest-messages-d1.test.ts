@@ -310,7 +310,7 @@ test('the business outbox sends due messages, leaves future ones pending and rec
     })
     assert.equal((await planned(prior.id, catchUp.id))?.status, 'skipped')
 
-    const departureCatchUp = await saveMessageTemplate(db, env, manager, null, { title: 'Late departure contact', body: 'Your departure details.', schedule: { trigger: 'check_out', offset_days: -7, local_time: '18:00', send_if_booked_late: true, product_ids: [cabin.id] } })
+    const departureCatchUp = await saveMessageTemplate(db, env, manager, null, { title: 'Late departure contact', body: 'Your departure details.', schedule: { trigger: 'check_out', offset_days: -30, local_time: '18:00', send_if_booked_late: true, product_ids: [cabin.id] } })
     const lastMinute = await takeStay('late-receipt', 1, 2)
     const expired = await takeStay('late-expired', 2, 3)
     const cancelled = await takeStay('late-cancelled', 6, 7)

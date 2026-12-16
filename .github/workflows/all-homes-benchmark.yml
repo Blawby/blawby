@@ -13,15 +13,28 @@ permissions:
 
 jobs:
   calendar:
+    name: ${{ matrix.name }}
     strategy:
       fail-fast: false
       matrix:
-        spec: [all-homes-benchmark, document-taps-benchmark]
+        include:
+          - name: all-homes-benchmark
+            spec: all-homes-benchmark
+          - name: document-taps-375-1
+            spec: document-taps-benchmark
+            profile: 375-1
+          - name: document-taps-375-4
+            spec: document-taps-benchmark
+            profile: 375-4
+          - name: document-taps-1280-1
+            spec: document-taps-benchmark
+            profile: 1280-1
     runs-on: ubuntu-latest
     container: mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
-    timeout-minutes: 100
+    timeout-minutes: 50
     env:
       DASHBOARD_BENCHMARK_SPEC: ${{ matrix.spec }}
+      DASHBOARD_TAP_PROFILE: ${{ matrix.profile }}
       YARN_ENABLE_GLOBAL_CACHE: "false"
       YARN_CACHE_FOLDER: .yarn/cache
       BETTER_AUTH_SECRET: ${{ secrets.BETTER_AUTH_SECRET }}
@@ -111,7 +124,7 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: ${{ matrix.spec }}
+          name: ${{ matrix.name }}
           path: |
             /tmp/*-calendar.log
             /tmp/calendar-maps/**/*.map

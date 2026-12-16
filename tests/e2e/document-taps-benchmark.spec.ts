@@ -10,6 +10,7 @@ import { seededTenant } from './seed/manifest'
 
 const arm = process.env.ALL_HOMES_BENCHMARK_ARM
 const turns = process.env.ALL_HOMES_BENCHMARK_TURNS
+const profile = process.env.DASHBOARD_TAP_PROFILE
 test.skip(!arm, 'Run with the interleaved dashboard benchmark')
 test.use({ channel: 'chromium', trace: 'off' })
 
@@ -23,8 +24,8 @@ const byHref = (page: Page, to: string) => page.locator(`a[href=${JSON.stringify
 type Destination = { name: string; from: string; to: string; control(page: Page): Locator; marker: string; prepare?(page: Page): Promise<void>; back?(page: Page): Promise<void> }
 
 async function markTap(page: Page, control: Locator, marker: string) {
-  await control.evaluate((node, target) => {
-    node.addEventListener('pointerdown', event => {
+  await page.evaluate(target => {
+    window.addEventListener('pointerdown', event => {
       const input = performance.now() - event.timeStamp
       const start = event.timeStamp
       const frame = () => {
@@ -32,7 +33,7 @@ async function markTap(page: Page, control: Locator, marker: string) {
           const box = element.getBoundingClientRect()
           return box.width > 0 && box.height > 0 && box.right > 0 && box.left < innerWidth && box.bottom > 0 && box.top < innerHeight && getComputedStyle(element).visibility === 'visible'
         })
-        if (visible) requestAnimationFrame(() => Reflect.set(window, 'tapResult', { elapsed: performance.now() - start, input }))
+        if (visible) requestAnimationFrame(() => Reflect.set(window, 'tapResult', { elapsed: performance.now() - start, input, start }))
         else requestAnimationFrame(frame)
       }
       requestAnimationFrame(frame)
@@ -42,7 +43,7 @@ async function markTap(page: Page, control: Locator, marker: string) {
   if (page.viewportSize()?.width === 375) await control.tap()
   else await control.click()
   await page.waitForFunction(() => Reflect.has(window, 'tapResult'), undefined, { timeout: 15_000 })
-  return page.evaluate(() => Reflect.get(window, 'tapResult') as { elapsed: number; input: number })
+  return page.evaluate(() => Reflect.get(window, 'tapResult') as { elapsed: number; input: number; start: number })
 }
 
 function actions(node: DashboardLayoutNode): { to: string; id: string; native?: string }[] {
@@ -91,7 +92,7 @@ test('fourteen dashboard taps across a fresh read, a held read and a revisit', a
   const threads = actions(inboxDoc.screen.layout.body).filter(action => action.native === 'guest-conversation').map(action => action.to)
   const todayDoc = layoutDocumentSchema.parse(await read(root))
   const todayConversation = actions(todayDoc.screen.layout.body).find(action => action.to.startsWith(inbox + '/'))
-  if (!threads[1] || !todayConversation) throw new Error('The fixture needs two Inbox threads and one Today conversation')
+  if (!threads[0] || !todayConversation) throw new Error('The fixture needs an Inbox guest thread and one Today conversation')
   const todayThread = todayConversation.to
   let guest: { thread: string; reservation: string; scheduled: string; manage: string; change: string } | undefined
   for (const thread of new Set([todayThread, ...threads])) {
@@ -128,14 +129,15 @@ test('fourteen dashboard taps across a fresh read, a held read and a revisit', a
     { name: 'per-night', from: price, to: price + '/nightly', control: byId('catalog-nightly'), marker: 'input[aria-label^="Per night"]' },
     { name: 'monthly-discount', from: price, to: price + '/monthly', control: byId('catalog-monthly'), marker: 'input[aria-label^="Discount"]' },
     { name: 'agreement-template', from: agreement, to: agreement + '/template', control: byId('catalog-template'), marker: 'textarea[aria-label="Write your template"]:not([disabled]):not([readonly])' },
-    { name: 'inbox-thread', from: inbox, to: threads[1]!, control: link(threads[1]!), marker: '[aria-label^="Write a message"]' },
+    { name: 'inbox-thread', from: inbox + '?editMode=translations', to: threads[0], control: link(threads[0]), marker: '[aria-label^="Write a message"]' },
     { name: 'thread-reservation', from: threadSource, to: reservation, prepare: details, control: showReservation, marker: reservationHeading },
     { name: 'calendar-reservation', from: month, to: bar.to, control: link(bar.to), marker: reservationHeading },
     { name: 'next-month', from: month, to: next.to, control: page => page.getByLabel('Next month', { exact: true }).first(), marker: id('month-' + nextMonth), back: async page => { await page.getByLabel('Previous month', { exact: true }).first().click() } },
     { name: 'home-month', from: all, to: month, control: page => page.getByRole('button', { name: cabin.home.internal_name, exact: true }).filter({ visible: true }).first(), marker: id('month-' + monthDoc.business_calendar?.month) },
     { name: 'night-editor', from: month, to: night.to, control: link(night.to), marker: '#dashboard-panel-stay-nights ' + id('dashboard-menu-night-price') + ':is(a,[role="link"])' },
     { name: 'nightly-price', from: night.to, to: nightly, control: link(nightly), marker: 'input[aria-label^="Nightly price"]' },
-    { name: 'today-thread', from: root, to: todayThread, control: byId(todayConversation.id), marker: '[aria-label^="Write a message"]' },
+    { name: 'today-thread', from: root, to: todayThread, control: byId(todayConversation.id), marker: '[aria-label^="Write a message"]',
+      back: async page => { await page.locator('#root').getByRole('link', { name: 'Today', exact: true }).click() } },
     { name: 'inbox-search', from: inbox, to: search, control: byId('inbox-search-toggle'), marker: 'input[aria-label="Search messages"]', back: async page => { await page.getByRole('button', { name: 'Close search', exact: true }).first().click() } },
     { name: 'sent-and-upcoming', from: threadSource, to: scheduled, control: page => page.getByRole('button', { name: 'Sent and upcoming', exact: true }).filter({ visible: true }).first(), marker: '#dashboard-panel-conversation-outbox [role="heading"]' },
     { name: 'change-dates', from: manage, to: change, control: byId('catalog-dates'), marker: '[aria-label="Check-in"]' },
@@ -150,6 +152,7 @@ test('fourteen dashboard taps across a fresh read, a held read and a revisit', a
   }
 
   for (const [width, cpu] of [[375, 1], [375, 4], [1280, 1]] as const) {
+    if (profile && profile !== `${width}-${cpu}`) continue
     const results: unknown[] = []
     const paints: unknown[] = []
     const start = Date.now()
@@ -192,39 +195,48 @@ test('fourteen dashboard taps across a fresh read, a held read and a revisit', a
         await session.send('Network.enable')
         await session.send('Network.setCacheDisabled', { cacheDisabled: true })
         if (cpu > 1) await session.send('Emulation.setCPUThrottlingRate', { rate: cpu })
-        const counts: { path: string; bytes?: number; firstByte?: number; timing?: string; ray?: string }[] = []
-        const requests = new Map<string, typeof counts[number]>()
-        session.on('Network.requestWillBeSent', ({ requestId, request }) => {
+        const counts: { path: string; priority: string; at: number; end?: number; bytes?: number; firstByte?: number; timing?: string; ray?: string }[] = []
+        const requests = new Map<string, { item: typeof counts[number]; timestamp: number }>()
+        session.on('Network.requestWillBeSent', ({ requestId, request, wallTime, timestamp }) => {
           const url = new URL(request.url)
           if (url.origin !== baseURL || !url.pathname.startsWith('/api/')) return
-          const item = { path: url.pathname + url.search }
+          const item = { path: url.pathname + url.search, priority: request.initialPriority, at: wallTime * 1000 }
           counts.push(item)
-          requests.set(requestId, item)
+          requests.set(requestId, { item, timestamp })
         })
         session.on('Network.responseReceived', ({ requestId, response }) => {
-          const item = requests.get(requestId)
+          const item = requests.get(requestId)?.item
           if (!item) return
           item.firstByte = response.timing?.receiveHeadersStart
           item.timing = Object.entries(response.headers).find(([key]) => key.toLowerCase() === 'server-timing')?.[1]
           item.ray = Object.entries(response.headers).find(([key]) => key.toLowerCase() === 'cf-ray')?.[1]
         })
-        session.on('Network.loadingFinished', ({ requestId, encodedDataLength }) => {
-          const item = requests.get(requestId)
-          if (item) item.bytes = encodedDataLength
+        session.on('Network.loadingFinished', ({ requestId, encodedDataLength, timestamp }) => {
+          const sent = requests.get(requestId)
+          if (sent) {
+            sent.item.bytes = encodedDataLength
+            sent.item.end = sent.item.at + (timestamp - sent.timestamp) * 1000
+          }
         })
         await page.goto(step.from, { waitUntil: 'commit' })
         if (step.prepare) await step.prepare(page)
         const source = step.control(page)
         await expect(source, step.name).toBeVisible()
-        // Give the source the same idle window on both heads. Record whether its destination actually completed within that interval.
-        if (phase === 'ready') await page.waitForFunction(() => performance.now() > (performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? Infinity) + 900)
+        if (phase === 'ready') {
+          // Keep the staging source idle too. The candidate's ready sample requires a completed read of the exact destination.
+          await page.waitForFunction(() => performance.now() > (performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? Infinity) + 900, undefined, { timeout: 15_000 })
+          if (arm === 'candidate') await page.waitForFunction(path => performance.getEntriesByType('resource').some(entry => {
+            const url = new URL(entry.name)
+            return url.pathname + url.search === path && (entry as PerformanceResourceTiming).responseEnd > 0
+          }), target, { timeout: 12_000 })
+        }
         const before = await page.evaluate(path => {
           const paint = performance.getEntriesByName('first-contentful-paint')[0]?.startTime
           const ahead = (performance.getEntriesByType('resource') as PerformanceResourceTiming[]).find(resource => {
             const url = new URL(resource.name)
             return url.pathname + url.search === path && resource.responseEnd > 0
           })
-          return { paint, ahead: ahead?.responseEnd, html: (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming).responseEnd }
+          return { origin: performance.timeOrigin, paint, ahead: ahead?.responseEnd, html: (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming).responseEnd }
         }, target)
         const tap = await markTap(page, source, step.marker)
         let revisit

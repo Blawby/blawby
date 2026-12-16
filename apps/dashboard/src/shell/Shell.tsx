@@ -212,22 +212,27 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
   useEffect(() => {
     if (!destinationDocument || covered || offline || failure) return
     const controller = new AbortController()
+    const visible = levels.slice(-(web && widthNow('lg') ? widthNow('wide') ? 3 : 2 : 1))
+    const sources = new Set(visible.map(level => level.documentPath))
+    const scheduled = new Map<string, string>()
+    const queued = new Map<string, string[]>()
     let frame = 0
     let idle = 0
-    let scheduled = ''
     const schedule = (path: string, value: unknown) => {
-      if (path !== destinationDocument) return
+      if (!sources.has(path)) return
       const routes = readAheadRoutes(value)
       const signature = routes.join('\n')
-      if (signature === scheduled) return
-      scheduled = signature
-      cancelAnimationFrame(frame)
-      if (idle && typeof cancelIdleCallback === 'function') cancelIdleCallback(idle)
-      if (!routes.length) return
+      if ((scheduled.get(path) ?? '') === signature) return
+      scheduled.set(path, signature)
+      queued.set(path, routes)
+      if (frame || idle) return
       const ahead = () => {
+        idle = 0
         const current = levels.at(-1)
-        const targets = new Set([path])
-        for (const to of routes) {
+        const targets = new Set(sources)
+        const destinations = [...queued.values()].flat()
+        queued.clear()
+        for (const to of destinations) {
           if (!to.startsWith('/dashboard/')) continue
           const level = resolveDashboardRoute(to)
           if (!level || level.org !== current?.org || targets.has(level.documentPath)) continue
@@ -239,13 +244,14 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
       }
       frame = requestAnimationFrame(() => {
         frame = requestAnimationFrame(() => {
+          frame = 0
           if (typeof requestIdleCallback === 'function') idle = requestIdleCallback(ahead)
           else ahead()
         })
       })
     }
     const unwatch = store.watch(schedule)
-    schedule(destinationDocument, store.drawn(destinationDocument))
+    for (const path of sources) schedule(path, store.drawn(path))
     return () => {
       unwatch()
       controller.abort()

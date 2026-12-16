@@ -3312,6 +3312,7 @@ test.describe('dashboard pane hierarchy', () => {
     const response = await page.request.get(api)
     expect(response.status()).toBe(200)
     const created = (await response.json()).templates.find((entry: { title: string }) => entry.title === title)
+    await writeFile(testInfo.outputPath('calendar-saved-message-scheduled.json'), JSON.stringify(created))
     expect(created.schedule).toMatchObject({ trigger: 'check_in', offset_days: -1, local_time: '10:00', product_ids: [home.id] })
     try {
       await open(page, path + '/' + created.id)
@@ -3326,6 +3327,7 @@ test.describe('dashboard pane hierarchy', () => {
       expect(unscheduled.status()).toBe(200)
       const stored = (await unscheduled.json()).templates.find((entry: { id: string }) => entry.id === created.id)
       expect(stored).toMatchObject({ kind: 'quick_reply', schedule: null, version: 2 })
+      await writeFile(testInfo.outputPath('calendar-saved-message-unscheduled.json'), JSON.stringify(stored))
       created.version = stored.version
     } finally {
       expect((await page.request.delete(`/api/dashboard/message-templates/${created.id}?org=${tenant.slug}&kind=quick_reply`, { data: { version: created.version } })).status()).toBe(200)

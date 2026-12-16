@@ -1,6 +1,6 @@
 import { seededTenant } from './seed/manifest'
 import { E2E_ADMIN_ID, findE2eAuthFixture } from '../../config/development-auth-fixtures'
-import { mkdir } from 'node:fs/promises'
+import { mkdir, readFile } from 'node:fs/promises'
 import { expect, test, type APIRequestContext, type APIResponse, type Page } from '@playwright/test'
 import { acceptOrganizationInvitation, authRequestHeaders, loginAs } from './helpers/auth'
 import { mcpRequest, publishOwnHostProfile } from './helpers/mcp'
@@ -37,7 +37,8 @@ async function expectStatus(response: Pick<APIResponse, 'status' | 'text'>, stat
 
 async function commitListingLeaf(page: Page, status = 200) {
   const written = page.waitForResponse(response => ['POST', 'PUT', 'PATCH'].includes(response.request().method()) && /^\/api\/(editor|dashboard)\//.test(new URL(response.url()).pathname))
-  const save = page.getByRole('button', { name: 'Save', exact: true })
+  const dialogs = page.getByRole('dialog')
+  const save = (await dialogs.count() ? dialogs.last() : page).getByRole('button', { name: 'Save', exact: true })
   await save.click()
   await expectStatus(await written, status)
   await expect.poll(async () => await save.count() === 0 || await save.isDisabled()).toBe(true)
@@ -654,12 +655,6 @@ test('listing leaves reload saved check-in and featured choices and show studio 
   await expectStatus(reloaded, 200)
   expect((await reloaded.json()).home).toMatchObject({ check_in_method: 'lockbox', check_in_instructions: 'Collect the key beside the entrance.' })
   await page.screenshot({ path: testInfo.outputPath('listing-editor-row-05-check-in-method-375.png'), animations: 'disabled' })
-  await page.goto(`/dashboard/${slug}/products/${productId}/team`)
-  await expect(page.getByTestId('profile-stat-card')).toBeVisible()
-  await page.screenshot({ path: testInfo.outputPath('listing-editor-host-profile-143-375.png'), animations: 'disabled' })
-  await page.goto(`/dashboard/${slug}/products/${productId}/photo/add`)
-  await expect(page.getByRole('button', { name: 'Add photos', exact: true })).toBeVisible()
-  await page.screenshot({ path: testInfo.outputPath('listing-editor-add-photos-17-upload-photos-375.png'), animations: 'disabled' })
   const featured = `/dashboard/${slug}/products/${productId}/attributes/featured`
   await page.goto(featured)
   await page.getByRole('radio', { name: 'Featured', exact: true }).click()
@@ -676,11 +671,9 @@ test('listing leaves reload saved check-in and featured choices and show studio 
 
 
   const base = `/dashboard/${slug}/products/${productId}`
-  const fixture = Object.values(seededTenant('lodging').media)[0]!
-  const pixels = await request.get(fixture.public_url)
-  await expectStatus(pixels, 200)
+  const pixels = await readFile('tests/e2e/seed/media/room.avif')
   const uploaded = await request.post(`/api/editor/organizations/${organizationId}/media/upload`, { headers,
-    multipart: { image: { name: 'listing-photo.jpg', mimeType: pixels.headers()['content-type']!.split(';')[0]!, buffer: await pixels.body() } } })
+    multipart: { image: { name: 'listing-photo.avif', mimeType: 'image/avif', buffer: pixels } } })
   await expectStatus(uploaded, 200)
   const asset = await uploaded.json()
   await page.goto(`${base}/photo/add`)
@@ -688,9 +681,28 @@ test('listing leaves reload saved check-in and featured choices and show studio 
   await page.screenshot({ path: testInfo.outputPath('listing-editor-row-02-add-photos-375.png') })
   await commitListingLeaf(page, 201)
   await expect(page).toHaveURL(url => url.pathname === `${base}/photo/photos`)
+  await page.reload()
+  await expect(page.locator('#dashboard-panel-product-all-photos img').first()).toBeVisible()
   const attached = await call<{ product: Product }>('get_product', { product_id: productId })
   expect(attached.error).toBeNull()
   expect(attached.data!.product.image?.asset_id).toBe(asset.asset_id)
+  await page.goto(`${base}/photo/add`)
+  const browseUpload = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/media/upload'))
+  const browse = page.waitForEvent('filechooser')
+  await page.locator('#dashboard-panel-product-photo-add').getByRole('button', { name: 'Add photos', exact: true }).click()
+  await (await browse).setFiles({ name: 'grounds.avif', mimeType: 'image/avif', buffer: await readFile('tests/e2e/seed/media/venue.avif') })
+  const browseResponse = await browseUpload
+  await expectStatus(browseResponse, 200)
+  const browsedAsset = await browseResponse.json()
+  await commitListingLeaf(page, 201)
+  await expect(page).toHaveURL(url => url.pathname === `${base}/photo/photos`)
+  await page.reload()
+  await expect(page.locator('#dashboard-panel-product-all-photos img')).toHaveCount(2)
+  const browsed = await call<{ product: Product }>('get_product', { product_id: productId })
+  expect(browsed.error).toBeNull()
+  expect(browsed.data!.product.gallery.map(photo => photo.asset_id)).toContain(browsedAsset.asset_id)
+  await page.screenshot({ path: testInfo.outputPath('listing-editor-row-02-uploaded-photos-375.png') })
+
   const detail = `${base}/photo/photos/${asset.asset_id}`
   await page.goto(detail)
   await page.getByRole('textbox', { name: 'Visual description', exact: true }).fill('A bright room with a welcoming entrance.')
@@ -710,7 +722,10 @@ test('listing leaves reload saved check-in and featured choices and show studio 
   const identity = await request.get('/api/auth/get-session')
   const previous = (await identity.json()).user
   try {
-    const portrait = await request.post('/api/auth/update-user', { headers, data: { image: asset.public_url } })
+    const portraitUpload = await request.post(`/api/editor/organizations/${organizationId}/media/upload`, { headers, multipart: { image: { name: 'portrait.avif', mimeType: 'image/avif', buffer: await readFile('tests/e2e/seed/media/portrait.avif') } } })
+    await expectStatus(portraitUpload, 200)
+    const portraitAsset = await portraitUpload.json()
+    const portrait = await request.post('/api/auth/update-user', { headers, data: { image: portraitAsset.public_url } })
     await expectStatus(portrait, 200)
     const booking = await call('create_product_booking', { product_id: productId, idempotency_key: `${slug}-host-history`,
       check_in_date: localDay(-4), check_out_date: localDay(-2), adults: 1, guest_name: 'Sample Guest', total_minor: 20000 })
@@ -718,10 +733,10 @@ test('listing leaves reload saved check-in and featured choices and show studio 
     await page.goto(`${base}/team`)
     await page.reload()
     const card = page.getByTestId('profile-stat-card')
-    await expect(card.locator('img')).toBeVisible()
+    await expect(card.locator('img')).toHaveAttribute('src', new URL(portraitAsset.public_url, baseURL).href)
     await expect(page.getByTestId('profile-figure-0')).toBeVisible()
     const account = await request.get('/api/auth/get-session')
-    expect((await account.json()).user.image).toBe(asset.public_url)
+    expect((await account.json()).user.image).toBe(portraitAsset.public_url)
     await page.screenshot({ path: testInfo.outputPath('listing-editor-row-01-about-host-375.png') })
   } finally {
     const restored = await request.post('/api/auth/update-user', { headers, data: { image: previous.image } })
@@ -962,13 +977,20 @@ for (const vertical of ['restaurant', 'service'] as const) test(`listing parity 
   const location = places.data!.locations[0]!
   const endpoint = `/api/editor/organizations/${organizationId}/products`
   const created = await request.post(endpoint, { headers, data: { kind: vertical === 'restaurant' ? 'dish' : 'service', name: vertical === 'restaurant' ? 'Seasonal soup' : 'Initial legal consultation',
-    idempotency_key: slug, locations: [{ location_id: location.id }], variants: [{ name: 'Standard', prices: [{ unit_amount: 2000, currency: 'USD', location_id: location.id }] }] } })
+    idempotency_key: slug, placement: { location_id: location.id }, variants: [{ name: 'Standard', prices: [{ unit_amount: 2000, currency: 'USD', location_id: location.id }] }] } })
   await expectStatus(created, 201)
   const product = (await created.json()).product
+  expect(product.locations).toContainEqual(expect.objectContaining({ location_id: location.id }))
   if (vertical === 'service') {
     const members = await request.get('/api/auth/organization/list-members', { params: { organizationId } })
     await expectStatus(members, 200)
     const attorney = (await members.json()).members.find((member: { role: string }) => member.role === 'owner')
+    const schedulePath = `/api/organizations/${organizationId}/members/${attorney.id}/scheduling`
+    const currentSchedule = await request.get(schedulePath)
+    await expectStatus(currentSchedule, 200)
+    const scheduling = (await currentSchedule.json()).scheduling
+    const hours = await request.put(schedulePath, { headers, data: { timezone: 'UTC', weekly: [{ weekday: 1, start: '09:00', end: '17:00' }], time_off: [], updated_at: scheduling?.updated_at ?? null } })
+    await expectStatus(hours, 200)
     const consultation = await request.put(`${endpoint}/${product.id}/booking`, { headers, data: { duration_minutes: 30, default_capacity: 1, confirmation_mode: 'review', online_payment_required: false, scheduling_mode: 'provider', assigned_member_id: attorney.id, held_online: false } })
     await expectStatus(consultation, 200)
   }
@@ -997,25 +1019,23 @@ for (const vertical of ['restaurant', 'service'] as const) test(`listing parity 
   await page.reload()
   await expect(page.getByRole('radio', { name: 'Featured', exact: true })).toBeChecked()
   await page.screenshot({ path: info.outputPath(`listing-editor-row-09-${vertical}-featured-375.png`) })
-  const fixture = Object.values(seededTenant('lodging').media)[0]!
-  const pixels = await request.get(fixture.public_url)
-  await expectStatus(pixels, 200)
+  const imageBytes = await readFile(`tests/e2e/seed/media/${vertical === 'restaurant' ? 'dish' : 'office'}.avif`)
   await page.goto(`${base}/photo`)
   const uploadFinished = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/media/upload'))
   const chooser = page.waitForEvent('filechooser')
   await page.getByRole('button', { name: 'Add photo', exact: true }).click()
-  await (await chooser).setFiles({ name: 'listing-photo.jpg', mimeType: pixels.headers()['content-type']!.split(';')[0]!, buffer: await pixels.body() })
+  await (await chooser).setFiles({ name: 'listing-photo.avif', mimeType: 'image/avif', buffer: imageBytes })
   const uploadedImage = await uploadFinished
   await expectStatus(uploadedImage, 200)
   const uploadedAsset = await uploadedImage.json()
-  await expect(page.getByRole('img').first()).toBeVisible()
+  await expect(page.locator('#dashboard-panel-product-photo img').first()).toBeVisible()
   await commitListingLeaf(page)
   const media = await call<{ product: Product }>('get_product', { product_id: product.id })
   expect(media.error).toBeNull()
   expect(media.data!.product.image?.asset_id).toBe(uploadedAsset.asset_id)
   await page.goto(`${base}/photo`)
   await page.reload()
-  const picture = page.getByRole('img').first()
+  const picture = page.locator('#dashboard-panel-product-photo img').first()
   await expect(picture).toBeVisible()
   expect((await picture.boundingBox())!.width).toBeGreaterThan(280)
   await page.screenshot({ path: info.outputPath(`listing-editor-row-04-${vertical}-media-375.png`) })

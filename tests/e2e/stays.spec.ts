@@ -741,7 +741,7 @@ test('a host changes a cleaner assignment from the member and reads it from the 
 
   } finally { await guest.dispose() }
   const foreign = seededTenant('lodging')
-  const foreignHome = Object.values(foreign.products).find(product => product.kind === 'stay')!
+  const foreignHome = foreign.products['cabin-01']!
   const forbiddenHome = await request.put(`/api/messages/listings/${foreignHome.id}/participants?organization_id=${organizationId}`, { headers, data: { member_id: memberId, access: 'tasks' } })
   const missingHome = await request.put(`/api/messages/listings/not-a-home/participants?organization_id=${organizationId}`, { headers, data: { member_id: memberId, access: 'tasks' } })
   await expectStatus(forbiddenHome, 404)

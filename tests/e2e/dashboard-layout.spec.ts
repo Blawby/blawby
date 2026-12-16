@@ -3262,7 +3262,7 @@ test.describe('dashboard pane hierarchy', () => {
       await page.setViewportSize(EVIDENCE_PHONE)
       expect((await page.request.patch(api, { data: { calendar_rules: { ...original.calendar_rules, max_days_notice: 30 } } })).status()).toBe(200)
       await open(page, path)
-      await expect(page.getByRole('radio', { name: '30 days', exact: true })).toBeChecked()
+      await expect(page.getByRole('radio', { name: '1 month', exact: true })).toBeChecked()
       await page.getByRole('radio', { name: 'Dates unavailable by default', exact: true }).click()
       await page.getByTestId('catalog-save').click()
       await expect(page).not.toHaveURL(path)

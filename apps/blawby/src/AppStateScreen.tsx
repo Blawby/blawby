@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Platform, Pressable, useColorScheme, View } from 'react-native'
+import { ActivityIndicator, Platform, Pressable, useColorScheme, View } from 'react-native'
 import { Text } from '@blawby/dashboard/typography'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import type { ErrorBoundaryProps } from 'expo-router'
@@ -116,14 +116,15 @@ export function NotFoundScreen({ businessMissing = false, to: returnTo }: { busi
   const scope = pathname.split('/')[2]
   const session = authClient.useSession()
   const active = (session.data?.session as { activeOrganizationId?: string | null } | undefined)?.activeOrganizationId
-  const { workspace, ready } = useWorkspace(businessMissing || scope === 'account' ? null : scope ?? null, businessMissing ? null : active)
+  const { workspace, ready, failure } = useWorkspace(businessMissing || scope === 'account' ? null : scope ?? null, businessMissing ? null : active)
   const ink = useInk()
+  if (failure) throw failure.cause
   const to = returnTo ?? (businessMissing ? '/dashboard/select-organization' : scope && scope !== 'account' ? `/dashboard/${scope}` : workspace?.sections[0]?.to ?? '/dashboard/account')
   const go = (to: string) => router.replace(to as `/dashboard/${string}`)
   return <SafeAreaView style={{ flex: 1, backgroundColor: ink.background }}>
     {ready && workspace ? <ShellNav workspace={workspace} tabs={[]} ink={ink} origin={apiBaseUrl} go={go} intent={() => {}} /> : null}
-    <StateScreen testID="dashboard-not-found" title={words.notFound} detail={words.notFoundDetail}
-      label={businessMissing ? words.businessUnavailable.action : words.back} action={() => { if (to === pathname) void platform.land(to); else go(to) }} />
+    {ready ? <StateScreen testID="dashboard-not-found" title={words.notFound} detail={words.notFoundDetail}
+      label={businessMissing ? words.businessUnavailable.action : words.back} action={() => { if (to === pathname) void platform.land(to); else go(to) }} /> : <ActivityIndicator />}
   </SafeAreaView>
 }
 

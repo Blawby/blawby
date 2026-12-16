@@ -188,7 +188,7 @@ export function prepareDashboardPanes(event: H3Event, slug: string, url: string)
     const levels = arrivalLevels(resolveDashboardLevels(at), desktop)
     const opened = levels.at(-1)
     return levels.flatMap(level => {
-      const pane = readsOnArrival(level) ? memberPaneOf(event, level, opened) : undefined
+      const pane = readsOnArrival(level) || level.org !== null && level.thirdPane ? memberPaneOf(event, level, opened) : undefined
       return pane && pane.slug === slug ? [{ level, pane }] : []
     })
   }

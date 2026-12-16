@@ -22,6 +22,7 @@ import { bookingEditorPath } from '../../shared/messages-contract'
 import { formatMinorAmount } from '../../shared/prices'
 import { todayScreenResponseSchema } from '../../shared/today-screen'
 import { insightsPageSchema } from '../../shared/insights'
+import { E2E_ADMIN_ID, E2E_PASSWORD, findE2eAuthFixture } from '../../config/development-auth-fixtures'
 import { DASHBOARD_PAYLOAD_ELEMENT } from '../../shared/dashboard-first-paint'
 import { resolveDashboardLevels } from '../../shared/dashboard-route'
 const WIDE = { width: 1440, height: 900 }
@@ -957,11 +958,11 @@ test('dashboard document 404s render the existing Expo states and return actions
     expect((await page.goto(path))?.status()).toBe(404)
     await expect(page).toHaveURL(new URL(path, baseURL).href)
     await expect(page.locator(`#${DASHBOARD_PAYLOAD_ELEMENT}`)).toBeAttached()
-    const unavailable = page.getByTestId('dashboard-business-unavailable')
-    await expect(unavailable.getByRole('heading')).toHaveText("This business can't be opened")
+    const unavailable = page.getByTestId('dashboard-not-found')
+    await expect(unavailable.getByRole('heading')).toHaveText('Page not found')
     await expect(unavailable.getByRole('button', { name: 'Your businesses' })).toBeVisible()
   }
-  await saveDashboardFixesEvidence(page, testInfo, 'dashboard-business-unavailable.png')
+  await saveDashboardFixesEvidence(page, testInfo, 'dashboard-missing-business.png')
   await page.getByRole('button', { name: 'Your businesses' }).click()
   await expect(page).toHaveURL(new URL('/dashboard/select-organization', baseURL).href)
 
@@ -979,6 +980,78 @@ test('dashboard document 404s render the existing Expo states and return actions
   await expect(direct).toHaveURL(new URL(`/dashboard/${tenant.slug}`, baseURL).href)
 })
 
+test('missing dashboard records keep Expo chrome, HTTP 404 and their sign-in return path', async ({ page, browser, baseURL }, testInfo) => {
+  test.setTimeout(120_000)
+  const tenant = seededTenant('lodging')
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  const missing = '00000000-0000-0000-0000-000000000000'
+  const today = localDateAt(new Date(), tenant.timezone)
+  const inventory = await page.request.get('/api/dashboard/bookings/calendar', { params: {
+    org: tenant.slug, view: 'all_homes', unit: 'nights', product_ids: JSON.stringify([tenant.products['cabin-01']!.id]), from: today, to: addLocalDays(today, 30),
+  } })
+  expect(inventory.status()).toBe(200)
+  const stay = homeCalendarWindowSchema.parse(await inventory.json()).bookings.find(booking => booking.conversation_id)
+  if (!stay?.conversation_id) throw new Error('The lodging fixture requires a booked conversation')
+  const conversation = `/dashboard/${tenant.slug}/messages/${stay.conversation_id}`
+  const paths = [
+    '/dashboard/missing-e2e-workspace',
+    `/dashboard/${tenant.slug}/bookings/${missing}`,
+    `/dashboard/${tenant.slug}/messages/${missing}`,
+    `/dashboard/${tenant.slug}/products/${missing}`,
+    `/dashboard/${tenant.slug}/messages/%E0%A4%A`,
+    `/dashboard/${tenant.slug}/bookings/not-an-id`,
+    `/dashboard/${tenant.slug}/messages/x`,
+    `/dashboard/${tenant.slug}/products/x`,
+    `${conversation}/reservation/${missing}`,
+  ]
+  for (const width of [375, 1280]) {
+    await page.setViewportSize({ width, height: 900 })
+    const reservation = `${conversation}/reservation/${stay.booking_id}`
+    const valid = await page.goto(reservation)
+    expect(valid?.status()).toBe(200)
+    expect(valid!.headers()['x-d1-batch-count']).toBe('1')
+    const payload = JSON.parse(await page.locator(`#${DASHBOARD_PAYLOAD_ELEMENT}`).textContent() ?? '') as { paint: { documents: Record<string, unknown> } }
+    const third = resolveDashboardLevels(reservation).find(level => level.thirdPane)!
+    expect(payload.paint?.documents[third.documentPath]).toBeUndefined()
+    await testInfo.attach(`reservation-page-${width}`, { body: JSON.stringify(valid!.headers()), contentType: 'application/json' })
+    for (const [index, path] of paths.entries()) {
+      await open(page, `/dashboard/${tenant.slug}`)
+      const response = await page.goto(path)
+      expect(response?.status()).toBe(404)
+      await expect(page.locator(`#${DASHBOARD_PAYLOAD_ELEMENT}`)).toBeAttached()
+      const state = page.getByTestId('dashboard-not-found')
+      await expect(state.getByRole('heading')).toHaveText('Page not found')
+      await expect(state).toContainText('This page is unavailable or you don’t have access to it.')
+      await expect(page.getByTestId('dashboard-nav')).toBeVisible()
+      await page.screenshot({ path: testInfo.outputPath(`dashboard-not-found-${index}-${width}.png`) })
+      await state.getByRole('button', { name: index === 0 ? 'Your businesses' : 'Back', exact: true }).click()
+      await expect(page).toHaveURL(new URL(index === 0 ? '/dashboard/select-organization' : `/dashboard/${tenant.slug}`, baseURL).href)
+      await page.goto(path)
+      await page.goBack()
+      await expect(page).toHaveURL(new URL(index === 0 ? '/dashboard/select-organization' : `/dashboard/${tenant.slug}`, baseURL).href)
+    }
+  }
+  const signedOut = await browser.newContext()
+  try {
+    const visitor = await signedOut.newPage()
+    for (const path of paths) {
+      await visitor.goto(path)
+      await expect(visitor).toHaveURL(url => url.origin === new URL(baseURL!).origin && url.pathname === '/login'
+        && url.searchParams.get('redirect') === path && [...url.searchParams.keys()].length === 1)
+      await visitor.getByLabel('Email', { exact: true }).fill(findE2eAuthFixture(E2E_ADMIN_ID).email)
+      await visitor.getByLabel('Password', { exact: true }).fill(E2E_PASSWORD)
+      const returned = visitor.waitForResponse(response => response.request().isNavigationRequest() && new URL(response.url()).pathname === path)
+      await visitor.getByRole('button', { name: /^Sign in with email/ }).click()
+      expect((await returned).status()).toBe(404)
+      await expect(visitor).toHaveURL(new URL(path, baseURL).href)
+      await expect(visitor.getByTestId('dashboard-not-found')).toBeVisible()
+      await signedOut.clearCookies()
+    }
+  } finally {
+    await signedOut.close()
+  }
+})
+
 test('a non-member opening another organization’s delete address gets the Expo business state at HTTP 404', async ({ page, baseURL }, testInfo) => {
   const tenant = seededTenant('lodging')
   await loginAs(page.request, baseURL!, 'user-e2e-demo-owner')
@@ -988,8 +1061,8 @@ test('a non-member opening another organization’s delete address gets the Expo
   expect((await page.goto(path))?.status()).toBe(404)
   await expect(page).toHaveURL(new URL(path, baseURL).href)
   await expect(page.locator(`#${DASHBOARD_PAYLOAD_ELEMENT}`)).toBeAttached()
-  const unavailable = page.getByTestId('dashboard-business-unavailable')
-  await expect(unavailable.getByRole('heading')).toHaveText("This business can't be opened")
+  const unavailable = page.getByTestId('dashboard-not-found')
+  await expect(unavailable.getByRole('heading')).toHaveText('Page not found')
   await expect(page.getByText('Only an owner can delete this organization')).toHaveCount(0)
   await saveDashboardFixesEvidence(page, testInfo, 'dashboard-business-delete-not-found.png')
   await unavailable.getByRole('button', { name: 'Your businesses' }).click()
@@ -1015,14 +1088,14 @@ test('a member refused a dashboard page returns to that business’s Today', asy
       await page.setViewportSize(EVIDENCE_PHONE)
       await page.emulateMedia({ colorScheme: 'light' })
       const path = `/dashboard/account/profile/organizations/${tenant.organizationId}/delete`
-      expect((await page.goto(path))?.status()).toBe(403)
+      expect((await page.goto(path))?.status()).toBe(404)
       await expect(page).toHaveURL(new URL(path, baseURL).href)
       await expect(page.locator(`#${DASHBOARD_PAYLOAD_ELEMENT}`)).toBeAttached()
-      const forbidden = page.getByTestId('dashboard-page-forbidden')
-      await expect(forbidden.getByRole('heading')).toHaveText('You don’t have access to this page')
+      const forbidden = page.getByTestId('dashboard-not-found')
+      await expect(forbidden.getByRole('heading')).toHaveText('Page not found')
       await expect(page.getByText('Only an owner can delete this organization')).toHaveCount(0)
-      await saveDashboardFixesEvidence(page, testInfo, 'dashboard-page-forbidden.png')
-      await forbidden.getByRole('button', { name: 'Today', exact: true }).click()
+      await saveDashboardFixesEvidence(page, testInfo, 'dashboard-inaccessible-page.png')
+      await forbidden.getByRole('button', { name: 'Back', exact: true }).click()
       await expect(page).toHaveURL(new URL(`/dashboard/${tenant.slug}`, baseURL).href)
       await expect(page.getByTestId('today-title')).toBeVisible()
     } finally {
@@ -1034,7 +1107,7 @@ test('a member refused a dashboard page returns to that business’s Today', asy
   }
 })
 
-test('a failed dashboard first paint uses the Expo document failure at HTTP 503 and retries the address', async ({ page, baseURL }, testInfo) => {
+for (const status of [500, 503]) test(`a failed dashboard first paint uses the Expo document failure at HTTP ${status} and retries the address`, async ({ page, baseURL }, testInfo) => {
   const tenant = seededTenant('lodging')
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
   await page.setViewportSize(EVIDENCE_PHONE)
@@ -1042,10 +1115,10 @@ test('a failed dashboard first paint uses the Expo document failure at HTTP 503 
   const path = `/dashboard/${tenant.slug}`
   const url = new URL(path, baseURL).href
   await page.route(url, async route => route.continue({ headers: {
-    ...route.request().headers(), ...devLoginHeaders(), 'x-e2e-document-read-failure': '503',
+    ...route.request().headers(), ...devLoginHeaders(), 'x-e2e-document-read-failure': String(status),
   } }), { times: 1 })
   const response = await page.goto(path)
-  expect(response?.status()).toBe(503)
+  expect(response?.status()).toBe(status)
   expect(await response!.text()).not.toContain('E2E document read refused')
   await expect(page).toHaveURL(url)
   await expect(page.locator(`#${DASHBOARD_PAYLOAD_ELEMENT}`)).toBeAttached()
@@ -1396,7 +1469,7 @@ test('Today hydrates its agenda and retains the task draft when a background rea
   await expect(save).toBeEnabled()
   await page.route('**/api/dashboard/today?**', route => route.fulfill({ status: 403, json: { message: 'Workspace access ended', data: { code: 'ORGANIZATION_NOT_FOUND' } } }), { times: 1 })
   await page.evaluate(() => { window.dispatchEvent(new Event('blur')); window.dispatchEvent(new Event('focus')) })
-  await expect(page.getByTestId('dashboard-business-unavailable').getByRole('heading')).toHaveText("This business can't be opened")
+  await expect(page.getByTestId('dashboard-not-found').getByRole('heading')).toHaveText('Page not found')
   await expect(page.getByText('Workspace access ended', { exact: true })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Try again', exact: true })).toHaveCount(0)
   await expect(description).toHaveCount(0)

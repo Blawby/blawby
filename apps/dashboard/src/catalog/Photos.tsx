@@ -137,7 +137,7 @@ export function PhotosControl({ field, values, setValues, host, disabled, ink }:
         const picture = urls[id] ? <Image accessibilityLabel={label} source={{ uri: urls[id] }} style={{ width: '100%', height: '100%' }} />
           : <Text style={{ color: ink.text, padding: 12 }}>{label}</Text>
         const marked = selected.includes(id)
-        return <View key={id} style={{ width: index === 0 ? width : tile, aspectRatio: index === 0 ? 2 : 1, borderRadius: 12, borderWidth: 1, borderColor: marked ? ink.text : ink.border, overflow: 'hidden', backgroundColor: ink.muted }}>
+        return <View key={id} style={{ width: index === 0 ? width : tile, aspectRatio: single ? 1 : index === 0 ? 2 : 1, borderRadius: 12, borderWidth: 1, borderColor: marked ? ink.text : ink.border, overflow: 'hidden', backgroundColor: ink.muted }}>
         {gallery ? <Pressable accessibilityRole={selecting ? 'checkbox' : 'button'} accessibilityLabel={label}
           accessibilityState={selecting ? { checked: marked } : { expanded: editing?.id === id }} disabled={disabled || busy}
           onPress={() => {

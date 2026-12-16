@@ -80,6 +80,9 @@ export default defineHandler(async (event) => {
   const retryingFinish = finishing && current?.finishHash && current.idempotency_key === key
   if (current ? !retryingFinish && (current.revision !== revision || current.idempotency_key !== key) : revision !== null && !completedHome) throw stayHomeDraftChanged()
   if (body.action === 'exit') {
+    if (!current && step.id === 'address-search' && !String(answers.address_query ?? '').trim()) {
+      return jsonResponse({ to: firstHomeSetupPath(organization.slug) })
+    }
     const input = snapshot()
     await stayHomeDraftPhotos(db, organization.id, input.photo_ids)
     await writeStayHomeSetupDraft(db, organization, input, current)

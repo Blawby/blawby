@@ -10,6 +10,7 @@
 
 import { parseArgs } from 'node:util'
 import { unstable_readConfig as readWranglerConfig } from 'wrangler'
+import type { StayCalendarRules } from '../shared/bookings.ts'
 import { REVIEW_CATEGORIES } from '../shared/review-categories.ts'
 import { listingScreenEndpoint } from '../shared/catalog-routes.ts'
 import type { StayPhotoRoom, StaySleepingArrangement } from '../shared/stay-photos.ts'
@@ -79,7 +80,7 @@ const HOMES: [DemoHome, DemoHome, DemoHome] = [
     bedrooms: 0,
     beds: 1,
     bathrooms: 1,
-    amenities: ['wireless_internet', 'laptop_friendly_workspace', 'ac', 'kitchen', 'refrigerator', 'microwave', 'coffee_maker', 'cooking_basics', 'dishes_and_silverware', 'tv', 'beach_access', 'hot_water', 'essentials', 'bed_linens', 'smoke_detector', 'carbon_monoxide_detector', 'fire_extinguisher', 'first_aid_kit'],
+    amenities: ['wireless_internet', 'laptop_friendly_workspace', 'ac', 'kitchen', 'refrigerator', 'microwave', 'coffee_maker', 'cooking_basics', 'dishes_and_silverware', 'tv', 'beach_access', 'hot_water', 'essentials', 'bed_linens', 'smoke_detector', 'carbon_monoxide_detector', 'fire_extinguisher', 'first_aid_kit', 'long_term_stays_allowed'],
     cancellation_policy: 'moderate',
     check_in_method: 'smart_lock',
     check_in_instructions: 'Check-in is from 15:00. Your door code for the smart lock arrives by message on your arrival day; enter it on the keypad and press the lock button.',
@@ -200,6 +201,8 @@ interface Home {
   published: boolean
   bedrooms: number
   beds: number
+  amenities: string[]
+  calendar_rules: StayCalendarRules | null
   photo_rooms: StayPhotoRoom[]
   restricted_checkin_weekdays: number[]
   airbnb_listings: unknown[]
@@ -423,6 +426,20 @@ async function main() {
     const { home } = (await call<{ home: Home }>('GET', `${path}?${q}`)).data
     if (home.airbnb_listings.length) throw new StepError(`${home.name} has Airbnb listings. Review its demo configuration before refreshing it.`)
     if (!home.published && createdHomes.has(spec.name)) await call('PATCH', `${path}?${q}`, { published: true })
+    if (spec === studio) {
+      await call('PATCH', `${path}?${q}`, {
+        deposit_minor: 100_000,
+        calendar_rules: { ...home.calendar_rules, pricing_rules: [...(home.calendar_rules?.pricing_rules ?? []).filter(rule => rule.rule_type !== 'STAYED_AT_LEAST_X_DAYS' || rule.threshold_one !== 28), { rule_type: 'STAYED_AT_LEAST_X_DAYS', threshold_one: 28, price_change: 20 }] },
+        amenities: [...new Set([...home.amenities, ...spec.amenities])],
+      })
+      await call('PUT', `/api/editor/organizations/${org.id}/products/${id}/agreement-template`, {
+        text: '# Residential lease\n\n{{business_name}} rents {{offering}} at {{address}} to {{client_name}} from {{start_date}} to {{end_date}}.\n\nRent: {{price}}. Security deposit: {{deposit}}.\n\nThe tenant agrees to the home’s published house rules. Cancellation terms: {{cancellation_policy}}.',
+      })
+      const refreshed = (await call<{ home: Home & { deposit_minor: number } }>('GET', `${path}?${q}`)).data.home
+      if (refreshed.deposit_minor !== 100_000 || !refreshed.amenities.includes('long_term_stays_allowed') || !refreshed.calendar_rules?.pricing_rules?.some(rule => rule.rule_type === 'STAYED_AT_LEAST_X_DAYS' && rule.threshold_one === 28 && rule.price_change === 20)) throw new StepError('Studio financial settings were not saved')
+      const agreement = (await call<{ text: string | null }>('GET', `/api/editor/organizations/${org.id}/products/${id}/agreement-template`)).data
+      if (!agreement.text?.includes('# Residential lease')) throw new StepError('Studio lease template was not saved')
+    }
     await saveRooms(path, q, home, rooms)
     if (spec !== villa) continue
     if (!home.restricted_checkin_weekdays.includes(3)) {

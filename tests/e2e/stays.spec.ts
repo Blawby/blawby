@@ -618,3 +618,44 @@ test('a studio listing shows Studio instead of zero bedrooms', async ({ page, ba
   await expect(page.getByTestId('catalog-rooms')).toContainText('Studio · 1 bed · 1 bath')
   await page.screenshot({ path: testInfo.outputPath('listing-editor-studio-375.png') })
 })
+
+
+test('guided home setup exits to its business Catalog on direct loads and resumes every saved step', async ({ page, baseURL }, testInfo) => {
+  test.setTimeout(240_000)
+  const { request, headers, slug } = await createStayHome(page, baseURL!)
+  const catalog = `/dashboard/${slug}/products?kind=stay`
+  const setup = `/dashboard/${slug}/products/new?kind=stay&setup=guided`
+  const api = `/api/dashboard/stay-homes/setup?org=${slug}`
+  await page.setViewportSize({ width: 375, height: 844 })
+  await page.goto(setup)
+  await page.getByRole('button', { name: 'Save & exit', exact: true }).click()
+  await expect(page).toHaveURL(new URL(catalog, baseURL).href)
+  await expect(page.getByRole('link', { name: /Continue your listing/ })).toHaveCount(0)
+  const read = async () => {
+    const response = await request.post(api, { headers, data: {} })
+    await expectStatus(response, 200)
+    return await response.json() as { steps: Array<{ id: string; title: string }>; defaults: Record<string, unknown>; draft: { revision: string; idempotency_key: string; answers: Record<string, unknown> } | null }
+  }
+  let flow = await read()
+  expect(flow.draft).toBeNull()
+  const key = crypto.randomUUID()
+  for (const step of flow.steps) {
+    const saved = await request.post(api, { headers, data: { step: step.id, action: 'exit', idempotency_key: key,
+      ...(flow.draft ? { revision: flow.draft.revision } : {}), answers: { ...flow.defaults, ...flow.draft?.answers, address_query: 'Ocean Avenue', amenities: [], photo_ids: [] } } })
+    await expectStatus(saved, 200)
+    for (const entrance of ['direct', 'catalog']) {
+      if (entrance === 'direct') await page.goto(setup)
+      else {
+        await page.goto(catalog)
+        await page.getByRole('link', { name: /Continue your listing/ }).click()
+      }
+      await expect(page.getByRole('heading', { name: step.title, exact: true })).toBeVisible()
+      await page.getByRole('button', { name: 'Save & exit', exact: true }).click()
+      await expect(page).toHaveURL(new URL(catalog, baseURL).href)
+      await expect(page.getByRole('link', { name: /Continue your listing/ })).toBeVisible()
+      if (step.id === 'address-search') await page.screenshot({ path: testInfo.outputPath(`listing-editor-setup-exit-${entrance}-375.png`) })
+    }
+    flow = await read()
+    expect(flow.draft?.answers.address_query).toBe('Ocean Avenue')
+  }
+})

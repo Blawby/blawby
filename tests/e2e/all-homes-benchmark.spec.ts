@@ -429,7 +429,10 @@ test('Today and reservation document timing', async ({ request, baseURL }, info)
     }, { timeout: 180_000, intervals: [200] }).toBe(true)
   }
   for (let pair = 0; pair < 10; pair++) {
-    const predecessor = arm === 'candidate' ? `baseline-${pair}` : pair ? `candidate-${pair - 1}` : undefined
+    // Balance which arm runs first so a fixed request order cannot favor either checkout.
+    const first = pair % 2 === 0 ? 'baseline' : 'candidate'
+    const previousLast = pair % 2 === 0 ? 'baseline' : 'candidate'
+    const predecessor = arm === first ? pair ? `${previousLast}-${pair - 1}` : undefined : `${first}-${pair}`
     if (turns && predecessor) await expect.poll(async () => {
       try { await access(`${turns}/${predecessor}`); return true } catch (cause) {
         if ((cause as NodeJS.ErrnoException).code === 'ENOENT') return false

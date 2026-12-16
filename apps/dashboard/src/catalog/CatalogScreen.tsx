@@ -41,6 +41,9 @@ import { PageSheet } from '../FormControls'
 import { FailureCard } from '../FailureCard'
 import { inkOf } from '../ink'
 
+// Initialize the document contract when the shared Catalog module loads, including when the calendar warms it after paint.
+const parseCatalogDocument = catalogScreenDocumentSchema.parse.bind(catalogScreenDocumentSchema)
+
 /** One server catalog document, the contract installed iOS decodes, rendered once for every family that uses it. */
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
@@ -88,7 +91,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
     setReadingCards(true)
     setCardFailure(undefined)
     try {
-      const result = catalogScreenDocumentSchema.parse(await host.request(path, 'GET', undefined, controller.signal))
+      const result = parseCatalogDocument(await host.request(path, 'GET', undefined, controller.signal))
       if (controller.signal.aborted) return
       if (!result.card_page || !result.cards) throw new Error('The response is missing its catalog page')
       const incoming = result.cards
@@ -231,7 +234,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
           const group = row.append_group
           const response = await host.request(row.document.endpoint).catch(cause => { setFailedRead({ message: say(cause, 'read'), retry: () => void press(row) }); return undefined })
           if (response === undefined) return
-          const page = catalogScreenDocumentSchema.parse(response)
+          const page = parseCatalogDocument(response)
           edit(previous => {
             const rows = previous.rows.filter(entry => entry.id !== row.id)
             const seen = new Set(rows.map(entry => entry.id))

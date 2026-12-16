@@ -575,6 +575,9 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
       if (reveal) openingResult.current = false
     }
   }, [documentPath, host, jump, routeSearch, scope, search, webRoute])
+  // Opening a sheet changes the route. Keep the grid's cell handlers stable as it opens.
+  const gridRoutes = useRef({ open, calendarTo, dismiss: host.dismiss, say })
+  useLayoutEffect(() => { gridRoutes.current = { open, calendarTo, dismiss: host.dismiss, say } }, [open, calendarTo, host.dismiss, say])
   const selectRange = useCallback((anchor: GridPosition, target: GridPosition) => {
     const { rows } = displayed.current
     const first = rows.findIndex(row => row.home.product_id === anchor.home)
@@ -599,6 +602,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
     if (selectRange(anchor, target)) dragged.current = true
   }, [selectRange])
   const press = useCallback((id: string, day?: string, stay?: CalendarStay) => {
+    const { open } = gridRoutes.current
     selectionAnchor.current = undefined
     const row = displayed.current.rows.find(row => row.home.product_id === id)
     if (!row) return
@@ -621,7 +625,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
     if (selected?.ids.includes(id)) {
       select({ ids: selected.ids, start: day < selected.start ? day : selected.start, end: day < selected.start ? selected.start : day })
     } else select({ ids: [id], start: day, end: day })
-  }, [open])
+  }, [])
   useLayoutEffect(() => {
     if (Platform.OS !== 'web' || !hasGridFrame) return
     // React Native Web ignores contentOffset. Place the first dates before handing over.
@@ -675,7 +679,12 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
     if (!shiftKey || key === 'Escape' || key === 'Tab') selectionAnchor.current = undefined
     if (key === 'Tab' || key === 'Escape') focused.current = undefined
     // Escape closes the panel when one is open, and otherwise clears the selection.
-    if (key === 'Escape') { if (calendarTo) void host.dismiss(calendarTo).catch((cause: unknown) => setActionError(say(cause))); else select(null); return }
+    if (key === 'Escape') {
+      const { calendarTo, dismiss, say } = gridRoutes.current
+      if (calendarTo) void dismiss(calendarTo).catch((cause: unknown) => setActionError(say(cause)))
+      else select(null)
+      return
+    }
     const directions: Record<string, [number, number]> = { ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0] }
     const direction = directions[key]
     if (!direction) return
@@ -699,7 +708,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
     if (window && (date < window.from || date >= window.to)) jump(date)
     if (direction[0]) list.current?.scrollToIndex({ index, animated: false, viewPosition: 0.5 })
     requestAnimationFrame(focusCell)
-  }, [calendarTo, focusCell, host, jump, selectRange])
+  }, [focusCell, jump, selectRange])
   const rowLayout = useCallback((_: ArrayLike<CalendarRow> | null | undefined, index: number) =>
     ({ length: rowHeight, offset: rowHeight * index, index }), [rowHeight])
   const updateRows = useCallback((_: number, height: number) => {

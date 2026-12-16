@@ -174,7 +174,7 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
       drawnAhead.current.add(level.documentPath)
       startTransition(() => setDrawingAhead(drawing => [...drawing, { level, document: value }]))
     }
-    await follow(level, value, level.path)
+    if (!openingCalendar.current) await follow(level, value, level.path)
   }
   const intent = (to: string) => { const level = tabDocuments.get(to); if (level && level.tab !== activeTab.current) void readAhead(level) }
   useEffect(() => {

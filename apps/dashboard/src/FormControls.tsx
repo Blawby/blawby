@@ -169,7 +169,7 @@ export function SelectField({ label, value, choices, setValue, placeholder, disa
         ...frame && { borderWidth: 0, paddingHorizontal: 0 }, ...pill && { borderRadius: 999, paddingHorizontal: 11, gap: 8 }, ...disabled && { borderColor: ink.disabled_fill } }}>
       {Icon ? <Icon size={20} color={disabled ? ink.disabled : ink.text} /> : chosen?.icon ? <Picture name={chosen.icon} required size={20} color={ink.text} /> : null}
       {/* A pill is Vue's: its text 40 px in from the edge, the chevron at the far end. */}
-      <Text numberOfLines={1} style={{ flexShrink: 1, flexGrow: 1, fontSize: 16, ...pill && { lineHeight: 20 }, color: disabled ? ink.disabled : chosen ? ink.text : ink.secondary }}>{chosen?.label ?? placeholder ?? ''}</Text>
+      <Text numberOfLines={pill ? undefined : 1} style={{ flexShrink: 1, flexGrow: pill ? 0 : 1, fontSize: 16, ...pill && { lineHeight: 20 }, color: disabled ? ink.disabled : chosen ? ink.text : ink.secondary }}>{chosen?.label ?? placeholder ?? ''}</Text>
       <Picture name="i-lucide-chevron-down" required size={20} color={ink.text} />
     </Pressable>
     <Popover anchor={anchor} open={open && !disabled} close={close} width={listWidth} ink={ink}>
@@ -214,10 +214,14 @@ export function Toggle({ label, value, setValue, disabled, problem, ink, testID 
   return <Pressable testID={testID} role="switch" accessibilityLabel={label} aria-checked={value} {...problemProps(problem)} accessibilityState={{ checked: value, disabled: Boolean(disabled) }} disabled={disabled}
     onPress={() => setValue(!value)} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} hitSlop={11}
     {...spacePresses(() => setValue(!value), disabled)}
-    style={{ width: 40, height: 22, padding: 2, borderRadius: 11, backgroundColor: disabled ? ink.disabled : value ? ink.text : ink.field_border, ...problem && { borderWidth: 1, borderColor: ink.accent, padding: 1 },
+    style={{ width: 40, height: 22, flexShrink: 0, borderRadius: 11,
       ...focused && Platform.OS === 'web' && { outlineStyle: 'solid', outlineWidth: 2, outlineOffset: 2, outlineColor: ink.text } }}>
-    <View style={{ width: 18, height: 18, borderRadius: 9, backgroundColor: ink.background, transform: [{ translateX: value ? 18 : 0 }],
-      shadowColor: ink.shadow, shadowOpacity: 0.1, shadowRadius: 6, shadowOffset: { width: 0, height: 4 }, elevation: 2 }} />
+    <View testID="switch-track" pointerEvents="none" style={{ width: 40, height: 22, borderRadius: 11, justifyContent: 'center', paddingHorizontal: 2,
+      alignItems: value ? 'flex-end' : 'flex-start', backgroundColor: disabled ? ink.disabled : value ? ink.text : ink.field_border,
+      ...problem && { borderWidth: 1, borderColor: ink.accent, paddingHorizontal: 1 } }}>
+      <View testID="switch-thumb" style={{ width: 18, height: 18, borderRadius: 9, backgroundColor: ink.background,
+        shadowColor: ink.shadow, shadowOpacity: 0.1, shadowRadius: 6, shadowOffset: { width: 0, height: 4 }, elevation: 2 }} />
+    </View>
   </Pressable>
 }
 

@@ -1,3 +1,5 @@
+import { NOTIFICATION_CATEGORIES } from './notification-categories'
+
 /**
  * One dashboard screen that is only a document read through the Expo renderer: where it nests, the panel it carries and the document it reads.
  * `view` / `leaf` / `screen` name the document at `/api/dashboard/catalog`; `take` forwards route params (`name`, or `key=name` to send it under another key) and query values (`?name`, or `?*` for every one) into it,
@@ -211,7 +213,7 @@ export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
   account('profile/calendar/:organization_id/time-off', 'member-time-off'),
   account('profile/login', 'account-login'),
   account('profile/notifications', 'account-notifications', { index: true, blank: true }),
-  account('profile/notifications/:category', 'account-notification-category'),
+  account('profile/notifications/:category', 'account-notification-category', { validate: { param: 'category', values: NOTIFICATION_CATEGORIES } }),
   account('profile/organizations/:organization_id/delete', 'organization-delete', { under: 'profile' }),
   account('profile/payments', 'account-payments'),
   account('profile/personal', 'account-personal'),

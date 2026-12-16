@@ -114,8 +114,12 @@ function locationDocument(event: H3Event, slug: string, leaf: string, query: Rec
     }
     case 'settings': {
       return screen(t('settings'), { groups: [{ id: 'main', label: '' }],
-        rows: [{ id: 'status', group: 'main', label: t('status'), summary: loc.status === 'active' ? t('published') : t('draft'), ...to('/settings/status', 'status') }],
-        localization: { ...translationControl(locale, slug), organization_id: organization.id, resource_type: 'business_location', resource_id: loc.id, resource_label: 'location', row_trigger: true,
+        rows: [
+          { id: 'status', group: 'main', label: t('status'), summary: loc.status === 'active' ? t('published') : t('draft'), ...to('/settings/status', 'status') },
+          { id: 'languages', group: 'main', label: t('languages'), summary: t('translate_the_name_description_and_address'),
+            icon: 'i-lucide-languages', to: `${place}/settings?editMode=translations` },
+        ],
+        localization: { ...translationControl(locale, slug), organization_id: organization.id, resource_type: 'business_location', resource_id: loc.id, resource_label: loc.title, row_trigger: true,
           settings_path: `/dashboard/${encodeURIComponent(slug)}/website/preferences/localization`,
           fields: [
             { key: 'title', label: t('name'), source: loc.title },
@@ -216,7 +220,7 @@ function locationDocument(event: H3Event, slug: string, leaf: string, query: Rec
             records: { item_label: t('add_period'), remove_label: t('remove_period'), add_label: t('add_period'), columns: [
               { key: 'open_time', label: t('opens_at'), kind: 'time' }, { key: 'close_time', label: t('closes_at'), kind: 'time' }, { key: 'close_day_offset', label: t('closes_next_day'), kind: 'flag', optional: true }] } }, note]
       const target = `/api/dashboard/locations/${encodeURIComponent(loc.id)}/exceptions/${creating ? 'new' : param}${org}`
-      return screen(entry ? exceptionLabel(entry) : kind === 'closure' ? t('add_closure') : t('add_date_hours'), { back_to: exceptionsBase, fields, save_label: t('save'),
+      return screen(entry ? exceptionLabel(entry) : kind === 'closure' ? t('add_closure') : t('add_date_hours'), { back_to: exceptionsBase, fields, save_label: t('save'), allow_unchanged: creating && kind === 'hours', require_valid_save: true,
         commit: { kind: 'submit_request', path: target, method: 'PUT', base: { kind, updated_at: loc.updated_at }, return_to: exceptionsBase },
         rows: entry ? [{ id: 'remove', label: t('remove_exception'), action: { kind: 'request', label: t('remove_exception'), return_to: exceptionsBase, requests: [{ path: target, method: 'DELETE' }] } }] : [] })
     }

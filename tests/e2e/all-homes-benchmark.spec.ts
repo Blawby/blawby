@@ -1,0 +1,414 @@
+import { writeFile, access } from 'node:fs/promises'
+import { devices, expect, test, type Locator, type Page } from '@playwright/test'
+import { E2E_ADMIN_ID } from '../../config/development-auth-fixtures'
+import { calendarHomesOperation, DASHBOARD_PAYLOAD_ELEMENT, type DashboardPage } from '../../shared/dashboard-first-paint'
+import { catalogScreenDocumentSchema } from '../../shared/catalog-screen'
+import { resolveDashboardLevels } from '../../shared/dashboard-route'
+import { stayGuestFirstName } from '../../shared/bookings'
+import { brotliCompressSync } from 'node:zlib'
+import { loginAs } from './helpers/auth'
+import { seededTenant } from './seed/manifest'
+
+async function timeTap(page: Page, button: Locator, pane: string, content: string, text?: string) {
+  await button.evaluate((element, target) => {
+    element.addEventListener('click', () => {
+      const activation = performance.now()
+      performance.mark('all-homes-editor-activation')
+      let placeholder = false
+      let paneMounted = false
+      const inView = (node: Element) => {
+        const box = node.getBoundingClientRect()
+        return box.width > 0 && box.height > 0 && box.right > 0 && box.left < innerWidth && box.bottom > 0 && box.top < innerHeight
+          && getComputedStyle(node).visibility === 'visible'
+      }
+      const frame = () => {
+        const panel = document.querySelector(target.pane)
+        if (panel && !paneMounted) {
+          performance.mark('all-homes-editor-pane')
+          paneMounted = true
+        }
+        const busy = panel?.querySelector('[role="progressbar"]')
+        if (busy && inView(busy)) placeholder = true
+        const ready = [...panel?.querySelectorAll(target.content) ?? []].find(node =>
+          (!target.text || node.textContent?.includes(target.text)) && inView(node))
+        if (ready) {
+          performance.mark('all-homes-editor-visible')
+          Object.defineProperty(window, 'calendarArrival', { value: { visible: performance.now() - activation, placeholder } })
+        }
+        else requestAnimationFrame(frame)
+      }
+      requestAnimationFrame(frame)
+    }, { once: true, capture: true })
+  }, { pane, content, text })
+  await button.click()
+  await page.waitForFunction(() => Boolean(Reflect.get(window, 'calendarArrival')), undefined, { polling: 100, timeout: 15_000 })
+  return page.evaluate(() => Reflect.get(window, 'calendarArrival') as { visible: number; placeholder: boolean })
+}
+
+const arm = process.env.ALL_HOMES_BENCHMARK_ARM
+const turns = process.env.ALL_HOMES_BENCHMARK_TURNS
+test.skip(!arm, 'Run the All Homes benchmark on its dedicated CI runner')
+test.use({ channel: 'chromium', trace: 'off' })
+
+test('All Homes cold mount, horizontal scroll and night selection', async ({ browser, request, baseURL }, info) => {
+  const pair = info.repeatEachIndex
+  const traced = pair === 10
+  // The diagnostic pair waits for the other arm and profiles every cold navigation.
+  test.setTimeout(traced ? 360_000 : 240_000)
+  const predecessor = arm === 'candidate' ? `baseline-${pair}` : pair ? `candidate-${pair - 1}` : undefined
+  if (turns && predecessor) {
+    await expect.poll(async () => {
+      try { await access(`${turns}/${predecessor}`); return true } catch (cause) {
+        if ((cause as NodeJS.ErrnoException).code === 'ENOENT') return false
+        throw cause
+      }
+    }, { timeout: 180_000, intervals: [200] }).toBe(true)
+  }
+  const tenant = seededTenant('lodging')
+  await loginAs(request, baseURL!, undefined, tenant.organizationId)
+  const path = `/dashboard/${tenant.slug}/calendar`
+  const read = await request.get('/api/dashboard/bookings/calendar', { params: { view: 'screen', path, pagination: 'grid' } })
+  expect(read.status()).toBe(200)
+  const operation = catalogScreenDocumentSchema.parse(await read.json()).business_calendar?.operation
+  if (operation?.kind !== 'inventory' || !operation.scope) throw new Error('The fixture requires a calendar inventory document')
+  const { all_homes: { viewport: { anchor } }, all_homes_window: inventory } = operation.scope
+  expect(inventory.pagination?.total).toBe(64)
+  if (pair === 0 && arm === 'candidate') {
+    await writeFile(info.outputPath('calendar-viewport.json'), JSON.stringify(operation.scope.all_homes))
+  }
+  const cabin = inventory.homes[0]!
+  const night = cabin.nights.find(day => day.date >= anchor && day.available && !day.closed && !day.booking_id)
+  if (!night) throw new Error('The first fixture row needs an available night')
+  const cellId = `night-${cabin.home.product_id}-${night.date}`
+  const stay = inventory.bookings.find(stay => stay.to && stay.check_in_date <= anchor && stay.check_out_date > anchor)
+  if (!stay?.to || !stay.guest_name) throw new Error('The fixture requires a visible reservation with a guest')
+  const reservePane = resolveDashboardLevels(stay.to).at(-1)!.id
+  const storageState = await request.storageState()
+  storageState.origins.push({ origin: baseURL!, localStorage: [{ name: `blawby.notification-offer.${E2E_ADMIN_ID}`, value: 'true' }] })
+
+  for (const width of [375, 1280]) for (const cpu of (pair % 2 ? [4, 1] : [1, 4])) {
+    const options = {
+      ...(width === 375 && devices['Pixel 7']),
+      baseURL, storageState, viewport: { width, height: width === 375 ? 812 : 900 },
+      isMobile: width === 375, hasTouch: width === 375, deviceScaleFactor: 1,
+      serviceWorkers: 'block' as const, timezoneId: 'America/Los_Angeles',
+    }
+    const context = await browser.newContext(options)
+    try {
+      await context.addInitScript(({ payloadId, traced, homes }) => {
+        const parse = JSON.parse
+        JSON.parse = function (text, reviver) {
+          if (typeof text !== 'string' || !text.startsWith('{"app_words":')) return parse.call(JSON, text, reviver)
+          performance.mark('all-homes-inline-decode-start')
+          const value = parse.call(JSON, text, reviver)
+          JSON.parse = parse
+          performance.mark('all-homes-inline-decode-end')
+          return value
+        }
+        let layoutShift = 0
+        new PerformanceObserver(list => {
+          for (const item of list.getEntries() as Array<PerformanceEntry & { hadRecentInput: boolean; value: number }>) {
+            if (!item.hadRecentInput) layoutShift += item.value
+          }
+        }).observe({ type: 'layout-shift', buffered: true })
+        const staticFrame = new MutationObserver(() => {
+          const row = document.querySelector('[data-calendar-frame]:not([data-calendar-fonts]) [data-first-calendar] [data-calendar-home]')
+          if (!row) return
+          staticFrame.disconnect()
+          requestAnimationFrame(() => {
+            if (row.isConnected) performance.mark('all-homes-static-row')
+          })
+        })
+        staticFrame.observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-calendar-fonts'] })
+        Object.defineProperty(window, 'calendarLayoutShift', { get: () => layoutShift })
+        const inventory = new Set(homes)
+        const nodes: Node[] = []
+        const cells = new Set<Element>()
+        let target: Element | undefined
+        let initialGrid: HTMLElement | undefined
+        const visibility = new IntersectionObserver(entries => {
+          const entry = entries.find(entry => entry.target === target && entry.isIntersecting && entry.intersectionRatio > 0)
+          const grid = target?.closest<HTMLElement>('[data-testid="all-homes-grid"]')
+          if (!entry || !grid) return
+          visibility.disconnect()
+          mount.disconnect()
+          performance.mark('all-homes-first-row-rendered', { startTime: entry.time })
+          requestAnimationFrame(() => performance.mark('all-homes-first-row-presented'))
+          if (!traced) return
+          // Collect geometry only after the paint probe in traced samples.
+          requestAnimationFrame(() => requestAnimationFrame(() => {
+            const clip = grid.getBoundingClientRect()
+            const scroller = grid.closest('[data-testid="all-homes-date-scroll"]')!.getBoundingClientRect()
+            const homeEdge = target!.getBoundingClientRect().right
+            const left = Math.max(clip.left, scroller.left, 0)
+            const right = Math.min(clip.right, scroller.right, innerWidth)
+            const top = Math.max(clip.top, entry.rootBounds?.top ?? 0)
+            const bottom = Math.min(clip.bottom, entry.rootBounds?.bottom ?? innerHeight)
+            const counts = { cells: 0, offscreenCells: 0, nodes: 0, offscreenNodes: 0, text: 0, offscreenText: 0 }
+            const range = document.createRange()
+            for (const node of nodes) {
+              const text = node.nodeType === Node.TEXT_NODE
+              if (text) range.selectNodeContents(node)
+              const rect = text ? range.getBoundingClientRect() : (node as Element).getBoundingClientRect()
+              const shown = rect.width > 0 && rect.height > 0 && rect.right > left && rect.left < right && rect.bottom > top && rect.top < bottom
+              counts.nodes++
+              if (!shown) counts.offscreenNodes++
+              if (text) { counts.text++; if (!shown) counts.offscreenText++ }
+              if (node instanceof Element && cells.has(node)) {
+                counts.cells++
+                if (!shown || rect.right <= homeEdge) counts.offscreenCells++
+              }
+            }
+            performance.mark('all-homes-grid-counts', { detail: counts })
+          }))
+        })
+        const mount = new MutationObserver(() => {
+          const grid = document.querySelector<HTMLElement>('[data-testid="all-homes-grid"]')
+          const home = grid?.querySelector(`[aria-label="${CSS.escape(homes[0]!)}"]`)
+          if (!grid || !home) return
+          if (!initialGrid) {
+            initialGrid = grid
+            performance.mark('all-homes-grid-commit')
+            if (traced) {
+              const walker = document.createTreeWalker(grid, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT)
+              for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+                nodes.push(node)
+                if (!(node instanceof Element) || !inventory.has(node.getAttribute('aria-label') ?? '')) continue
+                const row = node.parentElement?.previousElementSibling
+                for (const cell of row?.children ?? []) {
+                  const id = cell.getAttribute('data-testid')
+                  if (!id?.startsWith('stay-') && !id?.startsWith('stays-more-')) cells.add(cell)
+                }
+              }
+            }
+          }
+          if (target === home) return
+          if (target) visibility.unobserve(target)
+          target = home
+          visibility.observe(target)
+        })
+        const inline = new MutationObserver(() => {
+          if (!document.getElementById(payloadId)) return
+          performance.mark('all-homes-inline-element')
+          inline.disconnect()
+        })
+        inline.observe(document, { childList: true, subtree: true })
+        mount.observe(document, { childList: true, subtree: true, characterData: true })
+        document.addEventListener('load', event => {
+          const script = event.target
+          if (script instanceof HTMLScriptElement && /\/entry-[a-f0-9]+\.js$/.test(script.src)) {
+            performance.mark('all-homes-entry-evaluated')
+          }
+        }, true)
+        window.addEventListener('dashboard-frame-commit', () => performance.mark('all-homes-app-commit'), { once: true })
+        const pane = new MutationObserver(() => {
+          if (!document.getElementById('dashboard-panel-org-calendar')) return
+          performance.mark('all-homes-route-pane')
+          pane.disconnect()
+        })
+        pane.observe(document, { childList: true, subtree: true })
+      }, { payloadId: DASHBOARD_PAYLOAD_ELEMENT, traced, homes: inventory.homes.map(row => row.home.internal_name) })
+      const page = await context.newPage()
+      const browserErrors: string[] = []
+      page.on('pageerror', error => browserErrors.push(error.message))
+      const cdp = await context.newCDPSession(page)
+      await cdp.send('Network.enable')
+      await cdp.send('Network.setCacheDisabled', { cacheDisabled: true })
+      await cdp.send('Emulation.setCPUThrottlingRate', { rate: cpu })
+      const events: unknown[] = []
+      const traceComplete = traced ? new Promise<void>(resolve => cdp.once('Tracing.tracingComplete', () => resolve())) : undefined
+      if (traced) {
+        cdp.on('Tracing.dataCollected', ({ value }) => events.push(...value))
+        await cdp.send('Tracing.start', { categories: 'toplevel,devtools.timeline,blink.user_timing,loading,disabled-by-default-v8.cpu_profiler' })
+      }
+      const response = await page.goto(path, { waitUntil: 'commit' })
+      expect(response?.status()).toBe(200)
+      expect(response?.headers()['x-d1-round-trip-count']).toBe('1')
+      await expect.poll(() => page.evaluate(traced => Boolean(performance.getEntriesByName(
+        traced ? 'all-homes-grid-counts' : 'all-homes-first-row-presented',
+      ).length), traced), { timeout: 15_000 }).toBe(true).catch(async (error: unknown) => {
+        const diagnostics = await page.evaluate(() => performance.getEntriesByType('mark').map(mark => mark.name))
+        throw new Error(JSON.stringify({ width, cpu, browserErrors, marks: diagnostics }), { cause: error })
+      })
+      const html = await response!.body()
+      const htmlBytes = { decoded: html.length, brotli: brotliCompressSync(html).length }
+      const timings = await page.evaluate(() => {
+        const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming
+        return {
+          htmlEnd: navigation.responseEnd, htmlBytes: navigation.decodedBodySize,
+          cls: Reflect.get(window, 'calendarLayoutShift') as number,
+          inlineBytes: document.getElementById('dashboard-payload')?.textContent?.length,
+          marks: performance.getEntriesByType('mark').map(entry => ({ name: entry.name, at: entry.startTime, detail: (entry as PerformanceMark).detail })),
+          paints: performance.getEntriesByType('paint').map(entry => ({ name: entry.name, at: entry.startTime })),
+          resources: (performance.getEntriesByType('resource') as PerformanceResourceTiming[]).map(entry => ({
+            name: new URL(entry.name).pathname, query: new URL(entry.name).search, start: entry.startTime, end: entry.responseEnd,
+            compressed: entry.encodedBodySize, decoded: entry.decodedBodySize,
+          })),
+        }
+      })
+      expect(timings.inlineBytes).toBeGreaterThan(0)
+      expect(timings.resources.filter(entry => entry.name === '/api/dashboard/bookings/calendar' && entry.query.includes('unit=nights'))).toEqual([])
+      if (pair === 0 && cpu === 1) {
+        await page.evaluate(() => document.fonts.ready.then(() => true))
+        await page.screenshot({ path: info.outputPath(`calendar-${arm}-${width}.png`) })
+      }
+
+      const cell = page.getByTestId(cellId)
+      await cell.evaluate(element => {
+        element.addEventListener('click', () => {
+          performance.mark('all-homes-tap')
+          const edit = new MutationObserver(() => {
+            const button = [...document.querySelectorAll('button, [role=button]')].find(item => item.textContent?.trim() === 'Edit selected nights')
+            if (!button) return
+            edit.disconnect()
+            performance.mark('all-homes-edit-commit')
+            requestAnimationFrame(() => requestAnimationFrame(() => performance.mark('all-homes-edit-presented')))
+          })
+          edit.observe(document, { subtree: true, childList: true })
+        }, { capture: true, once: true })
+      })
+      await cell.click()
+      await expect(page.getByRole('button', { name: 'Edit selected nights', exact: true })).toBeVisible()
+      await page.waitForFunction(() => performance.getEntriesByName('all-homes-edit-presented').length === 1, undefined, { polling: 250, timeout: 15_000 })
+      const { tap, tapPresented } = await page.evaluate(() => ({
+        tap: performance.measure('all-homes-edit', 'all-homes-tap', 'all-homes-edit-commit').duration,
+        tapPresented: performance.measure('all-homes-edit-paint', 'all-homes-tap', 'all-homes-edit-presented').duration,
+      }))
+      await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+      const horizontal = page.getByTestId('all-homes-date-scroll')
+      const box = await horizontal.boundingBox()
+      if (!box) throw new Error('The date scroller is missing')
+      await page.mouse.move(box.x + box.width * 0.8, box.y + box.height / 2)
+      await horizontal.evaluate(element => {
+        const before = element.scrollLeft
+        const timestamps: number[] = []
+        const longFrames: Array<{ name: string; startTime: number; duration: number }> = []
+        const observer = new PerformanceObserver(list => longFrames.push(...list.getEntries().map(({ name, startTime, duration }) => ({ name, startTime, duration }))))
+        observer.observe({ type: 'long-animation-frame' })
+        observer.observe({ type: 'longtask' })
+        let id = 0
+        let previous = 0
+        let first = 0
+        let last = 0
+        const frame = (time: number) => { timestamps.push(time); id = requestAnimationFrame(frame) }
+        id = requestAnimationFrame(frame)
+        element.addEventListener('wheel', () => {
+          last = performance.now()
+          if (first) return
+          first = last
+          previous = timestamps.findLast(time => time < first) ?? first
+        }, { passive: true })
+        Object.defineProperty(window, 'benchmarkScroll', { value: async () => {
+          await new Promise(resolve => setTimeout(resolve, 140))
+          cancelAnimationFrame(id)
+          observer.disconnect()
+          const end = timestamps.find(time => time > last + 70) ?? timestamps.at(-1)!
+          const frames = timestamps.filter(time => time >= previous && time <= end)
+          return {
+            moved: element.scrollLeft - before,
+            intervals: frames.slice(1).map((time, i) => time - frames[i]!),
+            longFrames: longFrames.filter(frame => frame.startTime < end && frame.startTime + frame.duration > first),
+          }
+        } })
+      })
+      // Give the rAF sampler an initial frame, then use only browser input during the gesture.
+      await new Promise(resolve => setTimeout(resolve, 50))
+      for (let step = 0; step < 16; step++) {
+        await page.mouse.wheel(22, 0)
+        await new Promise(resolve => setTimeout(resolve, 32))
+      }
+      const scroll = await page.evaluate(() => {
+        const sample = window as unknown as { benchmarkScroll: () => Promise<{ moved: number; intervals: number[]; longFrames: unknown[] }> }
+        return sample.benchmarkScroll()
+      })
+      expect(scroll.moved).toBeGreaterThan(0)
+      expect(scroll.intervals.length).toBeGreaterThan(1)
+      if (traceComplete) {
+        await cdp.send('Tracing.end')
+        await traceComplete
+        await writeFile(info.outputPath(`trace-${arm}-${width}-${cpu}.json`), JSON.stringify({ traceEvents: events }))
+      }
+      const editors: Record<string, unknown> = {}
+      {
+        const cold = async (name: string, measure: (page: Page) => Promise<unknown>) => {
+          const fresh = await browser.newContext(options)
+          try {
+            const page = await fresh.newPage()
+            const session = await fresh.newCDPSession(page)
+            await session.send('Network.enable')
+            await session.send('Network.setCacheDisabled', { cacheDisabled: true })
+            await session.send('Emulation.setCPUThrottlingRate', { rate: cpu })
+            const events: unknown[] = []
+            const finished = traced ? new Promise<void>(resolve => session.once('Tracing.tracingComplete', () => resolve())) : undefined
+            if (traced) {
+              session.on('Tracing.dataCollected', ({ value }) => events.push(...value))
+              await session.send('Tracing.start', { categories: 'devtools.timeline,blink.user_timing,loading,disabled-by-default-v8.cpu_profiler' })
+            }
+            await page.goto(path, { waitUntil: 'commit' })
+            const result = await measure(page)
+            if (finished) {
+              await session.send('Tracing.end')
+              await finished
+              await writeFile(info.outputPath(`editor-${arm}-${width}-${cpu}-${name}.json`), JSON.stringify({ traceEvents: events }))
+            }
+            return result
+          } finally {
+            await fresh.close()
+          }
+        }
+        editors.reservation = await cold('reservation', page => timeTap(page, page.getByTestId(`stay-${stay.booking_id}`), '#dashboard-panel-' + reservePane,
+          ':is(h2,[role="heading"][aria-level="2"])', stayGuestFirstName(stay.guest_name) ?? undefined))
+        editors.selectedNights = await cold('selected-nights', async page => {
+          await page.getByTestId(cellId).click()
+          return timeTap(page, page.getByRole('button', { name: 'Edit selected nights', exact: true }), '#dashboard-panel-stay-nights',
+            '[data-testid="dashboard-menu-night-price"]:is(a,[role="link"])')
+        })
+        editors.listing = await cold('listing', async page => {
+          await page.locator('#root').getByRole('link', { name: 'Catalog', exact: true }).click()
+          const tile = page.locator('#dashboard-panel-catalog').getByTestId(`selector-item-${cabin.home.product_id}`)
+          return timeTap(page, tile, '#dashboard-panel-product',
+            '[data-testid="catalog-name"]')
+        })
+        editors.homeCalendar = await cold('home-calendar', page => timeTap(page, page.getByRole('button', { name: cabin.home.internal_name, exact: true }),
+          '#dashboard-panel-org-calendar', '[data-testid="calendar-month-picker"]'))
+        if (width === 375) {
+          const tab = async (page: Page, name: string, pane: string, content: string, title?: string) => {
+            await expect(page.getByTestId(cellId)).toBeVisible()
+            return timeTap(page, page.locator('#root').getByRole('link', { name, exact: true }), pane, content, title)
+          }
+          editors.today = await cold('tab-today', page => tab(page, 'Today', '#dashboard-panel-today', '[data-testid="today-title"]'))
+          editors.messages = await cold('tab-messages', page => tab(page, 'Messages', '#dashboard-panel-organization-messages',
+            ':is(h1,h2,[role="heading"])', 'Messages'))
+        }
+      }
+      if (pair === 0 && cpu === 1) {
+        await page.route(path, async route => {
+          const response = await route.fetch()
+          const source = await response.text()
+          const payloadTag = /(<script type="application\/json" id="dashboard-payload">)([^<]*)(<\/script>)/
+          if (!payloadTag.test(source)) throw new Error('The calendar navigation omitted its inline document')
+          const body = source.replace(payloadTag, (_tag, open: string, json: string, close: string) => {
+            const payload = JSON.parse(json) as DashboardPage
+            const calendar = Object.values(payload.paint?.documents ?? {}).map(calendarHomesOperation).find(operation => operation?.scope)
+            const row = calendar?.scope?.all_homes_window.homes.find(row => row.home.product_id === cabin.home.product_id)
+            const sample = row?.nights.find(day => day.date === night.date)
+            if (!sample) throw new Error('The crop night is outside the opening dates')
+            // Exercise the same populated cell with provider-owned display state in both arms.
+            sample.channel = { state: 'needs_review', detail: 'Calendar update needs review' }
+            return open + JSON.stringify(payload).replaceAll('<', '\\u003c') + close
+          })
+          await route.fulfill({ response, body })
+        }, { times: 1 })
+        await page.goto(path)
+        await expect(cell.getByTestId('stay-homes-channel-needs_review')).toBeVisible()
+        await page.evaluate(() => document.fonts.ready.then(() => true))
+        await cell.screenshot({ path: info.outputPath(`channel-${arm}-${width}.png`) })
+      }
+      const output = info.outputPath(`calendar-${arm}-${width}-${cpu}.json`)
+      await writeFile(output, JSON.stringify({ arm, pair, width, cpu, traced, timings, htmlBytes, tap, tapPresented, scroll, editors }))
+    } finally {
+      await context.close()
+    }
+  }
+  if (turns) await writeFile(`${turns}/${arm}-${pair}`, '')
+})

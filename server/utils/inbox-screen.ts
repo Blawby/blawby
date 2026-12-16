@@ -9,7 +9,7 @@ import type { InboxListPage } from '~/server/domain/guest-threads/types'
 import { messageTemplate, messageTemplateQuery, messageOfferingsQuery, prepareMessageTemplates, readMessageOfferings, requireMessageTemplate, type MessageTemplateRow, type MessageOfferingRow, type MessageTemplateKind } from '~/server/domain/guest-messaging'
 import { conversationMessageVariablesQuery, GUEST_MESSAGE_VARIABLES, hasGuestMessageVariables, labelGuestMessageVariables, renderQuickReply, type ConversationMessageVariablesRow } from '~/server/domain/guest-message-variables'
 import { STAY_CHANNELS, STAY_CHANNEL_LABELS, type StayChannel } from '~/shared/stay-channels'
-import { SCHEDULED_FAILURE_REASONS, messagingError, parseMessageListQuery, scheduledFailureFix, scheduledFailureRemedy } from '~/server/domain/guest-message-schedule'
+import { isScheduledCancellationCode, isScheduledFailureCode, SCHEDULED_CANCELLATION_REASONS, SCHEDULED_FAILURE_REASONS, messagingError, parseMessageListQuery, scheduledFailureFix, scheduledFailureRemedy } from '~/server/domain/guest-message-schedule'
 import { prepareScheduledGuestMessages } from '~/server/domain/guest-messaging'
 import { conversationAccessDenied, conversationAccessQuery, type ConversationAccessRow } from '~/server/domain/conversations'
 import { messageScheduleLabel, messageScheduleTriggerValue, scheduleChoices } from '~/utils/message-schedule-presentation'
@@ -403,14 +403,18 @@ export async function readScheduledMessagesScreen(event: H3Event, path: unknown)
     if (message.due_at) lines.push(label('scheduled-due:' + id, at(message.due_at, message.display_timezone), 'detail'))
     if (message.author_user_id !== null || !hasGuestMessageVariables(message.body)) lines.push(label('scheduled-body:' + id, message.body))
     if (message.sent_at) lines.push(label('scheduled-sent:' + id, t('sent_value_1', { value_1: at(message.sent_at, message.display_timezone) }), 'detail'))
-    if (failing) lines.push(label('scheduled-reason:' + id, t(SCHEDULED_FAILURE_REASONS[message.error_code!]), 'detail'))
+    const code = message.error_code
+    if (message.status === 'cancelled' && isScheduledCancellationCode(code)) {
+      lines.push(label('scheduled-reason:' + id, t(SCHEDULED_CANCELLATION_REASONS[code]), 'detail'))
+    }
+    if (failing && isScheduledFailureCode(code)) lines.push(label('scheduled-reason:' + id, t(SCHEDULED_FAILURE_REASONS[code]), 'detail'))
     const controls: Node[] = []
     if (!conversationId && message.conversation_id) controls.push({ ...label('scheduled-open:' + id, t('open_conversation'), 'action'), action: link(base + '/' + encodeURIComponent(message.conversation_id), 'conversation') })
     if (access.manage && message.template_id) controls.push({ ...label('scheduled-edit:' + id, t('edit_automatic_message'), 'action'), action: link(automaticMessagesLink(slug).to + '/' + encodeURIComponent(message.template_id), 'automatic_message_editor') })
     const cancellable = message.status === 'pending' && (message.author_user_id === null ? access.manage : message.author_user_id === userId)
     // A message that failed when it was sent can be sent again, by whoever could have cancelled it; one that failed while planned is fixed at its cause.
-    const remedy = message.status === 'failed' && message.message_id === null && message.error_code !== null
-      ? scheduledFailureRemedy({ ...message, error_code: message.error_code }) : null
+    const remedy = message.status === 'failed' && message.message_id === null && isScheduledFailureCode(code)
+      ? scheduledFailureRemedy({ ...message, error_code: code }) : null
     // Edit automatic message is offered above whenever there is one; any other fix for the cause joins it.
     const fix = remedy && remedy !== 'edit_automatic_message' && (message.author_user_id === null ? access.manage : message.author_user_id === userId) ? scheduledFailureFix(locale, slug, remedy, message) : undefined
     if (fix) controls.push({ ...label('scheduled-fix:' + id, fix.label, 'action'), action: link(fix.to, 'scheduled_fix') })

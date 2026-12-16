@@ -7,6 +7,7 @@ import { router } from 'expo-router/build/imperative-api'
 import { preloadScreen } from '@blawby/dashboard/native'
 import { buildPostLoginUrl } from '../../../shared/auth/return-target'
 import { resolveDashboardLevels } from '../../../shared/dashboard-route'
+import { calendarFrameVisible, dashboardFrameId } from '../../../shared/dashboard-frame'
 import { inboxScreenLink } from '../../../shared/inbox-screen'
 import { flattenLocaleManifest } from '../../../shared/platform-locale-catalog'
 import { reconcileAnalyticsConsent } from '../../../shared/zaraz-consent-mode'
@@ -14,6 +15,7 @@ import { loadPlatformCatalog, readPlatformCatalog } from '../../../shared/platfo
 import { dashboardOrganizationSlug } from '../../../utils/dashboard-path'
 import { afterWrites, announced, api, send } from './api'
 import { authClient } from './auth.web'
+import { reportExpoError } from './error-report'
 import type { Picked, PickedFile, Platform } from './host'
 import { readDashboardPage } from './page.web'
 import * as device from './web/device'
@@ -38,6 +40,18 @@ const arrival = paint ? [paint.url, ...paint.opened] : []
 // Their screens' code is run before the app first draws, as the page downloads it beside the app's own: a pane that opens on arrival then draws on
 // the render that opens it instead of waiting for its code (React holds a screen that waits for code for up to 300ms).
 for (const level of arrival.flatMap(url => resolveDashboardLevels(url))) void preloadScreen(level.screen, documents?.[level.documentPath])
+const calendarFrame = document.getElementById(dashboardFrameId)
+if (calendarFrame?.hasAttribute('data-calendar-frame')) {
+  // The inline frame can fetch the editor scripts before Expo boots. Once the row can paint,
+  // let Metro evaluate that same module so the tab or pane does not suspend on its first tap.
+  const warmEditors = () => requestAnimationFrame(() => {
+    const load = () => { void preloadScreen('catalog').catch(error => reportExpoError(error, 'Dashboard screen', paint?.url)) }
+    if (typeof requestIdleCallback === 'function') requestIdleCallback(load, { timeout: 50 })
+    else setTimeout(load, 0)
+  })
+  if (calendarFrame.hasAttribute('data-calendar-fonts')) window.addEventListener(calendarFrameVisible, warmEditors, { once: true })
+  else warmEditors()
+}
 const paintSession = (paint?.session as { session?: { id?: string } } | null | undefined)?.session?.id
 let arrived = -1
 function arrive(url: string, sessionId: string | undefined) {

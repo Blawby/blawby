@@ -74,7 +74,7 @@ function stayHomeSetup<T>(organization: DashboardOrganizationRow, homes: T[], ma
   draft: ReturnType<ReturnType<typeof prepareStayHomeSetupDraft>['read']>, canConnect: boolean) {
   const needsFirstHome = manage && organization.vertical === 'lodging' && organization.onboarding_status === 'active' && homes.length === 0
   const manualSetupTo = `${productEditorPath(organization.slug, 'new')}?kind=stay&setup=guided`
-  const resume_home_setup = draft ? { label: 'Continue your listing', detail: 'Pick up where you left off.', to: manualSetupTo } : null
+  const resume_home_setup = draft ? { label: 'Continue your listing', detail: [draft.answers.address, draft.answers.city].filter(value => typeof value === 'string' && value.trim()).join(' · ') || 'Pick up where you left off.', to: manualSetupTo } : null
   const first_home_setup = needsFirstHome
     ? {
         title: 'How would you like to add a home?',

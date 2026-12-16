@@ -1,13 +1,15 @@
 import { icons } from '@iconify-json/lucide'
 import type { ShellWorkspace } from '../../apps/dashboard/src/host'
 import type { DashboardLevel } from '~/shared/dashboard-route'
-import { dashboardFrameCommit, dashboardFrameId as id } from '~/shared/dashboard-frame'
+import { calendarFramePressEnd, calendarFrameVisible, dashboardFrameCommit, dashboardFrameId as id } from '~/shared/dashboard-frame'
 import { dashboardGridCss, dashboardGridId, layoutGridSteps } from '~/shared/dashboard-grid'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { dashboardWidthQueries } from '~/shared/dashboard-web-css'
 import type { DashboardPage } from '~/shared/dashboard-first-paint'
 import type { DashboardLayout, DashboardLayoutNode, DashboardLayoutStyle } from '~/shared/dashboard-layout'
 import { dashboardCssFont, dashboardCssNumber, dashboardNavIcons, dashboardNavMarkup, dashboardTabs, escapeDashboardHtml } from '~/shared/dashboard-web-nav'
+
+import { calendarFrame } from './dashboard-calendar-frame'
 
 const esc = escapeDashboardHtml
 const symbols = '<svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden"><defs>'
@@ -34,7 +36,7 @@ const css = `#${id}{position:fixed;inset:0;z-index:20;display:flex;flex-directio
 // Listen ahead of the defer tags. React owns the commit; the inline code only moves the frame out of its container and handles boot failures.
 const boot = `(()=>{const hooks=new AbortController(),options={capture:true,signal:hooks.signal};let failed=false;
 const fail=()=>{failed=true;const frame=document.getElementById('${id}'),template=frame?.querySelector('template');if(!template)return;
-frame.replaceChildren(template.content);frame.querySelector('button').addEventListener('click',()=>location.reload());hooks.abort()};
+frame.removeAttribute('data-calendar-fonts');frame.replaceChildren(template.content);frame.querySelector('button').addEventListener('click',()=>location.reload());hooks.abort()};
 window.addEventListener('error',e=>{if(e.target instanceof HTMLScriptElement?e.target.src.startsWith(location.origin+'/_expo/static/js/web/'):
 e instanceof ErrorEvent&&(!e.filename||e.filename.startsWith(location.origin+'/_expo/static/js/web/')))fail()},options);
 window.addEventListener('unhandledrejection',fail,options);
@@ -130,14 +132,47 @@ function todayFrame(document: unknown) {
 }
 
 export function writeDashboardStaticFrame(html: string, workspace: ShellWorkspace, levels: readonly DashboardLevel[],
-  document: unknown, unread: boolean | 'unavailable', account: { name: string; image: string | null }, words: DashboardPage['app_words']) {
+  document: unknown, unread: boolean | 'unavailable', account: { name: string; image: string | null }, words: DashboardPage['app_words'], url: URL, editorScripts: readonly string[]) {
   const level = levels.at(-1)
-  const today = level?.screen === 'today' ? todayFrame(document) : undefined
+  const calendar = level?.screen === 'business_calendar' ? calendarFrame(document, url) : undefined
+  const preview = calendar ?? (level?.screen === 'today' ? todayFrame(document) : undefined)
   const failure = `<template><div class="ds-failure" role="alert"><h1>${esc(words.failed)}</h1><p>${esc(words.detail)}</p><button type="button">${esc(words.retry)}</button></div></template>`
-  const frame = `<div id="${id}">${dashboardNavMarkup(workspace, dashboardTabs(workspace, levels), level?.tab, unread, account, false)}<div class="ds-content">${today?.content ?? ''}</div>${failure}</div>`
-  const move = `{const frame=document.getElementById('${id}');frame.parentElement.before(frame);window.dispatchEvent(new Event('${id}'))}`
+  const frame = `<div id="${id}"${calendar ? ' data-calendar-frame data-calendar-fonts' : ''}>${dashboardNavMarkup(workspace, dashboardTabs(workspace, levels), level?.tab, unread, account, false)}<div class="ds-content">${preview?.content ?? ''}</div>${failure}</div>`
+  // Fetch the editors after the opening calendar paints. Metro still evaluates them through its existing import.
+  const warm = calendar && editorScripts.length ? `requestAnimationFrame(()=>{
+    const read=()=>{
+      for(const href of ${JSON.stringify(editorScripts).replace(/</g, '\\u003c')}){
+        if(document.querySelector('script[src="'+href+'"]'))continue;
+        const link=document.createElement('link');link.rel='preload';link.as='script';link.fetchPriority='low';link.href=href;document.head.append(link)
+      }
+    };if(window.requestIdleCallback)window.requestIdleCallback(read,{timeout:32});else window.setTimeout(read,0)
+  })` : ''
+  // The opening words use the same face as the live grid. Reveal their first layout after its metrics are available.
+  const present = calendar ? `const input=new AbortController(),options={capture:true,signal:input.signal};let pointer;
+  frame.addEventListener('pointerdown',event=>{
+    if(!event.isPrimary||event.button!==0||!event.target.closest('a,button'))return;
+    pointer=event.pointerId;frame.setAttribute('data-calendar-pressing','')
+  },options);
+  const settled=event=>{
+    if(pointer===undefined||(event.type!=='blur'&&event.pointerId!==pointer))return;
+    pointer=undefined;setTimeout(()=>{
+      if(pointer!==undefined)return;
+      frame.removeAttribute('data-calendar-pressing');frame.dispatchEvent(new Event('${calendarFramePressEnd}'))
+    },0)
+  };
+  for(const event of ['pointerup','pointercancel'])window.addEventListener(event,settled,options);
+  window.addEventListener('blur',settled,{signal:input.signal});
+  window.addEventListener('${dashboardFrameCommit}',()=>input.abort(),{once:true});
+  frame.addEventListener('click',event=>{
+    const button=event.target.closest('[data-calendar-select]');if(!button)return;
+    frame.querySelector('[data-calendar-select][aria-pressed="true"]')?.setAttribute('aria-pressed','false');
+    button.setAttribute('aria-pressed','true')
+  },options);requestAnimationFrame(()=>{void frame.offsetWidth;document.fonts.ready.then(()=>{
+    frame.removeAttribute('data-calendar-fonts');window.dispatchEvent(new Event('${calendarFrameVisible}'));${warm}
+  })})` : ''
+  const move = `{const frame=document.getElementById('${id}');frame.parentElement.before(frame);window.dispatchEvent(new Event('${id}'));${present}}`
   return html.replace('<head>', () => `<head><script>${boot}</script>`)
-    .replace('</head>', () => `<style>${css}</style>${today?.css ?? ''}</head>`)
+    .replace('</head>', () => `<style>${css}</style>${preview?.css ?? ''}</head>`)
     .replace('<div id="root"></div>', () => `${symbols}<div id="root">${frame}</div><script>${move}</script>`)
 }
 

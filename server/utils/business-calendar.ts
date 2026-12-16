@@ -23,6 +23,7 @@ import { addLocalDays, formatCalendarDate, formatCalendarRange, formatTimestamp,
 import { getVerticalCopy } from '~/utils/vertical-copy'
 import { resolveAggregateBookingPresentation, resolveBookingPresentation } from '~/utils/booking-presentation'
 import { AGENDA_KINDS, agendaStaff, prepareAgenda, type AgendaItem } from './dashboard-agenda'
+import { requestNow } from './request-scope'
 import { nightSheetWords, prepareCalendarPlacePresence, prepareDashboardBookingSearch } from './dashboard-bookings'
 import { readDashboardCalendarSettings } from './dashboard-calendar-settings'
 import { readMemberPane, type MemberPane, type MemberResources } from './dashboard-context'
@@ -158,7 +159,7 @@ function prepareBusinessCalendar(event: H3Event, path: unknown, requestedOrg: un
   const { slug, day, params, view: requestedView, kinds } = readRoute(path, requestedOrg)
   const locale = applicationLocale(event)
   const text = (key: string, values: Record<string, string | number> = {}) => platformText(locale, `cms.${key}`, values)
-  const now = new Date()
+  const now = requestNow(event)
   const utcDate = localDateAt(now, 'UTC')
   const pivot = (day ?? params.week ?? params.date ?? params.from ?? utcDate).slice(0, 7)
   const approximateMonth = day?.slice(0, 7) ?? params.month ?? pivot
@@ -521,15 +522,15 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
             const booking = night.booking_id ? staysById.get(night.booking_id) : undefined
             const entries = booking ? [booking.guest_name ?? text('reserved')] : []
             const detail = view === 'month' ? night.price_minor === null ? text('no_price') : formatMinorAmount(night.price_minor, home.currency, locale, 'compact') : undefined
-            const minimum = view === 'month' && night.min_stay_arrival !== home.min_nights ? minimumStay(night.min_stay_arrival) : undefined
+            const minimum = view === 'month' && night.min_stay_arrival !== home.min_nights ? text('min_value_1', { value_1: night.min_stay_arrival }) : undefined
             const sync = night.channel?.state === 'needs_review' ? text('needs_attention') : night.channel?.state === 'pending' ? text('pending') : undefined
             const selectable = canEditNights && cell.key >= homeToday
             const nightLink = view === 'year' ? root({ view: 'month', month: cell.key.slice(0, 7), from: undefined, date: cell.key })
               : selectable ? { to: `${route}/calendar/nights?${new URLSearchParams({ ...Object.fromEntries(new URLSearchParams(calendarQuery)), date: cell.key, from: cell.key, to: addLocalDays(cell.key, 1), product_ids: JSON.stringify([home.product_id]) })}` }
               : booking && byId.get(booking.booking_id)?.viewer_can_read_details ? { to: reservation(booking.booking_id) } : {}
             return { date: cell.key, label: String(cell.number), in_month: cell.inMonth, today: cell.key === homeToday, unavailable: !booking && !night.available,
-              entries, detail, selectable, note: sync, ...nightLink,
-              accessibility_label: [formatCalendarDate(cell.key, locale, dateLabel), ...entries, night.closed ? text('blocked') : undefined, detail, minimum, sync].filter(Boolean).join(', ') }
+              entries, detail: [minimum, detail].filter(Boolean).join('\n') || undefined, selectable, note: sync, ...nightLink,
+              accessibility_label: [formatCalendarDate(cell.key, locale, dateLabel), ...entries, night.closed ? text('blocked') : undefined, detail, minimum ? minimumStay(night.min_stay_arrival) : undefined, sync].filter(Boolean).join(', ') }
           }) }
       }),
     }

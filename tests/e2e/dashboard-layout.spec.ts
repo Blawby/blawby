@@ -1,6 +1,6 @@
 import { access, writeFile } from 'node:fs/promises'
 import { execFileSync } from 'node:child_process'
-import { expect, test, type Locator, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page, type Route } from '@playwright/test'
 import { pick } from 'zod/mini'
 import { dismissPreviewToolbar, embeddedDashboardDocument, openTenantPage, saveDashboardFixesEvidence } from './helpers'
 import { authRequestHeaders, loginAs } from './helpers/auth'
@@ -371,8 +371,81 @@ test('All Homes and selected-night pricing render from the calendar at phone and
   const grid = page.getByTestId('all-homes-grid')
   for (const viewport of [desktop, phone]) {
     await page.setViewportSize(viewport)
-    const read = await page.goto(gridPath)
+    const entryUrl = /\/_expo\/static\/js\/web\/entry-[a-f0-9]+\.js$/
+    let releaseEntry!: () => void
+    const entryReady = new Promise<void>(resolve => { releaseEntry = resolve })
+    await page.route(entryUrl, async route => { await entryReady; await route.continue() }, { times: 1 })
+    const read = await page.goto(gridPath, { waitUntil: 'commit' })
+    const firstFrame = page.locator('[data-first-calendar]')
+    const homeFrame = firstFrame.locator(`[data-calendar-home="${home.id}"]`)
+    const staticDate = firstFrame.locator('[data-calendar-day]').first()
+    const staticNight = homeFrame.locator(`[data-calendar-night="${night.date}"]`)
+    const staticStay = firstFrame.locator(`[data-calendar-reservation="${compactStay.booking_id}"]`).first()
+    const box = async (element: ReturnType<typeof page.locator>) => {
+      const rect = await element.boundingBox()
+      if (!rect) throw new Error('The calendar comparison requires a painted element')
+      return rect
+    }
+    const first = await (async () => {
+      try {
+        await expect(firstFrame).toBeVisible()
+        await expect(staticNight).toBeVisible()
+        await page.evaluate(() => document.fonts.ready.then(() => true))
+        const date = await staticDate.getAttribute('data-calendar-day')
+        await shot(`calendar-static-${viewport.width}`)
+        return {
+          date, heading: await staticDate.innerText(), night: await staticNight.innerText(),
+          home: await homeFrame.locator('.cf-home').innerText(), stay: await staticStay.innerText(),
+          row: await box(homeFrame), dateBox: await box(staticDate), nightBox: await box(staticNight), stayBox: await box(staticStay),
+        }
+      } finally {
+        releaseEntry()
+      }
+    })()
+    const liveHome = grid.getByTestId(`calendar-home-${home.id}`)
+    const liveDate = page.getByTestId(`calendar-day-${first.date}`)
+    const liveNight = grid.getByTestId(`night-${home.id}-${night.date}`)
+    await expect(liveNight).toBeVisible()
+    await expect(firstFrame).toHaveCount(0)
+    for (const [before, after] of [[first.heading, liveDate], [first.night, liveNight], [first.home, liveHome], [first.stay, compact]] as const) {
+      expect((await after.innerText()).replace(/\s/g, '')).toBe(before.replace(/\s/g, ''))
+    }
+    for (const [before, after] of [[first.dateBox, await box(liveDate)], [first.nightBox, await box(liveNight)]]) {
+      for (const key of ['x', 'y', 'width', 'height'] as const) expect(Math.abs(before![key] - after![key])).toBeLessThanOrEqual(1)
+    }
+    expect(Math.abs(first.row.y - (await box(liveHome)).y)).toBeLessThanOrEqual(1)
+    const liveStay = await box(compact)
+    expect(Math.abs(first.stayBox.x - liveStay.x)).toBeLessThanOrEqual(1)
+    expect(Math.abs(first.stayBox.y - liveStay.y)).toBeLessThanOrEqual(1)
+    expect(Math.abs(first.stayBox.height - liveStay.height)).toBeLessThanOrEqual(1)
+    expect(Math.abs(Math.min(viewport.width, first.stayBox.x + first.stayBox.width) - Math.min(viewport.width, liveStay.x + liveStay.width))).toBeLessThanOrEqual(1)
+    const shifts = await page.evaluate(() => new Promise<Array<{ value: number; at: number; sources: string[] }>>(resolve => {
+      const entries: Array<{ value: number; at: number; sources: string[] }> = []
+      const observer = new PerformanceObserver(list => {
+        for (const entry of list.getEntries() as Array<PerformanceEntry & {
+          hadRecentInput: boolean; value: number; sources: Array<{ node: Node | null }>
+        }>) {
+          if (entry.hadRecentInput) continue
+          entries.push({ value: entry.value, at: entry.startTime, sources: entry.sources.map(({ node }) => {
+            const element = node instanceof Element ? node : node?.parentElement
+            return element ? element.getAttribute('data-testid') ?? element.getAttribute('class') ?? element.tagName : ''
+          }) })
+        }
+      })
+      observer.observe({ type: 'layout-shift', buffered: true })
+      requestAnimationFrame(() => requestAnimationFrame(() => { observer.disconnect(); resolve(entries) }))
+    }))
+    const score = shifts.reduce((total, entry) => total + entry.value, 0)
+    if (score) console.log('[All Homes layout shifts]', viewport.width, JSON.stringify(shifts))
+    expect(score, JSON.stringify(shifts)).toBe(0)
     expect(read?.status()).toBe(200)
+    const scripts = [...(await read!.text()).matchAll(/<script src="([^"]+)" defer(?: fetchpriority="high")?><\/script>/g)].map(match => match[1]!)
+    const entry = scripts.findIndex(src => /\/entry-[a-f0-9]+\.js$/.test(src))
+    expect(entry).toBeGreaterThan(0)
+    expect(scripts.findIndex(src => /\/AllHomesScreen-/.test(src))).toBeGreaterThanOrEqual(0)
+    expect(scripts.findIndex(src => /\/AllHomesScreen-/.test(src))).toBeLessThan(entry)
+    expect(scripts.findIndex(src => /\/BusinessCalendarScreen-/.test(src))).toBeGreaterThanOrEqual(0)
+    expect(scripts.findIndex(src => /\/BusinessCalendarScreen-/.test(src))).toBeLessThan(entry)
     console.log(`[64-home All Homes ${viewport.width}]`, ...['x-total-duration-ms', 'x-d1-duration-ms', 'x-d1-batch-count'].map(key => read?.headers()[key]))
     await expect(grid.getByText('Complete steps to publish', { exact: true }).first()).toBeVisible()
     await page.evaluate(() => document.fonts.ready.then(() => true))
@@ -426,8 +499,66 @@ test('All Homes and selected-night pricing render from the calendar at phone and
     }
   }
 
-  await grid.getByTestId(`night-${home.id}-${night.date}`).click()
+  const cpu = await page.context().newCDPSession(page)
+  await cpu.send('Network.enable')
+  await cpu.send('Network.setCacheDisabled', { cacheDisabled: true })
+  await cpu.send('Emulation.setCPUThrottlingRate', { rate: 4 })
+  let pausedEntries = 0
+  cpu.on('Fetch.requestPaused', () => { pausedEntries++ })
+  const holdEntry = async () => {
+    pausedEntries = 0
+    await cpu.send('Fetch.enable', { patterns: [{ urlPattern: '*/_expo/static/js/web/entry-*.js', requestStage: 'Request' }] })
+    // Chromium releases active requests and disposes abandoned requests from the previous document.
+    return () => cpu.send('Fetch.disable')
+  }
+  const tapClock = (target: Locator) => target.evaluate(node => {
+    node.addEventListener('click', () => sessionStorage.setItem('calendar-tap-at', String(performance.timeOrigin + performance.now())), { once: true })
+  })
+  const elapsed = () => page.evaluate(() => performance.timeOrigin + performance.now() - Number(sessionStorage.getItem('calendar-tap-at')))
+  const releaseReservation = await holdEntry()
+  let reservationPane: Locator
+  let reservationNavigation: number
+  try {
+    await page.goto(gridPath, { waitUntil: 'commit' })
+    const bar = page.locator(`a[data-calendar-reservation="${compactStay.booking_id}"]`).first()
+    const href = await bar.getAttribute('href')
+    if (!href) throw new Error('The opening reservation needs a real destination')
+    const target = resolveDashboardLevels(href).at(-1)!
+    reservationPane = page.locator('#dashboard-panel-' + target.id)
+    await expect.poll(() => pausedEntries).toBeGreaterThan(0)
+    const openingEntries = pausedEntries
+    await tapClock(bar)
+    await bar.click({ noWaitAfter: true })
+    await page.waitForURL(new URL(href, baseURL!).href, { waitUntil: 'commit' })
+    reservationNavigation = await elapsed()
+    await expect.poll(() => pausedEntries).toBeGreaterThan(openingEntries)
+    await expect(reservationPane).toHaveCount(0)
+  } finally {
+    await releaseReservation()
+  }
+  await expect(reservationPane!.getByRole('heading', { level: 2 }).first()).toBeVisible()
+  const reservationContent = await elapsed()
+  await shot('calendar-held-reservation-375')
+
+  const releaseNight = await holdEntry()
+  let nightFeedback: number
+  try {
+    await page.goto(gridPath, { waitUntil: 'commit' })
+    const target = page.locator(`[data-calendar-home="${home.id}"] button[data-calendar-night="${night.date}"]`)
+    await tapClock(target)
+    await target.click()
+    await expect(target).toHaveAttribute('aria-pressed', 'true')
+    nightFeedback = await elapsed()
+    await expect(grid).toHaveCount(0)
+    await shot('calendar-held-selection-375')
+  } finally {
+    await releaseNight()
+  }
   const edit = page.getByRole('button', { name: 'Edit selected nights', exact: true })
+  await expect(edit).toBeVisible()
+  await expect(grid.getByTestId(`night-${home.id}-${night.date}`)).toHaveAttribute('aria-selected', 'true')
+  console.log('[All Homes held entry taps]', JSON.stringify({ width: 375, cpu: 4, reservationNavigation: reservationNavigation!, reservationContent, nightFeedback: nightFeedback!, nightSelection: await elapsed() }))
+  await cpu.send('Emulation.setCPUThrottlingRate', { rate: 1 })
   const reads: string[] = []
   page.on('request', request => {
     if (request.method() === 'GET' && new URL(request.url()).pathname === '/api/dashboard/stay-homes/nights') reads.push(request.url())
@@ -483,6 +614,57 @@ test('All Homes and selected-night pricing render from the calendar at phone and
   await expect(retry).toBeVisible()
   await retry.click()
   await expect(price).toHaveAttribute('role', 'link')
+
+  const releaseStaleNight = await holdEntry()
+  const bookedDate = compactStay.check_in_date > night.date ? compactStay.check_in_date : night.date
+  expect(bookedDate < compactStay.check_out_date).toBe(true)
+  try {
+    await page.goto(gridPath, { waitUntil: 'commit' })
+    await expect.poll(() => pausedEntries).toBeGreaterThan(0)
+    const opening = page.locator('[data-first-calendar]')
+    const booked = opening.locator(`[data-calendar-home="${tenant.products['cabin-02']!.id}"] [data-calendar-night="${bookedDate}"]`)
+    // The static frame is stale. Keep the real booked night in the live document.
+    await booked.evaluate(node => {
+      const stale = document.createElement('button')
+      stale.type = 'button'
+      stale.className = node.className
+      stale.textContent = '฿2,550'
+      stale.setAttribute('data-calendar-night', node.getAttribute('data-calendar-night')!)
+      stale.setAttribute('data-calendar-select', '')
+      stale.setAttribute('aria-pressed', 'false')
+      node.parentElement!.querySelectorAll('[data-calendar-reservation]').forEach(bar => bar.remove())
+      node.replaceWith(stale)
+    })
+    await booked.click()
+    await expect(booked).toHaveAttribute('aria-pressed', 'true')
+  } finally {
+    await releaseStaleNight()
+  }
+  await expect(page.locator('[data-first-calendar]')).toHaveCount(0)
+  await expect(compact).toBeVisible()
+  await expect(grid.locator('[aria-selected="true"]')).toHaveCount(0)
+  await expect(edit).toHaveCount(0)
+  await expect(page).toHaveURL(new URL(gridPath, baseURL!).href)
+
+  const releaseDuringPress = await holdEntry()
+  try {
+    await page.goto(gridPath, { waitUntil: 'commit' })
+    const opening = page.locator('[data-first-calendar]')
+    const target = opening.locator(`[data-calendar-home="${home.id}"] button[data-calendar-night="${night.date}"]`)
+    await target.hover()
+    await page.mouse.down()
+    await releaseDuringPress()
+    await expect(grid).toBeAttached()
+    await expect(target).toBeVisible()
+    await page.mouse.up()
+    await expect(opening).toHaveCount(0)
+    await expect(grid.getByTestId(`night-${home.id}-${night.date}`)).toHaveAttribute('aria-selected', 'true')
+    await expect(edit).toBeVisible()
+  } finally {
+    await releaseDuringPress()
+    await cpu.send('Network.setCacheDisabled', { cacheDisabled: false })
+    await cpu.detach()
+  }
 })
 
 test('Today and Messages show accurate reservation details at phone and desktop widths', async ({ page, baseURL }, testInfo) => {
@@ -975,6 +1157,16 @@ test('Insights displays an imported Airbnb review without adding D1 round trips'
     const reviewDialog = page.getByRole('dialog', { name: 'Review from Sample Guest' })
     await expect(reviewDialog.getByText('Shown on your site.', { exact: true })).toBeVisible()
     await expect(reviewDialog.getByText('Hidden from your site.', { exact: true })).toBeVisible()
+    await expect(reviewDialog.getByTestId('catalog-save')).toBeDisabled()
+    await reviewDialog.getByRole('radio', { name: /Draft/ }).click()
+    const hidden = page.waitForResponse(response => response.request().method() === 'PATCH'
+      && new URL(response.url()).pathname === `${reviewsPath}/${encodeURIComponent(id)}`)
+    await reviewDialog.getByTestId('catalog-save').click()
+    expect((await hidden).status()).toBe(200)
+    const hiddenReview = await page.request.get(reviewsPath)
+    expect(hiddenReview.status()).toBe(200)
+    expect(((await hiddenReview.json()) as { reviews: Array<{ id: string; status: string }> }).reviews.find(review => review.id === id)?.status).toBe('rejected')
+    await open(page, `${reviewList}/${encodeURIComponent(id)}`)
     await reviewDialog.getByRole('radio', { name: /Published/ }).click()
     await page.screenshot({ path: '.github/pr-evidence/insights-airbnb-parity/airbnb-review-visibility-375.png', fullPage: true })
     const moderationPath = reviewsPath
@@ -1524,38 +1716,8 @@ test('All Homes draws its first dates from the calendar document and returns to 
   const path = `/dashboard/${tenant.slug}/calendar`
   const reads: Array<{ from: string; to: string; days: number; bytes: number; timing: string | null }> = []
   const errors: string[] = []
-  const frameTimings: Array<{ axis: 'vertical' | 'horizontal'; frames: number; p95_ms: number | null; max_ms: number | null; intervals_ms: number[] }> = []
   const viewport: { width?: number; visibleDays?: number; top?: number; before?: { x: number; y: number }; after?: { x: number; y: number } } = {}
   page.on('pageerror', error => errors.push(error.message))
-  async function measureFrames<T>(axis: 'vertical' | 'horizontal', gesture: () => Promise<T>): Promise<T> {
-    await page.evaluate(async () => {
-      const state = { id: 0, timestamps: [] as number[] }
-      Object.defineProperty(window, '__calendarAcceptanceFrames', { value: state, configurable: true })
-      await new Promise<void>(resolve => {
-        const frame = (timestamp: number) => {
-          state.timestamps.push(timestamp)
-          state.id = requestAnimationFrame(frame)
-          resolve()
-        }
-        state.id = requestAnimationFrame(frame)
-      })
-    })
-    try {
-      return await gesture()
-    } finally {
-      const timestamps = await page.evaluate(async () => {
-        const state = (window as unknown as { __calendarAcceptanceFrames: { id: number; timestamps: number[] } }).__calendarAcceptanceFrames
-        await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
-        cancelAnimationFrame(state.id)
-        Reflect.deleteProperty(window, '__calendarAcceptanceFrames')
-        return state.timestamps
-      })
-      const intervals = timestamps.slice(1).map((timestamp, index) => Number((timestamp - timestamps[index]!).toFixed(2)))
-      const ordered = [...intervals].sort((left, right) => left - right)
-      frameTimings.push({ axis, frames: intervals.length, p95_ms: ordered[Math.ceil(ordered.length * 0.95) - 1] ?? null,
-        max_ms: ordered.at(-1) ?? null, intervals_ms: intervals })
-    }
-  }
   // The grid's first dates are the calendar document's: read back through the document endpoint, not the page that drew them.
   async function readOpening() {
     const response = await page.request.get('/api/dashboard/bookings/calendar', { params: { view: 'screen', path, pagination: 'grid' } })
@@ -1733,10 +1895,8 @@ test('All Homes draws its first dates from the calendar document and returns to 
     }
     const distanceToEdge = calendarDayOffset(lastShown, seededRight)
     if (trace) await page.evaluate(() => performance.mark('calendar-horizontal-start'))
-    await measureFrames('horizontal', async () => {
-      await scrollDate(distanceToEdge)
-      await expect(vertical.getByTestId(`night-${firstHome.home.product_id}-${seededRight}`)).toBeInViewport()
-    })
+    await scrollDate(distanceToEdge)
+    await expect(vertical.getByTestId(`night-${firstHome.home.product_id}-${seededRight}`)).toBeInViewport()
     expect(requested).toEqual([])
     if (trace) await page.evaluate(() => performance.mark('calendar-horizontal-end'))
     await scrollDate(0)
@@ -1755,23 +1915,21 @@ test('All Homes draws its first dates from the calendar document and returns to 
         nights: repeated.nights.filter(night => night.date >= payload.from && night.date < payload.to) }
       await route.fulfill({ response, json: { ...payload, homes: [duplicate, ...payload.homes] } })
     }, { times: 1 })
-    await measureFrames('vertical', async () => {
-      for (const [index, cursor] of opening.cursors.entries()) {
-        const next = page.waitForResponse(response => response.url().includes('/api/dashboard/bookings/calendar') && new URL(response.url()).searchParams.get('cursor') === cursor)
-        await page.mouse.wheel(0, 6_000)
-        expect((await next).status()).toBe(200)
-        const firstOnPage = (index + 1) * ALL_HOMES_PAGE_SIZE + 1
-        await vertical.getByRole('button', { name: `Cabin ${String(firstOnPage).padStart(2, '0')}`, exact: true }).waitFor({ state: 'attached' })
-        expect(requested).toEqual(opening.cursors.slice(0, index + 1).map(cursor => ({ from: viewportFrom, to: entered, cursor })))
-        if (index === 0) {
-          await expect(vertical.getByRole('button', { name: renamed, exact: true })).toBeInViewport()
-          await expect(vertical.getByRole('button', { name: renamed, exact: true })).toHaveCount(1)
-          await expect(vertical.getByRole('button', { name: repeated.home.internal_name, exact: true })).toHaveCount(0)
-        }
-      }
+    for (const [index, cursor] of opening.cursors.entries()) {
+      const next = page.waitForResponse(response => response.url().includes('/api/dashboard/bookings/calendar') && new URL(response.url()).searchParams.get('cursor') === cursor)
       await page.mouse.wheel(0, 6_000)
-      await expect(page.getByRole('button', { name: 'Cabin 64', exact: true })).toBeInViewport()
-    })
+      expect((await next).status()).toBe(200)
+      const firstOnPage = (index + 1) * ALL_HOMES_PAGE_SIZE + 1
+      await vertical.getByRole('button', { name: `Cabin ${String(firstOnPage).padStart(2, '0')}`, exact: true }).waitFor({ state: 'attached' })
+      expect(requested).toEqual(opening.cursors.slice(0, index + 1).map(cursor => ({ from: viewportFrom, to: entered, cursor })))
+      if (index === 0) {
+        await expect(vertical.getByRole('button', { name: renamed, exact: true })).toBeInViewport()
+        await expect(vertical.getByRole('button', { name: renamed, exact: true })).toHaveCount(1)
+        await expect(vertical.getByRole('button', { name: repeated.home.internal_name, exact: true })).toHaveCount(0)
+      }
+    }
+    await page.mouse.wheel(0, 6_000)
+    await expect(page.getByRole('button', { name: 'Cabin 64', exact: true })).toBeInViewport()
     const original = await vertical.evaluate(element => element.scrollTop)
     viewport.top = original
     const continuationReads = opening.cursors.map(cursor => ({ from: viewportFrom, to: entered, cursor }))
@@ -1959,7 +2117,7 @@ test('All Homes draws its first dates from the calendar document and returns to 
       await traceComplete
       await writeFile(testInfo.outputPath('calendar-trace.json'), JSON.stringify({ traceEvents }))
     }
-    await writeFile(benchmark, JSON.stringify({ pair, trace, benchmarkCpu, mountMs, editVisibleMs, reads, viewport, frameTimings, errors }, null, 2))
+    await writeFile(benchmark, JSON.stringify({ pair, trace, benchmarkCpu, mountMs, editVisibleMs, reads, viewport, errors }, null, 2))
     await testInfo.attach('calendar-viewport-reads', { path: benchmark, contentType: 'application/json' })
     if (turns) await writeFile(`${turns}/${arm}-${pair}`, '')
   }
@@ -2016,12 +2174,12 @@ test('Catalog finds an accented offering beyond page one and stops at an exact p
       const url = new URL(response.url())
       return url.pathname === endpoint && url.searchParams.get('q') === 'ESTATE PLANNING'
     })
-    await page.getByRole('searchbox', { name: 'Search', exact: true }).fill('ESTATE PLANNING')
+    await page.getByRole('searchbox', { name: 'Search offerings', exact: true }).fill('ESTATE PLANNING')
     const matching = await lookup
     expect(matching.status(), await matching.text()).toBe(200)
     expect(catalogScreenDocumentSchema.parse(await matching.json()).cards?.map(card => card.id)).toEqual([target])
     await expect(page.getByText('Éstate Planning', { exact: true })).toBeVisible()
-    await page.getByRole('searchbox', { name: 'Search', exact: true }).fill('Pineapple')
+    await page.getByRole('searchbox', { name: 'Search offerings', exact: true }).fill('Pineapple')
     await expect(page.getByText('No offerings match your search.', { exact: true })).toBeVisible()
     await expect(page.getByText('Éstate Planning', { exact: true })).toHaveCount(0)
   } finally {
@@ -2376,6 +2534,24 @@ test('All Homes opens two homes\' selected nights as a summary whose price, mini
     await setting.getByRole('button', { name: 'Save', exact: true }).click()
     expect((await minimum).status()).toBe(200)
     await expect(summary.getByTestId('dashboard-menu-night-minimum')).toContainText('3 nights')
+    await page.setViewportSize(EVIDENCE_PHONE)
+    const monthRoute = `/dashboard/${tenant.slug}/calendar?${new URLSearchParams({ product_id: ids[0]!, view: 'month', month: night.date.slice(0, 7) })}`
+    await open(page, monthRoute)
+    await expect(page.getByTestId(`day-${night.date}`).getByText('Min 3', { exact: false })).toBeVisible()
+    await page.screenshot({ path: testInfo.outputPath('calendar-minimum-375.png') })
+    await page.getByRole('button', { name: 'Select nights', exact: true }).click()
+    await page.getByTestId(`day-${night.date}`).getByRole('button').click()
+    await page.getByTestId(`day-${addLocalDays(night.date, 2)}`).getByRole('button').click()
+    await page.getByRole('button', { name: 'Edit selected nights', exact: true }).click()
+    for (const [locale, expected] of [['en', 'Dec 17 – 19'], ['fr', '17–19 déc.']] as const) {
+      await page.context().addCookies([{ name: 'blawby-language', value: locale, url: baseURL! }])
+      await open(page, `/dashboard/${tenant.slug}/calendar/nights?${new URLSearchParams({ product_ids: JSON.stringify([ids[0]]), from: '2027-12-17', to: '2027-12-20' })}`)
+      await expect(page.locator('#dashboard-panel-stay-nights')).toContainText(expected)
+      await page.screenshot({ path: testInfo.outputPath(`calendar-range-${locale}-375.png`) })
+    }
+    await page.context().addCookies([{ name: 'blawby-language', value: 'en', url: baseURL! }])
+    await page.setViewportSize(WIDE)
+    await open(page, `/dashboard/${tenant.slug}/calendar/nights?${new URLSearchParams({ product_ids: JSON.stringify(ids), from: window.from, to: window.to, date: night.date })}`)
     // Read back through the nights route the iOS app reads, for both homes.
     const after = await edited()
     for (const id of ids) expect(after[id]).toEqual({ price_minor: price * 10 ** digits, min_stay_arrival: 3, source: 'host' })
@@ -2391,11 +2567,27 @@ test('All Homes opens two homes\' selected nights as a summary whose price, mini
     await expect(setting.getByRole('heading', { name: 'Custom settings', exact: true })).toBeVisible()
     await expect(setting.getByTestId('catalog-reset')).toBeFocused()
     await setting.getByTestId('catalog-reset').click()
-    await page.getByRole('dialog').getByRole('button', { name: 'Reset all night settings', exact: true }).click()
+    let releaseReset!: () => void
+    const resetPending = new Promise<void>(resolve => { releaseReset = resolve })
+    const holdReset = async (route: Route) => {
+      if (route.request().method() !== 'POST') return route.fallback()
+      const response = await route.fetch()
+      await resetPending
+      await route.fulfill({ response })
+    }
+    await page.route('**/api/dashboard/stay-homes/nights?*', holdReset)
+    try {
+      await page.getByRole('dialog').getByRole('button', { name: 'Reset all night settings', exact: true }).click()
+      await expect(confirmation).toHaveCount(0)
+      await expect(setting.getByTestId('catalog-reset')).toBeDisabled()
+    } finally {
+      releaseReset()
+    }
     await expect.poll(async () => JSON.stringify(await edited())).toBe(JSON.stringify(Object.fromEntries(before.map(entry => [entry.id, { price_minor: before.find(other => other.id === entry.id)!.night.price_minor, min_stay_arrival: entry.night.min_stay_arrival, source: entry.night.source }]))))
+    await page.unroute('**/api/dashboard/stay-homes/nights?*', holdReset)
     // Once the confirmation has closed, Escape closes the panel to the calendar as it was, the selection still drawn, and focus is back in the grid.
     await expect(page.locator('[aria-modal="true"]')).toHaveCount(0)
-    // The confirmation is answered before Reset turns busy, so the dialog hands focus back to Reset.
+    // Reset regains focus when the write finishes and the control is enabled again.
     await expect(setting.getByTestId('catalog-reset')).toBeFocused()
     await page.keyboard.press('Escape')
     await expect(page).toHaveURL(url => url.pathname === `/dashboard/${tenant.slug}/calendar` && url.searchParams.get('date') === night.date && !url.searchParams.has('product_ids') && !url.searchParams.has('from'))
@@ -2579,6 +2771,14 @@ test.describe('dashboard pane hierarchy', () => {
         await open(page, `/dashboard/${tenant.slug}/team`)
         await page.getByRole('link', { name: /E2E Demo Role Owner/ }).click()
         await page.getByRole('link', { name: /^Role for E2E Demo Role Owner/ }).click()
+        const save = page.getByTestId('catalog-save')
+        await expect(save).toBeDisabled()
+        if (add.source === '^Admin') {
+          await page.setViewportSize(EVIDENCE_PHONE)
+          await expect(page.getByRole('checkbox', { name: remove })).toBeVisible()
+          await page.screenshot({ path: testInfo.outputPath('menu-parity-team-role-375.png') })
+          await page.setViewportSize(WIDE)
+        }
         await page.getByRole('checkbox', { name: add }).click()
         await page.getByRole('checkbox', { name: remove }).click()
         await page.getByTestId('catalog-save').click()
@@ -3231,7 +3431,7 @@ test.describe('dashboard pane hierarchy', () => {
 
   // A service is a Product and the page that shows it: Catalog's Add opens the
   // shared creation form, and Create writes both, bound, through one request.
-  test('Catalog adds a service with its page through the one Product editor', async ({ page, baseURL, playwright }) => {
+  test('Catalog adds a service with its page through the one Product editor', async ({ page, baseURL, playwright }, info) => {
     const legal = seededTenant('legal')
     const services = `/dashboard/${legal.slug}`
     const editor = `/api/editor/organizations/${legal.organizationId}`
@@ -3263,14 +3463,19 @@ test.describe('dashboard pane hierarchy', () => {
       const kind = page.locator('#dashboard-panel-product')
       // The name and introduction are written together before the one commit.
       await expect(page.locator('#dashboard-panel-product').getByRole('heading', { name: 'New practice area', level: 1, exact: true })).toBeVisible()
-      await kind.getByRole('button', { name: 'Create practice area', exact: true }).click()
-      await expect(kind.getByText('This field is required', { exact: true }).first()).toBeVisible()
+      const createPracticeArea = kind.getByRole('button', { name: 'Create practice area', exact: true })
+      await expect(createPracticeArea).toBeDisabled()
+      await expect(kind.getByText('This field is required', { exact: true })).toHaveCount(0)
+      await page.setViewportSize({ width: 375, height: 844 })
+      await page.screenshot({ path: info.outputPath('menu-parity-practice-area-pristine-375.png'), animations: 'disabled' })
+      await page.setViewportSize(WIDE)
       const name = `E2E Service ${Date.now().toString(36)}`
       const description = 'An authored legal practice introduction supplied during creation.'
       await page.getByRole('textbox', { name: 'Name' }).fill(name)
       await kind.getByRole('textbox', { name: 'Short description', exact: true }).fill(description)
       const created = page.waitForResponse(response => new URL(response.url()).pathname === `${editor}/products` && response.request().method() === 'POST')
-      await kind.getByRole('button', { name: 'Create practice area', exact: true }).click()
+      await expect(createPracticeArea).toBeEnabled()
+      await createPracticeArea.click()
       const response = await created
       expect(response.status(), await response.text()).toBe(201)
       const request = response.request().postDataJSON() as { idempotency_key?: string }
@@ -3347,8 +3552,11 @@ test.describe('dashboard pane hierarchy', () => {
       await expect(consultationSetup.getByRole('heading', { name: 'Consultation calendar', exact: true })).toBeVisible()
       await expect(consultationSetup.getByRole('radio').first()).toBeVisible()
       await expect(consultationSetup.getByRole('radio', { checked: true })).toHaveCount(0)
-      await consultationSetup.getByRole('button', { name: 'Save', exact: true }).click()
-      await expect(consultationSetup.getByText('This field is required', { exact: true }).first()).toBeVisible()
+      await expect(consultationSetup.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+      await expect(consultationSetup.getByText('This field is required', { exact: true })).toHaveCount(0)
+      await page.setViewportSize({ width: 375, height: 844 })
+      await page.screenshot({ path: info.outputPath('menu-parity-consultation-pristine-375.png'), animations: 'disabled' })
+      await page.setViewportSize(WIDE)
 
       const officesRead = await page.request.get('/api/dashboard/locations', { params: { org: 'harbor-legal-aid', organization: 'true', status: 'all' } })
       expect(officesRead.status(), await officesRead.text()).toBe(200)

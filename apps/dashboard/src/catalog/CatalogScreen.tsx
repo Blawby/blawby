@@ -41,6 +41,9 @@ import { PageSheet } from '../FormControls'
 import { FailureCard } from '../FailureCard'
 import { inkOf } from '../ink'
 
+// Initialize the document contract when the shared Catalog module loads, including when the calendar warms it after paint.
+const parseCatalogDocument = catalogScreenDocumentSchema.parse.bind(catalogScreenDocumentSchema)
+
 /** One server catalog document, the contract installed iOS decodes, rendered once for every family that uses it. */
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
@@ -88,7 +91,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
     setReadingCards(true)
     setCardFailure(undefined)
     try {
-      const result = catalogScreenDocumentSchema.parse(await host.request(path, 'GET', undefined, controller.signal))
+      const result = parseCatalogDocument(await host.request(path, 'GET', undefined, controller.signal))
       if (controller.signal.aborted) return
       if (!result.card_page || !result.cards) throw new Error('The response is missing its catalog page')
       const incoming = result.cards
@@ -231,7 +234,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
           const group = row.append_group
           const response = await host.request(row.document.endpoint).catch(cause => { setFailedRead({ message: say(cause, 'read'), retry: () => void press(row) }); return undefined })
           if (response === undefined) return
-          const page = catalogScreenDocumentSchema.parse(response)
+          const page = parseCatalogDocument(response)
           edit(previous => {
             const rows = previous.rows.filter(entry => entry.id !== row.id)
             const seen = new Set(rows.map(entry => entry.id))
@@ -372,7 +375,6 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
       <Localization doc={doc} host={host} ink={ink} route={route} saved={saved} header={!headless} />
       <LogoEditor key={doc.logo_edit ? doc.logo_edit.path + JSON.stringify(doc.logo_edit.logos) : ''} doc={doc} host={host} ink={ink} saved={saved} />
       <OrganizationCalendar doc={doc} host={host} ink={ink} route={route} saved={saved} confirm={question => asking.confirm(question)} />
-      <Settings doc={doc} host={host} ink={ink} saved={saved} closed={() => host.closed?.()} />
       {activation && <ActivationPanel action={activation.action} review={activation.review} host={host} ink={ink} cancel={() => setActivation(undefined)}
         done={async sync => { setActivation(undefined); await saved(); if (sync) await host.openRoute({ to: activation.action.airbnb_to, presentation: 'page' }) }} />}
       {setup && <View role="group" style={{ gap: 12, padding: 16, borderWidth: 1, borderColor: ink.border, borderRadius: 12 }}>
@@ -401,29 +403,32 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   if (raw?.thread && ink) return <LinkOrigin.Provider value={host.apiBaseUrl}><View style={{ flex: 1, minHeight: 0, backgroundColor: ink.background }}>
     {unread ? <ReadFailure message={unread} retry={() => void reload()} color={ink.accent} label={unreadable?.retry_label} /> : null}
     <Thread doc={raw} host={host} ink={ink} route={route} /></View></LinkOrigin.Provider>
+  const render = (doc: CatalogScreenDocument, ink: CatalogInk) => (form?: React.ReactNode, footer?: React.ReactNode) => <>
+    {fit ? <View style={{ gap: doc.presentation.gap, paddingHorizontal: inset, paddingBottom: inset }}>{content(doc, ink, form)}</View>
+      : <ScrollView ref={scroller} keyboardShouldPersistTaps="handled" style={[fitted?.scroll, doc.floating_action && { flex: 1, minHeight: 0 }]}
+        testID={cardPage ? 'catalog-card-scroll' : undefined}
+        onLayout={cardPage ? ({ nativeEvent }) => { cardExtent.current.height = nativeEvent.layout.height; fillCards() } : undefined}
+        onContentSizeChange={cardPage ? (_width, height) => { cardExtent.current.content = height; fillCards() } : undefined}
+        onScroll={cardPage ? ({ nativeEvent }) => {
+          if (nativeEvent.contentSize.height - nativeEvent.contentOffset.y - nativeEvent.layoutMeasurement.height < 240) moreCards()
+        } : undefined} scrollEventThrottle={cardPage ? 32 : undefined}
+        contentContainerStyle={{ flexGrow: 1, paddingHorizontal: inset, paddingBottom: inset }}>
+        <View ref={scrolled} style={{ flexGrow: 1, gap: doc.compact_sheet ? 6 : doc.presentation.gap }}>{content(doc, ink, form)}</View>
+      </ScrollView>}
+    {footerGroups?.length ? <View style={{ paddingHorizontal: inset, borderTopWidth: 1, borderTopColor: ink.border }}>
+      <RowGroups doc={{ ...doc, groups: footerGroups }} ink={ink} route={route} go={go} busy={busy} visible={visible} valueFor={() => undefined} press={press} />
+    </View> : null}
+    {footer}
+    {doc.floating_action && !editing ? <FooterAction item={doc.floating_action} ink={ink} go={go} /> : null}
+  </>
   return <LinkOrigin.Provider value={host.apiBaseUrl}><MediaLibraryLabels.Provider value={doc?.media_library}><View style={{ ...fit ? {} : fitted ? fitted.column : { flex: 1 }, minHeight: 0, backgroundColor: ink?.background }}>
-    {doc && ink ? <CatalogForm route={route} doc={doc} host={host} ink={ink} saved={saved} go={go} announce={announce} retitle={setRetitled} unsaved={setUnsaved} waiting={valued?.waiting} reveal={reveal} footerAction={row => void press(row)}
-      render={(form, footer) => <>
-        {fit ? <View style={{ gap: doc.presentation.gap, paddingHorizontal: inset, paddingBottom: inset }}>{content(doc, ink, form)}</View>
-          : <ScrollView ref={scroller} keyboardShouldPersistTaps="handled" style={fitted?.scroll}
-            testID={cardPage ? 'catalog-card-scroll' : undefined}
-            onLayout={cardPage ? ({ nativeEvent }) => { cardExtent.current.height = nativeEvent.layout.height; fillCards() } : undefined}
-            onContentSizeChange={cardPage ? (_width, height) => { cardExtent.current.content = height; fillCards() } : undefined}
-            onScroll={cardPage ? ({ nativeEvent }) => {
-              if (nativeEvent.contentSize.height - nativeEvent.contentOffset.y - nativeEvent.layoutMeasurement.height < 240) moreCards()
-            } : undefined} scrollEventThrottle={cardPage ? 32 : undefined}
-            contentContainerStyle={{ flexGrow: 1, paddingHorizontal: inset, paddingBottom: inset }}>
-            <View ref={scrolled} style={{ flexGrow: 1, gap: doc.compact_sheet ? 6 : doc.presentation.gap }}>{content(doc, ink, form)}</View>
-          </ScrollView>}
-        {footerGroups?.length ? <View style={{ paddingHorizontal: inset, borderTopWidth: 1, borderTopColor: ink.border }}>
-          <RowGroups doc={{ ...doc, groups: footerGroups }} ink={ink} route={route} go={go} busy={busy} visible={visible} valueFor={() => undefined} press={press} />
-        </View> : null}
-        {footer}
-      </>} /> : <CatalogReadPlaceholder unread={unread} unreadable={unreadable} retry={() => void reload()} scheme={scheme} origin={host.apiBaseUrl} inset={inset} />}
+    {doc && ink ? doc.commit?.kind === 'save_notification_preferences' || doc.selection === 'single' && doc.rows.some(row => row.action?.kind === 'set_device_appearance')
+      ? <Settings doc={doc} host={host} ink={ink} saved={saved} closed={() => host.closed?.()} render={render(doc, ink)} />
+      : <CatalogForm route={route} doc={doc} host={host} ink={ink} saved={saved} go={go} announce={announce} retitle={setRetitled} unsaved={setUnsaved} waiting={valued?.waiting} reveal={reveal} footerAction={row => void press(row)}
+        render={render(doc, ink)} /> : <CatalogReadPlaceholder unread={unread} unreadable={unreadable} retry={() => void reload()} scheme={scheme} origin={host.apiBaseUrl} inset={inset} />}
     {doc?.compact_sheet && doc.done_label && doc.back_to && ink ? <View style={{ paddingHorizontal: inset }}>
       <SaveBar ink={ink} save={<Button ink={ink} label={doc.done_label} primary onPress={() => { void act(() => host.dismiss(doc.back_to!)) }} />} />
     </View> : null}
-    {doc?.floating_action && ink && !editing ? <FooterAction item={doc.floating_action} ink={ink} go={go} /> : null}
   </View></MediaLibraryLabels.Provider></LinkOrigin.Provider>
 }
 

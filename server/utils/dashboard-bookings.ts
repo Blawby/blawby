@@ -1,7 +1,7 @@
 import { isCurrencyCode } from '~/shared/currencies'
 import { currencyFractionDigits } from '../../shared/currencies.ts'
 import { formatMinorAmount } from '~/shared/prices'
-import { parseCalendarEditorHomeIds, type HomeCalendarViewport, type HomeCalendarWindow, ALL_HOMES_FIRST_WINDOW_DAYS, ALL_HOMES_PHONE_FIRST_WINDOW_DAYS, ALL_HOMES_PAGE_SIZE, ALL_HOMES_VISIBLE_DESKTOP_DAYS, ALL_HOMES_VISIBLE_PHONE_DAYS, allHomesFirstReadRange, allHomesFirstWindow } from '~/shared/home-calendar-viewport'
+import { homeCalendarToday, parseCalendarEditorHomeIds, type HomeCalendarViewport, type HomeCalendarWindow, ALL_HOMES_FIRST_WINDOW_DAYS, ALL_HOMES_PHONE_FIRST_WINDOW_DAYS, ALL_HOMES_PAGE_SIZE, ALL_HOMES_VISIBLE_DESKTOP_DAYS, ALL_HOMES_VISIBLE_PHONE_DAYS, allHomesFirstReadRange, allHomesFirstWindow } from '~/shared/home-calendar-viewport'
 import { platformText } from '~/shared/platform-locales'
 import { calendarReservationPath } from '~/shared/messages-contract'
 import { applicationLocale } from '~/server/utils/localization'
@@ -456,7 +456,7 @@ function prepareHomesCalendar(event: H3Event, window: HomesWindow, slug: string,
   const pagination = totalHomes ? { query: `SELECT count(*) AS total FROM (${totalHomes.query})`, params: totalHomes.params } : null
   const queries = [...plan.queries, ...(pagination ? [pagination] : []), ...(context?.queries ?? []), ...(connection?.queries ?? []), ...(location ? [location] : []), capabilities.query]
   // `shown` narrows what was read to the dates the document carries, for a read whose dates were chosen before the business's timezone was known.
-  return { queries, capabilities, read: async (rows: MemberResources['rows'], { env, organization, userId }: Pick<MemberResources, 'env' | 'organization' | 'userId'>, shown: { from: string; to: string } = window) => {
+  return { queries, capabilities, read: async (rows: MemberResources['rows'], { env, organization, userId }: Pick<MemberResources, 'env' | 'organization' | 'userId'>, shown: { from: string; to: string; anchor?: string } = window) => {
     const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
     const calendar = plan.read(rows.slice(0, plan.queries.length), access.manage)
     if (location && !calendar.homes.length && !rows.at(-2)!.results.length) {
@@ -477,7 +477,7 @@ function prepareHomesCalendar(event: H3Event, window: HomesWindow, slug: string,
         ...(window.locationId ? { location_id: window.locationId } : {}) })}`
       return {
         home, ...(status !== 'listed' || !website_published ? { status_label: platformText(locale, `cms.${status === 'draft' ? 'complete_steps_to_publish' : status}`) } : {}), currency_fraction_digits: currencyFractionDigits(home.currency),
-        nights: nights.filter(night => night.date >= shown.from && night.date < shown.to).map(night => dashboardCalendarNight(night, locale)), to: route + '&month=' + shown.from.slice(0, 7),
+        nights: nights.filter(night => night.date >= shown.from && night.date < shown.to).map(night => dashboardCalendarNight(night, locale)), to: route + '&month=' + (shown.anchor ?? shown.from).slice(0, 7),
         ...(can_edit_nights ? { night_editor: {
           path: `/api/dashboard/stay-homes/${encodeURIComponent(home.product_id)}/nights?${new URLSearchParams({ org: slug, ...(window.locationId ? { location_id: window.locationId } : {}) })}`,
           to: `/dashboard/${encodeURIComponent(slug)}/calendar/nights`, method: 'PUT' as const, readback: BUSINESS_CALENDAR_ENDPOINT + '?' + query, can_edit_price: access.manage && !access.operationalOnly,
@@ -591,12 +591,11 @@ export function prepareCalendarPlacePresence(event: H3Event, query: CalendarScop
   if (query.q !== undefined && (typeof query.q !== 'string' || query.q.length > 200)) throw new HTTPError({ statusCode: 422, message: 'Search for 1 to 200 characters' })
   const search = typeof query.q === 'string' ? query.q.trim() : ''
   if (from !== undefined && !isValidCalendarDate(from)) throw new HTTPError({ statusCode: 422, message: 'Choose a valid calendar date' })
-  const ids = productId || locationId ? stayCalendarHomeIds({ productId: productId ?? null, locationId }) : null
+  const ids = stayCalendarHomeIds({ productId: productId ?? null, locationId })
   const location = !productId && locationId ? calendarLocationQuery(locationId) : null
-  const setup = ids ? null : calendarAirbnbSetupQuery()
-  // The grid's first dates come in the same batch, before the business's timezone is read: the batch reads every date its window can
-  // cover, and the document carries the window from the day before the business's today, the viewport's anchor.
-  const now = new Date()
+  const setup = productId || locationId ? null : calendarAirbnbSetupQuery()
+  // Read the date envelope and all authorized home zones in the same batch, even when rows are paged.
+  const now = requestNow(event)
   const desktop = desktopDashboardRequest(event)
   const visibleDays = desktop ? ALL_HOMES_VISIBLE_DESKTOP_DAYS : ALL_HOMES_VISIBLE_PHONE_DAYS
   const firstDays = paged ? visibleDays + (from ? 0 : 2) : desktop ? ALL_HOMES_FIRST_WINDOW_DAYS : ALL_HOMES_PHONE_FIRST_WINDOW_DAYS
@@ -605,7 +604,9 @@ export function prepareCalendarPlacePresence(event: H3Event, query: CalendarScop
     productIds: undefined, includeCancelled: false, coverPhotoOnly: true,
     ...(paged ? { page: { size: ALL_HOMES_PAGE_SIZE }, search } : {}) }, slug)
   const scopeQueries = [
-    ...(ids ? [{ query: `SELECT 1 FROM (${ids.query}) LIMIT 1`, params: ids.params }] : []),
+    { query: `SELECT DISTINCT l.timezone FROM (${ids.query}) home
+        JOIN product_stay_configs c ON c.product_id = home.id AND c.organization_id = ${BATCH_VIEWER.organization}
+        LEFT JOIN business_locations l ON l.id = c.location_id AND l.organization_id = c.organization_id`, params: ids.params },
     ...(location ? [location] : []),
     ...(setup ? [setup] : []),
   ]
@@ -614,12 +615,18 @@ export function prepareCalendarPlacePresence(event: H3Event, query: CalendarScop
     const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
     // The first window's batch reads the calendar's capabilities as its last statement.
     const calendar = first.capabilities.read(all.at(-1)!)
-    if (ids && !rows[0]!.results.length && (!location || !rows[1]!.results.length)) {
+    if ((productId || locationId) && !rows[0]!.results.length && (!location || !rows[1]!.results.length)) {
       throw new HTTPError({ statusCode: 404, message: productId ? 'That place to stay is not in this organization' : 'This location is not available in the workspace calendar' })
     }
     const base = { has_places: calendar.has_places, calendar }
     if (!calendar.modes.some(mode => mode.id === 'all_homes')) return { ...base, all_homes: undefined }
-    const timezone = organization.timezone
+    const zones = rows[0]!.results.map(row => {
+      if (!row || typeof row !== 'object' || !('timezone' in row) || typeof row.timezone !== 'string' || !isValidTimezone(row.timezone)) {
+        throw new HTTPError({ statusCode: 409, message: 'The calendar home requires a valid timezone' })
+      }
+      return [row.timezone, localDateAt(now, row.timezone)] as const
+    }).sort(([aZone, a], [bZone, b]) => a.localeCompare(b) || aZone.localeCompare(bZone))
+    const timezone = zones[0]?.[0] ?? organization.timezone
     if (!isValidTimezone(timezone)) throw new HTTPError({ statusCode: 409, message: 'The workspace calendar requires a valid timezone' })
     const filters = {
       ...(productId ? { product_id: productId } : {}),
@@ -634,6 +641,7 @@ export function prepareCalendarPlacePresence(event: H3Event, query: CalendarScop
     const all_homes = {
       organization_id: organization.id,
       timezone, locale, today,
+      today_by_timezone: Object.fromEntries(zones),
       ...(search ? { search } : {}),
       booking_search: {
         endpoint: '/api/dashboard/bookings/search?' + new URLSearchParams({ org: slug }),
@@ -668,8 +676,10 @@ export function prepareCalendarPlacePresence(event: H3Event, query: CalendarScop
       ...(productId ? { back_to: route + (locationId ? '?' + new URLSearchParams({ location_id: locationId }) : '') } : {}),
       ...(calendar.can_create_stay ? { add_stay_to: `${route}/stays/new${productId ? '?' + new URLSearchParams({ product_id: productId }) : ''}` } : {}),
     } satisfies HomeCalendarViewport
-    const window = await first.read(all.slice(scopeQueries.length), { env, organization, userId }, from ? read : allHomesFirstWindow(now, timezone, firstDays))
+    const window = await first.read(all.slice(scopeQueries.length), { env, organization, userId },
+      { ...(from ? read : allHomesFirstWindow(now, timezone, firstDays)), anchor: all_homes.viewport.anchor })
     if (!('price_labels' in window)) throw new Error('The first All Homes window is not a nights window')
+    for (const { home } of window.homes) homeCalendarToday(all_homes.today_by_timezone, home.timezone)
     return { ...base, all_homes, all_homes_window: window, session_id: session.session.id }
   } }
 }

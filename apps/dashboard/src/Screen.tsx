@@ -17,8 +17,10 @@ import { SurfaceBack } from './SaveBar'
 import { inkOf } from './ink'
 
 type ScreenDocument = TodayScreenResponse | LayoutDocument
-let layoutReader: Promise<typeof import('./layout-reader')> | undefined
-const loadLayoutReader = () => layoutReader ??= import('./layout-reader').catch((cause: unknown) => {
+type LayoutReader = typeof import('./layout-reader')
+let layoutReader: Promise<LayoutReader> | undefined
+let readyLayoutReader: LayoutReader | undefined
+export const loadLayoutReader = () => layoutReader ??= import('./layout-reader').then(reader => readyLayoutReader = reader, (cause: unknown) => {
   layoutReader = undefined
   throw cause
 })
@@ -44,7 +46,7 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
   const [path, setPath] = useState(documentPath)
   // The inline document arrives with the page. API documents use the decoder when the browser first has one to read.
   const seedReader = initialDocument !== undefined && !served
-    ? Platform.OS === 'web' ? use(loadLayoutReader())
+    ? Platform.OS === 'web' ? readyLayoutReader ?? use(loadLayoutReader())
       // eslint-disable-next-line @typescript-eslint/no-require-imports
       : require('./layout-reader') as typeof import('./layout-reader')
     : undefined

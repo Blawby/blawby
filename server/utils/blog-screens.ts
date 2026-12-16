@@ -225,7 +225,7 @@ function articleDocument(event: H3Event, slug: string, organization: DashboardOr
   ] : []
 
   return { title: post ? t('article') : t('new_article'), presentation: dashboardPresentation, fields,
-    groups: [{ id: 'blocks', label: '' }, { id: 'add', label: t('add_a_block') }, { id: 'tools', label: '' }, { id: 'publish', label: t('publish') }],
+    groups: [{ id: 'blocks', label: '' }, { id: 'add', label: t('add_a_block') }, { id: 'tools', label: '' }, ...publishRows.length ? [{ id: 'publish', label: t('publish') }] : []],
     rows: [...saved_blocks.flatMap((_, index) => blockRows(index)), ...addRows,
       { id: 'manage-categories', group: 'tools', label: t('manage_categories'), icon: 'i-lucide-folder', to: `${base}/categories?${new URLSearchParams({ collection })}`,
         document: { kind: 'catalog_screen', endpoint: contentScreenEndpoint(slug, 'categories', { collection }) } },
@@ -234,7 +234,7 @@ function articleDocument(event: H3Event, slug: string, organization: DashboardOr
     unsaved_label: t('draft_not_saved'),
     ...!post ? { publish: { label: t('publish'), path: `${api}/{id}/publish`, id_key: 'id', revision_key: 'post.updated_at', required_field: 'category_id' } } : {},
     // A saved article with nothing changed says Saved in the header and waits; blocks being added are a change to save.
-    ...post && !added.length && at === null ? { allow_unchanged: false, saved_label: t('saved') } : {},
+    ...post ? added.length || at !== null ? { allow_unchanged: true } : { saved_label: t('saved') } : {},
     // The header previews the article and, while it has none, adds a cover: the image the article opens with.
     header_actions: [
       ...view ? [{ id: 'preview', label: t('preview'), icon: 'i-lucide-eye', to: tail({ editMode: 'preview', previewViewport: 'desktop' }) }] : [],

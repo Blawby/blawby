@@ -1,0 +1,113 @@
+name: All Homes benchmark
+on:
+  pull_request:
+    branches: [staging]
+    paths:
+      - 'apps/dashboard/src/calendar/**'
+      - 'tests/e2e/all-homes-benchmark.spec.ts'
+      - '.github/workflows/all-homes-benchmark.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  calendar:
+    runs-on: ubuntu-latest
+    container: mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
+    timeout-minutes: 50
+    env:
+      YARN_ENABLE_GLOBAL_CACHE: "false"
+      YARN_CACHE_FOLDER: .yarn/cache
+      BETTER_AUTH_SECRET: ${{ secrets.BETTER_AUTH_SECRET }}
+      PLATFORM_OWNER_EMAILS: ${{ secrets.PLATFORM_OWNER_EMAILS }}
+      STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY_E2E }}
+      STRIPE_WEBHOOK_SECRET: ${{ secrets.STRIPE_WEBHOOK_SECRET_STAGING }}
+      NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: ${{ secrets.NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY_E2E }}
+      NUXT_PUBLIC_WHATSAPP_NUMBER: "16197200000"
+      # The onboarding draft endpoints sign their preview tokens with it and
+      # answer 503 without it, so the wizard never got past its first save.
+      PREVIEW_SECRET: ${{ secrets.PREVIEW_SECRET_PREVIEW }}
+      # Default E2E exercises manual onboarding; live Places qualification is opt-in.
+      GOOGLE_PLACES_API_KEY: ""
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      # CIMD client metadata must be public HTTPS, which localhost cannot serve.
+      MCP_CIMD_CLIENT_URL: https://staging.blawby.com/api/auth/oauth2/test-client-metadata
+      PLAYWRIGHT_WORKERS: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.18.1'
+      - run: corepack enable
+      - name: Build staging and candidate
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        shell: bash
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git cat-file -e "$BASE_SHA^{commit}" || git fetch --no-tags origin "$BASE_SHA"
+          corepack yarn install --immutable
+          DASHBOARD_PROFILE_MAPS=/tmp/calendar-maps/candidate E2E_STATE_DIRECTORY=.wrangler/e2e-state-3000 corepack yarn e2e:local:prepare
+          if [[ -z "$(git diff --name-only "$BASE_SHA" HEAD -- apps server shared)" ]]; then exit 0; fi
+          git -c safe.directory="$PWD" worktree add --detach /tmp/all-homes-staging "$BASE_SHA"
+          cp tests/e2e/all-homes-benchmark.spec.ts /tmp/all-homes-staging/tests/e2e/
+          cd /tmp/all-homes-staging
+          corepack yarn install --immutable
+          DASHBOARD_PROFILE_MAPS=/tmp/calendar-maps/staging E2E_STATE_DIRECTORY=.wrangler/e2e-state-3001 corepack yarn e2e:local:prepare
+      - name: Run ten interleaved pairs and one traced pair
+        shell: bash
+        run: |
+          export PLAYWRIGHT_LOCAL_PREPARED=true
+          if [[ ! -d /tmp/all-homes-staging ]]; then
+            ALL_HOMES_BENCHMARK_ARM=baseline corepack yarn playwright test all-homes-benchmark --repeat-each=11 --max-failures=1
+            exit
+          fi
+          export ALL_HOMES_BENCHMARK_TURNS=/tmp/calendar-turns
+          mkdir -p "$ALL_HOMES_BENCHMARK_TURNS"
+          (cd /tmp/all-homes-staging && ALL_HOMES_BENCHMARK_ARM=baseline PLAYWRIGHT_PORT=3001 corepack yarn playwright test all-homes-benchmark --repeat-each=11 --max-failures=1) > /tmp/staging-calendar.log 2>&1 &
+          staging=$!
+          ALL_HOMES_BENCHMARK_ARM=candidate corepack yarn playwright test all-homes-benchmark --repeat-each=11 --max-failures=1 > /tmp/candidate-calendar.log 2>&1 &
+          candidate=$!
+          trap 'kill "$staging" "$candidate" 2>/dev/null || true' EXIT
+          result=0
+          if ! wait -n "$staging" "$candidate"; then
+            result=1
+            kill "$staging" "$candidate" 2>/dev/null || true
+          fi
+          wait "$staging" || [[ "$?" == 127 ]] || result=1
+          wait "$candidate" || [[ "$?" == 127 ]] || result=1
+          tail -100 /tmp/staging-calendar.log
+          tail -100 /tmp/candidate-calendar.log
+          exit "$result"
+      - name: Decode the calendar viewport with iOS 1.9.6 build 74
+        if: ${{ hashFiles('test-results/**/calendar-viewport.json') != '' }}
+        shell: bash
+        run: |
+          # ios/dashboard-revision in blawby-ios-app contract/1.9.6-74
+          revision=684181c5d53d88270f84082b0a2e4607c5f05d01
+          git cat-file -e "$revision^{commit}" || git fetch --no-tags origin "$revision"
+          git worktree add --detach /tmp/all-homes-ios-contract "$revision"
+          ln -s "$GITHUB_WORKSPACE/node_modules" /tmp/all-homes-ios-contract/node_modules
+          node --import ./tests/unit/support/register-aliases.mjs --input-type=module - <<'EOF'
+          import assert from 'node:assert/strict'
+          import { readFileSync, globSync } from 'node:fs'
+          import { homeCalendarViewportSchema } from '/tmp/all-homes-ios-contract/shared/home-calendar-viewport.ts'
+          const [file] = globSync('test-results/**/calendar-viewport.json')
+          const viewport = JSON.parse(readFileSync(file, 'utf8'))
+          assert.ok(Object.hasOwn(viewport.today_by_timezone, viewport.timezone))
+          assert.equal(homeCalendarViewportSchema.parse(viewport).today, viewport.today)
+          console.log('iOS 1.9.6 (74) decoded the candidate viewport with its home-local date map present')
+          EOF
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: all-homes-benchmark
+          path: |
+            /tmp/*-calendar.log
+            /tmp/calendar-maps/**/*.map
+            /tmp/all-homes-staging/test-results/all-homes-benchmark-*/**
+            test-results/all-homes-benchmark-*/**

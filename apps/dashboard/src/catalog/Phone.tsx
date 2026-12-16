@@ -9,8 +9,8 @@ import type { CatalogInk } from './ink'
  * A phone number as Vue's PhoneInput took it: the country's flag and calling code, chosen from a searchable list, beside the number as it is dialled there.
  * The form holds the number in E.164 once it reads as one, and what was typed, with its calling code, until it does.
  */
-export default function PhoneControl({ field, value, setValue, disabled, problem, check, ink }: {
-  field: CatalogField & { phone: NonNullable<CatalogField['phone']> }; value: string; setValue(next: string): void; disabled: boolean; problem?: Problem; check(): void; ink: CatalogInk
+export default function PhoneControl({ field, value, setValue, disabled, problem, ink }: {
+  field: CatalogField & { phone: NonNullable<CatalogField['phone']> }; value: string; setValue(next: string): void; disabled: boolean; problem?: Problem; ink: CatalogInk
 }) {
   const countries = listPhoneCountries()
   const parsed = parsePhone(value)
@@ -33,7 +33,7 @@ export default function PhoneControl({ field, value, setValue, disabled, problem
     </View>
     <View style={{ flex: 1 }}>
       <TextField accessibilityLabel={field.accessible_label ?? field.label} editable={!disabled} inputMode="tel" autoComplete="tel" value={number} maxLength={field.max_length}
-        placeholder={field.placeholder} onChangeText={next => { setNumber(next); write(country, next) }} onBlur={check} problem={problem} ink={ink} />
+        placeholder={field.placeholder} onChangeText={next => { setNumber(next); write(country, next) }} problem={problem} ink={ink} />
     </View>
   </View>
 }

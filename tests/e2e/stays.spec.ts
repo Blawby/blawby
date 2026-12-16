@@ -787,5 +787,6 @@ test('a host changes a cleaner assignment from the member and reads it from the 
   await page.getByRole('radio', { name: 'No additional access', exact: true }).click()
   await page.getByTestId('catalog-save').click()
   await page.goto(memberPath)
-  await expect(page.getByTestId(`catalog-home-${productId}`)).toContainText('Unassigned')
+  await expect(page.getByTestId(`catalog-home-${productId}`)).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Assign to a home', exact: true })).toBeVisible()
 })

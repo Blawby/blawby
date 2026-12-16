@@ -58,13 +58,13 @@ export function organizationTeamPane(event: H3Event, slug: string, leaf: TeamLea
     const screen = leaf === 'index' ? teamIndexDocument(locale, slug, organization.id, data)
       : await teamDocument(locale, slug, leaf, query, organization, userId, data, settings ? settings.read(rows[team.queries.length]!) : undefined)
     const homeRows = (memberId: string, available = false): CatalogRow[] => [...new Map(assignments.filter(home => available || home.member_id === memberId || home.assigned_member_id === memberId).map(home => [home.id, assignments.find(candidate => candidate.id === home.id && candidate.member_id === memberId) ?? home])).values()].map(home => ({
-      id: `home-${home.id}`, label: home.name, summary: home.assigned_member_id === memberId ? platformText(locale, 'cms.host') : home.member_id === memberId ? organizationRoleLabel(home.role!, locale) : platformText(locale, 'cms.unassigned'),
+      id: `home-${home.id}`, label: home.name, summary: home.assigned_member_id === memberId ? platformText(locale, 'vertical.host') : home.member_id === memberId ? organizationRoleLabel(home.role!, locale) : platformText(locale, 'cms.unassigned'),
       to: `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(home.id)}/team`,
       document: { kind: 'catalog_screen', endpoint: listingScreenEndpoint(slug, home.id, 'team') },
     }))
     if (leaf === 'index') return { ...screen, rows: screen.rows.map(row => ({ ...row, lines: homeRows(row.id).map(home => `${home.label} · ${home.summary}`) })) }
     if (leaf === 'member' && query.section === 'homes') {
-      if (!canManage) throw new HTTPError({ statusCode: 403, message: platformText(locale, 'cms.forbidden') })
+      if (!canManage) throw new HTTPError({ statusCode: 403, message: platformText(locale, 'cms.not_allowed') })
       const held = new Set(homeRows(memberId).map(row => row.id))
       return { title: platformText(locale, 'cms.assign_to_a_home'), presentation: dashboardPresentation, fields: [], rows: homeRows(memberId, true).filter(row => !held.has(row.id)) }
     }

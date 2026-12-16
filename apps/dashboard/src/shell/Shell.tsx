@@ -71,6 +71,14 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
   const seeds = useRef({ source: initialDocuments, documents: initialDocuments })
   if (seeds.current.source !== initialDocuments) seeds.current = { source: initialDocuments, documents: initialDocuments }
   const preparedNight = useRef<{ path: string; generation: number; preview: unknown; take?: () => Promise<unknown>; shown?: true }>(undefined)
+  // A navigation reads its foreground document while the router commits the new pane.
+  const open = useCallback((action: Parameters<DashboardHost['openRoute']>[0]) => {
+    const level = web && action.presentation === 'page' ? resolveDashboardRoute(action.to) : undefined
+    const startsRead = level && (level.id === 'booking-details' || level.id === 'product' || level.id === 'today' || level.id === 'organization-messages' ||
+      (level.id === 'org-calendar' && new URL(action.to, host.apiBaseUrl).searchParams.has('product_id')))
+    store.open(startsRead ? level.documentPath : undefined, FRESH_MS)
+    return host.openRoute(action)
+  }, [host, store, web])
   const paneHost = useMemo<DashboardHost>(() => ({ ...host, async openRoute(action) {
     const level = web && action.presentation === 'page' ? resolveDashboardRoute(action.to) : undefined
     if (level && (level.id === 'stay-nights' || level.id === 'stay-night-setting')) {
@@ -86,13 +94,13 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
       } }
       void preloadScreen(level.screen).catch(error => host.reportError(error, 'Dashboard screen'))
     }
-    await host.openRoute(action)
+    await open(action)
   }, changed(scope) {
     if (scope) changeDocuments(scope)
     host.changed?.(scope)
-  } }), [host, store, web])
+  } }), [host, open, store, web])
   // A flow that creates an organization has no tabs.
-  const tabs = dashboardTabs(workspace, levels, scopeKnown)
+  const tabs = useMemo(() => dashboardTabs(workspace, levels, scopeKnown), [workspace, levels, scopeKnown])
   const active = levels.at(-1)?.tab
   const menu = tabs.find(section => section.id === 'menu')
   // Each tab's document, read ahead after the first paint, again when the reader leaves a tab (the one left is then read too), and when the reader points at the tab, so opening it draws its content at once.
@@ -109,6 +117,7 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
   // The tab on screen was read with the page or by its panes, and its screen is drawn: reading or drawing it ahead again repeats that work.
   const activeTab = useRef(active)
   activeTab.current = active
+  const warmup = useRef(0)
   const [drawingAhead, setDrawingAhead] = useState<readonly { level: DashboardLevel; document: unknown }[]>([])
   const aheadHost = useMemo<DashboardHost>(() => ({
     ...host, titled: undefined, loaded: undefined, closed: undefined, changed: undefined,
@@ -159,8 +168,9 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
     if (deepest && served !== undefined) void follow(deepest, served, url, true)
   }, [])
   // A tab's code downloads beside its document, so it draws on the click without waiting for either; it is drawn ahead once both are here.
-  const readAhead = async (level: DashboardLevel) => {
+  const readAhead = async (level: DashboardLevel, draw: boolean) => {
     const mark = store.generation(level.documentPath)
+    const activity = warmup.current
     const [value] = await Promise.all([
       store.prefetch(level.documentPath, FRESH_MS).then(async value => {
         if (level.screen === 'business_calendar' && value !== undefined) await preloadScreen(level.screen, value)
@@ -168,43 +178,53 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
       }),
       preloadScreen(level.screen),
     ])
-    if (store.generation(level.documentPath) !== mark) return
+    if (!draw || activity !== warmup.current || store.generation(level.documentPath) !== mark) return
     if (web && !openingCalendar() && value !== undefined && !drawnAhead.current.has(level.documentPath) && !shownPaths.current.has(level.documentPath)) {
       drawnAhead.current.add(level.documentPath)
       startTransition(() => setDrawingAhead(drawing => [...drawing, { level, document: value }]))
     }
     if (!openingCalendar()) await follow(level, value, level.path)
   }
-  const intent = (to: string) => { const level = tabDocuments.get(to); if (level && level.tab !== activeTab.current) void readAhead(level) }
+  const intent = (to: string, draw = false) => { const level = tabDocuments.get(to); if (level && level.tab !== activeTab.current) void readAhead(level, draw || !web) }
   useEffect(() => {
     if (!tabDocuments.size) return
-    const ahead = () => { for (const to of tabDocuments.keys()) intent(to) }
+    const ahead = (draw = false) => { for (const to of tabDocuments.keys()) intent(to, draw) }
     const focus = (event: FocusEvent) => {
       const link = event.target
       if (link instanceof HTMLAnchorElement && link.closest('[data-shell="nav"]')) {
         intent(link.pathname + link.search)
       }
     }
-    let cancel = () => {}
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let idle: number | undefined
     const schedule = () => {
-      cancel()
-      if (typeof requestIdleCallback === 'function') {
-        const idle = requestIdleCallback(ahead, { timeout: 1000 })
-        cancel = () => cancelIdleCallback(idle)
-      } else {
-        const timer = setTimeout(ahead, 0)
-        cancel = () => clearTimeout(timer)
-      }
+      warmup.current++
+      clearTimeout(timer)
+      if (idle !== undefined) cancelIdleCallback(idle)
+      if (openingCalendar()) return
+      // An idle callback may run between frames of navigation. Let foreground input settle
+      // before laying out hidden screens or reading the rows they would open.
+      timer = setTimeout(() => {
+        if (typeof requestIdleCallback === 'function') idle = requestIdleCallback(() => ahead(true))
+        else ahead(true)
+      }, 1000)
     }
     if (web) {
       window.addEventListener('focusin', focus)
+      window.addEventListener('pointerdown', schedule, true)
+      window.addEventListener('keydown', schedule, true)
       if (openingCalendar()) window.addEventListener(dashboardFrameCommit, schedule, { once: true })
     }
+    if (web) ahead()
     schedule()
     return () => {
-      cancel()
+      warmup.current++
+      clearTimeout(timer)
+      if (idle !== undefined) cancelIdleCallback(idle)
       if (web) {
         window.removeEventListener('focusin', focus)
+        window.removeEventListener('pointerdown', schedule, true)
+        window.removeEventListener('keydown', schedule, true)
         window.removeEventListener(dashboardFrameCommit, schedule)
       }
     }
@@ -218,7 +238,7 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
     }
     return store.arriving(path, FRESH_MS)
   }, [store])
-  const go = (to: string) => { host.openRoute({ to, presentation: 'page' }).then(() => setNavigationError(''), (cause: unknown) => setNavigationError(say(cause))) }
+  const go = (to: string) => { open({ to, presentation: 'page' }).then(() => setNavigationError(''), (cause: unknown) => setNavigationError(say(cause))) }
   // Search reads the Menu of the workspace the reader is in; account screens are the personal one, even inside a business's shell.
   const searchDocument = chrome && (personal || path.startsWith('/dashboard/account') || !menu) ? chrome.account_menu : menu?.document.endpoint
   const searchHost = useMemo<DashboardHost>(() => ({ ...host, closed: () => setSearchOpen(false) }), [host])

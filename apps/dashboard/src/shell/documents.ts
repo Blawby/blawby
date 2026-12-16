@@ -15,6 +15,7 @@ export function createDocuments(request: () => DashboardHost['request']) {
   const reading = new Map<string, Reading>()
   const generations = new Map<string, number>()
   const listeners = new Set<{ id: symbol; path: string; refresh(): void }>()
+  let opening: { path: string; generation: number; take(): Promise<unknown> } | undefined
   const prepared = (entry: Held | undefined, fresh: number) => entry?.value !== undefined && Date.now() - entry.at < fresh
 
   function generation(path: string) {
@@ -40,7 +41,13 @@ export function createDocuments(request: () => DashboardHost['request']) {
     return flight
   }
 
-  async function currentRead(path: string, signal?: AbortSignal, pending = read(path, signal)): Promise<unknown> {
+  async function currentRead(path: string, signal?: AbortSignal, pending?: Reading): Promise<unknown> {
+    if (!pending && !signal && opening?.path === path && opening.generation === generation(path)) {
+      const prepared = opening
+      opening = undefined
+      return prepared.take()
+    }
+    pending ??= read(path, signal)
     pending.observed = true
     const value = await pending.promise
     if (value !== discarded) return value
@@ -48,6 +55,18 @@ export function createDocuments(request: () => DashboardHost['request']) {
   }
 
   return {
+    open(path?: string, fresh = 0) {
+      if (path && opening?.path === path && opening.generation === generation(path)) return
+      opening = undefined
+      if (!path || prepared(held.get(path), fresh)) return
+      const before = generation(path)
+      const result = currentRead(path).then(value => ({ value }), error => ({ error }))
+      opening = { path, generation: before, async take() {
+        const outcome = await result
+        if ('error' in outcome) throw outcome.error
+        return outcome.value
+      } }
+    },
     invalidate(scope: DocumentChange) {
       for (const [path, before] of generations) {
         if (!affectedDocument(scope, path)) continue
@@ -74,6 +93,7 @@ export function createDocuments(request: () => DashboardHost['request']) {
     read: currentRead,
     held: (path: string) => held.get(path)?.value,
     arriving(path: string, fresh: number): Promise<unknown> | undefined {
+      if (opening?.path === path && opening.generation === generation(path)) return currentRead(path)
       const entry = held.get(path)
       const pending = reading.get(path)
       return pending ? currentRead(path, undefined, pending) : prepared(entry, fresh) ? Promise.resolve(entry?.value) : undefined

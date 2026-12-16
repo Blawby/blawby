@@ -97,7 +97,7 @@ export function accountAvailabilityScreen(
       cards: organization.profile ? [{ ...organization.profile, label: schedule?.public_name || organization.profile.label, image: schedule?.public_photo_url || organization.profile.image }] : [],
       header_actions: [{ id: 'edit', label: t('edit'), to: destination('/profile/edit'), document: reference(path + '/profile/edit', calendarReturn) }],
       rows: [
-        ...(!schedule?.public_bio && !schedule?.public_photo_url && !organization.profile?.image ? [{ id: 'complete-profile', label: t('introduce_yourself'), to: destination('/profile/edit'), document: reference(path + '/profile/edit', calendarReturn) }] : []),
+        ...(organization.own && !schedule?.public_bio && !schedule?.public_photo_url && !organization.profile?.image ? [{ id: 'complete-profile', label: t('introduce_yourself'), to: destination('/profile/edit'), document: reference(path + '/profile/edit', calendarReturn) }] : []),
         ...(organization.profile?.badge ? [{ id: 'verification', label: organization.profile.badge.label, icon: 'i-lucide-shield-check' }] : []),
         ...(schedule?.public_bio ? [{ id: 'biography', label: schedule.public_bio, paragraph: true as const, clamp: { lines: 4, more: t('read_more') } }] : []),
       ],
@@ -177,17 +177,17 @@ export function accountAvailabilityScreen(
 /** The host's identity and the reviews of the offerings they look after, in the screen's existing batch. */
 export function memberProfilePlan(organization: string | { sql: string }, member: string | { sql: string; params?: unknown[] }, locale: string) {
   const t = accountText(locale)
-  const query: BatchQuery = { query: `SELECT u.name, u.image, o.vertical, u.emailVerified AS email_verified, COUNT(r.id) AS review_count, AVG(r.rating) AS rating,
+  const query: BatchQuery = { query: `SELECT u.name, u.image, u.emailVerified AS email_verified, COUNT(r.id) AS review_count, AVG(r.rating) AS rating,
     (SELECT MIN(k.starts_at) FROM bookings k JOIN product_booking_configs c ON c.organization_id = k.organization_id AND c.product_id = k.product_id
       JOIN products p ON p.organization_id = k.organization_id AND p.id = k.product_id
       WHERE c.assigned_member_id = m.id AND k.organization_id = m.organizationId AND k.status = 'confirmed' AND julianday(k.starts_at) <= julianday('now') AND ${presentProductSql('p')}) AS first_hosted_at
-    FROM member m JOIN user u ON u.id = m.userId JOIN organization o ON o.id = m.organizationId
+    FROM member m JOIN user u ON u.id = m.userId
     LEFT JOIN product_booking_configs b ON b.organization_id = m.organizationId AND b.assigned_member_id = m.id AND EXISTS (SELECT 1 FROM products p WHERE p.id = b.product_id AND p.organization_id = b.organization_id AND ${presentProductSql('p')})
     LEFT JOIN reviews r ON r.organization_id = b.organization_id AND r.product_id = b.product_id AND r.status = 'approved'
     WHERE m.organizationId = ${typeof organization === 'string' ? '?' : organization.sql} AND m.id = ${typeof member === 'string' ? '?' : member.sql}
     GROUP BY m.id`, params: [...typeof organization === 'string' ? [organization] : [], ...typeof member === 'string' ? [member] : member.params ?? []] }
   return { query, read(result: D1Result): CatalogRow {
-    const row = result.results[0] as { name: string; image: string | null; vertical: string | null; email_verified: number; review_count: number; rating: number | null; first_hosted_at: string | null } | undefined
+    const row = result.results[0] as { name: string; image: string | null; email_verified: number; review_count: number; rating: number | null; first_hosted_at: string | null } | undefined
     if (!row) throw new HTTPError({ statusCode: 404, message: t('account_availability_field_unavailable') })
     const first = row.first_hosted_at ? new Date(row.first_hosted_at) : null
     const now = new Date()
@@ -197,7 +197,7 @@ export function memberProfilePlan(organization: string | { sql: string }, member
       badge: { label: `${t('email')} · ${row.email_verified ? t('verified') : t('not_verified')}`, tone: row.email_verified ? 'success' : 'neutral' },
       stat_card: { verified: Boolean(row.email_verified), figures: [
         ...(row.review_count > 0 && row.rating !== null ? [{ value: row.review_count.toLocaleString(locale), label: t('reviews') }, { value: row.rating.toLocaleString(locale, { maximumFractionDigits: 2 }), label: t('rating') }] : []),
-        ...(row.vertical === 'lodging' && months >= 1 ? [{ value: (years ? years : months).toLocaleString(locale), label: t(years ? 'years_hosting' : 'months_hosting') }] : []),
+        ...(years ? [{ value: years.toLocaleString(locale), label: t('years_hosting') }] : months >= 1 ? [{ value: months.toLocaleString(locale), label: t('months_hosting') }] : []),
       ] } }
 
   } }

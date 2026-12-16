@@ -6211,5 +6211,6 @@
   "cms.adjustments": "Rettifiche",
   "cms.total_paid": "Totale pagato",
   "cms.display_future_earnings": "Mostra guadagni futuri",
-  "cms.tax_included_in_gross": "Imposte incluse nel lordo"
+  "cms.tax_included_in_gross": "Imposte incluse nel lordo",
+  "cms.stripe_fees_billed_on_your_plan_value_1": "Commissioni Stripe su questi pagamenti, addebitate sul tuo piano ({value_1})"
 }

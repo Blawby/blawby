@@ -576,21 +576,26 @@ test('earnings performance expands the selected month and preserves the future e
     expect(response?.status()).toBe(200)
     expect(response!.headers()['x-d1-batch-count']).toBe('1')
     const card = page.getByTestId('dashboard-menu-selected-month')
-    for (const label of ['Paid', 'Upcoming', 'Total']) await expect(card.getByText(label, { exact: true })).toBeVisible()
+    // With future earnings off, nothing still to come is shown.
+    for (const label of ['Paid', 'Total']) await expect(card.getByText(label, { exact: true })).toBeVisible()
+    await expect(card.getByText('Upcoming', { exact: true })).toHaveCount(0)
     const breakdown = card.getByRole('button', { name: 'Paid breakdown' })
     await expect(breakdown).toHaveAttribute('aria-expanded', 'false')
     await breakdown.click()
     await expect(breakdown).toHaveAttribute('aria-expanded', 'true')
-    for (const label of ['Gross earnings', 'Adjustments', 'Fees', 'Tax included in gross', 'Total paid']) await expect(card.getByText(label, { exact: true })).toBeVisible()
+    for (const label of ['Gross earnings', 'Adjustments', 'Tax included in gross', 'Total paid']) await expect(card.getByText(label, { exact: true })).toBeVisible()
     await card.scrollIntoViewIfNeeded()
     await picture(page, info, `earnings-${vertical}-expanded`)
     await breakdown.click()
     await expect(card.getByText('Gross earnings', { exact: true })).toHaveCount(0)
     const future = page.getByRole('switch', { name: 'Display future earnings', exact: true })
-    await future.check()
+    await future.click()
     await expect(page).toHaveURL(/future=true/)
+    await expect(future).toBeChecked()
+    await expect(card.getByText('Upcoming', { exact: true })).toBeVisible()
     await page.reload()
     await expect(future).toBeChecked()
+    await expect(card.getByText('Upcoming', { exact: true })).toBeVisible()
     await page.getByTestId('dashboard-menu-comparison').scrollIntoViewIfNeeded()
     await picture(page, info, `earnings-${vertical}-comparison`)
     // contract/1.9.6-74: MenuInsights.swift uses this exact performance query.
@@ -603,19 +608,14 @@ test('earnings performance expands the selected month and preserves the future e
 })
 
 
-test('released account and team requests retain their decoded fields', async ({ page, baseURL }) => {
+test('the released iPhone invitation form request decodes', async ({ page, baseURL }) => {
   const tenant = seededTenant('lodging')
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
-  // contract/1.9.6-74: AccountSettings.swift and TeamManagementView.swift.
-  const account = await page.request.get('/api/account/screen?view=account')
-  expect(account.status()).toBe(200)
-  const accountDocument = await account.json() as { title: string; rows: Array<{ id: string; label: string }> }
-  expect(accountDocument.title.length).toBeGreaterThan(0)
-  expect(accountDocument.rows.length).toBeGreaterThan(0)
-  for (const row of accountDocument.rows) { expect(typeof row.id).toBe('string'); expect(typeof row.label).toBe('string') }
+  // contract/1.9.6-74 TeamManagementView.swift: GET /api/dashboard/members with view=invite, decoded as StaffInviteScreen.
   const invite = await page.request.get(`/api/dashboard/members?org=${tenant.slug}&view=invite`)
   expect(invite.status()).toBe(200)
   const invitation = await invite.json() as Record<string, unknown> & { roles: Array<{ value: string; label: string; description: string; access: Array<{ value: string; label: string }> }>; listings: Array<{ listing_id: string; label: string }> }
+  expect(Object.keys(invitation).sort()).toEqual(['email_label', 'listing_label', 'listings', 'no_access_label', 'organization_id', 'resend_label', 'role_label', 'roles', 'save_label', 'title'])
   expect(invitation.organization_id).toBe(tenant.organizationId)
   for (const key of ['title', 'email_label', 'role_label', 'listing_label', 'no_access_label', 'save_label', 'resend_label']) expect(typeof invitation[key]).toBe('string')
   expect(invitation.roles.length).toBeGreaterThan(0)
@@ -625,9 +625,4 @@ test('released account and team requests retain their decoded fields', async ({ 
   }
   expect(invitation.listings.length).toBeGreaterThan(0)
   for (const listing of invitation.listings) { expect(typeof listing.listing_id).toBe('string'); expect(typeof listing.label).toBe('string') }
-  const members = await page.request.get(`/api/dashboard/members?org=${tenant.slug}`)
-  expect(members.status()).toBe(200)
-  const team = await members.json() as { members: Array<{ id: string; role: string; user: { email: string } }> }
-  expect(team.members.length).toBeGreaterThan(0)
-  for (const member of team.members) { expect(typeof member.id).toBe('string'); expect(typeof member.role).toBe('string'); expect(typeof member.user.email).toBe('string') }
 })

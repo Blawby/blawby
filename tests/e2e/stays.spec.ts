@@ -743,7 +743,7 @@ test('guided home setup exits to its business Catalog on direct loads and resume
 
 test('a host changes a cleaner assignment from the member and reads it from the home', async ({ page, baseURL, playwright }, info) => {
   test.setTimeout(120_000)
-  const { request, headers, slug, organizationId, productId } = await createStayHome(page, baseURL!)
+  const { request, headers, slug, organizationId, productId, ownerMemberId } = await createStayHome(page, baseURL!)
   const invitee = findE2eAuthFixture('user-e2e-lodging-invitee')!
   const invitation = await request.post('/api/auth/organization/invite-member', { headers, data: { organizationId, email: invitee.email, role: 'cleaner' } })
   await expectStatus(invitation, 200)
@@ -768,10 +768,13 @@ test('a host changes a cleaner assignment from the member and reads it from the 
   await page.goto(`/dashboard/${slug}/team/${memberId}/profile`)
   await expect(page.getByTestId('profile-stat-card')).toBeVisible()
   await expect(page.getByTestId('profile-stat-card').locator('[data-testid^="profile-figure-"]')).toHaveCount(0)
+  // Another member's empty profile is theirs to introduce; the host's own asks them to.
+  await expect(page.getByRole('link', { name: 'Introduce yourself', exact: true })).toHaveCount(0)
+  await page.goto(`/dashboard/${slug}/team/${ownerMemberId}/profile`)
   await expect(page.getByRole('link', { name: 'Introduce yourself', exact: true })).toBeVisible()
   await page.screenshot({ path: info.outputPath('account-setup-empty-profile-375.png'), fullPage: true })
   await page.getByRole('link', { name: 'Introduce yourself', exact: true }).click()
-  await expect(page).toHaveURL(new RegExp(`/team/${memberId}/profile/edit$`))
+  await expect(page).toHaveURL(new RegExp(`/team/${ownerMemberId}/profile/edit$`))
   const memberPath = `/dashboard/${slug}/team/${memberId}`
   const homePath = `/dashboard/${slug}/products/${productId}/team`
   await page.goto(memberPath)

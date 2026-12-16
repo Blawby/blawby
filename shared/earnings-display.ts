@@ -1,10 +1,11 @@
 import type { DashboardPresentation } from './dashboard-presentation'
 import type { StayChannel } from './stay-channels'
 
-export type ChannelReservation = { channel:StayChannel; currency:string; amount:number; count:number }
+/** `upcoming` and `upcoming_count` are the part of `amount` and `count` whose guests arrive after today. */
+export type ChannelReservation = { channel:StayChannel; currency:string; amount:number; upcoming:number; count:number; upcoming_count:number }
 export const channelReservationLabelKey = (channel: StayChannel) => channel === 'direct' ? 'cms.direct_booking_channel' : `cms.${channel}_reservations`
 /** Payments and refunds by payment month, and stored channel reservation amounts by arrival month. */
-export interface EarningsMonth { month:string; paid:number; refunded:number; channels:number; total:number; channel_reservations:ChannelReservation[] }
+export interface EarningsMonth { month:string; paid:number; refunded:number; channels:number; upcoming:number; total:number; channel_reservations:ChannelReservation[] }
 
 /** The step of the business's accent assigned to each source. */
 const earningsTints = { paid: 100, direct: 75, airbnb: 55, booking_com: 35, vrbo: 20 } satisfies Record<'paid' | StayChannel, number>
@@ -25,6 +26,9 @@ export interface EarningsPerformance {
  channel_reservations:ChannelReservation[]
  recent_payments: Array<Pick<TransactionRow, 'id' | 'title' | 'image_url' | 'created_at' | 'currency' | 'captured_amount' | 'refunded_amount'> & { booking_id: string | null }>
  months:EarningsMonth[]
+ /** The selected month's tax included in its payments, and Stripe's fees on them by the currency Stripe charged them in. */
+ tax:number
+ fees:Array<{currency:string;amount:number}>
  items:Array<{title:string;image_url:string|null;paid:number;count:number}>
 }
 /** `payouts` is always null: released iPhone builds (through 1.9.4) decode the key; payouts are shown in Stripe's Express Dashboard. */

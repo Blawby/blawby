@@ -6211,5 +6211,6 @@
   "cms.adjustments": "Ajustements",
   "cms.total_paid": "Total payé",
   "cms.display_future_earnings": "Afficher les revenus futurs",
-  "cms.tax_included_in_gross": "Taxes incluses dans le brut"
+  "cms.tax_included_in_gross": "Taxes incluses dans le brut",
+  "cms.stripe_fees_billed_on_your_plan_value_1": "Frais Stripe sur ces paiements, facturés sur votre forfait ({value_1})"
 }

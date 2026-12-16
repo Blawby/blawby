@@ -6211,5 +6211,6 @@
   "cms.adjustments": "調整額",
   "cms.total_paid": "支払い済み合計",
   "cms.display_future_earnings": "今後の収益を表示",
-  "cms.tax_included_in_gross": "総額に含まれる税金"
+  "cms.tax_included_in_gross": "総額に含まれる税金",
+  "cms.stripe_fees_billed_on_your_plan_value_1": "これらの支払いのStripe手数料（プランで請求）（{value_1}）"
 }

@@ -4,7 +4,8 @@ import { readDashboardMemberResources } from '~/server/utils/dashboard-context'
 import { getOrganizationMembersData, readStaffInviteForm } from '~/server/utils/dashboard-members'
 
 export default defineHandler(async (event) => {
-  if (event.url.searchParams.get('view') === 'invite') return jsonResponse(await readStaffInviteForm(event), { headers: { 'cache-control': 'private, no-store' } })
+  // contract/1.9.6-74 builds read the invitation form here.
+  if (event.url.searchParams.get('view') === 'invite') return jsonResponse(await readStaffInviteForm(event, true), { headers: { 'cache-control': 'private, no-store' } })
   const { env, organization, userId } = await readDashboardMemberResources(event)
   return jsonResponse(await getOrganizationMembersData(env, organization, userId))
 })

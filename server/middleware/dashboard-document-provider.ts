@@ -78,7 +78,7 @@ export default defineHandler(event => {
       return oncePerRequest(event, `dashboard-document:${orgSlug}:${resource}:${key}`, async () => {
         const website = event.context.dashboardWebsite as { settings: unknown; content: Map<string, unknown>; newsletter?: unknown } | undefined
         const homeId = /^\/api\/dashboard\/stay-homes\/([^/]+)$/.exec(resource)?.[1]
-        if (homeId) {
+        if (homeId && homeId !== 'setup') {
           const { env, organization } = await getDashboardMemberContext(event, { organizationSlug: orgSlug })
           const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
           const home = event.context.dashboardStayHome as { organization_id: string; product_id: string; read: () => unknown } | undefined

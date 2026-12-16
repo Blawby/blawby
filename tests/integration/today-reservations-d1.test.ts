@@ -71,8 +71,8 @@ async function boot() {
     await db.prepare("INSERT INTO organization_locales (id, organization_id, locale, is_source, status) VALUES (?, ?, 'en', 1, 'published')").bind(`${slug}-en`, slug).run()
     await db.prepare("INSERT INTO organization_domains (id, organization_id, domain, type, role, status) VALUES (?, ?, ?, 'custom', 'canonical', 'active')").bind(`${slug}-domain`, slug, `${slug}.proof.example`).run()
     await db.prepare('INSERT INTO member (id, organizationId, userId, role, createdAt) VALUES (?, ?, ?, \'owner\', 0)').bind(`${slug}-owner`, slug, OWNER).run()
-    await db.prepare(`INSERT INTO business_locations (id, organization_id, slug, title, status, timezone, opening_hours, created_at, updated_at)
-      VALUES (?, ?, 'main', ?, 'active', ?, ?, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')`).bind(`${slug}-site`, slug, `${slug} office`, ZONE, hours).run()
+    await db.prepare(`INSERT INTO business_locations (id, organization_id, slug, title, status, timezone, opening_hours, latitude, longitude, created_at, updated_at)
+      VALUES (?, ?, 'main', ?, 'active', ?, ?, ?, ?, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')`).bind(`${slug}-site`, slug, `${slug} office`, ZONE, hours, slug === 'inn' ? 8.052 : null, slug === 'inn' ? 98.898 : null).run()
   }
   const request = () => Object.assign(new Request('https://proof.example/api/mcp'), { runtime: { cloudflare: { env } } })
   const auth = createAuth(env)
@@ -265,6 +265,7 @@ test('Today shows every booking type as one card for its own business, with the 
 
     const reservation = catalogScreenDocumentSchema.parse(await readDocument(bookingScreenEndpoint('inn', stay.id, 'detail', { back: `/dashboard/inn/calendar/reservation/${stay.id}` })))
     assert.deepEqual([metrics().batchRoundTrips, metrics().singleStatementRoundTrips], [1, 0])
+    assert.equal(new URL(reservation.rows.find(row => row.id === 'directions')!.external_url!).searchParams.get('q'), '8.052,98.898')
     assert.deepEqual(reservation.rows.slice(0, 3).map(row => row.id), ['summary', 'message', 'call'])
     assert.deepEqual(reservation.rows.filter(row => row.id === 'message' || row.id === 'call').map(row => [row.group, row.pill_action, row.label]),
       [['contact', true, 'Message'], ['contact', true, 'Call']])

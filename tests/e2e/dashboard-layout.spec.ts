@@ -606,6 +606,9 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
     await page.screenshot({ path: testInfo.outputPath(`stay-host-parity-today-${width}.png`) })
     const thread = await staying.getAttribute('href')
     expect(thread).toMatch(new RegExp(`^${root}/messages/[^/?]+$`))
+    const journeyRequests: string[] = []
+    const observeJourney = (request: import('@playwright/test').Request) => { if (new URL(request.url()).pathname.startsWith('/api/')) journeyRequests.push(new URL(request.url()).pathname + new URL(request.url()).search) }
+    page.on('request', observeJourney)
     await staying.click()
     await expect(page).toHaveURL(url => url.pathname === thread || (width === 1280 && url.pathname === reservationPath))
     conversation = thread!.split('/').at(-1)!
@@ -623,10 +626,18 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
       await expect(page.locator('#dashboard-panel-booking-details').getByText('Currently hosting · 2 days left', { exact: true })).toBeVisible()
       page.off('request', countReservationRead)
       await writeFile(testInfo.outputPath(`stay-host-parity-reservation-requests-${width}.json`), JSON.stringify(reservationReads, null, 2))
-      expect(reservationReads.filter(path => path.startsWith('/api/dashboard/catalog?'))).toHaveLength(1)
-      expect(reservationReads.filter(path => !path.startsWith('/api/dashboard/catalog?'))).toEqual(['/api/analytics/interactions'])
+      if (width === 375) {
+        expect(reservationReads.filter(path => path.startsWith('/api/dashboard/catalog?'))).toHaveLength(1)
+        expect(reservationReads.filter(path => !path.startsWith('/api/dashboard/catalog?'))).toEqual(['/api/analytics/interactions'])
+      } else expect(reservationReads).toEqual([])
     }
     const record = page.locator('#dashboard-panel-booking-details')
+    await expect(record.getByText('Currently hosting · 2 days left', { exact: true })).toBeVisible()
+    page.off('request', observeJourney)
+    const bookingId = reservationPath.split('/').at(-1)
+    expect(journeyRequests.filter(path => path.startsWith('/api/dashboard/catalog?') && new URLSearchParams(path.split('?')[1]).get('booking') === bookingId)).toHaveLength(1)
+    await writeFile(testInfo.outputPath(`stay-host-parity-reservation-journey-${width}.json`), JSON.stringify(journeyRequests, null, 2))
+
     await expect(record.getByText('Currently hosting · 2 days left', { exact: true })).toBeVisible()
     await expect(record.getByTestId(width === 375 ? 'catalog-message' : 'dashboard-action-message')).toBeVisible()
     for (const section of ['Getting there', 'How to get inside', 'House rules', 'Checkout details', 'Visit the Help Center', 'Get a PDF for visa purposes']) {
@@ -676,7 +687,9 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
       const expectedDestination = new URL(href!, page.url()).href
       const requested = page.context().waitForEvent('request', { predicate: request => request.url() === expectedDestination })
       await row.click()
-      expect((await requested).url()).toBe(expectedDestination)
+      const navigation = await requested
+      expect(navigation.url()).toBe(expectedDestination)
+      if (id !== 'directions') expect((await navigation.response())?.status()).toBe(200)
       const destination = await popup
       await destination.close()
     }

@@ -7,6 +7,10 @@
   "cms.not_featured_description_experience": "Esta experiencia aparece en tu sitio sin destacar.",
   "cms.not_featured_description_table": "Esta mesa aparece en tu sitio sin destacar.",
   "cms.not_featured_description_item": "Este artículo aparece en tu tienda sin destacar.",
+  "cms_metadata.today.clean_done": "Limpieza terminada",
+  "cms_metadata.today.clean_scheduled": "Limpieza programada con {cleaner}",
+  "cms_metadata.today.clean_not_assigned": "Limpieza sin asignar",
+
   "cms.feature_icons.AcademicCapIcon": "Educación",
   "cms.feature_icons.ArrowTrendingUpIcon": "Crecimiento",
   "cms.feature_icons.AdjustmentsHorizontalIcon": "Ajustes",
@@ -3713,6 +3717,7 @@
   "cms.zoom_in": "Acercar",
   "cms.zoom_out": "Alejar",
   "cms_metadata.account.all_on": "Todas activadas",
+  "cms_metadata.account.channels_off": "Notificaciones desactivadas: {channels}",
   "cms_metadata.account.appearance": "Apariencia",
   "cms_metadata.account.appearance_dark": "Tema oscuro",
   "cms_metadata.account.appearance_light": "Tema claro",

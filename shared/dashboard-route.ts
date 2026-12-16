@@ -255,7 +255,7 @@ function product(context: RouteContext, slug: string, productId: string, rest: s
   const id = 'product'
   if (productId === 'new' && !rest) {
     const kind = context.query.kind
-    const documentPath = kind === 'stay' && context.query.setup === 'guided' ? stayHomeSetupEndpoint(slug) : productCreateEndpoint(slug, { kind, location_id: context.query.location_id, collection_id: context.query.collection_id })
+    const documentPath = kind === 'stay' && context.query.setup === 'guided' ? stayHomeSetupEndpoint(slug) + (context.query.return_to ? `&${new URLSearchParams({ return_to: context.query.return_to })}` : '') : productCreateEndpoint(slug, { kind, location_id: context.query.location_id, collection_id: context.query.collection_id })
     return { route: catalog(documentPath, slug), flags: { id, index: true, frame: true } }
   }
   if (productId === 'new') {

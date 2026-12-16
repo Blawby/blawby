@@ -595,7 +595,7 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
   }
 })
 
-test('All Homes draws a guest moved partway through a stay ending on the home they left and going on at the new one', async ({ page, baseURL }) => {
+test('All Homes draws a guest moved partway through a stay ending on the home they left and going on at the new one', async ({ page, baseURL }, info) => {
   test.setTimeout(180_000)
   test.skip(!['localhost', '127.0.0.1'].includes(new URL(baseURL!).hostname), 'Creates an organization; requires isolated local D1')
   const { request, headers, slug, organizationId, location, call, productId, ownerMemberId } = await createStayHome(page, baseURL!)
@@ -609,6 +609,16 @@ test('All Homes draws a guest moved partway through a stay ending on the home th
   const booked = await call<{ booking_id: string; version: number }>('create_product_booking', { product_id: productId, idempotency_key: `${slug}-moved`,
     check_in_date: localDay(-2), check_out_date: localDay(2), adults: 2, guest_name: 'Mira Moved', total_minor: 400_00 })
   expect(booked.error).toBeNull()
+  const jobs = await request.get(`/api/organizations/${organizationId}/tasks?range=upcoming&assignee=all&kind=turnover`)
+  await expectStatus(jobs, 200)
+  const checkoutJobs = (await jobs.json() as { sections: Array<{ tasks: Array<{ id: string; booking_id: string | null; product_id: string | null }> }> })
+    .sections.flatMap(section => section.tasks).filter(task => task.booking_id === booked.data!.booking_id && task.product_id === productId)
+  expect(checkoutJobs).toHaveLength(1)
+  const completed = await request.post(`/api/organizations/${organizationId}/tasks/${checkoutJobs[0]!.id}/complete`, { data: {} })
+  await expectStatus(completed, 200)
+  const completedRead = await request.get(`/api/organizations/${organizationId}/tasks/${checkoutJobs[0]!.id}`)
+  await expectStatus(completedRead, 200)
+  expect((await completedRead.json()).task.status).toBe('done')
   const moved = await call<{ product_id: string; check_in_date: string; check_out_date: string }>('move_stay', { booking_id: booked.data!.booking_id, version: booked.data!.version, product_id: lakeId })
   expect(moved.error).toBeNull()
   expect(moved.data).toMatchObject({ product_id: lakeId, check_in_date: localDay(-2), check_out_date: localDay(2) })
@@ -625,6 +635,20 @@ test('All Homes draws a guest moved partway through a stay ending on the home th
   await expect(grid.getByTestId(`stay-${booked.data!.booking_id}:0`)).toHaveAccessibleName(/^Cliff Cabin, .*Mira Moved$/)
   await expect(grid.getByTestId(`stay-${booked.data!.booking_id}:1`)).toHaveAccessibleName(/^Lake House, .*Mira Moved$/)
   await expect(grid.getByTestId(`stay-${booked.data!.booking_id}`)).toHaveCount(0)
+  const arrival = await call<{ booking_id: string }>('create_product_booking', { product_id: productId, idempotency_key: `${slug}-after-move`,
+    check_in_date: localDay(0), check_out_date: localDay(2), adults: 1, guest_name: 'Next Guest', total_minor: 400_00 })
+  expect(arrival.error).toBeNull()
+  const detail = await call<{ record: { readiness: { task_id: string; state: string } | null } }>('get_product_booking', { booking_id: arrival.data!.booking_id })
+  expect(detail.error).toBeNull()
+  expect(detail.data!.record.readiness).toMatchObject({ state: 'not_cleaned' })
+  expect(detail.data!.record.readiness!.task_id).not.toBe(checkoutJobs[0]!.id)
+  const clean = await request.get(`/api/organizations/${organizationId}/tasks/${detail.data!.record.readiness!.task_id}`)
+  await expectStatus(clean, 200)
+  expect((await clean.json()).task).toMatchObject({ booking_id: booked.data!.booking_id, product_id: productId, status: 'open' })
+  await page.setViewportSize({ width: 375, height: 844 })
+  await page.goto(`/dashboard/${slug}/bookings/${arrival.data!.booking_id}`)
+  await expect(page.getByTestId('catalog-readiness')).toBeVisible()
+  await page.screenshot({ path: info.outputPath('reservation-readiness-375.png') })
 })
 
 
@@ -850,6 +874,12 @@ test('guided home setup exits to its business Catalog on direct loads and resume
   await expect(page).toHaveURL(new URL(catalog, baseURL).href)
   await expect(page.getByRole('link', { name: /Continue your listing/ })).toHaveCount(0)
   await page.screenshot({ path: testInfo.outputPath('listing-editor-setup-empty-exit-375.png') })
+  const calendar = `/dashboard/${slug}/calendar`
+  await page.goto(`${setup}&${new URLSearchParams({ return_to: calendar })}`)
+  await page.getByRole('button', { name: 'Save & exit', exact: true }).click()
+  await expect(page).toHaveURL(new URL(calendar, baseURL).href)
+  await expect(page.getByRole('button', { name: 'Cliff Cabin', exact: true })).toBeVisible()
+  await page.screenshot({ path: testInfo.outputPath('listing-editor-calendar-exit-375.png') })
   const read = async () => {
     const response = await request.post(api, { headers, data: {} })
     await expectStatus(response, 200)
@@ -935,6 +965,77 @@ test('guided home setup exits to its business Catalog on direct loads and resume
   }
 })
 
+
+test('reservation readiness stops after arrival day', async ({ page, baseURL }, testInfo) => {
+  test.setTimeout(180_000)
+  const { slug, call, productId } = await createStayHome(page, baseURL!)
+  const previous = await call<{ booking_id: string }>('create_product_booking', {
+    product_id: productId, idempotency_key: `${slug}-past`, check_in_date: localDay(-5), check_out_date: localDay(-3), adults: 1, guest_name: 'Past Guest', total_minor: 10000,
+  })
+  expect(previous.error).toBeNull()
+  const hosting = await call<{ booking_id: string }>('create_product_booking', {
+    product_id: productId, idempotency_key: `${slug}-hosting`, check_in_date: localDay(-2), check_out_date: localDay(2), adults: 1, guest_name: 'Current Guest', total_minor: 10000,
+  })
+  expect(hosting.error).toBeNull()
+  const arrival = await call<{ booking_id: string }>('create_product_booking', {
+    product_id: productId, idempotency_key: `${slug}-arrival`, check_in_date: localDay(2), check_out_date: localDay(4), arrival_time: '01:00', adults: 1, guest_name: 'Arriving Guest', total_minor: 10000,
+  })
+  expect(arrival.error).toBeNull()
+  const future = await call<{ record: { readiness: { task_id: string } | null } }>('get_product_booking', { booking_id: arrival.data!.booking_id })
+  expect(future.error).toBeNull()
+  expect(future.data!.record.readiness).not.toBeNull()
+  await page.setViewportSize({ width: 375, height: 844 })
+  await page.goto(`/dashboard/${slug}/bookings/${arrival.data!.booking_id}`)
+  await expect(page.getByTestId('catalog-readiness')).toBeVisible()
+  for (const booking of [hosting, previous]) {
+    const detail = await call<{ record: { readiness: unknown } }>('get_product_booking', { booking_id: booking.data!.booking_id })
+    expect(detail.error).toBeNull()
+    expect(detail.data!.record.readiness).toBeNull()
+    await page.goto(`/dashboard/${slug}/bookings/${booking.data!.booking_id}`)
+    await expect(page.getByText('Check-in', { exact: true }).first()).toBeVisible()
+    await expect(page.getByTestId('catalog-readiness')).toHaveCount(0)
+  }
+  await page.screenshot({ path: testInfo.outputPath('reservation-readiness-375.png') })
+})
+
+
+test('arrival-day readiness uses the checkout on the same local day in a +07 home', async ({ page, baseURL }, info) => {
+  test.setTimeout(180_000)
+  const { slug, call, productId, request, organizationId } = await createStayHome(page, baseURL!)
+  const prior = await call<{ booking_id: string }>('create_product_booking', {
+    product_id: productId, idempotency_key: `${slug}-departing`, check_in_date: localDay(-2), check_out_date: localDay(0), adults: 1, guest_name: 'Departing Guest', total_minor: 10000,
+  })
+  expect(prior.error).toBeNull()
+  const arrival = await call<{ booking_id: string }>('create_product_booking', {
+    product_id: productId, idempotency_key: `${slug}-arriving`, check_in_date: localDay(0), check_out_date: localDay(2), arrival_time: '01:00', adults: 1, guest_name: 'Arriving Guest', total_minor: 10000,
+  })
+  expect(arrival.error).toBeNull()
+  const detail = await call<{ record: { starts_at: string; timezone: string; readiness: { task_id: string } | null } }>('get_product_booking', { booking_id: arrival.data!.booking_id })
+  expect(detail.error).toBeNull()
+  expect(detail.data!.record.timezone).toBe(TIME_ZONE)
+  expect(detail.data!.record.starts_at).toBe(`${localDay(-1)}T18:00:00.000Z`)
+  expect(detail.data!.record.readiness).not.toBeNull()
+  const task = await request.get(`/api/organizations/${organizationId}/tasks/${detail.data!.record.readiness!.task_id}`)
+  await expectStatus(task, 200)
+  expect((await task.json()).task.booking_id).toBe(prior.data!.booking_id)
+  const session = await request.get('/api/auth/get-session')
+  await expectStatus(session, 200)
+  const name = (await session.json()).user.name
+  await page.setViewportSize({ width: 375, height: 844 })
+  await page.setExtraHTTPHeaders({ 'x-blawby-timezone': 'Asia/Ho_Chi_Minh' })
+  await page.goto(`/dashboard/${slug}`)
+  const checkout = page.getByTestId(`today-item:departure:${prior.data!.booking_id}`)
+  await expect(checkout.getByTestId(`when:departure:${prior.data!.booking_id}`)).toHaveText('11:00 AM')
+  await expect(checkout.getByTestId(`line:departure:${prior.data!.booking_id}`)).toHaveText(`Cliff Cabin · Clean scheduled with ${name}`)
+  await page.setExtraHTTPHeaders({ 'x-blawby-timezone': 'Asia/Taipei' })
+  await page.reload()
+  await expect(checkout.getByTestId(`when:departure:${prior.data!.booking_id}`)).toHaveText('11:00 AM (12:00 PM, GMT+8)')
+  await checkout.scrollIntoViewIfNeeded()
+  await page.screenshot({ path: info.outputPath('today-turnover-375.png') })
+
+  await page.goto(`/dashboard/${slug}/bookings/${arrival.data!.booking_id}`)
+  await expect(page.getByTestId('catalog-readiness')).toBeVisible()
+})
 
 test('a host changes a cleaner assignment from the member and reads it from the home', async ({ page, baseURL, playwright }, info) => {
   test.setTimeout(120_000)

@@ -7,6 +7,10 @@
   "cms.not_featured_description_experience": "この体験はおすすめ表示なしでサイトに表示されます。",
   "cms.not_featured_description_table": "このテーブルはおすすめ表示なしでサイトに表示されます。",
   "cms.not_featured_description_item": "この商品はおすすめ表示なしでショップに表示されます。",
+  "cms_metadata.today.clean_done": "清掃完了",
+  "cms_metadata.today.clean_scheduled": "{cleaner}による清掃を予定",
+  "cms_metadata.today.clean_not_assigned": "清掃担当者未定",
+
   "cms.feature_icons.AcademicCapIcon": "教育",
   "cms.feature_icons.ArrowTrendingUpIcon": "成長",
   "cms.feature_icons.AdjustmentsHorizontalIcon": "調整",
@@ -3744,6 +3748,7 @@
   "cms.zoom_in": "拡大",
   "cms.zoom_out": "縮小",
   "cms_metadata.account.all_on": "すべてオン",
+  "cms_metadata.account.channels_off": "{channels}はオフ",
   "cms_metadata.account.appearance": "外観",
   "cms_metadata.account.appearance_dark": "ダークテーマ",
   "cms_metadata.account.appearance_light": "ライトテーマ",

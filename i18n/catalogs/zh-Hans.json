@@ -7,6 +7,10 @@
   "cms.not_featured_description_experience": "此体验会在您的网站上正常显示，不突出推荐。",
   "cms.not_featured_description_table": "此餐桌会在您的网站上正常显示，不突出推荐。",
   "cms.not_featured_description_item": "此商品会在您的商店中正常显示，不突出推荐。",
+  "cms_metadata.today.clean_done": "清洁已完成",
+  "cms_metadata.today.clean_scheduled": "已安排{cleaner}清洁",
+  "cms_metadata.today.clean_not_assigned": "清洁尚未分配",
+
   "cms.feature_icons.AcademicCapIcon": "教育",
   "cms.feature_icons.ArrowTrendingUpIcon": "增长",
   "cms.feature_icons.AdjustmentsHorizontalIcon": "调整",
@@ -3713,6 +3717,7 @@
   "cms.zoom_in": "放大",
   "cms.zoom_out": "缩小",
   "cms_metadata.account.all_on": "全部开启",
+  "cms_metadata.account.channels_off": "{channels}已关闭",
   "cms_metadata.account.appearance": "外观",
   "cms_metadata.account.appearance_dark": "深色主题",
   "cms_metadata.account.appearance_light": "浅色主题",

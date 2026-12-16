@@ -1088,6 +1088,7 @@ export default {
       "theme_light_description": "Always use light mode.",
       "theme_dark_description": "Always use dark mode.",
       "all_on": "All on",
+      "channels_off": "{channels} off",
       "notifications_on": "{on} of {count} on",
       "personal_information": "Personal information",
       "personal_summary": "Name, photo, WhatsApp number",
@@ -2319,6 +2320,10 @@ export default {
       "payment_received": "Payment received"
     },
     "today": {
+      "clean_done": "Clean done",
+      "clean_scheduled": "Clean scheduled with {cleaner}",
+      "clean_not_assigned": "Clean not assigned",
+
       "today": "today",
       "tomorrow": "tomorrow",
       "in_count_days": "in {count} days",

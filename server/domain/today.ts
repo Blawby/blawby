@@ -99,9 +99,11 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
       sql: `SELECT location_id FROM bookings WHERE organization_id = ${org} AND location_id IS NOT NULL AND status <> 'cancelled' AND ${window}
         UNION SELECT location_id FROM tasks WHERE organization_id = ${org} AND status = 'open' AND kind = 'maintenance' AND product_id IS NULL`, params: [wideTo, wideFrom] } })),
     withViewer(membership, bookingWelcomesQuery(managed, { now })),
-    // Whether each arriving stay's home is ready: the stored status of the turnover before it.
-    withViewer(membership, { query: `SELECT b.id, ${stayTurnoverSql('b', 'before')} AS before, ${stayTurnoverSql('b', 'after')} AS after FROM bookings b INDEXED BY bookings_org_starts_idx
-      WHERE b.organization_id = ${org} AND b.product_session_id IS NULL AND b.status = 'confirmed' AND b.starts_at <= ? AND b.ends_at >= ?`, params: [wideTo, wideFrom] }),
+    // Only arrivals need readiness, and only departures need their following clean. The wide UTC window includes every home's local day.
+    withViewer(membership, { query: `SELECT b.id, CASE WHEN b.starts_at >= ? THEN ${stayTurnoverSql('b', 'before')} END AS before,
+      CASE WHEN COALESCE(b.actual_check_out_date, b.ends_at) <= ? THEN ${stayTurnoverSql('b', 'after')} END AS after
+      FROM bookings b INDEXED BY bookings_org_starts_idx
+      WHERE b.organization_id = ${org} AND b.product_session_id IS NULL AND b.status = 'confirmed' AND b.starts_at <= ? AND b.ends_at >= ?`, params: [wideFrom, wideTo, wideTo, wideFrom] }),
     ...(input.document
       ? (range === 'today' ? [withViewer(membership, publishedFirstOfferingQuery(management)), withViewer(membership, bookingGuestReviewQuery(now))] : [])
       : [
@@ -199,14 +201,14 @@ async function presentToday(
       const timed = (value: string) => {
         if (value.length === 10) return platformText(locale, 'stay.all_day')
         const homeTime = time(value, zone)
-        const abbreviation = shortTimeZone(value, zone)
-        if (!viewerZone) return `${homeTime} ${abbreviation}`
-        return viewerZone === zone ? homeTime : `${time(value, viewerZone)} (${homeTime}, ${abbreviation})`
+        if (!viewerZone) return `${homeTime} ${shortTimeZone(value, zone)}`
+        const viewerTime = viewerZone === zone ? homeTime : time(value, viewerZone)
+        return viewerTime === homeTime ? homeTime : `${homeTime} (${viewerTime}, ${shortTimeZone(value, viewerZone)})`
       }
       // An arrival card represents the whole arrival day, including a late check-in.
       const phase = start === today(zone) && end > start ? 'before' : stayReadinessPhase(record.starts_at, today(zone), end, now)
-      const stored = phase ? turnovers.get(record.id)?.[phase] : null
-      const readiness = stored ? turnoverReadiness(JSON.parse(stored) as StoredTurnover, phase === 'after' ? record.ends_at : record.starts_at, now, locale) : null
+      const stored = phase === 'before' ? turnovers.get(record.id)?.before : null
+      const readiness = stored ? turnoverReadiness(JSON.parse(stored) as StoredTurnover, record.starts_at, now, locale) : null
       const homeLine = (home: string | null, showReadiness: boolean) => [home, showReadiness ? readiness?.label : null].filter(Boolean).join(' · ') || null
       const arriving = readiness && phase === 'before' ? { ...base, line: [homeLine(place, true), administration ? money(record, locale) : null].filter(Boolean).join(' · ') } : base
       const ready = phase === 'before' && readiness?.urgent ? { title: platformText(locale, 'cms_metadata.today.not_cleaned_yet'), detail: record.starts_at.length > 10 ? platformText(locale, 'cms_metadata.today.guests_arrive_at_time', { time: time(record.starts_at, zone) }) : platformText(locale, 'cms_metadata.today.guests_arrive_today') } : action
@@ -233,8 +235,13 @@ async function presentToday(
           headline: platformText(locale, 'cms_metadata.today.group_moves_in_from_home', { group: Who, home: left.name }), action: ready })
       })
       if (end === day) {
+        const after = turnovers.get(record.id)?.after
+        const job = after ? JSON.parse(after) as Pick<StoredTurnover, 'status' | 'cleaner'> : null
+        const clean = job?.status === 'done' ? platformText(locale, 'cms_metadata.today.clean_done')
+          : job?.status === 'open' && job.cleaner ? platformText(locale, 'cms_metadata.today.clean_scheduled', { cleaner: job.cleaner })
+            : platformText(locale, 'cms_metadata.today.clean_not_assigned')
         const last = segments.at(-1)
-        add({ ...base, day: end, image_url: last ? picture('product', last.product_id) : image, line: homeLine(last?.name ?? place, phase === 'after'),
+        add({ ...base, day: end, image_url: last ? picture('product', last.product_id) : image, line: [last?.name ?? place, clean].filter(Boolean).join(' · '),
           id: `departure:${record.id}`, noun: 'reservation', order: [0, checkout], when: timed(checkout),
           headline: platformText(locale, 'cms_metadata.today.group_checks_out', { group: Who }), action: guest && opens ? { title: platformText(locale, 'cms_metadata.today.message_guest', { guest }), detail: platformText(locale, 'cms_metadata.today.see_if_they_have_any_questions') } : named })
       } else if (start === day) {

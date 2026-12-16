@@ -134,6 +134,8 @@ jobs:
             .github/pr-evidence/insights-airbnb-parity/*-375.png
             test-results/**/insights-airbnb-review-timing.json
             .github/pr-evidence/insights-filters-compare/*.png
+            test-results/**/notification-summary-375.png
+            test-results/**/reservation-readiness-375.png
             test-results/**/listing-editor-*-375.png
             test-results/**/listing-editor-weekday-1280.png
             test-results/**/listing-editor-pricing-*-1280.png

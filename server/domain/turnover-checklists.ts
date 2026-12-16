@@ -210,12 +210,11 @@ export function stayTurnoverSql(booking: string, phase: 'before' | 'after'): str
         SELECT MIN(n.date) FROM stay_nights n INDEXED BY sqlite_autoindex_stay_nights_1
         WHERE n.booking_id = ${booking}.id AND n.product_id = ${booking}.product_id)
       ORDER BY previous.date DESC, previous.booking_id DESC LIMIT 1) previous
-    JOIN bookings left_stay ON left_stay.id = previous.booking_id AND left_stay.organization_id = ${booking}.organization_id
-    JOIN tasks t ON t.dedupe_key = 'turnover:' || left_stay.id ||
-      CASE WHEN left_stay.product_id = ${booking}.product_id THEN '' ELSE ':' || ${booking}.product_id || ':' || date(previous.date, '+1 day') END
-      AND t.organization_id = left_stay.organization_id
-    WHERE left_stay.status = 'confirmed' AND left_stay.product_session_id IS NULL
-      AND t.kind = 'turnover' AND t.product_id = ${booking}.product_id
+    JOIN tasks t INDEXED BY tasks_dedupe_key_unique ON t.dedupe_key IN (
+      'turnover:' || previous.booking_id,
+      'turnover:' || previous.booking_id || ':' || ${booking}.product_id || ':' || date(previous.date, '+1 day'))
+    WHERE t.organization_id = ${booking}.organization_id AND t.kind = 'turnover' AND t.product_id = ${booking}.product_id
+      AND t.status IN ('open', 'done')
       AND NOT EXISTS (SELECT 1 FROM stay_nights later INDEXED BY sqlite_autoindex_stay_nights_1
         WHERE later.booking_id = previous.booking_id AND later.product_id = ${booking}.product_id AND later.date > previous.date))`
 }

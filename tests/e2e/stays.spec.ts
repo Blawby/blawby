@@ -336,6 +336,8 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
   await expect(savedVisibility.getByText('Listed', { exact: true })).toBeVisible()
   await expect(savedVisibility).toContainText('Your listing is visible on your website.')
   await page.setViewportSize({ width: 375, height: 844 })
+  await page.reload()
+  await expect(savedVisibility.getByText('Listed', { exact: true })).toBeVisible()
   await page.screenshot({ path: testInfo.outputPath('listing-editor-row-07-listing-status-375.png'), animations: 'disabled' })
   await page.setViewportSize({ width: 1440, height: 900 })
   const listedProduct = await call<{ product: Product }>('get_product', { product_id: productId })
@@ -618,7 +620,7 @@ test('All Homes draws a guest moved partway through a stay ending on the home th
 
 test('listing leaves reload saved check-in and featured choices and show studio capacity', async ({ page, baseURL }, testInfo) => {
   test.setTimeout(240_000)
-  const { request, headers, slug, productId, call, organizationId, ownerMemberId } = await createStayHome(page, baseURL!)
+  const { request, headers, slug, productId, call, organizationId } = await createStayHome(page, baseURL!)
   const saved = await request.patch(`/api/dashboard/stay-homes/${productId}?org=${slug}`, {
     headers, data: { bedrooms: 0, beds: 1, bathrooms: 1 },
   })

@@ -3738,8 +3738,13 @@ test.describe('dashboard pane hierarchy', () => {
       } finally {
         await anonymous.dispose()
       }
+      await expect(preview.getByRole('tab', { name: 'Desktop view', exact: true })).toHaveAttribute('aria-selected', 'true')
       await preview.getByRole('tab', { name: 'Mobile view', exact: true }).click()
       await expect(page).toHaveURL(url => url.searchParams.get('previewViewport') === 'mobile')
+      await expect(preview.getByRole('tab', { name: 'Mobile view', exact: true })).toHaveAttribute('aria-selected', 'true')
+      await expect(preview.getByRole('tab', { name: 'Desktop view', exact: true })).toHaveAttribute('aria-selected', 'false')
+      await page.reload()
+      await expect(preview.getByRole('tab', { name: 'Mobile view', exact: true })).toHaveAttribute('aria-selected', 'true')
       await expect(frame).toHaveCSS('max-width', '390px')
       await page.setViewportSize(PHONE)
       await expect(listing).toBeVisible()

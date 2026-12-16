@@ -6,6 +6,7 @@ import type { DashboardHost } from '../host'
 import { useMessage, Said, type CatalogInk } from './ink'
 import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { LibraryButton } from './MediaLibrary'
+import { Check } from '../ScreenGlyphs'
 
 type Edit = NonNullable<CatalogScreenDocument['logo_edit']>
 type Draft = Edit['logos'][number]
@@ -46,8 +47,9 @@ export function LogoEditor({ doc, host, ink, saved }: { doc: CatalogScreenDocume
     } catch (cause) { setFailure(say(cause)) } finally { setBusy(false) }
   }
   const button = (label: string, onPress: () => void, options: { off?: boolean; selected?: boolean; role?: 'button' | 'radio' } = {}) =>
-    <Pressable key={label} accessibilityRole={options.role ?? 'button'} accessibilityState={{ selected: options.selected, disabled: busy || options.off }} disabled={busy || options.off} onPress={onPress}
-      style={{ padding: 12, borderRadius: 8, borderWidth: 1, borderColor: options.selected ? ink.text : ink.border, backgroundColor: options.selected ? ink.card : undefined }}>
+    <Pressable key={label} accessibilityRole={options.role ?? 'button'} aria-checked={options.role === 'radio' ? options.selected : undefined} disabled={busy || options.off} onPress={onPress}
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 6, padding: 12, borderRadius: 8, borderWidth: 1, borderColor: options.selected ? ink.text : ink.border, backgroundColor: options.selected ? ink.card : undefined }}>
+      {options.selected ? <Check size={16} color={ink.text} /> : null}
       <Text style={{ color: busy || options.off ? ink.disabled : ink.text }}>{label}</Text></Pressable>
   const fill = (template: string | undefined, title: string) => (template ?? '').replace('{title}', title)
   const primary = drafts[0]
@@ -72,13 +74,13 @@ export function LogoEditor({ doc, host, ink, saved }: { doc: CatalogScreenDocume
       </View>
       {logo.preview_url ? <>
         <Text style={{ color: ink.text }}>{labels.shape}</Text>
-        <View accessibilityRole="radiogroup" accessibilityLabel={fill(labels.shape_of, logo.title)} style={{ flexDirection: 'row', gap: 8 }}>
+        <View accessibilityRole="radiogroup" accessibilityLabel={fill(labels.shape_of, logo.title)} style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
           {SHAPES.map(([shape, label]) => button(labels[label] ?? label, () => change(logo.slot, current => ({ ...current, presentation: { ...current.presentation, shape } })), { selected: logo.presentation.shape === shape, role: 'radio' }))}
         </View>
         {logo.presentation.shape !== 'original' ? <>
           <Text style={{ color: ink.text }}>{labels.focus}</Text>
           <Pressable accessibilityRole="button" accessibilityLabel={fill(labels.set_focus, logo.title.toLowerCase())} disabled={busy}
-            onPress={event => {
+            onPressIn={event => {
               const { locationX, locationY } = event.nativeEvent
               const box = { width: 240, height: 160 }
               change(logo.slot, current => ({ ...current, presentation: { ...current.presentation, focus: { x: clamp(locationX / box.width), y: clamp(locationY / box.height) } } }))

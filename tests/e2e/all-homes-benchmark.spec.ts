@@ -58,7 +58,9 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
   const traced = pair === 10
   // The diagnostic pair waits for the other arm and profiles every cold navigation.
   test.setTimeout(traced ? 360_000 : 240_000)
-  const predecessor = arm === 'candidate' ? `baseline-${pair}` : pair ? `candidate-${pair - 1}` : undefined
+  // Arms alternate which goes first in a pair, so neither always reads right after the other's turn.
+  const order = (index: number) => index % 2 ? ['candidate', 'baseline'] : ['baseline', 'candidate']
+  const predecessor = arm === order(pair)[1] ? `${order(pair)[0]}-${pair}` : pair ? `${order(pair - 1)[1]}-${pair - 1}` : undefined
   if (turns && predecessor) {
     await expect.poll(async () => {
       try { await access(`${turns}/${predecessor}`); return true } catch (cause) {
@@ -108,6 +110,9 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
       ['today', '/api/dashboard/today', { org: tenant.slug, range: 'today', document: 'true' }],
       ['reservations', '/api/dashboard/bookings', { org: tenant.slug, unit: 'nights', from: anchor, to }],
     ] as const
+    // Both arms read every surface once before recording, so no recorded read follows a unit write directly.
+    for (const [, route, params] of routes) expect((await request.get(route, { params })).status()).toBe(200)
+    expect((await readLocalTenant(request, tenant.slug, `/api/public/products/${publicHome!.slug}/availability?from=${anchor}&to=${to}`)).status()).toBe(200)
     for (const [surface, route, params] of routes) {
       const response = await request.get(route, { params })
       expect(response.status(), await response.text()).toBe(200)

@@ -2178,7 +2178,7 @@ function homeNightsQueries(organization: BatchQuery, products: BatchQuery, from:
     JOIN product_stay_configs source ON source.organization_id = target.organization_id AND source.unit_id = target.unit_id AND source.product_id <> target.product_id
     JOIN products source_home ON source_home.id = source.product_id AND source_home.organization_id = source.organization_id AND source_home.removed_at IS NULL
     JOIN product_nights n ON n.organization_id = source.organization_id AND n.product_id = source.product_id AND n.closed = 1 AND (n.source = 'host' OR n.closed_for_reservation = 0)
-    WHERE target.organization_id = ${org} AND target.product_id IN (${ids}) AND n.date >= ? AND n.date < ?`
+    WHERE target.organization_id = ${org} AND target.product_id IN (${ids}) AND target.unit_id IS NOT NULL AND n.date >= ? AND n.date < ?`
   if (visiblePage) {
     const page = `(${homes}) page_home`
     const channelPushes = {

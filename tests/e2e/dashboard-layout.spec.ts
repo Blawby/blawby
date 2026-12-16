@@ -679,7 +679,7 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
       const row = record.getByTestId(`catalog-${id}`)
       const href = await row.getAttribute('href')
       expect(href).toBeTruthy()
-      const popup = page.waitForEvent('popup')
+      const popup = page.context().waitForEvent('page')
       const expectedDestination = new URL(href!, page.url()).href
       const requested = page.context().waitForEvent('request', { predicate: request => request.url() === expectedDestination })
       await row.click(id === 'listing' ? { button: 'middle' } : {})
@@ -3504,13 +3504,11 @@ test('Unread changes in place, preserves loaded pages and excludes a known read 
   await dismissPreviewToolbar(page)
   await page.setViewportSize({ width: 375, height: 812 })
   const today = localDateAt(new Date(), tenant.timezone)
-  const bookingsResponse = await page.request.get('/api/dashboard/bookings/calendar', { params: { org: tenant.slug, view: 'all_homes', unit: 'nights', product_ids: JSON.stringify([tenant.products['cabin-02']!.id, tenant.products['cabin-05']!.id]), from: addLocalDays(today, -1), to: addLocalDays(today, 10) } })
+  const bookingsResponse = await page.request.get('/api/dashboard/bookings/calendar', { params: { org: tenant.slug, view: 'all_homes', unit: 'nights', product_ids: JSON.stringify([tenant.products['cabin-05']!.id]), from: addLocalDays(today, -1), to: addLocalDays(today, 10) } })
   expect(bookingsResponse.status()).toBe(200)
   const { bookings } = homeCalendarWindowSchema.parse(await bookingsResponse.json())
   const read = bookings.find(booking => booking.product_id === tenant.products['cabin-05']!.id)!.conversation_id!
-  const unread = bookings.find(booking => booking.product_id === tenant.products['cabin-02']!.id)!.conversation_id!
-  await page.goto(`/dashboard/${tenant.slug}/messages/${read}`)
-  await expect(page.getByTestId('conversation-show-reservation')).toBeVisible()
+  const unread = page.getByRole('link', { name: 'Cabin 60: unread', exact: true })
   await page.goto(`/dashboard/${tenant.slug}/messages`)
   const rows = page.locator('[data-testid^="inbox-open:"]')
   await expect(rows.first()).toBeVisible()
@@ -3521,6 +3519,8 @@ test('Unread changes in place, preserves loaded pages and excludes a known read 
   }
   const loaded = await rows.evaluateAll(elements => elements.map(element => element.getAttribute('data-testid')))
   expect(loaded.length).toBeGreaterThan(15)
+  await expect(page.getByTestId(`inbox-open:${read}`)).toContainText('Demo Guest')
+  await expect(unread).toContainText('Clean Cabin 60 after Nadia checks out')
   const pane = page.locator('#dashboard-panel-organization-messages')
   const scroller = await pane.evaluateHandle(root => [...root.querySelectorAll<HTMLElement>('div')].find(element => element.scrollHeight > element.clientHeight && /auto|scroll/.test(getComputedStyle(element).overflowY)))
   await scroller.evaluate(async element => { if (!element) throw new Error('Inbox has no scroll container'); element.scrollTop = 450; element.dispatchEvent(new Event('scroll')); await new Promise(requestAnimationFrame); await new Promise(requestAnimationFrame) })
@@ -3538,7 +3538,7 @@ test('Unread changes in place, preserves loaded pages and excludes a known read 
     await page.getByTestId('inbox-more').dispatchEvent('click')
     await expect.poll(() => rows.count()).toBeGreaterThan(count)
   }
-  await expect(page.getByTestId(`inbox-open:${unread}`)).toBeVisible()
+  await expect(unread).toContainText('Clean Cabin 60 after Nadia checks out')
   await expect.poll(() => scroller.evaluate(element => element!.scrollTop)).toBe(450)
   await page.screenshot({ path: testInfo.outputPath('stay-host-parity-unread-375.png') })
   await page.getByTestId('inbox-filter-all').dispatchEvent('click')

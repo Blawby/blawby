@@ -40,7 +40,7 @@ jobs:
       MCP_CIMD_CLIENT_URL: https://staging.blawby.com/api/auth/oauth2/test-client-metadata
       PLAYWRIGHT_WORKERS: "1"
       DOCUMENT_BENCHMARK: ${{ matrix.suite == 'documents' && '1' || '0' }}
-      BENCHMARK_REPEATS: ${{ matrix.suite == 'documents' && '10' || '11' }}
+      BENCHMARK_REPEATS: ${{ matrix.suite == 'documents' && '1' || '11' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:

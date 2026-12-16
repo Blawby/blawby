@@ -418,8 +418,17 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
 
 test('Today and reservation document timing', async ({ request, baseURL }, info) => {
   test.skip(process.env.DOCUMENT_BENCHMARK !== '1', 'Dedicated document measurement')
-  test.setTimeout(180_000)
-  const pair = info.repeatEachIndex
+  test.setTimeout(360_000)
+  if (turns) {
+    await writeFile(`${turns}/${arm}-documents-ready`, '')
+    await expect.poll(async () => {
+      try { await access(`${turns}/${arm === 'candidate' ? 'baseline' : 'candidate'}-documents-ready`); return true } catch (cause) {
+        if ((cause as NodeJS.ErrnoException).code === 'ENOENT') return false
+        throw cause
+      }
+    }, { timeout: 180_000, intervals: [200] }).toBe(true)
+  }
+  for (let pair = 0; pair < 10; pair++) {
   const predecessor = arm === 'candidate' ? `baseline-${pair}` : pair ? `candidate-${pair - 1}` : undefined
   if (turns && predecessor) await expect.poll(async () => {
     try { await access(`${turns}/${predecessor}`); return true } catch (cause) {
@@ -460,4 +469,5 @@ test('Today and reservation document timing', async ({ request, baseURL }, info)
   }
   await writeFile(info.outputPath(`document-${arm}-${pair}.json`), JSON.stringify({ arm, pair, samples }))
   if (turns) await writeFile(`${turns}/${arm}-${pair}`, '')
+  }
 })

@@ -2036,7 +2036,7 @@
   "cms.automatic_delivery_help": "開啟「已傳送及即將傳送」，查看訊息的預定傳送時間和傳送狀態。",
   "cms.manage_quick_replies": "管理快速回覆",
   "cms.quick_reply_not_scheduled": "未排定傳送",
-  "cms.quick_reply_custom_schedule": "自訂傳送時間",
+  "cms.quick_reply_custom_schedule": "自訂時間",
   "cms.quick_reply_variables_unavailable": "這段對話缺少此回覆所需的部分資料。",
   "cms.message_client_first_name": "當事人名字",
   "cms.message_client_name": "當事人姓名",
@@ -6194,5 +6194,7 @@
   "cms.quick_schedule_sentence": "排定於{value_2}{value_1} {value_3}傳送",
   "cms.quick_schedule_event_sentence": "排定於{value_1}傳送",
   "cms.quick_schedule_relative_sentence": "排定於{value_2}{value_1}傳送",
-  "cms.quick_reply_dont_schedule": "不排定傳送"
+  "cms.quick_reply_dont_schedule": "不排定傳送",
+  "cms.scheduled_sends_will_be_cancelled": "將取消 {value_1} 則排定傳送",
+  "cms.schedule_late_booking_sentence": "，若預訂較晚則在預訂後立即傳送"
 }

@@ -2036,7 +2036,7 @@
   "cms.automatic_delivery_help": "Apri Inviati e in programma per vedere quando sono programmati i messaggi e se sono stati inviati.",
   "cms.manage_quick_replies": "Gestisci le risposte rapide",
   "cms.quick_reply_not_scheduled": "Non programmata",
-  "cms.quick_reply_custom_schedule": "Programmazione personalizzata",
+  "cms.quick_reply_custom_schedule": "Orario personalizzato",
   "cms.quick_reply_variables_unavailable": "In questa conversazione mancano alcuni dati necessari per la risposta.",
   "cms.message_client_first_name": "Nome del cliente",
   "cms.message_client_name": "Nome completo del cliente",
@@ -6194,5 +6194,7 @@
   "cms.quick_schedule_sentence": "Programmato per {value_1} {value_2} alle {value_3}",
   "cms.quick_schedule_event_sentence": "Programmato per {value_1}",
   "cms.quick_schedule_relative_sentence": "Programmato per {value_1} {value_2}",
-  "cms.quick_reply_dont_schedule": "Non programmare"
+  "cms.quick_reply_dont_schedule": "Non programmare",
+  "cms.scheduled_sends_will_be_cancelled": "{value_1} invii programmati saranno annullati",
+  "cms.schedule_late_booking_sentence": " oppure subito dopo la prenotazione se effettuata più tardi"
 }

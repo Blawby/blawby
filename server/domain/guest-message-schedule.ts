@@ -225,7 +225,7 @@ export function parseGuestMessageSchedule(value: unknown, stored = false): Guest
   }
   const trigger = schedule.trigger as 'check_in' | 'check_out'
   const late = schedule.send_if_booked_late
-  if (late !== undefined && (trigger !== 'check_in' || typeof late !== 'boolean')) invalid('Late-booking delivery is available only for check-in messages', 'schedule.send_if_booked_late')
+  if (late !== undefined && (!['check_in', 'check_out'].includes(trigger) || typeof late !== 'boolean')) invalid('Late-booking delivery is available for check-in and checkout messages', 'schedule.send_if_booked_late')
   const timingScope = { ...scope, ...(late === true ? { send_if_booked_late: true as const } : {}) }
   if ('offset_hours' in schedule) {
     if (typeof schedule.offset_hours !== 'number' || !Number.isInteger(schedule.offset_hours) || Math.abs(schedule.offset_hours) > SCHEDULE_LIMITS.hours) invalid('Choose from 72 hours before through 72 hours after', 'schedule.offset_hours')

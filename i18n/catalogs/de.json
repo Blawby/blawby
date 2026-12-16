@@ -2036,7 +2036,7 @@
   "cms.automatic_delivery_help": "Unter Gesendet und geplant sehen Sie, wann Nachrichten geplant sind und ob sie gesendet wurden.",
   "cms.manage_quick_replies": "Schnellantworten verwalten",
   "cms.quick_reply_not_scheduled": "Nicht geplant",
-  "cms.quick_reply_custom_schedule": "Eigener Zeitplan",
+  "cms.quick_reply_custom_schedule": "Benutzerdefinierte Zeit",
   "cms.quick_reply_variables_unavailable": "Für diese Antwort fehlen Angaben in der Unterhaltung.",
   "cms.message_client_first_name": "Vorname des Mandanten",
   "cms.message_client_name": "Name des Mandanten",
@@ -6194,5 +6194,7 @@
   "cms.quick_schedule_sentence": "Geplant für {value_1} {value_2} um {value_3}",
   "cms.quick_schedule_event_sentence": "Geplant für {value_1}",
   "cms.quick_schedule_relative_sentence": "Geplant für {value_1} {value_2}",
-  "cms.quick_reply_dont_schedule": "Nicht planen"
+  "cms.quick_reply_dont_schedule": "Nicht planen",
+  "cms.scheduled_sends_will_be_cancelled": "{value_1} geplante Sendungen werden storniert",
+  "cms.schedule_late_booking_sentence": " oder direkt nach der Buchung, wenn später gebucht"
 }

@@ -310,6 +310,7 @@ test('the business outbox sends due messages, leaves future ones pending and rec
     })
     assert.equal((await planned(prior.id, catchUp.id))?.status, 'skipped')
 
+    const departureCatchUp = await saveMessageTemplate(db, env, manager, null, { title: 'Late departure contact', body: 'Your departure details.', schedule: { trigger: 'check_out', offset_days: -7, local_time: '18:00', send_if_booked_late: true, product_ids: [cabin.id] } })
     const lastMinute = await takeStay('late-receipt', 1, 2)
     const expired = await takeStay('late-expired', 2, 3)
     const cancelled = await takeStay('late-cancelled', 6, 7)
@@ -318,6 +319,8 @@ test('the business outbox sends due messages, leaves future ones pending and rec
       const received = await db.prepare('SELECT received_at FROM bookings WHERE id = ?').bind(stay.id).first<string>('received_at')
       const plan = await planned(stay.id, catchUp.id)
       assert.deepEqual([plan?.status, plan?.due_at], ['pending', received])
+      const departure = await planned(stay.id, departureCatchUp.id)
+      assert.deepEqual([departure?.status, departure?.due_at], ['pending', received])
       assert.equal((await planned(stay.id, ordinary.id))?.status, 'skipped')
     }
     await cancelStay(db, env, manager, cancelled.id, { version: cancelled.version, actorRole: 'owner' })

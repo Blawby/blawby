@@ -2607,7 +2607,9 @@ test('All Homes opens two homes\' selected nights as a summary whose price, mini
     const minimum = page.waitForResponse(response => new URL(response.url()).pathname === '/api/dashboard/stay-homes/nights' && response.request().method() === 'POST')
     await setting.getByRole('button', { name: 'Save', exact: true }).click()
     expect((await minimum).status()).toBe(200)
-    await expect(summary.getByTestId('dashboard-menu-night-minimum')).toContainText('3 nights')
+    await summary.getByTestId('catalog-custom').click()
+    await expect(setting.getByTestId('catalog-minimum')).toContainText('3 nights')
+    await setting.getByRole('button', { name: 'Done', exact: true }).click()
     await page.setViewportSize(EVIDENCE_PHONE)
     const monthRoute = `/dashboard/${tenant.slug}/calendar?${new URLSearchParams({ product_id: ids[0]!, view: 'month', month: night.date.slice(0, 7) })}`
     await open(page, monthRoute)

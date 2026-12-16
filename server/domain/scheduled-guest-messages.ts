@@ -100,12 +100,12 @@ async function plan(db: DbClient, template: MessageTemplateRow, source: BookedRe
     // A zero-delay rule can become due at the same instant the booking arrives.
     const sendsOnReceipt = schedule.trigger === 'booking_received' ? schedule.delay_minutes === 0 : sessionPlan === 'late' && due === source.created_at
     let past = (due < changedAt || (due === changedAt && !sendsOnReceipt)) && (!existing || existing.due_at !== due)
-    const checkout = source.unit === 'nights' && schedule.trigger !== 'check_out' ? bookedRecordWindow(source).end : null
+    const checkout = source.unit === 'nights' ? bookedRecordWindow(source).end : null
     const afterCheckout = (at: string) => checkout !== null && (source.actual_check_out_date !== null || checkout.instant === null
       ? localDateAt(new Date(at), source.timezone) >= (source.actual_check_out_date ?? checkout.date)
       : Date.parse(at) >= Date.parse(checkout.instant))
     let lateAfterCheckout = false
-    if (past && checkout !== null && source.status === 'confirmed' && schedule.trigger === 'check_in' && schedule.send_if_booked_late) {
+    if (past && checkout !== null && source.status === 'confirmed' && schedule.trigger !== 'booking_received' && schedule.send_if_booked_late) {
       if (template.schedule_enabled_at === null) messagingError(500, 'INVALID_MESSAGE_TEMPLATE', 'The schedule has no activation timestamp', 'scheduleEnabledAt')
       const receivedAt = bookingReceivedAt(source)
       // Only a new receipt can catch up. An import, edit or replay does not create a new booking event.
@@ -116,7 +116,7 @@ async function plan(db: DbClient, template: MessageTemplateRow, source: BookedRe
       }
     }
     const reason = lateAfterCheckout ? 'Checkout passed before this late-booking message could be sent.'
-      : afterCheckout(due) ? 'This message would be due at or after checkout.'
+      : schedule.trigger !== 'check_out' && afterCheckout(due) ? 'This message would be due at or after checkout.'
         : past ? `This event was already in the past when the schedule or ${bookingNoun(source)} changed.` : null
     values = { due_at: due, status: reason ? 'skipped' : 'pending', reason, error_code: null, error_field: null }
   } catch (error) {

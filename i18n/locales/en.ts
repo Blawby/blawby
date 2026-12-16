@@ -2903,6 +2903,8 @@ export default {
     "quick_schedule_event_sentence": "Scheduled for {value_1}",
     "quick_schedule_relative_sentence": "Scheduled for {value_1} {value_2}",
     "quick_reply_dont_schedule": "Don't schedule",
+    "scheduled_sends_will_be_cancelled": "{value_1} scheduled sends will be cancelled",
+    "schedule_late_booking_sentence": " or right after booking if booked later",
     "quick_schedule_sentence": "Scheduled for {value_1} {value_2} at {value_3}",
 
     "quick_reply_variables_unavailable": "This conversation is missing some of the details this reply needs.",

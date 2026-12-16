@@ -28,14 +28,14 @@ export interface MessageTemplateRow {
 }
 
 export type MessageTemplateKind = 'automatic' | 'quick_reply'
-type TemplateSchedule<Kind extends MessageTemplateKind> = Kind extends 'automatic' ? GuestMessageSchedule : GuestMessageSchedule | null
 
-export interface MessageTemplate<Kind extends MessageTemplateKind = 'automatic'> {
+export interface MessageTemplate {
   id: string
   organization_id: string
   title: string
   body: string
-  schedule: TemplateSchedule<Kind>
+  kind: MessageTemplateKind
+  schedule: GuestMessageSchedule | null
   version: number
   created_at: string
   updated_at: string
@@ -47,10 +47,6 @@ function manager(access: StayAccess): void {
 
 function messageTemplateNotFound(): never {
   messagingError(404, 'MESSAGE_TEMPLATE_NOT_FOUND', 'This message template does not exist in this workspace', 'template_id')
-}
-
-function requireTemplateKind(row: MessageTemplateRow, kind: MessageTemplateKind): void {
-  if (kind === 'automatic' && row.schedule_json === null) messageTemplateNotFound()
 }
 
 function expectedTemplateVersion(value: unknown): number {
@@ -79,23 +75,22 @@ export function templateSchedule(row: MessageTemplateRow): GuestMessageSchedule 
   return schedule
 }
 
-export function messageTemplate<Kind extends MessageTemplateKind = 'automatic'>(row: MessageTemplateRow, kind?: Kind): MessageTemplate<Kind> {
+export function messageTemplate(row: MessageTemplateRow, _kind?: MessageTemplateKind): MessageTemplate {
   const schedule = templateSchedule(row)
-  if (schedule === null && kind !== 'quick_reply') messageTemplateNotFound()
   if (!row.title.trim() || row.title.length > 100 || !row.body.trim() || row.body.length > 5000 || !Number.isSafeInteger(row.version) || row.version < 1) {
     messagingError(500, 'INVALID_MESSAGE_TEMPLATE', 'The automatic message has invalid text or version', 'template')
   }
   timestamp(row.created_at, 'created_at')
   timestamp(row.updated_at, 'updated_at')
   const { schedule_json: _storedSchedule, schedule_enabled_at: _activation, ...template } = row
-  return { ...template, schedule: schedule as TemplateSchedule<Kind> }
+  return { ...template, kind: schedule === null ? 'quick_reply' : 'automatic', schedule: schedule }
 }
 
-export function prepareMessageTemplates<Kind extends MessageTemplateKind = 'automatic'>(organization: string | { sql: string }, page: MessageListQuery, productId?: string, kind?: Kind) {
+export function prepareMessageTemplates<Kind extends MessageTemplateKind = 'automatic'>(organization: string | { sql: string }, page: MessageListQuery, productId?: string, kind?: Kind, filterKind?: MessageTemplateKind) {
   const org = typeof organization === 'string' ? '?' : organization.sql
   return {
     statement: {
-      query: `SELECT * FROM message_templates WHERE organization_id = ${org} ${kind === 'quick_reply' ? '' : 'AND schedule_json IS NOT NULL'}
+      query: `SELECT * FROM message_templates WHERE organization_id = ${org} ${filterKind === 'quick_reply' ? 'AND schedule_json IS NULL' : kind === 'quick_reply' ? '' : 'AND schedule_json IS NOT NULL'}
         ${productId === undefined ? '' : "AND EXISTS (SELECT 1 FROM json_each(schedule_json, '$.product_ids') WHERE value = ?)"}
         ORDER BY updated_at DESC, id DESC LIMIT ? OFFSET ?`,
       params: [...(typeof organization === 'string' ? [organization] : []), ...(productId ? [productId] : []), page.limit + 1, page.offset],
@@ -107,8 +102,8 @@ export function prepareMessageTemplates<Kind extends MessageTemplateKind = 'auto
   }
 }
 
-export async function listMessageTemplates(db: DbClient, access: StayAccess, query: MessageListQuery, productId?: string) {
-  const plan = prepareMessageTemplates(access.organizationId, query, productId)
+export async function listMessageTemplates(db: DbClient, access: StayAccess, query: MessageListQuery, productId?: string, kind?: MessageTemplateKind) {
+  const plan = prepareMessageTemplates(access.organizationId, query, productId, kind, kind)
   return plan.read(await queryAll<MessageTemplateRow>(db, plan.statement.query, plan.statement.params))
 }
 
@@ -170,17 +165,16 @@ export async function previewMessageTemplate(db: DbClient, access: StayAccess, p
 }
 
 /** A full write names the message's text and its schedule; every automatic message has one. */
-export async function saveMessageTemplate<Kind extends MessageTemplateKind = 'automatic'>(db: DbClient, env: GuestInboxPublicationEnv, access: StayAccess, templateId: string | null, value: unknown, now = new Date().toISOString(), kind?: Kind): Promise<MessageTemplate<Kind>> {
+export async function saveMessageTemplate(db: DbClient, env: GuestInboxPublicationEnv, access: StayAccess, templateId: string | null, value: unknown, now = new Date().toISOString(), kind?: MessageTemplateKind): Promise<MessageTemplate> {
   manager(access)
   const current = templateId === null ? null : await getMessageTemplate(db, access.organizationId, templateId)
-  if (current) requireTemplateKind(current, kind ?? 'automatic')
   if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(key => !['title', 'body', 'schedule', 'version'].includes(key))) {
     messagingError(422, 'INVALID_MESSAGING_FIELD', 'Provide title, body, schedule and the current version when editing an automatic message', 'template')
   }
   const input = value as Record<string, unknown>
   const title = messageText(input.title, 'title', 100), body = messageText(input.body, 'body', 5000)
   guestMessageVariables(body)
-  const schedule = kind === 'quick_reply' && input.schedule === null ? null : parseGuestMessageSchedule(input.schedule)!
+  const schedule = input.schedule === null ? null : parseGuestMessageSchedule(input.schedule)
   if (schedule && title.trim() === CHECK_IN_MESSAGE_TITLE) messagingError(422, 'MESSAGE_TITLE_RESERVED', `“${CHECK_IN_MESSAGE_TITLE}” is the built-in message every stay is sent; choose another name`, 'title')
   if (current === null ? 'version' in input : expectedTemplateVersion(input.version) !== current.version) {
     messagingError(current === null ? 422 : 409, current === null ? 'INVALID_MESSAGING_FIELD' : 'MESSAGE_TEMPLATE_VERSION_CONFLICT', current === null ? 'A new automatic message has no version' : 'This automatic message changed; reload it before editing', 'version')
@@ -196,7 +190,6 @@ export async function saveMessageTemplate<Kind extends MessageTemplateKind = 'au
       : 'Every scheduled home, experience, consultation or table must be bookable in this workspace', 'schedule.product_ids')
   }
   const previous = current === null ? null : messageTemplate(current, kind).schedule
-  const kindGuard = kind === 'quick_reply' ? '1' : 'schedule_json IS NOT NULL'
   const sameReceivedScope = schedule?.trigger === 'booking_received' && previous?.trigger === 'booking_received'
     && [...schedule.product_ids].sort().join('\n') === [...previous.product_ids].sort().join('\n')
     && JSON.stringify(schedule.channels) === JSON.stringify(previous.channels)
@@ -209,7 +202,7 @@ export async function saveMessageTemplate<Kind extends MessageTemplateKind = 'au
     params: [id, access.organizationId, title, body, storedSchedule, enabledAt, now, now, ...offeringGuard],
   } : {
     query: `UPDATE message_templates SET title = ?, body = ?, schedule_json = ?, schedule_enabled_at = ?, version = version + 1, updated_at = ?
-      WHERE organization_id = ? AND id = ? AND version = ? AND ${kindGuard} AND ${offerings} RETURNING *`,
+      WHERE organization_id = ? AND id = ? AND version = ? AND ${offerings} RETURNING *`,
     params: [title, body, storedSchedule, enabledAt, now, access.organizationId, id, current.version, ...offeringGuard],
   }
   const results = await executeBatch(db, [write, organizationEventQuery({ organizationId: access.organizationId, actorId: access.actorId,
@@ -238,20 +231,18 @@ export async function saveMessageTemplate<Kind extends MessageTemplateKind = 'au
 export async function deleteMessageTemplate(db: DbClient, env: GuestInboxPublicationEnv, access: StayAccess, templateId: string, suppliedVersion: unknown, now = new Date().toISOString(), kind: MessageTemplateKind = 'automatic'): Promise<void> {
   manager(access)
   const current = await getMessageTemplate(db, access.organizationId, templateId)
-  requireTemplateKind(current, kind)
   messageTemplate(current, kind)
   const version = expectedTemplateVersion(suppliedVersion)
-  const kindGuard = kind === 'quick_reply' ? '1' : 'schedule_json IS NOT NULL'
   if (version !== current.version) messagingError(409, 'MESSAGE_TEMPLATE_VERSION_CONFLICT', 'This automatic message changed; reload it before deleting', 'version')
   const results = await executeBatch(db, [{
     query: `UPDATE scheduled_guest_messages SET status = CASE WHEN status = 'pending' THEN 'cancelled' ELSE status END,
       error_code = CASE WHEN status = 'pending' THEN 'template_deleted' ELSE error_code END,
       reason = CASE WHEN status = 'pending' THEN NULL ELSE reason END,
       template_id = NULL, updated_at = ? WHERE organization_id = ? AND template_id = ?
-      AND EXISTS (SELECT 1 FROM message_templates WHERE id = ? AND organization_id = ? AND version = ? AND ${kindGuard}) RETURNING id`,
+      AND EXISTS (SELECT 1 FROM message_templates WHERE id = ? AND organization_id = ? AND version = ?) RETURNING id`,
     params: [now, access.organizationId, templateId, templateId, access.organizationId, current.version],
   }, {
-    query: `DELETE FROM message_templates WHERE organization_id = ? AND id = ? AND version = ? AND ${kindGuard}`, params: [access.organizationId, templateId, current.version],
+    query: `DELETE FROM message_templates WHERE organization_id = ? AND id = ? AND version = ?`, params: [access.organizationId, templateId, current.version],
   }, organizationEventQuery({ organizationId: access.organizationId, actorId: access.actorId, eventType: 'message_template.deleted', entityType: 'message_template', entityId: templateId, onlyIfPreviousChangedOneRow: true })], { operation: 'Delete message template' })
   if (results[1]?.meta.changes !== 1) messagingError(409, 'MESSAGE_TEMPLATE_VERSION_CONFLICT', 'This automatic message changed; reload it before deleting', 'version')
   const ids = (results[0]?.results as Array<Pick<ScheduledGuestMessageRow, 'id'>>).map(({ id }) => id)

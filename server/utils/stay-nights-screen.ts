@@ -136,7 +136,6 @@ async function stayNightsDocument(event: H3Event, chosenNights: ReturnType<typeo
     : formatMinorAmount(price, currency, locale, 'compact')
   const nightMinimum = same(night => night.min_stay_arrival)
   const minimumLabel = nightMinimum === undefined ? t('mixed') : count(nightMinimum)
-  const defaultMinimum = minimum === undefined ? t('home_defaults_differ_by_home') : t('home_default_value_1_value_2', { value_1: minimum, value_2: t(minimum === 1 ? 'night' : 'nights') })
   const days = weekdays ?? WEEKDAYS.map((_, index) => index)
   // Each range's `to` is the exclusive end: its last night is the day before it.
   const date_chip = ranges.map(([start, end]) => formatCalendarRange(start, addLocalDays(end, -1), locale)).join(', ')
@@ -268,7 +267,7 @@ async function stayNightsDocument(event: H3Event, chosenNights: ReturnType<typeo
 
   if (concern === 'custom') {
     return finishCatalogDocument(event, { ...page, title: t('custom_settings'), fields: [], back_to: summary, compact_sheet: true, done_label: t('done'), rows: [
-      { id: 'minimum', label: t('minimum_nights'), value: minimumLabel, to: screen('minimum') },
+      ...(free.length ? [{ id: 'minimum', label: t('minimum_nights'), value: minimumLabel, to: screen('minimum') }] : []),
       { id: 'maximum', label: t('maximum_nights'), value: maximum === undefined ? t('mixed') : maximum === null ? t('not_set') : count(maximum), to: screen('maximum') },
       { id: 'arrival', label: t('check_in_and_checkout'), to: screen('arrival') },
       { id: 'cancellation', label: policyTitle, value: policyLabel, ...(prices ? { to: screen('cancellation') } : {}) },
@@ -298,7 +297,6 @@ async function stayNightsDocument(event: H3Event, chosenNights: ReturnType<typeo
     // A price and a minimum describe free nights: a selection of booked nights alone has neither.
     cards: free.length ? [
       { id: 'night-price', label: t('nightly_price'), value: priceLabel, card_style: 'tile' as const, ...(prices && editable ? { to: screen('price') } : {}) },
-      { id: 'night-minimum', label: t('minimum_nights'), value: minimumLabel, summary: defaultMinimum, card_style: 'tile' as const, ...(editable ? { to: screen('minimum') } : {}) },
     ] : [],
     rows: [
       { id: 'dates', label: t('dates'), value: date_chip, to: screen('dates') },

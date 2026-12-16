@@ -333,7 +333,7 @@ export async function readAutomaticMessagesScreen(event: H3Event, path: unknown)
       ...(conversationId && draft === null ? [label('quick-reply-unavailable:' + template.id, t('quick_reply_variables_unavailable'), 'detail')] : []),
       ...(template.schedule && !conversationId ? [
         label('automatic-schedule:' + template.id, messageScheduleLabel(template.schedule, organization.vertical, applicationLocale(event)), 'detail'),
-        label('automatic-coverage:' + template.id, new Intl.ListFormat(applicationLocale(event)).format(template.schedule.product_ids.map(id => names.get(id) ?? t('automatic_offering_unavailable'))), 'detail'),
+        label('automatic-coverage:' + template.id, new Intl.ListFormat(applicationLocale(event)).format((template.schedule?.product_ids ?? []).map(id => names.get(id) ?? t('automatic_offering_unavailable'))), 'detail'),
       ] : quick && !conversationId ? [label('quick-reply-not-scheduled:' + template.id, t('quick_reply_not_scheduled'), 'detail')] : []),
     ])
     row.role = 'listitem'
@@ -457,9 +457,9 @@ export async function readMessageTemplateScreen(event: H3Event, slug: string, te
       header: { ...label('automatic-name', template.title, 'heading'), role: 'heading' },
       body: group('column', 'automatic-detail', 'body', [
         label('automatic-content', template.body),
-        label('automatic-schedule', messageScheduleLabel(template.schedule, organization.vertical, locale), 'detail'),
-        ...(template.schedule.channels ? [label('automatic-channels', new Intl.ListFormat(locale).format(template.schedule.channels.map(channel => messageChannelLabel(locale, channel))), 'detail')] : []),
-        ...template.schedule.product_ids.map(id => label('automatic-offering:' + id, names.get(id) ?? words(locale)('automatic_offering_unavailable'))),
+        ...(template.schedule ? [label('automatic-schedule', messageScheduleLabel(template.schedule, organization.vertical, locale), 'detail')] : []),
+        ...(template.schedule?.channels ? [label('automatic-channels', new Intl.ListFormat(locale).format(template.schedule?.channels.map(channel => messageChannelLabel(locale, channel))), 'detail')] : []),
+        ...(template.schedule?.product_ids ?? []).map(id => label('automatic-offering:' + id, names.get(id) ?? words(locale)('automatic_offering_unavailable'))),
       ]),
     },
   } }
@@ -477,7 +477,7 @@ export async function readMessageTemplateForm(event: H3Event, slug: string, temp
   const quick = kind === 'quick_reply'
   const organizationScope = { sql: BATCH_VIEWER.organization }
   const { env, organization, rows } = await readDashboardMemberResources(event, { slug }, [
-    messageOfferingsQuery(organizationScope), ...(creating ? [] : [messageTemplateQuery(organizationScope, templateId)]),
+    messageOfferingsQuery(organizationScope), ...(creating ? [] : [messageTemplateQuery(organizationScope, templateId), { query: `SELECT count(*) AS count FROM scheduled_guest_messages WHERE organization_id = ${organizationScope.sql} AND template_id = ? AND status = 'pending'`, params: [templateId] }]),
   ])
   const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
   if (!access.manage) throw new HTTPError({ statusCode: 403, message: 'Only workspace managers can change automatic messages', data: { code: 'MESSAGING_ROLE_REQUIRED' } })
@@ -544,7 +544,7 @@ export async function readMessageTemplateForm(event: H3Event, slug: string, temp
     }),
     ...(lodging ? [
       field('schedule.send_if_booked_late', text('send_if_booked_late'), 'toggle', schedule.send_if_booked_late ? 'true' : 'false', {
-        inline_toggle: true, hint: text('automatic_send_if_booked_late_help'), visible_when: [{ field: 'trigger', values: ['check_in'] }],
+        inline_toggle: true, hint: text('automatic_send_if_booked_late_help'), visible_when: [{ field: 'trigger', values: ['check_in', 'check_out'] }],
       }),
     ] : []),
     field('schedule.product_ids', choices.scope, 'tags', '', {
@@ -570,7 +570,7 @@ export async function readMessageTemplateForm(event: H3Event, slug: string, temp
     const selected = !template?.schedule ? 'none' : schedule.trigger === 'booking_received' && schedule.delay_minutes === 5 ? 'received'
       : 'offset_days' in schedule && schedule.offset_days === -1 && schedule.local_time === (schedule.trigger === 'check_in' ? '10:00' : '18:00') ? schedule.trigger : 'custom'
     const timingField = field('quick_schedule', text('when_to_send'), 'radio', selected, {
-      display_only: true, choices: [
+      display_only: true, ...(template ? { per_choice: { field: 'quick_schedule', values: { none: { note: text('scheduled_sends_will_be_cancelled', { value_1: Number((rows[2]!.results[0] as { count: number }).count) }) } } } } : {}), choices: [
         { value: 'none', label: text('quick_reply_dont_schedule'), body: { schedule: null } },
         ...presets,
         { value: 'custom', label: text('quick_reply_custom_schedule'), body: {} },
@@ -581,8 +581,8 @@ export async function readMessageTemplateForm(event: H3Event, slug: string, temp
       ...(control.key === 'trigger' ? { label: text('schedule_event') } : {}),
       ...(control.key === 'timing' ? { label: text('when_to_send') } : {}),
       ...(control.key === 'schedule.local_time' ? { label: text('time'), optional: true, omit_empty: true, value: 'offset_days' in schedule ? schedule.local_time ?? '' : '', placeholder: text('schedule_event_clock') } : {}),
-      visible_when: [{ field: timingField.key, values: control.key === 'schedule.product_ids' || control.key === 'schedule.channels' ? active : control.key === 'schedule.send_if_booked_late' ? ['check_in', 'custom'] : ['custom'] },
-        ...(control.visible_when ?? []).filter(rule => rule.field !== 'day_clock')],
+      visible_when: [{ field: timingField.key, values: control.key === 'schedule.product_ids' || control.key === 'schedule.channels' ? active : control.key === 'schedule.send_if_booked_late' ? ['check_in', 'check_out', 'custom'] : ['custom'] },
+        ...(control.visible_when ?? []).filter(rule => rule.field !== 'day_clock' && !(control.key === 'schedule.send_if_booked_late' && rule.field === 'trigger'))],
     }))
     const timeFields = ['trigger', 'timing', 'schedule.local_time']
     return finishCatalogDocument(event, { ...common, fields: [...writing, timingField, ...scheduling],
@@ -591,8 +591,10 @@ export async function readMessageTemplateForm(event: H3Event, slug: string, temp
         summary_field: timingField.key, apply_label: text('apply'), cancel_label: text('cancel'), close_label: text('close') },
       field_summary: { label: text('automatic_schedule_preview'), fields: ['timing', 'trigger', 'schedule.local_time'],
         template: text('quick_schedule_sentence', { value_1: '{0}', value_2: '{1}', value_3: '{2}' }), locale,
-        visible_when: [{ field: timingField.key, values: ['custom'] }],
+        visible_when: [{ field: timingField.key, values: active }],
+        suffix: { field: 'schedule.send_if_booked_late', value: 'true', text: text('schedule_late_booking_sentence') },
         templates: [
+          ...presets.map(preset => ({ field: timingField.key, values: [preset.value], template: preset.label })),
           { field: 'trigger', values: choices.triggers.filter(choice => choice.body['schedule.trigger'] === 'booking_received').map(choice => choice.value), template: text('quick_schedule_event_sentence', { value_1: '{1}' }) },
           { field: 'timing', values: timings.filter(choice => choice.value.startsWith('h:')).map(choice => choice.value), template: text('quick_schedule_relative_sentence', { value_1: '{0}', value_2: '{1}' }) },
           { field: 'schedule.local_time', values: [''], template: text('quick_schedule_relative_sentence', { value_1: '{0}', value_2: '{1}' }) },

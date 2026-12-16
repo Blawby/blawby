@@ -814,7 +814,8 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
       return source?.choices?.find(choice => choice.value === value)?.label ?? value
     })
     const template = summary.templates?.find(entry => entry.values.includes(draft[entry.field] ?? ''))?.template ?? summary.template
-    return template ? template.replace(/\{(\d+)\}/g, (_, index: string) => values[Number(index)] ?? '') : values.filter(Boolean).join(summary.separator)
+    const sentence = template ? template.replace(/\{(\d+)\}/g, (_, index: string) => values[Number(index)] ?? '') : values.filter(Boolean).join(summary.separator)
+    return sentence + (summary.suffix && draft[summary.suffix.field] === summary.suffix.value ? summary.suffix.text : '')
   }
   const renderField = (field: CatalogField) => {
     const filter = field.choices_by_field

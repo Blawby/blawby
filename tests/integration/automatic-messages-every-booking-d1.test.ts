@@ -1,3 +1,4 @@
+import { handleGuestMessagingTools } from '../../server/utils/mcp-tools/guest-messaging.ts'
 import { PLATFORM_MESSAGE_AUTHOR_KIND } from '../../shared/messages-contract.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
@@ -14,7 +15,7 @@ import readConversationRoute from '../../server/api/messages/[conversation_id].g
 import sendMessageRoute from '../../server/api/messages/[conversation_id].post.ts'
 import type { DashboardLayoutNode, LayoutScreen } from '../../shared/dashboard-layout.ts'
 import { guestThreadMessagingContext, listMessageOfferings, saveMessageTemplate } from '../../server/domain/guest-messaging.ts'
-import { memberAccessPrincipal } from '../../server/utils/member-access.ts'
+import { memberAccessPrincipal, resolveMembership } from '../../server/utils/member-access.ts'
 import { sendDueOutbox } from '../../server/domain/scheduled-guest-messages.ts'
 import { createProductBooking, preparePublicTimedQuote } from '../../server/domain/product-bookings.ts'
 import { executeGuestThreadOperation } from '../../server/domain/guest-threads/operations.ts'
@@ -183,16 +184,16 @@ test('consultations, classes and table bookings are sent their automatic message
     assert.equal(fields.day_clock.value, 'fixed')
     assert.equal(fields['schedule.send_if_booked_late'], undefined)
     for (const [org, productId, template, label] of [
-      [law, consultation, prepare, 'Consultation start · 2 hours before'],
-      [studio, wheel, reminder, 'Booking start · 1 day before · At 09:00 · Booking’s time zone'],
-      [bistro, tables.id, thanks, 'Reservation end · 2 hours after'],
+      [law, consultation, prepare, 'Scheduled for 2 hours before Consultation start'],
+      [studio, wheel, reminder, 'Scheduled for 1 day before Booking start at 9:00 AM'],
+      [bistro, tables.id, thanks, 'Scheduled for 2 hours after Reservation end'],
     ] as const) {
       const page = await read(`?org=${org.organizationId}&limit=100&offset=0&product_id=${productId}`)
       assert.equal(page.can_manage, true)
       assert.deepEqual(page.templates.find((row: { id: string }) => row.id === template.id), { ...template, schedule_label: label })
     }
     const translated = await read(`?org=${law.organizationId}&limit=100&offset=0&product_id=${consultation}`, 'th')
-    assert.deepEqual(translated.templates.find((row: { id: string }) => row.id === prepare.id), { ...prepare, schedule_label: 'เริ่มการปรึกษา · ก่อน 2 ชั่วโมง' })
+    assert.deepEqual(translated.templates.find((row: { id: string }) => row.id === prepare.id), { ...prepare, schedule_label: 'กำหนดส่ง ก่อน 2 ชั่วโมง เริ่มการปรึกษา' })
     const otherWorkspace = await read(`?org=${law.organizationId}&limit=100&offset=0&product_id=${wheel}`)
     assert.deepEqual(otherWorkspace.templates, [])
 
@@ -240,9 +241,21 @@ test('consultations, classes and table bookings are sent their automatic message
     await t.test('quick replies gain and remove schedules through the Worker', async () => {
       const manual = await createQuickReply('Contact details', 'Your arrival details are ready.')
       const path = templatesPath + '/' + manual.id + quickKind
+      assert.equal(manual.kind, 'quick_reply')
+      const membership = await resolveMembership(env, { userId: OWNER, organizationId: law.organizationId })
+      assert.ok(membership)
+      const organization = { env, db, userId: OWNER, isPlatformAdmin: false, scopes: [], organizationId: law.organizationId, organizationSlug: law.organizationId, role: 'owner' as const, membership }
+      const mcp = (toolName: string, args: Record<string, unknown>) => handleGuestMessagingTools({ organization, toolName, args })
+      const unscheduled = await request(templatesPath + lawQuery + '&kind=quick_reply&limit=100&offset=0', 'GET', 200)
+      assert.equal(unscheduled.templates.filter((entry: { id: string }) => entry.id === manual.id).length, 1)
       const schedule = { trigger: 'check_in', offset_days: -1, local_time: '10:00', product_ids: [consultation] }
       const saved = (await request(path, 'PUT', 200, { title: manual.title, body: manual.body, version: manual.version, schedule })).template
       assert.deepEqual(saved.schedule, schedule)
+      assert.equal(saved.kind, 'automatic')
+      const edited = await mcp('update_message_template', { template_id: saved.id, title: saved.title, body: saved.body, version: saved.version, schedule }) as { template: { version: number } }
+      saved.version = edited.template.version
+      const scheduled = await mcp('list_message_templates', { kind: 'automatic', limit: 100 }) as { templates: Array<{ id: string }> }
+      assert.equal(scheduled.templates.filter(entry => entry.id === saved.id).length, 1)
       const stored = await db.prepare('SELECT schedule_json FROM message_templates WHERE id = ?').bind(manual.id).first<string>('schedule_json')
       assert.deepEqual(JSON.parse(stored!), schedule)
       const plan = await planned(ana.bookingId, manual.id)
@@ -251,7 +264,8 @@ test('consultations, classes and table bookings are sent their automatic message
       const stopped = (await request(path, 'PUT', 200, { title: manual.title, body: manual.body, version: saved.version, schedule: null })).template
       assert.equal(stopped.schedule, null)
       assert.equal((await planned(ana.bookingId, manual.id))?.status, 'cancelled')
-      await request(path, 'DELETE', 200, { version: stopped.version })
+      assert.equal(stopped.kind, 'quick_reply')
+      await mcp('delete_message_template', { template_id: stopped.id, version: stopped.version })
     })
     // A class date's reminder is one message into the date's conversation, for everyone booked into it.
     const classPlanned = (sessionId: string, templateId: string) => db.prepare(`SELECT m.* FROM scheduled_guest_messages m JOIN conversations c ON c.id = m.conversation_id

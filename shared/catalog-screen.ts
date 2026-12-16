@@ -763,6 +763,7 @@ const catalogScreenSchema = z.object({
   })),
   field_summary: z.optional(z.object({
     label: z.string(), fields: z.array(z.string()), before: z.string(), separator: z.string(),
+    suffix: z.optional(z.object({ field: z.string(), value: z.string(), text: z.string() })),
     note: z.optional(z.string()), template: z.optional(z.string()), locale: z.optional(z.string()),
     visible_when: z.optional(z.array(z.object({ field: z.string(), values: z.array(z.string()) }))),
     templates: z.optional(z.array(z.object({ field: z.string(), values: z.array(z.string()), template: z.string() }))),

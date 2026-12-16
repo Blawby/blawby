@@ -2067,7 +2067,7 @@
   "cms.automatic_delivery_help": "เปิดข้อความที่ส่งแล้วและกำลังจะส่งเพื่อดูเวลาที่กำหนดและสถานะการส่ง",
   "cms.manage_quick_replies": "จัดการข้อความตอบกลับด่วน",
   "cms.quick_reply_not_scheduled": "ไม่ได้ตั้งเวลาส่ง",
-  "cms.quick_reply_custom_schedule": "กำหนดเวลาส่งเอง",
+  "cms.quick_reply_custom_schedule": "เวลาที่กำหนดเอง",
   "cms.quick_reply_variables_unavailable": "การสนทนานี้ไม่มีรายละเอียดบางอย่างที่ต้องใช้ในข้อความตอบกลับ",
   "cms.message_client_first_name": "ชื่อจริงของลูกความ",
   "cms.message_client_name": "ชื่อและนามสกุลของลูกความ",
@@ -6194,5 +6194,7 @@
   "cms.quick_schedule_sentence": "กำหนดส่ง {value_1} {value_2} เวลา {value_3}",
   "cms.quick_schedule_event_sentence": "กำหนดส่ง {value_1}",
   "cms.quick_schedule_relative_sentence": "กำหนดส่ง {value_1} {value_2}",
-  "cms.quick_reply_dont_schedule": "ไม่ตั้งเวลาส่ง"
+  "cms.quick_reply_dont_schedule": "ไม่ตั้งเวลาส่ง",
+  "cms.scheduled_sends_will_be_cancelled": "ข้อความที่ตั้งเวลาส่ง {value_1} รายการจะถูกยกเลิก",
+  "cms.schedule_late_booking_sentence": " หรือส่งทันทีหลังจองหากจองภายหลัง"
 }

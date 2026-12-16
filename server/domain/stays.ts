@@ -2162,8 +2162,8 @@ function homeNightsQueries(organization: BatchQuery, products: BatchQuery, from:
   const homes = ids === '?' ? 'SELECT ?' : ids
   // A gap is known by the bookings and blocks on both sides of it, so those are read a gap's reach past each end.
   const around: [string, string] = [addLocalDays(from, -GAP_REACH), addLocalDays(to, GAP_REACH)]
-  const sourceAccess = viewer ? `(${viewer.organizationWide} = 1 OR ${listingGrantSql('source.organization_id', 'source.product_id', viewer.member, 'details', viewer.role)})` : '1'
-  const claimAccess = viewer ? `(${viewer.organizationWide} = 1 OR (${listingGrantSql('n.organization_id', 'n.source_product_id', viewer.member, 'details', viewer.role)} AND ${bookingListingScopeSql('n.organization_id', 'n.booking_product_id', viewer.member, viewer.role!, 'details')}))` : '1'
+  const sourceAccess = viewer ? `CASE WHEN ${viewer.organizationWide} = 1 THEN 1 ELSE ${listingGrantSql('source.organization_id', 'source.product_id', viewer.member, 'details', viewer.role)} END` : '1'
+  const claimAccess = viewer ? `CASE WHEN ${viewer.organizationWide} = 1 THEN 1 ELSE (${listingGrantSql('n.organization_id', 'n.source_product_id', viewer.member, 'details', viewer.role)} AND ${bookingListingScopeSql('n.organization_id', 'n.booking_product_id', viewer.member, viewer.role!, 'details')}) END` : '1'
   // Keep access checks outside the bounded claims so both view arms can use the booking date window.
   const claimsRead = (query: string) => `WITH claims AS MATERIALIZED (${query}) SELECT n.product_id, n.date, n.booking_id, n.source_product_id, n.source_internal_name AS source_name, ${claimAccess} AS source_readable FROM claims n ORDER BY n.created_at DESC, n.booking_id DESC`
   const siblingBlocks = `SELECT target.product_id, n.date, n.closed, NULL AS min_stay_arrival, NULL AS max_stay,
@@ -2194,10 +2194,10 @@ function homeNightsQueries(organization: BatchQuery, products: BatchQuery, from:
       params: [...products.params!, ...around, ...organization.params!, from, to, ...organization.params!, ...products.params!, ...around],
     }, {
       query: claimsRead(`SELECT n.*
-        FROM (${homes}) page_home CROSS JOIN occupied_stay_nights n ON n.product_id = page_home.product_id
-        WHERE n.organization_id = ${org} AND n.date >= ? AND n.date < ?
+        FROM occupied_stay_nights n
+        WHERE n.organization_id = ${org} AND n.product_id IN (${ids}) AND n.date >= ? AND n.date < ?
           AND n.starts_at >= ? AND n.starts_at < ? AND n.ends_at > ?`),
-      params: [...products.params!, ...organization.params!, ...around, addLocalDays(around[0], -MAX_STAY_NIGHTS - 2), addLocalDays(around[1], 2), addLocalDays(around[0], -2)],
+      params: [...organization.params!, ...products.params!, ...around, addLocalDays(around[0], -MAX_STAY_NIGHTS - 2), addLocalDays(around[1], 2), addLocalDays(around[0], -2)],
     }, channelPushes, {
       query: `SELECT page_home.product_id, pr.stay_date AS date, pr.unit_amount AS price_minor
         FROM ${page} CROSS JOIN prices pr INDEXED BY prices_stay_date_unique

@@ -208,6 +208,7 @@ const catalogRowSchema = z.object({
   clamp: z.optional(z.object({ lines: z.int().check(z.positive()), more: z.string() })),
   /** The summary is the record's own title, shown at title size. */
   summary_style: z.optional(z.literal('title')),
+  hero: z.optional(z.literal(true)),
   summary_lines: z.optional(z.int().check(z.positive())),
   /** The summary as labelled values side by side, such as check-in beside checkout. */
   /** On a `summary` card, each is a legend line led by a dot in its part's colour (none for a value the chart doesn't draw). */
@@ -259,6 +260,7 @@ const catalogFieldEditSchema = z.discriminatedUnion('kind', [
 const formBodySchema = z.record(z.string(), z.unknown())
 /** A large editable figure. A rate preview uses the same major amount and percentage as the draft. */
 const figureSchema = z.object({
+  result_hero: z.optional(z.literal(true)),
   step: z.optional(z.number().check(z.positive())),
   signed_percent: z.optional(z.literal(true)),
   money: z.optional(z.object({ locale: z.string(), currency: z.string(), caption: z.optional(z.string()) })),
@@ -590,7 +592,7 @@ const catalogScreenSchema = z.object({
   header_actions: z.optional(z.array(catalogRowSchema)), insights: z.optional(z.nullable(insightsIndexSchema)),
   permissions: z.optional(z.object({ payments: z.boolean(), billing: z.boolean(), team: z.boolean(), invite: z.boolean() })),
   footer_links: z.optional(z.array(z.object({ label: z.string(), to: z.string() }))),
-  link_cards: z.optional(z.array(z.object({ id: z.string(), title: z.string(), url: z.string(), open_label: z.string(),
+  link_cards: z.optional(z.array(z.object({ id: z.string(), title: z.string(), url: z.string(), labelled: z.optional(z.literal(true)), open_label: z.string(),
     copy_label: z.string(), copied_label: z.string(), copy_error: z.string() }))),
   install_prompt: z.optional(z.object({ label: z.string(), detail: z.string(), button_label: z.string(), image: z.string(), image_size: z.number().check(z.positive()) })),
   edit_label: z.optional(z.string()), done_label: z.optional(z.string()), primary_action: z.optional(catalogRowSchema),

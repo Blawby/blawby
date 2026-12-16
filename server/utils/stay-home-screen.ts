@@ -139,8 +139,8 @@ function stayHomeScreen(event: H3Event, slug: string, productId: string, screen:
       const method = home.check_in_method ? methods[home.check_in_method] : null
       const row = (id: string, label: string, summary: string, empty: boolean, to: string): CatalogRow =>
         ({ id, label, summary, to, ...(access.manage ? { value: empty ? t('add') : t('edit') } : {}), document: { kind: 'catalog_screen', endpoint: listingScreenEndpoint(slug, productId, to.slice(base.length + 1)) } })
-      return { title: t('check_in_method'), presentation: dashboardPresentation, fields: [], back_to: base, rows: [
-        row('check-in-method-choice', method?.label ?? t('how_will_guests_get_inside'), method?.description ?? '', !method, `${checkIn}/method`),
+      return { title: t('check_in_method'), presentation: dashboardPresentation, fields: [], back_to: base, row_style: 'cards', rows: [
+        { ...row('check-in-method-choice', method?.label ?? t('how_will_guests_get_inside'), method?.description ?? '', !method, `${checkIn}/method`), ...(method ? { icon: method.icon } : {}) },
         row('check-in-instructions', t('check_in_instructions'), home.check_in_instructions ?? t('add_the_details_guests_need_to_get_inside'), !home.check_in_instructions, `${checkIn}/instructions`),
       ] }
     }
@@ -321,6 +321,7 @@ export function stayPriceScreen(event: H3Event, slug: string, productId: string,
           ...(type === length ? { excluded_numbers: { values: [...DURATION_DISCOUNT_NIGHTS], label: t('stay_price_rule_weekly_monthly') } } : {}) }
     const amount: CatalogField = { key: `${rulePath}.price_change`, label: t('discount'), kind: 'number', suffix: '%', whole_number: true, min: 1, max: 99,
       value: existing ? String(existing.price_change) : '', placeholder: t('not_set'), figure: {
+        ...(duration ? { result_hero: true as const } : {}),
         range: { min: 1, max: 99, step: 1 },
         consequence: { label: nightly, locale, currency, base_price_minor: price.base_price_minor, nights: 1, discount: true },
       } }

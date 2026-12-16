@@ -106,14 +106,18 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
     const field_documents: Record<string, CatalogScreenDocument> = {
       name: form(name, [{ key: 'name', label: name, kind: 'text', value: product.name, trim: true, max_length: PRODUCT_LIMITS.name, text_editor: airbnbMapped ? { counter_limit: 50, counter: t('value_1_value_2_available', { value_1: '{remaining}', value_2: '{limit}' }) } : {} }], airbnbMapped ? t('stay_airbnb_title_limit') : undefined),
     }
-    const definitions = productDetailFields(product.kind).filter(definition => !['pricing_note', 'tagline'].includes(definition.key) && !isStayFocusedDetail(definition.key))
+    const definitions = productDetailFields(product.kind).filter(definition => !['pricing_note'].includes(definition.key) && !isStayFocusedDetail(definition.key))
     const text = (value: unknown) => Array.isArray(value) ? value.join('\n') : typeof value === 'string' ? value : ''
     for (const definition of definitions) {
       const value = product.details[definition.key]
-      const kind = definition.value_type === 'boolean' ? 'toggle' : definition.value_type === 'list.single_line_text' ? 'tags' :
+      const kind = definition.key === 'featured' ? 'radio' : definition.value_type === 'boolean' ? 'toggle' : definition.value_type === 'list.single_line_text' ? 'tags' :
         definition.value_type === 'multi_line_text' ? 'textarea' : 'text'
       field_documents[`attributes/${definition.id}`] = form(definition.name, [{
-        key: definition.key, section: 'details', label: definition.name, kind, value: kind === 'toggle' ? String(value === true) : text(value),
+        key: definition.key, section: 'details', label: definition.name, kind, value: kind === 'toggle' || definition.key === 'featured' ? String(value === true) : text(value),
+        ...(definition.key === 'featured' ? { choice_layout: 'cards' as const, choices: [
+          { value: 'true', label: definition.name, description: definition.description, body: { featured: true } },
+          { value: 'false', label: t('no'), description: t('show_on_your_website'), body: { featured: false } },
+        ] } : {}),
         optional: true, empty_as_null: true, max_length: definition.validations.max_length,
         ...(kind === 'tags' ? { values: Array.isArray(value) ? value : [], max_items: definition.validations.max_items, placeholder: t('add_a_value') } : {}),
       }], undefined, undefined, false)
@@ -169,7 +173,6 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
     }
     field_documents.description = form(description, [
       { key: 'description', label: description, kind: 'textarea', value: product.description, optional: true, trim: true, max_length: PRODUCT_LIMITS.description, text_editor: {} },
-      { key: 'tagline', label: t('short_introduction'), kind: 'text', section: 'details', hint: t('optional'), value: typeof product.details.tagline === 'string' ? product.details.tagline : '', optional: true, trim: true, empty_as_null: true },
     ])
     field_documents['order-url'] = form(orderUrlLabel, [
       { key: 'order_url', label: t('website_address'), kind: 'url', value: product.order_url ?? '', optional: true, trim: true,

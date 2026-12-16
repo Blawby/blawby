@@ -171,7 +171,7 @@ function previewLocators(page: Page) {
   return { previewLink, previewModal, previewIframe, preview: previewIframe.contentFrame() }
 }
 
-test('a host lists, pauses and unlists a priced place to stay', async ({ page, browser, baseURL }) => {
+test('a host lists, pauses and unlists a priced place to stay', async ({ page, browser, baseURL }, testInfo) => {
   test.setTimeout(240_000)
   test.skip(!['localhost', '127.0.0.1'].includes(new URL(baseURL!).hostname), 'Creates an organization; requires isolated local D1')
   const { request, headers, slug, organizationId, location, call, productId, ownerMemberId } = await createStayHome(page, baseURL!)
@@ -393,6 +393,8 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
 
   await page.goto(`/dashboard/${slug}/products/${productId}/photo`)
   await expect(page.getByRole('heading', { name: 'Photo tour', exact: true })).toBeVisible()
+  await page.setViewportSize({ width: 375, height: 844 })
+  await page.screenshot({ path: testInfo.outputPath('photo-tour-146-375.png'), animations: 'disabled' })
   const arrivalTab = page.getByRole('tab', { name: 'Arrival guide', exact: true })
   await arrivalTab.click()
   await expect(arrivalTab).toHaveAttribute('aria-selected', 'true')

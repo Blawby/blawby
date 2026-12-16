@@ -1,4 +1,4 @@
-import { uploadLimit } from '~/server/utils/media-mime'
+import { photoUpload, uploadLimit } from '~/server/utils/media-mime'
 import { HTTPError, type H3Event } from 'nitro'
 import { BATCH_VIEWER, isOrganizationWideRole, memberAccessPrincipal } from '~/server/utils/member-access'
 import { applicationLocale } from '~/server/utils/localization'
@@ -64,9 +64,9 @@ async function photoScreen(event: H3Event, slug: string, productId: string, part
     if (!isOrganizationWideRole(organization.role)) throw new HTTPError({ statusCode: 404, message: 'Not found or access denied' })
     const library = (rows[0]!.results as unknown as MediaAsset[]).filter(asset => !photos.some(photo => photo.asset_id === asset.id))
     return { path, base: extraBody, fields: [
-      { key: 'asset_id', label: t('add_photos'), kind: 'upload', value: '', optional: true, empty_as_null: true, upload },
+      { key: 'asset_id', label: t('add_photos'), kind: 'upload', value: '', optional: true, empty_as_null: true, upload: photoUpload(locale, organization.id) },
       ...(library.length ? [{ key: 'library', label: t('content_1_add_from_media_library', { content_1: '' }).trim(), kind: 'radio' as const, value: '', optional: true,
-        choices: library.map(asset => ({ value: asset.id, label: asset.alt_text || asset.file_name || asset.id, image: asset.thumbnail_url ?? asset.public_url, body: { asset_id: asset.id } })) }] : [])] }
+        choices: library.map(asset => ({ value: asset.id, label: asset.alt_text || t('photo_55c64d'), image: asset.thumbnail_url ?? asset.public_url, body: { asset_id: asset.id } })) }] : [])] }
   }
 
   if (product.kind !== 'stay' || !product.stay) {
@@ -199,7 +199,7 @@ async function photoScreen(event: H3Event, slug: string, productId: string, part
       `${homeApi}/photos/move?org=${encodeURIComponent(slug)}`, 'PUT', {}, photoBase, { lead: t('move_from_value_1', { value_1: here ? roomName(here) : t('additional_photos') }) })
     }
     if (leaf) throw new HTTPError({ statusCode: 404, message: 'Photo screen not found' })
-    return form(photoLabel(id), [{ key: 'alt_text', label: t('visual_description'), kind: 'textarea', value: photo.alt_text ?? '', optional: true, empty_as_null: true, trim: true, max_length: 500,
+    return form(photoLabel(id), [{ key: 'alt_text', label: t('visual_description'), kind: 'textarea', value: photo.alt_text ?? '', optional: true, empty_as_null: true, trim: true, max_length: 500, text_editor: {},
       hint: t('describe_what_s_in_this_photo_for_guests_using_a_screen_reader'), ...(mediaStillUrl(photo) ? { display_url: mediaStillUrl(photo)! } : {}) }],
     `${homeApi}/photos/${encodeURIComponent(id)}?org=${encodeURIComponent(slug)}`, 'PATCH', {}, all, { back_to: all, ...order[0] === id ? { lead: t('cover_photo') } : {}, rows: [
       { id: 'room', label: t('choose_a_room_or_space'), summary: here ? roomName(here) : t('additional_photos'), to: `${photoBase}/room`, document: link(`photo/photos/${id}/room`) },

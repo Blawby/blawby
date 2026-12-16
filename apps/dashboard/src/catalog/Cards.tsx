@@ -411,7 +411,7 @@ export function LinkCards({ doc, host, ink }: { doc: CatalogScreenDocument; host
   if (!doc.link_cards?.length) return null
   return <>{doc.link_cards.map(link => <View key={link.id} testID="product-public-link" style={{ gap: 8 }}>
     <Text accessibilityRole="header" style={{ color: ink.text, fontWeight: '600' }}>{link.title}</Text>
-    <Text selectable style={{ color: ink.text, padding: 12, borderRadius: 8, backgroundColor: ink.card }}>{link.url}</Text>
+    {link.labelled ? null : <Text selectable style={{ color: ink.text, padding: 12, borderRadius: 8, backgroundColor: ink.card }}>{link.url}</Text>}
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
       <Pressable {...anchor(link.url, () => void host.openRoute({ to: link.url, presentation: 'external' }))} style={{ padding: 12, borderRadius: 8, backgroundColor: ink.card }}>
         <Text style={{ color: ink.text }}>{link.open_label}</Text></Pressable>

@@ -85,7 +85,7 @@ export function CardSummary({ row, ink, shown }: { row: CatalogRow; ink: Catalog
       </View>
       : row.lines?.length ? <View style={{ marginTop: 4, gap: 8 }}>{row.lines.map(line => <Text key={line} numberOfLines={row.summary_lines ?? 1} style={body}>{line}</Text>)}</View>
         // A summary keeps its line breaks and shows four lines, as Vue's editor card; a title-sized one keeps two.
-        : shown ? <Text numberOfLines={row.summary_lines ?? (row.summary_style === 'title' ? 2 : 4)} style={row.summary_style === 'title' ? { color: ink.text, fontSize: 20, lineHeight: 27.5, marginTop: 4, fontWeight: '500' as const }
+        : shown ? <Text numberOfLines={row.summary_lines ?? (row.summary_style === 'title' ? 2 : 4)} style={row.hero ? { color: ink.text, fontSize: 44, lineHeight: 56, textAlign: 'center', paddingVertical: 48, fontWeight: '600' as const } : row.summary_style === 'title' ? { color: ink.text, fontSize: 20, lineHeight: 27.5, marginTop: 4, fontWeight: '500' as const }
           : { ...body, marginTop: 4 }}>{shown}</Text> : null}
     {row.note ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingTop: 12 }}>
       <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: tones(ink)[row.note.status] }} />

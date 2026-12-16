@@ -1,3 +1,4 @@
+import { memberProfilePlan } from '~/server/utils/account-screen'
 import { HTTPError, type H3Event } from 'nitro'
 import { BATCH_VIEWER, memberAccessPrincipal } from '~/server/utils/member-access'
 import { applicationLocale } from '~/server/utils/localization'
@@ -20,7 +21,8 @@ export function teamScreenPane(event: H3Event, slug: string, productId: string, 
   const grants = listingAccessGrantsQuery({ sql: BATCH_VIEWER.organization }, productId)
   // Who cleans a stay shows on the team's index and its cleaning screens.
   const team = !leaf || leaf === 'cleaning' ? prepareHomeTeam(productId) : null
-  const editor = editorProductPane(slug, productId, [...members.queries, grants, ...team?.queries ?? []])
+  const profile = !leaf ? memberProfilePlan({ sql: BATCH_VIEWER.organization }, { sql: '(SELECT assigned_member_id FROM product_booking_configs WHERE product_id = ? AND organization_id = ' + BATCH_VIEWER.organization + ')', params: [productId] }, applicationLocale(event)) : null
+  const editor = editorProductPane(slug, productId, [...members.queries, grants, ...team?.queries ?? [], ...profile ? [profile.query] : []])
   return { slug, statements: editor.statements, read: async resources => {
     const { env, organization, rows, product } = await editor.read(resources)
     const locale = applicationLocale(event)
@@ -61,10 +63,11 @@ export function teamScreenPane(event: H3Event, slug: string, productId: string, 
 
     if (!leaf) {
       const items: CatalogRow[] = []
+      const cards = stay && product.stay?.assigned_member_id && profile ? [profile.read(rows.at(-1)!)] : []
       if (stay) items.push({ id: 'host', label: t('looked_after_by'), summary: product.stay?.assigned_member_id ? nameOf(product.stay.assigned_member_id) : t('unassigned'), to: `${index}/host`, document: document('team/host') })
       for (const member of cohosts) items.push({ id: `access-${member.id}`, label: member.name, summary: accessSummary(member.id), to: `${index}/access/${encodeURIComponent(member.id)}`, document: document(`team/access/${member.id}`), avatar: true, image: member.image })
       if (cleaning) items.push({ id: 'cleaning', label: t('cleaning'), summary: cleaning.cleaner_ids.map(nameOf).join(', ') || t('no_cleaner_on_this_home_s_team_yet'), to: `${index}/cleaning`, document: document('team/cleaning') })
-      return { title: stay ? t('looked_after_by') : t('listing_access'), presentation: dashboardPresentation, fields: [], back_to: base, rows: items,
+      return { title: stay ? t('looked_after_by') : t('listing_access'), presentation: dashboardPresentation, fields: [], back_to: base, cards, rows: items,
         ...(stay ? { lead: t('choose_the_host_responsible_for_this_home_s_stays_and_guest_conversations') } : {}) }
     }
     if (leaf === 'host') {

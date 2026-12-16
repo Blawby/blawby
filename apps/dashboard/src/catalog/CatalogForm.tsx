@@ -197,8 +197,9 @@ function UploadControl({ field, value, setValue, host, disabled, ink }: { field:
     } catch (cause) { setFailure(say(cause)) } finally { setBusy(false) }
   }
   const button = (label: string, onPress: () => void) => <OutlineButton label={label} onPress={onPress} disabled={disabled || busy} ink={ink} />
+  if (upload.drop_label) return <PhotosControl field={{ ...field, max_items: 1, display_urls: preview && value ? { [value]: preview } : {} }} values={value ? [value] : []} setValues={next => setValue(next[0] ?? '')} host={host} disabled={disabled} ink={ink} />
   return <View style={{ gap: 8 }}>
-    {preview && upload.accept === 'image' ? <Image accessibilityLabel={field.label} source={{ uri: preview }} style={{ width: 96, height: 96, borderRadius: 8 }} /> : null}
+    {preview && upload.accept === 'image' ? <Image accessibilityLabel={field.label} source={{ uri: preview }} style={{ width: '100%', aspectRatio: 1, borderRadius: 24 }} /> : null}
     {value && upload.accept === 'pdf' ? <Text style={{ color: ink.text }}>{name ?? field.label}</Text> : null}
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
       {host.upload ? button(value ? upload.replace_label : upload.choose_label, () => { void choose() }) : null}

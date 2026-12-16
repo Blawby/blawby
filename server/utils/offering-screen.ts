@@ -43,7 +43,7 @@ export function offeringScreenPane(event: H3Event, slug: string, productId: stri
       const placed = places
       if (screen === 'price') {
         const row = (id: string, label: string, summary: string, to: string, leaf: string): CatalogRow =>
-          ({ id, label, summary, summary_style: 'title', to, document: { kind: 'catalog_screen', endpoint: listingScreenEndpoint(slug, productId, leaf) } })
+          ({ id, label, summary, summary_style: 'title', hero: true, to, document: { kind: 'catalog_screen', endpoint: listingScreenEndpoint(slug, productId, leaf) } })
         const summary = (variant: (typeof product.variants)[number], locationId: string | null) => {
           const price = offer(variant, locationId)
           if (price) return `${formatMinorAmount(price.unit_amount, currency, locale, 'omit_whole_fraction')}${price.type === 'recurring' ? ` / ${billingCadence(price)}` : ''}`

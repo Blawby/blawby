@@ -793,9 +793,17 @@ test('a host changes a cleaner assignment from the member and reads it from the 
   await expect(page).toHaveURL(new URL(`/dashboard/${slug}/team/invite?listing_id=${productId}`, baseURL).href)
   const homeInvitation = await request.get(`/api/dashboard/members/invitations?org=${slug}&listing_id=${productId}`)
   await expectStatus(homeInvitation, 200)
-  const form = await homeInvitation.json() as { fields: Array<{ key: string; value: string }> }
-  expect(form.fields.find(field => field.key === `listing_access.${productId}`)?.value).toBe('tasks')
+  const form = await homeInvitation.json() as { fields: Array<{ key: string; label: string; value: string }> }
+  const selectedHome = form.fields.find(field => field.key === `listing_access.${productId}`)!
+  expect(selectedHome.value).toBe('tasks')
+  const inviteEditor = page.getByRole('dialog')
+  await inviteEditor.getByText('Cleaner', { exact: true }).click()
+  const homeChoice = inviteEditor.getByRole('combobox', { name: selectedHome.label, exact: true })
+  await expect(homeChoice).toContainText('Tasks')
+  await homeChoice.scrollIntoViewIfNeeded()
   await page.screenshot({ path: info.outputPath('account-setup-home-invite-375.png'), fullPage: true })
+  await inviteEditor.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(inviteEditor).toHaveCount(0)
   await page.goto(homePath)
   await page.getByTestId(`catalog-access-${memberId}`).click()
   await page.getByRole('radio', { name: 'No additional access', exact: true }).click()

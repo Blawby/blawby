@@ -43,7 +43,7 @@ export function offeringScreenPane(event: H3Event, slug: string, productId: stri
       const placed = places
       if (screen === 'price') {
         const row = (id: string, label: string, summary: string, to: string, leaf: string): CatalogRow =>
-          ({ id, label, summary, summary_style: 'title', hero: true, to, document: { kind: 'catalog_screen', endpoint: listingScreenEndpoint(slug, productId, leaf) } })
+          ({ id, label, summary, summary_style: 'title', to, document: { kind: 'catalog_screen', endpoint: listingScreenEndpoint(slug, productId, leaf) } })
         const summary = (variant: (typeof product.variants)[number], locationId: string | null) => {
           const price = offer(variant, locationId)
           if (price) return `${formatMinorAmount(price.unit_amount, currency, locale, 'omit_whole_fraction')}${price.type === 'recurring' ? ` / ${billingCadence(price)}` : ''}`
@@ -55,7 +55,7 @@ export function offeringScreenPane(event: H3Event, slug: string, productId: stri
           ? placed.flatMap(place => product.variants.map(variant => row(`${variant.id}:${place.id}`, product.variants.length > 1 ? `${variant.name} · ${place.title}` : t('price_at_value_1', { value_1: place.title }),
             [summary(variant, place.id), place.status === 'active' ? null : t('location_inactive_de72b0')].filter(Boolean).join(' · '), `${base}/price/amounts/${encodeURIComponent(variant.id)}?location_id=${encodeURIComponent(place.id)}`, `price/amounts/${variant.id}/${place.id}`)))
           : product.variants.map(variant => row(variant.id, product.variants.length > 1 ? variant.name : t('price'), summary(variant, null), `${base}/price/amounts/${encodeURIComponent(variant.id)}`, `price/amounts/${variant.id}`))
-        return { title: t('price'), presentation: dashboardPresentation, fields: [], back_to: base, row_style: 'cards', rows }
+        return { title: t('price'), presentation: dashboardPresentation, fields: [], back_to: base, row_style: 'cards', rows: rows.length === 1 ? [{ ...rows[0]!, hero: true }] : rows }
       }
       const [variantId, locationId = null] = screen.slice('price/amounts/'.length).split('/')
       const variant = product.variants.find(entry => entry.id === variantId)

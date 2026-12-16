@@ -118,7 +118,7 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
   const body = <Pressable testID={testID ?? `catalog-${row.id}`} accessibilityLabel={row.action?.kind === 'request' && row.action.label === row.label ? row.label : [row.label, shown, row.photo_summary, ...(row.lines ?? []), row.note?.label, endValue, row.value_detail, row.badge?.label, named && row.action!.label].filter(Boolean).join(' ')}
     accessibilityHint={row.action?.kind === 'request' && row.action.label === row.label ? [shown, ...(row.lines ?? [])].filter(Boolean).join(' ') || undefined : undefined} aria-disabled={busy || waiting} aria-selected={active}
     disabled={busy || waiting || !((!editing && row.action) || to || (!editing && row.external_url) || copying || row.jump)} {...nav} {...(menu ? { role: 'menuitem' as const } : {})}
-    style={card
+    style={row.hero ? { minHeight: 400, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 12 } : card
       // An editor card: a status sits flat on the muted ground, every other card is raised, and the open one is ringed.
       ? { flexDirection: 'row', alignItems: 'center', gap: 16, padding: 20, marginBottom: 16, borderRadius: 12, borderWidth: 2, borderColor: active ? ink.secondary : 'transparent',
         backgroundColor: row.status ? ink.muted : ink.card, ...(row.status ? {} : { shadowColor: ink.shadow, shadowOpacity: 0.08, shadowRadius: 24, shadowOffset: { width: 0, height: 8 }, elevation: 3 }) }
@@ -130,7 +130,10 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
         : row.icon || row.image === null ? <View style={{ width: row.image_size ?? doc.image_size ?? 40, height: row.image_size ?? doc.image_size ?? 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.muted }}>
           {row.icon ? <Picture name={row.icon} size={Math.round((row.image_size ?? doc.image_size ?? 40) * 7 / 12)} color={ink.text} /> : null}</View> : null
       : row.icon && !card ? <Picture name={row.icon} size={22} color={tone ?? ink.text} /> : null}
-    {card ? <CardSummary row={row} ink={ink} shown={shown} /> : <View style={{ flex: 1, gap: 2 }}>
+    {row.hero ? <View style={{ alignItems: 'center', gap: 12, width: '100%' }}>
+      <Text style={{ color: ink.text, fontSize: 44, lineHeight: 56, fontWeight: '600', textAlign: 'center' }}>{shown}</Text>
+      <Text style={{ color: ink.secondary, fontSize: 16, lineHeight: 24, textAlign: 'center' }}>{row.label}</Text>
+    </View> : card ? <CardSummary row={row} ink={ink} shown={shown} /> : <View style={{ flex: 1, gap: 2 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
         {row.swatch ? <View testID={`swatch-${row.id}`} style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: scheme === 'dark' ? row.swatch.dark : row.swatch.light }} /> : null}
         <Text style={{ flexShrink: 1, color: row.action?.kind === 'delete_account' || row.action?.kind === 'delete_workspace' ? ink.accent : tone ?? ink.text, fontSize: doc.presentation.title_size, fontWeight: '500' as const }}>{row.label}</Text>

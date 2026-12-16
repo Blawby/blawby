@@ -387,6 +387,18 @@ test('released account and team requests retain their decoded fields', async ({ 
   expect(accountDocument.title.length).toBeGreaterThan(0)
   expect(accountDocument.rows.length).toBeGreaterThan(0)
   for (const row of accountDocument.rows) { expect(typeof row.id).toBe('string'); expect(typeof row.label).toBe('string') }
+  const invite = await page.request.get(`/api/dashboard/members?org=${tenant.slug}&view=invite`)
+  expect(invite.status()).toBe(200)
+  const invitation = await invite.json() as Record<string, unknown> & { roles: Array<{ value: string; label: string; description: string; access: Array<{ value: string; label: string }> }>; listings: Array<{ listing_id: string; label: string }> }
+  expect(invitation.organization_id).toBe(tenant.organizationId)
+  for (const key of ['title', 'email_label', 'role_label', 'listing_label', 'no_access_label', 'save_label', 'resend_label']) expect(typeof invitation[key]).toBe('string')
+  expect(invitation.roles.length).toBeGreaterThan(0)
+  for (const role of invitation.roles) {
+    for (const key of ['value', 'label', 'description'] as const) expect(typeof role[key]).toBe('string')
+    for (const access of role.access) { expect(typeof access.value).toBe('string'); expect(typeof access.label).toBe('string') }
+  }
+  expect(invitation.listings.length).toBeGreaterThan(0)
+  for (const listing of invitation.listings) { expect(typeof listing.listing_id).toBe('string'); expect(typeof listing.label).toBe('string') }
   const members = await page.request.get(`/api/dashboard/members?org=${tenant.slug}`)
   expect(members.status()).toBe(200)
   const team = await members.json() as { members: Array<{ id: string; role: string; user: { email: string } }> }

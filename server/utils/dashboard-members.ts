@@ -1,13 +1,14 @@
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
-import type { CatalogField, CatalogScreenDocument } from '~/shared/catalog-screen'
+import type { CatalogField } from '~/shared/catalog-screen'
 import { finishCatalogDocument } from './dashboard-catalog'
 import { applicationLocale } from '~/server/utils/localization'
 import { platformText } from '~/shared/platform-locales'
 import { HTTPError, type H3Event } from 'nitro'
-import { staffAccessWritesEnabled } from '~/server/domain/listing-access'
+import { staffAccessWritesEnabled, staffListingsQuery } from '~/server/domain/listing-access'
 import { createAuth, organizationOptions, type CloudflareEnv } from '~/server/utils/auth'
-import { organizationMembersFrom, organizationMembersQuery, roleAllows } from '~/server/utils/member-access'
+import { BATCH_VIEWER, organizationMembersFrom, organizationMembersQuery, roleAllows } from '~/server/utils/member-access'
 import { executeBatch, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { readDashboardMemberResources } from '~/server/utils/dashboard-context'
 import { accountAvailabilityPath } from '~/shared/account-screen'
 import { isDeliverySent } from '~/server/domain/guest-threads/deliveries'
 import { listingAccessDefinitions, organizationRoleDefinitions, organizationRoleLabel, rolesForVertical, type OrganizationRole } from '~/utils/organization-access'
@@ -124,7 +125,10 @@ async function organizationMembersData(env: CloudflareEnv, organization: { id: s
 }
 
 /** The staff invitation form; `staffListings` are the rows `staffListingsQuery` read in the request's batch. */
-export async function readStaffInviteForm(event: H3Event, env: CloudflareEnv, organization: { id: string; slug: string; role: string; vertical: string | null }, staffListings: Array<{ listing_id: string; label: string }>): Promise<CatalogScreenDocument> {
+export async function readStaffInviteForm(event: H3Event) {
+  const listingQuery = staffListingsQuery(BATCH_VIEWER.organization, `(SELECT vertical FROM organization WHERE id = ${BATCH_VIEWER.organization})`)
+  const { env, organization, rows } = await readDashboardMemberResources(event, undefined, [listingQuery])
+  const staffListings = rows[0]!.results as Array<{ listing_id: string; label: string }>
   const locale = applicationLocale(event)
   const text = (key: string) => platformText(locale, key)
   const canInvite = await roleAllows({ organizationId: organization.id, role: organization.role, permissions: { invitation: ['create'] } })
@@ -141,7 +145,7 @@ export async function readStaffInviteForm(event: H3Event, env: CloudflareEnv, or
   const withAccess = roles.filter(role => definitions[role].access.length)
   const levels = [...new Set(withAccess.flatMap(role => definitions[role].access))]
   const field = (key: string, label: string, kind: CatalogField['kind'], extra: Partial<CatalogField> = {}): CatalogField => ({ key, label, value: '', kind, optional: false, ...extra })
-  return finishCatalogDocument(event, {
+  const document = await finishCatalogDocument(event, {
     title: text('cms.invite_a_team_member'), presentation: dashboardPresentation, rows: [], require_valid_save: true,
     save_label: text('cms_metadata.registry.send_invite_76a13f'), cancel_label: text('cms.cancel'),
     fields: [
@@ -157,6 +161,13 @@ export async function readStaffInviteForm(event: H3Event, env: CloudflareEnv, or
     commit: { kind: 'submit_request', path: '/api/dashboard/members/invitations?org=' + encodeURIComponent(organization.slug), method: 'POST',
       return_to: '/dashboard/' + encodeURIComponent(organization.slug) + '/team' },
   })
+  return { ...document, organization_id: organization.id,
+    email_label: text('cms.email_address'), role_label: text('cms.role'), listing_label: text('cms.listing_access'),
+    no_access_label: text('cms.no_additional_access'), resend_label: text('cms.resend_invitation'),
+    roles: roles.map(value => ({ value, label: definitions[value].label, description: definitions[value].description,
+      access: enabled ? definitions[value].access.map(value => ({ value, label: access[value] })) : [] })),
+    listings,
+  }
 }
 
 /** Better Auth owns the invitation; the dashboard waits for the email receipt before reporting it sent. */

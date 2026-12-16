@@ -6187,5 +6187,19 @@
   "cms.scheduled_stay_unconfirmed": "宿泊は未確定です。",
   "cms.scheduled_missing_check_in_instructions": "この宿泊先にはチェックイン案内がありません。",
   "cms.scheduled_missing_guest_conversation": "ゲストに送信できる会話がありません。",
-  "cms.scheduled_job_changed": "作業が変更されました。"
+  "cms.scheduled_job_changed": "作業が変更されました。",
+  "cms.months_hosting": "ホスティング月数",
+  "cms.introduce_yourself": "自己紹介する",
+  "cms.profile_introduction_guidance": "ゲストにあなたのことを少し紹介しましょう。",
+  "cms.setup_stage_property": "宿泊先について教えてください",
+  "cms.setup_stage_property_detail": "宿泊施設の種類、ゲストが利用できるスペース、定員を選びます。",
+  "cms.setup_stage_amenities": "魅力を伝えましょう",
+  "cms.setup_stage_amenities_detail": "設備、写真、タイトル、説明を追加します。",
+  "cms.setup_stage_booking": "仕上げて公開",
+  "cms.setup_stage_booking_detail": "予約設定、料金、割引を選び、安全情報を確認します。",
+  "cms.assign_to_a_home": "宿泊先に割り当てる",
+  "cms.gross_earnings": "総収益",
+  "cms.adjustments": "調整額",
+  "cms.total_paid": "支払い済み合計",
+  "cms.display_future_earnings": "今後の収益を表示"
 }

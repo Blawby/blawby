@@ -147,9 +147,10 @@ export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
   { path: 'shipping/zones/:zone_id', id: 'shipping-zone', view: 'shipping', leaf: 'zone', take: ['zone_id', '?location_id'] },
 
   { path: 'team', id: 'organization-members', view: 'team', leaf: 'index', index: true, blank: true, meta: { tab: 'menu', back: 'menu' } },
-  { path: 'team/invite', id: 'team-invite', endpoint: '/api/dashboard/members/invitations', take: ['org=@org'] },
+  { path: 'team/invite', id: 'team-invite', endpoint: '/api/dashboard/members/invitations', take: ['org=@org', '?listing_id'] },
   { path: 'team/:member_id', id: 'team-member', view: 'team', leaf: 'member', take: ['member_id'], index: true, blank: true },
   { path: 'team/:member_id/role', id: 'team-member-role', view: 'team', leaf: 'role', take: ['member_id'] },
+  member('homes', 'homes'),
   member('hours', 'hours', { index: true, blank: true }),
   member('hours/:concern', 'hours'),
   member('profile', 'profile', { index: true, blank: true }),

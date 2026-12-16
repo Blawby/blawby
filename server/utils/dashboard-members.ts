@@ -135,6 +135,8 @@ export async function readStaffInviteForm(event: H3Event, env: CloudflareEnv, or
     .filter(role => enabled || !definitions[role].vertical)
     .filter(role => role !== 'owner' || organization.role.split(',').some(value => value.trim() === 'owner'))
   const listings = enabled ? staffListings : []
+  const selected = event.url.searchParams.get('listing_id')
+  if (selected && !listings.some(listing => listing.listing_id === selected)) throw new HTTPError({ statusCode: 404, message: text('cms.home_not_found') })
   const access = listingAccessDefinitions(locale)
   const withAccess = roles.filter(role => definitions[role].access.length)
   const levels = [...new Set(withAccess.flatMap(role => definitions[role].access))]
@@ -147,7 +149,7 @@ export async function readStaffInviteForm(event: H3Event, env: CloudflareEnv, or
       field('role', text('cms.role'), 'tags', { values: [], choices: roles.map(value => ({ value, label: definitions[value].label, description: definitions[value].description })) }),
       // A listing left at no additional access is not sent; the others send `listing_access` as each listing's level.
       ...(withAccess.length ? listings.map(listing => field('listing_access.' + listing.listing_id, listing.label, 'select', {
-        optional: true, omit_empty: true,
+        optional: true, omit_empty: true, value: listing.listing_id === selected ? 'tasks' : '',
         choices: [{ value: '', label: text('cms.no_additional_access') }, ...levels.map(level => ({ value: level, label: access[level] }))],
         visible_when: [{ field: 'role', values: withAccess }],
       })) : []),

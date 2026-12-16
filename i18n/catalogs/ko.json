@@ -6187,5 +6187,19 @@
   "cms.scheduled_stay_unconfirmed": "숙박이 확정되지 않았습니다.",
   "cms.scheduled_missing_check_in_instructions": "숙소에 체크인 안내가 없습니다.",
   "cms.scheduled_missing_guest_conversation": "게스트에게 보낼 대화가 없습니다.",
-  "cms.scheduled_job_changed": "작업이 변경되었습니다."
+  "cms.scheduled_job_changed": "작업이 변경되었습니다.",
+  "cms.months_hosting": "호스팅 개월",
+  "cms.introduce_yourself": "자기소개하기",
+  "cms.profile_introduction_guidance": "게스트에게 자신을 소개해 주세요.",
+  "cms.setup_stage_property": "숙소에 대해 알려주세요",
+  "cms.setup_stage_property_detail": "숙소 유형, 이용 가능한 공간과 정원을 선택하세요.",
+  "cms.setup_stage_amenities": "숙소의 매력을 보여주세요",
+  "cms.setup_stage_amenities_detail": "편의시설, 사진, 제목과 설명을 추가하세요.",
+  "cms.setup_stage_booking": "마무리하고 게시하기",
+  "cms.setup_stage_booking_detail": "예약 설정, 요금과 할인을 선택하고 안전 정보를 확인하세요.",
+  "cms.assign_to_a_home": "숙소에 배정",
+  "cms.gross_earnings": "총 수입",
+  "cms.adjustments": "조정액",
+  "cms.total_paid": "총 지급액",
+  "cms.display_future_earnings": "향후 수입 표시"
 }

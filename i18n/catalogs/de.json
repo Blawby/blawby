@@ -6187,5 +6187,19 @@
   "cms.scheduled_stay_unconfirmed": "Der Aufenthalt ist nicht bestätigt.",
   "cms.scheduled_missing_check_in_instructions": "Die Unterkunft hat keine Check-in-Anleitung.",
   "cms.scheduled_missing_guest_conversation": "Für den Aufenthalt gibt es keinen Gästechat.",
-  "cms.scheduled_job_changed": "Die Aufgabe hat sich geändert."
+  "cms.scheduled_job_changed": "Die Aufgabe hat sich geändert.",
+  "cms.months_hosting": "Monate als Gastgeber",
+  "cms.introduce_yourself": "Stell dich vor",
+  "cms.profile_introduction_guidance": "Erzähle Gästen etwas über dich.",
+  "cms.setup_stage_property": "Erzähl uns von deiner Unterkunft",
+  "cms.setup_stage_property_detail": "Wähle die Unterkunftsart, die Gästebereiche und die Gästezahl.",
+  "cms.setup_stage_amenities": "Mach sie besonders",
+  "cms.setup_stage_amenities_detail": "Füge Ausstattung, Fotos, einen Titel und eine Beschreibung hinzu.",
+  "cms.setup_stage_booking": "Fertigstellen und veröffentlichen",
+  "cms.setup_stage_booking_detail": "Lege Buchungseinstellungen, Preise und Rabatte fest und prüfe die Sicherheitshinweise.",
+  "cms.assign_to_a_home": "Einer Unterkunft zuweisen",
+  "cms.gross_earnings": "Bruttoeinnahmen",
+  "cms.adjustments": "Anpassungen",
+  "cms.total_paid": "Insgesamt bezahlt",
+  "cms.display_future_earnings": "Zukünftige Einnahmen anzeigen"
 }

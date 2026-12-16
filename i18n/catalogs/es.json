@@ -6187,5 +6187,19 @@
   "cms.scheduled_stay_unconfirmed": "La estancia no está confirmada.",
   "cms.scheduled_missing_check_in_instructions": "El alojamiento no tiene instrucciones de llegada.",
   "cms.scheduled_missing_guest_conversation": "La estancia no tiene una conversación con el huésped.",
-  "cms.scheduled_job_changed": "La tarea cambió."
+  "cms.scheduled_job_changed": "La tarea cambió.",
+  "cms.months_hosting": "Meses como anfitrión",
+  "cms.introduce_yourself": "Preséntate",
+  "cms.profile_introduction_guidance": "Cuéntales a los huéspedes un poco sobre ti.",
+  "cms.setup_stage_property": "Háblanos de tu alojamiento",
+  "cms.setup_stage_property_detail": "Elige el tipo de alojamiento, los espacios disponibles y la capacidad.",
+  "cms.setup_stage_amenities": "Haz que destaque",
+  "cms.setup_stage_amenities_detail": "Añade servicios, fotos, un título y una descripción.",
+  "cms.setup_stage_booking": "Termina y publica",
+  "cms.setup_stage_booking_detail": "Elige las opciones de reserva, precios y descuentos y revisa la información de seguridad.",
+  "cms.assign_to_a_home": "Asignar a un alojamiento",
+  "cms.gross_earnings": "Ingresos brutos",
+  "cms.adjustments": "Ajustes",
+  "cms.total_paid": "Total pagado",
+  "cms.display_future_earnings": "Mostrar ingresos futuros"
 }

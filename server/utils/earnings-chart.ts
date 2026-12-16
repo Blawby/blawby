@@ -81,11 +81,11 @@ export function monthsChart(periods: Period[], { locale, currency, selected, lab
  * Two years of monthly earnings as Vue's earnings comparison: this year in the accent and last year in the comparison accent, each a line over the months'
  * names, from the lower of zero and the least to the most either year earned; a month still to come is left out of its line. Each month opens its month.
  */
-export function comparisonChart(current: { label: string; months: Array<{ month: string; total: number }> }, previous: { label: string; months: Array<{ month: string; total: number }> }, { locale, currency, selected, label, previous_label, next_label, open }: {
-  locale: string; currency: string; selected: string; label: string; previous_label: string; next_label: string; open(month: string): { to: string; document: DashboardDocumentReference }
+export function comparisonChart(current: { label: string; months: Array<{ month: string; total: number }> }, previous: { label: string; months: Array<{ month: string; total: number }> }, { locale, currency, selected, label, previous_label, next_label, open, future = false }: {
+  future?: boolean; locale: string; currency: string; selected: string; label: string; previous_label: string; next_label: string; open(month: string): { to: string; document: DashboardDocumentReference }
 }): Chart {
   const now = new Date().toISOString().slice(0, 7)
-  const reported = (rows: typeof current.months) => rows.map(row => row.month > now ? null : row.total)
+  const reported = (rows: typeof current.months) => rows.map(row => !future && row.month > now ? null : row.total)
   const these = reported(current.months), those = reported(previous.months)
   const values = [...these, ...those].filter((value): value is number => value !== null)
   const top = Math.max(1, ...values), bottom = Math.min(0, ...values), range = top - bottom

@@ -754,6 +754,8 @@ test('a host changes a cleaner assignment from the member and reads it from the 
   const memberPath = `/dashboard/${slug}/team/${memberId}`
   const homePath = `/dashboard/${slug}/products/${productId}/team`
   await page.goto(memberPath)
+  await expect(page.getByTestId(`catalog-home-${productId}`)).toHaveCount(0)
+  await page.getByRole('link', { name: 'Assign to a home', exact: true }).click()
   await page.getByTestId(`catalog-home-${productId}`).click()
   await expect(page).toHaveURL(new URL(homePath, baseURL).href)
   await page.getByTestId(`catalog-access-${memberId}`).click()

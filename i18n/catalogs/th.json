@@ -6187,5 +6187,19 @@
   "cms.scheduled_stay_unconfirmed": "ยังไม่ได้ยืนยันการเข้าพัก",
   "cms.scheduled_missing_check_in_instructions": "ที่พักไม่มีคำแนะนำการเช็กอิน",
   "cms.scheduled_missing_guest_conversation": "ไม่มีแชตผู้เข้าพักสำหรับส่งข้อความ",
-  "cms.scheduled_job_changed": "งานมีการเปลี่ยนแปลง"
+  "cms.scheduled_job_changed": "งานมีการเปลี่ยนแปลง",
+  "cms.months_hosting": "เดือนที่ให้เช่าที่พัก",
+  "cms.introduce_yourself": "แนะนำตัวเอง",
+  "cms.profile_introduction_guidance": "เล่าเรื่องตัวคุณให้ผู้เข้าพักรู้จักสักเล็กน้อย",
+  "cms.setup_stage_property": "บอกเราเกี่ยวกับที่พัก",
+  "cms.setup_stage_property_detail": "เลือกประเภทที่พัก พื้นที่ที่ใช้ได้ และจำนวนผู้เข้าพัก",
+  "cms.setup_stage_amenities": "ทำให้ที่พักโดดเด่น",
+  "cms.setup_stage_amenities_detail": "เพิ่มสิ่งอำนวยความสะดวก รูปภาพ ชื่อและคำอธิบาย",
+  "cms.setup_stage_booking": "ดำเนินการให้เสร็จและเผยแพร่",
+  "cms.setup_stage_booking_detail": "เลือกการตั้งค่าการจอง ราคา ส่วนลด และตรวจสอบข้อมูลความปลอดภัย",
+  "cms.assign_to_a_home": "มอบหมายให้ที่พัก",
+  "cms.gross_earnings": "รายได้รวม",
+  "cms.adjustments": "รายการปรับปรุง",
+  "cms.total_paid": "ยอดจ่ายแล้วทั้งหมด",
+  "cms.display_future_earnings": "แสดงรายได้ในอนาคต"
 }

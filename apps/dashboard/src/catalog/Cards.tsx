@@ -350,7 +350,7 @@ export function Cards({ doc, ink, go, action, busy, showTable, toggleTable }: { 
         </View>
         {!card.chart ? legend(12) : null}
         {card.details ? <CardDetails details={card.details} ink={ink} dark={dark} /> : null}
-        {card.switch_link ? <ToggleRow label={card.switch_link.label} value={card.switch_link.value} setValue={() => go(card.switch_link!.to)} ink={ink} last /> : null}
+        {card.switch_link ? <SwitchLink link={card.switch_link} ink={ink} go={go} /> : null}
       </>
       // A card that opens nothing is not a button, so a chart's own bars inside it stay pressable.
       return card.to || card.dialog ? <Pressable key={card.id} testID={`dashboard-menu-${card.id}`} accessibilityLabel={card.label} disabled={unavailable} {...nav} style={box}>{content}</Pressable>
@@ -450,6 +450,13 @@ export function PrimaryAction({ doc, ink, go }: { doc: CatalogScreenDocument; in
   return <Pressable testID={`catalog-${action.id}`} accessibilityLabel={action.label} disabled={!action.to} {...link(action.to, () => action.to && go(action.to))}
     style={{ flexDirection: 'row', alignItems: 'center', gap: 8, alignSelf: 'flex-start', padding: 12, borderRadius: 8, backgroundColor: ink.card }}>
     {action.icon ? <Picture name={action.icon} size={20} color={ink.text} /> : null}<Text style={{ color: ink.text }}>{action.label}</Text></Pressable>
+}
+
+/** A switch whose choice is a different address: it moves at once and opens that address, then follows the document it reads. */
+function SwitchLink({ link, ink, go }: { link: NonNullable<CatalogRow['switch_link']>; ink: CatalogInk; go: Go }) {
+  const [shown, setShown] = useState(link.value)
+  useEffect(() => setShown(link.value), [link.value])
+  return <ToggleRow label={link.label} value={shown} setValue={next => { setShown(next); go(link.to) }} ink={ink} last />
 }
 
 function CardDetails({ details, ink, dark }: { details: NonNullable<CatalogRow['details']>; ink: CatalogInk; dark: boolean }) {

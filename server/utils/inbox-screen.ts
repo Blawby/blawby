@@ -572,18 +572,18 @@ export async function readMessageTemplateForm(event: H3Event, slug: string, temp
     const timingField = field('quick_schedule', text('when_to_send'), 'radio', selected, {
       display_only: true, ...(template ? { per_choice: { field: 'quick_schedule', values: { none: { note: text('scheduled_sends_will_be_cancelled', { count: Number((rows[2]!.results[0] as { count: number }).count), value_1: Number((rows[2]!.results[0] as { count: number }).count) }) } } } } : {}), choices: [
         { value: 'none', label: text('quick_reply_dont_schedule'), body: { schedule: null } },
-        ...presets,
+        ...presets.map(preset => ({ ...preset, sets: { trigger: String(preset.body['schedule.trigger']),
+          ...('schedule.offset_days' in preset.body ? { timing: 'd:' + preset.body['schedule.offset_days'], 'schedule.local_time': String(preset.body['schedule.local_time']) } : {}) } })),
         { value: 'custom', label: text('quick_reply_custom_schedule'), body: {} },
       ],
     })
     const active = ['received', 'check_in', 'check_out', 'custom']
     const scheduling = fields.slice(writing.length).filter(control => control.key !== 'day_clock').map((control): CatalogField => ({ ...control,
       ...(control.key === 'trigger' ? { label: text('schedule_event') } : {}),
-      ...(control.key === 'schedule.send_if_booked_late' ? { hidden_when: [{ field: timingField.key, values: ['custom'] }, { field: 'trigger', values: choices.triggers.filter(choice => choice.body['schedule.trigger'] === 'booking_received').map(choice => choice.value) }] } : {}),
       ...(control.key === 'timing' ? { label: text('when_to_send') } : {}),
       ...(control.key === 'schedule.local_time' ? { label: text('time'), optional: true, omit_empty: true, value: 'offset_days' in schedule ? schedule.local_time ?? '' : '', placeholder: text('schedule_event_clock') } : {}),
       visible_when: [{ field: timingField.key, values: control.key === 'schedule.product_ids' || control.key === 'schedule.channels' ? active : control.key === 'schedule.send_if_booked_late' ? ['check_in', 'check_out', 'custom'] : ['custom'] },
-        ...(control.visible_when ?? []).filter(rule => rule.field !== 'day_clock' && !(control.key === 'schedule.send_if_booked_late' && rule.field === 'trigger'))],
+        ...(control.visible_when ?? []).filter(rule => rule.field !== 'day_clock')],
     }))
     const timeFields = ['trigger', 'timing', 'schedule.local_time']
     return finishCatalogDocument(event, { ...common, fields: [...writing, timingField, ...scheduling],

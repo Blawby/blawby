@@ -1024,6 +1024,17 @@ test('missing dashboard records keep Expo chrome, HTTP 404 and their sign-in ret
       await expect(state).toContainText('This page is unavailable or you don’t have access to it.')
       await expect(page.getByTestId('dashboard-nav')).toBeVisible()
       await page.screenshot({ path: testInfo.outputPath(`dashboard-not-found-${index}-${width}.png`) })
+      if (index === 1 && width === 375) {
+        const tabs = page.getByTestId('dashboard-nav').locator('a.dn-tab')
+        await expect(tabs).toHaveCount(5)
+        const destinations = await tabs.evaluateAll(links => links.map(link => ({ to: (link as HTMLAnchorElement).href, label: link.getAttribute('aria-label')! })))
+        for (const destination of destinations) {
+          await page.getByTestId('dashboard-nav').getByRole('link', { name: destination.label, exact: true }).click()
+          await expect(page).toHaveURL(destination.to)
+          await page.goto(path)
+          await expect(page.getByTestId('dashboard-not-found')).toBeVisible()
+        }
+      }
       await state.getByRole('button', { name: index === 0 ? 'Your businesses' : 'Back', exact: true }).click()
       await expect(page).toHaveURL(new URL(index === 0 ? '/dashboard/select-organization' : `/dashboard/${tenant.slug}`, baseURL).href)
       await page.goto(path)

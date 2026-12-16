@@ -482,7 +482,7 @@ export async function readMessageTemplateForm(event: H3Event, slug: string, temp
   const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
   if (!access.manage) throw new HTTPError({ statusCode: 403, message: 'Only workspace managers can change automatic messages', data: { code: 'MESSAGING_ROLE_REQUIRED' } })
   const offerings = readMessageOfferings(rows[0]!.results as MessageOfferingRow[]).offerings
-  const template = creating ? null : messageTemplate(requireMessageTemplate(rows[1]!.results[0] as MessageTemplateRow | undefined), kind)
+  const template = creating ? null : messageTemplate(requireMessageTemplate(rows[1]!.results[0] as MessageTemplateRow | undefined))
   const manual = quick && !template?.schedule
   const path = '/api/dashboard/message-templates' + (creating ? '' : '/' + encodeURIComponent(templateId))
     + '?' + new URLSearchParams({ org: slug, ...(quick && { kind }) })
@@ -570,7 +570,7 @@ export async function readMessageTemplateForm(event: H3Event, slug: string, temp
     const selected = !template?.schedule ? 'none' : schedule.trigger === 'booking_received' && schedule.delay_minutes === 5 ? 'received'
       : 'offset_days' in schedule && schedule.offset_days === -1 && schedule.local_time === (schedule.trigger === 'check_in' ? '10:00' : '18:00') ? schedule.trigger : 'custom'
     const timingField = field('quick_schedule', text('when_to_send'), 'radio', selected, {
-      display_only: true, ...(template ? { per_choice: { field: 'quick_schedule', values: { none: { note: text('scheduled_sends_will_be_cancelled', { value_1: Number((rows[2]!.results[0] as { count: number }).count) }) } } } } : {}), choices: [
+      display_only: true, ...(template ? { per_choice: { field: 'quick_schedule', values: { none: { note: text('scheduled_sends_will_be_cancelled', { count: Number((rows[2]!.results[0] as { count: number }).count), value_1: Number((rows[2]!.results[0] as { count: number }).count) }) } } } } : {}), choices: [
         { value: 'none', label: text('quick_reply_dont_schedule'), body: { schedule: null } },
         ...presets,
         { value: 'custom', label: text('quick_reply_custom_schedule'), body: {} },

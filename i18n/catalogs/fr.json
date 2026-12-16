@@ -6195,6 +6195,6 @@
   "cms.quick_schedule_event_sentence": "Programmé pour {value_1}",
   "cms.quick_schedule_relative_sentence": "Programmé pour {value_1} {value_2}",
   "cms.quick_reply_dont_schedule": "Ne pas programmer",
-  "cms.scheduled_sends_will_be_cancelled": "{value_1} envois programmés seront annulés",
+  "cms.scheduled_sends_will_be_cancelled": "{value_1} envoi programmé sera annulé | {value_1} envois programmés seront annulés",
   "cms.schedule_late_booking_sentence": " ou juste après la réservation si elle est effectuée plus tard"
 }

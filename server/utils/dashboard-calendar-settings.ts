@@ -1,4 +1,3 @@
-import { stayAvailabilityWindowLabel } from '~/shared/lodging-booking'
 import { CalendarDate, getDayOfWeek } from '@internationalized/date'
 import { HTTPError, type H3Event } from 'nitro'
 import { accountAvailabilityPath, accountScreenReference } from '~/shared/account-screen'
@@ -9,7 +8,7 @@ import { MAX_STAY_NIGHTS, STAY_AVAILABILITY_WINDOW_24_MONTHS, STAY_BOOKING_LEAD_
 import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
 import { formatMinorAmount } from '~/shared/prices'
 import { stayCancellationPolicies, stayAdditionalCancellationOptions, stayLongTermCancellationPolicies } from '~/shared/stay-listing'
-import { stayRequestExceptionField } from '~/shared/lodging-booking'
+import { stayAvailabilityWindowLabel, stayRequestExceptionField } from '~/shared/lodging-booking'
 import { prepareStayHomeCore, stayAccessFor } from '~/server/domain/stays'
 import { finishCatalogDocument } from './dashboard-catalog'
 import { stayDiscountRows, stayHomeForm, stayPriceScreen, stayWeekendSummary } from './stay-home-screen'

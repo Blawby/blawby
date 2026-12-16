@@ -75,7 +75,7 @@ export function templateSchedule(row: MessageTemplateRow): GuestMessageSchedule 
   return schedule
 }
 
-export function messageTemplate(row: MessageTemplateRow, _kind?: MessageTemplateKind): MessageTemplate {
+export function messageTemplate(row: MessageTemplateRow): MessageTemplate {
   const schedule = templateSchedule(row)
   if (!row.title.trim() || row.title.length > 100 || !row.body.trim() || row.body.length > 5000 || !Number.isSafeInteger(row.version) || row.version < 1) {
     messagingError(500, 'INVALID_MESSAGE_TEMPLATE', 'The automatic message has invalid text or version', 'template')
@@ -96,7 +96,7 @@ export function prepareMessageTemplates<Kind extends MessageTemplateKind = 'auto
       params: [...(typeof organization === 'string' ? [organization] : []), ...(productId ? [productId] : []), page.limit + 1, page.offset],
     },
     read(rows: MessageTemplateRow[]) {
-      const { items: templates, pagination } = messageListPage(rows.map(row => messageTemplate(row, kind)), page)
+      const { items: templates, pagination } = messageListPage(rows.map(row => messageTemplate(row)), page)
       return { templates, pagination }
     },
   }
@@ -165,7 +165,7 @@ export async function previewMessageTemplate(db: DbClient, access: StayAccess, p
 }
 
 /** A full write names the message's text and its schedule; every automatic message has one. */
-export async function saveMessageTemplate(db: DbClient, env: GuestInboxPublicationEnv, access: StayAccess, templateId: string | null, value: unknown, now = new Date().toISOString(), kind?: MessageTemplateKind): Promise<MessageTemplate> {
+export async function saveMessageTemplate(db: DbClient, env: GuestInboxPublicationEnv, access: StayAccess, templateId: string | null, value: unknown, now = new Date().toISOString(), _kind?: MessageTemplateKind): Promise<MessageTemplate> {
   manager(access)
   const current = templateId === null ? null : await getMessageTemplate(db, access.organizationId, templateId)
   if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(key => !['title', 'body', 'schedule', 'version'].includes(key))) {
@@ -189,7 +189,7 @@ export async function saveMessageTemplate(db: DbClient, env: GuestInboxPublicati
       ? 'Late-booking delivery requires homes that can be booked in this workspace'
       : 'Every scheduled home, experience, consultation or table must be bookable in this workspace', 'schedule.product_ids')
   }
-  const previous = current === null ? null : messageTemplate(current, kind).schedule
+  const previous = current === null ? null : messageTemplate(current).schedule
   const sameReceivedScope = schedule?.trigger === 'booking_received' && previous?.trigger === 'booking_received'
     && [...schedule.product_ids].sort().join('\n') === [...previous.product_ids].sort().join('\n')
     && JSON.stringify(schedule.channels) === JSON.stringify(previous.channels)
@@ -225,13 +225,13 @@ export async function saveMessageTemplate(db: DbClient, env: GuestInboxPublicati
     throw new HTTPError({ statusCode: 503, message: 'The automatic message was saved, but open apps could not be updated. Reload before editing it again.',
       data: { code: 'DASHBOARD_PUBLICATION_FAILED', field: 'realtime', committed: true, template_id: saved.id, version: saved.version }, cause })
   }
-  return messageTemplate(saved, kind)
+  return messageTemplate(saved)
 }
 
-export async function deleteMessageTemplate(db: DbClient, env: GuestInboxPublicationEnv, access: StayAccess, templateId: string, suppliedVersion: unknown, now = new Date().toISOString(), kind: MessageTemplateKind = 'automatic'): Promise<void> {
+export async function deleteMessageTemplate(db: DbClient, env: GuestInboxPublicationEnv, access: StayAccess, templateId: string, suppliedVersion: unknown, now = new Date().toISOString(), _kind: MessageTemplateKind = 'automatic'): Promise<void> {
   manager(access)
   const current = await getMessageTemplate(db, access.organizationId, templateId)
-  messageTemplate(current, kind)
+  messageTemplate(current)
   const version = expectedTemplateVersion(suppliedVersion)
   if (version !== current.version) messagingError(409, 'MESSAGE_TEMPLATE_VERSION_CONFLICT', 'This automatic message changed; reload it before deleting', 'version')
   const results = await executeBatch(db, [{

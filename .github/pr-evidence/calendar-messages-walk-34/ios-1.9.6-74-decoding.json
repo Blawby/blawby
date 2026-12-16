@@ -1,0 +1,17 @@
+{
+  "build" : "contract\/1.9.6-74",
+  "results" : [
+    {
+      "decoded" : true,
+      "edit_preserves_schedule" : false,
+      "record" : "calendar-saved-message-scheduled.json"
+    },
+    {
+      "decoded" : false,
+      "field" : "schedule",
+      "reason" : "Released decoder requires a non-null value",
+      "record" : "calendar-saved-message-unscheduled.json"
+    }
+  ],
+  "source_sha" : "d547aa8df4ca44f78f39d426580b2c80210d29d1"
+}

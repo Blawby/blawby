@@ -1,5 +1,4 @@
-import { stayAvailabilityWindowLabel } from '~/shared/lodging-booking'
-import { stayRequestExceptionField } from '~/shared/lodging-booking'
+import { stayAvailabilityWindowLabel, stayRequestExceptionField } from '~/shared/lodging-booking'
 import { HTTPError, type H3Event } from 'nitro'
 import type { MemberResources } from '~/server/utils/dashboard-context'
 import { applicationLocale } from '~/server/utils/localization'

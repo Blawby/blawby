@@ -1136,8 +1136,10 @@ test('unit imports cannot feed delivered occupancy back as host blocks; own move
     const clear = async () => { await db.prepare("UPDATE channel_sync_log SET created_at = '2000-01-01T00:00:00.000Z'").run(); channex.take() }
     const calendar = (productId: string) => readHomeCalendar(db, manager, { productId, from: day(10), to: day(12) })
     await clear()
+    mock.timers.setTime(NOW + 1000)
     await pushNights(db, env, manager, a, [[day(10), day(12)]], 'dates', true)
     assert.deepEqual(channex.take(), [], 'timestamps do not create any rate, restriction or availability changes for either home')
+    mock.timers.setTime(NOW)
     const stay = await createStay(db, env, manager, { product_id: b, idempotency_key: 'feedback', check_in_date: day(10), check_out_date: day(12), adults: 1, guest_name: 'Guest', total_minor: 30000 })
     await queue.drain(env, 'stay.changed')
     assert.equal((await calendar(a)).nights[0]!.available, false)

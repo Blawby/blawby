@@ -370,6 +370,16 @@ test('All Homes and selected-night pricing render from the calendar at phone and
   const desktop = { width: 1280, height: 900 }
   const gridPath = `${root}/calendar?date=${night.date}`
   const grid = page.getByTestId('all-homes-grid')
+  await page.addInitScript(() => {
+    const order: string[] = []
+    Reflect.set(window, 'calendarBootOrder', order)
+    window.addEventListener('dashboard-calendar-frame-visible', () => requestAnimationFrame(() => order.push('first-row')), { once: true })
+    document.addEventListener('load', event => {
+      if (!(event.target instanceof HTMLScriptElement)) return
+      const name = new URL(event.target.src, location.href).pathname.split('/').at(-1)?.split('-')[0]
+      if (name && ['AllHomesScreen', 'BusinessCalendarScreen', 'entry'].includes(name)) order.push(name)
+    }, true)
+  })
   for (const viewport of [desktop, phone]) {
     await page.setViewportSize(viewport)
     const entryUrl = /\/_expo\/static\/js\/web\/entry-[a-f0-9]+\.js$/
@@ -440,13 +450,15 @@ test('All Homes and selected-night pricing render from the calendar at phone and
     if (score) console.log('[All Homes layout shifts]', viewport.width, JSON.stringify(shifts))
     expect(score, JSON.stringify(shifts)).toBe(0)
     expect(read?.status()).toBe(200)
-    const scripts = [...(await read!.text()).matchAll(/<script src="([^"]+)" defer(?: fetchpriority="high")?><\/script>/g)].map(match => match[1]!)
-    const entry = scripts.findIndex(src => /\/entry-[a-f0-9]+\.js$/.test(src))
-    expect(entry).toBeGreaterThan(0)
-    expect(scripts.findIndex(src => /\/AllHomesScreen-/.test(src))).toBeGreaterThanOrEqual(0)
-    expect(scripts.findIndex(src => /\/AllHomesScreen-/.test(src))).toBeLessThan(entry)
-    expect(scripts.findIndex(src => /\/BusinessCalendarScreen-/.test(src))).toBeGreaterThanOrEqual(0)
-    expect(scripts.findIndex(src => /\/BusinessCalendarScreen-/.test(src))).toBeLessThan(entry)
+    const initial = await read!.text()
+    const entryPreloads = [...initial.matchAll(/<link rel="preload" as="script" href="([^"]+)">/g)].filter(match => entryUrl.test(match[1]!))
+    expect(entryPreloads).toHaveLength(1)
+    const order = await page.evaluate(() => Reflect.get(window, 'calendarBootOrder') as string[])
+    expect(order.filter(name => name === 'entry')).toHaveLength(1)
+    for (const name of ['first-row', 'AllHomesScreen', 'BusinessCalendarScreen']) {
+      expect(order.filter(entry => entry === name), JSON.stringify(order)).toHaveLength(1)
+      expect(order.indexOf(name), JSON.stringify(order)).toBeLessThan(order.indexOf('entry'))
+    }
     console.log(`[64-home All Homes ${viewport.width}]`, ...['x-total-duration-ms', 'x-d1-duration-ms', 'x-d1-batch-count'].map(key => read?.headers()[key]))
     await expect(grid.getByText('Complete steps to publish', { exact: true }).first()).toBeVisible()
     await page.evaluate(() => document.fonts.ready.then(() => true))

@@ -2896,7 +2896,12 @@ export default {
     "automatic_delivery_help": "Open Sent and upcoming to see when messages are scheduled and whether they were sent.",
     "manage_quick_replies": "Manage quick replies",
     "quick_reply_not_scheduled": "Not scheduled",
-    "quick_reply_custom_schedule": "Custom schedule",
+    "quick_reply_custom_schedule": "Custom time",
+    "schedule_event": "Event",
+    "quick_schedule_check_in": "1 day before check-in at {value_1}",
+    "quick_schedule_check_out": "1 day before checkout at {value_1}",
+    "quick_schedule_sentence": "Scheduled for {value_1} {value_2} at {value_3}",
+
     "quick_reply_variables_unavailable": "This conversation is missing some of the details this reply needs.",
     "message_client_first_name": "Client first name",
     "message_client_name": "Client name",

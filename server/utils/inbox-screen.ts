@@ -485,7 +485,7 @@ export async function readMessageTemplateForm(event: H3Event, slug: string, temp
   const template = creating ? null : messageTemplate(requireMessageTemplate(rows[1]!.results[0] as MessageTemplateRow | undefined), kind)
   const manual = quick && !template?.schedule
   const path = '/api/dashboard/message-templates' + (creating ? '' : '/' + encodeURIComponent(templateId))
-    + '?' + new URLSearchParams({ org: slug, ...(manual && { kind }) })
+    + '?' + new URLSearchParams({ org: slug, ...(quick && { kind }) })
   const returnTo = (quick ? quickRepliesLink(slug) : automaticMessagesLink(slug, productId)).to
   const remove = text(manual ? 'delete_quick_reply' : 'delete_automatic_message')
   const title = template?.title ?? text(quick ? 'new_quick_reply' : 'new_automatic_message')
@@ -510,7 +510,7 @@ export async function readMessageTemplateForm(event: H3Event, slug: string, temp
         confirm: { title: remove, detail: text(manual ? 'deleting_quick_reply_help' : 'its_pending_messages_are_cancelled_messages_already_sent_stay_in_each_conversation'), confirm_label: remove, cancel_label: text('cancel') } } }] : [],
     commit: { kind: 'submit_request', path, method: creating ? 'POST' : 'PUT', base: { ...(template && { version: template.version }), ...(manual && { schedule: null }) }, return_to: returnTo },
   }
-  if (manual && (!creating || !offerings.length)) return finishCatalogDocument(event, common)
+  if (quick && !offerings.length) return finishCatalogDocument(event, common)
   const scopedOffering = productId ? offerings.find(offering => offering.id === productId) : undefined
   if (productId && !scopedOffering) messagingError(404, 'MESSAGE_OFFERING_NOT_FOUND', 'This offering is not bookable in the workspace', 'product_id')
   const schedule = template?.schedule ?? { trigger: 'check_in' as const, offset_days: -1, local_time: '10:00', product_ids: scopedOffering ? [scopedOffering.id] : [], channels: undefined }
@@ -559,27 +559,42 @@ export async function readMessageTemplateForm(event: H3Event, slug: string, temp
     }),
   ]
   if (quick) {
-    const received = choices.triggers.find(choice => choice.value === messageScheduleTriggerValue({ trigger: 'booking_received', delay_minutes: 0 }))!
-    const timingField = field('quick_schedule', text('when_to_send'), 'radio', template?.schedule
-      ? template.schedule.trigger === 'booking_received' && template.schedule.delay_minutes === 0 ? 'received' : 'custom'
-      : 'none', {
+    const presets = [
+      { value: 'received', label: choices.triggers.find(choice => choice.value === 'booking_received')!.label,
+        body: { 'schedule.trigger': 'booking_received', 'schedule.delay_minutes': 5 } },
+      ...(['check_in', 'check_out'] as const).map(trigger => ({ value: trigger,
+        label: text(trigger === 'check_in' ? 'quick_schedule_check_in' : 'quick_schedule_check_out', { value_1: new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' }).format(new Date(Date.UTC(2000, 0, 1, trigger === 'check_in' ? 10 : 18))) }),
+        body: { 'schedule.trigger': trigger, 'schedule.offset_days': -1, 'schedule.local_time': trigger === 'check_in' ? '10:00' : '18:00' },
+      })),
+    ]
+    const selected = !template?.schedule ? 'none' : schedule.trigger === 'booking_received' && schedule.delay_minutes === 5 ? 'received'
+      : 'offset_days' in schedule && schedule.offset_days === -1 && schedule.local_time === (schedule.trigger === 'check_in' ? '10:00' : '18:00') ? schedule.trigger : 'custom'
+    const timingField = field('quick_schedule', text('when_to_send'), 'radio', selected, {
       display_only: true, choices: [
-        ...(creating ? [{ value: 'none', label: text('quick_reply_not_scheduled') }] : []),
-        { ...received, value: 'received' },
-        { value: 'custom', label: text('quick_reply_custom_schedule') },
+        { value: 'none', label: text('quick_reply_not_scheduled'), body: { schedule: null } },
+        ...presets,
+        { value: 'custom', label: text('quick_reply_custom_schedule'), body: {} },
       ],
     })
-    const scheduling = fields.slice(writing.length).map(control => ({ ...control,
-      visible_when: [{ field: timingField.key, values: control.key === 'schedule.product_ids' || control.key === 'schedule.channels' ? ['received', 'custom'] : ['custom'] },
-        ...(control.visible_when ?? [])],
+    const active = ['received', 'check_in', 'check_out', 'custom']
+    const scheduling = fields.slice(writing.length).filter(control => control.key !== 'day_clock').map(control => ({ ...control,
+      ...(control.key === 'trigger' ? { label: text('schedule_event') } : {}),
+      ...(control.key === 'timing' ? { label: text('when_to_send') } : {}),
+      ...(control.key === 'schedule.local_time' ? { label: text('time') } : {}),
+      visible_when: [{ field: timingField.key, values: control.key === 'schedule.product_ids' || control.key === 'schedule.channels' || control.key === 'schedule.send_if_booked_late' ? active : ['custom'] },
+        ...(control.visible_when ?? []).filter(rule => rule.field !== 'day_clock')],
     }))
+    const timeFields = ['trigger', 'timing', 'schedule.local_time']
     return finishCatalogDocument(event, { ...common, fields: [...writing, timingField, ...scheduling],
-      field_sheet: { title: text('scheduling'), fields: [timingField.key, ...scheduling.map(field => field.key)],
+      field_sheet: { title: text('scheduling'), fields: [timingField.key, ...timeFields],
+        detail: { field: timingField.key, value: 'custom', title: text('quick_reply_custom_schedule') },
         summary_field: timingField.key, apply_label: text('apply'), cancel_label: text('cancel'), close_label: text('close') },
-      field_summary: { label: text('automatic_schedule_preview'), fields: [timingField.key, 'trigger', 'timing', 'day_clock', 'schedule.local_time'],
+      field_summary: { label: text('automatic_schedule_preview'), fields: ['timing', 'trigger', 'schedule.local_time'],
+        template: text('quick_schedule_sentence', { value_1: '{0}', value_2: '{1}', value_3: '{2}' }), locale,
         separator: ' · ', before: 'schedule.product_ids', note: text('automatic_delivery_help') },
     })
   }
+
   const steps: CatalogScreenDocument['steps'] = homes.length ? [
     { id: 'edit', title, progress: '', next_label: preview, fields: [...fields.map(field => field.key), 'product_id'],
       apply: { response_key: 'preview', field: 'preview' }, finish: { label: save, when: [{ field: 'product_id', values: [''] }] } },

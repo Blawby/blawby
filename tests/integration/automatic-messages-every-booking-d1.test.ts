@@ -12,10 +12,9 @@ import deleteTemplateRoute from '../../server/api/dashboard/message-templates/[t
 import scheduledRoute from '../../server/api/dashboard/scheduled-guest-messages/index.get.ts'
 import readConversationRoute from '../../server/api/messages/[conversation_id].get.ts'
 import sendMessageRoute from '../../server/api/messages/[conversation_id].post.ts'
-import { handleGuestMessagingTools } from '../../server/utils/mcp-tools/guest-messaging.ts'
 import type { DashboardLayoutNode, LayoutScreen } from '../../shared/dashboard-layout.ts'
 import { guestThreadMessagingContext, listMessageOfferings, saveMessageTemplate } from '../../server/domain/guest-messaging.ts'
-import { memberAccessPrincipal, resolveMembership } from '../../server/utils/member-access.ts'
+import { memberAccessPrincipal } from '../../server/utils/member-access.ts'
 import { sendDueOutbox } from '../../server/domain/scheduled-guest-messages.ts'
 import { createProductBooking, preparePublicTimedQuote } from '../../server/domain/product-bookings.ts'
 import { executeGuestThreadOperation } from '../../server/domain/guest-threads/operations.ts'
@@ -238,46 +237,21 @@ test('consultations, classes and table bookings are sent their automatic message
 
     // Each booking's plan, read from the table rather than from the planner that wrote it.
     const planned = (id: string, templateId: string) => db.prepare('SELECT * FROM scheduled_guest_messages WHERE booking_id = ? AND template_id = ?').bind(id, templateId).first<Record<string, string | null>>()
-    await t.test('template kind mismatches leave the template and pending messages intact', async () => {
-      const row = () => db.prepare('SELECT * FROM message_templates WHERE id = ?').bind(prepare.id).first()
-      const pending = () => db.prepare("SELECT * FROM scheduled_guest_messages WHERE template_id = ? AND status = 'pending' ORDER BY id").bind(prepare.id).all().then(result => result.results)
-      const before = await row()
-      const beforePending = await pending()
-      assert.ok(before?.schedule_json)
-      assert.ok(beforePending.length > 0)
-      const edit = { title: prepare.title, body: prepare.body, version: prepare.version, schedule: null }
-      const path = templatesPath + '/' + prepare.id + quickKind
-      for (const [method, body] of [['PUT', edit], ['DELETE', { version: prepare.version }]] as const) {
-        assert.partialDeepStrictEqual(await request(path, method, 404, body), { data: { code: 'MESSAGE_TEMPLATE_NOT_FOUND', field: 'template_id' } })
-      }
-      assert.deepEqual(await row(), before)
-      assert.deepEqual(await pending(), beforePending)
-
-      const manual = await createQuickReply('Contact details', 'Please let us know how to reach you.')
-      const manualRow = () => db.prepare('SELECT * FROM message_templates WHERE id = ?').bind(manual.id).first()
-      const beforeManual = await manualRow()
-      const automaticEditor = await read('/' + prepare.id + quickKind + '&view=form')
-      assert.equal(automaticEditor.commit.path, templatesPath + '/' + prepare.id + lawQuery)
-      assert.deepEqual(automaticEditor.fields.find((field: { key: string }) => field.key === 'quick_schedule').choices.map((choice: { value: string }) => choice.value), ['received', 'custom'])
-      const manualEditor = await read('/' + manual.id + quickKind + '&view=form')
-      assert.equal(manualEditor.commit.path, templatesPath + '/' + manual.id + quickKind)
-      assert.equal(manualEditor.field_sheet, undefined)
-      const manualPath = templatesPath + '/' + manual.id
-      const schedule = { trigger: 'booking_received', delay_minutes: 5, product_ids: [consultation] }
-      const version = manual.version
-      const update = { title: manual.title, body: manual.body, version, schedule }
-      assert.partialDeepStrictEqual(await request(manualPath + lawQuery, 'PUT', 404, update), { data: { code: 'MESSAGE_TEMPLATE_NOT_FOUND', field: 'template_id' } })
-      assert.partialDeepStrictEqual(await request(manualPath + lawQuery, 'DELETE', 404, { version }), { data: { code: 'MESSAGE_TEMPLATE_NOT_FOUND', field: 'template_id' } })
-      assert.partialDeepStrictEqual(await request(manualPath + quickKind, 'PUT', 422, update), { data: { code: 'INVALID_MESSAGING_FIELD', field: 'schedule' } })
-      const membership = await resolveMembership(env, { userId: OWNER, organizationId: law.organizationId })
-      assert.ok(membership)
-      const organization = { env, db, userId: OWNER, isPlatformAdmin: false, scopes: [], organizationId: law.organizationId,
-        organizationSlug: law.organizationId, role: 'owner' as const, membership }
-      for (const [toolName, args] of [['update_message_template', { ...update, template_id: manual.id }],
-        ['delete_message_template', { template_id: manual.id, version }]] as const) {
-        await assert.rejects(handleGuestMessagingTools({ organization, toolName, args }), { statusCode: 404, data: { code: 'MESSAGE_TEMPLATE_NOT_FOUND', field: 'template_id' } })
-      }
-      assert.deepEqual(await manualRow(), beforeManual)
+    await t.test('quick replies gain and remove schedules through the Worker', async () => {
+      const manual = await createQuickReply('Contact details', 'Your arrival details are ready.')
+      const path = templatesPath + '/' + manual.id + quickKind
+      const schedule = { trigger: 'check_in', offset_days: -1, local_time: '10:00', product_ids: [consultation] }
+      const saved = (await request(path, 'PUT', 200, { title: manual.title, body: manual.body, version: manual.version, schedule })).template
+      assert.deepEqual(saved.schedule, schedule)
+      const stored = await db.prepare('SELECT schedule_json FROM message_templates WHERE id = ?').bind(manual.id).first<string>('schedule_json')
+      assert.deepEqual(JSON.parse(stored!), schedule)
+      const plan = await planned(ana.bookingId, manual.id)
+      assert.equal(plan?.status, 'pending')
+      assert.equal(plan?.due_at, localDateTimeToInstant(addLocalDays(localDateAt(new Date(hourOn(3, 15)), 'America/New_York'), -1), '10:00', 'America/New_York', 'earlier').toISOString())
+      const stopped = (await request(path, 'PUT', 200, { title: manual.title, body: manual.body, version: saved.version, schedule: null })).template
+      assert.equal(stopped.schedule, null)
+      assert.equal((await planned(ana.bookingId, manual.id))?.status, 'cancelled')
+      await request(path, 'DELETE', 200, { version: stopped.version })
     })
     // A class date's reminder is one message into the date's conversation, for everyone booked into it.
     const classPlanned = (sessionId: string, templateId: string) => db.prepare(`SELECT m.* FROM scheduled_guest_messages m JOIN conversations c ON c.id = m.conversation_id

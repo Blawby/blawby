@@ -6183,5 +6183,9 @@
   "cms.scheduled_stay_unconfirmed": "宿泊は未確定です。",
   "cms.scheduled_missing_check_in_instructions": "この宿泊先にはチェックイン案内がありません。",
   "cms.scheduled_missing_guest_conversation": "ゲストに送信できる会話がありません。",
-  "cms.scheduled_job_changed": "作業が変更されました。"
+  "cms.scheduled_job_changed": "作業が変更されました。",
+  "cms.schedule_event": "イベント",
+  "cms.quick_schedule_check_in": "チェックインの1日前の{value_1}",
+  "cms.quick_schedule_check_out": "チェックアウトの1日前の{value_1}",
+  "cms.quick_schedule_sentence": "送信予定：{value_2}の{value_1}、{value_3}"
 }

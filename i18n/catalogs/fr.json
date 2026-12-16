@@ -6183,5 +6183,9 @@
   "cms.scheduled_stay_unconfirmed": "Le séjour n’est pas confirmé.",
   "cms.scheduled_missing_check_in_instructions": "Le logement n’a pas d’instructions d’arrivée.",
   "cms.scheduled_missing_guest_conversation": "Le séjour n’a pas de conversation avec le voyageur.",
-  "cms.scheduled_job_changed": "La tâche a changé."
+  "cms.scheduled_job_changed": "La tâche a changé.",
+  "cms.schedule_event": "Événement",
+  "cms.quick_schedule_check_in": "1 jour avant l’arrivée à {value_1}",
+  "cms.quick_schedule_check_out": "1 jour avant le départ à {value_1}",
+  "cms.quick_schedule_sentence": "Programmé pour {value_1} {value_2} à {value_3}"
 }

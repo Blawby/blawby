@@ -603,7 +603,7 @@ test('All Homes and selected-night pricing render from the calendar at phone and
   await page.setViewportSize(phone)
   await twoYears.scrollIntoViewIfNeeded()
   await expect(twoYears).toBeInViewport()
-  await shot('availability-window-375')
+  await shot('111-airbnb-availability-window-expanded-375')
 
   await open(page, gridPath)
   await grid.getByTestId(`night-${home.id}-${night.date}`).click()
@@ -2557,6 +2557,10 @@ test('All Homes opens two homes\' selected nights as a summary whose price, mini
     for (const id of ids) expect(after[id]).toEqual({ price_minor: price * 10 ** digits, min_stay_arrival: 3, source: 'host' })
 
     await summary.getByTestId('catalog-custom').click()
+    await expect(setting.getByTestId('catalog-minimum')).toContainText('Minimum nights')
+    await page.setViewportSize(EVIDENCE_PHONE)
+    await page.screenshot({ path: testInfo.outputPath('95-airbnb-day-custom-settings-375.png') })
+    await page.setViewportSize(WIDE)
     // Escape closes the topmost layer only: the confirmation goes, the panel under it stays, and focus is back on Reset.
     // The night panel is a dialog too, with a Reset of the same name: the confirmation is the modal one.
     const confirmation = page.locator('[aria-modal="true"]')
@@ -3165,6 +3169,42 @@ test.describe('dashboard pane hierarchy', () => {
       await expect(payments.getByRole('link', { name: /Payments to collect|Unpaid/ })).toHaveCount(0)
       await expect(payments.getByText('Nobody owes you money', { exact: true })).toHaveCount(0)
     } finally { await release() }
+  })
+
+  test('quick reply presets save and reload their canonical schedule', async ({ page }, testInfo) => {
+    const tenant = seededTenant('lodging')
+    const home = tenant.products['cabin-64']!
+    const path = `/dashboard/${tenant.slug}/messages/quick-replies`
+    const api = `/api/dashboard/message-templates?org=${tenant.slug}&kind=quick_reply`
+    await page.setViewportSize(EVIDENCE_PHONE)
+    await open(page, path + '/new')
+    const title = 'Arrival timing ' + crypto.randomUUID()
+    await page.getByRole('textbox', { name: 'Name', exact: true }).fill(title)
+    await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Your arrival details are ready.')
+    await page.getByRole('button', { name: /^Scheduling/ }).click()
+    await expect(page.getByRole('radio', { name: '5 minutes after a new reservation', exact: true })).toBeVisible()
+    await page.screenshot({ path: testInfo.outputPath('126-airbnb-scheduled-message-entry-375.png') })
+    await page.getByRole('radio', { name: 'Custom time', exact: true }).click()
+    const custom = page.getByRole('dialog', { name: 'Custom time', exact: true })
+    await expect(custom.getByRole('combobox', { name: 'Event', exact: true })).toBeVisible()
+    await expect(custom.getByText('Scheduled for 1 day before Check-in at 10:00 AM', { exact: true })).toBeVisible()
+    await expect(custom.getByRole('checkbox')).toHaveCount(0)
+    await page.screenshot({ path: testInfo.outputPath('127-airbnb-schedule-custom-draft-375.png') })
+    await custom.getByRole('button', { name: 'Apply', exact: true }).click()
+    await page.getByRole('checkbox', { name: home.name, exact: true }).click()
+    await page.getByTestId('catalog-save').click()
+    await expect(page).toHaveURL(path)
+    const response = await page.request.get(api)
+    expect(response.status()).toBe(200)
+    const created = (await response.json()).templates.find((entry: { title: string }) => entry.title === title)
+    expect(created.schedule).toMatchObject({ trigger: 'check_in', offset_days: -1, local_time: '10:00', product_ids: [home.id] })
+    try {
+      await open(page, path + '/' + created.id)
+      await page.getByRole('button', { name: /^Scheduling/ }).click()
+      await expect(page.getByRole('radio', { name: '1 day before check-in at 10:00 AM', exact: true })).toBeChecked()
+    } finally {
+      expect((await page.request.delete(`/api/dashboard/message-templates/${created.id}?org=${tenant.slug}&kind=quick_reply`, { data: { version: created.version } })).status()).toBe(200)
+    }
   })
 
   test('an automatic message is created, edited and deleted through its form in the vertical’s words', async ({ page }, testInfo) => {

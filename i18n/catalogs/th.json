@@ -6183,5 +6183,9 @@
   "cms.scheduled_stay_unconfirmed": "ยังไม่ได้ยืนยันการเข้าพัก",
   "cms.scheduled_missing_check_in_instructions": "ที่พักไม่มีคำแนะนำการเช็กอิน",
   "cms.scheduled_missing_guest_conversation": "ไม่มีแชตผู้เข้าพักสำหรับส่งข้อความ",
-  "cms.scheduled_job_changed": "งานมีการเปลี่ยนแปลง"
+  "cms.scheduled_job_changed": "งานมีการเปลี่ยนแปลง",
+  "cms.schedule_event": "เหตุการณ์",
+  "cms.quick_schedule_check_in": "1 วันก่อนเช็คอิน เวลา {value_1}",
+  "cms.quick_schedule_check_out": "1 วันก่อนเช็คเอาท์ เวลา {value_1}",
+  "cms.quick_schedule_sentence": "กำหนดส่ง {value_1} {value_2} เวลา {value_3}"
 }

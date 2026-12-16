@@ -268,6 +268,7 @@ async function stayNightsDocument(event: H3Event, chosenNights: ReturnType<typeo
 
   if (concern === 'custom') {
     return finishCatalogDocument(event, { ...page, title: t('custom_settings'), fields: [], back_to: summary, compact_sheet: true, done_label: t('done'), rows: [
+      { id: 'minimum', label: t('minimum_nights'), value: minimumLabel, to: screen('minimum') },
       { id: 'maximum', label: t('maximum_nights'), value: maximum === undefined ? t('mixed') : maximum === null ? t('not_set') : count(maximum), to: screen('maximum') },
       { id: 'arrival', label: t('check_in_and_checkout'), to: screen('arrival') },
       { id: 'cancellation', label: policyTitle, value: policyLabel, ...(prices ? { to: screen('cancellation') } : {}) },

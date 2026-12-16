@@ -191,6 +191,9 @@ const catalogRowSchema = z.object({
   /** `tile`: a compact muted card, its label over its value in large type, as a setting's current value that opens its screen. */
   /** `summary`: Vue's month surface: the label, the total in large type and its period centred over the chart, its columns as a legend, then its `open_label` button. */
   card_style: z.optional(z.enum(['report', 'summary', 'banner', 'offer', 'tile'])), image_size: z.optional(z.number().check(z.positive())),
+  details: z.optional(z.object({ label: z.string(), rows: z.array(z.object({ label: z.string(), value: z.string(), total: z.optional(z.literal(true)) })) })),
+  switch_link: z.optional(z.object({ label: z.string(), value: z.boolean(), to: z.string() })),
+  leading_icon: z.optional(z.literal(true)),
   chart: z.optional(catalogChartSchema), dialog: z.optional(catalogDialogSchema),
   avatar: z.optional(z.literal(true)), photos: z.optional(z.array(z.string())), photo_summary: z.optional(z.string()),
   /** An avatar's corner mark, as the channel a stay was booked through, and the party beyond this person as "+N" beside it, as Vue's reservation. */
@@ -209,10 +212,11 @@ const catalogRowSchema = z.object({
   /** The summary is the record's own title, shown at title size. */
   summary_style: z.optional(z.literal('title')),
   hero: z.optional(z.literal(true)),
+  label_lines: z.optional(z.int().check(z.positive())),
   summary_lines: z.optional(z.int().check(z.positive())),
   /** The summary as labelled values side by side, such as check-in beside checkout. */
   /** On a `summary` card, each is a legend line led by a dot in its part's colour (none for a value the chart doesn't draw). */
-  columns: z.optional(z.array(z.object({ label: z.string(), value: z.string(), light: z.optional(chartColor), dark: z.optional(chartColor) }))),
+  columns: z.optional(z.array(z.object({ label: z.string(), value: z.string(), light: z.optional(chartColor), dark: z.optional(chartColor), total: z.optional(z.literal(true)) }))),
   /** A full-width button at the card's foot opening its `to`, in place of the whole card being a link. */
   open_label: z.optional(z.string()),
   /** The first few of a record's chosen features, each with its picture, then a line naming how many more there are. */
@@ -331,6 +335,7 @@ const catalogFieldSchema = z.object({
   character_count: z.optional(z.object({ label: z.string(), locale: z.string() })),
   insertions: z.optional(z.array(z.object({ label: z.string(), value: z.string() }))),
   inline_toggle: z.optional(z.literal(true)),
+  percent_card: z.optional(z.object({ field: z.string() })),
   selection_group: z.optional(z.object({ id: z.string(), max: z.int().check(z.positive()), icon: z.string() })),
   /** The field's name as a screen reader says it, the label with its unit in the reader's language. Sent for a field with a `suffix`. */
   accessible_label: z.optional(z.string()),
@@ -539,6 +544,7 @@ export type ThreadScreen = z.infer<typeof threadSchema>
 
 const catalogStepSchema = z.object({
   id: z.string(), title: z.string(), progress: z.string(), detail: z.optional(z.string()), next_label: z.optional(z.string()), fields: z.array(z.string()),
+  introduction: z.optional(z.object({ title: z.string(), detail: z.string(), image: z.string(), progress: z.optional(z.object({ label: z.string(), position: z.int().check(z.gte(0)), total: z.int().check(z.positive()), segmented: z.optional(z.boolean()) })) })),
   controls: z.optional(z.array(catalogFieldSchema)),
   base: z.optional(formBodySchema),
   instructions: z.optional(z.array(z.string())),

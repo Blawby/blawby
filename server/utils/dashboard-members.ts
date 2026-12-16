@@ -1,13 +1,14 @@
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
-import type { CatalogField, CatalogScreenDocument } from '~/shared/catalog-screen'
+import type { CatalogField } from '~/shared/catalog-screen'
 import { finishCatalogDocument } from './dashboard-catalog'
 import { applicationLocale } from '~/server/utils/localization'
 import { platformText } from '~/shared/platform-locales'
 import { HTTPError, type H3Event } from 'nitro'
-import { staffAccessWritesEnabled } from '~/server/domain/listing-access'
+import { staffAccessWritesEnabled, staffListingsQuery } from '~/server/domain/listing-access'
 import { createAuth, organizationOptions, type CloudflareEnv } from '~/server/utils/auth'
-import { organizationMembersFrom, organizationMembersQuery, roleAllows } from '~/server/utils/member-access'
+import { BATCH_VIEWER, organizationMembersFrom, organizationMembersQuery, roleAllows } from '~/server/utils/member-access'
 import { executeBatch, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { readDashboardMemberResources } from '~/server/utils/dashboard-context'
 import { accountAvailabilityPath } from '~/shared/account-screen'
 import { isDeliverySent } from '~/server/domain/guest-threads/deliveries'
 import { listingAccessDefinitions, organizationRoleDefinitions, organizationRoleLabel, rolesForVertical, type OrganizationRole } from '~/utils/organization-access'
@@ -123,8 +124,14 @@ async function organizationMembersData(env: CloudflareEnv, organization: { id: s
   return { members, invitations, inviteRoles, canViewInvitations }
 }
 
-/** The staff invitation form; `staffListings` are the rows `staffListingsQuery` read in the request's batch. */
-export async function readStaffInviteForm(event: H3Event, env: CloudflareEnv, organization: { id: string; slug: string; role: string; vertical: string | null }, staffListings: Array<{ listing_id: string; label: string }>): Promise<CatalogScreenDocument> {
+/**
+ * The staff invitation form, with the listings a role's access may name read in the membership's batch. `released` answers the form as the
+ * iPhone builds through contract/1.9.6-74 request it (`/api/dashboard/members?view=invite`): their own labels, roles and listings.
+ */
+export async function readStaffInviteForm(event: H3Event, released = false) {
+  const listingQuery = staffListingsQuery(BATCH_VIEWER.organization, `(SELECT vertical FROM organization WHERE id = ${BATCH_VIEWER.organization})`)
+  const { env, organization, rows } = await readDashboardMemberResources(event, undefined, [listingQuery])
+  const staffListings = rows[0]!.results as Array<{ listing_id: string; label: string }>
   const locale = applicationLocale(event)
   const text = (key: string) => platformText(locale, key)
   const canInvite = await roleAllows({ organizationId: organization.id, role: organization.role, permissions: { invitation: ['create'] } })
@@ -135,10 +142,19 @@ export async function readStaffInviteForm(event: H3Event, env: CloudflareEnv, or
     .filter(role => enabled || !definitions[role].vertical)
     .filter(role => role !== 'owner' || organization.role.split(',').some(value => value.trim() === 'owner'))
   const listings = enabled ? staffListings : []
+  const selected = event.url.searchParams.get('listing_id')
+  if (selected && !listings.some(listing => listing.listing_id === selected)) throw new HTTPError({ statusCode: 404, message: text('cms.page_not_found') })
   const access = listingAccessDefinitions(locale)
   const withAccess = roles.filter(role => definitions[role].access.length)
   const levels = [...new Set(withAccess.flatMap(role => definitions[role].access))]
   const field = (key: string, label: string, kind: CatalogField['kind'], extra: Partial<CatalogField> = {}): CatalogField => ({ key, label, value: '', kind, optional: false, ...extra })
+  if (released) return { organization_id: organization.id, title: text('cms.invite_a_team_member'),
+    email_label: text('cms.email_address'), role_label: text('cms.role'), listing_label: text('cms.listing_access'), no_access_label: text('cms.no_additional_access'),
+    save_label: text('cms_metadata.registry.send_invite_76a13f'), resend_label: text('cms.resend_invitation'),
+    roles: roles.map(value => ({ value, label: definitions[value].label, description: definitions[value].description,
+      access: enabled ? definitions[value].access.map(value => ({ value, label: access[value] })) : [] })),
+    listings,
+  }
   return finishCatalogDocument(event, {
     title: text('cms.invite_a_team_member'), presentation: dashboardPresentation, rows: [], require_valid_save: true,
     save_label: text('cms_metadata.registry.send_invite_76a13f'), cancel_label: text('cms.cancel'),
@@ -147,7 +163,7 @@ export async function readStaffInviteForm(event: H3Event, env: CloudflareEnv, or
       field('role', text('cms.role'), 'tags', { values: [], choices: roles.map(value => ({ value, label: definitions[value].label, description: definitions[value].description })) }),
       // A listing left at no additional access is not sent; the others send `listing_access` as each listing's level.
       ...(withAccess.length ? listings.map(listing => field('listing_access.' + listing.listing_id, listing.label, 'select', {
-        optional: true, omit_empty: true,
+        optional: true, omit_empty: true, value: listing.listing_id === selected ? 'tasks' : '',
         choices: [{ value: '', label: text('cms.no_additional_access') }, ...levels.map(level => ({ value: level, label: access[level] }))],
         visible_when: [{ field: 'role', values: withAccess }],
       })) : []),

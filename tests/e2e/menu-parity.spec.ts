@@ -535,6 +535,7 @@ test('public profile edits all authored fields together and reloads the saved pr
   const editor = page.getByRole('dialog')
   await editor.getByRole('textbox', { name: 'Name', exact: true }).fill('Demo host')
   await editor.getByRole('textbox', { name: 'About you', exact: true }).fill(biography)
+  await expect.poll(() => editor.getByRole('textbox', { name: 'About you', exact: true }).evaluate(element => element.clientHeight >= element.scrollHeight)).toBe(true)
   await editor.getByRole('button', { name: 'Browse your media library', exact: true }).click()
   await page.getByRole('button', { name: 'Cabin interior', exact: true }).click()
   await page.screenshot({ path: info.outputPath('account-setup-profile-editor-375.png'), fullPage: true })
@@ -557,4 +558,102 @@ test('public profile edits all authored fields together and reloads the saved pr
   await page.screenshot({ path: info.outputPath('account-setup-public-profile-375.png'), fullPage: true })
   await more.click()
   await expect(more).toHaveCount(0)
+  await page.goto(`${profile}/bio`)
+  const introduction = page.getByRole('textbox', { name: 'About you', exact: true })
+  await expect(introduction).toHaveValue(biography)
+  await expect(page.getByText('Share a little about yourself so people can get to know you.', { exact: true })).toBeVisible()
+  await expect.poll(() => introduction.evaluate(element => element.clientHeight >= element.scrollHeight)).toBe(true)
+  await page.screenshot({ path: info.outputPath('account-setup-introduction-375.png'), fullPage: true })
+})
+
+test('earnings performance expands the selected month and preserves the future earnings choice', async ({ page, baseURL }, info) => {
+  for (const vertical of ['lodging', 'restaurant', 'legal'] as const) {
+    const tenant = seededTenant(vertical)
+    await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+    const month = new Date().toISOString().slice(0, 7)
+    const path = `/dashboard/${tenant.slug}/earnings/performance?month=${month}`
+    const response = await page.goto(path)
+    expect(response?.status()).toBe(200)
+    expect(response!.headers()['x-d1-batch-count']).toBe('1')
+    const card = page.getByTestId('dashboard-menu-selected-month')
+    // With future earnings off, nothing still to come is shown.
+    for (const label of ['Paid', 'Total']) await expect(card.getByText(label, { exact: true })).toBeVisible()
+    await expect(card.getByText('Upcoming', { exact: true })).toHaveCount(0)
+    const breakdown = card.getByRole('button', { name: 'Paid breakdown' })
+    await expect(breakdown).toHaveAttribute('aria-expanded', 'false')
+    await breakdown.click()
+    await expect(breakdown).toHaveAttribute('aria-expanded', 'true')
+    for (const label of ['Gross earnings', 'Adjustments', 'Tax included in gross', 'Total paid']) await expect(card.getByText(label, { exact: true })).toBeVisible()
+    await card.scrollIntoViewIfNeeded()
+    await picture(page, info, `earnings-${vertical}-expanded`)
+    await breakdown.click()
+    await expect(card.getByText('Gross earnings', { exact: true })).toHaveCount(0)
+    const future = page.getByRole('switch', { name: 'Display future earnings', exact: true })
+    await future.click()
+    await expect(page).toHaveURL(/future=true/)
+    await expect(future).toBeChecked()
+    await expect(card.getByText('Upcoming', { exact: true })).toBeVisible()
+    await page.reload()
+    await expect(future).toBeChecked()
+    await expect(card.getByText('Upcoming', { exact: true })).toBeVisible()
+    await page.getByTestId('dashboard-menu-comparison').scrollIntoViewIfNeeded()
+    await picture(page, info, `earnings-${vertical}-comparison`)
+    // contract/1.9.6-74: MenuInsights.swift uses this exact performance query.
+    const native = await page.request.get(`/api/dashboard/payments?org=${tenant.slug}&view=performance&year=${month.slice(0, 4)}&month=${month}&comparison=previous_year`)
+    expect(native.status()).toBe(200)
+    const report = await native.json() as { months: Array<{ month: string; total: number; paid: number; refunded: number; channels: number }>; comparison: { year: number } }
+    expect(report.comparison.year).toBe(Number(month.slice(0, 4)) - 1)
+    for (const entry of report.months) expect(entry.total).toBe(entry.paid - entry.refunded + entry.channels)
+  }
+})
+
+
+test('released iPhone account, team and invitation requests decode', async ({ page, baseURL }) => {
+  const tenant = seededTenant('lodging')
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  const string = (value: unknown) => expect(typeof value).toBe('string')
+  const optionalString = (value: unknown) => expect(value === undefined || value === null || typeof value === 'string').toBe(true)
+  // contract/1.9.6-74 AccountSettings.swift: AccountScreen { title, rows [{ id, label, summary?, native?, query? [String: String] }] } from accountScreen("account").
+  const account = await page.request.get('/api/account/screen?view=account')
+  expect(account.status()).toBe(200)
+  const accountScreen = await account.json() as { title: unknown; rows: Array<{ id: unknown; label: unknown; summary?: unknown; native?: unknown; query?: Record<string, unknown> | null }> }
+  string(accountScreen.title)
+  expect(accountScreen.rows.length).toBeGreaterThan(0)
+  for (const row of accountScreen.rows) {
+    string(row.id); string(row.label); optionalString(row.summary); optionalString(row.native)
+    if (row.query !== undefined && row.query !== null) for (const value of Object.values(row.query)) string(value)
+  }
+  // contract/1.9.6-74 TeamModels.swift: OrganizationTeam from GET /api/dashboard/members, which TeamManagementView.swift loads.
+  const members = await page.request.get(`/api/dashboard/members?org=${tenant.slug}`)
+  expect(members.status()).toBe(200)
+  const team = await members.json() as { members: Array<Record<string, unknown> & { user: Record<string, unknown>; roleChoices: Array<Record<string, unknown>> }>
+    invitations: Array<Record<string, unknown> & { delivery: Record<string, unknown> }>; inviteRoles: Array<Record<string, unknown>>; canViewInvitations: unknown }
+  expect(typeof team.canViewInvitations).toBe('boolean')
+  expect(team.members.length).toBeGreaterThan(0)
+  for (const member of team.members) {
+    string(member.id); string(member.role); string(member.roleLabel); expect(typeof member.isCurrentUser).toBe('boolean'); expect(typeof member.canRemove).toBe('boolean')
+    string(member.user.name); string(member.user.email); optionalString(member.user.image)
+    for (const choice of member.roleChoices) { string(choice.value); string(choice.label) }
+  }
+  expect(team.members.filter(member => member.isCurrentUser)).toHaveLength(1)
+  for (const role of team.inviteRoles) { string(role.value); string(role.label) }
+  for (const invitation of team.invitations) {
+    for (const key of ['id', 'email', 'role', 'roleLabel', 'expiresAt', 'statusLabel']) string(invitation[key])
+    for (const key of ['canResend', 'canCancel']) expect(typeof invitation[key]).toBe('boolean')
+    expect(typeof invitation.delivery.sent).toBe('boolean'); expect(typeof invitation.delivery.failed).toBe('boolean'); string(invitation.delivery.message)
+  }
+  // contract/1.9.6-74 TeamManagementView.swift: GET /api/dashboard/members with view=invite, decoded as StaffInviteScreen.
+  const invite = await page.request.get(`/api/dashboard/members?org=${tenant.slug}&view=invite`)
+  expect(invite.status()).toBe(200)
+  const invitation = await invite.json() as Record<string, unknown> & { roles: Array<{ value: string; label: string; description: string; access: Array<{ value: string; label: string }> }>; listings: Array<{ listing_id: string; label: string }> }
+  expect(Object.keys(invitation).sort()).toEqual(['email_label', 'listing_label', 'listings', 'no_access_label', 'organization_id', 'resend_label', 'role_label', 'roles', 'save_label', 'title'])
+  expect(invitation.organization_id).toBe(tenant.organizationId)
+  for (const key of ['title', 'email_label', 'role_label', 'listing_label', 'no_access_label', 'save_label', 'resend_label']) expect(typeof invitation[key]).toBe('string')
+  expect(invitation.roles.length).toBeGreaterThan(0)
+  for (const role of invitation.roles) {
+    for (const key of ['value', 'label', 'description'] as const) expect(typeof role[key]).toBe('string')
+    for (const access of role.access) { expect(typeof access.value).toBe('string'); expect(typeof access.label).toBe('string') }
+  }
+  expect(invitation.listings.length).toBeGreaterThan(0)
+  for (const listing of invitation.listings) { expect(typeof listing.listing_id).toBe('string'); expect(typeof listing.label).toBe('string') }
 })

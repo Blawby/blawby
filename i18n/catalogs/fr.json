@@ -6248,5 +6248,20 @@
   "cms.quick_schedule_relative_sentence": "Programmé pour {value_1} {value_2}",
   "cms.quick_reply_dont_schedule": "Ne pas programmer",
   "cms.scheduled_sends_will_be_cancelled": "{value_1} envoi programmé sera annulé | {value_1} envois programmés seront annulés",
-  "cms.schedule_late_booking_sentence": " ou juste après la réservation si elle est effectuée plus tard"
+  "cms.schedule_late_booking_sentence": " ou juste après la réservation si elle est effectuée plus tard",
+  "cms.months_hosting": "Mois comme hôte",
+  "cms.introduce_yourself": "Présentez-vous",
+  "cms.profile_introduction_guidance": "Parlez un peu de vous pour que les autres puissent vous connaître.",
+  "cms.setup_stage_property": "Parlez-nous de votre logement",
+  "cms.setup_stage_property_detail": "Choisissez le type de logement, les espaces accessibles et la capacité.",
+  "cms.setup_stage_amenities": "Mettez-le en valeur",
+  "cms.setup_stage_amenities_detail": "Ajoutez équipements, photos, titre et description.",
+  "cms.setup_stage_booking": "Terminez et publiez",
+  "cms.setup_stage_booking_detail": "Choisissez les conditions de réservation, prix et réductions et vérifiez les informations de sécurité.",
+  "cms.assign_to_a_home": "Attribuer à un logement",
+  "cms.gross_earnings": "Revenus bruts",
+  "cms.adjustments": "Ajustements",
+  "cms.total_paid": "Total payé",
+  "cms.display_future_earnings": "Afficher les revenus futurs",
+  "cms.tax_included_in_gross": "Taxes incluses dans le brut"
 }

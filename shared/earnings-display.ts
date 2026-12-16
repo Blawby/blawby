@@ -1,20 +1,32 @@
 import type { DashboardPresentation } from './dashboard-presentation'
 import type { StayChannel } from './stay-channels'
 
-export type ChannelReservation = { channel:StayChannel; currency:string; amount:number; count:number }
+/** `upcoming` and `upcoming_count` are the part of `amount` and `count` whose guests arrive after today. */
+export type ChannelReservation = { channel:StayChannel; currency:string; amount:number; upcoming:number; count:number; upcoming_count:number }
 export const channelReservationLabelKey = (channel: StayChannel) => channel === 'direct' ? 'cms.direct_booking_channel' : `cms.${channel}_reservations`
 /** Payments and refunds by payment month, and stored channel reservation amounts by arrival month. */
-export interface EarningsMonth { month:string; paid:number; refunded:number; channels:number; total:number; channel_reservations:ChannelReservation[] }
+export interface EarningsMonth { month:string; paid:number; refunded:number; channels:number; upcoming:number; total:number; channel_reservations:ChannelReservation[] }
 
 /** The step of the business's accent assigned to each source. */
 const earningsTints = { paid: 100, direct: 75, airbnb: 55, booking_com: 35, vrbo: 20 } satisfies Record<'paid' | StayChannel, number>
 export const earningsSourceTint = (key:string) => Object.hasOwn(earningsTints, key) ? earningsTints[key as keyof typeof earningsTints] : null
-/** A month's bar parts: payments kept (received less refunded) and each channel's reservations. */
-export function earningsParts(row:EarningsMonth):Array<{key:string;amount:number}> {
- return [{ key:'paid', amount:row.paid-row.refunded }, ...row.channel_reservations.map(reservation => ({ key:reservation.channel, amount:reservation.amount }))].filter(part => part.amount !== 0)
+/** A month's bar parts: payments kept (received less refunded) and each channel's reservations, those whose guests have arrived unless `future` adds the rest. */
+export function earningsParts(row:EarningsMonth, future = false):Array<{key:string;amount:number}> {
+ return [{ key:'paid', amount:row.paid-row.refunded }, ...row.channel_reservations.map(reservation => ({ key:reservation.channel, amount:reservation.amount-(future?0:reservation.upcoming) }))].filter(part => part.amount !== 0)
 }
+/**
+ * The one figure a screen shows for a month: the money that has arrived, and with `future` what guests arriving later bring too. Without `future`
+ * a month after `current`, the business's month now, is not reported yet (`null`).
+ */
+export function shownEarnings(row:EarningsMonth, current:string, future = false):number|null {
+ return !future && row.month > current ? null : future ? row.total : arrivedEarnings(row)
+}
+/** A month's money that has arrived: its total less what guests arriving after today bring. */
+export const arrivedEarnings = (row:EarningsMonth) => row.total - row.upcoming
 /** What `view=performance` answers: the year by month and one month by what was sold. */
 export interface EarningsPerformance {
+ /** The month the detail is of: the one asked for, or the business's month now in its own clock. */
+ month:string
  presentation:DashboardPresentation
  booking_value_title:string
  breakdown:Array<{key:string;label:string;display:string}>
@@ -25,6 +37,8 @@ export interface EarningsPerformance {
  channel_reservations:ChannelReservation[]
  recent_payments: Array<Pick<TransactionRow, 'id' | 'title' | 'image_url' | 'created_at' | 'currency' | 'captured_amount' | 'refunded_amount'> & { booking_id: string | null }>
  months:EarningsMonth[]
+ /** The selected month's tax included in its payments. */
+ tax:number
  items:Array<{title:string;image_url:string|null;paid:number;count:number}>
 }
 /** `payouts` is always null: released iPhone builds (through 1.9.4) decode the key; payouts are shown in Stripe's Express Dashboard. */

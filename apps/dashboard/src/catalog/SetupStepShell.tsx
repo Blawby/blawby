@@ -22,10 +22,10 @@ export function SetupStepHeading({ title, detail, ink }: { title: string; detail
   </View>
 }
 
-export function SetupStepProgress({ label, text, step, total, ink }: { label: string; text: string; step: number; total: number; ink: CatalogInk }) {
+export function SetupStepProgress({ label, text, step, total, ink, segmented }: { label: string; text: string; step: number; total: number; ink: CatalogInk; segmented?: boolean }) {
   return <View accessibilityRole="progressbar" accessibilityLabel={label} aria-valuemin={0} aria-valuemax={total} aria-valuenow={step} aria-valuetext={text}
     accessibilityValue={{ min: 0, max: total, now: step, text }}
-    style={{ flexDirection: 'row', height: 4, backgroundColor: ink.border }}>
-    <View style={{ width: `${100 * step / total}%`, backgroundColor: ink.text }} />
+    style={{ flexDirection: 'row', height: 4, gap: segmented ? 4 : 0, backgroundColor: segmented ? undefined : ink.border }}>
+    {segmented ? Array.from({ length: total }, (_, index) => <View key={index} style={{ flex: 1, backgroundColor: index < step ? ink.text : ink.border }} />) : <View style={{ width: `${100 * step / total}%`, backgroundColor: ink.text }} />}
   </View>
 }

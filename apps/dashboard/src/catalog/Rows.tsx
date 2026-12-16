@@ -133,10 +133,10 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
     {row.hero ? <View style={{ alignItems: 'center', gap: 12, width: '100%' }}>
       <Text style={{ color: ink.text, fontSize: 44, lineHeight: 56, fontWeight: '600', textAlign: 'center' }}>{shown}</Text>
       <Text style={{ color: ink.secondary, fontSize: 16, lineHeight: 24, textAlign: 'center' }}>{row.label}</Text>
-    </View> : card ? <CardSummary row={row} ink={ink} shown={shown} /> : <View style={{ flex: 1, gap: 2 }}>
+    </View> : card ? <CardSummary row={row} ink={ink} shown={shown} /> : <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
         {row.swatch ? <View testID={`swatch-${row.id}`} style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: scheme === 'dark' ? row.swatch.dark : row.swatch.light }} /> : null}
-        <Text style={{ flexShrink: 1, color: row.action?.kind === 'delete_account' || row.action?.kind === 'delete_workspace' ? ink.accent : tone ?? ink.text, fontSize: doc.presentation.title_size, fontWeight: '500' as const }}>{row.label}</Text>
+        <Text numberOfLines={row.label_lines} ellipsizeMode="tail" style={{ flexShrink: 1, color: row.action?.kind === 'delete_account' || row.action?.kind === 'delete_workspace' ? ink.accent : tone ?? ink.text, fontSize: doc.presentation.title_size, fontWeight: '500' as const }}>{row.label}</Text>
       </View>
       {row.clamp && !editing ? <Clamped text={[shown, ...row.lines ?? []].filter(Boolean).join('\n')} lines={row.clamp.lines} open={expanded} measured={setClipped}
         style={bodyText} /> : <>

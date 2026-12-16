@@ -6248,5 +6248,20 @@
   "cms.quick_schedule_relative_sentence": "예약 전송: {value_2} {value_1}",
   "cms.quick_reply_dont_schedule": "예약하지 않음",
   "cms.scheduled_sends_will_be_cancelled": "예약 전송 {value_1}건이 취소됩니다 | 예약 전송 {value_1}건이 취소됩니다",
-  "cms.schedule_late_booking_sentence": " 또는 이후 예약 시 예약 직후 전송"
+  "cms.schedule_late_booking_sentence": " 또는 이후 예약 시 예약 직후 전송",
+  "cms.months_hosting": "호스팅 개월",
+  "cms.introduce_yourself": "자기소개하기",
+  "cms.profile_introduction_guidance": "다른 사람들이 나를 알 수 있도록 자신을 소개해 주세요.",
+  "cms.setup_stage_property": "숙소에 대해 알려주세요",
+  "cms.setup_stage_property_detail": "숙소 유형, 이용 가능한 공간과 정원을 선택하세요.",
+  "cms.setup_stage_amenities": "숙소의 매력을 보여주세요",
+  "cms.setup_stage_amenities_detail": "편의시설, 사진, 제목과 설명을 추가하세요.",
+  "cms.setup_stage_booking": "마무리하고 게시하기",
+  "cms.setup_stage_booking_detail": "예약 설정, 요금과 할인을 선택하고 안전 정보를 확인하세요.",
+  "cms.assign_to_a_home": "숙소에 배정",
+  "cms.gross_earnings": "총 수입",
+  "cms.adjustments": "조정액",
+  "cms.total_paid": "총 지급액",
+  "cms.display_future_earnings": "향후 수입 표시",
+  "cms.tax_included_in_gross": "총액에 포함된 세금"
 }

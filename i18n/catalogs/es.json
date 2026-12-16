@@ -6248,5 +6248,20 @@
   "cms.quick_schedule_relative_sentence": "Programado para {value_1} {value_2}",
   "cms.quick_reply_dont_schedule": "No programar",
   "cms.scheduled_sends_will_be_cancelled": "Se cancelará {value_1} envío programado | Se cancelarán {value_1} envíos programados",
-  "cms.schedule_late_booking_sentence": " o justo después de reservar si se reserva más tarde"
+  "cms.schedule_late_booking_sentence": " o justo después de reservar si se reserva más tarde",
+  "cms.months_hosting": "Meses como anfitrión",
+  "cms.introduce_yourself": "Preséntate",
+  "cms.profile_introduction_guidance": "Comparte algo sobre ti para que otras personas puedan conocerte.",
+  "cms.setup_stage_property": "Háblanos de tu alojamiento",
+  "cms.setup_stage_property_detail": "Elige el tipo de alojamiento, los espacios disponibles y la capacidad.",
+  "cms.setup_stage_amenities": "Haz que destaque",
+  "cms.setup_stage_amenities_detail": "Añade servicios, fotos, un título y una descripción.",
+  "cms.setup_stage_booking": "Termina y publica",
+  "cms.setup_stage_booking_detail": "Elige las opciones de reserva, precios y descuentos y revisa la información de seguridad.",
+  "cms.assign_to_a_home": "Asignar a un alojamiento",
+  "cms.gross_earnings": "Ingresos brutos",
+  "cms.adjustments": "Ajustes",
+  "cms.total_paid": "Total pagado",
+  "cms.display_future_earnings": "Mostrar ingresos futuros",
+  "cms.tax_included_in_gross": "Impuestos incluidos en el bruto"
 }

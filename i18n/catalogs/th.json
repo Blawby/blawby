@@ -6248,5 +6248,20 @@
   "cms.quick_schedule_relative_sentence": "กำหนดส่ง {value_1} {value_2}",
   "cms.quick_reply_dont_schedule": "ไม่ตั้งเวลาส่ง",
   "cms.scheduled_sends_will_be_cancelled": "ข้อความที่ตั้งเวลาส่ง {value_1} รายการจะถูกยกเลิก | ข้อความที่ตั้งเวลาส่ง {value_1} รายการจะถูกยกเลิก",
-  "cms.schedule_late_booking_sentence": " หรือส่งทันทีหลังจองหากจองภายหลัง"
+  "cms.schedule_late_booking_sentence": " หรือส่งทันทีหลังจองหากจองภายหลัง",
+  "cms.months_hosting": "เดือนที่ให้เช่าที่พัก",
+  "cms.introduce_yourself": "แนะนำตัวเอง",
+  "cms.profile_introduction_guidance": "เล่าเรื่องตัวคุณสักเล็กน้อยเพื่อให้คนอื่นรู้จักคุณ",
+  "cms.setup_stage_property": "บอกเราเกี่ยวกับที่พัก",
+  "cms.setup_stage_property_detail": "เลือกประเภทที่พัก พื้นที่ที่ใช้ได้ และจำนวนผู้เข้าพัก",
+  "cms.setup_stage_amenities": "ทำให้ที่พักโดดเด่น",
+  "cms.setup_stage_amenities_detail": "เพิ่มสิ่งอำนวยความสะดวก รูปภาพ ชื่อและคำอธิบาย",
+  "cms.setup_stage_booking": "ดำเนินการให้เสร็จและเผยแพร่",
+  "cms.setup_stage_booking_detail": "เลือกการตั้งค่าการจอง ราคา ส่วนลด และตรวจสอบข้อมูลความปลอดภัย",
+  "cms.assign_to_a_home": "มอบหมายให้ที่พัก",
+  "cms.gross_earnings": "รายได้รวม",
+  "cms.adjustments": "รายการปรับปรุง",
+  "cms.total_paid": "ยอดจ่ายแล้วทั้งหมด",
+  "cms.display_future_earnings": "แสดงรายได้ในอนาคต",
+  "cms.tax_included_in_gross": "ภาษีที่รวมในยอดรวม"
 }

@@ -511,11 +511,13 @@ test('MCP financial reads return bounded reports and authenticated detail links 
    assert.deepEqual((await call('get_payment_payouts',{after:'po_report'})).payouts,[])
    assert.deepEqual(payoutReads,['first','po_report'])
    const principal={organizationId:ORG,userId:'verified',role:'owner'}
-   const performance=preparePaymentPerformance(ORG,2026,'2026-10',true,true)
+   // Midnight on 1 October in UTC is the evening of 30 September in the business's New York clock, so the payment is September's.
+   const performance=preparePaymentPerformance(ORG,2026,'2026-09',true,true)
    const report=performance.read(await executeBatch(db,performance.queries),ORG)
-   assert.deepEqual(report.months.find(month=>month.month==='2026-10'),{month:'2026-10',paid:10000,refunded:1000,channels:0,total:9000,channel_reservations:[]})
+   assert.deepEqual(report.months.find(month=>month.month==='2026-10')!.paid,0)
+   assert.deepEqual(report.months.find(month=>month.month==='2026-09'),{month:'2026-09',paid:10000,refunded:1000,channels:0,upcoming:0,total:9000,channel_reservations:[]})
    assert.equal(report.comparison!.year,2025)
-   assert.deepEqual(report.comparison!.months,Array.from({length:12},(_,index)=>({month:`2025-${String(index+1).padStart(2,'0')}`,paid:0,refunded:0,channels:0,total:0,channel_reservations:[]})))
+   assert.deepEqual(report.comparison!.months,Array.from({length:12},(_,index)=>({month:`2025-${String(index+1).padStart(2,'0')}`,paid:0,refunded:0,channels:0,upcoming:0,total:0,channel_reservations:[]})))
    const exported=await paymentPayoutExport(env,principal,await getStripeConnectedAccount(db,ORG),payoutFilters({status:'paid',arrival_from:'2030-01-01',arrival_to:'2030-12-31'}))
    const csv=await new Response(exported).text()
    assert.equal(csv.trim().split('\r\n').length,3)
@@ -2671,10 +2673,10 @@ test('a month whose refunds exceed what it took falls below the earnings chart\'
   const aprilPlan = preparePaymentPerformance(ORG, 2026, '2026-04', true, true)
   const april = aprilPlan.read(await executeBatch(db, aprilPlan.queries), ORG)
   assert.deepEqual(april.channel_reservations, [
-   { channel: 'airbnb', currency: 'USD', count: 1, amount: 18_000 },
-   { channel: 'booking_com', currency: 'USD', count: 1, amount: 8_000 },
-   { channel: 'direct', currency: 'USD', count: 1, amount: 7_000 },
-   { channel: 'vrbo', currency: 'USD', count: 1, amount: 6_000 },
+   { channel: 'airbnb', currency: 'USD', count: 1, amount: 18_000, upcoming: 0, upcoming_count: 0 },
+   { channel: 'booking_com', currency: 'USD', count: 1, amount: 8_000, upcoming: 0, upcoming_count: 0 },
+   { channel: 'direct', currency: 'USD', count: 1, amount: 7_000, upcoming: 0, upcoming_count: 0 },
+   { channel: 'vrbo', currency: 'USD', count: 1, amount: 6_000, upcoming: 0, upcoming_count: 0 },
   ])
   assert.deepEqual(april.breakdown.filter(row => row.key.startsWith('channel_')).map(row => row.label),
    ['Airbnb reservations', 'Booking.com reservations', 'Direct', 'Vrbo reservations'])

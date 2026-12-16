@@ -45,7 +45,9 @@ export async function readStayHomeSetupScreen(event: H3Event): Promise<CatalogSc
   const clears = [key('latitude'), key('longitude'), key('timezone')]
   const fields: CatalogField[] = []
   const steps: NonNullable<CatalogScreenDocument['steps']> = []
+  const stages = ['property', 'amenities', 'booking']
   for (const step of flow.steps) {
+    const stage = stages.indexOf(step.id)
     const own: CatalogField[] = []
     switch (step.id) {
       case 'address-search':
@@ -114,7 +116,7 @@ export async function readStayHomeSetupScreen(event: H3Event): Promise<CatalogSc
           const count = step.counts.find(entry => entry.key === choice.value)!
           const rule = SETUP_DISCOUNTS[choice.value as keyof typeof SETUP_DISCOUNTS]
           const nights = rule.rule_type === 'STAYED_AT_LEAST_X_DAYS' ? rule.threshold_one : 1
-          own.push(toggle(`${choice.value}_enabled`, choice.label, { hint: choice.detail }), number(choice.value, `${choice.label} %`, count.min, count.max, {
+          own.push(toggle(`${choice.value}_enabled`, choice.label, { hint: choice.detail, inline_toggle: true, percent_card: { field: key(choice.value) } }), number(choice.value, `${choice.label} %`, count.min, count.max, {
             value: String(answers[choice.value] ?? choice.suggested_percent), suffix: '%',
             figure: { range: { min: count.min, max: count.max, step: count.step }, consequence: {
               label: nights === 1 ? t('value_1_per_night', { value_1: '{amount}' }) : t('stay_setup_discount_estimate', { value_1: '{amount}', value_2: nights }),
@@ -130,6 +132,7 @@ export async function readStayHomeSetupScreen(event: H3Event): Promise<CatalogSc
     }
     fields.push(...own)
     steps.push({ id: step.id, title: step.title, progress: t('step_value_1_of_value_2', { value_1: steps.length + 1, value_2: flow.steps.length }), ...('detail' in step && step.detail ? { detail: step.detail } : {}), next_label: step.action, fields: own.map(field => field.key),
+      ...(stage >= 0 ? { introduction: { progress: { label: t('step_value_1_of_value_2', { value_1: stage + 1, value_2: stages.length }), position: stage, total: stages.length, segmented: true }, title: t(`setup_stage_${step.id}`), detail: t(`setup_stage_${step.id}_detail`), image: `/images/empty-states/${step.id === 'property' ? 'homes' : step.id === 'amenities' ? 'photos' : 'tasks'}.webp` } } : {}),
       ...(step.id === 'highlights' ? { apply: { response_key: 'suggested_description', field: key('description') } } : {}) })
   }
   const requestedReturn = event.url.searchParams.get('return_to')

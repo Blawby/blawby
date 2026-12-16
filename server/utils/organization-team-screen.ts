@@ -24,7 +24,7 @@ const AUTH = '/api/auth/organization'
 export function organizationTeamPane(event: H3Event, slug: string, leaf: TeamLeaf, query: Record<string, unknown>): MemberPane<CatalogScreenDocument> {
   const locale = applicationLocale(event)
   const memberId = String(query.member_id ?? '')
-  if (leaf === 'member' && typeof query.section === 'string') {
+  if (leaf === 'member' && typeof query.section === 'string' && query.section !== 'homes') {
     const settings = prepareMemberSchedulingSettings({ sql: BATCH_VIEWER.organization }, memberId)
     const concern = typeof query.concern === 'string' ? query.concern : undefined
     const profile = query.section === 'profile' ? memberProfilePlan({ sql: BATCH_VIEWER.organization }, memberId, locale) : null
@@ -58,12 +58,17 @@ export function organizationTeamPane(event: H3Event, slug: string, leaf: TeamLea
     const screen = leaf === 'index' ? teamIndexDocument(locale, slug, organization.id, data)
       : await teamDocument(locale, slug, leaf, query, organization, userId, data, settings ? settings.read(rows[team.queries.length]!) : undefined)
     const homeRows = (memberId: string, available = false): CatalogRow[] => [...new Map(assignments.filter(home => available || home.member_id === memberId || home.assigned_member_id === memberId).map(home => [home.id, assignments.find(candidate => candidate.id === home.id && candidate.member_id === memberId) ?? home])).values()].map(home => ({
-      id: `home-${home.id}`, label: home.name, summary: home.assigned_member_id === memberId ? platformText(locale, 'cms.looked_after_by') : home.member_id === memberId ? organizationRoleLabel(home.role!, locale) : platformText(locale, 'cms.unassigned'),
+      id: `home-${home.id}`, label: home.name, summary: home.assigned_member_id === memberId ? platformText(locale, 'vertical.host') : home.member_id === memberId ? organizationRoleLabel(home.role!, locale) : platformText(locale, 'cms.unassigned'),
       to: `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(home.id)}/team`,
       document: { kind: 'catalog_screen', endpoint: listingScreenEndpoint(slug, home.id, 'team') },
     }))
     if (leaf === 'index') return { ...screen, rows: screen.rows.map(row => ({ ...row, lines: homeRows(row.id).map(home => `${home.label} · ${home.summary}`) })) }
-    if (leaf === 'member' && assignments.length) return { ...screen, groups: [...screen.groups ?? [], { id: 'homes', label: platformText(locale, 'cms.places_to_stay') }], rows: [...screen.rows, ...homeRows(memberId, canManage).map(row => ({ ...row, group: 'homes' }))] }
+    if (leaf === 'member' && query.section === 'homes') {
+      if (!canManage) throw new HTTPError({ statusCode: 403, message: platformText(locale, 'cms.not_allowed') })
+      const held = new Set(homeRows(memberId).map(row => row.id))
+      return { title: platformText(locale, 'cms.assign_to_a_home'), presentation: dashboardPresentation, fields: [], rows: homeRows(memberId, true).filter(row => !held.has(row.id)) }
+    }
+    if (leaf === 'member' && assignments.length) return { ...screen, groups: [...screen.groups ?? [], { id: 'homes', label: platformText(locale, 'cms.places_to_stay') }], rows: [...screen.rows, ...homeRows(memberId).map(row => ({ ...row, group: 'homes' })), ...(canManage && homeRows(memberId).length < new Set(assignments.map(home => home.id)).size ? [{ id: 'assign-home', group: 'homes', label: platformText(locale, 'cms.assign_to_a_home'), to: `/dashboard/${encodeURIComponent(slug)}/team/${encodeURIComponent(memberId)}/homes`, document: { kind: 'catalog_screen' as const, endpoint: teamScreenEndpoint(slug, 'member', { member_id: memberId, section: 'homes' }) } }] : [])] }
     return screen
   } }
 }
@@ -126,14 +131,14 @@ function teamIndexDocument(locale: string, slug: string, organizationId: string,
   const base = `/dashboard/${encodeURIComponent(slug)}/team`
   const link = (to: string, endpoint: string) => ({ to, document: { kind: 'catalog_screen' as const, endpoint } })
   const members = data.members.map((member): CatalogRow => ({
-    id: member.id, group: 'members', label: (member.user.name || member.user.email) + (member.isCurrentUser ? ` ${t('you')}` : ''), summary: member.user.email,
+    id: member.id, group: 'members', label: (member.user.name || member.user.email) + (member.isCurrentUser ? ` ${t('you')}` : ''), summary: member.user.email, summary_lines: 1, label_lines: 1,
     image: member.user.image, avatar: true, badge: { label: organizationRoleLabel(member.role, locale), tone: 'neutral' },
     ...link(`${base}/${encodeURIComponent(member.id)}`, teamScreenEndpoint(slug, 'member', { member_id: member.id })),
     ...member.canRemove ? { menu_label: t('options_for_value_1', { value_1: member.user.name || member.user.email }),
       menu: [{ id: 'remove', label: t('remove_member'), icon: 'i-lucide-trash-2', action: removeMember(t, base, organizationId, member) }] } : {},
   }))
   const invitations = data.invitations.map((invitation): CatalogRow => ({
-    id: invitation.id, group: 'invitations', label: invitation.email, status: invitation.delivery.failed ? 'error' : 'neutral',
+    id: invitation.id, group: 'invitations', label: invitation.email, label_lines: 1, status: invitation.delivery.failed ? 'error' : 'neutral',
     summary: `${organizationRoleLabel(invitation.role, locale)} · ${t('value_1_expires_value_2', { value_1: platformText(locale, 'cms_metadata.registry.pending_331551'), value_2: formatTimestamp(invitation.expiresAt, locale, 'UTC', { dateStyle: 'medium' }) })} · ${invitation.delivery.message}`,
     // What is done to an invitation is in its own •••: send it again, or take it back.
     ...invitation.canResend || invitation.canCancel ? { menu_label: t('options_for_value_1', { value_1: invitation.email }), menu: [

@@ -14,7 +14,8 @@ import { PLATFORM_THEME_IDS } from '~/utils/site-routing'
 import { readMemberPane, type DashboardOrganizationRow, type MemberPane, type MemberResources } from '~/server/utils/dashboard-context'
 import { applicationLocale } from '~/server/utils/localization'
 import { prepareInsightsIndex, insightsReader, insightsReviewEligibility } from '~/server/domain/insights'
-import { earningsYear, earningsYearQueries } from '~/server/domain/payments/earnings'
+import { businessMonth, businessMonthCandidates, earningsYear, earningsYearQueries } from '~/server/domain/payments/earnings'
+import { arrivedEarnings } from '~/shared/earnings-display'
 import { BATCH_VIEWER, roleAllows } from '~/server/utils/member-access'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { paymentMoney } from '~/shared/payment-display'
@@ -61,15 +62,17 @@ export function readDashboardMenu(event: H3Event, slug: string, native: boolean)
   return readMemberPane(event, dashboardMenuPane(event, slug, native))
 }
 
-export function prepareDashboardMenu(native = false, locale = 'en') {
+export function prepareDashboardMenu(native = false, locale = 'en', now = new Date()) {
   const text = (key: string, values: Record<string, string | number> = {}) => platformText(locale, `cms_metadata.menu.${key}`, values)
-  const month = new Date().toISOString().slice(0, 7), year = Number(month.slice(0, 4))
+  // The business's year is read with its clock in this batch: each year it can be in now is prepared (two only on New Year's), and the read keeps its own.
+  const years = [...new Set(businessMonthCandidates(now).map(month => Number(month.slice(0, 4))))]
   const readsPayments = roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ payments: ['read'] }))
   const readsAnalytics = roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ analytics: ['read'] }))
   const scope = { sql: `CASE WHEN ${readsPayments} THEN ${BATCH_VIEWER.organization} END` }
   const insights = prepareInsightsIndex()
   const billing = prepareOrganizationPlan({ sql: BATCH_VIEWER.organization })
-  const queries: BatchQuery[] = [...earningsYearQueries(scope, year), ...insights.queries, {
+  const earned = years.length * 2
+  const queries: BatchQuery[] = [...years.flatMap(year => earningsYearQueries(scope, year)), ...insights.queries, {
     query: `SELECT COUNT(*) AS count, ROUND(AVG(r.rating), 2) AS rating FROM reviews r WHERE r.organization_id = CASE WHEN ${readsAnalytics} THEN ${BATCH_VIEWER.organization} END AND ${insightsReviewEligibility}`, params: [],
   }, mediaPlacementsQuery({ organizationId: { sql: `CASE WHEN ${readsAnalytics} THEN ${BATCH_VIEWER.organization} END` }, ownerType: 'product', includeOrganizationFallback: false,
     owners: { sql: `SELECT p.id FROM products p WHERE p.organization_id = ${BATCH_VIEWER.organization} AND p.active = 1 AND EXISTS (SELECT 1 FROM media_placements m WHERE m.organization_id = p.organization_id AND m.owner_type = 'product' AND m.owner_id = p.id AND m.status = 'active' AND m.slot IN ('image', 'gallery')) ORDER BY p.created_at, p.id LIMIT 3` },
@@ -81,24 +84,27 @@ export function prepareDashboardMenu(native = false, locale = 'en') {
   const principal = { organizationId: organization.id, role: organization.role }
   const earningsAllowed = await roleAllows({ ...principal, permissions: { payments: ['read'] } })
   const insightsAllowed = await roleAllows({ ...principal, permissions: { analytics: ['read'] } })
-  const index = insightsAllowed ? insights.read(await insightsReader(organization, userId, locale), rows.slice(2, 2 + insights.queries.length)) : null
-  const [paymentResult, channelResult] = [rows[0]!, rows[1]!]
+  const index = insightsAllowed ? insights.read(await insightsReader(organization, userId, locale), rows.slice(earned, earned + insights.queries.length)) : null
+  const month = businessMonth(now, organization.timezone), year = Number(month.slice(0, 4))
+  if (!years.includes(year)) throw new HTTPError({ statusCode: 500, message: 'The business’s year was not prepared', data: { code: 'INVALID_MENU_CONTEXT', field: 'timezone' } })
+  const [paymentResult, channelResult] = rows.slice(years.indexOf(year) * 2, years.indexOf(year) * 2 + 2) as [D1Result, D1Result]
   const inCurrency = (result: D1Result, currency: string) => ({ ...result, results: (result.results as Array<{ currency: string }>).filter(row => row.currency === currency) })
   const currencies = [...new Set([...paymentResult.results, ...channelResult.results].map(row => (row as { currency: string }).currency))]
   const monthly = earningsAllowed ? (currencies.length ? currencies : [organization.default_currency]).map(currency => ({
-    currency, ...earningsYear([inCurrency(paymentResult, currency), inCurrency(channelResult, currency)], year),
+    currency, ...earningsYear([inCurrency(paymentResult, currency), inCurrency(channelResult, currency)], year, organization.timezone),
   })) : []
-  const reviews = rows[2 + insights.queries.length]!.results[0] as { count: number; rating: number | null }
+  const reviews = rows[earned + insights.queries.length]!.results[0] as { count: number; rating: number | null }
   const totals = monthly.map(({ currency, months }) => {
     const total = months.find(row => row.month === month)!
-    return { currency, amount: total.total }
+    // The money that has arrived this month, as Earnings shows it without future earnings.
+    return { currency, amount: arrivedEarnings(total) }
   })
-  const media = rows[3 + insights.queries.length]!.results as Array<{ owner_id: string }>
+  const media = rows[earned + 1 + insights.queries.length]!.results as Array<{ owner_id: string }>
   const photos = [...ownerPicturesFromRows(organization.id, 'product', [...new Set(media.map(row => row.owner_id))], media, false).values()].flatMap(picture => picture ? [picture.imageUrl] : [])
   const single = totals.length === 1 ? totals[0]! : null
-  const user = rows[4 + insights.queries.length]!.results[0] as { role: string | null; name: string; image: string | null } | undefined
+  const user = rows[earned + 2 + insights.queries.length]!.results[0] as { role: string | null; name: string; image: string | null } | undefined
   if (!user) throw new HTTPError({ statusCode: 409, message: 'The Menu viewer could not be read', data: { code: 'INVALID_MENU_CONTEXT', field: 'user' } })
-  const features = organizationFeaturesFromRow(rows[5 + insights.queries.length]!.results[0] as Parameters<typeof organizationFeaturesFromRow>[0])
+  const features = organizationFeaturesFromRow(rows[earned + 3 + insights.queries.length]!.results[0] as Parameters<typeof organizationFeaturesFromRow>[0])
   const permissions = {
     payments: earningsAllowed, billing: await roleAllows({ ...principal, permissions: { billing: ['read'] } }),
     team: await roleAllows({ ...principal, permissions: { members: ['read'] } }), invite: await roleAllows({ ...principal, permissions: { members: ['invite'] } }),
@@ -126,7 +132,7 @@ export function prepareDashboardMenu(native = false, locale = 'en') {
   const payments = await roleAllows({ ...principal, permissions: { payments: ['integration'] } })
     ? destination('payments', text('payments'), 'i-lucide-credit-card', 'creditcard', 'payments') : null
   // On Blawby's own workspace the Platform accounts row is already there.
-  const platformSlug = (rows[6 + insights.queries.length]!.results[0] as { slug: string } | undefined)?.slug
+  const platformSlug = (rows[earned + 4 + insights.queries.length]!.results[0] as { slug: string } | undefined)?.slug
   const support = platformSlug && !canOpenPlatformAccounts(organization, user.role) && hasPlatformAdminPermission(user.role, { user: ['list', 'impersonate'] }) && !options.impersonated
     ? { id: 'support-access', label: text('support_access'), icon: 'i-lucide-shield', symbol: 'person.badge.key', native: 'support-access', to: `/dashboard/${encodeURIComponent(platformSlug)}/platform-accounts` } : null
   const personal: CatalogRow = { id: 'switch-personal', label: text('switch_personal'), icon: 'i-lucide-repeat-2', symbol: 'arrow.left.arrow.right',
@@ -142,7 +148,7 @@ export function prepareDashboardMenu(native = false, locale = 'en') {
   const primary_action = features.includes('stays') && await roleAllows({ ...principal, permissions: { products: ['create'] } })
     ? { ...destination('add-listing', text('create_listing'), 'i-lucide-plus', 'plus', 'create-stay', `${base}/products/new?kind=stay&setup=guided`), detail: text('host_home') } : null
   const cards = [
-    ...(totals.length ? [{ id: 'earnings', photos: [], title: text('earnings'), value: totals.map(total => `${single ? '' : `${total.currency} `}${paymentMoney(total.amount, total.currency, locale)}`).join(' · '), detail: text('total_for', { month: new Intl.DateTimeFormat(locale, { month: 'long', timeZone: 'UTC' }).format(new Date(`${month}-01T00:00:00Z`)) }), symbol: 'chart.bar.fill', bars: single ? monthly[0]!.months.map(row => row.total) : [], months: single ? monthly[0]!.months : [], month, currency: single?.currency ?? null, amount: single?.amount ?? null, totals }] : []),
+    ...(totals.length ? [{ id: 'earnings', photos: [], title: text('earnings'), value: totals.map(total => `${single ? '' : `${total.currency} `}${paymentMoney(total.amount, total.currency, locale)}`).join(' · '), detail: text('total_for', { month: new Intl.DateTimeFormat(locale, { month: 'long', timeZone: 'UTC' }).format(new Date(`${month}-01T00:00:00Z`)) }), symbol: 'chart.bar.fill', bars: single ? monthly[0]!.months.map(arrivedEarnings) : [], months: single ? monthly[0]!.months : [], month, currency: single?.currency ?? null, amount: single?.amount ?? null, totals }] : []),
     ...(index ? [{ id: 'insights', photos, title: text('insights'), value: reviews.rating === null ? text('no_ratings') : `★ ${new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(reviews.rating)}`, detail: text('review_count', { count: reviews.count }), symbol: 'star.bubble.fill', bars: [], months: [] }] : []),
   ]
   const profileTo = `${ACCOUNT_SETTINGS_DESTINATION.to}/personal`

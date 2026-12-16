@@ -138,7 +138,7 @@ export function createHost(context: Pick<ShellState, 'userId' | 'organizationId'
       if (action.presentation === 'external') {
         const url = new URL(action.to, apiBaseUrl)
         if (url.protocol === 'tel:') await Linking.openURL(url.href)
-        else if (url.protocol === 'https:' || url.protocol === 'http:') await platform.openExternal(url.href)
+        else if (url.protocol === 'https:') await platform.openExternal(url.href)
         else throw new Error('Invalid destination')
         return
       }

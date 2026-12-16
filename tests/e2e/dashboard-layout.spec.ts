@@ -674,19 +674,15 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
     const copied = await page.evaluate(() => navigator.clipboard.readText())
     expect(copied.length).toBeGreaterThan(0)
     expect(addressText).toContain(copied)
-    const bookingResponse = await page.request.get(`/api/dashboard/bookings/${reservationPath.split('/').at(-1)}`, { params: { org: tenant.slug } })
-    expect(bookingResponse.status()).toBe(200)
-    const listingAvailable = Boolean((await bookingResponse.json()).home.listing)
-    expect(listingAvailable).toBe(true)
-    await expect(record.getByTestId('catalog-listing')).toHaveCount(listingAvailable ? 1 : 0)
-    for (const id of ['directions', ...listingAvailable ? ['listing'] : [], 'help']) {
+    await expect(record.getByTestId('catalog-listing')).toBeVisible()
+    for (const id of ['directions', 'listing', 'help']) {
       const row = record.getByTestId(`catalog-${id}`)
       const href = await row.getAttribute('href')
       expect(href).toBeTruthy()
       const popup = page.waitForEvent('popup')
       const expectedDestination = new URL(href!, page.url()).href
       const requested = page.context().waitForEvent('request', { predicate: request => request.url() === expectedDestination })
-      await row.click()
+      await row.click(id === 'listing' ? { button: 'middle' } : {})
       const navigation = await requested
       expect(navigation.url()).toBe(expectedDestination)
       if (id !== 'directions') expect((await navigation.response())?.status()).toBe(200)
@@ -3502,28 +3498,54 @@ test.describe('dashboard pane hierarchy', () => {
   })
 })
 
-test('Unread replaces All with only unread conversations and shows its empty state', async ({ page, baseURL }, testInfo) => {
+test('Unread changes in place, preserves loaded pages and excludes a known read conversation', async ({ page, baseURL }, testInfo) => {
   const tenant = seededTenant('lodging')
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
   await dismissPreviewToolbar(page)
   await page.setViewportSize({ width: 375, height: 812 })
-  const response = await page.request.get('/api/messages', { params: { organization_id: tenant.organizationId, unread: '1', mailbox: 'current' } })
-  expect(response.status()).toBe(200)
-  const expected = await response.json() as { threads: Array<{ id: string; unread: boolean }> }
-  expect(expected.threads.every(thread => thread.unread)).toBe(true)
+  const today = localDateAt(new Date(), tenant.timezone)
+  const bookingsResponse = await page.request.get('/api/dashboard/bookings/calendar', { params: { org: tenant.slug, view: 'all_homes', unit: 'nights', product_ids: JSON.stringify([tenant.products['cabin-02']!.id, tenant.products['cabin-05']!.id]), from: addLocalDays(today, -1), to: addLocalDays(today, 10) } })
+  expect(bookingsResponse.status()).toBe(200)
+  const { bookings } = homeCalendarWindowSchema.parse(await bookingsResponse.json())
+  const read = bookings.find(booking => booking.product_id === tenant.products['cabin-05']!.id)!.conversation_id!
+  const unread = bookings.find(booking => booking.product_id === tenant.products['cabin-02']!.id)!.conversation_id!
+  await page.goto(`/dashboard/${tenant.slug}/messages/${read}`)
+  await expect(page.getByTestId('conversation-show-reservation')).toBeVisible()
   await page.goto(`/dashboard/${tenant.slug}/messages`)
-  await page.getByTestId('inbox-unread').click()
-  await expect(page).toHaveURL(/unread=1/)
-  await expect(page.locator('[data-testid^="inbox-open:"]')).toHaveCount(Math.min(15, expected.threads.length))
+  const rows = page.locator('[data-testid^="inbox-open:"]')
+  await expect(rows.first()).toBeVisible()
   while (await page.getByTestId('inbox-more').count()) {
-    const shown = await page.locator('[data-testid^="inbox-open:"]').count()
+    const count = await rows.count()
     await page.getByTestId('inbox-more').click()
-    await expect(page.locator('[data-testid^="inbox-open:"]')).toHaveCount(Math.min(shown + 15, expected.threads.length))
+    await expect.poll(() => rows.count()).toBeGreaterThan(count)
   }
-  await expect(page.locator('[data-testid^="inbox-open:"]')).toHaveCount(expected.threads.length)
-  for (const thread of expected.threads) await expect(page.getByTestId(`inbox-open:${thread.id}`)).toBeVisible()
-  if (!expected.threads.length) await expect(page.getByText('No unread messages', { exact: true })).toBeVisible()
+  const loaded = await rows.evaluateAll(elements => elements.map(element => element.getAttribute('data-testid')))
+  expect(loaded.length).toBeGreaterThan(15)
+  const pane = page.locator('#dashboard-panel-organization-messages')
+  const scroller = await pane.evaluateHandle(root => [...root.querySelectorAll<HTMLElement>('div')].find(element => element.scrollHeight > element.clientHeight && /auto|scroll/.test(getComputedStyle(element).overflowY)))
+  await scroller.evaluate(async element => { if (!element) throw new Error('Inbox has no scroll container'); element.scrollTop = 450; element.dispatchEvent(new Event('scroll')); await new Promise(requestAnimationFrame); await new Promise(requestAnimationFrame) })
+  await expect.poll(() => scroller.evaluate(element => element!.scrollTop)).toBe(450)
+  await pane.evaluate(root => {
+    const state = window as unknown as { inboxSpinnerSeen: boolean }; state.inboxSpinnerSeen = false
+    new MutationObserver(() => { if (root.querySelector('[role="progressbar"]')) state.inboxSpinnerSeen = true }).observe(root, { childList: true, subtree: true })
+  })
+  // Dispatch the filter gesture without Playwright scrolling its off-screen control into view.
+  await page.getByTestId('inbox-unread').dispatchEvent('click')
+  await expect(page.getByTestId(`inbox-open:${read}`)).toHaveCount(0)
+  await expect(rows.first()).toBeVisible()
+  while (await page.getByTestId('inbox-more').count()) {
+    const count = await rows.count()
+    await page.getByTestId('inbox-more').dispatchEvent('click')
+    await expect.poll(() => rows.count()).toBeGreaterThan(count)
+  }
+  await expect(page.getByTestId(`inbox-open:${unread}`)).toBeVisible()
+  await expect.poll(() => scroller.evaluate(element => element!.scrollTop)).toBe(450)
   await page.screenshot({ path: testInfo.outputPath('stay-host-parity-unread-375.png') })
+  await page.getByTestId('inbox-filter-all').dispatchEvent('click')
+  await expect(rows).toHaveCount(loaded.length)
+  expect(await rows.evaluateAll(elements => elements.map(element => element.getAttribute('data-testid')))).toEqual(loaded)
+  await expect.poll(() => scroller.evaluate(element => element!.scrollTop)).toBe(450)
+  expect(await page.evaluate(() => (window as unknown as { inboxSpinnerSeen: boolean }).inboxSpinnerSeen)).toBe(false)
 })
 
 test('a failed check-in send has the same reason in Today and its thread, where the host can refresh it', async ({ page, baseURL }, testInfo) => {

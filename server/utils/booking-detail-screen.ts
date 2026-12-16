@@ -339,7 +339,7 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
     const editor = `/dashboard/${org}/products/${encodeURIComponent(managed.product_id)}`
     const guide = place.arrival_guide
     const address = place.location?.address ? formatPostalAddress(place.location.address) : null
-    add({ id: 'getting-there', group: 'getting_there', label: t('getting_there'), value: guide?.directions ?? undefined, to: `${editor}/directions` })
+    add({ id: 'getting-there', group: 'getting_there', label: t('directions_from_your_host'), value: guide?.directions ?? undefined, to: `${editor}/directions` })
     if (address) {
       add({ id: 'address', group: 'getting_there', label: t('copy_address'), value: address, copy_value: address })
     }

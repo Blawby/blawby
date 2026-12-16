@@ -707,7 +707,7 @@ const catalogScreenSchema = z.object({
       /** A second button that sends the same answers as a different action, such as saving a guide's progress and leaving it. */
       exit: z.optional(z.object({ label: z.string(), base: z.record(z.string(), z.unknown()),
         /** What the button reads while this field is still empty: leaving then saves nothing. */
-        empty: z.optional(z.object({ field: z.string(), label: z.string() })) })) }),
+        empty: z.optional(z.object({ field: z.string(), label: z.string(), defaults: z.optional(z.record(z.string(), z.unknown())) })) })) }),
     z.object({ kind: z.literal('save_catalog_fields'), resource: z.enum(['collection', 'product']),
       path: z.string().check(z.startsWith('/api/editor/organizations/')), method: z.enum(['POST', 'PATCH', 'PUT']),
       body: z.optional(z.record(z.string(), z.union([z.string(), z.null()]))), record_id: z.optional(z.string()),

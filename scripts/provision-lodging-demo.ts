@@ -428,17 +428,23 @@ async function main() {
     if (!home.published && createdHomes.has(spec.name)) await call('PATCH', `${path}?${q}`, { published: true })
     if (spec === studio) {
       await call('PATCH', `${path}?${q}`, {
-        deposit_minor: 100_000,
         calendar_rules: { ...home.calendar_rules, pricing_rules: [...(home.calendar_rules?.pricing_rules ?? []).filter(rule => rule.rule_type !== 'STAYED_AT_LEAST_X_DAYS' || rule.threshold_one !== 28), { rule_type: 'STAYED_AT_LEAST_X_DAYS', threshold_one: 28, price_change: 20 }] },
         amenities: [...new Set([...home.amenities, ...spec.amenities])],
       })
-      await call('PUT', `/api/editor/organizations/${org.id}/products/${id}/agreement-template`, {
+      const productPath = `/api/editor/organizations/${org.id}/products/${id}`
+      const product = (await call<{ product: { updated_at: string; agreement: unknown } }>('GET', productPath)).data.product
+      await call('PATCH', productPath, { updated_at: product.updated_at, stay: { deposit_minor: 100_000 } })
+      const savedDeposit = (await call<{ product: { stay: { deposit_minor: number } } }>('GET', productPath)).data.product.stay.deposit_minor
+      if (savedDeposit !== 100_000) throw new StepError('Studio security deposit was not saved')
+      const previousAgreement = (await call<{ text: string | null }>('GET', `/api/editor/organizations/${org.id}/products/${id}/agreement-template`)).data
+      const createLease = previousAgreement.text === null && !product.agreement
+      if (createLease) await call('PUT', `/api/editor/organizations/${org.id}/products/${id}/agreement-template`, {
         text: '# Residential lease\n\n{{business_name}} rents {{offering}} at {{address}} to {{client_name}} from {{start_date}} to {{end_date}}.\n\nRent: {{price}}. Security deposit: {{deposit}}.\n\nThe tenant agrees to the home’s published house rules. Cancellation terms: {{cancellation_policy}}.',
       })
       const refreshed = (await call<{ home: Home & { deposit_minor: number } }>('GET', `${path}?${q}`)).data.home
-      if (refreshed.deposit_minor !== 100_000 || !refreshed.amenities.includes('long_term_stays_allowed') || !refreshed.calendar_rules?.pricing_rules?.some(rule => rule.rule_type === 'STAYED_AT_LEAST_X_DAYS' && rule.threshold_one === 28 && rule.price_change === 20)) throw new StepError('Studio financial settings were not saved')
+      if (!refreshed.amenities.includes('long_term_stays_allowed') || !refreshed.calendar_rules?.pricing_rules?.some(rule => rule.rule_type === 'STAYED_AT_LEAST_X_DAYS' && rule.threshold_one === 28 && rule.price_change === 20)) throw new StepError('Studio financial settings were not saved')
       const agreement = (await call<{ text: string | null }>('GET', `/api/editor/organizations/${org.id}/products/${id}/agreement-template`)).data
-      if (!agreement.text?.includes('# Residential lease')) throw new StepError('Studio lease template was not saved')
+      if (createLease ? !agreement.text?.includes('# Residential lease') : agreement.text !== previousAgreement.text) throw new StepError('Studio lease template was not saved')
     }
     await saveRooms(path, q, home, rooms)
     if (spec !== villa) continue

@@ -643,7 +643,20 @@ test('guided home setup exits to its business Catalog on direct loads and resume
   }
   let flow = await read()
   expect(flow.draft).toBeNull()
-  const key = crypto.randomUUID()
+  await page.route('**/api/dashboard/google-places/autocomplete', route => route.fulfill({ json: { suggestions: [{ google_place_id: 'studio-address', name: 'Ocean Avenue', address_label: 'Santa Monica' }] } }))
+  await page.route('**/api/dashboard/google-places/details', route => route.fulfill({ json: { address: { regionCode: 'US', addressLines: ['100 Ocean Avenue'], locality: 'Santa Monica', administrativeArea: 'CA', postalCode: '90401' }, timezone: 'America/Los_Angeles' } }))
+  await page.goto(setup)
+  await page.getByRole('textbox').first().fill('Ocean Avenue')
+  await page.getByRole('button', { name: 'Ocean Avenue Santa Monica', exact: true }).click()
+  await page.getByRole('button', { name: 'Save & exit', exact: true }).click()
+  await expect(page).toHaveURL(new URL(catalog, baseURL).href)
+  await expect(page.getByRole('link', { name: /Continue your listing/ })).toContainText('100 Ocean Avenue')
+  await page.getByRole('link', { name: /Continue your listing/ }).click()
+  await page.getByRole('button', { name: 'Next', exact: true }).click()
+  await expect(page.getByRole('textbox', { name: /Street address/ })).toHaveValue('100 Ocean Avenue')
+  await page.getByRole('button', { name: 'Save & exit', exact: true }).click()
+  flow = await read()
+  const key = flow.draft?.idempotency_key ?? crypto.randomUUID()
   for (const step of flow.steps) {
     const saved = await request.post(api, { headers, data: { step: step.id, action: 'exit', idempotency_key: key,
       ...(flow.draft ? { revision: flow.draft.revision } : {}), answers: { ...flow.defaults, ...flow.draft?.answers, address_query: 'Ocean Avenue', amenities: [], photo_ids: [] } } })

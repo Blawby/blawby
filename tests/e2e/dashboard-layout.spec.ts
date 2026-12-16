@@ -2293,11 +2293,13 @@ test('All Homes opens two homes\' selected nights as a summary whose price, mini
     await page.getByTestId(`day-${night.date}`).getByRole('button').click()
     await page.getByTestId(`day-${addLocalDays(night.date, 2)}`).getByRole('button').click()
     await page.getByRole('button', { name: 'Edit selected nights', exact: true }).click()
-    const rangeFormat = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', timeZone: 'UTC' })
-    const expectedRange = rangeFormat.formatRange(new Date(`${night.date}T00:00:00Z`), new Date(`${addLocalDays(night.date, 2)}T00:00:00Z`)).replace(/[\u2009\u202f]/g, ' ')
-    await expect(page.locator('#dashboard-panel-stay-nights')).toContainText(expectedRange)
-    await expect(page.locator('#dashboard-panel-stay-nights')).not.toContainText(`${night.date} –`)
-    await page.screenshot({ path: testInfo.outputPath('calendar-range-375.png') })
+    for (const [locale, expected] of [['en', 'Dec 17 – 19'], ['fr', '17–19 déc.']] as const) {
+      await page.context().addCookies([{ name: 'blawby-language', value: locale, url: baseURL! }])
+      await open(page, `/dashboard/${tenant.slug}/calendar/nights?${new URLSearchParams({ product_ids: JSON.stringify([ids[0]]), from: '2027-12-17', to: '2027-12-20' })}`)
+      await expect(page.locator('#dashboard-panel-stay-nights')).toContainText(expected)
+      await page.screenshot({ path: testInfo.outputPath(`calendar-range-${locale}-375.png`) })
+    }
+    await page.context().addCookies([{ name: 'blawby-language', value: 'en', url: baseURL! }])
     await page.setViewportSize(WIDE)
     await open(page, `/dashboard/${tenant.slug}/calendar/nights?${new URLSearchParams({ product_ids: JSON.stringify(ids), from: window.from, to: window.to, date: night.date })}`)
     // Read back through the nights route the iOS app reads, for both homes.

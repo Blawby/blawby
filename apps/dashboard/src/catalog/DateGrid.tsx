@@ -14,6 +14,7 @@ export function DateGrid({ grid, ink, go, activeDay, selection, selectedNights, 
   aside?: React.ReactNode; hideTitle?: boolean
 }) {
   const link = useLink()
+  const [captionWidths, setCaptionWidths] = useState<Record<string, number>>({})
   const [nameWidths, setNameWidths] = useState<Record<string, number>>({})
   const [width, setWidth] = useState(0)
   const [availableWidth, setAvailableWidth] = useState(0)
@@ -40,7 +41,8 @@ export function DateGrid({ grid, ink, go, activeDay, selection, selectedNights, 
             const days = month.days.slice(week * 7, week * 7 + 7)
             const { bars = [], overflow } = month.weeks?.[week] ?? {}
             const barHeight = compact ? 4 : 24
-            const barTop = compact ? 21 : 72
+            const secondDetail = days.some(day => day.detail?.includes('\n'))
+            const barTop = compact ? 21 : (days.some(day => day.booking_count) ? 62 : 52) + (secondDetail ? 17 : 0)
             const laneGap = compact ? 2 : 3
             const height = Math.max(compact ? 28 : 76, barTop + (bars.length ? (1 + Math.max(...bars.map(bar => bar.lane))) * (barHeight + laneGap) : 0) + 1)
             return <View key={days[0]!.date}>
@@ -65,7 +67,7 @@ export function DateGrid({ grid, ink, go, activeDay, selection, selectedNights, 
                         <Text style={{ color: day.today ? ink.on_scrim : tint, fontSize: compact ? 10 : 14, fontWeight: day.today ? '600' as const : '400' as const,
                           textDecorationLine: day.unavailable ? 'line-through' : 'none' }}>{day.label}</Text>
                       </View>
-                      {!compact && day.detail ? <Text numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.8}
+                      {!compact && day.detail ? <Text numberOfLines={day.detail.includes('\n') ? 2 : 1} adjustsFontSizeToFit minimumFontScale={0.8}
                         style={{ color: ink.secondary, fontSize: 11, lineHeight: 17, maxWidth: '100%', fontVariant: ['tabular-nums'],
                           textDecorationLine: day.unavailable ? 'line-through' : 'none' }}>{day.detail}</Text> : null}
                       {!compact && day.booking_count ? <View aria-hidden style={{ alignItems: 'center', maxWidth: '100%' }}>
@@ -84,6 +86,7 @@ export function DateGrid({ grid, ink, go, activeDay, selection, selectedNights, 
                 })}
                 {bars.map(({ id, begins, ends, left, right, lane }) => {
                   const stay = stays.get(id)!
+                  const captionKey = `${month.key}:${week}:${id}:${left}:${right}`
                   const firstSegment = !spoken.has(stay.id)
                   spoken.add(stay.id)
                   const barStyle = { position: 'absolute' as const, left: `${left * 100 / 7}%` as const, width: `${(right - left) * 100 / 7}%` as const,
@@ -95,10 +98,10 @@ export function DateGrid({ grid, ink, go, activeDay, selection, selectedNights, 
                     {stay.image ? <Image accessible={false} source={{ uri: stay.image }} style={{ width: 16, height: 16, borderRadius: 8 }} />
                       : <View style={{ width: 16, height: 16, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.background }}>
                         <Text style={{ color: ink.text, fontSize: 9, fontWeight: '600' as const }}>{Array.from(stay.label)[0]?.toLocaleUpperCase()}</Text></View>}
-                    <Text onLayout={({ nativeEvent }) => {
-                      const measured = Math.ceil(nativeEvent.layout.width)
+                    <View style={{ flex: 1, minWidth: 0, flexDirection: 'row' }} onLayout={({ nativeEvent }) => setCaptionWidths(current => current[captionKey] === nativeEvent.layout.width ? current : { ...current, [captionKey]: nativeEvent.layout.width })}><Text onLayout={({ nativeEvent }) => {
+                      const measured = nativeEvent.layout.width
                       setNameWidths(current => current[stay.label] === measured ? current : { ...current, [stay.label]: measured })
-                    }} numberOfLines={1} style={{ flexShrink: 0, opacity: (nameWidths[stay.label] ?? Infinity) <= width * (right - left) / 7 - 33 ? 1 : 0, color: ink.background, fontSize: 11, fontWeight: '600' as const }}>{stay.label}</Text>
+                    }} numberOfLines={1} style={{ flexShrink: 0, opacity: (nameWidths[stay.label] ?? Infinity) <= (captionWidths[captionKey] ?? 0) ? 1 : 0, color: ink.background, fontSize: 11, fontWeight: '600' as const, alignSelf: 'flex-start' }}>{stay.label}</Text></View>
                   </View>
                   return stay.to ? <Pressable key={stay.id} style={barStyle} accessibilityLabel={stay.accessibility_label}
                     accessible={firstSegment} focusable={firstSegment} importantForAccessibility={firstSegment ? 'yes' : 'no'}

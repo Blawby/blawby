@@ -8,7 +8,7 @@ import { stayGuestFirstName } from '../../shared/bookings'
 import { brotliCompressSync } from 'node:zlib'
 import { authRequestHeaders, loginAs } from './helpers/auth'
 import { readLocalTenant } from './test-env'
-import { publishOwnHostProfile } from './helpers/mcp'
+import { mcpRequest, publishOwnHostProfile } from './helpers/mcp'
 import { addLocalDays } from '../../utils/timezone'
 import { seededTenant } from './seed/manifest'
 
@@ -69,12 +69,13 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
   }
   const tenant = seededTenant('lodging')
   await loginAs(request, baseURL!, undefined, tenant.organizationId)
-  if (pair === 0) {
-    await publishOwnHostProfile(request, baseURL!, tenant.organizationId, 'Host')
-    const published = await request.put(`/api/editor/organizations/${tenant.organizationId}/products/${tenant.products['cabin-01']!.id}/publication`, { headers: authRequestHeaders(baseURL!), data: { published: true } })
-    expect(published.status(), await published.text()).toBe(200)
-  }
-
+  if (pair === 0) await publishOwnHostProfile(request, baseURL!, tenant.organizationId, 'Host')
+  const publication = await mcpRequest(request, baseURL!, { method: 'tools/call', toolName: 'list_products', args: { organization_id: tenant.organizationId, kind: 'stay', published_only: true } })
+  expect(publication.status()).toBe(200)
+  const published = (await publication.json() as { result: { structuredContent: { products: Array<{ id: string; slug: string }> } } }).result.structuredContent.products
+  const fixture = Object.keys(tenant.products).filter(key => /^cabin-/.test(key)).sort().map(key => tenant.products[key]!)
+  const publicHome = published.find(home => fixture.some(item => item.id === home.id))
+  expect(publicHome, `the 64-home fixture has an existing published home: ${JSON.stringify(published)}`).toBeDefined()
   const path = `/dashboard/${tenant.slug}/calendar`
   const read = await request.get('/api/dashboard/bookings/calendar', { params: { view: 'screen', path, pagination: 'grid' } })
   expect(read.status()).toBe(200)
@@ -87,7 +88,7 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
   }
   // API measurements share each interleaved turn, before browser profiling.
   const samples = []
-  const grouped = Object.keys(tenant.products).filter(key => /^cabin-/.test(key)).sort().slice(0, 10).map(key => tenant.products[key]!)
+  const grouped = [...fixture.filter(home => home.id === publicHome!.id), ...fixture.filter(home => home.id !== publicHome!.id)].slice(0, 10)
   expect(grouped).toHaveLength(10)
   for (const cohort of ['separate', 'five-units'] as const) {
     if (arm === 'candidate') {
@@ -112,7 +113,7 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
       expect(response.status(), await response.text()).toBe(200)
       samples.push({ cohort, units_configured: arm === 'candidate' && cohort === 'five-units', surface, wall_ms: Number(response.headers()['x-total-duration-ms']), d1_ms: Number(response.headers()['x-d1-duration-ms']), statements: Number(response.headers()['x-d1-query-count']), round_trips: Number(response.headers()['x-d1-round-trip-count']) })
     }
-    const response = await readLocalTenant(request, tenant.slug, `/api/public/products/${first.slug}/availability?from=${anchor}&to=${to}`)
+    const response = await readLocalTenant(request, tenant.slug, `/api/public/products/${publicHome!.slug}/availability?from=${anchor}&to=${to}`)
     expect(response.status(), await response.text()).toBe(200)
     samples.push({ cohort, units_configured: arm === 'candidate' && cohort === 'five-units', surface: 'public-availability', wall_ms: Number(response.headers()['x-total-duration-ms']), d1_ms: Number(response.headers()['x-d1-duration-ms']), statements: Number(response.headers()['x-d1-query-count']), round_trips: Number(response.headers()['x-d1-round-trip-count']) })
   }

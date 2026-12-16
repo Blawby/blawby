@@ -24,7 +24,7 @@ import { MAX_STAY_NIGHTS, NIGHT_PRICE_CHANGE_PERCENT, STAY_CALENDAR_DAYS, STAY_P
 import { d1JsonStringSet, execute, executeBatch, MERGED_SET, mergeStatements, presentProductSql, queryAll, queryFirst, withCte, type BatchQuery, type DbClient } from '~/server/db'
 import { agreementQueries, bookingAgreementFromRows } from '~/server/domain/agreements'
 import { assignedOperationsRoles, roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
-import { assertResponsibleMember, assertRoleAllows, BATCH_VIEWER, bookingOperationsScope, membershipByIdQuery, roleAllows, withViewer, type MemberAccessPrincipal } from '~/server/utils/member-access'
+import { assertResponsibleMember, assertRoleAllows, BATCH_VIEWER, bookingListingScopeSql, bookingOperationsScope, membershipByIdQuery, roleAllows, withViewer, type MemberAccessPrincipal } from '~/server/utils/member-access'
 import { bookedRecordsInRange, type BookedRecordInRange } from '~/server/domain/product-bookings'
 import { organizationEventQuery, type OrganizationEvent } from '~/server/utils/organization-events'
 import { createLocation, updateLocation, type UpdateLocationInput } from '~/server/utils/location-management'
@@ -551,6 +551,38 @@ export function stayHomeMemberScope(alias: string, member: string, role: string,
     OR ${listingGrantSql(`${alias}.organization_id`, `${alias}.product_id`, member, 'calendar', role)})`
 }
 
+/** Candidate removed members; the decoder checks their guest’s local checkout date. */
+export function unitHomePresentSql(home: string, product: string) {
+  return `(${product}.removed_at IS NULL OR EXISTS (SELECT 1 FROM bookings unit_upcoming
+    WHERE unit_upcoming.organization_id = ${home}.organization_id
+      AND (unit_upcoming.product_id = ${home}.product_id OR unit_upcoming.booked_product_id = ${home}.product_id)
+      AND unit_upcoming.status = 'confirmed'))`
+}
+
+/** Confirmed checkout dates are decoded with the home's time zone and the request clock. */
+export function unitHomeStaysSql(home: string) {
+  return `(SELECT json_group_array(unit_stay.ends_at) FROM bookings unit_stay
+    WHERE unit_stay.organization_id = ${home}.organization_id
+      AND (unit_stay.product_id = ${home}.product_id OR unit_stay.booked_product_id = ${home}.product_id)
+      AND unit_stay.status = 'confirmed')`
+}
+
+export function unitHomePresent(home: Record<string, unknown>): boolean {
+  if (home.removed_at === null) return true
+  const dates = JSON.parse(String(home.unit_stays)) as string[]
+  const today = homeToday(String(home.timezone))
+  return dates.some(end => /^\d{4}-\d{2}-\d{2}$/.test(end) ? end > today : Date.parse(end) > Date.now())
+}
+
+/** Structural unit edits require control of every home they can affect. */
+function unitManageSql(home: string, member: string, role: string) {
+  return `(${roleMatchesSql(role, rolesAllowing({ products: ['update'] }))} OR (
+    ${listingGrantSql(`${home}.organization_id`, `${home}.product_id`, member, 'update', role)}
+    AND NOT EXISTS (SELECT 1 FROM product_stay_configs unit_peer
+      WHERE unit_peer.organization_id = ${home}.organization_id AND ${home}.unit_id IS NOT NULL AND unit_peer.unit_id = ${home}.unit_id
+        AND NOT ${listingGrantSql('unit_peer.organization_id', 'unit_peer.product_id', member, 'update', role)})))`
+}
+
 export function visibleHomes(access: StayAccess, alias = 'c'): { sql: string; params: string[] } {
   return access.manage ? access.listingId
     ? { sql: `${alias}.product_id = ?`, params: [access.listingId] }
@@ -690,7 +722,7 @@ export function prepareStayHomeDraftTargets(locationId?: string): BatchQuery {
 export function prepareStayHomeCores(productId: string | null = null, includeInactive = false) {
   const selected = includeInactive && productId === null ? { query: `SELECT product_id FROM product_stay_configs WHERE organization_id = ${BATCH_VIEWER.organization}`, params: [] } : productId
   const queries = stayHomeQueries({ query: BATCH_VIEWER.organization, params: [] }, selected, viewerHomes(), 'full', false, undefined, BATCH_VIEWER, includeInactive)
-  return { queries, read: ([rows, prices]: D1Result[]): StayHomeCore[] => stayHomesFrom(rows!, prices!, stayHomeDetailsFrom) }
+  return { queries, read: ([rows, prices]: D1Result[]): StayHomeCore[] => stayHomesFrom(includeInactive ? { ...rows!, results: rows!.results.filter(unitHomePresent) } : rows!, prices!, stayHomeDetailsFrom) }
 }
 
 /** One home's settings and nightly offer for a screen's batch. */
@@ -752,7 +784,7 @@ function stayHomeQueries(
   return [{
     query: `
     SELECT p.id AS product_id, (SELECT json_group_array(v.id) FROM product_variants v WHERE v.organization_id = c.organization_id AND v.product_id = c.product_id) AS variant_ids,
-           p.name, ${includeRemovedWithStays ? `p.removed_at, (${roleMatchesSql(viewer.role!, rolesAllowing({ products: ['update'] }))} OR ${listingGrantSql('c.organization_id', 'c.product_id', viewer.member, 'update', viewer.role)}) AS can_manage_unit,` : ''} c.unit_id, ${homeDisplayNameSql} AS internal_name, c.location_id, l.timezone, l.address, o.default_currency,
+           p.name, ${includeRemovedWithStays ? `p.removed_at, CASE WHEN p.removed_at IS NULL THEN '[]' ELSE ${unitHomeStaysSql('c')} END AS unit_stays, ${unitManageSql('c', viewer.member, viewer.role!)} AS can_manage_unit,` : ''} c.unit_id, ${homeDisplayNameSql} AS internal_name, c.location_id, l.timezone, l.address, o.default_currency,
            b.min_nights, b.confirmation_mode, b.calendar_rules, b.weekend_adjustment_percent, b.restricted_checkin_weekdays, b.restricted_checkout_weekdays, b.cancellation_policy, b.long_term_cancellation_policy, b.non_refundable_option
            ${full ? `, p.updated_at, p.description, p.details_json, l.latitude, l.longitude, l.stay_map_sharing,
            b.check_in_time, b.check_in_end_time, b.check_out_time, b.default_capacity AS max_guests,
@@ -778,7 +810,7 @@ function stayHomeQueries(
       LEFT JOIN user assigned_user ON assigned_user.id = assigned_member.userId` : ''}
       ${projection === 'calendar' ? 'LEFT JOIN product_publications pp ON pp.organization_id = c.organization_id AND pp.product_id = c.product_id' : ''}
       ${projection === 'calendar' && paged ? '' : "LEFT JOIN product_channel_mappings m ON m.organization_id = c.organization_id AND m.product_id = c.product_id AND m.provider = 'channex'"}
-     WHERE c.organization_id = ${organization.query} AND (${presentProductSql('p')}${includeRemovedWithStays ? " OR EXISTS (SELECT 1 FROM bookings upcoming WHERE upcoming.organization_id = c.organization_id AND (upcoming.product_id = c.product_id OR upcoming.booked_product_id = c.product_id) AND upcoming.status = 'confirmed' AND upcoming.ends_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))" : ''}) ${selected ? '' : target ? `AND c.product_id IN (${target.query})` : 'AND p.active = 1'} AND ${scope.sql}
+     WHERE c.organization_id = ${organization.query} AND ${includeRemovedWithStays ? unitHomePresentSql('c', 'p') : presentProductSql('p')} ${selected ? '' : target ? `AND c.product_id IN (${target.query})` : 'AND p.active = 1'} AND ${scope.sql}
      ORDER BY ${homeDisplayNameSql}, p.id`,
     params: selected ? [...selected.params ?? [], ...organization.params!, ...scope.params] : [...organization.params!, ...target?.params ?? [], ...scope.params],
   }, {
@@ -1273,6 +1305,11 @@ export async function setStayUnit(db: DbClient, env: CloudflareEnv, access: Stay
   if (target && target.timezone !== home.timezone) fail(422, 'INVALID_STAY_FIELD', 'Homes sharing a unit must use the same time zone.', 'unit_id')
   const now = new Date().toISOString()
   const requested = JSON.stringify([productId, ...target ? [target.product_id] : []])
+  if (!access.manage && await queryFirst(db, `SELECT 1 FROM product_stay_configs source
+    WHERE source.organization_id = ? AND source.product_id IN (SELECT value FROM json_each(?))
+      AND NOT EXISTS (SELECT 1 FROM member m WHERE m.organizationId = source.organization_id AND m.userId = ? AND ${unitManageSql('source', 'm.id', 'm.role')}) LIMIT 1`,
+  [access.organizationId, requested, access.userId])) fail(403, 'STAY_ROLE_REQUIRED', 'Changing a unit requires access to every home sharing it.', 'unit_id')
+
   const members = {
     query: `SELECT DISTINCT sibling.product_id, sibling.location_id FROM product_stay_configs source
       JOIN product_stay_configs sibling ON sibling.organization_id = source.organization_id
@@ -2126,6 +2163,7 @@ function homeNightsQueries(organization: BatchQuery, products: BatchQuery, from:
   // A gap is known by the bookings and blocks on both sides of it, so those are read a gap's reach past each end.
   const around: [string, string] = [addLocalDays(from, -GAP_REACH), addLocalDays(to, GAP_REACH)]
   const sourceAccess = viewer ? `(${viewer.organizationWide} = 1 OR ${listingGrantSql('source.organization_id', 'source.product_id', viewer.member, 'details', viewer.role)})` : '1'
+  const claimAccess = viewer ? `(${sourceAccess} AND (${viewer.organizationWide} = 1 OR ${bookingListingScopeSql('b.organization_id', 'b.product_id', viewer.member, viewer.role!, 'details')}))` : '1'
   const siblingBlocks = `SELECT target.product_id, n.date, n.closed, NULL AS min_stay_arrival, NULL AS max_stay,
       0 AS closed_to_arrival, 0 AS closed_to_departure, NULL AS cancellation_policy, n.source, 1 AS has_inventory,
       source.product_id AS sibling_product_id, source.internal_name AS sibling_name, ${sourceAccess} AS source_readable
@@ -2153,7 +2191,7 @@ function homeNightsQueries(organization: BatchQuery, products: BatchQuery, from:
         WHERE n.organization_id = ${org} AND ((n.date >= ? AND n.date < ?) OR n.closed = 1 OR n.min_stay_arrival IS NOT NULL) UNION ALL ${siblingBlocks}`,
       params: [...products.params!, ...around, ...organization.params!, from, to, ...organization.params!, ...products.params!, ...around],
     }, {
-      query: `SELECT n.product_id, n.date, n.booking_id, n.source_product_id, source.internal_name AS source_name, ${sourceAccess} AS source_readable
+      query: `SELECT n.product_id, n.date, n.booking_id, n.source_product_id, source.internal_name AS source_name, ${claimAccess} AS source_readable
         FROM (${homes}) page_home CROSS JOIN occupied_stay_nights n ON n.product_id = page_home.product_id
         JOIN product_stay_configs source ON source.organization_id = n.organization_id AND source.product_id = n.source_product_id
         JOIN bookings b ON b.organization_id = n.organization_id AND b.id = n.booking_id
@@ -2185,7 +2223,7 @@ function homeNightsQueries(organization: BatchQuery, products: BatchQuery, from:
   if (!checkInventory) return [overrides]
   const occupiedReach = `max(${GAP_REACH}, ${preparationDaysSql})`
   return [overrides, {
-    query: `SELECT n.product_id, n.date, n.booking_id, n.source_product_id, source.internal_name AS source_name, ${sourceAccess} AS source_readable FROM occupied_stay_nights n
+    query: `SELECT n.product_id, n.date, n.booking_id, n.source_product_id, source.internal_name AS source_name, ${claimAccess} AS source_readable FROM occupied_stay_nights n
       JOIN product_stay_configs source ON source.organization_id = n.organization_id AND source.product_id = n.source_product_id
       JOIN bookings b ON b.organization_id = n.organization_id AND b.id = n.booking_id
       ${preparation ? "JOIN product_booking_configs cfg ON cfg.organization_id = n.organization_id AND cfg.product_id = n.product_id AND cfg.unit = 'nights'" : ''}

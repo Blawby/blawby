@@ -4,7 +4,7 @@ import type { MemberPane, MemberResources } from '~/server/utils/dashboard-conte
 import { BATCH_VIEWER, memberAccessPrincipal, roleAllows } from '~/server/utils/member-access'
 import { catalogPreview, prepareDashboardProductRead } from '~/server/utils/dashboard-editor-resources'
 import { applicationLocale, translationControl } from '~/server/utils/localization'
-import { stayHomeMemberScope, prepareStayHomeCore, stayAccessFor, stayHomeStatus } from '~/server/domain/stays'
+import { unitHomePresent, unitHomeStaysSql, unitHomePresentSql, stayHomeMemberScope, prepareStayHomeCore, stayAccessFor, stayHomeStatus } from '~/server/domain/stays'
 import { PRICING_NOTE_HANDLE, type ProductDetailKey, productDetailFields, isStayFocusedDetail, stayHouseRuleLines } from '~/shared/product-details'
 import { stayAlarmLines, staySafetyLines } from '~/shared/stay-safety'
 import { stayAmenities, stayCancellationPolicies, stayLongTermCancellationPolicies, stayCheckInMethods, stayCheckoutTasks, stayListingTypes, stayPropertyTypeGroups, stayPropertyTypes } from '~/shared/stay-listing'
@@ -34,11 +34,12 @@ export function stayIndexScreenPane(event: H3Event, slug: string, productId: str
   const plan = screen === 'index' ? null : prepareStayHomeCore(productId)
   // Whether the home is linked to an Airbnb listing: removing one stops its sync, removing any other only leaves Blawby.
   const linked = { query: `SELECT EXISTS (SELECT 1 FROM product_airbnb_listings WHERE organization_id = ${BATCH_VIEWER.organization} AND product_id = ?) AS linked,
-    (SELECT json_group_array(internal_name ORDER BY internal_name, product_id) FROM (
-      SELECT sibling.internal_name, sibling.product_id FROM product_stay_configs source
+    (SELECT json_group_array(json_object('internal_name', internal_name, 'removed_at', removed_at, 'timezone', timezone, 'unit_stays', unit_stays) ORDER BY internal_name, product_id) FROM (
+      SELECT sibling.internal_name, sibling.product_id, sp.removed_at, place.timezone, CASE WHEN sp.removed_at IS NULL THEN '[]' ELSE ${unitHomeStaysSql('sibling')} END AS unit_stays FROM product_stay_configs source
       JOIN product_stay_configs sibling ON sibling.organization_id = source.organization_id AND sibling.unit_id = source.unit_id AND sibling.product_id <> source.product_id
       JOIN products sp ON sp.organization_id = sibling.organization_id AND sp.id = sibling.product_id
-      WHERE source.organization_id = ${BATCH_VIEWER.organization} AND source.product_id = ? AND (${BATCH_VIEWER.organizationWide} = 1 OR ${stayHomeMemberScope('sibling', BATCH_VIEWER.member, BATCH_VIEWER.role!)}) AND (sp.removed_at IS NULL OR EXISTS (SELECT 1 FROM bookings upcoming WHERE upcoming.organization_id = sibling.organization_id AND (upcoming.product_id = sibling.product_id OR upcoming.booked_product_id = sibling.product_id) AND upcoming.status = 'confirmed' AND upcoming.ends_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))))) AS unit_home_names`, params: [productId, productId] }
+      JOIN business_locations place ON place.organization_id = sibling.organization_id AND place.id = sibling.location_id
+      WHERE source.organization_id = ${BATCH_VIEWER.organization} AND source.product_id = ? AND (${BATCH_VIEWER.organizationWide} = 1 OR ${stayHomeMemberScope('sibling', BATCH_VIEWER.member, BATCH_VIEWER.role!)}) AND ${unitHomePresentSql('sibling', 'sp')})) AS unit_home_names`, params: [productId, productId] }
   return { slug, statements: [...listing.queries, ...plan?.queries ?? [], linked], read: async resources => {
     const read = await listing.read(resources.rows.slice(0, listing.queries.length), { ...resources, locale: applicationLocale(event) }, locationId)
     if (read.product.kind !== 'stay') {
@@ -48,7 +49,7 @@ export function stayIndexScreenPane(event: H3Event, slug: string, productId: str
     const plans = listing.queries.length + (plan?.queries.length ?? 0)
     const context = resources.rows[plans]!.results[0] as { linked: number; unit_home_names: string }
     const airbnbLinked = Number(context.linked) === 1
-    return stayIndexScreen(event, slug, productId, read, resources, plan ? plan.read(resources.rows.slice(listing.queries.length, plans)) : null, airbnbLinked, screen === 'arrival-preview', JSON.parse(context.unit_home_names) as string[])
+    return stayIndexScreen(event, slug, productId, read, resources, plan ? plan.read(resources.rows.slice(listing.queries.length, plans)) : null, airbnbLinked, screen === 'arrival-preview', (JSON.parse(context.unit_home_names) as Array<{ internal_name: string; removed_at: string | null; timezone: string; unit_stays: string }>).filter(unitHomePresent).map(home => home.internal_name))
   } }
 }
 

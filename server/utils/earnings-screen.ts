@@ -154,17 +154,20 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
     const selected = data.months.find(row => row.month === month)
     if (!selected) throw new HTTPError({ statusCode: 502, message: t('cms.earnings_are_missing_for_value_1', { value_1: month }), data: { code: 'EARNINGS_MONTH_MISSING', field: `months.${month}` } })
     if (!stored) throw new Error('Earnings performance requires its stored records')
-    const upcoming = stored.bookings.filter(row => row.currency?.toUpperCase() === data.currency.toUpperCase()).flatMap(row => bookingDues(row, row, now)).filter(due => !due.owed && due.due_on.startsWith(month)).reduce((sum, due) => sum + due.owed_minor, 0)
+    const futureDues = stored.bookings.filter(row => row.currency?.toUpperCase() === data.currency.toUpperCase()).flatMap(row => bookingDues(row, row, now)).filter(due => !due.owed)
+    const upcomingIn = (month: string) => futureDues.filter(due => due.due_on.startsWith(month)).reduce((sum, due) => sum + due.owed_minor, 0)
+    const upcoming = upcomingIn(month)
     const paid = selected.paid - selected.refunded - stored.costs.fees - stored.costs.tax
     const total = data.items.reduce((sum, item) => sum + item.paid, 0)
     const share = (paid: number) => total ? Math.round((paid / total) * 1000) / 10 : 0
     return withHelp({ title: t('cms.performance'), lead: t('cms.monthly_view_value_1', { value_1: year }),
       filters: periodFilters(month, false), filter_label: t('cms.month'), active_filter: month,
-      cards: [{ id: 'selected-month', label: monthTitle(month), card_style: 'report', columns: [
-        { label: t('cms.paid'), value: money(paid, data.currency) }, { label: t('cms.upcoming'), value: money(upcoming, data.currency) }, { label: t('cms.total'), value: money(paid + upcoming, data.currency) }],
-        details: { label: t('cms.paid_breakdown'), rows: [{ label: t('cms.gross_earnings'), value: money(selected.paid, data.currency) }, { label: t('cms.adjustments'), value: money(-selected.refunded, data.currency) }, { label: t('cms.fees'), value: money(-stored.costs.fees, data.currency) }, { label: t('payment.tax'), value: money(-stored.costs.tax, data.currency) }, { label: t('cms.total_paid'), value: money(paid, data.currency) }] } }, { id: 'year', label: t('cms.summary'), value: money(selected.total, data.currency), summary: t('cms.total_for_value_1_value_2', { value_1: monthTitle(month, { month: 'long' }), value_2: data.currency }), card_style: 'report',
+      cards: [{ id: 'year', label: t('cms.summary'), value: money(selected.total, data.currency), summary: t('cms.total_for_value_1_value_2', { value_1: monthTitle(month, { month: 'long' }), value_2: data.currency }), card_style: 'report',
         chart: monthsChart(data.months.map(row => ({ month: row.month, parts: earningsParts(row), total: row.total })), { locale, currency: data.currency, selected: month, label: t('cms.earnings_by_month'), hidden: t('cms.future_value_hidden'), previous_label: t('cms.previous_month'), next_label: t('cms.next_month'),
           table: chartTable(t('cms.total')), open: next => route('performance', { month: next, year: String(year) }) }) },
+        { id: 'selected-month', label: monthTitle(month), card_style: 'report', columns: [
+        { label: t('cms.paid'), value: money(paid, data.currency) }, { label: t('cms.upcoming'), value: money(upcoming, data.currency) }, { label: t('cms.total'), value: money(paid + upcoming, data.currency) }],
+        details: { label: t('cms.paid_breakdown'), rows: [{ label: t('cms.gross_earnings'), value: money(selected.paid, data.currency) }, { label: t('cms.adjustments'), value: money(-selected.refunded, data.currency) }, { label: t('cms.fees'), value: money(-stored.costs.fees, data.currency) }, { label: t('payment.tax'), value: money(-stored.costs.tax, data.currency) }, { label: t('cms.total_paid'), value: money(paid, data.currency) }] } },
         // Vue's earnings comparison: the two years as lines over the months, and the chosen month's amount for each, or "Not yet reported" for one still to come.
         ...(data.comparison ? [(() => {
           const comparison = data.comparison!
@@ -174,7 +177,7 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
           const { light, dark } = dashboardPresentation
           return { id: 'comparison', label: t('cms.earnings_comparison'), summary: t('cms.value_1_vs_value_2', { value_1: String(year), value_2: String(comparison.year) }), card_style: 'report' as const, switch_link: { label: t('cms.display_future_earnings'), value: future, ...route('performance', { month, future: future ? undefined : 'true' }) },
             ...(comparison.currency !== data.currency ? { value: t('cms.these_years_use_different_currencies_and_cannot_be_compared_on_one_chart') } : {
-              chart: comparisonChart({ label: String(year), months: data.months }, { label: String(comparison.year), months: comparison.months }, { locale, currency: data.currency, selected: month, future,
+              chart: comparisonChart({ label: String(year), months: data.months.map(row => ({ ...row, total: row.total + (future ? upcomingIn(row.month) : 0) })) }, { label: String(comparison.year), months: comparison.months }, { locale, currency: data.currency, selected: month, future,
                 label: t('cms.monthly_earnings_comparison_value_1_and_value_2', { value_1: String(year), value_2: String(comparison.year) }), previous_label: t('cms.previous_month'), next_label: t('cms.next_month'),
                 open: next => route('performance', { month: next, year: String(year), future: future ? 'true' : undefined }) }),
               columns: [

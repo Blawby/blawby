@@ -136,7 +136,7 @@ export async function readStaffInviteForm(event: H3Event, env: CloudflareEnv, or
     .filter(role => role !== 'owner' || organization.role.split(',').some(value => value.trim() === 'owner'))
   const listings = enabled ? staffListings : []
   const selected = event.url.searchParams.get('listing_id')
-  if (selected && !listings.some(listing => listing.listing_id === selected)) throw new HTTPError({ statusCode: 404, message: text('dashboard_app.page_not_found') })
+  if (selected && !listings.some(listing => listing.listing_id === selected)) throw new HTTPError({ statusCode: 404, message: text('cms.page_not_found') })
   const access = listingAccessDefinitions(locale)
   const withAccess = roles.filter(role => definitions[role].access.length)
   const levels = [...new Set(withAccess.flatMap(role => definitions[role].access))]

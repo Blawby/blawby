@@ -1,5 +1,5 @@
 import { HTTPError, type H3Event } from 'nitro'
-import { BATCH_VIEWER, memberAccessPrincipal } from '~/server/utils/member-access'
+import { BATCH_VIEWER, memberAccessPrincipal, roleAllows } from '~/server/utils/member-access'
 import { applicationLocale } from '~/server/utils/localization'
 import { editorProductPane } from '~/server/utils/dashboard-editor-resources'
 import type { MemberPane } from '~/server/utils/dashboard-context'
@@ -29,6 +29,7 @@ export function teamScreenPane(event: H3Event, slug: string, productId: string, 
     const granted = listingAccessGrantsFromRows(rows[1]!.results)
     const stay = product.kind === 'stay'
     const owner = organization.role.split(',').includes('owner')
+    const canInvite = await roleAllows({ organizationId: organization.id, role: organization.role, permissions: { invitation: ['create'] } })
     const base = `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}`
     const index = `${base}/team`
     const org = encodeURIComponent(organization.id)
@@ -65,7 +66,7 @@ export function teamScreenPane(event: H3Event, slug: string, productId: string, 
       for (const member of cohosts) items.push({ id: `access-${member.id}`, label: member.name, summary: accessSummary(member.id), to: `${index}/access/${encodeURIComponent(member.id)}`, document: document(`team/access/${member.id}`), avatar: true, image: member.image })
       if (cleaning) items.push({ id: 'cleaning', label: t('cleaning'), summary: cleaning.cleaner_ids.map(nameOf).join(', ') || t('no_cleaner_on_this_home_s_team_yet'), to: `${index}/cleaning`, document: document('team/cleaning') })
       return { title: stay ? t('looked_after_by') : t('listing_access'), presentation: dashboardPresentation, fields: [], back_to: base, rows: items,
-        ...(owner ? { header_actions: [{ id: 'invite', label: t('invite_a_team_member'), icon: 'i-lucide-user-plus', to: `/dashboard/${encodeURIComponent(slug)}/team/invite?listing_id=${encodeURIComponent(productId)}` }] } : {}),
+        ...(canInvite ? { header_actions: [{ id: 'invite', label: t('invite_a_team_member'), icon: 'i-lucide-user-plus', to: `/dashboard/${encodeURIComponent(slug)}/team/invite?listing_id=${encodeURIComponent(productId)}` }] } : {}),
         ...(stay ? { lead: t('choose_the_host_responsible_for_this_home_s_stays_and_guest_conversations') } : {}) }
     }
     if (leaf === 'host') {

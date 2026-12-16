@@ -250,7 +250,6 @@ export const PRODUCT_SCREENS: readonly ProductScreen[] = [
   { path: 'cancellation', id: 'product-cancellation', index: true },
   { path: 'cancellation/:period', id: 'product-cancellation-policy' },
   { path: 'check-in-method', id: 'product-check-in-method', index: true },
-  { path: 'check-in-method/instructions', id: 'product-check-in-instructions' },
   { path: 'check-in-method/method', id: 'product-check-in-method-choice' },
   { path: 'checkout-instructions', id: 'product-checkout-instructions', index: true },
   { path: 'checkout-instructions/:task', id: 'product-checkout-instruction' },

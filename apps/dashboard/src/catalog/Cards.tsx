@@ -43,6 +43,13 @@ export function Gallery({ doc, ink }: { doc: CatalogScreenDocument; ink: Catalog
   </View>
 }
 
+/** The picture a document opens with, centred above its rows. */
+export function Artwork({ doc }: { doc: CatalogScreenDocument }) {
+  const image = useImage()
+  if (!doc.artwork) return null
+  return <Image testID="catalog-artwork" accessibilityIgnoresInvertColors source={image(doc.artwork)} resizeMode="contain" style={{ width: 200, height: 200, alignSelf: 'center' }} />
+}
+
 /** Guided first-run choices above a catalog. */
 export function Intro({ doc, ink, go }: { doc: CatalogScreenDocument; ink: CatalogInk; go: Go }) {
   const link = useLink()

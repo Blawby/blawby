@@ -1,7 +1,12 @@
 {
   "cms.featured_description": "Auf Ihrer Startseite hervorgehoben.",
   "cms.not_featured": "Nicht hervorgehoben",
-  "cms.not_featured_description": "Erscheint in Ihrem Katalog ohne Hervorhebung.",
+  "cms.not_featured_description_stay": "Diese Unterkunft erscheint ohne Hervorhebung auf Ihrer Website.",
+  "cms.not_featured_description_dish": "Dieses Gericht erscheint ohne Hervorhebung auf Ihrer Speisekarte.",
+  "cms.not_featured_description_service": "Dieses Rechtsgebiet erscheint ohne Hervorhebung auf Ihrer Website.",
+  "cms.not_featured_description_experience": "Dieses Erlebnis erscheint ohne Hervorhebung auf Ihrer Website.",
+  "cms.not_featured_description_table": "Dieser Tisch erscheint ohne Hervorhebung auf Ihrer Website.",
+  "cms.not_featured_description_item": "Dieser Artikel erscheint ohne Hervorhebung in Ihrem Shop.",
   "cms.feature_icons.AcademicCapIcon": "Bildung",
   "cms.feature_icons.ArrowTrendingUpIcon": "Wachstum",
   "cms.feature_icons.AdjustmentsHorizontalIcon": "Anpassungen",

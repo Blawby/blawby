@@ -1,7 +1,12 @@
 {
   "cms.featured_description": "Messo in evidenza nella tua pagina iniziale.",
   "cms.not_featured": "Non in evidenza",
-  "cms.not_featured_description": "Appare nel catalogo senza essere messo in evidenza.",
+  "cms.not_featured_description_stay": "Questo alloggio appare sul tuo sito senza essere messo in evidenza.",
+  "cms.not_featured_description_dish": "Questo piatto appare nel tuo menu senza essere messo in evidenza.",
+  "cms.not_featured_description_service": "Quest’area di competenza appare sul tuo sito senza essere messa in evidenza.",
+  "cms.not_featured_description_experience": "Questa esperienza appare sul tuo sito senza essere messa in evidenza.",
+  "cms.not_featured_description_table": "Questo tavolo appare sul tuo sito senza essere messo in evidenza.",
+  "cms.not_featured_description_item": "Questo articolo appare nel tuo negozio senza essere messo in evidenza.",
   "cms.feature_icons.AcademicCapIcon": "Istruzione",
   "cms.feature_icons.ArrowTrendingUpIcon": "Crescita",
   "cms.feature_icons.AdjustmentsHorizontalIcon": "Regolazioni",

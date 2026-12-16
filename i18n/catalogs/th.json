@@ -1,7 +1,12 @@
 {
   "cms.featured_description": "แสดงเด่นบนหน้าแรกของคุณ",
   "cms.not_featured": "ไม่แนะนำ",
-  "cms.not_featured_description": "แสดงในแค็ตตาล็อกโดยไม่เน้นเป็นรายการแนะนำ",
+  "cms.not_featured_description_stay": "ที่พักนี้แสดงบนเว็บไซต์ของคุณโดยไม่เน้นเป็นรายการแนะนำ",
+  "cms.not_featured_description_dish": "เมนูนี้แสดงในเมนูของคุณโดยไม่เน้นเป็นรายการแนะนำ",
+  "cms.not_featured_description_service": "สาขากฎหมายนี้แสดงบนเว็บไซต์ของคุณโดยไม่เน้นเป็นรายการแนะนำ",
+  "cms.not_featured_description_experience": "ประสบการณ์นี้แสดงบนเว็บไซต์ของคุณโดยไม่เน้นเป็นรายการแนะนำ",
+  "cms.not_featured_description_table": "โต๊ะนี้แสดงบนเว็บไซต์ของคุณโดยไม่เน้นเป็นรายการแนะนำ",
+  "cms.not_featured_description_item": "สินค้านี้แสดงในร้านค้าของคุณโดยไม่เน้นเป็นรายการแนะนำ",
   "cms.feature_icons.AcademicCapIcon": "การศึกษา",
   "cms.feature_icons.ArrowTrendingUpIcon": "การเติบโต",
   "cms.feature_icons.AdjustmentsHorizontalIcon": "การปรับแต่ง",

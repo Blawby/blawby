@@ -1,7 +1,12 @@
 {
   "cms.featured_description": "Mis en avant sur votre page d’accueil.",
   "cms.not_featured": "Non mis en avant",
-  "cms.not_featured_description": "Apparaît dans votre catalogue sans mise en avant.",
+  "cms.not_featured_description_stay": "Ce logement apparaît sur votre site sans mise en avant.",
+  "cms.not_featured_description_dish": "Ce plat apparaît sur votre menu sans mise en avant.",
+  "cms.not_featured_description_service": "Ce domaine de pratique apparaît sur votre site sans mise en avant.",
+  "cms.not_featured_description_experience": "Cette expérience apparaît sur votre site sans mise en avant.",
+  "cms.not_featured_description_table": "Cette table apparaît sur votre site sans mise en avant.",
+  "cms.not_featured_description_item": "Cet article apparaît dans votre boutique sans mise en avant.",
   "cms.feature_icons.AcademicCapIcon": "Éducation",
   "cms.feature_icons.ArrowTrendingUpIcon": "Croissance",
   "cms.feature_icons.AdjustmentsHorizontalIcon": "Réglages",

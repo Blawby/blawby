@@ -1,7 +1,12 @@
 {
   "cms.featured_description": "Được làm nổi bật trên trang chủ của bạn.",
   "cms.not_featured": "Không nổi bật",
-  "cms.not_featured_description": "Xuất hiện trong danh mục mà không được làm nổi bật.",
+  "cms.not_featured_description_stay": "Chỗ ở này xuất hiện trên trang của bạn mà không được làm nổi bật.",
+  "cms.not_featured_description_dish": "Món này xuất hiện trong thực đơn của bạn mà không được làm nổi bật.",
+  "cms.not_featured_description_service": "Lĩnh vực hành nghề này xuất hiện trên trang của bạn mà không được làm nổi bật.",
+  "cms.not_featured_description_experience": "Trải nghiệm này xuất hiện trên trang của bạn mà không được làm nổi bật.",
+  "cms.not_featured_description_table": "Bàn này xuất hiện trên trang của bạn mà không được làm nổi bật.",
+  "cms.not_featured_description_item": "Mặt hàng này xuất hiện trong cửa hàng của bạn mà không được làm nổi bật.",
   "cms.feature_icons.AcademicCapIcon": "Giáo dục",
   "cms.feature_icons.ArrowTrendingUpIcon": "Tăng trưởng",
   "cms.feature_icons.AdjustmentsHorizontalIcon": "Điều chỉnh",

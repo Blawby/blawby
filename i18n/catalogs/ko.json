@@ -1,7 +1,12 @@
 {
   "cms.featured_description": "홈페이지에서 강조되어 표시됩니다.",
   "cms.not_featured": "추천하지 않음",
-  "cms.not_featured_description": "카탈로그에 강조 표시 없이 나타납니다.",
+  "cms.not_featured_description_stay": "이 숙소는 추천 강조 없이 사이트에 표시됩니다.",
+  "cms.not_featured_description_dish": "이 요리는 추천 강조 없이 메뉴에 표시됩니다.",
+  "cms.not_featured_description_service": "이 업무 분야는 추천 강조 없이 사이트에 표시됩니다.",
+  "cms.not_featured_description_experience": "이 체험은 추천 강조 없이 사이트에 표시됩니다.",
+  "cms.not_featured_description_table": "이 테이블은 추천 강조 없이 사이트에 표시됩니다.",
+  "cms.not_featured_description_item": "이 상품은 추천 강조 없이 상점에 표시됩니다.",
   "cms.feature_icons.AcademicCapIcon": "교육",
   "cms.feature_icons.ArrowTrendingUpIcon": "성장",
   "cms.feature_icons.AdjustmentsHorizontalIcon": "조정",

@@ -1,7 +1,12 @@
 {
   "cms.featured_description": "ホームページで目立つように表示されます。",
   "cms.not_featured": "おすすめに表示しない",
-  "cms.not_featured_description": "カタログに通常どおり表示されます。",
+  "cms.not_featured_description_stay": "この宿泊先はおすすめ表示なしでサイトに表示されます。",
+  "cms.not_featured_description_dish": "この料理はおすすめ表示なしでメニューに表示されます。",
+  "cms.not_featured_description_service": "この取扱分野はおすすめ表示なしでサイトに表示されます。",
+  "cms.not_featured_description_experience": "この体験はおすすめ表示なしでサイトに表示されます。",
+  "cms.not_featured_description_table": "このテーブルはおすすめ表示なしでサイトに表示されます。",
+  "cms.not_featured_description_item": "この商品はおすすめ表示なしでショップに表示されます。",
   "cms.feature_icons.AcademicCapIcon": "教育",
   "cms.feature_icons.ArrowTrendingUpIcon": "成長",
   "cms.feature_icons.AdjustmentsHorizontalIcon": "調整",

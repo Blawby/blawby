@@ -1,4 +1,4 @@
-import { photoUpload, uploadLimit, MAX_IMAGE_BYTES } from '~/server/utils/media-mime'
+import { photoUpload } from '~/server/utils/media-mime'
 import { HTTPError, type H3Event } from 'nitro'
 import { BATCH_VIEWER, isOrganizationWideRole, memberAccessPrincipal } from '~/server/utils/member-access'
 import { applicationLocale } from '~/server/utils/localization'
@@ -38,7 +38,6 @@ async function photoScreen(event: H3Event, slug: string, productId: string, part
   const base = `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}`
   const index = `${base}/photo`
   const link = (to: string): CatalogRow['document'] => ({ kind: 'catalog_screen', endpoint: listingScreenEndpoint(slug, productId, to) })
-  const upload = { path: `/api/editor/organizations/${org}/media/upload`, field: 'image' as const, accept: 'image' as const, ...uploadLimit(locale, MAX_IMAGE_BYTES), choose_label: t('add_photos'), replace_label: t('add_photos'), remove_label: t('remove_photo') }
   const form = (title: string, fields: CatalogField[], path: string, method: 'POST' | 'PUT' | 'PATCH', baseBody: Record<string, unknown>, returnTo: string, extra: Partial<CatalogScreenDocument> = {}): CatalogScreenDocument => ({
     title, presentation: dashboardPresentation, rows: [], fields: fields.map(field => ({ ...field, disabled: !manage || field.disabled })), save_label: t('save'), cancel_label: t('cancel'), desktop_cancel: true, ...extra,
     ...(manage ? { commit: { kind: 'submit_request' as const, path, method, return_to: returnTo, base: baseBody } } : {}),
@@ -64,7 +63,7 @@ async function photoScreen(event: H3Event, slug: string, productId: string, part
     if (!isOrganizationWideRole(organization.role)) throw new HTTPError({ statusCode: 404, message: 'Not found or access denied' })
     const library = (rows[0]!.results as unknown as MediaAsset[]).filter(asset => !photos.some(photo => photo.asset_id === asset.id))
     return { path, base: extraBody, fields: [
-      { key: 'asset_id', hide_label: true, label: t('add_photos'), kind: 'upload', value: '', optional: true, empty_as_null: true, upload: { ...photoUpload(locale, organization.id), inline_library: true } },
+      { key: 'asset_id', hide_label: true, label: t('add_photos'), kind: 'upload', value: '', optional: true, empty_as_null: true, upload: { ...photoUpload(locale, organization.id), inline_library: true, tile: true } },
       ...(library.length ? [{ key: 'library', label: t('content_1_add_from_media_library', { content_1: '' }).trim(), kind: 'radio' as const, choice_layout: 'tiles' as const, value: '', optional: true,
         choices: library.map(asset => ({ value: asset.id, label: asset.alt_text || t('photo_55c64d'), image: asset.thumbnail_url ?? asset.public_url, body: { asset_id: asset.id } })) }] : [])] }
   }
@@ -74,7 +73,7 @@ async function photoScreen(event: H3Event, slug: string, productId: string, part
     const placements = `/api/editor/organizations/${org}/media/placements`
     const gallery = { owner_type: 'product', owner_id: productId, slot: 'gallery' }
     const items = product.gallery.filter(photo => photo.kind === 'image')
-    if (!area) return form(t('photo'), [{ key: 'asset_id', label: t('value_1_photo', { value_1: product.name }), kind: 'upload', value: product.image?.asset_id ?? '', display_url: product.image ? mediaStillUrl(product.image) : null, optional: true, empty_as_null: true, upload: { ...upload, choose_label: t('add_photo'), replace_label: t('change_photo') } }],
+    if (!area) return form(t('photo'), [{ key: 'asset_id', label: t('value_1_photo', { value_1: product.name }), kind: 'upload', value: product.image?.asset_id ?? '', display_url: product.image ? mediaStillUrl(product.image) : null, optional: true, empty_as_null: true, upload: { ...photoUpload(locale, organization.id), tile: true, choose_label: t('add_photo'), replace_label: t('change_photo') } }],
       placements, 'PUT', { placement: { owner_type: 'product', owner_id: productId, slot: 'image' } }, index, {
         lead: t('the_picture_guests_recognise_this_by_in_the_list_and_on_your'), back_to: base,
         ...(manage ? { primary_action: { id: 'add', label: t('add_photos'), icon: 'i-lucide-plus', to: `${index}/gallery/add`, document: link('photo/gallery/add') } } : {}),
@@ -188,8 +187,8 @@ async function photoScreen(event: H3Event, slug: string, productId: string, part
     const id = parts[2]!
     const photo = photos.find(entry => entry.asset_id === id)
     if (!photo) throw new HTTPError({ statusCode: 404, message: 'Photo not found' })
+    // A photo with no still yet opens without its picture, so its description can still be written and the photo removed.
     const photoUrl = mediaStillUrl(photo)
-    if (!photoUrl) throw new HTTPError({ statusCode: 404, message: 'Photo unavailable' })
     const here = roomOf(id)
     const photoBase = `${index}/photos/${encodeURIComponent(id)}`
     const leaf = parts[3]
@@ -202,8 +201,8 @@ async function photoScreen(event: H3Event, slug: string, productId: string, part
     }
     if (leaf) throw new HTTPError({ statusCode: 404, message: 'Photo screen not found' })
     return form(photoLabel(id), [{ key: 'alt_text', label: t('visual_description'), kind: 'textarea', value: photo.alt_text ?? '', optional: true, empty_as_null: true, trim: true, max_length: 500, text_editor: {},
-      hint: t('describe_what_s_in_this_photo_for_guests_using_a_screen_reader'), ...(mediaStillUrl(photo) ? { display_url: mediaStillUrl(photo)! } : {}) }],
-    `${homeApi}/photos/${encodeURIComponent(id)}?org=${encodeURIComponent(slug)}`, 'PATCH', {}, all, { back_to: all, ...order[0] === id ? { lead: t('cover_photo') } : {}, gallery: { label: photoLabel(id), urls: [photoUrl], image_ratio: 1.5, previous_label: t('previous_photo'), next_label: t('next_photo') }, intro: { rows: [
+      hint: t('describe_what_s_in_this_photo_for_guests_using_a_screen_reader'), ...(photoUrl ? { display_url: photoUrl } : {}) }],
+    `${homeApi}/photos/${encodeURIComponent(id)}?org=${encodeURIComponent(slug)}`, 'PATCH', {}, all, { back_to: all, ...order[0] === id ? { lead: t('cover_photo') } : {}, ...photoUrl ? { gallery: { label: photoLabel(id), urls: [photoUrl], image_ratio: 1.5, previous_label: t('previous_photo'), next_label: t('next_photo') } } : {}, intro: { rows: [
       { id: 'room', label: t('choose_a_room_or_space'), summary: here ? roomName(here) : t('additional_photos'), to: `${photoBase}/room`, document: link(`photo/photos/${id}/room`) }] }, rows: [
       // Production's photo screen makes any photo but the cover the cover in one move to the front.
       ...(manage && order[0] !== id ? [{ id: 'cover', label: t('make_cover_photo'), action: { kind: 'request' as const, label: t('make_cover_photo'), requests: [placePhoto(id)({ before: order[0]! })] } }] : []),

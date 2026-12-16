@@ -1,7 +1,12 @@
 {
   "cms.featured_description": "Se destaca en tu página de inicio.",
   "cms.not_featured": "No destacado",
-  "cms.not_featured_description": "Aparece en tu catálogo sin destacar.",
+  "cms.not_featured_description_stay": "Este alojamiento aparece en tu sitio sin destacar.",
+  "cms.not_featured_description_dish": "Este plato aparece en tu menú sin destacar.",
+  "cms.not_featured_description_service": "Esta área de práctica aparece en tu sitio sin destacar.",
+  "cms.not_featured_description_experience": "Esta experiencia aparece en tu sitio sin destacar.",
+  "cms.not_featured_description_table": "Esta mesa aparece en tu sitio sin destacar.",
+  "cms.not_featured_description_item": "Este artículo aparece en tu tienda sin destacar.",
   "cms.feature_icons.AcademicCapIcon": "Educación",
   "cms.feature_icons.ArrowTrendingUpIcon": "Crecimiento",
   "cms.feature_icons.AdjustmentsHorizontalIcon": "Ajustes",

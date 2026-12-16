@@ -1,7 +1,12 @@
 {
   "cms.featured_description": "在您的首页突出展示。",
   "cms.not_featured": "不设为精选",
-  "cms.not_featured_description": "在目录中正常显示，不突出推荐。",
+  "cms.not_featured_description_stay": "此房源会在您的网站上正常显示，不突出推荐。",
+  "cms.not_featured_description_dish": "此菜品会在您的菜单中正常显示，不突出推荐。",
+  "cms.not_featured_description_service": "此执业领域会在您的网站上正常显示，不突出推荐。",
+  "cms.not_featured_description_experience": "此体验会在您的网站上正常显示，不突出推荐。",
+  "cms.not_featured_description_table": "此餐桌会在您的网站上正常显示，不突出推荐。",
+  "cms.not_featured_description_item": "此商品会在您的商店中正常显示，不突出推荐。",
   "cms.feature_icons.AcademicCapIcon": "教育",
   "cms.feature_icons.ArrowTrendingUpIcon": "增长",
   "cms.feature_icons.AdjustmentsHorizontalIcon": "调整",

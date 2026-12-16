@@ -127,7 +127,8 @@ function stayHomeScreen(event: H3Event, slug: string, productId: string, screen:
       { placeholder: t('let_guests_know_how_to_get_to_your_place_include_any_tips_for_parking'), ...shared })])
     // Airbnb's method sheet: how guests get inside, then the words and photos that go with it.
     case 'check-in-method/method':
-      return form(t('check_in_method'), checkIn, [{ key: 'check_in_method', label: t('check_in_method'), kind: 'radio', value: home.check_in_method ?? '',
+      // An imported home may have no method yet: its instructions and photos still save, and the method stays empty until one is chosen.
+      return form(t('check_in_method'), checkIn, [{ key: 'check_in_method', label: t('check_in_method'), kind: 'radio', value: home.check_in_method ?? '', optional: true, empty_as_null: true,
         choices: Object.entries(methods).map(([value, method]) => ({ value, label: method.label, description: method.description, icon: method.icon })) },
       text('check_in_instructions', t('check_in_instructions'), 'textarea',
       { hint: t('shared_with_guests_who_book_directly_once_confirmed_and_messaged_to_every_confirmed_guest') }),

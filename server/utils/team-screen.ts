@@ -21,7 +21,9 @@ export function teamScreenPane(event: H3Event, slug: string, productId: string, 
   const grants = listingAccessGrantsQuery({ sql: BATCH_VIEWER.organization }, productId)
   // Who cleans a stay shows on the team's index and its cleaning screens.
   const team = !leaf || leaf === 'cleaning' ? prepareHomeTeam(productId) : null
-  const profile = !leaf ? memberProfilePlan({ sql: BATCH_VIEWER.organization }, { sql: '(SELECT assigned_member_id FROM product_booking_configs WHERE product_id = ? AND organization_id = ' + BATCH_VIEWER.organization + ')', params: [productId] }, applicationLocale(event)) : null
+  // A home's host card: the profile of the member looking after it. Other kinds have no host, so the member read finds nobody.
+  const profile = !leaf ? memberProfilePlan({ sql: BATCH_VIEWER.organization }, { sql: `(SELECT c.assigned_member_id FROM product_booking_configs c JOIN products p ON p.organization_id = c.organization_id AND p.id = c.product_id
+    WHERE c.product_id = ? AND c.organization_id = ${BATCH_VIEWER.organization} AND p.kind = 'stay')`, params: [productId] }, applicationLocale(event)) : null
   const editor = editorProductPane(slug, productId, [...members.queries, grants, ...team?.queries ?? [], ...profile ? [profile.query] : []])
   return { slug, statements: editor.statements, read: async resources => {
     const { env, organization, rows, product } = await editor.read(resources)
@@ -39,7 +41,8 @@ export function teamScreenPane(event: H3Event, slug: string, productId: string, 
       title, presentation: dashboardPresentation, rows: [], fields, save_label: t('save'), cancel_label: t('cancel'), desktop_cancel: true, ...(lead ? { lead } : {}),
       commit: { kind: 'submit_request', path, method, return_to: returnTo, base: baseBody },
     })
-    const nameOf = (memberId: string) => people.find(member => member.id === memberId)?.name ?? memberId
+    // A member who has left is nobody's name: the home reads as unassigned until the host picks someone.
+    const nameOf = (memberId: string) => people.find(member => member.id === memberId)?.name ?? t('unassigned')
 
     // The access levels a member's roles allow, and the one saved, as choices that each carry the body the participants operation takes.
     const writes = staffAccessWritesEnabled(env)
@@ -63,10 +66,11 @@ export function teamScreenPane(event: H3Event, slug: string, productId: string, 
 
     if (!leaf) {
       const items: CatalogRow[] = []
-      const cards = stay && product.stay?.assigned_member_id && profile ? [profile.read(rows.at(-1)!)] : []
-      if (stay) items.push({ id: 'host', label: t('looked_after_by'), summary: product.stay?.assigned_member_id ? nameOf(product.stay.assigned_member_id) : t('unassigned'), to: `${index}/host`, document: document('team/host') })
+      // The host's profile row exists only while they are a member, so a home whose host has left shows its assignment rows and no card.
+      const cards = stay && profile && rows.at(-1)!.results.length ? [profile.read(rows.at(-1)!)] : []
+      if (stay) items.push({ id: 'host', label: t('looked_after_by'), summary: cards[0]?.label ?? t('unassigned'), to: `${index}/host`, document: document('team/host') })
       for (const member of cohosts) items.push({ id: `access-${member.id}`, label: member.name, summary: accessSummary(member.id), to: `${index}/access/${encodeURIComponent(member.id)}`, document: document(`team/access/${member.id}`), avatar: true, image: member.image })
-      if (cleaning) items.push({ id: 'cleaning', label: t('cleaning'), summary: cleaning.cleaner_ids.map(nameOf).join(', ') || t('no_cleaner_on_this_home_s_team_yet'), to: `${index}/cleaning`, document: document('team/cleaning') })
+      if (cleaning) items.push({ id: 'cleaning', label: t('cleaning'), summary: cleaning.cleaner_ids.filter(member => people.some(person => person.id === member)).map(nameOf).join(', ') || t('no_cleaner_on_this_home_s_team_yet'), to: `${index}/cleaning`, document: document('team/cleaning') })
       return { title: stay ? t('looked_after_by') : t('listing_access'), presentation: dashboardPresentation, fields: [], back_to: base, cards, rows: items,
         ...(stay ? { lead: t('choose_the_host_responsible_for_this_home_s_stays_and_guest_conversations') } : {}) }
     }

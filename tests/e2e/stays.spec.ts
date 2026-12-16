@@ -628,9 +628,9 @@ test('All Homes draws a guest moved partway through a stay ending on the home th
 })
 
 
-test('listing leaves reload saved check-in and featured choices and show studio capacity', async ({ page, baseURL }, testInfo) => {
+test('a studio listing shows Studio instead of zero bedrooms', async ({ page, baseURL }, testInfo) => {
   test.setTimeout(240_000)
-  const { request, headers, slug, productId, call, organizationId } = await createStayHome(page, baseURL!)
+  const { request, headers, slug, productId } = await createStayHome(page, baseURL!)
   const saved = await request.patch(`/api/dashboard/stay-homes/${productId}?org=${slug}`, {
     headers, data: { bedrooms: 0, beds: 1, bathrooms: 1 },
   })
@@ -640,7 +640,24 @@ test('listing leaves reload saved check-in and featured choices and show studio 
   await expect(page.getByTestId('catalog-rooms')).toContainText('Studio · 1 bed · 1 bath')
   await page.getByTestId('catalog-rooms').scrollIntoViewIfNeeded()
   await page.screenshot({ path: testInfo.outputPath('listing-editor-studio-375.png') })
+})
+
+test('a home with or without a check-in method saves and shows its instructions', async ({ page, baseURL }, testInfo) => {
+  test.setTimeout(240_000)
+  const { request, slug, productId } = await createStayHome(page, baseURL!)
+  await page.setViewportSize({ width: 375, height: 844 })
   const checkIn = `/dashboard/${slug}/products/${productId}/check-in-method`
+  // A home with no method yet, as an imported one, still saves its instructions.
+  expect((await (await request.get(`/api/dashboard/stay-homes/${productId}?org=${slug}&view=editor`)).json()).home.check_in_method).toBeNull()
+  await page.goto(`${checkIn}/method`)
+  await page.getByRole('textbox', { name: 'Check-in instructions', exact: true }).fill('Ring the bell at the gate.')
+  await commitListingLeaf(page)
+  await expect(page).toHaveURL(url => url.pathname === checkIn)
+  await page.reload()
+  await expect(page.getByTestId('catalog-check-in-method-choice')).toContainText('Ring the bell at the gate.')
+  const unset = await request.get(`/api/dashboard/stay-homes/${productId}?org=${slug}&view=editor`)
+  await expectStatus(unset, 200)
+  expect((await unset.json()).home).toMatchObject({ check_in_method: null, check_in_instructions: 'Ring the bell at the gate.' })
   await page.goto(`${checkIn}/method`)
   await page.getByRole('radio', { name: 'Lockbox', exact: true }).click()
   await page.getByRole('textbox', { name: 'Check-in instructions', exact: true }).fill('Collect the key beside the entrance.')
@@ -654,8 +671,23 @@ test('listing leaves reload saved check-in and featured choices and show studio 
   await expectStatus(reloaded, 200)
   expect((await reloaded.json()).home).toMatchObject({ check_in_method: 'lockbox', check_in_instructions: 'Collect the key beside the entrance.' })
   await page.screenshot({ path: testInfo.outputPath('listing-editor-row-05-check-in-method-375.png'), animations: 'disabled' })
+})
+
+test('a home saves the Featured choice only when it changes', async ({ page, baseURL }, testInfo) => {
+  test.setTimeout(240_000)
+  const { slug, productId, call } = await createStayHome(page, baseURL!)
+  await page.setViewportSize({ width: 375, height: 844 })
   const featured = `/dashboard/${slug}/products/${productId}/attributes/featured`
+  const before = await call<{ product: Product }>('get_product', { product_id: productId })
+  expect(before.error).toBeNull()
+  expect(before.data!.product.details).not.toHaveProperty('featured')
   await page.goto(featured)
+  // The saved choice unchanged is nothing to save: no featured value is written where none was set.
+  await expect(page.getByRole('radio', { name: 'Not featured', exact: true })).toBeChecked()
+  await expect(page.getByRole('dialog').last().getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  const untouched = await call<{ product: Product }>('get_product', { product_id: productId })
+  expect(untouched.error).toBeNull()
+  expect(untouched.data!.product.details).toEqual(before.data!.product.details)
   await page.getByRole('radio', { name: 'Featured', exact: true }).click()
   await commitListingLeaf(page)
   await expect(page).toHaveURL(url => url.pathname === `/dashboard/${slug}/products/${productId}`)
@@ -666,9 +698,12 @@ test('listing leaves reload saved check-in and featured choices and show studio 
   await page.reload()
   await expect(page.getByRole('radio', { name: 'Featured', exact: true })).toBeChecked()
   await page.screenshot({ path: testInfo.outputPath('listing-editor-row-09-featured-375.png'), animations: 'disabled' })
+})
 
-
-
+test('a host adds, describes and moves a home photo', async ({ page, baseURL }, testInfo) => {
+  test.setTimeout(240_000)
+  const { request, headers, slug, productId, call, organizationId } = await createStayHome(page, baseURL!)
+  await page.setViewportSize({ width: 375, height: 844 })
   const base = `/dashboard/${slug}/products/${productId}`
   const pixels = await readFile('tests/e2e/seed/media/room.avif')
   const uploaded = await request.post(`/api/editor/organizations/${organizationId}/media/upload`, { headers,
@@ -718,6 +753,13 @@ test('listing leaves reload saved check-in and featured choices and show studio 
   const movedPhoto = await call<{ product: Product }>('get_product', { product_id: productId })
   expect(movedPhoto.error).toBeNull()
   expect(movedPhoto.data!.product.stay!.photo_rooms).toContainEqual(expect.objectContaining({ type: 'bedroom', photo_ids: [asset.asset_id] }))
+})
+
+test('the home team shows the host portrait and figures', async ({ page, baseURL }, testInfo) => {
+  test.setTimeout(240_000)
+  const { request, headers, slug, productId, call, organizationId } = await createStayHome(page, baseURL!)
+  await page.setViewportSize({ width: 375, height: 844 })
+  const base = `/dashboard/${slug}/products/${productId}`
   const identity = await request.get('/api/auth/get-session')
   const previous = (await identity.json()).user
   try {
@@ -741,6 +783,13 @@ test('listing leaves reload saved check-in and featured choices and show studio 
     const restored = await request.post('/api/auth/update-user', { headers, data: { image: previous.image } })
     await expectStatus(restored, 200)
   }
+})
+
+test('a home saves its description and short introduction on separate leaves', async ({ page, baseURL }, testInfo) => {
+  test.setTimeout(240_000)
+  const { slug, productId, call } = await createStayHome(page, baseURL!)
+  await page.setViewportSize({ width: 375, height: 844 })
+  const base = `/dashboard/${slug}/products/${productId}`
   for (const [leaf, label, value, key] of [
     ['description/listing-description', 'Listing description', 'A peaceful home with space to unwind.', 'description'],
     ['description/tagline', 'Short introduction', 'A peaceful retreat.', 'tagline'],
@@ -757,6 +806,13 @@ test('listing leaves reload saved check-in and featured choices and show studio 
     await expect(page.getByRole('textbox', { name: label, exact: true })).toHaveValue(value!)
     await page.screenshot({ path: testInfo.outputPath(`listing-editor-row-08-home-${key}-375.png`) })
   }
+})
+
+test('weekly and monthly discounts show the resulting price', async ({ page, baseURL }, testInfo) => {
+  test.setTimeout(240_000)
+  const { slug, productId, call } = await createStayHome(page, baseURL!)
+  await page.setViewportSize({ width: 375, height: 844 })
+  const base = `/dashboard/${slug}/products/${productId}`
   await page.goto(`${base}/price/nightly`)
   await page.getByRole('textbox', { name: 'Per night (THB)', exact: true }).fill('150')
   await commitListingLeaf(page)
@@ -777,7 +833,6 @@ test('listing leaves reload saved check-in and featured choices and show studio 
     await expect(page.getByTestId('figure-result')).toContainText(duration === 'weekly' ? '945' : '3,780')
     await page.screenshot({ path: testInfo.outputPath(`listing-editor-row-06-${duration}-discount-375.png`) })
   }
-
 })
 
 

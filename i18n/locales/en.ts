@@ -2488,7 +2488,12 @@ export default {
   "cms": {
     "featured_description": "Highlighted on your homepage.",
     "not_featured": "Not featured",
-    "not_featured_description": "Appears in your catalog without a featured highlight.",
+    "not_featured_description_stay": "This home appears on your site without a featured highlight.",
+    "not_featured_description_dish": "This dish appears on your menu without a featured highlight.",
+    "not_featured_description_service": "This practice area appears on your site without a featured highlight.",
+    "not_featured_description_experience": "This experience appears on your site without a featured highlight.",
+    "not_featured_description_table": "This table appears on your site without a featured highlight.",
+    "not_featured_description_item": "This item appears in your shop without a featured highlight.",
     "airbnb_guest_review_title": "Leave {guest} a review",
     "airbnb_guest_review_sent": "Review sent for {guest}",
     "airbnb_guest_review_one_day": "1 day left",

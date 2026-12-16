@@ -45,7 +45,7 @@ export async function seedLodging(createTenant: CreateTenant): Promise<SeedTenan
     }
     await publishProfile(tool, memberId, 'Cove host', 'Your host at Cove Cabins.')
     await tool('set_product_location', { product_id: tenant.products['cabin-05']!.id, location_id: location.id, active: true, published: true })
-    await tool('set_product_publication', { product_id: tenant.products['cabin-05']!.id, published: true })
+    await owner.json('PUT', `/api/editor/organizations/${tenant.organizationId}/products/${tenant.products['cabin-05']!.id}/publication`, { published: true })
     await seedLodgingPhotos(owner, tenant)
     await seedLodgingReservations(tool, tenant)
     return tenant

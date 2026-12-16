@@ -2181,9 +2181,10 @@ test('A host moves a guest to another free home from the reservation, and All Ho
     const observeCold = (request: import('@playwright/test').Request) => { if (new URL(request.url()).pathname.startsWith('/api/')) coldRequests.push(new URL(request.url()).pathname + new URL(request.url()).search) }
     page.on('request', observeCold)
     await open(page, `${path}/reservation/${added}?date=${checkIn}`)
+    const details = page.locator('#dashboard-panel-booking-details')
+    await expect(details.getByRole('link', { name: /^Change home/ })).toBeVisible()
     page.off('request', observeCold)
     await writeFile(testInfo.outputPath('stay-host-parity-reservation-cold-requests.json'), JSON.stringify(coldRequests, null, 2))
-    const details = page.locator('#dashboard-panel-booking-details')
     await details.getByRole('link', { name: /^Change home/ }).click()
     await expect(page).toHaveURL(url => url.pathname === `${path}/reservation/${added}/home`)
     await page.getByRole('radio', { name: /^Cabin 04\b/ }).click()

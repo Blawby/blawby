@@ -2168,7 +2168,7 @@ function homeNightsQueries(organization: BatchQuery, products: BatchQuery, from:
   const claimsRead = (query: string) => `WITH claims AS MATERIALIZED (${query}) SELECT n.product_id, n.date, n.booking_id, n.source_product_id, n.source_internal_name AS source_name, ${claimAccess} AS source_readable FROM claims n ORDER BY n.created_at DESC, n.booking_id DESC`
   const siblingBlocks = `SELECT target.product_id, n.date, n.closed, NULL AS min_stay_arrival, NULL AS max_stay,
       0 AS closed_to_arrival, 0 AS closed_to_departure, NULL AS cancellation_policy, n.source, 1 AS has_inventory,
-      source.product_id AS sibling_product_id, COALESCE(NULLIF(source.internal_name, ''), source_home.name) AS sibling_name, ${sourceAccess} AS source_readable
+      source.product_id AS sibling_product_id, source.internal_name AS sibling_name, ${sourceAccess} AS source_readable
     FROM product_stay_configs target
     JOIN product_stay_configs source ON source.organization_id = target.organization_id AND source.unit_id = target.unit_id AND source.product_id <> target.product_id
     JOIN products source_home ON source_home.id = source.product_id AND source_home.organization_id = source.organization_id AND source_home.removed_at IS NULL

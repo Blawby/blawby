@@ -2067,7 +2067,7 @@
   "cms.automatic_delivery_help": "Mở Đã gửi và sắp tới để xem thời điểm lên lịch và tin nhắn đã được gửi hay chưa.",
   "cms.manage_quick_replies": "Quản lý tin nhắn trả lời nhanh",
   "cms.quick_reply_not_scheduled": "Chưa lên lịch",
-  "cms.quick_reply_custom_schedule": "Lịch gửi tùy chỉnh",
+  "cms.quick_reply_custom_schedule": "Thời gian tùy chỉnh",
   "cms.quick_reply_variables_unavailable": "Trong cuộc trò chuyện này còn thiếu một số thông tin cần cho tin nhắn trả lời.",
   "cms.message_client_first_name": "Tên của thân chủ",
   "cms.message_client_name": "Họ tên thân chủ",
@@ -6187,5 +6187,14 @@
   "cms.scheduled_stay_unconfirmed": "Kỳ lưu trú chưa được xác nhận.",
   "cms.scheduled_missing_check_in_instructions": "Chỗ ở chưa có hướng dẫn nhận phòng.",
   "cms.scheduled_missing_guest_conversation": "Không có cuộc trò chuyện với khách để gửi tin.",
-  "cms.scheduled_job_changed": "Công việc đã thay đổi."
+  "cms.scheduled_job_changed": "Công việc đã thay đổi.",
+  "cms.schedule_event": "Sự kiện",
+  "cms.quick_schedule_check_in": "1 ngày trước khi nhận phòng lúc {value_1}",
+  "cms.quick_schedule_check_out": "1 ngày trước khi trả phòng lúc {value_1}",
+  "cms.quick_schedule_sentence": "Lên lịch gửi {value_1} {value_2} lúc {value_3}",
+  "cms.quick_schedule_event_sentence": "Lên lịch gửi {value_1}",
+  "cms.quick_schedule_relative_sentence": "Lên lịch gửi {value_1} {value_2}",
+  "cms.quick_reply_dont_schedule": "Không lên lịch",
+  "cms.scheduled_sends_will_be_cancelled": "{value_1} lượt gửi đã lên lịch sẽ bị hủy | {value_1} lượt gửi đã lên lịch sẽ bị hủy",
+  "cms.schedule_late_booking_sentence": " hoặc ngay sau khi đặt nếu đặt muộn hơn"
 }

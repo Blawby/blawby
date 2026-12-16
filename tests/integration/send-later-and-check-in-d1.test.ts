@@ -115,9 +115,12 @@ test('check-in instructions reach every confirmed stay, and send-later replies g
     await queue.drain(env, 'stay.changed')
     assert.equal((await checkIn(cy.id))?.status, 'pending')
 
-    // The automatic message's name is reserved, and every automatic message needs a schedule.
+    // The built-in scheduled name is reserved. A saved message can explicitly be unscheduled.
     await assert.rejects(saveMessageTemplate(db, env, manager, null, { title: 'Check-in instructions', body: 'x', schedule: { trigger: 'check_in', offset_days: 0, local_time: '09:00', product_ids: [cabin.id] } }), { data: { code: 'MESSAGE_TITLE_RESERVED', field: 'title' } })
-    await assert.rejects(saveMessageTemplate(db, env, manager, null, { title: 'Hello', body: 'x', schedule: null }), { data: { code: 'MESSAGE_SCHEDULE_REQUIRED', field: 'schedule' } })
+    const unscheduled = await saveMessageTemplate(db, env, manager, null, { title: 'Hello', body: 'x', schedule: null })
+    assert.deepEqual(await db.prepare('SELECT schedule_json, schedule_enabled_at FROM message_templates WHERE id = ?').bind(unscheduled.id).first(), { schedule_json: null, schedule_enabled_at: null })
+    assert.equal(await db.prepare('SELECT count(*) AS count FROM scheduled_guest_messages WHERE template_id = ?').bind(unscheduled.id).first<number>('count'), 0)
+    await assert.rejects(saveMessageTemplate(db, env, manager, null, { title: 'Hello', body: 'x' }), { data: { code: 'MESSAGE_SCHEDULE_REQUIRED', field: 'schedule' } })
 
     // Ana's arrives on time through her conversation, as the business.
     assert.partialDeepStrictEqual(await sendDueOutbox(db, env, ORG, `${day(4)}T23:59:00.000Z`), { sent: 1, failed: 0, needs_review: 0 })

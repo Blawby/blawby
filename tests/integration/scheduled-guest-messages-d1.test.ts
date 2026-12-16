@@ -67,6 +67,27 @@ test('the business outbox sends due messages, leaves future ones pending and rec
     // reservation, and an arrival note at noon on check-in day.
     const welcome = await saveMessageTemplate(db, env, manager, null, { title: 'Welcome', body: 'Hey {{guest_first_name}}, thanks for booking.', schedule: { trigger: 'booking_received', delay_minutes: 5, product_ids: [cabin.id] } })
     const arrival = await saveMessageTemplate(db, env, manager, null, { title: 'Arrival', body: 'See you today.', schedule: { trigger: 'check_in', offset_days: 0, local_time: '12:00', product_ids: [cabin.id] } })
+    // The released iOS schedule encoder does not encode channels or the late-booking flag.
+    // Editing the text must preserve those stored fields; an explicit false still disables catch-up.
+    const iosSchedule = { trigger: 'check_in', offset_days: -1, local_time: '10:00', product_ids: [cabin.id] }
+    const iosOriginal = await saveMessageTemplate(db, env, manager, null, {
+      title: 'Native edit', body: 'Arrival instructions.', schedule: { ...iosSchedule, channels: ['direct'], send_if_booked_late: true },
+    })
+    const iosEdited = await saveMessageTemplate(db, env, manager, iosOriginal.id, {
+      title: iosOriginal.title, body: 'Updated arrival instructions.', schedule: iosSchedule, version: iosOriginal.version,
+    })
+    const nativeStored = JSON.parse((await db.prepare('SELECT schedule_json FROM message_templates WHERE id = ?').bind(iosEdited.id).first<string>('schedule_json'))!)
+    assert.deepEqual(nativeStored, { ...iosSchedule, channels: ['direct'], send_if_booked_late: true }, 'an iOS edit must preserve omitted stored schedule fields')
+    const iosDisabled = await saveMessageTemplate(db, env, manager, iosEdited.id, {
+      title: iosEdited.title, body: iosEdited.body, schedule: { ...iosSchedule, send_if_booked_late: false }, version: iosEdited.version,
+    })
+    assert.equal(iosDisabled.schedule?.send_if_booked_late, undefined)
+    assert.deepEqual(iosDisabled.schedule?.channels, ['direct'])
+    const iosAllChannels = await saveMessageTemplate(db, env, manager, iosDisabled.id, {
+      title: iosDisabled.title, body: iosDisabled.body, schedule: { ...iosSchedule, channels: null }, version: iosDisabled.version,
+    })
+    assert.equal(iosAllChannels.schedule?.channels, undefined)
+    await deleteMessageTemplate(db, env, manager, iosAllChannels.id, iosAllChannels.version)
     const ana = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'ana', check_in_date: day(3), check_out_date: day(5), adults: 2, guest_name: 'Ana Example', guest_email: 'ana@example.test', total_minor: 30_000 })
     const dee = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'dee', check_in_date: day(10), check_out_date: day(11), adults: 1, guest_name: 'Dee', guest_email: 'dee@example.test', guest_phone: '+61491570151', total_minor: 15_000 })
     // Seed the contact as stored on a stay created before email was required.

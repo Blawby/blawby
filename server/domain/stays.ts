@@ -1268,7 +1268,7 @@ export async function setStayUnit(db: DbClient, env: CloudflareEnv, access: Stay
   const target = unit_id === null ? null : await readStayHome(db, access, unit_id as string)
   const now = new Date().toISOString()
   const group = target?.unit_id ?? target?.product_id ?? null
-  const affected = await queryAll<{ product_id: string }>(db, `SELECT product_id FROM product_stay_configs
+  const affected = await queryAll<{ product_id: string; location_id: string }>(db, `SELECT product_id, location_id FROM product_stay_configs
     WHERE organization_id = ? AND (product_id IN (?, ?) OR unit_id IN (?, ?))`,
     [access.organizationId, productId, target?.product_id ?? null, home.unit_id ?? null, group])
   const from = homeToday(home.timezone), to = addLocalDays(from, STAY_CALENDAR_DAYS)
@@ -1281,7 +1281,7 @@ export async function setStayUnit(db: DbClient, env: CloudflareEnv, access: Stay
   let channel_push: SuccessfulChannelPush | null = null
   for (const other of affected) {
     const completed = await completeChannelPush(await pushNights(db, env, access, other.product_id, [[from, to]], 'saved'), { product_id: other.product_id, ranges: [[from, to]] }, async () => {
-      await publishStayInvalidation(env, { type: 'nights.changed', organization_id: access.organizationId, location_id: home.location_id, product_id: other.product_id, booking_id: null }, { updated_at: now })
+      await publishStayInvalidation(env, { type: 'nights.changed', organization_id: access.organizationId, location_id: other.location_id, product_id: other.product_id, booking_id: null }, { updated_at: now })
       return {}
     })
     if (channel_push?.state !== 'pending' || completed.channel_push?.state === 'pending') channel_push = completed.channel_push

@@ -1,5 +1,5 @@
 import { HTTPError, type H3Event } from 'nitro'
-import type { DashboardLayout, DashboardLayoutNode as Node, DashboardLayoutAction as Action, LayoutScreen } from '~/shared/dashboard-layout'
+import { dashboardBackTo, type DashboardLayout, type DashboardLayoutNode as Node, type DashboardLayoutAction as Action, type LayoutScreen } from '~/shared/dashboard-layout'
 import { DASHBOARD_READ_AHEAD_LIMIT, dashboardPresentation } from '~/shared/dashboard-presentation'
 import type { CatalogField, CatalogScreenDocument } from '~/shared/catalog-screen'
 import { platformText } from '~/shared/platform-locales'
@@ -363,7 +363,7 @@ export async function readAutomaticMessagesScreen(event: H3Event, path: unknown)
   if (conversationId) body.push({ ...label('quick-replies-back', t('back_to_conversation'), 'action'), action: { ...link(guestConversationPath(slug, conversationId), 'conversation'), replace: true } })
   // The list opened from Messaging settings goes back to it, as Airbnb's Manage quick replies does.
   const fromSettings = !conversationId && !productId
-  return { session_id: session.session.id, screen: { title, presentation: p, ...fromSettings && { header_dismiss: true as const, back_to: inboxScreenLink(slug, { settings: '1' }).to },
+  return { session_id: session.session.id, screen: { title, presentation: p, ...fromSettings && { header_dismiss: true as const, back_to: dashboardBackTo(slug, inboxScreenLink(slug, { settings: '1' }).to) },
     layout: { styles, header: group('row', 'automatic-header', 'headerLine', heading), body: group('column', 'automatic-body', 'body', body) } } }
 }
 

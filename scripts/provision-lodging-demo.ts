@@ -265,46 +265,57 @@ async function saveTurnover(home: Home, q: string) {
   console.log(`Verified ${home.name}: Today shows a check-in, an open clean and a checkout on ${day}`)
 }
 
-/** Where the studio's pin sits: its building on Ocean Avenue. */
+/** Where the studio's pin sits: its building on Ocean Avenue. A pin the host has placed is theirs and stays. */
 const STUDIO_PIN = { latitude: 34.0103, longitude: -118.4962 }
 
 async function saveMapPin(home: Home, q: string) {
   const path = `/api/dashboard/stay-homes/${home.product_id}`
   const read = async () => (await call<{ home: Home & { latitude: number | null; longitude: number | null } }>('GET', `${path}?${q}`)).data.home
-  if ((await read()).latitude === null) await call('PATCH', `${path}?${q}`, STUDIO_PIN)
-  const saved = await read()
-  if (saved.latitude !== STUDIO_PIN.latitude || saved.longitude !== STUDIO_PIN.longitude) throw new StepError(`${home.name} did not save its map pin`)
+  const before = await read()
+  if (before.latitude === null || before.longitude === null) {
+    await call('PATCH', `${path}?${q}`, STUDIO_PIN)
+    const saved = await read()
+    if (saved.latitude !== STUDIO_PIN.latitude || saved.longitude !== STUDIO_PIN.longitude) throw new StepError(`${home.name} did not save its map pin`)
+  }
   const { title } = (await call<{ title: string }>('GET', listingScreenEndpoint(DEMO.slug, home.product_id, 'location/sharing'))).data
   if (title !== 'Location sharing') throw new StepError(`${home.name}'s location sharing screen did not open`)
   console.log(`Verified ${BASE}/dashboard/${DEMO.slug}/products/${home.product_id}/location/sharing with a saved pin`)
 }
 
-type CalendarNight = { date: string; available: boolean; booking_id: string | null; closed: boolean; minimum_gap?: { from: string; to: string; detail: string } }
+type CalendarNight = { date: string; available: boolean; booking_id: string | null; closed: boolean; min_stay_arrival: number; minimum_gap?: { from: string; to: string; detail: string } }
+/** The two guests whose stays leave the villa's short gap; the step finds its own stays by them on a later run. */
+const GAP_GUESTS = ['Wren Applethorpe', 'Bramble Quickfoot'] as const
 
 /**
- * Two stays on the villa a night apart, so one open night sits between them, shorter than its two-night minimum: the calendar explains why it
- * cannot be booked. A villa that already has such a night ahead keeps it.
+ * Two three-night stays on the villa a night apart, so the open night between them is shorter than its two-night minimum and the calendar explains
+ * why it cannot be booked. A run that stopped after the first stay finishes the pair from it; a villa with such a night ahead keeps it.
  */
 async function saveMinimumGap(home: Home, q: string) {
   const day = today(home.timezone)
-  const nights = async () => (await call<{ homes: Array<{ nights: CalendarNight[] }> }>('GET',
-    `/api/dashboard/bookings/calendar?${q}&unit=nights&product_id=${home.product_id}&from=${day}&to=${addDays(day, 180)}`)).data.homes[0]?.nights ?? []
-  let gap = (await nights()).find(night => night.minimum_gap)
+  const read = async () => (await call<{ homes: Array<{ nights: CalendarNight[] }>; bookings: Array<{ booking_id: string; guest_name: string | null; check_in_date: string; status: string }> }>('GET',
+    `/api/dashboard/bookings/calendar?${q}&unit=nights&product_id=${home.product_id}&from=${day}&to=${addDays(day, 180)}`)).data
+  let calendar = await read()
+  let gap = calendar.homes[0]?.nights.find(night => night.minimum_gap)
   if (!gap) {
-    const ahead = await nights()
-    const free = (night: CalendarNight | undefined) => Boolean(night?.available && !night.booking_id && !night.closed)
-    // Neither stay arrives on a Wednesday, the villa's closed check-in day.
+    const nights = calendar.homes[0]?.nights ?? []
+    const ours = calendar.bookings.filter(booking => booking.status !== 'cancelled' && GAP_GUESTS.includes(booking.guest_name as typeof GAP_GUESTS[number]))
+    const earlier = ours.find(booking => booking.guest_name === GAP_GUESTS[0])?.check_in_date ?? (ours[0] ? addDays(ours[0].check_in_date, -4) : undefined)
+    // Neither stay arrives on a Wednesday (the villa's closed check-in day) or inside the year-end five-night minimum.
+    const fits = (night: CalendarNight | undefined) => Boolean(night && night.available && !night.booking_id && !night.closed && night.min_stay_arrival <= 3)
     const arrives = (date: string) => new Date(`${date}T00:00:00Z`).getUTCDay() !== 3
-    const start = ahead.findIndex((night, index) => index >= 80 && index + 7 <= ahead.length && ahead.slice(index, index + 7).every(free) && arrives(night.date) && arrives(addDays(night.date, 4)))
-    if (start < 0) throw new StepError(`${home.name} has no free week between 80 and 180 days ahead for its short gap`)
-    const first = ahead[start]!.date
-    for (const [checkIn, guest] of [[first, 'Wren Applethorpe'], [addDays(first, 4), 'Bramble Quickfoot']] as const) {
+    const index = nights.findIndex((night, at) => at >= 80 && at + 7 <= nights.length && nights.slice(at, at + 7).every(fits) && arrives(night.date) && arrives(addDays(night.date, 4)))
+    const first = earlier ?? nights[index]?.date
+    if (!first) throw new StepError(`${home.name} has no free week between 80 and 180 days ahead for its short gap`)
+    for (const [offset, guest] of [[0, GAP_GUESTS[0]], [4, GAP_GUESTS[1]]] as const) {
+      if (ours.some(booking => booking.guest_name === guest)) continue
+      const checkIn = addDays(first, offset)
       await call('POST', `/api/dashboard/bookings?${q}`, {
-        product_id: home.product_id, idempotency_key: `lodging-demo:${home.product_id}:gap:${checkIn}`,
+        product_id: home.product_id, idempotency_key: `lodging-demo:${home.product_id}:gap:${guest}:${checkIn}`,
         check_in_date: checkIn, check_out_date: addDays(checkIn, 3), adults: 2, guest_name: guest, total_minor: 0,
       }, [201])
     }
-    gap = (await nights()).find(night => night.minimum_gap)
+    calendar = await read()
+    gap = calendar.homes[0]?.nights.find(night => night.minimum_gap)
     if (gap?.date !== addDays(first, 3) || !gap.minimum_gap?.detail) throw new StepError(`${home.name}'s calendar did not explain its open night on ${addDays(first, 3)} as shorter than its minimum`)
   }
   console.log(`Verified ${BASE}/dashboard/${DEMO.slug}/calendar: ${home.name}'s ${gap.date} reads "${gap.minimum_gap!.detail}"`)

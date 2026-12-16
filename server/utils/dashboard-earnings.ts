@@ -9,7 +9,7 @@ import { BATCH_VIEWER, assertOrganizationWideAccess, memberAccessPrincipal } fro
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { stripeConnectedAccountFromRow, stripeConnectedAccountQuery } from '~/server/utils/stripe-connect'
 import type { EarningsOverview, TransactionRow } from '~/shared/earnings-display'
-import { paymentStateLabel } from '~/shared/payment-display'
+import { transactionStateLabel } from '~/shared/earnings-display'
 import { minorAmountToMajor } from '~/shared/prices'
 import type { CurrencyCode } from '~/shared/currencies'
 import { platformText } from '~/shared/platform-locales'
@@ -21,7 +21,7 @@ function transactionsCsv(rows: TransactionRow[], locale: string) {
   const t = (key: string) => platformText(locale, key)
   const cell = (value: string | number) => `"${(typeof value === 'string' && /^[=+\-@\t\r]/.test(value) && !/^-\d+(?:\.\d+)?$/.test(value) ? `'${value}` : String(value)).replace(/"/g, '""')}"`
   return [[t('cms.date'), t('cms.status'), t('cms.buyer'), t('cms.item'), t('cms.paid'), t('cms.refunded'), t('cms.insights_currency'), t('cms.payment_id')],
-    ...rows.map(row => [row.created_at.slice(0, 10), paymentStateLabel(row, locale), row.buyer_name ?? '', row.title, minorAmountToMajor(row.captured_amount, row.currency as CurrencyCode), minorAmountToMajor(row.refunded_amount, row.currency as CurrencyCode), row.currency, row.id])]
+    ...rows.map(row => [row.day, transactionStateLabel(row, locale), row.buyer_name ?? '', row.title, minorAmountToMajor(row.captured_amount, row.currency as CurrencyCode), minorAmountToMajor(row.refunded_amount, row.currency as CurrencyCode), row.currency, row.id])]
     .map(line => line.map(cell).join(',')).join('\n')
 }
 
@@ -119,9 +119,11 @@ export function prepareDashboardTransactions(event: H3Event, query: Record<strin
   const now = new Date()
   const limit = query.limit === undefined ? undefined : typeof query.limit === 'string' && /^\d+$/.test(query.limit) ? Number(query.limit) : NaN
   const asked = { from: query.from as string | undefined, through: query.through as string | undefined }
-  // Before the business's clock is read, its 12 months reach back from the earliest month any clock is in now, to the latest day any clock is on.
+  // Before the business's clock is read, its 12 months start in the month any clock is in now, eleven back, and end on the day any clock is on.
+  const months = businessMonthCandidates(now)
   const plan = preparePaymentTransactions({ sql: BATCH_VIEWER.organization }, {
-    from: asked.from ?? `${shiftMonth(businessMonthCandidates(now)[0]!, -11)}-01`, through: asked.through ?? localDateAt(now, 'Etc/GMT-14'),
+    from: asked.from ?? `${shiftMonth(months[0]!, -11)}-01`, through: asked.through ?? localDateAt(now, 'Etc/GMT-14'),
+    ...asked.from ? {} : { from_latest: `${shiftMonth(months.at(-1)!, -11)}-01` }, ...asked.through ? {} : { through_earliest: localDateAt(now, 'Etc/GMT+12') },
     after: query.after as string | undefined, limit, location_id: query.location_id as string | undefined, earnings_type: query.earnings_type as 'paid' | 'refunded' | undefined,
     ...query.view === 'transactions_export' ? { all: true as const } : {},
   })

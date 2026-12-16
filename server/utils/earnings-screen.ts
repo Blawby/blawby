@@ -8,7 +8,7 @@ import { prepareDashboardBookingValue, prepareDashboardEarnings, prepareDashboar
 import type { MemberPane } from '~/server/utils/dashboard-context'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { earningsScreenEndpoint, type CatalogRow, type CatalogScreenDocument, type EarningsLeaf } from '~/shared/catalog-screen'
-import { channelReservationLabelKey, earningsParts, shownEarnings, type BookingValueReport, type EarningsOverview, type EarningsMonth, type EarningsPerformance, type TransactionRow, type TransactionsScreen } from '~/shared/earnings-display'
+import { channelReservationLabelKey, earningsParts, shownEarnings, transactionStateLabel, type BookingValueReport, type EarningsOverview, type EarningsMonth, type EarningsPerformance, type TransactionRow, type TransactionsScreen } from '~/shared/earnings-display'
 import { paymentMoney, paymentStateLabel, paymentTransactionPath } from '~/shared/payment-display'
 import { platformText } from '~/shared/platform-locales'
 import { addLocalDays, formatCalendarDate, formatTimestamp, isValidCalendarDate } from '~/utils/timezone'
@@ -305,15 +305,17 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
       ] },
     ],
     empty_group: 'transactions', empty_title: t('cms.no_transactions_in_this_period'), empty_illustration: '/images/empty-states/payments.webp',
-    groups: [{ id: 'transactions', label: t('cms.transactions') }, { id: 'total', label: t('cms.export_csv') }],
+    // The list, its Show more, the whole period's total per currency, then the export of every line.
+    groups: [{ id: 'transactions', label: t('cms.transactions') }, { id: 'more', label: '' }, { id: 'total', label: t('cms.total') }, { id: 'export', label: '' }],
     rows: [
-      ...data.payments.map(row => ({ id: row.id, group: 'transactions', image: row.image_url, image_size: 48, icon: 'i-lucide-receipt', value_align: 'end' as const, label: `${paymentStateLabel(row, locale)} ${formatTimestamp(row.created_at, locale, data.timezone, { month: 'short', day: 'numeric' })}`,
+      ...data.payments.map(row => ({ id: row.id, group: 'transactions', image: row.image_url, image_size: 48, icon: 'i-lucide-receipt', value_align: 'end' as const,
+        label: `${transactionStateLabel(row, locale)} ${formatCalendarDate(row.day, locale, { month: 'short', day: 'numeric' })}`,
         lines: [row.buyer_name ?? '', when(row)].filter(Boolean), value: money(row.captured_amount - row.refunded_amount, row.currency),
         value_detail: row.currency, ...(row.refunded_amount > 0 ? { summary: t('cms.refunded_value_1', { value_1: money(row.refunded_amount, row.currency) }) } : {}), to: row.to })),
       // The next page is appended under these rows in place; the totals and the export are the whole period's.
-      ...(data.next_cursor ? [{ id: 'more', group: 'total', label: t('cms.show_more'), append: true as const, append_group: 'transactions', ...route('transactions', { ...filters, after: data.next_cursor }) }] : []),
+      ...(data.next_cursor ? [{ id: 'more', group: 'more', label: t('cms.show_more'), append: true as const, append_group: 'transactions', ...route('transactions', { ...filters, after: data.next_cursor }) }] : []),
       ...data.totals.map(total => ({ id: `total-${total.currency}`, group: 'total', label: total.currency, value: money(total.net, total.currency) })),
-      ...(data.payments.length ? [{ id: 'export', group: 'total', label: t('cms.export_csv'), action: { kind: 'download' as const, label: t('cms.export_csv'), filename: `transactions-${slug}-${from ?? 'last-12-months'}.csv`,
+      ...(data.payments.length ? [{ id: 'export', group: 'export', label: t('cms.export_csv'), action: { kind: 'download' as const, label: t('cms.export_csv'), filename: `transactions-${slug}-${from ?? 'last-12-months'}.csv`,
         path: '/api/dashboard/payments?' + new URLSearchParams({ ...whole, view: 'transactions_export', org: slug }) } }] : []),
     ] })
 }

@@ -175,7 +175,7 @@ export function preparePaymentList(organization: string | { sql: string }, input
   const query: BatchQuery = { query: `SELECT * FROM payments WHERE ${period.sql} AND ${cursor.sql} ORDER BY ${input.newestFirst ? 'created_at DESC,id DESC' : 'id'}${input.all ? '' : ' LIMIT ?'}`,
     params: [...period.params, ...cursor.params, ...input.all ? [] : [limit + 1]] }
 
-  return { query, period, read(result: D1Result, organizationId: string) {
+  return { query, read(result: D1Result, organizationId: string) {
     const rows = result.results as unknown as Payment[]
     const shown = input.all ? rows : rows.slice(0, limit)
     return { organization_id: organizationId, timezone: 'UTC', from: from.toISOString(), to: to.toISOString(), payments: shown.map(visiblePayment), next_cursor: !input.all && rows.length > limit ? rows[limit - 1]!.id : null }

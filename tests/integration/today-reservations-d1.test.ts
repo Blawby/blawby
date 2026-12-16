@@ -24,6 +24,7 @@ import { todayScreenResponseSchema } from '../../shared/today-screen.ts'
 import { getRequestDataMetrics } from '../../server/utils/request-metrics.ts'
 import bookingsRoute from '../../server/api/dashboard/bookings/index.get.ts'
 import bookingRoute from '../../server/api/dashboard/bookings/[booking_id].get.ts'
+import calendarRoute from '../../server/api/dashboard/bookings/calendar.get.ts'
 import taskFormRoute from '../../server/api/organizations/[organization_id]/tasks/form.get.ts'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync } from 'node:fs'
@@ -48,7 +49,7 @@ type Today = BusinessToday & {
   opportunity_issues?: string[]
 }
 
-async function boot() {
+async function boot(calendarInstant?: Date) {
   const runtime = new Miniflare({ workers: [{ config: {
     name: 'today-reservations-proof', compatibilityDate: '2024-11-01',
     manifest: { mainModule: 'index.mjs', modules: { 'index.mjs': { type: 'esm', contents: 'export class Hub { fetch() { return new Response(null, { status: 204 }) } } export default { fetch() { return new Response("ok") } }' } } },
@@ -83,11 +84,15 @@ async function boot() {
   const cookie = [...new Map(signed.headers.getSetCookie().map(value => { const pair = value.split(';')[0]!; return [pair.slice(0, pair.indexOf('=')), pair] })).values()].join('; ')
   const app = new H3()
   let documentEvent: H3Event | undefined
-  app.use(event => { documentEvent = event })
+  app.use(event => {
+    documentEvent = event
+    if (calendarInstant && event.url.pathname === '/api/dashboard/bookings/calendar') event.context.__requestNow = calendarInstant
+  })
   app.get('/api/dashboard/today', todayRoute)
   app.get('/api/dashboard/catalog', catalogRoute)
   app.get('/api/dashboard/bookings', bookingsRoute)
   app.get('/api/dashboard/bookings/:booking_id', bookingRoute)
+  app.get('/api/dashboard/bookings/calendar', calendarRoute)
   app.get('/api/organizations/:organization_id/tasks/form', taskFormRoute)
   const today = async (org: Org, range: 'today' | 'upcoming', native = false): Promise<Today> => {
     const headers = new Headers({ origin: 'https://proof.example' })
@@ -348,6 +353,52 @@ test('Today shows every booking type as one card for its own business, with the 
     assert.deepEqual(await welcomes(), [])
     // The sent message is the conversation's, read back from the ledger.
     assert.equal(await db.prepare("SELECT body FROM messages WHERE conversation_id = ? AND author_kind = 'member'").bind(evaConsultation).first('body'), consultationMessage)
+  } finally {
+    await runtime.dispose()
+  }
+})
+
+test('All Homes uses the business homes’ civil dates in one calendar batch', { timeout: 180_000 }, async () => {
+  const { runtime, db, env, app, token, metrics } = await boot(new Date('2026-12-15T19:35:00Z'))
+  try {
+    await db.prepare(`INSERT INTO business_locations (id, organization_id, slug, title, status, timezone, opening_hours, created_at, updated_at)
+      SELECT 'inn-east', organization_id, 'east', 'East site', status, 'Asia/Bangkok', opening_hours, created_at, updated_at
+      FROM business_locations WHERE id = 'inn-site'`).run()
+    const create = (location: string, name: string) => createProduct(db, { env, organizationId: 'inn', actor: { actorId: OWNER }, product: {
+      kind: 'stay', name, variants: [{ name: 'Night', prices: [{ unit_amount: 15_000, currency: 'USD' }] }],
+      stay: { location_id: location, check_in_time: '16:00', check_out_time: '10:00', max_guests: 6, min_nights: 1, assigned_member_id: 'inn-owner' },
+    } })
+    await create('inn-east', 'Eastern home')
+    const request = () => {
+      const query = new URLSearchParams({ view: 'screen', path: '/dashboard/inn/calendar?view=homes', pagination: 'grid' })
+      return app.request(Object.assign(new Request('https://proof.example/api/dashboard/bookings/calendar?' + query, {
+        headers: { authorization: `Bearer ${token}`, 'x-blawby-timezone': 'America/New_York' },
+      }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+    }
+    const read = async () => {
+      const response = await request()
+      assert.equal(response.status, 200, await response.clone().text())
+      const operation = catalogScreenDocumentSchema.parse(await response.json()).business_calendar?.operation
+      if (operation?.kind !== 'inventory' || !operation.scope) throw new Error('The calendar did not send its opening inventory')
+      const { batchRoundTrips, singleStatementRoundTrips } = metrics()
+      assert.deepEqual([batchRoundTrips, singleStatementRoundTrips], [1, 0])
+      return operation.scope
+    }
+    const east = await read()
+    assert.equal(east.all_homes.today, '2026-12-16')
+    assert.equal(east.all_homes.viewport.anchor, '2026-12-16')
+    assert.deepEqual(east.all_homes.today_by_timezone, { 'Asia/Bangkok': '2026-12-16' })
+    assert.equal(east.all_homes_window.homes[0]?.home.timezone, 'Asia/Bangkok')
+    await create('inn-site', 'Western home')
+    const mixed = await read()
+    assert.equal(mixed.all_homes.viewport.anchor, '2026-12-15')
+    assert.deepEqual(mixed.all_homes.today_by_timezone, { 'America/Los_Angeles': '2026-12-15', 'Asia/Bangkok': '2026-12-16' })
+    assert.deepEqual(mixed.all_homes_window.homes.map(row => row.home.timezone), ['Asia/Bangkok', 'America/Los_Angeles'])
+    await db.prepare("UPDATE business_locations SET timezone = 'Unknown/Missing' WHERE id = 'inn-east'").run()
+    const invalid = await request()
+    assert.equal(invalid.status, 409, await invalid.clone().text())
+    assert.match(await invalid.text(), /The calendar home requires a valid timezone/)
+    assert.deepEqual([metrics().batchRoundTrips, metrics().singleStatementRoundTrips], [1, 0])
   } finally {
     await runtime.dispose()
   }

@@ -24,6 +24,7 @@ export const homeCalendarViewportSchema = z.object({
   timezone: z.string().check(z.minLength(1)),
   locale: z.string().check(z.minLength(1)),
   today: calendarDate,
+  today_by_timezone: z.record(z.string(), calendarDate),
   search: z.optional(z.string()),
   booking_search: z.object({
     endpoint: path, label: z.string(), results_label: z.string(), loading_label: z.string(),
@@ -118,7 +119,17 @@ export const ALL_HOMES_VISIBLE_PHONE_DAYS = 6
 
 export const homeCalendarScopeSchema = z.object({
   session_id: z.string().check(z.minLength(1)), all_homes: homeCalendarViewportSchema, all_homes_window: homeCalendarWindowSchema, calendar: calendarCapabilitiesSchema,
-})
+}).check(z.refine(scope => scope.all_homes_window.homes.every(({ home }) =>
+  hasHomeCalendarToday(scope.all_homes.today_by_timezone, home.timezone)), { message: 'Missing home-local calendar date' }))
+
+export function hasHomeCalendarToday(dates: HomeCalendarViewport['today_by_timezone'], timezone: string): boolean {
+  return Boolean(dates && Object.hasOwn(dates, timezone))
+}
+
+export function homeCalendarToday(dates: HomeCalendarViewport['today_by_timezone'], timezone: string): string {
+  if (!hasHomeCalendarToday(dates, timezone)) throw new Error('Missing home-local calendar date')
+  return dates[timezone]!
+}
 
 export type CalendarWindow = z.infer<typeof calendarWindow>
 export type HomeCalendarOperation = z.infer<typeof calendarOperation>
@@ -158,8 +169,8 @@ export const placesCalendarWindowSchema = z.looseObject((z.extend(calendarWindow
 export type PlacesCalendarWindow = z.infer<typeof placesCalendarWindowSchema>
 
 /**
- * The All Homes grid's first dates: from the day before the business's today, as its viewport anchor, for `days` days.
- * The batch that reads them runs before the business's timezone is known, so it reads `allHomesFirstReadRange`: every date
+ * The All Homes grid's first dates, including a day before the opening home-local date.
+ * The batch that reads them runs before the homes' timezones are known, so it reads `allHomesFirstReadRange`: every date
  * that window can cover, since today in any timezone is within a day of UTC's.
  */
 export function allHomesFirstWindow(now: Date, timezone: string, days: number) {

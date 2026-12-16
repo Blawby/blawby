@@ -23,6 +23,7 @@ import { addLocalDays, formatCalendarDate, formatCalendarRange, formatTimestamp,
 import { getVerticalCopy } from '~/utils/vertical-copy'
 import { resolveAggregateBookingPresentation, resolveBookingPresentation } from '~/utils/booking-presentation'
 import { AGENDA_KINDS, agendaStaff, prepareAgenda, type AgendaItem } from './dashboard-agenda'
+import { requestNow } from './request-scope'
 import { nightSheetWords, prepareCalendarPlacePresence, prepareDashboardBookingSearch } from './dashboard-bookings'
 import { readDashboardCalendarSettings } from './dashboard-calendar-settings'
 import { readMemberPane, type MemberPane, type MemberResources } from './dashboard-context'
@@ -158,7 +159,7 @@ function prepareBusinessCalendar(event: H3Event, path: unknown, requestedOrg: un
   const { slug, day, params, view: requestedView, kinds } = readRoute(path, requestedOrg)
   const locale = applicationLocale(event)
   const text = (key: string, values: Record<string, string | number> = {}) => platformText(locale, `cms.${key}`, values)
-  const now = new Date()
+  const now = requestNow(event)
   const utcDate = localDateAt(now, 'UTC')
   const pivot = (day ?? params.week ?? params.date ?? params.from ?? utcDate).slice(0, 7)
   const approximateMonth = day?.slice(0, 7) ?? params.month ?? pivot

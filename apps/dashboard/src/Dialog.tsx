@@ -14,13 +14,14 @@ export function Modal({ visible: requested = true, onDismiss, ...props }: ModalP
   const hidden = useContext(DialogsHidden)
   const visible = requested && !hidden
   const opener = useRef<{ element: HTMLElement | null; pane: string | undefined }>(undefined)
+  const cancelRestore = useRef<() => void>(undefined)
   const self = useRef({}).current
   useLayoutEffect(() => {
     if (!visible) return
     showing.add(self)
     return () => { showing.delete(self) }
   }, [visible])
-  const restore = () => {
+  const restore = (waitForEnabled = true) => {
     const from = opener.current
     opener.current = undefined
     if (Platform.OS !== 'web' || !from) return
@@ -30,6 +31,23 @@ export function Modal({ visible: requested = true, onDismiss, ...props }: ModalP
     const panes = document.querySelectorAll<HTMLElement>('[data-shell-pane]')
     const title = ((from.pane && document.getElementById(from.pane)) || panes[panes.length - 1])?.querySelector<HTMLElement>('[role="heading"][tabindex="-1"]')
     title?.focus()
+    // A confirmed request disables its opener while it saves. Restore focus when it can take it again.
+    const button = from.element
+    if (!waitForEnabled || !button?.isConnected || !button.matches(':disabled')) return
+    const fallback = document.activeElement
+    const observer = new MutationObserver(() => {
+      if (button.matches(':disabled')) return
+      cancel()
+      if (button.isConnected && document.activeElement === fallback) button.focus()
+    })
+    const cancel = () => {
+      observer.disconnect()
+      document.removeEventListener('focusin', cancel)
+      cancelRestore.current = undefined
+    }
+    cancelRestore.current = cancel
+    document.addEventListener('focusin', cancel, { once: true })
+    observer.observe(button, { attributes: true, attributeFilter: ['disabled'] })
   }
   // Read before the modal's children commit, since a child can focus itself during that commit.
   const beforeShow = useMemo(() => {
@@ -38,9 +56,12 @@ export function Modal({ visible: requested = true, onDismiss, ...props }: ModalP
     return { element, pane: element?.closest<HTMLElement>('[data-shell-pane]')?.id || undefined }
   }, [visible])
   useLayoutEffect(() => {
-    if (beforeShow) opener.current = beforeShow
+    if (beforeShow) {
+      cancelRestore.current?.()
+      opener.current = beforeShow
+    }
   }, [beforeShow])
   // A modal taken off the screen while open never reports its dismissal.
-  useEffect(() => () => queueMicrotask(restore), [])
+  useEffect(() => () => { cancelRestore.current?.(); queueMicrotask(() => restore(false)) }, [])
   return <NativeModal visible={visible} onDismiss={() => { restore(); onDismiss?.() }} {...props} />
 }

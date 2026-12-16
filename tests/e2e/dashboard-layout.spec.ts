@@ -1,6 +1,6 @@
 import { access, writeFile } from 'node:fs/promises'
 import { execFileSync } from 'node:child_process'
-import { expect, test, type Locator, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page, type Route } from '@playwright/test'
 import { pick } from 'zod/mini'
 import { dismissPreviewToolbar, embeddedDashboardDocument, openTenantPage, saveDashboardFixesEvidence } from './helpers'
 import { authRequestHeaders, loginAs } from './helpers/auth'
@@ -371,8 +371,81 @@ test('All Homes and selected-night pricing render from the calendar at phone and
   const grid = page.getByTestId('all-homes-grid')
   for (const viewport of [desktop, phone]) {
     await page.setViewportSize(viewport)
-    const read = await page.goto(gridPath)
+    const entryUrl = /\/_expo\/static\/js\/web\/entry-[a-f0-9]+\.js$/
+    let releaseEntry!: () => void
+    const entryReady = new Promise<void>(resolve => { releaseEntry = resolve })
+    await page.route(entryUrl, async route => { await entryReady; await route.continue() }, { times: 1 })
+    const read = await page.goto(gridPath, { waitUntil: 'commit' })
+    const firstFrame = page.locator('[data-first-calendar]')
+    const homeFrame = firstFrame.locator(`[data-calendar-home="${home.id}"]`)
+    const staticDate = firstFrame.locator('[data-calendar-day]').first()
+    const staticNight = homeFrame.locator(`[data-calendar-night="${night.date}"]`)
+    const staticStay = firstFrame.locator(`[data-calendar-reservation="${compactStay.booking_id}"]`).first()
+    const box = async (element: ReturnType<typeof page.locator>) => {
+      const rect = await element.boundingBox()
+      if (!rect) throw new Error('The calendar comparison requires a painted element')
+      return rect
+    }
+    const first = await (async () => {
+      try {
+        await expect(firstFrame).toBeVisible()
+        await expect(staticNight).toBeVisible()
+        await page.evaluate(() => document.fonts.ready.then(() => true))
+        const date = await staticDate.getAttribute('data-calendar-day')
+        await shot(`calendar-static-${viewport.width}`)
+        return {
+          date, heading: await staticDate.innerText(), night: await staticNight.innerText(),
+          home: await homeFrame.locator('.cf-home').innerText(), stay: await staticStay.innerText(),
+          row: await box(homeFrame), dateBox: await box(staticDate), nightBox: await box(staticNight), stayBox: await box(staticStay),
+        }
+      } finally {
+        releaseEntry()
+      }
+    })()
+    const liveHome = grid.getByTestId(`calendar-home-${home.id}`)
+    const liveDate = page.getByTestId(`calendar-day-${first.date}`)
+    const liveNight = grid.getByTestId(`night-${home.id}-${night.date}`)
+    await expect(liveNight).toBeVisible()
+    await expect(firstFrame).toHaveCount(0)
+    for (const [before, after] of [[first.heading, liveDate], [first.night, liveNight], [first.home, liveHome], [first.stay, compact]] as const) {
+      expect((await after.innerText()).replace(/\s/g, '')).toBe(before.replace(/\s/g, ''))
+    }
+    for (const [before, after] of [[first.dateBox, await box(liveDate)], [first.nightBox, await box(liveNight)]]) {
+      for (const key of ['x', 'y', 'width', 'height'] as const) expect(Math.abs(before![key] - after![key])).toBeLessThanOrEqual(1)
+    }
+    expect(Math.abs(first.row.y - (await box(liveHome)).y)).toBeLessThanOrEqual(1)
+    const liveStay = await box(compact)
+    expect(Math.abs(first.stayBox.x - liveStay.x)).toBeLessThanOrEqual(1)
+    expect(Math.abs(first.stayBox.y - liveStay.y)).toBeLessThanOrEqual(1)
+    expect(Math.abs(first.stayBox.height - liveStay.height)).toBeLessThanOrEqual(1)
+    expect(Math.abs(Math.min(viewport.width, first.stayBox.x + first.stayBox.width) - Math.min(viewport.width, liveStay.x + liveStay.width))).toBeLessThanOrEqual(1)
+    const shifts = await page.evaluate(() => new Promise<Array<{ value: number; at: number; sources: string[] }>>(resolve => {
+      const entries: Array<{ value: number; at: number; sources: string[] }> = []
+      const observer = new PerformanceObserver(list => {
+        for (const entry of list.getEntries() as Array<PerformanceEntry & {
+          hadRecentInput: boolean; value: number; sources: Array<{ node: Node | null }>
+        }>) {
+          if (entry.hadRecentInput) continue
+          entries.push({ value: entry.value, at: entry.startTime, sources: entry.sources.map(({ node }) => {
+            const element = node instanceof Element ? node : node?.parentElement
+            return element ? element.getAttribute('data-testid') ?? element.getAttribute('class') ?? element.tagName : ''
+          }) })
+        }
+      })
+      observer.observe({ type: 'layout-shift', buffered: true })
+      requestAnimationFrame(() => requestAnimationFrame(() => { observer.disconnect(); resolve(entries) }))
+    }))
+    const score = shifts.reduce((total, entry) => total + entry.value, 0)
+    if (score) console.log('[All Homes layout shifts]', viewport.width, JSON.stringify(shifts))
+    expect(score, JSON.stringify(shifts)).toBe(0)
     expect(read?.status()).toBe(200)
+    const scripts = [...(await read!.text()).matchAll(/<script src="([^"]+)" defer(?: fetchpriority="high")?><\/script>/g)].map(match => match[1]!)
+    const entry = scripts.findIndex(src => /\/entry-[a-f0-9]+\.js$/.test(src))
+    expect(entry).toBeGreaterThan(0)
+    expect(scripts.findIndex(src => /\/AllHomesScreen-/.test(src))).toBeGreaterThanOrEqual(0)
+    expect(scripts.findIndex(src => /\/AllHomesScreen-/.test(src))).toBeLessThan(entry)
+    expect(scripts.findIndex(src => /\/BusinessCalendarScreen-/.test(src))).toBeGreaterThanOrEqual(0)
+    expect(scripts.findIndex(src => /\/BusinessCalendarScreen-/.test(src))).toBeLessThan(entry)
     console.log(`[64-home All Homes ${viewport.width}]`, ...['x-total-duration-ms', 'x-d1-duration-ms', 'x-d1-batch-count'].map(key => read?.headers()[key]))
     await expect(grid.getByText('Complete steps to publish', { exact: true }).first()).toBeVisible()
     await page.evaluate(() => document.fonts.ready.then(() => true))
@@ -426,8 +499,66 @@ test('All Homes and selected-night pricing render from the calendar at phone and
     }
   }
 
-  await grid.getByTestId(`night-${home.id}-${night.date}`).click()
+  const cpu = await page.context().newCDPSession(page)
+  await cpu.send('Network.enable')
+  await cpu.send('Network.setCacheDisabled', { cacheDisabled: true })
+  await cpu.send('Emulation.setCPUThrottlingRate', { rate: 4 })
+  let pausedEntries = 0
+  cpu.on('Fetch.requestPaused', () => { pausedEntries++ })
+  const holdEntry = async () => {
+    pausedEntries = 0
+    await cpu.send('Fetch.enable', { patterns: [{ urlPattern: '*/_expo/static/js/web/entry-*.js', requestStage: 'Request' }] })
+    // Chromium releases active requests and disposes abandoned requests from the previous document.
+    return () => cpu.send('Fetch.disable')
+  }
+  const tapClock = (target: Locator) => target.evaluate(node => {
+    node.addEventListener('click', () => sessionStorage.setItem('calendar-tap-at', String(performance.timeOrigin + performance.now())), { once: true })
+  })
+  const elapsed = () => page.evaluate(() => performance.timeOrigin + performance.now() - Number(sessionStorage.getItem('calendar-tap-at')))
+  const releaseReservation = await holdEntry()
+  let reservationPane: Locator
+  let reservationNavigation: number
+  try {
+    await page.goto(gridPath, { waitUntil: 'commit' })
+    const bar = page.locator(`a[data-calendar-reservation="${compactStay.booking_id}"]`).first()
+    const href = await bar.getAttribute('href')
+    if (!href) throw new Error('The opening reservation needs a real destination')
+    const target = resolveDashboardLevels(href).at(-1)!
+    reservationPane = page.locator('#dashboard-panel-' + target.id)
+    await expect.poll(() => pausedEntries).toBeGreaterThan(0)
+    const openingEntries = pausedEntries
+    await tapClock(bar)
+    await bar.click({ noWaitAfter: true })
+    await page.waitForURL(new URL(href, baseURL!).href, { waitUntil: 'commit' })
+    reservationNavigation = await elapsed()
+    await expect.poll(() => pausedEntries).toBeGreaterThan(openingEntries)
+    await expect(reservationPane).toHaveCount(0)
+  } finally {
+    await releaseReservation()
+  }
+  await expect(reservationPane!.getByRole('heading', { level: 2 }).first()).toBeVisible()
+  const reservationContent = await elapsed()
+  await shot('calendar-held-reservation-375')
+
+  const releaseNight = await holdEntry()
+  let nightFeedback: number
+  try {
+    await page.goto(gridPath, { waitUntil: 'commit' })
+    const target = page.locator(`[data-calendar-home="${home.id}"] button[data-calendar-night="${night.date}"]`)
+    await tapClock(target)
+    await target.click()
+    await expect(target).toHaveAttribute('aria-pressed', 'true')
+    nightFeedback = await elapsed()
+    await expect(grid).toHaveCount(0)
+    await shot('calendar-held-selection-375')
+  } finally {
+    await releaseNight()
+  }
   const edit = page.getByRole('button', { name: 'Edit selected nights', exact: true })
+  await expect(edit).toBeVisible()
+  await expect(grid.getByTestId(`night-${home.id}-${night.date}`)).toHaveAttribute('aria-selected', 'true')
+  console.log('[All Homes held entry taps]', JSON.stringify({ width: 375, cpu: 4, reservationNavigation: reservationNavigation!, reservationContent, nightFeedback: nightFeedback!, nightSelection: await elapsed() }))
+  await cpu.send('Emulation.setCPUThrottlingRate', { rate: 1 })
   const reads: string[] = []
   page.on('request', request => {
     if (request.method() === 'GET' && new URL(request.url()).pathname === '/api/dashboard/stay-homes/nights') reads.push(request.url())
@@ -483,6 +614,57 @@ test('All Homes and selected-night pricing render from the calendar at phone and
   await expect(retry).toBeVisible()
   await retry.click()
   await expect(price).toHaveAttribute('role', 'link')
+
+  const releaseStaleNight = await holdEntry()
+  const bookedDate = compactStay.check_in_date > night.date ? compactStay.check_in_date : night.date
+  expect(bookedDate < compactStay.check_out_date).toBe(true)
+  try {
+    await page.goto(gridPath, { waitUntil: 'commit' })
+    await expect.poll(() => pausedEntries).toBeGreaterThan(0)
+    const opening = page.locator('[data-first-calendar]')
+    const booked = opening.locator(`[data-calendar-home="${tenant.products['cabin-02']!.id}"] [data-calendar-night="${bookedDate}"]`)
+    // The static frame is stale. Keep the real booked night in the live document.
+    await booked.evaluate(node => {
+      const stale = document.createElement('button')
+      stale.type = 'button'
+      stale.className = node.className
+      stale.textContent = '฿2,550'
+      stale.setAttribute('data-calendar-night', node.getAttribute('data-calendar-night')!)
+      stale.setAttribute('data-calendar-select', '')
+      stale.setAttribute('aria-pressed', 'false')
+      node.parentElement!.querySelectorAll('[data-calendar-reservation]').forEach(bar => bar.remove())
+      node.replaceWith(stale)
+    })
+    await booked.click()
+    await expect(booked).toHaveAttribute('aria-pressed', 'true')
+  } finally {
+    await releaseStaleNight()
+  }
+  await expect(page.locator('[data-first-calendar]')).toHaveCount(0)
+  await expect(compact).toBeVisible()
+  await expect(grid.locator('[aria-selected="true"]')).toHaveCount(0)
+  await expect(edit).toHaveCount(0)
+  await expect(page).toHaveURL(new URL(gridPath, baseURL!).href)
+
+  const releaseDuringPress = await holdEntry()
+  try {
+    await page.goto(gridPath, { waitUntil: 'commit' })
+    const opening = page.locator('[data-first-calendar]')
+    const target = opening.locator(`[data-calendar-home="${home.id}"] button[data-calendar-night="${night.date}"]`)
+    await target.hover()
+    await page.mouse.down()
+    await releaseDuringPress()
+    await expect(grid).toBeAttached()
+    await expect(target).toBeVisible()
+    await page.mouse.up()
+    await expect(opening).toHaveCount(0)
+    await expect(grid.getByTestId(`night-${home.id}-${night.date}`)).toHaveAttribute('aria-selected', 'true')
+    await expect(edit).toBeVisible()
+  } finally {
+    await releaseDuringPress()
+    await cpu.send('Network.setCacheDisabled', { cacheDisabled: false })
+    await cpu.detach()
+  }
 })
 
 test('Today and Messages show accurate reservation details at phone and desktop widths', async ({ page, baseURL }, testInfo) => {
@@ -1446,38 +1628,8 @@ test('All Homes draws its first dates from the calendar document and returns to 
   const path = `/dashboard/${tenant.slug}/calendar`
   const reads: Array<{ from: string; to: string; days: number; bytes: number; timing: string | null }> = []
   const errors: string[] = []
-  const frameTimings: Array<{ axis: 'vertical' | 'horizontal'; frames: number; p95_ms: number | null; max_ms: number | null; intervals_ms: number[] }> = []
   const viewport: { width?: number; visibleDays?: number; top?: number; before?: { x: number; y: number }; after?: { x: number; y: number } } = {}
   page.on('pageerror', error => errors.push(error.message))
-  async function measureFrames<T>(axis: 'vertical' | 'horizontal', gesture: () => Promise<T>): Promise<T> {
-    await page.evaluate(async () => {
-      const state = { id: 0, timestamps: [] as number[] }
-      Object.defineProperty(window, '__calendarAcceptanceFrames', { value: state, configurable: true })
-      await new Promise<void>(resolve => {
-        const frame = (timestamp: number) => {
-          state.timestamps.push(timestamp)
-          state.id = requestAnimationFrame(frame)
-          resolve()
-        }
-        state.id = requestAnimationFrame(frame)
-      })
-    })
-    try {
-      return await gesture()
-    } finally {
-      const timestamps = await page.evaluate(async () => {
-        const state = (window as unknown as { __calendarAcceptanceFrames: { id: number; timestamps: number[] } }).__calendarAcceptanceFrames
-        await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
-        cancelAnimationFrame(state.id)
-        Reflect.deleteProperty(window, '__calendarAcceptanceFrames')
-        return state.timestamps
-      })
-      const intervals = timestamps.slice(1).map((timestamp, index) => Number((timestamp - timestamps[index]!).toFixed(2)))
-      const ordered = [...intervals].sort((left, right) => left - right)
-      frameTimings.push({ axis, frames: intervals.length, p95_ms: ordered[Math.ceil(ordered.length * 0.95) - 1] ?? null,
-        max_ms: ordered.at(-1) ?? null, intervals_ms: intervals })
-    }
-  }
   // The grid's first dates are the calendar document's: read back through the document endpoint, not the page that drew them.
   async function readOpening() {
     const response = await page.request.get('/api/dashboard/bookings/calendar', { params: { view: 'screen', path, pagination: 'grid' } })
@@ -1655,10 +1807,8 @@ test('All Homes draws its first dates from the calendar document and returns to 
     }
     const distanceToEdge = calendarDayOffset(lastShown, seededRight)
     if (trace) await page.evaluate(() => performance.mark('calendar-horizontal-start'))
-    await measureFrames('horizontal', async () => {
-      await scrollDate(distanceToEdge)
-      await expect(vertical.getByTestId(`night-${firstHome.home.product_id}-${seededRight}`)).toBeInViewport()
-    })
+    await scrollDate(distanceToEdge)
+    await expect(vertical.getByTestId(`night-${firstHome.home.product_id}-${seededRight}`)).toBeInViewport()
     expect(requested).toEqual([])
     if (trace) await page.evaluate(() => performance.mark('calendar-horizontal-end'))
     await scrollDate(0)
@@ -1677,23 +1827,21 @@ test('All Homes draws its first dates from the calendar document and returns to 
         nights: repeated.nights.filter(night => night.date >= payload.from && night.date < payload.to) }
       await route.fulfill({ response, json: { ...payload, homes: [duplicate, ...payload.homes] } })
     }, { times: 1 })
-    await measureFrames('vertical', async () => {
-      for (const [index, cursor] of opening.cursors.entries()) {
-        const next = page.waitForResponse(response => response.url().includes('/api/dashboard/bookings/calendar') && new URL(response.url()).searchParams.get('cursor') === cursor)
-        await page.mouse.wheel(0, 6_000)
-        expect((await next).status()).toBe(200)
-        const firstOnPage = (index + 1) * ALL_HOMES_PAGE_SIZE + 1
-        await vertical.getByRole('button', { name: `Cabin ${String(firstOnPage).padStart(2, '0')}`, exact: true }).waitFor({ state: 'attached' })
-        expect(requested).toEqual(opening.cursors.slice(0, index + 1).map(cursor => ({ from: viewportFrom, to: entered, cursor })))
-        if (index === 0) {
-          await expect(vertical.getByRole('button', { name: renamed, exact: true })).toBeInViewport()
-          await expect(vertical.getByRole('button', { name: renamed, exact: true })).toHaveCount(1)
-          await expect(vertical.getByRole('button', { name: repeated.home.internal_name, exact: true })).toHaveCount(0)
-        }
-      }
+    for (const [index, cursor] of opening.cursors.entries()) {
+      const next = page.waitForResponse(response => response.url().includes('/api/dashboard/bookings/calendar') && new URL(response.url()).searchParams.get('cursor') === cursor)
       await page.mouse.wheel(0, 6_000)
-      await expect(page.getByRole('button', { name: 'Cabin 64', exact: true })).toBeInViewport()
-    })
+      expect((await next).status()).toBe(200)
+      const firstOnPage = (index + 1) * ALL_HOMES_PAGE_SIZE + 1
+      await vertical.getByRole('button', { name: `Cabin ${String(firstOnPage).padStart(2, '0')}`, exact: true }).waitFor({ state: 'attached' })
+      expect(requested).toEqual(opening.cursors.slice(0, index + 1).map(cursor => ({ from: viewportFrom, to: entered, cursor })))
+      if (index === 0) {
+        await expect(vertical.getByRole('button', { name: renamed, exact: true })).toBeInViewport()
+        await expect(vertical.getByRole('button', { name: renamed, exact: true })).toHaveCount(1)
+        await expect(vertical.getByRole('button', { name: repeated.home.internal_name, exact: true })).toHaveCount(0)
+      }
+    }
+    await page.mouse.wheel(0, 6_000)
+    await expect(page.getByRole('button', { name: 'Cabin 64', exact: true })).toBeInViewport()
     const original = await vertical.evaluate(element => element.scrollTop)
     viewport.top = original
     const continuationReads = opening.cursors.map(cursor => ({ from: viewportFrom, to: entered, cursor }))
@@ -1881,7 +2029,7 @@ test('All Homes draws its first dates from the calendar document and returns to 
       await traceComplete
       await writeFile(testInfo.outputPath('calendar-trace.json'), JSON.stringify({ traceEvents }))
     }
-    await writeFile(benchmark, JSON.stringify({ pair, trace, benchmarkCpu, mountMs, editVisibleMs, reads, viewport, frameTimings, errors }, null, 2))
+    await writeFile(benchmark, JSON.stringify({ pair, trace, benchmarkCpu, mountMs, editVisibleMs, reads, viewport, errors }, null, 2))
     await testInfo.attach('calendar-viewport-reads', { path: benchmark, contentType: 'application/json' })
     if (turns) await writeFile(`${turns}/${arm}-${pair}`, '')
   }
@@ -2327,11 +2475,27 @@ test('All Homes opens two homes\' selected nights as a summary whose price, mini
     await expect(setting.getByRole('heading', { name: 'Custom settings', exact: true })).toBeVisible()
     await expect(setting.getByTestId('catalog-reset')).toBeFocused()
     await setting.getByTestId('catalog-reset').click()
-    await page.getByRole('dialog').getByRole('button', { name: 'Reset all night settings', exact: true }).click()
+    let releaseReset!: () => void
+    const resetPending = new Promise<void>(resolve => { releaseReset = resolve })
+    const holdReset = async (route: Route) => {
+      if (route.request().method() !== 'POST') return route.fallback()
+      const response = await route.fetch()
+      await resetPending
+      await route.fulfill({ response })
+    }
+    await page.route('**/api/dashboard/stay-homes/nights?*', holdReset)
+    try {
+      await page.getByRole('dialog').getByRole('button', { name: 'Reset all night settings', exact: true }).click()
+      await expect(confirmation).toHaveCount(0)
+      await expect(setting.getByTestId('catalog-reset')).toBeDisabled()
+    } finally {
+      releaseReset()
+    }
     await expect.poll(async () => JSON.stringify(await edited())).toBe(JSON.stringify(Object.fromEntries(before.map(entry => [entry.id, { price_minor: before.find(other => other.id === entry.id)!.night.price_minor, min_stay_arrival: entry.night.min_stay_arrival, source: entry.night.source }]))))
+    await page.unroute('**/api/dashboard/stay-homes/nights?*', holdReset)
     // Once the confirmation has closed, Escape closes the panel to the calendar as it was, the selection still drawn, and focus is back in the grid.
     await expect(page.locator('[aria-modal="true"]')).toHaveCount(0)
-    // The confirmation is answered before Reset turns busy, so the dialog hands focus back to Reset.
+    // Reset regains focus when the write finishes and the control is enabled again.
     await expect(setting.getByTestId('catalog-reset')).toBeFocused()
     await page.keyboard.press('Escape')
     await expect(page).toHaveURL(url => url.pathname === `/dashboard/${tenant.slug}/calendar` && url.searchParams.get('date') === night.date && !url.searchParams.has('product_ids') && !url.searchParams.has('from'))

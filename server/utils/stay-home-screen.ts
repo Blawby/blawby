@@ -138,7 +138,7 @@ function stayHomeScreen(event: H3Event, slug: string, productId: string, screen:
     case 'check-in-method': {
       const method = home.check_in_method ? methods[home.check_in_method] : null
       const row = (id: string, label: string, summary: string, empty: boolean, to: string): CatalogRow =>
-        ({ id, label, summary, to, ...(access.manage ? { value: empty ? t('add') : t('edit') } : {}), document: { kind: 'catalog_screen', endpoint: listingScreenEndpoint(slug, productId, to.slice(base.length + 1)) } })
+        ({ id, label, summary, to, ...(access.manage ? { value: empty ? t('add') : t('edit'), value_align: 'end' } : {}), document: { kind: 'catalog_screen', endpoint: listingScreenEndpoint(slug, productId, to.slice(base.length + 1)) } })
       return { title: t('check_in_method'), presentation: dashboardPresentation, fields: [], back_to: base, row_style: 'cards', rows: [
         { ...row('check-in-method-choice', method?.label ?? t('how_will_guests_get_inside'), method?.description ?? '', !method, `${checkIn}/method`), ...(method ? { icon: method.icon } : {}) },
         row('check-in-instructions', t('check_in_instructions'), home.check_in_instructions ?? t('add_the_details_guests_need_to_get_inside'), !home.check_in_instructions, `${checkIn}/instructions`),

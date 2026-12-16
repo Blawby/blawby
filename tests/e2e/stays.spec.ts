@@ -815,7 +815,7 @@ test('released native listing loaders retain their home and scoped offering cont
         const response = await request.get(path, { params: { org: tenant.slug, editor: '1' } })
         await expectStatus(response, 200)
         const initial = await response.json()
-        for (const location_id of [null, ...initial.locations.map((location: { id: string }) => location.id)] as Array<string | null>) {
+        for (const location_id of [null, ...initial.product.locations.map((location: { location_id: string }) => location.location_id)] as Array<string | null>) {
           const scoped = await request.get(path, { params: { org: tenant.slug, editor: '1', ...(location_id ? { location_id } : {}) } })
           await expectStatus(scoped, 200)
           const read = await scoped.json()

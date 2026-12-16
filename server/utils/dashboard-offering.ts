@@ -106,7 +106,7 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
     const field_documents: Record<string, CatalogScreenDocument> = {
       name: form(name, [{ key: 'name', label: name, kind: 'text', value: product.name, trim: true, max_length: PRODUCT_LIMITS.name, text_editor: airbnbMapped ? { counter_limit: 50, counter: t('value_1_value_2_available', { value_1: '{remaining}', value_2: '{limit}' }) } : {} }], airbnbMapped ? t('stay_airbnb_title_limit') : undefined),
     }
-    const definitions = productDetailFields(product.kind).filter(definition => !['pricing_note'].includes(definition.key) && !isStayFocusedDetail(definition.key))
+    const definitions = productDetailFields(product.kind, locale).filter(definition => !['pricing_note'].includes(definition.key) && !isStayFocusedDetail(definition.key))
     const text = (value: unknown) => Array.isArray(value) ? value.join('\n') : typeof value === 'string' ? value : ''
     for (const definition of definitions) {
       const value = product.details[definition.key]
@@ -272,7 +272,7 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
     const pictures = uniqueMediaAssets([...(product.image ? [product.image] : []), ...product.gallery])
     const photo: CatalogRow = { ...leaf('photo', t('media'), pictures.length ? `${pictures.length} ${pictures.length === 1 ? t('photo_55c64d') : t('photos')}` : t('add_media'), { readonly: !wide }),
       placeholder: !pictures.length, photos: pictures.slice(0, 3).map(mediaStillUrl).filter((url): url is string => Boolean(url)) }
-    const localizable = productDetailFields(product.kind).filter(definition => definition.localizable).map(definition => {
+    const localizable = productDetailFields(product.kind, locale).filter(definition => definition.localizable).map(definition => {
       const value = product.details[definition.key]
       return { key: `detail:${definition.key}`, label: definition.name, source: Array.isArray(value) ? value : typeof value === 'string' ? value : null,
         ...(definition.value_type === 'list.single_line_text' ? { kind: 'string-list' as const } : {}), ...(definition.value_type === 'multi_line_text' ? { multiline: true } : {}) }

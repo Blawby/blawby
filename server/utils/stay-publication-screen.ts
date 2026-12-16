@@ -38,7 +38,7 @@ export function stayPublicationLeaf(event: H3Event, slug: string, productId: str
     if (screen === 'publication') {
       const place = (locations ?? []).find(entry => entry.id === product.stay!.location_id)
       const urls = public_url ? [['item', public_url] as const] : Object.entries(public_urls)
-      const link_cards = urls.map(([id, url]) => ({ id, title: place && urls.length > 1 ? `Link · ${place.title}` : 'Link', url, labelled: true as const, open_label: t('open'), copy_label: t('copy'), copied_label: t('copied'), copy_error: t('copy_failed_select_the_link') }))
+      const link_cards = urls.map(([id, url]) => ({ id, title: place && urls.length > 1 ? t('link_value_1', { value_1: place.title }) : t('link'), url, labelled: true as const, open_label: t('open'), copy_label: t('copy'), copied_label: t('copied'), copy_error: t('copy_failed_select_the_link') }))
       if (draft) {
         const host = product.stay.assigned_member_id
         return { title: t('complete_steps_to_publish'), presentation: dashboardPresentation, fields: [], back_to: base, link_cards, rows: [
@@ -50,8 +50,7 @@ export function stayPublicationLeaf(event: H3Event, slug: string, productId: str
         ] }
       }
       return { title: t('listing_status'), presentation: dashboardPresentation, fields: [], back_to: base, link_cards, row_style: 'cards', rows: [
-        ...(['listed', 'unlisted'] as const).map(value => leaf(`visibility-${value}`, t(value), t(value === 'listed' ? 'your_listing_is_visible_on_your_website' : 'your_listing_is_hidden_from_your_website'), { to: `${base}/publication/visibility`, document: document('publication/visibility'), icon: published === (value === 'listed') ? 'i-lucide-circle-check' : 'i-lucide-circle' })),
-        ...(owner ? [leaf('visibility', t('listing_status'), published ? t('listed_visible_on_your_website') : t('unlisted_hidden_from_your_website'), { status: published ? 'success' : 'neutral' })] : []),
+        ...(['listed', 'unlisted'] as const).map(value => leaf(`visibility-${value}`, t(value), t(value === 'listed' ? 'your_listing_is_visible_on_your_website' : 'your_listing_is_hidden_from_your_website'), { to: owner ? `${base}/publication/visibility` : undefined, document: owner ? document('publication/visibility') : undefined, icon: published === (value === 'listed') ? 'i-lucide-circle-check' : 'i-lucide-circle' })),
         leaf('availability', t('accept_bookings'), product.active ? t('accepting_new_bookings') : t('bookings_paused')),
       ] }
     }

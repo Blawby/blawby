@@ -6195,6 +6195,6 @@
   "cms.quick_schedule_event_sentence": "예약 전송: {value_1}",
   "cms.quick_schedule_relative_sentence": "예약 전송: {value_2} {value_1}",
   "cms.quick_reply_dont_schedule": "예약하지 않음",
-  "cms.scheduled_sends_will_be_cancelled": "예약 전송 {value_1}건이 취소됩니다",
+  "cms.scheduled_sends_will_be_cancelled": "예약 전송 {value_1}건이 취소됩니다 | 예약 전송 {value_1}건이 취소됩니다",
   "cms.schedule_late_booking_sentence": " 또는 이후 예약 시 예약 직후 전송"
 }

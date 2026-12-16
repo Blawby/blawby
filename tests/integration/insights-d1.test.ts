@@ -397,5 +397,7 @@ test('Insights reads a home: occupancy, length of stay and nightly rate, and who
     assert.deepEqual(metrics(await readInsightsPage(db as never, reader, 'rates/occupancy-rate', { start_date: today, end_date: addLocalDays(today, 19), product_id: JSON.stringify([sibling.id]) }, env)), { occupancy: '27.8%', nights_booked: '5 nights', nights_blocked: '2 nights', nights_unbooked: '13 nights' })
     await createStay(db, env, access, { product_id: sibling.id, overbooking: true, idempotency_key: 'unit-overlap', check_in_date: addLocalDays(today, 5), check_out_date: addLocalDays(today, 8), adults: 1, guest_name: 'Other guest', total_minor: 30000 })
     assert.deepEqual(metrics(await read('rates/occupancy-rate')), { occupancy: '27.8%', nights_booked: '5 nights', nights_blocked: '2 nights', nights_unbooked: '13 nights' })
+    await setStayUnit(db, env, access, home.id, null)
+    assert.deepEqual(metrics(await read('rates/occupancy-rate')), { occupancy: '21.1%', nights_booked: '8 nights', nights_blocked: '2 nights', nights_unbooked: '30 nights' })
   } finally { await runtime.dispose() }
 })

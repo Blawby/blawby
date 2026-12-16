@@ -994,7 +994,10 @@ test('unit availability derives sibling bookings and blocks and delivers only ea
   const realFetch = globalThis.fetch
   globalThis.fetch = channex.fetch as typeof fetch
   try {
+    await updateProduct(db, { env, organizationId: ORG, productId: b, actor: { actorId: OWNER }, patch: { description: 'Independent home description' } })
     await db.prepare("UPDATE product_channel_mappings SET enabled = 1 WHERE product_id = ?").bind(b).run()
+    await db.prepare("INSERT INTO channex_connections (id, organization_id, status, channel_id, connected_at) VALUES ('account-2', ?, 'connected', 'chan-2', ?)").bind(ORG, new Date().toISOString()).run()
+    await db.prepare("UPDATE product_airbnb_listings SET enabled = 1, channel_id = 'chan-2' WHERE product_id = ?").bind(b).run()
     await db.prepare("INSERT INTO product_publications (organization_id, product_id, published, created_by, updated_by) VALUES (?, ?, 1, ?, ?) ON CONFLICT (product_id, organization_id) DO UPDATE SET published = 1").bind(ORG, b, OWNER, OWNER).run()
     await db.prepare("UPDATE product_locations SET active = 1, published = 1 WHERE product_id = ?").bind(b).run()
     const unchanged = async () => JSON.stringify(await Promise.all([
@@ -1007,7 +1010,8 @@ test('unit availability derives sibling bookings and blocks and delivers only ea
     const calendar = () => readHomeCalendar(db, manager, { productId: b, from: day(10), to: day(16) })
     const releaseWindow = async () => { await db.prepare("UPDATE channel_sync_log SET created_at = '2000-01-01T00:00:00.000Z'").run(); channex.take() }
     await setStayUnit(db, env, manager, b, a)
-    assert.equal((await calendar()).home.unit_id, a)
+    assert.equal((await calendar()).home.unit_id, (await getProduct(db, ORG, a)).stay!.unit_id)
+    assert((await calendar()).home.unit_id)
     assert.deepEqual(channex.take().filter(call => call.values.some(value => value.property_id === 'prop-3')), [
       { path: '/restrictions', values: [{ property_id: 'prop-3', rate_plan_id: 'rate-3', date_from: day(0), date_to: day(499), rate: '90.00', min_stay_arrival: 2, max_stay: 0, closed_to_arrival: false, closed_to_departure: false, stop_sell: false }] },
       { path: '/availability', values: [{ property_id: 'prop-3', room_type_id: 'room-3', date_from: day(0), date_to: day(499), availability: 1 }] },
@@ -1084,5 +1088,29 @@ test('unit availability derives sibling bookings and blocks and delivers only ea
     assert.equal((await getStay(db, manager, second.id)).overbooked, false)
     assert.equal((await calendar()).nights[0]!.sibling_closure, null)
     assert.equal(await unchanged(), before)
+  } finally { globalThis.fetch = realFetch; await runtime.dispose() }
+})
+
+test('forming a new unit after leaving does not rejoin former siblings', async () => {
+  const { runtime, db, env, connected: a, local: b } = await boot()
+  const realFetch = globalThis.fetch
+  globalThis.fetch = new FakeChannex().fetch as typeof fetch
+  try {
+    const c = (await createProduct(db, { env, organizationId: ORG, actor: { actorId: OWNER }, product: {
+      kind: 'stay', name: 'Third home', stay: { location_id: 'site', check_in_time: '16:00', check_out_time: '10:00', max_guests: 4, min_nights: 1, assigned_member_id: 'm-owner' },
+    } })).id
+    await setStayUnit(db, env, manager, b, a)
+    await setStayNights(db, env, manager, { product_id: b, from: day(20), to: day(22), closed: true })
+    const calendar = () => readHomeCalendar(db, manager, { productId: a, from: day(20), to: day(22) })
+    assert((await calendar()).nights.every(night => !night.available))
+    const formerUnit = (await getProduct(db, ORG, b)).stay!.unit_id
+    await setStayUnit(db, env, manager, a, null)
+    assert((await calendar()).nights.every(night => night.available))
+    await setStayUnit(db, env, manager, c, a)
+    assert((await calendar()).nights.every(night => night.available), 'joining the explicitly named home must not bring back its former siblings')
+    const [currentA, currentB, currentC] = await Promise.all([a, b, c].map(id => getProduct(db, ORG, id)))
+    assert.equal(currentB!.stay!.unit_id, formerUnit)
+    assert.equal(currentA!.stay!.unit_id, currentC!.stay!.unit_id)
+    assert.notEqual(currentA!.stay!.unit_id, formerUnit)
   } finally { globalThis.fetch = realFetch; await runtime.dispose() }
 })

@@ -22,7 +22,7 @@ export function ReservationBar({ bar, parts, offset, start, cellWidth, home, res
   const { stay, key: barKey, day, left } = bar
   const channel = stay.channel
   const name = stayGuestFirstName(stay.guest_name) || (channel ? STAY_CHANNEL_LABELS[channel] : reserved)
-  const labels = [...(stay.overbooked && overbooked ? [overbooked] : []), name, ...(stay.total_label ? [stay.total_label] : []), ...(stay.status_label ? [stay.status_label] : [])]
+  const labels = [name, ...(stay.overbooked && overbooked ? [overbooked] : []), ...(stay.total_label ? [stay.total_label] : []), ...(stay.status_label ? [stay.status_label] : [])]
   const [widths, measure] = useState<Record<string, number>>({})
   const measuring = Platform.OS === 'web' && labels.some((label, index) => widths[`${index}:${label}`] === undefined)
   // A channel's bar is its own colour with white words; a direct stay is the palette's text colour, and a held night its secondary, each with the background's words on it.

@@ -1267,17 +1267,38 @@ export async function setStayUnit(db: DbClient, env: CloudflareEnv, access: Stay
   if (unit_id !== null && (typeof unit_id !== 'string' || !unit_id.trim() || unit_id === productId)) fail(422, 'INVALID_STAY_FIELD', 'Choose another home of this business', 'unit_id')
   const target = unit_id === null ? null : await readStayHome(db, access, unit_id as string)
   const now = new Date().toISOString()
-  const group = target?.unit_id ?? target?.product_id ?? null
-  const affected = await queryAll<{ product_id: string; location_id: string }>(db, `SELECT product_id, location_id FROM product_stay_configs
-    WHERE organization_id = ? AND (product_id IN (?, ?) OR unit_id IN (?, ?))`,
-    [access.organizationId, productId, target?.product_id ?? null, home.unit_id ?? null, group])
+  const requested = JSON.stringify([productId, ...target ? [target.product_id] : []])
+  const members = {
+    query: `SELECT DISTINCT sibling.product_id, sibling.location_id FROM product_stay_configs source
+      JOIN product_stay_configs sibling ON sibling.organization_id = source.organization_id
+        AND (sibling.product_id = source.product_id OR (source.unit_id IS NOT NULL AND sibling.unit_id = source.unit_id))
+      WHERE source.organization_id = ? AND source.product_id IN (SELECT value FROM json_each(?))`,
+    params: [access.organizationId, requested],
+  }
   const from = homeToday(home.timezone), to = addLocalDays(from, STAY_CALENDAR_DAYS)
   const dates = nightDates([[from, to]])
-  await executeBatch(db, [
-    ...(target ? [{ query: `UPDATE product_stay_configs SET unit_id = COALESCE(unit_id, product_id) WHERE organization_id = ? AND product_id = ?`, params: [access.organizationId, target.product_id] }] : []),
-    { query: 'UPDATE product_stay_configs SET unit_id = ?, updated_at = ?, updated_by = ? WHERE organization_id = ? AND product_id = ?', params: [group, now, access.actorId, access.organizationId, productId] },
-    ...affected.map(other => pendingConnectedChannelNightsQuery(access.organizationId, other.product_id, dates, now)),
-  ], { operation: 'Set home unit' })
+  const results = await executeBatch(db, [
+    { query: `SELECT CASE WHEN (SELECT COUNT(*) FROM product_stay_configs c
+        JOIN products p ON p.organization_id = c.organization_id AND p.id = c.product_id
+        WHERE c.organization_id = ? AND c.product_id IN (SELECT value FROM json_each(?)) AND p.kind = 'stay' AND ${presentProductSql('p')}) = ?
+        THEN NULL ELSE json_extract('{}', 'STAY_UNIT_HOME_CHANGED') END`,
+      params: [access.organizationId, requested, target ? 2 : 1] },
+    members,
+    pendingConnectedChannelNightsQuery(access.organizationId, productId, dates, now, null, true),
+    ...(target ? [
+      pendingConnectedChannelNightsQuery(access.organizationId, target.product_id, dates, now, null, true),
+      { query: 'UPDATE product_stay_configs SET unit_id = COALESCE(unit_id, ?) WHERE organization_id = ? AND product_id = ?', params: [crypto.randomUUID(), access.organizationId, target.product_id] },
+    ] : []),
+    { query: `UPDATE product_stay_configs SET unit_id = ${target ? '(SELECT unit_id FROM product_stay_configs WHERE organization_id = ? AND product_id = ?)' : 'NULL'},
+        updated_at = ?, updated_by = ? WHERE organization_id = ? AND product_id = ?`,
+      params: [...target ? [access.organizationId, target.product_id] : [], now, access.actorId, access.organizationId, productId] },
+    pendingConnectedChannelNightsQuery(access.organizationId, productId, dates, now, null, true),
+    members,
+  ], { operation: 'Set home unit' }).catch((cause: unknown) => {
+    if (String(cause).includes('STAY_UNIT_HOME_CHANGED')) fail(409, 'STAY_HOME_CHANGED', 'A selected home changed. Reload and choose it again.', 'unit_id')
+    throw cause
+  })
+  const affected = [...new Map([results[1]!, results.at(-1)!].flatMap(row => row.results as Array<{ product_id: string; location_id: string }>).map(row => [row.product_id, row])).values()]
   let channel_push: SuccessfulChannelPush | null = null
   for (const other of affected) {
     const completed = await completeChannelPush(await pushNights(db, env, access, other.product_id, [[from, to]], 'saved'), { product_id: other.product_id, ranges: [[from, to]] }, async () => {

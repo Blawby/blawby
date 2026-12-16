@@ -19,7 +19,7 @@ export function PlaceControl({ field, value, host, setValues, disabled, ink }: {
   const say = useMessage(undefined, host)
   const place = field.place!
   const [text, setText] = useState(value)
-  const [suggestions, setSuggestions] = useState<Suggestion[]>([])
+  const [suggestions, setSuggestions] = useState<Suggestion[]>()
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<{ message: string; retry(): void }>()
   const [locationMessage, setLocationMessage] = useState('')
@@ -35,7 +35,7 @@ export function PlaceControl({ field, value, host, setValues, disabled, ink }: {
     chosen.current = null
     if (timer.current) clearTimeout(timer.current)
     const request = ++latest.current
-    setSuggestions([]); setFailure(undefined)
+    setSuggestions(undefined); setFailure(undefined)
     if (next.trim().length < place.min_length) { setBusy(false); return }
     setBusy(true)
     timer.current = setTimeout(() => void search(next.trim(), request), 250)
@@ -54,7 +54,7 @@ export function PlaceControl({ field, value, host, setValues, disabled, ink }: {
     chosen.current = suggestion.name
     if (timer.current) clearTimeout(timer.current)
     const request = ++latest.current
-    setSuggestions([]); setFailure(undefined); setBusy(true); setText(suggestion.name)
+    setSuggestions(undefined); setFailure(undefined); setBusy(true); setText(suggestion.name)
     try {
       const details = await host.request(place.details_path, 'POST', { google_place_id: suggestion.google_place_id, session_token: session, purpose: place.purpose })
       if (!isRecord(details)) throw new Said(place.details_failed_label)
@@ -105,11 +105,11 @@ export function PlaceControl({ field, value, host, setValues, disabled, ink }: {
     {busy ? <ActivityIndicator /> : null}
     {place.current_location ? <Pressable accessibilityRole="button" disabled={disabled || busy} onPress={() => void currentLocation()} style={{ minHeight: 48, justifyContent: 'center' }}><Text style={{ color: ink.text, textDecorationLine: 'underline' }}>{place.current_location.label}</Text></Pressable> : null}
     {locationMessage ? <Text accessibilityLiveRegion="polite" style={{ color: ink.secondary }}>{locationMessage}</Text> : null}
-    {suggestions.map(suggestion => <Pressable key={suggestion.google_place_id} accessibilityRole="button" accessibilityLabel={`${suggestion.name} ${suggestion.address_label}`} disabled={disabled} onPress={() => void choose(suggestion)}
+    {suggestions?.map(suggestion => <Pressable key={suggestion.google_place_id} accessibilityRole="button" accessibilityLabel={`${suggestion.name} ${suggestion.address_label}`} disabled={disabled} onPress={() => void choose(suggestion)}
       style={{ paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: ink.border }}>
       <Text style={{ color: ink.text, fontWeight: '500' }}>{suggestion.name}</Text><Text style={{ color: ink.secondary }}>{suggestion.address_label}</Text></Pressable>)}
-    {!busy && !suggestions.length && !failure && text.trim().length >= place.min_length && text !== chosen.current ? <Text style={{ color: ink.secondary }}>{place.empty_label}</Text> : null}
-    {suggestions.length ? <Text style={{ color: ink.secondary, textAlign: 'right', fontSize: 12 }}>{place.attribution}</Text> : null}
+    {!busy && suggestions !== undefined && !suggestions.length && !failure && text.trim().length >= place.min_length && text !== chosen.current ? <Text style={{ color: ink.secondary }}>{place.empty_label}</Text> : null}
+    {suggestions?.length ? <Text style={{ color: ink.secondary, textAlign: 'right', fontSize: 12 }}>{place.attribution}</Text> : null}
     {!!failure && <ReadFailure {...failure} color={ink.accent} />}
   </View>
 }

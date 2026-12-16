@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { memo, useState } from 'react'
 import { Image, Pressable, View } from 'react-native'
 import { Text } from '../Typography'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
@@ -7,26 +7,25 @@ import { useLink } from './link'
 
 type Grid = NonNullable<CatalogScreenDocument['date_grid']>
 
-export function DateGrid({ grid, ink, go, activeDay, selection, selectedNights, aside, hideTitle }: {
+export const DateGrid = memo(function DateGrid({ grid, ink, go, activeDay, selection, selectedNights, aside, hideTitle }: {
   grid: Grid; ink: CatalogInk; go(to: string): void; activeDay?: string
   selection?: { selecting: boolean; range: { from: string; to: string } | null; choose(day: string): void }
   selectedNights?: { from: string; to: string }
   aside?: React.ReactNode; hideTitle?: boolean
 }) {
   const link = useLink()
-  const [captionWidths, setCaptionWidths] = useState<Record<string, number>>({})
-  const [nameWidths, setNameWidths] = useState<Record<string, number>>({})
   const [width, setWidth] = useState(0)
   const [availableWidth, setAvailableWidth] = useState(0)
   const hasRail = aside && availableWidth >= 840
   const compact = grid.months.length > 1
   const columns = compact ? width >= 768 ? 3 : width >= 500 ? 2 : 1 : 1
   const narrow = width < 500
+  const measuresWidth = compact || grid.months.some(month => month.days.some(day => day.booking_count))
   const stays = new Map(grid.stays?.map(stay => [stay.id, stay]))
   const spoken = new Set<string>()
   return <View onLayout={aside ? event => setAvailableWidth(event.nativeEvent.layout.width) : undefined}
     style={{ gap: 24, flexDirection: hasRail ? 'row' : 'column', alignItems: hasRail ? 'flex-start' : 'stretch' }}>
-    <View accessibilityLabel={grid.title} role="group" style={{ gap: 16, minWidth: 0, ...(hasRail ? { flex: 1 } : {}) }} onLayout={event => setWidth(event.nativeEvent.layout.width)}>
+    <View accessibilityLabel={grid.title} role="group" style={{ gap: 16, minWidth: 0, ...(hasRail ? { flex: 1 } : {}) }} onLayout={measuresWidth ? event => setWidth(event.nativeEvent.layout.width) : undefined}>
       {!hideTitle ? <Text accessibilityRole="header" style={{ color: ink.body, fontSize: 20, lineHeight: 28, fontWeight: '600' as const }}>{grid.title}</Text> : null}
       <View style={{ gap: 16, ...(columns > 1 ? { flexDirection: 'row', flexWrap: 'wrap' } : {}) }}>
         {grid.months.map(month => <View key={month.key} testID={`month-${month.key}`} style={{ gap: 3, ...(columns > 1 ? { width: Math.floor((width - (columns - 1) * 16) / columns) } : {}) }}>
@@ -88,7 +87,6 @@ export function DateGrid({ grid, ink, go, activeDay, selection, selectedNights, 
                 })}
                 {bars.map(({ id, begins, ends, left, right, lane }) => {
                   const stay = stays.get(id)!
-                  const captionKey = `${month.key}:${week}:${id}:${left}:${right}`
                   const firstSegment = !spoken.has(stay.id)
                   spoken.add(stay.id)
                   const barStyle = { position: 'absolute' as const, left: `${left * 100 / 7}%` as const, width: `${(right - left) * 100 / 7}%` as const,
@@ -96,14 +94,12 @@ export function DateGrid({ grid, ink, go, activeDay, selection, selectedNights, 
                     backgroundColor: compact ? ink.accent : ink.text, borderTopLeftRadius: begins ? 8 : 0, borderBottomLeftRadius: begins ? 8 : 0,
                     borderTopRightRadius: ends ? 8 : 0, borderBottomRightRadius: ends ? 8 : 0 }
                   if (compact || selection?.selecting) return <View key={stay.id} style={barStyle} pointerEvents="none" aria-hidden />
-                  const caption = <View pointerEvents="none" style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 6 }}>
-                    {stay.image ? <Image accessible={false} source={{ uri: stay.image }} style={{ width: 16, height: 16, borderRadius: 8 }} />
-                      : <View style={{ width: 16, height: 16, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.background }}>
+                  // If the label cannot fit beside the portrait, wrapping moves it below the bar's clipping edge.
+                  const caption = <View pointerEvents="none" style={{ flex: 1, flexDirection: 'row', flexWrap: 'wrap', alignContent: 'flex-start', columnGap: 5, paddingHorizontal: 6 }}>
+                    {stay.image ? <Image accessible={false} source={{ uri: stay.image }} style={{ width: 16, height: 16, borderRadius: 8, marginTop: 4 }} />
+                      : <View style={{ width: 16, height: 16, borderRadius: 8, marginTop: 4, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.background }}>
                         <Text style={{ color: ink.text, fontSize: 9, fontWeight: '600' as const }}>{Array.from(stay.label)[0]?.toLocaleUpperCase()}</Text></View>}
-                    <View style={{ flex: 1, minWidth: 0, flexDirection: 'row' }} onLayout={({ nativeEvent }) => setCaptionWidths(current => current[captionKey] === nativeEvent.layout.width ? current : { ...current, [captionKey]: nativeEvent.layout.width })}><Text onLayout={({ nativeEvent }) => {
-                      const measured = nativeEvent.layout.width
-                      setNameWidths(current => current[stay.label] === measured ? current : { ...current, [stay.label]: measured })
-                    }} numberOfLines={1} style={{ flexShrink: 0, opacity: (nameWidths[stay.label] ?? Infinity) <= (captionWidths[captionKey] ?? 0) ? 1 : 0, color: ink.background, fontSize: 11, fontWeight: '600' as const, alignSelf: 'flex-start' }}>{stay.label}</Text></View>
+                    <Text numberOfLines={1} style={{ flexShrink: 0, lineHeight: 24, color: ink.background, fontSize: 11, fontWeight: '600' as const }}>{stay.label}</Text>
                   </View>
                   return stay.to ? <Pressable key={stay.id} style={barStyle} accessibilityLabel={stay.accessibility_label}
                     accessible={firstSegment} focusable={firstSegment} importantForAccessibility={firstSegment ? 'yes' : 'no'}
@@ -123,4 +119,4 @@ export function DateGrid({ grid, ink, go, activeDay, selection, selectedNights, 
     </View>
     {aside && <View style={hasRail ? { width: 240 } : undefined}>{aside}</View>}
   </View>
-}
+})

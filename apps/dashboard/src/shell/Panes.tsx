@@ -119,6 +119,7 @@ interface PaneProps {
   labels?: PaneLabels
   colorScheme: 'light' | 'dark'
   initialDocument?: unknown
+  served: boolean
   /** `initialDocument` was held from an earlier read, not read for this page. */
   revalidate: boolean
   arrivingDocument(path: string): Promise<unknown> | undefined
@@ -131,7 +132,7 @@ interface PaneProps {
 }
 
 /** One level of the chain: its header from the document it reads, and the screen itself. */
-function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepest, backShown, up, exit, besideEditor, head, host, url, ink, labels, colorScheme, initialDocument, revalidate, arrivingDocument, titled, parents, store, beside, openSearch }: PaneProps) {
+function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepest, backShown, up, exit, besideEditor, head, host, url, ink, labels, colorScheme, initialDocument, served, revalidate, arrivingDocument, titled, parents, store, beside, openSearch }: PaneProps) {
   const say = useMessage()
   const at = useAt()
   const frameRef = useRef<React.ComponentRef<typeof View>>(null)
@@ -144,7 +145,9 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
   const [failure, setFailure] = useState('')
   const [formCommit, setFormCommit] = useState<Parameters<NonNullable<DashboardHost['formCommit']>>[0]>()
   // A pane opens on the document it had when it opened, for the path it was read for; its screen reads from there.
-  const [seed] = useState(() => ({ path: level.documentPath, document: initialDocument, revalidate, generation: store.generation(level.documentPath) }))
+  const makeSeed = () => ({ path: level.documentPath, document: initialDocument, served, revalidate, generation: store.generation(level.documentPath) })
+  const [seed, setSeed] = useState(makeSeed)
+  if (seed.path !== level.documentPath) setSeed(makeSeed())
   // A first-paint seed expires when the host stops supplying it. A held document is always revalidated.
   const seeded = seed.path === level.documentPath && seed.generation === store.generation(level.documentPath) && (seed.revalidate || seed.document === initialDocument)
   // A head drawn from a document read ahead may name a row that is no longer first: no row opens from it until the screen's own read answers.
@@ -156,21 +159,33 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
   const current = useRef({ leaf, exit })
   current.current = { leaf, exit }
   const writer = useRef(Symbol()).current
+  const lastHead = useRef<Head>(undefined)
+  const initial = useRef(seed)
+  initial.current = seed
   const scope = useRef({ level, parents })
   scope.current = { level, parents }
   const key = keyOf(level)
   const documentPath = level.documentPath
+  useEffect(() => { if (drawn) store.visit(documentPath) }, [drawn, documentPath, store])
   const arrivalRead = useRef(level.thirdPane && level.org !== null || level.id === 'stay-nights' || level.id === 'stay-night-setting' ? level.documentPath : undefined)
   const paneHost = useMemo<DashboardHost>(() => ({
     ...host,
     formCommit: setFormCommit,
+    heldDocument: store.held,
+    readValues: store.read,
+    subscribeDocument: (path, listener) => store.subscribe(writer, path, listener),
     request: (path, method, body, signal) => {
-      const read = (signal?: AbortSignal) => {
-        if ((path === arrivalRead.current || path === documentPath && (level.id === 'stay-nights' || level.id === 'stay-night-setting')) && (method === undefined || method === 'GET') && !signal) {
-          arrivalRead.current = undefined
-          return arrivingDocument(path) ?? store.read(path, signal)
+      const read = async (signal?: AbortSignal) => {
+        if (path !== documentPath || method && method !== 'GET') return host.request(path, method, body, signal)
+        const arriving = !signal && (path === arrivalRead.current || level.id === 'stay-nights' || level.id === 'stay-night-setting')
+        if (arriving) arrivalRead.current = undefined
+        const value = await (arriving && arrivingDocument(path) || store.read(path, signal))
+        const head = lastHead.current
+        if (head?.stale && head.documentPath === path && value === initial.current.document) {
+          lastHead.current = { ...head, stale: false, generation: store.generation(path) }
+          titled(key, lastHead.current)
         }
-        return path === documentPath && (!method || method === 'GET') ? store.read(path, signal) : host.request(path, method, body, signal)
+        return value
       }
       const waiting = !method || method === 'GET' ? whenShown() : undefined
       if (!waiting) return read(signal)
@@ -186,13 +201,17 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
       reported.current = true
       const stale = heldHead.current
       heldHead.current = false
-      titled(key, { ...screen, documentPath, generation: store.generation(documentPath), stale })
+      lastHead.current = { ...screen, documentPath, generation: store.generation(documentPath), stale }
+      titled(key, lastHead.current)
+      store.presented(documentPath, initial.current.path === documentPath && initial.current.served ? initial.current.document : undefined)
     },
     loaded: document => {
       reported.current = true
       const stale = heldHead.current
       heldHead.current = false
-      titled(key, { title: document.screen.title, auto_open: document.screen.auto_open, owns_header: true, documentPath, generation: store.generation(documentPath), stale })
+      lastHead.current = { title: document.screen.title, auto_open: document.screen.auto_open, owns_header: true, documentPath, generation: store.generation(documentPath), stale }
+      titled(key, lastHead.current)
+      store.presented(documentPath, initial.current.path === documentPath && initial.current.served ? initial.current.document : undefined)
       host.loaded?.(document)
     },
     // A leaf that saved or was dismissed leaves for its index.
@@ -361,11 +380,11 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
         {!ownsHeader && head?.lead ? <Text style={{ color: ink.secondary, fontSize: head.compact_sheet ? 13 : 16, lineHeight: head.compact_sheet ? 18 : 24, marginBottom: head.compact_sheet ? 8 : 32, paddingHorizontal: inside ? padding : 0 }}>{head.lead}</Text> : null}
         {failure ? <Text accessibilityRole="alert" style={{ color: ink.accent, paddingBottom: 12, paddingHorizontal: inside ? padding : 0 }}>{failure}</Text> : null}
         {drawn ? <ScreenBoundary failed={cause => void host.reportError(cause, 'Dashboard screen')} fallback={screenFailure}>
-          <SurfaceBack.Provider value={close ?? back}><SurfaceInset.Provider value={inside ? padding : 0}><SurfaceFit.Provider value={fitted ? { column: filling, scroll: { flexGrow: asSheet(0, 1, true) } } : undefined}><Dashboard screen={level.screen} documentPath={level.documentPath} host={paneHost} route={url} colorScheme={colorScheme} initialDocument={seeded ? seed.document : undefined} served={seeded && !seed.revalidate} revalidate={seeded && seed.revalidate} unreadable={unreadable} /></SurfaceFit.Provider></SurfaceInset.Provider></SurfaceBack.Provider>
+          <SurfaceBack.Provider value={close ?? back}><SurfaceInset.Provider value={inside ? padding : 0}><SurfaceFit.Provider value={fitted ? { column: filling, scroll: { flexGrow: asSheet(0, 1, true) } } : undefined}><Dashboard screen={level.screen} documentPath={level.documentPath} host={paneHost} route={url} colorScheme={colorScheme} initialDocument={seeded ? seed.document : undefined} served={seeded && seed.served} revalidate={seeded && seed.revalidate} unreadable={unreadable} /></SurfaceFit.Provider></SurfaceInset.Provider></SurfaceBack.Provider>
         </ScreenBoundary> : null}
         {/* The guest page of what this level edits, over the whole screen while the URL names it. */}
         {drawn && level.preview && query.get('editMode') === 'preview' ? <View style={{ position: 'absolute', width: 0, height: 0, overflow: 'hidden' }}>
-          <Dashboard screen="preview" documentPath={level.documentPath} host={paneHost} route={url} colorScheme={colorScheme} initialDocument={seeded ? seed.document : undefined} served={seeded && !seed.revalidate} revalidate={seed.revalidate} unreadable={unreadable} />
+          <Dashboard screen="preview" documentPath={level.documentPath} host={paneHost} route={url} colorScheme={colorScheme} initialDocument={seeded ? seed.document : undefined} served={seeded && seed.served} revalidate={seeded && seed.revalidate} unreadable={unreadable} />
         </View> : null}
       </View>
     </View>
@@ -483,14 +502,15 @@ export const Panes = memo(function Panes({ host, url, levels, ink, labels, color
     const level = levels[index]!
     const served = initialDocuments?.[level.documentPath]
     const pending = pendingDocument?.path === level.documentPath ? pendingDocument.preview : undefined
-    const earlier = served === undefined && !(level.thirdPane && level.org !== null) ? store.held(level.documentPath) : undefined
+    const earlier = served === undefined ? store.held(level.documentPath) : undefined
     const firsts = Object.values(arrangements).map(({ inline }) => inline[0] === index)
     return <Pane key={keyOf(level)} level={level} fromList={index > 0 && arrival.current!.from.includes(levels[index - 1]!.path)} mode={modes[index]!} leaf={isLeafLevel(levels, index)} sheet={sheet} dialog={!modal && shownAsSheet} aside={!shownAsSheet && Boolean(level.aside)}
       frame={modal ? { flexGrow: 1, flexShrink: 1, flexBasis: 0, ...sheetHead?.fit_sheet && { flexGrow: 0, flexBasis: 'auto' } } : frameOf(index)} deepest={index === end}
       backShown={modal ? 'flex' : firsts[1] && firsts[2] ? 'flex' : at('lg', 'flex', at('wide', firsts[1] ? 'flex' : 'none', firsts[2] ? 'flex' : 'none'))}
       up={upOf(index)} exit={exitOf(index)}
       besideEditor={levels[index - 1]?.pane === 'editor'} head={headFor(level)} host={host} url={url} ink={ink} labels={labels} colorScheme={colorScheme}
-      initialDocument={served ?? pending ?? earlier} revalidate={served === undefined && (pending !== undefined || earlier !== undefined)} arrivingDocument={arrivingDocument} titled={titled} parents={levels.slice(0, index)} store={store} beside={beside} openSearch={openSearch} />
+      initialDocument={served ?? earlier ?? pending} served={served !== undefined}
+      revalidate={served === undefined && (earlier !== undefined || pending !== undefined)} arrivingDocument={arrivingDocument} titled={titled} parents={levels.slice(0, index)} store={store} beside={beside} openSearch={openSearch} />
   }
   const [failure, setFailure] = useState('')
   const leave = (to: string | null) => { if (to) host.dismiss(to).catch((cause: unknown) => setFailure(say(cause))) }

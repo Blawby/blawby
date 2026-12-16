@@ -72,6 +72,7 @@ function DashboardRoute({ top }: { top: string }) {
   const host = useMemo(() => ({ ...createHost({ org, organizationId: routed?.id ?? null, userId: user?.id, here, stack }), loaded: shell.loaded }), [org, routed?.id, user?.id])
   const insets = useSafeAreaInsets()
   const account = useMemo(() => user ? { name: user.name || user.email, image: user.image ?? null } : undefined, [user?.name, user?.email, user?.image])
+  if (covered && scope !== top.split('/')[2]) return null
   if (!levels.length) return <NotFoundScreen />
   // A business address the person's businesses don't include opens none of its tabs.
   if (org && ready && !business) return <BusinessUnavailableScreen />
@@ -86,7 +87,7 @@ function DashboardRoute({ top }: { top: string }) {
   return <View style={{ flex: 1, backgroundColor: workspace && inkOf(workspace.presentation, shell.colorScheme ?? 'light').background }}>
     {/* The edges this view keeps clear are not kept clear again inside it: a footer that takes the bottom inset itself takes none here. */}
     <SafeAreaView style={{ flex: 1 }} edges={['top', 'bottom']}><SafeAreaInsetsContext.Provider value={{ ...insets, top: 0, bottom: 0 }}>
-      {card || ready && !problem ? <DashboardShell key={session.data?.session.id} host={host} url={url} levels={levels} failure={card} workspace={workspace} personal={!business} covered={covered} colorScheme={shell.colorScheme} unread={shell.unread}
+      {card || ready && !problem ? <DashboardShell key={JSON.stringify([session.data?.session.id, user?.id, org, routed?.id])} host={host} url={url} levels={levels} failure={card} workspace={workspace} personal={!business} covered={covered} colorScheme={shell.colorScheme} unread={shell.unread}
         initialDocuments={shell.initialDocuments} account={account} impersonating={impersonated ? user?.email : undefined} />
         : problem ? <Text accessibilityRole="alert">{problem}</Text> : <ActivityIndicator />}
     </SafeAreaInsetsContext.Provider></SafeAreaView>

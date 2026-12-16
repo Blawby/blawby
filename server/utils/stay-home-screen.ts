@@ -266,6 +266,7 @@ export function stayPriceScreen(event: H3Event, slug: string, productId: string,
   const durationRule = (nights: number) => discounts.findIndex(rule => rule.rule_type === length && rule.threshold_one === nights)
   if (screen === 'price') return {
     title: t('pricing'), presentation: dashboardPresentation, back_to: base, fields: [], row_style: 'cards',
+    read_ahead: ['nightly', 'monthly'].flatMap(id => row(id, '', '', false).to ?? []),
     rows: [
       ...fields.map(({ id, field, summary }) => row(id, field.label, summary, field.value === '')),
       { id: 'discounts', label: t('stay_price_discounts'), heading: true },

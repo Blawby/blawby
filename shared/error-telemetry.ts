@@ -8,6 +8,13 @@ export interface ErrorTelemetryEntry {
   ray_id?: string
 }
 
+export function responseStatus(cause: unknown): number | undefined {
+  if (!cause || typeof cause !== 'object') return undefined
+  const { statusCode, status } = cause as { statusCode?: unknown; status?: unknown }
+  if (typeof statusCode === 'number') return statusCode
+  return typeof status === 'number' ? status : undefined
+}
+
 export const ERROR_TELEMETRY_LIMITS = { depth: 4, name: 100, message: 1000, code: 100, stack: 4000 } as const
 export const BROWSER_ERROR_PATH = '/api/browser-errors'
 export const BROWSER_ERROR_LIMITS = { bodyBytes: 24 * 1024, pagePath: 2048, context: 200 } as const
@@ -122,7 +129,7 @@ export function errorChainForTelemetry(error: unknown, format?: 'expo'): ErrorTe
     const name = record ? Reflect.get(record, 'name') : undefined
     const data = record ? Reflect.get(record, 'data') : undefined
     const code = record ? Reflect.get(record, 'code') ?? (data && typeof data === 'object' ? Reflect.get(data, 'code') : undefined) : undefined
-    const status = record ? Reflect.get(record, 'status') ?? Reflect.get(record, 'statusCode') : undefined
+    const status = responseStatus(record)
     const stack = record ? Reflect.get(record, 'stack') : undefined
     const requestId = record ? Reflect.get(record, 'requestId') ?? Reflect.get(record, 'request_id') : undefined
     const response = record ? Reflect.get(record, 'response') : undefined

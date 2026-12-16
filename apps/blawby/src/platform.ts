@@ -1,3 +1,4 @@
+import * as Location from 'expo-location'
 // Hermes has no Intl.ListFormat or Intl.DisplayNames (nor the Intl.Locale they are built on); formatjs supplies them, with the list words and
 // region, language and currency names of every catalog language.
 import '@formatjs/intl-getcanonicallocales/polyfill.js'
@@ -142,6 +143,12 @@ function pickedImages(result: ImagePicker.ImagePickerResult, limit: UploadLimit)
 }
 
 export const platform: Platform = {
+  async currentLocation() {
+    const permission = await Location.requestForegroundPermissionsAsync()
+    if (!permission.granted) return null
+    const { coords } = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High })
+    return { latitude: coords.latitude, longitude: coords.longitude }
+  },
   async pickTextFile(limit) {
     const { assets } = await DocumentPicker.getDocumentAsync({ type: ['text/csv', 'text/comma-separated-values', 'application/vnd.ms-excel'], copyToCacheDirectory: true })
     const asset = assets?.[0]

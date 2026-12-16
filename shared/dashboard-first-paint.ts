@@ -23,7 +23,7 @@ export type DashboardUnavailable = DashboardNotFound | 'read' | 'forbidden'
 
 export function dashboardUnavailable(status: number, code: unknown): DashboardUnavailable {
   if ((status === 403 || status === 404) && code === 'ORGANIZATION_NOT_FOUND') return 'business'
-  if (status === 403) return 'forbidden'
+  if (status === 403) return 'page'
   if (status === 404) return 'page'
   return 'read'
 }

@@ -52,7 +52,7 @@ function nativeStyle(s: DashboardLayoutStyle, ink: Ink): ViewStyle {
   return {
     gap: s.gap, paddingHorizontal: s.padding_x, paddingVertical: s.padding_y, minHeight: s.min_height,
     alignItems: s.align && aligned[s.align], justifyContent: s.justify && aligned[s.justify],
-    flexGrow: s.grow ? 1 : undefined, flexShrink: s.grow ? 1 : undefined,
+    flexGrow: s.grow ? 1 : undefined, flexShrink: s.grow === false ? 0 : s.grow ? 1 : undefined,
     flexWrap: s.wrap ? 'wrap' : undefined, width: s.fill_width ? '100%' : s.width, maxWidth: s.max_width,
     height: s.height, aspectRatio: s.image_ratio, borderRadius: s.radius, borderWidth: s.border_width,
     borderColor: s.border_color && ink[s.border_color], backgroundColor: s.background && ink[s.background],

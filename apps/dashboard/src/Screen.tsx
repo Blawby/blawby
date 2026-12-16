@@ -1,5 +1,5 @@
 import { ReadFailure } from './ReadFailure'
-import React, { Suspense, use, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import React, { Suspense, use, useCallback, useContext, useEffect, useMemo, useRef, useState, useLayoutEffect } from 'react'
 import { useMessage, Said } from './catalog/ink'
 import { ActivityIndicator, AppState, Platform, Pressable, ScrollView, useColorScheme, View } from 'react-native'
 import { Text } from './Typography'
@@ -53,6 +53,10 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
   const [document, setDocument] = useState<ScreenDocument | undefined>(() =>
     seedReader ? seedReader.readLayout(kind, initialDocument) : initialDocument as ScreenDocument | undefined)
   const pages = useRef(1)
+  const views = useRef(new Map<string, { pages: number; offset: number }>())
+  const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null)
+  const offset = useRef(0)
+  const restoreOffset = useRef<number | undefined>(undefined)
   const [device, setDevice] = useState<DeviceSnapshot>()
   // A failed read keeps its cause: drawn, a refusal says its sentence and anything else throws to the framework's error boundary.
   const [documentError, setDocumentError] = useState<string | null>(null)
@@ -76,7 +80,22 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
   const deviceRevision = useRef(0)
   const systemScheme = useColorScheme()
   const scheme = colorScheme ?? systemScheme
-  useEffect(() => { pages.current = 1; setPath(documentPath) }, [documentPath])
+  const shownPath = useRef(path)
+  shownPath.current = path
+  useEffect(() => {
+    const before = shownPath.current
+    if (before === documentPath) return
+    views.current.set(before, { pages: pages.current, offset: offset.current })
+    const previous = views.current.get(documentPath)
+    pages.current = previous?.pages ?? 1
+    restoreOffset.current = previous?.offset ?? offset.current
+    setPath(documentPath)
+  }, [documentPath])
+  useLayoutEffect(() => {
+    if (loadedPath.current !== path || restoreOffset.current === undefined) return
+    scroll.current?.scrollTo({ y: restoreOffset.current, animated: false })
+    restoreOffset.current = undefined
+  }, [document, path])
   const refresh = useCallback(async () => {
     const read = ++latest.current
     refreshing.current = read
@@ -263,7 +282,7 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     {!showSheet && alerts}
     {screen?.dismiss_label && dismiss && <Pressable accessibilityRole="button" onPress={dismiss} style={{ alignSelf: 'flex-end', padding: 16 }}>
       <Text style={{ color: ink?.text }}>{screen.dismiss_label}</Text></Pressable>}
-    {screen && ink ? <ScrollView style={{ flex: 1 }} contentContainerStyle={{ alignItems: 'center' }} keyboardShouldPersistTaps="handled" onContentSizeChange={onPaint}>
+    {screen && ink ? <ScrollView ref={scroll} onScroll={event => { offset.current = event.nativeEvent.contentOffset.y }} scrollEventThrottle={16} style={{ flex: 1 }} contentContainerStyle={{ alignItems: 'center' }} keyboardShouldPersistTaps="handled" onContentSizeChange={onPaint}>
       {head && (screen.header_dismiss ? <View style={{ width: '100%', paddingLeft: 16, alignItems: 'center', flexDirection: 'row' }}>
         {paneDismiss}
         <View style={{ flex: 1, minWidth: 0 }}>{renderNode(head)}</View>

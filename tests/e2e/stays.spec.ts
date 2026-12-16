@@ -1,6 +1,8 @@
+import { seededTenant } from './seed/manifest'
+import { findE2eAuthFixture } from '../../config/development-auth-fixtures'
 import { mkdir } from 'node:fs/promises'
 import { expect, test, type APIRequestContext, type APIResponse, type Page } from '@playwright/test'
-import { authRequestHeaders, loginAs } from './helpers/auth'
+import { acceptOrganizationInvitation, authRequestHeaders, loginAs } from './helpers/auth'
 import { mcpRequest, publishOwnHostProfile } from './helpers/mcp'
 import { readLocalTenant } from './test-env'
 import type { Product } from '../../server/types/products'
@@ -673,6 +675,36 @@ test('guided home setup exits to its business Catalog on direct loads and resume
         await page.getByRole('link', { name: /Continue your listing/ }).click()
       }
       await expect(page.getByRole('heading', { name: step.title, exact: true })).toBeVisible()
+      if (step.id === 'address-search') {
+        await context.clearPermissions()
+        await context.grantPermissions([])
+        await page.getByRole('button', { name: 'Use my current location', exact: true }).click()
+        await expect(page.getByText('Location access was declined; you can still search for your address.', { exact: true })).toBeVisible()
+        await expect(page.getByRole('textbox').first()).toBeEditable()
+        await page.screenshot({ path: testInfo.outputPath(`account-setup-address-${entrance}-375.png`) })
+        await context.setGeolocation({ latitude: 34.01, longitude: -118.49 })
+        await context.grantPermissions(['geolocation'])
+        await page.getByRole('button', { name: 'Use my current location', exact: true }).click()
+        await expect(page.getByText('Your location pin is selected. Enter your street address to continue.', { exact: true })).toBeVisible()
+      }
+      if (step.id === 'highlights') {
+        for (const name of ['Peaceful', 'Unique']) {
+          const choice = page.getByRole('checkbox', { name, exact: true })
+          if (entrance === 'direct') await choice.click()
+          await expect(choice).toHaveAttribute('aria-checked', 'true')
+        }
+        await expect(page.getByRole('checkbox', { name: 'Family-friendly', exact: true })).toBeDisabled()
+        await expect(page.getByText('Choose up to two highlights to start your description.', { exact: true })).toBeVisible()
+        await page.screenshot({ path: testInfo.outputPath(`account-setup-highlights-${entrance}-375.png`) })
+      }
+      if (step.id === 'visibility') {
+        const precise = page.getByRole('switch', { name: 'Show the specific location', exact: true })
+        if (entrance === 'direct') await precise.click()
+        await expect(precise).toHaveAttribute('aria-checked', 'true')
+        await expect(page.getByText('Loading map', { exact: true })).toBeHidden({ timeout: 30_000 })
+        await expect(page.locator('canvas.maplibregl-canvas')).toBeVisible()
+        await page.screenshot({ path: testInfo.outputPath(`account-setup-visibility-${entrance}-375.png`) })
+      }
       await page.getByRole('button', { name: 'Save & exit', exact: true }).click()
       await expect(page).toHaveURL(new URL(catalog, baseURL).href)
       await expect(page.getByRole('link', { name: /Continue your listing/ })).toBeVisible()
@@ -680,6 +712,15 @@ test('guided home setup exits to its business Catalog on direct loads and resume
     }
     flow = await read()
     expect(flow.draft?.answers.address_query).toBe('Ocean Avenue')
+    if (step.id === 'address-search') expect(flow.draft?.answers).toMatchObject({ latitude: 34.01, longitude: -118.49 })
+    if (step.id === 'highlights') {
+      expect(flow.draft?.answers).toMatchObject({ peaceful: 1, unique: 1 })
+      const rejected = await request.post(api, { headers, data: { step: step.id, action: 'exit', idempotency_key: flow.draft!.idempotency_key, revision: flow.draft!.revision,
+        answers: { ...flow.draft!.answers, amenities: [], photo_ids: [], family_friendly: 1 } } })
+      await expectStatus(rejected, 422)
+      expect((await read()).draft?.answers).toMatchObject({ peaceful: 1, unique: 1, family_friendly: 0 })
+    }
+    if (step.id === 'visibility') expect(flow.draft?.answers.stay_map_sharing).toBe('specific')
   }
 })
 
@@ -767,4 +808,53 @@ test('same-unit homes share availability in both calendars at 375 px', async ({ 
   expect(removedByTool.error).toBeNull()
   expect(removedByTool.data!.product.stay.unit_id).toBeNull()
 
+})
+
+test('a host changes a cleaner assignment from the member and reads it from the home', async ({ page, baseURL, playwright }, info) => {
+  test.setTimeout(120_000)
+  const { request, headers, slug, organizationId, productId } = await createStayHome(page, baseURL!)
+  const invitee = findE2eAuthFixture('user-e2e-lodging-invitee')!
+  const invitation = await request.post('/api/auth/organization/invite-member', { headers, data: { organizationId, email: invitee.email, role: 'cleaner' } })
+  await expectStatus(invitation, 200)
+  const invited = await invitation.json() as { id: string }
+  const guest = await playwright.request.newContext({ baseURL })
+  let memberId: string
+  try {
+    await loginAs(guest, baseURL!, invitee.id)
+    memberId = (await acceptOrganizationInvitation(guest, baseURL!, invited.id)).id
+    const denied = await guest.put(`/api/messages/listings/${productId}/participants?organization_id=${organizationId}`, { headers, data: { member_id: memberId, access: 'tasks' } })
+    await expectStatus(denied, 403)
+
+  } finally { await guest.dispose() }
+  const foreign = seededTenant('lodging')
+  const foreignHome = foreign.products['cabin-01']!
+  const forbiddenHome = await request.put(`/api/messages/listings/${foreignHome.id}/participants?organization_id=${organizationId}`, { headers, data: { member_id: memberId, access: 'tasks' } })
+  const missingHome = await request.put(`/api/messages/listings/not-a-home/participants?organization_id=${organizationId}`, { headers, data: { member_id: memberId, access: 'tasks' } })
+  await expectStatus(forbiddenHome, 404)
+  await expectStatus(missingHome, 404)
+  expect(await forbiddenHome.json()).toEqual(await missingHome.json())
+  await page.setViewportSize({ width: 375, height: 844 })
+  await page.goto(`/dashboard/${slug}/team/${memberId}/profile`)
+  await expect(page.getByTestId('profile-stat-card')).toBeVisible()
+  await expect(page.getByTestId('profile-stat-card').locator('[data-testid^="profile-figure-"]')).toHaveCount(0)
+  const memberPath = `/dashboard/${slug}/team/${memberId}`
+  const homePath = `/dashboard/${slug}/products/${productId}/team`
+  await page.goto(memberPath)
+  await page.getByTestId(`catalog-home-${productId}`).click()
+  await expect(page).toHaveURL(new URL(homePath, baseURL).href)
+  await page.getByTestId(`catalog-access-${memberId}`).click()
+  await page.getByRole('radio', { name: 'Tasks', exact: true }).click()
+  await page.getByTestId('catalog-save').click()
+  await page.goto(memberPath)
+  await page.reload()
+  await expect(page.getByTestId(`catalog-home-${productId}`)).toContainText('Cleaner')
+  await page.screenshot({ path: info.outputPath('account-setup-member-assignment-375.png'), fullPage: true })
+  await page.goto(homePath)
+  await expect(page.getByTestId(`catalog-access-${memberId}`)).toContainText('Tasks')
+  await page.screenshot({ path: info.outputPath('account-setup-home-assignment-375.png'), fullPage: true })
+  await page.getByTestId(`catalog-access-${memberId}`).click()
+  await page.getByRole('radio', { name: 'No additional access', exact: true }).click()
+  await page.getByTestId('catalog-save').click()
+  await page.goto(memberPath)
+  await expect(page.getByTestId(`catalog-home-${productId}`)).toContainText('Unassigned')
 })

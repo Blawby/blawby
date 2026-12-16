@@ -48,6 +48,22 @@ test('a signed-in reader sees an empty inbox until a message arrives and loses w
 
     const page = await browser.newPage({ baseURL: origin, storageState: await reader.storageState(), viewport: { width: 1280, height: 900 } })
     try {
+      await page.setViewportSize({ width: 375, height: 812 })
+      await page.goto(`/dashboard/${slug}/messages?unread=1`)
+      await expect(page.getByTestId(`inbox-open:${conversationId}`)).toContainText(message)
+      await page.getByTestId(`inbox-open:${conversationId}`).click()
+      await expect(page.getByText(message, { exact: true }).last()).toBeVisible()
+      await expect.poll(async () => {
+        const result = await reader.get('/api/messages', { params: { ...workspaceParams, unread: '1' } })
+        expect(result.status()).toBe(200)
+        return (await result.json()).threads
+      }).toEqual([])
+      await page.goto(`/dashboard/${slug}/messages`)
+      await page.getByTestId('inbox-unread').click()
+      await expect(page.getByText('No unread messages', { exact: true })).toBeVisible()
+      await expect(page.locator('[data-testid^="inbox-open:"]')).toHaveCount(0)
+      await page.screenshot({ path: testInfo.outputPath('stay-host-parity-unread-empty-375.png') })
+      await page.setViewportSize({ width: 1280, height: 900 })
       const socketReady = page.waitForEvent('websocket', { predicate: socket => new URL(socket.url()).pathname === '/api/dashboard/guest-inbox/socket' })
       expect((await page.goto(`${origin}/dashboard/${slug}/messages/${conversationId}`))?.status()).toBe(200)
       const socket = await socketReady
@@ -116,11 +132,11 @@ test('a signed-in reader sees an empty inbox until a message arrives and loses w
 
       // The open screen's next read is refused: the business it belonged to can't be opened, with the way to the reader's businesses.
       await page.evaluate(() => { window.dispatchEvent(new Event('blur')); window.dispatchEvent(new Event('focus')) })
-      const unavailable = page.getByTestId('dashboard-business-unavailable')
-      await expect(unavailable.getByRole('heading')).toHaveText("This business can't be opened")
+      const unavailable = page.getByTestId('dashboard-not-found')
+      await expect(unavailable.getByRole('heading')).toHaveText('Page not found')
       await expect(unavailable.getByRole('button', { name: 'Your businesses', exact: true })).toBeVisible()
       await expect(page.getByRole('button', { name: 'Try again', exact: true })).toHaveCount(0)
-      await expect(nav).toHaveCount(0)
+      await expect(page.getByTestId('dashboard-nav')).toBeVisible()
       await expect(listRow).toHaveCount(0)
     } finally {
       await page.close()

@@ -273,6 +273,8 @@ const figureSchema = z.object({
 })
 const catalogFieldSchema = z.object({
   key: z.string(), label: z.string(), value: z.string(),
+  icon: z.optional(z.string()),
+  allow_internal_path: z.optional(z.literal(true)),
   kind: z.enum(['text', 'email', 'phone', 'textarea', 'number', 'money', 'time', 'toggle', 'select', 'radio', 'url', 'tags', 'photos', 'pin', 'place', 'photo', 'upload', 'date', 'datetime', 'order', 'palette', 'navigation', 'options', 'records', 'rich_text', 'text_file']),
   /** A yes-or-no answer drawn as a round × and ✓ beside its label, the choices other than `none` in order; pressing the chosen one again chooses `none`. */
   accepted_value: z.optional(z.string()), secret: z.optional(z.literal(true)),
@@ -320,6 +322,9 @@ const catalogFieldSchema = z.object({
   selected_limits: z.optional(z.object({ field: z.string(), choices: z.optional(z.array(z.string())), values: z.record(z.string(), z.number()), call_to_action: z.optional(z.object({ label: z.string(), url: z.string() })) })),
   /** On a tags field picked from grouped choices: the first of the pills that narrow the list to one group. `empty_label` is what a search with no match says. */
   all_label: z.optional(z.string()),
+  slug_preview: z.optional(z.object({ prefix: z.string(), unchanged: z.string() })),
+  video_url: z.optional(z.literal(true)),
+  initial_group: z.optional(z.string().check(z.minLength(1))),
   choice_style: z.optional(z.enum(['person', 'chips'])),
   hide_label: z.optional(z.literal(true)),
   rows: z.optional(z.int().check(z.positive())),
@@ -747,6 +752,7 @@ const catalogScreenSchema = z.object({
   required_label: z.optional(z.string()),
   /** Displayed defaults are new input, so validation feedback starts after interaction. */
   creates_record: z.optional(z.boolean()),
+  error_messages: z.optional(z.record(z.string(), z.string())),
   allow_unchanged: z.optional(z.boolean()),
   /** The header's save, while nothing has changed since the last save, says this and waits, as a document's Saved. */
   saved_label: z.optional(z.string()),

@@ -13,6 +13,9 @@ import { getOptimalForeground } from '../../../../utils/color-utils'
 import { localDateTimeToInstant, localNow } from '../../../../utils/timezone'
 import { responseRefusal, useMessage, Said, type CatalogInk } from './ink'
 import { Picture } from '../Picture'
+import { slugifyTitle } from '../../../../shared/slug'
+import { youTubeVideoId } from '../../../../shared/youtube-video'
+import { isSiteLink, isInternalRoute } from '../../../../shared/site-link'
 import { WebsitePreview } from '../WebsitePreview'
 import { OptionsControl } from './Options'
 import type { ValuesWaiting } from './RowsFrom'
@@ -116,7 +119,8 @@ function Tags({ field, values, setValues, disabled, ink }: { field: CatalogField
 /** A tags field that names its choices is picked from them: a searchable list in its groups, each choice with its picture and a round add or chosen mark. */
 function ChoicePicker({ field, values, setValues, disabled, ink }: { field: CatalogField; values: string[]; setValues(next: string[]): void; disabled: boolean; ink: CatalogInk }) {
   const [query, setQuery] = useState('')
-  const [only, setOnly] = useState('')
+  const [only, setOnly] = useState(field.initial_group ?? '')
+  useEffect(() => setOnly(field.initial_group ?? ''), [field.key, field.initial_group])
   const [searching, setSearching] = useState(false)
   if (field.choice_style === 'chips') {
     const choices = field.choices ?? []
@@ -421,7 +425,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
   const [unfinishedRefresh, setUnfinishedRefresh] = useState('')
   const dirty = Object.keys(fileNames).length > 0 || pendingPhotos.length > 0 || doc.fields.some(field => touched.current.has(field.key) && (field.kind === 'tags' || field.kind === 'photos'
     ? JSON.stringify(lists[field.key] ?? []) !== JSON.stringify(field.values ?? [])
-    : draft[field.key] !== initialValue(field)))
+    : (field.slug_preview ? slugifyTitle(draft[field.key] ?? '') : draft[field.key]) !== initialValue(field)))
   useEffect(() => { unsaved?.(dirty) }, [unsaved, dirty])
   const synced = useRef({ doc, focused })
   useLayoutEffect(() => {
@@ -442,7 +446,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
   // Checkout needs a chosen plan and a host that can bill; until then the button stays off.
   const checkoutReady = commit?.kind !== 'start_checkout' || Boolean(draft.plan && host.billing)
   const fieldValid = (field: CatalogField, draftValues = draft, listValues = lists) => {
-    const text = draftValues[field.key] ?? ''
+    const text = field.slug_preview ? slugifyTitle(draftValues[field.key] ?? '') : draftValues[field.key] ?? ''
     if (field.accepted_value !== undefined) return field.disabled || text === field.accepted_value
     if (field.kind === 'tags' || field.kind === 'photos') {
       const values = listValues[field.key] ?? []
@@ -464,11 +468,11 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
       return Boolean(field.disabled) || !text.trim() && Boolean(field.optional) || amount !== null
         && (field.min === undefined || amount >= field.min) && (field.max === undefined || amount <= field.max)
     }
-    return field.disabled || (field.optional || Boolean(text.trim())) && (!field.max_length || text.length <= field.max_length) && (field.kind !== 'url' || !text.trim() || httpsUrl(text.trim())) && (field.kind !== 'email' || !text.trim() || isEmailAddress(text.trim()))
+    return field.disabled || (field.optional || Boolean(text.trim())) && (!field.max_length || text.length <= field.max_length) && (field.kind !== 'url' || !text.trim() || (field.video_url ? Boolean(youTubeVideoId(text.trim())) : field.allow_internal_path ? isSiteLink(text.trim()) : httpsUrl(text.trim()))) && (field.kind !== 'email' || !text.trim() || isEmailAddress(text.trim()))
   }
   const hasContent = (keys: string[] | undefined) => !keys || keys.some(key => Boolean(draft[key]?.trim() || lists[key]?.length))
   const valid = hasContent(doc.require_one_of) && checkoutReady && !Object.keys(broken).length && formFields.filter(here).every(field => fieldValid(field))
-  const current = (field: CatalogField) => field.kind === 'tags' || field.kind === 'photos' ? JSON.stringify(lists[field.key] ?? []) : draft[field.key] ?? ''
+  const current = (field: CatalogField) => field.kind === 'tags' || field.kind === 'photos' ? JSON.stringify(lists[field.key] ?? []) : field.slug_preview ? slugifyTitle(draft[field.key] ?? '') : draft[field.key] ?? ''
   const submission = () => JSON.stringify(doc.fields.filter(field => shown(field)).map(field => [field.key, current(field)]))
   const override = commit && overridable && overridable.sent === submission() ? overridable : null
   useEffect(() => {
@@ -607,8 +611,8 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
         if (field.kind === 'pin') return { key: field.key, section: field.section, value: text ? JSON.parse(text) as unknown : null }
         if (field.kind === 'records') return { key: field.key, section: field.section, value: recordsValue(field, text) as unknown }
         if (field.kind === 'palette' || field.kind === 'options') return { key: field.key, section: field.section, value: JSON.parse(text) as unknown }
-        const cleaned = field.trim ? text.trim() : text
-        const value = cleaned && field.kind === 'url' ? new URL(cleaned).toString() : cleaned
+        const cleaned = field.slug_preview ? slugifyTitle(text) : field.trim ? text.trim() : text
+        const value = cleaned && field.kind === 'url' && !(field.allow_internal_path && isInternalRoute(cleaned)) ? new URL(cleaned).toString() : cleaned
         if (field.submit?.format === 'local_end_of_day') return { key: field.key, section: field.section, value: value ? endOfLocalDay(value) : null }
         if (field.figure?.money) {
           const amount = enteredFigureAmount(field, value)
@@ -770,10 +774,11 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
         }) : [], sent: submission() })
         return false
       }
+      const catalogMessage = doc.error_messages?.[cause instanceof Error && 'code' in cause ? String(cause.code) : '']
       const key = refusedField(cause)
       const field = key ? doc.fields.find(entry => (entry.key === key || entry.submit?.key === key) && shown(entry)) : undefined
-      if (field) setRefused(previous => ({ ...previous, [field.key]: { message: say(cause), sent: submission() } }))
-      else setFailure(say(cause))
+      if (field) setRefused(previous => ({ ...previous, [field.key]: { message: catalogMessage ?? say(cause), sent: submission() } }))
+      else setFailure(catalogMessage ?? say(cause))
       return false
     } finally { setBusy(false) }
   }
@@ -997,6 +1002,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
             placeholder={field.placeholder} disabled={busy || Boolean(field.disabled)} clearable={Boolean(field.suggested_end) || field.optional} problem={problem} dateFrom={field.date_from ? draft[field.date_from] : undefined} min={earliest(field)} ink={ink} />
           : field.kind === 'number' ? <View style={{ gap: 12 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
+              {field.icon ? <Picture name={field.icon} size={24} color={ink.text} /> : null}
               <View style={{ flex: 1 }}><FieldLabel label={field.label} required={!field.optional} hint={field.hint} ink={ink} /></View>
               <NumberStepper label={field.label} value={draft[field.key] ?? ''} setValue={next => change(field, next)} min={field.min} max={field.max} excluded={field.excluded_numbers?.values} optional={field.optional} placeholder={field.placeholder} disabled={busy || Boolean(field.disabled)} problem={problem} ink={ink} />
             </View>
@@ -1004,7 +1010,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
           : field.kind === 'phone' && field.phone ? <Suspense fallback={<ActivityIndicator />}><PhoneControl field={{ ...field, phone: field.phone }} value={draft[field.key] ?? ''} setValue={next => change(field, next)}
             disabled={busy || Boolean(field.disabled)} problem={problem} ink={ink} /></Suspense>
           : field.kind === 'text' && field.display_only && doc.save_in_header ? <Text style={{ color: ink.secondary }}>{field.display_value ?? field.value}</Text>
-          : <TextField secureTextEntry={field.secret} accessibilityLabel={field.accessible_label ?? field.label} editable={!busy && !field.disabled} multiline={field.kind === 'textarea' || field.kind === 'rich_text'} rows={field.rows} maxLength={field.max_length} placeholder={field.placeholder}
+          : <TextField secureTextEntry={field.secret} accessibilityLabel={field.accessible_label ?? field.label} editable={!busy && !field.disabled} multiline={field.kind === 'textarea' || field.kind === 'rich_text'} rows={field.rows} maxLength={field.slug_preview ? undefined : field.max_length} placeholder={field.placeholder}
             inputMode={field.kind === 'url' || field.kind === 'email' ? field.kind : field.kind === 'phone' ? 'tel' : field.kind === 'money' ? 'decimal' : 'text'} autoComplete={field.kind === 'email' ? 'email' : undefined} autoCapitalize={field.kind === 'url' || field.kind === 'email' ? 'none' : undefined} value={field.display_only && field.display_value ? field.display_value : draft[field.key] ?? ''}
             selection={inserted?.key === field.key ? inserted : undefined}
             onSelectionChange={field.insertions ? ({ nativeEvent }) => {
@@ -1015,6 +1021,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
             onChangeText={next => change(field, next)} suffix={field.suffix} problem={problem} ink={ink} frame={field.joined ? 'plain' : undefined}
             style={field.joined ? { minHeight: 36, paddingHorizontal: 0, paddingVertical: 6 }
               : field.canvas ? { borderWidth: 0, paddingHorizontal: 0, ...(field.canvas === 'lead' ? { fontSize: 18, lineHeight: 26, color: ink.secondary } : {}) } : undefined} />)}
+      {field.slug_preview ? <Text style={{ color: ink.secondary }}>{field.slug_preview.prefix + slugifyTitle(draft[field.key] ?? '')}{slugifyTitle(draft[field.key] ?? '') === field.value ? ` · ${field.slug_preview.unchanged}` : ''}</Text> : null}
       {field.presets?.length ? <View accessibilityRole="radiogroup" accessibilityLabel={field.label} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
         {field.presets.map(preset => { const chosen = (draft[field.key] ?? '') === preset.value && (preset.value !== '' || draft[field.key] !== field.value)
           return <Pressable key={preset.label} accessibilityRole="radio" aria-checked={chosen} disabled={busy || Boolean(field.disabled)} onPress={() => change(field, preset.value)}

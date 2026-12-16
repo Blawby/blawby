@@ -1,3 +1,5 @@
+import { platformText } from './platform-locales'
+
 const featureIcons = {
   AcademicCapIcon: 'i-lucide-graduation-cap',
   ArrowTrendingUpIcon: 'i-lucide-trending-up',
@@ -36,7 +38,7 @@ const featureIcons = {
   XCircleIcon: 'i-lucide-circle-x',
 } as const
 
-export const tenantFeatureIconChoices = Object.entries(featureIcons).map(([value, icon]) => ({ value, label: value, icon }))
+export const tenantFeatureIconChoices = (locale: string) => Object.entries(featureIcons).map(([value, icon]) => ({ value, label: platformText(locale, `cms.feature_icons.${value}`), icon }))
 
 export function tenantFeatureIcon(name: string | null | undefined) {
   return name && Object.hasOwn(featureIcons, name) ? featureIcons[name as keyof typeof featureIcons] : null

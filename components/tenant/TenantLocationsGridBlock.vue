@@ -9,7 +9,7 @@
         :is="item.url ? NuxtLink : 'div'"
         v-for="item in items"
         :key="item.id"
-        :to="item.url ? localePath(item.url) : undefined"
+        :to="item.url ? route(item.url) : undefined"
         class="group block overflow-hidden rounded-2xl border border-default bg-elevated text-default no-underline transition hover:border-muted shadow-sm"
       >
         <div class="aspect-video overflow-hidden bg-muted">
@@ -46,6 +46,7 @@
 </template>
 
 <script setup lang="ts">
+import { isInternalRoute, siteHref } from '~/shared/site-link'
 import AppSection from '~/components/ui/AppSection.vue'
 import type { PublicTenantPage } from '~/server/utils/public-tenant-pages'
 import type { TenantPageBlock } from '~/utils/tenant-page-blocks'
@@ -69,7 +70,7 @@ const items = computed(() => blockRecords(props.block.data.items).map((item) => 
     title: blockText(item.title),
     city: blockText(item.city),
     address: blockText(item.address),
-    url: blockText(item.url),
+    url: siteHref(blockText(item.url)),
     media: media
       ? {
           public_url: blockText(media.public_url) || null,
@@ -85,4 +86,5 @@ const heading = computed(() => blockText(props.block.data.title) || homeCopy.val
 const kicker = computed(() => blockText(props.block.data.description) || homeCopy.value.findUsKicker)
 const visitLocationCta = computed(() => homeCopy.value.visitLocationCta)
 
+function route(url: string) { return isInternalRoute(url) ? localePath(url) : url }
 </script>

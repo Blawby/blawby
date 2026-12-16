@@ -178,6 +178,11 @@ function invalid(message: string): never {
   throw new HTTPError({ statusCode: 400, statusMessage: message })
 }
 
+function slugInUse(slug: string): never {
+  const message = `The slug "${slug}" is already in use.`
+  throw new HTTPError({ statusCode: 409, statusMessage: message, message, data: { code: 'PRODUCT_SLUG_IN_USE', field: 'slug' } })
+}
+
 function conflict(message: string): never {
   throw new HTTPError({ statusCode: 409, statusMessage: message })
 }
@@ -525,14 +530,16 @@ export function prepareProductPublicPresentation(organization: string | { sql: s
           paymentSetup: () => readStripeCheckoutSetup(db, organizationId, env, checkoutSellerFromRows(seller!.results)),
           ...(organizationCurrency === undefined ? {} : { currency: checkedOrganizationCurrency(organizationId, organizationCurrency) }) }) : null
       const page = !siteProduct && product.page ? pagePlan.read(pageRows, organizationId, product.page.path) : null
-      const origin = published!.results.length ? originPlan.read([originRow!], env) : null
+      const siteOrigin = originPlan.read([originRow!], env)
+      const origin = published!.results.length ? siteOrigin : null
       const publicPath = siteProduct ? path && (!readiness || readiness.ready) ? path : null
         : page && page.id === product.page?.id && page.product_id === product.id ? page.path : null
       const publicUrls: Record<string, string> = {}
       if (origin && product.kind === 'dish') for (const location of locations!.results as { id: string; slug: string }[]) {
         publicUrls[location.id] = new URL(presentationForProduct(product).productPath(location.slug, product.slug), origin).toString()
       }
-      return { readiness, publicUrl: origin && publicPath ? new URL(publicPath, origin).toString() : null, publicUrls }
+      return { readiness, publicUrl: origin && publicPath ? new URL(publicPath, origin).toString() : null, publicUrls,
+        customLinkUrl: product.kind === 'stay' && siteOrigin && path ? new URL(path, siteOrigin).toString() : null }
     },
   }
 }
@@ -2026,9 +2033,10 @@ async function planProductUpdate(db: DbClient, input: {
     if (typeof patch.slug !== 'string') invalid('slug must be a string')
     nextSlug = slugifyTitle(patch.slug)
     if (!nextSlug) invalid('slug must contain at least one letter or digit')
+    if (nextSlug.length > PRODUCT_LIMITS.slug) invalid(`slug must be at most ${PRODUCT_LIMITS.slug} characters`)
     if (nextSlug !== current.slug) {
       const collision = await queryFirst<{ id: string }>(db, 'SELECT id FROM products WHERE organization_id = ? AND slug = ? AND id <> ? LIMIT 1', [organizationId, nextSlug, current.id])
-      if (collision) conflict(`Product slug "${nextSlug}" is already in use`)
+      if (collision) slugInUse(nextSlug)
     }
   }
   if (patch.updated_at !== undefined) {
@@ -2605,6 +2613,7 @@ export async function updateProduct(db: DbClient, input: {
   // it was, and the merchant is told why rather than reading a constraint name.
   const results = await executeProductWrites(db, env, input.organizationId, writes, { operation: 'Update product', action: 'turn it on', stay: current.kind === 'stay', allowHomeActivation: input.allowHomeActivation }).catch(async (error: unknown) => {
     if (isUniqueDedupeConflict(error) && await replay()) return
+    if (/UNIQUE constraint failed: products\.organization_id, products\.slug/.test(error instanceof Error ? error.message + String(error.cause ?? '') : String(error)) && plan && plan.product.slug !== current.slug) slugInUse(plan.product.slug)
     const evidenceError = stayAccessibilityEvidenceWriteError(error)
     if (evidenceError !== error) throw evidenceError
     const photoError = photoPlan?.writeError(error)

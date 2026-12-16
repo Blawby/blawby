@@ -4,6 +4,10 @@ on:
     branches: [staging]
     paths:
       - 'apps/dashboard/src/calendar/**'
+      - 'server/domain/stays.ts'
+      - 'server/domain/product-bookings.ts'
+      - 'server/db/schema.ts'
+      - 'migrations/**'
       - 'tests/e2e/all-homes-benchmark.spec.ts'
       - '.github/workflows/all-homes-benchmark.yml'
 

@@ -1168,6 +1168,7 @@ test('unit imports cannot feed delivered occupancy back as host blocks; own move
     const moved = await moveStay(db, env, manager, channel.id, { version: channel.version, product_id: b }, 'en')
     assert.equal((await calendar(b)).nights[0]!.booking_id, moved.id)
     assert.equal((await calendar(b)).nights[0]!.sibling_closure, null)
+    assert.equal((await getStay(db, manager, moved.id)).overbooked, false, 'projecting a moved reservation twice cannot conflict with itself')
     const elsewhere = (await db.prepare('SELECT product_id FROM product_stay_configs WHERE product_id NOT IN (?, ?)').bind(a, b).first())!.product_id as string
     await db.prepare('UPDATE product_channel_mappings SET enabled = 0 WHERE product_id = ?').bind(elsewhere).run()
     await clear()

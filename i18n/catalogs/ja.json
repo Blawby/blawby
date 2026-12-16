@@ -1,4 +1,5 @@
 {
+  "cms.enter_a_valid_site_link": "https:// で始まるリンク、または / で始まるページのパスを入力してください。",
   "cms.custom_link": "カスタムリンク",
   "cms.custom_link_taken": "このリンクはすでに使用されています。別のリンクを選んでください。",
   "cms.uyu_u": "UYU – $U",

@@ -117,7 +117,8 @@
 <script setup lang="ts">
 import type { PublicTenantPage } from '~/server/utils/public-tenant-pages'
 import type { TenantPageBlock } from '~/utils/tenant-page-blocks'
-import { blockText, blockMedia, isInternalRoute, overviewProseBlockId, splitAccent } from '~/utils/tenant-page-block-data'
+import { blockText, blockMedia, overviewProseBlockId, splitAccent } from '~/utils/tenant-page-block-data'
+import { isInternalRoute } from '~/shared/site-link'
 import { cfImageSrcset } from '~/utils/cf-image'
 import OnlineConsultationBooking from '~/components/booking/OnlineConsultationBooking.vue'
 import MediaPreview from '~/components/MediaPreview.vue'

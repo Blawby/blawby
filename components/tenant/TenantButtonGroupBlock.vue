@@ -7,7 +7,8 @@
 <script setup lang="ts">
 import type { PublicTenantPage } from '~/server/utils/public-tenant-pages'
 import type { TenantPageBlock } from '~/utils/tenant-page-blocks'
-import { blockText, blockRecords, isInternalRoute } from '~/utils/tenant-page-block-data'
+import { blockText, blockRecords } from '~/utils/tenant-page-block-data'
+import { isInternalRoute } from '~/shared/site-link'
 
 const props = defineProps<{ block: TenantPageBlock; page: PublicTenantPage }>()
 const { localePath } = useI18n()

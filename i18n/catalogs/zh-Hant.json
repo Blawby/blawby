@@ -1,4 +1,5 @@
 {
+  "cms.enter_a_valid_site_link": "請輸入以 https:// 開頭的連結或以 / 開頭的頁面路徑。",
   "cms.custom_link": "自訂連結",
   "cms.custom_link_taken": "此連結已被使用，請選擇其他連結。",
   "cms.uyu_u": "UYU – $U",

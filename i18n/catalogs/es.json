@@ -1,4 +1,5 @@
 {
+  "cms.enter_a_valid_site_link": "Introduce un enlace que empiece por https:// o una ruta de página que empiece por /.",
   "cms.custom_link": "Enlace personalizado",
   "cms.custom_link_taken": "Este enlace ya está en uso; elige otro enlace.",
   "cms.uyu_u": "UYU – $U",

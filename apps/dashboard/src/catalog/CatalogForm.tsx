@@ -13,6 +13,7 @@ import { getOptimalForeground } from '../../../../utils/color-utils'
 import { localDateTimeToInstant, localNow } from '../../../../utils/timezone'
 import { responseRefusal, useMessage, Said, type CatalogInk } from './ink'
 import { Picture } from '../Picture'
+import { isInternalRoute } from '../../../../shared/site-link'
 import { WebsitePreview } from '../WebsitePreview'
 import { OptionsControl } from './Options'
 import { TextLeafEditor } from './TextLeafEditor'
@@ -470,7 +471,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
       return Boolean(field.disabled) || !text.trim() && Boolean(field.optional) || amount !== null
         && (field.min === undefined || amount >= field.min) && (field.max === undefined || amount <= field.max)
     }
-    return field.disabled || (field.optional || Boolean(text.trim())) && (!field.max_length || text.length <= field.max_length) && (field.kind !== 'url' || !text.trim() || httpsUrl(text.trim())) && (field.kind !== 'email' || !text.trim() || isEmailAddress(text.trim()))
+    return field.disabled || (field.optional || Boolean(text.trim())) && (!field.max_length || text.length <= field.max_length) && (field.kind !== 'url' || !text.trim() || field.allow_internal_path && isInternalRoute(text.trim()) || httpsUrl(text.trim())) && (field.kind !== 'email' || !text.trim() || isEmailAddress(text.trim()))
   }
   const hasContent = (keys: string[] | undefined) => !keys || keys.some(key => Boolean(draft[key]?.trim() || lists[key]?.length))
   const valid = hasContent(doc.require_one_of) && checkoutReady && !Object.keys(broken).length && formFields.filter(here).every(fieldValid)
@@ -597,7 +598,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
         if (field.kind === 'records') return { key: field.key, section: field.section, value: recordsValue(field, text) as unknown }
         if (field.kind === 'palette' || field.kind === 'options') return { key: field.key, section: field.section, value: JSON.parse(text) as unknown }
         const cleaned = field.trim ? text.trim() : text
-        const value = cleaned && field.kind === 'url' ? new URL(cleaned).toString() : cleaned
+        const value = cleaned && field.kind === 'url' && !(field.allow_internal_path && isInternalRoute(cleaned)) ? new URL(cleaned).toString() : cleaned
         if (field.submit?.format === 'local_end_of_day') return { key: field.key, section: field.section, value: value ? endOfLocalDay(value) : null }
         if (field.figure?.money) {
           const amount = enteredFigureAmount(field, value)

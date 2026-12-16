@@ -65,7 +65,8 @@
 <script setup lang="ts">
 import type { PublicTenantPage } from '~/server/utils/public-tenant-pages'
 import type { TenantPageBlock } from '~/utils/tenant-page-blocks'
-import { blockText, blockTextOrNull, blockRecords, blockMedia, isInternalRoute } from '~/utils/tenant-page-block-data'
+import { blockText, blockTextOrNull, blockRecords, blockMedia } from '~/utils/tenant-page-block-data'
+import { isInternalRoute } from '~/shared/site-link'
 import ContentVideoEmbed from '~/components/content/ContentVideoEmbed.vue'
 
 const props = defineProps<{ block: TenantPageBlock; page: PublicTenantPage }>()

@@ -65,7 +65,8 @@ import MediaPreview from '~/components/MediaPreview.vue'
 import { usePreferredReducedMotion } from '@vueuse/core'
 import type { PublicTenantPage } from '~/server/utils/public-tenant-pages'
 import type { TenantPageBlock } from '~/utils/tenant-page-blocks'
-import { blockMedia, blockRecords, blockTextOrNull, isInternalRoute } from '~/utils/tenant-page-block-data'
+import { blockMedia, blockRecords, blockTextOrNull } from '~/utils/tenant-page-block-data'
+import { isInternalRoute } from '~/shared/site-link'
 import { mediaStillUrl } from '~/shared/media-placement-contract'
 
 const props = defineProps<{ block: TenantPageBlock; page: PublicTenantPage }>()

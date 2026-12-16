@@ -49,7 +49,7 @@ import MediaGallery from '~/components/MediaGallery.vue'
 import SocialPostChannels from '~/components/social/SocialPostChannels.vue'
 import SocialPostShare from '~/components/social/SocialPostShare.vue'
 import type { PublicSocialPost } from '~/server/utils/post-management'
-import { isInternalRoute } from '~/utils/tenant-page-block-data'
+import { isInternalRoute } from '~/shared/site-link'
 
 const props = defineProps<{ post: PublicSocialPost; brand: { name: string; logoUrl: string | null } }>()
 const { localePath, t } = useI18n()

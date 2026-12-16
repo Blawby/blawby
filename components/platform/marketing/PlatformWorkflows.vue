@@ -46,7 +46,8 @@
 <script setup lang="ts">
 import type { PublicTenantPage } from '~/server/utils/public-tenant-pages'
 import type { TenantPageBlock } from '~/utils/tenant-page-blocks'
-import { blockText, blockTextOrNull, blockRecords, isInternalRoute } from '~/utils/tenant-page-block-data'
+import { blockText, blockTextOrNull, blockRecords } from '~/utils/tenant-page-block-data'
+import { isInternalRoute } from '~/shared/site-link'
 import type { PlatformIconName } from '~/components/platform/PlatformIcon.vue'
 
 export interface PlatformWorkflow {

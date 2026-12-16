@@ -103,7 +103,7 @@ test('the Pages screens add a page, a section and a record, and each is read bac
       await call('append_content_block', { document_id: pageId, type, data, ...(slot ? { media: [{ asset_id: first!.id, slot }] } : {}) })
     }
     await append('feature_grid', { title: 'What to expect', items: featureTitles.map(title => ({ title, icon: 'ScaleIcon' })) })
-    await append('hero', { title: 'Welcome' }, 'media')
+    await append('hero', { title: 'Welcome', cta_label: 'Explore', cta_url: '/about', secondary_label: 'Contact us', secondary_url: '/contact' }, 'media')
     await append('image', { caption }, 'media')
     await append('team_grid', { items: [{ first_name: 'Alex', last_name: 'Reed' }] }, 'items.0.image')
     const list = '1. First note\n2. Second note'
@@ -139,6 +139,19 @@ test('the Pages screens add a page, a section and a record, and each is read bac
     await expect(removePhoto).toBeVisible()
     await browse.first().scrollIntoViewIfNeeded()
     await shot('hero-media')
+    const subheading = page.getByRole('textbox', { name: 'Subheading', exact: true })
+    await subheading.fill('Plan your visit with our team.')
+    await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeEnabled()
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(page).toHaveURL(editor)
+    await page.goto(sectionPath('hero'))
+    await page.reload()
+    await expect(subheading).toHaveValue('Plan your visit with our team.')
+    await expect(page.getByRole('textbox', { name: 'Button URL', exact: true })).toHaveValue('/about')
+    await expect(page.getByRole('textbox', { name: 'Second button URL', exact: true })).toHaveValue('/contact')
+    const hero = mcpData<{ page: { blocks: Array<{ type: string; data: Record<string, unknown> }> } }>(await call('get_site_page', { variant_id: pageId })).page.blocks.find(block => block.type === 'hero')!
+    expect(hero.data).toMatchObject({ subtitle: 'Plan your visit with our team.', cta_url: '/about', secondary_url: '/contact' })
+    await shot('hero-links-reloaded')
     await page.goto(sectionPath('image'))
     const captionField = page.getByRole('textbox', { name: 'Caption', exact: true })
     await expect(captionField).toHaveValue(caption)

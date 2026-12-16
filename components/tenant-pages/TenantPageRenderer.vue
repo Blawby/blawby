@@ -172,7 +172,8 @@ function bandOf(block: TenantPageBlock) {
   if (block.type === 'callout') return undefined
   return block.data.tone === 'light' ? 'tenant-band-light' : block.data.tone === 'dark' ? 'tenant-band-dark' : undefined
 }
-import { isInternalRoute, overviewProseBlockId } from '~/utils/tenant-page-block-data'
+import { overviewProseBlockId } from '~/utils/tenant-page-block-data'
+import { isInternalRoute } from '~/shared/site-link'
 import { resolveSocialImageUrl } from '~/utils/social-metadata'
 import ContentVideoEmbed from '~/components/content/ContentVideoEmbed.vue'
 import MediaPreview, { provideMediaPreviews } from '~/components/MediaPreview.vue'

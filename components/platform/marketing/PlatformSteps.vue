@@ -33,7 +33,8 @@
 <script setup lang="ts">
 import type { PublicTenantPage } from '~/server/utils/public-tenant-pages'
 import type { TenantPageBlock } from '~/utils/tenant-page-blocks'
-import { blockRecords, blockText, blockTextOrNull, isInternalRoute } from '~/utils/tenant-page-block-data'
+import { blockRecords, blockText, blockTextOrNull } from '~/utils/tenant-page-block-data'
+import { isInternalRoute } from '~/shared/site-link'
 import { mediaStillUrl } from '~/shared/media-placement-contract'
 
 const props = defineProps<{ block: TenantPageBlock; page: PublicTenantPage }>()

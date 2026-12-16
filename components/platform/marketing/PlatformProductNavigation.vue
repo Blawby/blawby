@@ -12,7 +12,8 @@
 <script setup lang="ts">
 import type { PublicTenantPage } from '~/server/utils/public-tenant-pages'
 import type { TenantPageBlock } from '~/utils/tenant-page-blocks'
-import { blockRecords, blockText, isInternalRoute } from '~/utils/tenant-page-block-data'
+import { blockRecords, blockText } from '~/utils/tenant-page-block-data'
+import { isInternalRoute } from '~/shared/site-link'
 const props = defineProps<{ block: TenantPageBlock; page: PublicTenantPage }>()
 const { localePath } = useI18n()
 const links = computed(() => blockRecords(props.block.data.buttons).flatMap(item => {

@@ -148,7 +148,8 @@
 <script setup lang="ts">
 import type { PublicTenantPage } from '~/server/utils/public-tenant-pages'
 import type { TenantPageBlock } from '~/utils/tenant-page-blocks'
-import { blockText, blockTextOrNull, blockRecords, blockStrings, isInternalRoute } from '~/utils/tenant-page-block-data'
+import { blockText, blockTextOrNull, blockRecords, blockStrings } from '~/utils/tenant-page-block-data'
+import { isInternalRoute } from '~/shared/site-link'
 import { mediaStillUrl } from '~/shared/media-placement-contract'
 import type { PlatformIconName } from '~/components/platform/PlatformIcon.vue'
 

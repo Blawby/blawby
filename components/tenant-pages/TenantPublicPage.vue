@@ -16,7 +16,8 @@
 <script setup lang="ts">
 import ProductDetailPage from '~/components/products/ProductDetailPage.vue'
 import { presentationForProduct } from '~/utils/product-presentation'
-import { blockTextOrNull, isInternalRoute } from '~/utils/tenant-page-block-data'
+import { blockTextOrNull } from '~/utils/tenant-page-block-data'
+import { isInternalRoute } from '~/shared/site-link'
 import { isRecord } from '~/utils/api-clients'
 import { loadPublicResourcePayload } from '~/composables/loadPublicResourcePayload'
 import type { PublicTenantPage } from '~/server/utils/public-tenant-pages'

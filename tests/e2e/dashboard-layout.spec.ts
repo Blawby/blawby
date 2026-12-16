@@ -187,6 +187,9 @@ test('listing property choices and custom link save and reload on a phone', asyn
     const read = await page.request.get(endpoint)
     expect(read.status()).toBe(200)
     expect((await read.json()).product.slug).toBe(slug)
+    const oldLink = await page.request.get(`${seededSiteURL('lodging')}/stays/${original.slug}`, { headers: seededSiteHeaders('lodging'), maxRedirects: 0 })
+    expect(oldLink.status()).toBe(301)
+    expect(new URL(oldLink.headers().location!, baseURL).pathname).toBe(`/stays/${slug}`)
     await page.screenshot({ path: testInfo.outputPath('listing-custom-link-reloaded-375.png') })
 
     await open(page, `${listing}/property-type`)

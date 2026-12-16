@@ -183,7 +183,8 @@ import { tenantFeatureIcon } from '~/shared/tenant-feature-icons'
 import { pricingCalculatorColumns, pricingCalculatorConfig, pricingCalculatorRows, pricingCalculatorTable } from '~/utils/pricing-calculator'
 import type { PublicTenantPage } from '~/server/utils/public-tenant-pages'
 import type { TenantPageBlock, TenantPageMedia } from '~/utils/tenant-page-blocks'
-import { blockText, blockRecords, isInternalRoute } from '~/utils/tenant-page-block-data'
+import { blockText, blockRecords } from '~/utils/tenant-page-block-data'
+import { isInternalRoute } from '~/shared/site-link'
 
 const props = defineProps<{ block: TenantPageBlock; page: PublicTenantPage }>()
 const { locale, localePath } = useI18n()

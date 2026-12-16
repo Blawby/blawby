@@ -1,6 +1,6 @@
 import { HTTPError, type H3Event } from 'nitro'
 import type { DashboardLayout, DashboardLayoutNode as Node, DashboardLayoutAction as Action, LayoutScreen } from '~/shared/dashboard-layout'
-import { dashboardPresentation } from '~/shared/dashboard-presentation'
+import { DASHBOARD_READ_AHEAD_LIMIT, dashboardPresentation } from '~/shared/dashboard-presentation'
 import type { CatalogField, CatalogScreenDocument } from '~/shared/catalog-screen'
 import { platformText } from '~/shared/platform-locales'
 import { applicationLocale, sourceLocaleFromRows, sourceLocaleQuery } from '~/server/utils/localization'
@@ -271,7 +271,7 @@ export function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page:
   if (page.pagination.has_more && page.pagination.next_offset !== null) body.push({...label('inbox-more',t('load_more_conversations'),'action'), action:{kind:'append', list_id:'inbox-list',control_id:'inbox-more',document:inboxScreenLink(slug,{...values,offset:String(page.pagination.next_offset)}).document}})
   if (!values.q && values.starred !== '1') body.push({...label('inbox-mailbox',t(current ? 'past_conversations' : 'current_conversations'),'action'),action:target({mailbox:current ? 'past' : 'current'})})
   const first = threads[0]?.children?.[0]?.action
-  const read_ahead = [search.to, ...threads.slice(0, 2).flatMap(thread => {
+  const read_ahead = [search.to, ...threads.slice(0, DASHBOARD_READ_AHEAD_LIMIT - 1).flatMap(thread => {
     const action = thread.children?.[0]?.action
     return action?.kind === 'route' ? [action.to] : []
   })]

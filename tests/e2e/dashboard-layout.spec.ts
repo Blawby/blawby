@@ -585,7 +585,12 @@ test('All Homes and selected-night pricing render from the calendar at phone and
   expect(timings['x-d1-single-count']).toBe('0')
   expect(Number(timings['x-total-duration-ms'])).toBeLessThan(100)
   await expect(price).toHaveAttribute('role', 'link')
-  expect(reads).toEqual([selectedRead.url()])
+  const readAhead = ['price', 'minimum'].map(concern => {
+    const url = new URL(selectedRead.url())
+    url.searchParams.set('concern', concern)
+    return url.href
+  })
+  await expect.poll(() => reads).toEqual([selectedRead.url(), ...readAhead])
   await shot('selected-nights-375')
   await price.click()
   const amount = formatMinorAmount(night.price_minor!, tenant.currency, 'en', 'omit_whole_fraction')

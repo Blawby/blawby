@@ -4,7 +4,7 @@ import type { calendarPresentationSchema, dashboardButtonSchema, dashboardDocume
 export type DashboardDocumentReference = z.infer<typeof dashboardDocumentReferenceSchema>
 export interface DashboardDocumentLink { to: string; document: DashboardDocumentReference }
 
-export const DASHBOARD_READ_AHEAD_LIMIT = 5
+export const DASHBOARD_READ_AHEAD_LIMIT = 6
 
 export const dashboardButton: z.infer<typeof dashboardButtonSchema> = {
   corner_radius: 8, min_height: 48, horizontal_padding: 16, label_size: 15,

@@ -41,7 +41,7 @@ async function markTap(page: Page, control: Locator, marker: string) {
   }, marker)
   if (page.viewportSize()?.width === 375) await control.tap()
   else await control.click()
-  await page.waitForFunction(() => Reflect.has(window, 'tapResult'))
+  await page.waitForFunction(() => Reflect.has(window, 'tapResult'), undefined, { timeout: 15_000 })
   return page.evaluate(() => Reflect.get(window, 'tapResult') as { elapsed: number; input: number })
 }
 
@@ -121,13 +121,15 @@ test('fourteen dashboard taps across a fresh read, a held read and a revisit', a
     const control = page.getByRole('button', { name: 'Details', exact: true }).filter({ visible: true })
     if (await control.count()) await control.first().click()
   }
+  const showReservation = (page: Page) => page.getByTestId('conversation-sheet').getByText('Show reservation', { exact: true })
+    .or(page.getByTestId('conversation-show-reservation')).filter({ visible: true }).last()
   const reservationHeading = '#dashboard-panel-booking-details :is(h2, [role="heading"][aria-level="2"])'
   const cases: Destination[] = [
     { name: 'per-night', from: price, to: price + '/nightly', control: byId('catalog-nightly'), marker: 'input[aria-label^="Per night"]' },
     { name: 'monthly-discount', from: price, to: price + '/monthly', control: byId('catalog-monthly'), marker: 'input[aria-label^="Discount"]' },
     { name: 'agreement-template', from: agreement, to: agreement + '/template', control: byId('catalog-template'), marker: 'textarea[aria-label="Write your template"]:not([disabled]):not([readonly])' },
     { name: 'inbox-thread', from: inbox, to: threads[1]!, control: link(threads[1]!), marker: '[aria-label^="Write a message"]' },
-    { name: 'thread-reservation', from: threadSource, to: reservation, prepare: details, control: page => page.getByText('Show reservation', { exact: true }).filter({ visible: true }).first(), marker: reservationHeading },
+    { name: 'thread-reservation', from: threadSource, to: reservation, prepare: details, control: showReservation, marker: reservationHeading },
     { name: 'calendar-reservation', from: month, to: bar.to, control: link(bar.to), marker: reservationHeading },
     { name: 'next-month', from: month, to: next.to, control: page => page.getByLabel('Next month', { exact: true }).first(), marker: id('month-' + nextMonth), back: async page => { await page.getByLabel('Previous month', { exact: true }).first().click() } },
     { name: 'home-month', from: all, to: month, control: page => page.getByRole('button', { name: cabin.home.internal_name, exact: true }).filter({ visible: true }).first(), marker: id('month-' + monthDoc.business_calendar?.month) },
@@ -160,7 +162,7 @@ test('fourteen dashboard taps across a fresh read, a held read and a revisit', a
         await session.send('Network.setCacheDisabled', { cacheDisabled: true })
         if (cpu > 1) await session.send('Emulation.setCPUThrottlingRate', { rate: cpu })
         await page.goto(route, { waitUntil: 'commit' })
-        await page.waitForFunction(target => [...document.querySelectorAll(target)].some(node => node.getBoundingClientRect().width > 0 && node.getBoundingClientRect().height > 0), marker, { polling: 'raf' })
+        await page.waitForFunction(target => [...document.querySelectorAll(target)].some(node => node.getBoundingClientRect().width > 0 && node.getBoundingClientRect().height > 0), marker, { polling: 'raf', timeout: 15_000 })
         paints.push(await page.evaluate(() => {
           const html = (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming).responseEnd
           return { html, visible: performance.now(), fcp: performance.getEntriesByName('first-contentful-paint')[0]?.startTime }
@@ -168,6 +170,7 @@ test('fourteen dashboard taps across a fresh read, a held read and a revisit', a
       } finally { await context.close() }
     }
     for (const phase of ['early', 'ready'] as const) for (const step of cases) {
+      console.log(`[dashboard tap] ${width}px ${cpu}x ${phase} ${step.name}`)
       const context = await browser.newContext({ baseURL, storageState, viewport: { width, height: 900 }, isMobile: width === 375, hasTouch: width === 375, serviceWorkers: 'block' })
       try {
         const target = endpoint(step.to)

@@ -148,7 +148,7 @@ test('fourteen dashboard taps across a fresh read, a held read and a revisit', a
     { name: 'nightly-price', from: night.to, to: nightly, control: link(nightly), marker: 'input[aria-label^="Nightly price"]' },
     { name: 'today-thread', from: root, to: todayThread, control: byId(todayConversation.id), marker: '[aria-label^="Write a message"]',
       back: async page => { await page.locator('#root').getByRole('link', { name: 'Today', exact: true }).click() } },
-    { name: 'inbox-search', from: inbox, to: search, control: page => page.getByRole('button', { name: 'Search messages', exact: true }).first(), marker: 'input[aria-label="Search messages"]',
+    { name: 'inbox-search', from: inbox + '?editMode=translations', to: search, control: page => page.getByRole('button', { name: 'Search messages', exact: true }).first(), marker: 'input[aria-label="Search messages"]',
       back: async page => { await page.getByRole('button', { name: 'Close search', exact: true }).first().click() } },
     { name: 'sent-and-upcoming', from: threadSource, to: scheduled, control: page => page.getByRole('button', { name: 'Sent and upcoming', exact: true }).filter({ visible: true }).first(), marker: '#dashboard-panel-conversation-outbox [role="heading"]' },
     { name: 'change-dates', from: manage, to: change, control: page => page.locator('#dashboard-panel-' + managePane).getByTestId('catalog-dates'), marker: '[aria-label="Check-in"]' },

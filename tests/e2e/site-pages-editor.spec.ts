@@ -36,7 +36,11 @@ test('the Pages screens add a page, a section and a record, and each is read bac
     await page.screenshot({ path: testInfo.outputPath('website-add-section-375.png') })
     await page.getByRole('menuitem', { name: 'Questions & answers', exact: true }).click()
     await expect(page.getByRole('heading', { name: 'Questions & answers', level: 1 })).toBeVisible()
-    await page.locator('#dashboard-panel-organization-page-section').getByLabel('Title', { exact: true }).fill('E2E questions')
+    const sectionForm = page.locator('#dashboard-panel-organization-page-section')
+    await expect(sectionForm.getByText('This field is required', { exact: true })).toHaveCount(0)
+    await expect(sectionForm.getByText('Check the value in this field.', { exact: true })).toHaveCount(0)
+    await page.screenshot({ path: testInfo.outputPath('menu-parity-add-section-375.png'), animations: 'disabled' })
+    await sectionForm.getByLabel('Title', { exact: true }).fill('E2E questions')
     await page.getByRole('button', { name: 'Add', exact: true }).click()
     await expect(page).toHaveURL(/\/sections\/[0-9a-f-]{36}$/)
     const saved = mcpData<{ page: SavedPage & { path: string } }>(await call('get_site_page', { variant_id: pageId })).page

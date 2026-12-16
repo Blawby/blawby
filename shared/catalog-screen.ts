@@ -737,6 +737,8 @@ const catalogScreenSchema = z.object({
   media_library: z.optional(z.object({ label: z.string(), empty: z.string(), failed: z.string(), close: z.string() })),
   /** The words under a required field left empty, shared by every field of the screen. */
   required_label: z.optional(z.string()),
+  /** Displayed defaults are new input, so validation feedback starts after interaction. */
+  creates_record: z.optional(z.boolean()),
   allow_unchanged: z.optional(z.boolean()),
   /** The header's save, while nothing has changed since the last save, says this and waits, as a document's Saved. */
   saved_label: z.optional(z.string()),

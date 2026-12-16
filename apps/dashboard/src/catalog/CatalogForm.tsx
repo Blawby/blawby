@@ -487,7 +487,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
   // A command or a guide can submit its displayed values. An editor saves a change.
   const sends = commit?.kind === 'submit_request' && (doc.allow_unchanged ?? (commit.method === 'POST' || Boolean(step) || !formFields.length))
     || commit?.kind === 'start_checkout'
-  const requireValid = !sends || doc.require_valid_save || step?.controls
+  const requireValid = !sends || doc.require_valid_save || step?.controls || commit?.kind === 'submit_request' && commit.method === 'POST'
   // A failed submission can be retried when the server already persisted the edit.
   const canSubmit = sends || dirty || Boolean(failure)
   const saveDisabled = Boolean(waiting) || Boolean(Object.keys(broken).length) || Boolean(requireValid && !valid) || !canSubmit
@@ -521,7 +521,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
     return () => headerSave(undefined)
   }, [headerSave, Boolean(commit), saveLabel, saveDisabled, busy])
   if (!commit) return render()
-  /** What a field says under it: the server's refusal of the value it still holds, or, once the reader has changed it, why it cannot be saved. */
+  /** Show invalid saved input immediately and validate new input after interaction. */
   const fieldMessage = (field: CatalogField) => {
     // A stored value that could not be read is said in its field.
     if (waiting?.failure && waiting.fields.includes(field.key)) return waiting.failure
@@ -535,7 +535,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
     const edited = field.kind === 'tags' || field.kind === 'photos' ? current(field) !== JSON.stringify(base?.values ?? []) : current(field) !== (base && initialValue(base))
     if (fieldValid(field)) return undefined
     const empty = field.kind === 'tags' || field.kind === 'photos' ? !(lists[field.key] ?? []).length : !(draft[field.key] ?? '').trim()
-    if (!edited && !checked.has(field.key) && empty && sends && commit.kind === 'submit_request' && commit.method === 'POST') return undefined
+    if (!checked.has(field.key) && (field.accepted_value !== undefined || !edited && (empty || doc.creates_record || step?.controls))) return undefined
     // The server finishes every catalog document with these words, and refuses to send one that lacks them.
     if (field.excluded_numbers?.values.includes(Number(draft[field.key]))) return field.excluded_numbers.label
     return empty && !field.optional ? doc.required_label : field.invalid_label
@@ -774,6 +774,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
   // A field that follows another field's choice: its note and today for the value chosen there.
   const following = (field: CatalogField) => field.per_choice?.values[draft[field.per_choice.field] ?? '']
   const change = (field: CatalogField, next: string) => {
+    if (field.accepted_value === undefined && (draft[field.key] ?? '') !== next) check(field.key)
     if (field.suggested_end) {
       if (next) manualEnds.current.add(field.key)
       else manualEnds.current.delete(field.key)

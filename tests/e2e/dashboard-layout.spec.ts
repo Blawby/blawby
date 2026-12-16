@@ -3189,14 +3189,16 @@ test.describe('dashboard pane hierarchy', () => {
       const kind = page.locator('#dashboard-panel-product')
       // The name and introduction are written together before the one commit.
       await expect(page.locator('#dashboard-panel-product').getByRole('heading', { name: 'New practice area', level: 1, exact: true })).toBeVisible()
-      await kind.getByRole('button', { name: 'Create practice area', exact: true }).click()
-      await expect(kind.getByText('This field is required', { exact: true }).first()).toBeVisible()
+      const createPracticeArea = kind.getByRole('button', { name: 'Create practice area', exact: true })
+      await expect(createPracticeArea).toBeDisabled()
+      await expect(kind.getByText('This field is required', { exact: true })).toHaveCount(0)
       const name = `E2E Service ${Date.now().toString(36)}`
       const description = 'An authored legal practice introduction supplied during creation.'
       await page.getByRole('textbox', { name: 'Name' }).fill(name)
       await kind.getByRole('textbox', { name: 'Short description', exact: true }).fill(description)
       const created = page.waitForResponse(response => new URL(response.url()).pathname === `${editor}/products` && response.request().method() === 'POST')
-      await kind.getByRole('button', { name: 'Create practice area', exact: true }).click()
+      await expect(createPracticeArea).toBeEnabled()
+      await createPracticeArea.click()
       const response = await created
       expect(response.status(), await response.text()).toBe(201)
       const request = response.request().postDataJSON() as { idempotency_key?: string }
@@ -3274,7 +3276,7 @@ test.describe('dashboard pane hierarchy', () => {
       await expect(consultationSetup.getByRole('radio').first()).toBeVisible()
       await expect(consultationSetup.getByRole('radio', { checked: true })).toHaveCount(0)
       await expect(consultationSetup.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
-      await expect(consultationSetup.getByText('This field is required', { exact: true }).first()).toBeVisible()
+      await expect(consultationSetup.getByText('This field is required', { exact: true })).toHaveCount(0)
 
       const officesRead = await page.request.get('/api/dashboard/locations', { params: { org: 'harbor-legal-aid', organization: 'true', status: 'all' } })
       expect(officesRead.status(), await officesRead.text()).toBe(200)

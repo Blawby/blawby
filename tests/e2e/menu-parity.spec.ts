@@ -282,3 +282,14 @@ test('Sent and upcoming reads the cancellation reason from the cancelled message
     try { sql(`DELETE FROM scheduled_guest_messages WHERE id = '${fixture}'`) } finally { await release() }
   }
 })
+
+test('Hostaway starts without validation errors before the host supplies the export', async ({ page, baseURL }, info) => {
+  const tenant = seededTenant('lodging')
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  await page.goto(`/dashboard/${tenant.slug}/integrations/hostaway-migration`)
+  await expect(page.getByRole('switch', { name: 'I’ve paused the affected Airbnb listings.' })).not.toBeChecked()
+  await expect(page.getByRole('button', { name: 'Next', exact: true })).toBeDisabled()
+  await expect(page.getByText('This field is required', { exact: true })).toHaveCount(0)
+  await expect(page.getByText('Check the value in this field.', { exact: true })).toHaveCount(0)
+  await picture(page, info, 'hostaway-pristine')
+})

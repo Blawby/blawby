@@ -165,15 +165,18 @@ test('the agreement opens with its held text and refreshes behind the editor', a
     const held = 'Held agreement wording.\n'.repeat(65)
     const refreshed = 'Updated on the server.\n'.repeat(65)
     const draft = `${held}A line written in the editor.`
-    const matchDocument = (url: URL) => url.pathname + url.search === document
-    const matchResponse = (response: { url(): string }) => matchDocument(new URL(response.url()))
+    const matchText = (url: URL) => url.pathname === template
+    const matchRead = (response: import('@playwright/test').Response) => response.request().method() === 'GET' && matchText(new URL(response.url()))
     const editor = page.getByRole('textbox', { name: 'Write your template', exact: true })
     const openTemplate = () => visibleRow(page, 'template').click()
     const closeTemplate = () => page.getByRole('button', { name: 'Cancel', exact: true }).click()
     try {
       await write(held)
+      const readAhead = page.waitForResponse(matchRead)
       await page.goto(index)
+      expect((await readAhead).status()).toBe(200)
       await openTemplate()
+      await expect(editor).toBeEditable()
       await expect(editor).toHaveValue(held)
       await closeTemplate()
       await expect(page).toHaveURL(index)
@@ -187,34 +190,42 @@ test('the agreement opens with its held text and refreshes behind the editor', a
           await gate.promise
           await route.fulfill({ response })
         }
-        await page.route(matchDocument, wait, { times: 1 })
+        await page.route(matchText, wait, { times: 1 })
         try {
           await openTemplate()
           await requested.promise
           await expect(editor).toBeEditable()
           await expect(editor).toHaveValue(keepDraft ? refreshed : held)
           if (keepDraft) await editor.fill(draft)
+          else await editor.focus()
           const before = await editor.evaluate((node: HTMLTextAreaElement) => {
             node.scrollTop = node.scrollHeight
             return node.scrollTop
           })
           expect(before).toBeGreaterThan(0)
-          const finished = page.waitForResponse(matchResponse)
-          gate.resolve(undefined)
-          expect((await finished).status()).toBe(200)
-          await expect(editor).toHaveValue(keepDraft ? draft : refreshed)
+          const finished = page.waitForResponse(matchRead)
           if (keepDraft) {
-            expect(await editor.evaluate(node => node.scrollTop)).toBe(before)
             await picture(page, info, 'agreement-held-refresh')
             await page.getByRole('button', { name: 'Save', exact: true }).click()
+            const stillStored = await page.request.get(template)
+            expect(stillStored.status()).toBe(200)
+            expect(await stillStored.json()).toEqual({ text: held })
+            gate.resolve(undefined)
+            expect((await finished).status()).toBe(200)
             await expect(page).toHaveURL(index)
           } else {
+            gate.resolve(undefined)
+            expect((await finished).status()).toBe(200)
+            await expect(editor).toHaveValue(held)
+            expect(await editor.evaluate(node => node.scrollTop)).toBe(before)
+            await editor.blur()
+            await expect(editor).toHaveValue(refreshed)
             await closeTemplate()
             await expect(page).toHaveURL(index)
           }
         } finally {
           gate.resolve(undefined)
-          await page.unroute(matchDocument, wait)
+          await page.unroute(matchText, wait)
         }
       }
       await expect(visibleRow(page, 'template')).toContainText('Your template')
@@ -226,10 +237,14 @@ test('the agreement opens with its held text and refreshes behind the editor', a
       await expect(page.getByText('Write your template', { exact: true })).toBeHidden()
     } finally {
       await page.context().setOffline(false)
-      if (asset) {
-        const restored = await page.request.put(template, { data: { asset_id: asset } })
-        expect(restored.status()).toBe(200)
-      } else await write(original.text)
+      const restored = await page.request.put(template, { data: original.text === null ? { text: null, asset_id: asset || null } : { text: original.text } })
+      expect(restored.status(), await restored.text()).toBe(200)
+      const restoredText = await page.request.get(template)
+      expect(restoredText.status()).toBe(200)
+      expect(await restoredText.json()).toEqual(original)
+      const restoredPdf = await page.request.get(resolveDashboardLevels(`${index}/pdf`).at(-1)!.documentPath)
+      expect(restoredPdf.status()).toBe(200)
+      expect((await restoredPdf.json()).fields.find((field: { key: string }) => field.key === 'asset_id').value).toBe(asset)
     }
     const other = seededTenant('legal')
     const menu = () => page.getByRole('link', { name: 'Menu', exact: true }).filter({ visible: true }).first()

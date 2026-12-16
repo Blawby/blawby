@@ -1,4 +1,4 @@
-import { startTransition, useCallback, useEffect, useRef, useState } from 'react'
+import { startTransition, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { catalogScreenDocumentSchema, type CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DocumentChange } from '../../../../shared/dashboard-document-change'
 import type { DashboardProps } from '../host'
@@ -20,6 +20,12 @@ export function useCatalogDocument({ host, endpoint, initialDocument, served, re
   const lastRead = useRef({ endpoint, value: initialDocument })
   if (lastRead.current.endpoint !== endpoint) lastRead.current = { endpoint, value: initialDocument }
   const raw = active?.document
+  const latestDocument = useRef({ endpoint, value: raw })
+  const readFailed = useRef(false)
+  if (latestDocument.current.endpoint !== endpoint) {
+    latestDocument.current = { endpoint, value: raw }
+    readFailed.current = false
+  }
   const latest = useRef(0)
   const reading = useRef<{ endpoint: string; mark: number; again: boolean; done: Promise<void> }>(undefined)
   const marks = useRef(0)
@@ -42,14 +48,19 @@ export function useCatalogDocument({ host, endpoint, initialDocument, served, re
               const document = catalogScreenDocumentSchema.parse(value)
               const shown = lastRead.current.value !== undefined
               lastRead.current = { endpoint, value }
+              latestDocument.current = { endpoint, value: document }
               const update = () => setCurrent({ endpoint, document, revision: read })
               if (shown) startTransition(update)
               else update()
             }
+            readFailed.current = false
             setFailure(undefined)
           }
         } catch (cause) {
-          if (latest.current === read) setFailure({ endpoint, message: say(cause, 'document') })
+          if (latest.current === read) {
+            readFailed.current = true
+            setFailure({ endpoint, message: say(cause, 'document') })
+          }
         }
       } while (entry.again && reading.current === entry)
       if (reading.current === entry) reading.current = undefined
@@ -63,10 +74,13 @@ export function useCatalogDocument({ host, endpoint, initialDocument, served, re
 
   // A current first-paint document is already read. An earlier document is drawn and checked once on mount.
   const rendered = useRef(initialDocument !== undefined && !revalidate)
+  const needsRead = useRef(revalidate)
+  useLayoutEffect(() => { needsRead.current = revalidate }, [endpoint, revalidate])
   const threaded = useRef(false)
   threaded.current = Boolean(raw?.thread)
   useEffect(() => {
-    if (!rendered.current) void reload()
+    if (!rendered.current && !reading.current) void reload()
+    needsRead.current = false
     rendered.current = false
     return () => { latest.current++; reading.current = undefined }
   }, [reload])
@@ -82,5 +96,14 @@ export function useCatalogDocument({ host, endpoint, initialDocument, served, re
     return () => clearInterval(timer)
   }, [refreshSeconds, reload])
 
-  return { raw, revision: active?.revision, unread: failure?.endpoint === endpoint ? failure.message : '', reload, saved, edit }
+  const settled = async () => {
+    if (needsRead.current && !reading.current) {
+      needsRead.current = false
+      await reload()
+    }
+    while (reading.current?.endpoint === endpoint) await reading.current.done
+    if (latestDocument.current.endpoint !== endpoint || readFailed.current) return undefined
+    return latestDocument.current.value
+  }
+  return { raw, settled, revision: active?.revision, unread: failure?.endpoint === endpoint ? failure.message : '', reload, saved, edit }
 }

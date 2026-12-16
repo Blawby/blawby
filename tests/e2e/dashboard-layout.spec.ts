@@ -23,7 +23,6 @@ import { formatMinorAmount } from '../../shared/prices'
 import { todayScreenResponseSchema } from '../../shared/today-screen'
 import { insightsPageSchema } from '../../shared/insights'
 import { DASHBOARD_PAYLOAD_ELEMENT } from '../../shared/dashboard-first-paint'
-import { layoutDocumentSchema } from '../../shared/dashboard-layout'
 import { resolveDashboardLevels, resolveDashboardRoute } from '../../shared/dashboard-route'
 const WIDE = { width: 1440, height: 900 }
 const PHONE = { width: 390, height: 844 }
@@ -803,15 +802,21 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
     // On desktop the same conversation can restore the reservation pane opened on the previous visit.
     if (new URL(page.url()).pathname === thread) {
       await page.getByRole('button', { name: 'Details', exact: true }).click()
-      const levels = resolveDashboardLevels(thread!)
-      const sources = width === 375 ? levels.slice(-1) : levels
-      const destinations = (await Promise.all(sources.map(async level => {
-        const response = await page.request.get(level.documentPath)
-        expect(response.status()).toBe(200)
-        const value: unknown = await response.json()
-        return (level.screen === 'layout' ? layoutDocumentSchema.parse(value).screen.read_ahead : catalogScreenDocumentSchema.parse(value).read_ahead) ?? []
-      }))).flat()
-      const ahead = destinations.map(to => resolveDashboardRoute(to)!.documentPath).filter(path => !levels.some(level => level.documentPath === path))
+      const today = localDateAt(new Date(), tenant.timezone)
+      const booked = await page.request.get('/api/dashboard/bookings/calendar', { params: {
+        org: tenant.slug, view: 'all_homes', unit: 'nights', product_ids: JSON.stringify([tenant.products['cabin-05']!.id]),
+        from: addLocalDays(today, -1), to: addLocalDays(today, 3),
+      } })
+      expect(booked.status()).toBe(200)
+      const { bookings } = homeCalendarWindowSchema.parse(await booked.json())
+      const stay = bookings.find(entry => entry.conversation_id === conversation)
+      expect(stay).toBeDefined()
+      const declared = [`${thread}/reservation/${stay!.booking_id}`, `${thread}/scheduled`]
+      const threadURL = resolveDashboardLevels(thread!).at(-1)!.documentPath
+      const threadResponse = await page.request.get(threadURL)
+      expect(threadResponse.status()).toBe(200)
+      expect(catalogScreenDocumentSchema.parse(await threadResponse.json()).read_ahead).toEqual(declared)
+      const ahead = declared.map(to => resolveDashboardRoute(to)!.documentPath)
       // Complete the visible panes' background reads before counting the requests caused by this tap.
       await page.waitForFunction(paths => {
         const completed = new Set((performance.getEntriesByType('resource') as PerformanceResourceTiming[]).filter(entry => entry.responseEnd > 0).map(entry => {
@@ -829,11 +834,14 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
       await expect(page).toHaveURL(new RegExp(`${thread}/reservation/[^/?]+$`))
       reservationPath = new URL(page.url()).pathname
       await expect(page.locator('#dashboard-panel-booking-details').getByText('Currently hosting · 2 days left', { exact: true })).toBeVisible()
-      if (width === 375) await expect.poll(() => reservationReads.filter(path => !path.startsWith('/api/dashboard/catalog?'))).toEqual(['/api/analytics/interactions'])
+      if (width === 375) {
+        const dates = resolveDashboardRoute(reservationPath + '/dates')!.documentPath
+        await expect.poll(() => reservationReads).toEqual(['/api/analytics/interactions', dates])
+      }
       page.off('request', countReservationRead)
       await writeFile(testInfo.outputPath(`stay-host-parity-reservation-requests-${width}.json`), JSON.stringify(reservationReads, null, 2))
       if (width === 375) {
-        expect(reservationReads.filter(path => path.startsWith('/api/dashboard/catalog?') && new URLSearchParams(path.split('?')[1]).get('leaf') === 'detail')).toEqual([])
+        expect(reservationReads.filter(path => path.startsWith('/api/dashboard/catalog?'))).toHaveLength(1)
       } else expect(reservationReads).toEqual([])
     }
     const record = page.locator('#dashboard-panel-booking-details')

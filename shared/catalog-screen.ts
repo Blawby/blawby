@@ -235,6 +235,10 @@ export const catalogRowsFromSchema = z.object({ rows: z.array(catalogRowSchema),
 export type CatalogRowsFrom = z.infer<typeof catalogRowsFromSchema>
 
 
+/** What a screen's `values_from` request answers: a stored value for each field it names, null when nothing is stored. */
+export const catalogValuesFromSchema = z.record(z.string(), z.nullable(z.string()))
+export type CatalogValuesFrom = z.infer<typeof catalogValuesFromSchema>
+
 export const uploadLimit = { max_bytes: z.int().check(z.positive()), too_large_label: z.string().check(z.minLength(1)) }
 export type UploadLimit = { max_bytes: number; too_large_label: string }
 export type PhotoUploadLimit = UploadLimit & { unreadable_label: string }
@@ -772,6 +776,7 @@ const catalogScreenSchema = z.object({
    */
   refresh_interval_seconds: z.optional(z.int().check(z.positive())),
   rows_from: z.optional(z.object({ path: z.string().check(z.startsWith('/api/')), loading_label: z.string() })),
+  values_from: z.optional(z.object({ path: z.string().check(z.startsWith('/api/')), loading_label: z.string(), retry_label: z.string(), fields: z.array(z.string()).check(z.minLength(1)) })),
 })
 export type CatalogScreen = z.infer<typeof catalogScreenSchema>
 

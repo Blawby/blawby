@@ -166,10 +166,14 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
   scope.current = { level, parents }
   const key = keyOf(level)
   const documentPath = level.documentPath
+  useEffect(() => { if (drawn) store.visit(documentPath) }, [drawn, documentPath, store])
   const arrivalRead = useRef(level.thirdPane && level.org !== null || level.id === 'stay-nights' || level.id === 'stay-night-setting' ? level.documentPath : undefined)
   const paneHost = useMemo<DashboardHost>(() => ({
     ...host,
     formCommit: setFormCommit,
+    heldDocument: store.held,
+    readValues: store.values,
+    subscribeDocument: (path, listener) => store.subscribe(writer, path, listener),
     request: (path, method, body, signal) => {
       const read = async (signal?: AbortSignal) => {
         if (path !== documentPath || method && method !== 'GET') return host.request(path, method, body, signal)
@@ -394,7 +398,7 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
 /** The levels the last drawn address showed, across every shell this app has mounted. */
 let lastShown: readonly string[] = []
 
-export const Panes = memo(function Panes({ host, url, levels, ink, labels, colorScheme, initialDocuments, pendingDocument, store, arrivingDocument, freshPrefetchMs, covered, menuTo, organizationName, openSearch }: {
+export const Panes = memo(function Panes({ host, url, levels, ink, labels, colorScheme, initialDocuments, pendingDocument, store, arrivingDocument, covered, menuTo, organizationName, openSearch }: {
   host: DashboardHost
   url: string
   levels: readonly DashboardLevel[]
@@ -406,7 +410,6 @@ export const Panes = memo(function Panes({ host, url, levels, ink, labels, color
   /** A document the shell already read for a path, drawn while the pane reads it again. */
   store: ReturnType<typeof createDocuments>
   arrivingDocument(path: string): Promise<unknown> | undefined
-  freshPrefetchMs: number
   covered?: boolean
   /** The Menu a destination root exits to. */
   menuTo?: string
@@ -507,7 +510,7 @@ export const Panes = memo(function Panes({ host, url, levels, ink, labels, color
       up={upOf(index)} exit={exitOf(index)}
       besideEditor={levels[index - 1]?.pane === 'editor'} head={headFor(level)} host={host} url={url} ink={ink} labels={labels} colorScheme={colorScheme}
       initialDocument={served ?? earlier ?? pending} served={served !== undefined}
-      revalidate={served === undefined && (earlier !== undefined ? !store.freshPrefetch(level.documentPath, freshPrefetchMs) : pending !== undefined)} arrivingDocument={arrivingDocument} titled={titled} parents={levels.slice(0, index)} store={store} beside={beside} openSearch={openSearch} />
+      revalidate={served === undefined && (earlier !== undefined ? !store.prefetched(level.documentPath) : pending !== undefined)} arrivingDocument={arrivingDocument} titled={titled} parents={levels.slice(0, index)} store={store} beside={beside} openSearch={openSearch} />
   }
   const [failure, setFailure] = useState('')
   const leave = (to: string | null) => { if (to) host.dismiss(to).catch((cause: unknown) => setFailure(say(cause))) }

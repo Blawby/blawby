@@ -1,5 +1,5 @@
 import { access, writeFile } from 'node:fs/promises'
-import { expect, test, type Locator, type Page } from '@playwright/test'
+import { expect, test, type CDPSession, type Locator, type Page } from '@playwright/test'
 import { E2E_ADMIN_ID } from '../../config/development-auth-fixtures'
 import { calendarHomesOperation } from '../../shared/dashboard-first-paint'
 import { resolveDashboardRoute } from '../../shared/dashboard-route'
@@ -21,28 +21,32 @@ const endpoint = (route: string) => {
 }
 const id = (name: string) => `[data-testid=${JSON.stringify(name)}]`
 const byHref = (page: Page, to: string) => page.locator(`a[href=${JSON.stringify(to)}]`).filter({ visible: true }).first()
-type Destination = { name: string; from: string; to: string; control(page: Page): Locator; marker: string; prepare?(page: Page): Promise<void>; back?(page: Page): Promise<void> }
+type Destination = { name: string; from: string; to: string; control(page: Page): Locator; marker: string; editable?: string; prepare?(page: Page): Promise<void>; back?(page: Page): Promise<void> }
 
-async function markTap(page: Page, control: Locator, marker: string) {
-  await page.evaluate(target => {
+async function markTap(page: Page, control: Locator, marker: string, editable?: string) {
+  await page.evaluate(({ target, editable }) => {
     window.addEventListener('pointerdown', event => {
       const input = performance.now() - event.timeStamp
       const start = event.timeStamp
       Reflect.set(window, 'tapStarted', start)
       window.dispatchEvent(new Event('dashboard-benchmark-tap'))
+      const visible = (selector: string) => [...document.querySelectorAll(selector)].some(element => {
+        const box = element.getBoundingClientRect()
+        return box.width > 0 && box.height > 0 && box.right > 0 && box.left < innerWidth && box.bottom > 0 && box.top < innerHeight && getComputedStyle(element).visibility === 'visible'
+      })
+      let painted: number | undefined
       const frame = () => {
-        const visible = [...document.querySelectorAll(target)].some(element => {
-          const box = element.getBoundingClientRect()
-          return box.width > 0 && box.height > 0 && box.right > 0 && box.left < innerWidth && box.bottom > 0 && box.top < innerHeight && getComputedStyle(element).visibility === 'visible'
-        })
-        if (visible) requestAnimationFrame(() => Reflect.set(window, 'tapResult', { elapsed: performance.now() - start, input, start }))
-        else requestAnimationFrame(frame)
+        const elapsed = performance.now() - start
+        if (painted === undefined && visible(target)) painted = elapsed
+        if (painted !== undefined && (!editable || visible(editable))) {
+          requestAnimationFrame(() => Reflect.set(window, 'tapResult', { elapsed: painted, editable: editable ? elapsed : undefined, input, start }))
+        } else requestAnimationFrame(frame)
       }
       requestAnimationFrame(frame)
     }, { once: true, capture: true })
     Reflect.deleteProperty(window, 'tapStarted')
     Reflect.deleteProperty(window, 'tapResult')
-  }, marker)
+  }, { target: marker, editable })
   if (page.viewportSize()?.width === 375) await control.tap()
   else await control.click()
   try {
@@ -51,7 +55,43 @@ async function markTap(page: Page, control: Locator, marker: string) {
     const state = await page.evaluate(target => ({ tapped: Reflect.has(window, 'tapStarted'), marker: target, matches: document.querySelectorAll(target).length, path: location.pathname }), marker)
     throw new Error(`Destination did not paint after the tap ${JSON.stringify(state)}`, { cause })
   }
-  return page.evaluate(() => Reflect.get(window, 'tapResult') as { elapsed: number; input: number; start: number })
+  return page.evaluate(() => Reflect.get(window, 'tapResult') as { elapsed: number; editable?: number; input: number; start: number })
+}
+
+function captureRequests(session: CDPSession, origin: string) {
+  const counts: { path: string; priority: string; at: number; end?: number; bytes?: number; firstByte?: number; timing?: string; ray?: string }[] = []
+  const requests = new Map<string, { item: typeof counts[number]; timestamp: number }>()
+  session.on('Network.requestWillBeSent', ({ requestId, request, wallTime, timestamp }) => {
+    const url = new URL(request.url)
+    if (url.origin !== origin || !url.pathname.startsWith('/api/')) return
+    const item = { path: url.pathname + url.search, priority: request.initialPriority, at: wallTime * 1000 }
+    counts.push(item)
+    requests.set(requestId, { item, timestamp })
+  })
+  session.on('Network.responseReceived', ({ requestId, response }) => {
+    const item = requests.get(requestId)?.item
+    if (!item) return
+    item.firstByte = response.timing?.receiveHeadersStart
+    item.timing = Object.entries(response.headers).find(([key]) => key.toLowerCase() === 'server-timing')?.[1]
+    item.ray = Object.entries(response.headers).find(([key]) => key.toLowerCase() === 'cf-ray')?.[1]
+  })
+  session.on('Network.loadingFinished', ({ requestId, encodedDataLength, timestamp }) => {
+    const sent = requests.get(requestId)
+    if (sent) {
+      sent.item.bytes = encodedDataLength
+      sent.item.end = sent.item.at + (timestamp - sent.timestamp) * 1000
+    }
+  })
+  return counts
+}
+
+async function openInSession(page: Page, path: string) {
+  await page.evaluate(path => {
+    // Expo Router accepts a browser history entry with a URL and no saved navigation state.
+    if (location.pathname + location.search === path) return
+    history.pushState(null, '', path)
+    dispatchEvent(new PopStateEvent('popstate'))
+  }, path)
 }
 
 function actions(node: DashboardLayoutNode): { to: string; id: string; native?: string }[] {
@@ -60,7 +100,6 @@ function actions(node: DashboardLayoutNode): { to: string; id: string; native?: 
 
 test('fourteen dashboard taps across a fresh read, a held read and a revisit', async ({ browser, request, baseURL }, info) => {
   const pair = info.repeatEachIndex
-  test.skip(pair >= 10, 'The tap benchmark uses ten pairs')
   test.setTimeout(650_000)
   const predecessor = arm === 'candidate' ? `baseline-${pair}` : pair ? `candidate-${pair - 1}` : undefined
   if (turns && predecessor) {
@@ -128,6 +167,8 @@ test('fourteen dashboard taps across a fresh read, a held read and a revisit', a
   const listing = `${root}/products/${cabin.home.product_id}`
   const price = listing + '/price'
   const agreement = listing + '/agreement'
+  const agreementValues = catalogScreenDocumentSchema.parse(await read(agreement + '/template')).values_from?.path
+  if (!agreementValues) throw new Error('The agreement editor needs its stored-values endpoint')
   const search = inbox + '?search=1'
   const byId = (name: string) => (page: Page) => page.getByTestId(name).filter({ visible: true }).first()
   const link = (to: string) => (page: Page) => byHref(page, to)
@@ -141,7 +182,7 @@ test('fourteen dashboard taps across a fresh read, a held read and a revisit', a
   const cases: Destination[] = [
     { name: 'per-night', from: price, to: price + '/nightly', control: byId('catalog-nightly'), marker: 'input[aria-label^="Per night"]' },
     { name: 'monthly-discount', from: price, to: price + '/monthly', control: byId('catalog-monthly'), marker: 'input[aria-label^="Discount"]' },
-    { name: 'agreement-template', from: agreement, to: agreement + '/template', control: byId('catalog-template'), marker: 'textarea[aria-label="Write your template"]:not([disabled]):not([readonly])' },
+    { name: 'agreement-template', from: agreement, to: agreement + '/template', control: byId('catalog-template'), marker: '#dashboard-panel-product-agreement-template textarea', editable: 'textarea[aria-label="Write your template"]:not([disabled]):not([readonly])' },
     { name: 'inbox-thread', from: inbox + '?editMode=translations', to: threads[0], control: link(threads[0]), marker: '[aria-label^="Write a message"]' },
     { name: 'thread-reservation', from: threadSource, to: reservation, prepare: details, control: showReservation, marker: reservationHeading },
     { name: 'calendar-reservation', from: month, to: bar.to, control: link(bar.to), marker: reservationHeading },
@@ -194,13 +235,14 @@ test('fourteen dashboard taps across a fresh read, a held read and a revisit', a
       const context = await browser.newContext({ baseURL, storageState, viewport: { width, height: 900 }, isMobile: width === 375, hasTouch: width === 375, serviceWorkers: 'block' })
       try {
         const target = endpoint(step.to)
-        await context.addInitScript(({ early, target }) => {
+        const targets = step.editable ? [target, agreementValues] : [target]
+        await context.addInitScript(({ early, targets }) => {
           const original = window.fetch
           let tapped = false
           window.addEventListener('dashboard-benchmark-tap', () => { tapped = true }, { once: true })
           window.fetch = function(input, init) {
             const url = new URL(input instanceof Request ? input.url : input.toString(), location.href)
-            if (early && !tapped && init?.priority === 'low' && url.pathname + url.search === target) {
+            if (early && !tapped && init?.priority === 'low' && targets.includes(url.pathname + url.search)) {
               return new Promise<Response>((resolve, reject) => {
                 const send = () => {
                   init.signal?.removeEventListener('abort', cancel)
@@ -219,35 +261,13 @@ test('fourteen dashboard taps across a fresh read, a held read and a revisit', a
             }
             return original.call(window, input, init)
           }
-        }, { early: phase === 'early', target })
+        }, { early: phase === 'early', targets })
         const page = await context.newPage()
         const session = await context.newCDPSession(page)
         await session.send('Network.enable')
         await session.send('Network.setCacheDisabled', { cacheDisabled: true })
         if (cpu > 1) await session.send('Emulation.setCPUThrottlingRate', { rate: cpu })
-        const counts: { path: string; priority: string; at: number; end?: number; bytes?: number; firstByte?: number; timing?: string; ray?: string }[] = []
-        const requests = new Map<string, { item: typeof counts[number]; timestamp: number }>()
-        session.on('Network.requestWillBeSent', ({ requestId, request, wallTime, timestamp }) => {
-          const url = new URL(request.url)
-          if (url.origin !== baseURL || !url.pathname.startsWith('/api/')) return
-          const item = { path: url.pathname + url.search, priority: request.initialPriority, at: wallTime * 1000 }
-          counts.push(item)
-          requests.set(requestId, { item, timestamp })
-        })
-        session.on('Network.responseReceived', ({ requestId, response }) => {
-          const item = requests.get(requestId)?.item
-          if (!item) return
-          item.firstByte = response.timing?.receiveHeadersStart
-          item.timing = Object.entries(response.headers).find(([key]) => key.toLowerCase() === 'server-timing')?.[1]
-          item.ray = Object.entries(response.headers).find(([key]) => key.toLowerCase() === 'cf-ray')?.[1]
-        })
-        session.on('Network.loadingFinished', ({ requestId, encodedDataLength, timestamp }) => {
-          const sent = requests.get(requestId)
-          if (sent) {
-            sent.item.bytes = encodedDataLength
-            sent.item.end = sent.item.at + (timestamp - sent.timestamp) * 1000
-          }
-        })
+        const counts = captureRequests(session, baseURL!)
         await page.goto(step.from, { waitUntil: 'commit' })
         if (step.prepare) await step.prepare(page)
         const source = step.control(page)
@@ -255,32 +275,66 @@ test('fourteen dashboard taps across a fresh read, a held read and a revisit', a
         if (phase === 'ready') {
           // Keep the staging source idle too. The candidate's ready sample requires a completed read of the exact destination.
           await page.waitForFunction(() => performance.now() > (performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? Infinity) + 900, undefined, { timeout: 15_000 })
-          if (arm === 'candidate') await page.waitForFunction(path => performance.getEntriesByType('resource').some(entry => {
+          if (arm === 'candidate') await page.waitForFunction(paths => paths.every(path => performance.getEntriesByType('resource').some(entry => {
             const url = new URL(entry.name)
             return url.pathname + url.search === path && (entry as PerformanceResourceTiming).responseEnd > 0
-          }), target, { timeout: 12_000 })
+          })), targets, { timeout: 12_000 })
         }
-        const before = await page.evaluate(path => {
+        const before = await page.evaluate(paths => {
           const paint = performance.getEntriesByName('first-contentful-paint')[0]?.startTime
-          const ahead = (performance.getEntriesByType('resource') as PerformanceResourceTiming[]).find(resource => {
+          const resources = performance.getEntriesByType('resource') as PerformanceResourceTiming[]
+          const completion = paths.map(path => resources.find(resource => {
             const url = new URL(resource.name)
             return url.pathname + url.search === path && resource.responseEnd > 0
-          })
-          return { origin: performance.timeOrigin, paint, ahead: ahead?.responseEnd, html: (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming).responseEnd }
-        }, target)
-        const tap = await markTap(page, source, step.marker)
+          })?.responseEnd)
+          return { origin: performance.timeOrigin, paint, ahead: completion.every(end => end !== undefined) ? Math.max(...completion as number[]) : undefined, html: (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming).responseEnd }
+        }, targets)
+        const tap = await markTap(page, source, step.marker, step.editable)
         let revisit
         if (phase === 'ready') {
           if (step.back) await step.back(page)
           else await page.goBack({ waitUntil: 'commit' })
           if (step.prepare) await step.prepare(page)
           await expect(step.control(page), step.name).toBeVisible()
-          revisit = await markTap(page, step.control(page), step.marker)
+          revisit = await markTap(page, step.control(page), step.marker, step.editable)
         }
         results.push({ name: step.name, phase, target, before, tap, revisit, requests: counts })
       } finally { await context.close() }
     }
-    await writeFile(info.outputPath(`document-taps-${arm}-${width}-${cpu}.json`), JSON.stringify({ pair, width, cpu, elapsed: Date.now() - start, results, paints }))
+    // Only the phone CI profile runs the request-cost walk. Keep the same shell and store for both passes.
+    const walk = []
+    if (width === 375 && cpu === 1) {
+      const context = await browser.newContext({ baseURL, storageState, viewport: { width, height: 900 }, isMobile: true, hasTouch: true, serviceWorkers: 'block' })
+      try {
+        const page = await context.newPage()
+        const session = await context.newCDPSession(page)
+        await session.send('Network.enable')
+        await session.send('Network.setCacheDisabled', { cacheDisabled: true })
+        const requests = captureRequests(session, baseURL!)
+        const now = () => page.evaluate(() => performance.timeOrigin + performance.now())
+        await page.goto(cases[0]!.from, { waitUntil: 'commit' })
+        const origin = await page.evaluate(() => performance.timeOrigin)
+        for (let pass = 1; pass <= 2; pass++) {
+          const first = requests.length
+          const steps = []
+          for (const step of cases) {
+            const arrived = await now()
+            await openInSession(page, step.from)
+            if (step.prepare) await step.prepare(page)
+            const control = step.control(page)
+            await expect(control, `${step.name}, walk ${pass}`).toBeVisible()
+            // Give background requests the same window on each pass.
+            await page.evaluate(() => new Promise<void>(resolve => setTimeout(resolve, 850)))
+            const tap = await markTap(page, control, step.marker, step.editable)
+            await page.evaluate(() => new Promise<void>(resolve => setTimeout(resolve, 850)))
+            steps.push({ name: step.name, source: endpoint(step.from), target: endpoint(step.to), arrived, tap: origin + tap.start })
+          }
+          expect(await page.evaluate(() => performance.timeOrigin)).toBe(origin)
+          walk.push({ pass, steps, requests: requests.slice(first) })
+        }
+      } finally { await context.close() }
+    }
+    await writeFile(info.outputPath(`document-taps-${arm}-${width}-${cpu}.json`), JSON.stringify({ pair, width, cpu, elapsed: Date.now() - start, results, paints, walk }))
   }
   if (turns) await writeFile(`${turns}/${arm}-${pair}`, '')
 })

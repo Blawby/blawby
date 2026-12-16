@@ -2,7 +2,7 @@ import { ReadFailure } from '../ReadFailure'
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useContext } from 'react'
 import { ActivityIndicator, Pressable, ScrollView, useColorScheme, useWindowDimensions, View } from 'react-native'
 import { Text } from '../Typography'
-import { catalogScreenDocumentSchema, type ActivationReview, type CatalogListEdit, type CatalogRow, type CatalogScreenAction, type CatalogScreenDocument, type DeleteCatalogSection } from '../../../../shared/catalog-screen'
+import { catalogScreenDocumentSchema, catalogValuesFromSchema, type ActivationReview, type CatalogListEdit, type CatalogRow, type CatalogScreenAction, type CatalogScreenDocument, type DeleteCatalogSection } from '../../../../shared/catalog-screen'
 import { approvalRoute, type DashboardHost } from '../host'
 import { CatalogReadPlaceholder } from './CatalogReadPlaceholder'
 import { useCatalogDocument, type CatalogDocumentProps } from './useCatalogDocument'
@@ -30,7 +30,7 @@ import { oauthErrorMessage } from '../../../../shared/oauth-error'
 import { useMessage, Said, type CatalogInk } from './ink'
 import { CloseLabel, LinkOrigin } from './link'
 import { RowGroups } from './Rows'
-import { RowsFromState, useRowsFrom, withRowsFrom } from './RowsFrom'
+import { RowsFromState, useRowsFrom, useValuesFrom, withRowsFrom, withValuesFrom } from './RowsFrom'
 import { BulkEdit } from './BulkEdit'
 import { Schedule } from './Schedule'
 import { Hours } from './Hours'
@@ -140,11 +140,13 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   const scrolled = useRef<React.ComponentRef<typeof View>>(null)
   const anchors = useRef(new Map<string, React.ComponentRef<typeof View>>())
   const provided = useRowsFrom(host, raw)
+  const stored = useValuesFrom(host, raw)
+  const valued = useMemo(() => raw && withValuesFrom(raw, stored), [raw, stored.result, stored.failure, stored.loading, stored.retry])
   const doc = useMemo(() => {
-    if (!raw) return undefined
-    const assembled = calendarMain(withRowsFrom(raw, provided.result))
+    if (!valued) return undefined
+    const assembled = calendarMain(withRowsFrom(valued.document, provided.result))
     return cardPage && (activeCards || term) ? { ...assembled, cards: activeCards?.cards ?? [] } : assembled
-  }, [raw, provided.result, cardPage, activeCards, term])
+  }, [valued, provided.result, cardPage, activeCards, term])
   const selection = useDateSelection(route)
   const systemScheme = useColorScheme()
   const scheme = colorScheme ?? systemScheme
@@ -182,11 +184,18 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
     return true
   }
   // A preview is a mode of the screen it opens from, so it takes that screen's place in history: closing it leaves one entry, not two.
+  const queued = useRef<Parameters<DashboardHost['openRoute']>[0]>(undefined)
   const go = useCallback((to: string, replace = new URLSearchParams(to.split('?')[1]).get('editMode') === 'preview', pendingDocument?: CatalogScreenDocument) => {
-    if (busy) return
-    void host.openRoute({ to, presentation: to.startsWith('https://') ? 'external' : 'page', replace, pendingDocument })
-      .catch(cause => setFailure(say(cause)))
+    const action = { to, presentation: to.startsWith('https://') ? 'external' as const : 'page' as const, replace, pendingDocument }
+    if (busy) queued.current = action
+    else void host.openRoute(action).catch(cause => setFailure(say(cause)))
   }, [host, busy, say])
+  useEffect(() => {
+    if (busy || !queued.current) return
+    const action = queued.current
+    queued.current = undefined
+    void host.openRoute(action).catch(cause => setFailure(say(cause)))
+  }, [busy, host, say])
   // A document with nothing to show names the screen that replaces it.
   useEffect(() => { if (doc?.redirect_to) go(doc.redirect_to, true) }, [doc?.redirect_to])
   // A row whose action the host can't perform is not drawn, so there is no dead button: billing, the account, saving a file, printing.
@@ -215,11 +224,11 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   const visible = (row: CatalogRow) => offered(row.action) && (showing.has(row.id) || Boolean(row.group && pinned.has(row.group)))
   async function press(row: CatalogRow) {
     const action = row.action
-    if (busy) return
     if (!action && row.to && !row.append && !row.jump && !row.external_url) {
       go(row.to, row.replace ?? false)
       return
     }
+    if (busy) return
     // A confirmation is answered before the row turns busy: the row stays enabled, so the dialog returns focus to it when cancelled.
     const question = action?.kind === 'remove_product_location' ? { title: action.title, description: action.detail, confirmLabel: action.label, cancelLabel: action.cancel_label }
       : action?.kind === 'request' && action.confirm ? { title: action.confirm.title, description: action.confirm.detail, confirmLabel: action.confirm.confirm_label, cancelLabel: action.confirm.cancel_label }
@@ -430,7 +439,15 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   return <LinkOrigin.Provider value={host.apiBaseUrl}><MediaLibraryLabels.Provider value={doc?.media_library}><View style={{ ...fit ? {} : fitted ? fitted.column : { flex: 1 }, minHeight: 0, backgroundColor: ink?.background }}>
     {doc && ink ? doc.commit?.kind === 'save_notification_preferences' || doc.selection === 'single' && doc.rows.some(row => row.action?.kind === 'set_device_appearance')
       ? <Settings doc={doc} host={host} ink={ink} saved={saved} closed={() => host.closed?.()} render={render(doc, ink)} />
-      : <CatalogForm route={route} doc={doc} host={host} ink={ink} saved={saved} go={go} announce={announce} retitle={setRetitled} unsaved={setUnsaved} reveal={reveal} footerAction={row => void press(row)}
+      : <CatalogForm route={route} doc={doc} waiting={valued?.waiting} settled={async () => {
+          const latest = await document.settled()
+          if (!latest) return undefined
+          if (!latest.values_from) return calendarMain(latest)
+          const result = latest.values_from.path === raw?.values_from?.path
+            ? await stored.settled()
+            : catalogValuesFromSchema.parse(await (host.readValues?.(latest.values_from.path) ?? host.request(latest.values_from.path)))
+          return result ? withValuesFrom(latest, { ...stored, result }).document : undefined
+        }} host={host} ink={ink} saved={saved} go={go} announce={announce} retitle={setRetitled} unsaved={setUnsaved} reveal={reveal} footerAction={row => void press(row)}
         render={render(doc, ink)} /> : <CatalogReadPlaceholder unread={unread} unreadable={unreadable} retry={() => void reload()} scheme={scheme} origin={host.apiBaseUrl} inset={inset} />}
     {doc?.compact_sheet && doc.done_label && doc.back_to && ink ? <View style={{ paddingHorizontal: inset }}>
       <SaveBar ink={ink} save={<Button ink={ink} label={doc.done_label} primary onPress={() => { void act(() => host.dismiss(doc.back_to!)) }} />} />

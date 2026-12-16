@@ -38,8 +38,8 @@ test('a pane waiting for a stale prefetch joins one post-write read', async () =
     if (path === inbox) return Promise.resolve({ unread: false })
     return reads.filter(path => path === task).length === 1 ? opened.promise : refreshed.promise
   })
-  await store.prefetch(inbox, 1000)
-  const prefetch = store.prefetch(task, 1000)
+  await store.prefetch(inbox)
+  const prefetch = store.prefetch(task)
   const pane = store.arriving(task)
   assert.ok(pane)
   store.invalidate({ documents: [edit] })
@@ -61,7 +61,7 @@ test('a failed prefetch leaves the pane to make a fresh read and receive its fai
   let reads = 0
   const store = createDocuments(() => () => Promise.reject(++reads === 1 ? first : opened))
 
-  await assert.rejects(store.prefetch(path, 1000), cause => cause === first)
+  await assert.rejects(store.prefetch(path), cause => cause === first)
   assert.equal(store.held(path), undefined)
   assert.equal(store.arriving(path), undefined)
   await assert.rejects(store.read(path), cause => cause === opened)
@@ -77,15 +77,68 @@ test('opening a destination keeps its in-flight read when the source leaves', as
     requests.push(signal)
     return answer.promise
   })
-  const ahead = store.prefetch(path, 1000, source.signal)
-  store.promote(path)
-  source.abort()
+  const ahead = assert.rejects(store.prefetch(path, source.signal), { name: 'AbortError' })
   const opened = store.read(path)
+  source.abort()
   answer.resolve({ title: 'Reservation' })
   assert.equal(requests.length, 1)
   assert.equal(requests[0]?.aborted, false)
   assert.deepEqual(await opened, { title: 'Reservation' })
-  assert.strictEqual(await ahead, await opened)
+  await ahead
+})
+
+test('the last waiter aborts the shared fetch and a later caller starts a new one', async () => {
+  const path = '/api/dashboard/today?org=fixture'
+  const reads: AbortSignal[] = []
+  const answer = Promise.withResolvers<string>()
+  const store = createDocuments(() => (_path, _method, _body, signal) => {
+    reads.push(signal!)
+    return answer.promise
+  })
+  const first = new AbortController()
+  const second = new AbortController()
+  const ahead = assert.rejects(store.prefetch(path, first.signal), { name: 'AbortError' })
+  const open = assert.rejects(store.read(path, second.signal), { name: 'AbortError' })
+  first.abort()
+  await ahead
+  assert.equal(reads[0]?.aborted, false)
+  second.abort()
+  await open
+  assert.equal(reads[0]?.aborted, true)
+  const later = store.read(path)
+  answer.resolve('Today')
+  assert.equal(await later, 'Today')
+  assert.equal(reads.length, 2)
+})
+
+test('read-ahead keeps held documents and never evicts one that has been opened', async () => {
+  let reads = 0
+  const store = createDocuments(() => async path => { reads++; return path })
+  for (let i = 0; i < 64; i++) await store.read('/' + i)
+  store.visit('/0')
+  await store.prefetch('/1')
+  assert.equal(reads, 64)
+  await store.prefetch('/unopened')
+  assert.equal(store.held('/unopened'), undefined)
+  assert.equal(store.held('/1'), '/1')
+  await store.read('/new')
+  assert.equal(store.held('/0'), '/0')
+  assert.equal(store.held('/1'), undefined)
+})
+
+test('a refused background refresh evicts the held screen for each terminal status', async () => {
+  for (const status of [401, 403, 404]) {
+    const path = '/api/dashboard/today?org=fixture'
+    let allowed = true
+    const store = createDocuments(() => async () => {
+      if (!allowed) throw Object.assign(new Error('Read refused'), { status })
+      return 'Today'
+    })
+    await store.read(path)
+    allowed = false
+    await assert.rejects(store.read(path), { status })
+    assert.equal(store.held(path), undefined)
+  }
 })
 
 test('a product write expires its calendar and catalog filters within its workspace', () => {
@@ -117,8 +170,8 @@ test('an access change discards the workspace’s prefetched Inbox before its ne
   const denied = Object.assign(new Error('Workspace access ended'), { statusCode: 404 })
   let access = true
   const store = createDocuments(() => path => access || path === other ? Promise.resolve({ path }) : Promise.reject(denied))
-  await store.prefetch(inbox, 10_000)
-  await store.prefetch(other, 10_000)
+  await store.prefetch(inbox)
+  await store.prefetch(other)
   access = false
   store.invalidate({ documents: [], access: { slug: 'Workspace', organizationId: 'org-key' } })
   assert.equal(store.held(inbox), undefined)

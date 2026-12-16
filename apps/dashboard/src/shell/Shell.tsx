@@ -22,8 +22,6 @@ import { affectedDocument } from '../../../../shared/dashboard-document-change'
 import { inkOf, useWorkspaceInk } from '../ink'
 import { EmptyDateLabel } from '../FormControls'
 
-/** How long a tab's document read ahead stays current enough not to read again on the next hover or press. */
-const FRESH_MS = 10_000
 const readAheadRoutes = (value: unknown) => {
   if (typeof value !== 'object' || value === null) return []
   const { screen, read_ahead } = value as { screen?: { read_ahead?: unknown }; read_ahead?: unknown }
@@ -83,11 +81,10 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
   // A navigation reads its foreground document while the router commits the new pane.
   const open = useCallback(async (action: Parameters<DashboardHost['openRoute']>[0]) => {
     const level = action.presentation === 'page' ? resolveDashboardRoute(action.to) : undefined
-    if (level) store.promote(level.documentPath)
     const startsRead = web && level && level.documentPath !== resolveDashboardRoute(window.location.pathname + window.location.search)?.documentPath &&
       (level.id === 'booking-details' || level.pane === 'editor' && level.id === 'product' || level.id === 'today' || level.id === 'organization-messages' ||
       (level.id === 'org-calendar' && new URL(action.to, host.apiBaseUrl).searchParams.has('product_id')))
-    store.open(startsRead ? level.documentPath : undefined)
+    store.open(level?.documentPath, Boolean(startsRead))
     await host.openRoute(action)
   }, [host, store, web])
   const paneHost = useMemo<DashboardHost>(() => ({ ...host, async openRoute(action) {
@@ -167,7 +164,7 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
       const beside = resolveDashboardLevels(opens).at(-1)
       if (!beside || beside.thirdPane && !widthNow('wide')) return
       const served = firstPaint ? seeds.current.documents?.[beside.documentPath] : undefined
-      value = served ?? await store.prefetch(beside.documentPath, FRESH_MS, signal)
+      value = served ?? await store.prefetch(beside.documentPath, signal)
       level = beside
       address = opens
     }
@@ -188,12 +185,14 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
     const mark = store.generation(level.documentPath)
     const activity = warmup.current
     const [value] = await Promise.all([
-      store.prefetch(level.documentPath, FRESH_MS, signal).then(async value => {
+      store.prefetch(level.documentPath, signal).then(async value => {
         if (level.screen === 'business_calendar' && value !== undefined) await preloadScreen(level.screen, value)
         return value
       }),
       preloadScreen(level.screen),
     ])
+    const values = (value as { values_from?: { path?: unknown } } | undefined)?.values_from?.path
+    if (!signal.aborted && typeof values === 'string' && values.startsWith('/api/')) await store.prefetch(values, signal)
     if (!draw || signal.aborted || activity !== warmup.current || store.generation(level.documentPath) !== mark) return
     if (web && !openingCalendar() && value !== undefined && !drawnAhead.current.has(level.documentPath) && !shownPaths.current.has(level.documentPath)) {
       startTransition(() => setDrawingAhead(drawing => activity === warmup.current && store.generation(level.documentPath) === mark &&
@@ -206,7 +205,7 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
   const intent = (to: string, draw = false) => {
     const level = tabDocuments.get(to)
     const signal = tabReads.current?.signal
-    if (level && signal && !signal.aborted && level.tab !== activeTab.current) {
+    if (!openingCalendar() && level && signal && !signal.aborted && level.tab !== activeTab.current) {
       void readAhead(level, draw || !web, signal).catch(error => { if (!signal.aborted) readAheadError(error) })
     }
   }
@@ -300,7 +299,7 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
       window.addEventListener('keydown', schedule, true)
       if (openingCalendar()) window.addEventListener(dashboardFrameCommit, schedule, { once: true })
     }
-    if (web) ahead()
+    if (web && !openingCalendar()) ahead()
     schedule()
     return () => {
       controller.abort()
@@ -360,7 +359,7 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
     {/* The panes stack over the bar, so a leaf's sheet covers the bottom tab bar as a dialog does; the shell's own notices stack over both. */}
     <View style={{ flex: 1, minHeight: 0, zIndex: 1, display: hideContent ? 'none' : 'flex' }}>
       {levels.length ? <Panes host={paneHost} url={url} levels={levels} ink={ink} labels={chrome} colorScheme={scheme} initialDocuments={seeded} pendingDocument={pending} store={store}
-        arrivingDocument={arrivingDocument} freshPrefetchMs={FRESH_MS} covered={covered} menuTo={menu?.to} organizationName={workspace?.organization_name} openSearch={openSearch} /> : <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
+        arrivingDocument={arrivingDocument} covered={covered} menuTo={menu?.to} organizationName={workspace?.organization_name} openSearch={openSearch} /> : <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
       </View>}
     </View>
     {navFirst ? null : nav}

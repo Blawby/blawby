@@ -616,6 +616,7 @@ test('a studio listing shows Studio instead of zero bedrooms', async ({ page, ba
   await page.setViewportSize({ width: 375, height: 844 })
   await page.goto(`/dashboard/${slug}/products/${productId}`)
   await expect(page.getByTestId('catalog-rooms')).toContainText('Studio · 1 bed · 1 bath')
+  await page.getByTestId('catalog-rooms').scrollIntoViewIfNeeded()
   await page.screenshot({ path: testInfo.outputPath('listing-editor-studio-375.png') })
 })
 
@@ -634,6 +635,7 @@ test('guided home setup exits to its business Catalog on direct loads and resume
   await page.getByRole('button', { name: 'Save & exit', exact: true }).click()
   await expect(page).toHaveURL(new URL(catalog, baseURL).href)
   await expect(page.getByRole('link', { name: /Continue your listing/ })).toHaveCount(0)
+  await page.screenshot({ path: testInfo.outputPath('listing-editor-setup-empty-exit-375.png') })
   const read = async () => {
     const response = await request.post(api, { headers, data: {} })
     await expectStatus(response, 200)

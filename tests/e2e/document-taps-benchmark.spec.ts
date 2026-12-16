@@ -197,7 +197,7 @@ test('fourteen dashboard taps across a fresh read, a held read and a revisit', a
         await page.getByRole('button', { name: 'Close search', exact: true }).first().click()
         if (page.viewportSize()?.width === 1280) await page.waitForURL(url => url.pathname === inboxReturn)
       } },
-    { name: 'sent-and-upcoming', from: threadSource, to: scheduled, control: page => page.getByRole('button', { name: 'Sent and upcoming', exact: true }).filter({ visible: true }).first(), marker: '#dashboard-panel-conversation-outbox [role="heading"]' },
+    { name: 'sent-and-upcoming', from: threadSource, to: scheduled, control: page => page.getByRole('button', { name: 'Sent and upcoming', exact: true }).filter({ visible: true }).first(), marker: '#dashboard-panel-conversation-outbox :is([data-testid^="scheduled-status:"], [data-testid="scheduled-empty-title"])' },
     { name: 'change-dates', from: manage, to: change, control: page => page.locator('#dashboard-panel-' + managePane).getByTestId('catalog-dates'), marker: '[aria-label="Check-in"]' },
   ]
   const storageState = await request.storageState()

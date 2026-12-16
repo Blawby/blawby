@@ -2441,6 +2441,7 @@
   "cms.page_content": "เนื้อหาหน้าเว็บ",
   "cms.page_could_not_be_loaded": "ไม่สามารถโหลดหน้าเว็บได้",
   "cms.page_not_found": "ไม่พบหน้า",
+  "cms.page_not_found_detail": "หน้านี้ไม่พร้อมใช้งานหรือคุณไม่มีสิทธิ์เข้าถึง",
   "cms.this_business_can_t_be_opened": "ไม่สามารถเปิดธุรกิจนี้ได้",
   "cms.this_business_can_t_be_opened_detail": "ธุรกิจนี้ไม่ใช่ของคุณ หรือสิทธิ์เข้าถึงของคุณสิ้นสุดแล้ว",
   "cms.your_businesses": "ธุรกิจของคุณ",

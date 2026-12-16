@@ -2410,6 +2410,7 @@
   "cms.page_content": "Contenu de la page",
   "cms.page_could_not_be_loaded": "La page n’a pas pu être chargée",
   "cms.page_not_found": "Page introuvable",
+  "cms.page_not_found_detail": "Cette page est indisponible ou vous n’y avez pas accès.",
   "cms.this_business_can_t_be_opened": "Impossible d'ouvrir cette entreprise",
   "cms.this_business_can_t_be_opened_detail": "Elle ne fait pas partie de vos entreprises, ou votre accès a pris fin.",
   "cms.your_businesses": "Vos entreprises",

@@ -2441,6 +2441,7 @@
   "cms.page_content": "Nội dung trang",
   "cms.page_could_not_be_loaded": "Không thể tải trang",
   "cms.page_not_found": "Không tìm thấy trang",
+  "cms.page_not_found_detail": "Trang này không khả dụng hoặc bạn không có quyền truy cập.",
   "cms.this_business_can_t_be_opened": "Không thể mở doanh nghiệp này",
   "cms.this_business_can_t_be_opened_detail": "Đây không phải doanh nghiệp của bạn, hoặc quyền truy cập của bạn đã kết thúc.",
   "cms.your_businesses": "Doanh nghiệp của bạn",

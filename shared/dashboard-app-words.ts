@@ -11,6 +11,7 @@ export function dashboardAppWords(word: (key: string, english: string) => string
     failed: word('page_could_not_be_loaded', en.page_could_not_be_loaded),
     detail: word('app_failure_detail', en.app_failure_detail),
     retry: word('try_again', en.try_again),
+    notFoundDetail: word('page_not_found_detail', en.page_not_found_detail),
     notFound: word('page_not_found', en.page_not_found),
     back: word('back', en.back),
     pageForbidden: word('you_don_t_have_access_to_this_page', en.you_don_t_have_access_to_this_page),

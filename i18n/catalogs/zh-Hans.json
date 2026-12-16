@@ -2410,6 +2410,7 @@
   "cms.page_content": "页面内容",
   "cms.page_could_not_be_loaded": "无法加载页面",
   "cms.page_not_found": "未找到页面",
+  "cms.page_not_found_detail": "此页面不可用，或您没有访问权限。",
   "cms.this_business_can_t_be_opened": "无法打开此商家",
   "cms.this_business_can_t_be_opened_detail": "这不是你的商家，或你的访问权限已结束。",
   "cms.your_businesses": "你的商家",

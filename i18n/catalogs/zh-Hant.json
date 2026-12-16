@@ -2410,6 +2410,7 @@
   "cms.page_content": "頁面內容",
   "cms.page_could_not_be_loaded": "無法載入頁面",
   "cms.page_not_found": "未找到頁面",
+  "cms.page_not_found_detail": "此頁面無法使用，或您沒有存取權限。",
   "cms.this_business_can_t_be_opened": "無法開啟這個商家",
   "cms.this_business_can_t_be_opened_detail": "這不是你的商家，或你的存取權已結束。",
   "cms.your_businesses": "你的商家",

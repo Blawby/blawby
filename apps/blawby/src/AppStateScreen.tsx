@@ -5,7 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import type { ErrorBoundaryProps } from 'expo-router'
 import { router } from 'expo-router/build/imperative-api'
 import { usePathname } from 'expo-router/build/hooks/usePathname'
-import { FailureCard, inkOf, Offline, OfflineBanner } from '@blawby/dashboard/native'
+import { FailureCard, inkOf, Offline, OfflineBanner, ShellNav  } from '@blawby/dashboard/native'
 import { readRefused } from '@blawby/dashboard/host'
 import { buildLoginUrl, buildPostLoginUrl } from '../../../shared/auth/return-target'
 import { dashboardUnavailable, type DashboardPage } from '../../../shared/dashboard-first-paint'
@@ -16,6 +16,8 @@ import { appWords } from './app-words'
 import { apiBaseUrl, authClient } from './auth'
 import { reportExpoError } from './error-report'
 import { platform } from './platform'
+import { useWorkspace } from './workspace'
+
 
 const useInk = () => inkOf(dashboardPresentation, useColorScheme() === 'dark' ? 'dark' : 'light')
 
@@ -99,21 +101,30 @@ export function FailureScreen({ error, retry }: ErrorBoundaryProps) {
 
 /** An address naming a business the person isn't in: said plainly, with the way to the businesses they are in. */
 export function BusinessUnavailableScreen() {
-  const { title, detail, action } = appWords().businessUnavailable
-  return <StateScreen testID="dashboard-business-unavailable" title={title} detail={detail} label={action} action={() => router.replace('/dashboard/select-organization')} />
+  return <NotFoundScreen businessMissing />
 }
 
 /** The workspace is available, but this page needs a different permission. */
 export function PageForbiddenScreen({ to }: { to?: string }) {
-  const { pageForbidden, today, back } = appWords()
-  return <StateScreen testID="dashboard-page-forbidden" title={pageForbidden} label={to ? today : back}
-    action={to ? () => router.replace(to as `/dashboard/${string}`) : goBack} />
+  return <NotFoundScreen to={to} />
 }
 
 /** An address with nothing at it, with the way back: where the person came from, else where their session opens. */
-export function NotFoundScreen() {
-  const { notFound, back } = appWords()
-  return <StateScreen testID="dashboard-not-found" title={notFound} label={back} action={goBack} />
+export function NotFoundScreen({ businessMissing = false, to: returnTo }: { businessMissing?: boolean; to?: string }) {
+  const words = appWords()
+  const pathname = usePathname()
+  const scope = pathname.split('/')[2]
+  const session = authClient.useSession()
+  const active = (session.data?.session as { activeOrganizationId?: string | null } | undefined)?.activeOrganizationId
+  const { workspace, ready } = useWorkspace(businessMissing || scope === 'account' ? null : scope ?? null, businessMissing ? null : active)
+  const ink = useInk()
+  const to = returnTo ?? (businessMissing ? '/dashboard/select-organization' : scope && scope !== 'account' ? `/dashboard/${scope}` : workspace?.sections[0]?.to ?? '/dashboard/account')
+  const go = (to: string) => router.replace(to as `/dashboard/${string}`)
+  return <SafeAreaView style={{ flex: 1, backgroundColor: ink.background }}>
+    {ready && workspace ? <ShellNav workspace={workspace} tabs={[]} ink={ink} origin={apiBaseUrl} go={go} intent={() => {}} /> : null}
+    <StateScreen testID="dashboard-not-found" title={words.notFound} detail={words.notFoundDetail}
+      label={businessMissing ? words.businessUnavailable.action : words.back} action={() => go(to)} />
+  </SafeAreaView>
 }
 
 /** The same failed-read card used in a pane, for a read that failed before the shell had any documents. */

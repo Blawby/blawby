@@ -2441,6 +2441,7 @@
   "cms.page_content": "ページの内容",
   "cms.page_could_not_be_loaded": "ページを読み込めませんでした",
   "cms.page_not_found": "ページが見つかりません",
+  "cms.page_not_found_detail": "このページは利用できないか、アクセス権がありません。",
   "cms.this_business_can_t_be_opened": "このビジネスを開けません",
   "cms.this_business_can_t_be_opened_detail": "あなたのビジネスではないか、アクセス権が終了しています。",
   "cms.your_businesses": "あなたのビジネス",

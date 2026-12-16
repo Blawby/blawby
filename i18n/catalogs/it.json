@@ -2410,6 +2410,7 @@
   "cms.page_content": "Contenuto della pagina",
   "cms.page_could_not_be_loaded": "Impossibile caricare la pagina",
   "cms.page_not_found": "Pagina non trovata",
+  "cms.page_not_found_detail": "Questa pagina non è disponibile o non hai accesso.",
   "cms.this_business_can_t_be_opened": "Impossibile aprire questa attività",
   "cms.this_business_can_t_be_opened_detail": "Non è una delle tue attività oppure il tuo accesso è terminato.",
   "cms.your_businesses": "Le tue attività",

@@ -52,7 +52,7 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     seedReader ? seedReader.readLayout(kind, initialDocument) : initialDocument as ScreenDocument | undefined)
   const pages = useRef(1)
   const views = useRef(new Map<string, { pages: number; offset: number }>())
-  const scroll = useRef<ScrollView>(null)
+  const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null)
   const offset = useRef(0)
   const restoreOffset = useRef<number | undefined>(undefined)
   const [device, setDevice] = useState<DeviceSnapshot>()

@@ -160,6 +160,8 @@ const catalogRowMapSchema = z.object({
 })
 
 const catalogRowSchema = z.object({
+  stat_card: z.optional(z.object({ verified: z.boolean(), figures: z.array(z.object({ value: z.string(), label: z.string() })).check(z.maxLength(3)) })),
+  paragraph: z.optional(z.literal(true)),
   id: z.string(), label: z.string(), summary: z.optional(z.string()),
   map: z.optional(catalogRowMapSchema),
   /** A link that opens the explanation supplied with this document. */
@@ -275,7 +277,7 @@ const catalogFieldSchema = z.object({
   text_file: z.optional(z.object({ choose_label: z.string(), failure_label: z.string(), max_bytes: z.int().check(z.positive()) })),
   pair: z.optional(z.object({ none: z.string() })),
   selected_features_only: z.optional(z.literal(true)),
-  choice_layout: z.optional(z.enum(['cards', 'tiles', 'compact'])),
+  choice_layout: z.optional(z.enum(['cards', 'tiles', 'compact', 'switch'])),
   joined: z.optional(z.literal(true)),
   separated: z.optional(z.literal(true)),
   choices: z.optional(z.array(z.object({ value: z.string(), label: z.string(), group: z.optional(z.string()), description: z.optional(z.string()),
@@ -322,6 +324,7 @@ const catalogFieldSchema = z.object({
   character_count: z.optional(z.object({ label: z.string(), locale: z.string() })),
   insertions: z.optional(z.array(z.object({ label: z.string(), value: z.string() }))),
   inline_toggle: z.optional(z.literal(true)),
+  selection_group: z.optional(z.object({ id: z.string(), max: z.int().check(z.positive()), icon: z.string() })),
   /** The field's name as a screen reader says it, the label with its unit in the reader's language. Sent for a field with a `suffix`. */
   accessible_label: z.optional(z.string()),
   /** A date-and-time field's day when only its time is picked: the key of the form's date field. */
@@ -434,6 +437,7 @@ const catalogFieldSchema = z.object({
     approximate_when: z.optional(z.object({ field: z.string(), value: z.string() })), style_url: z.url(), move_label: z.string(), loading_label: z.string(), failed_label: z.string(), lookup_failed_label: z.string() })),
   /** A place search fills the address fields it names from the place the reader chooses. */
   place: z.optional(z.object({ autocomplete_path: z.string().check(z.startsWith('/api/')), details_path: z.string().check(z.startsWith('/api/')), /** `address` searches street addresses; left out, the search finds businesses. */
+    current_location: z.optional(z.object({ label: z.string(), denied: z.string(), selected: z.string(), failed: z.string(), pin_field: z.string() })),
     purpose: z.optional(z.literal('address')), targets: z.partialRecord(z.enum(['country', 'address', 'address_line_2', 'city', 'state', 'zip_code', 'timezone', 'name', 'place_id', 'pin', 'latitude', 'longitude']), z.string()),
     attribution: z.string(), no_address_label: z.string(), search_failed_label: z.string(), details_failed_label: z.string(), empty_label: z.string(), min_length: z.int().check(z.positive()) })),
   edit: z.optional(catalogFieldEditSchema), media_kind: z.optional(z.enum(['image', 'video', 'any', 'document'])),
@@ -545,7 +549,7 @@ const catalogScreenSchema = z.object({
     organization_id: z.string(), member_id: z.string(), can_manage: z.boolean(), calendar_sync: z.boolean(),
     scheduling: z.nullable(memberSchedulingSettingsSchema),
   })), schedule_control: z.optional(z.object({
-    kind: z.enum(['timezone', 'weekly', 'time_off', 'name', 'photo', 'bio', 'published', 'google_calendar']),
+    kind: z.enum(['timezone', 'weekly', 'time_off', 'name', 'photo', 'bio', 'published', 'profile', 'google_calendar']),
     lead: z.optional(z.string()), labels: z.catchall(z.object({
       retry: z.string().check(z.minLength(1)), load_saved: z.string().check(z.minLength(1)),
       different_account: z.string().check(z.minLength(1)), not_set: z.string().check(z.minLength(1)), timezone_required: z.string().check(z.minLength(1)),

@@ -140,6 +140,13 @@ const sessionUser = () => (authClient.$store.atoms.session?.get() as { data?: { 
 
 /** The browser: file inputs, web push and installing the app, Stripe's pages in this tab, the live connection and the page's first paint. */
 export const platform: Platform = {
+  currentLocation() {
+    if (!navigator.geolocation) return Promise.reject(new Error('Geolocation is unavailable'))
+    return new Promise((resolve, reject) => navigator.geolocation.getCurrentPosition(
+      ({ coords }) => resolve({ latitude: coords.latitude, longitude: coords.longitude }),
+      error => error.code === error.PERMISSION_DENIED ? resolve(null) : reject(error),
+      { enableHighAccuracy: true, timeout: 15000 }))
+  },
   embeddingOrigin: window.location.origin,
   pick: choose,
   async pickTextFile(limit) {

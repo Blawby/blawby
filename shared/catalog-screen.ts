@@ -1,7 +1,7 @@
 import { z } from 'zod/mini'
 import './zod'
 import { homeCalendarScopeSchema, nightSheetWordsSchema } from './home-calendar-viewport'
-import { calendarPresentationSchema, dashboardDocumentReferenceSchema, dashboardPresentationSchema } from './dashboard-presentation-contract'
+import { calendarPresentationSchema, dashboardDocumentReferenceSchema, dashboardPresentationSchema, dashboardReadAheadSchema } from './dashboard-presentation-contract'
 import type { DashboardDocumentLink } from './dashboard-presentation'
 import { notificationControlSchema } from './device-notifications'
 import { insightsIndexSchema } from './insights-contract'
@@ -773,7 +773,7 @@ const catalogScreenSchema = z.object({
   empty_group: z.optional(z.string()), empty_title: z.optional(z.string()), empty_illustration: z.optional(z.string()),
   /** Under the empty title, a line saying what to do and the button that does it, as Vue's "Add your first location". */
   empty_detail: z.optional(z.string()), empty_action: z.optional(z.object({ label: z.string(), to: z.string() })),
-  presentation: z.optional(dashboardPresentationSchema), auto_open: z.optional(z.string()), create_open: z.optional(z.string()),
+  presentation: z.optional(dashboardPresentationSchema), auto_open: z.optional(z.string()), create_open: z.optional(z.string()), read_ahead: dashboardReadAheadSchema,
   card_image_size: z.optional(z.number().check(z.positive())), image_size: z.optional(z.number().check(z.positive())), empty_image_size: z.optional(z.number().check(z.positive())),
   page_size: z.optional(z.int().check(z.positive())), more_label: z.optional(z.string()),
   issues: z.optional(z.array(z.object({ group: z.string(), title: z.string(), detail: z.string() }))),
@@ -783,11 +783,7 @@ const catalogScreenSchema = z.object({
    */
   refresh_interval_seconds: z.optional(z.int().check(z.positive())),
   rows_from: z.optional(z.object({ path: z.string().check(z.startsWith('/api/')), loading_label: z.string() })),
-  /**
-   * Stored values read after the screen paints from this one request, keyed by field: the named fields and Save stay off, saying `loading_label`, until it
-   * answers. A failure is said in those fields with Save still off and `retry_label` reads again. It is for a value that lives in a file, so the screen's own
-   * read stays one D1 batch.
-   */
+  /** Stored values read using the named endpoint. The field can use a response held by the host. */
   values_from: z.optional(z.object({ path: z.string().check(z.startsWith('/api/')), loading_label: z.string(), retry_label: z.string(), fields: z.array(z.string()).check(z.minLength(1)) })),
 })
 export type CatalogScreen = z.infer<typeof catalogScreenSchema>

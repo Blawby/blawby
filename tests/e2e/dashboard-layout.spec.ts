@@ -24,7 +24,7 @@ import { todayScreenResponseSchema } from '../../shared/today-screen'
 import { insightsPageSchema } from '../../shared/insights'
 import { E2E_ADMIN_ID, E2E_PASSWORD, findE2eAuthFixture } from '../../config/development-auth-fixtures'
 import { DASHBOARD_PAYLOAD_ELEMENT } from '../../shared/dashboard-first-paint'
-import { resolveDashboardLevels } from '../../shared/dashboard-route'
+import { resolveDashboardLevels, resolveDashboardRoute } from '../../shared/dashboard-route'
 const WIDE = { width: 1440, height: 900 }
 const PHONE = { width: 390, height: 844 }
 const EVIDENCE_PHONE = { ...PHONE, width: 375 }
@@ -370,6 +370,16 @@ test('All Homes and selected-night pricing render from the calendar at phone and
   const desktop = { width: 1280, height: 900 }
   const gridPath = `${root}/calendar?date=${night.date}`
   const grid = page.getByTestId('all-homes-grid')
+  await page.addInitScript(() => {
+    const order: string[] = []
+    Reflect.set(window, 'calendarBootOrder', order)
+    window.addEventListener('dashboard-calendar-frame-visible', () => requestAnimationFrame(() => order.push('first-row')), { once: true })
+    document.addEventListener('load', event => {
+      if (!(event.target instanceof HTMLScriptElement)) return
+      const name = new URL(event.target.src, location.href).pathname.split('/').at(-1)?.split('-')[0]
+      if (name && ['AllHomesScreen', 'BusinessCalendarScreen', 'entry'].includes(name)) order.push(name)
+    }, true)
+  })
   for (const viewport of [desktop, phone]) {
     await page.setViewportSize(viewport)
     const entryUrl = /\/_expo\/static\/js\/web\/entry-[a-f0-9]+\.js$/
@@ -440,13 +450,15 @@ test('All Homes and selected-night pricing render from the calendar at phone and
     if (score) console.log('[All Homes layout shifts]', viewport.width, JSON.stringify(shifts))
     expect(score, JSON.stringify(shifts)).toBe(0)
     expect(read?.status()).toBe(200)
-    const scripts = [...(await read!.text()).matchAll(/<script src="([^"]+)" defer(?: fetchpriority="high")?><\/script>/g)].map(match => match[1]!)
-    const entry = scripts.findIndex(src => /\/entry-[a-f0-9]+\.js$/.test(src))
-    expect(entry).toBeGreaterThan(0)
-    expect(scripts.findIndex(src => /\/AllHomesScreen-/.test(src))).toBeGreaterThanOrEqual(0)
-    expect(scripts.findIndex(src => /\/AllHomesScreen-/.test(src))).toBeLessThan(entry)
-    expect(scripts.findIndex(src => /\/BusinessCalendarScreen-/.test(src))).toBeGreaterThanOrEqual(0)
-    expect(scripts.findIndex(src => /\/BusinessCalendarScreen-/.test(src))).toBeLessThan(entry)
+    const initial = await read!.text()
+    const entryPreloads = [...initial.matchAll(/<link rel="preload" as="script" href="([^"]+)">/g)].filter(match => entryUrl.test(match[1]!))
+    expect(entryPreloads).toHaveLength(1)
+    const order = await page.evaluate(() => Reflect.get(window, 'calendarBootOrder') as string[])
+    expect(order.filter(name => name === 'entry')).toHaveLength(1)
+    for (const name of ['first-row', 'AllHomesScreen', 'BusinessCalendarScreen']) {
+      expect(order.filter(entry => entry === name), JSON.stringify(order)).toHaveLength(1)
+      expect(order.indexOf(name), JSON.stringify(order)).toBeLessThan(order.indexOf('entry'))
+    }
     console.log(`[64-home All Homes ${viewport.width}]`, ...['x-total-duration-ms', 'x-d1-duration-ms', 'x-d1-batch-count'].map(key => read?.headers()[key]))
     await expect(grid.getByText('Complete steps to publish', { exact: true }).first()).toBeVisible()
     await page.evaluate(() => document.fonts.ready.then(() => true))
@@ -586,7 +598,12 @@ test('All Homes and selected-night pricing render from the calendar at phone and
   expect(timings['x-d1-single-count']).toBe('0')
   expect(Number(timings['x-total-duration-ms'])).toBeLessThan(100)
   await expect(price).toHaveAttribute('role', 'link')
-  expect(reads).toEqual([selectedRead.url()])
+  const readAhead = ['price', 'minimum'].map(concern => {
+    const url = new URL(selectedRead.url())
+    url.searchParams.set('concern', concern)
+    return url.href
+  })
+  await expect.poll(() => reads).toEqual([selectedRead.url(), ...readAhead])
   await shot('selected-nights-375')
   await price.click()
   const amount = formatMinorAmount(night.price_minor!, tenant.currency, 'en', 'omit_whole_fraction')
@@ -798,6 +815,29 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
     // On desktop the same conversation can restore the reservation pane opened on the previous visit.
     if (new URL(page.url()).pathname === thread) {
       await page.getByRole('button', { name: 'Details', exact: true }).click()
+      const today = localDateAt(new Date(), tenant.timezone)
+      const booked = await page.request.get('/api/dashboard/bookings/calendar', { params: {
+        org: tenant.slug, view: 'all_homes', unit: 'nights', product_ids: JSON.stringify([tenant.products['cabin-05']!.id]),
+        from: addLocalDays(today, -1), to: addLocalDays(today, 3),
+      } })
+      expect(booked.status()).toBe(200)
+      const { bookings } = homeCalendarWindowSchema.parse(await booked.json())
+      const stay = bookings.find(entry => entry.conversation_id === conversation)
+      expect(stay).toBeDefined()
+      const declared = [`${thread}/reservation/${stay!.booking_id}`, `${thread}/scheduled`]
+      const threadURL = resolveDashboardLevels(thread!).at(-1)!.documentPath
+      const threadResponse = await page.request.get(threadURL)
+      expect(threadResponse.status()).toBe(200)
+      expect(catalogScreenDocumentSchema.parse(await threadResponse.json()).read_ahead).toEqual(declared)
+      const ahead = declared.map(to => resolveDashboardRoute(to)!.documentPath)
+      // Complete the visible panes' background reads before counting the requests caused by this tap.
+      await page.waitForFunction(paths => {
+        const completed = new Set((performance.getEntriesByType('resource') as PerformanceResourceTiming[]).filter(entry => entry.responseEnd > 0).map(entry => {
+          const url = new URL(entry.name)
+          return url.pathname + url.search
+        }))
+        return paths.every(path => completed.has(path))
+      }, ahead, { timeout: 10_000 })
       const reservationReads: string[] = []
       const countReservationRead = (request: import('@playwright/test').Request) => {
         if (new URL(request.url()).pathname.startsWith('/api/')) reservationReads.push(new URL(request.url()).pathname + new URL(request.url()).search)
@@ -807,18 +847,23 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
       await expect(page).toHaveURL(new RegExp(`${thread}/reservation/[^/?]+$`))
       reservationPath = new URL(page.url()).pathname
       await expect(page.locator('#dashboard-panel-booking-details').getByText('Currently hosting · 2 days left', { exact: true })).toBeVisible()
+      const reservation = resolveDashboardRoute(reservationPath)!.documentPath
+      const dates = resolveDashboardRoute(reservationPath + '/dates')!.documentPath
+      // The third pane on wide screens has already read the reservation beside the thread.
+      const expected = width === 375 ? ['/api/analytics/interactions', reservation, dates] : []
+      await expect.poll(() => reservationReads.slice().sort()).toEqual(expected.sort())
       page.off('request', countReservationRead)
       await writeFile(testInfo.outputPath(`stay-host-parity-reservation-requests-${width}.json`), JSON.stringify(reservationReads, null, 2))
-      if (width === 375) {
-        expect(reservationReads.filter(path => path.startsWith('/api/dashboard/catalog?'))).toHaveLength(1)
-        expect(reservationReads.filter(path => !path.startsWith('/api/dashboard/catalog?'))).toEqual(['/api/analytics/interactions'])
-      } else expect(reservationReads).toEqual([])
+      expect(reservationReads.filter(path => path.startsWith('/api/dashboard/catalog?'))).toHaveLength(width === 375 ? 2 : 0)
     }
     const record = page.locator('#dashboard-panel-booking-details')
     await expect(record.getByText('Currently hosting · 2 days left', { exact: true })).toBeVisible()
     page.off('request', observeJourney)
     const bookingId = reservationPath.split('/').at(-1)
-    expect(journeyRequests.filter(path => path.startsWith('/api/dashboard/catalog?') && new URLSearchParams(path.split('?')[1]).get('booking') === bookingId)).toHaveLength(1)
+    expect(journeyRequests.filter(path => {
+      const query = new URLSearchParams(path.split('?')[1])
+      return path.startsWith('/api/dashboard/catalog?') && query.get('booking') === bookingId && query.get('leaf') === 'detail'
+    })).toHaveLength(width === 375 ? 2 : 1)
     await writeFile(testInfo.outputPath(`stay-host-parity-reservation-journey-${width}.json`), JSON.stringify(journeyRequests, null, 2))
 
     await expect(record.getByText('Currently hosting · 2 days left', { exact: true })).toBeVisible()

@@ -17,7 +17,9 @@ test('the destination consumes the read started by navigation even if it already
   assert.deepEqual(await store.read(path), { read: 1 })
   assert.deepEqual(reads, [path])
   assert.deepEqual(await store.read(path), { read: 2 })
+  assert.deepEqual(store.held(path), { read: 2 })
 
+  store.invalidate({ documents: [path] })
   store.open(path)
   store.finishNavigation('/api/dashboard/today')
   await new Promise<void>(resolve => setImmediate(resolve))
@@ -36,9 +38,9 @@ test('a pane waiting for a stale prefetch joins one post-write read', async () =
     if (path === inbox) return Promise.resolve({ unread: false })
     return reads.filter(path => path === task).length === 1 ? opened.promise : refreshed.promise
   })
-  await store.prefetch(inbox, 1000)
-  const prefetch = store.prefetch(task, 1000)
-  const pane = store.arriving(task, 1000)
+  await store.prefetch(inbox)
+  const prefetch = store.prefetch(task)
+  const pane = store.arriving(task)
   assert.ok(pane)
   store.invalidate({ documents: [edit] })
   const otherPane = store.read(task)
@@ -47,7 +49,7 @@ test('a pane waiting for a stale prefetch joins one post-write read', async () =
   assert.deepEqual(await otherPane, { status: 'done' })
   opened.resolve({ status: 'open' })
   assert.equal(await prefetch, undefined)
-  assert.equal(store.held(task), undefined)
+  assert.deepEqual(store.held(task), { status: 'done' })
   assert.deepEqual(store.held(inbox), { unread: false })
   assert.deepEqual(reads, [inbox, task, task])
 })
@@ -59,11 +61,88 @@ test('a failed prefetch leaves the pane to make a fresh read and receive its fai
   let reads = 0
   const store = createDocuments(() => () => Promise.reject(++reads === 1 ? first : opened))
 
-  assert.equal(await store.prefetch(path, 1000), undefined)
+  await assert.rejects(store.prefetch(path), cause => cause === first)
   assert.equal(store.held(path), undefined)
-  assert.equal(store.arriving(path, 1000), undefined)
+  assert.equal(store.arriving(path), undefined)
   await assert.rejects(store.read(path), cause => cause === opened)
   assert.equal(reads, 2)
+})
+
+test('opening a destination keeps its in-flight read when the source leaves', async () => {
+  const path = '/api/dashboard/catalog?org=fixture&view=booking&booking=stay&leaf=detail'
+  const source = new AbortController()
+  const answer = Promise.withResolvers<{ title: string }>()
+  const requests: (AbortSignal | undefined)[] = []
+  const store = createDocuments(() => (_path, _method, _body, signal) => {
+    requests.push(signal)
+    return answer.promise
+  })
+  const ahead = assert.rejects(store.prefetch(path, source.signal), { name: 'AbortError' })
+  const opened = store.read(path)
+  source.abort()
+  answer.resolve({ title: 'Reservation' })
+  assert.equal(requests.length, 1)
+  assert.equal(requests[0]?.aborted, false)
+  assert.deepEqual(await opened, { title: 'Reservation' })
+  await ahead
+})
+
+test('the last waiter aborts the shared fetch and a later caller starts a new one', async () => {
+  const path = '/api/dashboard/today?org=fixture'
+  const reads: AbortSignal[] = []
+  const answer = Promise.withResolvers<string>()
+  const store = createDocuments(() => (_path, _method, _body, signal) => {
+    reads.push(signal!)
+    return answer.promise
+  })
+  const first = new AbortController()
+  const second = new AbortController()
+  const ahead = assert.rejects(store.prefetch(path, first.signal), { name: 'AbortError' })
+  const open = assert.rejects(store.read(path, second.signal), { name: 'AbortError' })
+  first.abort()
+  await ahead
+  assert.equal(reads[0]?.aborted, false)
+  second.abort()
+  await open
+  assert.equal(reads[0]?.aborted, true)
+  const later = store.read(path)
+  answer.resolve('Today')
+  assert.equal(await later, 'Today')
+  assert.equal(reads.length, 2)
+})
+
+test('read-ahead and refresh never make an opened document more recent', async () => {
+  let reads = 0
+  const store = createDocuments(() => async () => ++reads)
+  for (let i = 0; i < 64; i++) await store.read('/' + i)
+  store.visit('/0')
+  store.presented('/1')
+  await store.prefetch('/1')
+  await store.prefetch('/unopened')
+  assert.equal(reads, 64)
+  assert.equal(store.held('/unopened'), undefined)
+  assert.equal(store.held('/1'), 2)
+  await store.read('/1')
+  store.presented('/1')
+  assert.equal(store.held('/1'), 65)
+  await store.read('/new')
+  assert.equal(store.held('/0'), 1)
+  assert.equal(store.held('/1'), undefined)
+})
+
+test('a refused background refresh evicts the held screen for each terminal status', async () => {
+  for (const status of [401, 403, 404]) {
+    const path = '/api/dashboard/today?org=fixture'
+    let allowed = true
+    const store = createDocuments(() => async () => {
+      if (!allowed) throw Object.assign(new Error('Read refused'), { status })
+      return 'Today'
+    })
+    await store.read(path)
+    allowed = false
+    await assert.rejects(store.read(path), { status })
+    assert.equal(store.held(path), undefined)
+  }
 })
 
 test('a product write expires its calendar and catalog filters within its workspace', () => {
@@ -95,8 +174,8 @@ test('an access change discards the workspace’s prefetched Inbox before its ne
   const denied = Object.assign(new Error('Workspace access ended'), { statusCode: 404 })
   let access = true
   const store = createDocuments(() => path => access || path === other ? Promise.resolve({ path }) : Promise.reject(denied))
-  await store.prefetch(inbox, 10_000)
-  await store.prefetch(other, 10_000)
+  await store.prefetch(inbox)
+  await store.prefetch(other)
   access = false
   store.invalidate({ documents: [], access: { slug: 'Workspace', organizationId: 'org-key' } })
   assert.equal(store.held(inbox), undefined)
@@ -115,7 +194,14 @@ test('workspace writers expire their dependent panes and preserve unrelated reco
     for (const target of kept) assert.equal(affectedDocument(change, doc(root + target)), false, target)
   }
 
-  check('/locations/venue/name', ['/calendar?location_id=venue', '/products?kind=stay', '/website'], ['/earnings', '/messages'])
+  check('/products/home/agreement/template', ['/products/home', '/products/home/agreement', '/products/home/agreement/pdf'], ['/products/other/agreement/pdf'])
+  const agreement = resolveDashboardLevels(root + '/products/home/agreement/template')
+  const agreementWrite = writeDocuments(agreement.at(-1)!, agreement.slice(0, -1), 'org-key')
+  assert.equal(affectedDocument(agreementWrite, '/api/editor/organizations/org-key/products/home/agreement-template'), true)
+  assert.equal(affectedDocument(agreementWrite, '/api/editor/organizations/org-key/products/other/agreement-template'), false)
+  check('/calendar/settings/stay/nightly?product_id=home', ['/calendar?product_id=home', '/products/home', '/products/home/price', '/products/home/availability'], ['/products/other/price'])
+  check('/bookings/booking/refund', ['/menu', '/payments/unpaid', '/earnings/booking-value', '/insights', '/insights/rates/nightly-rate?kind=stay'], ['/products/home'])
+  check('/locations/venue/name', ['/calendar?location_id=venue', '/products?kind=stay', '/products/home', '/website'], ['/earnings', '/messages'])
   check('/website/preferences/status', ['/website', '/website/preferences'], ['/locations', '/messages'])
   check('/messages/automatic/example', ['/messages/automatic?product_id=home', '/messages/scheduled?offset=20', '/messages/thread/scheduled'], ['/messages/thread', '/earnings'])
   check('/website/reviews/review', ['/website', '/website/reviews?location_id=venue'], ['/website/reviews/other', '/earnings'])

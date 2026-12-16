@@ -5,6 +5,7 @@ import { NOTIFICATION_CATEGORIES } from '../../shared/notification-categories'
 import { loginAs } from './helpers/auth'
 import { acquireTenantMutationLock } from './helpers/tenant-mutation-lock'
 import { seededTenant } from './seed/manifest'
+import { resolveDashboardLevels } from '../../shared/dashboard-route'
 
 test.use({ viewport: { width: 375, height: 900 } })
 
@@ -143,6 +144,231 @@ test('agreement chips insert at the selection and update the character count', a
   await expect(page.getByText('20,000 / 20,000', { exact: true })).toBeVisible()
   await picture(page, info, 'agreement-limit')
 })
+
+test('the agreement opens with its held text and refreshes behind the editor', async ({ page, baseURL }, info) => {
+  const tenant = seededTenant('lodging')
+  const home = tenant.products['cabin-63']!
+  const index = `/dashboard/${tenant.slug}/products/${home.id}/agreement`
+  const leaf = `${index}/template`
+  const document = resolveDashboardLevels(leaf).at(-1)!.documentPath
+  const template = `/api/editor/organizations/${tenant.organizationId}/products/${home.id}/agreement-template`
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  const release = await acquireTenantMutationLock(info, tenant.organizationId)
+  try {
+    const initial = await page.request.get(template)
+    expect(initial.status()).toBe(200)
+    const original = await initial.json() as { text: string | null }
+    const pdf = await page.request.get(resolveDashboardLevels(`${index}/pdf`).at(-1)!.documentPath)
+    expect(pdf.status()).toBe(200)
+    const asset = (await pdf.json()).fields.find((field: { key: string }) => field.key === 'asset_id')?.value as string
+    const write = async (text: string | null) => {
+      const response = await page.request.put(template, { data: { text } })
+      expect(response.status(), await response.text()).toBe(200)
+    }
+    const held = 'Held agreement wording.\n'.repeat(65)
+    const refreshed = 'Updated on the server.\n'.repeat(65)
+    const draft = `${held}A line written in the editor.`
+    const matchDocument = (url: URL) => url.pathname + url.search === document
+    const matchText = (url: URL) => url.pathname === template
+    const matchRead = (response: import('@playwright/test').Response) => response.request().method() === 'GET' && matchText(new URL(response.url()))
+    const editor = page.getByRole('textbox', { name: 'Write your template', exact: true })
+    const openTemplate = () => visibleRow(page, 'template').click()
+    const closeTemplate = () => page.getByRole('button', { name: 'Cancel', exact: true }).click()
+    try {
+      await write(held)
+      let opened = false
+      const firstRefresh = Promise.withResolvers<undefined>()
+      const finishFirstRefresh = Promise.withResolvers<undefined>()
+      await page.route(matchDocument, async route => {
+        const response = await route.fetch()
+        if (opened) {
+          firstRefresh.resolve(undefined)
+          await finishFirstRefresh.promise
+        }
+        const body = await response.json()
+        await route.fulfill({ response, json: { ...body,
+          floating_action: { id: 'agreement-index', label: 'Agreement overview', to: index },
+          cards: [{ id: 'agreement-check', card_style: 'banner', label: 'Check template',
+            action: { kind: 'request', label: 'Check template', requests: [{ path: template, method: 'PUT', body: { data: { text: held } } }] } }],
+        } })
+      })
+      const heldDocument = page.waitForResponse(response => matchDocument(new URL(response.url())))
+      const readAhead = page.waitForResponse(matchRead)
+      await page.goto(index)
+      expect((await heldDocument).status()).toBe(200)
+      expect((await readAhead).status()).toBe(200)
+      opened = true
+      try {
+        await openTemplate()
+        await expect(editor).toBeEditable()
+        await expect(editor).toHaveValue(held)
+        await firstRefresh.promise
+      } finally {
+        finishFirstRefresh.resolve(undefined)
+      }
+      await closeTemplate()
+      await expect(page).toHaveURL(index)
+      for (const keepDraft of [false, true]) {
+        await write(keepDraft ? held : refreshed)
+        const gate = Promise.withResolvers<undefined>()
+        const requested = Promise.withResolvers<undefined>()
+        const wait = async (route: import('@playwright/test').Route) => {
+          const response = await route.fetch()
+          requested.resolve(undefined)
+          await gate.promise
+          await route.fulfill({ response })
+        }
+        await page.route(matchText, wait, { times: 1 })
+        try {
+          await openTemplate()
+          await requested.promise
+          await expect(editor).toBeEditable()
+          await expect(editor).toHaveValue(keepDraft ? refreshed : held)
+          if (keepDraft) await editor.fill(draft)
+          else await editor.focus()
+          const before = await editor.evaluate((node: HTMLTextAreaElement) => {
+            node.scrollTop = node.scrollHeight
+            return node.scrollTop
+          })
+          expect(before).toBeGreaterThan(0)
+          if (keepDraft) {
+            await picture(page, info, 'agreement-held-refresh')
+            const writeSent = page.waitForResponse(response => response.request().method() === 'PUT' && matchText(new URL(response.url())))
+            await page.getByRole('button', { name: 'Save', exact: true }).click()
+            expect((await writeSent).status()).toBe(200)
+            const stored = await page.request.get(template)
+            expect(stored.status()).toBe(200)
+            expect(await stored.json()).toEqual({ text: draft })
+            gate.resolve(undefined)
+            await expect(page).toHaveURL(index)
+          } else {
+            const finished = page.waitForResponse(matchRead)
+            gate.resolve(undefined)
+            expect((await finished).status()).toBe(200)
+            await expect(editor).toHaveValue(held)
+            expect(await editor.evaluate(node => node.scrollTop)).toBe(before)
+            await editor.blur()
+            await expect(editor).toHaveValue(refreshed)
+            await closeTemplate()
+            await expect(page).toHaveURL(index)
+          }
+        } finally {
+          gate.resolve(undefined)
+          await page.unroute(matchText, wait)
+        }
+      }
+      await expect(visibleRow(page, 'template')).toContainText('Your template')
+      const saved = await page.request.get(template)
+      expect(saved.status()).toBe(200)
+      expect(await saved.json()).toEqual({ text: draft })
+      // A refused write keeps the draft even when a navigation tap was queued during the request.
+      const reject = Promise.withResolvers<undefined>()
+      const writing = Promise.withResolvers<undefined>()
+      const refusedSave = async (route: import('@playwright/test').Route) => {
+        if (route.request().method() !== 'PUT') return route.fallback()
+        writing.resolve(undefined)
+        await reject.promise
+        await route.fulfill({ status: 422, json: { message: 'The template could not be saved.' } })
+      }
+      const failedRead = async (route: import('@playwright/test').Route) => {
+        if (route.request().method() !== 'GET') return route.fallback()
+        await route.fulfill({ status: 500, json: {} })
+      }
+      await page.route(matchText, failedRead, { times: 1 })
+      await page.route(matchText, refusedSave)
+      try {
+        const failed = page.waitForResponse(response => matchRead(response) && response.status() === 500)
+        await openTemplate()
+        await failed
+        await expect(page.getByRole('button', { name: 'Try again', exact: true })).toBeVisible()
+        await expect(editor).toBeEditable()
+        await expect(editor).toHaveValue(draft)
+        await editor.fill(refreshed)
+        await page.getByRole('button', { name: 'Save', exact: true }).click()
+        await writing.promise
+        await expect(page.getByRole('button', { name: 'Check template', exact: true })).toBeDisabled()
+        await page.getByRole('link', { name: 'Agreement overview', exact: true }).click()
+        reject.resolve(undefined)
+        await expect(page.getByRole('alert').filter({ hasText: 'The template could not be saved.' })).toBeVisible()
+        await expect(page).toHaveURL(leaf)
+        await expect(editor).toHaveValue(refreshed)
+      } finally {
+        reject.resolve(undefined)
+        await page.unroute(matchText, refusedSave)
+        await page.unroute(matchText, failedRead)
+      }
+      const retryWrite = page.waitForResponse(response => response.request().method() === 'PUT' && matchText(new URL(response.url())))
+      await page.getByRole('button', { name: 'Save', exact: true }).click()
+      expect((await retryWrite).status()).toBe(200)
+      await expect(page).toHaveURL(index)
+      const retried = await page.request.get(template)
+      expect(retried.status()).toBe(200)
+      expect(await retried.json()).toEqual({ text: refreshed })
+      await page.context().setOffline(true)
+      await expect(page.getByTestId('dashboard-offline-state').getByRole('heading')).toHaveText('No internet connection')
+      await expect(page.getByText('Write your template', { exact: true })).toBeHidden()
+    } finally {
+      await page.context().setOffline(false)
+      const restored = await page.request.put(template, { data: original.text === null ? { text: null, asset_id: asset || null } : { text: original.text } })
+      expect(restored.status(), await restored.text()).toBe(200)
+      const restoredText = await page.request.get(template)
+      expect(restoredText.status()).toBe(200)
+      expect(await restoredText.json()).toEqual(original)
+      const restoredPdf = await page.request.get(resolveDashboardLevels(`${index}/pdf`).at(-1)!.documentPath)
+      expect(restoredPdf.status()).toBe(200)
+      expect((await restoredPdf.json()).fields.find((field: { key: string }) => field.key === 'asset_id').value).toBe(asset)
+    }
+    const other = seededTenant('legal')
+    const menu = () => page.getByRole('link', { name: 'Menu', exact: true }).filter({ visible: true }).first()
+    await menu().click()
+    await visibleRow(page, 'workspaces').click()
+    await visibleRow(page, other.organizationId).click()
+    await expect(page).toHaveURL(new RegExp(`/dashboard/${other.slug}(?:[/?]|$)`))
+    await expect(editor).toBeHidden()
+    await expect(page.getByText(draft, { exact: true })).toHaveCount(0)
+    await menu().click()
+    await visibleRow(page, 'log-out').click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Log out', exact: true }).click()
+    await expect(page).toHaveURL(/\/login(?:\?|$)/)
+    expect((await page.request.get(document)).status()).toBe(401)
+  } finally { await release() }
+})
+
+for (const status of [401, 403, 404]) {
+  test(`a held agreement is replaced when its open pane is refused with ${status}`, async ({ page, baseURL }) => {
+    const tenant = seededTenant('lodging')
+    const home = tenant.products['cabin-63']!
+    const index = `/dashboard/${tenant.slug}/products/${home.id}/agreement`
+    const endpoint = resolveDashboardLevels(`${index}/template`).at(-1)!.documentPath
+    const template = `/api/editor/organizations/${tenant.organizationId}/products/${home.id}/agreement-template`
+    const matches = (url: URL) => url.pathname + url.search === endpoint
+    const editor = page.getByRole('textbox', { name: 'Write your template', exact: true })
+    await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+    const ahead = page.waitForResponse(response => new URL(response.url()).pathname === template)
+    await page.goto(index)
+    expect((await ahead).status()).toBe(200)
+    const asked = Promise.withResolvers<undefined>()
+    const refuse = Promise.withResolvers<undefined>()
+    const respond = async (route: import('@playwright/test').Route) => {
+      asked.resolve(undefined)
+      await refuse.promise
+      await route.fulfill({ status, json: {} })
+    }
+    await page.route(matches, respond, { times: 1 })
+    try {
+      await visibleRow(page, 'template').click()
+      await expect(editor).toBeEditable()
+      await asked.promise
+      refuse.resolve(undefined)
+      if (status === 401) await expect(page).toHaveURL(/\/login\?/)
+      else await expect(page.getByTestId('dashboard-not-found').getByRole('heading')).toHaveText('Page not found')
+      await expect(editor).toHaveCount(0)
+    } finally {
+      refuse.resolve(undefined)
+      await page.unroute(matches, respond)
+    }
+  })
+}
 
 test('legal agreement shows a short retainer field label', async ({ page, baseURL }, info) => {
   const tenant = seededTenant('legal')

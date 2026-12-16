@@ -294,6 +294,7 @@ async function stayNightsDocument(event: H3Event, chosenNights: ReturnType<typeo
         : { id: 'availability', label: t('availability'), value: t(closed ? 'blocked' : 'available') }]
   return finishCatalogDocument(event, {
     ...page, title: t('selected_nights'), fields: [], back_to: route, compact_sheet: true, done_label: t('done'),
+    read_ahead: free.length && editable ? [...(prices ? [screen('price')] : []), screen('minimum')] : [],
     // A price and a minimum describe free nights: a selection of booked nights alone has neither.
     cards: free.length ? [
       { id: 'night-price', label: t('nightly_price'), value: priceLabel, card_style: 'tile' as const, ...(prices && editable ? { to: screen('price') } : {}) },

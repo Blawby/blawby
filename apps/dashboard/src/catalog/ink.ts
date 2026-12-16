@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useState } from 'react'
+import { responseStatus } from '../../../../shared/error-telemetry'
 import type { DashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { dashboardInkAlphaVariables, inkAtAlpha } from '../../../../shared/dashboard-web-css'
 
@@ -25,13 +26,6 @@ export class Said extends Error {}
 
 type FailureWords = { unreachable: string; write?: string; read?: string; retry?: string; report?: import('../host').DashboardHost['reportError'] }
 export const Unreachable = createContext<FailureWords | undefined>(undefined)
-
-export function responseStatus(cause: unknown): number | undefined {
-  if (!cause || typeof cause !== 'object') return undefined
-  const { statusCode, status } = cause as { statusCode?: unknown; status?: unknown }
-  if (typeof statusCode === 'number') return statusCode
-  return typeof status === 'number' ? status : undefined
-}
 
 /**
  * A screen's own document read that the server refused for this reader, which Try again cannot change: 401 (the session ended), 403 (not

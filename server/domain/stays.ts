@@ -722,7 +722,7 @@ export function prepareStayHomeDraftTargets(locationId?: string): BatchQuery {
 export function prepareStayHomeCores(productId: string | null = null, includeInactive = false) {
   const selected = includeInactive && productId === null ? { query: `SELECT product_id FROM product_stay_configs WHERE organization_id = ${BATCH_VIEWER.organization}`, params: [] } : productId
   const queries = stayHomeQueries({ query: BATCH_VIEWER.organization, params: [] }, selected, viewerHomes(), 'full', false, undefined, BATCH_VIEWER, includeInactive)
-  return { queries, read: ([rows, prices]: D1Result[]): StayHomeCore[] => stayHomesFrom(includeInactive ? { ...rows!, results: rows!.results.filter(unitHomePresent) } : rows!, prices!, stayHomeDetailsFrom) }
+  return { queries, read: ([rows, prices]: D1Result[]): StayHomeCore[] => stayHomesFrom(includeInactive ? { ...rows!, results: rows!.results.filter(row => unitHomePresent(row as Record<string, unknown>)) } : rows!, prices!, stayHomeDetailsFrom) }
 }
 
 /** One home's settings and nightly offer for a screen's batch. */

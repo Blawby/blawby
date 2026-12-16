@@ -2613,3 +2613,35 @@ test('the host moves a guest to another home free every night: its nights, jobs,
     await runtime.dispose()
   }
 })
+
+test('an arrival is readied by the preceding confirmed stay’s clean while a request held, then declined, sits between them', { timeout: 120_000 }, async () => {
+  const { runtime, db, env: bindings } = await boot()
+  try {
+    const env = { ...bindings, ...JOB_ALERT_ENV }
+    await db.prepare("INSERT INTO organization_locales(id,organization_id,locale,is_source,status) VALUES('org-en',?,'en',1,'published')").bind(ORG).run()
+    const cabin = await home(db, env, { name: 'Cabin', location: 'cabin-site', member: `m-${CLEANER}` })
+    await writeMemberScheduling({ env, userId: OWNER, organizationId: ORG }, `m-${CLEANER}`, { updated_at: null, public_name: 'Cabin host', public_approved: true })
+    await updateStayHome(env, db, manager, cabin.id, { timezone: 'UTC', cancellation_policy: 'moderate', long_term_cancellation_policy: 'firm' })
+    await setProductPublication(db, { env, organizationId: ORG, productId: cabin.id, published: true, actor: { actorId: OWNER } })
+    const date = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10)
+    const left = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'left', check_in_date: date(3), check_out_date: date(5), ...guest })
+    const listing = await readPublicStayHome(db, ORG, cabin.id)
+    const quote = await quoteStay(db, ORG, listing, { check_in_date: date(6), check_out_date: date(8), adults: 2 })
+    const held = await createStayRequest(db, env, { organizationId: ORG, buyerUserId: OUTSIDER, key: 'between', fingerprint: 'between', home: listing, quote, policy: stayCheckoutPolicy(listing.guestTerms, quote),
+      guest: { name: 'Cy', email: 'cy@example.com', phone: null, notes: null }, locale: 'en', ipHash: 'proof', websiteSource: 'Direct' })
+    const arriving = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'arriving', check_in_date: date(9), check_out_date: date(11), ...guest })
+    const clean = await db.prepare("SELECT id FROM tasks WHERE dedupe_key = ? AND status = 'open'").bind(`turnover:${left.id}`).first<string>('id')
+    assert.ok(clean)
+    // The request holds the nights nearest the arrival, and is not a stay that leaves the home to be cleaned.
+    assert.deepEqual((await db.prepare('SELECT b.status, n.date FROM stay_nights n JOIN bookings b ON b.id = n.booking_id WHERE n.booking_id = ? ORDER BY n.date').bind(held.id).all()).results,
+      [{ status: 'pending', date: date(6) }, { status: 'pending', date: date(7) }])
+    assert.equal((await getStay(db, manager, arriving.id)).readiness?.task_id, clean)
+    const declined = await executeGuestThreadOperation(db, { threadId: held.conversation_id, organizationId: ORG, action: 'reject', actorUserId: OWNER,
+      idempotencyKey: `reject:${held.id}`, stayManager: true, version: held.version, env })
+    assert.equal(declined.ok, true)
+    assert.equal((await getStay(db, manager, held.id)).status, 'cancelled')
+    assert.equal((await getStay(db, manager, arriving.id)).readiness?.task_id, clean)
+  } finally {
+    await runtime.dispose()
+  }
+})

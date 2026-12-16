@@ -97,6 +97,9 @@ test('fourteen dashboard taps across a fresh read, a held read and a revisit', a
   const night = monthDoc.date_grid?.months.flatMap(item => item.days).find(item => item.in_month && item.selectable && item.to?.includes('/calendar/nights') && !item.entries.length && !item.unavailable)
   if (!bar?.to || !next?.to || !nextMonth || !night?.to) throw new Error('The fixture needs a reservation, an editable night and next month')
   const inboxDoc = layoutDocumentSchema.parse(await read(inbox))
+  const automaticThread = inboxDoc.screen.auto_open
+  const automaticThreadDoc = automaticThread ? catalogScreenDocumentSchema.parse(await read(automaticThread)) : undefined
+  const inboxReturn = new URL(automaticThreadDoc?.auto_open ?? automaticThread ?? inbox, baseURL).pathname
   const threads = actions(inboxDoc.screen.layout.body).filter(action => action.native === 'guest-conversation').map(action => action.to)
   const todayDoc = layoutDocumentSchema.parse(await read(root))
   const todayConversation = actions(todayDoc.screen.layout.body).find(action => action.to.startsWith(inbox + '/'))
@@ -149,7 +152,10 @@ test('fourteen dashboard taps across a fresh read, a held read and a revisit', a
     { name: 'today-thread', from: root, to: todayThread, control: byId(todayConversation.id), marker: '[aria-label^="Write a message"]',
       back: async page => { await page.locator('#root').getByRole('link', { name: 'Today', exact: true }).click() } },
     { name: 'inbox-search', from: inbox + '?editMode=translations', to: search, control: page => page.getByRole('button', { name: 'Search messages', exact: true }).first(), marker: 'input[aria-label="Search messages"]',
-      back: async page => { await page.getByRole('button', { name: 'Close search', exact: true }).first().click() } },
+      back: async page => {
+        await page.getByRole('button', { name: 'Close search', exact: true }).first().click()
+        if (page.viewportSize()?.width === 1280) await page.waitForURL(url => url.pathname === inboxReturn)
+      } },
     { name: 'sent-and-upcoming', from: threadSource, to: scheduled, control: page => page.getByRole('button', { name: 'Sent and upcoming', exact: true }).filter({ visible: true }).first(), marker: '#dashboard-panel-conversation-outbox [role="heading"]' },
     { name: 'change-dates', from: manage, to: change, control: page => page.locator('#dashboard-panel-' + managePane).getByTestId('catalog-dates'), marker: '[aria-label="Check-in"]' },
   ]

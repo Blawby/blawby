@@ -44,7 +44,9 @@ export async function readStayHomeSetupScreen(event: H3Event): Promise<CatalogSc
   const clears = [key('latitude'), key('longitude'), key('timezone')]
   const fields: CatalogField[] = []
   const steps: NonNullable<CatalogScreenDocument['steps']> = []
+  const stages = ['property', 'amenities', 'booking']
   for (const step of flow.steps) {
+    const stage = stages.indexOf(step.id)
     const own: CatalogField[] = []
     switch (step.id) {
       case 'address-search':
@@ -129,7 +131,7 @@ export async function readStayHomeSetupScreen(event: H3Event): Promise<CatalogSc
     }
     fields.push(...own)
     steps.push({ id: step.id, title: step.title, progress: t('step_value_1_of_value_2', { value_1: steps.length + 1, value_2: flow.steps.length }), ...('detail' in step && step.detail ? { detail: step.detail } : {}), next_label: step.action, fields: own.map(field => field.key),
-      ...(['property', 'amenities', 'booking'].includes(step.id) ? { introduction: { title: t(`setup_stage_${step.id}`), detail: t(`setup_stage_${step.id}_detail`), image: `/images/empty-states/${step.id === 'property' ? 'homes' : step.id === 'amenities' ? 'photos' : 'tasks'}.webp` } } : {}),
+      ...(stage >= 0 ? { introduction: { progress: { label: t('step_value_1_of_value_2', { value_1: stage + 1, value_2: stages.length }), position: stage, total: stages.length, segmented: true }, title: t(`setup_stage_${step.id}`), detail: t(`setup_stage_${step.id}_detail`), image: `/images/empty-states/${step.id === 'property' ? 'homes' : step.id === 'amenities' ? 'photos' : 'tasks'}.webp` } } : {}),
       ...(step.id === 'highlights' ? { apply: { response_key: 'suggested_description', field: key('description') } } : {}) })
   }
   const base = { ...(draft ? { revision: draft.revision, idempotency_key: draft.idempotency_key } : {}) }

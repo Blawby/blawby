@@ -534,7 +534,7 @@ export type ThreadScreen = z.infer<typeof threadSchema>
 
 const catalogStepSchema = z.object({
   id: z.string(), title: z.string(), progress: z.string(), detail: z.optional(z.string()), next_label: z.optional(z.string()), fields: z.array(z.string()),
-  introduction: z.optional(z.object({ title: z.string(), detail: z.string(), image: z.string() })),
+  introduction: z.optional(z.object({ title: z.string(), detail: z.string(), image: z.string(), progress: z.optional(z.object({ label: z.string(), position: z.int().check(z.gte(0)), total: z.int().check(z.positive()), segmented: z.optional(z.boolean()) })) })),
   controls: z.optional(z.array(catalogFieldSchema)),
   base: z.optional(formBodySchema),
   instructions: z.optional(z.array(z.string())),

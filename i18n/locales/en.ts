@@ -4077,6 +4077,7 @@ export default {
     "reservation_details": "Reservation details",
     "who_s_coming": "Who’s coming",
     "confirmation_code": "Confirmation code",
+    "years_hosting": "Years hosting",
     "read_more": "Read more",
     "cancellation_reason": "Cancellation reason",
     "your_requests": "Your requests",

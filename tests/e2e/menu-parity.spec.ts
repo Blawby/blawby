@@ -313,20 +313,14 @@ test('public profile edits all authored fields together and reloads the saved pr
   expect((await saved).status()).toBe(200)
   await page.goto(profile)
   await page.reload()
-  await expect(page.getByTestId('catalog-name')).toContainText('Demo host')
-  await expect(page.getByTestId('catalog-bio')).toContainText('Welcome to our home by the coast.')
+  await expect(page.getByTestId('profile-stat-card')).toContainText('Demo host')
+  await expect(page.getByTestId('catalog-biography')).toContainText('Welcome to our home by the coast.')
   await expect(page.locator(`img[src="${tenant.media['cabin-room']!.public_url}"]`).first()).toBeAttached()
   const sessionResponse = await page.request.get('/api/auth/get-session')
   expect(sessionResponse.status()).toBe(200)
   const session = await sessionResponse.json() as { user: { id: string; emailVerified: boolean } }
   await expect(page.getByText(`Email · ${session.user.emailVerified ? 'Verified' : 'Not verified'}`, { exact: true })).toBeVisible()
-  const memberId = tenant.memberIds[session.user.id]!
-  const [reviews] = readSql(baseURL!, `SELECT COUNT(r.id) AS review_count, AVG(r.rating) AS rating FROM reviews r
-    JOIN product_booking_configs b ON b.organization_id = r.organization_id AND b.product_id = r.product_id
-    WHERE b.assigned_member_id = '${memberId.replaceAll("'", "''")}' AND r.status = 'approved'`) as Array<{ review_count: number; rating: number | null }>
-  if (reviews!.review_count > 0) {
-    await expect(page.getByText(`Reviews · ${reviews!.review_count.toLocaleString('en')}`, { exact: true })).toBeVisible()
-    await expect(page.getByText(`Rating · ${reviews!.rating!.toLocaleString('en', { maximumFractionDigits: 2 })}`, { exact: true })).toBeVisible()
-  }
+  await expect(page.getByTestId('profile-figure-0')).toHaveText('4Reviews')
+  await expect(page.getByTestId('profile-figure-1')).toHaveText('4.75Rating')
   await page.screenshot({ path: info.outputPath('account-setup-public-profile-375.png'), fullPage: true })
 })

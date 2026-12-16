@@ -1,3 +1,4 @@
+import { seededTenant } from './seed/manifest'
 import { findE2eAuthFixture } from '../../config/development-auth-fixtures'
 import { mkdir } from 'node:fs/promises'
 import { expect, test, type APIRequestContext, type APIResponse, type Page } from '@playwright/test'
@@ -735,8 +736,21 @@ test('a host changes a cleaner assignment from the member and reads it from the 
   try {
     await loginAs(guest, baseURL!, invitee.id)
     memberId = (await acceptOrganizationInvitation(guest, baseURL!, invited.id)).id
+    const denied = await guest.put(`/api/messages/listings/${productId}/participants?organization_id=${organizationId}`, { headers, data: { member_id: memberId, access: 'tasks' } })
+    await expectStatus(denied, 403)
+
   } finally { await guest.dispose() }
+  const foreign = seededTenant('lodging')
+  const foreignHome = Object.values(foreign.products).find(product => product.kind === 'stay')!
+  const forbiddenHome = await request.put(`/api/messages/listings/${foreignHome.id}/participants?organization_id=${organizationId}`, { headers, data: { member_id: memberId, access: 'tasks' } })
+  const missingHome = await request.put(`/api/messages/listings/not-a-home/participants?organization_id=${organizationId}`, { headers, data: { member_id: memberId, access: 'tasks' } })
+  await expectStatus(forbiddenHome, 404)
+  await expectStatus(missingHome, 404)
+  expect(await forbiddenHome.json()).toEqual(await missingHome.json())
   await page.setViewportSize({ width: 375, height: 844 })
+  await page.goto(`/dashboard/${slug}/team/${memberId}/profile`)
+  await expect(page.getByTestId('profile-stat-card')).toBeVisible()
+  await expect(page.getByTestId('profile-stat-card').locator('[data-testid^="profile-figure-"]')).toHaveCount(0)
   const memberPath = `/dashboard/${slug}/team/${memberId}`
   const homePath = `/dashboard/${slug}/products/${productId}/team`
   await page.goto(memberPath)

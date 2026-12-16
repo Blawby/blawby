@@ -243,6 +243,17 @@ export function Cards({ doc, ink, go, action, busy, showTable, toggleTable }: { 
         else if (card.to) go(card.to)
       }
       const nav = card.dialog || card.action ? { role: 'button' as const, onPress: press } : link(card.to, press)
+      if (card.stat_card) return <View key={card.id} testID="profile-stat-card" style={{ width: '100%', flexDirection: 'row', alignItems: 'center', padding: 24, borderRadius: 24, backgroundColor: ink.card, boxShadow: [{ offsetX: 0, offsetY: 6, blurRadius: 20, color: alpha(ink.shadow, 0.12) }] }}>
+        <View style={{ flex: 1, alignItems: 'center', gap: 12 }}>
+          <View><Avatar image={card.image} label={card.label} size={96} ink={ink} />
+            {card.stat_card.verified ? <View style={{ position: 'absolute', bottom: 0, right: -4, borderRadius: 20, padding: 6, backgroundColor: ink.accent }}><Picture name="i-lucide-shield-check" size={20} color={ink.on_accent} /></View> : null}
+          </View>
+          <Text style={{ color: ink.text, fontSize: 25, fontWeight: '700', textAlign: 'center' }}>{card.label}</Text>
+        </View>
+        {card.stat_card.figures.length ? <View style={{ flex: 0.7, marginLeft: 24 }}>{card.stat_card.figures.map((figure, index) => <View key={figure.label} testID={`profile-figure-${index}`} style={{ paddingVertical: 12, borderTopWidth: index ? 1 : 0, borderColor: ink.border }}>
+          <Text style={{ color: ink.text, fontSize: 25, fontWeight: '700' }}>{figure.value}</Text><Text style={{ color: ink.secondary, fontSize: 12 }}>{figure.label}</Text>
+        </View>)}</View> : null}
+      </View>
       if (card.card_style === 'tile') {
         const tile = <>
           <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{card.label}</Text>

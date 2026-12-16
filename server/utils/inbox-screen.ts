@@ -572,8 +572,14 @@ export async function readMessageTemplateForm(event: H3Event, slug: string, temp
     const timingField = field('quick_schedule', text('when_to_send'), 'radio', selected, {
       display_only: true, ...(template ? { per_choice: { field: 'quick_schedule', values: { none: { note: text('scheduled_sends_will_be_cancelled', { count: Number((rows[2]!.results[0] as { count: number }).count), value_1: Number((rows[2]!.results[0] as { count: number }).count) }) } } } } : {}), choices: [
         { value: 'none', label: text('quick_reply_dont_schedule'), body: { schedule: null } },
-        ...presets.map(preset => ({ ...preset, sets: { trigger: String(preset.body['schedule.trigger']),
-          ...('schedule.offset_days' in preset.body ? { timing: 'd:' + preset.body['schedule.offset_days'], 'schedule.local_time': String(preset.body['schedule.local_time']) } : {}) } })),
+        ...presets.map(preset => {
+          const sets: Record<string, string> = { trigger: String(preset.body['schedule.trigger']) }
+          if ('schedule.offset_days' in preset.body) {
+            sets.timing = 'd:' + preset.body['schedule.offset_days']
+            sets['schedule.local_time'] = String(preset.body['schedule.local_time'])
+          }
+          return { ...preset, sets }
+        }),
         { value: 'custom', label: text('quick_reply_custom_schedule'), body: {} },
       ],
     })

@@ -605,3 +605,16 @@ test('All Homes draws a guest moved partway through a stay ending on the home th
   await expect(grid.getByTestId(`stay-${booked.data!.booking_id}:1`)).toHaveAccessibleName(/^Lake House, .*Mira Moved$/)
   await expect(grid.getByTestId(`stay-${booked.data!.booking_id}`)).toHaveCount(0)
 })
+
+
+test('a studio listing shows Studio instead of zero bedrooms', async ({ page, baseURL }, testInfo) => {
+  const { request, headers, slug, productId } = await createStayHome(page, baseURL!)
+  const saved = await request.patch(`/api/dashboard/stay-homes/${productId}?org=${slug}`, {
+    headers, data: { bedrooms: 0, beds: 1, bathrooms: 1 },
+  })
+  await expectStatus(saved, 200)
+  await page.setViewportSize({ width: 375, height: 844 })
+  await page.goto(`/dashboard/${slug}/products/${productId}`)
+  await expect(page.getByTestId('catalog-rooms')).toContainText('Studio · 1 bed · 1 bath')
+  await page.screenshot({ path: testInfo.outputPath('listing-editor-studio-375.png') })
+})

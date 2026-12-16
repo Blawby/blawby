@@ -233,7 +233,6 @@ export function prepareDashboardPanes(event: H3Event, slug: string, url: string)
     },
   }
 }
-/** Read every visible document, including a conversation's reservation, before answering the page. */
 const readsOnArrival = (level: DashboardLevel) => !(level.org !== null && level.thirdPane) && (level.screen === 'today' || level.screen === 'layout' || level.screen === 'catalog' || level.screen === 'business_calendar' || level.screen === 'insights')
 
 /** A screen of the reader's own account whose statements the account page's batch can carry: its settings, calendar, Today and businesses. */

@@ -179,7 +179,7 @@ export function memberProfilePlan(organization: string | { sql: string }, member
   const query: BatchQuery = { query: `SELECT u.name, u.image, u.emailVerified AS email_verified, COUNT(r.id) AS review_count, AVG(r.rating) AS rating,
     (SELECT MIN(k.starts_at) FROM bookings k JOIN product_booking_configs c ON c.organization_id = k.organization_id AND c.product_id = k.product_id
       JOIN products p ON p.organization_id = k.organization_id AND p.id = k.product_id
-      WHERE c.assigned_member_id = m.id AND k.organization_id = m.organizationId AND k.status = 'confirmed' AND k.starts_at <= datetime('now') AND ${presentProductSql('p')}) AS first_hosted_at
+      WHERE c.assigned_member_id = m.id AND k.organization_id = m.organizationId AND k.status = 'confirmed' AND julianday(k.starts_at) <= julianday('now') AND ${presentProductSql('p')}) AS first_hosted_at
     FROM member m JOIN user u ON u.id = m.userId
     LEFT JOIN product_booking_configs b ON b.organization_id = m.organizationId AND b.assigned_member_id = m.id AND EXISTS (SELECT 1 FROM products p WHERE p.id = b.product_id AND p.organization_id = b.organization_id AND ${presentProductSql('p')})
     LEFT JOIN reviews r ON r.organization_id = b.organization_id AND r.product_id = b.product_id AND r.status = 'approved'

@@ -5,8 +5,8 @@ import type { CatalogField } from '../../../../shared/catalog-screen'
 import { TextField, type Problem } from '../FormControls'
 import type { CatalogInk } from './ink'
 
-export function TextLeafEditor({ field, value, change, check, disabled, problem, ink }: {
-  field: CatalogField; value: string; change(value: string): void; check(): void; disabled: boolean; problem?: Problem; ink: CatalogInk
+export function TextLeafEditor({ field, value, change, disabled, problem, ink }: {
+  field: CatalogField; value: string; change(value: string): void; disabled: boolean; problem?: Problem; ink: CatalogInk
 }) {
   const multiline = field.kind === 'textarea'
   // A title is one stored line shown whole: its box grows and shrinks a line at a time as the words wrap, and Return ends the edit instead of breaking the line.
@@ -27,7 +27,7 @@ export function TextLeafEditor({ field, value, change, check, disabled, problem,
       <TextField ink={ink} accessibilityLabel={label} accessibilityHint={field.hint} aria-required={!field.optional}
         value={value} editable={!disabled} multiline rows={multiline ? 5 : 1} submitBehavior={multiline ? 'newline' : 'blurAndSubmit'} scrollEnabled={multiline}
         onContentSizeChange={web ? undefined : event => setHeight(event.nativeEvent.contentSize.height)} maxLength={field.max_length} placeholder={field.placeholder}
-        onChangeText={next => change(multiline ? next : next.replace(/[\r\n]+/g, ' '))} onBlur={check} problem={problem} frame="plain"
+        onChangeText={next => change(multiline ? next : next.replace(/[\r\n]+/g, ' '))} problem={problem} frame="plain"
         style={{ paddingHorizontal: 0, paddingVertical: 8, minHeight: multiline ? 160 : Math.max(52, (value ? height : 0) + 16), ...type }} />
     </View>
   </View>

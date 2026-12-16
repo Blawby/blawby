@@ -20,9 +20,9 @@ export function enteredFigureAmount(field: MoneyField, text: string): number | n
   return minorAmount(text.trim(), field.kind === 'number' ? 0 : currencyFractionDigits(money.currency), field.signed, field.min === 0 || field.zero_allowed, money.locale)
 }
 
-export function HeroValueEditor({ field, value, draft, change, check, disabled, problem, ink, go, titled }: {
+export function HeroValueEditor({ field, value, draft, change, disabled, problem, ink, go, titled }: {
   field: MoneyField & Pick<CatalogField, 'label' | 'accessible_label' | 'max' | 'optional' | 'value' | 'placeholder' | 'suffix' | 'hint'>;
-  value: string; draft: Record<string, string>; change(value: string): void; check?(): void; disabled: boolean;
+  value: string; draft: Record<string, string>; change(value: string): void; disabled: boolean;
   problem?: Problem; ink: CatalogInk; go(to: string): void; titled?: boolean
 }) {
   const link = useLink()
@@ -53,10 +53,10 @@ export function HeroValueEditor({ field, value, draft, change, check, disabled, 
   }
   const unit = !display && field.suffix && value.trim() ? <Text aria-hidden style={{ color: ink.secondary, fontSize: 18, lineHeight: 26 }}>{field.suffix}</Text> : null
   const stepper = { label, value, setValue: change, optional: field.optional, placeholder: field.placeholder, disabled, problem, ink,
-    figure: figureType, unit, display, onBlur: check, parseNumber: money ? (text: string) => enteredFigureAmount(field, text) : undefined }
+    figure: figureType, unit, display, parseNumber: money ? (text: string) => enteredFigureAmount(field, text) : undefined }
   const editor = <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, width: '100%' }}>
     <TextField ink={ink} frame="plain" accessibilityLabel={label} aria-required={!field.optional} inputMode="decimal" value={value} display={display}
-      placeholder={field.placeholder} editable={!disabled} onChangeText={change} onBlur={check} problem={problem}
+      placeholder={field.placeholder} editable={!disabled} onChangeText={change} problem={problem}
       style={{ ...figureType, flexShrink: 1, width: display ? 292 : undefined, minWidth: 56, maxWidth: '100%', paddingHorizontal: 4, paddingVertical: 0, textAlign: 'center',
         ...(!value && field.placeholder && { fontSize: 18, lineHeight: 28 }) }} />
     {unit}

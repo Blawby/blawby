@@ -1,4 +1,6 @@
 {
+  "cms.not_featured": "不設為精選",
+  "cms.not_featured_description": "在目錄中正常顯示，不特別推薦。",
   "cms.uyu_u": "UYU – $U",
   "cms.uah": "UAH – ₴",
   "cms.ugx_ush": "UGX – USh",

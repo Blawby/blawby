@@ -1,4 +1,6 @@
 {
+  "cms.not_featured": "不设为精选",
+  "cms.not_featured_description": "在目录中正常显示，不突出推荐。",
   "cms.uyu_u": "UYU – $U",
   "cms.uah": "UAH – ₴",
   "cms.ugx_ush": "UGX – USh",

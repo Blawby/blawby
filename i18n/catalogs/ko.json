@@ -1,4 +1,6 @@
 {
+  "cms.not_featured": "추천하지 않음",
+  "cms.not_featured_description": "카탈로그에 강조 표시 없이 나타납니다.",
   "cms.uyu_u": "UYU – $U",
   "cms.uah": "UAH – ₴",
   "cms.ugx_ush": "UGX – USh",

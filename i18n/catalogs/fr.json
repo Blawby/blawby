@@ -1,4 +1,6 @@
 {
+  "cms.not_featured": "Non mis en avant",
+  "cms.not_featured_description": "Apparaît dans votre catalogue sans mise en avant.",
   "cms.uyu_u": "UYU – $U",
   "cms.uah": "UAH – ₴",
   "cms.ugx_ush": "UGX – USh",

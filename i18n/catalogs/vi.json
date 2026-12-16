@@ -1,4 +1,6 @@
 {
+  "cms.not_featured": "Không nổi bật",
+  "cms.not_featured_description": "Xuất hiện trong danh mục mà không được làm nổi bật.",
   "cms.uyu_u": "UYU – $U",
   "cms.uah": "UAH – ₴",
   "cms.ugx_ush": "UGX – USh",

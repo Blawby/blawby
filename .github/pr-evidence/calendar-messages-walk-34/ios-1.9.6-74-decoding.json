@@ -1,0 +1,17 @@
+{
+  "automatic_edit_decodes": true,
+  "automatic_list_decodes": true,
+  "build": "contract/1.9.6-74",
+  "encoder_omits_late_flag": true,
+  "quick_replies_native_request": null,
+  "quick_replies_note": "No Quick replies route, request or decoder exists in this released tag. SuggestedReplies.swift MessagingSettingsView offers Automatic messages and Upcoming and sent. The shared dashboard Quick replies document and edits are exercised through the Worker in E2E.",
+  "replayed_body_matches_released_encoder": true,
+  "source_sha": "d547aa8df4ca44f78f39d426580b2c80210d29d1",
+  "native_edit_preserves_stored_record": true,
+  "native_edit_preserves_stored_late_flag": true,
+  "native_list_has_no_unscheduled_records": true,
+  "native_list_has_scheduled_quick_reply_once": true,
+  "staging_omitted_edit_loses_stored_flag_and_channels": true,
+  "explicit_false_and_channel_clear_d1_test_passes": true,
+  "worker_e2e_run": "https://github.com/Blawby/blawby/actions/runs/49837590835"
+}

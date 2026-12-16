@@ -143,7 +143,7 @@ test('a home saves its booking method and each request exception at 375 px', asy
   for (const { path, label, choice } of [
     { path: 'maximum-nights', label: 'Allow requests for longer stays', choice: null },
     { path: 'advance-notice', label: 'Allow requests inside the advance notice period', choice: 'At least 2 days' },
-    { path: 'availability-window', label: 'Allow requests beyond the availability window', choice: '90 days' },
+    { path: 'availability-window', label: 'Allow requests beyond the availability window', choice: '3 months' },
   ]) {
     await page.goto(`${availability}/${path}`)
     if (choice) await page.getByRole('radio', { name: choice, exact: true }).click()

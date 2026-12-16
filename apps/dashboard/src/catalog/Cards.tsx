@@ -6,6 +6,7 @@ import Svg, { Polyline } from 'react-native-svg'
 import type { CatalogRow, CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
 import { Avatar } from './Rows'
+import { ToggleRow } from '../FormControls'
 import { Picture } from '../Picture'
 import { ArrowLeft, ChevronRight } from '../Glyphs'
 import { ArrowRight, ChevronLeft, ImagePlus } from '../ScreenGlyphs'
@@ -305,13 +306,7 @@ export function Cards({ doc, ink, go, action, busy, showTable, toggleTable }: { 
       }
       const dark = scheme === 'dark'
       // A card's legend: each line led by a dot in its part's colour, with its amount at the end.
-      const legend = (margin: number) => card.columns?.length ? <View style={{ marginVertical: margin, gap: 12 }}>{card.columns.map(column => <View key={column.label} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flexShrink: 1 }}>
-            <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: (dark ? column.dark : column.light) ?? 'transparent' }} />
-            <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{column.label}</Text>
-          </View>
-          <Text style={{ color: ink.text, fontSize: 14, lineHeight: 20, fontWeight: '600' as const }}>{column.value}</Text>
-        </View>)}</View> : null
+      const legend = (margin: number) => card.columns?.length ? <View style={{ marginVertical: margin }}><ValueRows rows={card.columns} ink={ink} dark={dark} /></View> : null
       if (card.card_style === 'summary') return <View key={card.id} testID={`dashboard-menu-${card.id}`} style={{ width: '100%', padding: p.card_padding, ...edge }}>
         <Text accessibilityRole="header" style={{ textAlign: 'center', color: ink.text, fontSize: 14, lineHeight: 20, fontWeight: '600' as const }}>{card.label}</Text>
         {card.value ? <Text style={{ marginTop: 12, textAlign: 'center', color: ink.text, fontSize: 36, lineHeight: 40, letterSpacing: -0.9, fontWeight: '600' as const }}>{card.value}</Text> : null}
@@ -329,6 +324,7 @@ export function Cards({ doc, ink, go, action, busy, showTable, toggleTable }: { 
       const box = { flexGrow: 1, flexBasis: width, minHeight: p.card_height, padding: p.card_padding, gap: p.gap,
         ...edge }
       const content = <>
+        {card.leading_icon && card.icon ? <Picture name={card.icon} size={28} color={ink.text} /> : null}
         <Text style={{ color: ink.text, fontWeight: '600', fontSize: doc.presentation.title_size }}>{card.label}</Text>
         {card.summary ? <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{card.summary}</Text> : null}
         <View>
@@ -350,8 +346,11 @@ export function Cards({ doc, ink, go, action, busy, showTable, toggleTable }: { 
             </View>
               : card.image && doc.card_image_size ? <Image accessibilityIgnoresInvertColors source={image(card.image)} resizeMode={card.image_fit === 'contain' ? 'contain' : 'cover'}
                   style={{ width: doc.card_image_size, height: doc.card_image_size }} />
-                  : card.icon ? <Picture name={card.icon} size={28} color={ink.secondary} /> : null}
+                  : card.icon && !card.leading_icon ? <Picture name={card.icon} size={28} color={ink.secondary} /> : null}
         </View>
+        {!card.chart ? legend(12) : null}
+        {card.details ? <CardDetails details={card.details} ink={ink} dark={dark} /> : null}
+        {card.switch_link ? <ToggleRow label={card.switch_link.label} value={card.switch_link.value} setValue={() => go(card.switch_link!.to)} ink={ink} last /> : null}
       </>
       // A card that opens nothing is not a button, so a chart's own bars inside it stay pressable.
       return card.to || card.dialog ? <Pressable key={card.id} testID={`dashboard-menu-${card.id}`} accessibilityLabel={card.label} disabled={unavailable} {...nav} style={box}>{content}</Pressable>
@@ -451,4 +450,23 @@ export function PrimaryAction({ doc, ink, go }: { doc: CatalogScreenDocument; in
   return <Pressable testID={`catalog-${action.id}`} accessibilityLabel={action.label} disabled={!action.to} {...link(action.to, () => action.to && go(action.to))}
     style={{ flexDirection: 'row', alignItems: 'center', gap: 8, alignSelf: 'flex-start', padding: 12, borderRadius: 8, backgroundColor: ink.card }}>
     {action.icon ? <Picture name={action.icon} size={20} color={ink.text} /> : null}<Text style={{ color: ink.text }}>{action.label}</Text></Pressable>
+}
+
+function CardDetails({ details, ink, dark }: { details: NonNullable<CatalogRow['details']>; ink: CatalogInk; dark: boolean }) {
+  const [expanded, setExpanded] = useState(false)
+  return <View style={{ borderTopWidth: 1, borderColor: ink.border, paddingTop: 16, gap: 20 }}>
+    <Pressable accessibilityRole="button" accessibilityState={{ expanded }} aria-expanded={expanded} onPress={() => setExpanded(value => !value)} style={{ flexDirection: 'row', justifyContent: 'space-between' }}><Text style={{ color: ink.text, fontWeight: '600' }}>{details.label}</Text><Text style={{ color: ink.text }}>{expanded ? '⌃' : '⌄'}</Text></Pressable>
+    {expanded ? <ValueRows rows={details.rows} ink={ink} dark={dark} /> : null}
+  </View>
+}
+
+function ValueRows({ rows, ink, dark }: { rows: NonNullable<CatalogRow['columns']>; ink: CatalogInk; dark: boolean }) {
+  return <View style={{ gap: 16 }}>{rows.map(row => <View key={row.label} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 16,
+    ...(row.total ? { borderTopWidth: 1, borderColor: ink.border, paddingTop: 16 } : {}) }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flexShrink: 1 }}>
+      {row.light || row.dark ? <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: dark ? row.dark : row.light }} /> : null}
+      <Text style={{ color: row.total ? ink.text : ink.secondary, fontSize: 14, lineHeight: 20, fontWeight: row.total ? '600' : undefined }}>{row.label}</Text>
+    </View>
+    <Text style={{ color: ink.text, fontSize: 14, lineHeight: 20, fontWeight: '600' }}>{row.value}</Text>
+  </View>)}</View>
 }

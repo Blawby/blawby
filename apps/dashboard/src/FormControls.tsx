@@ -48,17 +48,19 @@ export const problemProps = (problem?: Problem, hint?: string) => ({
  * A text box, Vue's `UInput` and `UTextarea` at `lg`: the field frame, the focus ring while it is being typed in, and a box of several lines that
  * is three lines high (84 px) unless it asks for more, its text starting at the top. A problem is the frame in the accent colour.
  */
-export function TextField({ ink, style, multiline, rows = 3, problem, suffix, display, frame: variant, onFocus, onBlur, ...props }: React.ComponentProps<typeof TextInput> & { ink: Ink; rows?: number; problem?: Problem; frame?: 'plain'; display?: { value?: string; style: TextStyle }
+export function TextField({ ink, style, multiline, grow, rows = 3, problem, suffix, display, frame: variant, onFocus, onBlur, ...props }: React.ComponentProps<typeof TextInput> & { ink: Ink; grow?: boolean; rows?: number; problem?: Problem; frame?: 'plain'; display?: { value?: string; style: TextStyle }
   /** The unit after the value, inside the frame in the secondary colour, as Vue's trailing slot: a currency, kg or %. It is part of the field's name, so a reader hears "Per night (THB)". */
   suffix?: string }) {
   const [focused, setFocused] = useState(false)
   const trackFocus = useContext(FieldFocus)
+  const [contentHeight, setContentHeight] = useState(0)
+  const borderHeight = variant === 'plain' ? focused || problem ? 2 : 0 : 2 * fieldFrame(ink).borderWidth
   const formatted = !focused && display?.value
   const frame = [problem && { borderColor: ink.accent }, focused && focusRing(ink), props.editable === false && { borderColor: ink.disabled_fill, color: ink.disabled }]
-  const input = <TextInput {...props} {...problemProps(problem, props.accessibilityHint)} multiline={multiline} placeholderTextColor={props.placeholderTextColor ?? ink.secondary}
+  const input = <TextInput {...props} {...problemProps(problem, props.accessibilityHint)} multiline={multiline} scrollEnabled={grow ? false : props.scrollEnabled} onContentSizeChange={event => { if (grow) setContentHeight(event.nativeEvent.contentSize.height); props.onContentSizeChange?.(event) }} placeholderTextColor={props.placeholderTextColor ?? ink.secondary}
     onFocus={event => { setFocused(true); trackFocus?.(true); onFocus?.(event) }} onBlur={event => { setFocused(false); trackFocus?.(false); onBlur?.(event) }}
     style={suffix ? [inputStyle(ink), { flex: 1, minWidth: 0, borderWidth: 0, paddingRight: 0, minHeight: 42 }, Platform.OS === 'web' && { outlineColor: 'transparent' }, props.editable === false && { color: ink.disabled }, style]
-      : [inputStyle(ink), multiline && { minHeight: rows * 20 + 24, textAlignVertical: 'top' }, ...frame, variant === 'plain' && {
+      : [inputStyle(ink), multiline && { minHeight: rows * 20 + 24, textAlignVertical: 'top' }, ...(grow ? [{ height: Math.max(rows * 20 + 24, contentHeight + borderHeight), overflow: 'hidden' as const }] : []), ...frame, variant === 'plain' && {
         borderWidth: 0, borderBottomWidth: focused || problem ? 2 : 0,
         ...(Platform.OS === 'web' && { boxShadow: undefined, outlineColor: 'transparent' }),
       }, style, formatted && { color: 'transparent' }]} />

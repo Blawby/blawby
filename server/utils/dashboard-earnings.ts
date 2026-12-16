@@ -1,9 +1,9 @@
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { HTTPError, type H3Event } from 'nitro'
-import { preparePaymentTransactions, preparePaymentPerformance, prepareBookingValueReport, paymentPayoutExport, payoutFilters, paymentPayoutDetail, paymentPayouts, paymentTransactionDestination } from '~/server/domain/payments/earnings'
+import { businessMonth, businessMonthCandidates, preparePaymentTransactions, preparePaymentPerformance, prepareBookingValueReport, paymentPayoutExport, payoutFilters, paymentPayoutDetail, paymentPayouts, paymentTransactionDestination } from '~/server/domain/payments/earnings'
 import { prepareDashboardLocationsResource } from '~/server/utils/dashboard-locations-resource'
 import { authorizePayments, listPayments, paymentSummary, readPaymentDetails } from '~/server/domain/payments'
-import { queryAll, queryFirst } from '~/server/db'
+import { queryAll, queryFirst, type BatchQuery } from '~/server/db'
 import { dashboardOrgQueryParam, readDashboardMemberResources, getDashboardContext, type MemberResources } from '~/server/utils/dashboard-context'
 import { BATCH_VIEWER, assertOrganizationWideAccess, memberAccessPrincipal } from '~/server/utils/member-access'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
@@ -31,27 +31,41 @@ export async function readDashboardEarnings(event: H3Event, query: { year?: unkn
   return plan.read(await readDashboardMemberResources(event, { slug }, plan.queries))
 }
 
-/** A year's earnings by month and one month's detail, as statements read under the viewer's membership. */
-export function prepareDashboardEarnings(query: { year?: unknown; month?: unknown; comparison?: unknown }, locale: string) {
+/**
+ * Plans for a period the business's own month decides when none is asked for. Its clock is read in the same batch as the period, so a plan is prepared
+ * for each month the business can be in now (two only around a month's turn) and the read keeps the one for its month.
+ */
+function inBusinessMonth<P extends { queries: BatchQuery[] }, R>(now: Date, period: (month: string) => string, prepare: (period: string) => P, read: (plan: P, resources: Pick<MemberResources, 'organization' | 'userId' | 'rows'>) => Promise<R>) {
+  const candidates = businessMonthCandidates(now)
+  const periods = [...new Set(candidates.map(period))]
+  const plans = periods.map(prepare)
+  return { queries: plans.flatMap(plan => plan.queries), read(resources: Pick<MemberResources, 'organization' | 'userId' | 'rows'>) {
+    const index = periods.indexOf(period(businessMonth(now, resources.organization.timezone)))
+    if (index < 0) throw new HTTPError({ statusCode: 500, message: 'The business’s month was not prepared', data: { code: 'EARNINGS_PERIOD_MISSING', field: 'month' } })
+    const start = plans.slice(0, index).reduce((sum, plan) => sum + plan.queries.length, 0)
+    return read(plans[index]!, { ...resources, rows: resources.rows.slice(start, start + plans[index]!.queries.length) })
+  } }
+}
+
+/** A year's earnings by month and one month's detail, as statements read under the viewer's membership; with no month asked for, the business's month now. */
+export function prepareDashboardEarnings(query: { year?: unknown; month?: unknown; comparison?: unknown }, locale: string, now = new Date()) {
   if (query.comparison !== undefined && query.comparison !== 'previous_year') throw new HTTPError({ statusCode: 400, message: 'comparison must be previous_year', data: { code: 'INVALID_EARNINGS_PERIOD', field: 'comparison' } })
   const comparison = query.comparison === 'previous_year'
-  const now = new Date()
-  const requestedMonth = typeof query.month === 'string' ? query.month : undefined
-  const year = Number(query.year ?? requestedMonth?.slice(0, 4) ?? now.getUTCFullYear())
-  const month = requestedMonth ?? `${year}-${now.toISOString().slice(5, 7)}`
   const readsPayments = roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ payments: ['read'] }))
   const readsPayouts = roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ payments: ['payouts'] }))
-  const plan = preparePaymentPerformance({ sql: `CASE WHEN ${readsPayments} THEN ${BATCH_VIEWER.organization} END` }, year, month, { sql: readsPayouts }, comparison && Number(month.slice(0, 4)) > 2000)
-  return { queries: plan.queries, async read({ organization, userId, rows }: Pick<MemberResources, 'organization' | 'userId' | 'rows'>) {
-    await authorizePayments({ organizationId: organization.id, userId, role: organization.role }, 'read')
-    return plan.read(rows, organization.id, locale)
-  } }
+  const asked = typeof query.month === 'string' ? query.month : undefined
+  return inBusinessMonth(now, current => asked ?? `${query.year ?? current.slice(0, 4)}-${current.slice(5)}`,
+    month => preparePaymentPerformance({ sql: `CASE WHEN ${readsPayments} THEN ${BATCH_VIEWER.organization} END` }, Number(query.year ?? month.slice(0, 4)), month, { sql: readsPayouts }, comparison && Number(month.slice(0, 4)) > 2000),
+    async (plan, { organization, userId, rows }) => {
+      await authorizePayments({ organizationId: organization.id, userId, role: organization.role }, 'read')
+      return plan.read(rows, organization.id, locale)
+    })
 }
 
 /** The Earnings landing page: the month's summary. Payouts are Stripe's, shown in its Express Dashboard; released iPhone builds (through 1.9.4) still decode the `payouts` key. */
 export async function readDashboardEarningsOverview(event: H3Event, query: { year?: unknown; month?: unknown }, orgSlug?: string): Promise<EarningsOverview> {
-  const month = typeof query.month === 'string' ? query.month : new Date().toISOString().slice(0, 7)
-  return { presentation: dashboardPresentation, month, performance: await readDashboardEarnings(event, { year: query.year, month }, orgSlug), payouts: null }
+  const performance = await readDashboardEarnings(event, { year: query.year, month: query.month }, orgSlug)
+  return { presentation: dashboardPresentation, month: performance.month, performance, payouts: null }
 }
 
 export async function readDashboardPayoutAccount(event: H3Event) {
@@ -74,14 +88,14 @@ export async function readDashboardBookingValue(event: H3Event, query: { year?: 
 }
 
 /** A year's booking value, as statements read under the viewer's membership. */
-export function prepareDashboardBookingValue(query: { year?: unknown }, locale: string) {
-  const year = Number(query.year ?? new Date().getUTCFullYear())
+export function prepareDashboardBookingValue(query: { year?: unknown }, locale: string, now = new Date()) {
   const allowed = roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ payments: ['read'] }))
-  const plan = prepareBookingValueReport({ sql: `CASE WHEN ${allowed} THEN ${BATCH_VIEWER.organization} END` }, year)
-  return { queries: plan.queries, async read({ organization, userId, rows }: Pick<MemberResources, 'organization' | 'userId' | 'rows'>) {
-    await authorizePayments({ organizationId: organization.id, userId, role: organization.role }, 'read')
-    return plan.read(rows, organization.id, organization.vertical, locale)
-  } }
+  return inBusinessMonth(now, current => String(query.year ?? current.slice(0, 4)),
+    year => prepareBookingValueReport({ sql: `CASE WHEN ${allowed} THEN ${BATCH_VIEWER.organization} END` }, Number(year)),
+    async (plan, { organization, userId, rows }) => {
+      await authorizePayments({ organizationId: organization.id, userId, role: organization.role }, 'read')
+      return plan.read(rows, organization.id, organization.vertical, locale)
+    })
 }
 
 /** Transactions, their pictures and the visible location filter are one authorized screen read. */

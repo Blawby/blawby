@@ -703,6 +703,22 @@ test('guided home setup exits to its business Catalog on direct loads and resume
         await page.goto(catalog)
         await page.getByRole('link', { name: /Continue your listing/ }).click()
       }
+      const introductions: Record<string, string> = { property: 'Tell us about your place', amenities: 'Make it stand out', booking: 'Finish up and publish' }
+      if (introductions[step.id]) {
+        await expect(page.getByRole('heading', { name: introductions[step.id], exact: true })).toBeVisible()
+        await expect.poll(() => page.getByTestId('setup-introduction-art').locator('img').evaluate(element => (element as HTMLImageElement).complete && (element as HTMLImageElement).naturalWidth > 0)).toBe(true)
+        await page.screenshot({ path: testInfo.outputPath(`account-setup-stage-${step.id}-${entrance}-375.png`) })
+        await page.getByRole('button', { name: 'Next', exact: true }).click()
+      }
+      if (step.id === 'discounts') {
+        for (const [field, percent] of [['last_minute_percent', '7%'], ['weekly_percent', '10%'], ['monthly_percent', '20%']]) await expect(page.getByTestId(`percent-card-answers.${field}_enabled`).getByText(percent!, { exact: true })).toBeVisible()
+        if (entrance === 'direct') await page.screenshot({ path: testInfo.outputPath('account-setup-discounts-off-375.png') })
+        await expect(page.getByText('New listing promotion', { exact: true })).toHaveCount(0)
+        const weekly = page.getByRole('switch', { name: 'Weekly discount', exact: true })
+        if (entrance === 'direct') await weekly.check()
+        await expect(weekly).toBeChecked()
+        await page.screenshot({ path: testInfo.outputPath(`account-setup-discounts-${entrance}-375.png`) })
+      }
       await expect(page.getByRole('heading', { name: step.title, exact: true })).toBeVisible()
       if (step.id === 'address-search') {
         await context.clearPermissions()
@@ -750,6 +766,7 @@ test('guided home setup exits to its business Catalog on direct loads and resume
       expect((await read()).draft?.answers).toMatchObject({ peaceful: 1, unique: 1, family_friendly: 0 })
     }
     if (step.id === 'visibility') expect(flow.draft?.answers.stay_map_sharing).toBe('specific')
+    if (step.id === 'discounts') expect(flow.draft?.answers).toMatchObject({ weekly_percent_enabled: 1, weekly_percent: 10 })
   }
 })
 
@@ -827,7 +844,7 @@ test('arrival-day readiness uses the checkout on the same local day in a +07 hom
 
 test('a host changes a cleaner assignment from the member and reads it from the home', async ({ page, baseURL, playwright }, info) => {
   test.setTimeout(120_000)
-  const { request, headers, slug, organizationId, productId } = await createStayHome(page, baseURL!)
+  const { request, headers, slug, organizationId, productId, ownerMemberId } = await createStayHome(page, baseURL!)
   const invitee = findE2eAuthFixture('user-e2e-lodging-invitee')!
   const invitation = await request.post('/api/auth/organization/invite-member', { headers, data: { organizationId, email: invitee.email, role: 'cleaner' } })
   await expectStatus(invitation, 200)
@@ -852,9 +869,18 @@ test('a host changes a cleaner assignment from the member and reads it from the 
   await page.goto(`/dashboard/${slug}/team/${memberId}/profile`)
   await expect(page.getByTestId('profile-stat-card')).toBeVisible()
   await expect(page.getByTestId('profile-stat-card').locator('[data-testid^="profile-figure-"]')).toHaveCount(0)
+  // Another member's empty profile is theirs to introduce; the host's own asks them to.
+  await expect(page.getByRole('link', { name: 'Introduce yourself', exact: true })).toHaveCount(0)
+  await page.goto(`/dashboard/${slug}/team/${ownerMemberId}/profile`)
+  await expect(page.getByRole('link', { name: 'Introduce yourself', exact: true })).toBeVisible()
+  await page.screenshot({ path: info.outputPath('account-setup-empty-profile-375.png'), fullPage: true })
+  await page.getByRole('link', { name: 'Introduce yourself', exact: true }).click()
+  await expect(page).toHaveURL(new RegExp(`/team/${ownerMemberId}/profile/edit$`))
   const memberPath = `/dashboard/${slug}/team/${memberId}`
   const homePath = `/dashboard/${slug}/products/${productId}/team`
   await page.goto(memberPath)
+  await expect(page.getByTestId(`catalog-home-${productId}`)).toHaveCount(0)
+  await page.getByRole('link', { name: 'Assign to a home', exact: true }).click()
   await page.getByTestId(`catalog-home-${productId}`).click()
   await expect(page).toHaveURL(new URL(homePath, baseURL).href)
   await page.getByTestId(`catalog-access-${memberId}`).click()
@@ -867,9 +893,32 @@ test('a host changes a cleaner assignment from the member and reads it from the 
   await page.goto(homePath)
   await expect(page.getByTestId(`catalog-access-${memberId}`)).toContainText('Tasks')
   await page.screenshot({ path: info.outputPath('account-setup-home-assignment-375.png'), fullPage: true })
+  await page.getByRole('link', { name: 'Invite a team member', exact: true }).click()
+  await expect(page).toHaveURL(new URL(`/dashboard/${slug}/team/invite?listing_id=${productId}`, baseURL).href)
+  const homeInvitation = await request.get(`/api/dashboard/members/invitations?org=${slug}&listing_id=${productId}`)
+  await expectStatus(homeInvitation, 200)
+  const form = await homeInvitation.json() as { fields: Array<{ key: string; label: string; value: string }> }
+  const selectedHome = form.fields.find(field => field.key === `listing_access.${productId}`)!
+  expect(selectedHome.value).toBe('tasks')
+  const inviteEditor = page.getByRole('dialog')
+  await inviteEditor.getByText('Cleaner', { exact: true }).click()
+  const homeChoice = inviteEditor.getByRole('combobox', { name: selectedHome.label, exact: true })
+  await expect(homeChoice).toContainText('Tasks')
+  await homeChoice.scrollIntoViewIfNeeded()
+  await page.screenshot({ path: info.outputPath('account-setup-home-invite-375.png'), fullPage: true })
+  await inviteEditor.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(inviteEditor).toHaveCount(0)
+  await page.goto(homePath)
   await page.getByTestId(`catalog-access-${memberId}`).click()
   await page.getByRole('radio', { name: 'No additional access', exact: true }).click()
   await page.getByTestId('catalog-save').click()
   await page.goto(memberPath)
-  await expect(page.getByTestId(`catalog-home-${productId}`)).toContainText('Unassigned')
+  await expect(page.getByTestId(`catalog-home-${productId}`)).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Assign to a home', exact: true })).toBeVisible()
+  await page.goto(`/dashboard/${slug}/team`)
+  const email = page.getByTestId(`catalog-${memberId}`).getByText(invitee.email, { exact: true })
+  await expect(email).toBeVisible()
+  expect(await email.evaluate(element => { const text = document.createRange(); text.selectNodeContents(element); return new Set([...text.getClientRects()].map(rect => rect.top)).size })).toBe(1)
+  await expect(email).toHaveCSS('text-overflow', 'ellipsis')
+  await page.screenshot({ path: info.outputPath('account-setup-team-list-375.png'), fullPage: true })
 })

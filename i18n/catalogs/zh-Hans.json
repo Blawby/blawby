@@ -6241,5 +6241,20 @@
   "cms.quick_schedule_relative_sentence": "计划于{value_2}{value_1}发送",
   "cms.quick_reply_dont_schedule": "不安排发送",
   "cms.scheduled_sends_will_be_cancelled": "将取消 {value_1} 条定时发送 | 将取消 {value_1} 条定时发送",
-  "cms.schedule_late_booking_sentence": "，若预订较晚则在预订后立即发送"
+  "cms.schedule_late_booking_sentence": "，若预订较晚则在预订后立即发送",
+  "cms.months_hosting": "个月出租经验",
+  "cms.introduce_yourself": "介绍自己",
+  "cms.profile_introduction_guidance": "简单介绍一下自己，让大家了解你。",
+  "cms.setup_stage_property": "介绍你的房源",
+  "cms.setup_stage_property_detail": "选择房源类型、可用空间和入住人数。",
+  "cms.setup_stage_amenities": "展现房源魅力",
+  "cms.setup_stage_amenities_detail": "添加设施、照片、标题和描述。",
+  "cms.setup_stage_booking": "完成并发布",
+  "cms.setup_stage_booking_detail": "选择预订设置、价格和折扣，检查安全信息。",
+  "cms.assign_to_a_home": "分配到房源",
+  "cms.gross_earnings": "总收入",
+  "cms.adjustments": "调整",
+  "cms.total_paid": "已付总额",
+  "cms.display_future_earnings": "显示未来收入",
+  "cms.tax_included_in_gross": "总额中包含的税费"
 }

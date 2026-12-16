@@ -6241,5 +6241,20 @@
   "cms.quick_schedule_relative_sentence": "Geplant für {value_1} {value_2}",
   "cms.quick_reply_dont_schedule": "Nicht planen",
   "cms.scheduled_sends_will_be_cancelled": "{value_1} geplanter Versand wird storniert | {value_1} geplante Sendungen werden storniert",
-  "cms.schedule_late_booking_sentence": " oder direkt nach der Buchung, wenn später gebucht"
+  "cms.schedule_late_booking_sentence": " oder direkt nach der Buchung, wenn später gebucht",
+  "cms.months_hosting": "Monate als Gastgeber",
+  "cms.introduce_yourself": "Stell dich vor",
+  "cms.profile_introduction_guidance": "Erzähle etwas über dich, damit andere dich kennenlernen können.",
+  "cms.setup_stage_property": "Erzähl uns von deiner Unterkunft",
+  "cms.setup_stage_property_detail": "Wähle die Unterkunftsart, die Gästebereiche und die Gästezahl.",
+  "cms.setup_stage_amenities": "Mach sie besonders",
+  "cms.setup_stage_amenities_detail": "Füge Ausstattung, Fotos, einen Titel und eine Beschreibung hinzu.",
+  "cms.setup_stage_booking": "Fertigstellen und veröffentlichen",
+  "cms.setup_stage_booking_detail": "Lege Buchungseinstellungen, Preise und Rabatte fest und prüfe die Sicherheitshinweise.",
+  "cms.assign_to_a_home": "Einer Unterkunft zuweisen",
+  "cms.gross_earnings": "Bruttoeinnahmen",
+  "cms.adjustments": "Anpassungen",
+  "cms.total_paid": "Insgesamt bezahlt",
+  "cms.display_future_earnings": "Zukünftige Einnahmen anzeigen",
+  "cms.tax_included_in_gross": "Im Brutto enthaltene Steuern"
 }

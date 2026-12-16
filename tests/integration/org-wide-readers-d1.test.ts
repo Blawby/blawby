@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict'
-import test from 'node:test'
+import test, { mock } from 'node:test'
 import { Miniflare } from 'miniflare'
 import { H3 } from 'nitro/h3'
 import { hashPassword } from 'better-auth/crypto'
 import { createAuth, type CloudflareEnv } from '../../server/utils/auth.ts'
 import catalogRoute from '../../server/api/dashboard/catalog.get.ts'
 import authorizationRoute from '../../server/api/dashboard/payments/authorization.get.ts'
+import paymentsRoute from '../../server/api/dashboard/payments/index.get.ts'
+import menuRoute from '../../server/api/dashboard/menu.get.ts'
 import invitationsRoute from '../../server/api/dashboard/members/invitations.get.ts'
 import scheduledRoute from '../../server/api/dashboard/scheduled-guest-messages/index.get.ts'
 import calendarRoute from '../../server/api/dashboard/bookings/calendar.get.ts'
@@ -16,6 +18,8 @@ import { OPEN_TERMS_JSON } from './support/booking-terms.ts'
 
 const BASE = 'https://proof.example'
 const PASSWORD = 'org-wide-readers-proof-password'
+// A column's swatch colours, which the presentation owns.
+const pick = (column: object) => Object.fromEntries(Object.entries(column).filter(([key]) => key === 'light' || key === 'dark'))
 const catalog = (query: string) => `/api/dashboard/catalog?org=org-a&document=true&${query}`
 
 // Each page as the owner and as a member whose role reaches only their own work are answered, as before the pages joined the page's one batch:
@@ -80,7 +84,7 @@ test('a member whose role reaches only their own work is refused the workspace-w
   try {
     const db = await runtime.getD1Database('DB')
     await applySchema(db)
-    const env = { ...await runtime.getBindings<CloudflareEnv>(), BETTER_AUTH_SECRET: 'org-wide-proof-secret-long-enough', BETTER_AUTH_URL: BASE, NUXT_PUBLIC_PLATFORM_DOMAIN: BASE,
+    const env = { ...await runtime.getBindings<CloudflareEnv>(), BETTER_AUTH_SECRET: 'org-wide-proof-secret-long-enough', BETTER_AUTH_URL: BASE, NUXT_PUBLIC_PLATFORM_DOMAIN: BASE, NUXT_PUBLIC_HELP_URL: `${BASE}/help`,
       STRIPE_SECRET_KEY: 'sk_test_org_wide_no_provider_requests', EMAIL_DELIVERY_MODE: 'log_only', CHANNEX_VRBO_ENABLED: 'true' } as unknown as CloudflareEnv
     const run = (sql: string, ...params: unknown[]) => db.prepare(sql).bind(...params).run()
     await run("INSERT INTO organization (id, name, slug, subdomain, status, onboarding_status, default_currency, timezone, vertical) VALUES ('org-a', 'Org A', 'org-a', 'org-a', 'active', 'active', 'USD', 'UTC', 'lodging')")
@@ -99,6 +103,8 @@ test('a member whose role reaches only their own work is refused the workspace-w
     const app = new H3()
     app.get('/api/dashboard/catalog', catalogRoute)
     app.get('/api/dashboard/payments/authorization', authorizationRoute)
+    app.get('/api/dashboard/payments', paymentsRoute)
+    app.get('/api/dashboard/menu', menuRoute)
     app.get('/api/dashboard/members/invitations', invitationsRoute)
     app.get('/api/dashboard/scheduled-guest-messages', scheduledRoute)
     app.get('/api/dashboard/bookings/calendar', calendarRoute)
@@ -200,6 +206,87 @@ test('a member whose role reaches only their own work is refused the workspace-w
     assert.equal(retry.status, 409)
     assert.equal((await retry.json() as { code: string }).code, 'ONBOARDING_DRAFT_CHANGED')
     assert.deepEqual(await db.prepare("SELECT status, updated_at FROM onboarding_drafts WHERE id = 'draft-2'").first(), { status: 'active', updated_at: '2026-12-09T00:00:00.000Z' })
+
+    // Earnings Performance in a business that reports in Bangkok time: a card payment made at 03:00 on 1 March there is March's, one at 01:00 on 1 April is April's,
+    // and an Airbnb stay arriving in March is March's too.
+    await run("UPDATE organization SET timezone = 'Asia/Bangkok' WHERE id = 'org-a'")
+    for (const [id, amount, tax, at] of [['march-first', 20000, 1000, '2026-02-28T20:00:00.000Z'], ['april-first', 7000, 0, '2026-03-31T18:00:00.000Z']] as const) {
+      await run("INSERT INTO payments (id, organization_id, stripe_account_id, livemode, subject_type, currency, amount, price_snapshot_json, captured_amount, refunded_amount, tax_amount, created_at, updated_at) VALUES (?, 'org-a', 'acct_proof', 0, 'booking', 'USD', ?, ?, ?, 0, ?, ?, ?)", id, amount, JSON.stringify({ title: 'Stay' }), amount, tax, at, at)
+    }
+    for (const [id, arrives, leaves, amount] of [['airbnb-march', '2026-03-09T17:00:00.000Z', '2026-03-12T04:00:00.000Z', 50000], ['airbnb-2099', '2099-06-09T17:00:00.000Z', '2099-06-12T04:00:00.000Z', 80000]] as const) {
+      await run(`INSERT INTO bookings (id, organization_id, product_id, product_variant_id, location_id, starts_at, ends_at, timezone, party_size, adults, children, infants, status, policy_json, total_minor, currency, channel, owner, provider, external_booking_id)
+        VALUES (?, 'org-a', 'home', 'home-night', 'home-place', ?, ?, 'Asia/Bangkok', 1, 1, 0, 0, 'confirmed', '{}', ?, 'USD', 'airbnb', 'channel', 'channex', ?)`, id, arrives, leaves, amount, id)
+    }
+    type Report = { months: Array<{ month: string; paid: number; refunded: number; channels: number; upcoming: number; total: number }> }
+    type Screen = { cards: Array<{ id: string; value?: string; columns?: Array<{ label: string; value: string }>; details?: { rows: Array<{ label: string; value: string }> }; switch_link?: { value: boolean; to: string }
+      chart?: { bars: Array<{ label: string; table?: { amount: string } }>; lines?: Array<{ label: string; points: Array<number | null> }> } }> }
+    const performance = async (month: string, future: boolean) => {
+      const [api, screen] = [await read(`/api/dashboard/payments?org=org-a&view=performance&year=${month.slice(0, 4)}&month=${month}&comparison=previous_year`, owner),
+        await read(catalog(`view=earnings&leaf=performance&month=${month}${future ? '&future=true' : ''}`), owner)]
+      assert.equal(api.status, 200); assert.equal(screen.status, 200)
+      const card = (id: string) => (screen.body as unknown as Screen).cards.find(card => card.id === id)!
+      return { months: (api.body as unknown as Report).months, screen: screen.body, year: card('year'), month: card('selected-month'), comparison: card('comparison') }
+    }
+    const march = await performance('2026-03', false)
+    assert.deepEqual(march.months.slice(1, 4).map(row => [row.month, row.paid, row.channels, row.upcoming, row.total]), [['2026-02', 0, 0, 0, 0], ['2026-03', 20000, 50000, 0, 70000], ['2026-04', 7000, 0, 0, 7000]])
+    // The month's total, its bar and its line in the comparison are the report's total, Airbnb included.
+    assert.equal(march.year.value, '$700.00')
+    assert.equal(march.year.chart!.bars[2]!.table!.amount, '$700.00')
+    assert.deepEqual(march.month.columns, [{ label: 'Paid', value: '$200.00', ...pick(march.month.columns![0]!) }, { label: 'Airbnb reservations', value: '$500.00', ...pick(march.month.columns![1]!) }, { label: 'Total', value: '$700.00', total: true }])
+    assert.deepEqual(march.month.details!.rows.map(row => [row.label, row.value]), [['Gross earnings', '$200.00'], ['Adjustments', '$0.00'], ['Total paid', '$200.00'], ['Tax included in gross', '$10.00']])
+    assert.equal(march.comparison.columns![0]!.value, '$700.00')
+    // A stay arriving in a month still to come is upcoming: with future earnings off no figure on the page carries it, and on, every one does.
+    const later = await performance('2099-06', false)
+    assert.deepEqual(later.months[5], { ...later.months[5], channels: 80000, upcoming: 80000, total: 80000 })
+    assert.equal(JSON.stringify(later.screen).includes('$800.00'), false)
+    assert.equal(later.year.value, 'Not yet reported')
+    assert.equal(later.year.chart!.bars[5]!.table, undefined)
+    assert.equal(later.comparison.chart!.lines!.find(line => line.label === '2099')!.points[5], null)
+    assert.deepEqual(later.comparison.switch_link, { label: 'Display future earnings', value: false, to: '/dashboard/org-a/earnings/performance?month=2099-06&year=2099&future=true' })
+    const shownLater = await performance('2099-06', true)
+    assert.equal(shownLater.year.value, '$800.00')
+    assert.equal(shownLater.year.chart!.bars[5]!.table!.amount, '$800.00')
+    assert.deepEqual(shownLater.month.columns!.slice(-2), [{ label: 'Upcoming', value: '$800.00' }, { label: 'Total', value: '$800.00', total: true }])
+    assert.equal(shownLater.comparison.columns![0]!.value, '$800.00')
+    assert.equal(shownLater.comparison.switch_link!.value, true)
+    // The Earnings landing has no switch: it shows the month as Performance does with it off.
+    const landing = async (month?: string, as = owner) => {
+      const response = await read(catalog(`view=earnings&leaf=index${month ? `&month=${month}` : ''}`), as)
+      assert.equal(response.status, 200)
+      return { screen: response.body, card: (response.body as unknown as Screen).cards.find(card => card.id === 'performance')! }
+    }
+    const laterLanding = await landing('2099-06')
+    assert.equal(JSON.stringify(laterLanding.screen).includes('$800.00'), false)
+    assert.equal(laterLanding.card.value, 'Not yet reported')
+    const menu = async (as = owner) => {
+      const response = await read('/api/dashboard/menu?org=org-a&view=screen', as)
+      assert.equal(response.status, 200)
+      return (response.body as unknown as { cards: Array<{ id: string; value?: string }> }).cards.find(card => card.id === 'earnings')!.value
+    }
+    // On 5 March in Bangkok the March Airbnb guests arrive on the 9th: the landing, Performance and the Menu show the March payment alone until then.
+    mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-03-05T00:00:00.000Z') })
+    try {
+      const before = await landing()
+      assert.equal(before.card.value, '$200.00')
+      assert.equal(JSON.stringify(before.screen).includes('$700.00'), false)
+      assert.equal((await performance('2026-03', false)).year.value, '$200.00')
+      assert.equal(await menu(), '$200.00')
+    } finally { mock.timers.reset() }
+    // 03:00 on 1 January in Bangkok is still 31 December in UTC: the business's month is January, with the payment made at 02:00 that night.
+    await run("INSERT INTO payments (id, organization_id, stripe_account_id, livemode, subject_type, currency, amount, price_snapshot_json, captured_amount, refunded_amount, tax_amount, created_at, updated_at) VALUES ('new-year', 'org-a', 'acct_proof', 0, 'booking', 'USD', 9000, ?, 9000, 0, 0, '2026-12-31T19:00:00.000Z', '2026-12-31T19:00:00.000Z')", JSON.stringify({ title: 'Stay' }))
+    mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-31T20:00:00.000Z') })
+    try {
+      // A session signed in at that moment, as the owner's would be.
+      const then = await bearer('owner@proof.example')
+      const january = await landing(undefined, then)
+      assert.equal(january.card.value, '$90.00')
+      const performanceScreen = await read(catalog('view=earnings&leaf=performance'), then)
+      assert.equal(performanceScreen.status, 200)
+      const year = (performanceScreen.body as unknown as Screen).cards.find(card => card.id === 'year')!
+      assert.equal(year.value, '$90.00')
+      assert.equal(year.chart!.bars[0]!.table!.amount, '$90.00')
+      assert.equal(await menu(then), '$90.00')
+    } finally { mock.timers.reset() }
   } finally {
     await runtime.dispose()
   }

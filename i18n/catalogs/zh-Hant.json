@@ -6241,5 +6241,20 @@
   "cms.quick_schedule_relative_sentence": "排定於{value_2}{value_1}傳送",
   "cms.quick_reply_dont_schedule": "不排定傳送",
   "cms.scheduled_sends_will_be_cancelled": "將取消 {value_1} 則排定傳送 | 將取消 {value_1} 則排定傳送",
-  "cms.schedule_late_booking_sentence": "，若預訂較晚則在預訂後立即傳送"
+  "cms.schedule_late_booking_sentence": "，若預訂較晚則在預訂後立即傳送",
+  "cms.months_hosting": "個月出租經驗",
+  "cms.introduce_yourself": "介紹自己",
+  "cms.profile_introduction_guidance": "簡單介紹一下自己，讓大家了解你。",
+  "cms.setup_stage_property": "介紹你的房源",
+  "cms.setup_stage_property_detail": "選擇房源類型、可用空間和入住人數。",
+  "cms.setup_stage_amenities": "展現房源魅力",
+  "cms.setup_stage_amenities_detail": "新增設備、相片、標題和描述。",
+  "cms.setup_stage_booking": "完成並發布",
+  "cms.setup_stage_booking_detail": "選擇預訂設定、價格和折扣，檢查安全資訊。",
+  "cms.assign_to_a_home": "分配至房源",
+  "cms.gross_earnings": "總收入",
+  "cms.adjustments": "調整",
+  "cms.total_paid": "已付總額",
+  "cms.display_future_earnings": "顯示未來收入",
+  "cms.tax_included_in_gross": "總額中包含的稅費"
 }

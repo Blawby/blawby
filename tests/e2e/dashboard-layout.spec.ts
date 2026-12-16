@@ -4264,3 +4264,23 @@ test('a failed check-in send has the same reason in Today and its thread, where 
     } finally { await release() }
   }
 })
+
+
+test('every phone tab leaves a missing page inside an accessible business', async ({ page, baseURL }, info) => {
+  const tenant = seededTenant('lodging')
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  await page.setViewportSize({ width: 375, height: 900 })
+  const path = `/dashboard/${tenant.slug}/bookings/00000000-0000-0000-0000-000000000000`
+  expect((await page.goto(path))?.status()).toBe(404)
+  const tabs = page.getByTestId('dashboard-nav').locator('a.dn-tab')
+  await expect(tabs).toHaveCount(5)
+  const destinations = await tabs.evaluateAll(links => links.map(link => ({ to: (link as HTMLAnchorElement).href, label: link.getAttribute('aria-label')! })))
+  await page.screenshot({ path: info.outputPath('dashboard-not-found-tabs-375.png') })
+  for (const destination of destinations) {
+    await page.getByTestId('dashboard-nav').getByRole('link', { name: destination.label, exact: true }).click()
+    await expect(page).toHaveURL(destination.to)
+    await expect(page.getByTestId('dashboard-not-found')).toHaveCount(0)
+    expect((await page.goto(path))?.status()).toBe(404)
+    await expect(page.getByTestId('dashboard-not-found')).toBeVisible()
+  }
+})

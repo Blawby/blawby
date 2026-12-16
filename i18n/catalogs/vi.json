@@ -6241,5 +6241,20 @@
   "cms.quick_schedule_relative_sentence": "Lên lịch gửi {value_1} {value_2}",
   "cms.quick_reply_dont_schedule": "Không lên lịch",
   "cms.scheduled_sends_will_be_cancelled": "{value_1} lượt gửi đã lên lịch sẽ bị hủy | {value_1} lượt gửi đã lên lịch sẽ bị hủy",
-  "cms.schedule_late_booking_sentence": " hoặc ngay sau khi đặt nếu đặt muộn hơn"
+  "cms.schedule_late_booking_sentence": " hoặc ngay sau khi đặt nếu đặt muộn hơn",
+  "cms.months_hosting": "Tháng đón khách",
+  "cms.introduce_yourself": "Giới thiệu bản thân",
+  "cms.profile_introduction_guidance": "Chia sẻ đôi điều về bạn để mọi người hiểu thêm về bạn.",
+  "cms.setup_stage_property": "Giới thiệu chỗ ở",
+  "cms.setup_stage_property_detail": "Chọn loại chỗ ở, không gian cho khách và sức chứa.",
+  "cms.setup_stage_amenities": "Làm nổi bật chỗ ở",
+  "cms.setup_stage_amenities_detail": "Thêm tiện nghi, ảnh, tiêu đề và mô tả.",
+  "cms.setup_stage_booking": "Hoàn tất và đăng",
+  "cms.setup_stage_booking_detail": "Chọn cài đặt đặt chỗ, giá và ưu đãi rồi kiểm tra thông tin an toàn.",
+  "cms.assign_to_a_home": "Phân công cho chỗ ở",
+  "cms.gross_earnings": "Thu nhập gộp",
+  "cms.adjustments": "Điều chỉnh",
+  "cms.total_paid": "Tổng đã thanh toán",
+  "cms.display_future_earnings": "Hiển thị thu nhập tương lai",
+  "cms.tax_included_in_gross": "Thuế đã bao gồm trong tổng"
 }

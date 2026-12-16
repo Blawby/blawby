@@ -5184,15 +5184,18 @@ export function channelReservationAmountQuery(organizationId: string | { sql: st
   }
 }
 
-export function channelReservationAmounts(result: D1Result, year: number) {
+/** Each month's channel reservations by arrival day in the home's clock; `upcoming` and `upcoming_count` are the part arriving after today there. */
+export function channelReservationAmounts(result: D1Result, year: number, now = new Date()) {
   const reservations = result.results as Array<{ channel: StayChannel; currency: string; total_minor: number; starts_at: string; timezone: string }>
-  const totals = new Map<string, { month: string; channel: StayChannel; currency: string; amount: number; count: number }>()
+  const totals = new Map<string, { month: string; channel: StayChannel; currency: string; amount: number; upcoming: number; count: number; upcoming_count: number }>()
   for (const reservation of reservations) {
-    const month = bookingDay(reservation.starts_at, reservation.timezone).slice(0, 7)
+    const arrival = bookingDay(reservation.starts_at, reservation.timezone)
+    const month = arrival.slice(0, 7)
     if (!month.startsWith(`${year}-`)) continue
     const key = `${month} ${reservation.channel} ${reservation.currency}`
-    const total = totals.get(key) ?? { month, channel: reservation.channel, currency: reservation.currency, amount: 0, count: 0 }
-    totals.set(key, { ...total, amount: total.amount + reservation.total_minor, count: total.count + 1 })
+    const total = totals.get(key) ?? { month, channel: reservation.channel, currency: reservation.currency, amount: 0, upcoming: 0, count: 0, upcoming_count: 0 }
+    const ahead = arrival > localDateAt(now, reservation.timezone)
+    totals.set(key, { ...total, amount: total.amount + reservation.total_minor, upcoming: total.upcoming + (ahead ? reservation.total_minor : 0), count: total.count + 1, upcoming_count: total.upcoming_count + (ahead ? 1 : 0) })
   }
   const rows = [...totals.values()].sort((a, b) => a.channel.localeCompare(b.channel) || a.currency.localeCompare(b.currency))
   for (const row of rows) {

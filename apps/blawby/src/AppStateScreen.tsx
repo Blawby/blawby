@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ActivityIndicator, Platform, Pressable, useColorScheme, View } from 'react-native'
+import { ActivityIndicator, Platform, Pressable, useColorScheme, useWindowDimensions, View } from 'react-native'
 import { Text } from '@blawby/dashboard/typography'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import type { ErrorBoundaryProps } from 'expo-router'
@@ -112,6 +112,7 @@ export function PageForbiddenScreen({ to }: { to?: string }) {
 /** An address with nothing at it, with the way back: where the person came from, else where their session opens. */
 export function NotFoundScreen({ businessMissing = false, to: returnTo }: { businessMissing?: boolean; to?: string }) {
   const words = appWords()
+  const { width } = useWindowDimensions()
   const pathname = usePathname()
   const scope = pathname.split('/')[2]
   const session = authClient.useSession()
@@ -121,8 +122,8 @@ export function NotFoundScreen({ businessMissing = false, to: returnTo }: { busi
   if (failure) throw failure.cause
   const to = returnTo ?? (businessMissing ? '/dashboard/select-organization' : scope && scope !== 'account' ? `/dashboard/${scope}` : workspace?.sections[0]?.to ?? '/dashboard/account')
   const go = (to: string) => router.replace(to as `/dashboard/${string}`)
-  return <SafeAreaView style={{ flex: 1, backgroundColor: ink.background }}>
-    {ready && workspace ? <ShellNav workspace={workspace} tabs={[]} ink={ink} origin={apiBaseUrl} go={go} intent={() => {}} /> : null}
+  return <SafeAreaView style={{ flex: 1, backgroundColor: ink.background, flexDirection: width < 768 ? 'column-reverse' : 'column' }}>
+    {ready && workspace ? <View><ShellNav workspace={workspace} tabs={businessMissing ? [] : workspace.sections} ink={ink} origin={apiBaseUrl} go={go} intent={() => {}} /></View> : null}
     {ready ? <StateScreen testID="dashboard-not-found" title={words.notFound} detail={words.notFoundDetail}
       label={businessMissing ? words.businessUnavailable.action : words.back} action={() => { if (to === pathname) void platform.land(to); else go(to) }} /> : <ActivityIndicator />}
   </SafeAreaView>

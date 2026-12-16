@@ -1,4 +1,4 @@
-import { uploadLimit } from '~/server/utils/media-mime'
+import { uploadLimit, MAX_IMAGE_BYTES } from '~/server/utils/media-mime'
 import { HTTPError, type H3Event } from 'nitro'
 import type { MemberPane } from '~/server/utils/dashboard-context'
 import { memberAccessPrincipal } from '~/server/utils/member-access'
@@ -75,7 +75,7 @@ export function turnoverScreenPane(event: H3Event, slug: string, productId: stri
       { key: key('baseline'), label: t('when_no_arrival_is_booked'), kind: 'number', value: item.baseline === null ? '' : String(item.baseline), min: 0, max: CHECKLIST_LIMITS.count, visible_when: [count, { field: key('per_guest'), values: ['true'] }] },
       { key: key('photo_required'), label: t('photo_required'), kind: 'toggle', value: String(item.photo_required), hint: t('done_waits_for_a_photo_of_this_item') },
       { key: key('reference_photo_id'), label: t('reference_photo'), kind: 'upload', value: item.reference_photo?.id ?? '', display_url: item.reference_photo?.thumbnail_url ?? null, optional: true, empty_as_null: true, hint: t('how_it_should_look_only_your_team_sees_it'),
-        upload: { path: `/api/editor/organizations/${encodeURIComponent(organization.id)}/media/upload?checklist_product_id=${encodeURIComponent(productId)}`, field: 'image', accept: 'image', ...uploadLimit(locale, 20 * 1024 * 1024),
+        upload: { path: `/api/editor/organizations/${encodeURIComponent(organization.id)}/media/upload?checklist_product_id=${encodeURIComponent(productId)}`, field: 'image', accept: 'image', ...uploadLimit(locale, MAX_IMAGE_BYTES),
           choose_label: t('add_photo'), replace_label: t('replace'), remove_label: t('remove') } },
     ], { items: [...written(checklist.items), ...(adding ? [written([item])[0]] : [])] }, adding || !access.manage ? {} : { rows: [
       { id: 'position', label: t('position_in_the_checklist'), summary: t('value_1_of_value_2', { value_1: at + 1, value_2: checklist.items.length }), to: `${index}/${encodeURIComponent(item.id)}/order`, document: link(`turnover-checklist/${item.id}/order`) },

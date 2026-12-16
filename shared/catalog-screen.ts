@@ -193,6 +193,7 @@ const catalogRowSchema = z.object({
   card_style: z.optional(z.enum(['report', 'summary', 'banner', 'offer', 'tile'])), image_size: z.optional(z.number().check(z.positive())),
   details: z.optional(z.object({ label: z.string(), rows: z.array(z.object({ label: z.string(), value: z.string() })) })),
   switch_link: z.optional(z.object({ label: z.string(), value: z.boolean(), to: z.string() })),
+  leading_icon: z.optional(z.literal(true)),
   chart: z.optional(catalogChartSchema), dialog: z.optional(catalogDialogSchema),
   avatar: z.optional(z.literal(true)), photos: z.optional(z.array(z.string())), photo_summary: z.optional(z.string()),
   /** An avatar's corner mark, as the channel a stay was booked through, and the party beyond this person as "+N" beside it, as Vue's reservation. */

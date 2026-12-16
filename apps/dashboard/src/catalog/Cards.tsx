@@ -329,6 +329,7 @@ export function Cards({ doc, ink, go, action, busy, showTable, toggleTable }: { 
       const box = { flexGrow: 1, flexBasis: width, minHeight: p.card_height, padding: p.card_padding, gap: p.gap,
         ...edge }
       const content = <>
+        {card.leading_icon && card.icon ? <Picture name={card.icon} size={28} color={ink.text} /> : null}
         <Text style={{ color: ink.text, fontWeight: '600', fontSize: doc.presentation.title_size }}>{card.label}</Text>
         {card.summary ? <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{card.summary}</Text> : null}
         <View>
@@ -350,7 +351,7 @@ export function Cards({ doc, ink, go, action, busy, showTable, toggleTable }: { 
             </View>
               : card.image && doc.card_image_size ? <Image accessibilityIgnoresInvertColors source={image(card.image)} resizeMode={card.image_fit === 'contain' ? 'contain' : 'cover'}
                   style={{ width: doc.card_image_size, height: doc.card_image_size }} />
-                  : card.icon ? <Picture name={card.icon} size={28} color={ink.secondary} /> : null}
+                  : card.icon && !card.leading_icon ? <Picture name={card.icon} size={28} color={ink.secondary} /> : null}
         </View>
         {!card.chart ? legend(12) : null}
         {card.details ? <CardDetails details={card.details} ink={ink} /> : null}

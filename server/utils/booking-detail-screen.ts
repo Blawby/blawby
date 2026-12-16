@@ -16,7 +16,7 @@ import { agreementLabel, agreementStatusLine } from '~/shared/agreements'
 import { depositLabel, depositStatusLine } from '~/shared/deposits'
 import { isChannelManagedStay, stayPaymentMethodLabels, type StayPaymentMethod } from '~/shared/bookings'
 import { STAY_CHANNEL_LABELS } from '~/shared/stay-channels'
-import { stayCheckInMethods } from '~/shared/stay-listing'
+import { stayCheckInMethods, stayCheckoutTasks } from '~/shared/stay-listing'
 import type { pendingStayChanges } from '~/server/domain/guest-threads/stay-change-requests'
 import type { DashboardBookingDetails } from '~/server/utils/dashboard-booking-details'
 import type { StayDetail, StayReservationHome, StayTurnover } from '~/server/domain/stays'
@@ -344,7 +344,7 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
     }
     add({ id: 'inside', group: 'checking_in', label: t('how_to_get_inside'), value: [guide?.check_in_method ? stayCheckInMethods(locale)[guide.check_in_method].label : null, guide?.check_in_instructions].filter(Boolean).join('\n'), to: `${editor}/check-in-method` })
     add({ id: 'rules', group: 'rules', label: t('house_rules'), value: [guide?.house_manual, ...place.house_rules].filter(Boolean).join('\n'), to: `${editor}/house-rules` })
-    add({ id: 'checkout', group: 'rules', label: t('checkout_details'), value: guide?.checkout_instructions.map(item => [item.task, item.details].filter(Boolean).join(': ')).join('\n'), to: `${editor}/checkout-instructions` })
+    add({ id: 'checkout', group: 'rules', label: t('checkout_details'), value: guide?.checkout_instructions.map(item => [stayCheckoutTasks(locale)[item.task].label, item.details].filter(Boolean).join(': ')).join('\n'), to: `${editor}/checkout-instructions` })
     if (place.safety.length) add({ id: 'safety', group: 'rules', label: t('safety_and_property'), value: place.safety.join('\n'), to: `${editor}/guest-safety` })
     if (place.listing) {
       const env = cloudflareEnv(event)

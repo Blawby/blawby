@@ -605,9 +605,18 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
     // On desktop the same conversation can restore the reservation pane opened on the previous visit.
     if (new URL(page.url()).pathname === thread) {
       await page.getByRole('button', { name: 'Details', exact: true }).click()
+      const reservationReads: string[] = []
+      const countReservationRead = (request: import('@playwright/test').Request) => {
+        if (new URL(request.url()).pathname.startsWith('/api/')) reservationReads.push(new URL(request.url()).pathname + new URL(request.url()).search)
+      }
+      page.on('request', countReservationRead)
       await page.getByTestId('conversation-sheet').getByText('Show reservation', { exact: true }).click()
       await expect(page).toHaveURL(new RegExp(`${thread}/reservation/[^/?]+$`))
       reservationPath = new URL(page.url()).pathname
+      await expect(page.locator('#dashboard-panel-booking-details').getByText('Currently hosting · 2 days left', { exact: true })).toBeVisible()
+      page.off('request', countReservationRead)
+      await writeFile(testInfo.outputPath(`stay-host-parity-reservation-requests-${width}.json`), JSON.stringify(reservationReads, null, 2))
+      expect(reservationReads).toHaveLength(1)
     }
     const record = page.locator('#dashboard-panel-booking-details')
     await expect(record.getByText('Currently hosting · 2 days left', { exact: true })).toBeVisible()

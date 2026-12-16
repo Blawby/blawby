@@ -1,4 +1,4 @@
-import { stayRequestExceptionField } from '~/shared/lodging-booking'
+import { stayAvailabilityWindowLabel, stayRequestExceptionField } from '~/shared/lodging-booking'
 import { HTTPError, type H3Event } from 'nitro'
 import type { MemberResources } from '~/server/utils/dashboard-context'
 import { applicationLocale } from '~/server/utils/localization'
@@ -9,7 +9,7 @@ import { formatTime, timezoneLabel } from '~/utils/timezone'
 import { productDetailFields, STAY_DESCRIPTION_DETAIL_KEYS, STAY_LOCATION_DETAIL_KEYS, STAY_QUIET_HOUR_TIMES, stayHouseRuleToggles } from '~/shared/product-details'
 import type { DashboardProductRead, ProductReadLeaf } from '~/server/utils/dashboard-editor-resources'
 import { stayArrivalSummary } from '~/shared/stay-arrival'
-import { AIRBNB_AVAILABILITY_WINDOWS, STAY_AVAILABILITY_WINDOWS, STAY_AVAILABILITY_WINDOW_24_MONTHS, MAX_STAY_NIGHTS, STAY_GAP_NIGHTS, STAY_LAST_MINUTE, STAY_TURNOVER_DAYS } from '~/shared/bookings'
+import { AIRBNB_AVAILABILITY_WINDOWS, STAY_AVAILABILITY_WINDOWS, MAX_STAY_NIGHTS, STAY_GAP_NIGHTS, STAY_LAST_MINUTE, STAY_TURNOVER_DAYS } from '~/shared/bookings'
 import { STAY_SAFETY_DETAILS_LIMIT, stayAlarmLines, staySafetyDetailFields, staySafetyFields, staySafetyLines, staySafetySections, type StaySafetySection } from '~/shared/stay-safety'
 import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
 import { PRODUCT_LIMITS } from '~/shared/product-limits'
@@ -267,7 +267,7 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
         { id: 'advance-notice', key: 'booking_lead_time', offered: [0, 24, 48, 72, 168], label: 'advance_notice', hint: 'stay_advance_notice_detail',
           choice: (hours: number) => hours === 0 ? t('stay_same_day') : t('at_least_value_1', { value_1: hours < 24 ? units(hours, 'hour') : units(hours / 24, 'day') }) },
         { id: 'availability-window', key: 'max_days_notice', offered: mapped ? AIRBNB_AVAILABILITY_WINDOWS : STAY_AVAILABILITY_WINDOWS, label: 'stay_availability_window', hint: 'stay_availability_window_detail',
-          choice: (days: number) => days === -1 ? t('stay_all_future_dates') : days === 0 ? t('stay_dates_unavailable') : days === STAY_AVAILABILITY_WINDOW_24_MONTHS ? units(24, 'month') : units(days, 'day') },
+          choice: (days: number) => stayAvailabilityWindowLabel(days, locale) },
         { id: 'preparation-time', key: 'turnover_days', offered: STAY_TURNOVER_DAYS, label: 'stay_preparation_time', hint: 'calendar_settings_preparation_help',
           choice: (nights: number) => nights === 0 ? t('stay_no_nights_blocked') : t('stay_blocked_nights_before_and_after', { value_1: inNights(nights) }) },
       ] as const
@@ -285,7 +285,7 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
         ...settings.map(({ id, key, offered, label, hint, choice }) => {
           const saved = rules?.[key]
           const values = new Set<number>(offered)
-          if (saved !== undefined && !(mapped && key === 'max_days_notice')) values.add(saved)
+          if (saved !== undefined) values.add(saved)
           const field: CatalogField = { key: `stay.calendar_rules.${key}`, label: t(label), hint: t(hint), hide_label: true, kind: 'select', choice_layout: 'cards', optional: true,
             value: saved === undefined ? '' : String(saved),
             choices: [...values].map(value => ({ value: String(value), label: choice(value), body: { [key]: value } })) }

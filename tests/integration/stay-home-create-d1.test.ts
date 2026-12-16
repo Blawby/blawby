@@ -368,6 +368,16 @@ test('a home added by hand is a new location and an unpublished stay, checked, r
     // A disabled mapping still identifies a listing whose Airbnb title must fit 50 characters.
     await db.prepare(`INSERT INTO product_airbnb_listings (listing_id, organization_id, product_id, channel_id, import_stage)
       VALUES ('title-fixture', ?, ?, 'channel-fixture', 'draft')`).bind(ORG, made.product_id).run()
+    assert.equal((await readStayHome(db, { organizationId: ORG, actorId: 'owner', manage: true }, made.product_id)).airbnb_listings.length, 1)
+    const connectedWindow = (await readSettings('/max_days_notice')).fields[0]!
+    assert.equal(connectedWindow.value, '730')
+    assert.deepEqual(connectedWindow.choices?.find(choice => choice.value === '730'), { value: '730', label: '24 months', body: { max_days_notice: 730 } })
+    assert.deepEqual(connectedWindow.choices?.find(choice => choice.value === '0')?.body, { max_days_notice: 0 })
+    const listingWindow = await app.request(Object.assign(new Request(BASE + listingScreenEndpoint('org', made.product_id, 'availability/availability-window'), { headers: { cookie: owner, origin: BASE, 'accept-language': 'en-US' } }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+    assert.equal(listingWindow.status, 200, await listingWindow.clone().text())
+    const listingField = catalogScreenDocumentSchema.parse(await listingWindow.json()).fields[0]!
+    assert.equal(listingField.value, connectedWindow.value)
+    assert.equal(listingField.choices?.find(choice => choice.value === '730')?.label, connectedWindow.choices?.find(choice => choice.value === '730')?.label)
     const titleResponse = await app.request(Object.assign(new Request(BASE + listingScreenEndpoint('org', made.product_id, 'name'), {
       headers: { cookie: owner, origin: BASE, 'accept-language': 'en-US' },
     }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))

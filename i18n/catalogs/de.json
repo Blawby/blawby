@@ -1,4 +1,8 @@
 {
+  "cms_metadata.today.clean_done": "Reinigung erledigt",
+  "cms_metadata.today.clean_scheduled": "Reinigung mit {cleaner} geplant",
+  "cms_metadata.today.clean_not_assigned": "Reinigung nicht zugewiesen",
+
   "cms.uyu_u": "UYU – $U",
   "cms.uah": "UAH – ₴",
   "cms.ugx_ush": "UGX – USh",

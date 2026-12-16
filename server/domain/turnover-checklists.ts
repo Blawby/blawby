@@ -202,13 +202,17 @@ export function stayTurnoverSql(booking: string, phase: 'before' | 'after'): str
       WHERE m.organization_id = t.organization_id AND m.dedupe_key = 'task-closed:' || t.id || ':' || t.version AND CASE WHEN item.type = 'object' THEN json_extract(item.value, '$.flagged') END = 1))`
   if (phase === 'after') return `(SELECT ${task} FROM tasks t
     WHERE t.dedupe_key = 'turnover:' || ${booking}.id AND t.organization_id = ${booking}.organization_id)`
+  const arrival = `(SELECT MIN(arrival.date) FROM stay_nights arrival WHERE arrival.booking_id = ${booking}.id AND arrival.product_id = ${booking}.product_id)`
   return `(SELECT ${task}
-    FROM bookings left_stay INDEXED BY bookings_org_starts_idx JOIN tasks t ON left_stay.organization_id = t.organization_id AND left_stay.id = t.subject_id
-    WHERE left_stay.organization_id = ${booking}.organization_id AND left_stay.starts_at <= ${booking}.starts_at AND t.kind = 'turnover' AND t.subject_type = 'booking' AND t.product_id = ${booking}.product_id
-      AND left_stay.id <> ${booking}.id
-      AND COALESCE(left_stay.actual_check_out_date, date((SELECT MAX(n.date) FROM stay_nights n WHERE n.booking_id = left_stay.id AND n.product_id = t.product_id), '+1 day')) <= (SELECT MIN(n.date) FROM stay_nights n WHERE n.booking_id = ${booking}.id AND n.product_id = ${booking}.product_id)
+    FROM stay_nights previous INDEXED BY stay_nights_home_date_idx
+    JOIN bookings left_stay ON left_stay.id = previous.booking_id
+    JOIN tasks t ON t.dedupe_key = 'turnover:' || left_stay.id AND t.organization_id = left_stay.organization_id
+    WHERE previous.product_id = ${booking}.product_id AND previous.date < ${arrival}
+      AND left_stay.organization_id = ${booking}.organization_id AND left_stay.id <> ${booking}.id
       AND left_stay.status = 'confirmed' AND left_stay.product_session_id IS NULL
-    ORDER BY COALESCE(left_stay.actual_check_out_date, date((SELECT MAX(n.date) FROM stay_nights n WHERE n.booking_id = left_stay.id AND n.product_id = t.product_id), '+1 day')) DESC, t.id DESC LIMIT 1)`
+      AND t.kind = 'turnover' AND t.product_id = ${booking}.product_id
+      AND NOT EXISTS (SELECT 1 FROM stay_nights later WHERE later.booking_id = left_stay.id AND later.product_id = previous.product_id AND later.date >= ${arrival})
+    ORDER BY previous.date DESC, previous.booking_id DESC LIMIT 1)`
 }
 
 /** An open turnover whose next guests' arrival has passed: shown as Not marked done, and no longer open work. */

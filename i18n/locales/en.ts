@@ -2321,6 +2321,10 @@ export default {
       "payment_received": "Payment received"
     },
     "today": {
+      "clean_done": "Clean done",
+      "clean_scheduled": "Clean scheduled with {cleaner}",
+      "clean_not_assigned": "Clean not assigned",
+
       "today": "today",
       "tomorrow": "tomorrow",
       "in_count_days": "in {count} days",

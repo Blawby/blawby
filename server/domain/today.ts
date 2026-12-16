@@ -201,7 +201,8 @@ async function presentToday(
         const homeTime = time(value, zone)
         const abbreviation = shortTimeZone(value, zone)
         if (!viewerZone) return `${homeTime} ${abbreviation}`
-        return viewerZone === zone ? homeTime : `${time(value, viewerZone)} (${homeTime}, ${abbreviation})`
+        const viewerTime = time(value, viewerZone)
+        return viewerTime === homeTime ? homeTime : `${homeTime} (${viewerTime})`
       }
       // An arrival card represents the whole arrival day, including a late check-in.
       const phase = start === today(zone) && end > start ? 'before' : stayReadinessPhase(record.starts_at, today(zone), end, now)
@@ -233,8 +234,13 @@ async function presentToday(
           headline: platformText(locale, 'cms_metadata.today.group_moves_in_from_home', { group: Who, home: left.name }), action: ready })
       })
       if (end === day) {
+        const after = turnovers.get(record.id)?.after
+        const job = after ? JSON.parse(after) as StoredTurnover : null
+        const clean = job?.status === 'done' ? platformText(locale, 'cms_metadata.today.clean_done')
+          : job?.cleaner ? platformText(locale, 'cms_metadata.today.clean_scheduled', { cleaner: job.cleaner })
+            : platformText(locale, 'cms_metadata.today.clean_not_assigned')
         const last = segments.at(-1)
-        add({ ...base, day: end, image_url: last ? picture('product', last.product_id) : image, line: homeLine(last?.name ?? place, phase === 'after'),
+        add({ ...base, day: end, image_url: last ? picture('product', last.product_id) : image, line: [last?.name ?? place, clean].filter(Boolean).join(' · '),
           id: `departure:${record.id}`, noun: 'reservation', order: [0, checkout], when: timed(checkout),
           headline: platformText(locale, 'cms_metadata.today.group_checks_out', { group: Who }), action: guest && opens ? { title: platformText(locale, 'cms_metadata.today.message_guest', { guest }), detail: platformText(locale, 'cms_metadata.today.see_if_they_have_any_questions') } : named })
       } else if (start === day) {

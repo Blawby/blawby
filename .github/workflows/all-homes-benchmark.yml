@@ -4,6 +4,8 @@ on:
     branches: [staging]
     paths:
       - 'apps/dashboard/src/calendar/**'
+      - 'server/domain/today.ts'
+      - 'server/domain/turnover-checklists.ts'
       - 'tests/e2e/all-homes-benchmark.spec.ts'
       - '.github/workflows/all-homes-benchmark.yml'
 
@@ -34,6 +36,7 @@ jobs:
       # CIMD client metadata must be public HTTPS, which localhost cannot serve.
       MCP_CIMD_CLIENT_URL: https://staging.blawby.com/api/auth/oauth2/test-client-metadata
       PLAYWRIGHT_WORKERS: "1"
+      DOCUMENT_BENCHMARK: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -58,19 +61,19 @@ jobs:
           cd /tmp/all-homes-staging
           corepack yarn install --immutable
           DASHBOARD_PROFILE_MAPS=/tmp/calendar-maps/staging E2E_STATE_DIRECTORY=.wrangler/e2e-state-3001 corepack yarn e2e:local:prepare
-      - name: Run ten interleaved pairs and one traced pair
+      - name: Run ten interleaved document pairs
         shell: bash
         run: |
           export PLAYWRIGHT_LOCAL_PREPARED=true
           if [[ ! -d /tmp/all-homes-staging ]]; then
-            ALL_HOMES_BENCHMARK_ARM=baseline corepack yarn playwright test all-homes-benchmark --repeat-each=11 --max-failures=1
+            ALL_HOMES_BENCHMARK_ARM=baseline corepack yarn playwright test all-homes-benchmark --repeat-each=10 --max-failures=1
             exit
           fi
           export ALL_HOMES_BENCHMARK_TURNS=/tmp/calendar-turns
           mkdir -p "$ALL_HOMES_BENCHMARK_TURNS"
-          (cd /tmp/all-homes-staging && ALL_HOMES_BENCHMARK_ARM=baseline PLAYWRIGHT_PORT=3001 corepack yarn playwright test all-homes-benchmark --repeat-each=11 --max-failures=1) > /tmp/staging-calendar.log 2>&1 &
+          (cd /tmp/all-homes-staging && ALL_HOMES_BENCHMARK_ARM=baseline PLAYWRIGHT_PORT=3001 corepack yarn playwright test all-homes-benchmark --repeat-each=10 --max-failures=1) > /tmp/staging-calendar.log 2>&1 &
           staging=$!
-          ALL_HOMES_BENCHMARK_ARM=candidate corepack yarn playwright test all-homes-benchmark --repeat-each=11 --max-failures=1 > /tmp/candidate-calendar.log 2>&1 &
+          ALL_HOMES_BENCHMARK_ARM=candidate corepack yarn playwright test all-homes-benchmark --repeat-each=10 --max-failures=1 > /tmp/candidate-calendar.log 2>&1 &
           candidate=$!
           trap 'kill "$staging" "$candidate" 2>/dev/null || true' EXIT
           result=0

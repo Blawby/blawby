@@ -18,11 +18,10 @@ export function agreementScreenPane(event: H3Event, slug: string, productId: str
   const stored = prepareAgreementTemplate({ sql: '(SELECT organization_id FROM editor_product)' }, productId)
   const editor = editorProductPane(slug, productId, [stored.query], { media: true })
   return { slug, statements: editor.statements, read: async resources => {
-    const { organization, product, rows } = await editor.read(resources)
+    const { organization, product, rows, env } = await editor.read(resources)
     if (!hasAgreement(product.kind)) throw new HTTPError({ statusCode: 404, message: 'Only a booked offering has an agreement' })
     const locale = applicationLocale(event)
     const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
-    // The pages need whether a template exists, not its file: the form reads the text after it paints, from the template's own endpoint.
     const key = stored.key(rows[0]!)
     const label = agreementLabel(product.kind, false, locale)
     const presentation = agreementTemplatePresentation(product.kind, locale)
@@ -37,7 +36,7 @@ export function agreementScreenPane(event: H3Event, slug: string, productId: str
 
     if (!leaf) {
       const mode = key !== null ? 'template' : product.agreement ? 'pdf' : 'none'
-      return { title: label, lead: presentation.agreement_template_intro, presentation: dashboardPresentation, fields: [], back_to: base,
+      return { title: label, lead: presentation.agreement_template_intro, presentation: dashboardPresentation, fields: [], back_to: base, read_ahead: [`${index}/template`],
         rows: [
           { id: 'pdf', label: t('upload_a_pdf'), summary: product.agreement ? product.agreement.file_name ?? label : t('the_same_document_for_every_booking'), to: `${index}/pdf`, document: link('agreement/pdf') },
           { id: 'template', label: t('write_your_template'), summary: key !== null ? t('your_template') : t('your_own_wording_filled_in_from_each_booking_value_1', { value_1: product.kind === 'service' ? t('names_dates_fees') : '.' }), to: `${index}/template`, document: link('agreement/template') },
@@ -47,12 +46,11 @@ export function agreementScreenPane(event: H3Event, slug: string, productId: str
     if (leaf === 'pdf') return form(t('upload_a_pdf'), [{ key: 'asset_id', label: t('upload_a_pdf'), kind: 'upload', value: product.agreement?.asset_id ?? '', display_url: product.agreement?.public_url ?? null, optional: true, empty_as_null: true,
       hint: t('bookings_already_made_keep_the_version_they_signed'),
       upload: { path: `/api/editor/organizations/${encodeURIComponent(organization.id)}/media/upload`, field: 'file', accept: 'pdf', ...uploadLimit(locale, 20 * 1024 * 1024), choose_label: product.agreement ? t('replace_pdf') : t('upload_a_pdf'), replace_label: t('replace_pdf'), remove_label: t('remove_the_agreement'), ...(product.agreement?.file_name ? { file_name: product.agreement.file_name } : {}) } }], presentation.agreement_template_intro)
-    if (leaf === 'template') return { ...form(t('write_your_template'), [{ key: 'text', label: t('write_your_template'), kind: 'textarea', value: '', max_length: MAX_AGREEMENT_TEMPLATE_LENGTH,
+    if (leaf === 'template') return form(t('write_your_template'), [{ key: 'text', label: t('write_your_template'), kind: 'textarea', value: await stored.read(env, rows[0]!) ?? '', max_length: MAX_AGREEMENT_TEMPLATE_LENGTH,
       placeholder: t('write_your_wording_here_choose_a_field_above_to_fill_it_in'),
       insertions: presentation.agreement_template_fields.map(field => ({ label: field.label, value: `{{${field.key}}}` })),
       character_count: { label: t('characters_used', { value_1: '{length}', value_2: '{limit}' }), locale },
-      hint: t('up_to_value_1_characters_start_a_line_with_for_a_heading_signature', { value_1: MAX_AGREEMENT_TEMPLATE_LENGTH.toLocaleString(locale) }) }], presentation.agreement_template_intro),
-      values_from: { path, loading_label: t('loading'), retry_label: t('try_again'), fields: ['text'] } }
+      hint: t('up_to_value_1_characters_start_a_line_with_for_a_heading_signature', { value_1: MAX_AGREEMENT_TEMPLATE_LENGTH.toLocaleString(locale) }) }], presentation.agreement_template_intro)
     throw new HTTPError({ statusCode: 404, message: 'Agreement screen not found' })
   } }
 }

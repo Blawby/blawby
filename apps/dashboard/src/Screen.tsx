@@ -1,5 +1,5 @@
 import { ReadFailure } from './ReadFailure'
-import React, { Suspense, use, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import React, { Suspense, startTransition, use, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useMessage, Said } from './catalog/ink'
 import { ActivityIndicator, AppState, Platform, Pressable, ScrollView, useColorScheme, View } from 'react-native'
 import { Text } from './Typography'
@@ -50,8 +50,10 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
       // eslint-disable-next-line @typescript-eslint/no-require-imports
       : require('./layout-reader') as typeof import('./layout-reader')
     : undefined
-  const [document, setDocument] = useState<ScreenDocument | undefined>(() =>
-    seedReader ? seedReader.readLayout(kind, initialDocument) : initialDocument as ScreenDocument | undefined)
+  const readSeed = () => seedReader ? seedReader.readLayout(kind, initialDocument) : initialDocument as ScreenDocument | undefined
+  const [address, setAddress] = useState(documentPath)
+  const [document, setDocument] = useState<ScreenDocument | undefined>(readSeed)
+  const lastRead = useRef(initialDocument)
   const pages = useRef(1)
   const [device, setDevice] = useState<DeviceSnapshot>()
   // A failed read keeps its cause: drawn, a refusal says its sentence and anything else throws to the framework's error boundary.
@@ -76,13 +78,25 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
   const deviceRevision = useRef(0)
   const systemScheme = useColorScheme()
   const scheme = colorScheme ?? systemScheme
-  useEffect(() => { pages.current = 1; setPath(documentPath) }, [documentPath])
+  if (address !== documentPath) {
+    setAddress(documentPath)
+    setPath(documentPath)
+    pages.current = 1
+    lastRead.current = initialDocument
+    seededPath.current = initialDocument !== undefined && !revalidate ? documentPath : undefined
+    loadedPath.current = initialDocument !== undefined ? documentPath : undefined
+    if (initialDocument !== undefined) setDocument(readSeed())
+  }
   const refresh = useCallback(async () => {
     const read = ++latest.current
     refreshing.current = read
     try {
       const reader = currentHost.current
       const response = await reader.request(path)
+      if (pages.current === 1 && lastRead.current === response) {
+        if (latest.current === read) setDocumentError(null)
+        return
+      }
       const { readLayout } = await loadLayoutReader()
       let parsed = readLayout(kind, response)
       // A refresh keeps the pages already loaded, in their current order.
@@ -91,7 +105,14 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
         if (!next) break
         parsed = appendLayoutPage(parsed, readLayout('layout', await reader.request(next.document.endpoint)), next)
       }
-      if (latest.current === read) { loadedPath.current = path; setDocument(parsed); setDocumentError(null) }
+      if (latest.current === read) {
+        const shown = lastRead.current !== undefined
+        lastRead.current = response
+        loadedPath.current = path
+        if (shown) startTransition(() => setDocument(parsed))
+        else setDocument(parsed)
+        setDocumentError(null)
+      }
     } catch (cause) {
       if (latest.current === read) setDocumentError(say(cause, 'document'))
     } finally { if (refreshing.current === read) refreshing.current = 0 }
@@ -162,6 +183,10 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     finally { running.current.delete(node); setActing(new Set(running.current)) }
   }
   function perform(action: DashboardLayoutAction, node?: string, item?: string) {
+    if (action.kind === 'route' && action.presentation === 'page' && (Platform.OS === 'web' || action.document?.kind !== 'agenda')) {
+      if (actionError) setActionError(null)
+      return host.openRoute(action).catch(cause => setActionError({ detail: say(cause) }))
+    }
     return act(async () => {
       if (action.kind === 'route') {
         // The apps draw another view of this agenda (Today, Upcoming) in its own pane; an agenda at another address is another screen.

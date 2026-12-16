@@ -183,8 +183,9 @@ export function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page:
     return { kind: 'route', presentation: 'page', replace: true, ...inboxScreenLink(slug, next) }
   }
   const searchOpen = Boolean(values.q || values.search)
+  const search = target({ search: searchOpen ? undefined : '1', q: undefined })
   const headerLine: Node[] = [{ ...label('inbox-title', title, 'heading'), role: 'heading' },
-    { id: 'inbox-search-toggle', kind: 'icon', style: 'icon', icon: 'i-lucide-search', symbol: 'magnifyingglass', accessibility_label: searchOpen ? t('close_search') : t('search_messages'), action: target({ search: searchOpen ? undefined : '1', q: undefined }) }]
+    { id: 'inbox-search-toggle', kind: 'icon', style: 'icon', icon: 'i-lucide-search', symbol: 'magnifyingglass', accessibility_label: searchOpen ? t('close_search') : t('search_messages'), action: search }]
   if (scope) headerLine.push({ kind: 'icon', id: 'inbox-settings', style: 'icon', icon: 'i-lucide-settings', symbol: 'gearshape',
     accessibility_label: t('messaging_settings'), action: { ...target({ settings: '1' }), presentation: 'dialog', return_to: target({}).to } })
   if (scope) headerLine.push({ kind: 'icon', id: 'inbox-compose', style: 'icon', icon: 'i-lucide-square-pen', symbol: 'square.and.pencil', accessibility_label: t('message_your_team'), action: link(base + '/new', 'message_team') })
@@ -270,7 +271,11 @@ export function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page:
   if (page.pagination.has_more && page.pagination.next_offset !== null) body.push({...label('inbox-more',t('load_more_conversations'),'action'), action:{kind:'append', list_id:'inbox-list',control_id:'inbox-more',document:inboxScreenLink(slug,{...values,offset:String(page.pagination.next_offset)}).document}})
   if (!values.q && values.starred !== '1') body.push({...label('inbox-mailbox',t(current ? 'past_conversations' : 'current_conversations'),'action'),action:target({mailbox:current ? 'past' : 'current'})})
   const first = threads[0]?.children?.[0]?.action
-  return { title, ...(first?.kind === 'route' ? { auto_open: first.to } : {}), presentation:p, layout:{styles, header:group('column','inbox-header','header',header),body:group('column','inbox-body','body',body)} }
+  const read_ahead = [search.to, ...threads.slice(0, 2).flatMap(thread => {
+    const action = thread.children?.[0]?.action
+    return action?.kind === 'route' ? [action.to] : []
+  })]
+  return { title, read_ahead, ...(first?.kind === 'route' ? { auto_open: first.to } : {}), presentation:p, layout:{styles, header:group('column','inbox-header','header',header),body:group('column','inbox-body','body',body)} }
 }
 
 function messageVariableLabels(vertical: string | null): Record<typeof GUEST_MESSAGE_VARIABLES[number], string> {

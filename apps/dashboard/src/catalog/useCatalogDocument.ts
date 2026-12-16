@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { startTransition, useCallback, useEffect, useRef, useState } from 'react'
 import { catalogScreenDocumentSchema, type CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DocumentChange } from '../../../../shared/dashboard-document-change'
 import type { DashboardProps } from '../host'
@@ -12,12 +12,13 @@ export function useCatalogDocument({ host, endpoint, initialDocument, served, re
   const currentHost = useRef(host)
   currentHost.current = host
   const { subscribeRefresh } = host
-  const [current, setCurrent] = useState<{ endpoint: string; document: CatalogScreenDocument; revision: number } | undefined>(() =>
-    initialDocument === undefined ? undefined : { endpoint, document: served ? initialDocument as CatalogScreenDocument : catalogScreenDocumentSchema.parse(initialDocument), revision: 0 })
+  const seed = () => ({ endpoint, document: initialDocument === undefined ? undefined : served ? initialDocument as CatalogScreenDocument : catalogScreenDocumentSchema.parse(initialDocument), revision: 0 })
+  const [current, setCurrent] = useState(seed)
+  if (current.endpoint !== endpoint) setCurrent(seed())
   const [failure, setFailure] = useState<{ endpoint: string; message: string }>()
   const active = current?.endpoint === endpoint ? current : undefined
-  const drawn = useRef(active?.endpoint)
-  drawn.current = active?.endpoint
+  const lastRead = useRef({ endpoint, value: initialDocument })
+  if (lastRead.current.endpoint !== endpoint) lastRead.current = { endpoint, value: initialDocument }
   const raw = active?.document
   const latest = useRef(0)
   const reading = useRef<{ endpoint: string; mark: number; again: boolean; done: Promise<void> }>(undefined)
@@ -35,8 +36,18 @@ export function useCatalogDocument({ host, endpoint, initialDocument, served, re
         entry.mark = marks.current
         const read = ++latest.current
         try {
-          const document = catalogScreenDocumentSchema.parse(await currentHost.current.request(endpoint))
-          if (latest.current === read) { drawn.current = endpoint; setCurrent({ endpoint, document, revision: read }); setFailure(undefined) }
+          const value = await currentHost.current.request(endpoint)
+          if (latest.current === read) {
+            if (lastRead.current.value !== value) {
+              const document = catalogScreenDocumentSchema.parse(value)
+              const shown = lastRead.current.value !== undefined
+              lastRead.current = { endpoint, value }
+              const update = () => setCurrent({ endpoint, document, revision: read })
+              if (shown) startTransition(update)
+              else update()
+            }
+            setFailure(undefined)
+          }
         } catch (cause) {
           if (latest.current === read) setFailure({ endpoint, message: say(cause, 'document') })
         }
@@ -47,7 +58,7 @@ export function useCatalogDocument({ host, endpoint, initialDocument, served, re
   }, [endpoint, say])
   const saved = useCallback(async (change?: DocumentChange) => { const after = ++marks.current; currentHost.current.changed?.(change); await reload(after) }, [reload])
   const edit = (update: (document: CatalogScreenDocument) => CatalogScreenDocument) => {
-    setCurrent(previous => previous?.endpoint === endpoint ? { ...previous, document: update(previous.document) } : previous)
+    setCurrent(previous => previous.endpoint === endpoint && previous.document ? { ...previous, document: update(previous.document) } : previous)
   }
 
   // A current first-paint document is already read. An earlier document is drawn and checked once on mount.

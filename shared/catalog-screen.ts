@@ -1,7 +1,7 @@
 import { z } from 'zod/mini'
 import './zod'
 import { homeCalendarScopeSchema, nightSheetWordsSchema } from './home-calendar-viewport'
-import { calendarPresentationSchema, dashboardDocumentReferenceSchema, dashboardPresentationSchema } from './dashboard-presentation-contract'
+import { calendarPresentationSchema, dashboardDocumentReferenceSchema, dashboardPresentationSchema, dashboardReadAheadSchema } from './dashboard-presentation-contract'
 import type { DashboardDocumentLink } from './dashboard-presentation'
 import { notificationControlSchema } from './device-notifications'
 import { insightsIndexSchema } from './insights-contract'
@@ -765,7 +765,7 @@ const catalogScreenSchema = z.object({
   empty_group: z.optional(z.string()), empty_title: z.optional(z.string()), empty_illustration: z.optional(z.string()),
   /** Under the empty title, a line saying what to do and the button that does it, as Vue's "Add your first location". */
   empty_detail: z.optional(z.string()), empty_action: z.optional(z.object({ label: z.string(), to: z.string() })),
-  presentation: z.optional(dashboardPresentationSchema), auto_open: z.optional(z.string()), create_open: z.optional(z.string()),
+  presentation: z.optional(dashboardPresentationSchema), auto_open: z.optional(z.string()), create_open: z.optional(z.string()), read_ahead: dashboardReadAheadSchema,
   card_image_size: z.optional(z.number().check(z.positive())), image_size: z.optional(z.number().check(z.positive())), empty_image_size: z.optional(z.number().check(z.positive())),
   page_size: z.optional(z.int().check(z.positive())), more_label: z.optional(z.string()),
   issues: z.optional(z.array(z.object({ group: z.string(), title: z.string(), detail: z.string() }))),

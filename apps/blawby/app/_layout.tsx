@@ -1,7 +1,10 @@
-import React, { useEffect, useLayoutEffect, useRef } from 'react'
+import React, { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { ActivityIndicator, Platform, StatusBar, useColorScheme } from 'react-native'
 import { Stack } from 'expo-router/stack'
 import { Slot } from 'expo-router/build/views/Navigator'
+import { usePathname } from 'expo-router/build/hooks/usePathname'
+import { createDocuments, DashboardDocuments } from '@blawby/dashboard/native'
+import { api } from '../src/api'
 import { finishDashboardFrame } from '../../../shared/dashboard-frame'
 import { buildLoginUrl } from '../../../shared/auth/return-target'
 import { authClient } from '../src/auth'
@@ -21,6 +24,10 @@ const web = Platform.OS === 'web'
 export default function Layout() {
   useLayoutEffect(finishDashboardFrame, [])
   const session = authClient.useSession()
+  const scope = usePathname().split('/')[2]
+  const sessionId = session.data?.session.id
+  const userId = session.data?.user.id
+  const documents = useMemo(() => createDocuments(() => api), [scope, sessionId, userId])
   const [fontsReady, fontError] = useDashboardFonts()
   const dark = useColorScheme() === 'dark'
   const firstReadFailed = Boolean(useDashboardPageUnavailable()?.read_failure)
@@ -45,7 +52,7 @@ export default function Layout() {
   // and drawn; the router beneath records each visit in the browser's history.
   if (Platform.OS === 'web') return <><DashboardScreen /><Slot /></>
   // Android draws the app under a transparent status bar whose icons are white unless asked otherwise; a sheet copies the app's choice.
-  return <><StatusBar barStyle={dark ? 'light-content' : 'dark-content'} /><Stack screenOptions={{ headerShown: false }}>
+  return <DashboardDocuments.Provider value={documents}><StatusBar barStyle={dark ? 'light-content' : 'dark-content'} /><Stack screenOptions={{ headerShown: false }}>
     <Stack.Protected guard={signedIn}>
       <Stack.Screen name="index" />
       <Stack.Screen name="dashboard/[...path]" />
@@ -54,5 +61,5 @@ export default function Layout() {
       <Stack.Screen name="sign-in" />
     </Stack.Protected>
     <Stack.Screen name="invitation" />
-  </Stack></>
+  </Stack></DashboardDocuments.Provider>
 }

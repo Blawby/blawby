@@ -1,5 +1,6 @@
 import type { DashboardHost } from '../host'
 import { affectedDocument, type DocumentChange } from '../../../../shared/dashboard-document-change'
+import { createContext } from 'react'
 
 interface Held { value?: unknown; at: number }
 interface Reading { promise: Promise<unknown>; invalidate(): void; observed?: boolean; replacement?: Reading }
@@ -8,13 +9,15 @@ export function changeDocuments(scope: DocumentChange) { for (const listener of 
 export function subscribeChanges(listener: (scope: DocumentChange) => void) { changes.add(listener); return () => { changes.delete(listener) } }
 
 const discarded = Symbol()
+export const DashboardDocuments = createContext<ReturnType<typeof createDocuments> | undefined>(undefined)
 
-/** Retain read-ahead documents and coalesce concurrent reads of the same document. */
+/** Retain foreground and read-ahead documents for the lifetime of this workspace. */
 export function createDocuments(request: () => DashboardHost['request']) {
   const held = new Map<string, Held>()
   const reading = new Map<string, Reading>()
   const generations = new Map<string, number>()
   const listeners = new Set<{ id: symbol; path: string; refresh(): void }>()
+  const watchers = new Set<(path: string, value: unknown) => void>()
   let opening: { path: string; generation: number; take(): Promise<unknown> } | undefined
   const prepared = (entry: Held | undefined, fresh: number) => entry?.value !== undefined && Date.now() - entry.at < fresh
 
@@ -23,15 +26,26 @@ export function createDocuments(request: () => DashboardHost['request']) {
     return generations.get(path)!
   }
 
-  function read(path: string, signal?: AbortSignal): Reading {
+  function remember(path: string, value: unknown) {
+    const old = held.get(path)?.value
+    const unchanged = old === value || old !== undefined && JSON.stringify(old) === JSON.stringify(value)
+    const document = unchanged ? old : value
+    held.delete(path)
+    held.set(path, { value: document, at: Date.now() })
+    if (held.size > 64) held.delete(held.keys().next().value!)
+    if (!unchanged) for (const watch of watchers) watch(path, document)
+    return document
+  }
+
+  function read(path: string, signal?: AbortSignal, priority?: 'low'): Reading {
     const current = !signal && reading.get(path)
     if (current) return current
     const before = generation(path)
     let invalidate!: () => void
     const invalidated = new Promise(resolve => { invalidate = () => resolve(discarded) })
-    const response = request()(path, undefined, undefined, signal)
+    const response = request()(path, undefined, undefined, signal, priority)
     const pending = Promise.race([response, invalidated]).then(value => {
-      return generation(path) === before ? value : discarded
+      return value !== discarded && !signal?.aborted && generation(path) === before ? remember(path, value) : discarded
     }, (cause: unknown) => {
       if (generation(path) !== before && !signal?.aborted) return discarded
       throw cause
@@ -51,17 +65,24 @@ export function createDocuments(request: () => DashboardHost['request']) {
     pending.observed = true
     const value = await pending.promise
     if (value !== discarded) return value
+    signal?.throwIfAborted()
     return currentRead(path, signal, pending.replacement ?? read(path, signal))
   }
 
-  return {
+  let connections = 0
+  let disconnect: (() => void) | undefined
+  const store = {
+    connect() {
+      if (!connections++) disconnect = subscribeChanges(scope => { store.invalidate(scope); store.refresh(scope) })
+      return () => { if (!--connections) { disconnect?.(); disconnect = undefined } }
+    },
     finishNavigation(path?: string) {
       if (opening?.path !== path) opening = undefined
     },
-    open(path?: string, fresh = 0) {
+    open(path?: string) {
       if (path && opening?.path === path && opening.generation === generation(path)) return
       opening = undefined
-      if (!path || prepared(held.get(path), fresh)) return
+      if (!path || held.has(path)) return
       const before = generation(path)
       const result = currentRead(path).then(value => ({ value }), error => ({ error }))
       opening = { path, generation: before, async take() {
@@ -92,27 +113,28 @@ export function createDocuments(request: () => DashboardHost['request']) {
       listeners.add(subscription)
       return () => { listeners.delete(subscription) }
     },
+    watch(listener: (path: string, value: unknown) => void) {
+      watchers.add(listener)
+      return () => { watchers.delete(listener) }
+    },
+    seed(documents: Readonly<Record<string, unknown>>) {
+      for (const [path, value] of Object.entries(documents)) {
+        if (generation(path) === 0 && !held.has(path)) remember(path, value)
+      }
+    },
     generation,
     read: currentRead,
     held: (path: string) => held.get(path)?.value,
-    arriving(path: string, fresh: number): Promise<unknown> | undefined {
+    arriving(path: string): Promise<unknown> | undefined {
       if (opening?.path === path && opening.generation === generation(path)) return currentRead(path)
-      const entry = held.get(path)
       const pending = reading.get(path)
-      return pending ? currentRead(path, undefined, pending) : prepared(entry, fresh) ? Promise.resolve(entry?.value) : undefined
+      return pending ? currentRead(path, undefined, pending) : undefined
     },
-    prefetch(path: string, fresh: number): Promise<unknown> {
+    prefetch(path: string, fresh: number, signal?: AbortSignal): Promise<unknown> {
       const entry = held.get(path)
       if (prepared(entry, fresh)) return Promise.resolve(entry?.value)
-      const before = generation(path)
-      return read(path).promise.then(value => {
-        if (value === discarded || generation(path) !== before) return undefined
-        held.set(path, { value, at: Date.now() })
-        return value
-      }, () => {
-        if (held.get(path) === entry) held.delete(path)
-        return undefined
-      })
+      return (reading.get(path) ?? read(path, signal, 'low')).promise.then(value => value === discarded ? undefined : value)
     },
   }
+  return store
 }

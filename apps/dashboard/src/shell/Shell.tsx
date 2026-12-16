@@ -1,10 +1,10 @@
 import { dashboardFrameCommit, dashboardFrameId, finishDashboardFrame } from '../../../../shared/dashboard-frame'
 import { dashboardTabs } from '../../../../shared/dashboard-web-nav'
-import React, { memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import React, { memo, startTransition, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Unreachable, useMessage } from '../catalog/ink'
 import { ActivityIndicator, Platform, Pressable, useColorScheme, View } from 'react-native'
 import { Text } from '../Typography'
-import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
+import { DASHBOARD_READ_AHEAD_LIMIT, dashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { dashboardAutoOpens, resolveDashboardLevels, resolveDashboardRoute, type DashboardLevel } from '../../../../shared/dashboard-route'
 import { Dashboard } from '../Dashboard'
 import { DialogsHidden } from '../Dialog'
@@ -17,13 +17,19 @@ import { CloseLabel, LinkOrigin } from '../catalog/link'
 import { ShellNav } from './Nav'
 import { data, useAt, widthNow } from './breakpoints'
 import { Panes } from './Panes'
-import { changeDocuments, createDocuments, subscribeChanges } from './documents'
+import { changeDocuments, createDocuments, DashboardDocuments, subscribeChanges } from './documents'
 import { affectedDocument } from '../../../../shared/dashboard-document-change'
 import { inkOf, useWorkspaceInk } from '../ink'
 import { EmptyDateLabel } from '../FormControls'
 
 /** How long a tab's document read ahead stays current enough not to read again on the next hover or press. */
 const FRESH_MS = 10_000
+const readAheadRoutes = (value: unknown) => {
+  if (typeof value !== 'object' || value === null) return []
+  const { screen, read_ahead } = value as { screen?: { read_ahead?: unknown }; read_ahead?: unknown }
+  const routes = screen?.read_ahead ?? read_ahead
+  return Array.isArray(routes) ? routes.filter((route): route is string => typeof route === 'string').slice(0, DASHBOARD_READ_AHEAD_LIMIT) : []
+}
 /** The row a layout or catalog document opens beside it on a wide screen. */
 const autoOpen = (value: unknown) => {
   if (typeof value !== 'object' || value === null) return undefined
@@ -67,7 +73,8 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
   latestHost.current = host
   const documents = useRef<ReturnType<typeof createDocuments>>(undefined)
   documents.current ??= createDocuments(() => latestHost.current.request)
-  const store = documents.current
+  const store = useContext(DashboardDocuments) ?? documents.current
+  useEffect(() => store.connect(), [store])
   const seeds = useRef({ source: initialDocuments, documents: initialDocuments })
   if (seeds.current.source !== initialDocuments) seeds.current = { source: initialDocuments, documents: initialDocuments }
   const preparedNight = useRef<{ path: string; generation: number; preview: unknown; take?: () => Promise<unknown>; shown?: true }>(undefined)
@@ -79,15 +86,15 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
     const startsRead = level && level.documentPath !== resolveDashboardRoute(window.location.pathname + window.location.search)?.documentPath &&
       (level.id === 'booking-details' || level.pane === 'editor' && level.id === 'product' || level.id === 'today' || level.id === 'organization-messages' ||
       (level.id === 'org-calendar' && new URL(action.to, host.apiBaseUrl).searchParams.has('product_id')))
-    store.open(startsRead ? level.documentPath : undefined, FRESH_MS)
+    store.open(startsRead ? level.documentPath : undefined)
     await host.openRoute(action)
   }, [host, store, web])
   const paneHost = useMemo<DashboardHost>(() => ({ ...host, async openRoute(action) {
     const level = web && action.presentation === 'page' ? resolveDashboardRoute(action.to) : undefined
-    if (level && (level.id === 'stay-nights' || level.id === 'stay-night-setting')) {
+    if (level && (level.id === 'stay-nights' || level.id === 'stay-night-setting') && store.held(level.documentPath) === undefined) {
       const path = level.documentPath
       const generation = store.generation(path)
-      const flight = (store.arriving(path, FRESH_MS) ?? store.read(path)).then(
+      const flight = (store.arriving(path) ?? store.read(path)).then(
         value => ({ value }), error => ({ error }),
       )
       preparedNight.current = { path, generation, preview: action.pendingDocument, async take() {
@@ -139,12 +146,11 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
     if (documents) seeds.current.documents = Object.fromEntries(Object.entries(documents).filter(([path]) => !affectedDocument(scope, path)))
     for (const path of shownPaths.current) if (affectedDocument(scope, path)) shownPaths.current.delete(path)
     for (const path of drawnAhead.current) if (affectedDocument(scope, path)) drawnAhead.current.delete(path)
-    store.invalidate(scope)
     setDrawingAhead(current => current.filter(({ level }) => !affectedDocument(scope, level.documentPath)))
     setInvalidated(current => current + 1)
-    store.refresh(scope)
   }), [store])
   const seeded = seeds.current.documents
+  useEffect(() => { if (seeded) store.seed(seeded) }, [seeded, store])
   const prepared = preparedNight.current
   const pending = prepared && prepared.path === levels.at(-1)?.documentPath && prepared.generation === store.generation(prepared.path) ? prepared : undefined
   if (pending) pending.shown = true
@@ -169,14 +175,14 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
   useEffect(() => {
     const deepest = levels.at(-1)
     const served = deepest && seeded?.[deepest.documentPath]
-    if (deepest && served !== undefined) void follow(deepest, served, url, true)
+    if (deepest && served !== undefined) void follow(deepest, served, url, true).catch(error => host.reportError(error, 'Dashboard background refresh'))
   }, [])
   // A tab's code downloads beside its document, so it draws on the click without waiting for either; it is drawn ahead once both are here.
-  const readAhead = async (level: DashboardLevel, draw: boolean) => {
+  const readAhead = async (level: DashboardLevel, draw: boolean, signal?: AbortSignal) => {
     const mark = store.generation(level.documentPath)
     const activity = warmup.current
     const [value] = await Promise.all([
-      store.prefetch(level.documentPath, FRESH_MS).then(async value => {
+      store.prefetch(level.documentPath, FRESH_MS, signal).then(async value => {
         if (level.screen === 'business_calendar' && value !== undefined) await preloadScreen(level.screen, value)
         return value
       }),
@@ -189,7 +195,52 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
     }
     if (!openingCalendar()) await follow(level, value, level.path)
   }
-  const intent = (to: string, draw = false) => { const level = tabDocuments.get(to); if (level && level.tab !== activeTab.current) void readAhead(level, draw || !web) }
+  const readAheadError = (error: unknown) => host.reportError(error, 'Dashboard background refresh')
+  const intent = (to: string, draw = false) => { const level = tabDocuments.get(to); if (level && level.tab !== activeTab.current) void readAhead(level, draw || !web).catch(readAheadError) }
+  useEffect(() => {
+    if (!destinationDocument || covered || offline || failure) return
+    const controller = new AbortController()
+    let frame = 0
+    let idle = 0
+    let scheduled = ''
+    const schedule = (path: string, value: unknown) => {
+      if (path !== destinationDocument) return
+      const routes = readAheadRoutes(value)
+      const signature = routes.join('\n')
+      if (signature === scheduled) return
+      scheduled = signature
+      cancelAnimationFrame(frame)
+      if (idle && typeof cancelIdleCallback === 'function') cancelIdleCallback(idle)
+      if (!routes.length) return
+      const ahead = () => {
+        const current = levels.at(-1)
+        const targets = new Set([path])
+        for (const to of routes) {
+          if (!to.startsWith('/dashboard/')) continue
+          const level = resolveDashboardRoute(to)
+          if (!level || level.org !== current?.org || targets.has(level.documentPath)) continue
+          targets.add(level.documentPath)
+          void readAhead(level, false, controller.signal).catch(error => {
+            if (!controller.signal.aborted) readAheadError(error)
+          })
+        }
+      }
+      frame = requestAnimationFrame(() => {
+        frame = requestAnimationFrame(() => {
+          if (typeof requestIdleCallback === 'function') idle = requestIdleCallback(ahead)
+          else ahead()
+        })
+      })
+    }
+    const unwatch = store.watch(schedule)
+    schedule(destinationDocument, store.held(destinationDocument))
+    return () => {
+      unwatch()
+      controller.abort()
+      cancelAnimationFrame(frame)
+      if (idle && typeof cancelIdleCallback === 'function') cancelIdleCallback(idle)
+    }
+  }, [store, url, destinationDocument, covered, offline, failure])
   useEffect(() => {
     if (!tabDocuments.size) return
     const ahead = (draw = false) => { for (const to of tabDocuments.keys()) intent(to, draw) }
@@ -241,7 +292,7 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
       entry.take = undefined
       return take()
     }
-    return store.arriving(path, FRESH_MS)
+    return store.arriving(path)
   }, [store])
   const go = (to: string) => { open({ to, presentation: 'page' }).then(() => setNavigationError(''), (cause: unknown) => setNavigationError(say(cause))) }
   // Search reads the Menu of the workspace the reader is in; account screens are the personal one, even inside a business's shell.

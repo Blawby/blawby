@@ -5,6 +5,7 @@ on:
     paths:
       - 'apps/dashboard/src/calendar/**'
       - 'tests/e2e/all-homes-benchmark.spec.ts'
+      - 'tests/e2e/document-taps-benchmark.spec.ts'
       - '.github/workflows/all-homes-benchmark.yml'
 
 permissions:
@@ -12,10 +13,15 @@ permissions:
 
 jobs:
   calendar:
+    strategy:
+      fail-fast: false
+      matrix:
+        spec: [all-homes-benchmark, document-taps-benchmark]
     runs-on: ubuntu-latest
     container: mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
-    timeout-minutes: 50
+    timeout-minutes: 100
     env:
+      DASHBOARD_BENCHMARK_SPEC: ${{ matrix.spec }}
       YARN_ENABLE_GLOBAL_CACHE: "false"
       YARN_CACHE_FOLDER: .yarn/cache
       BETTER_AUTH_SECRET: ${{ secrets.BETTER_AUTH_SECRET }}
@@ -54,7 +60,7 @@ jobs:
           DASHBOARD_PROFILE_MAPS=/tmp/calendar-maps/candidate E2E_STATE_DIRECTORY=.wrangler/e2e-state-3000 corepack yarn e2e:local:prepare
           if [[ -z "$(git diff --name-only "$BASE_SHA" HEAD -- apps server shared)" ]]; then exit 0; fi
           git -c safe.directory="$PWD" worktree add --detach /tmp/all-homes-staging "$BASE_SHA"
-          cp tests/e2e/all-homes-benchmark.spec.ts /tmp/all-homes-staging/tests/e2e/
+          cp "tests/e2e/$DASHBOARD_BENCHMARK_SPEC.spec.ts" /tmp/all-homes-staging/tests/e2e/
           cd /tmp/all-homes-staging
           corepack yarn install --immutable
           DASHBOARD_PROFILE_MAPS=/tmp/calendar-maps/staging E2E_STATE_DIRECTORY=.wrangler/e2e-state-3001 corepack yarn e2e:local:prepare
@@ -63,14 +69,14 @@ jobs:
         run: |
           export PLAYWRIGHT_LOCAL_PREPARED=true
           if [[ ! -d /tmp/all-homes-staging ]]; then
-            ALL_HOMES_BENCHMARK_ARM=baseline corepack yarn playwright test all-homes-benchmark --repeat-each=11 --max-failures=1
+            ALL_HOMES_BENCHMARK_ARM=baseline corepack yarn playwright test "$DASHBOARD_BENCHMARK_SPEC" --repeat-each=11 --max-failures=1
             exit
           fi
           export ALL_HOMES_BENCHMARK_TURNS=/tmp/calendar-turns
           mkdir -p "$ALL_HOMES_BENCHMARK_TURNS"
-          (cd /tmp/all-homes-staging && ALL_HOMES_BENCHMARK_ARM=baseline PLAYWRIGHT_PORT=3001 corepack yarn playwright test all-homes-benchmark --repeat-each=11 --max-failures=1) > /tmp/staging-calendar.log 2>&1 &
+          (cd /tmp/all-homes-staging && ALL_HOMES_BENCHMARK_ARM=baseline PLAYWRIGHT_PORT=3001 corepack yarn playwright test "$DASHBOARD_BENCHMARK_SPEC" --repeat-each=11 --max-failures=1) > /tmp/staging-calendar.log 2>&1 &
           staging=$!
-          ALL_HOMES_BENCHMARK_ARM=candidate corepack yarn playwright test all-homes-benchmark --repeat-each=11 --max-failures=1 > /tmp/candidate-calendar.log 2>&1 &
+          ALL_HOMES_BENCHMARK_ARM=candidate corepack yarn playwright test "$DASHBOARD_BENCHMARK_SPEC" --repeat-each=11 --max-failures=1 > /tmp/candidate-calendar.log 2>&1 &
           candidate=$!
           trap 'kill "$staging" "$candidate" 2>/dev/null || true' EXIT
           result=0
@@ -105,9 +111,11 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: all-homes-benchmark
+          name: ${{ matrix.spec }}
           path: |
             /tmp/*-calendar.log
             /tmp/calendar-maps/**/*.map
             /tmp/all-homes-staging/test-results/all-homes-benchmark-*/**
             test-results/all-homes-benchmark-*/**
+            /tmp/all-homes-staging/test-results/document-taps-benchmark-*/**
+            test-results/document-taps-benchmark-*/**

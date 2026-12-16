@@ -286,7 +286,8 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   const manageLabel = timed ? t('manage_value_1', { value_1: noun }) : t('manage_reservation')
   if (view === 'manage') {
     // With nothing left to change, the manage address opens the reservation itself.
-    return { title: manageLabel, presentation: dashboardPresentation, fields: [], rows: manage, back_to: base, ...!manage.length && { redirect_to: base } }
+    return { title: manageLabel, presentation: dashboardPresentation, fields: [], rows: manage, back_to: base,
+      read_ahead: manage.flatMap(row => row.id === 'dates' && row.to ? [row.to] : []), ...!manage.length && { redirect_to: base } }
   }
   if (manage.length) add({ id: 'manage', group: 'actions', label: manageLabel, icon: 'i-lucide-pencil', ...link('manage') })
 
@@ -400,6 +401,7 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   const photos = place?.photo_urls ?? (turnover?.image_url ? [turnover.image_url] : timed?.resource_photo_urls ?? [])
   const contact = rows.filter(row => row.group === 'contact')
   return { title: legal ? bookingWords!.label : t('reservation_b456e6'), presentation: dashboardPresentation, fields: [], rows,
+    read_ahead: rows.flatMap(row => (row.id === 'dates' || row.id === 'manage') && row.to ? [row.to] : []),
     ...(guestReview?.guest_review_claimed_at && !guestReview.guest_review_submitted_at ? { refresh_interval_seconds: 15 } : {}),
     ...(contact.length ? { header_actions: contact.map(row => ({ ...row, wide_only: true as const })) } : {}),
     ...(itinerary ? { itinerary } : withPayments && place && withPayments.status === 'confirmed' && !isChannelManagedStay(withPayments) ? { itinerary: stayItinerary(withPayments, place, code) } : {}),

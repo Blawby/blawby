@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, View } from 'react-native'
 import { Text } from '../Typography'
-import { catalogRowsFromSchema, catalogValuesFromSchema, type CatalogRowsFrom, type CatalogScreenDocument, type CatalogValuesFrom } from '../../../../shared/catalog-screen'
+import { catalogRowsFromSchema, type CatalogRowsFrom, type CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
 import { ReadFailure } from '../ReadFailure'
 import { useMessage, type CatalogInk } from './ink'
@@ -34,30 +34,9 @@ function useAfterPaint<T>(host: DashboardHost, document: CatalogScreenDocument |
 }
 
 const parseRows = (value: unknown) => catalogRowsFromSchema.parse(value)
-const parseValues = (value: unknown) => catalogValuesFromSchema.parse(value)
 
 /** A screen's provider rows, from its `rows_from` request. */
 export const useRowsFrom = (host: DashboardHost, document: CatalogScreenDocument | undefined) => useAfterPaint<CatalogRowsFrom>(host, document, document?.rows_from, parseRows)
-
-/** A form's stored values, from its `values_from` request. */
-export const useValuesFrom = (host: DashboardHost, document: CatalogScreenDocument | undefined) => useAfterPaint<CatalogValuesFrom>(host, document, document?.values_from, parseValues)
-
-/**
- * The document with its stored values: once answered, each named field holds its stored value. Until then the named fields are off and say the loading
- * label; a failure is said in them with a way to read again. `waiting` keeps Save off until the values have arrived.
- */
-export function withValuesFrom(document: CatalogScreenDocument, state: ReturnType<typeof useValuesFrom>): { document: CatalogScreenDocument; waiting?: ValuesWaiting } {
-  const request = document.values_from
-  if (!request) return { document }
-  const named = (key: string) => request.fields.includes(key)
-  const answered = state.result
-  if (answered) return { document: { ...document, fields: document.fields.map(field => named(field.key) ? { ...field, value: answered[field.key] ?? '' } : field) } }
-  return { document: { ...document, fields: document.fields.map(field => named(field.key) ? { ...field, disabled: true, ...state.loading ? { placeholder: request.loading_label } : {} } : field) },
-    waiting: { fields: request.fields, failure: state.failure, retry_label: request.retry_label, retry: state.retry } }
-}
-
-/** Fields still waiting for their stored values: Save stays off, and a failed read says why and can be read again. */
-export type ValuesWaiting = { fields: string[]; failure?: string; retry_label: string; retry(): void }
 
 /** The document with its provider rows: one of the same id replaces the painted row, the rest join their groups. */
 export function withRowsFrom(document: CatalogScreenDocument, result: CatalogRowsFrom | undefined): CatalogScreenDocument {

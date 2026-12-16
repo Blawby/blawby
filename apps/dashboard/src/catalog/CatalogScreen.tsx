@@ -30,7 +30,7 @@ import { oauthErrorMessage } from '../../../../shared/oauth-error'
 import { useMessage, Said, type CatalogInk } from './ink'
 import { CloseLabel, LinkOrigin } from './link'
 import { RowGroups } from './Rows'
-import { RowsFromState, useRowsFrom, useValuesFrom, withRowsFrom, withValuesFrom } from './RowsFrom'
+import { RowsFromState, useRowsFrom, withRowsFrom } from './RowsFrom'
 import { BulkEdit } from './BulkEdit'
 import { Schedule } from './Schedule'
 import { Hours } from './Hours'
@@ -140,13 +140,11 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   const scrolled = useRef<React.ComponentRef<typeof View>>(null)
   const anchors = useRef(new Map<string, React.ComponentRef<typeof View>>())
   const provided = useRowsFrom(host, raw)
-  const stored = useValuesFrom(host, raw)
-  const valued = useMemo(() => raw && withValuesFrom(raw, stored), [raw, stored.result, stored.failure, stored.loading, stored.retry])
   const doc = useMemo(() => {
-    if (!valued) return undefined
-    const assembled = calendarMain(withRowsFrom(valued.document, provided.result))
+    if (!raw) return undefined
+    const assembled = calendarMain(withRowsFrom(raw, provided.result))
     return cardPage && (activeCards || term) ? { ...assembled, cards: activeCards?.cards ?? [] } : assembled
-  }, [valued, provided.result, cardPage, activeCards, term])
+  }, [raw, provided.result, cardPage, activeCards, term])
   const selection = useDateSelection(route)
   const systemScheme = useColorScheme()
   const scheme = colorScheme ?? systemScheme
@@ -184,7 +182,11 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
     return true
   }
   // A preview is a mode of the screen it opens from, so it takes that screen's place in history: closing it leaves one entry, not two.
-  const go = (to: string, replace = new URLSearchParams(to.split('?')[1]).get('editMode') === 'preview', pendingDocument?: CatalogScreenDocument) => void act(() => host.openRoute({ to, presentation: to.startsWith('https://') ? 'external' : 'page', replace, pendingDocument }))
+  const go = useCallback((to: string, replace = new URLSearchParams(to.split('?')[1]).get('editMode') === 'preview', pendingDocument?: CatalogScreenDocument) => {
+    if (busy) return
+    void host.openRoute({ to, presentation: to.startsWith('https://') ? 'external' : 'page', replace, pendingDocument })
+      .catch(cause => setFailure(say(cause)))
+  }, [host, busy, say])
   // A document with nothing to show names the screen that replaces it.
   useEffect(() => { if (doc?.redirect_to) go(doc.redirect_to, true) }, [doc?.redirect_to])
   // A row whose action the host can't perform is not drawn, so there is no dead button: billing, the account, saving a file, printing.
@@ -350,7 +352,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
       {cardPage && term && activeCards && !activeCards.cards.length && doc.search ? <Text style={{ color: ink.secondary }}>{doc.search.empty_label}</Text> : null}
       <Cards doc={doc.cards?.some(card => !offered(card.action)) ? { ...doc, cards: doc.cards.map(card => offered(card.action) ? card : { ...card, action: undefined, open_label: undefined }) } : doc} ink={ink} go={go} busy={busy} action={press} showTable={showChartTable} toggleTable={() => setShowChartTable(current => !current)} />
       <InstallPrompt doc={doc} host={host} ink={ink} />
-      {doc.date_grid && <DateGrid grid={doc.date_grid} ink={ink} go={to => go(to)} activeDay={doc.business_calendar?.day} selection={selection} selectedNights={selectedNights} hideTitle={Boolean(doc.business_calendar?.header)}
+      {doc.date_grid && <DateGrid grid={doc.date_grid} ink={ink} go={go} activeDay={doc.business_calendar?.day} selection={selection} selectedNights={selectedNights} hideTitle={Boolean(doc.business_calendar?.header)}
         aside={doc.intro?.layout === 'aside' ? <Intro doc={doc} ink={ink} go={go} /> : undefined} />}
       {(!cardPage || !term && !readingCards && !failedCards) && <EmptyState doc={doc} ink={ink} go={go} />}
       {doc.notification_control && <DeviceNotifications control={doc.notification_control} host={host} ink={ink} />}
@@ -424,7 +426,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   return <LinkOrigin.Provider value={host.apiBaseUrl}><MediaLibraryLabels.Provider value={doc?.media_library}><View style={{ ...fit ? {} : fitted ? fitted.column : { flex: 1 }, minHeight: 0, backgroundColor: ink?.background }}>
     {doc && ink ? doc.commit?.kind === 'save_notification_preferences' || doc.selection === 'single' && doc.rows.some(row => row.action?.kind === 'set_device_appearance')
       ? <Settings doc={doc} host={host} ink={ink} saved={saved} closed={() => host.closed?.()} render={render(doc, ink)} />
-      : <CatalogForm route={route} doc={doc} host={host} ink={ink} saved={saved} go={go} announce={announce} retitle={setRetitled} unsaved={setUnsaved} waiting={valued?.waiting} reveal={reveal} footerAction={row => void press(row)}
+      : <CatalogForm route={route} doc={doc} host={host} ink={ink} saved={saved} go={go} announce={announce} retitle={setRetitled} unsaved={setUnsaved} reveal={reveal} footerAction={row => void press(row)}
         render={render(doc, ink)} /> : <CatalogReadPlaceholder unread={unread} unreadable={unreadable} retry={() => void reload()} scheme={scheme} origin={host.apiBaseUrl} inset={inset} />}
     {doc?.compact_sheet && doc.done_label && doc.back_to && ink ? <View style={{ paddingHorizontal: inset }}>
       <SaveBar ink={ink} save={<Button ink={ink} label={doc.done_label} primary onPress={() => { void act(() => host.dismiss(doc.back_to!)) }} />} />

@@ -144,7 +144,9 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
   const [failure, setFailure] = useState('')
   const [formCommit, setFormCommit] = useState<Parameters<NonNullable<DashboardHost['formCommit']>>[0]>()
   // A pane opens on the document it had when it opened, for the path it was read for; its screen reads from there.
-  const [seed] = useState(() => ({ path: level.documentPath, document: initialDocument, revalidate, generation: store.generation(level.documentPath) }))
+  const makeSeed = () => ({ path: level.documentPath, document: initialDocument, revalidate, generation: store.generation(level.documentPath) })
+  const [seed, setSeed] = useState(makeSeed)
+  if (seed.path !== level.documentPath) setSeed(makeSeed())
   // A first-paint seed expires when the host stops supplying it. A held document is always revalidated.
   const seeded = seed.path === level.documentPath && seed.generation === store.generation(level.documentPath) && (seed.revalidate || seed.document === initialDocument)
   // A head drawn from a document read ahead may name a row that is no longer first: no row opens from it until the screen's own read answers.
@@ -483,14 +485,14 @@ export const Panes = memo(function Panes({ host, url, levels, ink, labels, color
     const level = levels[index]!
     const served = initialDocuments?.[level.documentPath]
     const pending = pendingDocument?.path === level.documentPath ? pendingDocument.preview : undefined
-    const earlier = served === undefined && !(level.thirdPane && level.org !== null) ? store.held(level.documentPath) : undefined
+    const earlier = served === undefined ? store.held(level.documentPath) : undefined
     const firsts = Object.values(arrangements).map(({ inline }) => inline[0] === index)
     return <Pane key={keyOf(level)} level={level} fromList={index > 0 && arrival.current!.from.includes(levels[index - 1]!.path)} mode={modes[index]!} leaf={isLeafLevel(levels, index)} sheet={sheet} dialog={!modal && shownAsSheet} aside={!shownAsSheet && Boolean(level.aside)}
       frame={modal ? { flexGrow: 1, flexShrink: 1, flexBasis: 0, ...sheetHead?.fit_sheet && { flexGrow: 0, flexBasis: 'auto' } } : frameOf(index)} deepest={index === end}
       backShown={modal ? 'flex' : firsts[1] && firsts[2] ? 'flex' : at('lg', 'flex', at('wide', firsts[1] ? 'flex' : 'none', firsts[2] ? 'flex' : 'none'))}
       up={upOf(index)} exit={exitOf(index)}
       besideEditor={levels[index - 1]?.pane === 'editor'} head={headFor(level)} host={host} url={url} ink={ink} labels={labels} colorScheme={colorScheme}
-      initialDocument={served ?? pending ?? earlier} revalidate={served === undefined && (pending !== undefined || earlier !== undefined)} arrivingDocument={arrivingDocument} titled={titled} parents={levels.slice(0, index)} store={store} beside={beside} openSearch={openSearch} />
+      initialDocument={served ?? earlier ?? pending} revalidate={served === undefined && (pending !== undefined || earlier !== undefined)} arrivingDocument={arrivingDocument} titled={titled} parents={levels.slice(0, index)} store={store} beside={beside} openSearch={openSearch} />
   }
   const [failure, setFailure] = useState('')
   const leave = (to: string | null) => { if (to) host.dismiss(to).catch((cause: unknown) => setFailure(say(cause))) }

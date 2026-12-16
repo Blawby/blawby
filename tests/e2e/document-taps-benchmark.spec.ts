@@ -1,0 +1,205 @@
+import { access, writeFile } from 'node:fs/promises'
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import { E2E_ADMIN_ID } from '../../config/development-auth-fixtures'
+import { calendarHomesOperation } from '../../shared/dashboard-first-paint'
+import { resolveDashboardRoute } from '../../shared/dashboard-route'
+import { catalogScreenDocumentSchema } from '../../shared/catalog-screen'
+import { layoutDocumentSchema, type DashboardLayoutNode } from '../../shared/dashboard-layout'
+import { loginAs } from './helpers/auth'
+import { seededTenant } from './seed/manifest'
+
+const arm = process.env.ALL_HOMES_BENCHMARK_ARM
+const turns = process.env.ALL_HOMES_BENCHMARK_TURNS
+test.skip(!arm, 'Run with the interleaved dashboard benchmark')
+test.use({ channel: 'chromium', trace: 'off' })
+
+const endpoint = (route: string) => {
+  const level = resolveDashboardRoute(route)
+  if (!level) throw new Error(`No dashboard level for ${route}`)
+  return level.documentPath
+}
+const id = (name: string) => `[data-testid=${JSON.stringify(name)}]`
+const byHref = (page: Page, to: string) => page.locator(`a[href=${JSON.stringify(to)}]`).filter({ visible: true }).first()
+type Destination = { name: string; from: string; to: string; control(page: Page): Locator; marker: string; prepare?(page: Page): Promise<void>; back?(page: Page): Promise<void> }
+
+async function markTap(page: Page, control: Locator, marker: string) {
+  await control.evaluate((node, target) => {
+    node.addEventListener('pointerdown', event => {
+      const input = performance.now() - event.timeStamp
+      const start = event.timeStamp
+      const frame = () => {
+        const visible = [...document.querySelectorAll(target)].some(element => {
+          const box = element.getBoundingClientRect()
+          return box.width > 0 && box.height > 0 && box.right > 0 && box.left < innerWidth && box.bottom > 0 && box.top < innerHeight && getComputedStyle(element).visibility === 'visible'
+        })
+        if (visible) requestAnimationFrame(() => Reflect.set(window, 'tapResult', { elapsed: performance.now() - start, input }))
+        else requestAnimationFrame(frame)
+      }
+      requestAnimationFrame(frame)
+    }, { once: true, capture: true })
+    Reflect.deleteProperty(window, 'tapResult')
+  }, marker)
+  await control.click()
+  await page.waitForFunction(() => Reflect.has(window, 'tapResult'))
+  return page.evaluate(() => Reflect.get(window, 'tapResult') as { elapsed: number; input: number })
+}
+
+function actions(node: DashboardLayoutNode): string[] {
+  return [...(node.action?.kind === 'route' ? [node.action.to] : []), ...(node.children ?? []).flatMap(actions)]
+}
+
+test('fourteen dashboard taps across a fresh read, a held read and a revisit', async ({ browser, request, baseURL }, info) => {
+  const pair = info.repeatEachIndex
+  test.skip(pair >= 10, 'The tap benchmark uses ten pairs')
+  test.setTimeout(650_000)
+  const predecessor = arm === 'candidate' ? `baseline-${pair}` : pair ? `candidate-${pair - 1}` : undefined
+  if (turns && predecessor) {
+    await expect.poll(async () => {
+      try { await access(`${turns}/${predecessor}`); return true } catch (cause) {
+        if ((cause as NodeJS.ErrnoException).code === 'ENOENT') return false
+        throw cause
+      }
+    }, { timeout: 360_000, intervals: [200] }).toBe(true)
+  }
+  const tenant = seededTenant('lodging')
+  await loginAs(request, baseURL!, undefined, tenant.organizationId)
+  const root = `/dashboard/${tenant.slug}`
+  const all = root + '/calendar'
+  const inbox = root + '/messages'
+  const read = async (route: string): Promise<unknown> => {
+    const response = await request.get(endpoint(route))
+    expect(response.status(), route).toBe(200)
+    return response.json()
+  }
+  const inventory = calendarHomesOperation(catalogScreenDocumentSchema.parse(await read(all)))?.scope
+  if (!inventory) throw new Error('The fixture needs All Homes')
+  const cabin = inventory.all_homes_window.homes[0]!
+  const stay = inventory.all_homes_window.bookings.find(item => item.product_id === cabin.home.product_id)
+  if (!stay) throw new Error('The opening home needs a reservation')
+  const month = cabin.to
+  const monthDoc = catalogScreenDocumentSchema.parse(await read(month))
+  const bar = monthDoc.date_grid?.stays?.find(item => item.id === stay.booking_id || item.to?.includes(stay.booking_id))
+  const next = monthDoc.toolbar?.find(item => item.id === 'next')
+  const nextMonth = next?.to && new URL(next.to, baseURL).searchParams.get('month')
+  const night = monthDoc.date_grid?.months.flatMap(item => item.days).find(item => item.in_month && item.selectable && item.to?.includes('/calendar/nights') && !item.entries.length && !item.unavailable)
+  if (!bar?.to || !next?.to || !nextMonth || !night?.to) throw new Error('The fixture needs a reservation, an editable night and next month')
+  const inboxDoc = layoutDocumentSchema.parse(await read(inbox))
+  const threads = actions(inboxDoc.screen.layout.body).filter(to => new RegExp(`^${inbox}/[^/?]+$`).test(to))
+  const todayDoc = layoutDocumentSchema.parse(await read(root))
+  const todayThread = actions(todayDoc.screen.layout.body).find(to => to.startsWith(inbox + '/'))
+  if (!threads[1] || !todayThread) throw new Error('The fixture needs two Inbox threads and one Today conversation')
+  const thread = threads[0]!
+  const threadDoc = catalogScreenDocumentSchema.parse(await read(thread))
+  const reservation = threadDoc.thread?.reservation_to
+  const scheduled = threadDoc.thread?.scheduled_to
+  if (!reservation || !scheduled) throw new Error('The thread needs its reservation and scheduled messages')
+  const manage = `${reservation}/manage`
+  const change = catalogScreenDocumentSchema.parse(await read(manage)).rows.find(row => row.id === 'dates')?.to
+  if (!change) throw new Error('The fixture needs a changeable reservation')
+  const nightDoc = catalogScreenDocumentSchema.parse(await read(night.to))
+  const nightly = nightDoc.cards?.find(row => row.id === 'night-price')?.to
+  if (!nightly) throw new Error('The night needs a price editor')
+  const listing = `${root}/products/${cabin.home.product_id}`
+  const price = listing + '/price'
+  const agreement = listing + '/agreement'
+  const search = inbox + '?search=1'
+  const byId = (name: string) => (page: Page) => page.getByTestId(name).filter({ visible: true }).first()
+  const link = (to: string) => (page: Page) => byHref(page, to)
+  const details = async (page: Page) => {
+    const control = page.getByRole('button', { name: 'Details', exact: true }).filter({ visible: true })
+    if (await control.count()) await control.first().click()
+  }
+  const cases: Destination[] = [
+    { name: 'per-night', from: price, to: price + '/nightly', control: byId('catalog-nightly'), marker: 'input[aria-label^="Per night"]' },
+    { name: 'monthly-discount', from: price, to: price + '/monthly', control: byId('catalog-monthly'), marker: 'input[aria-label^="Discount"]' },
+    { name: 'agreement-template', from: agreement, to: agreement + '/template', control: byId('catalog-template'), marker: 'textarea[aria-label="Write your template"]:not([disabled]):not([readonly])' },
+    { name: 'inbox-thread', from: inbox, to: threads[1]!, control: link(threads[1]!), marker: '[aria-label^="Write a message"]' },
+    { name: 'thread-reservation', from: thread + '?editMode=translations', to: reservation, prepare: details, control: page => page.getByText('Show reservation', { exact: true }).filter({ visible: true }).first(), marker: '#dashboard-panel-booking-details ' + id('catalog-summary') },
+    { name: 'calendar-reservation', from: month, to: bar.to, control: link(bar.to), marker: '#dashboard-panel-booking-details ' + id('catalog-summary') },
+    { name: 'next-month', from: month, to: next.to, control: page => page.getByLabel('Next month', { exact: true }).first(), marker: id('month-' + nextMonth), back: async page => { await page.getByLabel('Previous month', { exact: true }).first().click() } },
+    { name: 'home-month', from: all, to: month, control: page => page.getByRole('button', { name: cabin.home.internal_name, exact: true }).filter({ visible: true }).first(), marker: id('month-' + monthDoc.business_calendar?.month) },
+    { name: 'night-editor', from: month, to: night.to, control: link(night.to), marker: '#dashboard-panel-stay-nights :is(' + id('dashboard-menu-night-price') + ',' + id('catalog-night-price') + ')' },
+    { name: 'nightly-price', from: night.to, to: nightly, control: link(nightly), marker: 'input[aria-label^="Nightly price"]' },
+    { name: 'today-thread', from: root, to: todayThread, control: link(todayThread), marker: '[aria-label^="Write a message"]' },
+    { name: 'inbox-search', from: inbox, to: search, control: byId('inbox-search-toggle'), marker: 'input[aria-label="Search messages"]', back: async page => { await page.getByRole('button', { name: 'Close search', exact: true }).first().click() } },
+    { name: 'sent-and-upcoming', from: thread + '?editMode=translations', to: scheduled, control: page => page.getByRole('button', { name: 'Sent and upcoming', exact: true }).filter({ visible: true }).first(), marker: '#dashboard-panel-conversation-outbox [role="heading"]' },
+    { name: 'change-dates', from: manage, to: change, control: byId('catalog-dates'), marker: '[aria-label="Check-in"]' },
+  ]
+  const storageState = await request.storageState()
+  storageState.origins.push({ origin: baseURL!, localStorage: [{ name: `blawby.notification-offer.${E2E_ADMIN_ID}`, value: 'true' }] })
+
+  for (const [width, cpu] of [[375, 1], [375, 4], [1280, 1]] as const) {
+    const results: unknown[] = []
+    const start = Date.now()
+    for (const phase of ['early', 'ready'] as const) for (const step of cases) {
+      const context = await browser.newContext({ baseURL, storageState, viewport: { width, height: 900 }, hasTouch: width === 375, serviceWorkers: 'block' })
+      try {
+        const target = endpoint(step.to)
+        await context.addInitScript(({ early, target }) => {
+          const original = window.fetch
+          window.fetch = function(input, init) {
+            const url = new URL(input instanceof Request ? input.url : input.toString(), location.href)
+            if (early && init?.priority === 'low' && url.pathname + url.search === target) {
+              return new Promise<Response>((_, reject) => {
+                if (init.signal?.aborted) reject(init.signal.reason)
+                else init.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true })
+              })
+            }
+            return original.call(window, input, init)
+          }
+        }, { early: phase === 'early', target })
+        const page = await context.newPage()
+        const session = await context.newCDPSession(page)
+        await session.send('Network.enable')
+        await session.send('Network.setCacheDisabled', { cacheDisabled: true })
+        if (cpu > 1) await session.send('Emulation.setCPUThrottlingRate', { rate: cpu })
+        const counts: { path: string; bytes?: number; firstByte?: number; timing?: string; ray?: string }[] = []
+        const requests = new Map<string, typeof counts[number]>()
+        session.on('Network.requestWillBeSent', ({ requestId, request }) => {
+          const url = new URL(request.url)
+          if (url.origin !== baseURL || !url.pathname.startsWith('/api/')) return
+          const item = { path: url.pathname + url.search }
+          counts.push(item)
+          requests.set(requestId, item)
+        })
+        session.on('Network.responseReceived', ({ requestId, response }) => {
+          const item = requests.get(requestId)
+          if (!item) return
+          item.firstByte = response.timing?.receiveHeadersStart
+          item.timing = Object.entries(response.headers).find(([key]) => key.toLowerCase() === 'server-timing')?.[1]
+          item.ray = Object.entries(response.headers).find(([key]) => key.toLowerCase() === 'cf-ray')?.[1]
+        })
+        session.on('Network.loadingFinished', ({ requestId, encodedDataLength }) => {
+          const item = requests.get(requestId)
+          if (item) item.bytes = encodedDataLength
+        })
+        await page.goto(step.from, { waitUntil: 'commit' })
+        if (step.prepare) await step.prepare(page)
+        const source = step.control(page)
+        await expect(source, step.name).toBeVisible()
+        // Give the source the same idle window on both heads. Record whether its destination actually completed within that interval.
+        if (phase === 'ready') await page.waitForFunction(() => performance.now() > (performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? Infinity) + 900)
+        const before = await page.evaluate(path => {
+          const paint = performance.getEntriesByName('first-contentful-paint')[0]?.startTime
+          const ahead = (performance.getEntriesByType('resource') as PerformanceResourceTiming[]).find(resource => {
+            const url = new URL(resource.name)
+            return url.pathname + url.search === path && resource.responseEnd > 0
+          })
+          return { paint, ahead: ahead?.responseEnd, html: (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming).responseEnd }
+        }, target)
+        const tap = await markTap(page, source, step.marker)
+        let revisit
+        if (phase === 'ready') {
+          if (step.back) await step.back(page)
+          else await page.goBack({ waitUntil: 'commit' })
+          if (step.prepare) await step.prepare(page)
+          await expect(step.control(page), step.name).toBeVisible()
+          revisit = await markTap(page, step.control(page), step.marker)
+        }
+        results.push({ name: step.name, phase, target, before, tap, revisit, requests: counts })
+      } finally { await context.close() }
+    }
+    await writeFile(info.outputPath(`document-taps-${arm}-${width}-${cpu}.json`), JSON.stringify({ pair, width, cpu, elapsed: Date.now() - start, results }))
+  }
+  if (turns) await writeFile(`${turns}/${arm}-${pair}`, '')
+})

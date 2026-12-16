@@ -3525,3 +3525,66 @@ test('Unread replaces All with only unread conversations and shows its empty sta
   if (!expected.threads.length) await expect(page.getByText('No unread messages', { exact: true })).toBeVisible()
   await page.screenshot({ path: testInfo.outputPath('stay-host-parity-unread-375.png') })
 })
+
+test('a failed check-in send has the same reason in Today and its thread, where the host can refresh it', async ({ page, baseURL }, testInfo) => {
+  test.setTimeout(90_000)
+  const tenant = seededTenant('lodging')
+  const release = await acquireTenantMutationLock(testInfo, tenant.organizationId)
+  let bookingId: string | undefined
+  try {
+    await dismissPreviewToolbar(page)
+    await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+    await page.setViewportSize({ width: 375, height: 812 })
+    await page.addLocatorHandler(page.getByTestId('notification-offer'), sheet => sheet.getByTestId('notification-dismiss').click())
+    const today = localDateAt(new Date(), tenant.timezone)
+    const home = tenant.products['cabin-02']!
+    const created = await page.request.post('/api/dashboard/bookings', { params: { org: tenant.slug }, data: {
+      product_id: home.id, check_in_date: today, check_out_date: addLocalDays(today, 1), guest_name: 'Delivery Guest', adults: 1, children: 0, infants: 0,
+      total_minor: 10_000, idempotency_key: crypto.randomUUID(),
+    } })
+    expect(created.status(), await created.text()).toBe(201)
+    bookingId = (await created.json()).booking.booking_id
+    const saved = await page.request.get(`/api/dashboard/bookings/${bookingId}`, { params: { org: tenant.slug } })
+    expect(saved.status()).toBe(200)
+    const conversationId = (await saved.json()).booking.conversation_id as string
+    expect(conversationId).toBeTruthy()
+    await expect.poll(async () => {
+      const outbox = await page.request.get('/api/dashboard/scheduled-guest-messages', { params: { org: tenant.slug, product_id: home.id } })
+      expect(outbox.status()).toBe(200)
+      const { messages } = await outbox.json() as { messages: Array<{ booking_id: string; status: string; error_code: string | null }> }
+      const message = messages.find(item => item.booking_id === bookingId)
+      return message && { status: message.status, error_code: message.error_code }
+    }, { timeout: 30_000 }).toEqual({ status: 'failed', error_code: 'GUEST_UNREACHABLE' })
+    const history = await page.request.get(`/api/messages/${conversationId}`)
+    expect(history.status()).toBe(200)
+    const { failed_sends: failures } = await history.json() as { failed_sends: Array<{ title: string; reason: string }> }
+    expect(failures).toHaveLength(1)
+    const reason = failures[0]!.reason
+    expect(reason).toBeTruthy()
+    await page.goto(`/dashboard/${tenant.slug}`)
+    await expect(page.getByText(reason, { exact: true })).toBeVisible()
+    await page.goto(`/dashboard/${tenant.slug}/messages/${conversationId}`)
+    const bubble = page.getByTestId('conversation-failed-send')
+    await expect(bubble).toContainText('Check-in instructions')
+    await expect(bubble).toContainText(reason)
+    const refreshed = page.waitForResponse(response => new URL(response.url()).pathname === `/api/messages/${conversationId}` && response.request().method() === 'GET')
+    await bubble.getByRole('button', { name: 'Refresh status', exact: true }).click()
+    expect((await refreshed).status()).toBe(200)
+    await expect(bubble).toContainText(reason)
+    await expect(bubble.getByRole('button', { name: 'Open booking', exact: true })).toBeVisible()
+    await page.screenshot({ path: testInfo.outputPath('stay-host-parity-failed-send-375.png') })
+  } finally {
+    try {
+      if (bookingId) {
+        const read = await page.request.get(`/api/dashboard/bookings/${bookingId}`, { params: { org: tenant.slug } })
+        expect(read.status()).toBe(200)
+        const { booking } = await read.json()
+        const cancelled = await page.request.post(`/api/dashboard/bookings/${bookingId}/cancel`, { params: { org: tenant.slug }, data: { version: booking.version } })
+        expect(cancelled.status(), await cancelled.text()).toBe(200)
+        const persisted = await page.request.get(`/api/dashboard/bookings/${bookingId}`, { params: { org: tenant.slug } })
+        expect(persisted.status()).toBe(200)
+        expect((await persisted.json()).booking.status).toBe('cancelled')
+      }
+    } finally { await release() }
+  }
+})

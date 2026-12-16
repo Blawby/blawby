@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:94add78b6a96999f4b1a159e34fbb77427ed24a571523e6043a7e924369441c3",
-  "documentationFingerprint": "sha256:b1ed87e898fab14f89a089585464582b5ea082e7088e3ba78457d755a923aa37",
+  "fingerprint": "sha256:a2517adfe1338f5ebf6b2fa58c5bad4bea0109e651a6a6ef09376b771dd07101",
+  "documentationFingerprint": "sha256:bbd982cc43077d717e0c888c59f0ea0e2b6e9ee123633098eb54348623b35f73",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -81133,7 +81133,7 @@
             "type": "string"
           },
           "kind": {
-            "description": "automatic lists scheduled messages; quick_reply lists unscheduled messages. The Quick replies screen includes both kinds. Defaults to automatic.",
+            "description": "automatic lists scheduled messages; quick_reply lists unscheduled messages. The Quick replies screen includes both kinds. Omit to list all saved messages.",
             "enum": [
               "automatic",
               "quick_reply"

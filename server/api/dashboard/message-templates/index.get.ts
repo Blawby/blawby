@@ -24,7 +24,7 @@ export default defineHandler(async (event) => {
   }
   const { db, env, organization } = await readDashboardMemberResources(event)
   const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
-  const page = await listMessageTemplates(db, access, query, productId, messageTemplateKind(event))
+  const page = await listMessageTemplates(db, access, query, productId, params.kind === undefined ? undefined : messageTemplateKind(event))
   return jsonResponse({
     ...page,
     can_manage: access.manage,

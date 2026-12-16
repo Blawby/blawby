@@ -54,7 +54,7 @@ const messagingStay = { type: ['object', 'null'], properties: { id: text, produc
 
 export const GUEST_MESSAGING_TOOLS: McpToolDefinition[] = [
   organizationTool({ name: 'list_message_templates', domain: 'guest_messaging', minimumRole: 'member', description: 'Read saved messages, optionally filtered by derived kind: text the server sends every guest or client booked on the named homes, experiences, consultations or restaurant table products, on its own schedule. Follow page_info for every page.',
-    inputSchema: { ...paginationInputSchema, kind: { type: 'string', enum: ['automatic', 'quick_reply'], description: 'automatic lists scheduled messages; quick_reply lists unscheduled messages. The Quick replies screen includes both kinds. Defaults to automatic.' } }, outputSchema: { type: 'object', properties: { templates: { type: 'array', items: templateObject }, page_info: pageInfoObject }, required: ['templates', 'page_info'] } }),
+    inputSchema: { ...paginationInputSchema, kind: { type: 'string', enum: ['automatic', 'quick_reply'], description: 'automatic lists scheduled messages; quick_reply lists unscheduled messages. The Quick replies screen includes both kinds. Omit to list all saved messages.' } }, outputSchema: { type: 'object', properties: { templates: { type: 'array', items: templateObject }, page_info: pageInfoObject }, required: ['templates', 'page_info'] } }),
   organizationTool({ name: 'create_message_template', domain: 'guest_messaging', minimumRole: 'admin', description: 'Create a saved message. Set schedule to null for an unscheduled quick reply, or provide a schedule, sent into the conversation of every stay, product booking (experience, consultation or restaurant table) on the named offerings, at the scheduled time in each booking’s own timezone. A cancelled booking’s pending messages are cancelled and a moved one’s follow it. It plans only eligible future events; ambiguous or nonexistent local times fail visibly. Every confirmed stay is already sent its home’s check-in instructions at 10:00 the day before arrival, so the name “Check-in instructions” is reserved.',
     inputSchema: templateInput, required: ['title', 'body', 'schedule'], outputSchema: templateResult }),
   organizationTool({ name: 'update_message_template', domain: 'guest_messaging', minimumRole: 'admin', description: 'Edit any saved message by id using its current version. Set schedule to null to remove scheduling and cancel pending sends; kind is derived, never an edit restriction. Completed, failed, skipped, cancelled and uncertain deliveries are never recreated by an edit.',
@@ -87,8 +87,8 @@ export async function handleGuestMessagingTools(ctx: McpExecutorContext): Promis
   const access = await stayAccessFor(principal)
   switch (toolName) {
     case 'list_message_templates': {
-      const resource = `message-templates:${access.organizationId}:${args.kind ?? 'automatic'}`, window = mcpPageWindow(args, { resource })
-      const page = await listMessageTemplates(db, access, window, undefined, args.kind === 'quick_reply' ? 'quick_reply' : 'automatic')
+      const resource = `message-templates:${access.organizationId}:${args.kind ?? 'all'}`, window = mcpPageWindow(args, { resource })
+      const page = await listMessageTemplates(db, access, window, undefined, args.kind === 'quick_reply' ? 'quick_reply' : args.kind === 'automatic' ? 'automatic' : undefined)
       return { templates: page.templates, page_info: mcpPageInfo(window, page.templates.length, page.pagination.has_more, { resource }) }
     }
     case 'create_message_template': return { template: await saveMessageTemplate(db, env, access, null, { title: args.title, body: args.body, schedule: args.schedule }) }

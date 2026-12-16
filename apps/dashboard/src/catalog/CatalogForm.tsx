@@ -705,7 +705,9 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
         return true
       }
       if (commit.kind === 'save_notification_preferences') {
-        await host.request(commit.path, commit.method, { ...commit.body, ...Object.fromEntries(sent.map(field => [field.key, field.value])) })
+        const channels = Object.fromEntries(refreshed.fields.filter(field => field.kind === 'toggle').map(field =>
+          [field.key, (field.disabled ? initialValue(field) : draft[field.key]) === 'true']))
+        await host.request(commit.path, commit.method, { ...commit.body, ...channels })
         await saved()
         if (refreshed.close_on_save) host.closed?.()
         return true

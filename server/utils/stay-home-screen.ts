@@ -30,7 +30,7 @@ const STAY_HOME_LEAVES = new Set(['unit', 'location/pin', 'location/sharing', 'w
 export function stayHomeScreenPane(event: H3Event, slug: string, productId: string, screen: string): MemberPane<CatalogScreenDocument> | null {
   if (!STAY_HOME_LEAVES.has(screen) && screen !== 'checkout-instructions' && !screen.startsWith('checkout-instructions/')) return null
   const plan = prepareStayHomeCore(productId)
-  const units = screen === 'unit' ? prepareStayHomeCores() : null
+  const units = screen === 'unit' ? prepareStayHomeCores(null, true) : null
   // Location sharing previews the listing's saved location as guests would see it.
   const listing = screen === 'location/sharing' ? prepareDashboardProductRead(productId) : null
   // The check-in instructions show the home's check-in photos; they are private, so their links are signed for this read.

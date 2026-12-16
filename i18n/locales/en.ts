@@ -2487,6 +2487,8 @@ export default {
     }
   },
   "cms": {
+    "booked_on_home": "Booked on {home}",
+    "blocked_on_home": "Blocked on {home}",
     "same_unit_as": "Same unit as",
     "same_unit_summary": "Choose homes that share this physical unit",
     "same_unit_explanation": "A booking or block on any of these homes closes the others. Each keeps its own price and settings. Two guests booking within seconds of each other on two listings cannot be prevented.",

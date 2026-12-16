@@ -6187,5 +6187,7 @@
   "cms.same_unit_as": "同一單元",
   "cms.same_unit_summary": "選擇共用此單元的房源",
   "cms.same_unit_explanation": "任一房源的預訂或封鎖會關閉其他房源。各自保留價格與設定。無法阻止兩位客人在數秒內預訂不同房源。",
-  "cms.same_unit_change_at_source": "請在所示房源修改預訂或封鎖。無法在此開放這一晚。"
+  "cms.same_unit_change_at_source": "請在所示房源修改預訂或封鎖。無法在此開放這一晚。",
+  "cms.booked_on_home": "已在{home}預訂",
+  "cms.blocked_on_home": "已在{home}封鎖"
 }

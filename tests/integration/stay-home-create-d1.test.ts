@@ -92,7 +92,7 @@ test('a home added by hand is a new location and an unpublished stay, checked, r
     assert.deepEqual(refusal(await call(await cookieFor('helper'), 'POST', cabin)), { status: 403, code: 'STAY_ROLE_REQUIRED' })
 
     const unspecifiedPropertyDetails = { listing_type: null, total_floors: null, listing_floor: null, year_built: null, property_size: null, property_size_unit: null }
-    const home = {
+    const home = { unit_id: null,
       name: 'Cliff Cabin', internal_name: 'Cliff Cabin', timezone: 'America/Denver', currency: 'USD', base_price_minor: 189_50, base_price_tax_behavior: 'unspecified', check_in_time: '15:00', check_in_end_time: null, check_out_time: '11:00', max_guests: 4, min_nights: 2, confirmation_mode: 'instant', calendar_rules: null, check_in_instructions: null, assigned_member_id: 'm-owner', assigned_member_name: 'owner', channel: null, photos: [], photo_rooms: [], stay_map_sharing: 'general',
       accessibility: Object.keys(stayHomeAccessibilityDefinitions()).map(feature => ({ feature, available: null, photo_ids: [] })),
       address: { address: '1 Cliff Rd', city: 'Moab', state: 'UT', country: 'US', zip_code: '84532' }, latitude: null, longitude: null,
@@ -107,7 +107,7 @@ test('a home added by hand is a new location and an unpublished stay, checked, r
     // The home's one variant, its nightly offer, as the catalog reads it.
     const catalogHome = await getProduct(db, ORG, made.product_id)
     assert.equal(catalogHome.variants.length, 1)
-    assert.deepEqual(created.body, { home: { unit_id: null, product_id: made.product_id, variant_id: catalogHome.variants[0]!.id, updated_at: catalogHome.updated_at, location_id: made.location_id, ...home } })
+    assert.deepEqual(created.body, { home: { product_id: made.product_id, variant_id: catalogHome.variants[0]!.id, updated_at: catalogHome.updated_at, location_id: made.location_id, ...home } })
     // The same key returns the same home; nothing new is made.
     assert.deepEqual(await call(owner, 'POST', keyedCabin), created)
     assert.deepEqual(await call(owner, 'POST', { ...keyedCabin, idempotency_key: ` ${keyedCabin.idempotency_key} ` }), created)
@@ -151,7 +151,7 @@ test('a home added by hand is a new location and an unpublished stay, checked, r
       max_guests: 6, min_nights: 3, base_price_minor: 210_00, assigned_member_id: 'm-helper',
     })
     assert.equal(edited.status, 200)
-    const changed = {
+    const changed = { unit_id: null,
       product_id: made.product_id, variant_id: catalogHome.variants[0]!.id, updated_at: (await getProduct(db, ORG, made.product_id)).updated_at, location_id: made.location_id, name: 'Cliff Cabin North', internal_name: 'Cliff Cabin', timezone: 'America/Los_Angeles', currency: 'USD', base_price_minor: 210_00, base_price_tax_behavior: 'unspecified',
       check_in_time: '16:00', check_in_end_time: '21:00', check_out_time: '10:00', max_guests: 6, min_nights: 3, confirmation_mode: home.confirmation_mode, calendar_rules: null, check_in_instructions: null, assigned_member_id: 'm-helper', assigned_member_name: 'helper', channel: null, photos: [], photo_rooms: [], stay_map_sharing: 'general',
       accessibility: home.accessibility, questions: home.questions, questions_revision: home.questions_revision, host_profile_published: false,

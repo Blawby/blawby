@@ -6187,5 +6187,7 @@
   "cms.same_unit_as": "Misma unidad que",
   "cms.same_unit_summary": "Elige alojamientos que comparten esta unidad",
   "cms.same_unit_explanation": "Una reserva o un bloqueo cierra los otros alojamientos. Cada uno conserva sus precios y ajustes. No se pueden impedir dos reservas en anuncios distintos con segundos de diferencia.",
-  "cms.same_unit_change_at_source": "Cambia la reserva o el bloqueo en el alojamiento indicado. Esta noche no se puede abrir aquí."
+  "cms.same_unit_change_at_source": "Cambia la reserva o el bloqueo en el alojamiento indicado. Esta noche no se puede abrir aquí.",
+  "cms.booked_on_home": "Reservado en {home}",
+  "cms.blocked_on_home": "Bloqueado en {home}"
 }

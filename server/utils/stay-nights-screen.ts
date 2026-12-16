@@ -278,7 +278,7 @@ async function stayNightsDocument(event: H3Event, chosenNights: ReturnType<typeo
 
   // The summary: whether the nights are open, what they cost and their minimum, then the screens for the rest.
   const closed = same(night => night.closed)
-  const availability = !free.length ? [{ id: 'availability', label: chosen.length ? platformText(locale, 'cms_metadata.stay.count_booked_night_is_left_out_count_booked_nights_are_left_out', { count: chosen.length })
+  const availability = !free.length ? [{ id: 'availability', label: chosen.some(entry => entry.night.sibling_closure) ? t('unavailable') : chosen.length ? platformText(locale, 'cms_metadata.stay.count_booked_night_is_left_out_count_booked_nights_are_left_out', { count: chosen.length })
     : t('no_selected_value_1_falls_on_the_chosen_weekdays', { value_1: t('night') }) }]
     : closed === undefined ? [
       { id: 'availability', label: t('availability'), value: t('mixed_availability') },

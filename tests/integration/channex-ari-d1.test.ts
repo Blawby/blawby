@@ -995,7 +995,7 @@ test('unit availability derives sibling bookings and blocks and delivers only ea
   globalThis.fetch = channex.fetch as typeof fetch
   try {
     await db.prepare("UPDATE product_channel_mappings SET enabled = 1 WHERE product_id = ?").bind(b).run()
-    await db.prepare("UPDATE product_publications SET published = 1 WHERE product_id = ?").bind(b).run()
+    await db.prepare("INSERT INTO product_publications (organization_id, product_id, published, created_by, updated_by) VALUES (?, ?, 1, ?, ?) ON CONFLICT (product_id, organization_id) DO UPDATE SET published = 1").bind(ORG, b, OWNER, OWNER).run()
     await db.prepare("UPDATE product_locations SET active = 1, published = 1 WHERE product_id = ?").bind(b).run()
     const unchanged = async () => JSON.stringify(await Promise.all([
       db.prepare('SELECT * FROM prices WHERE product_variant_id IN (SELECT id FROM product_variants WHERE product_id = ?) ORDER BY id').bind(b).all(),

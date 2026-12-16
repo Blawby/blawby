@@ -57,10 +57,10 @@ export function earningsChart(months: EarningsMonth[], height = 40): Chart {
  * The months as Vue's earnings chart: each month's bar over its short name, the chosen month's name filled, months still to come faded, and the axis in compact money
  * down the right edge. Each bar opens its month.
  */
-export function monthsChart(periods: Period[], { locale, currency, selected, label, hidden, previous_label, next_label, table, open }: {
-  locale: string; currency: string; selected: string; label: string; hidden: string; previous_label: string; next_label: string; table?: Chart['table']; open(month: string): { to: string; document: DashboardDocumentReference }
+export function monthsChart(periods: Period[], { locale, currency, current, selected, label, hidden, previous_label, next_label, table, open }: {
+  /** The business's month now, after which months are still to come. */
+  locale: string; currency: string; current: string; selected: string; label: string; hidden: string; previous_label: string; next_label: string; table?: Chart['table']; open(month: string): { to: string; document: DashboardDocumentReference }
 }): Chart {
-  const current = new Date().toISOString().slice(0, 7)
   const { top, bottom, drawn } = bars(periods)
   const range = top - bottom
   const compact = (amount: number) => new Intl.NumberFormat(locale, { style: 'currency', currency, notation: 'compact', maximumFractionDigits: 0 })
@@ -81,10 +81,9 @@ export function monthsChart(periods: Period[], { locale, currency, selected, lab
  * Two years of monthly earnings as Vue's earnings comparison: this year in the accent and last year in the comparison accent, each a line over the months'
  * names, from the lower of zero and the least to the most either year earned; a month whose total is `null` (still to come and not shown) is left out of its line. Each month opens its month.
  */
-export function comparisonChart(current: { label: string; months: Array<{ month: string; total: number | null }> }, previous: { label: string; months: Array<{ month: string; total: number | null }> }, { locale, currency, selected, label, previous_label, next_label, open }: {
-  locale: string; currency: string; selected: string; label: string; previous_label: string; next_label: string; open(month: string): { to: string; document: DashboardDocumentReference }
+export function comparisonChart(current: { label: string; months: Array<{ month: string; total: number | null }> }, previous: { label: string; months: Array<{ month: string; total: number | null }> }, { locale, currency, current: now, selected, label, previous_label, next_label, open }: {
+  locale: string; currency: string; current: string; selected: string; label: string; previous_label: string; next_label: string; open(month: string): { to: string; document: DashboardDocumentReference }
 }): Chart {
-  const now = new Date().toISOString().slice(0, 7)
   const these = current.months.map(row => row.total), those = previous.months.map(row => row.total)
   const values = [...these, ...those].filter((value): value is number => value !== null)
   const top = Math.max(1, ...values), bottom = Math.min(0, ...values), range = top - bottom

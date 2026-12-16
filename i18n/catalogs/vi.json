@@ -6211,6 +6211,5 @@
   "cms.adjustments": "Điều chỉnh",
   "cms.total_paid": "Tổng đã thanh toán",
   "cms.display_future_earnings": "Hiển thị thu nhập tương lai",
-  "cms.tax_included_in_gross": "Thuế đã bao gồm trong tổng",
-  "cms.stripe_fees_billed_on_your_plan_value_1": "Phí Stripe cho các khoản thanh toán này, tính vào gói của bạn ({value_1})"
+  "cms.tax_included_in_gross": "Thuế đã bao gồm trong tổng"
 }

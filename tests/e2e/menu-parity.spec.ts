@@ -608,9 +608,40 @@ test('earnings performance expands the selected month and preserves the future e
 })
 
 
-test('the released iPhone invitation form request decodes', async ({ page, baseURL }) => {
+test('released iPhone account, team and invitation requests decode', async ({ page, baseURL }) => {
   const tenant = seededTenant('lodging')
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  const string = (value: unknown) => expect(typeof value).toBe('string')
+  const optionalString = (value: unknown) => expect(value === undefined || value === null || typeof value === 'string').toBe(true)
+  // contract/1.9.6-74 AccountSettings.swift: AccountScreen { title, rows [{ id, label, summary?, native?, query? [String: String] }] } from accountScreen("account").
+  const account = await page.request.get('/api/account/screen?view=account')
+  expect(account.status()).toBe(200)
+  const accountScreen = await account.json() as { title: unknown; rows: Array<{ id: unknown; label: unknown; summary?: unknown; native?: unknown; query?: Record<string, unknown> | null }> }
+  string(accountScreen.title)
+  expect(accountScreen.rows.length).toBeGreaterThan(0)
+  for (const row of accountScreen.rows) {
+    string(row.id); string(row.label); optionalString(row.summary); optionalString(row.native)
+    if (row.query !== undefined && row.query !== null) for (const value of Object.values(row.query)) string(value)
+  }
+  // contract/1.9.6-74 TeamModels.swift: OrganizationTeam from GET /api/dashboard/members, which TeamManagementView.swift loads.
+  const members = await page.request.get(`/api/dashboard/members?org=${tenant.slug}`)
+  expect(members.status()).toBe(200)
+  const team = await members.json() as { members: Array<Record<string, unknown> & { user: Record<string, unknown>; roleChoices: Array<Record<string, unknown>> }>
+    invitations: Array<Record<string, unknown> & { delivery: Record<string, unknown> }>; inviteRoles: Array<Record<string, unknown>>; canViewInvitations: unknown }
+  expect(typeof team.canViewInvitations).toBe('boolean')
+  expect(team.members.length).toBeGreaterThan(0)
+  for (const member of team.members) {
+    string(member.id); string(member.role); string(member.roleLabel); expect(typeof member.isCurrentUser).toBe('boolean'); expect(typeof member.canRemove).toBe('boolean')
+    string(member.user.name); string(member.user.email); optionalString(member.user.image)
+    for (const choice of member.roleChoices) { string(choice.value); string(choice.label) }
+  }
+  expect(team.members.filter(member => member.isCurrentUser)).toHaveLength(1)
+  for (const role of team.inviteRoles) { string(role.value); string(role.label) }
+  for (const invitation of team.invitations) {
+    for (const key of ['id', 'email', 'role', 'roleLabel', 'expiresAt', 'statusLabel']) string(invitation[key])
+    for (const key of ['canResend', 'canCancel']) expect(typeof invitation[key]).toBe('boolean')
+    expect(typeof invitation.delivery.sent).toBe('boolean'); expect(typeof invitation.delivery.failed).toBe('boolean'); string(invitation.delivery.message)
+  }
   // contract/1.9.6-74 TeamManagementView.swift: GET /api/dashboard/members with view=invite, decoded as StaffInviteScreen.
   const invite = await page.request.get(`/api/dashboard/members?org=${tenant.slug}&view=invite`)
   expect(invite.status()).toBe(200)

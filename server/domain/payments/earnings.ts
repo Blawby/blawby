@@ -11,7 +11,7 @@ import { currencyFractionDigits } from '~/shared/currencies'
 import { paymentMoney, paymentTransactionPath } from '~/shared/payment-display'
 import { platformText } from '~/shared/platform-locales'
 import { channelReservationAmountQuery, channelReservationAmounts, staySegmentShares, staySegmentsFrom, staySegmentsSql } from '~/server/domain/stays'
-import { addLocalDays, isValidCalendarDate } from '~/utils/timezone'
+import { addLocalDays, isValidCalendarDate, localDateAt } from '~/utils/timezone'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { authorizePayments, preparePaymentList, type PaymentListInput, type FinancialPrincipal, type Payment, type VisiblePayment } from './index'
 
@@ -110,7 +110,6 @@ export function preparePaymentPerformance(
   const queries = [...earningsYearQueries(organization, year),
   {
     query: `SELECT p.id, p.location_id, p.price_snapshot_json, p.captured_amount, p.refunded_amount, p.tax_amount, p.created_at, p.currency,
-        (SELECT json_group_array(json_object('currency', upper(c.currency), 'amount', c.amount)) FROM payment_cost_snapshots c WHERE c.organization_id = p.organization_id AND c.payment_id = p.id) AS costs_json,
         b.id AS booking_id, ${paymentProductSql} AS product_id ${period} ORDER BY p.created_at DESC, p.id DESC`, params: periodParams
   },
   {
@@ -125,11 +124,11 @@ export function preparePaymentPerformance(
   return { queries, read }
 
   function read([yearPayments, yearChannels, monthResult, organizationResult, productMedia, locationMedia, comparisonPayments, comparisonChannels]: D1Result[], organizationId: string, locale = 'en'): EarningsPerformance {
-    const { currencies, months: earned } = earningsYear([yearPayments!, yearChannels!], year)
     const account = organizationResult!.results[0] as { default_currency: string; vertical: string; timezone: string; payouts_connected: number | null } | undefined
     if (!account) throw new HTTPError({ statusCode: 404, statusMessage: 'Organization not found' })
+    const { currencies, months: earned } = earningsYear([yearPayments!, yearChannels!], year, account.timezone)
     const payments = (monthResult!.results as Array<Pick<Payment, 'id' | 'location_id' | 'price_snapshot_json' | 'captured_amount' | 'refunded_amount' | 'created_at' | 'currency'>
-      & { tax_amount: number; costs_json: string; booking_id: string | null; product_id: string | null }>).filter(payment => bookingDay(payment.created_at, account.timezone).startsWith(month))
+      & { tax_amount: number; booking_id: string | null; product_id: string | null }>).filter(payment => bookingDay(payment.created_at, account.timezone).startsWith(month))
     const productIds = payments.flatMap(payment => payment.product_id ? [payment.product_id] : [])
     const locationIds = payments.flatMap(payment => payment.location_id ? [payment.location_id] : [])
     const products = ownerPicturesFromRows(organizationId, 'product', productIds, productMedia!.results, false)
@@ -161,15 +160,12 @@ export function preparePaymentPerformance(
       byTitle.set(snapshot.title, entry)
     }
     const currency = currencies[0] ?? account.default_currency
-    // Stripe's fees on these payments, which the business pays at cost on its plan's invoice rather than out of the payment, in each currency Stripe charged them.
-    const fees = new Map<string, number>()
-    for (const cost of payments.flatMap(payment => JSON.parse(payment.costs_json) as Array<{ currency: string; amount: number }>)) fees.set(cost.currency, (fees.get(cost.currency) ?? 0) + cost.amount)
     const selected = earned.find(row => row.month === month)!
     const months = earned
-    const previous = comparisonPayments && comparisonChannels ? earningsYear([comparisonPayments, comparisonChannels], year - 1) : null
+    const previous = comparisonPayments && comparisonChannels ? earningsYear([comparisonPayments, comparisonChannels], year - 1, account.timezone) : null
     const compared = previous ? { year: year - 1, currency: previous.currencies[0] ?? currency, months: previous.months } : null
-    return { presentation: dashboardPresentation, booking_value_title: bookingValueTitle(account.vertical, locale), ...(compared ? { comparison: compared } : {}), currency, payouts_connected: account.payouts_connected == null ? null : account.payouts_connected === 1, months,
-      tax: payments.reduce((sum, payment) => sum + payment.tax_amount, 0), fees: [...fees].map(([currency, amount]) => ({ currency, amount })), items: [...byTitle.values()].sort((a, b) => b.paid - a.paid), channel_reservations: selected.channel_reservations,
+    return { presentation: dashboardPresentation, month, booking_value_title: bookingValueTitle(account.vertical, locale), ...(compared ? { comparison: compared } : {}), currency, payouts_connected: account.payouts_connected == null ? null : account.payouts_connected === 1, months,
+      tax: payments.reduce((sum, payment) => sum + payment.tax_amount, 0), items: [...byTitle.values()].sort((a, b) => b.paid - a.paid), channel_reservations: selected.channel_reservations,
       recent_payments: payments.slice(0, 3).map(payment => ({
         id: payment.id, title: paymentSnapshot(payment).title, image_url: (payment.product_id ? products.get(payment.product_id)
           : !payment.booking_id && payment.location_id ? locations.get(payment.location_id) : null)?.imageUrl ?? null,
@@ -179,8 +175,9 @@ export function preparePaymentPerformance(
       breakdown: [
         { key: 'captured_amount', label: platformText(locale, 'cms.payments_received'), display: paymentMoney(selected.paid, currency, locale) },
         { key: 'refunded_amount', label: platformText(locale, 'cms.refunds'), display: paymentMoney(-selected.refunded, currency, locale) },
-        ...selected.channel_reservations.map(row => ({ key: `channel_${row.channel}`, label: platformText(locale, channelReservationLabelKey(row.channel)), display: paymentMoney(row.amount, row.currency, locale) })),
-        { key: 'net', label: `${platformText(locale, 'cms.total')} (${currency})`, display: paymentMoney(selected.total, currency, locale) },
+        // What has arrived, as every screen without the future earnings choice shows the month: stays whose guests arrive later are not in it yet.
+        ...selected.channel_reservations.filter(row => row.amount > row.upcoming).map(row => ({ key: `channel_${row.channel}`, label: platformText(locale, channelReservationLabelKey(row.channel)), display: paymentMoney(row.amount - row.upcoming, row.currency, locale) })),
+        { key: 'net', label: `${platformText(locale, 'cms.total')} (${currency})`, display: paymentMoney(selected.total - selected.upcoming, currency, locale) },
       ],
       statistics: [
         { key: 'payments', label: platformText(locale, 'cms.payments'), display: new Intl.NumberFormat(locale).format(payments.length) },
@@ -365,9 +362,11 @@ function paymentTransactionsFrom(organizationSlug: string, page: { payments: Vis
   }
 }
 
-export function paymentMonths(result: D1Result, periodYear: number) {
-  const rows = (result.results as Array<{ at: string; currency: string; timezone: string | null; paid: number; refunded: number }>)
-    .map(row => ({ ...row, month: bookingDay(row.at, row.timezone ?? 'UTC').slice(0, 7) })).filter(row => row.month.startsWith(`${periodYear}-`))
+/** A Blawby payment's quarter hour, or a recorded offline payment's day: every UTC offset is a whole number of quarter hours, so either names its local month. */
+type ReceivedRow = { currency: string; paid: number; refunded: number } & ({ at: string; day: null } | { at: null; day: string })
+
+export function paymentMonths(result: D1Result, periodYear: number, timezone: string) {
+  const rows = (result.results as ReceivedRow[]).map(row => ({ ...row, month: (row.day ?? localDateAt(new Date(row.at!), timezone)).slice(0, 7) })).filter(row => row.month.startsWith(`${periodYear}-`))
   const currencies = [...new Set(rows.map(row => row.currency))]
   if (currencies.length > 1) throw new HTTPError({ statusCode: 409, statusMessage: 'Earnings in more than one currency cannot be charted together', data: { code: 'MULTIPLE_EARNINGS_CURRENCIES', field: 'currency' } })
   const months = Array.from({ length: 12 }, (_, index) => {
@@ -379,28 +378,35 @@ export function paymentMonths(result: D1Result, periodYear: number) {
 }
 
 /**
- * Money received, by the minute it came in and the clock it is reported in: Blawby payments in the business's reporting clock, and a host's recorded
- * offline payments (a negative one is a refund) on the day paid. `paymentMonths` files each into its local month; SQL reads a day wider either side.
+ * Money received by the quarter hour it came in (a Blawby payment) or the day it was paid (a host's recorded payment for a stay, a refund of one as a
+ * negative amount, or a deposit kept), which `paymentMonths` files into the business's months. A deposit held is the guest's, not earnings. SQL reads
+ * a day wider either side of the year, on the payment's own time so its tenant index serves it.
  */
 export function paymentMonthsQuery(organization: string | { sql: string }, year: number): BatchQuery {
   const org = typeof organization === 'string' ? '?' : organization.sql
   const orgParams = typeof organization === 'string' ? [organization] : []
-  return { query: `SELECT at, currency, timezone, SUM(paid) AS paid, SUM(refunded) AS refunded FROM (
-      SELECT strftime('%Y-%m-%dT%H:%M:00.000Z', p.created_at) AS at, p.currency, o.timezone, p.captured_amount AS paid, p.refunded_amount AS refunded
-        FROM payments p JOIN organization o ON o.id = p.organization_id WHERE p.organization_id = ${org} AND p.created_at >= ? AND p.created_at < ?
+  return { query: `SELECT at, day, currency, SUM(paid) AS paid, SUM(refunded) AS refunded FROM (
+      SELECT strftime('%Y-%m-%dT%H:', created_at) || printf('%02d', CAST(strftime('%M', created_at) AS INTEGER) / 15 * 15) || ':00.000Z' AS at, NULL AS day, currency, captured_amount AS paid, refunded_amount AS refunded
+        FROM payments WHERE organization_id = ${org} AND created_at >= ? AND created_at < ?
       UNION ALL
-      SELECT paid_on, currency, NULL, MAX(amount_minor, 0), MAX(-amount_minor, 0)
-        FROM offline_payments WHERE organization_id = ${org} AND paid_on >= ? AND paid_on < ?
-    ) GROUP BY 1, 2, 3 ORDER BY 1`,
+      SELECT NULL, paid_on, currency, MAX(amount_minor, 0), MAX(-amount_minor, 0)
+        FROM offline_payments WHERE organization_id = ${org} AND purpose IN ('payment', 'deposit_withheld') AND paid_on >= ? AND paid_on < ?
+    ) GROUP BY 1, 2, 3`,
   params: [...orgParams, `${year - 1}-12-31T00:00:00.000Z`, `${year + 1}-01-02T00:00:00.000Z`, ...orgParams, `${year}-01-01`, `${year + 1}-01-01`] }
 }
+
+/** The business's month now, in its reporting clock. */
+export const businessMonth = (now: Date, timezone: string) => localDateAt(now, timezone).slice(0, 7)
+
+/** Every month the business's clock can be in now (offsets run from UTC-12 to UTC+14), for a batch prepared before that clock is read. */
+export const businessMonthCandidates = (now: Date) => [...new Set([-12, 14].map(hours => new Date(now.getTime() + hours * 3_600_000).toISOString().slice(0, 7)))]
 
 export function earningsYearQueries(organization: string | { sql: string }, year: number): BatchQuery[] {
   return [paymentMonthsQuery(organization, year), channelReservationAmountQuery(organization, `${year}-01-01`, `${year + 1}-01-01`)]
 }
 
-export function earningsYear([payments, channels]: [D1Result, D1Result], year: number) {
-  const paid = paymentMonths(payments, year)
+export function earningsYear([payments, channels]: [D1Result, D1Result], year: number, timezone: string) {
+  const paid = paymentMonths(payments, year, timezone)
   const byMonth = channelReservationAmounts(channels, year)
   const currencies = [...new Set([...paid.currencies, ...Array.from(byMonth.values()).flatMap(rows => rows.map(row => row.currency))])]
   if (currencies.length > 1) throw new HTTPError({ statusCode: 409, statusMessage: 'Earnings in more than one currency cannot be charted together', data: { code: 'MULTIPLE_EARNINGS_CURRENCIES', field: 'currency' } })

@@ -6211,6 +6211,5 @@
   "cms.adjustments": "รายการปรับปรุง",
   "cms.total_paid": "ยอดจ่ายแล้วทั้งหมด",
   "cms.display_future_earnings": "แสดงรายได้ในอนาคต",
-  "cms.tax_included_in_gross": "ภาษีที่รวมในยอดรวม",
-  "cms.stripe_fees_billed_on_your_plan_value_1": "ค่าธรรมเนียม Stripe ของการชำระเงินเหล่านี้ เรียกเก็บในแพ็กเกจของคุณ ({value_1})"
+  "cms.tax_included_in_gross": "ภาษีที่รวมในยอดรวม"
 }

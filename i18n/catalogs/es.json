@@ -6211,6 +6211,5 @@
   "cms.adjustments": "Ajustes",
   "cms.total_paid": "Total pagado",
   "cms.display_future_earnings": "Mostrar ingresos futuros",
-  "cms.tax_included_in_gross": "Impuestos incluidos en el bruto",
-  "cms.stripe_fees_billed_on_your_plan_value_1": "Comisiones de Stripe de estos pagos, facturadas en tu plan ({value_1})"
+  "cms.tax_included_in_gross": "Impuestos incluidos en el bruto"
 }

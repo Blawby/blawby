@@ -6211,6 +6211,5 @@
   "cms.adjustments": "조정액",
   "cms.total_paid": "총 지급액",
   "cms.display_future_earnings": "향후 수입 표시",
-  "cms.tax_included_in_gross": "총액에 포함된 세금",
-  "cms.stripe_fees_billed_on_your_plan_value_1": "이 결제의 Stripe 수수료, 요금제로 청구됨 ({value_1})"
+  "cms.tax_included_in_gross": "총액에 포함된 세금"
 }

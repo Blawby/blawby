@@ -6211,6 +6211,5 @@
   "cms.adjustments": "Anpassungen",
   "cms.total_paid": "Insgesamt bezahlt",
   "cms.display_future_earnings": "Zukünftige Einnahmen anzeigen",
-  "cms.tax_included_in_gross": "Im Brutto enthaltene Steuern",
-  "cms.stripe_fees_billed_on_your_plan_value_1": "Stripe-Gebühren für diese Zahlungen, über deinen Tarif abgerechnet ({value_1})"
+  "cms.tax_included_in_gross": "Im Brutto enthaltene Steuern"
 }

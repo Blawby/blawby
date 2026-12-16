@@ -6211,6 +6211,5 @@
   "cms.adjustments": "調整",
   "cms.total_paid": "已付總額",
   "cms.display_future_earnings": "顯示未來收入",
-  "cms.tax_included_in_gross": "總額中包含的稅費",
-  "cms.stripe_fees_billed_on_your_plan_value_1": "這些付款的 Stripe 手續費，計入你的方案帳單（{value_1}）"
+  "cms.tax_included_in_gross": "總額中包含的稅費"
 }

@@ -1682,7 +1682,6 @@ export default {
       "no_commercial_photography_or_filming_662f1e": "No commercial photography or filming",
       "an_explicitly_stated_price_such_as_market_price_use_only_when_no_2c94b7": "An explicitly stated price such as Market price; use only when no numeric price is set.",
       "a_short_sentence_shown_below_the_product_title_3bca29": "A short sentence shown below the product title.",
-      "highlight_this_item_on_the_menu_and_homepage_585993": "Highlight this item on the menu and homepage.",
       "dietary_information_edf9fa": "Dietary information",
       "merchant_stated_dietary_facts_displayed_with_a_dish_66837c": "Merchant-stated dietary facts displayed with a dish.",
       "allergens_7e0b7d": "Allergens",
@@ -2492,6 +2491,14 @@ export default {
     }
   },
   "cms": {
+    "featured_description": "Highlighted on your homepage.",
+    "not_featured": "Not featured",
+    "not_featured_description_stay": "This home appears on your site without a featured highlight.",
+    "not_featured_description_dish": "This dish appears on your menu without a featured highlight.",
+    "not_featured_description_service": "This practice area appears on your site without a featured highlight.",
+    "not_featured_description_experience": "This experience appears on your site without a featured highlight.",
+    "not_featured_description_table": "This table appears on your site without a featured highlight.",
+    "not_featured_description_item": "This item appears in your shop without a featured highlight.",
     "airbnb_guest_review_title": "Leave {guest} a review",
     "airbnb_guest_review_sent": "Review sent for {guest}",
     "airbnb_guest_review_one_day": "1 day left",

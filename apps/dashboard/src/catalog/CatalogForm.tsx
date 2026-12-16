@@ -201,6 +201,7 @@ function UploadControl({ field, value, setValue, host, disabled, ink }: { field:
     } catch (cause) { setFailure(say(cause)) } finally { setBusy(false) }
   }
   const button = (label: string, onPress: () => void) => <OutlineButton label={label} onPress={onPress} disabled={disabled || busy} ink={ink} />
+  if (upload.accept === 'image' && upload.tile) return <PhotosControl field={{ ...field, max_items: 1, display_urls: preview && value ? { [value]: preview } : {} }} values={value ? [value] : []} setValues={next => setValue(next[0] ?? '')} host={host} disabled={disabled} ink={ink} />
   return <View style={{ gap: 8 }}>
     {preview && upload.accept === 'image' ? <Image accessibilityLabel={field.label} source={{ uri: preview }} style={{ width: 96, height: 96, borderRadius: 8 }} /> : null}
     {value && upload.accept === 'pdf' ? <Text style={{ color: ink.text }}>{name ?? field.label}</Text> : null}
@@ -921,7 +922,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
           </Pressable>
         })}
       </View> : null}
-      {grouped(field, problem, (field.text_editor || field.canvas === 'heading') ? <TextLeafEditor field={field} value={draft[field.key] ?? ''} change={next => change(field, next)}
+      {grouped(field, problem, (field.text_editor || field.canvas === 'heading') ? <TextLeafEditor previewed={Boolean(field.display_url && doc.gallery?.urls.includes(field.display_url))} field={field} value={draft[field.key] ?? ''} change={next => change(field, next)}
         disabled={busy || Boolean(field.disabled)} problem={problem} ink={ink} />
         : field.figure ? <HeroValueEditor field={field} value={draft[field.key] ?? ''} draft={draft} change={next => change(field, next)}
           disabled={busy || Boolean(field.disabled)} problem={problem} ink={ink} go={go} titled={!step && field.label === doc.title} />

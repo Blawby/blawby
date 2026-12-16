@@ -29,12 +29,12 @@ export function Gallery({ doc, ink }: { doc: CatalogScreenDocument; ink: Catalog
     style={{ position: 'absolute', top: '50%', [side]: 16, marginTop: -16, width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.scrim }}>
     <Glyph size={16} color={ink.on_scrim} /></Pressable>
   // The 4:3 frame is drawn in the muted surface from the first paint, as Vue's `bg-elevated` image, so nothing moves when the photos arrive.
-  return <View onLayout={event => setWidth(event.nativeEvent.layout.width)} style={{ width: '100%', aspectRatio: 4 / 3, borderRadius: doc.presentation.corner_radius, overflow: 'hidden', backgroundColor: ink.muted }}>
+  return <View onLayout={event => setWidth(event.nativeEvent.layout.width)} style={{ width: '100%', aspectRatio: gallery.image_ratio ?? 4 / 3, borderRadius: doc.presentation.corner_radius, overflow: 'hidden', backgroundColor: ink.muted }}>
     {width ? <ScrollView ref={scroller} accessibilityLabel={gallery.label} horizontal pagingEnabled showsHorizontalScrollIndicator={false} scrollEventThrottle={16}
       onScroll={event => setPage(Math.round(event.nativeEvent.contentOffset.x / width))}>
-      {gallery.urls.map((url, index) => <Image key={url} accessibilityIgnoresInvertColors
+      {gallery.urls.map((url, index) => <Image key={url} accessibilityLabel={gallery.label} accessibilityIgnoresInvertColors
         source={{ uri: Platform.OS === 'android' ? gallery.preview_urls?.[index] ?? url : url }} resizeMode="cover"
-        style={{ width, height: width * 3 / 4, backgroundColor: ink.muted }} />)}
+        style={{ width, height: width / (gallery.image_ratio ?? 4 / 3), backgroundColor: ink.muted }} />)}
     </ScrollView> : null}
     {count > 1 && page > 0 ? arrow(page - 1, gallery.previous_label, 'left', ArrowLeft) : null}
     {count > 1 && page < count - 1 ? arrow(page + 1, gallery.next_label, 'right', ArrowRight) : null}
@@ -42,6 +42,13 @@ export function Gallery({ doc, ink }: { doc: CatalogScreenDocument; ink: Catalog
       {gallery.urls.map((url, index) => <View key={url} style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: index === page ? ink.on_scrim : alpha(ink.on_scrim, 0.6) }} />)}
     </View> : null}
   </View>
+}
+
+/** The picture a document opens with, centred above its rows. */
+export function Artwork({ doc }: { doc: CatalogScreenDocument }) {
+  const image = useImage()
+  if (!doc.artwork) return null
+  return <Image testID="catalog-artwork" accessibilityIgnoresInvertColors source={image(doc.artwork)} resizeMode="contain" style={{ width: 200, height: 200, alignSelf: 'center' }} />
 }
 
 /** Guided first-run choices above a catalog. */
@@ -409,9 +416,9 @@ export function LinkCards({ doc, host, ink }: { doc: CatalogScreenDocument; host
   const [copied, setCopied] = useState<string>()
   const [failed, setFailed] = useState<string>()
   if (!doc.link_cards?.length) return null
-  return <>{doc.link_cards.map(link => <View key={link.id} testID="product-public-link" style={{ gap: 8 }}>
-    <Text accessibilityRole="header" style={{ color: ink.text, fontWeight: '600' }}>{link.title}</Text>
-    <Text selectable style={{ color: ink.text, padding: 12, borderRadius: 8, backgroundColor: ink.card }}>{link.url}</Text>
+  return <>{doc.link_cards.map(link => <View key={link.id} testID="product-public-link" style={{ gap: 8, ...(link.labelled ? { flexDirection: 'row' as const, alignItems: 'center' as const } : {}) }}>
+    <Text accessibilityRole="header" style={{ color: ink.text, fontWeight: '600', ...(link.labelled ? { flex: 1 } : {}) }}>{link.title}</Text>
+    {link.labelled ? null : <Text selectable style={{ color: ink.text, padding: 12, borderRadius: 8, backgroundColor: ink.card }}>{link.url}</Text>}
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
       <Pressable {...anchor(link.url, () => void host.openRoute({ to: link.url, presentation: 'external' }))} style={{ padding: 12, borderRadius: 8, backgroundColor: ink.card }}>
         <Text style={{ color: ink.text }}>{link.open_label}</Text></Pressable>

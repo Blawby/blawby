@@ -1183,7 +1183,7 @@ async function checkInPhotoIds(db: DbClient, organizationId: string, productId: 
     WHERE mp.organization_id = ? AND mp.owner_type = 'product' AND mp.owner_id = ? AND mp.status = 'active' AND (mp.slot = 'check_in' OR mp.slot GLOB '${CHECK_IN_UPLOAD_SLOT}*')`,
   [organizationId, productId])
   const owned = new Set(held.map(row => row.asset_id))
-  if (ids.some(id => !owned.has(id))) fail(422, 'INVALID_DETAIL', 'Upload check-in photos from the check-in instructions editor', 'check_in_photo_ids')
+  if (ids.some(id => !owned.has(id))) fail(422, 'INVALID_DETAIL', 'Upload check-in photos from the check-in method screen', 'check_in_photo_ids')
   return { ids, dropped: [...new Set(held.filter(row => row.slot === 'check_in' && !ids.includes(row.asset_id)).map(row => row.asset_id))] }
 }
 

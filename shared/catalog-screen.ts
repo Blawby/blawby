@@ -211,6 +211,7 @@ const catalogRowSchema = z.object({
   clamp: z.optional(z.object({ lines: z.int().check(z.positive()), more: z.string() })),
   /** The summary is the record's own title, shown at title size. */
   summary_style: z.optional(z.literal('title')),
+  hero: z.optional(z.literal(true)),
   label_lines: z.optional(z.int().check(z.positive())),
   summary_lines: z.optional(z.int().check(z.positive())),
   /** The summary as labelled values side by side, such as check-in beside checkout. */
@@ -263,12 +264,13 @@ const catalogFieldEditSchema = z.discriminatedUnion('kind', [
 const formBodySchema = z.record(z.string(), z.unknown())
 /** A large editable figure. A rate preview uses the same major amount and percentage as the draft. */
 const figureSchema = z.object({
+  result_hero: z.optional(z.literal(true)),
   step: z.optional(z.number().check(z.positive())),
   signed_percent: z.optional(z.literal(true)),
   money: z.optional(z.object({ locale: z.string(), currency: z.string(), caption: z.optional(z.string()) })),
   range: z.optional(z.object({ min: z.number(), max: z.number(), step: z.number().check(z.positive()), initial: z.optional(z.number()) })),
   consequence: z.optional(z.intersection(z.object({
-    label: z.string(), locale: z.string(), currency: z.string(),
+    label: z.string(), unit_label: z.optional(z.string()), locale: z.string(), currency: z.string(),
     nights: z.int().check(z.positive()), saved_percent: z.optional(z.number()), discount: z.optional(z.literal(true)),
   }), z.union([z.object({ base_field: z.string() }), z.object({ base_price_minor: z.nullable(z.int().check(z.nonnegative())) })]))),
   help: z.optional(z.object({ label: z.string(), to: z.string() })),
@@ -377,7 +379,9 @@ const catalogFieldSchema = z.object({
     /** The first photo's mark, and what moving the second earlier does: it becomes the cover. */
     cover_label: z.optional(z.string()), make_cover_label: z.optional(z.string()),
     /** Where the device drops files, the words of the drop area and of its chooser button, and of a dropped file that is not a readable photo. */
-    drop_label: z.optional(z.string()), browse_label: z.optional(z.string()), unreadable_label: z.optional(z.string()), limit_label: z.optional(z.string()) })),
+    inline_library: z.optional(z.literal(true)),
+    /** Drawn as one large photo tile with its drop area, as a listing's photo leaves; other image uploads keep their compact control. */
+    tile: z.optional(z.literal(true)), drop_label: z.optional(z.string()), browse_label: z.optional(z.string()), unreadable_label: z.optional(z.string()), limit_label: z.optional(z.string()) })),
   /** Gallery tools belonging to an ordered media field. Category changes save on the asset, independently of its placement. */
   gallery: z.optional(z.object({
     asset_path: z.string().check(z.startsWith('/api/')),
@@ -580,9 +584,11 @@ const catalogScreenSchema = z.object({
   destination: z.optional(z.object({ view: z.string(), query: z.record(z.string(), z.string()) })),
   toolbar: z.optional(z.array(catalogRowSchema)),
   intro: z.optional(z.object({ title: z.optional(z.string()), icon: z.optional(z.string()), heading: z.optional(z.string()), layout: z.optional(z.literal('aside')), rows: z.array(catalogRowSchema) })),
+  /** A picture centred above the rows, as Airbnb's house over Listing status. */
+  artwork: z.optional(z.string()),
   /** Photos shown across the top, one to a page. */
   /** The photos the screen opens with, one to a page, with what its previous and next buttons are called. */
-  gallery: z.optional(z.object({ label: z.string(), urls: z.array(z.string()), preview_urls: z.optional(z.array(z.nullable(z.string()))), previous_label: z.string(), next_label: z.string() })),
+  gallery: z.optional(z.object({ image_ratio: z.optional(z.number().check(z.positive())), label: z.string(), urls: z.array(z.string()), preview_urls: z.optional(z.array(z.nullable(z.string()))), previous_label: z.string(), next_label: z.string() })),
   /** What a reservation's travel itinerary prints; shown by a row whose action is `print_itinerary`. */
   itinerary: z.optional(catalogItinerarySchema),
   card_layout: z.optional(z.object({ image_ratio: z.number().check(z.positive()), missing_image_label: z.string() })),
@@ -601,7 +607,7 @@ const catalogScreenSchema = z.object({
   header_actions: z.optional(z.array(catalogRowSchema)), insights: z.optional(z.nullable(insightsIndexSchema)),
   permissions: z.optional(z.object({ payments: z.boolean(), billing: z.boolean(), team: z.boolean(), invite: z.boolean() })),
   footer_links: z.optional(z.array(z.object({ label: z.string(), to: z.string() }))),
-  link_cards: z.optional(z.array(z.object({ id: z.string(), title: z.string(), url: z.string(), open_label: z.string(),
+  link_cards: z.optional(z.array(z.object({ id: z.string(), title: z.string(), url: z.string(), labelled: z.optional(z.literal(true)), open_label: z.string(),
     copy_label: z.string(), copied_label: z.string(), copy_error: z.string() }))),
   install_prompt: z.optional(z.object({ label: z.string(), detail: z.string(), button_label: z.string(), image: z.string(), image_size: z.number().check(z.positive()) })),
   edit_label: z.optional(z.string()), done_label: z.optional(z.string()), primary_action: z.optional(catalogRowSchema),

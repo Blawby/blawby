@@ -106,17 +106,22 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
     const field_documents: Record<string, CatalogScreenDocument> = {
       name: form(name, [{ key: 'name', label: name, kind: 'text', value: product.name, trim: true, max_length: PRODUCT_LIMITS.name, text_editor: airbnbMapped ? { counter_limit: 50, counter: t('value_1_value_2_available', { value_1: '{remaining}', value_2: '{limit}' }) } : {} }], airbnbMapped ? t('stay_airbnb_title_limit') : undefined),
     }
-    const definitions = productDetailFields(product.kind).filter(definition => !['pricing_note', 'tagline'].includes(definition.key) && !isStayFocusedDetail(definition.key))
+    const definitions = productDetailFields(product.kind, locale).filter(definition => !['pricing_note'].includes(definition.key) && !isStayFocusedDetail(definition.key))
     const text = (value: unknown) => Array.isArray(value) ? value.join('\n') : typeof value === 'string' ? value : ''
     for (const definition of definitions) {
       const value = product.details[definition.key]
-      const kind = definition.value_type === 'boolean' ? 'toggle' : definition.value_type === 'list.single_line_text' ? 'tags' :
+      const kind = definition.key === 'featured' ? 'radio' : definition.value_type === 'boolean' ? 'toggle' : definition.value_type === 'list.single_line_text' ? 'tags' :
         definition.value_type === 'multi_line_text' ? 'textarea' : 'text'
       field_documents[`attributes/${definition.id}`] = form(definition.name, [{
-        key: definition.key, section: 'details', label: definition.name, kind, value: kind === 'toggle' ? String(value === true) : text(value),
+        key: definition.key, section: 'details', label: definition.name, kind, value: kind === 'toggle' || definition.key === 'featured' ? String(value === true) : text(value),
+        ...(definition.key === 'featured' ? { choice_layout: 'cards' as const, choices: [
+          { value: 'true', label: definition.name, description: definition.description, body: { details: { featured: true } } },
+          { value: 'false', label: t('not_featured'), description: t(`not_featured_description_${product.kind}`), body: { details: { featured: false } } },
+        ] } : {}),
         optional: true, empty_as_null: true, max_length: definition.validations.max_length,
         ...(kind === 'tags' ? { values: Array.isArray(value) ? value : [], max_items: definition.validations.max_items, placeholder: t('add_a_value') } : {}),
       }], undefined, undefined, false)
+      if (definition.key === 'featured') field_documents[`attributes/${definition.id}`]!.commit = { kind: 'submit_request', path: endpoint, method: 'PATCH', base: { updated_at: product.updated_at, details_mode: 'merge' }, return_to: `${web}${webQuery}` }
     }
     if (wide || stay) {
       const noun = dish ? 'section' : 'collection'
@@ -169,7 +174,6 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
     }
     field_documents.description = form(description, [
       { key: 'description', label: description, kind: 'textarea', value: product.description, optional: true, trim: true, max_length: PRODUCT_LIMITS.description, text_editor: {} },
-      { key: 'tagline', label: t('short_introduction'), kind: 'text', section: 'details', hint: t('optional'), value: typeof product.details.tagline === 'string' ? product.details.tagline : '', optional: true, trim: true, empty_as_null: true },
     ])
     field_documents['order-url'] = form(orderUrlLabel, [
       { key: 'order_url', label: t('website_address'), kind: 'url', value: product.order_url ?? '', optional: true, trim: true,
@@ -269,7 +273,7 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
     const pictures = uniqueMediaAssets([...(product.image ? [product.image] : []), ...product.gallery])
     const photo: CatalogRow = { ...leaf('photo', t('media'), pictures.length ? `${pictures.length} ${pictures.length === 1 ? t('photo_55c64d') : t('photos')}` : t('add_media'), { readonly: !wide }),
       placeholder: !pictures.length, photos: pictures.slice(0, 3).map(mediaStillUrl).filter((url): url is string => Boolean(url)) }
-    const localizable = productDetailFields(product.kind).filter(definition => definition.localizable).map(definition => {
+    const localizable = productDetailFields(product.kind, locale).filter(definition => definition.localizable).map(definition => {
       const value = product.details[definition.key]
       return { key: `detail:${definition.key}`, label: definition.name, source: Array.isArray(value) ? value : typeof value === 'string' ? value : null,
         ...(definition.value_type === 'list.single_line_text' ? { kind: 'string-list' as const } : {}), ...(definition.value_type === 'multi_line_text' ? { multiline: true } : {}) }

@@ -150,7 +150,8 @@ test('listing pricing separates discount types and opens help from the price doc
   }
 })
 
-test('listing property choices and custom link save and reload on a phone', async ({ page, baseURL }, testInfo) => {
+test('listing property choices, custom link and booking mode save and reload on a phone', async ({ page, baseURL }, testInfo) => {
+  test.setTimeout(60_000)
   const tenant = seededTenant('lodging')
   const home = tenant.products['cabin-01']!
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
@@ -158,10 +159,11 @@ test('listing property choices and custom link save and reload on a phone', asyn
   const listing = `/dashboard/${tenant.slug}/products/${home.id}`
   const endpoint = `/api/editor/organizations/${tenant.organizationId}/products/${home.id}`
   const release = await acquireTenantMutationLock(testInfo, tenant.organizationId)
-  const before = await page.request.get(endpoint)
-  expect(before.status()).toBe(200)
-  const original = (await before.json()).product as Product
+  let original: Product | undefined
   try {
+    const before = await page.request.get(endpoint)
+    expect(before.status()).toBe(200)
+    original = (await before.json()).product as Product
     await open(page, listing)
     await page.getByTestId('catalog-custom-link').click()
     const link = page.getByRole('textbox', { name: 'Custom link', exact: true })
@@ -206,10 +208,27 @@ test('listing property choices and custom link save and reload on a phone', asyn
     expect((await propertyRead.json()).product.stay).toMatchObject({ property_type_group: 'apartments', property_type: 'loft' })
     await page.getByRole('radio', { name: /^Loft/ }).scrollIntoViewIfNeeded()
     await page.screenshot({ path: testInfo.outputPath('listing-editor-property-type-reloaded-375.png') })
+
+    const nextMode = original.stay!.confirmation_mode === 'instant' ? 'review' : 'instant'
+    const nextLabel = nextMode === 'review' ? 'Approve all reservations' : 'Instant Book'
+    await open(page, `${listing}/booking`)
+    await page.getByRole('radio', { name: nextLabel, exact: true }).click()
+    const bookingSaved = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === endpoint)
+    await page.getByTestId('catalog-save').click()
+    expect((await bookingSaved).status()).toBe(200)
+    await open(page, `${listing}/booking`)
+    await page.reload()
+    await expect(page.getByRole('radio', { name: nextLabel, exact: true })).toBeChecked()
+    const bookingRead = await page.request.get(endpoint)
+    expect(bookingRead.status()).toBe(200)
+    expect((await bookingRead.json()).product.stay.confirmation_mode).toBe(nextMode)
+    await page.screenshot({ path: testInfo.outputPath('listing-editor-booking-reloaded-375.png') })
   } finally {
     try {
-      const restored = await page.request.patch(endpoint, { data: { slug: original.slug, stay: { property_type: original.stay!.property_type, property_type_group: original.stay!.property_type_group } } })
-      expect(restored.status()).toBe(200)
+      if (original) {
+        const restored = await page.request.patch(endpoint, { data: { slug: original.slug, stay: { property_type: original.stay!.property_type, property_type_group: original.stay!.property_type_group, confirmation_mode: original.stay!.confirmation_mode } } })
+        expect(restored.status()).toBe(200)
+      }
     } finally {
       await release()
     }

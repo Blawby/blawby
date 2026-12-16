@@ -3192,7 +3192,7 @@ test.describe('dashboard pane hierarchy', () => {
       const createPracticeArea = kind.getByRole('button', { name: 'Create practice area', exact: true })
       await expect(createPracticeArea).toBeDisabled()
       await expect(kind.getByText('This field is required', { exact: true })).toHaveCount(0)
-      await page.setViewportSize(PHONE)
+      await page.setViewportSize({ width: 375, height: 844 })
       await page.screenshot({ path: info.outputPath('menu-parity-practice-area-pristine-375.png'), animations: 'disabled' })
       await page.setViewportSize(WIDE)
       const name = `E2E Service ${Date.now().toString(36)}`
@@ -3280,7 +3280,7 @@ test.describe('dashboard pane hierarchy', () => {
       await expect(consultationSetup.getByRole('radio', { checked: true })).toHaveCount(0)
       await expect(consultationSetup.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
       await expect(consultationSetup.getByText('This field is required', { exact: true })).toHaveCount(0)
-      await page.setViewportSize(PHONE)
+      await page.setViewportSize({ width: 375, height: 844 })
       await page.screenshot({ path: info.outputPath('menu-parity-consultation-pristine-375.png'), animations: 'disabled' })
       await page.setViewportSize(WIDE)
 

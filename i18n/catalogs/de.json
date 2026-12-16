@@ -2036,7 +2036,7 @@
   "cms.automatic_delivery_help": "Unter Gesendet und geplant sehen Sie, wann Nachrichten geplant sind und ob sie gesendet wurden.",
   "cms.manage_quick_replies": "Schnellantworten verwalten",
   "cms.quick_reply_not_scheduled": "Nicht geplant",
-  "cms.quick_reply_custom_schedule": "Eigener Zeitplan",
+  "cms.quick_reply_custom_schedule": "Benutzerdefinierte Zeit",
   "cms.quick_reply_variables_unavailable": "Für diese Antwort fehlen Angaben in der Unterhaltung.",
   "cms.message_client_first_name": "Vorname des Mandanten",
   "cms.message_client_name": "Name des Mandanten",
@@ -6187,5 +6187,14 @@
   "cms.scheduled_stay_unconfirmed": "Der Aufenthalt ist nicht bestätigt.",
   "cms.scheduled_missing_check_in_instructions": "Die Unterkunft hat keine Check-in-Anleitung.",
   "cms.scheduled_missing_guest_conversation": "Für den Aufenthalt gibt es keinen Gästechat.",
-  "cms.scheduled_job_changed": "Die Aufgabe hat sich geändert."
+  "cms.scheduled_job_changed": "Die Aufgabe hat sich geändert.",
+  "cms.schedule_event": "Ereignis",
+  "cms.quick_schedule_check_in": "1 Tag vor dem Check-in um {value_1}",
+  "cms.quick_schedule_check_out": "1 Tag vor dem Check-out um {value_1}",
+  "cms.quick_schedule_sentence": "Geplant für {value_1} {value_2} um {value_3}",
+  "cms.quick_schedule_event_sentence": "Geplant für {value_1}",
+  "cms.quick_schedule_relative_sentence": "Geplant für {value_1} {value_2}",
+  "cms.quick_reply_dont_schedule": "Nicht planen",
+  "cms.scheduled_sends_will_be_cancelled": "{value_1} geplanter Versand wird storniert | {value_1} geplante Sendungen werden storniert",
+  "cms.schedule_late_booking_sentence": " oder direkt nach der Buchung, wenn später gebucht"
 }

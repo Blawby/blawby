@@ -211,7 +211,7 @@ export function parseGuestMessageSchedule(value: unknown, stored = false): Guest
   const ids = schedule.product_ids as unknown[]
   if (!Array.isArray(ids) || ids.length < 1 || ids.length > SCHEDULE_LIMITS.offerings || ids.some(id => typeof id !== 'string' || !id.trim() || id !== id.trim())) invalid('Select 1 to 100 offerings', 'schedule.product_ids')
   if (new Set(ids).size !== ids.length) invalid('Select each offering only once', 'schedule.product_ids')
-  const channels = schedule.channels as StayChannel[] | undefined
+  const channels = schedule.channels === null ? undefined : schedule.channels as StayChannel[] | undefined
   if (channels !== undefined && (!Array.isArray(channels) || !channels.length || channels.some(channel => !STAY_CHANNELS.includes(channel)) || new Set(channels).size !== channels.length)) {
     invalid('Select distinct booking channels or omit channels to include all', 'schedule.channels')
   }

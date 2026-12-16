@@ -206,8 +206,8 @@ async function presentToday(
       }
       // An arrival card represents the whole arrival day, including a late check-in.
       const phase = start === today(zone) && end > start ? 'before' : stayReadinessPhase(record.starts_at, today(zone), end, now)
-      const stored = phase ? turnovers.get(record.id)?.[phase] : null
-      const readiness = stored ? turnoverReadiness(JSON.parse(stored) as StoredTurnover, phase === 'after' ? record.ends_at : record.starts_at, now, locale) : null
+      const stored = phase === 'before' ? turnovers.get(record.id)?.before : null
+      const readiness = stored ? turnoverReadiness(JSON.parse(stored) as StoredTurnover, record.starts_at, now, locale) : null
       const homeLine = (home: string | null, showReadiness: boolean) => [home, showReadiness ? readiness?.label : null].filter(Boolean).join(' · ') || null
       const arriving = readiness && phase === 'before' ? { ...base, line: [homeLine(place, true), administration ? money(record, locale) : null].filter(Boolean).join(' · ') } : base
       const ready = phase === 'before' && readiness?.urgent ? { title: platformText(locale, 'cms_metadata.today.not_cleaned_yet'), detail: record.starts_at.length > 10 ? platformText(locale, 'cms_metadata.today.guests_arrive_at_time', { time: time(record.starts_at, zone) }) : platformText(locale, 'cms_metadata.today.guests_arrive_today') } : action
@@ -235,7 +235,7 @@ async function presentToday(
       })
       if (end === day) {
         const after = turnovers.get(record.id)?.after
-        const job = after ? JSON.parse(after) as StoredTurnover : null
+        const job = after ? JSON.parse(after) as Pick<StoredTurnover, 'status' | 'cleaner'> : null
         const clean = job?.status === 'done' ? platformText(locale, 'cms_metadata.today.clean_done')
           : job?.status === 'open' && job.cleaner ? platformText(locale, 'cms_metadata.today.clean_scheduled', { cleaner: job.cleaner })
             : platformText(locale, 'cms_metadata.today.clean_not_assigned')

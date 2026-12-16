@@ -66,10 +66,13 @@ test('fourteen dashboard taps across a fresh read, a held read and a revisit', a
   const root = `/dashboard/${tenant.slug}`
   const all = root + '/calendar'
   const inbox = root + '/messages'
+  const documents: Record<string, { value: unknown; statements: string | null; batches: string | null }> = {}
   const read = async (route: string): Promise<unknown> => {
     const response = await request.get(endpoint(route))
     expect(response.status(), route).toBe(200)
-    return response.json()
+    const value: unknown = await response.json()
+    documents[route] = { value, statements: response.headers()['x-d1-query-count'] ?? null, batches: response.headers()['x-d1-batch-count'] ?? null }
+    return value
   }
   const inventory = calendarHomesOperation(catalogScreenDocumentSchema.parse(await read(all)))?.scope
   if (!inventory) throw new Error('The fixture needs All Homes')
@@ -127,10 +130,33 @@ test('fourteen dashboard taps across a fresh read, a held read and a revisit', a
   ]
   const storageState = await request.storageState()
   storageState.origins.push({ origin: baseURL!, localStorage: [{ name: `blawby.notification-offer.${E2E_ADMIN_ID}`, value: 'true' }] })
+  if (!pair) {
+    for (const route of [listing, ...cases.flatMap(step => [step.from, step.to])]) {
+      if (!documents[route]) await read(route)
+    }
+    await writeFile(info.outputPath('dashboard-documents.json'), JSON.stringify(documents))
+  }
 
   for (const [width, cpu] of [[375, 1], [375, 4], [1280, 1]] as const) {
     const results: unknown[] = []
+    const paints: unknown[] = []
     const start = Date.now()
+    for (const [route, marker] of [[root, id('today-title')], [inbox, id('inbox-title')], [all, `[data-calendar-home], ${id('home-' + cabin.home.product_id)}`], [listing, id('catalog-name')]] as const) {
+      const context = await browser.newContext({ baseURL, storageState, viewport: { width, height: 900 }, hasTouch: width === 375, serviceWorkers: 'block' })
+      try {
+        const page = await context.newPage()
+        const session = await context.newCDPSession(page)
+        await session.send('Network.enable')
+        await session.send('Network.setCacheDisabled', { cacheDisabled: true })
+        if (cpu > 1) await session.send('Emulation.setCPUThrottlingRate', { rate: cpu })
+        await page.goto(route, { waitUntil: 'commit' })
+        await page.waitForFunction(target => [...document.querySelectorAll(target)].some(node => node.getBoundingClientRect().width > 0 && node.getBoundingClientRect().height > 0), marker, { polling: 'raf' })
+        paints.push(await page.evaluate(() => {
+          const html = (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming).responseEnd
+          return { html, visible: performance.now(), fcp: performance.getEntriesByName('first-contentful-paint')[0]?.startTime }
+        }))
+      } finally { await context.close() }
+    }
     for (const phase of ['early', 'ready'] as const) for (const step of cases) {
       const context = await browser.newContext({ baseURL, storageState, viewport: { width, height: 900 }, hasTouch: width === 375, serviceWorkers: 'block' })
       try {
@@ -199,7 +225,7 @@ test('fourteen dashboard taps across a fresh read, a held read and a revisit', a
         results.push({ name: step.name, phase, target, before, tap, revisit, requests: counts })
       } finally { await context.close() }
     }
-    await writeFile(info.outputPath(`document-taps-${arm}-${width}-${cpu}.json`), JSON.stringify({ pair, width, cpu, elapsed: Date.now() - start, results }))
+    await writeFile(info.outputPath(`document-taps-${arm}-${width}-${cpu}.json`), JSON.stringify({ pair, width, cpu, elapsed: Date.now() - start, results, paints }))
   }
   if (turns) await writeFile(`${turns}/${arm}-${pair}`, '')
 })

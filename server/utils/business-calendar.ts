@@ -510,10 +510,6 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
     }
     const bars = stays.filter(stay => stay.product_id === home.product_id).map(stay => stayBar(stay.booking_id, stay.guest_name, home.internal_name, stay.check_in_date, stay.check_out_date,
       byId.get(stay.booking_id)?.guest_image_url ?? null, Boolean(byId.get(stay.booking_id)?.viewer_can_read_details), 'segment_key' in stay ? stay : undefined))
-    if (view === 'month') {
-      const reservation = bars.find(bar => bar.to && bar.check_out_date > homeToday)?.to
-      screen.read_ahead = ['next', 'previous'].flatMap(id => toolbar.find(row => row.id === id)?.to ?? []).concat(reservation ?? [])
-    }
     screen.date_grid = {
       title: periodTitle, weekdays,
       stays: bars,
@@ -538,6 +534,13 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
               accessibility_label: [formatCalendarDate(cell.key, locale, dateLabel), ...entries, night.closed ? text('blocked') : undefined, detail, minimum ? minimumStay(night.min_stay_arrival) : undefined, sync].filter(Boolean).join(', ') }
           }) }
       }),
+    }
+    if (view === 'month') {
+      const reservation = bars.find(bar => bar.to && bar.check_out_date > homeToday)?.to
+      const openNights = screen.date_grid.months.flatMap(grid => grid.days)
+        .filter(night => night.in_month && night.selectable && !night.unavailable && !night.entries.length)
+        .slice(0, 2).flatMap(night => night.to ?? [])
+      screen.read_ahead = ['next', 'previous'].flatMap(id => toolbar.find(row => row.id === id)?.to ?? []).concat(reservation ?? [], openNights)
     }
     return screen
   }

@@ -179,11 +179,11 @@ test('the agreement opens with its held text and refreshes behind the editor', a
       await expect(page).toHaveURL(index)
       for (const keepDraft of [false, true]) {
         await write(keepDraft ? held : refreshed)
-        const gate = Promise.withResolvers<void>()
-        const requested = Promise.withResolvers<void>()
+        const gate = Promise.withResolvers<undefined>()
+        const requested = Promise.withResolvers<undefined>()
         const wait = async (route: import('@playwright/test').Route) => {
           const response = await route.fetch()
-          requested.resolve()
+          requested.resolve(undefined)
           await gate.promise
           await route.fulfill({ response })
         }
@@ -200,7 +200,7 @@ test('the agreement opens with its held text and refreshes behind the editor', a
           })
           expect(before).toBeGreaterThan(0)
           const finished = page.waitForResponse(matchResponse)
-          gate.resolve()
+          gate.resolve(undefined)
           expect((await finished).status()).toBe(200)
           await expect(editor).toHaveValue(keepDraft ? draft : refreshed)
           if (keepDraft) {
@@ -213,7 +213,7 @@ test('the agreement opens with its held text and refreshes behind the editor', a
             await expect(page).toHaveURL(index)
           }
         } finally {
-          gate.resolve()
+          gate.resolve(undefined)
           await page.unroute(matchDocument, wait)
         }
       }
@@ -231,6 +231,19 @@ test('the agreement opens with its held text and refreshes behind the editor', a
         expect(restored.status()).toBe(200)
       } else await write(original.text)
     }
+    const other = seededTenant('legal')
+    const menu = () => page.getByRole('link', { name: 'Menu', exact: true }).filter({ visible: true }).first()
+    await menu().click()
+    await visibleRow(page, 'workspaces').click()
+    await visibleRow(page, other.organizationId).click()
+    await expect(page).toHaveURL(new RegExp(`/dashboard/${other.slug}(?:[/?]|$)`))
+    await expect(editor).toBeHidden()
+    await expect(page.getByText(draft, { exact: true })).toHaveCount(0)
+    await menu().click()
+    await visibleRow(page, 'log-out').click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Log out', exact: true }).click()
+    await expect(page).toHaveURL(/\/login(?:\?|$)/)
+    expect((await page.request.get(document)).status()).toBe(401)
   } finally { await release() }
 })
 

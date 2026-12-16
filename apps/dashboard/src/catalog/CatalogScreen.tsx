@@ -356,7 +356,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
       {cardPage && term && activeCards && !activeCards.cards.length && doc.search ? <Text style={{ color: ink.secondary }}>{doc.search.empty_label}</Text> : null}
       <Cards doc={doc.cards?.some(card => !offered(card.action)) ? { ...doc, cards: doc.cards.map(card => offered(card.action) ? card : { ...card, action: undefined, open_label: undefined }) } : doc} ink={ink} go={go} busy={busy} action={press} showTable={showChartTable} toggleTable={() => setShowChartTable(current => !current)} />
       <InstallPrompt doc={doc} host={host} ink={ink} />
-      {doc.date_grid && <DateGrid grid={doc.date_grid} ink={ink} go={go} activeDay={doc.business_calendar?.day} selection={selection} selectedNights={selectedNights} hideTitle={Boolean(doc.business_calendar?.header)}
+      {doc.date_grid && <DateGrid grid={doc.date_grid} ink={ink} go={go} activeDay={doc.business_calendar?.day} selection={selection.selecting || selection.range ? selection : undefined} selectedNights={selectedNights} hideTitle={Boolean(doc.business_calendar?.header)}
         aside={doc.intro?.layout === 'aside' ? <Intro doc={doc} ink={ink} go={go} /> : undefined} />}
       {(!cardPage || !term && !readingCards && !failedCards) && <EmptyState doc={doc} ink={ink} go={go} />}
       {doc.notification_control && <DeviceNotifications control={doc.notification_control} host={host} ink={ink} />}

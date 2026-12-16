@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { memo, useState } from 'react'
 import { Image, Pressable, View } from 'react-native'
 import { Text } from '../Typography'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
@@ -7,7 +7,7 @@ import { useLink } from './link'
 
 type Grid = NonNullable<CatalogScreenDocument['date_grid']>
 
-export function DateGrid({ grid, ink, go, activeDay, selection, selectedNights, aside, hideTitle }: {
+export const DateGrid = memo(function DateGrid({ grid, ink, go, activeDay, selection, selectedNights, aside, hideTitle }: {
   grid: Grid; ink: CatalogInk; go(to: string): void; activeDay?: string
   selection?: { selecting: boolean; range: { from: string; to: string } | null; choose(day: string): void }
   selectedNights?: { from: string; to: string }
@@ -117,4 +117,4 @@ export function DateGrid({ grid, ink, go, activeDay, selection, selectedNights, 
     </View>
     {aside && <View style={hasRail ? { width: 240 } : undefined}>{aside}</View>}
   </View>
-}
+})

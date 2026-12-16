@@ -50,7 +50,7 @@ export function stayPublicationLeaf(event: H3Event, slug: string, productId: str
         ] }
       }
       return { title: t('listing_status'), presentation: dashboardPresentation, fields: [], back_to: base, link_cards, row_style: 'cards', rows: [
-        ...(['listed', 'unlisted'] as const).map(value => leaf(published === (value === 'listed') ? 'visibility' : `visibility-${value}`, t(value), t(value === 'listed' ? 'your_listing_is_visible_on_your_website' : 'your_listing_is_hidden_from_your_website'), { ...(published === (value === 'listed') ? { badge: { label: t(published ? 'listed_visible_on_your_website' : 'unlisted_hidden_from_your_website'), tone: 'neutral' as const } } : {}), to: owner ? `${base}/publication/visibility` : undefined, document: owner ? document('publication/visibility') : undefined, icon: published === (value === 'listed') ? 'i-lucide-circle-check' : 'i-lucide-circle' })),
+        ...(['listed', 'unlisted'] as const).map(value => leaf(published === (value === 'listed') ? 'visibility' : `visibility-${value}`, t(value), t(value === 'listed' ? 'your_listing_is_visible_on_your_website' : 'your_listing_is_hidden_from_your_website'), { ...(published === (value === 'listed') ? { status: 'success' as const } : {}), to: owner ? `${base}/publication/visibility` : undefined, document: owner ? document('publication/visibility') : undefined, icon: published === (value === 'listed') ? 'i-lucide-circle-check' : 'i-lucide-circle' })),
         leaf('availability', t('accept_bookings'), product.active ? t('accepting_new_bookings') : t('bookings_paused')),
       ] }
     }

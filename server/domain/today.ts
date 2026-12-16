@@ -203,7 +203,8 @@ async function presentToday(
         if (!viewerZone) return `${homeTime} ${abbreviation}`
         return viewerZone === zone ? homeTime : `${time(value, viewerZone)} (${homeTime}, ${abbreviation})`
       }
-      const phase = stayReadinessPhase(record.starts_at, today(zone), end, now)
+      // An arrival card represents the whole arrival day, including a late check-in.
+      const phase = start === today(zone) && end > start ? 'before' : stayReadinessPhase(record.starts_at, today(zone), end, now)
       const stored = phase ? turnovers.get(record.id)?.[phase] : null
       const readiness = stored ? turnoverReadiness(JSON.parse(stored) as StoredTurnover, phase === 'after' ? record.ends_at : record.starts_at, now, locale) : null
       const homeLine = (home: string | null, showReadiness: boolean) => [home, showReadiness ? readiness?.label : null].filter(Boolean).join(' · ') || null

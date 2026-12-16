@@ -18,6 +18,7 @@ import { addLocalDays, localDateAt, localDateTimeToInstant } from '../../utils/t
 import type { BusinessToday, TodayItem } from '../../shared/dashboard-today.ts'
 import type { OpportunityView } from '../../server/domain/opportunities.ts'
 import todayRoute from '../../server/api/dashboard/today.get.ts'
+import { prepareToday } from '../../server/domain/today.ts'
 import catalogRoute from '../../server/api/dashboard/catalog.get.ts'
 import { bookingScreenEndpoint, catalogScreenDocumentSchema, teamScreenEndpoint } from '../../shared/catalog-screen.ts'
 import { todayScreenResponseSchema } from '../../shared/today-screen.ts'
@@ -358,6 +359,30 @@ test('Today shows every booking type as one card for its own business, with the 
   } finally {
     await runtime.dispose()
   }
+})
+
+test('Today retains the preceding clean on a same-day arrival before and after its check-in time', { timeout: 180_000 }, async () => {
+  const { runtime, db, env, events } = await boot()
+  try {
+    const day = addLocalDays(localDateAt(new Date(), ZONE), 2)
+    const manager: StayAccess = { organizationId: 'inn', actorId: OWNER, manage: true }
+    const home = await createProduct(db, { env, organizationId: 'inn', actor: { actorId: OWNER }, product: {
+      kind: 'stay', name: 'Turnover home', variants: [{ name: 'Night', prices: [{ unit_amount: 15_000, currency: 'USD' }] }],
+      stay: { location_id: 'inn-site', check_in_time: '14:00', check_out_time: '11:00', max_guests: 4, min_nights: 1, assigned_member_id: 'inn-owner' },
+    } })
+    const departure = await createStay(db, env, manager, { product_id: home.id, idempotency_key: 'turnover-departure', check_in_date: addLocalDays(day, -1), check_out_date: day, adults: 2, children: 0, guest_name: 'Departing Guest', total_minor: 0 })
+    const arrival = await createStay(db, env, manager, { product_id: home.id, idempotency_key: 'turnover-arrival', check_in_date: day, check_out_date: addLocalDays(day, 1), adults: 2, children: 0, guest_name: 'Arriving Guest', total_minor: 0 })
+    await events.runNext(env, 'stay.changed')
+    await events.runNext(env, 'stay.changed')
+    for (const clock of ['13:00', '15:00']) {
+      const plan = prepareToday({ slug: 'inn', userId: OWNER, range: 'today', now: localDateTimeToInstant(day, clock, ZONE), staffAccessWrites: false })
+      const result = await plan.read(await db.batch(plan.queries.map(query => db.prepare(query.query).bind(...query.params ?? []))))
+      assert.ok(result.cards.find(card => card.id === `departure:${departure.id}`))
+      const card = result.cards.find(card => card.id === `arrival:${arrival.id}`)
+      assert.match(card?.line ?? '', /Turnover home · Not cleaned yet/)
+      assert.equal(card?.action.title, 'Not cleaned yet')
+    }
+  } finally { await runtime.dispose() }
 })
 
 test('All Homes uses the business homes’ civil dates in one calendar batch', { timeout: 180_000 }, async () => {

@@ -61,3 +61,13 @@ export function catalogRequestBody(base: Record<string, unknown> | undefined, fi
   }
   return body
 }
+
+/** The exit label and writer share the document's definition of an untouched form. */
+export function catalogExitIsEmpty(empty: { field: string; defaults?: Record<string, unknown> } | undefined, values: Record<string, unknown>): boolean {
+  if (!empty) return false
+  if (!empty.defaults) return !(values[empty.field] ?? getPath(values, empty.field))
+  const source = getPath(values, empty.field) ?? Object.fromEntries(Object.entries(values).filter(([key]) => key.startsWith(empty.field + '.')).map(([key, value]) => [key.slice(empty.field.length + 1), value]))
+  if (!source || typeof source !== 'object') return true
+  const normalized = (value: unknown) => typeof value === 'boolean' ? String(Number(value)) : typeof value === 'string' ? value.trim().replace(/^(true|false)$/, text => text === 'true' ? '1' : '0') : String(value)
+  return Object.entries(source).every(([key, value]) => value == null || typeof value === 'string' && !value.trim() || Array.isArray(value) && value.length === 0 || normalized(value) === normalized(empty.defaults![key]))
+}

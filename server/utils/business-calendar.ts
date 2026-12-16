@@ -529,7 +529,7 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
               : booking && byId.get(booking.booking_id)?.viewer_can_read_details ? { to: reservation(booking.booking_id) } : {}
             return { date: cell.key, label: String(cell.number), in_month: cell.inMonth, today: cell.key === homeToday, unavailable: !booking && !night.available,
               entries, detail: [minimum, detail].filter(Boolean).join('\n') || undefined, selectable, note: sync, ...nightLink,
-              accessibility_label: [formatCalendarDate(cell.key, locale, dateLabel), ...entries, night.closed ? text('blocked') : undefined, detail, minimum, sync].filter(Boolean).join(', ') }
+              accessibility_label: [formatCalendarDate(cell.key, locale, dateLabel), ...entries, night.closed ? text('blocked') : undefined, detail, minimum ? minimumStay(night.min_stay_arrival) : undefined, sync].filter(Boolean).join(', ') }
           }) }
       }),
     }

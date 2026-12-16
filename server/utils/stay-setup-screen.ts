@@ -135,5 +135,5 @@ export async function readStayHomeSetupScreen(event: H3Event): Promise<CatalogSc
     save_label: t('finish'), back_step_label: t('back'), setup_progress_label: t('setup_progress'),
     back_to: firstHomeSetupPath(organization.slug),
     commit: { kind: 'submit_request', path: `/api/dashboard/stay-homes/setup?org=${encodeURIComponent(organization.slug)}`, method: 'POST', step_key: 'step', next_key: 'next', return_key: 'to', next_failed_label: t('the_server_did_not_return_a_setup_destination'), ...(draft ? {} : { idempotency_key: 'idempotency_key' }),
-      base, exit: { label: t('save_and_exit'), base: { action: 'exit' } } } }
+      base, exit: { label: t('save_and_exit'), base: { action: 'exit' }, empty: { field: 'answers', label: t('save_and_exit'), defaults: { ...Object.fromEntries(fields.filter(field => field.key.startsWith('answers.')).map(field => [field.key.slice(8), field.value])), ...flow.defaults } } } } }
 }

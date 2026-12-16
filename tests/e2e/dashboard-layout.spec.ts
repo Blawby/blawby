@@ -3921,6 +3921,7 @@ test('every phone tab leaves a missing page inside an accessible business', asyn
   for (const destination of destinations) {
     await page.getByTestId('dashboard-nav').getByRole('link', { name: destination.label, exact: true }).click()
     await expect(page).toHaveURL(destination.to)
+    await expect(page.getByTestId('dashboard-not-found')).toHaveCount(0)
     expect((await page.goto(path))?.status()).toBe(404)
     await expect(page.getByTestId('dashboard-not-found')).toBeVisible()
   }

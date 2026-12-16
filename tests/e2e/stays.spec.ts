@@ -676,6 +676,7 @@ test('guided home setup exits to its business Catalog on direct loads and resume
       const introductions: Record<string, string> = { property: 'Tell us about your place', amenities: 'Make it stand out', booking: 'Finish up and publish' }
       if (introductions[step.id]) {
         await expect(page.getByRole('heading', { name: introductions[step.id], exact: true })).toBeVisible()
+        await expect.poll(() => page.getByTestId('setup-introduction-art').locator('img').evaluate(element => (element as HTMLImageElement).complete && (element as HTMLImageElement).naturalWidth > 0)).toBe(true)
         await page.screenshot({ path: testInfo.outputPath(`account-setup-stage-${step.id}-${entrance}-375.png`) })
         await page.getByRole('button', { name: 'Next', exact: true }).click()
       }

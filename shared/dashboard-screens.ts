@@ -226,7 +226,8 @@ export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
  * `field` marks a field of the product (read at the catalog's location scope) rather than a screen of the stay listing.
  */
 /** `frame` takes the whole frame, as Vue's photo grids did, stepping the editor aside. */
-export interface ProductScreen { path: string; id: string; screen?: string; field?: true; index?: true | 'when-open'; column?: 'leaf' | 'frame' }
+/** `under`: the product screen a leaf opens beside when a shorter path of its own would name another screen. */
+export interface ProductScreen { path: string; id: string; screen?: string; field?: true; index?: true | 'when-open'; column?: 'leaf' | 'frame'; under?: string }
 
 export const PRODUCT_SCREENS: readonly ProductScreen[] = [
   { path: 'accessibility', id: 'product-accessibility', index: true },

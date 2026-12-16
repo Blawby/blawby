@@ -82,7 +82,7 @@ export function blockFields(locale: string, block: EditorBlock, prefix: string, 
     }
     if (field.kind === 'url') return [{ key: key(name), label: label(field), kind: 'url', value: String(block.data[name] ?? ''), optional, trim: true, allow_internal_path: true, invalid_label: t('enter_a_valid_site_link'), ...omitWhenUnset(block.data[name]), ...(hint ? { hint } : {}), ...visible }]
     if (field.kind === 'enum') {
-      return [{ key: key(name), label: label(field), kind: 'select', value: String(block.data[name] ?? field.default ?? ''), optional, ...omitWhenUnset(block.data[name]),
+      return [{ key: key(name), label: label(field), kind: 'select', value: String(block.data[name] ?? field.default ?? ''), placeholder: t('not_set'), optional, ...omitWhenUnset(block.data[name]),
         choices: (field.options ?? []).filter(option => platform || !option.platformOnly).map(option => ({ value: option.value, label: option.label })), ...(hint ? { hint } : {}), ...visible }]
     }
     if (field.kind === 'number') {
@@ -149,13 +149,13 @@ export function recordFields(locale: string, block: EditorBlock, collection: str
     }
     if (column.kind === 'enum') {
       if (!column.options?.length) return []
-      return [{ key, label: column.label, kind: 'select', value: String(record[name] ?? ''), optional, ...omitWhenUnset(record[name]), choices: column.options.map(option => ({ value: option.value, label: option.label })) }]
+      return [{ key, label: column.label, kind: 'select', value: String(record[name] ?? ''), placeholder: platformText(locale, 'cms.not_set'), optional, ...omitWhenUnset(record[name]), choices: column.options.map(option => ({ value: option.value, label: option.label })) }]
     }
-    if (column.kind === 'url') return [{ key, label: column.label, kind: 'url', value: String(record[name] ?? ''), optional, trim: true, ...omitWhenUnset(record[name]) }]
+    if (column.kind === 'url') return [{ key, label: column.label, kind: 'url', value: String(record[name] ?? ''), optional, trim: true, allow_internal_path: true, invalid_label: platformText(locale, 'cms.enter_a_valid_site_link'), ...omitWhenUnset(record[name]) }]
     if (name === 'icon' && column.kind === 'text') {
       const saved = String(record[name] ?? '')
       return [{ key, label: column.label, kind: 'select', value: tenantFeatureIcon(saved) ? saved : '', optional: true, ...omitWhenUnset(saved),
-        choices: [{ value: '', label: platformText(locale, 'cms.none') }, ...tenantFeatureIconChoices] }]
+        choices: [{ value: '', label: platformText(locale, 'cms.none') }, ...tenantFeatureIconChoices(locale)] }]
     }
     if (column.kind === 'text' || column.kind === 'markdown') {
       return [{ key, label: column.label, kind: column.multiline || column.kind === 'markdown' ? 'textarea' : 'text', value: String(record[name] ?? ''), optional, trim: true, hint: column.description }]

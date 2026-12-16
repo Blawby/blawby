@@ -204,6 +204,7 @@ test('listing property choices and custom link save and reload on a phone', asyn
     const propertyRead = await page.request.get(endpoint)
     expect(propertyRead.status()).toBe(200)
     expect((await propertyRead.json()).product.stay).toMatchObject({ property_type_group: 'apartments', property_type: 'loft' })
+    await page.getByRole('radio', { name: /^Loft/ }).scrollIntoViewIfNeeded()
     await page.screenshot({ path: testInfo.outputPath('listing-editor-property-type-reloaded-375.png') })
   } finally {
     try {

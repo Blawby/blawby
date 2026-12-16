@@ -121,16 +121,23 @@ test('the Pages screens add a page, a section and a record, and each is read bac
     await shot('features')
     await page.getByRole('link', { name: featureTitles[0], exact: true }).click()
     const icon = page.getByRole('combobox', { name: 'Icon', exact: true })
-    await expect(icon).toHaveText('ScaleIcon')
+    await expect(icon).toHaveText('Scales')
     await icon.click()
-    await expect(page.getByRole('option', { name: 'ScaleIcon', exact: true })).toHaveAttribute('aria-selected', 'true')
+    await expect(page.getByRole('option', { name: 'Scales', exact: true })).toHaveAttribute('aria-selected', 'true')
     await shot('feature-item')
-    await page.getByRole('option', { name: 'CalendarIcon', exact: true }).click()
+    await page.getByRole('option', { name: 'Calendar', exact: true }).click()
+    await page.getByRole('textbox', { name: 'Link label', exact: true }).fill('Learn more')
+    await page.getByRole('textbox', { name: 'Link URL', exact: true }).fill('/contact')
     await page.getByRole('dialog', { name: featureTitles[0], exact: true }).getByRole('button', { name: 'Save', exact: true }).click()
     await expect.poll(async () => {
       const page = mcpData<{ page: { blocks: Array<{ type: string; data: { items?: Array<{ icon?: string }> } }> } }>(await call('get_site_page', { variant_id: pageId })).page
       return page.blocks.find(block => block.type === 'feature_grid')?.data.items?.[0]?.icon
     }).toBe('CalendarIcon')
+    await page.goto(`${sectionPath('feature_grid')}/items/0`)
+    await page.reload()
+    await expect(page.getByRole('combobox', { name: 'Icon', exact: true })).toHaveText('Calendar')
+    await expect(page.getByRole('textbox', { name: 'Link URL', exact: true })).toHaveValue('/contact')
+    await shot('feature-item-reloaded')
 
     const browse = page.getByRole('button', { name: 'Browse your media library', exact: true })
     const removePhoto = page.getByRole('button', { name: 'Remove photo', exact: true })

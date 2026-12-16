@@ -50,7 +50,7 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
       base: { updated_at: product.updated_at, ...write }, return_to: to },
   })
   const number = (key: string, label: string, value: number | null, min: number, max: number, extra: Partial<CatalogField> = {}): CatalogField =>
-    ({ key, label, kind: 'number', value: value === null ? '' : String(value), min, max, ...extra })
+    ({ key, label, kind: 'number', value: value === null ? '' : String(value), min, max, ...(value === null ? { placeholder: t('not_set') } : {}), ...extra })
   const policyChoices = (policies: Record<string, { label: string; terms: readonly string[] }>) => Object.entries(policies).map(([value, policy]) => ({ value, label: policy.label, description: policy.terms.join('\n') }))
   const policyLabel = (policies: Record<string, { label: string }>, value: string | null) => value ? policies[value]?.label ?? '' : t('not_set')
   const link = (id: string, label: string, summary: string, to: string): CatalogRow =>

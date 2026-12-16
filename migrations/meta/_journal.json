@@ -162,13 +162,6 @@
       "when": 1797395363784,
       "tag": "0022_scheduled_cancellation_codes",
       "breakpoints": true
-    },
-    {
-      "idx": 23,
-      "version": "6",
-      "when": 1797431431434,
-      "tag": "0023_mysterious_skreet",
-      "breakpoints": true
     }
   ]
 }

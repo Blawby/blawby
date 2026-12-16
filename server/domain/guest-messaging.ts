@@ -174,7 +174,13 @@ export async function saveMessageTemplate(db: DbClient, env: GuestInboxPublicati
   const input = value as Record<string, unknown>
   const title = messageText(input.title, 'title', 100), body = messageText(input.body, 'body', 5000)
   guestMessageVariables(body)
-  const schedule = input.schedule === null ? null : parseGuestMessageSchedule(input.schedule)
+  const held = current ? templateSchedule(current) : null
+  const supplied = input.schedule
+  const scheduleInput = supplied && typeof supplied === 'object' && !Array.isArray(supplied)
+    ? { ...(!Object.hasOwn(supplied, 'channels') && held?.channels ? { channels: held.channels } : {}),
+        ...((supplied as Record<string, unknown>).trigger === 'check_in' && !Object.hasOwn(supplied, 'send_if_booked_late') && held?.send_if_booked_late ? { send_if_booked_late: true } : {}), ...supplied }
+    : supplied
+  const schedule = scheduleInput === null ? null : parseGuestMessageSchedule(scheduleInput)
   if (schedule && title.trim() === CHECK_IN_MESSAGE_TITLE) messagingError(422, 'MESSAGE_TITLE_RESERVED', `“${CHECK_IN_MESSAGE_TITLE}” is the built-in message every stay is sent; choose another name`, 'title')
   if (current === null ? 'version' in input : expectedTemplateVersion(input.version) !== current.version) {
     messagingError(current === null ? 422 : 409, current === null ? 'INVALID_MESSAGING_FIELD' : 'MESSAGE_TEMPLATE_VERSION_CONFLICT', current === null ? 'A new automatic message has no version' : 'This automatic message changed; reload it before editing', 'version')

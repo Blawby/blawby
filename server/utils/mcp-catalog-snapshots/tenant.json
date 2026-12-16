@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:9ccd0160193a410cd912b7a11a6a60c6dce29915aaae42930f91c2c81e3839a8",
-  "documentationFingerprint": "sha256:149b47d12643ef79c7825a8fe622e54538b7549cb876cb984d68981fda47c544",
+  "fingerprint": "sha256:9a7c68a686edfef73067c3dddadf3598017e1812c20d5dce4eed855e4f31740d",
+  "documentationFingerprint": "sha256:c69f0e93c273b160cfaf1077bea3d752ba903477adf26b49eb5b577a525f8755",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -23763,7 +23763,7 @@
                     "description": "On receipt of a new booking or 1 or 5 minutes later.",
                     "properties": {
                       "channels": {
-                        "description": "The booking channels whose bookings get this message. Omit to include all channels.",
+                        "description": "The booking channels whose bookings get this message. Omit to keep the stored channel selection on edits (all channels for a new message); null includes all channels.",
                         "items": {
                           "enum": [
                             "airbnb",
@@ -23774,7 +23774,10 @@
                           "type": "string"
                         },
                         "minItems": 1,
-                        "type": "array",
+                        "type": [
+                          "array",
+                          "null"
+                        ],
                         "uniqueItems": true
                       },
                       "delay_minutes": {
@@ -23810,10 +23813,26 @@
                   },
                   {
                     "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "required": [
+                            "send_if_booked_late"
+                          ]
+                        },
+                        "then": {
+                          "properties": {
+                            "trigger": {
+                              "const": "check_in"
+                            }
+                          }
+                        }
+                      }
+                    ],
                     "description": "A number of days before or after the start or end, in the booking’s own timezone. Omit local_time to use the start or end clock, or provide a fixed local clock.",
                     "properties": {
                       "channels": {
-                        "description": "The booking channels whose bookings get this message. Omit to include all channels.",
+                        "description": "The booking channels whose bookings get this message. Omit to keep the stored channel selection on edits (all channels for a new message); null includes all channels.",
                         "items": {
                           "enum": [
                             "airbnb",
@@ -23824,7 +23843,10 @@
                           "type": "string"
                         },
                         "minItems": 1,
-                        "type": "array",
+                        "type": [
+                          "array",
+                          "null"
+                        ],
                         "uniqueItems": true
                       },
                       "local_time": {
@@ -23849,7 +23871,7 @@
                         "uniqueItems": true
                       },
                       "send_if_booked_late": {
-                        "description": "For check-in and checkout messages to homes. Send when a newly received booking arrives after the scheduled time, provided checkout has not passed. Omit or set false to skip late bookings.",
+                        "description": "For check-in messages to homes. Send when a newly received booking arrives after the scheduled time, provided checkout has not passed. Omit to keep the stored flag on edits (false for a new message); set false to skip late bookings.",
                         "type": "boolean"
                       },
                       "trigger": {
@@ -23870,10 +23892,26 @@
                   },
                   {
                     "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "required": [
+                            "send_if_booked_late"
+                          ]
+                        },
+                        "then": {
+                          "properties": {
+                            "trigger": {
+                              "const": "check_in"
+                            }
+                          }
+                        }
+                      }
+                    ],
                     "description": "A number of hours before (negative) or after (positive) the start or end itself. A home needs its check-in or checkout time.",
                     "properties": {
                       "channels": {
-                        "description": "The booking channels whose bookings get this message. Omit to include all channels.",
+                        "description": "The booking channels whose bookings get this message. Omit to keep the stored channel selection on edits (all channels for a new message); null includes all channels.",
                         "items": {
                           "enum": [
                             "airbnb",
@@ -23884,7 +23922,10 @@
                           "type": "string"
                         },
                         "minItems": 1,
-                        "type": "array",
+                        "type": [
+                          "array",
+                          "null"
+                        ],
                         "uniqueItems": true
                       },
                       "offset_hours": {
@@ -23905,7 +23946,7 @@
                         "uniqueItems": true
                       },
                       "send_if_booked_late": {
-                        "description": "For check-in and checkout messages to homes. Send when a newly received booking arrives after the scheduled time, provided checkout has not passed. Omit or set false to skip late bookings.",
+                        "description": "For check-in messages to homes. Send when a newly received booking arrives after the scheduled time, provided checkout has not passed. Omit to keep the stored flag on edits (false for a new message); set false to skip late bookings.",
                         "type": "boolean"
                       },
                       "trigger": {
@@ -23983,7 +24024,7 @@
                         "description": "On receipt of a new booking or 1 or 5 minutes later.",
                         "properties": {
                           "channels": {
-                            "description": "The booking channels whose bookings get this message. Omit to include all channels.",
+                            "description": "The booking channels whose bookings get this message. Omit to keep the stored channel selection on edits (all channels for a new message); null includes all channels.",
                             "items": {
                               "enum": [
                                 "airbnb",
@@ -23994,7 +24035,10 @@
                               "type": "string"
                             },
                             "minItems": 1,
-                            "type": "array",
+                            "type": [
+                              "array",
+                              "null"
+                            ],
                             "uniqueItems": true
                           },
                           "delay_minutes": {
@@ -24030,10 +24074,26 @@
                       },
                       {
                         "additionalProperties": false,
+                        "allOf": [
+                          {
+                            "if": {
+                              "required": [
+                                "send_if_booked_late"
+                              ]
+                            },
+                            "then": {
+                              "properties": {
+                                "trigger": {
+                                  "const": "check_in"
+                                }
+                              }
+                            }
+                          }
+                        ],
                         "description": "A number of days before or after the start or end, in the booking’s own timezone. Omit local_time to use the start or end clock, or provide a fixed local clock.",
                         "properties": {
                           "channels": {
-                            "description": "The booking channels whose bookings get this message. Omit to include all channels.",
+                            "description": "The booking channels whose bookings get this message. Omit to keep the stored channel selection on edits (all channels for a new message); null includes all channels.",
                             "items": {
                               "enum": [
                                 "airbnb",
@@ -24044,7 +24104,10 @@
                               "type": "string"
                             },
                             "minItems": 1,
-                            "type": "array",
+                            "type": [
+                              "array",
+                              "null"
+                            ],
                             "uniqueItems": true
                           },
                           "local_time": {
@@ -24069,7 +24132,7 @@
                             "uniqueItems": true
                           },
                           "send_if_booked_late": {
-                            "description": "For check-in and checkout messages to homes. Send when a newly received booking arrives after the scheduled time, provided checkout has not passed. Omit or set false to skip late bookings.",
+                            "description": "For check-in messages to homes. Send when a newly received booking arrives after the scheduled time, provided checkout has not passed. Omit to keep the stored flag on edits (false for a new message); set false to skip late bookings.",
                             "type": "boolean"
                           },
                           "trigger": {
@@ -24090,10 +24153,26 @@
                       },
                       {
                         "additionalProperties": false,
+                        "allOf": [
+                          {
+                            "if": {
+                              "required": [
+                                "send_if_booked_late"
+                              ]
+                            },
+                            "then": {
+                              "properties": {
+                                "trigger": {
+                                  "const": "check_in"
+                                }
+                              }
+                            }
+                          }
+                        ],
                         "description": "A number of hours before (negative) or after (positive) the start or end itself. A home needs its check-in or checkout time.",
                         "properties": {
                           "channels": {
-                            "description": "The booking channels whose bookings get this message. Omit to include all channels.",
+                            "description": "The booking channels whose bookings get this message. Omit to keep the stored channel selection on edits (all channels for a new message); null includes all channels.",
                             "items": {
                               "enum": [
                                 "airbnb",
@@ -24104,7 +24183,10 @@
                               "type": "string"
                             },
                             "minItems": 1,
-                            "type": "array",
+                            "type": [
+                              "array",
+                              "null"
+                            ],
                             "uniqueItems": true
                           },
                           "offset_hours": {
@@ -24125,7 +24207,7 @@
                             "uniqueItems": true
                           },
                           "send_if_booked_late": {
-                            "description": "For check-in and checkout messages to homes. Send when a newly received booking arrives after the scheduled time, provided checkout has not passed. Omit or set false to skip late bookings.",
+                            "description": "For check-in messages to homes. Send when a newly received booking arrives after the scheduled time, provided checkout has not passed. Omit to keep the stored flag on edits (false for a new message); set false to skip late bookings.",
                             "type": "boolean"
                           },
                           "trigger": {
@@ -81214,7 +81296,7 @@
                           "description": "On receipt of a new booking or 1 or 5 minutes later.",
                           "properties": {
                             "channels": {
-                              "description": "The booking channels whose bookings get this message. Omit to include all channels.",
+                              "description": "The booking channels whose bookings get this message. Omit to keep the stored channel selection on edits (all channels for a new message); null includes all channels.",
                               "items": {
                                 "enum": [
                                   "airbnb",
@@ -81225,7 +81307,10 @@
                                 "type": "string"
                               },
                               "minItems": 1,
-                              "type": "array",
+                              "type": [
+                                "array",
+                                "null"
+                              ],
                               "uniqueItems": true
                             },
                             "delay_minutes": {
@@ -81261,10 +81346,26 @@
                         },
                         {
                           "additionalProperties": false,
+                          "allOf": [
+                            {
+                              "if": {
+                                "required": [
+                                  "send_if_booked_late"
+                                ]
+                              },
+                              "then": {
+                                "properties": {
+                                  "trigger": {
+                                    "const": "check_in"
+                                  }
+                                }
+                              }
+                            }
+                          ],
                           "description": "A number of days before or after the start or end, in the booking’s own timezone. Omit local_time to use the start or end clock, or provide a fixed local clock.",
                           "properties": {
                             "channels": {
-                              "description": "The booking channels whose bookings get this message. Omit to include all channels.",
+                              "description": "The booking channels whose bookings get this message. Omit to keep the stored channel selection on edits (all channels for a new message); null includes all channels.",
                               "items": {
                                 "enum": [
                                   "airbnb",
@@ -81275,7 +81376,10 @@
                                 "type": "string"
                               },
                               "minItems": 1,
-                              "type": "array",
+                              "type": [
+                                "array",
+                                "null"
+                              ],
                               "uniqueItems": true
                             },
                             "local_time": {
@@ -81300,7 +81404,7 @@
                               "uniqueItems": true
                             },
                             "send_if_booked_late": {
-                              "description": "For check-in and checkout messages to homes. Send when a newly received booking arrives after the scheduled time, provided checkout has not passed. Omit or set false to skip late bookings.",
+                              "description": "For check-in messages to homes. Send when a newly received booking arrives after the scheduled time, provided checkout has not passed. Omit to keep the stored flag on edits (false for a new message); set false to skip late bookings.",
                               "type": "boolean"
                             },
                             "trigger": {
@@ -81321,10 +81425,26 @@
                         },
                         {
                           "additionalProperties": false,
+                          "allOf": [
+                            {
+                              "if": {
+                                "required": [
+                                  "send_if_booked_late"
+                                ]
+                              },
+                              "then": {
+                                "properties": {
+                                  "trigger": {
+                                    "const": "check_in"
+                                  }
+                                }
+                              }
+                            }
+                          ],
                           "description": "A number of hours before (negative) or after (positive) the start or end itself. A home needs its check-in or checkout time.",
                           "properties": {
                             "channels": {
-                              "description": "The booking channels whose bookings get this message. Omit to include all channels.",
+                              "description": "The booking channels whose bookings get this message. Omit to keep the stored channel selection on edits (all channels for a new message); null includes all channels.",
                               "items": {
                                 "enum": [
                                   "airbnb",
@@ -81335,7 +81455,10 @@
                                 "type": "string"
                               },
                               "minItems": 1,
-                              "type": "array",
+                              "type": [
+                                "array",
+                                "null"
+                              ],
                               "uniqueItems": true
                             },
                             "offset_hours": {
@@ -81356,7 +81479,7 @@
                               "uniqueItems": true
                             },
                             "send_if_booked_late": {
-                              "description": "For check-in and checkout messages to homes. Send when a newly received booking arrives after the scheduled time, provided checkout has not passed. Omit or set false to skip late bookings.",
+                              "description": "For check-in messages to homes. Send when a newly received booking arrives after the scheduled time, provided checkout has not passed. Omit to keep the stored flag on edits (false for a new message); set false to skip late bookings.",
                               "type": "boolean"
                             },
                             "trigger": {
@@ -133493,7 +133616,7 @@
                     "description": "On receipt of a new booking or 1 or 5 minutes later.",
                     "properties": {
                       "channels": {
-                        "description": "The booking channels whose bookings get this message. Omit to include all channels.",
+                        "description": "The booking channels whose bookings get this message. Omit to keep the stored channel selection on edits (all channels for a new message); null includes all channels.",
                         "items": {
                           "enum": [
                             "airbnb",
@@ -133504,7 +133627,10 @@
                           "type": "string"
                         },
                         "minItems": 1,
-                        "type": "array",
+                        "type": [
+                          "array",
+                          "null"
+                        ],
                         "uniqueItems": true
                       },
                       "delay_minutes": {
@@ -133540,10 +133666,26 @@
                   },
                   {
                     "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "required": [
+                            "send_if_booked_late"
+                          ]
+                        },
+                        "then": {
+                          "properties": {
+                            "trigger": {
+                              "const": "check_in"
+                            }
+                          }
+                        }
+                      }
+                    ],
                     "description": "A number of days before or after the start or end, in the booking’s own timezone. Omit local_time to use the start or end clock, or provide a fixed local clock.",
                     "properties": {
                       "channels": {
-                        "description": "The booking channels whose bookings get this message. Omit to include all channels.",
+                        "description": "The booking channels whose bookings get this message. Omit to keep the stored channel selection on edits (all channels for a new message); null includes all channels.",
                         "items": {
                           "enum": [
                             "airbnb",
@@ -133554,7 +133696,10 @@
                           "type": "string"
                         },
                         "minItems": 1,
-                        "type": "array",
+                        "type": [
+                          "array",
+                          "null"
+                        ],
                         "uniqueItems": true
                       },
                       "local_time": {
@@ -133579,7 +133724,7 @@
                         "uniqueItems": true
                       },
                       "send_if_booked_late": {
-                        "description": "For check-in and checkout messages to homes. Send when a newly received booking arrives after the scheduled time, provided checkout has not passed. Omit or set false to skip late bookings.",
+                        "description": "For check-in messages to homes. Send when a newly received booking arrives after the scheduled time, provided checkout has not passed. Omit to keep the stored flag on edits (false for a new message); set false to skip late bookings.",
                         "type": "boolean"
                       },
                       "trigger": {
@@ -133600,10 +133745,26 @@
                   },
                   {
                     "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "required": [
+                            "send_if_booked_late"
+                          ]
+                        },
+                        "then": {
+                          "properties": {
+                            "trigger": {
+                              "const": "check_in"
+                            }
+                          }
+                        }
+                      }
+                    ],
                     "description": "A number of hours before (negative) or after (positive) the start or end itself. A home needs its check-in or checkout time.",
                     "properties": {
                       "channels": {
-                        "description": "The booking channels whose bookings get this message. Omit to include all channels.",
+                        "description": "The booking channels whose bookings get this message. Omit to keep the stored channel selection on edits (all channels for a new message); null includes all channels.",
                         "items": {
                           "enum": [
                             "airbnb",
@@ -133614,7 +133775,10 @@
                           "type": "string"
                         },
                         "minItems": 1,
-                        "type": "array",
+                        "type": [
+                          "array",
+                          "null"
+                        ],
                         "uniqueItems": true
                       },
                       "offset_hours": {
@@ -133635,7 +133799,7 @@
                         "uniqueItems": true
                       },
                       "send_if_booked_late": {
-                        "description": "For check-in and checkout messages to homes. Send when a newly received booking arrives after the scheduled time, provided checkout has not passed. Omit or set false to skip late bookings.",
+                        "description": "For check-in messages to homes. Send when a newly received booking arrives after the scheduled time, provided checkout has not passed. Omit to keep the stored flag on edits (false for a new message); set false to skip late bookings.",
                         "type": "boolean"
                       },
                       "trigger": {
@@ -133723,7 +133887,7 @@
                         "description": "On receipt of a new booking or 1 or 5 minutes later.",
                         "properties": {
                           "channels": {
-                            "description": "The booking channels whose bookings get this message. Omit to include all channels.",
+                            "description": "The booking channels whose bookings get this message. Omit to keep the stored channel selection on edits (all channels for a new message); null includes all channels.",
                             "items": {
                               "enum": [
                                 "airbnb",
@@ -133734,7 +133898,10 @@
                               "type": "string"
                             },
                             "minItems": 1,
-                            "type": "array",
+                            "type": [
+                              "array",
+                              "null"
+                            ],
                             "uniqueItems": true
                           },
                           "delay_minutes": {
@@ -133770,10 +133937,26 @@
                       },
                       {
                         "additionalProperties": false,
+                        "allOf": [
+                          {
+                            "if": {
+                              "required": [
+                                "send_if_booked_late"
+                              ]
+                            },
+                            "then": {
+                              "properties": {
+                                "trigger": {
+                                  "const": "check_in"
+                                }
+                              }
+                            }
+                          }
+                        ],
                         "description": "A number of days before or after the start or end, in the booking’s own timezone. Omit local_time to use the start or end clock, or provide a fixed local clock.",
                         "properties": {
                           "channels": {
-                            "description": "The booking channels whose bookings get this message. Omit to include all channels.",
+                            "description": "The booking channels whose bookings get this message. Omit to keep the stored channel selection on edits (all channels for a new message); null includes all channels.",
                             "items": {
                               "enum": [
                                 "airbnb",
@@ -133784,7 +133967,10 @@
                               "type": "string"
                             },
                             "minItems": 1,
-                            "type": "array",
+                            "type": [
+                              "array",
+                              "null"
+                            ],
                             "uniqueItems": true
                           },
                           "local_time": {
@@ -133809,7 +133995,7 @@
                             "uniqueItems": true
                           },
                           "send_if_booked_late": {
-                            "description": "For check-in and checkout messages to homes. Send when a newly received booking arrives after the scheduled time, provided checkout has not passed. Omit or set false to skip late bookings.",
+                            "description": "For check-in messages to homes. Send when a newly received booking arrives after the scheduled time, provided checkout has not passed. Omit to keep the stored flag on edits (false for a new message); set false to skip late bookings.",
                             "type": "boolean"
                           },
                           "trigger": {
@@ -133830,10 +134016,26 @@
                       },
                       {
                         "additionalProperties": false,
+                        "allOf": [
+                          {
+                            "if": {
+                              "required": [
+                                "send_if_booked_late"
+                              ]
+                            },
+                            "then": {
+                              "properties": {
+                                "trigger": {
+                                  "const": "check_in"
+                                }
+                              }
+                            }
+                          }
+                        ],
                         "description": "A number of hours before (negative) or after (positive) the start or end itself. A home needs its check-in or checkout time.",
                         "properties": {
                           "channels": {
-                            "description": "The booking channels whose bookings get this message. Omit to include all channels.",
+                            "description": "The booking channels whose bookings get this message. Omit to keep the stored channel selection on edits (all channels for a new message); null includes all channels.",
                             "items": {
                               "enum": [
                                 "airbnb",
@@ -133844,7 +134046,10 @@
                               "type": "string"
                             },
                             "minItems": 1,
-                            "type": "array",
+                            "type": [
+                              "array",
+                              "null"
+                            ],
                             "uniqueItems": true
                           },
                           "offset_hours": {
@@ -133865,7 +134070,7 @@
                             "uniqueItems": true
                           },
                           "send_if_booked_late": {
-                            "description": "For check-in and checkout messages to homes. Send when a newly received booking arrives after the scheduled time, provided checkout has not passed. Omit or set false to skip late bookings.",
+                            "description": "For check-in messages to homes. Send when a newly received booking arrives after the scheduled time, provided checkout has not passed. Omit to keep the stored flag on edits (false for a new message); set false to skip late bookings.",
                             "type": "boolean"
                           },
                           "trigger": {

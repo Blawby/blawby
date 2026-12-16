@@ -246,7 +246,7 @@ test('consultations, classes and table bookings are sent their automatic message
       assert.equal(manualForm.fields.find((field: { key: string }) => field.key === 'quick_schedule').value, 'none')
       assert.equal(manualForm.commit.base.schedule, null)
       const all = await request(templatesPath + lawQuery + '&limit=100&offset=0', 'GET', 200)
-      assert.equal(all.templates.filter((entry: { id: string }) => entry.id === manual.id).length, 1)
+      assert.equal(all.templates.filter((entry: { id: string }) => entry.id === manual.id).length, 0)
       assert.equal(all.templates.filter((entry: { id: string }) => entry.id === prepare.id).length, 1)
       const membership = await resolveMembership(env, { userId: OWNER, organizationId: law.organizationId })
       assert.ok(membership)

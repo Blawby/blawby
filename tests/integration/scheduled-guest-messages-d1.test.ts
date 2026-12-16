@@ -67,6 +67,27 @@ test('the business outbox sends due messages, leaves future ones pending and rec
     // reservation, and an arrival note at noon on check-in day.
     const welcome = await saveMessageTemplate(db, env, manager, null, { title: 'Welcome', body: 'Hey {{guest_first_name}}, thanks for booking.', schedule: { trigger: 'booking_received', delay_minutes: 5, product_ids: [cabin.id] } })
     const arrival = await saveMessageTemplate(db, env, manager, null, { title: 'Arrival', body: 'See you today.', schedule: { trigger: 'check_in', offset_days: 0, local_time: '12:00', product_ids: [cabin.id] } })
+    // The released iOS schedule encoder does not encode channels or the late-booking flag.
+    // Editing the text must preserve those stored fields; an explicit false still disables catch-up.
+    const iosSchedule = { trigger: 'check_in', offset_days: -1, local_time: '10:00', product_ids: [cabin.id] }
+    const iosOriginal = await saveMessageTemplate(db, env, manager, null, {
+      title: 'Native edit', body: 'Arrival instructions.', schedule: { ...iosSchedule, channels: ['direct'], send_if_booked_late: true },
+    })
+    const iosEdited = await saveMessageTemplate(db, env, manager, iosOriginal.id, {
+      title: iosOriginal.title, body: 'Updated arrival instructions.', schedule: iosSchedule, version: iosOriginal.version,
+    })
+    const nativeStored = JSON.parse((await db.prepare('SELECT schedule_json FROM message_templates WHERE id = ?').bind(iosEdited.id).first<string>('schedule_json'))!)
+    assert.deepEqual(nativeStored, { ...iosSchedule, channels: ['direct'], send_if_booked_late: true }, 'an iOS edit must preserve omitted stored schedule fields')
+    const iosDisabled = await saveMessageTemplate(db, env, manager, iosEdited.id, {
+      title: iosEdited.title, body: iosEdited.body, schedule: { ...iosSchedule, send_if_booked_late: false }, version: iosEdited.version,
+    })
+    assert.equal(iosDisabled.schedule?.send_if_booked_late, undefined)
+    assert.deepEqual(iosDisabled.schedule?.channels, ['direct'])
+    const iosAllChannels = await saveMessageTemplate(db, env, manager, iosDisabled.id, {
+      title: iosDisabled.title, body: iosDisabled.body, schedule: { ...iosSchedule, channels: null }, version: iosDisabled.version,
+    })
+    assert.equal(iosAllChannels.schedule?.channels, undefined)
+    await deleteMessageTemplate(db, env, manager, iosAllChannels.id, iosAllChannels.version)
     const ana = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'ana', check_in_date: day(3), check_out_date: day(5), adults: 2, guest_name: 'Ana Example', guest_email: 'ana@example.test', total_minor: 30_000 })
     const dee = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'dee', check_in_date: day(10), check_out_date: day(11), adults: 1, guest_name: 'Dee', guest_email: 'dee@example.test', guest_phone: '+61491570151', total_minor: 15_000 })
     // Seed the contact as stored on a stay created before email was required.
@@ -196,7 +217,7 @@ test('the business outbox sends due messages, leaves future ones pending and rec
     const outboxBefore = (await db.prepare('SELECT * FROM scheduled_guest_messages ORDER BY id').all()).results
     const indexes = () => db.prepare("SELECT name, sql FROM sqlite_schema WHERE type = 'index' AND tbl_name IN ('message_templates', 'scheduled_guest_messages') ORDER BY name").all()
     const indexesBefore = (await indexes()).results
-    for (const file of ['0008_booking_received_delays.sql', '0009_guest_message_event_time.sql', '0023_mysterious_skreet.sql']) {
+    for (const file of ['0008_booking_received_delays.sql', '0009_guest_message_event_time.sql']) {
       const change = readFileSync('migrations/' + file, 'utf8')
       await db.batch(change.split('--> statement-breakpoint').map(sql => db.prepare(sql)))
       assert.deepEqual((await db.prepare('SELECT * FROM message_templates ORDER BY id').all()).results, templatesBefore)
@@ -310,7 +331,6 @@ test('the business outbox sends due messages, leaves future ones pending and rec
     })
     assert.equal((await planned(prior.id, catchUp.id))?.status, 'skipped')
 
-    const departureCatchUp = await saveMessageTemplate(db, env, manager, null, { title: 'Late departure contact', body: 'Your departure details.', schedule: { trigger: 'check_out', offset_days: -30, local_time: '18:00', send_if_booked_late: true, product_ids: [cabin.id] } })
     const lastMinute = await takeStay('late-receipt', 1, 2)
     const expired = await takeStay('late-expired', 2, 3)
     const cancelled = await takeStay('late-cancelled', 6, 7)
@@ -319,8 +339,6 @@ test('the business outbox sends due messages, leaves future ones pending and rec
       const received = await db.prepare('SELECT received_at FROM bookings WHERE id = ?').bind(stay.id).first<string>('received_at')
       const plan = await planned(stay.id, catchUp.id)
       assert.deepEqual([plan?.status, plan?.due_at], ['pending', received])
-      const departure = await planned(stay.id, departureCatchUp.id)
-      assert.deepEqual([departure?.status, departure?.due_at], ['pending', received])
       assert.equal((await planned(stay.id, ordinary.id))?.status, 'skipped')
     }
     await cancelStay(db, env, manager, cancelled.id, { version: cancelled.version, actorRole: 'owner' })

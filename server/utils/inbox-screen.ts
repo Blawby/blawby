@@ -544,7 +544,7 @@ export async function readMessageTemplateForm(event: H3Event, slug: string, temp
     }),
     ...(lodging ? [
       field('schedule.send_if_booked_late', text('send_if_booked_late'), 'toggle', schedule.send_if_booked_late ? 'true' : 'false', {
-        inline_toggle: true, hint: text('automatic_send_if_booked_late_help'), visible_when: [{ field: 'trigger', values: ['check_in', 'check_out'] }],
+        inline_toggle: true, hint: text('automatic_send_if_booked_late_help'), visible_when: [{ field: 'trigger', values: ['check_in'] }],
       }),
     ] : []),
     field('schedule.product_ids', choices.scope, 'tags', '', {
@@ -553,7 +553,7 @@ export async function readMessageTemplateForm(event: H3Event, slug: string, temp
         .formatToParts(requestNow(event)).find(part => part.type === 'timeZoneName')!.value } : {}) })),
     }),
     field('schedule.channels', text('booking_channels'), 'tags', '', {
-      values: schedule.channels ?? [], optional: true, empty_as_null: true, omit_empty: true,
+      values: schedule.channels ?? [], optional: true, empty_as_null: true,
       hint: text('all_booking_channels_when_none_selected'),
       choices: STAY_CHANNELS.map(value => ({ value, label: messageChannelLabel(locale, value) })),
     }),
@@ -588,7 +588,7 @@ export async function readMessageTemplateForm(event: H3Event, slug: string, temp
       ...(control.key === 'trigger' ? { label: text('schedule_event') } : {}),
       ...(control.key === 'timing' ? { label: text('when_to_send') } : {}),
       ...(control.key === 'schedule.local_time' ? { label: text('time'), optional: true, omit_empty: true, value: 'offset_days' in schedule ? schedule.local_time ?? '' : '', placeholder: text('schedule_event_clock') } : {}),
-      visible_when: [{ field: timingField.key, values: control.key === 'schedule.product_ids' || control.key === 'schedule.channels' ? active : control.key === 'schedule.send_if_booked_late' ? ['check_in', 'check_out', 'custom'] : ['custom'] },
+      visible_when: [{ field: timingField.key, values: control.key === 'schedule.product_ids' || control.key === 'schedule.channels' ? active : control.key === 'schedule.send_if_booked_late' ? ['check_in', 'custom'] : ['custom'] },
         ...(control.visible_when ?? []).filter(rule => rule.field !== 'day_clock')],
     }))
     const timeFields = ['trigger', 'timing', 'schedule.local_time']

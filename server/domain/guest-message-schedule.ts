@@ -211,7 +211,7 @@ export function parseGuestMessageSchedule(value: unknown, stored = false): Guest
   const ids = schedule.product_ids as unknown[]
   if (!Array.isArray(ids) || ids.length < 1 || ids.length > SCHEDULE_LIMITS.offerings || ids.some(id => typeof id !== 'string' || !id.trim() || id !== id.trim())) invalid('Select 1 to 100 offerings', 'schedule.product_ids')
   if (new Set(ids).size !== ids.length) invalid('Select each offering only once', 'schedule.product_ids')
-  const channels = schedule.channels as StayChannel[] | undefined
+  const channels = schedule.channels === null ? undefined : schedule.channels as StayChannel[] | undefined
   if (channels !== undefined && (!Array.isArray(channels) || !channels.length || channels.some(channel => !STAY_CHANNELS.includes(channel)) || new Set(channels).size !== channels.length)) {
     invalid('Select distinct booking channels or omit channels to include all', 'schedule.channels')
   }
@@ -225,7 +225,7 @@ export function parseGuestMessageSchedule(value: unknown, stored = false): Guest
   }
   const trigger = schedule.trigger as 'check_in' | 'check_out'
   const late = schedule.send_if_booked_late
-  if (late !== undefined && (!['check_in', 'check_out'].includes(trigger) || typeof late !== 'boolean')) invalid('Late-booking delivery is available for check-in and checkout messages', 'schedule.send_if_booked_late')
+  if (late !== undefined && (trigger !== 'check_in' || typeof late !== 'boolean')) invalid('Late-booking delivery is available only for check-in messages', 'schedule.send_if_booked_late')
   const timingScope = { ...scope, ...(late === true ? { send_if_booked_late: true as const } : {}) }
   if ('offset_hours' in schedule) {
     if (typeof schedule.offset_hours !== 'number' || !Number.isInteger(schedule.offset_hours) || Math.abs(schedule.offset_hours) > SCHEDULE_LIMITS.hours) invalid('Choose from 72 hours before through 72 hours after', 'schedule.offset_hours')

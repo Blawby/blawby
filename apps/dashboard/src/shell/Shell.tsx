@@ -192,7 +192,7 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
   const intent = (to: string, draw = false) => { const level = tabDocuments.get(to); if (level && level.tab !== activeTab.current) void readAhead(level, draw || !web) }
   useEffect(() => {
     if (!tabDocuments.size) return
-    const ahead = (draw = false) => { for (const to of tabDocuments.keys()) intent(to, draw) }
+    const ahead = (draw = false) => { if (levels.length === 1) for (const to of tabDocuments.keys()) intent(to, draw) }
     const focus = (event: FocusEvent) => {
       const link = event.target
       if (link instanceof HTMLAnchorElement && link.closest('[data-shell="nav"]')) {
@@ -233,7 +233,7 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
         window.removeEventListener(dashboardFrameCommit, schedule)
       }
     }
-  }, [tabDocuments, store, active])
+  }, [tabDocuments, store, active, levels.length])
   const arrivingDocument = useMemo(() => (path: string) => {
     const entry = preparedNight.current
     if (entry?.path === path && entry.generation === store.generation(path) && entry.take) {

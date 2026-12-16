@@ -14,7 +14,7 @@ import { seed, seededTenant } from './seed/manifest'
 import { devLoginHeaders, readLocalTenant, seededSiteHeaders, seededSiteURL } from './test-env'
 import { addLocalDays, calendarDayOffset } from '../../shared/calendar-date'
 import { ALL_HOMES_FIRST_WINDOW_DAYS, ALL_HOMES_PAGE_SIZE, ALL_HOMES_VISIBLE_DESKTOP_DAYS, ALL_HOMES_VISIBLE_PHONE_DAYS, homeCalendarWindowSchema, placesCalendarWindowSchema } from '../../shared/home-calendar-viewport'
-import { formatCalendarDate, localDateAt, localDateTimeToInstant } from '../../utils/timezone'
+import { formatCalendarDate, localDateAt, localDateTimeToInstant, localPartsAt } from '../../utils/timezone'
 import { BROWSER_ERROR_PATH, errorChainForTelemetry, type ExpoErrorReport } from '../../shared/error-telemetry'
 import { taskCollectionPath } from '../../shared/task-form'
 import { agreementScreenEndpoint } from '../../shared/catalog-routes'
@@ -743,6 +743,7 @@ test('Today and Messages show accurate reservation details at phone and desktop 
   const dateTimes = list.locator('[data-testid^="inbox-time:"], [data-testid^="inbox-dates:"] [data-testid^="inbox-when:"]')
   await expect(dateTimes.first()).toBeVisible()
   expect(await dateTimes.evaluateAll(elements => elements.every(element => element.getBoundingClientRect().height <= 19.5))).toBe(true)
+  expect(await list.locator('[data-testid^="inbox-time:"]').evaluateAll(elements => elements.every(element => element.scrollWidth <= element.clientWidth))).toBe(true)
   await shot('reservation-1280')
   await record.getByTestId('dashboard-record-close').click()
   await expect(page).toHaveURL(url => url.pathname === thread)
@@ -753,6 +754,12 @@ test('Today and Messages show accurate reservation details at phone and desktop 
 
 test('Today shows a mid-stay reservation and the host and guest see their own sections', async ({ page, browser, baseURL }, testInfo) => {
   test.setTimeout(60_000)
+  let printedItinerary = ''
+  await page.exposeFunction('captureItinerary', (body: string) => { printedItinerary = body })
+  await page.addInitScript(() => {
+    window.print = () => { void (window as unknown as { captureItinerary(body: string): Promise<void> }).captureItinerary(document.body.innerText) }
+  })
+
   const tenant = seededTenant('lodging')
   const root = `/dashboard/${tenant.slug}`
   await dismissPreviewToolbar(page)
@@ -781,22 +788,103 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
     await page.screenshot({ path: testInfo.outputPath(`stay-host-parity-today-${width}.png`) })
     const thread = await staying.getAttribute('href')
     expect(thread).toMatch(new RegExp(`^${root}/messages/[^/?]+$`))
+    const journeyRequests: string[] = []
+    const observeJourney = (request: import('@playwright/test').Request) => { if (new URL(request.url()).pathname.startsWith('/api/')) journeyRequests.push(new URL(request.url()).pathname + new URL(request.url()).search) }
+    page.on('request', observeJourney)
     await staying.click()
     await expect(page).toHaveURL(url => url.pathname === thread || (width === 1280 && url.pathname === reservationPath))
     conversation = thread!.split('/').at(-1)!
     // On desktop the same conversation can restore the reservation pane opened on the previous visit.
     if (new URL(page.url()).pathname === thread) {
       await page.getByRole('button', { name: 'Details', exact: true }).click()
+      const reservationReads: string[] = []
+      const countReservationRead = (request: import('@playwright/test').Request) => {
+        if (new URL(request.url()).pathname.startsWith('/api/')) reservationReads.push(new URL(request.url()).pathname + new URL(request.url()).search)
+      }
+      page.on('request', countReservationRead)
       await page.getByTestId('conversation-sheet').getByText('Show reservation', { exact: true }).click()
       await expect(page).toHaveURL(new RegExp(`${thread}/reservation/[^/?]+$`))
       reservationPath = new URL(page.url()).pathname
+      await expect(page.locator('#dashboard-panel-booking-details').getByText('Currently hosting · 2 days left', { exact: true })).toBeVisible()
+      page.off('request', countReservationRead)
+      await writeFile(testInfo.outputPath(`stay-host-parity-reservation-requests-${width}.json`), JSON.stringify(reservationReads, null, 2))
+      if (width === 375) {
+        expect(reservationReads.filter(path => path.startsWith('/api/dashboard/catalog?'))).toHaveLength(1)
+        expect(reservationReads.filter(path => !path.startsWith('/api/dashboard/catalog?'))).toEqual(['/api/analytics/interactions'])
+      } else expect(reservationReads).toEqual([])
     }
     const record = page.locator('#dashboard-panel-booking-details')
     await expect(record.getByText('Currently hosting · 2 days left', { exact: true })).toBeVisible()
+    page.off('request', observeJourney)
+    const bookingId = reservationPath.split('/').at(-1)
+    expect(journeyRequests.filter(path => path.startsWith('/api/dashboard/catalog?') && new URLSearchParams(path.split('?')[1]).get('booking') === bookingId)).toHaveLength(1)
+    await writeFile(testInfo.outputPath(`stay-host-parity-reservation-journey-${width}.json`), JSON.stringify(journeyRequests, null, 2))
+
+    await expect(record.getByText('Currently hosting · 2 days left', { exact: true })).toBeVisible()
     await expect(record.getByTestId(width === 375 ? 'catalog-message' : 'dashboard-action-message')).toBeVisible()
-    for (const section of ['Getting there', 'Directions from your host', 'Checking in', 'House manual', 'Rules and instructions', 'Show listing', 'Get support anytime']) {
-      await expect(record.getByText(section, { exact: true })).toHaveCount(0)
+    for (const section of ['Getting there', 'How to get inside', 'House rules', 'Checkout details', 'Visit the Help Center', 'Get a PDF for visa purposes']) {
+      await expect(record.getByText(section, { exact: true }).first()).toBeVisible()
     }
+    await expect(record.getByText('The lockbox code is 4821.', { exact: false })).toBeVisible()
+    await expect(record.getByText('Manage reservation', { exact: true })).toHaveCount(0)
+    for (const [id, leaf] of [['dates', 'dates'], ['cancel', 'cancel'], ['home', 'home']] as const) {
+      const action = record.getByTestId(`catalog-${id}`)
+      await action.scrollIntoViewIfNeeded()
+      await action.click()
+      await expect(page).toHaveURL(new RegExp(`${reservationPath}/${leaf}$`))
+      await page.goto(reservationPath)
+    }
+    if (width === 375) {
+      await record.getByText('Currently hosting · 2 days left', { exact: true }).scrollIntoViewIfNeeded()
+      await page.screenshot({ path: testInfo.outputPath('stay-host-parity-reservation-top-375.png') })
+      await record.getByTestId('catalog-getting-there').scrollIntoViewIfNeeded()
+      await page.mouse.wheel(0, 160)
+      await expect(record.getByTestId('catalog-inside')).toBeInViewport()
+      await page.screenshot({ path: testInfo.outputPath('stay-host-parity-reservation-arrival-375.png') })
+      await record.getByTestId('catalog-dates').scrollIntoViewIfNeeded()
+      await page.screenshot({ path: testInfo.outputPath('stay-host-parity-reservation-actions-375.png') })
+    }
+    for (const [id, leaf] of [['getting-there', 'directions'], ['inside', 'check-in-method'], ['rules', 'house-rules'], ['checkout', 'checkout-instructions'], ['safety', 'guest-safety']] as const) {
+      await record.getByTestId(`catalog-${id}`).click()
+      await expect(page).toHaveURL(new RegExp(`/products/[^/]+/${leaf}$`))
+      await page.goto(reservationPath)
+    }
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+    const address = record.getByTestId('catalog-address')
+    const addressText = await address.innerText()
+    await address.click()
+    const copied = await page.evaluate(() => navigator.clipboard.readText())
+    expect(copied.length).toBeGreaterThan(0)
+    expect(addressText).toContain(copied)
+    await expect(record.getByTestId('catalog-listing')).toBeVisible()
+    for (const id of ['directions', 'listing', 'help']) {
+      const row = record.getByTestId(`catalog-${id}`)
+      const href = await row.getAttribute('href')
+      expect(href).toBeTruthy()
+      const popup = page.context().waitForEvent('page')
+      const expectedDestination = new URL(href!, page.url()).href
+      const requested = page.context().waitForEvent('request', { predicate: request => request.url() === expectedDestination })
+      await row.click(id === 'listing' ? { button: 'middle' } : {})
+      const navigation = await requested
+      expect(navigation.url()).toBe(expectedDestination)
+      if (id !== 'directions') expect((await navigation.response())?.status()).toBe(200)
+      const destination = await popup
+      await destination.bringToFront()
+      await destination.waitForURL(id === 'directions' ? /^https:\/\/www\.google\.com\/maps\?/ : expectedDestination, { waitUntil: 'domcontentloaded' })
+      if (id === 'directions') {
+        const maps = new URL(destination.url())
+        expect(maps.origin).toBe('https://www.google.com')
+        expect(maps.pathname).toBe('/maps')
+        expect([...maps.searchParams]).toEqual([...new URL(expectedDestination).searchParams])
+      } else expect(destination.url()).toBe(expectedDestination)
+      if (id === 'listing') await expect(destination.getByRole('heading', { level: 1, name: 'Cove Cabin 05', exact: true })).toBeVisible()
+      await destination.close()
+      await page.bringToFront()
+    }
+    printedItinerary = ''
+    await record.getByTestId('catalog-itinerary').click()
+    await expect.poll(() => printedItinerary).toContain('Travel itinerary')
+    expect(printedItinerary).toContain('Cabin 05')
     await expectDashboardFont(record.getByText('Currently hosting · 2 days left', { exact: true }))
     await page.screenshot({ path: testInfo.outputPath(`stay-host-parity-host-pane-${width}.png`) })
   }
@@ -2266,11 +2354,15 @@ test('A host moves a guest to another free home from the reservation, and All Ho
 
     await page.setViewportSize(WIDE)
     const path = `/dashboard/${tenant.slug}/calendar`
+    const coldRequests: string[] = []
+    const observeCold = (request: import('@playwright/test').Request) => { if (new URL(request.url()).pathname.startsWith('/api/')) coldRequests.push(new URL(request.url()).pathname + new URL(request.url()).search) }
+    page.on('request', observeCold)
     await open(page, `${path}/reservation/${added}?date=${checkIn}`)
     const details = page.locator('#dashboard-panel-booking-details')
-    await details.getByRole('link', { name: 'Manage reservation', exact: true }).click()
-    await expect(page).toHaveURL(url => url.pathname === `${path}/reservation/${added}/manage`)
-    await page.locator('#dashboard-panel-booking-manage').getByRole('link', { name: /^Change home/ }).click()
+    await expect(details.getByRole('link', { name: /^Change home/ })).toBeVisible()
+    page.off('request', observeCold)
+    await writeFile(testInfo.outputPath('stay-host-parity-reservation-cold-requests.json'), JSON.stringify(coldRequests, null, 2))
+    await details.getByRole('link', { name: /^Change home/ }).click()
     await expect(page).toHaveURL(url => url.pathname === `${path}/reservation/${added}/home`)
     await page.getByRole('radio', { name: /^Cabin 04\b/ }).click()
     const moved = page.waitForResponse(response => new URL(response.url()).pathname === `/api/dashboard/bookings/${added}/home` && response.request().method() === 'POST')
@@ -3622,4 +3714,120 @@ test.describe('dashboard pane hierarchy', () => {
     }
     if (failures.length) throw new AggregateError(failures, 'Legal Product creation or cleanup failed')
   })
+})
+
+test('Unread changes in place, preserves loaded pages and excludes a known read conversation', async ({ page, baseURL }, testInfo) => {
+  const tenant = seededTenant('lodging')
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  await dismissPreviewToolbar(page)
+  await page.setViewportSize({ width: 375, height: 812 })
+  const today = localDateAt(new Date(), tenant.timezone)
+  const bookingsResponse = await page.request.get('/api/dashboard/bookings/calendar', { params: { org: tenant.slug, view: 'all_homes', unit: 'nights', product_ids: JSON.stringify([tenant.products['cabin-05']!.id]), from: addLocalDays(today, -1), to: addLocalDays(today, 10) } })
+  expect(bookingsResponse.status()).toBe(200)
+  const { bookings } = homeCalendarWindowSchema.parse(await bookingsResponse.json())
+  const read = bookings.find(booking => booking.product_id === tenant.products['cabin-05']!.id)!.conversation_id!
+  const unread = page.getByRole('link', { name: 'Cabin 60: unread', exact: true })
+  await page.goto(`/dashboard/${tenant.slug}/messages`)
+  const rows = page.locator('[data-testid^="inbox-open:"]')
+  await expect(rows.first()).toBeVisible()
+  while (await page.getByTestId('inbox-more').count()) {
+    const count = await rows.count()
+    await page.getByTestId('inbox-more').click()
+    await expect.poll(() => rows.count()).toBeGreaterThan(count)
+  }
+  const loaded = await rows.evaluateAll(elements => elements.map(element => element.getAttribute('data-testid')))
+  expect(loaded.length).toBeGreaterThan(15)
+  await expect(page.getByTestId(`inbox-open:${read}`)).toContainText('Demo Guest')
+  await expect(unread).toContainText('Clean Cabin 60 after Nadia checks out')
+  const pane = page.locator('#dashboard-panel-organization-messages')
+  const scroller = await pane.evaluateHandle(root => [...root.querySelectorAll<HTMLElement>('div')].find(element => element.scrollHeight > element.clientHeight && /auto|scroll/.test(getComputedStyle(element).overflowY)))
+  await scroller.evaluate(async element => { if (!element) throw new Error('Inbox has no scroll container'); element.scrollTop = 450; element.dispatchEvent(new Event('scroll')); await new Promise(requestAnimationFrame); await new Promise(requestAnimationFrame) })
+  await expect.poll(() => scroller.evaluate(element => element!.scrollTop)).toBe(450)
+  await pane.evaluate(root => {
+    const state = window as unknown as { inboxSpinnerSeen: boolean }; state.inboxSpinnerSeen = false
+    new MutationObserver(() => { if (root.querySelector('[role="progressbar"]')) state.inboxSpinnerSeen = true }).observe(root, { childList: true, subtree: true })
+  })
+  // Dispatch the filter gesture without Playwright scrolling its off-screen control into view.
+  await page.getByTestId('inbox-unread').dispatchEvent('click')
+  await expect(page.getByTestId(`inbox-open:${read}`)).toHaveCount(0)
+  await expect(rows.first()).toBeVisible()
+  while (await page.getByTestId('inbox-more').count()) {
+    const count = await rows.count()
+    await page.getByTestId('inbox-more').dispatchEvent('click')
+    await expect.poll(() => rows.count()).toBeGreaterThan(count)
+  }
+  await expect(unread).toContainText('Clean Cabin 60 after Nadia checks out')
+  await expect.poll(() => scroller.evaluate(element => element!.scrollTop)).toBe(450)
+  await page.screenshot({ path: testInfo.outputPath('stay-host-parity-unread-375.png') })
+  await page.getByTestId('inbox-filter-all').dispatchEvent('click')
+  await expect(rows).toHaveCount(loaded.length)
+  expect(await rows.evaluateAll(elements => elements.map(element => element.getAttribute('data-testid')))).toEqual(loaded)
+  await expect.poll(() => scroller.evaluate(element => element!.scrollTop)).toBe(450)
+  expect(await page.evaluate(() => (window as unknown as { inboxSpinnerSeen: boolean }).inboxSpinnerSeen)).toBe(false)
+})
+
+test('a failed check-in send has the same reason in Today and its thread, where the host can refresh it', async ({ page, baseURL }, testInfo) => {
+  test.setTimeout(90_000)
+  const tenant = seededTenant('lodging')
+  const release = await acquireTenantMutationLock(testInfo, tenant.organizationId)
+  let bookingId: string | undefined
+  try {
+    await dismissPreviewToolbar(page)
+    await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+    await page.setViewportSize({ width: 375, height: 812 })
+    await page.addLocatorHandler(page.getByTestId('notification-offer'), sheet => sheet.getByTestId('notification-dismiss').click())
+    const now = new Date()
+    const today = localDateAt(now, tenant.timezone)
+    // The seeded home arrives at 15:00; instructions are due the day before at 10:00.
+    const arrival = addLocalDays(today, localPartsAt(now, tenant.timezone).hour >= 10 ? 1 : 0)
+    const home = tenant.products['cabin-02']!
+    const created = await page.request.post('/api/dashboard/bookings', { params: { org: tenant.slug }, data: {
+      product_id: home.id, check_in_date: arrival, check_out_date: addLocalDays(arrival, 1), guest_name: 'Delivery Guest', adults: 1, children: 0, infants: 0,
+      total_minor: 10_000, idempotency_key: crypto.randomUUID(),
+    } })
+    expect(created.status(), await created.text()).toBe(201)
+    bookingId = (await created.json()).booking.booking_id
+    const saved = await page.request.get(`/api/dashboard/bookings/${bookingId}`, { params: { org: tenant.slug } })
+    expect(saved.status()).toBe(200)
+    const conversationId = (await saved.json()).booking.conversation_id as string
+    expect(conversationId).toBeTruthy()
+    await expect.poll(async () => {
+      const outbox = await page.request.get('/api/dashboard/scheduled-guest-messages', { params: { org: tenant.slug, product_id: home.id, limit: 100, offset: 0 } })
+      expect(outbox.status(), await outbox.text()).toBe(200)
+      const { messages } = await outbox.json() as { messages: Array<{ booking_id: string; status: string; error_code: string | null }> }
+      const message = messages.find(item => item.booking_id === bookingId)
+      return message && { status: message.status, error_code: message.error_code }
+    }, { timeout: 30_000 }).toEqual({ status: 'failed', error_code: 'GUEST_UNREACHABLE' })
+    const history = await page.request.get(`/api/messages/${conversationId}`)
+    expect(history.status()).toBe(200)
+    const { failed_sends: failures } = await history.json() as { failed_sends: Array<{ title: string; reason: string }> }
+    expect(failures).toHaveLength(1)
+    const reason = failures[0]!.reason
+    expect(reason).toBeTruthy()
+    await page.goto(`/dashboard/${tenant.slug}`)
+    await expect(page.getByText(reason, { exact: true })).toBeVisible()
+    await page.goto(`/dashboard/${tenant.slug}/messages/${conversationId}`)
+    const bubble = page.getByTestId('conversation-failed-send')
+    await expect(bubble).toContainText('Check-in instructions')
+    await expect(bubble).toContainText(reason)
+    const refreshed = page.waitForResponse(response => new URL(response.url()).pathname === `/api/messages/${conversationId}` && response.request().method() === 'GET')
+    await bubble.getByRole('button', { name: 'Refresh status', exact: true }).click()
+    expect((await refreshed).status()).toBe(200)
+    await expect(bubble).toContainText(reason)
+    await expect(bubble.getByRole('button', { name: 'Open booking', exact: true })).toBeVisible()
+    await page.screenshot({ path: testInfo.outputPath('stay-host-parity-failed-send-375.png') })
+  } finally {
+    try {
+      if (bookingId) {
+        const read = await page.request.get(`/api/dashboard/bookings/${bookingId}`, { params: { org: tenant.slug } })
+        expect(read.status()).toBe(200)
+        const { booking } = await read.json()
+        const cancelled = await page.request.post(`/api/dashboard/bookings/${bookingId}/cancel`, { params: { org: tenant.slug }, data: { version: booking.version } })
+        expect(cancelled.status(), await cancelled.text()).toBe(200)
+        const persisted = await page.request.get(`/api/dashboard/bookings/${bookingId}`, { params: { org: tenant.slug } })
+        expect(persisted.status()).toBe(200)
+        expect((await persisted.json()).booking.status).toBe('cancelled')
+      }
+    } finally { await release() }
+  }
 })

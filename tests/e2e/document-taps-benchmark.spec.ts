@@ -45,8 +45,8 @@ async function markTap(page: Page, control: Locator, marker: string) {
   return page.evaluate(() => Reflect.get(window, 'tapResult') as { elapsed: number; input: number })
 }
 
-function actions(node: DashboardLayoutNode): { to: string; id: string }[] {
-  return [...(node.action?.kind === 'route' ? [{ to: node.action.to, id: node.id }] : []), ...(node.children ?? []).flatMap(actions)]
+function actions(node: DashboardLayoutNode): { to: string; id: string; native?: string }[] {
+  return [...(node.action?.kind === 'route' ? [{ to: node.action.to, id: node.id, native: node.action.native }] : []), ...(node.children ?? []).flatMap(actions)]
 }
 
 test('fourteen dashboard taps across a fresh read, a held read and a revisit', async ({ browser, request, baseURL }, info) => {
@@ -88,7 +88,7 @@ test('fourteen dashboard taps across a fresh read, a held read and a revisit', a
   const night = monthDoc.date_grid?.months.flatMap(item => item.days).find(item => item.in_month && item.selectable && item.to?.includes('/calendar/nights') && !item.entries.length && !item.unavailable)
   if (!bar?.to || !next?.to || !nextMonth || !night?.to) throw new Error('The fixture needs a reservation, an editable night and next month')
   const inboxDoc = layoutDocumentSchema.parse(await read(inbox))
-  const threads = actions(inboxDoc.screen.layout.body).map(action => action.to).filter(to => new RegExp(`^${inbox}/[^/?]+$`).test(to))
+  const threads = actions(inboxDoc.screen.layout.body).filter(action => action.native === 'guest-conversation').map(action => action.to)
   const todayDoc = layoutDocumentSchema.parse(await read(root))
   const todayConversation = actions(todayDoc.screen.layout.body).find(action => action.to.startsWith(inbox + '/'))
   if (!threads[1] || !todayConversation) throw new Error('The fixture needs two Inbox threads and one Today conversation')

@@ -10,7 +10,8 @@ import { BOOKING_RECORDS_SQL, bookedRecordWindow, type BookedRecord } from '~/se
 import { formatPostalAddress, parsePostalAddress } from '~/utils/postal-address'
 import { getStay, readStayHome, stayAccessFor, type StayAccess } from '~/server/domain/stays'
 import { isValidInstant, localNow } from '~/utils/timezone'
-import { isScheduledFailureCode, messageListPage, messageText, messagingError, parseGuestMessageSchedule, scheduledTemplateChangedSql, type GuestMessageSchedule, type MessageListQuery } from './guest-message-schedule'
+import { platformText } from '~/shared/platform-locales'
+import { isScheduledCancellationCode, SCHEDULED_CANCELLATION_REASONS, isScheduledFailureCode, messageListPage, messageText, messagingError, parseGuestMessageSchedule, scheduledTemplateChangedSql, type GuestMessageSchedule, type MessageListQuery } from './guest-message-schedule'
 import { CHECK_IN_MESSAGE_TITLE, planTemplateMessages, publishScheduledGuestMessageChange } from './scheduled-guest-messages'
 import type { GuestInboxPublicationEnv } from '~/server/cloudflare/guest-inbox-events'
 
@@ -243,7 +244,8 @@ export async function deleteMessageTemplate(db: DbClient, env: GuestInboxPublica
   if (version !== current.version) messagingError(409, 'MESSAGE_TEMPLATE_VERSION_CONFLICT', 'This automatic message changed; reload it before deleting', 'version')
   const results = await executeBatch(db, [{
     query: `UPDATE scheduled_guest_messages SET status = CASE WHEN status = 'pending' THEN 'cancelled' ELSE status END,
-      reason = CASE WHEN status = 'pending' THEN 'The automatic message was deleted.' ELSE reason END,
+      error_code = CASE WHEN status = 'pending' THEN 'template_deleted' ELSE error_code END,
+      reason = CASE WHEN status = 'pending' THEN NULL ELSE reason END,
       template_id = NULL, updated_at = ? WHERE organization_id = ? AND template_id = ?
       AND EXISTS (SELECT 1 FROM message_templates WHERE id = ? AND organization_id = ? AND version = ? AND ${kindGuard}) RETURNING id`,
     params: [now, access.organizationId, templateId, templateId, access.organizationId, current.version],
@@ -346,7 +348,7 @@ export const SCHEDULED_MESSAGE_VIEW_SQL = `SELECT m.id, m.organization_id, m.pro
     m.reason, m.error_code, m.error_field, m.message_id, m.started_at, m.sent_at, m.created_at, m.updated_at
     FROM scheduled_guest_messages m`
 
-export function scheduledGuestMessage(row: ScheduledGuestMessageRow) {
+export function scheduledGuestMessage(row: ScheduledGuestMessageRow, locale = 'en') {
   if (!row.body.trim()) messagingError(500, 'INVALID_SCHEDULED_MESSAGE', 'The scheduled message has no text', 'body')
   if (row.author_user_id === null && (!row.template_title?.trim() || (row.booking_id === null && row.conversation_id === null) || row.timezone === null)) messagingError(500, 'INVALID_SCHEDULED_MESSAGE', 'The automatic message has no template_title, booking or session, or timezone', 'template_title')
   if (row.author_user_id !== null && row.conversation_id === null) messagingError(500, 'INVALID_SCHEDULED_MESSAGE', 'The scheduled reply has no conversation', 'conversation_id')
@@ -357,6 +359,9 @@ export function scheduledGuestMessage(row: ScheduledGuestMessageRow) {
   if ((row.status === 'failed' || row.status === 'needs_review') && (!row.reason?.trim() || !row.error_code?.trim() || !row.error_field?.trim())) messagingError(500, 'INVALID_SCHEDULED_MESSAGE', 'The failed message has incomplete error context', 'error_code')
   if (row.status === 'sent' && (row.sent_at === null || row.message_id === null)) messagingError(500, 'INVALID_SCHEDULED_MESSAGE', 'The sent message has no message or send time', 'message_id')
   const { error_code } = row
+  if (row.status === 'cancelled' && isScheduledCancellationCode(error_code)) {
+    return { ...row, error_code, reason: platformText(locale, `cms.${SCHEDULED_CANCELLATION_REASONS[error_code]}`) }
+  }
   if (error_code !== null && !isScheduledFailureCode(error_code)) messagingError(500, 'INVALID_SCHEDULED_MESSAGE', 'The scheduled message failure could not be read', 'error_code')
   return { ...row, error_code }
 }
@@ -367,7 +372,7 @@ export function visibleScheduledMessagesSql(alias: string, access: StayAccess): 
 }
 
 /** The outbox, newest first: every automatic message for managers, and each member's own send-later replies. */
-export async function listScheduledGuestMessages(db: DbClient, principal: MemberAccessPrincipal, query: MessageListQuery, conversationId: string | null, productId: string | null = null) {
+export async function listScheduledGuestMessages(db: DbClient, principal: MemberAccessPrincipal, query: MessageListQuery, conversationId: string | null, productId: string | null = null, locale = 'en') {
   const access = await stayAccessFor(principal)
   if (conversationId !== null) await assertConversationAccess(db, principal, conversationId, true)
   const visible = visibleScheduledMessagesSql('m', access)
@@ -376,7 +381,7 @@ export async function listScheduledGuestMessages(db: DbClient, principal: Member
       ${productId === null ? '' : 'AND m.product_id = ?'}
     ORDER BY m.created_at DESC, m.id DESC LIMIT ? OFFSET ?`,
   [access.organizationId, ...visible.params, ...(conversationId === null ? [] : [conversationId]), ...(productId === null ? [] : [productId]), query.limit + 1, query.offset])
-  const page = messageListPage(rows.map(scheduledGuestMessage), query)
+  const page = messageListPage(rows.map(row => scheduledGuestMessage(row, locale)), query)
   return { messages: page.items, pagination: page.pagination }
 }
 
@@ -416,8 +421,8 @@ export async function cancelScheduledGuestMessage(db: DbClient, env: GuestInboxP
   // Another member's reply is not theirs to see: it is not found, as an absent one is.
   if (!found || (found.author_user_id !== null && found.author_user_id !== access.actorId)) messagingError(404, 'SCHEDULED_MESSAGE_NOT_FOUND', 'This scheduled message does not exist or is not yours', 'scheduled_message_id')
   if (found.author_user_id === null) manager(access)
-  const reason = found.author_user_id === null ? 'Cancelled by a workspace manager.' : 'Cancelled by its author.'
-  const results = await executeBatch(db, [{ query: `UPDATE scheduled_guest_messages SET status = 'cancelled', reason = ?, updated_at = ? WHERE id = ? AND organization_id = ? AND author_user_id IS ? AND status = 'pending'`, params: [reason, now, messageId, access.organizationId, found.author_user_id] },
+  const code = found.author_user_id === null ? 'cancelled_by_manager' : 'cancelled_by_author'
+  const results = await executeBatch(db, [{ query: `UPDATE scheduled_guest_messages SET status = 'cancelled', error_code = ?, reason = NULL, updated_at = ? WHERE id = ? AND organization_id = ? AND author_user_id IS ? AND status = 'pending'`, params: [code, now, messageId, access.organizationId, found.author_user_id] },
     organizationEventQuery({ organizationId: access.organizationId, actorId: access.actorId, eventType: 'scheduled_message.cancelled', entityType: 'scheduled_guest_message', entityId: messageId, onlyIfPreviousChangedOneRow: true })], { operation: 'Cancel scheduled message' })
   const current = await queryFirst<ScheduledGuestMessageRow>(db, `${SCHEDULED_MESSAGE_VIEW_SQL} WHERE m.organization_id = ? AND m.id = ?`, [access.organizationId, messageId])
   if (!current) messagingError(404, 'SCHEDULED_MESSAGE_NOT_FOUND', 'This scheduled message is not in the workspace', 'scheduled_message_id')

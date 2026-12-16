@@ -1,15 +1,18 @@
 import React, { useEffect, useState } from 'react'
-import { ActivityIndicator, Pressable, View } from 'react-native'
+import { Pressable, View } from 'react-native'
 import { Text } from '../Typography'
 import { ToggleRow } from '../FormControls'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
+import { Button } from '../agreement/ui'
+import { TextStep } from '../SaveBar'
+import { SheetFooter } from './SheetFooter'
 import { useMessage, type CatalogInk } from './ink'
 
 type Appearance = 'system' | 'light' | 'dark'
 
 /** A settings leaf saved as one change: this device's appearance, or a notification category's channels. */
-export function Settings({ doc, host, ink, saved, closed }: { doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; saved(): Promise<void>; closed(): void }) {
+export function Settings({ doc, host, ink, saved, closed, render }: { doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; saved(): Promise<void>; closed(): void; render(content?: React.ReactNode, footer?: React.ReactNode): React.ReactNode }) {
   const say = useMessage()
   // A host that can't keep an appearance draws no appearance choices.
   const appearance = host.appearance && doc.selection === 'single' ? doc.rows.flatMap(row => row.action?.kind === 'set_device_appearance' ? [{ ...row, value: row.action.value }] : []) : []
@@ -21,7 +24,7 @@ export function Settings({ doc, host, ink, saved, closed }: { doc: CatalogScreen
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState('')
   useEffect(() => { setDraft(Object.fromEntries(toggles.map(field => [field.key, field.value === 'true']))) }, [doc])
-  if (!appearance.length && !toggles.length) return null
+  if (!appearance.length && !toggles.length) return render()
   const dirty = appearance.length ? choice !== undefined && choice !== stored : toggles.some(field => draft[field.key] !== (field.value === 'true'))
   async function save() {
     if (busy || !dirty) return
@@ -42,8 +45,9 @@ export function Settings({ doc, host, ink, saved, closed }: { doc: CatalogScreen
     setChoice(stored)
     setDraft(Object.fromEntries(toggles.map(field => [field.key, field.value === 'true'])))
     setFailure('')
+    closed()
   }
-  return <View style={{ gap: doc.presentation.gap }}>
+  return render(<View style={{ gap: doc.presentation.gap }}>
     {appearance.length ? <View accessibilityRole="radiogroup" accessibilityLabel={doc.selection_label} style={{ gap: doc.presentation.gap }}>
       {doc.selection_label ? <Text style={{ color: ink.text, fontWeight: '600' }}>{doc.selection_label}</Text> : null}
       {appearance.map(option => <Pressable key={option.id} accessibilityRole="radio" accessibilityLabel={option.label} aria-checked={choice === option.value}
@@ -54,11 +58,8 @@ export function Settings({ doc, host, ink, saved, closed }: { doc: CatalogScreen
     </View> : <View>{toggles.map((field, index) => <ToggleRow key={field.key} label={field.label} hint={field.hint} last={index === toggles.length - 1} disabled={busy || field.disabled}
       value={draft[field.key] ?? false} setValue={on => setDraft(current => ({ ...current, [field.key]: on }))} ink={ink} />)}</View>}
     {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
-    <View style={{ flexDirection: 'row', gap: 12 }}>
-      {doc.cancel_label ? <Pressable accessibilityRole="button" disabled={busy || !dirty} onPress={cancel} style={{ padding: 12 }}><Text style={{ color: ink.text }}>{doc.cancel_label}</Text></Pressable> : null}
-      <Pressable testID="catalog-save" accessibilityRole="button" aria-disabled={!dirty || busy} disabled={!dirty || busy} onPress={() => void save()}
-        style={{ padding: 12, borderRadius: 8, backgroundColor: !dirty ? ink.disabled_fill : ink.text }}>
-        {busy ? <ActivityIndicator /> : <Text style={{ color: !dirty ? ink.disabled : ink.background }}>{doc.save_label}</Text>}</Pressable>
-    </View>
-  </View>
+  </View>, <SheetFooter ink={ink} save={<Button testID="catalog-save" ink={ink} primary commit disabled={!dirty} busy={busy}
+    label={doc.save_label!} onPress={() => void save()} />}>
+    {doc.cancel_label ? <TextStep ink={ink} disabled={busy} label={doc.cancel_label} onPress={cancel} /> : null}
+  </SheetFooter>)
 }

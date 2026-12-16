@@ -66,10 +66,10 @@ async function plan(db: DbClient, template: MessageTemplateRow, source: BookedRe
   const channelMatches = covered && (schedule.channels === undefined || schedule.channels.includes(source.channel))
   const guard = bookedRecordGuard(source)
   if (!channelMatches || source.status === 'cancelled') {
-    if (existing) await execute(db, `UPDATE scheduled_guest_messages SET status = 'cancelled', reason = ?, updated_at = ?
+    if (existing) await execute(db, `UPDATE scheduled_guest_messages SET status = 'cancelled', error_code = ?, reason = NULL, updated_at = ?
       WHERE id = ? AND status = 'pending' AND updated_at = ?
         AND EXISTS (SELECT 1 FROM message_templates WHERE id = ? AND organization_id = ? AND version = ?) AND ${guard.query}`,
-    [source.status === 'cancelled' ? `The ${bookingNoun(source)} was cancelled.` : covered ? 'The automatic message no longer includes this booking channel.' : 'The automatic message no longer includes this offering.', now, existing.id, existing.updated_at,
+    [source.status === 'cancelled' ? (source.unit === 'nights' ? 'stay_cancelled' : 'booking_cancelled') : covered ? 'channel_removed' : 'offering_removed', now, existing.id, existing.updated_at,
       template.id, template.organization_id, template.version, ...guard.params])
     return
   }
@@ -130,11 +130,11 @@ async function plan(db: DbClient, template: MessageTemplateRow, source: BookedRe
   await savePlan(db, template, source, existing, values, now)
 }
 
-const EMPTY_SESSION_REASON = 'Nobody is booked into this date any more.'
+const EMPTY_SESSION_REASON = 'empty_session'
 
 /** Pending date messages whose date has no confirmed booking left are cancelled. */
 async function cancelEmptySessionPlans(db: DbClient, organizationId: string, scope: { templateId: string; productId: string } | { id: string }, now: string): Promise<void> {
-  await execute(db, `UPDATE scheduled_guest_messages SET status = 'cancelled', reason = ?, updated_at = ?
+  await execute(db, `UPDATE scheduled_guest_messages SET status = 'cancelled', error_code = ?, reason = NULL, updated_at = ?
     WHERE organization_id = ? AND ${'id' in scope ? 'id = ?' : 'template_id = ? AND product_id = ?'} AND booking_id IS NULL AND template_id IS NOT NULL AND status = 'pending'
       AND NOT EXISTS (SELECT 1 FROM conversations c JOIN bookings b ON b.organization_id = c.organization_id AND b.product_session_id = c.product_session_id
         WHERE c.id = scheduled_guest_messages.conversation_id AND c.organization_id = scheduled_guest_messages.organization_id AND b.status = 'confirmed')`,
@@ -164,13 +164,13 @@ async function planSessionMessage(db: DbClient, template: MessageTemplateRow, so
   if (existing && (existing.status === 'failed' || existing.status === 'needs_review')
     && source.created_at > existing.updated_at && (!existing.started_at || source.created_at > existing.started_at)) return 'late'
   const shared = schedule && schedule.product_ids.includes(source.offering_id) && booked && !booked.individual
-  if (attempted || shared) await execute(db, `UPDATE scheduled_guest_messages SET status = 'cancelled', reason = ?, updated_at = ?
+  if (attempted || shared) await execute(db, `UPDATE scheduled_guest_messages SET status = 'cancelled', error_code = ?, reason = NULL, updated_at = ?
     WHERE template_id = ? AND booking_id = ? AND status = 'pending' AND ${templateGuard.query}`,
-  ['Everyone booked into this date reads it together in its conversation.', now, template.id, source.id, ...templateGuard.params])
+  ['shared_conversation', now, template.id, source.id, ...templateGuard.params])
   if (attempted) return 'handled'
   if (!shared) {
-    if (existing?.status === 'pending') await execute(db, `UPDATE scheduled_guest_messages SET status = 'cancelled', reason = ?, updated_at = ? WHERE id = ? AND status = 'pending' AND updated_at = ? AND ${templateGuard.query}`,
-      [!booked ? EMPTY_SESSION_REASON : !schedule || booked.individual ? 'The automatic message is now sent in each booking’s own conversation.' : 'The automatic message no longer includes this offering.', now, existing.id, existing.updated_at, ...templateGuard.params])
+    if (existing?.status === 'pending') await execute(db, `UPDATE scheduled_guest_messages SET status = 'cancelled', error_code = ?, reason = NULL, updated_at = ? WHERE id = ? AND status = 'pending' AND updated_at = ? AND ${templateGuard.query}`,
+      [!booked ? EMPTY_SESSION_REASON : !schedule || booked.individual ? 'individual_conversations' : 'offering_removed', now, existing.id, existing.updated_at, ...templateGuard.params])
     return 'individual'
   }
   if (existing && existing.status !== 'pending') return 'handled'
@@ -229,9 +229,9 @@ export const CHECK_IN_MESSAGE_TITLE = 'Check-in instructions'
 // The reasons the planner itself cancels a check-in message. Only these come
 // back when the stay or instructions become eligible again; a manager's
 // cancellation stays cancelled.
-const CHECK_IN_NOT_CONFIRMED = 'The stay is not confirmed.'
-const CHECK_IN_NO_INSTRUCTIONS = 'The home has no check-in instructions.'
-const CHECK_IN_NO_CONVERSATION = 'The stay has no guest conversation to send through.'
+const CHECK_IN_NOT_CONFIRMED = 'stay_unconfirmed'
+const CHECK_IN_NO_INSTRUCTIONS = 'missing_check_in_instructions'
+const CHECK_IN_NO_CONVERSATION = 'missing_guest_conversation'
 
 /** What a booking is called in a planner's reasons. */
 function bookingNoun(record: Pick<BookedRecord, 'unit'>): string {
@@ -253,7 +253,7 @@ const CHECK_IN_STAYS_SQL = `SELECT br.*, c.check_in_instructions FROM ${BOOKING_
 async function planCheckInMessage(db: DbClient, stay: CheckInStay, now: string): Promise<void> {
   const existing = await queryFirst<ScheduledGuestMessageRow>(db, 'SELECT * FROM scheduled_guest_messages WHERE booking_id = ? AND template_id IS NULL AND template_title = ?',
     [stay.id, CHECK_IN_MESSAGE_TITLE])
-  const plannerCancelled = existing?.status === 'cancelled' && [CHECK_IN_NOT_CONFIRMED, CHECK_IN_NO_INSTRUCTIONS, CHECK_IN_NO_CONVERSATION].includes(existing.reason ?? '')
+  const plannerCancelled = existing?.status === 'cancelled' && [CHECK_IN_NOT_CONFIRMED, CHECK_IN_NO_INSTRUCTIONS, CHECK_IN_NO_CONVERSATION].includes(existing.error_code ?? '')
   if (existing && existing.status !== 'pending' && !plannerCancelled) return
   const instructions = stay.check_in_instructions?.trim() ? stay.check_in_instructions : null
   const guard = bookedRecordGuard(stay)
@@ -262,11 +262,12 @@ async function planCheckInMessage(db: DbClient, stay: CheckInStay, now: string):
   const arrival = bookedRecordWindow(stay).start
   const arrived = arrival.instant === null ? arrival.date < new Intl.DateTimeFormat('en-CA', { timeZone: stay.timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(now)) : arrival.instant <= now
   if (stay.status !== 'confirmed' || instructions === null || stay.conversation_id === null || arrived) {
-    if (existing?.status === 'pending') await execute(db, `UPDATE scheduled_guest_messages SET status = ?, reason = ?, updated_at = ? WHERE id = ? AND status = 'pending' AND updated_at = ?`,
-      [arrived && stay.status === 'confirmed' && instructions !== null && stay.conversation_id !== null ? 'skipped' : 'cancelled',
-        stay.status !== 'confirmed' ? CHECK_IN_NOT_CONFIRMED : instructions === null ? CHECK_IN_NO_INSTRUCTIONS
-          : stay.conversation_id === null ? CHECK_IN_NO_CONVERSATION : 'Check-in had already passed.',
-        now, existing.id, existing.updated_at])
+    if (existing?.status === 'pending') {
+      const code = stay.status !== 'confirmed' ? CHECK_IN_NOT_CONFIRMED : instructions === null ? CHECK_IN_NO_INSTRUCTIONS
+        : stay.conversation_id === null ? CHECK_IN_NO_CONVERSATION : null
+      await execute(db, `UPDATE scheduled_guest_messages SET status = ?, reason = ?, error_code = ?, updated_at = ? WHERE id = ? AND status = 'pending' AND updated_at = ?`,
+        [code === null ? 'skipped' : 'cancelled', code === null ? 'Check-in had already passed.' : null, code, now, existing.id, existing.updated_at])
+    }
     return
   }
   const planned = guestMessageDueAt({ trigger: 'check_in', offset_days: -1, local_time: '10:00', product_ids: [] }, anchors(stay), stay.timezone)
@@ -274,7 +275,7 @@ async function planCheckInMessage(db: DbClient, stay: CheckInStay, now: string):
   if (existing?.status === 'pending' && existing.body === instructions && existing.due_at === due
     && existing.timezone === stay.timezone) return
   if (existing) {
-    await execute(db, `UPDATE scheduled_guest_messages SET body = ?, due_at = ?, timezone = ?, status = 'pending', reason = NULL, updated_at = ?
+    await execute(db, `UPDATE scheduled_guest_messages SET body = ?, due_at = ?, timezone = ?, status = 'pending', reason = NULL, error_code = NULL, updated_at = ?
       WHERE id = ? AND status = ? AND updated_at = ? AND ${scope}`,
     [instructions, due, stay.timezone, now, existing.id, existing.status, existing.updated_at, ...guards])
   } else {
@@ -509,7 +510,7 @@ export async function resendScheduledGuestMessage(db: DbClient, env: SendEnv, ac
   if (read.author_user_id === null && !access.manage) messagingError(403, 'MESSAGING_ROLE_REQUIRED', 'Only workspace managers can change automatic messages', 'permissions.operations.update')
   const { template_changed, ...found } = read
   const row = scheduledGuestMessage(found)
-  if (row.status !== 'failed' || row.message_id !== null || row.error_code === null
+  if (row.status !== 'failed' || row.message_id !== null || !isScheduledFailureCode(row.error_code)
     || scheduledFailureRemedy({ ...row, error_code: row.error_code, template_changed: template_changed === 1 }) !== 'resend') {
     messagingError(409, 'SCHEDULED_MESSAGE_NOT_RESENDABLE', 'Only a message whose provider call or delivery failed can be sent again; any other failure is fixed at its cause', 'status')
   }

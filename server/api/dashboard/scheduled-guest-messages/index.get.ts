@@ -1,5 +1,6 @@
 import { defineHandler } from 'nitro'
 import { getQuery } from 'nitro/h3'
+import { applicationLocale } from '~/server/utils/localization'
 import { jsonResponse } from '~/server/utils/api-response'
 import { readDashboardMemberResources } from '~/server/utils/dashboard-context'
 import { memberAccessPrincipal } from '~/server/utils/member-access'
@@ -18,5 +19,5 @@ export default defineHandler(async (event) => {
   const conversationId = typeof query.conversation_id === 'string' ? query.conversation_id : null
   const productId = 'product_id' in query ? messageText(query.product_id, 'product_id', 200) : null
   const { db, env, organization } = await readDashboardMemberResources(event)
-  return jsonResponse(await listScheduledGuestMessages(db, memberAccessPrincipal(organization, { env, event }), page, conversationId, productId))
+  return jsonResponse(await listScheduledGuestMessages(db, memberAccessPrincipal(organization, { env, event }), page, conversationId, productId, applicationLocale(event)))
 })

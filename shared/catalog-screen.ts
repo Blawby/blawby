@@ -319,6 +319,7 @@ const catalogFieldSchema = z.object({
   choice_style: z.optional(z.enum(['person', 'chips'])),
   hide_label: z.optional(z.literal(true)),
   rows: z.optional(z.int().check(z.positive())),
+  character_count: z.optional(z.object({ label: z.string(), locale: z.string() })),
   insertions: z.optional(z.array(z.object({ label: z.string(), value: z.string() }))),
   inline_toggle: z.optional(z.literal(true)),
   /** The field's name as a screen reader says it, the label with its unit in the reader's language. Sent for a field with a `suffix`. */
@@ -736,6 +737,8 @@ const catalogScreenSchema = z.object({
   media_library: z.optional(z.object({ label: z.string(), empty: z.string(), failed: z.string(), close: z.string() })),
   /** The words under a required field left empty, shared by every field of the screen. */
   required_label: z.optional(z.string()),
+  /** Displayed defaults are new input, so validation feedback starts after interaction. */
+  creates_record: z.optional(z.boolean()),
   allow_unchanged: z.optional(z.boolean()),
   /** The header's save, while nothing has changed since the last save, says this and waits, as a document's Saved. */
   saved_label: z.optional(z.string()),
@@ -782,7 +785,7 @@ const catalogScreenSchema = z.object({
 export type CatalogScreen = z.infer<typeof catalogScreenSchema>
 
 /** The kinds whose typed value the form checks beyond its being filled in; each such field names what it says under itself when the check fails. */
-export const CHECKED_KINDS = ['money', 'url', 'email', 'number', 'time', 'datetime', 'records', 'navigation', 'palette'] as const
+export const CHECKED_KINDS = ['money', 'url', 'email', 'number', 'date', 'time', 'datetime', 'records', 'navigation', 'palette'] as const
 export type CheckedKind = typeof CHECKED_KINDS[number]
 export const isCheckedKind = (kind: string): kind is CheckedKind => (CHECKED_KINDS as readonly string[]).includes(kind)
 

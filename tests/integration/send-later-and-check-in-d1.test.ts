@@ -94,7 +94,7 @@ test('check-in instructions reach every confirmed stay, and send-later replies g
     // Removing the instructions cancels the plan; bringing them back plans it again.
     await updateStayHome(env, db, manager, cabin.id, { check_in_instructions: null })
     await queue.drain(env, 'stay.guide_changed')
-    assert.deepEqual([(await checkIn(ana.id))?.status, (await checkIn(ana.id))?.reason], ['cancelled', 'The home has no check-in instructions.'])
+    assert.deepEqual([(await checkIn(ana.id))?.status, (await checkIn(ana.id))?.error_code], ['cancelled', 'missing_check_in_instructions'])
     await updateStayHome(env, db, manager, cabin.id, { check_in_instructions: 'The lockbox code is 4821.' })
     await queue.drain(env, 'stay.guide_changed')
     assert.deepEqual([(await checkIn(ana.id))?.status, (await checkIn(ana.id))?.body], ['pending', 'The lockbox code is 4821.'])
@@ -155,7 +155,7 @@ test('check-in instructions reach every confirmed stay, and send-later replies g
     const cancelledEvent = (await publications()).at(-1)!
     assert.equal(cancelledEvent.type, 'MESSAGE_UPDATE')
     assert.equal(cancelledEvent.scheduled, true)
-    assert.deepEqual(await db.prepare('SELECT status, reason FROM scheduled_guest_messages WHERE id = ?').bind(cancelled.id).first(), { status: 'cancelled', reason: 'Cancelled by its author.' })
+    assert.deepEqual(await db.prepare('SELECT status, reason, error_code FROM scheduled_guest_messages WHERE id = ?').bind(cancelled.id).first(), { status: 'cancelled', reason: null, error_code: 'cancelled_by_author' })
 
     // A committed schedule whose dashboard publication failed is reported as
     // committed, so the caller reloads it instead of creating a duplicate.
@@ -228,10 +228,10 @@ test('check-in instructions reach every confirmed stay, and send-later replies g
     // One cancel operation cancels either kind; each is read back through the database.
     beforeChange = (await publications()).length
     await cancelScheduledGuestMessage(db, env, manager, automaticRow!.id)
-    assert.deepEqual(await db.prepare('SELECT status, reason FROM scheduled_guest_messages WHERE id = ?').bind(automaticRow!.id).first(), { status: 'cancelled', reason: 'Cancelled by a workspace manager.' })
+    assert.deepEqual(await db.prepare('SELECT status, reason, error_code FROM scheduled_guest_messages WHERE id = ?').bind(automaticRow!.id).first(), { status: 'cancelled', reason: null, error_code: 'cancelled_by_manager' })
     assert.deepEqual(threadChanges((await publications()).slice(beforeChange)), [cy.conversation_id])
     await cancelScheduledGuestMessage(db, env, await stayAccessFor(owner), cyReply.id)
-    assert.deepEqual(await db.prepare('SELECT status, reason FROM scheduled_guest_messages WHERE id = ?').bind(cyReply.id).first(), { status: 'cancelled', reason: 'Cancelled by its author.' })
+    assert.deepEqual(await db.prepare('SELECT status, reason, error_code FROM scheduled_guest_messages WHERE id = ?').bind(cyReply.id).first(), { status: 'cancelled', reason: null, error_code: 'cancelled_by_author' })
     assert.deepEqual((await outbox(db, owner, cy.conversation_id!)).map(item => [item.id, item.status]).sort(),
       [[automaticRow!.id, 'cancelled'], [cyCheckIn, 'pending'], [cyReply.id, 'cancelled']].sort())
     await assert.rejects(cancelScheduledGuestMessage(db, env, manager, cyReply.id), { status: 409, data: { code: 'SCHEDULED_MESSAGE_NOT_PENDING', field: 'status' } })

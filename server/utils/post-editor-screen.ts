@@ -120,7 +120,7 @@ function postEditorDocument(event: H3Event, slug: string, organization: Dashboar
   }
   if (!post) {
     for (const channel of channels) {
-      if (!channel.connected && channel.connect_url) destinations.push({ id: channel.channel, group: 'publish',
+      if (!channel.connected && channel.connect_url) destinations.push({ id: channel.channel,
         label: t('connect_value_1', { value_1: CHANNEL_NAMES[channel.channel] }), external_url: channel.connect_url })
     }
   }
@@ -134,12 +134,13 @@ function postEditorDocument(event: H3Event, slug: string, organization: Dashboar
     }),
   ].join('\n') : undefined
   return { title: post ? t('post') : t('new_post'), lead: feedback, presentation: dashboardPresentation, fields,
-    groups: [{ id: 'publish', label: t('publish_to') }],
+    ...(post ? { groups: [{ id: 'publish', label: t('publish_to') }] } : {}),
     rows: [...destinations,
       ...view ? [{ id: 'preview', group: 'publish', label: t('preview'), to: `${list}/${encodeURIComponent(post!.id)}?${new URLSearchParams({ ...queryLocationId ? { location_id: queryLocationId } : {}, editMode: 'preview', previewViewport: 'desktop' })}` }] : [],
       ...post?.canonical_url ? [{ id: 'view', group: 'publish', label: t('view'), external_url: post.canonical_url }] : []],
-    ...!post ? { require_valid_save: true, require_one_of: ['title', 'body', 'media', 'call_to_action.url'], publish: { label: t('publish'), path: `${api}/{id}/publish`, id_key: 'post.id', revision_key: 'post.updated_at',
+    ...!post ? { require_one_of: ['title', 'body', 'media', 'call_to_action.url'], publish: { label: t('publish'), path: `${api}/{id}/publish`, id_key: 'post.id', revision_key: 'post.updated_at',
       any_content: ['body', 'media', 'call_to_action.url'], targets: { field: 'targets', values: targets } } } : {},
+    allow_unchanged: Boolean(post), require_valid_save: true,
     save_label: post?.status === 'published' ? t('save_changes') : t('save_draft'),
     commit: post
       ? { kind: 'submit_request', path: `${api}/${encodeURIComponent(post.id)}`, method: 'PATCH', base: { updated_at: post.updated_at } }

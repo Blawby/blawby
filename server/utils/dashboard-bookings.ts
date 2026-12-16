@@ -110,6 +110,14 @@ async function bookingAccessFrom(event: H3Event, env: MemberResources['env'], or
   return { principal, access, booking }
 }
 
+/** Validate a deferred reservation in the page batch without reading its document. */
+export function bookingAccessPane(event: H3Event, slug: string, bookingId: string): import('./dashboard-context').MemberPane {
+  return { slug, statements: [bookingAccessQuery(bookingId)], async read({ env, organization, rows }) {
+    await bookingAccessFrom(event, env, organization, rows[0], 'read')
+    return undefined
+  } }
+}
+
 function bookingAccessQuery(bookingId: string | BatchQuery): BatchQuery {
   const booking = bound(bookingId)
   return {

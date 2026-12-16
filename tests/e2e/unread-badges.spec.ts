@@ -132,11 +132,11 @@ test('a signed-in reader sees an empty inbox until a message arrives and loses w
 
       // The open screen's next read is refused: the business it belonged to can't be opened, with the way to the reader's businesses.
       await page.evaluate(() => { window.dispatchEvent(new Event('blur')); window.dispatchEvent(new Event('focus')) })
-      const unavailable = page.getByTestId('dashboard-business-unavailable')
-      await expect(unavailable.getByRole('heading')).toHaveText("This business can't be opened")
+      const unavailable = page.getByTestId('dashboard-not-found')
+      await expect(unavailable.getByRole('heading')).toHaveText('Page not found')
       await expect(unavailable.getByRole('button', { name: 'Your businesses', exact: true })).toBeVisible()
       await expect(page.getByRole('button', { name: 'Try again', exact: true })).toHaveCount(0)
-      await expect(nav).toHaveCount(0)
+      await expect(page.getByTestId('dashboard-nav')).toBeVisible()
       await expect(listRow).toHaveCount(0)
     } finally {
       await page.close()

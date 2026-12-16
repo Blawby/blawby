@@ -299,7 +299,10 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
   // Keep cell handlers stable when a selection changes. They read the committed selection when invoked.
   const selection = useRef(selected)
   useLayoutEffect(() => { selection.current = selected }, [selected])
-  useEffect(() => { if (routed) select(routed) }, [routedKey])
+  useEffect(() => {
+    if (routed) select(current => current && Boolean(current.ranges) === Boolean(routed.ranges) && sameDates(current, routed) &&
+      current.ids.length === routed.ids.length && current.ids.every((id, index) => id === routed.ids[index]) ? current : routed)
+  }, [routedKey])
   const [actionError, setActionError] = useState('')
   const [searchWriteError, setSearchWriteError] = useState<{ to: string; message: string }>()
   useEffect(() => {

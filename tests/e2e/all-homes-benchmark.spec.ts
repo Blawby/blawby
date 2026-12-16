@@ -51,9 +51,10 @@ test.skip(!arm, 'Run the All Homes benchmark on its dedicated CI runner')
 test.use({ channel: 'chromium', trace: 'off' })
 
 test('All Homes cold mount, horizontal scroll and night selection', async ({ browser, request, baseURL }, info) => {
-  test.setTimeout(240_000)
   const pair = info.repeatEachIndex
   const traced = pair === 10
+  // The diagnostic pair waits for the other arm and profiles every cold navigation.
+  test.setTimeout(traced ? 360_000 : 240_000)
   const predecessor = arm === 'candidate' ? `baseline-${pair}` : pair ? `candidate-${pair - 1}` : undefined
   if (turns && predecessor) {
     await expect.poll(async () => {

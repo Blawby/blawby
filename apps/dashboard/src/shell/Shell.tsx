@@ -129,6 +129,7 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
   }), [host])
   useEffect(() => {
     if (!drawingAhead.length) return
+    for (const { level } of drawingAhead) drawnAhead.current.add(level.documentPath)
     const timer = setTimeout(() => setDrawingAhead([]), 0)
     return () => clearTimeout(timer)
   }, [drawingAhead])
@@ -183,8 +184,8 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
     ])
     if (!draw || activity !== warmup.current || store.generation(level.documentPath) !== mark) return
     if (web && !openingCalendar() && value !== undefined && !drawnAhead.current.has(level.documentPath) && !shownPaths.current.has(level.documentPath)) {
-      drawnAhead.current.add(level.documentPath)
-      startTransition(() => setDrawingAhead(drawing => [...drawing, { level, document: value }]))
+      startTransition(() => setDrawingAhead(drawing => activity === warmup.current && store.generation(level.documentPath) === mark &&
+        !drawing.some(entry => entry.level.documentPath === level.documentPath) ? [...drawing, { level, document: value }] : drawing))
     }
     if (!openingCalendar()) await follow(level, value, level.path)
   }
@@ -202,6 +203,7 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
     let idle: number | undefined
     const schedule = () => {
       warmup.current++
+      setDrawingAhead(drawing => drawing.length ? [] : drawing)
       clearTimeout(timer)
       if (idle !== undefined) cancelIdleCallback(idle)
       if (openingCalendar()) return

@@ -190,7 +190,7 @@ test('listing property choices and custom link save and reload on a phone', asyn
     const oldLink = await page.request.get(`${seededSiteURL('lodging')}/stays/${original.slug}`, { headers: seededSiteHeaders('lodging'), maxRedirects: 0 })
     expect(oldLink.status()).toBe(301)
     expect(new URL(oldLink.headers().location!, baseURL).pathname).toBe(`/stays/${slug}`)
-    await page.screenshot({ path: testInfo.outputPath('listing-custom-link-reloaded-375.png') })
+    await page.screenshot({ path: testInfo.outputPath('listing-editor-custom-link-reloaded-375.png') })
 
     await open(page, `${listing}/property-type`)
     await page.getByRole('radio', { name: 'Apartment', exact: true }).click()
@@ -204,7 +204,7 @@ test('listing property choices and custom link save and reload on a phone', asyn
     const propertyRead = await page.request.get(endpoint)
     expect(propertyRead.status()).toBe(200)
     expect((await propertyRead.json()).product.stay).toMatchObject({ property_type_group: 'apartments', property_type: 'loft' })
-    await page.screenshot({ path: testInfo.outputPath('listing-property-type-reloaded-375.png') })
+    await page.screenshot({ path: testInfo.outputPath('listing-editor-property-type-reloaded-375.png') })
   } finally {
     try {
       const restored = await page.request.patch(endpoint, { data: { slug: original.slug, stay: { property_type: original.stay!.property_type, property_type_group: original.stay!.property_type_group } } })

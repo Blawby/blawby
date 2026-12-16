@@ -317,7 +317,8 @@ test('consultations, classes and table bookings are sent their automatic message
     assert.equal(cancelled.ok, true, JSON.stringify(cancelled))
     await queue.drain(env, 'booking.status_changed')
     for (const template of [received, prepare]) {
-      assert.deepEqual([(await planned(ben.bookingId, template.id))?.status, (await planned(ben.bookingId, template.id))?.reason], ['cancelled', 'The booking was cancelled.'])
+      const message = await planned(ben.bookingId, template.id)
+      assert.deepEqual([message?.status, message?.error_code, message?.reason], ['cancelled', 'booking_cancelled', null])
     }
     assert.deepEqual((await jobs(ben.bookingId)).map(job => job.status), ['cancelled', 'cancelled'])
 
@@ -328,7 +329,8 @@ test('consultations, classes and table bookings are sent their automatic message
     assert.equal(await db.prepare('SELECT product_session_id FROM bookings WHERE id = ?').bind(cy.bookingId).first('product_session_id'), 'clay-2')
     const nextClassDay = localDateAt(new Date(hourOn(6, 16)), 'America/Denver')
     assert.equal((await classPlanned('clay-2', reminder.id))?.due_at, localDateTimeToInstant(addLocalDays(nextClassDay, -1), '09:00', 'America/Denver', 'reject').toISOString())
-    assert.deepEqual([(await classPlanned('clay-1', reminder.id))?.status, (await classPlanned('clay-1', reminder.id))?.reason], ['cancelled', 'Nobody is booked into this date any more.'])
+    const emptyClass = await classPlanned('clay-1', reminder.id)
+    assert.deepEqual([emptyClass?.status, emptyClass?.error_code, emptyClass?.reason], ['cancelled', 'empty_session', null])
     await moveBooking(db, env, await thread(bistro.organizationId, dee.requestId), { userId: OWNER }, { kind: 'booking', product_session_id: await seatingAt('20:30'), party_size: 2, version: await version(dee.reservationId) }, 'move-dee')
     await queue.runNext(env, 'booking.change')
     const movedTable = await db.prepare('SELECT s.ends_at FROM bookings b JOIN product_sessions s ON s.id = b.product_session_id WHERE b.id = ?').bind(dee.reservationId).first<string>('ends_at')

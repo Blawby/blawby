@@ -1938,12 +1938,12 @@ test('Catalog finds an accented offering beyond page one and stops at an exact p
       const url = new URL(response.url())
       return url.pathname === endpoint && url.searchParams.get('q') === 'ESTATE PLANNING'
     })
-    await page.getByRole('searchbox', { name: 'Search', exact: true }).fill('ESTATE PLANNING')
+    await page.getByRole('searchbox', { name: 'Search offerings', exact: true }).fill('ESTATE PLANNING')
     const matching = await lookup
     expect(matching.status(), await matching.text()).toBe(200)
     expect(catalogScreenDocumentSchema.parse(await matching.json()).cards?.map(card => card.id)).toEqual([target])
     await expect(page.getByText('Éstate Planning', { exact: true })).toBeVisible()
-    await page.getByRole('searchbox', { name: 'Search', exact: true }).fill('Pineapple')
+    await page.getByRole('searchbox', { name: 'Search offerings', exact: true }).fill('Pineapple')
     await expect(page.getByText('No offerings match your search.', { exact: true })).toBeVisible()
     await expect(page.getByText('Éstate Planning', { exact: true })).toHaveCount(0)
   } finally {

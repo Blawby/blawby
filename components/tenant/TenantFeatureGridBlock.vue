@@ -184,7 +184,7 @@ import { pricingCalculatorColumns, pricingCalculatorConfig, pricingCalculatorRow
 import type { PublicTenantPage } from '~/server/utils/public-tenant-pages'
 import type { TenantPageBlock, TenantPageMedia } from '~/utils/tenant-page-blocks'
 import { blockText, blockRecords } from '~/utils/tenant-page-block-data'
-import { isInternalRoute } from '~/shared/site-link'
+import { isInternalRoute, siteHref } from '~/shared/site-link'
 
 const props = defineProps<{ block: TenantPageBlock; page: PublicTenantPage }>()
 const { locale, localePath } = useI18n()
@@ -195,7 +195,7 @@ const description = computed(() => blockText(props.block.data.description))
 const ctaLabel = computed(() => blockText(props.block.data.cta_label))
 const ctaUrl = computed(() => {
   const url = blockText(props.block.data.cta_url)
-  return url && isInternalRoute(url) ? localePath(url) : url
+  return url && isInternalRoute(url) ? localePath(url) : siteHref(url)
 })
 
 const layout = computed(() => blockText(props.block.data.layout) || 'cards')
@@ -215,7 +215,7 @@ const features = computed(() => blockRecords(props.block.data.items).map((item, 
     body: blockText(item.body),
     value: blockText(item.value),
     linkLabel: blockText(item.label),
-    url: (() => { const url = blockText(item.url); return url && isInternalRoute(url) ? localePath(url) : url })(),
+    url: (() => { const url = blockText(item.url); return url && isInternalRoute(url) ? localePath(url) : siteHref(url) })(),
     icon: tenantFeatureIcon(blockText(item.icon)) ? blockText(item.icon) : '',
     media: mediaRecords.map(m => ({
       asset_id: blockText(m.asset_id) || '',

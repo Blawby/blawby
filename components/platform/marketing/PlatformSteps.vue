@@ -34,12 +34,12 @@
 import type { PublicTenantPage } from '~/server/utils/public-tenant-pages'
 import type { TenantPageBlock } from '~/utils/tenant-page-blocks'
 import { blockRecords, blockText, blockTextOrNull } from '~/utils/tenant-page-block-data'
-import { isInternalRoute } from '~/shared/site-link'
+import { isInternalRoute, siteHref } from '~/shared/site-link'
 import { mediaStillUrl } from '~/shared/media-placement-contract'
 
 const props = defineProps<{ block: TenantPageBlock; page: PublicTenantPage }>()
 const { localePath } = useI18n()
-function route(url: string) { return isInternalRoute(url) ? localePath(url) : url }
+function route(url: string) { return isInternalRoute(url) ? localePath(url) : siteHref(url) }
 
 const title = computed(() => blockTextOrNull(props.block.data.title))
 const ctaLabel = computed(() => blockTextOrNull(props.block.data.cta_label))

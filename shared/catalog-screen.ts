@@ -320,6 +320,8 @@ const catalogFieldSchema = z.object({
   selected_limits: z.optional(z.object({ field: z.string(), choices: z.optional(z.array(z.string())), values: z.record(z.string(), z.number()), call_to_action: z.optional(z.object({ label: z.string(), url: z.string() })) })),
   /** On a tags field picked from grouped choices: the first of the pills that narrow the list to one group. `empty_label` is what a search with no match says. */
   all_label: z.optional(z.string()),
+  slug_preview: z.optional(z.object({ prefix: z.string(), unchanged: z.string() })),
+  video_url: z.optional(z.literal(true)),
   initial_group: z.optional(z.string().check(z.minLength(1))),
   choice_style: z.optional(z.enum(['person', 'chips'])),
   hide_label: z.optional(z.literal(true)),
@@ -746,6 +748,7 @@ const catalogScreenSchema = z.object({
   required_label: z.optional(z.string()),
   /** Displayed defaults are new input, so validation feedback starts after interaction. */
   creates_record: z.optional(z.boolean()),
+  error_messages: z.optional(z.record(z.string(), z.string())),
   allow_unchanged: z.optional(z.boolean()),
   /** The header's save, while nothing has changed since the last save, says this and waits, as a document's Saved. */
   saved_label: z.optional(z.string()),

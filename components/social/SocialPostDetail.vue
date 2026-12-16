@@ -49,11 +49,11 @@ import MediaGallery from '~/components/MediaGallery.vue'
 import SocialPostChannels from '~/components/social/SocialPostChannels.vue'
 import SocialPostShare from '~/components/social/SocialPostShare.vue'
 import type { PublicSocialPost } from '~/server/utils/post-management'
-import { isInternalRoute } from '~/shared/site-link'
+import { isInternalRoute, siteHref } from '~/shared/site-link'
 
 const props = defineProps<{ post: PublicSocialPost; brand: { name: string; logoUrl: string | null } }>()
 const { localePath, t } = useI18n()
 const { formatDate } = useLocaleDate()
 const backTo = computed(() => props.post.location ? `/locations/${props.post.location.slug}/posts` : '/posts')
-function route(url: string) { return isInternalRoute(url) ? localePath(url) : url }
+function route(url: string) { return isInternalRoute(url) ? localePath(url) : siteHref(url) }
 </script>

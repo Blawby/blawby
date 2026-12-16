@@ -36,6 +36,7 @@
   "cms.feature_icons.XCircleIcon": "閉じる",
   "cms.enter_a_valid_site_link": "https:// で始まるリンク、または / で始まるページのパスを入力してください。",
   "cms.custom_link": "カスタムリンク",
+  "cms.nothing_changed": "変更はありません。",
   "cms.custom_link_taken": "このリンクはすでに使用されています。別のリンクを選んでください。",
   "cms.uyu_u": "UYU – $U",
   "cms.uah": "UAH – ₴",

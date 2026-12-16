@@ -49,6 +49,7 @@
 </template>
 
 <script setup lang="ts">
+import { siteHref } from '~/shared/site-link'
 import { NuxtLink } from '#components'
 
 defineOptions({ inheritAttrs: false })
@@ -84,7 +85,7 @@ const emit = defineEmits<{
   click: [event: Event]
 }>()
 
-const targetUrl = computed(() => props.to || props.href || '')
+const targetUrl = computed(() => siteHref(props.to || props.href || ''))
 const isButton = computed(() => props.as === 'button' || (!targetUrl.value && !props.controlId))
 const isHttp = computed(() => /^https?:\/\//i.test(targetUrl.value))
 const isExternal = computed(() => !isButton.value && (isHttp.value || targetUrl.value.startsWith('mailto:') || targetUrl.value.startsWith('tel:')))

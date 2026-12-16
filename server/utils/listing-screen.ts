@@ -146,7 +146,7 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
   }
   switch (screen.startsWith('availability/') ? 'availability' : addingAmenities ? 'amenities/add' : screen) {
     case 'custom-link':
-      return form(t('custom_link'), base, [{ key: 'slug', label: t('custom_link'), kind: 'text', value: product.slug, trim: true, max_length: PRODUCT_LIMITS.slug }], {}, { ...(publicUrl ? { lead: publicUrl } : {}) })
+      return form(t('custom_link'), base, [{ key: 'slug', label: t('custom_link'), kind: 'text', value: product.slug, trim: true, max_length: PRODUCT_LIMITS.slug, slug_preview: { prefix: publicUrl?.slice(0, publicUrl.lastIndexOf('/') + 1) ?? '', unchanged: t('nothing_changed') } }], {}, { error_messages: { PRODUCT_SLUG_IN_USE: t('custom_link_taken') }, ...(publicUrl ? { lead: publicUrl } : {}) })
     case 'security-deposit': {
       const currency = organization.default_currency
       if (!isCurrencyCode(currency)) throw new Error('Unsupported organization currency')

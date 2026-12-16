@@ -36,6 +36,7 @@
   "cms.feature_icons.XCircleIcon": "ปิด",
   "cms.enter_a_valid_site_link": "ป้อนลิงก์ที่ขึ้นต้นด้วย https:// หรือเส้นทางหน้าที่ขึ้นต้นด้วย /",
   "cms.custom_link": "ลิงก์ที่กำหนดเอง",
+  "cms.nothing_changed": "ไม่มีการเปลี่ยนแปลง",
   "cms.custom_link_taken": "ลิงก์นี้มีผู้ใช้แล้ว โปรดเลือกลิงก์อื่น",
   "cms.uyu_u": "UYU – $U",
   "cms.uah": "UAH – ₴",

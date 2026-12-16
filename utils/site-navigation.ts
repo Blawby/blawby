@@ -1,3 +1,4 @@
+import { isSiteLink, siteHref } from '../shared/site-link'
 import type { PublicPageLink } from '~/types/public-site'
 
 /**
@@ -51,14 +52,12 @@ function target(value: unknown, field: string): SiteNavigationTarget {
   const value_ = raw.trim()
   if (key === 'page_id') return { page_id: value_ }
   if (key === 'path') {
-    if (!value_.startsWith('/') || value_.startsWith('//') || /[\\\s]/.test(value_)) throw new Error(`${field}.path must be a path on this site, starting with /`)
+    if (!value_.startsWith('/') || value_.startsWith('//') || /[\\\s]/.test(value_)) throw new Error('Enter a valid link to this site, an HTTPS address, email or phone number.')
     return { path: value_ }
   }
   if (key === 'url') {
-    let url: URL
-    try { url = new URL(value_) } catch { throw new Error(`${field}.url must be a full http or https address`) }
-    if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new Error(`${field}.url must be a full http or https address`)
-    return { url: url.href }
+    if (!isSiteLink(value_)) throw new Error('Enter a valid link to this site, an HTTPS address, email or phone number.')
+    return { url: value_ }
   }
   throw new Error(`${field} must name a page_id, a path or a url`)
 }
@@ -165,7 +164,7 @@ export function resolveSiteNavigation(stored: StoredSiteNavigation | null, input
       const page = pages.get(entry.target.page_id)
       return page ? { label: entry.label || page.title, href: page.path, external: false } : null
     }
-    if ('url' in entry.target) return { label: entry.label!, href: entry.target.url, external: true }
+    if ('url' in entry.target) return { label: entry.label!, href: siteHref(entry.target.url), external: true }
     return { label: entry.label!, href: entry.target.path, external: false }
   }
   const links = (entries: StoredNavigationLink[]) => entries.map(follow).filter((entry): entry is NavigationLink => entry !== null)

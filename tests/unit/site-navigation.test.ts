@@ -33,13 +33,13 @@ test('a page link follows the page, and a page that is not published drops out',
 
 test('a path or address needs a label, and a dropdown holds links only', () => {
   assert.throws(() => parseSiteNavigation({ header: [{ target: { path: '/blog' } }] }), /label is required/)
-  assert.throws(() => parseSiteNavigation({ header: [{ label: 'x', target: { url: 'javascript:alert(1)' } }] }), /http or https/)
+  assert.throws(() => parseSiteNavigation({ header: [{ label: 'x', target: { url: 'javascript:alert(1)' } }] }), /Enter a valid link to this site, an HTTPS address, email or phone number/)
   assert.throws(() => parseSiteNavigation({ header: [{ label: 'x', children: [{ label: 'y', children: [] }] }] }), /target/)
 })
 
 test('a path stays on this site', () => {
-  assert.throws(() => parseSiteNavigation({ header: [{ label: 'x', target: { path: '/\\example.org' } }] }), /path on this site/)
-  assert.throws(() => parseSiteNavigation({ header: [{ label: 'x', target: { path: '//example.org' } }] }), /path on this site/)
+  assert.throws(() => parseSiteNavigation({ header: [{ label: 'x', target: { path: '/\\example.org' } }] }), /Enter a valid link to this site, an HTTPS address, email or phone number/)
+  assert.throws(() => parseSiteNavigation({ header: [{ label: 'x', target: { path: '//example.org' } }] }), /Enter a valid link to this site, an HTTPS address, email or phone number/)
 })
 
 test('navigation requires exact translations for every typed label and preserves page-owned titles', () => {

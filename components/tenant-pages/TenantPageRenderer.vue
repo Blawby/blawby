@@ -173,7 +173,7 @@ function bandOf(block: TenantPageBlock) {
   return block.data.tone === 'light' ? 'tenant-band-light' : block.data.tone === 'dark' ? 'tenant-band-dark' : undefined
 }
 import { overviewProseBlockId } from '~/utils/tenant-page-block-data'
-import { isInternalRoute } from '~/shared/site-link'
+import { isInternalRoute, siteHref } from '~/shared/site-link'
 import { resolveSocialImageUrl } from '~/utils/social-metadata'
 import ContentVideoEmbed from '~/components/content/ContentVideoEmbed.vue'
 import MediaPreview, { provideMediaPreviews } from '~/components/MediaPreview.vue'
@@ -191,7 +191,7 @@ function presentationOf(block: TenantPageBlock): Component | null {
   return tenantPageBlockPresentation(site.value, block.type)
 }
 const { t, localePath } = useI18n()
-function route(url: string) { return isInternalRoute(url) ? localePath(url) : url }
+function route(url: string) { return isInternalRoute(url) ? localePath(url) : siteHref(url) }
 /**
  * The page's blocks, in the order the page carries them — less the one the
  * service overview draws inside its own column, which would otherwise appear

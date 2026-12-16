@@ -36,6 +36,7 @@
   "cms.feature_icons.XCircleIcon": "關閉",
   "cms.enter_a_valid_site_link": "請輸入以 https:// 開頭的連結或以 / 開頭的頁面路徑。",
   "cms.custom_link": "自訂連結",
+  "cms.nothing_changed": "沒有變更。",
   "cms.custom_link_taken": "此連結已被使用，請選擇其他連結。",
   "cms.uyu_u": "UYU – $U",
   "cms.uah": "UAH – ₴",

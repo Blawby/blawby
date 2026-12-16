@@ -36,6 +36,7 @@
   "cms.feature_icons.XCircleIcon": "Chiudi",
   "cms.enter_a_valid_site_link": "Inserisci un link che inizi con https:// o un percorso di pagina che inizi con /.",
   "cms.custom_link": "Link personalizzato",
+  "cms.nothing_changed": "Nessuna modifica.",
   "cms.custom_link_taken": "Questo link è già in uso; scegli un altro link.",
   "cms.uyu_u": "UYU – $U",
   "cms.uah": "UAH – ₴",

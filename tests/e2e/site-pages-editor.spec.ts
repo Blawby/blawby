@@ -331,6 +331,14 @@ test('logo shape exposes its selected value and survives a reload', async ({ pag
     const stored = (await read()).find(item => item.slot === 'logo')
     expect(stored).toMatchObject({ asset_id: image.id, presentation: { shape, focus: { x: 0.25, y: 0.5 } } })
     await page.screenshot({ path: testInfo.outputPath('website-logo-shape-reloaded-375.png') })
+    const keyboardFocus = logo.getByRole('button', { name: 'Set the logo focus', exact: true })
+    await keyboardFocus.focus()
+    await keyboardFocus.press('Enter')
+    const keyboardSaved = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === '/api/dashboard/settings')
+    await page.getByTestId('logo-save').click()
+    expect((await keyboardSaved).status()).toBe(200)
+    await page.reload()
+    expect((await read()).find(item => item.slot === 'logo')?.presentation?.focus).toEqual({ x: 0.5, y: 0.5 })
   } finally {
     try {
       if (before) {

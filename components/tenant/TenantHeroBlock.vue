@@ -118,7 +118,7 @@
 import type { PublicTenantPage } from '~/server/utils/public-tenant-pages'
 import type { TenantPageBlock } from '~/utils/tenant-page-blocks'
 import { blockText, blockMedia, overviewProseBlockId, splitAccent } from '~/utils/tenant-page-block-data'
-import { isInternalRoute } from '~/shared/site-link'
+import { isInternalRoute, siteHref } from '~/shared/site-link'
 import { cfImageSrcset } from '~/utils/cf-image'
 import OnlineConsultationBooking from '~/components/booking/OnlineConsultationBooking.vue'
 import MediaPreview from '~/components/MediaPreview.vue'
@@ -142,7 +142,7 @@ const splitTitle = computed(() => splitAccent(title.value, blockText(props.block
 const longTitle = computed(() => title.value.length > 48)
 
 function destination(url: string): string {
-  return url && isInternalRoute(url) ? localePath(url) : url
+  return url && isInternalRoute(url) ? localePath(url) : siteHref(url)
 }
 const primary = computed(() => ({ label: blockText(props.block?.data?.cta_label), url: destination(blockText(props.block?.data?.cta_url)) }))
 const secondary = computed(() => ({ label: blockText(props.block?.data?.secondary_label), url: destination(blockText(props.block?.data?.secondary_url)) }))

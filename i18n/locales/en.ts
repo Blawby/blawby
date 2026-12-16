@@ -3521,6 +3521,7 @@ export default {
       "XCircleIcon": "Close"
     },
     "custom_link": "Custom link",
+    "nothing_changed": "Nothing changed.",
     "custom_link_taken": "This link is already in use; choose another link.",
     "property_type": "Property type",
     "listing_type": "Listing type",

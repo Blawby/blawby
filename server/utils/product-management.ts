@@ -8,7 +8,6 @@ import { assertPublishedHost } from '~/server/utils/public-provider'
 import type { ProductBookingSetupInput } from '~/server/utils/availability'
 import type { PaymentBasis } from '~/shared/booking-payment'
 import { HTTPError } from 'nitro'
-import { platformText } from '~/shared/platform-locales'
 import { BOOKING_HORIZON_DAYS, MAX_STAY_NIGHTS, STAY_REQUEST_EXCEPTION_FIELDS, STAY_WEEKEND_ADJUSTMENT_MIN, STAY_WEEKEND_ADJUSTMENT_MAX, stayWeekendPrice, parseStayCalendarRules, StayCalendarRuleError, readStayRestrictedWeekdays, type StayCalendarRules } from '~/shared/bookings'
 import { d1JsonArray, d1JsonValue, executeBatch, MERGED_SET, mergeStatements, presentProductSql, queryAll, queryFirst, schema, tableColumnsSql, withCte, type BatchQuery, type DbClient } from '~/server/db'
 import { MAX_D1_BATCH_STATEMENTS } from '~/server/db/d1-limits'
@@ -177,6 +176,11 @@ export function publicProduct<T extends Product>(product: T): PublicProduct<T> {
 
 function invalid(message: string): never {
   throw new HTTPError({ statusCode: 400, statusMessage: message })
+}
+
+function slugInUse(slug: string): never {
+  const message = `The slug "${slug}" is already in use.`
+  throw new HTTPError({ statusCode: 409, statusMessage: message, message, data: { code: 'PRODUCT_SLUG_IN_USE', field: 'slug' } })
 }
 
 function conflict(message: string): never {
@@ -2027,9 +2031,10 @@ async function planProductUpdate(db: DbClient, input: {
     if (typeof patch.slug !== 'string') invalid('slug must be a string')
     nextSlug = slugifyTitle(patch.slug)
     if (!nextSlug) invalid('slug must contain at least one letter or digit')
+    if (nextSlug.length > PRODUCT_LIMITS.slug) invalid(`slug must be at most ${PRODUCT_LIMITS.slug} characters`)
     if (nextSlug !== current.slug) {
       const collision = await queryFirst<{ id: string }>(db, 'SELECT id FROM products WHERE organization_id = ? AND slug = ? AND id <> ? LIMIT 1', [organizationId, nextSlug, current.id])
-      if (collision) conflict(platformText(input.locale ?? 'en', 'cms.custom_link_taken'))
+      if (collision) slugInUse(nextSlug)
     }
   }
   if (patch.updated_at !== undefined) {
@@ -2606,6 +2611,7 @@ export async function updateProduct(db: DbClient, input: {
   // it was, and the merchant is told why rather than reading a constraint name.
   const results = await executeProductWrites(db, env, input.organizationId, writes, { operation: 'Update product', action: 'turn it on', stay: current.kind === 'stay', allowHomeActivation: input.allowHomeActivation }).catch(async (error: unknown) => {
     if (isUniqueDedupeConflict(error) && await replay()) return
+    if (/UNIQUE constraint failed: products\.organization_id, products\.slug/.test(error instanceof Error ? error.message + String(error.cause ?? '') : String(error)) && plan && plan.product.slug !== current.slug) slugInUse(plan.product.slug)
     const evidenceError = stayAccessibilityEvidenceWriteError(error)
     if (evidenceError !== error) throw evidenceError
     const photoError = photoPlan?.writeError(error)

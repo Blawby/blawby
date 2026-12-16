@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { ActivityIndicator, Image, Pressable, View } from 'react-native'
+import { ActivityIndicator, Image, Platform, Pressable, View } from 'react-native'
 import { Text } from '../Typography'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
@@ -80,6 +80,14 @@ export function LogoEditor({ doc, host, ink, saved }: { doc: CatalogScreenDocume
         {logo.presentation.shape !== 'original' ? <>
           <Text style={{ color: ink.text }}>{labels.focus}</Text>
           <View accessibilityRole="button" accessibilityLabel={fill(labels.set_focus, logo.title.toLowerCase())}
+            accessible accessibilityActions={[{ name: 'activate' }]} accessibilityState={{ disabled: busy }}
+            onAccessibilityAction={() => { if (!busy) change(logo.slot, current => ({ ...current, presentation: { ...current.presentation, focus: { x: 0.5, y: 0.5 } } })) }}
+            {...(Platform.OS === 'web' ? { tabIndex: busy ? -1 : 0, onKeyDown(event: { nativeEvent: { key: string }; preventDefault(): void }) {
+              if (!busy && ['Enter', ' '].includes(event.nativeEvent.key)) {
+                event.preventDefault()
+                change(logo.slot, current => ({ ...current, presentation: { ...current.presentation, focus: { x: 0.5, y: 0.5 } } }))
+              }
+            } } : {})}
             onStartShouldSetResponder={() => !busy} onResponderRelease={event => {
               const { locationX, locationY } = event.nativeEvent
               const box = { width: 240, height: 160 }

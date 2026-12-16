@@ -160,6 +160,7 @@ test('listing choices, custom link, booking mode and amenities save and reload o
   const listing = `/dashboard/${tenant.slug}/products/${home.id}`
   const endpoint = `/api/editor/organizations/${tenant.organizationId}/products/${home.id}`
   const release = await acquireTenantMutationLock(testInfo, tenant.organizationId)
+  let otherOriginal: Product | undefined
   let original: Product | undefined
   try {
     const before = await page.request.get(endpoint)
@@ -169,9 +170,13 @@ test('listing choices, custom link, booking mode and amenities save and reload o
     await page.getByTestId('catalog-custom-link').click()
     const link = page.getByRole('textbox', { name: 'Custom link', exact: true })
     await expect(link).toHaveValue(original.slug)
+    await link.fill(original.slug.toUpperCase() + '!')
+    await expect(page.getByText(/Nothing changed/)).toBeVisible()
+    await expect(page.getByTestId('catalog-save')).toBeDisabled()
     const other = await page.request.get(`/api/editor/organizations/${tenant.organizationId}/products/${tenant.products['cabin-02']!.id}`)
     expect(other.status()).toBe(200)
-    await link.fill((await other.json()).product.slug)
+    otherOriginal = (await other.json()).product as Product
+    await link.fill(otherOriginal.slug)
     const refused = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === endpoint)
     await page.getByTestId('catalog-save').click()
     expect((await refused).status()).toBe(409)
@@ -180,7 +185,7 @@ test('listing choices, custom link, booking mode and amenities save and reload o
     expect(unchanged.status()).toBe(200)
     expect((await unchanged.json()).product.slug).toBe(original.slug)
     const slug = `${original.slug}-coastal`
-    await link.fill(slug)
+    await link.fill(slug.toUpperCase() + '!'.repeat(250))
     const saved = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === endpoint)
     await page.getByTestId('catalog-save').click()
     expect((await saved).status()).toBe(200)
@@ -254,8 +259,26 @@ test('listing choices, custom link, booking mode and amenities save and reload o
     expect(emptyRead.status()).toBe(200)
     expect((await emptyRead.json()).product.stay.amenities).toEqual([])
     await page.screenshot({ path: testInfo.outputPath('listing-editor-amenities-empty-375.png') })
+    const sharedSlug = `${original.slug}-shared`
+    const otherEndpoint = `/api/editor/organizations/${tenant.organizationId}/products/${tenant.products['cabin-02']!.id}`
+    const race = await Promise.all([endpoint, otherEndpoint].map(path => page.request.patch(path, { data: { slug: sharedSlug } })))
+    expect(race.map(response => response.status()).sort()).toEqual([200, 409])
+    const losing = race.find(response => response.status() === 409)!
+    const failureBody = JSON.stringify(await losing.json())
+    expect(failureBody).toContain('PRODUCT_SLUG_IN_USE')
+    expect(failureBody).toContain(sharedSlug)
+    for (const [index, path] of [endpoint, otherEndpoint].entries()) {
+      const stored = await page.request.get(path)
+      expect(stored.status()).toBe(200)
+      expect((await stored.json()).product.slug).toBe(race[index]!.status() === 200 ? sharedSlug : index === 0 ? slug : otherOriginal!.slug)
+    }
+
   } finally {
     try {
+      if (otherOriginal) {
+        const restoredOther = await page.request.patch(`/api/editor/organizations/${tenant.organizationId}/products/${tenant.products['cabin-02']!.id}`, { data: { slug: otherOriginal.slug } })
+        expect(restoredOther.status()).toBe(200)
+      }
       if (original) {
         const restored = await page.request.patch(endpoint, { data: { slug: original.slug, stay: { property_type: original.stay!.property_type, property_type_group: original.stay!.property_type_group, confirmation_mode: original.stay!.confirmation_mode, amenities: original.stay!.amenities, amenity_answers: original.stay!.amenity_answers } } })
         expect(restored.status()).toBe(200)

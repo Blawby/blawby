@@ -1,12 +1,18 @@
-/**
- * Whether a link belongs to this site, and so takes the visitor's locale. An
- * absolute URL belongs to someone else and is left exactly as it was written —
- * running it through `localePath` produced `/th/https://example.com`.
- */
+/** A rooted path belongs to this site; ambiguous browser destinations never do. */
 export function isInternalRoute(url: string): boolean {
-  // `//example.com` is an absolute URL wearing a leading slash: the browser
-  // reads it as a host, so localizing it would send the visitor to
-  // `/th//example.com` and, unlocalized, straight off the site.
   return url.startsWith('/') && !url.startsWith('//') && !/[\\\s]/.test(url)
 }
 
+export function isSiteLink(value: string): boolean {
+  if (isInternalRoute(value)) return true
+  if (/[\\\s]/.test(value)) return false
+  try {
+    const url = new URL(value)
+    return url.protocol === 'https:' && Boolean(url.hostname) || ['mailto:', 'tel:'].includes(url.protocol) && Boolean(url.pathname)
+  } catch { return false }
+}
+
+/** Never hand an unsupported stored scheme to a browser link. */
+export function siteHref(value: string): string {
+  return isSiteLink(value) ? value : ''
+}

@@ -66,7 +66,7 @@
 import type { PublicTenantPage } from '~/server/utils/public-tenant-pages'
 import type { TenantPageBlock } from '~/utils/tenant-page-blocks'
 import { blockText, blockTextOrNull, blockRecords, blockMedia } from '~/utils/tenant-page-block-data'
-import { isInternalRoute } from '~/shared/site-link'
+import { isInternalRoute, siteHref } from '~/shared/site-link'
 import ContentVideoEmbed from '~/components/content/ContentVideoEmbed.vue'
 
 const props = defineProps<{ block: TenantPageBlock; page: PublicTenantPage }>()
@@ -80,7 +80,7 @@ const videoTitle = computed(() => blockTextOrNull(props.block.data.video_title))
 const linkLabel = computed(() => blockText(props.block.data.label))
 const linkUrl = computed(() => {
   const url = blockText(props.block.data.url)
-  return url && isInternalRoute(url) ? localePath(url) : url
+  return url && isInternalRoute(url) ? localePath(url) : siteHref(url)
 })
 
 const asset = computed(() => blockMedia(props.block, 'media')[0] ?? null)

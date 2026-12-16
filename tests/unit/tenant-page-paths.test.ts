@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict'
-import { isInternalRoute } from '../../shared/site-link.ts'
 import { test } from 'node:test'
 import {
   claimedRoutesFromHandlers,
@@ -144,9 +143,4 @@ test('Nitro single-segment wildcards claim concrete paths, without claiming desc
   assert.equal(isClaimedPublicPath(claims, '/files/report'), true)
   assert.equal(isClaimedPublicPath(claims, '/docs-md/start/setup.md'), true)
   assert.equal(isClaimedPublicPath(claims, '/docs-md/start/setup'), false)
-})
-
-test('site links keep rooted paths and exclude external or ambiguous destinations', () => {
-  for (const path of ['/', '/stays', '/about?source=home#team']) assert.equal(isInternalRoute(path), true)
-  for (const path of ['https://example.com', '//example.com', '/\\example.com', '/ about', 'javascript:alert(1)']) assert.equal(isInternalRoute(path), false)
 })

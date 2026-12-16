@@ -28,7 +28,7 @@ import type { PublicTenantPage } from '~/server/utils/public-tenant-pages'
 import type { PublicSocialPost } from '~/server/utils/post-management'
 import type { TenantPageBlock } from '~/utils/tenant-page-blocks'
 import { socialPostsBlockView } from '~/utils/social-post-block'
-import { isInternalRoute } from '~/shared/site-link'
+import { isInternalRoute, siteHref } from '~/shared/site-link'
 
 const props = defineProps<{
   block?: TenantPageBlock
@@ -60,5 +60,5 @@ function galleryIndex(postId: string) {
   }
   return 0
 }
-function route(url: string) { return isInternalRoute(url) ? localePath(url) : url }
+function route(url: string) { return isInternalRoute(url) ? localePath(url) : siteHref(url) }
 </script>

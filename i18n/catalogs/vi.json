@@ -36,6 +36,7 @@
   "cms.feature_icons.XCircleIcon": "Đóng",
   "cms.enter_a_valid_site_link": "Nhập liên kết bắt đầu bằng https:// hoặc đường dẫn trang bắt đầu bằng /.",
   "cms.custom_link": "Liên kết tùy chỉnh",
+  "cms.nothing_changed": "Không có thay đổi.",
   "cms.custom_link_taken": "Liên kết này đã được sử dụng; hãy chọn liên kết khác.",
   "cms.uyu_u": "UYU – $U",
   "cms.uah": "UAH – ₴",

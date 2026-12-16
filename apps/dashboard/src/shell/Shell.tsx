@@ -75,14 +75,14 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
   useEffect(() => store.connect(), [store])
   const seeds = useRef({ source: initialDocuments, documents: initialDocuments })
   if (seeds.current.source !== initialDocuments) seeds.current = { source: initialDocuments, documents: initialDocuments }
-  const preparedNight = useRef<{ path: string; generation: number; preview: unknown; take?: () => Promise<unknown>; shown?: true }>(undefined)
+  const preparedNight = useRef<{ path: string; generation: number; preview: unknown; shown?: true }>(undefined)
   const destinationDocument = levels.at(-1)?.documentPath
   useLayoutEffect(() => { store.finishNavigation(destinationDocument) }, [store, url, destinationDocument])
   // A navigation reads its foreground document while the router commits the new pane.
   const open = useCallback(async (action: Parameters<DashboardHost['openRoute']>[0]) => {
     const level = action.presentation === 'page' ? resolveDashboardRoute(action.to) : undefined
     const startsRead = web && level && level.documentPath !== resolveDashboardRoute(window.location.pathname + window.location.search)?.documentPath &&
-      (level.id === 'booking-details' || level.pane === 'editor' && level.id === 'product' || level.id === 'today' || level.id === 'organization-messages' ||
+      (level.id === 'booking-details' || level.id === 'stay-nights' || level.id === 'stay-night-setting' || level.pane === 'editor' && level.id === 'product' || level.id === 'today' || level.id === 'organization-messages' ||
       (level.id === 'org-calendar' && new URL(action.to, host.apiBaseUrl).searchParams.has('product_id')))
     store.open(level?.documentPath, Boolean(startsRead))
     await host.openRoute(action)
@@ -91,15 +91,7 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
     const level = web && action.presentation === 'page' ? resolveDashboardRoute(action.to) : undefined
     if (level && (level.id === 'stay-nights' || level.id === 'stay-night-setting') && store.held(level.documentPath) === undefined) {
       const path = level.documentPath
-      const generation = store.generation(path)
-      const flight = (store.arriving(path) ?? store.read(path)).then(
-        value => ({ value }), error => ({ error }),
-      )
-      preparedNight.current = { path, generation, preview: action.pendingDocument, async take() {
-        const result = await flight
-        if ('error' in result) throw result.error
-        return result.value
-      } }
+      preparedNight.current = { path, generation: store.generation(path), preview: action.pendingDocument }
       void preloadScreen(level.screen).catch(error => host.reportError(error, 'Dashboard screen'))
     }
     await open(action)
@@ -314,15 +306,6 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
       }
     }
   }, [tabDocuments, store, active, levels.length, covered, offline, failure])
-  const arrivingDocument = useMemo(() => (path: string) => {
-    const entry = preparedNight.current
-    if (entry?.path === path && entry.generation === store.generation(path) && entry.take) {
-      const take = entry.take
-      entry.take = undefined
-      return take()
-    }
-    return store.arriving(path)
-  }, [store])
   const go = (to: string) => { open({ to, presentation: 'page' }).then(() => setNavigationError(''), (cause: unknown) => setNavigationError(say(cause))) }
   // Search reads the Menu of the workspace the reader is in; account screens are the personal one, even inside a business's shell.
   const searchDocument = chrome && (personal || path.startsWith('/dashboard/account') || !menu) ? chrome.account_menu : menu?.document.endpoint
@@ -359,7 +342,7 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
     {/* The panes stack over the bar, so a leaf's sheet covers the bottom tab bar as a dialog does; the shell's own notices stack over both. */}
     <View style={{ flex: 1, minHeight: 0, zIndex: 1, display: hideContent ? 'none' : 'flex' }}>
       {levels.length ? <Panes host={paneHost} url={url} levels={levels} ink={ink} labels={chrome} colorScheme={scheme} initialDocuments={seeded} pendingDocument={pending} store={store}
-        arrivingDocument={arrivingDocument} covered={covered} menuTo={menu?.to} organizationName={workspace?.organization_name} openSearch={openSearch} /> : <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
+        arrivingDocument={store.arriving} covered={covered} menuTo={menu?.to} organizationName={workspace?.organization_name} openSearch={openSearch} /> : <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
       </View>}
     </View>
     {navFirst ? null : nav}

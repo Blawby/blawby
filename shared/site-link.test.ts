@@ -30,7 +30,7 @@ test('rendering preserves safe stored shapes and refuses encoded executable sche
   const { renderMarkdownToHtml } = await import('../utils/markdown.ts')
   const { loadDomPurify } = await import('../utils/dom-purify-loader.ts')
   const sanitizer = await loadDomPurify()
-  for (const href of ['http://example.com', '#anchor', 'sms:+15555550100', 'relative/path', '?q=yes', 'whatsapp:hello', '//example.com']) {
+  for (const href of ['/contact', 'https://example.com', 'mailto:host@example.com', 'tel:+15555550100', 'http://example.com', '#anchor', 'sms:+15555550100', 'relative/path', '?q=yes', 'whatsapp:hello', '//example.com']) {
     assert.equal(siteHref(href), href)
     const rendered = renderMarkdownToHtml(`[Open](${href})`)
     assert.ok(rendered.includes(`href="${href}"`))

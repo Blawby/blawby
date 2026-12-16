@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:22da0507b6c6d95b61f4442a0bece8d4e2845239907bfb6bf72cf813d77fc407",
-  "documentationFingerprint": "sha256:bf608490e43fbb33d72754daa50e6aee69d88558f69398349e0cae7e1fe9f594",
+  "fingerprint": "sha256:94add78b6a96999f4b1a159e34fbb77427ed24a571523e6043a7e924369441c3",
+  "documentationFingerprint": "sha256:b1ed87e898fab14f89a089585464582b5ea082e7088e3ba78457d755a923aa37",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -23810,25 +23810,6 @@
                   },
                   {
                     "additionalProperties": false,
-                    "allOf": [
-                      {
-                        "if": {
-                          "required": [
-                            "send_if_booked_late"
-                          ]
-                        },
-                        "then": {
-                          "properties": {
-                            "trigger": {
-                              "enum": [
-                                "check_in",
-                                "check_out"
-                              ]
-                            }
-                          }
-                        }
-                      }
-                    ],
                     "description": "A number of days before or after the start or end, in the booking’s own timezone. Omit local_time to use the start or end clock, or provide a fixed local clock.",
                     "properties": {
                       "channels": {
@@ -23889,25 +23870,6 @@
                   },
                   {
                     "additionalProperties": false,
-                    "allOf": [
-                      {
-                        "if": {
-                          "required": [
-                            "send_if_booked_late"
-                          ]
-                        },
-                        "then": {
-                          "properties": {
-                            "trigger": {
-                              "enum": [
-                                "check_in",
-                                "check_out"
-                              ]
-                            }
-                          }
-                        }
-                      }
-                    ],
                     "description": "A number of hours before (negative) or after (positive) the start or end itself. A home needs its check-in or checkout time.",
                     "properties": {
                       "channels": {
@@ -24068,25 +24030,6 @@
                       },
                       {
                         "additionalProperties": false,
-                        "allOf": [
-                          {
-                            "if": {
-                              "required": [
-                                "send_if_booked_late"
-                              ]
-                            },
-                            "then": {
-                              "properties": {
-                                "trigger": {
-                                  "enum": [
-                                    "check_in",
-                                    "check_out"
-                                  ]
-                                }
-                              }
-                            }
-                          }
-                        ],
                         "description": "A number of days before or after the start or end, in the booking’s own timezone. Omit local_time to use the start or end clock, or provide a fixed local clock.",
                         "properties": {
                           "channels": {
@@ -24147,25 +24090,6 @@
                       },
                       {
                         "additionalProperties": false,
-                        "allOf": [
-                          {
-                            "if": {
-                              "required": [
-                                "send_if_booked_late"
-                              ]
-                            },
-                            "then": {
-                              "properties": {
-                                "trigger": {
-                                  "enum": [
-                                    "check_in",
-                                    "check_out"
-                                  ]
-                                }
-                              }
-                            }
-                          }
-                        ],
                         "description": "A number of hours before (negative) or after (positive) the start or end itself. A home needs its check-in or checkout time.",
                         "properties": {
                           "channels": {
@@ -81209,7 +81133,7 @@
             "type": "string"
           },
           "kind": {
-            "description": "automatic lists scheduled messages; quick_reply lists all saved messages. Defaults to automatic.",
+            "description": "automatic lists scheduled messages; quick_reply lists unscheduled messages. The Quick replies screen includes both kinds. Defaults to automatic.",
             "enum": [
               "automatic",
               "quick_reply"
@@ -81337,25 +81261,6 @@
                         },
                         {
                           "additionalProperties": false,
-                          "allOf": [
-                            {
-                              "if": {
-                                "required": [
-                                  "send_if_booked_late"
-                                ]
-                              },
-                              "then": {
-                                "properties": {
-                                  "trigger": {
-                                    "enum": [
-                                      "check_in",
-                                      "check_out"
-                                    ]
-                                  }
-                                }
-                              }
-                            }
-                          ],
                           "description": "A number of days before or after the start or end, in the booking’s own timezone. Omit local_time to use the start or end clock, or provide a fixed local clock.",
                           "properties": {
                             "channels": {
@@ -81416,25 +81321,6 @@
                         },
                         {
                           "additionalProperties": false,
-                          "allOf": [
-                            {
-                              "if": {
-                                "required": [
-                                  "send_if_booked_late"
-                                ]
-                              },
-                              "then": {
-                                "properties": {
-                                  "trigger": {
-                                    "enum": [
-                                      "check_in",
-                                      "check_out"
-                                    ]
-                                  }
-                                }
-                              }
-                            }
-                          ],
                           "description": "A number of hours before (negative) or after (positive) the start or end itself. A home needs its check-in or checkout time.",
                           "properties": {
                             "channels": {
@@ -133654,25 +133540,6 @@
                   },
                   {
                     "additionalProperties": false,
-                    "allOf": [
-                      {
-                        "if": {
-                          "required": [
-                            "send_if_booked_late"
-                          ]
-                        },
-                        "then": {
-                          "properties": {
-                            "trigger": {
-                              "enum": [
-                                "check_in",
-                                "check_out"
-                              ]
-                            }
-                          }
-                        }
-                      }
-                    ],
                     "description": "A number of days before or after the start or end, in the booking’s own timezone. Omit local_time to use the start or end clock, or provide a fixed local clock.",
                     "properties": {
                       "channels": {
@@ -133733,25 +133600,6 @@
                   },
                   {
                     "additionalProperties": false,
-                    "allOf": [
-                      {
-                        "if": {
-                          "required": [
-                            "send_if_booked_late"
-                          ]
-                        },
-                        "then": {
-                          "properties": {
-                            "trigger": {
-                              "enum": [
-                                "check_in",
-                                "check_out"
-                              ]
-                            }
-                          }
-                        }
-                      }
-                    ],
                     "description": "A number of hours before (negative) or after (positive) the start or end itself. A home needs its check-in or checkout time.",
                     "properties": {
                       "channels": {
@@ -133922,25 +133770,6 @@
                       },
                       {
                         "additionalProperties": false,
-                        "allOf": [
-                          {
-                            "if": {
-                              "required": [
-                                "send_if_booked_late"
-                              ]
-                            },
-                            "then": {
-                              "properties": {
-                                "trigger": {
-                                  "enum": [
-                                    "check_in",
-                                    "check_out"
-                                  ]
-                                }
-                              }
-                            }
-                          }
-                        ],
                         "description": "A number of days before or after the start or end, in the booking’s own timezone. Omit local_time to use the start or end clock, or provide a fixed local clock.",
                         "properties": {
                           "channels": {
@@ -134001,25 +133830,6 @@
                       },
                       {
                         "additionalProperties": false,
-                        "allOf": [
-                          {
-                            "if": {
-                              "required": [
-                                "send_if_booked_late"
-                              ]
-                            },
-                            "then": {
-                              "properties": {
-                                "trigger": {
-                                  "enum": [
-                                    "check_in",
-                                    "check_out"
-                                  ]
-                                }
-                              }
-                            }
-                          }
-                        ],
                         "description": "A number of hours before (negative) or after (positive) the start or end itself. A home needs its check-in or checkout time.",
                         "properties": {
                           "channels": {

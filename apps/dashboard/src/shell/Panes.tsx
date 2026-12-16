@@ -158,6 +158,9 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
   const current = useRef({ leaf, exit })
   current.current = { leaf, exit }
   const writer = useRef(Symbol()).current
+  const lastHead = useRef<Head>(undefined)
+  const initial = useRef(seed)
+  initial.current = seed
   const scope = useRef({ level, parents })
   scope.current = { level, parents }
   const key = keyOf(level)
@@ -167,12 +170,17 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
     ...host,
     formCommit: setFormCommit,
     request: (path, method, body, signal) => {
-      const read = (signal?: AbortSignal) => {
-        if ((path === arrivalRead.current || path === documentPath && (level.id === 'stay-nights' || level.id === 'stay-night-setting')) && (method === undefined || method === 'GET') && !signal) {
-          arrivalRead.current = undefined
-          return arrivingDocument(path) ?? store.read(path, signal)
+      const read = async (signal?: AbortSignal) => {
+        if (path !== documentPath || method && method !== 'GET') return host.request(path, method, body, signal)
+        const arriving = !signal && (path === arrivalRead.current || level.id === 'stay-nights' || level.id === 'stay-night-setting')
+        if (arriving) arrivalRead.current = undefined
+        const value = await (arriving && arrivingDocument(path) || store.read(path, signal))
+        const head = lastHead.current
+        if (head?.stale && head.documentPath === path && value === initial.current.document) {
+          lastHead.current = { ...head, stale: false, generation: store.generation(path) }
+          titled(key, lastHead.current)
         }
-        return path === documentPath && (!method || method === 'GET') ? store.read(path, signal) : host.request(path, method, body, signal)
+        return value
       }
       const waiting = !method || method === 'GET' ? whenShown() : undefined
       if (!waiting) return read(signal)
@@ -188,13 +196,17 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
       reported.current = true
       const stale = heldHead.current
       heldHead.current = false
-      titled(key, { ...screen, documentPath, generation: store.generation(documentPath), stale })
+      lastHead.current = { ...screen, documentPath, generation: store.generation(documentPath), stale }
+      titled(key, lastHead.current)
+      store.presented(documentPath, initial.current.path === documentPath && !initial.current.revalidate ? initial.current.document : undefined)
     },
     loaded: document => {
       reported.current = true
       const stale = heldHead.current
       heldHead.current = false
-      titled(key, { title: document.screen.title, auto_open: document.screen.auto_open, owns_header: true, documentPath, generation: store.generation(documentPath), stale })
+      lastHead.current = { title: document.screen.title, auto_open: document.screen.auto_open, owns_header: true, documentPath, generation: store.generation(documentPath), stale }
+      titled(key, lastHead.current)
+      store.presented(documentPath, initial.current.path === documentPath && !initial.current.revalidate ? initial.current.document : undefined)
       host.loaded?.(document)
     },
     // A leaf that saved or was dismissed leaves for its index.

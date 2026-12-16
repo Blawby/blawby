@@ -2,7 +2,7 @@ import type { DashboardHost } from '../host'
 import { affectedDocument, type DocumentChange } from '../../../../shared/dashboard-document-change'
 import { createContext } from 'react'
 
-interface Held { value?: unknown; at: number }
+interface Held { value?: unknown; at: number; presented?: boolean }
 interface Reading { promise: Promise<unknown>; invalidate(): void; observed?: boolean; replacement?: Reading; speculative?: AbortSignal }
 const changes = new Set<(scope: DocumentChange) => void>()
 export function changeDocuments(scope: DocumentChange) { for (const listener of changes) listener(scope) }
@@ -27,13 +27,13 @@ export function createDocuments(request: () => DashboardHost['request']) {
   }
 
   function remember(path: string, value: unknown) {
-    const old = held.get(path)?.value
+    const previous = held.get(path)
+    const old = previous?.value
     const unchanged = old === value || old !== undefined && JSON.stringify(old) === JSON.stringify(value)
     const document = unchanged ? old : value
     held.delete(path)
-    held.set(path, { value: document, at: Date.now() })
+    held.set(path, { value: document, at: Date.now(), presented: unchanged && previous?.presented })
     if (held.size > 64) held.delete(held.keys().next().value!)
-    if (!unchanged) for (const watch of watchers) watch(path, document)
     return document
   }
 
@@ -44,7 +44,7 @@ export function createDocuments(request: () => DashboardHost['request']) {
     let invalidate!: () => void
     const invalidated = new Promise(resolve => { invalidate = () => resolve(discarded) })
     const response = request()(path, undefined, undefined, signal, priority ?? (held.has(path) ? 'low' : undefined))
-    const pending = Promise.race([response, invalidated]).then(value => {
+    const pending: Promise<unknown> = Promise.race([response, invalidated]).then(value => {
       return value !== discarded && !signal?.aborted && generation(path) === before &&
         (!priority || !signal || reading.get(path)?.promise === pending) ? remember(path, value) : discarded
     }, (cause: unknown) => {
@@ -118,6 +118,14 @@ export function createDocuments(request: () => DashboardHost['request']) {
       watchers.add(listener)
       return () => { watchers.delete(listener) }
     },
+    presented(path: string, initial?: unknown) {
+      if (initial !== undefined && generation(path) === 0 && !held.has(path)) remember(path, initial)
+      const entry = held.get(path)
+      if (!entry) return
+      entry.presented = true
+      for (const watch of watchers) watch(path, entry.value)
+    },
+    drawn(path: string) { const entry = held.get(path); return entry?.presented ? entry.value : undefined },
     seed(documents: Readonly<Record<string, unknown>>) {
       for (const [path, value] of Object.entries(documents)) {
         if (generation(path) === 0 && !held.has(path)) remember(path, value)

@@ -233,7 +233,7 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
       })
     }
     const unwatch = store.watch(schedule)
-    schedule(destinationDocument, store.held(destinationDocument))
+    schedule(destinationDocument, store.drawn(destinationDocument))
     return () => {
       unwatch()
       controller.abort()

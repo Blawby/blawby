@@ -83,6 +83,31 @@ jobs:
           tail -100 /tmp/staging-calendar.log
           tail -100 /tmp/candidate-calendar.log
           exit "$result"
+      - name: Explain the candidate All Homes occupied projection
+        shell: bash
+        run: |
+          node --experimental-strip-types --import ./tests/unit/support/register-aliases.mjs --input-type=module - <<'EOF'
+          import { DatabaseSync } from 'node:sqlite'
+          import { globSync, writeFileSync } from 'node:fs'
+          import { prepareStayCalendar } from './server/domain/stays.ts'
+          import { membershipByIdQuery, withViewer } from './server/utils/member-access.ts'
+          import { E2E_ADMIN_ID } from './config/development-auth-fixtures.ts'
+          import { seededTenant } from './tests/e2e/seed/manifest.ts'
+          import { addLocalDays, localDateAt } from './utils/timezone.ts'
+          const tenant = seededTenant('lodging')
+          const from = localDateAt(new Date(), tenant.timezone)
+          const plan = prepareStayCalendar({ from, to: addLocalDays(from, 30), page: { size: 16 } })
+          const files = globSync('.wrangler/e2e-state-3000/v3/d1/**/*.sqlite')
+          const databases = files.map(file => new DatabaseSync(file))
+          const db = databases.find(db => db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'product_stay_configs'").get())
+          if (!db) throw new Error('The benchmark database is missing')
+          const plans = plan.queries.map(query => {
+            const bound = withViewer(membershipByIdQuery(tenant.organizationId, E2E_ADMIN_ID), query)
+            return { query: bound.query, plan: db.prepare('EXPLAIN QUERY PLAN ' + bound.query).all(...bound.params ?? []) }
+          })
+          writeFileSync('/tmp/calendar-query-plan.json', JSON.stringify(plans, null, 2))
+          for (const database of databases) database.close()
+          EOF
       - name: Decode the calendar viewport with iOS 1.9.6 build 74
         if: ${{ hashFiles('test-results/**/calendar-viewport.json') != '' }}
         shell: bash
@@ -108,6 +133,7 @@ jobs:
           name: all-homes-benchmark
           path: |
             /tmp/*-calendar.log
+            /tmp/calendar-query-plan.json
             /tmp/calendar-maps/**/*.map
             /tmp/all-homes-staging/test-results/all-homes-benchmark-*/**
             test-results/all-homes-benchmark-*/**

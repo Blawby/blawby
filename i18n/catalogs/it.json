@@ -6185,9 +6185,11 @@
   "cms.scheduled_missing_guest_conversation": "Il soggiorno non ha una conversazione con l’ospite.",
   "cms.scheduled_job_changed": "L’attività è cambiata.",
   "cms.same_unit_as": "Stessa unità di",
-  "cms.same_unit_summary": "Scegli gli alloggi della stessa unità",
-  "cms.same_unit_explanation": "Una prenotazione o un blocco chiude gli altri alloggi. Ognuno conserva prezzi e impostazioni. Non è possibile impedire due prenotazioni su annunci diversi a pochi secondi di distanza.",
+  "cms.same_unit_summary": "Airbnb può impiegare alcuni minuti per chiudere l’altro annuncio. Entrambe le prenotazioni ricevute in questo periodo vengono mantenute e segnalate.",
+  "cms.same_unit_explanation": "Una prenotazione o un blocco chiude gli altri alloggi. Ognuno conserva prezzi e impostazioni. Non è possibile impedire due prenotazioni su annunci diversi a pochi secondi di distanza. Airbnb può impiegare alcuni minuti per chiudere l’altro annuncio. Entrambe le prenotazioni ricevute in questo periodo vengono mantenute e segnalate.",
   "cms.same_unit_change_at_source": "Modifica la prenotazione o il blocco nell’alloggio indicato. Questa notte non può essere aperta qui.",
   "cms.booked_on_home": "Prenotato su {home}",
-  "cms.blocked_on_home": "Bloccato su {home}"
+  "cms.blocked_on_home": "Bloccato su {home}",
+  "cms.booked_on_unit": "Prenotato in un altro alloggio della stessa unità",
+  "cms.blocked_on_unit": "Bloccato in un altro alloggio della stessa unità"
 }

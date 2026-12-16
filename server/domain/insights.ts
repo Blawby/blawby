@@ -867,10 +867,11 @@ const PAGE_READS: Record<Exclude<InsightsStoredPageId, `quality/${string}`>, (co
       {
         query: `SELECT DISTINCT COALESCE(target.unit_id, target.product_id) AS product_id, n.date FROM product_nights n
           JOIN product_stay_configs source ON source.organization_id = n.organization_id AND source.product_id = n.product_id
+          JOIN products source_product ON source_product.id = source.product_id AND source_product.organization_id = source.organization_id AND source_product.removed_at IS NULL
           JOIN product_stay_configs target ON target.organization_id = n.organization_id
             AND (target.product_id = n.product_id OR (source.unit_id IS NOT NULL AND target.unit_id = source.unit_id))
             ${locationId ? 'AND target.location_id = ?' : ''}
-          WHERE n.organization_id = ${context.organization.sql} AND ${dateWindow} AND n.closed = 1 ${listingScope(context, 'target.organization_id', 'target.product_id').sql}`,
+          WHERE n.organization_id = ${context.organization.sql} AND ${dateWindow} AND n.closed = 1 AND (n.source = 'host' OR n.closed_for_reservation = 0) ${listingScope(context, 'target.organization_id', 'target.product_id').sql}`,
         params: [...homeParams, ...context.organization.params, ...dates, ...listing.params]
       },
     ]

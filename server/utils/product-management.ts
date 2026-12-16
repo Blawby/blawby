@@ -2407,8 +2407,12 @@ export async function updateProduct(db: DbClient, input: {
   const env = input.env
   if (input.patch.stay && Object.hasOwn(input.patch.stay, 'unit_id')) {
     if (Object.keys(input.patch).some(key => key !== 'stay' && key !== 'updated_at') || Object.keys(input.patch.stay).some(key => key !== 'unit_id') || input.booking || input.stayRoomUpdate || input.stayAccessibilityUpdate) invalid('Save stay.unit_id separately')
-    const { setStayUnit } = await import('~/server/domain/stays')
-    const result = await setStayUnit(db, env, { organizationId: input.organizationId, actorId: input.actor.actorId, manage: true }, input.productId, input.patch.stay.unit_id)
+    const { setStayUnit, stayAccessFor } = await import('~/server/domain/stays')
+    const { resolveMembership, memberAccessPrincipal } = await import('~/server/utils/member-access')
+    const membership = await resolveMembership(env, { organizationId: input.organizationId, userId: input.actor.actorId })
+    if (!membership) throw new HTTPError({ statusCode: 403, message: 'This operation requires access to both homes' })
+    const access = await stayAccessFor(memberAccessPrincipal(membership, { env }))
+    const result = await setStayUnit(db, env, access, input.productId, input.patch.stay.unit_id)
     return { ...await getProduct(db, input.organizationId, input.productId), airbnb_unsynced: result.airbnb_unsynced, channel_push: result.channel_push }
   }
   const roomUpdate = input.stayRoomUpdate

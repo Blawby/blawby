@@ -4,7 +4,7 @@ import type { MemberPane, MemberResources } from '~/server/utils/dashboard-conte
 import { BATCH_VIEWER, memberAccessPrincipal, roleAllows } from '~/server/utils/member-access'
 import { catalogPreview, prepareDashboardProductRead } from '~/server/utils/dashboard-editor-resources'
 import { applicationLocale, translationControl } from '~/server/utils/localization'
-import { prepareStayHomeCore, stayAccessFor, stayHomeStatus } from '~/server/domain/stays'
+import { stayHomeMemberScope, prepareStayHomeCore, stayAccessFor, stayHomeStatus } from '~/server/domain/stays'
 import { PRICING_NOTE_HANDLE, type ProductDetailKey, productDetailFields, isStayFocusedDetail, stayHouseRuleLines } from '~/shared/product-details'
 import { stayAlarmLines, staySafetyLines } from '~/shared/stay-safety'
 import { stayAmenities, stayCancellationPolicies, stayLongTermCancellationPolicies, stayCheckInMethods, stayCheckoutTasks, stayListingTypes, stayPropertyTypeGroups, stayPropertyTypes } from '~/shared/stay-listing'
@@ -37,7 +37,8 @@ export function stayIndexScreenPane(event: H3Event, slug: string, productId: str
     (SELECT json_group_array(internal_name ORDER BY internal_name, product_id) FROM (
       SELECT sibling.internal_name, sibling.product_id FROM product_stay_configs source
       JOIN product_stay_configs sibling ON sibling.organization_id = source.organization_id AND sibling.unit_id = source.unit_id AND sibling.product_id <> source.product_id
-      WHERE source.organization_id = ${BATCH_VIEWER.organization} AND source.product_id = ?)) AS unit_home_names`, params: [productId, productId] }
+      JOIN products sp ON sp.organization_id = sibling.organization_id AND sp.id = sibling.product_id
+      WHERE source.organization_id = ${BATCH_VIEWER.organization} AND source.product_id = ? AND (${BATCH_VIEWER.organizationWide} = 1 OR ${stayHomeMemberScope('sibling', BATCH_VIEWER.member, BATCH_VIEWER.role!)}) AND (sp.removed_at IS NULL OR EXISTS (SELECT 1 FROM bookings upcoming WHERE upcoming.organization_id = sibling.organization_id AND (upcoming.product_id = sibling.product_id OR upcoming.booked_product_id = sibling.product_id) AND upcoming.status = 'confirmed' AND upcoming.ends_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))))) AS unit_home_names`, params: [productId, productId] }
   return { slug, statements: [...listing.queries, ...plan?.queries ?? [], linked], read: async resources => {
     const read = await listing.read(resources.rows.slice(0, listing.queries.length), { ...resources, locale: applicationLocale(event) }, locationId)
     if (read.product.kind !== 'stay') {
@@ -149,7 +150,7 @@ async function stayIndexScreen(event: H3Event, slug: string, productId: string, 
     { ...row('photo', t('photos_5e3147'), photos.length ? count(photos.length, t('photo_55c64d'), t('photos')) : t('add_your_first_photo'), {
       placeholder: !photos.length, photo_summary: rooms, ...(photoTasks ? { note: { status: 'warning', label: photoTasks === 1 ? t('you_have_1_task') : t('you_have_value_1_tasks', { value_1: photoTasks }) } } : {}),
     }), photos: photos.slice(0, 3).map(mediaStillUrl).filter((url): url is string => Boolean(url)) },
-    row('unit', t('same_unit_as'), unitNames.length ? new Intl.ListFormat(locale).format(unitNames) : t('same_unit_summary')),
+    row('unit', t('same_unit_as'), [unitNames.length ? new Intl.ListFormat(locale).format(unitNames) : '', t('same_unit_summary')].filter(Boolean).join('. ')),
     row('internal-name', t('internal_name'), stay.internal_name ?? '', { summary_style: 'title' }),
     { ...row('name', t('listing_title'), product.name || t('not_named_yet'), { placeholder: !product.name, ...(product.name ? { summary_style: 'title' as const } : {}) }), document: field('name') },
     row('description', t('description'), product.description || t('nothing_written_yet'), { placeholder: !product.description }),

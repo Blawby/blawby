@@ -71,7 +71,7 @@ const calendarHome = z.object({
 })
 
 const calendarNight = z.object({
-  sibling_closure: z.optional(z.nullable(z.object({ product_id: z.string(), internal_name: z.string(), booking_id: z.nullable(z.string()), reason: z.string() }))),
+  sibling_closure: z.optional(z.nullable(z.object({ product_id: z.nullable(z.string()), internal_name: z.nullable(z.string()), booking_id: z.nullable(z.string()), code: z.enum(['booked', 'blocked']), reason: z.optional(z.string()) }))),
   date: calendarDate, available: z.boolean(), booking_id: z.nullable(z.string()), closed: z.boolean(),
   price_minor: z.nullable(amount), min_stay_arrival: positive, max_stay: z.nullable(positive),
   closed_to_arrival: z.boolean(), closed_to_departure: z.boolean(), source: z.nullable(z.enum(['host', 'import'])),

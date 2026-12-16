@@ -47,8 +47,8 @@ export function stayHomeScreenPane(event: H3Event, slug: string, productId: stri
       return { title: t('same_unit_as'), presentation: dashboardPresentation, back_to: base, fields: [], lead: t('same_unit_explanation'),
         rows: [
           ...peers.map(other => ({ id: `peer-${other.product_id}`, label: other.internal_name, summary: t('same_unit_as') })),
-          ...(access.manage && !access.operationalOnly ? [
-            ...homes.filter(other => other.product_id !== productId && !peers.some(peer => peer.product_id === other.product_id)).map(other => ({ id: other.product_id, label: other.internal_name, action: patch(other.product_id) })),
+          ...(homes.find(other => other.product_id === productId)?.can_manage_unit ? [
+            ...homes.filter(other => !other.removed_at && other.can_manage_unit && other.timezone === home.timezone && other.product_id !== productId && !peers.some(peer => peer.product_id === other.product_id)).map(other => ({ id: other.product_id, label: other.internal_name, action: patch(other.product_id) })),
             ...(home.unit_id ? [{ id: 'remove', label: t('remove'), action: patch(null) }] : []),
           ] : []),
         ] } satisfies CatalogScreenDocument

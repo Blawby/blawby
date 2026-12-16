@@ -6185,9 +6185,11 @@
   "cms.scheduled_missing_guest_conversation": "게스트에게 보낼 대화가 없습니다.",
   "cms.scheduled_job_changed": "작업이 변경되었습니다.",
   "cms.same_unit_as": "같은 숙소",
-  "cms.same_unit_summary": "같은 공간을 공유하는 숙소 선택",
-  "cms.same_unit_explanation": "한 숙소의 예약이나 차단은 다른 숙소도 닫습니다. 각 숙소의 요금과 설정은 유지됩니다. 서로 다른 리스팅에 몇 초 차이로 들어오는 예약은 막을 수 없습니다.",
+  "cms.same_unit_summary": "Airbnb에서 다른 숙소를 닫는 데 몇 분이 걸릴 수 있습니다. 그동안 들어온 두 예약은 모두 유지되고 중복으로 표시됩니다.",
+  "cms.same_unit_explanation": "한 숙소의 예약이나 차단은 다른 숙소도 닫습니다. 각 숙소의 요금과 설정은 유지됩니다. 서로 다른 리스팅에 몇 초 차이로 들어오는 예약은 막을 수 없습니다. Airbnb에서 다른 숙소를 닫는 데 몇 분이 걸릴 수 있습니다. 그동안 들어온 두 예약은 모두 유지되고 중복으로 표시됩니다.",
   "cms.same_unit_change_at_source": "표시된 숙소에서 예약이나 차단을 변경하세요. 여기서는 이 날짜를 열 수 없습니다.",
   "cms.booked_on_home": "{home}에서 예약됨",
-  "cms.blocked_on_home": "{home}에서 차단됨"
+  "cms.blocked_on_home": "{home}에서 차단됨",
+  "cms.booked_on_unit": "같은 유닛의 다른 숙소에서 예약됨",
+  "cms.blocked_on_unit": "같은 유닛의 다른 숙소에서 차단됨"
 }

@@ -523,7 +523,7 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
             const entries = booking ? [booking.guest_name ?? text('reserved')] : []
             const detail = view === 'month' ? night.price_minor === null ? text('no_price') : formatMinorAmount(night.price_minor, home.currency, locale, 'compact') : undefined
             const minimum = view === 'month' && night.min_stay_arrival !== home.min_nights ? text('min_value_1', { value_1: night.min_stay_arrival }) : undefined
-            const siblingReason = night.sibling_closure ? text(night.sibling_closure.booking_id ? 'booked_on_home' : 'blocked_on_home', { home: night.sibling_closure.internal_name }) : undefined
+            const siblingReason = night.sibling_closure ? text(night.sibling_closure.internal_name ? (night.sibling_closure.code === 'booked' ? 'booked_on_home' : 'blocked_on_home') : (night.sibling_closure.code === 'booked' ? 'booked_on_unit' : 'blocked_on_unit'), { home: night.sibling_closure.internal_name ?? '' }) : undefined
             const sync = night.channel?.state === 'needs_review' ? text('needs_attention') : night.channel?.state === 'pending' ? text('pending') : undefined
             const selectable = canEditNights && cell.key >= homeToday
             const nightLink = view === 'year' ? root({ view: 'month', month: cell.key.slice(0, 7), from: undefined, date: cell.key })

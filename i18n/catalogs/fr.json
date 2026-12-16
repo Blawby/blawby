@@ -6185,9 +6185,11 @@
   "cms.scheduled_missing_guest_conversation": "Le séjour n’a pas de conversation avec le voyageur.",
   "cms.scheduled_job_changed": "La tâche a changé.",
   "cms.same_unit_as": "Même logement que",
-  "cms.same_unit_summary": "Choisissez les annonces du même logement",
-  "cms.same_unit_explanation": "Une réservation ou un blocage ferme les autres annonces. Chacune garde ses tarifs et réglages. Deux réservations à quelques secondes d’intervalle ne peuvent pas être empêchées.",
+  "cms.same_unit_summary": "Airbnb peut prendre quelques minutes pour fermer l’autre annonce. Les deux réservations faites pendant ce délai sont conservées et signalées.",
+  "cms.same_unit_explanation": "Une réservation ou un blocage ferme les autres annonces. Chacune garde ses tarifs et réglages. Deux réservations à quelques secondes d’intervalle ne peuvent pas être empêchées. Airbnb peut prendre quelques minutes pour fermer l’autre annonce. Les deux réservations faites pendant ce délai sont conservées et signalées.",
   "cms.same_unit_change_at_source": "Modifiez la réservation ou le blocage sur le logement indiqué. Cette nuit ne peut pas être ouverte ici.",
   "cms.booked_on_home": "Réservé sur {home}",
-  "cms.blocked_on_home": "Bloqué sur {home}"
+  "cms.blocked_on_home": "Bloqué sur {home}",
+  "cms.booked_on_unit": "Réservé dans un autre logement de cette unité",
+  "cms.blocked_on_unit": "Bloqué dans un autre logement de cette unité"
 }

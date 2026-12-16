@@ -6185,9 +6185,11 @@
   "cms.scheduled_missing_guest_conversation": "Für den Aufenthalt gibt es keinen Gästechat.",
   "cms.scheduled_job_changed": "Die Aufgabe hat sich geändert.",
   "cms.same_unit_as": "Gleiche Einheit wie",
-  "cms.same_unit_summary": "Unterkünfte für dieselbe Einheit wählen",
-  "cms.same_unit_explanation": "Eine Buchung oder Sperre schließt die anderen Unterkünfte. Jede behält eigene Preise und Einstellungen. Buchungen innerhalb weniger Sekunden auf zwei Inseraten lassen sich nicht verhindern.",
+  "cms.same_unit_summary": "Airbnb kann einige Minuten brauchen, um das andere Inserat zu schließen. Zwei Buchungen in dieser Zeit bleiben erhalten und werden markiert.",
+  "cms.same_unit_explanation": "Eine Buchung oder Sperre schließt die anderen Unterkünfte. Jede behält eigene Preise und Einstellungen. Buchungen innerhalb weniger Sekunden auf zwei Inseraten lassen sich nicht verhindern. Airbnb kann einige Minuten brauchen, um das andere Inserat zu schließen. Zwei Buchungen in dieser Zeit bleiben erhalten und werden markiert.",
   "cms.same_unit_change_at_source": "Buchung oder Sperre bei der genannten Unterkunft ändern. Diese Nacht kann hier nicht geöffnet werden.",
   "cms.booked_on_home": "Gebucht bei {home}",
-  "cms.blocked_on_home": "Gesperrt bei {home}"
+  "cms.blocked_on_home": "Gesperrt bei {home}",
+  "cms.booked_on_unit": "In einer anderen Unterkunft dieser Einheit gebucht",
+  "cms.blocked_on_unit": "In einer anderen Unterkunft dieser Einheit gesperrt"
 }

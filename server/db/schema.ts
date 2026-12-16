@@ -1299,6 +1299,7 @@ export const bookings = sqliteTable("bookings", {
 	uniqueIndex("bookings_channel_reservation_unique").on(table.organization_id, table.channel, table.channel_booking_id).where(sql`channel_booking_id IS NOT NULL`),
 	index("bookings_session_status_idx").on(table.product_session_id, table.status),
 	index("bookings_org_starts_idx").on(table.organization_id, table.starts_at, table.status),
+	index("bookings_org_booked_product_starts_idx").on(table.organization_id, table.booked_product_id, table.starts_at),
 	index("bookings_product_window_idx").on(table.product_id, table.starts_at, table.ends_at),
 	index("bookings_org_created_idx").on(table.created_at),
 	index("bookings_org_user_idx").on(table.organization_id, table.user_id),
@@ -1560,6 +1561,8 @@ export const occupied_stay_nights = sqliteView('occupied_stay_nights', {
     AND (source.product_id = target.product_id OR (target.unit_id IS NOT NULL AND source.unit_id = target.unit_id))
   JOIN stay_nights n ON n.organization_id = source.organization_id AND n.product_id = source.product_id
   JOIN bookings b ON b.organization_id = n.organization_id AND b.id = n.booking_id
+  JOIN products source_home ON source_home.organization_id = source.organization_id AND source_home.id = source.product_id
+    AND (source_home.removed_at IS NULL OR b.status = 'confirmed')
   UNION ALL
   SELECT n.organization_id, target.product_id, n.date, n.booking_id,
     COALESCE(n.held_order, CAST(ROUND(unixepoch(b.created_at, 'subsec') * 1000) AS INTEGER)),

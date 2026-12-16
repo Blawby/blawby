@@ -6185,9 +6185,11 @@
   "cms.scheduled_missing_guest_conversation": "ゲストに送信できる会話がありません。",
   "cms.scheduled_job_changed": "作業が変更されました。",
   "cms.same_unit_as": "同じ住戸",
-  "cms.same_unit_summary": "同じ住戸を共有する宿泊施設を選択",
-  "cms.same_unit_explanation": "いずれかの予約やブロックで他の施設も閉じます。料金と設定は各施設で維持されます。数秒差で別々のリスティングに入る予約は防げません。",
+  "cms.same_unit_summary": "Airbnbで他のリスティングが閉じるまで数分かかることがあります。その間の2件の予約は両方とも保持され、重複として表示されます。",
+  "cms.same_unit_explanation": "いずれかの予約やブロックで他の施設も閉じます。料金と設定は各施設で維持されます。数秒差で別々のリスティングに入る予約は防げません。 Airbnbで他のリスティングが閉じるまで数分かかることがあります。その間の2件の予約は両方とも保持され、重複として表示されます。",
   "cms.same_unit_change_at_source": "表示された施設で予約またはブロックを変更してください。ここではこの日を開放できません。",
   "cms.booked_on_home": "{home}で予約済み",
-  "cms.blocked_on_home": "{home}でブロック中"
+  "cms.blocked_on_home": "{home}でブロック中",
+  "cms.booked_on_unit": "同じユニットの別の宿泊先で予約済み",
+  "cms.blocked_on_unit": "同じユニットの別の宿泊先でブロック済み"
 }

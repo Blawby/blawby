@@ -389,12 +389,14 @@ test('Insights reads a home: occupancy, length of stay and nightly rate, and who
     // A home's site lists a phone but has no consultation button or order link: only calls are counted beside its bookings,
     // and a booking with no recorded visit is not counted as the website's.
     assert.deepEqual(metrics(await read('conversion/booking-conversion')), { conversion: '—', views: '0', bookings: '0', clicked_to_call: '0' })
+    await db.prepare(`INSERT INTO business_locations (id, organization_id, slug, title, timezone, status) VALUES ('loc-peer', 'org-stays', 'peer', 'Other location', '${TZ}', 'active')`).run()
     const sibling = await createProduct(db, { env, organizationId: 'org-stays', actor: { actorId: 'stays-owner' }, product: {
-      kind: 'stay', name: 'Other home', stay: { location_id: 'loc-stays', check_in_time: '16:00', check_out_time: '10:00', max_guests: 4, min_nights: 1, assigned_member_id: 'm-stays-owner' },
+      kind: 'stay', name: 'Other home', stay: { location_id: 'loc-peer', check_in_time: '16:00', check_out_time: '10:00', max_guests: 4, min_nights: 1, assigned_member_id: 'm-stays-owner' },
     } })
     await setStayUnit(db, env, access, sibling.id, home.id)
     assert.deepEqual(metrics(await read('rates/occupancy-rate')), { occupancy: '27.8%', nights_booked: '5 nights', nights_blocked: '2 nights', nights_unbooked: '13 nights' })
     assert.deepEqual(metrics(await readInsightsPage(db as never, reader, 'rates/occupancy-rate', { start_date: today, end_date: addLocalDays(today, 19), product_id: JSON.stringify([sibling.id]) }, env)), { occupancy: '27.8%', nights_booked: '5 nights', nights_blocked: '2 nights', nights_unbooked: '13 nights' })
+    for (const location_id of ['loc-stays', 'loc-peer']) assert.deepEqual(metrics(await readInsightsPage(db as never, reader, 'rates/occupancy-rate', { start_date: today, end_date: addLocalDays(today, 19), location_id }, env)), { occupancy: '27.8%', nights_booked: '5 nights', nights_blocked: '2 nights', nights_unbooked: '13 nights' })
     await createStay(db, env, access, { product_id: sibling.id, overbooking: true, idempotency_key: 'unit-overlap', check_in_date: addLocalDays(today, 5), check_out_date: addLocalDays(today, 8), adults: 1, guest_name: 'Other guest', total_minor: 30000 })
     assert.deepEqual(metrics(await read('rates/occupancy-rate')), { occupancy: '27.8%', nights_booked: '5 nights', nights_blocked: '2 nights', nights_unbooked: '13 nights' })
     await setStayUnit(db, env, access, home.id, null)

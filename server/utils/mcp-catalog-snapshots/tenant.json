@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:2163f712e777df2bcbf2ecc0e4aafafec996ca38ff7175d793d2e46eadb7507f",
-  "documentationFingerprint": "sha256:5da3fd47dc64836cd4c5c5c2e85199f65f04940018d3309d3bab9c09d54a328a",
+  "fingerprint": "sha256:6e3966b1f287ec6ea4e719f25c120fd9ee6ec7b32058360f0fa4672b60a706ef",
+  "documentationFingerprint": "sha256:9a9149c446b7039469fdf3cabf4c7edd82fb3da85c8be81892773dccb0370a93",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -75402,7 +75402,7 @@
     {
       "name": "get_stay_calendar",
       "title": "Get stay calendar",
-      "description": "Read every night of a date range at one home: availability, nightly price, booking restrictions, the stays holding those nights and any stay checking out on its first day. Returns scheduling details; each stay is its dates, status, guest and party; members read the guest’s first name and no channel. Owners and admins use get_product_booking for one booking’s contact and payment details, or get_product for the home’s photos and room groups. Also returns home.unit_id, each unavailable night’s sibling_closure when another home caused it, and channel_delivery: the home’s last ARI fields accepted by Channex and pushed_at (null when no push time was recorded).",
+      "description": "Read every night of a date range at one home: availability, nightly price, booking restrictions, the stays holding those nights and any stay checking out on its first day. Returns scheduling details; each stay is its dates, status, guest and party; members read the guest’s first name and no channel. Owners and admins use get_product_booking for one booking’s contact and payment details, or get_product for the home’s photos and room groups. Also returns home.unit_id, each unavailable night’s sibling_closure code (booked or blocked), with source home and reservation fields only when the caller may read them, and channel_delivery: the home’s last ARI fields accepted by Channex and pushed_at (null when no push time was recorded).",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -76158,24 +76158,31 @@
                         "null"
                       ]
                     },
-                    "internal_name": {
-                      "minLength": 1,
+                    "code": {
+                      "enum": [
+                        "booked",
+                        "blocked"
+                      ],
                       "type": "string"
+                    },
+                    "internal_name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "product_id": {
-                      "minLength": 1,
-                      "type": "string"
-                    },
-                    "reason": {
-                      "minLength": 1,
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
                     "product_id",
                     "internal_name",
                     "booking_id",
-                    "reason"
+                    "code"
                   ],
                   "type": [
                     "object",
@@ -121690,24 +121697,31 @@
                         "null"
                       ]
                     },
-                    "internal_name": {
-                      "minLength": 1,
+                    "code": {
+                      "enum": [
+                        "booked",
+                        "blocked"
+                      ],
                       "type": "string"
+                    },
+                    "internal_name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "product_id": {
-                      "minLength": 1,
-                      "type": "string"
-                    },
-                    "reason": {
-                      "minLength": 1,
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
                     "product_id",
                     "internal_name",
                     "booking_id",
-                    "reason"
+                    "code"
                   ],
                   "type": [
                     "object",

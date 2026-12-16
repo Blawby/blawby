@@ -229,8 +229,9 @@ export async function logAriCall(db: DbClient, call: { organizationId: string; p
 }
 
 async function connectedMapping(db: DbClient, env: ChannexEnv, organizationId: string, productId: string): Promise<Mapping | null> {
-  const mapping = await queryFirst<Mapping>(db, `SELECT property_id, room_type_id, rate_plan_id FROM product_channel_mappings
-    WHERE organization_id = ? AND product_id = ? AND provider = 'channex' AND enabled = 1`, [organizationId, productId])
+  const mapping = await queryFirst<Mapping>(db, `SELECT mapping.property_id, mapping.room_type_id, mapping.rate_plan_id FROM product_channel_mappings mapping
+    JOIN products product ON product.organization_id = mapping.organization_id AND product.id = mapping.product_id AND product.removed_at IS NULL
+    WHERE mapping.organization_id = ? AND mapping.product_id = ? AND mapping.provider = 'channex' AND mapping.enabled = 1`, [organizationId, productId])
   if (mapping && (!env.CHANNEX_BASE_URL?.trim() || !env.CHANNEX_API_KEY?.trim())) throw new HTTPError({ statusCode: 503,
     message: 'CHANNEX_BASE_URL and CHANNEX_API_KEY are required to change a home connected to Channex',
     data: { code: 'CHANNEL_CONFIGURATION_REQUIRED', field: !env.CHANNEX_BASE_URL?.trim() ? 'CHANNEX_BASE_URL' : 'CHANNEX_API_KEY', product_id: productId } })
@@ -380,6 +381,7 @@ export function pendingConnectedChannelNightsQuery(organizationId: string, produ
       FROM product_stay_configs source
       JOIN product_stay_configs target ON target.organization_id = source.organization_id
         AND (target.product_id = source.product_id${shareUnit ? ' OR (source.unit_id IS NOT NULL AND target.unit_id = source.unit_id)' : ''})
+      JOIN products target_home ON target_home.id = target.product_id AND target_home.organization_id = target.organization_id AND target_home.removed_at IS NULL
       JOIN product_channel_mappings mapping ON mapping.organization_id = target.organization_id AND mapping.product_id = target.product_id AND mapping.provider = 'channex' AND mapping.enabled = 1
       CROSS JOIN (${source.query}) dates
       WHERE source.organization_id = ? AND source.product_id = ?

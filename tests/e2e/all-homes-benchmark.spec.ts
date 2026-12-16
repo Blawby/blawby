@@ -6,7 +6,9 @@ import { catalogScreenDocumentSchema } from '../../shared/catalog-screen'
 import { resolveDashboardLevels } from '../../shared/dashboard-route'
 import { stayGuestFirstName } from '../../shared/bookings'
 import { brotliCompressSync } from 'node:zlib'
-import { loginAs } from './helpers/auth'
+import { authRequestHeaders, loginAs } from './helpers/auth'
+import { readLocalTenant } from './test-env'
+import { addLocalDays } from '../../utils/timezone'
 import { seededTenant } from './seed/manifest'
 
 async function timeTap(page: Page, button: Locator, pane: string, content: string, text?: string) {
@@ -76,6 +78,44 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
   if (pair === 0 && arm === 'candidate') {
     await writeFile(info.outputPath('calendar-viewport.json'), JSON.stringify(operation.scope.all_homes))
   }
+  // API measurements share each interleaved turn, before browser profiling.
+  const samples = []
+  const grouped = Object.keys(tenant.products).filter(key => /^cabin-/.test(key)).sort().slice(0, 10).map(key => tenant.products[key]!)
+  expect(grouped).toHaveLength(10)
+  for (const cohort of ['separate', 'five-units'] as const) {
+    if (arm === 'candidate') {
+      for (const home of grouped) {
+        const save = await request.patch(`/api/dashboard/stay-homes/${home.id}`, { params: { org: tenant.slug }, headers: authRequestHeaders(baseURL!), data: { unit_id: null } })
+        expect(save.status(), await save.text()).toBe(200)
+      }
+      if (cohort === 'five-units') for (let index = 0; index < grouped.length; index += 2) {
+        const save = await request.patch(`/api/dashboard/stay-homes/${grouped[index]!.id}`, { params: { org: tenant.slug }, headers: authRequestHeaders(baseURL!), data: { unit_id: grouped[index + 1]!.id } })
+        expect(save.status(), await save.text()).toBe(200)
+      }
+    }
+    const first = grouped[0]!, to = addLocalDays(anchor, 30)
+    const routes = [
+      ['all-homes', '/api/dashboard/bookings/calendar', { view: 'screen', path, pagination: 'grid' }],
+      ['home-month', '/api/dashboard/bookings/calendar', { view: 'screen', path: `${path}?product_id=${first.id}&view=month&month=${anchor.slice(0, 7)}` }],
+      ['today', '/api/dashboard/today', { org: tenant.slug, range: 'today', document: 'true' }],
+      ['reservations', '/api/dashboard/bookings', { org: tenant.slug, unit: 'nights', from: anchor, to }],
+    ] as const
+    for (const [surface, route, params] of routes) {
+      const response = await request.get(route, { params })
+      expect(response.status(), await response.text()).toBe(200)
+      samples.push({ cohort, units_configured: arm === 'candidate' && cohort === 'five-units', surface, wall_ms: Number(response.headers()['x-total-duration-ms']), d1_ms: Number(response.headers()['x-d1-duration-ms']), statements: Number(response.headers()['x-d1-query-count']), round_trips: Number(response.headers()['x-d1-round-trip-count']) })
+    }
+    const response = await readLocalTenant(request, tenant.slug, `/api/public/products/${first.slug}/availability?from=${anchor}&to=${to}`)
+    expect(response.status(), await response.text()).toBe(200)
+    samples.push({ cohort, units_configured: arm === 'candidate' && cohort === 'five-units', surface: 'public-availability', wall_ms: Number(response.headers()['x-total-duration-ms']), d1_ms: Number(response.headers()['x-d1-duration-ms']), statements: Number(response.headers()['x-d1-query-count']), round_trips: Number(response.headers()['x-d1-round-trip-count']) })
+  }
+  for (const sample of samples) {
+    expect(Number.isFinite(sample.wall_ms)).toBe(true)
+    expect(Number.isFinite(sample.d1_ms)).toBe(true)
+    expect(sample.statements).toBeGreaterThan(0)
+    expect(sample.round_trips).toBe(1)
+  }
+  await writeFile(info.outputPath(`api-${arm}.json`), JSON.stringify({ arm, pair, traced, samples }))
   const cabin = inventory.homes[0]!
   const night = cabin.nights.find(day => day.date >= anchor && day.available && !day.closed && !day.booking_id)
   if (!night) throw new Error('The first fixture row needs an available night')

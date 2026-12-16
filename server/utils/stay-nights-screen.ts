@@ -303,9 +303,9 @@ async function stayNightsDocument(event: H3Event, chosenNights: ReturnType<typeo
       { id: 'dates', label: t('dates'), value: date_chip, to: screen('dates') },
       ...availability,
       ...chosen.filter(entry => entry.night.sibling_closure).map(({ home, night }) => ({
-        id: `sibling-${home.product_id}-${night.date}`, label: night.sibling_closure!.reason,
+        id: `sibling-${home.product_id}-${night.date}`, label: t(night.sibling_closure!.internal_name ? (night.sibling_closure!.code === 'booked' ? 'booked_on_home' : 'blocked_on_home') : (night.sibling_closure!.code === 'booked' ? 'booked_on_unit' : 'blocked_on_unit'), { home: night.sibling_closure!.internal_name ?? '' }),
         summary: t('same_unit_change_at_source'),
-        to: night.sibling_closure!.booking_id ? calendarReservationPath(slug, night.sibling_closure!.booking_id) : `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(night.sibling_closure!.product_id)}`,
+        ...night.sibling_closure!.product_id ? { to: night.sibling_closure!.booking_id ? calendarReservationPath(slug, night.sibling_closure!.booking_id) : `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(night.sibling_closure!.product_id)}` } : {},
       })),
       ...[...new Set(chosen.flatMap(entry => entry.night.booking_id ? [entry.night.booking_id] : []))].map(id => ({ id: `stay:${id}`, label: t('view_stay'), to: calendarReservationPath(slug, id) })),
       ...(editable ? [{ id: 'custom', label: t('custom_settings'), value: policyLabel, to: screen('custom') }] : []),

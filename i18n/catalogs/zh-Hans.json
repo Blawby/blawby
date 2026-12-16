@@ -6185,9 +6185,11 @@
   "cms.scheduled_missing_guest_conversation": "住宿没有可用的房客对话。",
   "cms.scheduled_job_changed": "任务已更改。",
   "cms.same_unit_as": "同一单元",
-  "cms.same_unit_summary": "选择共享此单元的房源",
-  "cms.same_unit_explanation": "任一房源的预订或屏蔽会关闭其他房源。各自保留价格和设置。无法阻止两位客人在数秒内预订不同房源。",
+  "cms.same_unit_summary": "Airbnb可能需要几分钟才能关闭另一个房源。在此期间收到的两笔预订都会保留并标记为冲突。",
+  "cms.same_unit_explanation": "任一房源的预订或屏蔽会关闭其他房源。各自保留价格和设置。无法阻止两位客人在数秒内预订不同房源。 Airbnb可能需要几分钟才能关闭另一个房源。在此期间收到的两笔预订都会保留并标记为冲突。",
   "cms.same_unit_change_at_source": "请在所示房源修改预订或屏蔽。无法在此开放这一晚。",
   "cms.booked_on_home": "已在{home}预订",
-  "cms.blocked_on_home": "已在{home}屏蔽"
+  "cms.blocked_on_home": "已在{home}屏蔽",
+  "cms.booked_on_unit": "同一单元的其他房源已预订",
+  "cms.blocked_on_unit": "同一单元的其他房源已屏蔽"
 }

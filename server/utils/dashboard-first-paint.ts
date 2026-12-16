@@ -176,8 +176,6 @@ const paintedPanes = (event: H3Event) => (event.context[PAINTED_PANES] ??= new M
  * instead of reading it again.
  */
 export function prepareDashboardPanes(event: H3Event, slug: string, url: string) {
-  // A third pane (a conversation's reservation) is read by its own request, which the shell sends beside the page's: the page reads the list and
-  // the conversation only.
   const desktop = desktopDashboardRequest(event)
   const panesAt = (at: string) => {
     const levels = paintedLevels(resolveDashboardLevels(at), desktop)
@@ -228,7 +226,7 @@ export function prepareDashboardPanes(event: H3Event, slug: string, url: string)
     },
   }
 }
-/** A workspace conversation's reservation starts its own read in the shell, even when the URL names the reservation. */
+/** Read every visible document, including a conversation's reservation, before answering the page. */
 const readsOnArrival = (level: DashboardLevel) => (level.screen === 'today' || level.screen === 'layout' || level.screen === 'catalog' || level.screen === 'business_calendar' || level.screen === 'insights')
 
 /** A screen of the reader's own account whose statements the account page's batch can carry: its settings, calendar, Today and businesses. */

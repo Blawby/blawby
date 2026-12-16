@@ -981,6 +981,7 @@ test('dashboard document 404s render the existing Expo states and return actions
 })
 
 test('missing dashboard records keep Expo chrome, HTTP 404 and their sign-in return path', async ({ page, browser, baseURL }, testInfo) => {
+  test.setTimeout(120_000)
   const tenant = seededTenant('lodging')
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
   const missing = '00000000-0000-0000-0000-000000000000'

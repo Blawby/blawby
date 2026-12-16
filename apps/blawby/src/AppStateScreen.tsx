@@ -123,7 +123,7 @@ export function NotFoundScreen({ businessMissing = false, to: returnTo }: { busi
   return <SafeAreaView style={{ flex: 1, backgroundColor: ink.background }}>
     {ready && workspace ? <ShellNav workspace={workspace} tabs={[]} ink={ink} origin={apiBaseUrl} go={go} intent={() => {}} /> : null}
     <StateScreen testID="dashboard-not-found" title={words.notFound} detail={words.notFoundDetail}
-      label={businessMissing ? words.businessUnavailable.action : words.back} action={() => go(to)} />
+      label={businessMissing ? words.businessUnavailable.action : words.back} action={() => { if (to === pathname) void platform.land(to); else go(to) }} />
   </SafeAreaView>
 }
 

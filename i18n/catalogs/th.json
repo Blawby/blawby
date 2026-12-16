@@ -3692,6 +3692,7 @@
   "cms.zoom_in": "ขยาย",
   "cms.zoom_out": "ย่อ",
   "cms_metadata.account.all_on": "เปิดทั้งหมด",
+  "cms_metadata.account.channels_off": "ปิด{channels}",
   "cms_metadata.account.appearance": "การแสดงผล",
   "cms_metadata.account.appearance_dark": "ธีมมืด",
   "cms_metadata.account.appearance_light": "ธีมสว่าง",

@@ -2810,10 +2810,18 @@ test.describe('dashboard pane hierarchy', () => {
     if (!security?.document || !security.to) throw new Error('Notifications did not publish its Account and security document')
     const category = await read(security.document.endpoint)
     expect(category.fields.map(field => field.key)).toEqual(['email', 'whatsapp', 'push'])
-    for (const field of category.fields.filter(field => field.value === 'false')) {
-      expect(notifications.summary).toContain(field.label)
-    }
-    expect(notifications.summary).not.toBe('All on')
+    const stored = await page.request.get('/api/user/notification-preferences')
+    expect(stored.status()).toBe(200)
+    const { preferences } = await stored.json() as { preferences: Record<string, { email: boolean; whatsapp: boolean; push: boolean }> }
+    const settings = Object.values(preferences)
+    expect(settings).toHaveLength(8)
+    const channels = ['email', 'whatsapp', 'push'] as const
+    const disabled = channels.filter(channel => settings.every(setting => !setting[channel]))
+    const names = { email: 'Email', whatsapp: 'WhatsApp', push: 'Push' }
+    const expectedSummary = settings.every(setting => channels.every(channel => setting[channel])) ? 'All on'
+      : disabled.length ? `${new Intl.ListFormat('en', { style: 'long', type: 'conjunction' }).format(disabled.map(channel => names[channel]))} off`
+        : `${settings.filter(setting => channels.some(channel => setting[channel])).length} of ${settings.length} on`
+    expect(notifications.summary).toBe(expectedSummary)
     await page.setViewportSize({ width: 375, height: 844 })
     await open(page, ACCOUNT_SETTINGS_DESTINATION.to)
     await expect(page.getByTestId(`catalog-${notifications.id}`)).toContainText(notifications.summary!)

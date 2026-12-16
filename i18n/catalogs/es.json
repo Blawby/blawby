@@ -3661,6 +3661,7 @@
   "cms.zoom_in": "Acercar",
   "cms.zoom_out": "Alejar",
   "cms_metadata.account.all_on": "Todas activadas",
+  "cms_metadata.account.channels_off": "{channels} desactivados",
   "cms_metadata.account.appearance": "Apariencia",
   "cms_metadata.account.appearance_dark": "Tema oscuro",
   "cms_metadata.account.appearance_light": "Tema claro",

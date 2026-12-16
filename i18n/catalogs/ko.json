@@ -3661,6 +3661,7 @@
   "cms.zoom_in": "확대",
   "cms.zoom_out": "축소",
   "cms_metadata.account.all_on": "모두 켜짐",
+  "cms_metadata.account.channels_off": "{channels} 꺼짐",
   "cms_metadata.account.appearance": "화면 설정",
   "cms_metadata.account.appearance_dark": "다크 테마",
   "cms_metadata.account.appearance_light": "라이트 테마",

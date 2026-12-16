@@ -3692,6 +3692,7 @@
   "cms.zoom_in": "Phóng to",
   "cms.zoom_out": "Thu nhỏ",
   "cms_metadata.account.all_on": "Đã bật tất cả",
+  "cms_metadata.account.channels_off": "{channels} đã tắt",
   "cms_metadata.account.appearance": "Giao diện",
   "cms_metadata.account.appearance_dark": "Giao diện tối",
   "cms_metadata.account.appearance_light": "Giao diện sáng",

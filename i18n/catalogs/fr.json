@@ -3661,6 +3661,7 @@
   "cms.zoom_in": "Zoom avant",
   "cms.zoom_out": "Zoom arrière",
   "cms_metadata.account.all_on": "Toutes activées",
+  "cms_metadata.account.channels_off": "{channels} désactivés",
   "cms_metadata.account.appearance": "Apparence",
   "cms_metadata.account.appearance_dark": "Thème sombre",
   "cms_metadata.account.appearance_light": "Thème clair",

@@ -3692,6 +3692,7 @@
   "cms.zoom_in": "拡大",
   "cms.zoom_out": "縮小",
   "cms_metadata.account.all_on": "すべてオン",
+  "cms_metadata.account.channels_off": "{channels}はオフ",
   "cms_metadata.account.appearance": "外観",
   "cms_metadata.account.appearance_dark": "ダークテーマ",
   "cms_metadata.account.appearance_light": "ライトテーマ",

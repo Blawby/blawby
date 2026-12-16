@@ -700,7 +700,16 @@ test('reservation readiness stops after arrival day', async ({ page, baseURL }, 
     product_id: productId, idempotency_key: `${slug}-hosting`, check_in_date: localDay(-2), check_out_date: localDay(2), adults: 1, guest_name: 'Current Guest', total_minor: 10000,
   })
   expect(hosting.error).toBeNull()
+  const arrival = await call<{ booking_id: string }>('create_product_booking', {
+    product_id: productId, idempotency_key: `${slug}-arrival`, check_in_date: localDay(2), check_out_date: localDay(4), arrival_time: '01:00', adults: 1, guest_name: 'Arriving Guest', total_minor: 10000,
+  })
+  expect(arrival.error).toBeNull()
+  const future = await call<{ record: { readiness: { task_id: string } | null } }>('get_product_booking', { booking_id: arrival.data!.booking_id })
+  expect(future.error).toBeNull()
+  expect(future.data!.record.readiness).not.toBeNull()
   await page.setViewportSize({ width: 375, height: 844 })
+  await page.goto(`/dashboard/${slug}/bookings/${arrival.data!.booking_id}`)
+  await expect(page.getByTestId('catalog-readiness')).toBeVisible()
   for (const booking of [hosting, previous]) {
     const detail = await call<{ record: { readiness: unknown } }>('get_product_booking', { booking_id: booking.data!.booking_id })
     expect(detail.error).toBeNull()
@@ -710,4 +719,26 @@ test('reservation readiness stops after arrival day', async ({ page, baseURL }, 
     await expect(page.getByTestId('catalog-readiness')).toHaveCount(0)
   }
   await page.screenshot({ path: testInfo.outputPath('reservation-readiness-375.png') })
+})
+
+
+test('arrival-day readiness uses the checkout on the same local day in a +07 home', async ({ page, baseURL }) => {
+  test.setTimeout(180_000)
+  const { slug, call, productId, request, organizationId } = await createStayHome(page, baseURL!)
+  const prior = await call<{ booking_id: string }>('create_product_booking', {
+    product_id: productId, idempotency_key: `${slug}-departing`, check_in_date: localDay(-2), check_out_date: localDay(0), adults: 1, guest_name: 'Departing Guest', total_minor: 10000,
+  })
+  expect(prior.error).toBeNull()
+  const arrival = await call<{ booking_id: string }>('create_product_booking', {
+    product_id: productId, idempotency_key: `${slug}-arriving`, check_in_date: localDay(0), check_out_date: localDay(2), arrival_time: '01:00', adults: 1, guest_name: 'Arriving Guest', total_minor: 10000,
+  })
+  expect(arrival.error).toBeNull()
+  const detail = await call<{ record: { readiness: { task_id: string } | null } }>('get_product_booking', { booking_id: arrival.data!.booking_id })
+  expect(detail.error).toBeNull()
+  expect(detail.data!.record.readiness).not.toBeNull()
+  const task = await request.get(`/api/organizations/${organizationId}/tasks/${detail.data!.record.readiness!.task_id}`)
+  await expectStatus(task, 200)
+  expect((await task.json()).task.booking_id).toBe(prior.data!.booking_id)
+  await page.goto(`/dashboard/${slug}/bookings/${arrival.data!.booking_id}`)
+  await expect(page.getByTestId('catalog-readiness')).toBeVisible()
 })

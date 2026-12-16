@@ -3661,6 +3661,7 @@
   "cms.zoom_in": "Vergrößern",
   "cms.zoom_out": "Verkleinern",
   "cms_metadata.account.all_on": "Alle aktiviert",
+  "cms_metadata.account.channels_off": "{channels} deaktiviert",
   "cms_metadata.account.appearance": "Erscheinungsbild",
   "cms_metadata.account.appearance_dark": "Dunkles Design",
   "cms_metadata.account.appearance_light": "Helles Design",

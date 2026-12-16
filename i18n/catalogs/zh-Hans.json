@@ -3661,6 +3661,7 @@
   "cms.zoom_in": "放大",
   "cms.zoom_out": "缩小",
   "cms_metadata.account.all_on": "全部开启",
+  "cms_metadata.account.channels_off": "{channels}已关闭",
   "cms_metadata.account.appearance": "外观",
   "cms_metadata.account.appearance_dark": "深色主题",
   "cms_metadata.account.appearance_light": "浅色主题",

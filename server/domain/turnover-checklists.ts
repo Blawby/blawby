@@ -206,9 +206,9 @@ export function stayTurnoverSql(booking: string, phase: 'before' | 'after'): str
     FROM bookings left_stay INDEXED BY bookings_org_starts_idx JOIN tasks t ON left_stay.organization_id = t.organization_id AND left_stay.id = t.subject_id
     WHERE left_stay.organization_id = ${booking}.organization_id AND left_stay.starts_at <= ${booking}.starts_at AND t.kind = 'turnover' AND t.subject_type = 'booking' AND t.product_id = ${booking}.product_id
       AND left_stay.id <> ${booking}.id
-      AND substr(COALESCE(left_stay.actual_check_out_date, left_stay.ends_at), 1, 10) <= substr(${booking}.starts_at, 1, 10)
+      AND COALESCE(left_stay.actual_check_out_date, date((SELECT MAX(n.date) FROM stay_nights n WHERE n.booking_id = left_stay.id AND n.product_id = t.product_id), '+1 day')) <= (SELECT MIN(n.date) FROM stay_nights n WHERE n.booking_id = ${booking}.id AND n.product_id = ${booking}.product_id)
       AND left_stay.status = 'confirmed' AND left_stay.product_session_id IS NULL
-    ORDER BY COALESCE(left_stay.actual_check_out_date, left_stay.ends_at) DESC, t.id DESC LIMIT 1)`
+    ORDER BY COALESCE(left_stay.actual_check_out_date, date((SELECT MAX(n.date) FROM stay_nights n WHERE n.booking_id = left_stay.id AND n.product_id = t.product_id), '+1 day')) DESC, t.id DESC LIMIT 1)`
 }
 
 /** An open turnover whose next guests' arrival has passed: shown as Not marked done, and no longer open work. */

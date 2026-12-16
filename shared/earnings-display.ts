@@ -1,5 +1,8 @@
 import type { DashboardPresentation } from './dashboard-presentation'
 import type { StayChannel } from './stay-channels'
+import { paymentStateLabel } from './payment-display'
+import { platformText } from './platform-locales'
+import { STAY_PAYMENT_METHODS, stayPaymentMethodLabels } from './bookings'
 
 /** `upcoming` and `upcoming_count` are the part of `amount` and `count` whose guests arrive after today. */
 export type ChannelReservation = { channel:StayChannel; currency:string; amount:number; upcoming:number; count:number; upcoming_count:number }
@@ -35,7 +38,7 @@ export interface EarningsPerformance {
  currency:string
  payouts_connected?:boolean|null
  channel_reservations:ChannelReservation[]
- recent_payments: Array<Pick<TransactionRow, 'id' | 'title' | 'image_url' | 'created_at' | 'currency' | 'captured_amount' | 'refunded_amount'> & { booking_id: string | null }>
+ recent_payments: Array<Pick<TransactionRow, 'id' | 'title' | 'image_url' | 'currency' | 'captured_amount' | 'refunded_amount'> & { created_at: string; booking_id: string | null }>
  months:EarningsMonth[]
  /** The selected month's tax included in its payments. */
  tax:number
@@ -48,9 +51,21 @@ export interface EarningsOverview { presentation:DashboardPresentation; month:st
 export interface PayoutItem { gross_amount:number; fee_amount:number; buyer_name:string|null; payment_id:string; title:string; image_url:string|null; amount:number; currency:string; starts_at:string|null; ends_at:string|null; timezone:string|null; name:string|null }
 export interface PayoutDetail { created:number; id:string; amount:number; currency:string; status:string; arrival_date:number; bank:{bank_name:string|null;last4:string}|null; items:PayoutItem[]; failure_code:string|null; failure_message:string|null }
 
-/** One line of the business's transactions list. */
-export interface TransactionRow { id:string; created_at:string; currency:string; amount:number; captured_amount:number; refunded_amount:number; title:string; image_url:string|null; buyer_name:string|null; starts_at:string|null; ends_at:string|null; timezone:string|null; to:string }
-export type TransactionsScreen = { payments: TransactionRow[]; next_cursor: string | null; totals: Array<{ currency: string; net: number }>; locations: Array<{ id: string; title: string; image_url: string | null }> }
+/**
+ * One line of the business's transactions list: a Blawby payment (`created_at`, its instant) or a payment the host recorded (`method`, how it was
+ * paid, or `withheld` for a deposit kept; no time). `day` is the business's own date for either.
+ */
+export interface TransactionRow { id:string; kind:'payment'|'offline'; day:string; created_at:string|null; method:string|null; currency:string; amount:number; captured_amount:number; refunded_amount:number; title:string; image_url:string|null; buyer_name:string|null; starts_at:string|null; ends_at:string|null; timezone:string|null; to:string }
+/** What happened to a line's money: a Blawby payment's state, how a recorded payment was paid, or a deposit kept. */
+export function transactionStateLabel(row: Pick<TransactionRow, 'kind' | 'method' | 'captured_amount' | 'refunded_amount'>, locale = 'en') {
+  if (row.kind === 'payment') return paymentStateLabel(row, locale)
+  if (row.method === 'withheld') return platformText(locale, 'cms.kept')
+  const method = STAY_PAYMENT_METHODS.find(value => value === row.method)
+  if (!method) throw new Error(`A recorded payment has no method: ${row.method}`)
+  return stayPaymentMethodLabels(locale)[method]
+}
+
+export type TransactionsScreen = { payments: TransactionRow[]; next_cursor: string | null; totals: Array<{ currency: string; net: number }>; timezone: string; from: string; through: string; locations: Array<{ id: string; title: string; image_url: string | null }> }
 
 /** Agreed booking values by the visit's local month, distinct from collections and payouts. */
 export interface BookingValueReport {

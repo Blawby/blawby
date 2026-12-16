@@ -839,6 +839,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
   const summaryText = () => {
     const summary = doc.field_summary
     if (!summary) return ''
+    const template = summary.templates?.find(entry => entry.values.includes(draft[entry.field] ?? ''))?.template ?? summary.template
     const values = summary.fields.map(key => {
       const source = doc.fields.find(candidate => candidate.key === key)
       const value = draft[key] ?? ''
@@ -846,9 +847,10 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
         const [hour, minute] = value.split(':').map(Number)
         return new Intl.DateTimeFormat(summary.locale, { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' }).format(new Date(Date.UTC(2000, 0, 1, hour, minute)))
       }
-      return source?.choices?.find(choice => choice.value === value)?.label ?? value
+      const choice = source?.choices?.find(candidate => candidate.value === value)
+      // Inside a sentence a choice reads in its sentence form; parts side by side keep their labels.
+      return choice ? (template && choice.sentence_label) || choice.label : value
     })
-    const template = summary.templates?.find(entry => entry.values.includes(draft[entry.field] ?? ''))?.template ?? summary.template
     const sentence = template ? template.replace(/\{(\d+)\}/g, (_, index: string) => values[Number(index)] ?? '') : values.filter(Boolean).join(summary.separator)
     return sentence + (summary.suffix && doc.fields.some(field => field.key === summary.suffix!.field && shown(field)) && draft[summary.suffix.field] === summary.suffix.value ? summary.suffix.text : '')
   }
@@ -1029,7 +1031,8 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
             onChangeText={next => change(field, next)} suffix={field.suffix} problem={problem} ink={ink} frame={field.joined ? 'plain' : undefined}
             style={field.joined ? { minHeight: 36, paddingHorizontal: 0, paddingVertical: 6 }
               : field.canvas ? { borderWidth: 0, paddingHorizontal: 0, ...(field.canvas === 'lead' ? { fontSize: 18, lineHeight: 26, color: ink.secondary } : {}) } : undefined} />)}
-      {field.slug_preview ? <Text style={{ color: ink.secondary }}>{field.slug_preview.prefix + slugifyTitle(draft[field.key] ?? '')}{slugifyTitle(draft[field.key] ?? '') === field.value ? ` · ${field.slug_preview.unchanged}` : ''}</Text> : null}
+      {/* The address the link makes, once; it says nothing changed only when what was typed still makes the saved link. */}
+      {field.slug_preview ? <Text style={{ color: ink.secondary }}>{field.slug_preview.prefix + slugifyTitle(draft[field.key] ?? '')}{(draft[field.key] ?? '') !== field.value && slugifyTitle(draft[field.key] ?? '') === field.value ? ` · ${field.slug_preview.unchanged}` : ''}</Text> : null}
       {field.presets?.length ? <View accessibilityRole="radiogroup" accessibilityLabel={field.label} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
         {field.presets.map(preset => { const chosen = (draft[field.key] ?? '') === preset.value && (preset.value !== '' || draft[field.key] !== field.value)
           return <Pressable key={preset.label} accessibilityRole="radio" aria-checked={chosen} disabled={busy || Boolean(field.disabled)} onPress={() => change(field, preset.value)}

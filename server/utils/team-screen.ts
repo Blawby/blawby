@@ -76,7 +76,7 @@ export function teamScreenPane(event: H3Event, slug: string, productId: string, 
       for (const member of cohosts) items.push({ id: `access-${member.id}`, label: member.name, summary: accessSummary(member.id), to: `${index}/access/${encodeURIComponent(member.id)}`, document: document(`team/access/${member.id}`), avatar: true, image: member.image })
       if (cleaning) items.push({ id: 'cleaning', label: t('cleaning'), summary: cleaning.cleaner_ids.filter(member => people.some(person => person.id === member)).map(nameOf).join(', ') || t('no_cleaner_on_this_home_s_team_yet'), to: `${index}/cleaning`, document: document('team/cleaning') })
       return { title: stay ? t('looked_after_by') : t('listing_access'), presentation: dashboardPresentation, fields: [], back_to: base, rows: items,
-        cards: [...cards, ...(canInvite ? [{ id: 'invite', label: t('invite_a_team_member'), icon: 'i-lucide-mail', leading_icon: true as const, card_style: 'report' as const, to: `/dashboard/${encodeURIComponent(slug)}/team/invite?listing_id=${encodeURIComponent(productId)}` }] : [])],
+        cards: [...cards, ...(canInvite ? [{ id: 'invite', label: t('invite_a_team_member'), icon: 'i-lucide-user-plus', card_style: 'offer' as const, to: `/dashboard/${encodeURIComponent(slug)}/team/invite?listing_id=${encodeURIComponent(productId)}` }] : [])],
         ...(stay ? { lead: t('choose_the_host_responsible_for_this_home_s_stays_and_guest_conversations') } : {}) }
     }
     if (leaf === 'host') {

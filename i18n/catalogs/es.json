@@ -6183,5 +6183,9 @@
   "cms.scheduled_stay_unconfirmed": "La estancia no está confirmada.",
   "cms.scheduled_missing_check_in_instructions": "El alojamiento no tiene instrucciones de llegada.",
   "cms.scheduled_missing_guest_conversation": "La estancia no tiene una conversación con el huésped.",
-  "cms.scheduled_job_changed": "La tarea cambió."
+  "cms.scheduled_job_changed": "La tarea cambió.",
+  "cms.same_unit_as": "Misma unidad que",
+  "cms.same_unit_summary": "Elige alojamientos que comparten esta unidad",
+  "cms.same_unit_explanation": "Una reserva o un bloqueo cierra los otros alojamientos. Cada uno conserva sus precios y ajustes. No se pueden impedir dos reservas en anuncios distintos con segundos de diferencia.",
+  "cms.same_unit_change_at_source": "Cambia la reserva o el bloqueo en el alojamiento indicado. Esta noche no se puede abrir aquí."
 }

@@ -6183,5 +6183,9 @@
   "cms.scheduled_stay_unconfirmed": "Kỳ lưu trú chưa được xác nhận.",
   "cms.scheduled_missing_check_in_instructions": "Chỗ ở chưa có hướng dẫn nhận phòng.",
   "cms.scheduled_missing_guest_conversation": "Không có cuộc trò chuyện với khách để gửi tin.",
-  "cms.scheduled_job_changed": "Công việc đã thay đổi."
+  "cms.scheduled_job_changed": "Công việc đã thay đổi.",
+  "cms.same_unit_as": "Cùng căn với",
+  "cms.same_unit_summary": "Chọn các chỗ ở cùng một căn",
+  "cms.same_unit_explanation": "Đặt phòng hoặc chặn ở một chỗ sẽ đóng các chỗ còn lại. Mỗi chỗ giữ giá và cài đặt riêng. Không thể ngăn hai khách đặt hai tin cách nhau vài giây.",
+  "cms.same_unit_change_at_source": "Thay đổi đặt phòng hoặc chặn tại chỗ ở được hiển thị. Không thể mở đêm này tại đây."
 }

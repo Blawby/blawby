@@ -6183,5 +6183,9 @@
   "cms.scheduled_stay_unconfirmed": "ยังไม่ได้ยืนยันการเข้าพัก",
   "cms.scheduled_missing_check_in_instructions": "ที่พักไม่มีคำแนะนำการเช็กอิน",
   "cms.scheduled_missing_guest_conversation": "ไม่มีแชตผู้เข้าพักสำหรับส่งข้อความ",
-  "cms.scheduled_job_changed": "งานมีการเปลี่ยนแปลง"
+  "cms.scheduled_job_changed": "งานมีการเปลี่ยนแปลง",
+  "cms.same_unit_as": "ยูนิตเดียวกับ",
+  "cms.same_unit_summary": "เลือกที่พักที่ใช้ยูนิตเดียวกัน",
+  "cms.same_unit_explanation": "การจองหรือบล็อกที่พักใดจะปิดที่พักอื่นด้วย แต่ละแห่งคงราคาและการตั้งค่าของตนเอง ไม่สามารถป้องกันการจองสองประกาศที่เกิดห่างกันไม่กี่วินาทีได้",
+  "cms.same_unit_change_at_source": "แก้ไขการจองหรือบล็อกที่ที่พักที่แสดง ไม่สามารถเปิดคืนนี้ได้ที่นี่"
 }

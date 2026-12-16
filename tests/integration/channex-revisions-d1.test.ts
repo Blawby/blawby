@@ -4,7 +4,7 @@ import type { CloudflareEnv } from '../../server/utils/auth.ts'
 import { Miniflare } from 'miniflare'
 import { bindDatabaseEvents } from '../../server/db/index.ts'
 import { createProduct } from '../../server/utils/product-management.ts'
-import { applyChannelBooking, cancelStay, createStay, getStay, releaseStayNights, setStayNights, updateStay } from '../../server/domain/stays.ts'
+import { setStayUnit, applyChannelBooking, cancelStay, createStay, getStay, releaseStayNights, setStayNights, updateStay } from '../../server/domain/stays.ts'
 import { applyBookingRevision } from '../../server/integrations/channex/booking-revisions.ts'
 import { ChannexConnection } from '../../server/integrations/channex/channel-connection.ts'
 import { startVrboSetup, vrboHomes } from '../../server/integrations/channex/hosted-channel.ts'
@@ -440,4 +440,33 @@ test('early Airbnb checkout releases room availability and keeps the provider st
     globalThis.fetch = realFetch
     await runtime.dispose()
   }
+})
+
+
+test('channel revisions on sibling homes both persist and the later sends the existing overlap notification', async () => {
+  const { runtime, db, env, productId: a } = await boot()
+  const provider = new FakeChannex()
+  const realFetch = globalThis.fetch
+  globalThis.fetch = provider.fetch as typeof fetch
+  try {
+    const b = (await createProduct(db, { env, organizationId: ORG, actor: { actorId: OWNER }, product: {
+      kind: 'stay', name: 'Other home', variants: [{ name: 'Night', prices: [{ unit_amount: 12000, currency: 'USD' }] }],
+      stay: { location_id: 'cabin-site', check_in_time: '16:00', check_out_time: '10:00', max_guests: 4, min_nights: 1, assigned_member_id: 'm-owner' },
+    } })).id
+    await db.prepare("INSERT INTO product_channel_mappings (organization_id, product_id, provider, property_id, room_type_id, rate_plan_id, import_stage, enabled) VALUES (?, ?, 'channex', 'prop-2', 'room-2', 'rate-2', 'complete', 1)").bind(ORG, b).run()
+    await setStayUnit(db, env, { organizationId: ORG, actorId: OWNER, manage: true }, b, a)
+    const booking: Booking = { id: 'unit-first', property_id: 'prop-1', status: 'new', arrival: '2027-02-02', departure: '2027-02-04', amount: '300.00', revision: 'unit-revision-first', customer: { name: 'First guest' } }
+    provider.revise('unit-revision-first', booking, '2026-12-16T00:00:00Z')
+    const first = await applyBookingRevision(db, env, 'unit-revision-first')
+    provider.revise('unit-revision-later', { ...booking, id: 'unit-later', property_id: 'prop-2', revision: 'unit-revision-later', customer: { name: 'Later guest' } }, '2026-12-16T00:01:00Z')
+    const later = await applyBookingRevision(db, env, 'unit-revision-later')
+    assert.equal(first.status, 'acknowledged')
+    assert.equal(later.status, 'acknowledged')
+    assert('booking_id' in first && 'booking_id' in later)
+    assert.equal((await getStay(db, { organizationId: ORG, actorId: OWNER, manage: true }, first.booking_id)).overbooked, false)
+    assert.equal((await getStay(db, { organizationId: ORG, actorId: OWNER, manage: true }, later.booking_id)).overbooked, true)
+    assert.deepEqual(await nights(db, first.booking_id), ['2027-02-02', '2027-02-03'])
+    assert.deepEqual(await nights(db, later.booking_id), ['2027-02-02', '2027-02-03'])
+    assert.deepEqual((await db.prepare("SELECT d.status FROM guest_thread_deliveries d JOIN activity_entries a ON a.id = d.activity_entry_id WHERE a.organization_id = ? AND a.dedupe_key LIKE '%:unit-revision-later' AND json_extract(a.payload_json, '$.metadata.template') = 'channel_stay.overlap' AND d.channel = 'email'").bind(ORG).all()).results, [{ status: 'sent' }])
+  } finally { globalThis.fetch = realFetch; await runtime.dispose() }
 })

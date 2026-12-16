@@ -6,7 +6,7 @@ import { bindDatabaseEvents } from '../../server/db/index.ts'
 import { setProductBookingConfig } from '../../server/utils/availability.ts'
 import { createProduct, getProduct, reconcileProducts, updateProduct } from '../../server/utils/product-management.ts'
 import { localDateAt, localDateTimeToInstant } from '../../utils/timezone.ts'
-import { cancelStay, createStay, deliverPendingChannelNights, quoteStay, readHomeCalendar, readStayHome, setStayNights, updateStay, updateStayHome, verifyStayCalendarsOccupancy, type StayAccess } from '../../server/domain/stays.ts'
+import { publicStayCalendarRead, readStayCalendar, setStayUnit, applyChannelBooking, getStay, cancelStay, createStay, deliverPendingChannelNights, quoteStay, readHomeCalendar, readStayHome, setStayNights, updateStay, updateStayHome, verifyStayCalendarsOccupancy, type StayAccess } from '../../server/domain/stays.ts'
 import type { CloudflareEnv } from '../../server/utils/auth.ts'
 import { memberAccessPrincipal } from '../../server/utils/member-access.ts'
 import { closeTask, listTasks, taskViewer } from '../../server/domain/tasks.ts'
@@ -985,4 +985,97 @@ test('arrivals within the last-minute window take its shorter minimum, here and 
     globalThis.fetch = realFetch
     await runtime.dispose()
   }
+})
+
+
+test('unit availability derives sibling bookings and blocks and delivers only each home’s inventory and own terms', async () => {
+  const { runtime, db, env, queue, connected: a, local: b } = await boot()
+  const channex = new FakeChannex()
+  const realFetch = globalThis.fetch
+  globalThis.fetch = channex.fetch as typeof fetch
+  try {
+    await db.prepare("UPDATE product_channel_mappings SET enabled = 1 WHERE product_id = ?").bind(b).run()
+    await db.prepare("UPDATE product_publications SET published = 1 WHERE product_id = ?").bind(b).run()
+    await db.prepare("UPDATE product_locations SET active = 1, published = 1 WHERE product_id = ?").bind(b).run()
+    const unchanged = async () => JSON.stringify(await Promise.all([
+      db.prepare('SELECT * FROM prices WHERE product_variant_id IN (SELECT id FROM product_variants WHERE product_id = ?) ORDER BY id').bind(b).all(),
+      db.prepare('SELECT * FROM product_nights WHERE product_id = ? ORDER BY date').bind(b).all(),
+      db.prepare('SELECT name, description, details_json FROM products WHERE id = ?').bind(b).first(),
+      db.prepare('SELECT min_nights, calendar_rules FROM product_booking_configs WHERE product_id = ?').bind(b).first(),
+    ]).then(rows => rows.map(row => 'results' in row! ? row.results : row)))
+    const before = await unchanged()
+    const calendar = () => readHomeCalendar(db, manager, { productId: b, from: day(10), to: day(16) })
+    const releaseWindow = async () => { await db.prepare("UPDATE channel_sync_log SET created_at = '2000-01-01T00:00:00.000Z'").run(); channex.take() }
+    await setStayUnit(db, env, manager, b, a)
+    assert.equal((await calendar()).home.unit_id, a)
+    assert.deepEqual(channex.take().filter(call => call.values.some(value => value.property_id === 'prop-3')), [
+      { path: '/restrictions', values: [{ property_id: 'prop-3', rate_plan_id: 'rate-3', date_from: day(0), date_to: day(499), rate: '90.00', min_stay_arrival: 2, max_stay: 0, closed_to_arrival: false, closed_to_departure: false, stop_sell: false }] },
+      { path: '/availability', values: [{ property_id: 'prop-3', room_type_id: 'room-3', date_from: day(0), date_to: day(499), availability: 1 }] },
+    ])
+    await releaseWindow()
+    const stay = await createStay(db, env, manager, { product_id: a, idempotency_key: 'unit-stay', check_in_date: day(10), check_out_date: day(12), adults: 1, guest_name: 'Guest', total_minor: 30000 })
+    await queue.drain(env, 'stay.changed')
+    let nights = (await calendar()).nights
+    assert.equal(nights[0]!.available, false)
+    assert.deepEqual(nights[0]!.sibling_closure, { product_id: a, internal_name: 'Cabin', booking_id: stay.id, reason: 'Booked on Cabin' })
+    const publicPlan = publicStayCalendarRead(ORG, { query: '?', params: [b] }, { from: day(10), to: day(12) }, new Date())
+    const publicCalendar = publicPlan.calendar(await db.batch(publicPlan.queries.map(query => db.prepare(query.query).bind(...query.params ?? []))))
+    assert.equal(publicCalendar.nights[0]!.available, false)
+    const batch = db.batch.bind(db)
+    let batches = 0
+    const measured = new Proxy(db, { get(target, key) { return key === 'batch' ? (...args: Parameters<typeof db.batch>) => { batches++; return batch(...args) } : Reflect.get(target, key) } })
+    await readStayCalendar(measured, manager, { from: day(10), to: day(12) })
+    assert.equal(batches, 1, 'All Homes reads its summary, homes, nights and reservations in one batch')
+    batches = 0
+    await readHomeCalendar(measured, manager, { productId: b, from: day(10), to: day(12) })
+    assert.equal(batches, 1, 'the one-home screen uses the same batch plan')
+    assert.equal(nights[0]!.booking_id, null, 'released clients render a closed night, not a reservation at the wrong home')
+    assert.equal(nights[0]!.closed, true)
+    assert.deepEqual(channex.take().filter(call => call.values.some(value => value.property_id === 'prop-3')), [
+      { path: '/availability', values: [{ property_id: 'prop-3', room_type_id: 'room-3', date_from: day(10), date_to: day(11), availability: 0 }] },
+    ])
+    assert.equal(nights[0]!.channel_delivery!.sent.availability, 0)
+    assert.equal(nights[0]!.channel_delivery!.pushed_at, new Date().toISOString())
+    for (const product_id of [a, b]) await assert.rejects(createStay(db, env, manager, { product_id, idempotency_key: `unit-refused-${product_id}`, check_in_date: day(10), check_out_date: day(12), adults: 1, guest_name: 'Other guest', total_minor: 30000 }), (error: { status?: number }) => error.status === 409)
+    assert.equal(await unchanged(), before)
+    await releaseWindow()
+    const changed = await updateStay(db, env, manager, stay.id, { version: stay.version, check_in_date: day(12), check_out_date: day(14) }, 'en')
+    await queue.drain(env, 'stay.changed')
+    nights = (await calendar()).nights
+    assert.deepEqual(nights.map(night => night.available), [true, true, false, false, true, true])
+    assert.equal(await unchanged(), before)
+    await releaseWindow()
+    await cancelStay(db, env, manager, stay.id, { version: changed.version })
+    await queue.drain(env, 'stay.changed')
+    assert((await calendar()).nights.every(night => night.available))
+    assert.equal(await unchanged(), before)
+    await releaseWindow()
+    await setStayNights(db, env, manager, { product_id: a, from: day(10), to: day(12), closed: true })
+    assert.equal((await calendar()).nights[0]!.sibling_closure!.reason, 'Blocked on Cabin')
+    assert.equal(await unchanged(), before)
+    await releaseWindow()
+    await setStayUnit(db, env, manager, b, null)
+    assert((await calendar()).nights.every(night => night.available), 'removing the relation releases derived closures immediately')
+    assert.equal(await unchanged(), before)
+    await releaseWindow()
+    await setStayUnit(db, env, manager, b, a)
+    assert.equal((await calendar()).nights[0]!.available, false)
+    await releaseWindow()
+    await setStayNights(db, env, manager, { product_id: a, from: day(10), to: day(12), closed: false })
+    assert((await calendar()).nights.every(night => night.available))
+    assert.equal(await unchanged(), before)
+    await releaseWindow()
+    const revision = (product: string, id: string) => applyChannelBooking(db, env, ORG, product, { provider: 'channex', external_booking_id: id, channel_booking_id: id, channel: 'airbnb', revision_id: id, provider_updated_at: new Date().toISOString(), cancelled: false, check_in_date: day(10), check_out_date: day(12), adults: 1, children: 0, infants: 0, guest_name: 'Guest', guest_surname: null, guest_email: null, guest_phone: null, total_minor: 30000, currency: 'USD', imported: false })
+    const first = await revision(a, 'unit-first')
+    const second = await revision(b, 'unit-second')
+    assert.equal((await getStay(db, manager, first.id)).overbooked, false)
+    assert.equal((await getStay(db, manager, second.id)).overbooked, true)
+    assert.equal((await db.prepare('SELECT COUNT(*) AS count FROM stay_nights WHERE booking_id IN (?, ?)').bind(first.id, second.id).first())!.count, 4)
+    assert.equal(await unchanged(), before)
+    await releaseWindow()
+    await setStayUnit(db, env, manager, b, null)
+    assert.equal((await getStay(db, manager, second.id)).overbooked, false)
+    assert.equal((await calendar()).nights[0]!.sibling_closure, null)
+    assert.equal(await unchanged(), before)
+  } finally { globalThis.fetch = realFetch; await runtime.dispose() }
 })

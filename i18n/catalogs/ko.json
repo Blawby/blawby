@@ -6183,5 +6183,9 @@
   "cms.scheduled_stay_unconfirmed": "숙박이 확정되지 않았습니다.",
   "cms.scheduled_missing_check_in_instructions": "숙소에 체크인 안내가 없습니다.",
   "cms.scheduled_missing_guest_conversation": "게스트에게 보낼 대화가 없습니다.",
-  "cms.scheduled_job_changed": "작업이 변경되었습니다."
+  "cms.scheduled_job_changed": "작업이 변경되었습니다.",
+  "cms.same_unit_as": "같은 숙소",
+  "cms.same_unit_summary": "같은 공간을 공유하는 숙소 선택",
+  "cms.same_unit_explanation": "한 숙소의 예약이나 차단은 다른 숙소도 닫습니다. 각 숙소의 요금과 설정은 유지됩니다. 서로 다른 리스팅에 몇 초 차이로 들어오는 예약은 막을 수 없습니다.",
+  "cms.same_unit_change_at_source": "표시된 숙소에서 예약이나 차단을 변경하세요. 여기서는 이 날짜를 열 수 없습니다."
 }

@@ -109,7 +109,7 @@ async function stayNightsDocument(event: H3Event, chosenNights: ReturnType<typeo
   }
   const picked = inSelection(chosenNights)
   const chosen = calendar.homes.flatMap(row => row.nights.filter(night => picked(night.date)).map(night => dashboardCalendarNight(night, locale)).map(night => ({ home: row.home, night })))
-  const free = chosen.filter(entry => !entry.night.booking_id)
+  const free = chosen.filter(entry => !entry.night.booking_id && !entry.night.sibling_closure)
   // Every home is priced in its business's one currency.
   const currency = calendar.homes[0]!.home.currency
   const prices = access.manage && !access.operationalOnly
@@ -302,6 +302,11 @@ async function stayNightsDocument(event: H3Event, chosenNights: ReturnType<typeo
     rows: [
       { id: 'dates', label: t('dates'), value: date_chip, to: screen('dates') },
       ...availability,
+      ...chosen.filter(entry => entry.night.sibling_closure).map(({ home, night }) => ({
+        id: `sibling-${home.product_id}-${night.date}`, label: night.sibling_closure!.reason,
+        summary: t('same_unit_change_at_source'),
+        to: night.sibling_closure!.booking_id ? calendarReservationPath(slug, night.sibling_closure!.booking_id) : `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(night.sibling_closure!.product_id)}`,
+      })),
       ...[...new Set(chosen.flatMap(entry => entry.night.booking_id ? [entry.night.booking_id] : []))].map(id => ({ id: `stay:${id}`, label: t('view_stay'), to: calendarReservationPath(slug, id) })),
       ...(editable ? [{ id: 'custom', label: t('custom_settings'), value: policyLabel, to: screen('custom') }] : []),
       ...(one && editable && ranges.length === 1 ? [{ id: 'add-stay', label: t('add_stay'), icon: 'i-lucide-plus', to: `/dashboard/${encodeURIComponent(slug)}/calendar/stays/new?${new URLSearchParams({ product_id: one.product_id, check_in_date: from, check_out_date: to })}` }] : []),

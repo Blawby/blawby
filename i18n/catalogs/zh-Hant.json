@@ -6183,5 +6183,9 @@
   "cms.scheduled_stay_unconfirmed": "住宿尚未確認。",
   "cms.scheduled_missing_check_in_instructions": "房源沒有入住說明。",
   "cms.scheduled_missing_guest_conversation": "住宿沒有可用的房客對話。",
-  "cms.scheduled_job_changed": "任務已變更。"
+  "cms.scheduled_job_changed": "任務已變更。",
+  "cms.same_unit_as": "同一單元",
+  "cms.same_unit_summary": "選擇共用此單元的房源",
+  "cms.same_unit_explanation": "任一房源的預訂或封鎖會關閉其他房源。各自保留價格與設定。無法阻止兩位客人在數秒內預訂不同房源。",
+  "cms.same_unit_change_at_source": "請在所示房源修改預訂或封鎖。無法在此開放這一晚。"
 }

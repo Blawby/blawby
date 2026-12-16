@@ -1326,6 +1326,7 @@ export const bookings = sqliteTable("bookings", {
 //   cannot be removed while the config names it.
 // Deletion: cascades from Product; refused while a booking moved off it names it (bookings.booked_product_id).
 export const product_stay_configs = sqliteTable("product_stay_configs", {
+	unit_id: text(),
 	// Operator-only identity; initialized from the listing title on creation, then independently editable.
 	internal_name: text(),
 	product_id: text().primaryKey(),
@@ -1375,6 +1376,7 @@ export const product_stay_configs = sqliteTable("product_stay_configs", {
 	foreignKey({ columns: [table.organization_id, table.product_id], foreignColumns: [products.organization_id, products.id], name: "product_stay_configs_product_scope_fk" }).onDelete("cascade"),
 	foreignKey({ columns: [table.organization_id, table.product_id, table.location_id], foreignColumns: [product_locations.organization_id, product_locations.product_id, product_locations.location_id], name: "product_stay_configs_location_scope_fk" }).onDelete("no action"),
 	unique("product_stay_configs_org_product_unique").on(table.organization_id, table.product_id),
+	index("product_stay_configs_org_unit_idx").on(table.organization_id, table.unit_id),
 	index("product_stay_configs_org_location_idx").on(table.organization_id, table.location_id),
 	check("product_stay_configs_instructions_check", sql`check_in_instructions IS NULL OR (length(trim(check_in_instructions)) BETWEEN 1 AND 5000)`),
 	check("product_stay_configs_property_type_group_check", sql`property_type_group IS NULL OR property_type_group IN ('apartments', 'houses', 'secondary_units', 'unique_homes', 'bnb', 'boutique_hotels_and_more')`),
@@ -1545,24 +1547,28 @@ export const stay_nights = sqliteTable("stay_nights", {
 	check("stay_nights_date_check", sql`date(date, '+0 days') IS date`),
 ]);
 
-// A moved channel reservation also keeps its original listing unavailable.
-// A claim written by the old Worker while the migration deployed still has its original creation order.
+// Occupancy is projected onto every home of the physical unit, including a moved reservation's original home.
 export const occupied_stay_nights = sqliteView('occupied_stay_nights', {
-  organization_id: text().notNull(),
-  product_id: text().notNull(),
-  date: text().notNull(),
-  booking_id: text().notNull(),
-  held_order: integer().notNull(),
+  organization_id: text().notNull(), product_id: text().notNull(), date: text().notNull(),
+  booking_id: text().notNull(), held_order: integer().notNull(), source_product_id: text().notNull(),
 }).as(sql`
-  SELECT n.organization_id, n.product_id, n.date, n.booking_id,
-    COALESCE(n.held_order, (SELECT CAST(ROUND(unixepoch(b.created_at, 'subsec') * 1000) AS INTEGER)
-      FROM bookings b WHERE b.organization_id = n.organization_id AND b.id = n.booking_id)) AS held_order
-  FROM stay_nights n
+  SELECT n.organization_id, target.product_id, n.date, n.booking_id,
+    COALESCE(n.held_order, CAST(ROUND(unixepoch(b.created_at, 'subsec') * 1000) AS INTEGER)) AS held_order,
+    source.product_id AS source_product_id
+  FROM product_stay_configs target
+  JOIN product_stay_configs source ON source.organization_id = target.organization_id
+    AND (source.product_id = target.product_id OR (target.unit_id IS NOT NULL AND source.unit_id = target.unit_id))
+  JOIN stay_nights n ON n.organization_id = source.organization_id AND n.product_id = source.product_id
+  JOIN bookings b ON b.organization_id = n.organization_id AND b.id = n.booking_id
   UNION ALL
-  SELECT n.organization_id, b.booked_product_id, n.date, n.booking_id,
-    COALESCE(n.held_order, CAST(ROUND(unixepoch(b.created_at, 'subsec') * 1000) AS INTEGER)) AS held_order FROM bookings b
-  JOIN stay_nights n ON n.organization_id = b.organization_id AND n.booking_id = b.id
-  WHERE b.status = 'confirmed' AND b.booked_product_id IS NOT NULL AND b.booked_product_id <> n.product_id
+  SELECT n.organization_id, target.product_id, n.date, n.booking_id,
+    COALESCE(n.held_order, CAST(ROUND(unixepoch(b.created_at, 'subsec') * 1000) AS INTEGER)),
+    source.product_id AS source_product_id
+  FROM product_stay_configs target
+  JOIN product_stay_configs source ON source.organization_id = target.organization_id
+    AND (source.product_id = target.product_id OR (target.unit_id IS NOT NULL AND source.unit_id = target.unit_id))
+  JOIN bookings b ON b.organization_id = source.organization_id AND b.booked_product_id = source.product_id AND b.status = 'confirmed'
+  JOIN stay_nights n ON n.organization_id = b.organization_id AND n.booking_id = b.id AND n.product_id <> b.booked_product_id
 `)
 
 

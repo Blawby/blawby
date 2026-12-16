@@ -79,6 +79,7 @@ export type ProductBookingConfig = Pick<import('~/server/utils/availability').Pr
  * `Product.booking` is a session offering's.
  */
 export interface ProductStayConfig {
+  unit_id?: string | null
   /** Short operator-only home identity; never published or sent as the Airbnb title. */
   internal_name: string
   /** Authored rooms and their Product photo memberships; written through the photo tour operations. */

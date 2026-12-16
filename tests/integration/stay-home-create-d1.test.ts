@@ -107,7 +107,7 @@ test('a home added by hand is a new location and an unpublished stay, checked, r
     // The home's one variant, its nightly offer, as the catalog reads it.
     const catalogHome = await getProduct(db, ORG, made.product_id)
     assert.equal(catalogHome.variants.length, 1)
-    assert.deepEqual(created.body, { home: { product_id: made.product_id, variant_id: catalogHome.variants[0]!.id, updated_at: catalogHome.updated_at, location_id: made.location_id, ...home } })
+    assert.deepEqual(created.body, { home: { unit_id: null, product_id: made.product_id, variant_id: catalogHome.variants[0]!.id, updated_at: catalogHome.updated_at, location_id: made.location_id, ...home } })
     // The same key returns the same home; nothing new is made.
     assert.deepEqual(await call(owner, 'POST', keyedCabin), created)
     assert.deepEqual(await call(owner, 'POST', { ...keyedCabin, idempotency_key: ` ${keyedCabin.idempotency_key} ` }), created)

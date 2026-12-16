@@ -2487,6 +2487,11 @@ export default {
     }
   },
   "cms": {
+    "same_unit_as": "Same unit as",
+    "same_unit_summary": "Choose homes that share this physical unit",
+    "same_unit_explanation": "A booking or block on any of these homes closes the others. Each keeps its own price and settings. Two guests booking within seconds of each other on two listings cannot be prevented.",
+    "same_unit_change_at_source": "Change the booking or block on the home shown here. This night cannot be opened here.",
+
     "airbnb_guest_review_title": "Leave {guest} a review",
     "airbnb_guest_review_sent": "Review sent for {guest}",
     "airbnb_guest_review_one_day": "1 day left",

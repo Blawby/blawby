@@ -8,7 +8,7 @@ import { applicationLocale } from '~/server/utils/localization'
 import { prepareDashboardProductRead } from '~/server/utils/dashboard-editor-resources'
 import { addressSearch } from '~/server/utils/locations-screen'
 import { MAP_STYLE } from '~/server/utils/stay-setup-screen'
-import { AIRBNB_DISCOUNT_WINDOWS, prepareStayHomeCore, stayAccessFor, type StayAccess } from '~/server/domain/stays'
+import { AIRBNB_DISCOUNT_WINDOWS, prepareStayHomeCore, prepareStayHomeCores, stayAccessFor, type StayAccess } from '~/server/domain/stays'
 import { stayCheckoutTasks, stayCheckInMethods, type StayCheckoutTask } from '~/shared/stay-listing'
 import { STAY_CHECKOUT_DETAILS_LIMIT, isStayCheckoutTask, STAY_ARRIVAL_TEXT_LIMITS } from '~/shared/stay-arrival'
 import { changeNightPrice, STAY_PRICING_RULE_TYPES, STAY_WEEKEND_ADJUSTMENT_MAX, STAY_WEEKEND_ADJUSTMENT_MIN, stayWeekendPrice, type StayPricingRule, type StayPricingRuleType } from '~/shared/bookings'
@@ -24,19 +24,35 @@ import { listingScreenEndpoint, type CatalogField, type CatalogRow, type Catalog
 type StayHomeRead = ReturnType<ReturnType<typeof prepareStayHomeCore>['read']>
 type ListingRead = Awaited<ReturnType<ReturnType<typeof prepareDashboardProductRead>['read']>>
 
-const STAY_HOME_LEAVES = new Set(['location/pin', 'location/sharing', 'wifi', 'house-manual', 'directions', 'check-in-method', 'check-in-method/instructions', 'check-in-method/method'])
+const STAY_HOME_LEAVES = new Set(['unit', 'location/pin', 'location/sharing', 'wifi', 'house-manual', 'directions', 'check-in-method', 'check-in-method/instructions', 'check-in-method/method'])
 
 /** A home's arrival and location leaves, read from the home's settings statement and saved through the stay home operation. */
 export function stayHomeScreenPane(event: H3Event, slug: string, productId: string, screen: string): MemberPane<CatalogScreenDocument> | null {
   if (!STAY_HOME_LEAVES.has(screen) && screen !== 'checkout-instructions' && !screen.startsWith('checkout-instructions/')) return null
   const plan = prepareStayHomeCore(productId)
+  const units = screen === 'unit' ? prepareStayHomeCores() : null
   // Location sharing previews the listing's saved location as guests would see it.
   const listing = screen === 'location/sharing' ? prepareDashboardProductRead(productId) : null
   // The check-in instructions show the home's check-in photos; they are private, so their links are signed for this read.
   const photos = screen === 'check-in-method/instructions' ? checkInPhotosQuery(productId) : null
-  return { slug, statements: [...plan.queries, ...listing?.queries ?? [], ...photos ? [photos] : []], read: async resources => {
+  return { slug, statements: [...plan.queries, ...units?.queries ?? [], ...listing?.queries ?? [], ...photos ? [photos] : []], read: async resources => {
     const access = await stayAccessFor(memberAccessPrincipal(resources.organization, { env: resources.env, event }))
     const home = plan.read(resources.rows)
+    if (units) {
+      const homes = units.read(resources.rows.slice(plan.queries.length))
+      const t = (key: string) => platformText(applicationLocale(event), `cms.${key}`)
+      const base = `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}`
+      const peers = homes.filter(other => other.product_id !== productId && home.unit_id && other.unit_id === home.unit_id)
+      const patch = (unit_id: string | null) => ({ kind: 'request' as const, label: t('save'), requests: [{ path: `/api/dashboard/stay-homes/${encodeURIComponent(productId)}?org=${encodeURIComponent(slug)}`, method: 'PATCH' as const, body: { unit_id } }], return_to: base })
+      return { title: t('same_unit_as'), presentation: dashboardPresentation, back_to: base, fields: [], lead: t('same_unit_explanation'),
+        rows: [
+          ...peers.map(other => ({ id: `peer-${other.product_id}`, label: other.internal_name, summary: t('same_unit_as') })),
+          ...(access.manage && !access.operationalOnly ? [
+            ...homes.filter(other => other.product_id !== productId && !peers.some(peer => peer.product_id === other.product_id)).map(other => ({ id: other.product_id, label: other.internal_name, action: patch(other.product_id) })),
+            ...(home.unit_id ? [{ id: 'remove', label: t('remove'), action: patch(null) }] : []),
+          ] : []),
+        ] } satisfies CatalogScreenDocument
+    }
     const sharing = listing ? await listing.read(resources.rows.slice(plan.queries.length), { ...resources, locale: applicationLocale(event) }, null) : undefined
     const checkInPhotos = photos ? await Promise.all((resources.rows[plan.queries.length]!.results as unknown as LinkedMediaAsset[])
       .map(async asset => ({ id: asset.id, url: (await mediaLinks(resources.env, asset, { owner_type: 'product', slot: 'check_in' })).url }))) : []

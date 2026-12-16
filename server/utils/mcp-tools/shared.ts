@@ -773,6 +773,7 @@ export const EXPECTED_TOOL_ANNOTATIONS = {
   publish_airbnb_listing: { ...D, openWorldHint: true, idempotentHint: true },
   // Maps listings onto homes in Airbnb through Channex and can merge one home into another.
   sync_airbnb_listings: { ...D, openWorldHint: true, idempotentHint: false },
+  set_stay_unit: { ...D, openWorldHint: true, idempotentHint: true },
   set_stay_nights: { ...D, openWorldHint: true, idempotentHint: false },
   list_message_templates: R,
   create_message_template: { ...D, openWorldHint: true },

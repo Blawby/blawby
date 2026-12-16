@@ -6183,5 +6183,9 @@
   "cms.scheduled_stay_unconfirmed": "Der Aufenthalt ist nicht bestätigt.",
   "cms.scheduled_missing_check_in_instructions": "Die Unterkunft hat keine Check-in-Anleitung.",
   "cms.scheduled_missing_guest_conversation": "Für den Aufenthalt gibt es keinen Gästechat.",
-  "cms.scheduled_job_changed": "Die Aufgabe hat sich geändert."
+  "cms.scheduled_job_changed": "Die Aufgabe hat sich geändert.",
+  "cms.same_unit_as": "Gleiche Einheit wie",
+  "cms.same_unit_summary": "Unterkünfte für dieselbe Einheit wählen",
+  "cms.same_unit_explanation": "Eine Buchung oder Sperre schließt die anderen Unterkünfte. Jede behält eigene Preise und Einstellungen. Buchungen innerhalb weniger Sekunden auf zwei Inseraten lassen sich nicht verhindern.",
+  "cms.same_unit_change_at_source": "Buchung oder Sperre bei der genannten Unterkunft ändern. Diese Nacht kann hier nicht geöffnet werden."
 }

@@ -118,13 +118,13 @@ function clock(instant: string): string {
 
 function ariValues(night: StayNight, home: AriHome): AriValues {
   return {
-    availability: night.booking_id === null ? 1 : 0,
+    availability: night.booking_id === null && !night.sibling_closure ? 1 : 0,
     rate: night.price_minor === null ? null : rate(night.price_minor, home.currency),
     min_stay_arrival: night.min_stay_arrival,
     max_stay: night.max_stay ?? 0,
     closed_to_arrival: night.closed_to_arrival,
     closed_to_departure: night.closed_to_departure,
-    stop_sell: night.closed,
+    stop_sell: night.sibling_closure ? night.closed_on_home === true : night.closed,
   }
 }
 
@@ -373,11 +373,23 @@ export function pendingChannelNightsQuery(
 
 /** Put the delivery in the save's own batch and schedule recovery if immediate delivery did not finish. */
 export function pendingConnectedChannelNightsQuery(organizationId: string, productId: string, dates: readonly string[] | BatchQuery, updatedAt: string, detail: string | null = null): BatchQuery {
-  const pending = pendingChannelNightsQuery(organizationId, productId, dates, updatedAt, {
-    query: "EXISTS (SELECT 1 FROM product_channel_mappings WHERE organization_id = ? AND product_id = ? AND provider = 'channex' AND enabled = 1)",
-    params: [organizationId, productId],
-  }, detail)
-  return { ...pending, event: { type: 'business.wake', organization_id: organizationId, kind: 'channex_ari', due_at: Date.parse(updatedAt) + RATE_WINDOW_MS } }
+  const source = 'query' in dates ? dates : { query: 'SELECT value AS date FROM json_each(?)', params: [JSON.stringify(dates)] }
+  return {
+    query: `INSERT INTO channel_night_pushes (organization_id, product_id, provider, date, state, detail, updated_at)
+      SELECT mapping.organization_id, mapping.product_id, 'channex', dates.date, 'pending', ?, ?
+      FROM product_stay_configs source
+      JOIN product_stay_configs target ON target.organization_id = source.organization_id
+        AND (target.product_id = source.product_id OR (source.unit_id IS NOT NULL AND target.unit_id = source.unit_id))
+      JOIN product_channel_mappings mapping ON mapping.organization_id = target.organization_id AND mapping.product_id = target.product_id AND mapping.provider = 'channex' AND mapping.enabled = 1
+      CROSS JOIN (${source.query}) dates
+      WHERE source.organization_id = ? AND source.product_id = ?
+      ON CONFLICT (product_id, provider, date) DO UPDATE SET state = 'pending',
+        updated_at = CASE WHEN excluded.updated_at > channel_night_pushes.updated_at THEN excluded.updated_at
+          ELSE strftime('%Y-%m-%dT%H:%M:%fZ', channel_night_pushes.updated_at, '+0.001 seconds') END,
+        detail = COALESCE(excluded.detail, CASE WHEN channel_night_pushes.state = 'pending' THEN channel_night_pushes.detail END)`,
+    params: [detail, updatedAt, ...(source.params ?? []), organizationId, productId],
+    event: { type: 'business.wake', organization_id: organizationId, kind: 'channex_ari', due_at: Date.parse(updatedAt) + RATE_WINDOW_MS },
+  }
 }
 
 export function pendingConnectedChannelCalendarQuery(organizationId: string, productId: string, timezone: string, updatedAt: string, defaults = true): BatchQuery {
@@ -556,7 +568,7 @@ async function deliver(db: DbClient, env: ChannexEnv, organizationId: string, ho
   await execute(db, `UPDATE channel_night_pushes SET sent_json = CASE WHEN channel_night_pushes.updated_at = json_extract(value, '$[2]')
       THEN json_extract(value, '$[1]') ELSE json_remove(json_extract(value, '$[1]'), '$.availability') END
     FROM json_each(?) WHERE product_id = ? AND provider = 'channex' AND date = json_extract(value, '$[0]')`,
-  [JSON.stringify([...confirmed].map(([date, values]) => [date, JSON.stringify(values), readAt.get(date)])), home.product_id])
+  [JSON.stringify([...confirmed].map(([date, values]) => [date, JSON.stringify({ ...values, ...(JSON.stringify(values) !== JSON.stringify(sent.get(date)) ? { delivered_at: new Date().toISOString() } : {}) }), readAt.get(date)])), home.product_id])
   // What Channex last received is kept whatever the night's state. A night changed since this delivery read it was sent
   // its old value, so it stays pending with that reason and the next delivery sends what differs.
   const finalized = await queryAll<{ date: string; state: OutboxRow['state'] }>(db, `UPDATE channel_night_pushes SET

@@ -6183,5 +6183,9 @@
   "cms.scheduled_stay_unconfirmed": "宿泊は未確定です。",
   "cms.scheduled_missing_check_in_instructions": "この宿泊先にはチェックイン案内がありません。",
   "cms.scheduled_missing_guest_conversation": "ゲストに送信できる会話がありません。",
-  "cms.scheduled_job_changed": "作業が変更されました。"
+  "cms.scheduled_job_changed": "作業が変更されました。",
+  "cms.same_unit_as": "同じ住戸",
+  "cms.same_unit_summary": "同じ住戸を共有する宿泊施設を選択",
+  "cms.same_unit_explanation": "いずれかの予約やブロックで他の施設も閉じます。料金と設定は各施設で維持されます。数秒差で別々のリスティングに入る予約は防げません。",
+  "cms.same_unit_change_at_source": "表示された施設で予約またはブロックを変更してください。ここではこの日を開放できません。"
 }

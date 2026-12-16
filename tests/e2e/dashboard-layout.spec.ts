@@ -2816,6 +2816,7 @@ test.describe('dashboard pane hierarchy', () => {
     expect(notifications.summary).not.toBe('All on')
     await page.setViewportSize({ width: 375, height: 844 })
     await open(page, ACCOUNT_SETTINGS_DESTINATION.to)
+    await expect(page.getByTestId(`catalog-${notifications.id}`)).toContainText(notifications.summary!)
     await page.screenshot({ path: testInfo.outputPath('notification-summary-375.png') })
 
     await open(page, ACCOUNT_SETTINGS_DESTINATION.to)

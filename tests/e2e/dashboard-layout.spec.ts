@@ -150,7 +150,7 @@ test('listing pricing separates discount types and opens help from the price doc
   }
 })
 
-test('listing property choices, custom link and booking mode save and reload on a phone', async ({ page, baseURL }, testInfo) => {
+test('listing choices, custom link, booking mode and amenities save and reload on a phone', async ({ page, baseURL }, testInfo) => {
   test.setTimeout(60_000)
   const tenant = seededTenant('lodging')
   const home = tenant.products['cabin-01']!
@@ -223,11 +223,43 @@ test('listing property choices, custom link and booking mode save and reload on 
     expect(bookingRead.status()).toBe(200)
     expect((await bookingRead.json()).product.stay.confirmation_mode).toBe(nextMode)
     await page.screenshot({ path: testInfo.outputPath('listing-editor-booking-reloaded-375.png') })
+
+    await open(page, `${listing}/location`)
+    await page.getByTestId('catalog-features').click()
+    await expect(page).toHaveURL(url => url.searchParams.get('amenity_group') === 'location')
+    await expect(page.getByRole('radio', { name: 'Location features', exact: true })).toBeChecked()
+    await expect(page.getByRole('radio', { name: 'All', exact: true })).toBeVisible()
+    const beach = page.getByRole('checkbox', { name: 'Beach access', exact: true })
+    await beach.click()
+    const amenitiesSaved = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === endpoint)
+    await page.getByRole('button', { name: 'Done', exact: true }).click()
+    expect((await amenitiesSaved).status()).toBe(200)
+    const amenitiesRead = await page.request.get(endpoint)
+    expect(amenitiesRead.status()).toBe(200)
+    const expectedAmenities = original.stay!.amenities.includes('beach_access') ? original.stay!.amenities.filter(code => code !== 'beach_access') : [...original.stay!.amenities, 'beach_access']
+    expect((await amenitiesRead.json()).product.stay.amenities.sort()).toEqual(expectedAmenities.sort())
+    await open(page, `${listing}/amenities/add`)
+    const selected = page.getByRole('checkbox', { checked: true })
+    while (await selected.count()) await selected.first().uncheck()
+    const cleared = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === endpoint)
+    await page.getByRole('button', { name: 'Done', exact: true }).click()
+    expect((await cleared).status()).toBe(200)
+    await open(page, `${listing}/amenities`)
+    await page.reload()
+    await expect(page.getByText('No amenities added yet', { exact: true })).toBeVisible()
+    await expect(page.getByTestId('empty-action')).toBeVisible()
+    const emptyRead = await page.request.get(endpoint)
+    expect(emptyRead.status()).toBe(200)
+    expect((await emptyRead.json()).product.stay.amenities).toEqual([])
+    await page.screenshot({ path: testInfo.outputPath('listing-editor-amenities-empty-375.png') })
   } finally {
     try {
       if (original) {
-        const restored = await page.request.patch(endpoint, { data: { slug: original.slug, stay: { property_type: original.stay!.property_type, property_type_group: original.stay!.property_type_group, confirmation_mode: original.stay!.confirmation_mode } } })
+        const restored = await page.request.patch(endpoint, { data: { slug: original.slug, stay: { property_type: original.stay!.property_type, property_type_group: original.stay!.property_type_group, confirmation_mode: original.stay!.confirmation_mode, amenities: original.stay!.amenities, amenity_answers: original.stay!.amenity_answers } } })
         expect(restored.status()).toBe(200)
+        const restoredRead = await page.request.get(endpoint)
+        expect(restoredRead.status()).toBe(200)
+        expect((await restoredRead.json()).product.stay.amenity_answers).toEqual(original.stay!.amenity_answers)
       }
     } finally {
       await release()

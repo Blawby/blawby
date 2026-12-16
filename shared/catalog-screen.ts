@@ -318,6 +318,7 @@ const catalogFieldSchema = z.object({
   selected_limits: z.optional(z.object({ field: z.string(), choices: z.optional(z.array(z.string())), values: z.record(z.string(), z.number()), call_to_action: z.optional(z.object({ label: z.string(), url: z.string() })) })),
   /** On a tags field picked from grouped choices: the first of the pills that narrow the list to one group. `empty_label` is what a search with no match says. */
   all_label: z.optional(z.string()),
+  initial_group: z.optional(z.string().check(z.minLength(1))),
   choice_style: z.optional(z.enum(['person', 'chips'])),
   hide_label: z.optional(z.literal(true)),
   rows: z.optional(z.int().check(z.positive())),

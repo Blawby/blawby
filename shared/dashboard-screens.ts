@@ -236,7 +236,7 @@ export const PRODUCT_SCREENS: readonly ProductScreen[] = [
   { path: 'agreement/template', id: 'product-agreement-template' },
   { path: 'amenities', id: 'product-amenities' },
   { path: 'amenities/unavailable', id: 'product-amenities-unavailable' },
-  { path: 'amenities/:code', id: 'product-amenity' },
+  { path: 'amenities/:code', id: 'product-amenity', screen: 'amenities/:code/?amenity_group' },
   { path: 'arrival-time', id: 'product-arrival-time' },
   { path: 'attributes/:definition_id', id: 'product-attribute', field: true },
   { path: 'availability', id: 'product-stay-availability', index: true },

@@ -117,7 +117,8 @@ function Tags({ field, values, setValues, disabled, ink }: { field: CatalogField
 /** A tags field that names its choices is picked from them: a searchable list in its groups, each choice with its picture and a round add or chosen mark. */
 function ChoicePicker({ field, values, setValues, disabled, ink }: { field: CatalogField; values: string[]; setValues(next: string[]): void; disabled: boolean; ink: CatalogInk }) {
   const [query, setQuery] = useState('')
-  const [only, setOnly] = useState('')
+  const [only, setOnly] = useState(field.initial_group ?? '')
+  useEffect(() => setOnly(field.initial_group ?? ''), [field.key, field.initial_group])
   const [searching, setSearching] = useState(false)
   if (field.choice_style === 'chips') {
     const choices = field.choices ?? []

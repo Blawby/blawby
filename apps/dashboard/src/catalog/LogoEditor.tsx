@@ -80,7 +80,7 @@ export function LogoEditor({ doc, host, ink, saved }: { doc: CatalogScreenDocume
         {logo.presentation.shape !== 'original' ? <>
           <Text style={{ color: ink.text }}>{labels.focus}</Text>
           <Pressable accessibilityRole="button" accessibilityLabel={fill(labels.set_focus, logo.title.toLowerCase())} disabled={busy}
-            onPressIn={event => {
+            onPressOut={event => {
               const { locationX, locationY } = event.nativeEvent
               const box = { width: 240, height: 160 }
               change(logo.slot, current => ({ ...current, presentation: { ...current.presentation, focus: { x: clamp(locationX / box.width), y: clamp(locationY / box.height) } } }))

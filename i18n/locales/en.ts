@@ -2487,6 +2487,8 @@ export default {
     }
   },
   "cms": {
+    "not_featured": "Not featured",
+    "not_featured_description": "Appears in your catalog without a featured highlight.",
     "airbnb_guest_review_title": "Leave {guest} a review",
     "airbnb_guest_review_sent": "Review sent for {guest}",
     "airbnb_guest_review_one_day": "1 day left",

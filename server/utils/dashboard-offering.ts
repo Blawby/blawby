@@ -116,7 +116,7 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
         key: definition.key, section: 'details', label: definition.name, kind, value: kind === 'toggle' || definition.key === 'featured' ? String(value === true) : text(value),
         ...(definition.key === 'featured' ? { choice_layout: 'cards' as const, choices: [
           { value: 'true', label: definition.name, description: definition.description, body: { featured: true } },
-          { value: 'false', label: t('no'), description: t('show_on_your_website'), body: { featured: false } },
+          { value: 'false', label: t('not_featured'), description: t('not_featured_description'), body: { featured: false } },
         ] } : {}),
         optional: true, empty_as_null: true, max_length: definition.validations.max_length,
         ...(kind === 'tags' ? { values: Array.isArray(value) ? value : [], max_items: definition.validations.max_items, placeholder: t('add_a_value') } : {}),

@@ -5,7 +5,7 @@ export function isInternalRoute(url: string): boolean {
 
 export function isSiteLink(value: string): boolean {
   if (isInternalRoute(value)) return true
-  if (/[\\\s]/.test(value)) return false
+  if (value.includes('\\')) return false
   try {
     const url = new URL(value)
     return url.protocol === 'https:' && Boolean(url.hostname) || ['mailto:', 'tel:'].includes(url.protocol) && Boolean(url.pathname)

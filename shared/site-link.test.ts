@@ -8,7 +8,7 @@ test('site links keep rooted paths and exclude external or ambiguous destination
 })
 
 test('only site paths, HTTPS, email and telephone links execute', () => {
-  for (const link of ['/contact', 'https://example.com', 'mailto:host@example.com', 'tel:+15555550100']) assert.equal(isSiteLink(link), true)
+  for (const link of ['/contact', 'https://example.com', 'https://example.com/a b', 'mailto:host@example.com', 'tel:+15555550100']) assert.equal(isSiteLink(link), true)
   for (const link of ['javascript:alert(1)', 'data:text/html,x', '//example.com', '/\\example.com', 'http://example.com', 'ftp://example.com']) { assert.equal(isSiteLink(link), false); assert.equal(siteHref(link), '') }
 })
 

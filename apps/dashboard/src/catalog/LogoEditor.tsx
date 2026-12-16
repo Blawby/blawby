@@ -1,5 +1,5 @@
-import React, { useState } from 'react'
-import { ActivityIndicator, Image, Platform, Pressable, View } from 'react-native'
+import React, { useRef, useState } from 'react'
+import { ActivityIndicator, Image, Pressable, View } from 'react-native'
 import { Text } from '../Typography'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
@@ -20,6 +20,7 @@ export function LogoEditor({ doc, host, ink, saved }: { doc: CatalogScreenDocume
   const say = useMessage()
   const edit = doc.logo_edit
   const [drafts, setDrafts] = useState<Draft[]>(() => snapshot(edit?.logos ?? []))
+  const focusTargets = useRef(new Map<string, React.ComponentRef<typeof View>>())
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState('')
   if (!edit) return null
@@ -80,24 +81,22 @@ export function LogoEditor({ doc, host, ink, saved }: { doc: CatalogScreenDocume
         </View>
         {logo.presentation.shape !== 'original' ? <>
           <Text style={{ color: ink.text }}>{labels.focus}</Text>
-          <View accessibilityRole="button" accessibilityLabel={fill(labels.set_focus, logo.title.toLowerCase())}
-            accessible accessibilityActions={[{ name: 'activate' }]} accessibilityState={{ disabled: busy }}
-            onAccessibilityAction={() => centerFocus(logo.slot)} onAccessibilityTap={() => centerFocus(logo.slot)}
-            {...(Platform.OS === 'web' ? { tabIndex: busy ? -1 : 0, onClick(event: Parameters<NonNullable<React.ComponentProps<typeof View>['onClick']>>[0]) { if ('detail' in event.nativeEvent && event.nativeEvent.detail === 0) centerFocus(logo.slot) }, onKeyDown(event: { nativeEvent: { key: string }; preventDefault(): void }) {
-              if (!busy && ['Enter', ' '].includes(event.nativeEvent.key)) {
-                event.preventDefault()
-                centerFocus(logo.slot)
-              }
-            } } : {})}
-            onStartShouldSetResponder={() => !busy} onResponderRelease={event => {
-              const { locationX, locationY } = event.nativeEvent
-              const box = { width: 240, height: 160 }
-              change(logo.slot, current => ({ ...current, presentation: { ...current.presentation, focus: { x: clamp(locationX / box.width), y: clamp(locationY / box.height) } } }))
+          <Pressable accessibilityRole="button" accessibilityLabel={fill(labels.set_focus, logo.title.toLowerCase())} disabled={busy}
+            ref={view => { if (view) focusTargets.current.set(logo.slot, view); else focusTargets.current.delete(logo.slot) }}
+            onPress={event => {
+              const point = event.nativeEvent
+              const setPoint = (x: number, y: number) => change(logo.slot, current => ({ ...current, presentation: { ...current.presentation, focus: { x: clamp(x), y: clamp(y) } } }))
+              if ('detail' in point && point.detail === 0 || event.type === 'click' && !('detail' in point)) centerFocus(logo.slot)
+              else if ('clientX' in point && typeof point.clientX === 'number' && 'clientY' in point && typeof point.clientY === 'number' && 'detail' in point && typeof point.detail === 'number' && point.detail > 0) {
+                const { clientX, clientY } = point
+                focusTargets.current.get(logo.slot)!.measureInWindow((left, top, width, height) => setPoint((clientX - left) / width, (clientY - top) / height))
+              } else if (Number.isFinite(point.locationX) && Number.isFinite(point.locationY)) setPoint(point.locationX / 240, point.locationY / 160)
+              else centerFocus(logo.slot)
             }} style={{ width: 240, height: 160, borderRadius: 8, borderWidth: 1, borderColor: ink.border, overflow: 'hidden', backgroundColor: ink.card }}>
             <Image source={{ uri: logo.preview_url }} accessibilityLabel="" resizeMode="contain" style={{ width: '100%', height: '100%' }} />
             <View pointerEvents="none" style={{ position: 'absolute', width: 20, height: 20, marginLeft: -10, marginTop: -10, borderRadius: 10, borderWidth: 2, borderColor: ink.on_scrim,
               left: `${logo.presentation.focus.x * 100}%`, top: `${logo.presentation.focus.y * 100}%` }} />
-          </View>
+          </Pressable>
         </> : null}
       </> : null}
     </View>)}

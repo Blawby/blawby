@@ -678,6 +678,10 @@ test('guided home setup exits to its business Catalog on direct loads and resume
         await expect(page.getByText('Location access was declined; you can still search for your address.', { exact: true })).toBeVisible()
         await expect(page.getByRole('textbox').first()).toBeEditable()
         await page.screenshot({ path: testInfo.outputPath(`account-setup-address-${entrance}-375.png`) })
+        await context.setGeolocation({ latitude: 34.01, longitude: -118.49 })
+        await context.grantPermissions(['geolocation'])
+        await page.getByRole('button', { name: 'Use my current location', exact: true }).click()
+        await expect(page.getByText('Your location pin is selected. Enter your street address to continue.', { exact: true })).toBeVisible()
       }
       if (step.id === 'highlights') {
         for (const name of ['Peaceful', 'Unique']) {
@@ -702,6 +706,7 @@ test('guided home setup exits to its business Catalog on direct loads and resume
     }
     flow = await read()
     expect(flow.draft?.answers.address_query).toBe('Ocean Avenue')
+    if (step.id === 'address-search') expect(flow.draft?.answers).toMatchObject({ latitude: 34.01, longitude: -118.49 })
     if (step.id === 'highlights') expect(flow.draft?.answers).toMatchObject({ peaceful: 1, unique: 1 })
     if (step.id === 'visibility') expect(flow.draft?.answers.stay_map_sharing).toBe('specific')
   }

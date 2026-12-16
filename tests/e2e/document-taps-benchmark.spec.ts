@@ -12,7 +12,7 @@ const arm = process.env.ALL_HOMES_BENCHMARK_ARM
 const turns = process.env.ALL_HOMES_BENCHMARK_TURNS
 const profile = process.env.DASHBOARD_TAP_PROFILE
 test.skip(!arm, 'Run with the interleaved dashboard benchmark')
-test.use({ channel: 'chromium', trace: 'off' })
+test.use({ channel: 'chromium', trace: 'off', actionTimeout: 10_000, navigationTimeout: 15_000 })
 
 const endpoint = (route: string) => {
   const level = resolveDashboardRoute(route)
@@ -106,6 +106,8 @@ test('fourteen dashboard taps across a fresh read, a held read and a revisit', a
   }
   if (!guest) throw new Error('The fixture needs a guest thread with scheduled messages and a changeable reservation')
   const { thread, reservation, scheduled, manage, change } = guest
+  const managePane = resolveDashboardRoute(manage)?.id
+  if (!managePane) throw new Error('The fixture needs a reservation management pane')
   const threadOnly = new URL(thread, baseURL)
   threadOnly.searchParams.set('editMode', 'translations')
   const threadSource = threadOnly.pathname + threadOnly.search
@@ -138,9 +140,10 @@ test('fourteen dashboard taps across a fresh read, a held read and a revisit', a
     { name: 'nightly-price', from: night.to, to: nightly, control: link(nightly), marker: 'input[aria-label^="Nightly price"]' },
     { name: 'today-thread', from: root, to: todayThread, control: byId(todayConversation.id), marker: '[aria-label^="Write a message"]',
       back: async page => { await page.locator('#root').getByRole('link', { name: 'Today', exact: true }).click() } },
-    { name: 'inbox-search', from: inbox, to: search, control: byId('inbox-search-toggle'), marker: 'input[aria-label="Search messages"]', back: async page => { await page.getByRole('button', { name: 'Close search', exact: true }).first().click() } },
+    { name: 'inbox-search', from: inbox, to: search, control: page => page.getByRole('button', { name: 'Search messages', exact: true }).first(), marker: 'input[aria-label="Search messages"]',
+      back: async page => { await page.getByRole('button', { name: 'Close search', exact: true }).first().click() } },
     { name: 'sent-and-upcoming', from: threadSource, to: scheduled, control: page => page.getByRole('button', { name: 'Sent and upcoming', exact: true }).filter({ visible: true }).first(), marker: '#dashboard-panel-conversation-outbox [role="heading"]' },
-    { name: 'change-dates', from: manage, to: change, control: byId('catalog-dates'), marker: '[aria-label="Check-in"]' },
+    { name: 'change-dates', from: manage, to: change, control: page => page.locator('#dashboard-panel-' + managePane).getByTestId('catalog-dates'), marker: '[aria-label="Check-in"]' },
   ]
   const storageState = await request.storageState()
   storageState.origins.push({ origin: baseURL!, localStorage: [{ name: `blawby.notification-offer.${E2E_ADMIN_ID}`, value: 'true' }] })

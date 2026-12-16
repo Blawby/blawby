@@ -2076,7 +2076,7 @@
   "cms.automatic_delivery_help": "Abre Enviados y próximos para ver cuándo están programados los mensajes y si se enviaron.",
   "cms.manage_quick_replies": "Gestionar respuestas rápidas",
   "cms.quick_reply_not_scheduled": "Sin programar",
-  "cms.quick_reply_custom_schedule": "Horario personalizado",
+  "cms.quick_reply_custom_schedule": "Hora personalizada",
   "cms.quick_reply_variables_unavailable": "Faltan en esta conversación algunos datos necesarios para la respuesta.",
   "cms.message_client_first_name": "Nombre del cliente",
   "cms.message_client_name": "Nombre completo del cliente",
@@ -6227,5 +6227,14 @@
   "cms.scheduled_stay_unconfirmed": "La estancia no está confirmada.",
   "cms.scheduled_missing_check_in_instructions": "El alojamiento no tiene instrucciones de llegada.",
   "cms.scheduled_missing_guest_conversation": "La estancia no tiene una conversación con el huésped.",
-  "cms.scheduled_job_changed": "La tarea cambió."
+  "cms.scheduled_job_changed": "La tarea cambió.",
+  "cms.schedule_event": "Evento",
+  "cms.quick_schedule_check_in": "1 día antes de la llegada a las {value_1}",
+  "cms.quick_schedule_check_out": "1 día antes de la salida a las {value_1}",
+  "cms.quick_schedule_sentence": "Programado para {value_1} {value_2} a las {value_3}",
+  "cms.quick_schedule_event_sentence": "Programado para {value_1}",
+  "cms.quick_schedule_relative_sentence": "Programado para {value_1} {value_2}",
+  "cms.quick_reply_dont_schedule": "No programar",
+  "cms.scheduled_sends_will_be_cancelled": "Se cancelará {value_1} envío programado | Se cancelarán {value_1} envíos programados",
+  "cms.schedule_late_booking_sentence": " o justo después de reservar si se reserva más tarde"
 }

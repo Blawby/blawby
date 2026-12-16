@@ -806,6 +806,22 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
   const stepShell = step && doc.setup_progress_label
   const singleField = !step && !toggles.length && fields.length === 1
   const focusedFigure = singleField && fields[0]!.figure
+  const summaryText = () => {
+    const summary = doc.field_summary
+    if (!summary) return ''
+    const values = summary.fields.map(key => {
+      const source = doc.fields.find(candidate => candidate.key === key)
+      const value = draft[key] ?? ''
+      if (source?.kind === 'time' && /^\d{2}:\d{2}$/.test(value)) {
+        const [hour, minute] = value.split(':').map(Number)
+        return new Intl.DateTimeFormat(summary.locale, { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' }).format(new Date(Date.UTC(2000, 0, 1, hour, minute)))
+      }
+      return source?.choices?.find(choice => choice.value === value)?.label ?? value
+    })
+    const template = summary.templates?.find(entry => entry.values.includes(draft[entry.field] ?? ''))?.template ?? summary.template
+    const sentence = template ? template.replace(/\{(\d+)\}/g, (_, index: string) => values[Number(index)] ?? '') : values.filter(Boolean).join(summary.separator)
+    return sentence + (summary.suffix && doc.fields.some(field => field.key === summary.suffix!.field && shown(field)) && draft[summary.suffix.field] === summary.suffix.value ? summary.suffix.text : '')
+  }
   const renderField = (field: CatalogField) => {
     const filter = field.choices_by_field
     const choices = [...(field.choices ?? []), ...(addedChoices[field.key] ?? [])].filter(choice => !filter || !choice.value || filter.values[draft[filter.field] ?? '']?.includes(choice.value))
@@ -831,13 +847,9 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
         <ToggleRow label={field.label} hint={field.hint} last disabled={busy || field.disabled} problem={problem} value={draft[field.key] === 'true'} setValue={on => change(field, String(on))} ink={ink} />
       </View>
       return <View key={field.key} style={{ gap: 4, ...(field.separated ? { paddingBottom: 16, borderBottomWidth: 1, borderBottomColor: ink.border } : {}) }}>
-      {doc.field_summary?.before === field.key ? <View style={{ paddingBottom: 12, gap: 4 }}>
+      {doc.field_summary?.before === field.key && (doc.field_summary.visible_when?.every(rule => rule.values.includes(draft[rule.field] ?? '')) ?? true) ? <View style={{ paddingBottom: 12, gap: 4 }}>
         <Text style={{ color: ink.text, fontWeight: '600' }}>{doc.field_summary.label}</Text>
-        <Text accessibilityLiveRegion="polite" style={{ color: ink.text }}>{doc.field_summary.fields.flatMap(key => {
-          const source = fields.find(candidate => candidate.key === key)
-          const value = draft[key] ?? ''
-          return source && value ? [source.choices?.find(choice => choice.value === value)?.label ?? value] : []
-        }).join(doc.field_summary.separator)}</Text>
+        <Text accessibilityLiveRegion="polite" style={{ color: ink.text }}>{summaryText()}</Text>
         {doc.field_summary.note ? <Text style={{ color: ink.secondary }}>{doc.field_summary.note}</Text> : null}
       </View> : null}
       {/* The example a choice stands for, as a framed screenshot on a tinted band above the choices. */}
@@ -1015,10 +1027,12 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
     {fieldSheet ? (() => {
       const summary = doc.fields.find(field => field.key === fieldSheet.summary_field)
       const value = summary?.choices?.find(choice => choice.value === draft[summary.key])?.label
-      const sheetFields = fields.filter(field => fieldSheet.fields.includes(field.key))
+      const detail = fieldSheet.detail && draft[fieldSheet.detail.field] === fieldSheet.detail.value ? fieldSheet.detail : undefined
+      const sheetTitle = detail?.title ?? fieldSheet.title
+      const sheetFields = fields.filter(field => fieldSheet.fields.includes(field.key) && field.key !== detail?.field)
       return <>
         <OutlineButton ink={ink} label={value ? `${fieldSheet.title} · ${value}` : fieldSheet.title} disabled={busy} onPress={() => setSheetDraft({ draft, lists })} />
-        {sheetDraft ? <DocumentSheet sheet={{ id: 'catalog-field-sheet', accessibility_label: fieldSheet.title, close_label: fieldSheet.close_label,
+        {sheetDraft ? <DocumentSheet sheet={{ id: 'catalog-field-sheet', accessibility_label: sheetTitle, close_label: fieldSheet.close_label,
           compact_below: 768, max_width: 560, corner_radius: 20 }} background={ink.background} foreground={ink.text} scrim={ink.scrim}
           busy={busy} dismiss={cancelFieldSheet} footer={<View style={{ paddingHorizontal: 24 }}>
             <SaveBar ink={ink} save={<Button ink={ink} primary label={fieldSheet.apply_label}
@@ -1027,8 +1041,9 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
             </SaveBar>
           </View>}>
           <View style={{ width: '100%', padding: 24, gap: 24 }}>
-            <SectionHeading ink={ink} label={fieldSheet.title} />
+            <SectionHeading ink={ink} label={sheetTitle} />
             {sheetFields.map(renderField)}
+            {detail && doc.field_summary?.template ? <Text accessibilityLiveRegion="polite" style={{ color: ink.text }}>{summaryText()}</Text> : null}
           </View>
         </DocumentSheet> : null}
       </>

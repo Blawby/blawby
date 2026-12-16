@@ -49,3 +49,10 @@ export function stayConfirmationMode(value: unknown): LodgingConfirmationMode {
 export function isLodgingConfirmationMode(value: unknown): value is LodgingConfirmationMode {
   return value === 'instant' || value === 'review'
 }
+
+export function stayAvailabilityWindowLabel(days: number, locale: string): string {
+  if (days < 0) return platformText(locale, 'cms.calendar_settings_all_dates')
+  if (days === 0) return platformText(locale, 'cms.calendar_settings_dates_closed')
+  const months = days === 365 ? 12 : days === 730 ? 24 : days > 0 && days <= 330 && days % 30 === 0 ? days / 30 : undefined
+  return new Intl.NumberFormat(locale, { style: 'unit', unit: months ? 'month' : 'day', unitDisplay: 'long' }).format(months ?? days)
+}

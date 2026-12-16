@@ -380,9 +380,14 @@ export interface DashboardLevel extends DashboardRoute, LevelFlags {
  * reaches is a route the app reaches. Empty for a URL that is no dashboard screen.
  */
 export function resolveDashboardLevels(url: string): DashboardLevel[] {
+  try { return dashboardLevels(url) } catch (error) {
+    if (error instanceof URIError) return []
+    throw error
+  }
+}
+
+function dashboardLevels(url: string): DashboardLevel[] {
   const target = new URL(url, 'https://dashboard.local')
-  // A malformed escape in a route name cannot name a dashboard screen.
-  try { decodeURI(target.pathname) } catch (error) { if (error instanceof URIError) return []; throw error }
   const segments = target.pathname.replace(/\/+$/, '').split('/').slice(1)
   const levels: DashboardLevel[] = []
   // The scope's own root is a level only when it is the URL: Today is beside the other tabs, not above them.

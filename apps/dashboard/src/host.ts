@@ -38,6 +38,7 @@ export interface DashboardHost {
   /** Leaves a sheet or pane for `to`: back in history when that is where the reader came from, in its place otherwise. */
   dismiss(to: string): Promise<void>
   selectCalendarMode?(mode: CalendarCapabilities['modes'][number]['id'] | 'places', date: string): Promise<void>
+  currentLocation?(): Promise<{ latitude: number; longitude: number } | null>
   device(command: DeviceCommand, retry?: boolean): Promise<DeviceSnapshot>
   rendered?(): Promise<void>
   /** A form screen closed, saved or not, for a host that opened it over its own page. */

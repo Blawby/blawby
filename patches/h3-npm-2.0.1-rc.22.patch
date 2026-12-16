@@ -1,0 +1,41 @@
+diff --git a/dist/h3.d.mts b/dist/h3.d.mts
+index c8b912edd08ba1e19d3d972185892b449fcbbaa5..4c03bb813363b95d6629c7a606ae4f949f09838a 100644
+--- a/dist/h3.d.mts
++++ b/dist/h3.d.mts
+@@ -594,6 +594,7 @@ type MatchedRoute<T = any> = {
+ };
+ type HTTPMethod = "GET" | "HEAD" | "PATCH" | "POST" | "PUT" | "DELETE" | "CONNECT" | "OPTIONS" | "TRACE";
+ interface H3Config {
++  allowMalformedURL?: boolean;
+   /**
+   * When enabled, H3 displays debugging stack traces in HTTP responses (potentially dangerous for production!).
+   */
+diff --git a/dist/h3.mjs b/dist/h3.mjs
+index 0ddb766541c3fefcd37e810a89fa5d57a3593f20..7aba141aa11f6984afdfbaf10e934c63be897273 100644
+--- a/dist/h3.mjs
++++ b/dist/h3.mjs
+@@ -20,8 +20,13 @@ function withoutBase(input = "", base = "") {
+ 	if (!input.startsWith(_base) || input.length > _base.length && input[_base.length] !== "/") return input;
+ 	return "/" + input.slice(_base.length).replace(/^\/+/, "");
+ }
+-function decodePathname(pathname) {
+-	return decodeURI(pathname.includes("%25") ? pathname.replace(/%25/g, "%2525") : pathname);
++function decodePathname(pathname, allowMalformedURL) {
++	try {
++		return decodeURI(pathname.includes("%25") ? pathname.replace(/%25/g, "%2525") : pathname);
++	} catch (error) {
++		if (allowMalformedURL && error instanceof URIError) return pathname;
++		throw error;
++	}
+ }
+ function resolveDotSegments(path) {
+ 	if (!path.includes(".") && !path.includes("%2")) return path;
+@@ -51,7 +56,7 @@ var H3Event = class {
+ 		this.app = app;
+ 		const _url = req._url;
+ 		const url = _url && _url instanceof URL ? _url : new FastURL(req.url);
+-		if (url.pathname.includes("%")) url.pathname = decodePathname(url.pathname);
++		if (url.pathname.includes("%")) url.pathname = decodePathname(url.pathname, app?.config.allowMalformedURL);
+ 		this.url = url;
+ 	}
+ 	get res() {

@@ -11,10 +11,13 @@ export function GroupedFields({ fields, ink, render }: {
   const groups: CatalogField[][] = []
   for (const field of fields) {
     const previous = groups.at(-1)
-    if (field.joined && previous?.[0]?.joined) previous.push(field)
+    if (field.selection_group && previous?.[0]?.selection_group?.id === field.selection_group.id) previous.push(field)
+    else if (field.joined && previous?.[0]?.joined) previous.push(field)
     else groups.push([field])
   }
-  return <>{groups.map(group => group[0]!.joined
+  return <>{groups.map(group => group[0]!.selection_group
+    ? <View key={group[0]!.key} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>{group.map(render)}</View>
+    : group[0]!.joined
     ? <View key={group[0]!.key} style={{ borderWidth: 1, borderColor: ink.field_border, borderRadius: 12 }}>
       {group.map((field, index) => <View key={field.key} style={{ paddingHorizontal: 12, paddingTop: 8, paddingBottom: 4,
         borderTopWidth: index ? 1 : 0, borderTopColor: ink.border }}>

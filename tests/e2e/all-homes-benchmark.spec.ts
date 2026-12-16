@@ -452,9 +452,9 @@ test('Today and reservation document timing', async ({ request, baseURL }, info)
     samples.push({ document, wall, d1 })
   }
   if (pair === 0) {
-    const { stayTurnoverSql } = await import('../../server/domain/turnover-checklists')
+    const turnover = execFileSync(process.execPath, ['--experimental-strip-types', '--import', './tests/unit/support/register-aliases.mjs', '--input-type=module', '-e', "import { stayTurnoverSql } from './server/domain/turnover-checklists.ts'; process.stdout.write(stayTurnoverSql('b', 'before'))"], { encoding: 'utf8' })
     const quote = (value: string) => "'" + value.replaceAll("'", "''") + "'"
-    const sql = `EXPLAIN QUERY PLAN SELECT ${stayTurnoverSql('b', 'before')} FROM bookings b WHERE b.id = ${quote(id)}`
+    const sql = `EXPLAIN QUERY PLAN SELECT ${turnover} FROM bookings b WHERE b.id = ${quote(id)}`
     const plan = execFileSync('corepack', ['yarn', 'wrangler', 'd1', 'execute', 'DB', '--local', '--yes', '--env', 'e2e', '--persist-to', `.wrangler/e2e-state-${new URL(baseURL!).port}`, '--command', sql, '--json'], { encoding: 'utf8' })
     await writeFile(info.outputPath(`document-plan-${arm}.json`), plan)
   }

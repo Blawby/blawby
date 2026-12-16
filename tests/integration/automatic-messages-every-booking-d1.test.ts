@@ -165,8 +165,8 @@ test('consultations, classes and table bookings are sent their automatic message
       { value: 'booking_received:0', label: 'When a new consultation is received', body: { 'schedule.trigger': 'booking_received', 'schedule.delay_minutes': 0 } },
       { value: 'booking_received:1', label: '1 minute after a new consultation', body: { 'schedule.trigger': 'booking_received', 'schedule.delay_minutes': 1 } },
       { value: 'booking_received', label: '5 minutes after a new consultation', body: { 'schedule.trigger': 'booking_received', 'schedule.delay_minutes': 5 } },
-      { value: 'check_in', label: 'Consultation start', body: { 'schedule.trigger': 'check_in' } },
-      { value: 'check_out', label: 'Consultation end', body: { 'schedule.trigger': 'check_out' } },
+      { value: 'check_in', label: 'Consultation start', sentence_label: 'consultation start', body: { 'schedule.trigger': 'check_in' } },
+      { value: 'check_out', label: 'Consultation end', sentence_label: 'consultation end', body: { 'schedule.trigger': 'check_out' } },
     ])
     assert.deepEqual(choices('timing').find(offset => offset.value === 'h:-2'), { value: 'h:-2', label: '2 hours before', body: { 'schedule.offset_hours': -2 } })
     for (const [value, label] of [['h:0', 'At the event'], ['h:72', '72 hours after'], ['d:0', 'On the day'], ['d:-365', '365 days before'], ['d:365', '365 days after']]) {
@@ -184,9 +184,9 @@ test('consultations, classes and table bookings are sent their automatic message
     assert.equal(fields.day_clock.value, 'fixed')
     assert.equal(fields['schedule.send_if_booked_late'], undefined)
     for (const [org, productId, template, label] of [
-      [law, consultation, prepare, 'Scheduled for 2 hours before Consultation start'],
-      [studio, wheel, reminder, 'Scheduled for 1 day before Booking start at 9:00 AM'],
-      [bistro, tables.id, thanks, 'Scheduled for 2 hours after Reservation end'],
+      [law, consultation, prepare, 'Scheduled for 2 hours before consultation start'],
+      [studio, wheel, reminder, 'Scheduled for 1 day before booking start at 9:00 AM'],
+      [bistro, tables.id, thanks, 'Scheduled for 2 hours after reservation end'],
     ] as const) {
       const page = await read(`?org=${org.organizationId}&limit=100&offset=0&product_id=${productId}`)
       assert.equal(page.can_manage, true)

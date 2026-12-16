@@ -1,4 +1,5 @@
 {
+  "cms.featured_description": "在您的首页突出展示。",
   "cms.not_featured": "不设为精选",
   "cms.not_featured_description": "在目录中正常显示，不突出推荐。",
   "cms.feature_icons.AcademicCapIcon": "教育",
@@ -4456,7 +4457,6 @@
   "cms_metadata.registry.hero_72a934": "首屏主视觉",
   "cms_metadata.registry.hidden_7e6fef": "隐藏",
   "cms_metadata.registry.high_chair_72e2ea": "儿童餐椅",
-  "cms_metadata.registry.highlight_this_item_on_the_menu_and_homepage_585993": "在菜单和首页突出展示此项目。",
   "cms_metadata.registry.hockey_rink_2002b5": "冰球场",
   "cms_metadata.registry.holiday_park_1c2bc8": "度假营地",
   "cms_metadata.registry.home_safety_537d59": "房屋安全",

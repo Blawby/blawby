@@ -1,4 +1,5 @@
 {
+  "cms.featured_description": "แสดงเด่นบนหน้าแรกของคุณ",
   "cms.not_featured": "ไม่แนะนำ",
   "cms.not_featured_description": "แสดงในแค็ตตาล็อกโดยไม่เน้นเป็นรายการแนะนำ",
   "cms.feature_icons.AcademicCapIcon": "การศึกษา",
@@ -4486,7 +4487,6 @@
   "cms_metadata.registry.hero_72a934": "ส่วนเปิดหน้า",
   "cms_metadata.registry.hidden_7e6fef": "ซ่อน",
   "cms_metadata.registry.high_chair_72e2ea": "เก้าอี้กินข้าวเด็ก",
-  "cms_metadata.registry.highlight_this_item_on_the_menu_and_homepage_585993": "เน้นรายการนี้ในเมนูและหน้าแรก",
   "cms_metadata.registry.hockey_rink_2002b5": "ลานฮอกกี้",
   "cms_metadata.registry.holiday_park_1c2bc8": "ฮอลิเดย์พาร์ก",
   "cms_metadata.registry.home_safety_537d59": "ความปลอดภัยในบ้าน",

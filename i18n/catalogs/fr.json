@@ -1,4 +1,5 @@
 {
+  "cms.featured_description": "Mis en avant sur votre page d’accueil.",
   "cms.not_featured": "Non mis en avant",
   "cms.not_featured_description": "Apparaît dans votre catalogue sans mise en avant.",
   "cms.feature_icons.AcademicCapIcon": "Éducation",
@@ -4456,7 +4457,6 @@
   "cms_metadata.registry.hero_72a934": "Bannière principale",
   "cms_metadata.registry.hidden_7e6fef": "Masqué",
   "cms_metadata.registry.high_chair_72e2ea": "Chaise haute",
-  "cms_metadata.registry.highlight_this_item_on_the_menu_and_homepage_585993": "Mettre cet article en avant dans le menu et sur la page d’accueil.",
   "cms_metadata.registry.hockey_rink_2002b5": "Terrain de hockey",
   "cms_metadata.registry.holiday_park_1c2bc8": "Parc de vacances",
   "cms_metadata.registry.home_safety_537d59": "Sécurité du logement",

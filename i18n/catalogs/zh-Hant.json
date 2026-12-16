@@ -1,4 +1,5 @@
 {
+  "cms.featured_description": "在您的首頁突出展示。",
   "cms.not_featured": "不設為精選",
   "cms.not_featured_description": "在目錄中正常顯示，不特別推薦。",
   "cms.feature_icons.AcademicCapIcon": "教育",
@@ -4456,7 +4457,6 @@
   "cms_metadata.registry.hero_72a934": "首屏主視覺",
   "cms_metadata.registry.hidden_7e6fef": "隱藏",
   "cms_metadata.registry.high_chair_72e2ea": "兒童餐椅",
-  "cms_metadata.registry.highlight_this_item_on_the_menu_and_homepage_585993": "在菜單與首頁突出展示此項目。",
   "cms_metadata.registry.hockey_rink_2002b5": "冰球場",
   "cms_metadata.registry.holiday_park_1c2bc8": "度假營地",
   "cms_metadata.registry.home_safety_537d59": "居家安全",

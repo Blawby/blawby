@@ -710,6 +710,7 @@ test('listing leaves reload saved check-in and featured choices and show studio 
   await page.reload()
   await expect(page.getByRole('textbox', { name: 'Visual description', exact: true })).toHaveValue('A bright room with a welcoming entrance.')
   await expect(page.getByRole('img').first()).toBeVisible()
+  await page.screenshot({ path: testInfo.outputPath('listing-editor-row-03-photo-detail-375.png') })
   await page.goto(`${detail}/room`)
   await page.getByRole('radio', { name: /^Add new Bedroom$/i }).click()
   await commitListingLeaf(page)
@@ -717,7 +718,6 @@ test('listing leaves reload saved check-in and featured choices and show studio 
   const movedPhoto = await call<{ product: Product }>('get_product', { product_id: productId })
   expect(movedPhoto.error).toBeNull()
   expect(movedPhoto.data!.product.stay!.photo_rooms).toContainEqual(expect.objectContaining({ type: 'bedroom', photo_ids: [asset.asset_id] }))
-  await page.screenshot({ path: testInfo.outputPath('listing-editor-row-03-photo-detail-375.png') })
   const identity = await request.get('/api/auth/get-session')
   const previous = (await identity.json()).user
   try {

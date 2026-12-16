@@ -1,4 +1,5 @@
 {
+  "cms.featured_description": "Se destaca en tu página de inicio.",
   "cms.not_featured": "No destacado",
   "cms.not_featured_description": "Aparece en tu catálogo sin destacar.",
   "cms.feature_icons.AcademicCapIcon": "Educación",
@@ -4456,7 +4457,6 @@
   "cms_metadata.registry.hero_72a934": "Cabecera principal",
   "cms_metadata.registry.hidden_7e6fef": "Oculto",
   "cms_metadata.registry.high_chair_72e2ea": "Trona",
-  "cms_metadata.registry.highlight_this_item_on_the_menu_and_homepage_585993": "Destacar este artículo en el menú y la página de inicio.",
   "cms_metadata.registry.hockey_rink_2002b5": "Pista de hockey",
   "cms_metadata.registry.holiday_park_1c2bc8": "Parque vacacional",
   "cms_metadata.registry.home_safety_537d59": "Seguridad del hogar",

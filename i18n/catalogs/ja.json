@@ -1,4 +1,5 @@
 {
+  "cms.featured_description": "ホームページで目立つように表示されます。",
   "cms.not_featured": "おすすめに表示しない",
   "cms.not_featured_description": "カタログに通常どおり表示されます。",
   "cms.feature_icons.AcademicCapIcon": "教育",
@@ -4486,7 +4487,6 @@
   "cms_metadata.registry.hero_72a934": "ヒーロー",
   "cms_metadata.registry.hidden_7e6fef": "非表示",
   "cms_metadata.registry.high_chair_72e2ea": "ハイチェア",
-  "cms_metadata.registry.highlight_this_item_on_the_menu_and_homepage_585993": "メニューとホームページでこの商品を目立たせます。",
   "cms_metadata.registry.hockey_rink_2002b5": "ホッケーリンク",
   "cms_metadata.registry.holiday_park_1c2bc8": "ホリデーパーク",
   "cms_metadata.registry.home_safety_537d59": "住まいの安全設備",

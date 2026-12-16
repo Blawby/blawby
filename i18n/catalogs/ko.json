@@ -1,4 +1,5 @@
 {
+  "cms.featured_description": "홈페이지에서 강조되어 표시됩니다.",
   "cms.not_featured": "추천하지 않음",
   "cms.not_featured_description": "카탈로그에 강조 표시 없이 나타납니다.",
   "cms.feature_icons.AcademicCapIcon": "교육",
@@ -4456,7 +4457,6 @@
   "cms_metadata.registry.hero_72a934": "메인 영역",
   "cms_metadata.registry.hidden_7e6fef": "숨김",
   "cms_metadata.registry.high_chair_72e2ea": "유아용 식탁 의자",
-  "cms_metadata.registry.highlight_this_item_on_the_menu_and_homepage_585993": "메뉴와 홈페이지에서 이 항목을 강조합니다.",
   "cms_metadata.registry.hockey_rink_2002b5": "하키장",
   "cms_metadata.registry.holiday_park_1c2bc8": "홀리데이 파크",
   "cms_metadata.registry.home_safety_537d59": "숙소 안전",

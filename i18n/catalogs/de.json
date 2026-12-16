@@ -1,4 +1,5 @@
 {
+  "cms.featured_description": "Auf Ihrer Startseite hervorgehoben.",
   "cms.not_featured": "Nicht hervorgehoben",
   "cms.not_featured_description": "Erscheint in Ihrem Katalog ohne Hervorhebung.",
   "cms.feature_icons.AcademicCapIcon": "Bildung",
@@ -4456,7 +4457,6 @@
   "cms_metadata.registry.hero_72a934": "Titelbereich",
   "cms_metadata.registry.hidden_7e6fef": "Ausgeblendet",
   "cms_metadata.registry.high_chair_72e2ea": "Hochstuhl",
-  "cms_metadata.registry.highlight_this_item_on_the_menu_and_homepage_585993": "Diesen Artikel auf der Speisekarte und der Startseite hervorheben.",
   "cms_metadata.registry.hockey_rink_2002b5": "Hockeyfeld",
   "cms_metadata.registry.holiday_park_1c2bc8": "Ferienpark",
   "cms_metadata.registry.home_safety_537d59": "Sicherheit der Unterkunft",

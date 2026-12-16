@@ -3549,8 +3549,8 @@ test('a failed check-in send has the same reason in Today and its thread, where 
     const conversationId = (await saved.json()).booking.conversation_id as string
     expect(conversationId).toBeTruthy()
     await expect.poll(async () => {
-      const outbox = await page.request.get('/api/dashboard/scheduled-guest-messages', { params: { org: tenant.slug, product_id: home.id } })
-      expect(outbox.status()).toBe(200)
+      const outbox = await page.request.get('/api/dashboard/scheduled-guest-messages', { params: { org: tenant.slug, product_id: home.id, limit: 100, offset: 0 } })
+      expect(outbox.status(), await outbox.text()).toBe(200)
       const { messages } = await outbox.json() as { messages: Array<{ booking_id: string; status: string; error_code: string | null }> }
       const message = messages.find(item => item.booking_id === bookingId)
       return message && { status: message.status, error_code: message.error_code }

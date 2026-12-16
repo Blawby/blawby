@@ -802,6 +802,11 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
     // On desktop the same conversation can restore the reservation pane opened on the previous visit.
     if (new URL(page.url()).pathname === thread) {
       await page.getByRole('button', { name: 'Details', exact: true }).click()
+      if (width === 375) await page.waitForFunction(conversation => performance.getEntriesByType('resource').some(entry => {
+        const url = new URL(entry.name)
+        return url.pathname === '/api/dashboard/catalog' && url.searchParams.get('leaf') === 'detail'
+          && url.searchParams.get('back')?.startsWith(conversation + '/reservation/') && (entry as PerformanceResourceTiming).responseEnd > 0
+      }), thread, { timeout: 10_000 })
       const reservationReads: string[] = []
       const countReservationRead = (request: import('@playwright/test').Request) => {
         if (new URL(request.url()).pathname.startsWith('/api/')) reservationReads.push(new URL(request.url()).pathname + new URL(request.url()).search)
@@ -811,18 +816,21 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
       await expect(page).toHaveURL(new RegExp(`${thread}/reservation/[^/?]+$`))
       reservationPath = new URL(page.url()).pathname
       await expect(page.locator('#dashboard-panel-booking-details').getByText('Currently hosting · 2 days left', { exact: true })).toBeVisible()
+      if (width === 375) await expect.poll(() => reservationReads.filter(path => !path.startsWith('/api/dashboard/catalog?'))).toEqual(['/api/analytics/interactions'])
       page.off('request', countReservationRead)
       await writeFile(testInfo.outputPath(`stay-host-parity-reservation-requests-${width}.json`), JSON.stringify(reservationReads, null, 2))
       if (width === 375) {
-        expect(reservationReads.filter(path => path.startsWith('/api/dashboard/catalog?'))).toHaveLength(1)
-        expect(reservationReads.filter(path => !path.startsWith('/api/dashboard/catalog?'))).toEqual(['/api/analytics/interactions'])
+        expect(reservationReads.filter(path => path.startsWith('/api/dashboard/catalog?') && new URLSearchParams(path.split('?')[1]).get('leaf') === 'detail')).toEqual([])
       } else expect(reservationReads).toEqual([])
     }
     const record = page.locator('#dashboard-panel-booking-details')
     await expect(record.getByText('Currently hosting · 2 days left', { exact: true })).toBeVisible()
     page.off('request', observeJourney)
     const bookingId = reservationPath.split('/').at(-1)
-    expect(journeyRequests.filter(path => path.startsWith('/api/dashboard/catalog?') && new URLSearchParams(path.split('?')[1]).get('booking') === bookingId)).toHaveLength(1)
+    expect(journeyRequests.filter(path => {
+      const query = new URLSearchParams(path.split('?')[1])
+      return path.startsWith('/api/dashboard/catalog?') && query.get('booking') === bookingId && query.get('leaf') === 'detail'
+    })).toHaveLength(1)
     await writeFile(testInfo.outputPath(`stay-host-parity-reservation-journey-${width}.json`), JSON.stringify(journeyRequests, null, 2))
 
     await expect(record.getByText('Currently hosting · 2 days left', { exact: true })).toBeVisible()

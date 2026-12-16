@@ -68,6 +68,26 @@ test('a failed prefetch leaves the pane to make a fresh read and receive its fai
   assert.equal(reads, 2)
 })
 
+test('opening a destination keeps its in-flight read when the source leaves', async () => {
+  const path = '/api/dashboard/catalog?org=fixture&view=booking&booking=stay&leaf=detail'
+  const source = new AbortController()
+  const answer = Promise.withResolvers<{ title: string }>()
+  const requests: (AbortSignal | undefined)[] = []
+  const store = createDocuments(() => (_path, _method, _body, signal) => {
+    requests.push(signal)
+    return answer.promise
+  })
+  const ahead = store.prefetch(path, 1000, source.signal)
+  store.promote(path)
+  source.abort()
+  const opened = store.read(path)
+  answer.resolve({ title: 'Reservation' })
+  assert.equal(requests.length, 1)
+  assert.equal(requests[0]?.aborted, false)
+  assert.deepEqual(await opened, { title: 'Reservation' })
+  assert.strictEqual(await ahead, await opened)
+})
+
 test('a product write expires its calendar and catalog filters within its workspace', () => {
   const calendar = (product_id?: string, org = 'fixture') => businessCalendarLink(org, { product_id }).document.endpoint
   const change = { documents: [calendar('first-product'), '/api/dashboard/catalog?org=fixture&document=true'] }

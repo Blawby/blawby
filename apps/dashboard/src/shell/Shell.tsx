@@ -82,8 +82,9 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
   useLayoutEffect(() => { store.finishNavigation(destinationDocument) }, [store, url, destinationDocument])
   // A navigation reads its foreground document while the router commits the new pane.
   const open = useCallback(async (action: Parameters<DashboardHost['openRoute']>[0]) => {
-    const level = web && action.presentation === 'page' ? resolveDashboardRoute(action.to) : undefined
-    const startsRead = level && level.documentPath !== resolveDashboardRoute(window.location.pathname + window.location.search)?.documentPath &&
+    const level = action.presentation === 'page' ? resolveDashboardRoute(action.to) : undefined
+    if (level) store.promote(level.documentPath)
+    const startsRead = web && level && level.documentPath !== resolveDashboardRoute(window.location.pathname + window.location.search)?.documentPath &&
       (level.id === 'booking-details' || level.pane === 'editor' && level.id === 'product' || level.id === 'today' || level.id === 'organization-messages' ||
       (level.id === 'org-calendar' && new URL(action.to, host.apiBaseUrl).searchParams.has('product_id')))
     store.open(startsRead ? level.documentPath : undefined)
@@ -353,7 +354,7 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
     {/* The panes stack over the bar, so a leaf's sheet covers the bottom tab bar as a dialog does; the shell's own notices stack over both. */}
     <View style={{ flex: 1, minHeight: 0, zIndex: 1, display: hideContent ? 'none' : 'flex' }}>
       {levels.length ? <Panes host={paneHost} url={url} levels={levels} ink={ink} labels={chrome} colorScheme={scheme} initialDocuments={seeded} pendingDocument={pending} store={store}
-        arrivingDocument={arrivingDocument} covered={covered} menuTo={menu?.to} organizationName={workspace?.organization_name} openSearch={openSearch} /> : <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
+        arrivingDocument={arrivingDocument} freshPrefetchMs={FRESH_MS} covered={covered} menuTo={menu?.to} organizationName={workspace?.organization_name} openSearch={openSearch} /> : <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
       </View>}
     </View>
     {navFirst ? null : nav}

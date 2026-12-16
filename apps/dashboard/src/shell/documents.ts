@@ -2,7 +2,7 @@ import type { DashboardHost } from '../host'
 import { affectedDocument, type DocumentChange } from '../../../../shared/dashboard-document-change'
 import { createContext } from 'react'
 
-interface Held { value?: unknown; at: number; presented?: boolean }
+interface Held { value?: unknown; at: number; presented?: boolean; prefetched?: boolean }
 interface Reading { promise: Promise<unknown>; invalidate(): void; observed?: boolean; replacement?: Reading; speculative?: AbortSignal }
 const changes = new Set<(scope: DocumentChange) => void>()
 export function changeDocuments(scope: DocumentChange) { for (const listener of changes) listener(scope) }
@@ -26,32 +26,42 @@ export function createDocuments(request: () => DashboardHost['request']) {
     return generations.get(path)!
   }
 
-  function remember(path: string, value: unknown) {
+  function remember(path: string, value: unknown, prefetched = false) {
     const previous = held.get(path)
     const old = previous?.value
     const unchanged = old === value || old !== undefined && JSON.stringify(old) === JSON.stringify(value)
     const document = unchanged ? old : value
     held.delete(path)
-    held.set(path, { value: document, at: Date.now(), presented: unchanged && previous?.presented })
+    held.set(path, { value: document, at: Date.now(), presented: unchanged && previous?.presented, prefetched: prefetched && !previous?.presented })
     if (held.size > 64) held.delete(held.keys().next().value!)
     return document
   }
 
   function read(path: string, signal?: AbortSignal, priority?: 'low'): Reading {
     const current = reading.get(path)
-    if (current && !current.speculative?.aborted && (!signal && !current.speculative || priority)) return current
+    if (current && !current.speculative?.aborted && (!signal || priority)) return current
     const before = generation(path)
+    const controller = priority && signal ? new AbortController() : undefined
+    const transport = controller?.signal ?? signal
+    const cancel = () => { if (!flight.observed) controller?.abort(signal?.reason) }
     let invalidate!: () => void
     const invalidated = new Promise(resolve => { invalidate = () => resolve(discarded) })
-    const response = request()(path, undefined, undefined, signal, priority ?? (held.has(path) ? 'low' : undefined))
+    const response = request()(path, undefined, undefined, transport, priority ?? (held.has(path) ? 'low' : undefined))
     const pending: Promise<unknown> = Promise.race([response, invalidated]).then(value => {
-      return value !== discarded && !signal?.aborted && generation(path) === before &&
-        (!priority || !signal || reading.get(path)?.promise === pending) ? remember(path, value) : discarded
+      return value !== discarded && !transport?.aborted && generation(path) === before &&
+        (!controller || reading.get(path)?.promise === pending) ? remember(path, value, Boolean(priority && !flight.observed)) : discarded
     }, (cause: unknown) => {
-      if (generation(path) !== before && !signal?.aborted) return discarded
+      if (generation(path) !== before && !transport?.aborted) return discarded
       throw cause
-    }).finally(() => { if (reading.get(path)?.promise === pending) reading.delete(path) })
-    const flight = { promise: pending, invalidate, speculative: priority ? signal : undefined }
+    }).finally(() => {
+      signal?.removeEventListener('abort', cancel)
+      if (reading.get(path)?.promise === pending) reading.delete(path)
+    })
+    const flight: Reading = { promise: pending, invalidate, speculative: controller?.signal }
+    if (controller && signal) {
+      if (signal.aborted) cancel()
+      else signal.addEventListener('abort', cancel, { once: true })
+    }
     if (!signal || priority) reading.set(path, flight)
     return flight
   }
@@ -92,6 +102,10 @@ export function createDocuments(request: () => DashboardHost['request']) {
         return outcome.value
       } }
     },
+    promote(path: string) {
+      const pending = reading.get(path)
+      if (pending && !pending.speculative?.aborted) pending.observed = true
+    },
     invalidate(scope: DocumentChange) {
       for (const [path, before] of generations) {
         if (!affectedDocument(scope, path)) continue
@@ -123,6 +137,7 @@ export function createDocuments(request: () => DashboardHost['request']) {
       const entry = held.get(path)
       if (!entry) return
       entry.presented = true
+      entry.prefetched = false
       for (const watch of watchers) watch(path, entry.value)
     },
     drawn(path: string) { const entry = held.get(path); return entry?.presented ? entry.value : undefined },
@@ -134,10 +149,14 @@ export function createDocuments(request: () => DashboardHost['request']) {
     generation,
     read: currentRead,
     held: (path: string) => held.get(path)?.value,
+    freshPrefetch(path: string, fresh: number) {
+      const entry = held.get(path)
+      return Boolean(entry?.prefetched && prepared(entry, fresh))
+    },
     arriving(path: string): Promise<unknown> | undefined {
       if (opening?.path === path && opening.generation === generation(path)) return currentRead(path)
       const pending = reading.get(path)
-      return pending && !pending.speculative ? currentRead(path, undefined, pending) : undefined
+      return pending && !pending.speculative?.aborted ? currentRead(path, undefined, pending) : undefined
     },
     prefetch(path: string, fresh: number, signal?: AbortSignal): Promise<unknown> {
       const entry = held.get(path)

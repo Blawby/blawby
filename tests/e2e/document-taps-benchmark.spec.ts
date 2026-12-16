@@ -26,6 +26,7 @@ type Destination = { name: string; from: string; to: string; control(page: Page)
 async function markTap(page: Page, control: Locator, marker: string) {
   await page.evaluate(target => {
     window.addEventListener('pointerdown', event => {
+      window.dispatchEvent(new Event('dashboard-benchmark-tap'))
       const input = performance.now() - event.timeStamp
       const start = event.timeStamp
       const frame = () => {
@@ -185,9 +186,20 @@ test('fourteen dashboard taps across a fresh read, a held read and a revisit', a
           window.fetch = function(input, init) {
             const url = new URL(input instanceof Request ? input.url : input.toString(), location.href)
             if (early && init?.priority === 'low' && url.pathname + url.search === target) {
-              return new Promise<Response>((_, reject) => {
-                if (init.signal?.aborted) reject(init.signal.reason)
-                else init.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true })
+              return new Promise<Response>((resolve, reject) => {
+                const send = () => {
+                  init.signal?.removeEventListener('abort', cancel)
+                  resolve(original.call(window, input, init))
+                }
+                const cancel = () => {
+                  window.removeEventListener('dashboard-benchmark-tap', send)
+                  reject(init.signal?.reason)
+                }
+                if (init.signal?.aborted) cancel()
+                else {
+                  window.addEventListener('dashboard-benchmark-tap', send, { once: true })
+                  init.signal?.addEventListener('abort', cancel, { once: true })
+                }
               })
             }
             return original.call(window, input, init)

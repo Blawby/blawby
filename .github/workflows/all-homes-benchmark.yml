@@ -107,7 +107,7 @@ jobs:
           try {
             const db = proxy.env.DB
             const unitFields = process.env.BENCHMARK_ARM === 'candidate' ? ', COUNT(unit_id) AS unit_homes, COUNT(DISTINCT unit_id) AS units' : ''
-            const fixture = await db.prepare(`SELECT sqlite_version() AS engine, COUNT(*) AS homes${unitFields} FROM product_stay_configs WHERE organization_id = ?`).bind(tenant.organizationId).first()
+            const fixture = await db.prepare(`SELECT COUNT(*) AS homes${unitFields} FROM product_stay_configs WHERE organization_id = ?`).bind(tenant.organizationId).first()
             assert.equal(fixture.homes, 64)
             if (process.env.BENCHMARK_ARM === 'candidate') { assert.equal(fixture.unit_homes, 10); assert.equal(fixture.units, 5) }
             const plans = []

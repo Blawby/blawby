@@ -22,6 +22,7 @@ import { bookingEditorPath } from '../../shared/messages-contract'
 import { formatMinorAmount } from '../../shared/prices'
 import { todayScreenResponseSchema } from '../../shared/today-screen'
 import { insightsPageSchema } from '../../shared/insights'
+import { E2E_ADMIN_ID, E2E_PASSWORD, findE2eAuthFixture } from '../../config/development-auth-fixtures'
 import { DASHBOARD_PAYLOAD_ELEMENT } from '../../shared/dashboard-first-paint'
 import { resolveDashboardLevels } from '../../shared/dashboard-route'
 const WIDE = { width: 1440, height: 900 }
@@ -1014,8 +1015,12 @@ test('missing dashboard records keep Expo chrome, HTTP 404 and their sign-in ret
     for (const path of paths) {
       await visitor.goto(path)
       await expect(visitor).toHaveURL(new URL(`/login?redirect=${encodeURIComponent(path)}`, baseURL).href)
-      await loginAs(signedOut.request, baseURL!, undefined, tenant.organizationId)
-      expect((await visitor.goto(path))?.status()).toBe(404)
+      await visitor.getByLabel('Email', { exact: true }).fill(findE2eAuthFixture(E2E_ADMIN_ID).email)
+      await visitor.getByLabel('Password', { exact: true }).fill(E2E_PASSWORD)
+      const returned = visitor.waitForResponse(response => response.request().isNavigationRequest() && new URL(response.url()).pathname === path)
+      await visitor.getByRole('button', { name: /^Sign in with email/ }).click()
+      expect((await returned).status()).toBe(404)
+      await expect(visitor).toHaveURL(new URL(path, baseURL).href)
       await expect(visitor.getByTestId('dashboard-not-found')).toBeVisible()
       await signedOut.clearCookies()
     }

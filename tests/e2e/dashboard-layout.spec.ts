@@ -2,7 +2,7 @@ import { access, writeFile } from 'node:fs/promises'
 import { execFileSync } from 'node:child_process'
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test'
 import { pick } from 'zod/mini'
-import { dismissPreviewToolbar, embeddedDashboardDocument, openTenantPage, saveDashboardFixesEvidence } from './helpers'
+import { dismissPreviewToolbar, embeddedDashboardDocument, openTenantPage, saveDashboardFixesEvidence, waitForNuxtHydration } from './helpers'
 import { authRequestHeaders, loginAs } from './helpers/auth'
 import { mcpData, mcpRequest } from './helpers/mcp'
 import { acquireTenantMutationLock } from './helpers/tenant-mutation-lock'
@@ -1187,6 +1187,7 @@ test('missing dashboard records keep Expo chrome, HTTP 404 and their sign-in ret
       await visitor.goto(path)
       await expect(visitor).toHaveURL(url => url.origin === new URL(baseURL!).origin && url.pathname === '/login'
         && url.searchParams.get('redirect') === path && [...url.searchParams.keys()].length === 1)
+      await waitForNuxtHydration(visitor)
       await visitor.getByLabel('Email', { exact: true }).fill(findE2eAuthFixture(E2E_ADMIN_ID).email)
       await visitor.getByLabel('Password', { exact: true }).fill(E2E_PASSWORD)
       const returned = visitor.waitForResponse(response => response.request().isNavigationRequest() && new URL(response.url()).pathname === path)

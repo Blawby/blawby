@@ -224,10 +224,12 @@ test('fourteen dashboard taps across a fresh read, a held read and a revisit', a
         if (cpu > 1) await session.send('Emulation.setCPUThrottlingRate', { rate: cpu })
         await page.goto(route, { waitUntil: 'commit' })
         await page.waitForFunction(target => [...document.querySelectorAll(target)].some(node => node.getBoundingClientRect().width > 0 && node.getBoundingClientRect().height > 0), marker, { polling: 'raf', timeout: 15_000 })
-        paints.push(await page.evaluate(() => {
-          const html = (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming).responseEnd
-          return { html, visible: performance.now(), fcp: performance.getEntriesByName('first-contentful-paint')[0]?.startTime }
+        const painted = await page.evaluate(() => ({
+          html: (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming).responseEnd, visible: performance.now(),
         }))
+        await page.waitForFunction(() => performance.getEntriesByName('first-contentful-paint').length > 0, undefined, { timeout: 15_000 })
+        const fcp = await page.evaluate(() => performance.getEntriesByName('first-contentful-paint')[0]!.startTime)
+        paints.push({ ...painted, fcp })
       } finally { await context.close() }
     }
     for (const phase of ['early', 'ready'] as const) for (const step of cases) {
@@ -242,20 +244,20 @@ test('fourteen dashboard taps across a fresh read, a held read and a revisit', a
           window.addEventListener('dashboard-benchmark-tap', () => { tapped = true }, { once: true })
           window.fetch = function(input, init) {
             const url = new URL(input instanceof Request ? input.url : input.toString(), location.href)
-            if (early && !tapped && init?.priority === 'low' && targets.includes(url.pathname + url.search)) {
+            if (early && !tapped && targets.includes(url.pathname + url.search)) {
               return new Promise<Response>((resolve, reject) => {
                 const send = () => {
-                  init.signal?.removeEventListener('abort', cancel)
+                  init?.signal?.removeEventListener('abort', cancel)
                   resolve(original.call(window, input, init))
                 }
                 const cancel = () => {
                   window.removeEventListener('dashboard-benchmark-tap', send)
-                  reject(init.signal?.reason)
+                  reject(init?.signal?.reason)
                 }
-                if (init.signal?.aborted) cancel()
+                if (init?.signal?.aborted) cancel()
                 else {
                   window.addEventListener('dashboard-benchmark-tap', send, { once: true })
-                  init.signal?.addEventListener('abort', cancel, { once: true })
+                  init?.signal?.addEventListener('abort', cancel, { once: true })
                 }
               })
             }
@@ -277,7 +279,7 @@ test('fourteen dashboard taps across a fresh read, a held read and a revisit', a
           await page.waitForFunction(() => performance.now() > (performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? Infinity) + 900, undefined, { timeout: 15_000 })
           if (arm === 'candidate') await page.waitForFunction(paths => paths.every(path => performance.getEntriesByType('resource').some(entry => {
             const url = new URL(entry.name)
-            return url.pathname + url.search === path && (entry as PerformanceResourceTiming).responseEnd > 0
+            return url.pathname + url.search === path && (entry as PerformanceResourceTiming).responseStatus === 200
           })), targets, { timeout: 12_000 })
         }
         const before = await page.evaluate(paths => {
@@ -285,10 +287,11 @@ test('fourteen dashboard taps across a fresh read, a held read and a revisit', a
           const resources = performance.getEntriesByType('resource') as PerformanceResourceTiming[]
           const completion = paths.map(path => resources.find(resource => {
             const url = new URL(resource.name)
-            return url.pathname + url.search === path && resource.responseEnd > 0
+            return url.pathname + url.search === path && resource.responseStatus === 200
           })?.responseEnd)
           return { origin: performance.timeOrigin, paint, ahead: completion.every(end => end !== undefined) ? Math.max(...completion as number[]) : undefined, html: (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming).responseEnd }
         }, targets)
+        if (phase === 'early') expect(before.ahead, step.name + ' read completed before the early tap').toBeUndefined()
         const tap = await markTap(page, source, step.marker, step.editable)
         let revisit
         if (phase === 'ready') {

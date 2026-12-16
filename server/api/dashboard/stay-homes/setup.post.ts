@@ -63,6 +63,8 @@ export default defineHandler(async (event) => {
   const invalid = (field: string, message: string): never => {
     throw new HTTPError({ statusCode: 422, message, data: { code: 'VALIDATION_ERROR', field } })
   }
+  const selected = highlightChoices.filter(choice => answers[choice.value] === 1)
+  if (selected.length > highlightStep.max_selections) return invalid('highlights', platformText(applicationLocale(event), 'cms.stay_setup_highlights_detail'))
   if (body.action !== undefined && body.action !== 'exit') return invalid('action', 'Choose a home setup action')
   const revision = body.revision ?? null
   const key = typeof body.idempotency_key === 'string' ? body.idempotency_key.trim() : ''
@@ -127,8 +129,6 @@ export default defineHandler(async (event) => {
   if (step.id === 'photos') return next()
   if (typeof answers.name !== 'string' || !answers.name.trim() || answers.name.trim().length > STAY_SETUP_TITLE_LIMIT) return invalid('name', `Enter a listing title of up to ${STAY_SETUP_TITLE_LIMIT} characters`)
   if (step.id === 'title') return next()
-  const selected = highlightChoices.filter(choice => answers[choice.value] === 1)
-  if (selected.length > highlightStep.max_selections) return invalid('highlights', 'Choose up to two highlights')
   if (step.id === 'highlights') return jsonResponse({ next: steps[index + 1]!.id, suggested_description: selected.map(choice => platformText(applicationLocale(event), `cms.stay_setup_highlight_line_${choice.value}`)).join(' ') })
   if (answers.description !== undefined && (typeof answers.description !== 'string' || answers.description.length > STAY_SETUP_DESCRIPTION_LIMIT)) return invalid('description', `Enter a description of up to ${STAY_SETUP_DESCRIPTION_LIMIT} characters`)
 

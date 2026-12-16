@@ -2848,7 +2848,9 @@ test.describe('dashboard pane hierarchy', () => {
       const change = async (add: RegExp, remove: RegExp) => {
         await open(page, `/dashboard/${tenant.slug}/team`)
         await page.getByRole('link', { name: /E2E Demo Role Owner/ }).click()
-        await page.getByRole('link', { name: /^Role for E2E Demo Role Owner/ }).click()
+        const roleRow = page.getByTestId('catalog-role').filter({ visible: true })
+        await expect(roleRow.getByText('Role', { exact: true })).toBeVisible()
+        await roleRow.click()
         const save = page.getByTestId('catalog-save')
         await expect(save).toBeDisabled()
         if (add.source === '^Admin') {

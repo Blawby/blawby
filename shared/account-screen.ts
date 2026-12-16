@@ -34,7 +34,7 @@ export const ACCOUNT_AVAILABILITY_PATH = `${ACCOUNT_SETTINGS_DESTINATION.to}/cal
 export const AVAILABILITY_HOURS_CONCERNS = ['timezone', ...WEEKDAYS] as const
 export const AVAILABILITY_PROFILE_CONCERNS = ['name', 'photo', 'bio', 'published'] as const
 const availabilitySections = [
-  '', '/hours', '/profile', '/time-off', '/google-calendar',
+  '', '/hours', '/profile', '/profile/edit', '/time-off', '/google-calendar',
   ...AVAILABILITY_HOURS_CONCERNS.map(concern => `/hours/${concern}`),
   ...AVAILABILITY_PROFILE_CONCERNS.map(concern => `/profile/${concern}`),
 ] as const

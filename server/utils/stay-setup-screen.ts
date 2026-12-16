@@ -49,10 +49,11 @@ export async function readStayHomeSetupScreen(event: H3Event): Promise<CatalogSc
     switch (step.id) {
       case 'address-search':
         own.push({ key: key('address_query'), label: step.title, kind: 'place', value: String(answers.address_query ?? ''), optional: true, placeholder: step.search_placeholder,
-          place: { autocomplete_path: '/api/dashboard/google-places/autocomplete', details_path: '/api/dashboard/google-places/details', purpose: 'address', min_length: 3, attribution: 'Google Maps',
+          place: { autocomplete_path: '/api/dashboard/google-places/autocomplete', details_path: '/api/dashboard/google-places/details', current_location: { label: t('use_my_current_location'), denied: t('location_access_refused'), selected: t('location_pin_selected'), failed: t('location_lookup_failed'), pin_field: 'pin' },
+            purpose: 'address', min_length: 3, attribution: 'Google Maps',
             empty_label: t('no_matching_places_on_google_maps'), no_address_label: t('this_result_has_no_street_address_choose_another_result_or_enter_it'),
             search_failed_label: t('google_maps_search_failed_try_again'), details_failed_label: t('could_not_load_that_place_from_google_maps_try_again'),
-            targets: { country: key('country'), address: key('address'), city: key('city'), state: key('state'), zip_code: key('zip_code'), timezone: key('timezone') } } })
+            targets: { pin: 'pin', country: key('country'), address: key('address'), city: key('city'), state: key('state'), zip_code: key('zip_code'), timezone: key('timezone') } } })
         break
       case 'address':
         own.push({ key: key('country'), label: step.fields[0]!.label, kind: 'select', joined: true, value: String(answers.country ?? ''), clears, choices: listPhoneCountries().map(({ code, name }) => ({ value: code, label: name })) },
@@ -69,10 +70,10 @@ export async function readStayHomeSetupScreen(event: H3Event): Promise<CatalogSc
         own.push({ key: 'pin', label: step.title, kind: 'pin', value: pinValue, optional: true, omit_empty: true, pin: pin(true) })
         break
       case 'visibility':
-        own.push({ key: key('stay_map_sharing'), label: step.title, kind: 'radio', value: String(answers.stay_map_sharing ?? 'general'), choices: [
-          { value: 'general', label: t('show_the_general_area'), description: t('guests_see_an_area_around_your_home_until_they_book') },
-          { value: 'specific', label: t('show_the_specific_location'), description: t('guests_see_the_pin_you_placed') }] },
-        { key: 'preview.pin', label: step.title, kind: 'pin', value: '', display_only: true, optional: true, pin: pin(false, { source: 'pin', approximate_when: { field: key('stay_map_sharing'), value: 'general' } }) })
+        own.push({ key: 'preview.pin', label: step.title, kind: 'pin', value: '', display_only: true, optional: true, pin: pin(false, { source: 'pin', approximate_when: { field: key('stay_map_sharing'), value: 'general' } }) },
+          { key: key('stay_map_sharing'), label: step.title, kind: 'radio', choice_layout: 'switch', value: String(answers.stay_map_sharing ?? 'general'), choices: [
+            { value: 'general', label: t('show_the_general_area') },
+            { value: 'specific', label: t('show_the_specific_location'), description: t('guests_see_the_pin_you_placed') }] })
         break
       case 'rooms':
         own.push(...step.counts.map(count => number(count.key, count.label, count.min, Math.min(count.max, 9999))))
@@ -89,7 +90,7 @@ export async function readStayHomeSetupScreen(event: H3Event): Promise<CatalogSc
         own.push(text('name', step.name_label, { max_length: step.max_length, text_editor: {} }))
         break
       case 'highlights':
-        own.push(...step.choices.map(choice => toggle(choice.value, choice.label)))
+        own.push(...step.choices.map(choice => toggle(choice.value, choice.label, { inline_toggle: true, selection_group: { id: step.id, max: step.max_selections, icon: choice.icon! } })))
         break
       case 'description':
         own.push({ key: key('description'), label: step.name_label, kind: 'textarea', value: String(answers.description ?? ''), optional: true, trim: true, max_length: STAY_SETUP_DESCRIPTION_LIMIT, text_editor: {} })

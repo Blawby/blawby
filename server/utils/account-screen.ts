@@ -1,6 +1,6 @@
 import { isAPIError } from 'better-auth/api'
 import { HTTPError, type H3Event } from 'nitro'
-import { ACCOUNT_AVATAR_MAX_BYTES, ACCOUNT_PHONE_OTP_LENGTH, AVAILABILITY_PROFILE_CONCERNS, ACCOUNT_LOGIN_PATH, ACCOUNT_MENU_PATH, ACCOUNT_NOTIFICATIONS_PATH, ACCOUNT_SETTINGS_DESTINATION, ACCOUNT_WORKSPACE_PICKER, getThemeOptions, accountAvailabilityPath, accountRows, accountScreenReference, accountSignOutRow, accountWorkspaceDeletionPath, describeDevice, paymentAmountLabel, paymentHeadline, paymentWhenLabel, paymentYearLabel, type AccountScreenView } from '~/shared/account-screen'
+import { ACCOUNT_AVATAR_MAX_BYTES, ACCOUNT_PHONE_OTP_LENGTH, ACCOUNT_LOGIN_PATH, ACCOUNT_MENU_PATH, ACCOUNT_NOTIFICATIONS_PATH, ACCOUNT_SETTINGS_DESTINATION, ACCOUNT_WORKSPACE_PICKER, getThemeOptions, accountAvailabilityPath, accountRows, accountScreenReference, accountSignOutRow, accountWorkspaceDeletionPath, describeDevice, paymentAmountLabel, paymentHeadline, paymentWhenLabel, paymentYearLabel, type AccountScreenView } from '~/shared/account-screen'
 import { scopedAvailabilityReturn } from '~/shared/calendar-settings'
 import { deviceNotificationControl } from '~/server/utils/device-notifications'
 import { menuInstallPrompt, searchPalette } from '~/server/utils/dashboard-menu'
@@ -17,7 +17,7 @@ import { cloudflareEnv } from '~/server/utils/api-response'
 import { createAuth } from '~/server/utils/auth'
 import type { AccountPane, AccountSession } from '~/server/utils/dashboard-context'
 import { addLocalDays, formatCalendarDate, formatTime, formatTimestamp, isValidCalendarDate, localDateAt, localDateTimeToInstant, timezoneLabel, TIMEZONE_OPTIONS } from '~/utils/timezone'
-import type { BatchQuery } from '~/server/db'
+import { presentProductSql, type BatchQuery } from '~/server/db'
 import { prepareNotificationBounce, prepareNotificationCategoryLabels, prepareNotificationPreferences } from '~/server/domain/notification-preferences'
 import { prepareBuyerActivities, prepareBuyerPayments } from '~/server/domain/payments/buyer'
 import { describeNotificationSetting, isMandatoryEmailCategory, isNotificationCategory, NOTIFICATION_CATEGORIES, NOTIFICATION_CATEGORY_ICONS } from '~/shared/notification-categories'
@@ -49,12 +49,12 @@ function accountText(locale: string) {
 
 /** The row an availability screen opens beside it on a wide screen, as a suffix of its path: hours, then their timezone; a profile, its name. */
 export function availabilityOpens(section?: string, concern?: string) {
-  return !section ? '/hours' : concern ? undefined : section === 'hours' ? '/hours/timezone' : section === 'profile' ? '/profile/name' : undefined
+  return !section ? '/hours' : concern ? undefined : section === 'hours' ? '/hours/timezone' : section === 'profile' ? undefined : undefined
 }
 
 export function accountAvailabilityScreen(
   path: string, context: NonNullable<CatalogScreenDocument['availability_context']>,
-  organization: { slug: string; name: string; canManageBilling: boolean; own: boolean }, locale: string, section?: string, concern?: string, calendarReturn?: string,
+  organization: { slug: string; name: string; canManageBilling: boolean; own: boolean; profile?: CatalogRow }, locale: string, section?: string, concern?: string, calendarReturn?: string,
   reference: (path: string, calendarReturn?: string) => CatalogRow['document'] = accountScreenReference,
 ): CatalogScreenDocument {
   const t = accountText(locale)
@@ -93,11 +93,13 @@ export function accountAvailabilityScreen(
     ] }
   }
   if (section === 'profile' && !concern) {
-    return { ...document, title: t('public_profile'), auto_open: destination(availabilityOpens(section)!),
-      rows: AVAILABILITY_PROFILE_CONCERNS.filter(id => id !== 'published' || context.can_manage).map(id => row(id, profileLabels[id], `/profile/${id}`, {
-        name: schedule?.public_name ?? undefined, photo: undefined, bio: schedule?.public_bio ?? undefined,
-        published: schedule?.public_approved ? t('published') : t('not_published'),
-      }[id])),
+    return { ...document, title: t('public_profile'),
+      cards: organization.profile ? [{ ...organization.profile, label: schedule?.public_name || organization.profile.label, image: schedule?.public_photo_url || organization.profile.image }] : [],
+      header_actions: [{ id: 'edit', label: t('edit'), to: destination('/profile/edit'), document: reference(path + '/profile/edit', calendarReturn) }],
+      rows: [
+        ...(organization.profile?.badge ? [{ id: 'verification', label: organization.profile.badge.label, icon: 'i-lucide-shield-check' }] : []),
+        ...(schedule?.public_bio ? [{ id: 'biography', label: schedule.public_bio, paragraph: true as const, clamp: { lines: 4, more: t('read_more') } }] : []),
+      ],
     }
   }
   const base = `/api/organizations/${encodeURIComponent(context.organization_id)}/members/${encodeURIComponent(context.member_id)}`
@@ -132,6 +134,13 @@ export function accountAvailabilityScreen(
   }
   if (section === 'profile') {
     const lead = t('account_profile_approval_after_edit')
+    if (concern === 'edit') return control(t('public_profile'), 'profile', {
+      name: profileLabels.name, bio: profileLabels.bio, photo: profileLabels.photo, published: profileLabels.published,
+      use_account: t('use_your_account_photo'), add: t('add_a_photo'), remove: t('remove_photo'),
+      unavailable: t('this_device_cannot_choose_a_file_here'), failed: t('the_photo_could_not_be_uploaded'), not_ready: t('this_photo_is_not_ready_yet'),
+    }, { lead, account_photo: organization.own ? true : undefined, media_upload: {
+      path: `/api/editor/organizations/${encodeURIComponent(context.organization_id)}/media/upload`, ...uploadLimit(locale, MAX_IMAGE_BYTES),
+    } })
     if (concern === 'name' || concern === 'bio') return control(profileLabels[concern], concern, {
       input: profileLabels[concern],
       characters_available: platformText(locale, 'cms.value_1_characters_available', { value_1: '{value_1}' }),
@@ -162,6 +171,34 @@ export function accountAvailabilityScreen(
     ...(organization.canManageBilling ? { billing_to: offerDestination(offer('calendar_sync'), `/dashboard/${encodeURIComponent(organization.slug)}`) } : {}),
   })
   throw new HTTPError({ statusCode: 404, message: t('account_availability_field_unavailable') })
+}
+
+/** The host's identity and the reviews of the offerings they look after, in the screen's existing batch. */
+export function memberProfilePlan(organization: string | { sql: string }, member: string | { sql: string; params?: unknown[] }, locale: string) {
+  const t = accountText(locale)
+  const query: BatchQuery = { query: `SELECT u.name, u.image, u.emailVerified AS email_verified, COUNT(r.id) AS review_count, AVG(r.rating) AS rating,
+    (SELECT MIN(k.starts_at) FROM bookings k JOIN product_booking_configs c ON c.organization_id = k.organization_id AND c.product_id = k.product_id
+      JOIN products p ON p.organization_id = k.organization_id AND p.id = k.product_id
+      WHERE c.assigned_member_id = m.id AND k.organization_id = m.organizationId AND k.status = 'confirmed' AND julianday(k.starts_at) <= julianday('now') AND ${presentProductSql('p')}) AS first_hosted_at
+    FROM member m JOIN user u ON u.id = m.userId
+    LEFT JOIN product_booking_configs b ON b.organization_id = m.organizationId AND b.assigned_member_id = m.id AND EXISTS (SELECT 1 FROM products p WHERE p.id = b.product_id AND p.organization_id = b.organization_id AND ${presentProductSql('p')})
+    LEFT JOIN reviews r ON r.organization_id = b.organization_id AND r.product_id = b.product_id AND r.status = 'approved'
+    WHERE m.organizationId = ${typeof organization === 'string' ? '?' : organization.sql} AND m.id = ${typeof member === 'string' ? '?' : member.sql}
+    GROUP BY m.id`, params: [...typeof organization === 'string' ? [organization] : [], ...typeof member === 'string' ? [member] : member.params ?? []] }
+  return { query, read(result: D1Result): CatalogRow {
+    const row = result.results[0] as { name: string; image: string | null; email_verified: number; review_count: number; rating: number | null; first_hosted_at: string | null } | undefined
+    if (!row) throw new HTTPError({ statusCode: 404, message: t('account_availability_field_unavailable') })
+    const first = row.first_hosted_at ? new Date(row.first_hosted_at) : null
+    const now = new Date()
+    const years = first ? now.getUTCFullYear() - first.getUTCFullYear() - (now.getUTCMonth() < first.getUTCMonth() || now.getUTCMonth() === first.getUTCMonth() && now.getUTCDate() < first.getUTCDate() ? 1 : 0) : null
+    return { id: 'identity', label: row.name, image: row.image, avatar: true, card_style: 'offer', image_size: 96,
+      badge: { label: `${t('email')} · ${row.email_verified ? t('verified') : t('not_verified')}`, tone: row.email_verified ? 'success' : 'neutral' },
+      stat_card: { verified: Boolean(row.email_verified), figures: [
+        ...(row.review_count > 0 && row.rating !== null ? [{ value: row.review_count.toLocaleString(locale), label: t('reviews') }, { value: row.rating.toLocaleString(locale, { maximumFractionDigits: 2 }), label: t('rating') }] : []),
+        ...(years !== null ? [{ value: years.toLocaleString(locale), label: t('years_hosting') }] : []),
+      ] } }
+
+  } }
 }
 
 const NOTIFICATION_SYMBOLS = {
@@ -425,6 +462,7 @@ function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareE
     }
     const target = { query: `(SELECT id FROM (${membership.query}))`, params: membership.params }
     const settings = prepareMemberSchedulingSettings(organizationId, target)
+    const profile = section === 'profile' ? memberProfilePlan(organizationId, { sql: target.query, params: target.params }, locale) : null
     const conflicts = section === 'google-calendar' ? prepareMemberCalendarConflicts(organizationId, target) : null
     const plan = prepareOrganizationPlan(organizationId)
     const opened = availabilityOpens(section, concern)
@@ -433,7 +471,7 @@ function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareE
       ...opened && !params.get('calendar_return') ? { opens: accountAvailabilityPath(organizationId) + opened } : {},
       queries: [membership, settings.query,
         { query: `${plan.query.query} AND EXISTS (${membership.query})`, params: [...plan.query.params, ...membership.params] },
-        ...(conflicts ? [conflicts.query] : [])],
+        ...(conflicts ? [conflicts.query] : []), ...(profile ? [profile.query] : [])],
       async read(_session: AccountSession, [memberResult, scheduleResult, subscription, candidates]: D1Result[]): Promise<CatalogScreenDocument> {
         const member = memberResult!.results[0] as { id: string; role: string; slug: string; name: string } | undefined
         if (!member) throw new HTTPError({ statusCode: 404, message: text('you_are_not_a_member_of_this_organization'), data: { code: 'ORGANIZATION_NOT_FOUND' } })
@@ -445,7 +483,7 @@ function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareE
         const path = accountAvailabilityPath(organizationId)
         const context = { organization_id: organizationId, member_id: member.id, can_manage: canManage, calendar_sync: calendarSync, scheduling: schedule }
         const canManageBilling = section === 'google-calendar' && await roleAllows({ organizationId, role: member.role, permissions: { billing: ['update'] } })
-        const document = accountAvailabilityScreen(path, context, { slug: member.slug, name: member.name, canManageBilling, own: true }, locale, section, concern, scopedAvailabilityReturn(params.get('calendar_return'), member.slug))
+        const document = accountAvailabilityScreen(path, context, { slug: member.slug, name: member.name, canManageBilling, own: true, ...(profile ? { profile: profile.read(candidates!) } : {}) }, locale, section, concern, scopedAvailabilityReturn(params.get('calendar_return'), member.slug))
         if (!conflicts || !calendarSync || !schedule || schedule.calendar_status !== 'ready') return document
         if (!schedule.timezone) throw new HTTPError({ statusCode: 409, message: text('account_calendar_no_timezone') })
         const timezone = schedule.timezone

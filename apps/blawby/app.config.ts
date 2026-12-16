@@ -11,12 +11,12 @@ function text(catalog: Record<string, string>, key: string, file: string) {
   if (!value) throw new Error(`${file} has no ${key}`)
   return value
 }
-const permissions = (photos: string, camera: string) => ({ ios: { NSPhotoLibraryUsageDescription: photos, NSCameraUsageDescription: camera } })
+const permissions = (photos: string, camera: string, location: string) => ({ ios: { NSPhotoLibraryUsageDescription: photos, NSCameraUsageDescription: camera, NSLocationWhenInUseUsageDescription: location } })
 const locales = Object.fromEntries([
-  ['en', permissions(english.cms.permission_photos, english.cms.permission_camera)],
+  ['en', permissions(english.cms.permission_photos, english.cms.permission_camera, english.cms.permission_location)],
   ...fs.readdirSync(catalogs).filter(file => file.endsWith('.json')).map((file) => {
     const catalog = JSON.parse(fs.readFileSync(path.join(catalogs, file), 'utf8')) as Record<string, string>
-    return [file.slice(0, -'.json'.length), permissions(text(catalog, 'cms.permission_photos', file), text(catalog, 'cms.permission_camera', file))]
+    return [file.slice(0, -'.json'.length), permissions(text(catalog, 'cms.permission_photos', file), text(catalog, 'cms.permission_camera', file), text(catalog, 'cms.permission_location', file))]
   }),
 ])
 
@@ -58,6 +58,7 @@ export default (): ExpoConfig => withEarlierAppScenes({
     ['expo-secure-store', { faceIDPermission: false }],
     'expo-font',
     'expo-localization',
+    ['expo-location', { locationWhenInUsePermission: english.cms.permission_location }],
     'expo-notifications',
     ['expo-splash-screen', { image: './assets/splash-icon.png', backgroundColor: '#1F2547', imageWidth: 200 }],
     'expo-apple-authentication',

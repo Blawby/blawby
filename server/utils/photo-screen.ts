@@ -1,4 +1,4 @@
-import { photoUpload, uploadLimit } from '~/server/utils/media-mime'
+import { photoUpload, uploadLimit, MAX_IMAGE_BYTES } from '~/server/utils/media-mime'
 import { HTTPError, type H3Event } from 'nitro'
 import { BATCH_VIEWER, isOrganizationWideRole, memberAccessPrincipal } from '~/server/utils/member-access'
 import { applicationLocale } from '~/server/utils/localization'
@@ -38,7 +38,7 @@ async function photoScreen(event: H3Event, slug: string, productId: string, part
   const base = `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}`
   const index = `${base}/photo`
   const link = (to: string): CatalogRow['document'] => ({ kind: 'catalog_screen', endpoint: listingScreenEndpoint(slug, productId, to) })
-  const upload = { path: `/api/editor/organizations/${org}/media/upload`, field: 'image' as const, accept: 'image' as const, ...uploadLimit(locale, 20 * 1024 * 1024), choose_label: t('add_photos'), replace_label: t('add_photos'), remove_label: t('remove_photo') }
+  const upload = { path: `/api/editor/organizations/${org}/media/upload`, field: 'image' as const, accept: 'image' as const, ...uploadLimit(locale, MAX_IMAGE_BYTES), choose_label: t('add_photos'), replace_label: t('add_photos'), remove_label: t('remove_photo') }
   const form = (title: string, fields: CatalogField[], path: string, method: 'POST' | 'PUT' | 'PATCH', baseBody: Record<string, unknown>, returnTo: string, extra: Partial<CatalogScreenDocument> = {}): CatalogScreenDocument => ({
     title, presentation: dashboardPresentation, rows: [], fields: fields.map(field => ({ ...field, disabled: !manage || field.disabled })), save_label: t('save'), cancel_label: t('cancel'), desktop_cancel: true, ...extra,
     ...(manage ? { commit: { kind: 'submit_request' as const, path, method, return_to: returnTo, base: baseBody } } : {}),

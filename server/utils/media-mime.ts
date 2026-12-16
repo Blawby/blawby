@@ -12,7 +12,7 @@ export function uploadLimit(locale: string, max_bytes: number) {
 
 /** A photos field's upload to the business's media library, with every word of choosing, dropping, ordering and marking the cover. */
 /** A photos field's upload: `cover` where the first photo is the record's cover, as a home's. */
-export function photoUpload(locale: string, organizationId: string, { max_bytes = 20 * 1024 * 1024, cover = false }: { max_bytes?: number; cover?: boolean } = {}) {
+export function photoUpload(locale: string, organizationId: string, { max_bytes = MAX_IMAGE_BYTES, cover = false }: { max_bytes?: number; cover?: boolean } = {}) {
   const t = (key: string) => platformText(locale, `cms.${key}`)
   return { path: `/api/editor/organizations/${encodeURIComponent(organizationId)}/media/upload`, field: 'image' as const, accept: 'image' as const, ...uploadLimit(locale, max_bytes),
     choose_label: t('add_photos'), replace_label: t('add_more_photos'), remove_label: t('remove_photo'), move_earlier_label: t('move_photo_earlier'),

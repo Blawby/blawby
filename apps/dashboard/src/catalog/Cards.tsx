@@ -280,7 +280,8 @@ export function Cards({ doc, ink, go, action, busy, showTable, toggleTable }: { 
       if ((card.card_style === 'banner' || card.card_style === 'offer') && !card.eyebrow && (card.to || card.action || card.dialog)) return <Pressable key={card.id}
         testID={card.dialog ? `offer-${card.id}` : `dashboard-menu-${card.id}`} accessibilityLabel={card.label} disabled={unavailable} {...nav}
         style={{ width: '100%', flexDirection: 'row', alignItems: 'center', gap: p.gap, padding: 20, borderRadius: 16, backgroundColor: ink.card }}>
-        {card.image ? <Image accessibilityIgnoresInvertColors source={image(card.image)} resizeMode="contain" style={{ width: card.image_size, height: card.image_size }} /> : null}
+        {card.image ? <Image accessibilityIgnoresInvertColors source={image(card.image)} resizeMode="contain" style={{ width: card.image_size, height: card.image_size }} />
+          : card.icon ? <Picture name={card.icon} size={24} color={ink.text} /> : null}
         <View style={{ flex: 1 }}>
           <Text style={{ color: ink.text, fontWeight: '600', fontSize: p.title_size }}>{card.label}</Text>
           {card.summary ? <Text style={{ color: ink.secondary, fontSize: p.body_size }}>{card.summary}</Text> : null}

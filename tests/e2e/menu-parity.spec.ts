@@ -608,6 +608,34 @@ test('earnings performance expands the selected month and preserves the future e
 })
 
 
+test('a month\'s Transactions link lists a payment made just after midnight on its first day in the business\'s clock', async ({ page, baseURL }, info) => {
+  const tenant = seededTenant('lodging')
+  const release = await acquireTenantMutationLock(info, tenant.organizationId)
+  const sql = (command: string) => localSql(baseURL!, command)
+  const fixture = 'menu-parity-local-day-payment'
+  // Two months ago, at 00:30 on its first day in the business's own clock.
+  const now = new Date()
+  const month = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 2, 1)).toISOString().slice(0, 7)
+  const wall = Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)) - 1, 1, 0, 30)
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: tenant.timezone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' })
+    .formatToParts(new Date(wall)).map(part => [part.type, Number(part.value)]))
+  const paidAt = new Date(wall - (Date.UTC(parts.year!, parts.month! - 1, parts.day!, parts.hour!, parts.minute!) - wall)).toISOString()
+  try {
+    sql(`INSERT INTO payments (id, organization_id, stripe_account_id, livemode, subject_type, currency, amount, price_snapshot_json, captured_amount, refunded_amount, created_at, updated_at)
+      VALUES ('${fixture}', '${tenant.organizationId}', 'acct_menu_parity', 0, 'booking', '${tenant.currency}', 123400, '{"title":"Stay"}', 123400, 0, '${paidAt}', '${paidAt}')`)
+    await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+    await page.goto(`/dashboard/${tenant.slug}/earnings/performance?month=${month}`)
+    await visibleRow(page, 'month-transactions').click()
+    const last = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0)).toISOString().slice(0, 10)
+    await expect(page).toHaveURL(new RegExp(`/earnings/transactions\\?from=${month}-01&through=${last}$`))
+    const day = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${month}-01T00:00:00Z`))
+    await expect(visibleRow(page, fixture)).toContainText(`Paid ${day}`)
+    await picture(page, info, 'row-07-transactions-local-day')
+  } finally {
+    try { sql(`DELETE FROM payments WHERE id = '${fixture}'`) } finally { await release() }
+  }
+})
+
 test('released iPhone account, team and invitation requests decode', async ({ page, baseURL }) => {
   const tenant = seededTenant('lodging')
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)

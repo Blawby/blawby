@@ -170,6 +170,10 @@ test('listing choices, custom link, booking mode and amenities save and reload o
     await page.getByTestId('catalog-custom-link').click()
     const link = page.getByRole('textbox', { name: 'Custom link', exact: true })
     await expect(link).toHaveValue(original.slug)
+    // Before the host types, the public address shows once, under the field, and nothing says it is unchanged.
+    await expect(page.getByText(new RegExp(`^https?://[^ ]+/stays/${original.slug}$`))).toHaveCount(1)
+    await expect(page.getByText(/Nothing changed/)).toHaveCount(0)
+    await page.screenshot({ path: testInfo.outputPath('listing-editor-row-04-custom-link-375.png') })
     await link.fill(original.slug.toUpperCase() + '!')
     await expect(page.getByText(/Nothing changed/)).toBeVisible()
     await expect(page.getByTestId('catalog-save')).toBeDisabled()
@@ -209,7 +213,10 @@ test('listing choices, custom link, booking mode and amenities save and reload o
     await page.screenshot({ path: testInfo.outputPath('listing-editor-custom-link-reloaded-375.png') })
 
     await open(page, `${listing}/property-type`)
+    // Two groups, titled as Airbnb titles them: the kind of place, then its type.
+    await expect(page.getByText('Which is most like your place?', { exact: true })).toBeVisible()
     await page.getByRole('radio', { name: 'Apartment', exact: true }).click()
+    await expect(page.getByText('Property type', { exact: true }).last()).toBeVisible()
     await page.getByRole('radio', { name: /^Loft/ }).click()
     const propertySaved = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === endpoint)
     await page.getByTestId('catalog-save').click()
@@ -220,6 +227,8 @@ test('listing choices, custom link, booking mode and amenities save and reload o
     const propertyRead = await page.request.get(endpoint)
     expect(propertyRead.status()).toBe(200)
     expect((await propertyRead.json()).product.stay).toMatchObject({ property_type_group: 'apartments', property_type: 'loft' })
+    await page.getByText('Which is most like your place?', { exact: true }).scrollIntoViewIfNeeded()
+    await page.screenshot({ path: testInfo.outputPath('listing-editor-row-05-property-type-groups-375.png') })
     await page.getByRole('radio', { name: /^Loft/ }).scrollIntoViewIfNeeded()
     await page.screenshot({ path: testInfo.outputPath('listing-editor-property-type-reloaded-375.png') })
 
@@ -3506,7 +3515,22 @@ test.describe('dashboard pane hierarchy', () => {
     const path = `/dashboard/${tenant.slug}/messages/quick-replies`
     const api = `/api/dashboard/message-templates?org=${tenant.slug}&limit=100&offset=0`
     await page.setViewportSize(EVIDENCE_PHONE)
+    // Manage quick replies, opened from Messaging settings on a phone, has a back arrow that returns to them.
+    await open(page, `/dashboard/${tenant.slug}/messages?settings=1`)
+    await page.getByText('Quick replies', { exact: true }).click()
+    await expect(page).toHaveURL(new RegExp(`${path}$`))
+    const back = page.getByTestId('dashboard-navbar-back')
+    await expect(back).toBeVisible()
+    await page.screenshot({ path: testInfo.outputPath('calendar-row-01-manage-quick-replies-back-375.png') })
+    await back.click()
+    await expect(page).toHaveURL(/\/messages\?settings=1$/)
+    await expect(page.getByText('Messaging settings', { exact: true }).first()).toBeVisible()
     await open(page, path + '/new')
+    // The variables a message can carry read as labels, each capitalised.
+    await expect(page.getByRole('button', { name: 'Nights', exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'nights', exact: true })).toHaveCount(0)
+    await page.getByRole('button', { name: 'Nights', exact: true }).scrollIntoViewIfNeeded()
+    await page.screenshot({ path: testInfo.outputPath('calendar-row-02-message-variables-375.png') })
     const title = 'Arrival timing'
     await page.getByRole('textbox', { name: 'Name', exact: true }).fill(title)
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Your arrival details are ready.')
@@ -3518,7 +3542,8 @@ test.describe('dashboard pane hierarchy', () => {
     await page.getByRole('radio', { name: 'Custom time', exact: true }).click()
     const custom = page.getByRole('dialog', { name: 'Custom time', exact: true })
     await expect(custom.getByRole('combobox', { name: 'Event', exact: true })).toBeVisible()
-    await expect(custom.getByText('Scheduled for 1 day before Check-in at 10:00 AM', { exact: true })).toBeVisible()
+    await expect(custom.getByText('Scheduled for 1 day before check-in at 10:00 AM', { exact: true })).toBeVisible()
+    await page.screenshot({ path: testInfo.outputPath('calendar-row-03-schedule-sentence-375.png') })
     await expect(custom.getByRole('checkbox')).toHaveCount(0)
     await expect(custom.getByRole('button', { name: 'Apply', exact: true })).toBeInViewport({ ratio: 1 })
     await page.screenshot({ path: testInfo.outputPath('calendar-127-airbnb-schedule-custom-draft-375.png') })
@@ -3544,6 +3569,7 @@ test.describe('dashboard pane hierarchy', () => {
     const quickList = await quickDocument.json()
     expect(JSON.stringify(quickList)).toContain(title)
     expect(JSON.stringify(quickList)).toContain('or right after booking if booked later')
+    expect(JSON.stringify(quickList)).toContain('Scheduled for 1 day before check-in at 10:00 AM')
     await writeFile(testInfo.outputPath('calendar-saved-message-quick-document.json'), JSON.stringify(quickList))
     const nativePage = await page.request.get(api)
     expect(nativePage.status()).toBe(200)
@@ -3573,7 +3599,7 @@ test.describe('dashboard pane hierarchy', () => {
       await page.getByRole('radio', { name: 'Custom time', exact: true }).click()
       const checkout = page.getByRole('dialog', { name: 'Custom time', exact: true })
       await expect(checkout.getByRole('combobox', { name: 'Event', exact: true })).toHaveText('Checkout')
-      await expect(checkout.getByText('Scheduled for 1 day before Checkout at 6:00 PM', { exact: true })).toBeVisible()
+      await expect(checkout.getByText('Scheduled for 1 day before checkout at 6:00 PM', { exact: true })).toBeVisible()
       await page.screenshot({ path: testInfo.outputPath('calendar-checkout-preset-375.png') })
       await checkout.getByRole('button', { name: 'Cancel', exact: true }).click()
       await page.getByRole('button', { name: /^Scheduling/ }).click()

@@ -209,7 +209,7 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
       reported.current = true
       const stale = heldHead.current
       heldHead.current = false
-      lastHead.current = { title: document.screen.title, auto_open: document.screen.auto_open, owns_header: true, documentPath, generation: store.generation(documentPath), stale }
+      lastHead.current = { title: document.screen.title, auto_open: document.screen.auto_open, back_to: document.screen.back_to, owns_header: true, documentPath, generation: store.generation(documentPath), stale }
       titled(key, lastHead.current)
       store.presented(documentPath, initial.current.path === documentPath && initial.current.served ? initial.current.document : undefined)
       host.loaded?.(document)

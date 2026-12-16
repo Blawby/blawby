@@ -14,6 +14,7 @@ import { minorAmountToMajor } from '~/shared/prices'
 import type { CurrencyCode } from '~/shared/currencies'
 import { platformText } from '~/shared/platform-locales'
 import { applicationLocale } from '~/server/utils/localization'
+import { localDateAt } from '~/utils/timezone'
 
 /** A period's payments as a spreadsheet, every one of them, with the screen's columns in the reader's language. A buyer writes their own name, so text a spreadsheet would run as a formula is kept as text. */
 function transactionsCsv(rows: TransactionRow[], locale: string) {
@@ -106,28 +107,36 @@ export async function readDashboardTransactions(event: H3Event, query: Record<st
   return plan.read(await readDashboardMemberResources(event, { slug }, plan.queries))
 }
 
-/** Transactions and the location filter as statements read under the viewer's membership, in a screen's batch or on their own. */
+/**
+ * Transactions and the location filter as statements read under the viewer's membership, in a screen's batch or on their own. `from` and `through`
+ * are the business's own days; without them the period is its last 12 months, this one included, read in its clock once the batch has read it.
+ */
 export function prepareDashboardTransactions(event: H3Event, query: Record<string, unknown>) {
-  for (const key of ['from', 'to', 'after', 'location_id'] as const) {
+  for (const key of ['from', 'through', 'after', 'location_id'] as const) {
     if (query[key] !== undefined && (typeof query[key] !== 'string' || !query[key].trim())) throw new HTTPError({ statusCode: 400, message: `A valid ${key} is required`, data: { code: 'INVALID_QUERY', field: key } })
   }
   if (query.earnings_type !== undefined && query.earnings_type !== 'paid' && query.earnings_type !== 'refunded') throw new HTTPError({ statusCode: 400, message: 'Choose a valid earnings type', data: { code: 'INVALID_QUERY', field: 'earnings_type' } })
   const now = new Date()
   const limit = query.limit === undefined ? undefined : typeof query.limit === 'string' && /^\d+$/.test(query.limit) ? Number(query.limit) : NaN
+  const asked = { from: query.from as string | undefined, through: query.through as string | undefined }
+  // Before the business's clock is read, its 12 months reach back from the earliest month any clock is in now, to the latest day any clock is on.
   const plan = preparePaymentTransactions({ sql: BATCH_VIEWER.organization }, {
-    from: query.from as string | undefined ?? new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString(),
-    to: query.to as string | undefined ?? now.toISOString(), after: query.after as string | undefined,
-    limit, location_id: query.location_id as string | undefined, earnings_type: query.earnings_type as 'paid' | 'refunded' | undefined,
+    from: asked.from ?? `${shiftMonth(businessMonthCandidates(now)[0]!, -11)}-01`, through: asked.through ?? localDateAt(now, 'Etc/GMT-14'),
+    after: query.after as string | undefined, limit, location_id: query.location_id as string | undefined, earnings_type: query.earnings_type as 'paid' | 'refunded' | undefined,
     ...query.view === 'transactions_export' ? { all: true as const } : {},
   })
   const locations = prepareDashboardLocationsResource({ sql: BATCH_VIEWER.organization })
   return { queries: [...plan.queries, ...locations.queries], async read({ db, env, organization, userId, rows }: Pick<MemberResources, 'db' | 'env' | 'organization' | 'userId' | 'rows'>) {
     await assertOrganizationWideAccess(db, memberAccessPrincipal(organization, { env, event }))
     await authorizePayments({ organizationId: organization.id, userId, role: organization.role }, 'read')
-    return { ...plan.read(rows.slice(0, plan.queries.length), organization.id, organization.slug),
+    const timezone = organization.timezone
+    const period = { from: asked.from ?? `${shiftMonth(businessMonth(now, timezone), -11)}-01`, through: asked.through ?? localDateAt(now, timezone) }
+    return { ...plan.read(rows.slice(0, plan.queries.length), organization.id, organization.slug, { timezone, ...period }), from: period.from, through: period.through,
       locations: locations.read(rows.slice(plan.queries.length), organization.id).locations }
   } }
 }
+
+const shiftMonth = (month: string, by: number) => new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1 + by, 1)).toISOString().slice(0, 7)
 
 type FinancialPage = { rows: Array<{ id: string }>; next_cursor: string | null; source: string; refreshed_at: string }
 

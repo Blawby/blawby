@@ -8,11 +8,12 @@ import { createTables } from './support/table-product.ts'
 import { listStayHomes, updateStayHome, type StayAccess } from '../../server/domain/stays.ts'
 import { createAuth, type CloudflareEnv } from '../../server/utils/auth.ts'
 import { getOrganizationMembersData } from '../../server/utils/dashboard-members.ts'
+import { readHomeTeam } from '../../server/domain/home-cleaning.ts'
 import { applySchema } from './support/schema.ts'
 
 // Whoever leaves a business — removed by an owner, leaving on their own, or
 // deleting their account — stops being responsible for its homes and the
-// tables they handle, and open apps are told access changed. Each path runs through
+// tables they handle, is no longer in any home's cleaning order, and open apps are told access changed. Each path runs through
 // Better Auth's own HTTP handler, the way the dashboard and the app call it.
 
 const BASE = 'https://departure-proof.example'
@@ -20,7 +21,7 @@ const PASSWORD = 'DepartureProof123!'
 const ORG = 'org'
 const PEOPLE = ['owner', 'removed', 'leaver', 'deleter'] as const
 
-test('every way a member leaves clears their homes and tables and publishes access.changed', { timeout: 120_000 }, async () => {
+test('every way a member leaves clears their homes, tables and cleaning orders and publishes access.changed', { timeout: 120_000 }, async () => {
   const runtime = new Miniflare({ workers: [{ config: {
     name: 'departure-proof', compatibilityDate: '2024-11-01',
     manifest: { mainModule: 'index.mjs', modules: { 'index.mjs': { type: 'esm', contents: `export class Hub {
@@ -50,7 +51,7 @@ test('every way a member leaves clears their homes and tables and publishes acce
       await db.prepare('INSERT INTO user (id, name, email, "emailVerified", createdAt, updatedAt) VALUES (?, ?, ?, 1, 0, 0)').bind(person, person, `${person}@departure-proof.example`).run()
       await db.prepare("INSERT INTO account (id, accountId, providerId, userId, password, createdAt, updatedAt) VALUES (?, ?, 'credential', ?, ?, 0, 0)")
         .bind(`account-${person}`, person, person, await hashPassword(PASSWORD)).run()
-      await db.prepare('INSERT INTO member (id, organizationId, userId, role, createdAt) VALUES (?, ?, ?, ?, 0)').bind(`m-${person}`, ORG, person, person === 'owner' ? 'owner' : 'member').run()
+      await db.prepare('INSERT INTO member (id, organizationId, userId, role, createdAt) VALUES (?, ?, ?, ?, 0)').bind(`m-${person}`, ORG, person, person === 'owner' ? 'owner' : 'member,cleaner').run()
     }
 
     const auth = createAuth(env)
@@ -79,6 +80,8 @@ test('every way a member leaves clears their homes and tables and publishes acce
       } })
       homes[person] = home.id
       await updateStayHome(env, db, manager, home.id, { assigned_member_id: `m-${person}` })
+      // They clean it too: the cleaner role with task access on its team.
+      await db.prepare("INSERT INTO listing_message_members (organization_id, listing_id, member_id, access, cleaning_order) VALUES (?, ?, ?, 'tasks', 0)").bind(ORG, home.id, `m-${person}`).run()
       // The site's tables, handled by this person.
       tables[person] = (await createTables(db, env, { organizationId: ORG, locationId: `site-${person}`, actorId: 'owner', memberId: `m-${person}`, name: `Tables ${person}`,
         durationMinutes: 90, seats: 20, open: '18:00', lastSeating: '20:00', idempotencyKey: `tables-${person}` })).id
@@ -90,9 +93,12 @@ test('every way a member leaves clears their homes and tables and publishes acce
     const tablesAssignee = async (person: string) => db.prepare('SELECT assigned_member_id FROM product_booking_configs WHERE organization_id = ? AND product_id = ?').bind(ORG, tables[person]).first<string | null>('assigned_member_id')
     const removals = async (person: string) => db.prepare("SELECT COUNT(*) AS n FROM activity_entries WHERE organization_id = ? AND event_name = 'member.removed' AND json_extract(payload_json, '$.metadata.userId') = ?").bind(ORG, person).first('n')
     const accessChanges = async () => Number(await cache.get('access-changed:count') ?? '0')
+    const cleaners = async (person: string) => (await readHomeTeam(db, { ...manager, actorId: 'owner' }, homes[person]!)).cleaner_ids
+    const grants = async (person: string) => db.prepare('SELECT COUNT(*) AS n FROM listing_message_members WHERE organization_id = ? AND member_id = ?').bind(ORG, `m-${person}`).first('n')
     for (const person of PEOPLE.slice(1)) {
       assert.equal(await homeAssignee(person), `m-${person}`)
       assert.equal(await tablesAssignee(person), `m-${person}`)
+      assert.deepEqual(await cleaners(person), [`m-${person}`])
     }
 
     const departures: Array<[string, () => Promise<Response>]> = [
@@ -107,6 +113,9 @@ test('every way a member leaves clears their homes and tables and publishes acce
       assert.equal(await db.prepare('SELECT COUNT(*) AS n FROM member WHERE organizationId = ? AND userId = ?').bind(ORG, person).first('n'), 0)
       assert.equal(await homeAssignee(person), null, `${person}'s home is unassigned`)
       assert.equal(await tablesAssignee(person), null, `${person}'s tables are unassigned`)
+      // The home's cleaning order, which its Cleaning screens list by name, no longer holds them.
+      assert.equal(await grants(person), 0, `${person}'s home team places are removed`)
+      assert.deepEqual(await cleaners(person), [], `${person} is out of the cleaning order`)
       assert.equal(await removals(person), 1, `${person}'s departure is recorded once`)
       const departure = await db.prepare("SELECT actor_kind, actor_user_id, payload_json FROM activity_entries WHERE organization_id = ? AND event_name = 'member.removed' AND json_extract(payload_json, '$.metadata.userId') = ?")
         .bind(ORG, person).first<{ actor_kind: string; actor_user_id: string | null; payload_json: string }>()

@@ -11,7 +11,7 @@ import { earningsScreenEndpoint, type CatalogRow, type CatalogScreenDocument, ty
 import { channelReservationLabelKey, earningsParts, shownEarnings, type BookingValueReport, type EarningsOverview, type EarningsMonth, type EarningsPerformance, type TransactionRow, type TransactionsScreen } from '~/shared/earnings-display'
 import { paymentMoney, paymentStateLabel, paymentTransactionPath } from '~/shared/payment-display'
 import { platformText } from '~/shared/platform-locales'
-import { formatCalendarDate, formatTimestamp } from '~/utils/timezone'
+import { addLocalDays, formatCalendarDate, formatTimestamp, isValidCalendarDate } from '~/utils/timezone'
 import { unpaidBookings, unpaidQuery, type UnpaidRow } from '~/server/domain/unpaid'
 import { businessMonth } from '~/server/domain/payments/earnings'
 import type { StayChannel } from '~/shared/stay-channels'
@@ -32,7 +32,9 @@ const APPROVAL: Record<Approval['action'], [string, string]> = {
   reject_booking: ['cms.decline_the_booking_and_refund_value_1', 'cms.approve_decline_and_full_refund'],
   cancel_booking: ['cms.cancel_the_booking_and_refund_value_1', 'cms.approve_cancellation_and_full_refund'],
 }
-const monthKey = (date: Date) => `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`
+const shiftMonth = (month: string, by: number) => new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1 + by, 1)).toISOString().slice(0, 7)
+/** A month's first and last day, in the business's own calendar: the days its month bucket holds. */
+const monthDays = (month: string) => ({ from: `${month}-01`, through: addLocalDays(`${shiftMonth(month, 1)}-01`, -1) })
 const query = (event: H3Event, key: string) => { const value = getQuery(event)[key]; return typeof value === 'string' && value ? value : undefined }
 
 /** Money in and refunds out, from the payments D1 holds, in the words and order of one server document per screen. Payouts are Stripe's, opened in its Express Dashboard. */
@@ -69,7 +71,7 @@ export function earningsScreenPane(event: H3Event, slug: string, leaf: EarningsL
   let period: ReturnType<typeof transactionsPeriod>
   let plan: ReturnType<typeof prepareDashboardTransactions>
   try {
-    period = transactionsPeriod(event, now)
+    period = transactionsPeriod(event)
     plan = prepareDashboardTransactions(event, period.view)
   } catch (error) { return refused(slug, error) }
   return { slug, statements: plan.queries, read: async resources => { const page = await plan.read(resources); return readEarningsScreen(event, slug, leaf, async () => page, now, businessMonth(now, resources.organization.timezone)) } }
@@ -78,17 +80,13 @@ export function earningsScreenPane(event: H3Event, slug: string, leaf: EarningsL
 /** A screen whose query is refused answers in its own pane, not in the page around it. */
 const refused = (slug: string, error: unknown): MemberPane<CatalogScreenDocument> => ({ slug, statements: [], read: async () => { throw error } })
 
-/** The period, place and kind the transactions screen shows, from its query: the last 12 months unless a month is chosen. */
-function transactionsPeriod(event: H3Event, now: Date) {
+/** The period, place and kind the transactions screen shows, from its query: the business's days `from` through `through`, its last 12 months unless they are chosen. */
+function transactionsPeriod(event: H3Event) {
   const locationId = query(event, 'location_id'), type = query(event, 'earnings_type'), after = query(event, 'after')
-  const months = Array.from({ length: 12 }, (_, offset) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - offset, 1)))
   const from = query(event, 'from'), through = query(event, 'through')
-  const start = from ? new Date(`${from}T00:00:00.000Z`) : months.at(-1)!
-  const end = through ? new Date(`${through}T00:00:00.000Z`) : new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()))
-  if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || start > end) throw new HTTPError({ statusCode: 400, message: platformText(applicationLocale(event), 'cms.choose_a_valid_period') })
-  end.setUTCDate(end.getUTCDate() + 1)
-  const view = Object.fromEntries(Object.entries({ view: 'transactions', from: start.toISOString(), to: end.toISOString(), location_id: locationId, earnings_type: type, after }).filter(entry => entry[1] !== undefined)) as Record<string, string>
-  return { locationId, type, months, from, through, view }
+  if (from !== undefined && !isValidCalendarDate(from) || through !== undefined && !isValidCalendarDate(through) || from && through && from > through) throw new HTTPError({ statusCode: 400, message: platformText(applicationLocale(event), 'cms.choose_a_valid_period') })
+  const view = Object.fromEntries(Object.entries({ view: 'transactions', from, through, location_id: locationId, earnings_type: type, after }).filter(entry => entry[1] !== undefined)) as Record<string, string>
+  return { locationId, type, from, through, view }
 }
 
 /** `views` answers the screen's one view, from the rows its pane read in the page's batch. */
@@ -200,7 +198,7 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
       rows: [
         ...(year > 2000 ? [{ id: 'year-back', group: 'months', label: String(year - 1), ...visit({ month: `${year - 1}-${month.slice(5)}`, year: String(year - 1) }) }] : []),
         ...(year < Number(current.slice(0, 4)) ? [{ id: 'year-next', group: 'months', label: String(year + 1), ...visit({ month: `${year + 1}-${month.slice(5)}`, year: String(year + 1) }) }] : []),
-        { id: 'month-transactions', group: 'month', label: t('cms.transactions'), ...route('transactions', { from: `${month}-01`, through: new Date(Date.UTC(year, Number(month.slice(5)), 0)).toISOString().slice(0, 10) }) },
+        { id: 'month-transactions', group: 'month', label: t('cms.transactions'), ...route('transactions', monthDays(month)) },
         ...data.statistics.map(row => ({ id: `stat-${row.key}`, group: 'stats', label: row.label, value: row.display })),
         // Each offering's part of the month, in words at the row's end and as a bar under its amount, as Vue's.
         ...data.items.map(item => ({ id: `item-${item.title}`, group: 'items', label: item.title, image: item.image_url, value: money(item.paid, data.currency), value_detail: `${share(item.paid)}%`, share: share(item.paid) })),
@@ -271,9 +269,10 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
       save_label: t(button), save_destructive: true, commit: { kind: 'submit_request', path: `/api/dashboard/payments/refund?${new URLSearchParams({ org: slug })}`, method: 'POST', base: { action: 'approve', authorization_id: approval.id }, refresh_documents: documents, return_to: `${base}/refunds` } }
   }
 
-  const { locationId, type, months, from, through, view: period } = transactionsPeriod(event, now)
+  const { locationId, type, from, through, view: period } = transactionsPeriod(event)
   const { after: _page, ...whole } = period
   const data = await view<TransactionsScreen>()
+  const months = Array.from({ length: 12 }, (_, offset) => shiftMonth(current, -offset))
   const filters = { from, through, location_id: locationId, earnings_type: type }
   const when = (row: TransactionRow) => {
     if (!row.starts_at || !row.timezone) return row.title
@@ -282,9 +281,9 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
     return `${row.title} · ${first === last ? first : `${first}–${last}`}`
   }
   const monthChoices = months.map(month => ({
-    value: `${monthKey(month)}-01`,
-    label: formatCalendarDate(month.toISOString().slice(0, 10), locale, { month: 'long', year: 'numeric' }),
-    ...route('transactions', { ...filters, from: `${monthKey(month)}-01`, through: new Date(Date.UTC(month.getUTCFullYear(), month.getUTCMonth() + 1, 0)).toISOString().slice(0, 10) }),
+    value: `${month}-01`,
+    label: formatCalendarDate(`${month}-01`, locale, { month: 'long', year: 'numeric' }),
+    ...route('transactions', { ...filters, ...monthDays(month) }),
   }))
   const periodChoice = monthChoices.find(choice => choice.to === route('transactions', filters).to)
   const date = (value: string) => formatCalendarDate(value, locale, { dateStyle: 'medium' })
@@ -308,7 +307,7 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
     empty_group: 'transactions', empty_title: t('cms.no_transactions_in_this_period'), empty_illustration: '/images/empty-states/payments.webp',
     groups: [{ id: 'transactions', label: t('cms.transactions') }, { id: 'total', label: t('cms.export_csv') }],
     rows: [
-      ...data.payments.map(row => ({ id: row.id, group: 'transactions', image: row.image_url, image_size: 48, icon: 'i-lucide-receipt', value_align: 'end' as const, label: `${paymentStateLabel(row, locale)} ${formatTimestamp(row.created_at, locale, 'UTC', { month: 'short', day: 'numeric' })}`,
+      ...data.payments.map(row => ({ id: row.id, group: 'transactions', image: row.image_url, image_size: 48, icon: 'i-lucide-receipt', value_align: 'end' as const, label: `${paymentStateLabel(row, locale)} ${formatTimestamp(row.created_at, locale, data.timezone, { month: 'short', day: 'numeric' })}`,
         lines: [row.buyer_name ?? '', when(row)].filter(Boolean), value: money(row.captured_amount - row.refunded_amount, row.currency),
         value_detail: row.currency, ...(row.refunded_amount > 0 ? { summary: t('cms.refunded_value_1', { value_1: money(row.refunded_amount, row.currency) }) } : {}), to: row.to })),
       // The next page is appended under these rows in place; the totals and the export are the whole period's.

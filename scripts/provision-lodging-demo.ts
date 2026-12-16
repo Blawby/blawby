@@ -265,6 +265,73 @@ async function saveTurnover(home: Home, q: string) {
   console.log(`Verified ${home.name}: Today shows a check-in, an open clean and a checkout on ${day}`)
 }
 
+/** Where the studio's pin sits: its building on Ocean Avenue. */
+const STUDIO_PIN = { latitude: 34.0103, longitude: -118.4962 }
+
+async function saveMapPin(home: Home, q: string) {
+  const path = `/api/dashboard/stay-homes/${home.product_id}`
+  const read = async () => (await call<{ home: Home & { latitude: number | null; longitude: number | null } }>('GET', `${path}?${q}`)).data.home
+  if ((await read()).latitude === null) await call('PATCH', `${path}?${q}`, STUDIO_PIN)
+  const saved = await read()
+  if (saved.latitude !== STUDIO_PIN.latitude || saved.longitude !== STUDIO_PIN.longitude) throw new StepError(`${home.name} did not save its map pin`)
+  const { title } = (await call<{ title: string }>('GET', listingScreenEndpoint(DEMO.slug, home.product_id, 'location/sharing'))).data
+  if (title !== 'Location sharing') throw new StepError(`${home.name}'s location sharing screen did not open`)
+  console.log(`Verified ${BASE}/dashboard/${DEMO.slug}/products/${home.product_id}/location/sharing with a saved pin`)
+}
+
+type CalendarNight = { date: string; available: boolean; booking_id: string | null; closed: boolean; minimum_gap?: { from: string; to: string; detail: string } }
+
+/**
+ * Two stays on the villa a night apart, so one open night sits between them, shorter than its two-night minimum: the calendar explains why it
+ * cannot be booked. A villa that already has such a night ahead keeps it.
+ */
+async function saveMinimumGap(home: Home, q: string) {
+  const day = today(home.timezone)
+  const nights = async () => (await call<{ homes: Array<{ nights: CalendarNight[] }> }>('GET',
+    `/api/dashboard/bookings/calendar?${q}&unit=nights&product_id=${home.product_id}&from=${day}&to=${addDays(day, 180)}`)).data.homes[0]?.nights ?? []
+  let gap = (await nights()).find(night => night.minimum_gap)
+  if (!gap) {
+    const ahead = await nights()
+    const free = (night: CalendarNight | undefined) => Boolean(night?.available && !night.booking_id && !night.closed)
+    // Neither stay arrives on a Wednesday, the villa's closed check-in day.
+    const arrives = (date: string) => new Date(`${date}T00:00:00Z`).getUTCDay() !== 3
+    const start = ahead.findIndex((night, index) => index >= 80 && index + 7 <= ahead.length && ahead.slice(index, index + 7).every(free) && arrives(night.date) && arrives(addDays(night.date, 4)))
+    if (start < 0) throw new StepError(`${home.name} has no free week between 80 and 180 days ahead for its short gap`)
+    const first = ahead[start]!.date
+    for (const [checkIn, guest] of [[first, 'Wren Applethorpe'], [addDays(first, 4), 'Bramble Quickfoot']] as const) {
+      await call('POST', `/api/dashboard/bookings?${q}`, {
+        product_id: home.product_id, idempotency_key: `lodging-demo:${home.product_id}:gap:${checkIn}`,
+        check_in_date: checkIn, check_out_date: addDays(checkIn, 3), adults: 2, guest_name: guest, total_minor: 0,
+      }, [201])
+    }
+    gap = (await nights()).find(night => night.minimum_gap)
+    if (gap?.date !== addDays(first, 3) || !gap.minimum_gap?.detail) throw new StepError(`${home.name}'s calendar did not explain its open night on ${addDays(first, 3)} as shorter than its minimum`)
+  }
+  console.log(`Verified ${BASE}/dashboard/${DEMO.slug}/calendar: ${home.name}'s ${gap.date} reads "${gap.minimum_gap!.detail}"`)
+}
+
+/** Two quick replies: one kept to send by hand, one scheduled for the loft's stays the day before check-in. */
+const QUICK_REPLIES = [
+  { title: 'Wi-Fi and parking', body: 'Hi {{guest_first_name}}, the Wi-Fi name and password are on the card by the door, and you can park in the space marked Saltleaf.', schedule: null },
+  { title: 'Arrival tomorrow', body: 'Hi {{guest_first_name}}, we look forward to your {{nights}} nights. Check-in opens at {{checkin_time}}, and your entry details arrive on the day.',
+    schedule: { trigger: 'check_in', offset_days: -1, local_time: '10:00' } },
+] as const
+
+async function saveQuickReplies(home: Home, q: string) {
+  const listed = async () => (await call<{ templates: Array<{ title: string }> }>('GET', `/api/dashboard/message-templates?${q}&limit=100&offset=0`)).data.templates
+  const saved = new Set((await listed()).map(template => template.title))
+  for (const reply of QUICK_REPLIES) {
+    if (saved.has(reply.title)) continue
+    await call('POST', `/api/dashboard/message-templates?${q}`, { title: reply.title, body: reply.body, schedule: reply.schedule && { ...reply.schedule, product_ids: [home.product_id] } }, [201])
+  }
+  const path = `/dashboard/${DEMO.slug}/messages/quick-replies`
+  const page = JSON.stringify((await call('GET', `/api/dashboard/message-templates?${new URLSearchParams({ path })}`)).data)
+  if (!QUICK_REPLIES.every(reply => page.includes(reply.title)) || !page.includes('Scheduled for 1 day before check-in at 10:00 AM')) {
+    throw new StepError('Manage quick replies did not list both quick replies with the scheduled one\'s time')
+  }
+  console.log(`Verified ${BASE}${path}: ${QUICK_REPLIES.length} quick replies, one scheduled the day before check-in at 10:00 AM`)
+}
+
 async function readReviewInvitations(organizationId: string, homeIds: string[]) {
   const account = process.env.CLOUDFLARE_ACCOUNT_ID || process.env.CF_ACCOUNT_ID
   const token = process.env.CLOUDFLARE_API_TOKEN
@@ -480,6 +547,9 @@ async function main() {
   if (!status) throw new StepError(`${home.name} did not show its publication status in All Homes`)
   console.log(`Verified ${home.name}: unpublished, shown as “${status}” in All Homes`)
   await saveTurnover(home, q)
+  await saveMapPin(homes.get(studio.name)!, q)
+  await saveMinimumGap(homes.get(villa.name)!, q)
+  await saveQuickReplies(home, q)
   await saveGuestReviews(org.id, HOMES.map(spec => homes.get(spec.name)!.product_id))
   console.log(`Site: ${TARGET.site}`)
 }

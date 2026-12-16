@@ -285,7 +285,7 @@ function messageVariableLabels(vertical: string | null): Record<typeof GUEST_MES
   return {
     guest_first_name: legal ? 'message_client_first_name' : restaurant ? 'message_party_first_name' : 'first_name',
     guest_name: legal ? 'message_client_name' : restaurant ? 'message_party_name' : 'full_name',
-    address: 'address', nights: 'nights', attorney_name: 'message_attorney_name', party_size: 'party_size',
+    address: 'address', nights: 'message_nights', attorney_name: 'message_attorney_name', party_size: 'party_size',
     checkin_date: lodging ? 'automatic_arrival_date' : legal ? 'message_consultation_date' : 'message_booking_date',
     checkin_time: lodging ? 'automatic_arrival_time' : legal ? 'message_consultation_time' : 'message_booking_time',
     checkout_date: lodging ? 'automatic_departure_date' : legal ? 'message_consultation_end_date' : 'message_booking_end_date',
@@ -361,7 +361,10 @@ export async function readAutomaticMessagesScreen(event: H3Event, path: unknown)
     action: { ...link(outbox, 'scheduled_messages'), query: productId ? { product_id: productId } : undefined } })
   if (conversationId && access.manage) body.push({ ...label('quick-replies-manage', t('manage_quick_replies'), 'action'), action: { kind: 'route', presentation: 'page', ...quickRepliesLink(slug) } })
   if (conversationId) body.push({ ...label('quick-replies-back', t('back_to_conversation'), 'action'), action: { ...link(guestConversationPath(slug, conversationId), 'conversation'), replace: true } })
-  return { session_id: session.session.id, screen: { title, presentation: p, layout: { styles, header: group('row', 'automatic-header', 'headerLine', heading), body: group('column', 'automatic-body', 'body', body) } } }
+  // The list opened from Messaging settings goes back to it, as Airbnb's Manage quick replies does.
+  const fromSettings = !conversationId && !productId
+  return { session_id: session.session.id, screen: { title, presentation: p, ...fromSettings && { header_dismiss: true as const, back_to: inboxScreenLink(slug, { settings: '1' }).to },
+    layout: { styles, header: group('row', 'automatic-header', 'headerLine', heading), body: group('column', 'automatic-body', 'body', body) } } }
 }
 
 const scheduledStatus = { pending: 'cms.scheduled', sending: 'cms_metadata.messages.sending', sent: 'cms_metadata.messages.sent', failed: 'cms.failed', needs_review: 'cms.needs_review', cancelled: 'cms.cancelled', skipped: 'cms.skipped' } as const

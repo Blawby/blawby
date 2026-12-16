@@ -289,6 +289,8 @@ const catalogFieldSchema = z.object({
   joined: z.optional(z.literal(true)),
   separated: z.optional(z.literal(true)),
   choices: z.optional(z.array(z.object({ value: z.string(), label: z.string(), group: z.optional(z.string()), description: z.optional(z.string()),
+    /** How the choice reads inside the field summary's sentence, where its label's casing would be wrong ("check-in" for "Check-in"). */
+    sentence_label: z.optional(z.string()),
     /** A choice shown for what it is but not chosen here: its description says why. */
     disabled: z.optional(z.literal(true)),
     /** A plan card’s price and included features. */

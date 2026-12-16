@@ -1106,6 +1106,12 @@ test('a host changes a cleaner assignment from the member and reads it from the 
   await page.goto(homePath)
   await expect(page.getByTestId(`catalog-access-${memberId}`)).toContainText('Tasks')
   await page.screenshot({ path: info.outputPath('account-setup-home-assignment-375.png'), fullPage: true })
+  // Inviting someone to the home is one compact row: icon, title and chevron.
+  const invite = page.getByTestId('dashboard-menu-invite')
+  await expect(invite).toHaveText('Invite a team member')
+  expect((await invite.boundingBox())!.height).toBeLessThanOrEqual(72)
+  await invite.scrollIntoViewIfNeeded()
+  await page.screenshot({ path: info.outputPath('account-setup-row-06-invite-row-375.png') })
   await page.getByRole('link', { name: 'Invite a team member', exact: true }).click()
   await expect(page).toHaveURL(new URL(`/dashboard/${slug}/team/invite?listing_id=${productId}`, baseURL).href)
   const homeInvitation = await request.get(`/api/dashboard/members/invitations?org=${slug}&listing_id=${productId}`)

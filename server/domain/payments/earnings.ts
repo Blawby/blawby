@@ -334,16 +334,37 @@ export async function paymentTransactions(db: DbClient, principal: FinancialPrin
   return paymentTransactionsFrom(organizationSlug, page, pictures)
 }
 
-export function preparePaymentTransactions(organization: string | { sql: string }, input: PaymentListInput) {
-  const payments = preparePaymentList(organization, { ...input, newestFirst: true })
+/** The quarter hour an instant falls in: every UTC offset is a whole number of quarter hours, so it names one local day and month in any clock. */
+const quarterHourSql = (column: string) => `strftime('%Y-%m-%dT%H:', ${column}) || printf('%02d', CAST(strftime('%M', ${column}) AS INTEGER) / 15 * 15) || ':00.000Z'`
+
+/**
+ * The payments of the business's days, newest first, a page at a time, with the whole period's totals. The statements read every instant the days
+ * `from` through `through` can cover in any clock (UTC-14 to UTC+12 around them); `read` keeps the payments on `days` in the business's own clock,
+ * the basis its months are bucketed on (`paymentMonths`). A page offers a later one only while the payment after it is on or after the first day.
+ */
+export function preparePaymentTransactions(organization: string | { sql: string }, input: Omit<PaymentListInput, 'from' | 'to'> & { from: string; through: string }) {
+  if (!isValidCalendarDate(input.from) || !isValidCalendarDate(input.through) || input.from > input.through) throw new HTTPError({ statusCode: 400, statusMessage: 'Choose a valid period', data: { code: 'INVALID_EARNINGS_PERIOD', field: 'from' } })
+  const payments = preparePaymentList(organization, { ...input, newestFirst: true,
+    from: new Date(Date.parse(`${input.from}T00:00:00.000Z`) - 14 * 3_600_000).toISOString(),
+    to: new Date(Date.parse(`${addLocalDays(input.through, 1)}T00:00:00.000Z`) + 12 * 3_600_000).toISOString() })
   const pictures = preparePaymentPictures(organization, { sql: `p.id IN (SELECT id FROM (${payments.query.query}))`, params: payments.query.params ?? [] }, true)
   const cursor = input.after ? { query: `SELECT id FROM payments WHERE organization_id=${typeof organization === 'string' ? '?' : organization.sql} AND id=?`, params: [...(typeof organization === 'string' ? [organization] : []), input.after] } : null
-  return { queries: [payments.query, ...pictures.queries, ...(cursor ? [cursor] : []), payments.totals], read(rows: D1Result[], organizationId: string, organizationSlug: string) {
-    const totals = (rows.at(-1)!.results as Array<{ currency: string; net: number }>).map(row => ({ currency: row.currency, net: Number(row.net) }))
+  const totals: BatchQuery = { query: `SELECT currency, ${quarterHourSql('created_at')} AS at, SUM(captured_amount - refunded_amount) AS net FROM payments WHERE ${payments.period.sql} GROUP BY 1, 2 ORDER BY 1`, params: payments.period.params }
+  return { queries: [payments.query, ...pictures.queries, ...(cursor ? [cursor] : []), totals], read(rows: D1Result[], organizationId: string, organizationSlug: string, days: { timezone: string; from: string; through: string }) {
+    const { timezone } = days
+    if (days.from < input.from || days.through > input.through) throw new Error('The days read are outside the period the statements cover')
+    const within = (at: string) => { const day = localDateAt(new Date(at), timezone); return day >= days.from && day <= days.through }
+    const net = new Map<string, number>()
+    for (const row of rows.at(-1)!.results as Array<{ currency: string; at: string; net: number }>) if (within(row.at)) net.set(row.currency, (net.get(row.currency) ?? 0) + Number(row.net))
     rows = rows.slice(0, -1)
     if (cursor && !rows.at(-1)!.results[0]) throw new HTTPError({ statusCode: 404, message: 'Transaction cursor not found', data: { code: 'PAYMENT_CURSOR_NOT_FOUND', field: 'after' } })
-    const page = payments.read(rows[0]!, organizationId)
-    return { ...paymentTransactionsFrom(organizationSlug, page, pictures.read(page.payments, rows.slice(1, 1 + pictures.queries.length), organizationId)), totals }
+    const read = payments.read(rows[0]!, organizationId)
+    // With a later page, the list read one payment past this one: there is a later page in the period only if that payment is on its days.
+    const following = (rows[0]!.results as Array<{ created_at: string }>).at(-1)
+    const page = { payments: read.payments.filter(payment => within(payment.created_at)),
+      next_cursor: read.next_cursor && following && localDateAt(new Date(following.created_at), timezone) >= days.from ? read.next_cursor : null }
+    return { ...paymentTransactionsFrom(organizationSlug, page, pictures.read(page.payments, rows.slice(1, 1 + pictures.queries.length), organizationId)),
+      timezone, totals: [...net].map(([currency, amount]) => ({ currency, net: amount })) }
   } }
 }
 
@@ -386,7 +407,7 @@ export function paymentMonthsQuery(organization: string | { sql: string }, year:
   const org = typeof organization === 'string' ? '?' : organization.sql
   const orgParams = typeof organization === 'string' ? [organization] : []
   return { query: `SELECT at, day, currency, SUM(paid) AS paid, SUM(refunded) AS refunded FROM (
-      SELECT strftime('%Y-%m-%dT%H:', created_at) || printf('%02d', CAST(strftime('%M', created_at) AS INTEGER) / 15 * 15) || ':00.000Z' AS at, NULL AS day, currency, captured_amount AS paid, refunded_amount AS refunded
+      SELECT ${quarterHourSql('created_at')} AS at, NULL AS day, currency, captured_amount AS paid, refunded_amount AS refunded
         FROM payments WHERE organization_id = ${org} AND created_at >= ? AND created_at < ?
       UNION ALL
       SELECT NULL, paid_on, currency, MAX(amount_minor, 0), MAX(-amount_minor, 0)

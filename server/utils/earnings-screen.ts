@@ -160,6 +160,7 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
     const futureDues = stored.bookings.filter(row => row.currency?.toUpperCase() === data.currency.toUpperCase()).flatMap(row => bookingDues(row, row, now)).filter(due => !due.owed)
     const upcomingIn = (month: string) => futureDues.filter(due => due.due_on.startsWith(month)).reduce((sum, due) => sum + due.owed_minor, 0)
     const upcoming = upcomingIn(month)
+    const comparedMonths = data.months.map(row => ({ ...row, total: row.total + (future ? upcomingIn(row.month) : 0) }))
     const paid = selected.paid - selected.refunded - stored.costs.fees
     const total = data.items.reduce((sum, item) => sum + item.paid, 0)
     const share = (paid: number) => total ? Math.round((paid / total) * 1000) / 10 : 0
@@ -180,11 +181,11 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
           const { light, dark } = dashboardPresentation
           return { id: 'comparison', label: t('cms.earnings_comparison'), summary: t('cms.value_1_vs_value_2', { value_1: String(year), value_2: String(comparison.year) }), card_style: 'report' as const, switch_link: { label: t('cms.display_future_earnings'), value: future, ...route('performance', { month, future: future ? undefined : 'true' }) },
             ...(comparison.currency !== data.currency ? { value: t('cms.these_years_use_different_currencies_and_cannot_be_compared_on_one_chart') } : {
-              chart: comparisonChart({ label: String(year), months: data.months.map(row => ({ ...row, total: row.total + (future ? upcomingIn(row.month) : 0) })) }, { label: String(comparison.year), months: comparison.months }, { locale, currency: data.currency, selected: month, future,
+              chart: comparisonChart({ label: String(year), months: comparedMonths }, { label: String(comparison.year), months: comparison.months }, { locale, currency: data.currency, selected: month, future,
                 label: t('cms.monthly_earnings_comparison_value_1_and_value_2', { value_1: String(year), value_2: String(comparison.year) }), previous_label: t('cms.previous_month'), next_label: t('cms.next_month'),
                 open: next => route('performance', { month: next, year: String(year), future: future ? 'true' : undefined }) }),
               columns: [
-                { label: `${monthTitle(month, { month: 'short' })} ${year}`, value: amount(data.months[index], data.currency), light: light.accent, dark: dark.accent },
+                { label: `${monthTitle(month, { month: 'short' })} ${year}`, value: amount(comparedMonths[index], data.currency), light: light.accent, dark: dark.accent },
                 { label: `${monthTitle(month, { month: 'short' })} ${comparison.year}`, value: amount(comparison.months[index], comparison.currency), light: light.comparison_accent, dark: dark.comparison_accent },
               ] }) }
         })()] : [])],

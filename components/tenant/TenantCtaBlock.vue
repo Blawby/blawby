@@ -44,7 +44,8 @@
 <script setup lang="ts">
 import type { PublicTenantPage } from '~/server/utils/public-tenant-pages'
 import type { TenantPageBlock } from '~/utils/tenant-page-blocks'
-import { blockText, blockTextOrNull, blockMedia, isInternalRoute } from '~/utils/tenant-page-block-data'
+import { blockText, blockTextOrNull, blockMedia } from '~/utils/tenant-page-block-data'
+import { isInternalRoute, siteHref } from '~/shared/site-link'
 
 const props = defineProps<{
   block: TenantPageBlock
@@ -74,7 +75,7 @@ const destination = computed(() => {
     }
     if (!can_schedule.value) return ''
   }
-  return url ? (isInternalRoute(url) ? localePath(url) : url) : ''
+  return url ? (isInternalRoute(url) ? localePath(url) : siteHref(url)) : ''
 })
 
 const label = computed(() => targetsSchedule.value && props.page.recipe === 'schedule' && consultation.value && !can_schedule.value ? t('site_pages.contact') : blockText(props.block.data.label))

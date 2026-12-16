@@ -2,6 +2,8 @@ import { expect, test } from '@playwright/test'
 import { loginAs } from './helpers/auth'
 import { mcpData, mcpRequest } from './helpers/mcp'
 import { seededTenant } from './seed/manifest'
+import { acquireTenantMutationLock } from './helpers/tenant-mutation-lock'
+import type { LogoPresentation } from '../../shared/media-placement-contract'
 
 test('the Pages screens add a page, a section and a record, and each is read back through MCP', async ({ page, request, baseURL }, testInfo) => {
   test.setTimeout(120_000)
@@ -103,7 +105,7 @@ test('the Pages screens add a page, a section and a record, and each is read bac
       await call('append_content_block', { document_id: pageId, type, data, ...(slot ? { media: [{ asset_id: first!.id, slot }] } : {}) })
     }
     await append('feature_grid', { title: 'What to expect', items: featureTitles.map(title => ({ title, icon: 'ScaleIcon' })) })
-    await append('hero', { title: 'Welcome' }, 'media')
+    await append('hero', { title: 'Welcome', cta_label: 'Explore', cta_url: '/about', secondary_label: 'Contact us', secondary_url: '/contact' }, 'media')
     await append('image', { caption }, 'media')
     await append('team_grid', { items: [{ first_name: 'Alex', last_name: 'Reed' }] }, 'items.0.image')
     const list = '1. First note\n2. Second note'
@@ -121,16 +123,23 @@ test('the Pages screens add a page, a section and a record, and each is read bac
     await shot('features')
     await page.getByRole('link', { name: featureTitles[0], exact: true }).click()
     const icon = page.getByRole('combobox', { name: 'Icon', exact: true })
-    await expect(icon).toHaveText('ScaleIcon')
+    await expect(icon).toHaveText('Scales')
     await icon.click()
-    await expect(page.getByRole('option', { name: 'ScaleIcon', exact: true })).toHaveAttribute('aria-selected', 'true')
+    await expect(page.getByRole('option', { name: 'Scales', exact: true })).toHaveAttribute('aria-selected', 'true')
     await shot('feature-item')
-    await page.getByRole('option', { name: 'CalendarIcon', exact: true }).click()
+    await page.getByRole('option', { name: 'Calendar', exact: true }).click()
+    await page.getByRole('textbox', { name: 'Link label', exact: true }).fill('Learn more')
+    await page.getByRole('textbox', { name: 'Link URL', exact: true }).fill('/contact')
     await page.getByRole('dialog', { name: featureTitles[0], exact: true }).getByRole('button', { name: 'Save', exact: true }).click()
     await expect.poll(async () => {
       const page = mcpData<{ page: { blocks: Array<{ type: string; data: { items?: Array<{ icon?: string }> } }> } }>(await call('get_site_page', { variant_id: pageId })).page
       return page.blocks.find(block => block.type === 'feature_grid')?.data.items?.[0]?.icon
     }).toBe('CalendarIcon')
+    await page.goto(`${sectionPath('feature_grid')}/items/0`)
+    await page.reload()
+    await expect(page.getByRole('combobox', { name: 'Icon', exact: true })).toHaveText('Calendar')
+    await expect(page.getByRole('textbox', { name: 'Link URL', exact: true })).toHaveValue('/contact')
+    await shot('feature-item-reloaded')
 
     const browse = page.getByRole('button', { name: 'Browse your media library', exact: true })
     const removePhoto = page.getByRole('button', { name: 'Remove photo', exact: true })
@@ -139,6 +148,23 @@ test('the Pages screens add a page, a section and a record, and each is read bac
     await expect(removePhoto).toBeVisible()
     await browse.first().scrollIntoViewIfNeeded()
     await shot('hero-media')
+    const subheading = page.getByRole('textbox', { name: 'Subheading', exact: true })
+    await subheading.fill('Plan your visit with our team.')
+    await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeEnabled()
+    const [heroSaved] = await Promise.all([
+      page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === `${api}/pages/${pageId}`),
+      page.getByRole('button', { name: 'Save', exact: true }).click(),
+    ])
+    expect(heroSaved.status()).toBe(200)
+    await expect(page).toHaveURL(sectionPath('hero'))
+    await page.goto(sectionPath('hero'))
+    await page.reload()
+    await expect(subheading).toHaveValue('Plan your visit with our team.')
+    await expect(page.getByRole('textbox', { name: 'Button URL', exact: true })).toHaveValue('/about')
+    await expect(page.getByRole('textbox', { name: 'Second button URL', exact: true })).toHaveValue('/contact')
+    const hero = mcpData<{ page: { blocks: Array<{ type: string; data: Record<string, unknown> }> } }>(await call('get_site_page', { variant_id: pageId })).page.blocks.find(block => block.type === 'hero')!
+    expect(hero.data).toMatchObject({ subtitle: 'Plan your visit with our team.', cta_url: '/about', secondary_url: '/contact' })
+    await shot('hero-links-reloaded')
     await page.goto(sectionPath('image'))
     const captionField = page.getByRole('textbox', { name: 'Caption', exact: true })
     await expect(captionField).toHaveValue(caption)
@@ -256,4 +282,78 @@ test('Redirects shows its empty state and lists the 301 made through its form', 
   }
   await page.reload()
   await expect(page.getByText('No redirects', { exact: true })).toBeVisible()
+})
+
+test('logo shape exposes its selected value and survives a reload', async ({ page, baseURL }, testInfo) => {
+  test.setTimeout(60_000)
+  const tenant = seededTenant('legal')
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  await page.setViewportSize({ width: 375, height: 812 })
+  const release = await acquireTenantMutationLock(testInfo, tenant.organizationId)
+  const settingsPath = `/api/dashboard/settings?org=${tenant.slug}`
+  type LogoMedia = { slot: string; asset_id: string; presentation: LogoPresentation | null }
+  const read = async () => {
+    const response = await page.request.get(settingsPath)
+    expect(response.status()).toBe(200)
+    return (await response.json() as { settings: { media: LogoMedia[] } }).settings.media
+  }
+  const bindings = (media: LogoMedia[]) => ['logo', 'logo_dark'].map(slot => {
+    const saved = media.find(item => item.slot === slot)
+    return { slot, asset_id: saved?.asset_id ?? null, presentation: saved?.presentation ?? null }
+  })
+  let before: LogoMedia[] | undefined
+  try {
+    before = await read()
+    const assets = await page.request.get(`/api/editor/organizations/${tenant.organizationId}/media?kind=image`)
+    expect(assets.status()).toBe(200)
+    const image = (await assets.json()).media[0] as { id: string; alt_text?: string; file_name?: string }
+    expect(image).toBeDefined()
+    const imageLabel = image.alt_text || image.file_name
+    expect(imageLabel).toBeTruthy()
+    const shape = before.find(item => item.slot === 'logo')?.presentation?.shape === 'square' ? 'circle' : 'square'
+    const label = shape === 'square' ? 'Square' : 'Circle'
+    await page.goto(`/dashboard/${tenant.slug}/website/brand/logo`)
+    const logo = page.getByTestId('logo-logo')
+    await logo.getByRole('button', { name: 'Browse your media library', exact: true }).click()
+    await page.getByRole('button', { name: imageLabel!, exact: true }).click()
+    await logo.getByRole('radio', { name: label, exact: true }).check()
+    const focus = logo.getByRole('button', { name: 'Set the logo focus', exact: true })
+    await focus.scrollIntoViewIfNeeded()
+    const bounds = await focus.boundingBox()
+    expect(bounds).not.toBeNull()
+    await page.mouse.click(bounds!.x + bounds!.width / 4, bounds!.y + bounds!.height / 2)
+    const saved = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === '/api/dashboard/settings')
+    await page.getByTestId('logo-save').click()
+    expect((await saved).status()).toBe(200)
+    await expect(page.getByRole('progressbar')).toHaveCount(0)
+    await page.reload()
+    await expect(logo.getByRole('radio', { name: label, exact: true })).toBeChecked()
+    const stored = (await read()).find(item => item.slot === 'logo')
+    expect(stored).toMatchObject({ asset_id: image.id, presentation: { shape, focus: { x: 0.25, y: 0.5 } } })
+    await page.screenshot({ path: testInfo.outputPath('website-logo-shape-reloaded-375.png') })
+    const keyboardFocus = logo.getByRole('button', { name: 'Set the logo focus', exact: true })
+    await keyboardFocus.focus()
+    await keyboardFocus.press('Enter')
+    const keyboardSaved = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === '/api/dashboard/settings')
+    await page.getByTestId('logo-save').click()
+    expect((await keyboardSaved).status()).toBe(200)
+    await page.reload()
+    expect((await read()).find(item => item.slot === 'logo')?.presentation?.focus).toEqual({ x: 0.5, y: 0.5 })
+    await keyboardFocus.scrollIntoViewIfNeeded()
+    const freshBounds = await keyboardFocus.boundingBox()
+    expect(freshBounds).not.toBeNull()
+    await page.mouse.click(freshBounds!.x + freshBounds!.width / 4, freshBounds!.y + freshBounds!.height / 2)
+    await expect(page.getByTestId('logo-save')).toBeEnabled()
+    await keyboardFocus.dispatchEvent('click', { detail: 0 })
+    await expect(page.getByTestId('logo-save')).toBeDisabled()
+
+  } finally {
+    try {
+      if (before) {
+        const restored = await page.request.patch(settingsPath, { data: { media: bindings(before) } })
+        expect(restored.status()).toBe(200)
+        expect(bindings(await read())).toEqual(bindings(before))
+      }
+    } finally { await release() }
+  }
 })

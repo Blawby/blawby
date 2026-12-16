@@ -1,3 +1,6 @@
+import { marked } from 'marked'
+import { decodeHtmlEntities } from './markdown'
+import { isSiteLink } from '../shared/site-link'
 import { memoize } from '../shared/memoize'
 import { platformText } from '~/shared/platform-locales'
 import { hasPublicLocationPages } from '~/utils/site-routing'
@@ -819,6 +822,27 @@ function blockDefinitionWithMetadata(
 export function validateContentBlockData(type: string, data: Record<string, unknown>): Record<string, unknown> {
   const fields = tenantPageBlockRegistry()[type as TenantPageBlockType]?.fields
   if (!fields) throw new Error(`Block type ${type} is not registered.`)
+  const checkLinks = (shape: Record<string, TenantPageField>, record: Record<string, unknown>) => {
+    for (const [key, field] of Object.entries(shape)) {
+      const value = record[key]
+      if (field.kind === 'markdown' && typeof value === 'string') {
+        marked.walkTokens(marked.lexer(value), token => {
+          if (token.type === 'link' && !isSiteLink(token.href)
+            || token.type === 'html' && [...token.text.matchAll(/\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi)].some(match => !isSiteLink(decodeHtmlEntities(match[1] ?? match[2] ?? match[3] ?? '')))) {
+            throw new Error('Enter a valid link: HTTP or HTTPS, email, phone, SMS, a site path or an in-page anchor.')
+          }
+        })
+      }
+      if (field.kind === 'url' && typeof value === 'string' && value) {
+        const video = key === 'video_url' || type === 'video' && key === 'url'
+        if (video ? !youTubeVideoId(value) : !isSiteLink(value)) throw new Error(video ? 'Enter a YouTube video link.' : 'Enter a valid link: HTTP or HTTPS, email, phone, SMS, a site path or an in-page anchor.')
+      }
+      if (field.of && value && typeof value === 'object') {
+        for (const item of Array.isArray(value) ? value : [value]) if (item && typeof item === 'object') checkLinks(field.of, item as Record<string, unknown>)
+      }
+    }
+  }
+  checkLinks(fields, data)
   for (const key of Object.keys(data)) {
     const field = fields[key]
     if (!field || field.kind === 'media' || field.store === 'level') throw new Error(`${type}.${key} is not a stored field.`)

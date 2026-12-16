@@ -148,7 +148,8 @@
 <script setup lang="ts">
 import type { PublicTenantPage } from '~/server/utils/public-tenant-pages'
 import type { TenantPageBlock } from '~/utils/tenant-page-blocks'
-import { blockText, blockTextOrNull, blockRecords, blockStrings, isInternalRoute } from '~/utils/tenant-page-block-data'
+import { blockText, blockTextOrNull, blockRecords, blockStrings } from '~/utils/tenant-page-block-data'
+import { isInternalRoute, siteHref } from '~/shared/site-link'
 import { mediaStillUrl } from '~/shared/media-placement-contract'
 import type { PlatformIconName } from '~/components/platform/PlatformIcon.vue'
 
@@ -193,7 +194,7 @@ const items = computed<PlatformFeatureCard[]>(() => blockRecords(props.block.dat
 const ctaLabel = computed(() => blockTextOrNull(props.block.data.cta_label))
 const ctaUrl = computed(() => blockTextOrNull(props.block.data.cta_url))
 const { localePath } = useI18n()
-function route(url: string) { return isInternalRoute(url) ? localePath(url) : url }
+function route(url: string) { return isInternalRoute(url) ? localePath(url) : siteHref(url) }
 
 function itemImage(index: number) {
   const media = props.block.media.find(asset => asset.slot === `items.${index}.image`)

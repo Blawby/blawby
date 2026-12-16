@@ -68,14 +68,15 @@
 
     <TermsNotice />
     <TenantButton as="button" type="submit" :loading="submitting" :disabled="submitting || disabled" class="w-full">{{ submitting ? t('forms.sending') : submitLabel || t('forms.send') }}</TenantButton>
-    <p v-if="booking" class="text-center text-sm text-muted">
+    <p v-if="booking && siteHref(booking.url)" class="text-center text-sm text-muted">
       {{ t('forms.book_instead') }}
-      <NuxtLink :to="booking.url" class="font-medium text-highlighted underline underline-offset-4" data-testid="inquiry-form-booking-link">{{ booking.label || t('forms.book_time') }}</NuxtLink>
+      <NuxtLink :to="siteHref(booking.url)" class="font-medium text-highlighted underline underline-offset-4" data-testid="inquiry-form-booking-link">{{ booking.label || t('forms.book_time') }}</NuxtLink>
     </p>
   </form>
 </template>
 
 <script setup lang="ts">
+import { siteHref } from '~/shared/site-link'
 import PhoneInput from '~/components/PhoneInput.vue'
 import { isEmailAddress } from '~/shared/email-address'
 import FormQuestionFields from '~/components/forms/FormQuestionFields.vue'

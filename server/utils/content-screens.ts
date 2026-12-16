@@ -114,7 +114,7 @@ function qaPane(event: H3Event, slug: string, leaf: ContentLeaf, query: Record<s
       { key: 'answer', label: t('answer'), kind: 'textarea', value: row?.answer ?? '', trim: true, optional: true, empty_as_null: true, disabled: imported },
       { key: 'status', label: t('status'), kind: 'radio', value: row?.status ?? 'published', choices: [{ value: 'published', label: t('published') }, { value: 'hidden', label: t('draft') }] },
     ]
-    return { title: row?.question ?? t('add_a_question'), presentation: dashboardPresentation, back_to: list, fields, save_label: t('save'),
+    return { title: row?.question ?? t('add_a_question'), presentation: dashboardPresentation, back_to: list, fields, save_label: t('save'), require_valid_save: true,
       commit: { kind: 'submit_request', path: creating ? api : `${api}/${encodeURIComponent(id)}`, method: creating ? 'POST' : 'PATCH', ...(locationId ? {} : { base: { page_path: ownPath } }), return_to: list },
       rows: [...move(-1), ...move(1), ...(row && !imported ? [{ id: 'remove', label: t('remove_question'), action: { kind: 'request' as const, label: t('remove_question'), return_to: list,
         requests: [{ path: `${api}/${encodeURIComponent(id)}${ownPath ? `?${new URLSearchParams({ page_path: ownPath })}` : ''}`, method: 'DELETE' as const }] } }] : [])],

@@ -50,7 +50,7 @@ export function screenEndpoint(screen: DashboardScreen, org: string | null, cont
   if (screen.endpoint) return query.size ? `${screen.endpoint}?${query}` : screen.endpoint
   // An account screen reads its own path, not the open child's: a parent pane is mounted beside it.
   if (screen.scope === 'account' && !screen.view) {
-    const own = `/dashboard/account/${named(screen.path, context.params)}`
+    const own = context.path
     const calendarReturn = context.query.calendar_return
     return '/api/account/screen?' + new URLSearchParams({ path: own, ...calendarReturn && own.startsWith('/dashboard/account/profile/calendar/') ? { calendar_return: calendarReturn } : {} })
   }

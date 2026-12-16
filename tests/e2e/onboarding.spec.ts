@@ -52,7 +52,7 @@ async function publishWebsite(page: Page, slug: string) {
   await expect(page.getByTestId('catalog-website-status-banner')).toContainText('Published')
 }
 
-test('a new owner builds a draft and creates a site through the routed flow', async ({ page, request, baseURL, browser, playwright }) => {
+test('a new owner builds a draft and creates a site through the routed flow', async ({ page, request, baseURL, browser, playwright }, info) => {
   test.setTimeout(60_000)
   const owner = await playwright.request.newContext({ baseURL })
   await loginAs(owner, baseURL!, 'user-e2e-kikuzuki-owner')
@@ -93,13 +93,19 @@ test('a new owner builds a draft and creates a site through the routed flow', as
 
   await expect(step(1)).toBeVisible()
   await expect(page.getByRole('button', { name: 'Exit', exact: true })).toBeEnabled()
-  await page.getByRole('button', { name: 'Continue', exact: true }).click()
-  await expect(page.getByRole('radiogroup')).toHaveAttribute('aria-invalid', 'true')
+  const continueButton = page.getByRole('button', { name: 'Continue', exact: true })
+  await expect(continueButton).toBeDisabled()
+  await expect(page.getByText('This field is required', { exact: true })).toHaveCount(0)
   await expect(step(1)).toBeVisible()
   await expect(page.getByRole('radio', { checked: true })).toHaveCount(0)
+  const viewport = page.viewportSize()!
+  await page.setViewportSize({ width: 375, height: 900 })
+  await page.screenshot({ path: info.outputPath('menu-parity-website-setup-pristine-375.png'), animations: 'disabled' })
+  await page.setViewportSize(viewport)
   await choice('Restaurant, café or bar').click()
   await expect(choice('Restaurant, café or bar')).toHaveAttribute('aria-checked', 'true')
   await expect(page.getByRole('radio', { checked: true })).toHaveCount(1)
+  await expect(continueButton).toBeEnabled()
 
   const exitSetup = async () => {
     await page.getByRole('button', { name: 'Save & exit', exact: true }).click()
@@ -152,11 +158,12 @@ test('a new owner builds a draft and creates a site through the routed flow', as
 
   // A country is required, while the street and city can stay empty.
   const next = page.getByRole('button', { name: 'Next', exact: true })
-  await next.click()
-  await expect(select('Country')).toHaveAttribute('aria-invalid', 'true')
+  await expect(next).toBeDisabled()
+  await expect(page.getByText('This field is required', { exact: true })).toHaveCount(0)
   await expect(step(3)).toBeVisible()
   await pick('Country', 'Thailand')
   await expect(select('Country')).toHaveText('Thailand')
+  await expect(next).toBeEnabled()
   await page.getByRole('textbox', { name: 'City or town' }).fill('Ao Nang')
   await exitSetup()
   await continueSetup(3, 5)
@@ -169,10 +176,11 @@ test('a new owner builds a draft and creates a site through the routed flow', as
   await page.getByRole('textbox', { name: 'City or town' }).clear()
   await pick('Country', 'United States')
   await advance('Next', 4)
-  await next.click()
-  await expect(select('Time zone')).toHaveAttribute('aria-invalid', 'true')
+  await expect(next).toBeDisabled()
+  await expect(page.getByText('This field is required', { exact: true })).toHaveCount(0)
   await expect(step(4)).toBeVisible()
   await pick('Time zone', /Los Angeles/)
+  await expect(next).toBeEnabled()
   await advance('Next', 5)
   await advance('Back', 4)
   await expect(select('Time zone')).toHaveText(/Los Angeles/)

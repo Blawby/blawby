@@ -887,6 +887,16 @@ test('Insights displays an imported Airbnb review without adding D1 round trips'
     const reviewDialog = page.getByRole('dialog', { name: 'Review from Sample Guest' })
     await expect(reviewDialog.getByText('Shown on your site.', { exact: true })).toBeVisible()
     await expect(reviewDialog.getByText('Hidden from your site.', { exact: true })).toBeVisible()
+    await expect(reviewDialog.getByTestId('catalog-save')).toBeDisabled()
+    await reviewDialog.getByRole('radio', { name: /Draft/ }).click()
+    const hidden = page.waitForResponse(response => response.request().method() === 'PATCH'
+      && new URL(response.url()).pathname === `${reviewsPath}/${encodeURIComponent(id)}`)
+    await reviewDialog.getByTestId('catalog-save').click()
+    expect((await hidden).status()).toBe(200)
+    const hiddenReview = await page.request.get(reviewsPath)
+    expect(hiddenReview.status()).toBe(200)
+    expect(((await hiddenReview.json()) as { reviews: Array<{ id: string; status: string }> }).reviews.find(review => review.id === id)?.status).toBe('rejected')
+    await open(page, `${reviewList}/${encodeURIComponent(id)}`)
     await reviewDialog.getByRole('radio', { name: /Published/ }).click()
     await page.screenshot({ path: '.github/pr-evidence/insights-airbnb-parity/airbnb-review-visibility-375.png', fullPage: true })
     const moderationPath = reviewsPath
@@ -1928,12 +1938,12 @@ test('Catalog finds an accented offering beyond page one and stops at an exact p
       const url = new URL(response.url())
       return url.pathname === endpoint && url.searchParams.get('q') === 'ESTATE PLANNING'
     })
-    await page.getByRole('searchbox', { name: 'Search', exact: true }).fill('ESTATE PLANNING')
+    await page.getByRole('searchbox', { name: 'Search offerings', exact: true }).fill('ESTATE PLANNING')
     const matching = await lookup
     expect(matching.status(), await matching.text()).toBe(200)
     expect(catalogScreenDocumentSchema.parse(await matching.json()).cards?.map(card => card.id)).toEqual([target])
     await expect(page.getByText('Éstate Planning', { exact: true })).toBeVisible()
-    await page.getByRole('searchbox', { name: 'Search', exact: true }).fill('Pineapple')
+    await page.getByRole('searchbox', { name: 'Search offerings', exact: true }).fill('Pineapple')
     await expect(page.getByText('No offerings match your search.', { exact: true })).toBeVisible()
     await expect(page.getByText('Éstate Planning', { exact: true })).toHaveCount(0)
   } finally {
@@ -2487,6 +2497,14 @@ test.describe('dashboard pane hierarchy', () => {
         await open(page, `/dashboard/${tenant.slug}/team`)
         await page.getByRole('link', { name: /E2E Demo Role Owner/ }).click()
         await page.getByRole('link', { name: /^Role for E2E Demo Role Owner/ }).click()
+        const save = page.getByTestId('catalog-save')
+        await expect(save).toBeDisabled()
+        if (add.source === '^Admin') {
+          await page.setViewportSize(EVIDENCE_PHONE)
+          await expect(page.getByRole('checkbox', { name: remove })).toBeVisible()
+          await page.screenshot({ path: testInfo.outputPath('menu-parity-team-role-375.png') })
+          await page.setViewportSize(WIDE)
+        }
         await page.getByRole('checkbox', { name: add }).click()
         await page.getByRole('checkbox', { name: remove }).click()
         await page.getByTestId('catalog-save').click()
@@ -3139,7 +3157,7 @@ test.describe('dashboard pane hierarchy', () => {
 
   // A service is a Product and the page that shows it: Catalog's Add opens the
   // shared creation form, and Create writes both, bound, through one request.
-  test('Catalog adds a service with its page through the one Product editor', async ({ page, baseURL, playwright }) => {
+  test('Catalog adds a service with its page through the one Product editor', async ({ page, baseURL, playwright }, info) => {
     const legal = seededTenant('legal')
     const services = `/dashboard/${legal.slug}`
     const editor = `/api/editor/organizations/${legal.organizationId}`
@@ -3171,14 +3189,19 @@ test.describe('dashboard pane hierarchy', () => {
       const kind = page.locator('#dashboard-panel-product')
       // The name and introduction are written together before the one commit.
       await expect(page.locator('#dashboard-panel-product').getByRole('heading', { name: 'New practice area', level: 1, exact: true })).toBeVisible()
-      await kind.getByRole('button', { name: 'Create practice area', exact: true }).click()
-      await expect(kind.getByText('This field is required', { exact: true }).first()).toBeVisible()
+      const createPracticeArea = kind.getByRole('button', { name: 'Create practice area', exact: true })
+      await expect(createPracticeArea).toBeDisabled()
+      await expect(kind.getByText('This field is required', { exact: true })).toHaveCount(0)
+      await page.setViewportSize({ width: 375, height: 844 })
+      await page.screenshot({ path: info.outputPath('menu-parity-practice-area-pristine-375.png'), animations: 'disabled' })
+      await page.setViewportSize(WIDE)
       const name = `E2E Service ${Date.now().toString(36)}`
       const description = 'An authored legal practice introduction supplied during creation.'
       await page.getByRole('textbox', { name: 'Name' }).fill(name)
       await kind.getByRole('textbox', { name: 'Short description', exact: true }).fill(description)
       const created = page.waitForResponse(response => new URL(response.url()).pathname === `${editor}/products` && response.request().method() === 'POST')
-      await kind.getByRole('button', { name: 'Create practice area', exact: true }).click()
+      await expect(createPracticeArea).toBeEnabled()
+      await createPracticeArea.click()
       const response = await created
       expect(response.status(), await response.text()).toBe(201)
       const request = response.request().postDataJSON() as { idempotency_key?: string }
@@ -3255,8 +3278,11 @@ test.describe('dashboard pane hierarchy', () => {
       await expect(consultationSetup.getByRole('heading', { name: 'Consultation calendar', exact: true })).toBeVisible()
       await expect(consultationSetup.getByRole('radio').first()).toBeVisible()
       await expect(consultationSetup.getByRole('radio', { checked: true })).toHaveCount(0)
-      await consultationSetup.getByRole('button', { name: 'Save', exact: true }).click()
-      await expect(consultationSetup.getByText('This field is required', { exact: true }).first()).toBeVisible()
+      await expect(consultationSetup.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+      await expect(consultationSetup.getByText('This field is required', { exact: true })).toHaveCount(0)
+      await page.setViewportSize({ width: 375, height: 844 })
+      await page.screenshot({ path: info.outputPath('menu-parity-consultation-pristine-375.png'), animations: 'disabled' })
+      await page.setViewportSize(WIDE)
 
       const officesRead = await page.request.get('/api/dashboard/locations', { params: { org: 'harbor-legal-aid', organization: 'true', status: 'all' } })
       expect(officesRead.status(), await officesRead.text()).toBe(200)

@@ -1,0 +1,295 @@
+import { execFileSync } from 'node:child_process'
+import { expect, test, type Page, type TestInfo } from '@playwright/test'
+import { ACCOUNT_NOTIFICATIONS_PATH, accountAvailabilityPath } from '../../shared/account-screen'
+import { NOTIFICATION_CATEGORIES } from '../../shared/notification-categories'
+import { loginAs } from './helpers/auth'
+import { acquireTenantMutationLock } from './helpers/tenant-mutation-lock'
+import { seededTenant } from './seed/manifest'
+
+test.use({ viewport: { width: 375, height: 900 } })
+
+const account = '/dashboard/account/profile'
+const visibleRow = (page: Page, id: string) => page.getByTestId(`catalog-${id}`).filter({ visible: true })
+const picture = (page: Page, info: TestInfo, name: string) =>
+  page.screenshot({ animations: 'disabled', path: info.outputPath(`menu-parity-${name}-375.png`) })
+const localSql = (baseURL: string, command: string) => {
+  const local = new URL(baseURL)
+  if (!['localhost', '127.0.0.1'].includes(local.hostname)) throw new Error('Menu parity fixtures require local test data')
+  return execFileSync('corepack', ['yarn', 'wrangler', 'd1', 'execute', 'DB', '--local', '--yes', '--json', '--env', 'e2e',
+    '--persist-to', `.wrangler/e2e-state-${local.port}`, '--command', command], { stdio: 'pipe' })
+}
+const readSql = (baseURL: string, command: string) => JSON.parse(localSql(baseURL, command).toString())[0].results
+
+test('account rows open their own notification editors in a workspace session', async ({ page, baseURL }, info) => {
+  test.setTimeout(90_000)
+  await loginAs(page.request, baseURL!, undefined, seededTenant('lodging').organizationId)
+  for (const category of NOTIFICATION_CATEGORIES) {
+    await page.goto(account)
+    await visibleRow(page, 'notifications').click()
+    const row = visibleRow(page, category)
+    const to = `${ACCOUNT_NOTIFICATIONS_PATH}/${category}`
+    await expect(row).toHaveAttribute('href', to)
+    await row.click()
+    await expect(page).toHaveURL(to)
+    const editor = page.getByRole('dialog')
+    for (const name of ['Email', 'WhatsApp', 'Push']) await expect(editor.getByRole('switch', { name, exact: true })).toBeVisible()
+    await expect(editor.getByRole('link', { name: 'Add a WhatsApp number' })).toBeVisible()
+    const save = editor.getByRole('button', { name: 'Save', exact: true })
+    const cancel = editor.getByRole('button', { name: 'Cancel', exact: true })
+    await expect(save).toBeDisabled()
+    await expect(cancel).toBeInViewport()
+    const [left, right] = await Promise.all([cancel.boundingBox(), save.boundingBox()])
+    expect(Math.abs(left!.y + left!.height / 2 - right!.y - right!.height / 2)).toBeLessThan(1)
+    expect(left!.x + left!.width).toBeLessThanOrEqual(right!.x)
+    await picture(page, info, `notifications-${category}`)
+  }
+})
+
+test('Profile & availability opens the signed-in member’s public profile', async ({ page, baseURL }, info) => {
+  const tenant = seededTenant('lodging')
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  await page.goto(account)
+  await visibleRow(page, 'calendar').click()
+  const availability = accountAvailabilityPath(tenant.organizationId)
+  await expect(page).toHaveURL(availability)
+  const profile = visibleRow(page, 'profile')
+  await expect(profile).toHaveAttribute('href', `${availability}/profile`)
+  await profile.click()
+  await expect(page).toHaveURL(`${availability}/profile`)
+  await expect(page.getByRole('heading', { name: 'Public profile', exact: true })).toBeVisible()
+  for (const id of ['name', 'photo', 'bio', 'published']) await expect(visibleRow(page, id)).toBeVisible()
+  await picture(page, info, 'public-profile')
+})
+
+test('location settings open translations and saved forms wait for valid edits', async ({ page, baseURL }, info) => {
+  const tenant = seededTenant('lodging')
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  const location = `/dashboard/${tenant.slug}/locations/${tenant.locations.cove!.slug}`
+  await page.goto(`${location}/settings`)
+  const languages = visibleRow(page, 'languages')
+  await expect(languages).toContainText('Translate the name, description and address')
+  await picture(page, info, 'location-settings')
+  await languages.click()
+  const sheet = page.getByTestId('translation-sheet')
+  await expect(sheet).toBeVisible()
+  await expect(sheet.getByRole('combobox')).toBeVisible()
+  await picture(page, info, 'location-translations')
+
+  await page.goto(`${location}/name`)
+  const save = page.getByTestId('catalog-save').filter({ visible: true })
+  const name = page.getByRole('textbox', { name: 'Name', exact: true })
+  const initial = await name.inputValue()
+  await expect(save).toBeDisabled()
+  await name.fill('')
+  await expect(save).toBeDisabled()
+  await name.fill(initial + ' test')
+  await expect(save).toBeEnabled()
+  await name.fill(initial)
+  await expect(save).toBeDisabled()
+  await picture(page, info, 'location-name')
+
+  await page.goto(`${location}/settings/status`)
+  await expect(save).toBeDisabled()
+  await page.getByRole('radio', { name: /Draft/ }).click()
+  await expect(save).toBeEnabled()
+  await page.getByRole('radio', { name: /Published/ }).click()
+  await expect(save).toBeDisabled()
+  await picture(page, info, 'location-status')
+})
+
+test('location weekday switch draws both pieces in light and dark mode', async ({ page, baseURL }, info) => {
+  const tenant = seededTenant('lodging')
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme })
+    await page.goto(`/dashboard/${tenant.slug}/locations/${tenant.locations.cove!.slug}/hours/monday`)
+    const toggle = page.getByRole('switch', { name: 'Open', exact: true })
+    await expect(toggle).toBeChecked()
+    const paint = await Promise.all(['switch-track', 'switch-thumb'].map(part => toggle.getByTestId(part).evaluate(node =>
+      ({ width: node.getBoundingClientRect().width, color: getComputedStyle(node).backgroundColor }))))
+    expect(paint.map(part => part.width)).toEqual([40, 18])
+    expect(paint[0]!.color).not.toBe('rgba(0, 0, 0, 0)')
+    expect(paint[0]!.color).not.toBe(paint[1]!.color)
+    await picture(page, info, `location-monday-${colorScheme}`)
+    await toggle.click()
+    await expect(page.getByRole('switch', { name: 'Closed', exact: true })).not.toBeChecked()
+  }
+})
+
+test('agreement chips insert at the selection and update the character count', async ({ page, baseURL }, info) => {
+  const tenant = seededTenant('lodging')
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  await page.goto(`/dashboard/${tenant.slug}/products/${tenant.products['cabin-64']!.id}/agreement/template`)
+  const editor = page.getByRole('textbox', { name: 'Write your template', exact: true })
+  await expect(editor).toBeEditable()
+  await editor.fill('Hi there')
+  await editor.press('Home')
+  await editor.press('ArrowRight')
+  await editor.press('ArrowRight')
+  const chip = page.getByRole('button', { name: 'Tenant name', exact: true })
+  await chip.click()
+  const wording = 'Hi{{client_name}} there'
+  await expect(editor).toHaveValue(wording)
+  await expect(page.getByText(`${wording.length} / 20,000`, { exact: true })).toBeVisible()
+  await expect(page.getByText(/\{\{business_name\}\}/)).toHaveCount(0)
+  await picture(page, info, 'agreement-template')
+
+  await editor.fill('x'.repeat(20_000))
+  await editor.press('End')
+  await expect(chip).toBeDisabled()
+  await expect(page.getByText('20,000 / 20,000', { exact: true })).toBeVisible()
+  await picture(page, info, 'agreement-limit')
+})
+
+test('legal agreement shows a short retainer field label', async ({ page, baseURL }, info) => {
+  const tenant = seededTenant('legal')
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  await page.goto(`/dashboard/${tenant.slug}/products/${tenant.products['family-law']!.id}/agreement/template`)
+  await expect(page.getByRole('button', { name: 'Retainer in trust', exact: true })).toBeEnabled()
+  await picture(page, info, 'agreement-service')
+})
+
+test('Catalog searches beyond the first page and opens the matching listing', async ({ page, baseURL }, info) => {
+  const tenant = seededTenant('lodging')
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  const root = `/dashboard/${tenant.slug}/products`
+  await page.goto(root)
+  await expect(visibleRow(page, 'add-home')).toHaveAttribute('href', `${root}/new?kind=stay&setup=guided`)
+  await page.getByRole('searchbox', { name: 'Search listings', exact: true }).fill('Cabin 64')
+  const result = page.getByTestId(`selector-item-${tenant.products['cabin-64']!.id}`).filter({ visible: true })
+  await expect(result).toBeVisible()
+  await expect(page.getByTestId(`selector-item-${tenant.products['cabin-01']!.id}`).filter({ visible: true })).toHaveCount(0)
+  await picture(page, info, 'catalog-stays')
+  await result.click()
+  await expect(page.getByRole('heading', { name: 'Listing editor', exact: true })).toBeVisible()
+})
+
+test('the listing scroll clears View and other Catalog filters expose their tools', async ({ page, baseURL }, info) => {
+  const tenant = seededTenant('lodging')
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  const root = `/dashboard/${tenant.slug}/products`
+  await page.goto(`${root}/${tenant.products['cabin-64']!.id}`)
+  await expect(page.getByRole('heading', { name: 'Listing editor', exact: true })).toBeVisible()
+  const view = visibleRow(page, 'view')
+  const last = visibleRow(page, 'location')
+  await expect(view).toBeInViewport()
+  await picture(page, info, 'listing-editor')
+  await last.scrollIntoViewIfNeeded()
+  const card = await last.boundingBox()
+  const action = await view.boundingBox()
+  expect(card!.y + card!.height).toBeLessThanOrEqual(action!.y)
+
+  for (const [kind, add, search] of [['experience', 'Add experience', 'Search experiences'], ['item', 'Add product', 'Search products']]) {
+    await page.goto(`${root}?kind=${kind}`)
+    await expect(page.getByRole('link', { name: add, exact: true })).toHaveAttribute('href', `${root}/new?kind=${kind}`)
+    await expect(page.getByRole('searchbox', { name: search, exact: true })).toBeVisible()
+    await picture(page, info, `catalog-${kind}`)
+  }
+})
+
+test('Transactions displays complete filter labels at phone width', async ({ page, baseURL }, info) => {
+  const tenant = seededTenant('restaurant')
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  await page.goto(`/dashboard/${tenant.slug}/earnings/transactions`)
+  for (const label of ['Last 12 months', 'All locations', 'All earnings types']) {
+    const chip = page.getByText(label, { exact: true }).filter({ visible: true })
+    await expect(chip).toBeInViewport()
+    expect(await chip.evaluate(node => node.scrollWidth <= Math.ceil(node.getBoundingClientRect().width))).toBe(true)
+  }
+  await picture(page, info, 'transactions')
+})
+
+test('new authoring screens show one destination label and the article’s Publish and Author controls', async ({ page, baseURL }, info) => {
+  const tenant = seededTenant('lodging')
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  const website = `/dashboard/${tenant.slug}/website`
+  await page.goto(`${website}/posts/new`)
+  const targets = page.getByText('Publish to', { exact: true }).filter({ visible: true })
+  await expect(targets).toHaveCount(1)
+  await targets.scrollIntoViewIfNeeded()
+  await picture(page, info, 'new-post')
+  await page.goto(`${website}/blog/new`)
+  await expect(page.getByRole('button', { name: 'Publish', exact: true })).toBeVisible()
+  await expect(page.getByRole('combobox', { name: 'Author', exact: true })).toBeInViewport()
+  await expect(page.getByRole('textbox', { name: 'Article body', exact: true })).toBeEditable()
+  await picture(page, info, 'new-article')
+})
+
+test('card surcharge enables its action only in the operation’s accepted range', async ({ page, baseURL }, info) => {
+  const tenant = seededTenant('lodging')
+  const release = await acquireTenantMutationLock(info, tenant.organizationId)
+  const sql = (command: string) => localSql(baseURL!, command)
+  const fixture = 'menu-parity-connected'
+  try {
+    sql(`INSERT INTO stripe_connected_accounts (id, organization_id, stripe_account_id, country, livemode, status, card_payments_status)
+      VALUES ('${fixture}', '${tenant.organizationId}', 'acct_menu_parity', 'US', 0, 'ready', 'active')`)
+    await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+    await page.goto(`/dashboard/${tenant.slug}/payments/surcharge`)
+    const rate = page.getByRole('textbox', { name: 'Surcharge rate (%)' })
+    const action = page.getByRole('button', { name: 'Turn on surcharge', exact: true })
+    await expect(rate).toHaveValue('')
+    await expect(action).toBeDisabled()
+    await expect(page.getByText('Enter a rate from 0.01% to 100%.', { exact: true })).toBeVisible()
+    await picture(page, info, 'card-surcharge')
+    for (const value of ['0', '0.001', '100.01']) {
+      await rate.fill(value)
+      await expect(action).toBeDisabled()
+    }
+    for (const value of ['0.01', '100']) {
+      await rate.fill(value)
+      await expect(action).toBeEnabled()
+    }
+    const path = '/api/dashboard/connect/surcharge?' + new URLSearchParams({ org: tenant.slug })
+    const refused = await page.request.post(path, { data: { basis_points: 0 }, headers: { origin: new URL(baseURL!).origin } })
+    expect(refused.status()).toBe(400)
+    await rate.fill('1.5')
+    const saved = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/dashboard/connect/surcharge')
+    await action.click()
+    expect((await saved).status()).toBe(200)
+    expect(readSql(baseURL!, `SELECT surcharge_basis_points FROM stripe_connected_accounts WHERE id = '${fixture}'`)).toEqual([{ surcharge_basis_points: 150 }])
+  } finally {
+    try { sql(`DELETE FROM stripe_connected_accounts WHERE id = '${fixture}'`) } finally { await release() }
+  }
+})
+
+test('Sent and upcoming reads the cancellation reason from the cancelled message', async ({ page, baseURL }, info) => {
+  const tenant = seededTenant('lodging')
+  const sql = (command: string) => localSql(baseURL!, command)
+  const release = await acquireTenantMutationLock(info, tenant.organizationId)
+  const fixture = 'menu-parity-automatic-message'
+  try {
+    sql(`INSERT INTO scheduled_guest_messages (id, organization_id, product_id, booking_id, template_title, template_version, body, due_at, timezone, status, created_at, updated_at)
+      SELECT '${fixture}', organization_id, product_id, id, 'Arrival reminder', 1, 'Check your arrival information before leaving.', '2099-12-01T10:00:00.000Z',
+        'Asia/Bangkok', 'pending', strftime('%Y-%m-%dT%H:%M:%fZ','now'), strftime('%Y-%m-%dT%H:%M:%fZ','now')
+      FROM bookings WHERE organization_id = '${tenant.organizationId}' AND product_id = '${tenant.products['cabin-64']!.id}' ORDER BY id LIMIT 1`)
+    await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+    const path = `/dashboard/${tenant.slug}/messages/scheduled`
+    await page.goto(path)
+    const row = page.getByRole('listitem').filter({ hasText: 'Arrival reminder' })
+    const cancelled = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith(`/${fixture}/cancel`))
+    await row.getByRole('button', { name: 'Cancel scheduled message', exact: true }).click()
+    expect((await cancelled).status()).toBe(200)
+    await page.reload()
+    await expect(row.getByText('Cancelled', { exact: true })).toBeVisible()
+    await expect(row.getByText('Cancelled by a workspace manager.', { exact: true })).toBeVisible()
+    await picture(page, info, 'sent-and-upcoming')
+    expect(readSql(baseURL!, `SELECT reason, error_code FROM scheduled_guest_messages WHERE id = '${fixture}'`)).toEqual([{ reason: null, error_code: 'cancelled_by_manager' }])
+    await page.context().addCookies([{ name: 'blawby-language', value: 'th', url: baseURL! }])
+    await page.reload()
+    await expect(row.getByText('ผู้จัดการพื้นที่ทำงานยกเลิกแล้ว', { exact: true })).toBeVisible()
+    await picture(page, info, 'sent-and-upcoming-th')
+  } finally {
+    try { sql(`DELETE FROM scheduled_guest_messages WHERE id = '${fixture}'`) } finally { await release() }
+  }
+})
+
+test('Hostaway starts without validation errors before the host supplies the export', async ({ page, baseURL }, info) => {
+  const tenant = seededTenant('lodging')
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  await page.goto(`/dashboard/${tenant.slug}/integrations/hostaway-migration`)
+  await expect(page.getByRole('switch', { name: 'I’ve paused the affected Airbnb listings.' })).not.toBeChecked()
+  await expect(page.getByRole('button', { name: 'Next', exact: true })).toBeDisabled()
+  await expect(page.getByText('This field is required', { exact: true })).toHaveCount(0)
+  await expect(page.getByText('Check the value in this field.', { exact: true })).toHaveCount(0)
+  await picture(page, info, 'hostaway-pristine')
+})

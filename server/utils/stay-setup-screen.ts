@@ -1,3 +1,4 @@
+import { offeringReturnTo } from '~/shared/offering-setup'
 import { photoUpload } from '~/server/utils/media-mime'
 import { HTTPError, type H3Event } from 'nitro'
 import { stayAccessFor } from '~/server/domain/stays'
@@ -130,10 +131,11 @@ export async function readStayHomeSetupScreen(event: H3Event): Promise<CatalogSc
     steps.push({ id: step.id, title: step.title, progress: t('step_value_1_of_value_2', { value_1: steps.length + 1, value_2: flow.steps.length }), ...('detail' in step && step.detail ? { detail: step.detail } : {}), next_label: step.action, fields: own.map(field => field.key),
       ...(step.id === 'highlights' ? { apply: { response_key: 'suggested_description', field: key('description') } } : {}) })
   }
-  const base = { ...(draft ? { revision: draft.revision, idempotency_key: draft.idempotency_key } : {}) }
+  const returnTo = offeringReturnTo(event.url.searchParams.get('return_to'), organization.slug) ?? firstHomeSetupPath(organization.slug)
+  const base = { return_to: returnTo, ...(draft ? { revision: draft.revision, idempotency_key: draft.idempotency_key } : {}) }
   return { title: steps[0]!.title, presentation: dashboardPresentation, rows: [], fields, steps, ...(draft ? { active_step: draft.step } : {}),
     save_label: t('finish'), back_step_label: t('back'), setup_progress_label: t('setup_progress'),
-    back_to: firstHomeSetupPath(organization.slug),
+    back_to: returnTo,
     commit: { kind: 'submit_request', path: `/api/dashboard/stay-homes/setup?org=${encodeURIComponent(organization.slug)}`, method: 'POST', step_key: 'step', next_key: 'next', return_key: 'to', next_failed_label: t('the_server_did_not_return_a_setup_destination'), ...(draft ? {} : { idempotency_key: 'idempotency_key' }),
       base, exit: { label: t('save_and_exit'), base: { action: 'exit' }, empty: { field: 'answers', label: t('save_and_exit'), defaults: { ...Object.fromEntries(fields.filter(field => field.key.startsWith('answers.')).map(field => [field.key.slice(8), field.value])), ...flow.defaults } } } } }
 }

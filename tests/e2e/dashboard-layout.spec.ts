@@ -2794,7 +2794,7 @@ test.describe('dashboard pane hierarchy', () => {
     } finally { await release() }
   })
 
-  test('Account links open the same notification controls in the browser and the signed document', async ({ page }) => {
+  test('Account links open the same notification controls in the browser and the signed document', async ({ page }, testInfo) => {
     await page.setViewportSize(PHONE)
     const read = async (endpoint: string) => {
       const result = await page.request.get(endpoint)
@@ -2810,6 +2810,13 @@ test.describe('dashboard pane hierarchy', () => {
     if (!security?.document || !security.to) throw new Error('Notifications did not publish its Account and security document')
     const category = await read(security.document.endpoint)
     expect(category.fields.map(field => field.key)).toEqual(['email', 'whatsapp', 'push'])
+    for (const field of category.fields.filter(field => field.value === 'false')) {
+      expect(notifications.summary).toContain(field.label)
+    }
+    expect(notifications.summary).not.toBe('All on')
+    await page.setViewportSize({ width: 375, height: 844 })
+    await open(page, ACCOUNT_SETTINGS_DESTINATION.to)
+    await page.screenshot({ path: testInfo.outputPath('notification-summary-375.png') })
 
     await open(page, ACCOUNT_SETTINGS_DESTINATION.to)
     await page.getByTestId(`catalog-${notifications.id}`).click()

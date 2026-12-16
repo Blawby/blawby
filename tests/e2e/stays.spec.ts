@@ -636,6 +636,11 @@ test('guided home setup exits to its business Catalog on direct loads and resume
   await expect(page).toHaveURL(new URL(catalog, baseURL).href)
   await expect(page.getByRole('link', { name: /Continue your listing/ })).toHaveCount(0)
   await page.screenshot({ path: testInfo.outputPath('listing-editor-setup-empty-exit-375.png') })
+  const calendar = `/dashboard/${slug}/calendar`
+  await page.goto(`${setup}&${new URLSearchParams({ return_to: calendar })}`)
+  await page.getByRole('button', { name: 'Save & exit', exact: true }).click()
+  await expect(page).toHaveURL(new URL(calendar, baseURL).href)
+  await page.screenshot({ path: testInfo.outputPath('listing-editor-calendar-exit-375.png') })
   const read = async () => {
     const response = await request.post(api, { headers, data: {} })
     await expectStatus(response, 200)
@@ -680,4 +685,25 @@ test('guided home setup exits to its business Catalog on direct loads and resume
     flow = await read()
     expect(flow.draft?.answers.address_query).toBe('Ocean Avenue')
   }
+})
+
+
+test('reservation readiness stops after arrival day', async ({ page, baseURL }, testInfo) => {
+  test.setTimeout(180_000)
+  const { slug, call, productId } = await createStayHome(page, baseURL!)
+  const previous = await call<{ booking_id: string }>('create_product_booking', {
+    product_id: productId, idempotency_key: `${slug}-past`, check_in_date: localDay(-5), check_out_date: localDay(-3), adults: 1, guest_name: 'Past Guest', total_minor: 10000,
+  })
+  expect(previous.error).toBeNull()
+  const hosting = await call<{ booking_id: string }>('create_product_booking', {
+    product_id: productId, idempotency_key: `${slug}-hosting`, check_in_date: localDay(-2), check_out_date: localDay(2), adults: 1, guest_name: 'Current Guest', total_minor: 10000,
+  })
+  expect(hosting.error).toBeNull()
+  await page.setViewportSize({ width: 375, height: 844 })
+  for (const booking of [previous, hosting]) {
+    await page.goto(`/dashboard/${slug}/bookings/${booking.data!.booking_id}`)
+    await expect(page.getByText('Check-in', { exact: true }).first()).toBeVisible()
+    await expect(page.getByTestId('catalog-readiness')).toHaveCount(0)
+  }
+  await page.screenshot({ path: testInfo.outputPath('reservation-readiness-375.png') })
 })

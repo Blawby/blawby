@@ -141,8 +141,9 @@ export function accountSignOutRow(locale = 'en'): AccountRow {
 
 export function accountRows(input: AccountRowsInput, locale = 'en'): AccountRow[] {
   const text = (key: string, values: Record<string, string | number> = {}) => platformText(locale, `cms_metadata.account.${key}`, values)
-  const on = input.notifications?.filter(setting => setting.email || setting.whatsapp || setting.push).length
-  const notifications = input.notifications === null ? '' : on === input.notifications.length ? text('all_on') : text('notifications_on', { on: on!, count: input.notifications.length })
+  const disabled = (['email', 'whatsapp', 'push'] as const).filter(channel => input.notifications?.some(setting => !setting[channel]))
+  const notifications = input.notifications === null ? '' : disabled.length === 0 ? text('all_on')
+    : disabled.map(channel => `${platformText(locale, `cms_metadata.notifications.channel_${channel}`)} · ${platformText(locale, 'cms_metadata.notifications.off')}`).join(' · ')
   const row = (id: AccountRowId, label: string, icon: string, symbol: string, native: string, summary?: string, suffix: string = id): AccountRow => {
     const to = `${ACCOUNT_SETTINGS_DESTINATION.to}/${suffix}`
     return { id, label, icon, symbol, native, summary, to, ...(accountScreenView(to) ? { screen: true } : {}) }

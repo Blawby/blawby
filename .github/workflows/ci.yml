@@ -80,6 +80,7 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       # CIMD client metadata must be public HTTPS, which localhost cannot serve.
       MCP_CIMD_CLIENT_URL: https://staging.blawby.com/api/auth/oauth2/test-client-metadata
+      PLAYWRIGHT_HELP_URL: https://blawby.com/help
       PLAYWRIGHT_WORKERS: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -118,6 +119,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: dashboard-screenshots
+          overwrite: true
           include-hidden-files: true
           path: |
             .github/pr-evidence/dashboard-fixes-10/*.png
@@ -138,6 +140,7 @@ jobs:
             .github/pr-evidence/booking-method-and-requests/*-375.png
             .github/pr-evidence/stay-host-parity/*.png
             test-results/**/stay-host-parity-guest-review-timing.json
+            test-results/**/stay-host-parity-reservation-*.json
             test-results/**/calendar-viewport-reads*.json
           retention-days: 14
           if-no-files-found: error
@@ -148,6 +151,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: playwright-report-pr
+          overwrite: true
           path: |
             playwright-report/
             test-results/

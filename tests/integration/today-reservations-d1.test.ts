@@ -18,6 +18,7 @@ import { addLocalDays, localDateAt, localDateTimeToInstant } from '../../utils/t
 import type { BusinessToday, TodayItem } from '../../shared/dashboard-today.ts'
 import type { OpportunityView } from '../../server/domain/opportunities.ts'
 import todayRoute from '../../server/api/dashboard/today.get.ts'
+import { prepareToday } from '../../server/domain/today.ts'
 import catalogRoute from '../../server/api/dashboard/catalog.get.ts'
 import { bookingScreenEndpoint, catalogScreenDocumentSchema, teamScreenEndpoint } from '../../shared/catalog-screen.ts'
 import { todayScreenResponseSchema } from '../../shared/today-screen.ts'
@@ -59,7 +60,7 @@ async function boot(calendarInstant?: Date) {
   const db = await runtime.getD1Database('DB')
   const events = captureEvents()
   const env = { ...await runtime.getBindings<CloudflareEnv>(), EVENTS: events.binding, BETTER_AUTH_SECRET: 'today-reservations-proof-secret-long-enough', BETTER_AUTH_URL: 'https://proof.example',
-    STRIPE_SECRET_KEY: 'sk_test_no_provider_requests', NUXT_PUBLIC_PLATFORM_DOMAIN: 'https://proof.example', EMAIL_REPLY_DOMAIN: 'reply.proof.example', EMAIL_REPLY_SECRET: 'today-reservations-reply-secret',
+    STRIPE_SECRET_KEY: 'sk_test_no_provider_requests', NUXT_PUBLIC_PLATFORM_DOMAIN: 'https://proof.example', NUXT_PUBLIC_HELP_URL: 'https://proof.example/help', EMAIL_REPLY_DOMAIN: 'reply.proof.example', EMAIL_REPLY_SECRET: 'today-reservations-reply-secret',
     PREVIEW_SECRET: 'today-reservations-preview-proof-secret', EMAIL_DELIVERY_MODE: 'log_only', WHATSAPP_DELIVERY_MODE: 'log_only' } as CloudflareEnv
   await applySchema(db)
   await db.prepare("INSERT INTO user (id, name, email, emailVerified, createdAt, updatedAt) VALUES (?, 'Owner', 'owner@proof.example', 1, 0, 0)").bind(OWNER).run()
@@ -72,8 +73,8 @@ async function boot(calendarInstant?: Date) {
     await db.prepare("INSERT INTO organization_locales (id, organization_id, locale, is_source, status) VALUES (?, ?, 'en', 1, 'published')").bind(`${slug}-en`, slug).run()
     await db.prepare("INSERT INTO organization_domains (id, organization_id, domain, type, role, status) VALUES (?, ?, ?, 'custom', 'canonical', 'active')").bind(`${slug}-domain`, slug, `${slug}.proof.example`).run()
     await db.prepare('INSERT INTO member (id, organizationId, userId, role, createdAt) VALUES (?, ?, ?, \'owner\', 0)').bind(`${slug}-owner`, slug, OWNER).run()
-    await db.prepare(`INSERT INTO business_locations (id, organization_id, slug, title, status, timezone, opening_hours, created_at, updated_at)
-      VALUES (?, ?, 'main', ?, 'active', ?, ?, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')`).bind(`${slug}-site`, slug, `${slug} office`, ZONE, hours).run()
+    await db.prepare(`INSERT INTO business_locations (id, organization_id, slug, title, status, timezone, opening_hours, latitude, longitude, created_at, updated_at)
+      VALUES (?, ?, 'main', ?, 'active', ?, ?, ?, ?, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')`).bind(`${slug}-site`, slug, `${slug} office`, ZONE, hours, slug === 'inn' ? 8.052 : null, slug === 'inn' ? 98.898 : null).run()
   }
   const request = () => Object.assign(new Request('https://proof.example/api/mcp'), { runtime: { cloudflare: { env } } })
   const auth = createAuth(env)
@@ -269,6 +270,8 @@ test('Today shows every booking type as one card for its own business, with the 
     assert.equal(upcomingCard?.action?.kind === 'route' && upcomingCard.action.to, inn.cards[0]!.to)
 
     const reservation = catalogScreenDocumentSchema.parse(await readDocument(bookingScreenEndpoint('inn', stay.id, 'detail', { back: `/dashboard/inn/calendar/reservation/${stay.id}` })))
+    assert.deepEqual([metrics().batchRoundTrips, metrics().singleStatementRoundTrips], [1, 0])
+    assert.equal(new URL(reservation.rows.find(row => row.id === 'directions')!.external_url!).searchParams.get('q'), '8.052,98.898')
     assert.deepEqual(reservation.rows.slice(0, 3).map(row => row.id), ['summary', 'message', 'call'])
     assert.deepEqual(reservation.rows.filter(row => row.id === 'message' || row.id === 'call').map(row => [row.group, row.pill_action, row.label]),
       [['contact', true, 'Message'], ['contact', true, 'Call']])
@@ -285,7 +288,7 @@ test('Today shows every booking type as one card for its own business, with the 
       }
       const pane = catalogScreenDocumentSchema.parse(await readDocument(bookingScreenEndpoint('inn', stay.id, 'detail')))
       assert.equal(pane.rows.some(row => row.id === 'call' || row.id === 'total'), false)
-      assert.ok(pane.rows.some(row => row.id === 'manage'))
+      assert.equal(pane.rows.find(row => row.id === 'dates')?.document?.endpoint, bookingScreenEndpoint('inn', stay.id, 'dates'))
       const dates = catalogScreenDocumentSchema.parse(await readDocument(bookingScreenEndpoint('inn', stay.id, 'dates')))
       assert.ok(dates.fields.some(field => field.key === 'check_in_date'))
       assert.equal(dates.fields.some(field => field.key === 'total_minor' || field.key === 'monthly_rate_minor'), false)
@@ -356,6 +359,30 @@ test('Today shows every booking type as one card for its own business, with the 
   } finally {
     await runtime.dispose()
   }
+})
+
+test('Today retains the preceding clean on a same-day arrival before and after its check-in time', { timeout: 180_000 }, async () => {
+  const { runtime, db, env, events } = await boot()
+  try {
+    const day = addLocalDays(localDateAt(new Date(), ZONE), 2)
+    const manager: StayAccess = { organizationId: 'inn', actorId: OWNER, manage: true }
+    const home = await createProduct(db, { env, organizationId: 'inn', actor: { actorId: OWNER }, product: {
+      kind: 'stay', name: 'Turnover home', variants: [{ name: 'Night', prices: [{ unit_amount: 15_000, currency: 'USD' }] }],
+      stay: { location_id: 'inn-site', check_in_time: '14:00', check_out_time: '11:00', max_guests: 4, min_nights: 1, assigned_member_id: 'inn-owner' },
+    } })
+    const departure = await createStay(db, env, manager, { product_id: home.id, idempotency_key: 'turnover-departure', check_in_date: addLocalDays(day, -1), check_out_date: day, adults: 2, children: 0, guest_name: 'Departing Guest', total_minor: 0 })
+    const arrival = await createStay(db, env, manager, { product_id: home.id, idempotency_key: 'turnover-arrival', check_in_date: day, check_out_date: addLocalDays(day, 1), adults: 2, children: 0, guest_name: 'Arriving Guest', total_minor: 0 })
+    await events.runNext(env, 'stay.changed')
+    await events.runNext(env, 'stay.changed')
+    for (const clock of ['13:00', '15:00']) {
+      const plan = prepareToday({ slug: 'inn', userId: OWNER, range: 'today', now: localDateTimeToInstant(day, clock, ZONE), staffAccessWrites: false })
+      const result = await plan.read(await db.batch(plan.queries.map(query => db.prepare(query.query).bind(...query.params ?? []))))
+      assert.ok(result.cards.find(card => card.id === `departure:${departure.id}`))
+      const card = result.cards.find(card => card.id === `arrival:${arrival.id}`)
+      assert.match(card?.line ?? '', /Turnover home · Not cleaned yet/)
+      assert.equal(card?.action.title, 'Not cleaned yet')
+    }
+  } finally { await runtime.dispose() }
 })
 
 test('All Homes uses the business homes’ civil dates in one calendar batch', { timeout: 180_000 }, async () => {

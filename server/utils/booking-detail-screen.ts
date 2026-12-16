@@ -1,3 +1,6 @@
+import { cloudflareEnv } from '~/server/utils/api-response'
+import { STAY_PRESENTATION } from '~/utils/product-presentation'
+import { tenantOrganizationOrigin } from '~/utils/tenant-organization-origin'
 import { calendarDayOffset } from '~/shared/calendar-date'
 import { randomUUID } from 'node:crypto'
 import { getQuery } from 'nitro/h3'
@@ -13,7 +16,7 @@ import { agreementLabel, agreementStatusLine } from '~/shared/agreements'
 import { depositLabel, depositStatusLine } from '~/shared/deposits'
 import { isChannelManagedStay, stayPaymentMethodLabels, type StayPaymentMethod } from '~/shared/bookings'
 import { STAY_CHANNEL_LABELS } from '~/shared/stay-channels'
-import { stayCheckInMethods } from '~/shared/stay-listing'
+import { stayCheckInMethods, stayCheckoutTasks } from '~/shared/stay-listing'
 import type { pendingStayChanges } from '~/server/domain/guest-threads/stay-change-requests'
 import type { DashboardBookingDetails } from '~/server/utils/dashboard-booking-details'
 import type { StayDetail, StayReservationHome, StayTurnover } from '~/server/domain/stays'
@@ -25,6 +28,7 @@ import { paymentRows } from '~/shared/payment-display'
 import { bookingGuestReviewFrom, bookingGuestReviewQuery, guestReviewTitle } from '~/server/utils/guest-review-screen'
 import { requestNow } from '~/server/utils/request-scope'
 import { isBookingDay } from '~/server/domain/requests'
+import { calculateMapUrl } from '~/utils/location-map'
 import { formatPostalAddress } from '~/utils/postal-address'
 import { resolveBookingPresentation } from '~/utils/booking-presentation'
 import { dateTimeFormat, formatCalendarDate, formatCalendarRange, formatTime, formatTimestamp, localDateAt, localDateTimeToInstant, shortTimeZone } from '~/utils/timezone'
@@ -148,7 +152,7 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
     requests: requests({ path: `${path}/${action}?org=${org}`, body: { version, idempotency_key: randomUUID() } }),
     ...(managed && action === 'reject' ? { confirm: { title: label, detail: t('this_cannot_be_undone'), confirm_label: label, cancel_label: t('cancel') } } : {}) })
   const rows: CatalogRow[] = []
-  const add = (row: CatalogRow) => { rows.push(row) }
+  const add = (row: CatalogRow) => { if (row.value === '') delete row.value; rows.push(row) }
   const home = place ?? turnover
   const title = stay ? home?.name ?? '' : timed?.product_kind === 'table' ? timed.location_title : timed?.name ?? ''
 
@@ -290,7 +294,8 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
     return { title: manageLabel, presentation: dashboardPresentation, fields: [], rows: manage, back_to: base,
       read_ahead: dates ? [dates] : [], ...!manage.length && { redirect_to: base } }
   }
-  if (manage.length) add({ id: 'manage', group: 'actions', label: manageLabel, icon: 'i-lucide-pencil', ...link('manage') })
+  if (managed) for (const row of manage) add({ ...row, group: 'actions' })
+  else if (manage.length) add({ id: 'manage', group: 'actions', label: manageLabel, icon: 'i-lucide-pencil', ...link('manage') })
 
   // The people and the facts of the reservation.
   const partyLine = stay ? tx('cms_metadata.stay.value_guest_value_guests', { count: partySize, value: partySize }) : timed?.party_size != null ? resolveBookingPresentation(timed.product_kind!, timed.vertical, locale).formatCount(timed.party_size) : null
@@ -299,7 +304,7 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   // Someone who turns the home over messages the people who run the workspace about this stay.
   if (stay && !managedRead) add({ id: 'message_team', group: 'details', label: t('message_your_team'), icon: 'i-lucide-messages-square', to: `/dashboard/${org}/messages/new?${new URLSearchParams({ booking_id: bookingId })}` })
   const code = managed?.channel_booking_id ?? bookingId.slice(0, 8).toUpperCase()
-  const itinerary = timed && timed.vertical !== 'service' ? timedItinerary(timed, code) : null
+  const itinerary = withPayments && place && withPayments.status === 'confirmed' && !isChannelManagedStay(withPayments) ? stayItinerary(withPayments, place, code) : timed && timed.vertical !== 'service' ? timedItinerary(timed, code) : null
   if (itinerary) add({ id: 'itinerary', group: 'details', label: t('get_a_pdf_for_visa_purposes'), icon: 'i-lucide-file-text', action: { kind: 'print_itinerary', label: t('get_a_pdf_for_visa_purposes') } })
   const added = managed?.created_at ?? timed?.created_at
   if (added) add({ id: 'added', group: 'details', label: t(stay ? 'message_booking_date' : 'added'), value: formatTimestamp(added, locale, 'UTC', { dateStyle: 'full' }) })
@@ -332,9 +337,26 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
     add({ id: 'deposit', group: 'details', label, icon: 'i-lucide-shield-check', value: depositStatusLine(deposit, minor => formatMinorAmount(minor, deposit.currency as never, locale), locale), ...link('deposit') })
   }
 
-  if (managed) {
-    const method = place?.arrival_guide?.check_in_method
-    if (method) add({ id: 'method', group: 'entry', label: t('check_in_method'), value: stayCheckInMethods(locale)[method].label })
+  if (managed && place) {
+    const editor = `/dashboard/${org}/products/${encodeURIComponent(managed.product_id)}`
+    const guide = place.arrival_guide
+    const address = place.location?.address ? formatPostalAddress(place.location.address) : null
+    add({ id: 'getting-there', group: 'getting_there', label: t('directions_from_your_host'), value: guide?.directions ?? undefined, to: `${editor}/directions` })
+    if (address) {
+      add({ id: 'address', group: 'getting_there', label: t('copy_address'), value: address, copy_value: address })
+    }
+    const maps = place.location ? calculateMapUrl({ title: place.name, ...place.location }) : null
+    if (maps) {
+      add({ id: 'directions', group: 'getting_there', label: t('get_directions'), external_url: maps })
+    }
+    add({ id: 'inside', group: 'checking_in', label: t('how_to_get_inside'), value: [guide?.check_in_method ? stayCheckInMethods(locale)[guide.check_in_method].label : null, guide?.check_in_instructions].filter(Boolean).join('\n'), to: `${editor}/check-in-method` })
+    add({ id: 'rules', group: 'rules', label: t('house_rules'), value: [guide?.house_manual, ...place.house_rules].filter(Boolean).join('\n'), to: `${editor}/house-rules` })
+    add({ id: 'checkout', group: 'rules', label: t('checkout_details'), value: guide?.checkout_instructions.map(item => [stayCheckoutTasks(locale)[item.task].label, item.details].filter(Boolean).join(': ')).join('\n'), to: `${editor}/checkout-instructions` })
+    if (place.safety.length) add({ id: 'safety', group: 'rules', label: t('safety_and_property'), value: place.safety.join('\n'), to: `${editor}/guest-safety` })
+    if (place.listing) {
+      const env = cloudflareEnv(event)
+      add({ id: 'listing', group: 'rules', label: t('show_listing'), external_url: new URL(STAY_PRESENTATION.productPath('', place.listing.slug), tenantOrganizationOrigin({ platformDomain: env.NUXT_PUBLIC_PLATFORM_DOMAIN ?? '', freeOrganizationDomain: env.NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN ?? '', subdomain: place.listing.subdomain, canonicalDomain: place.listing.canonical_domain })).href })
+    }
   } else {
     // Where it is.
     const address = place?.location?.address ? formatPostalAddress(place.location.address) : timed?.location_address
@@ -395,7 +417,9 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   }
   // Every term the booking was made under, not only its cancellation line.
   for (const item of timed?.policy?.items ?? []) add({ id: `policy-${item.id}`, group: 'policy', label: item.text })
-  if (!managed) add({ id: 'help', group: 'support', label: t('visit_the_help_center'), icon: 'i-lucide-circle-help', to: '/help' })
+  const helpUrl = cloudflareEnv(event).NUXT_PUBLIC_HELP_URL
+  if (!helpUrl) throw new HTTPError({ statusCode: 500, message: 'The help link is not configured' })
+  add({ id: 'help', group: 'support', label: t('visit_the_help_center'), icon: 'i-lucide-circle-help', external_url: helpUrl })
 
   const labels: Record<string, string> = { summary: phase ?? '', changes: tx('booking.change_review'), when: '', notes: '', actions: '', details: legal ? bookingWords!.label : t('reservation_details'), getting_there: t('getting_there'),
     checking_in: t('checking_in'), rules: t('rules_and_instructions'), host: host ? legal ? t('booking_attorney') : t('hosted_by_value_1', { value_1: host.name }) : '', party: legal ? bookingWords!.partyLabel : t('who_s_coming'), payments: t('payment_info'), policy: timed?.policy?.heading ?? '', support: t('get_support_anytime') }
@@ -409,8 +433,8 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
     ...(photos.length ? { gallery: { label: t('photos'), urls: photos, previous_label: t('previous_photo'), next_label: t('next_photo') } } : {}),
     ...(issues.length ? { issues } : {}),
     // Back and Close follow the route: the Calendar or conversation it opened under, or Today for a reservation at its own address.
-    // Airbnb's order: who and when, your notes, the guests, then how to get there and in, the one Manage row and the record's facts. An appointment's
+    // Airbnb's order: who and when, your notes, the guests, then how to get there and in, the reservation actions and the record's facts. An appointment's
     // help follows where it happens, as Vue's Online and Get help.
-    groups: (managed ? ['summary', ...rows.some(row => row.group === 'contact') ? ['contact'] : [], 'changes', 'when', 'entry', 'notes', 'party', 'policy', 'payments', 'actions', 'details'] : [...['summary', 'changes', 'when', 'notes', 'party', 'getting_there'], ...timed ? ['support'] : [], ...['checking_in', 'actions', 'details', 'rules', 'host', 'payments', 'policy'], ...timed ? [] : ['support']])
+    groups: (managed ? ['summary', ...rows.some(row => row.group === 'contact') ? ['contact'] : [], 'changes', 'when', 'getting_there', 'checking_in', 'rules', 'notes', 'party', 'policy', 'payments', 'actions', 'details', 'support'] : [...['summary', 'changes', 'when', 'notes', 'party', 'getting_there'], ...timed ? ['support'] : [], ...['checking_in', 'actions', 'details', 'rules', 'host', 'payments', 'policy'], ...timed ? [] : ['support']])
       .map(id => ({ id, label: labels[id] ?? '', ...(id === 'contact' ? { phone_footer: true } : {}) })) }
 }

@@ -265,7 +265,7 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
     if (!tabDocuments.size || covered || offline || failure) return
     const controller = new AbortController()
     tabReads.current = controller
-    const ahead = (draw = false) => { for (const to of tabDocuments.keys()) intent(to, draw) }
+    const ahead = (draw = false) => { if (levels.length === 1) for (const to of tabDocuments.keys()) intent(to, draw) }
     const focus = (event: FocusEvent) => {
       const link = event.target
       if (link instanceof HTMLAnchorElement && link.closest('[data-shell="nav"]')) {
@@ -307,7 +307,7 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
         window.removeEventListener(dashboardFrameCommit, schedule)
       }
     }
-  }, [tabDocuments, store, active, covered, offline, failure])
+  }, [tabDocuments, store, active, levels.length, covered, offline, failure])
   const arrivingDocument = useMemo(() => (path: string) => {
     const entry = preparedNight.current
     if (entry?.path === path && entry.generation === store.generation(path) && entry.take) {

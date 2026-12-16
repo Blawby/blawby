@@ -114,6 +114,7 @@ export const THREAD_LABEL_KEYS = [
   'cms.report_this_conversation',
   'cms.report_this_message',
   'cms.resend',
+  'cms.refresh_status',
   'cms.retry',
   'cms.retry_read_receipt',
   'cms.save_name',

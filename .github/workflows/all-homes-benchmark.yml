@@ -6,6 +6,8 @@ on:
       - 'apps/dashboard/src/calendar/**'
       - 'tests/e2e/all-homes-benchmark.spec.ts'
       - 'apps/dashboard/src/shell/Shell.tsx'
+      - 'server/utils/dashboard-static-frame.ts'
+      - 'server/utils/dashboard-web-page.ts'
       - '.github/workflows/all-homes-benchmark.yml'
 
   workflow_dispatch:

@@ -131,7 +131,10 @@ export async function readStayHomeSetupScreen(event: H3Event): Promise<CatalogSc
     steps.push({ id: step.id, title: step.title, progress: t('step_value_1_of_value_2', { value_1: steps.length + 1, value_2: flow.steps.length }), ...('detail' in step && step.detail ? { detail: step.detail } : {}), next_label: step.action, fields: own.map(field => field.key),
       ...(step.id === 'highlights' ? { apply: { response_key: 'suggested_description', field: key('description') } } : {}) })
   }
-  const returnTo = offeringReturnTo(event.url.searchParams.get('return_to'), organization.slug) ?? firstHomeSetupPath(organization.slug)
+  const requestedReturn = event.url.searchParams.get('return_to')
+  const destination = offeringReturnTo(requestedReturn, organization.slug)
+  if (requestedReturn !== null && !destination) throw new HTTPError({ statusCode: 400, message: 'Choose a return destination in this business' })
+  const returnTo = destination ?? firstHomeSetupPath(organization.slug)
   const base = { return_to: returnTo, ...(draft ? { revision: draft.revision, idempotency_key: draft.idempotency_key } : {}) }
   return { title: steps[0]!.title, presentation: dashboardPresentation, rows: [], fields, steps, ...(draft ? { active_step: draft.step } : {}),
     save_label: t('finish'), back_step_label: t('back'), setup_progress_label: t('setup_progress'),

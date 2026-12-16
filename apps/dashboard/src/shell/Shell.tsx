@@ -221,6 +221,28 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
     const queued = new Map<string, string[]>()
     let frame = 0
     let idle = 0
+    let reading = false
+    const ahead = async () => {
+      idle = 0
+      reading = true
+      const current = levels.at(-1)
+      const targets = new Set(sources)
+      while (queued.size && !controller.signal.aborted) {
+        const destinations = [...queued.values()].flat()
+        queued.clear()
+        for (const to of destinations) {
+          if (controller.signal.aborted) return
+          if (!to.startsWith('/dashboard/')) continue
+          const level = resolveDashboardRoute(to)
+          if (!level || level.org !== current?.org || targets.has(level.documentPath)) continue
+          targets.add(level.documentPath)
+          try { await readAhead(level, false, controller.signal) } catch (error) {
+            if (!controller.signal.aborted) readAheadError(error)
+          }
+        }
+      }
+      reading = false
+    }
     const schedule = (path: string, value: unknown) => {
       if (!sources.has(path)) return
       const routes = readAheadRoutes(value)
@@ -228,28 +250,12 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
       if ((scheduled.get(path) ?? '') === signature) return
       scheduled.set(path, signature)
       queued.set(path, routes)
-      if (frame || idle) return
-      const ahead = () => {
-        idle = 0
-        const current = levels.at(-1)
-        const targets = new Set(sources)
-        const destinations = [...queued.values()].flat()
-        queued.clear()
-        for (const to of destinations) {
-          if (!to.startsWith('/dashboard/')) continue
-          const level = resolveDashboardRoute(to)
-          if (!level || level.org !== current?.org || targets.has(level.documentPath)) continue
-          targets.add(level.documentPath)
-          void readAhead(level, false, controller.signal).catch(error => {
-            if (!controller.signal.aborted) readAheadError(error)
-          })
-        }
-      }
+      if (frame || idle || reading) return
       frame = requestAnimationFrame(() => {
         frame = requestAnimationFrame(() => {
           frame = 0
-          if (typeof requestIdleCallback === 'function') idle = requestIdleCallback(ahead)
-          else ahead()
+          if (typeof requestIdleCallback === 'function') idle = requestIdleCallback(() => { void ahead() })
+          else void ahead()
         })
       })
     }

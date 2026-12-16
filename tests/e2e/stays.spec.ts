@@ -701,6 +701,9 @@ test('reservation readiness stops after arrival day', async ({ page, baseURL }, 
   expect(hosting.error).toBeNull()
   await page.setViewportSize({ width: 375, height: 844 })
   for (const booking of [previous, hosting]) {
+    const detail = await call<{ record: { readiness: unknown } }>('get_product_booking', { booking_id: booking.data!.booking_id })
+    expect(detail.error).toBeNull()
+    expect(detail.data!.record.readiness).toBeNull()
     await page.goto(`/dashboard/${slug}/bookings/${booking.data!.booking_id}`)
     await expect(page.getByText('Check-in', { exact: true }).first()).toBeVisible()
     await expect(page.getByTestId('catalog-readiness')).toHaveCount(0)

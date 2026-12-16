@@ -195,7 +195,7 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   if (canOpenConversation && (managed || !base.startsWith(`/dashboard/${org}/messages/${encodeURIComponent(conversation)}/`))) add({ id: 'message', group: managed ? 'contact' : 'summary', label: t('message'), pill_action: true, icon: 'i-lucide-message-circle', to: `/dashboard/${org}/messages/${encodeURIComponent(conversation)}` })
   const phone = timed?.guest_phone ?? managed?.guest_phone
   if (phone) add({ id: 'call', group: managed ? 'contact' : 'summary', label: t('call'), pill_action: true, icon: 'i-lucide-phone', external_url: `tel:${phone}` })
-  const readiness = stay && localDateAt(requestNow(event), stay.timezone) <= stay.check_in_date ? stay.readiness : null
+  const readiness = stay?.readiness ?? null
   if (readiness) add({ id: 'readiness', group: 'when', label: readiness.label, icon: readiness.state === 'ready' ? 'i-lucide-sparkles' : 'i-lucide-brush-cleaning',
     status: readiness.state === 'ready' ? readiness.shortage ? 'warning' : 'success' : readiness.urgent ? 'error' : 'neutral' })
   const channel = managed ? managed.channel === 'direct' ? t('you_08b041') : STAY_CHANNEL_LABELS[managed.channel] : ''

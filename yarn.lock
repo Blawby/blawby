@@ -13479,6 +13479,23 @@ __metadata:
   languageName: node
   linkType: hard
 
+"h3@patch:h3@npm%3A2.0.1-rc.22#~/patches/h3-npm-2.0.1-rc.22.patch":
+  version: 2.0.1-rc.22
+  resolution: "h3@patch:h3@npm%3A2.0.1-rc.22#~/patches/h3-npm-2.0.1-rc.22.patch::version=2.0.1-rc.22&hash=4b77c6"
+  dependencies:
+    rou3: "npm:^0.8.1"
+    srvx: "npm:^0.11.15"
+  peerDependencies:
+    crossws: ^0.4.1
+  peerDependenciesMeta:
+    crossws:
+      optional: true
+  bin:
+    h3: bin/h3.mjs
+  checksum: 10c0/daf98b865000499426e83fa81e34da9af8c398508c12f4c03742248c86488abc6c0bf08de2e207f484b7d3b7df1b37c7099abf3bd84b7e3cea7b3fde529a8ff0
+  languageName: node
+  linkType: hard
+
 "has-flag@npm:^3.0.0":
   version: 3.0.0
   resolution: "has-flag@npm:3.0.0"

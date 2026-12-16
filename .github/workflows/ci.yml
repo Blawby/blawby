@@ -123,6 +123,7 @@ jobs:
           include-hidden-files: true
           path: |
             .github/pr-evidence/dashboard-fixes-10/*.png
+            test-results/**/dashboard-not-found-*.png
             test-results/**/menu-parity-*-375.png
             test-results/**/account-setup-*-375.png
             test-results/**/website-*-375.png

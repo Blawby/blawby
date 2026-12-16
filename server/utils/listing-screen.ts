@@ -24,7 +24,7 @@ import { listingScreenEndpoint, locationsScreenEndpoint, type CatalogField, type
 import { stayPriceHelp } from '~/server/utils/stay-home-screen'
 import { BATCH_VIEWER } from '~/server/utils/member-access'
 
-const PRODUCT_SCREENS = new Set(['description', 'accessibility', 'location', 'internal-name', 'amenities', 'amenities/unavailable', 'property-type', 'security-deposit', 'arrival-time', 'house-rules', 'house-rules/arrival-time', 'guests', 'availability', 'rooms', 'additional-rules', 'cancellation', 'cancellation/standard', 'cancellation/long-term', 'cancellation/additional'])
+const PRODUCT_SCREENS = new Set(['description', 'accessibility', 'location', 'internal-name', 'amenities', 'amenities/unavailable', 'property-type', 'custom-link', 'security-deposit', 'arrival-time', 'house-rules', 'house-rules/arrival-time', 'guests', 'availability', 'rooms', 'additional-rules', 'cancellation', 'cancellation/standard', 'cancellation/long-term', 'cancellation/additional'])
 
 /** The leaves that save the stay's own fields or details through the one product operation, drawn from the product's editor read. */
 export function productLeafScreen(event: H3Event, slug: string, productId: string, screen: string): ProductReadLeaf | null {
@@ -35,10 +35,10 @@ export function productLeafScreen(event: H3Event, slug: string, productId: strin
   if (!PRODUCT_SCREENS.has(screen) && !section && !safety && !accessibility && !screen.startsWith('amenities/') && !screen.startsWith('availability/')) return null
   const availability = screen === 'availability' || screen.startsWith('availability/')
   return { statements: availability ? [{ query: `SELECT 1 FROM product_airbnb_listings WHERE organization_id = ${BATCH_VIEWER.organization} AND product_id = ? LIMIT 1`, params: [productId] }] : [],
-    read: ({ product, locations }, { organization, rows }) => productLeaf(event, slug, productId, screen, section, safety, product, locations, organization, availability && rows.at(-1)!.results.length > 0) }
+    read: ({ product, locations, public_url }, { organization, rows }) => productLeaf(event, slug, productId, screen, section, safety, product, locations, organization, availability && rows.at(-1)!.results.length > 0, public_url) }
 }
 
-function productLeaf(event: H3Event, slug: string, productId: string, screen: string, section: string | null, safety: boolean, product: DashboardProductRead['product'], locations: DashboardProductRead['locations'], organization: MemberResources['organization'], mapped: boolean): CatalogScreenDocument {
+function productLeaf(event: H3Event, slug: string, productId: string, screen: string, section: string | null, safety: boolean, product: DashboardProductRead['product'], locations: DashboardProductRead['locations'], organization: MemberResources['organization'], mapped: boolean, publicUrl: string | null): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const stay = product.stay
@@ -89,7 +89,7 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
       const total = stay.beds
       const amount = new Intl.NumberFormat(locale)
       const types = Object.entries(stayBedTypes(locale))
-      return roomForm(t('sleeping_arrangements'), types.map(([type, bed], index) => number(`sleeping_arrangements.${index}.count`, bed.label, room.sleeping_arrangements?.find(entry => entry.type === type)?.count ?? 0, 0, MAX_STAY_BEDS_PER_TYPE, { optional: true, whole_number: true })),
+      return roomForm(t('sleeping_arrangements'), types.map(([type, bed], index) => number(`sleeping_arrangements.${index}.count`, bed.label, room.sleeping_arrangements?.find(entry => entry.type === type)?.count ?? 0, 0, MAX_STAY_BEDS_PER_TYPE, { optional: true, whole_number: true, icon: bed.icon })),
         { sleeping_arrangements: types.map(([type]) => ({ type })) }, {
           lead: total === null ? t('choose_the_type_of_beds_in_this_room_set_the_listing_s_total_bed_count_before_adding_beds')
             : t('choose_the_type_of_beds_in_this_room_value_1_of_the_listing_s_value_2_beds_are_available_to_assign_here', { value_1: amount.format(Math.max(0, total - elsewhere)), value_2: amount.format(total) }),
@@ -143,6 +143,8 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
         base: { updated_at: product.updated_at, accessibility: { feature: answer.feature } }, return_to: `${base}/accessibility` } }
   }
   switch (screen.startsWith('availability/') ? 'availability' : screen) {
+    case 'custom-link':
+      return form(t('custom_link'), base, [{ key: 'slug', label: t('custom_link'), kind: 'text', value: product.slug, trim: true, max_length: PRODUCT_LIMITS.slug }], {}, { ...(publicUrl ? { lead: publicUrl } : {}) })
     case 'security-deposit': {
       const currency = organization.default_currency
       if (!isCurrencyCode(currency)) throw new Error('Unsupported organization currency')
@@ -179,8 +181,12 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
       const groups = Object.entries(stayPropertyTypeGroups(locale)), types = stayPropertyTypes(locale)
       const unset = { value: '', label: t('not_set') }
       return form(t('property_type'), base, [
-        { key: 'stay.property_type', label: t('property_type'), kind: 'select', value: stay.property_type ?? '', choices: [{ ...unset, body: { property_type: null, property_type_group: null } },
-          ...groups.flatMap(([group, entry]) => entry.types.map(type => ({ value: type, label: `${entry.label} · ${types[type].label}`, description: types[type].description, body: { property_type: type, property_type_group: group } })))] },
+        { key: 'stay.property_type_group', label: t('choose_property_type'), kind: 'radio', choice_layout: 'tiles', value: stay.property_type_group ?? '', clears: ['stay.property_type'], optional: true, empty_as_null: true,
+          choices: [{ ...unset, body: { property_type_group: null, property_type: null } }, ...groups.map(([value, entry]) => ({ value, label: entry.label, icon: entry.icon, body: { property_type_group: value } }))] },
+        { key: 'stay.property_type', label: t('property_type'), kind: 'radio', choice_layout: 'tiles', value: stay.property_type ?? '',
+          visible_when: [{ field: 'stay.property_type_group', values: groups.map(([group]) => group) }],
+          choices_by_field: { field: 'stay.property_type_group', values: Object.fromEntries(groups.map(([group, entry]) => [group, [...entry.types]])) },
+          choices: Object.entries(types).map(([value, entry]) => ({ value, label: entry.label, description: entry.description, icon: entry.icon })) },
         { key: 'stay.listing_type', label: t('listing_type'), kind: 'select', value: stay.listing_type ?? '', optional: true, empty_as_null: true,
           choices: [unset, ...Object.entries(stayListingTypes(locale)).map(([value, entry]) => ({ value, label: entry.label, description: entry.description }))] },
         number('stay.total_floors', t('how_many_floors_in_the_building'), stay.total_floors, 1, 999, { optional: true }),

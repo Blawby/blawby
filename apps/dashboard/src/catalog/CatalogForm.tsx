@@ -943,6 +943,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
             placeholder={field.placeholder} disabled={busy || Boolean(field.disabled)} clearable={Boolean(field.suggested_end) || field.optional} problem={problem} dateFrom={field.date_from ? draft[field.date_from] : undefined} min={earliest(field)} ink={ink} />
           : field.kind === 'number' ? <View style={{ gap: 12 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
+              {field.icon ? <Picture name={field.icon} size={24} color={ink.text} /> : null}
               <View style={{ flex: 1 }}><FieldLabel label={field.label} required={!field.optional} hint={field.hint} ink={ink} /></View>
               <NumberStepper label={field.label} value={draft[field.key] ?? ''} setValue={next => change(field, next)} min={field.min} max={field.max} excluded={field.excluded_numbers?.values} optional={field.optional} placeholder={field.placeholder} disabled={busy || Boolean(field.disabled)} problem={problem} ink={ink} />
             </View>

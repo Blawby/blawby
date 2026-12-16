@@ -3483,6 +3483,8 @@ export default {
     "weekend_price": "Weekend price",
     "same_as_base_price": "Same as base price",
     "amount": "Amount",
+    "custom_link": "Custom link",
+    "custom_link_taken": "This link is already in use; choose another link.",
     "property_type": "Property type",
     "listing_type": "Listing type",
     "how_many_floors_in_the_building": "How many floors in the building?",

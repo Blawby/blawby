@@ -1,4 +1,6 @@
 {
+  "cms.custom_link": "自訂連結",
+  "cms.custom_link_taken": "此連結已被使用，請選擇其他連結。",
   "cms.uyu_u": "UYU – $U",
   "cms.uah": "UAH – ₴",
   "cms.ugx_ush": "UGX – USh",

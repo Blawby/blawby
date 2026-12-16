@@ -135,7 +135,7 @@ async function stayIndexScreen(event: H3Event, slug: string, productId: string, 
   const attributes = productDetailFields('stay', locale).filter(definition => ![PRICING_NOTE_HANDLE, 'tagline'].includes(definition.key) && !isStayFocusedDetail(definition.key))
   const given = (key: ProductDetailKey) => { const value = product.details[key]; return Array.isArray(value) ? value.length > 0 : typeof value === 'string' ? Boolean(value.trim()) : typeof value === 'boolean' }
   const shown = (key: ProductDetailKey) => { const value = product.details[key]; return Array.isArray(value) ? value.join(', ') : typeof value === 'string' ? value : value === true ? t('on') : value === false ? t('off_ca7981') : t('not_provided') }
-  const order = ['publication', 'photo', 'internal-name', 'name', 'property-type', 'rooms', 'price', 'availability', 'guests', 'description', 'page', 'amenities', 'accessibility', 'location', 'house-rules', 'guest-safety', 'cancellation', 'security-deposit', 'agreement', 'team', 'questions', 'featured', 'collections']
+  const order = ['publication', 'photo', 'internal-name', 'name', 'custom-link', 'property-type', 'rooms', 'price', 'availability', 'guests', 'description', 'page', 'amenities', 'accessibility', 'location', 'house-rules', 'guest-safety', 'cancellation', 'security-deposit', 'agreement', 'team', 'questions', 'featured', 'collections']
   const rank = (id: string) => { const at = order.indexOf(id); return at === -1 ? order.length : at }
   const rows = [
     { ...row('publication', draft ? t('complete_steps_to_publish') : t(state),
@@ -150,6 +150,7 @@ async function stayIndexScreen(event: H3Event, slug: string, productId: string, 
     ...(product.page ? [{ id: 'page', label: t('page_content'), summary: product.page.title,
       ...(canPreview ? { to: `/dashboard/${encodeURIComponent(slug)}/website/pages/${encodeURIComponent(product.page.id)}`, native: 'page', query: { page_id: product.page.id } } : {}) }] : []),
     row('price', t('pricing'), nightly || (typeof pricingNote === 'string' && pricingNote.trim() ? pricingNote : t('no_price_set')), { placeholder: !nightly && !(typeof pricingNote === 'string' && pricingNote.trim()), to: `${base}/price`, document: listing('price'), ...(nightly ? { summary_style: 'title' } : {}) }),
+    row('custom-link', t('custom_link'), product.slug),
     row('property-type', t('property_type'), typeLabel || t('choose_property_type'), { placeholder: !typeLabel }),
     row('rooms', t('rooms_and_beds'), rooms || t('none_set'), { placeholder: stay.bedrooms === null && stay.beds === null && stay.bathrooms === null }),
     { ...row('amenities', t('amenities'), amenityLines.length ? count(amenityLines.length, t('amenity'), t('amenities_514362')) : t('no_amenities_selected'), { placeholder: !amenityLines.length }),

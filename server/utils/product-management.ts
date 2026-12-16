@@ -8,6 +8,7 @@ import { assertPublishedHost } from '~/server/utils/public-provider'
 import type { ProductBookingSetupInput } from '~/server/utils/availability'
 import type { PaymentBasis } from '~/shared/booking-payment'
 import { HTTPError } from 'nitro'
+import { platformText } from '~/shared/platform-locales'
 import { BOOKING_HORIZON_DAYS, MAX_STAY_NIGHTS, STAY_REQUEST_EXCEPTION_FIELDS, STAY_WEEKEND_ADJUSTMENT_MIN, STAY_WEEKEND_ADJUSTMENT_MAX, stayWeekendPrice, parseStayCalendarRules, StayCalendarRuleError, readStayRestrictedWeekdays, type StayCalendarRules } from '~/shared/bookings'
 import { d1JsonArray, d1JsonValue, executeBatch, MERGED_SET, mergeStatements, presentProductSql, queryAll, queryFirst, schema, tableColumnsSql, withCte, type BatchQuery, type DbClient } from '~/server/db'
 import { MAX_D1_BATCH_STATEMENTS } from '~/server/db/d1-limits'
@@ -2028,7 +2029,7 @@ async function planProductUpdate(db: DbClient, input: {
     if (!nextSlug) invalid('slug must contain at least one letter or digit')
     if (nextSlug !== current.slug) {
       const collision = await queryFirst<{ id: string }>(db, 'SELECT id FROM products WHERE organization_id = ? AND slug = ? AND id <> ? LIMIT 1', [organizationId, nextSlug, current.id])
-      if (collision) conflict(`Product slug "${nextSlug}" is already in use`)
+      if (collision) conflict(platformText(input.locale ?? 'en', 'cms.custom_link_taken'))
     }
   }
   if (patch.updated_at !== undefined) {

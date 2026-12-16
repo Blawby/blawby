@@ -269,6 +269,7 @@ const figureSchema = z.object({
 })
 const catalogFieldSchema = z.object({
   key: z.string(), label: z.string(), value: z.string(),
+  icon: z.optional(z.string()),
   kind: z.enum(['text', 'email', 'phone', 'textarea', 'number', 'money', 'time', 'toggle', 'select', 'radio', 'url', 'tags', 'photos', 'pin', 'place', 'photo', 'upload', 'date', 'datetime', 'order', 'palette', 'navigation', 'options', 'records', 'rich_text', 'text_file']),
   /** A yes-or-no answer drawn as a round × and ✓ beside its label, the choices other than `none` in order; pressing the chosen one again chooses `none`. */
   accepted_value: z.optional(z.string()), secret: z.optional(z.literal(true)),

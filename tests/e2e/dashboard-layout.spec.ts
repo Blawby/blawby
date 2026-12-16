@@ -150,6 +150,68 @@ test('listing pricing separates discount types and opens help from the price doc
   }
 })
 
+test('listing property choices and custom link save and reload on a phone', async ({ page, baseURL }, testInfo) => {
+  const tenant = seededTenant('lodging')
+  const home = tenant.products['cabin-01']!
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  await page.setViewportSize({ width: 375, height: 812 })
+  const listing = `/dashboard/${tenant.slug}/products/${home.id}`
+  const endpoint = `/api/editor/organizations/${tenant.organizationId}/products/${home.id}`
+  const release = await acquireTenantMutationLock(testInfo, tenant.organizationId)
+  const before = await page.request.get(endpoint)
+  expect(before.status()).toBe(200)
+  const original = (await before.json()).product as Product
+  try {
+    await open(page, listing)
+    await page.getByTestId('catalog-custom-link').click()
+    const link = page.getByRole('textbox', { name: 'Custom link', exact: true })
+    await expect(link).toHaveValue(original.slug)
+    const other = await page.request.get(`/api/editor/organizations/${tenant.organizationId}/products/${tenant.products['cabin-02']!.id}`)
+    expect(other.status()).toBe(200)
+    await link.fill((await other.json()).product.slug)
+    const refused = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === endpoint)
+    await page.getByTestId('catalog-save').click()
+    expect((await refused).status()).toBe(409)
+    await expect(page.getByText('This link is already in use; choose another link.', { exact: true })).toBeVisible()
+    const unchanged = await page.request.get(endpoint)
+    expect(unchanged.status()).toBe(200)
+    expect((await unchanged.json()).product.slug).toBe(original.slug)
+    const slug = `${original.slug}-coastal`
+    await link.fill(slug)
+    const saved = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === endpoint)
+    await page.getByTestId('catalog-save').click()
+    expect((await saved).status()).toBe(200)
+    await open(page, `${listing}/custom-link`)
+    await page.reload()
+    await expect(link).toHaveValue(slug)
+    const read = await page.request.get(endpoint)
+    expect(read.status()).toBe(200)
+    expect((await read.json()).product.slug).toBe(slug)
+    await page.screenshot({ path: testInfo.outputPath('listing-custom-link-reloaded-375.png') })
+
+    await open(page, `${listing}/property-type`)
+    await page.getByRole('radio', { name: 'Apartment', exact: true }).click()
+    await page.getByRole('radio', { name: /^Loft/ }).click()
+    const propertySaved = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === endpoint)
+    await page.getByTestId('catalog-save').click()
+    expect((await propertySaved).status()).toBe(200)
+    await open(page, `${listing}/property-type`)
+    await page.reload()
+    await expect(page.getByRole('radio', { name: /^Loft/ })).toBeChecked()
+    const propertyRead = await page.request.get(endpoint)
+    expect(propertyRead.status()).toBe(200)
+    expect((await propertyRead.json()).product.stay).toMatchObject({ property_type_group: 'apartments', property_type: 'loft' })
+    await page.screenshot({ path: testInfo.outputPath('listing-property-type-reloaded-375.png') })
+  } finally {
+    try {
+      const restored = await page.request.patch(endpoint, { data: { slug: original.slug, stay: { property_type: original.stay!.property_type, property_type_group: original.stay!.property_type_group } } })
+      expect(restored.status()).toBe(200)
+    } finally {
+      await release()
+    }
+  }
+})
+
 test('the listing editor shows room arrangements, stay pricing and full gallery titles on a phone', async ({ page, baseURL }, testInfo) => {
   test.setTimeout(60_000)
   const tenant = seededTenant('lodging')

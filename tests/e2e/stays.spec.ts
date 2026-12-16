@@ -699,6 +699,8 @@ test('guided home setup exits to its business Catalog on direct loads and resume
         const precise = page.getByRole('switch', { name: 'Show the specific location', exact: true })
         if (entrance === 'direct') await precise.click()
         await expect(precise).toHaveAttribute('aria-checked', 'true')
+        await expect(page.getByText('Loading map', { exact: true })).toBeHidden({ timeout: 30_000 })
+        await expect(page.locator('canvas.maplibregl-canvas')).toBeVisible()
         await page.screenshot({ path: testInfo.outputPath(`account-setup-visibility-${entrance}-375.png`) })
       }
       await page.getByRole('button', { name: 'Save & exit', exact: true }).click()

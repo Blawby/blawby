@@ -4,7 +4,7 @@ import { calendarDocumentRenderers } from '../../../shared/dashboard-first-paint
 // The browser downloads a screen's code when it first draws that screen or reads its document ahead (shell/Shell.tsx), not with the page: the first
 // screen's own chunk is named in the page the server sends (server/routes/dashboard).
 const loaders = {
-  today: () => import('./Screen').then(module => module.Screen),
+  today: () => import('./Screen'),
   all_homes: () => import('./calendar/AllHomesScreen').then(module => module.AllHomesScreen),
   business_calendar: () => import('./calendar/BusinessCalendarScreen').then(module => module.BusinessCalendarScreen),
   places: () => import('./calendar/PlacesScreen').then(module => module.PlacesScreen),
@@ -40,7 +40,7 @@ const screenFrom = <M, P extends object>(loader: () => Promise<M>, component: (m
 })
 const screen = <P extends object>(loader: () => Promise<ComponentType<P>>) => screenFrom(loader, component => component)
 
-export const Screen = screen(loaders.today)
+export const Screen = screenFrom(loaders.today, module => module.Screen)
 export const AllHomesScreen = screen(loaders.all_homes)
 export const BusinessCalendarScreen = screen(loaders.business_calendar)
 export const PlacesScreen = screen(loaders.places)
@@ -55,6 +55,9 @@ export const AgreementSignScreen = screen(loaders.agreement_sign)
 
 /** Downloads a screen's code, as its document is read ahead; a screen with no code of its own draws as Today does. */
 export function preloadScreen(kind: string, document?: unknown): Promise<unknown> {
+  if ((kind === 'today' || kind === 'layout') && document === undefined) {
+    return (load(loaders.today) as ReturnType<typeof loaders.today>).then(module => module.loadLayoutReader())
+  }
   const code = load(loaders[kind as keyof typeof loaders] ?? loaders.today)
   return kind === 'business_calendar' && document !== undefined
     ? Promise.all([code, ...calendarDocumentRenderers(document).map(renderer => load(loaders[renderer]))]) : code

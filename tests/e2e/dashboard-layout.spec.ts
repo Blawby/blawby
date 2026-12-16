@@ -3206,7 +3206,7 @@ test.describe('dashboard pane hierarchy', () => {
     const tenant = seededTenant('lodging')
     const home = tenant.products['cabin-64']!
     const path = `/dashboard/${tenant.slug}/messages/quick-replies`
-    const api = `/api/dashboard/message-templates?org=${tenant.slug}&kind=quick_reply`
+    const api = `/api/dashboard/message-templates?org=${tenant.slug}&limit=100&offset=0`
     await page.setViewportSize(EVIDENCE_PHONE)
     await open(page, path + '/new')
     const title = 'Arrival timing'

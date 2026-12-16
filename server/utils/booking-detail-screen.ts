@@ -28,6 +28,7 @@ import { paymentRows } from '~/shared/payment-display'
 import { bookingGuestReviewFrom, bookingGuestReviewQuery, guestReviewTitle } from '~/server/utils/guest-review-screen'
 import { requestNow } from '~/server/utils/request-scope'
 import { isBookingDay } from '~/server/domain/requests'
+import { calculateMapUrl } from '~/utils/location-map'
 import { formatPostalAddress } from '~/utils/postal-address'
 import { resolveBookingPresentation } from '~/utils/booking-presentation'
 import { dateTimeFormat, formatCalendarDate, formatCalendarRange, formatTime, formatTimestamp, localDateAt, localDateTimeToInstant, shortTimeZone } from '~/utils/timezone'
@@ -151,7 +152,7 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
     requests: requests({ path: `${path}/${action}?org=${org}`, body: { version, idempotency_key: randomUUID() } }),
     ...(managed && action === 'reject' ? { confirm: { title: label, detail: t('this_cannot_be_undone'), confirm_label: label, cancel_label: t('cancel') } } : {}) })
   const rows: CatalogRow[] = []
-  const add = (row: CatalogRow) => { rows.push(row) }
+  const add = (row: CatalogRow) => { if (row.value === '') delete row.value; rows.push(row) }
   const home = place ?? turnover
   const title = stay ? home?.name ?? '' : timed?.product_kind === 'table' ? timed.location_title : timed?.name ?? ''
 
@@ -340,7 +341,10 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
     add({ id: 'getting-there', group: 'getting_there', label: t('getting_there'), value: guide?.directions ?? undefined, to: `${editor}/directions` })
     if (address) {
       add({ id: 'address', group: 'getting_there', label: t('copy_address'), value: address, copy_value: address })
-      add({ id: 'directions', group: 'getting_there', label: t('get_directions'), external_url: place.location?.maps_url || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}` })
+    }
+    const maps = place.location ? calculateMapUrl({ title: place.name, ...place.location }) : null
+    if (maps) {
+      add({ id: 'directions', group: 'getting_there', label: t('get_directions'), external_url: maps })
     }
     add({ id: 'inside', group: 'checking_in', label: t('how_to_get_inside'), value: [guide?.check_in_method ? stayCheckInMethods(locale)[guide.check_in_method].label : null, guide?.check_in_instructions].filter(Boolean).join('\n'), to: `${editor}/check-in-method` })
     add({ id: 'rules', group: 'rules', label: t('house_rules'), value: [guide?.house_manual, ...place.house_rules].filter(Boolean).join('\n'), to: `${editor}/house-rules` })

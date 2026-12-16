@@ -561,6 +561,7 @@ test('Today and Messages show accurate reservation details at phone and desktop 
   const dateTimes = list.locator('[data-testid^="inbox-time:"], [data-testid^="inbox-dates:"] [data-testid^="inbox-when:"]')
   await expect(dateTimes.first()).toBeVisible()
   expect(await dateTimes.evaluateAll(elements => elements.every(element => element.getBoundingClientRect().height <= 19.5))).toBe(true)
+  expect(await list.locator('[data-testid^="inbox-time:"]').evaluateAll(elements => elements.every(element => element.scrollWidth <= element.clientWidth))).toBe(true)
   await shot('reservation-1280')
   await record.getByTestId('dashboard-record-close').click()
   await expect(page).toHaveURL(url => url.pathname === thread)
@@ -645,6 +646,26 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
       await expect(page).toHaveURL(new RegExp(`/products/[^/]+/${leaf}$`))
       await page.goto(reservationPath)
     }
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+    const address = record.getByTestId('catalog-address')
+    const addressText = await address.innerText()
+    await address.click()
+    const copied = await page.evaluate(() => navigator.clipboard.readText())
+    expect(copied.length).toBeGreaterThan(0)
+    expect(addressText).toContain(copied)
+    for (const id of ['directions', 'listing']) {
+      const row = record.getByTestId(`catalog-${id}`)
+      const href = await row.getAttribute('href')
+      expect(href).toBeTruthy()
+      const popup = page.waitForEvent('popup')
+      await row.click()
+      const destination = await popup
+      await expect(destination).toHaveURL(href!)
+      await destination.close()
+    }
+    await record.getByTestId('catalog-help').click()
+    await expect(page).toHaveURL(/\/help$/)
+    await page.goto(reservationPath)
     await expectDashboardFont(record.getByText('Currently hosting · 2 days left', { exact: true }))
     await page.screenshot({ path: testInfo.outputPath(`stay-host-parity-host-pane-${width}.png`) })
   }

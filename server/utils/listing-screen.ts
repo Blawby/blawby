@@ -240,7 +240,7 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
       const chosen = stay.amenities.map(code => ({ code, ...amenities[code] })).sort((left, right) => left.label.localeCompare(right.label))
       return { title: t('amenities'), lead: t('you_ve_added_these_to_your_listing_so_far'), presentation: dashboardPresentation, fields: [], back_to: base,
         header_actions: [link('edit', t('edit'), '', `${base}/amenities/unavailable`), { ...link('add', t('add_amenity'), '', `${base}/amenities/add`), icon: 'i-lucide-plus' }],
-        empty_title: t('no_amenities_added_yet'), empty_illustration: '/images/empty-states/homes.webp',
+        empty_title: t('no_amenities_added_yet'), empty_illustration: '/images/empty-states/homes.webp', empty_action: { label: t('add_amenity'), to: `${base}/amenities/add` },
         rows: chosen.map((amenity): CatalogRow => ({ id: amenity.code, label: amenity.label, icon: amenity.icon, symbol: amenity.symbol, ...'description' in amenity ? { summary: amenity.description } : {} })) }
     }
     case 'amenities/add': {

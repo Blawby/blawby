@@ -119,6 +119,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: dashboard-screenshots
+          overwrite: true
           include-hidden-files: true
           path: |
             .github/pr-evidence/dashboard-fixes-10/*.png
@@ -150,6 +151,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: playwright-report-pr
+          overwrite: true
           path: |
             playwright-report/
             test-results/

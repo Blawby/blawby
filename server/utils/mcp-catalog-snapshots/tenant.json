@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:af5c04794cf32f897b38df2ff91f2acd0e23dcc4846e4f5e54b3835eca1f094c",
-  "documentationFingerprint": "sha256:dfd53780370724621f9f46ec0967a3bdaa7d97d58d91ee0ee206ec2aa95c2173",
+  "fingerprint": "sha256:57d67007e9fb1dc1bc61f6b191911373a85e57100bfd5d735e97edd7928855bf",
+  "documentationFingerprint": "sha256:99b45a120a694677375ca6ca5d13f23a201817d86f7dacb52da4c9c2f668efcb",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -138870,8 +138870,8 @@
                   "null"
                 ]
               },
-              "unit_id": {
-                "description": "Save separately: product_id of another named home of this business joins its physical unit; null removes this home. A booking or block closes the other homes; each keeps its price and settings. Two bookings seconds apart cannot be prevented.",
+              "unit_with_product_id": {
+                "description": "Save separately: the product_id of another home of this business puts this home in that home’s physical unit; null takes this home out of its unit. The unit read back is stay.unit_id. A booking or block on any home of a unit closes the others, and opening a blocked night opens it on all of them; each home keeps its own price and settings. Two bookings seconds apart on two listings cannot be prevented: both are kept and the later is flagged overbooked.",
                 "type": [
                   "string",
                   "null"
@@ -152145,7 +152145,7 @@
         "reorder_collections": "sha256:c8ad3c90e1fe802222fc5c184e33daa7f2f71b24f6161eddc408f1b1e485a59b",
         "set_collection_products": "sha256:8d8b4635380666c1e463edd4f7c73fb821b62984d062071ba0632088664bc32f",
         "update_menu": "sha256:45c36d8a872dd3bc66796ef5f0369f8274eab00f02dbd280a7eabdf1f05d45ad",
-        "update_product": "sha256:62a853eb5a75a65ac0cad70d368bfb7bdc1d5c93f70b5c97ac184a1211c553ff"
+        "update_product": "sha256:844251702d20d9c06b14a64a66224f1359113b144d5b34bf697f3ec0f54baaa9"
       }
     },
     {
@@ -152306,7 +152306,7 @@
         "list_products": "sha256:accee6e93602f9ff06a65aa8762710a23976d6c9a25118e671e64248d7ef86b9",
         "replace_product_weekly_schedule": "sha256:114e8115176adaa1707ba8ca9cae7026ffd2ab4803fa566c727b7bd7c2c83e9b",
         "set_product_booking_config": "sha256:03d5ab930fab100098190ff24188d17488a8fe3670dc015ac7b66b0c14af70bc",
-        "update_product": "sha256:62a853eb5a75a65ac0cad70d368bfb7bdc1d5c93f70b5c97ac184a1211c553ff"
+        "update_product": "sha256:844251702d20d9c06b14a64a66224f1359113b144d5b34bf697f3ec0f54baaa9"
       }
     },
     {
@@ -152325,7 +152325,7 @@
         "list_products": "sha256:accee6e93602f9ff06a65aa8762710a23976d6c9a25118e671e64248d7ef86b9",
         "list_site_pages": "sha256:5a49aa342807192ee45d329880f2f459d1914154e9a04a43562c0ea3587879cc",
         "set_media": "sha256:f9f07e8c1e7e057c6dd5a11da60f2f774950704994eb2f3a6163443bce3d66f3",
-        "update_product": "sha256:62a853eb5a75a65ac0cad70d368bfb7bdc1d5c93f70b5c97ac184a1211c553ff",
+        "update_product": "sha256:844251702d20d9c06b14a64a66224f1359113b144d5b34bf697f3ec0f54baaa9",
         "update_site_page": "sha256:28a2b846455317d87fedb0c39469714529bf778212f6995fd8519669cd66ea8c"
       }
     },
@@ -152348,7 +152348,7 @@
         "list_products": "sha256:accee6e93602f9ff06a65aa8762710a23976d6c9a25118e671e64248d7ef86b9",
         "publish_post": "sha256:752fb1e9c0267e6ba03088081fa8a0e5c5f8034640f03df3c52078a8df8f95d4",
         "send_message": "sha256:85dc785dc198b1691b30e562b7a0e596da7a387a23ca51a439010a15f42e589b",
-        "update_product": "sha256:62a853eb5a75a65ac0cad70d368bfb7bdc1d5c93f70b5c97ac184a1211c553ff"
+        "update_product": "sha256:844251702d20d9c06b14a64a66224f1359113b144d5b34bf697f3ec0f54baaa9"
       }
     }
   ]

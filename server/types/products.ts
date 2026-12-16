@@ -79,6 +79,7 @@ export type ProductBookingConfig = Pick<import('~/server/utils/availability').Pr
  * `Product.booking` is a session offering's.
  */
 export interface ProductStayConfig {
+  /** The physical unit whose availability this home shares with the other homes carrying it; null for a home on its own. Read only. */
   unit_id?: string | null
   /** Short operator-only home identity; never published or sent as the Airbnb title. */
   internal_name: string
@@ -263,7 +264,9 @@ export type UpdateProductInput = Partial<Omit<CreateProductInput, 'source' | 'va
   /** The Product updated_at from the caller's read; a stale snapshot refuses the entire edit. */
   updated_at?: string
   /** Stay settings to change. The location a home is at is fixed when it is created. */
-  stay?: Partial<Omit<ProductStayConfig, 'location_id' | 'photo_rooms' | 'amenity_answers' | 'accessibility' | 'questions' | 'questions_revision'>> & { amenity_answers?: import('~/shared/stay-listing').StayAmenityAnswerPatch[]
+  stay?: Partial<Omit<ProductStayConfig, 'unit_id' | 'location_id' | 'photo_rooms' | 'amenity_answers' | 'accessibility' | 'questions' | 'questions_revision'>> & { amenity_answers?: import('~/shared/stay-listing').StayAmenityAnswerPatch[]
+    /** Saved on its own: another home's product_id joins that home's unit; null takes this home out of its unit. */
+    unit_with_product_id?: string | null
     /** The complete replacement question list, sent with the revision it replaces. */
     questions?: unknown; expected_questions_revision?: string }
   variants?: ProductVariantPatchInput[]

@@ -372,24 +372,29 @@ export function pendingChannelNightsQuery(
   }
 }
 
-/** Put the delivery in the save's own batch and schedule recovery if immediate delivery did not finish. */
-export function pendingConnectedChannelNightsQuery(organizationId: string, productId: string, dates: readonly string[] | BatchQuery, updatedAt: string, detail: string | null = null, shareUnit = false): BatchQuery {
+/**
+ * Put the delivery in the save's own batch and schedule recovery if immediate delivery did not finish.
+ * `homes` names whose nights: the home's, its whole unit's, or only the other homes of its unit.
+ */
+export function pendingConnectedChannelNightsQuery(organizationId: string, productId: string, dates: readonly string[] | BatchQuery, updatedAt: string, detail: string | null = null,
+  homes: 'home' | 'unit' | 'siblings' = 'home', guard?: BatchQuery): BatchQuery {
   const source = 'query' in dates ? dates : { query: 'SELECT value AS date FROM json_each(?)', params: [JSON.stringify(dates)] }
+  const unit = 'source.unit_id IS NOT NULL AND target.unit_id = source.unit_id'
   return {
     query: `INSERT INTO channel_night_pushes (organization_id, product_id, provider, date, state, detail, updated_at)
       SELECT mapping.organization_id, mapping.product_id, 'channex', dates.date, 'pending', ?, ?
       FROM product_stay_configs source
       JOIN product_stay_configs target ON target.organization_id = source.organization_id
-        AND (target.product_id = source.product_id${shareUnit ? ' OR (source.unit_id IS NOT NULL AND target.unit_id = source.unit_id)' : ''})
+        AND ${homes === 'home' ? 'target.product_id = source.product_id' : homes === 'unit' ? `(target.product_id = source.product_id OR (${unit}))` : `${unit} AND target.product_id <> source.product_id`}
       JOIN products target_home ON target_home.id = target.product_id AND target_home.organization_id = target.organization_id AND target_home.removed_at IS NULL
       JOIN product_channel_mappings mapping ON mapping.organization_id = target.organization_id AND mapping.product_id = target.product_id AND mapping.provider = 'channex' AND mapping.enabled = 1
       CROSS JOIN (${source.query}) dates
-      WHERE source.organization_id = ? AND source.product_id = ?
+      WHERE source.organization_id = ? AND source.product_id = ? AND ${guard?.query ?? 'true'}
       ON CONFLICT (product_id, provider, date) DO UPDATE SET state = 'pending',
         updated_at = CASE WHEN excluded.updated_at > channel_night_pushes.updated_at THEN excluded.updated_at
           ELSE strftime('%Y-%m-%dT%H:%M:%fZ', channel_night_pushes.updated_at, '+0.001 seconds') END,
         detail = COALESCE(excluded.detail, CASE WHEN channel_night_pushes.state = 'pending' THEN channel_night_pushes.detail END)`,
-    params: [detail, updatedAt, ...(source.params ?? []), organizationId, productId],
+    params: [detail, updatedAt, ...(source.params ?? []), organizationId, productId, ...(guard?.params ?? [])],
     event: { type: 'business.wake', organization_id: organizationId, kind: 'channex_ari', due_at: Date.parse(updatedAt) + RATE_WINDOW_MS },
   }
 }

@@ -2494,7 +2494,8 @@ export default {
     "same_unit_as": "Same unit as",
     "same_unit_summary": "Airbnb can take up to a few minutes to close the other listing. Two guests booking during that time are both kept and flagged.",
     "same_unit_explanation": "A booking or block on any of these homes closes the others. Each keeps its own price and settings. Airbnb can take up to a few minutes to close the other listing. Two guests booking during that time are both kept and flagged.",
-    "same_unit_change_at_source": "Change the booking or block on the home shown here. This night cannot be opened here.",
+    "same_unit_change_at_source": "Change this reservation on the home shown here. This night cannot be opened here.",
+    "same_unit_open_opens_unit": "Opening this night here opens it on every home of this unit.",
 
     "airbnb_guest_review_title": "Leave {guest} a review",
     "airbnb_guest_review_sent": "Review sent for {guest}",

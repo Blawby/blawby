@@ -389,7 +389,7 @@ test('a home added by hand is a new location and an unpublished stay, checked, r
     // The authenticated unit documents keep a removed member only while its guest is upcoming, never as a picker action.
     const otherId = (second.body.home as { product_id: string }).product_id
     assert.equal((await call(owner, 'PATCH', { timezone: publishedHome.timezone, base_price_minor: 10000 }, otherId)).status, 200)
-    assert.equal((await call(owner, 'PATCH', { unit_id: made.product_id }, otherId)).status, 200)
+    assert.equal((await call(owner, 'PATCH', { unit_with_product_id: made.product_id }, otherId)).status, 200)
     const access = { organizationId: ORG, actorId: 'owner', manage: true }
     const arrival = addLocalDays(firstDate, 10)
     const guest = await createStay(db, env, access, { product_id: otherId, idempotency_key: 'removed-unit-guest', check_in_date: arrival, check_out_date: addLocalDays(arrival, 3), adults: 1, guest_name: 'Guest', total_minor: 30000 })

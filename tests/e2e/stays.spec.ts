@@ -795,7 +795,7 @@ test('same-unit homes share availability in both calendars at 375 px', async ({ 
   expect(reopened.data!.nights.every(night => night.available)).toBe(true)
   await page.goto(`/dashboard/${slug}/calendar?view=homes&from=${localDay(2)}`)
   await expect(page.getByTestId(`night-${b}-${localDay(2)}`)).not.toHaveAccessibleName(/Booked on/)
-  const joinedByTool = await call<{ product: { stay: { unit_id: string } } }>('update_product', { product_id: b, stay: { unit_id: a } })
+  const joinedByTool = await call<{ product: { stay: { unit_id: string } } }>('update_product', { product_id: b, stay: { unit_with_product_id: a } })
   expect(joinedByTool.error).toBeNull()
   const targetUnit = await call<{ product: { stay: { unit_id: string } } }>('get_product', { product_id: a })
   expect(targetUnit.error).toBeNull()
@@ -804,7 +804,7 @@ test('same-unit homes share availability in both calendars at 375 px', async ({ 
   const listed = await call<{ products: Array<{ id: string; unit_id: string | null }> }>('list_products', { kind: 'stay' })
   expect(listed.error).toBeNull()
   expect(listed.data!.products.find(product => product.id === b)!.unit_id).toBe(targetUnit.data!.product.stay.unit_id)
-  const removedByTool = await call<{ product: { stay: { unit_id: string | null } } }>('update_product', { product_id: b, stay: { unit_id: null } })
+  const removedByTool = await call<{ product: { stay: { unit_id: string | null } } }>('update_product', { product_id: b, stay: { unit_with_product_id: null } })
   expect(removedByTool.error).toBeNull()
   expect(removedByTool.data!.product.stay.unit_id).toBeNull()
 

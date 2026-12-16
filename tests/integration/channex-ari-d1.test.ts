@@ -7,7 +7,7 @@ import { setProductBookingConfig } from '../../server/utils/availability.ts'
 import { updateLocation } from '../../server/utils/location-management.ts'
 import { createProduct, getProduct, reconcileProducts, updateProduct } from '../../server/utils/product-management.ts'
 import { localDateAt, localDateTimeToInstant } from '../../utils/timezone.ts'
-import { readPublicStayHome, createStayRequest, stayCheckoutPolicy, prepareStayHomeCores, importStayNights, moveStay, pushNights, stayMoveOptionsQuery, publicStayCalendarRead, readStayCalendar, setStayUnit, applyChannelBooking, getStay, cancelStay, createStay, deliverPendingChannelNights, quoteStay, readHomeCalendar, readStayHome, setStayNights, updateStay, updateStayHome, verifyStayCalendarsOccupancy, type StayAccess } from '../../server/domain/stays.ts'
+import { readPublicStayHome, createStayRequest, stayCheckoutPolicy, prepareStayHomeCores, importStayNights, moveStay, pushNights, stayMoveOptionsQuery, publicStayCalendarRead, readStayCalendar, setStayUnit, applyChannelBooking, getStay, cancelStay, createStay, deliverPendingChannelNights, quoteStay, readHomeCalendar, readStayHome, releaseStayNights, setStayNights, updateStay, updateStayHome, verifyStayCalendarsOccupancy, type StayAccess } from '../../server/domain/stays.ts'
 import type { CloudflareEnv } from '../../server/utils/auth.ts'
 import { withViewer, membershipByIdQuery, memberAccessPrincipal } from '../../server/utils/member-access.ts'
 import { closeTask, listTasks, taskViewer } from '../../server/domain/tasks.ts'
@@ -1069,7 +1069,6 @@ test('unit availability derives sibling bookings and blocks and delivers only ea
     assert.equal((await db.prepare("SELECT COUNT(*) AS count FROM bookings WHERE idempotency_key = 'unit-commit-block'").first())!.count, 0)
     assert.equal((await calendar()).nights[0]!.sibling_closure!.code, 'blocked')
     assert.equal((await calendar()).nights[0]!.sibling_closure!.internal_name, 'Cabin')
-    await assert.rejects(setStayNights(db, env, manager, { product_id: b, from: day(10), to: day(12), closed: false }), (error: { status?: number; data?: { code?: string } }) => error.status === 409 && error.data?.code === 'STAY_NIGHTS_UNAVAILABLE')
     assert.equal(await unchanged(), before)
     await releaseWindow()
     await setStayUnit(db, env, manager, b, null)
@@ -1180,7 +1179,9 @@ test('unit imports cannot feed delivered occupancy back as host blocks; own move
     const movedPrivate = await readHomeCalendar(db, { organizationId: ORG, actorId: OWNER, manage: false, userId: OWNER, role: 'member' }, { productId: b, from: day(10), to: day(12) })
     assert.deepEqual(movedPrivate.nights[0]!.sibling_closure, { code: 'booked', product_id: null, internal_name: null, booking_id: null }, 'access to the original home does not grant access to the moved reservation')
     await db.prepare("UPDATE member SET role = 'owner' WHERE id = 'm-owner'").run()
-    await assert.rejects(setStayNights(db, env, manager, { product_id: a, from: day(10), to: day(12), closed: false }), (error: { status?: number; data?: { code?: string } }) => error.status === 409 && error.data?.code === 'STAY_NIGHTS_UNAVAILABLE')
+    // The reservation the channel booked on this home still claims it here: opening its nights changes the setting, as on a home in no unit, and leaves them booked.
+    await setStayNights(db, env, manager, { product_id: a, from: day(10), to: day(12), closed: false })
+    assert((await calendar(a)).nights.every(night => !night.available && night.sibling_closure === null))
   } finally { globalThis.fetch = realFetch; await runtime.dispose() }
 })
 
@@ -1245,30 +1246,30 @@ test('unit updates resolve real member access, refuse a single-home grant withou
     await db.prepare("UPDATE member SET role = 'member' WHERE id = 'm-owner'").run()
     await db.prepare("INSERT INTO listing_message_members (organization_id, listing_id, member_id, access, created_at) VALUES (?, ?, 'm-owner', 'operations', ?)").bind(ORG, a, new Date().toISOString()).run()
     const before = JSON.stringify((await db.prepare('SELECT * FROM channel_night_pushes ORDER BY product_id, date').all()).results)
-    await assert.rejects(updateProduct(db, { env, organizationId: ORG, productId: a, actor: { actorId: OWNER }, patch: { stay: { unit_id: b } } }), (error: { status?: number; statusCode?: number }) => (error.status ?? error.statusCode) === 403)
-    await assert.rejects(updateStayHome(env, db, { organizationId: ORG, actorId: OWNER, manage: false, userId: OWNER, role: 'member' }, a, { unit_id: b }, 'en'), (error: { status?: number }) => error.status === 403)
+    await assert.rejects(updateProduct(db, { env, organizationId: ORG, productId: a, actor: { actorId: OWNER }, patch: { stay: { unit_with_product_id: b } } }), (error: { status?: number; statusCode?: number }) => (error.status ?? error.statusCode) === 403)
+    await assert.rejects(updateStayHome(env, db, { organizationId: ORG, actorId: OWNER, manage: false, userId: OWNER, role: 'member' }, a, { unit_with_product_id: b }, 'en'), (error: { status?: number }) => error.status === 403)
     assert.equal((await db.prepare('SELECT COUNT(*) AS count FROM product_stay_configs WHERE unit_id IS NOT NULL').first())!.count, 0)
     assert.equal(JSON.stringify((await db.prepare('SELECT * FROM channel_night_pushes ORDER BY product_id, date').all()).results), before)
     assert.deepEqual(channex.take(), [])
     await db.prepare("INSERT INTO listing_message_members (organization_id, listing_id, member_id, access) VALUES (?, ?, 'm-owner', 'operations')").bind(ORG, b).run()
     const member: StayAccess = { organizationId: ORG, actorId: OWNER, manage: false, userId: OWNER, role: 'member' }
-    await updateStayHome(env, db, member, a, { unit_id: b }, 'en')
+    await updateStayHome(env, db, member, a, { unit_with_product_id: b }, 'en')
     assert.equal((await getProduct(db, ORG, a)).stay!.unit_id, (await getProduct(db, ORG, b)).stay!.unit_id)
     const joinedUnit = (await getProduct(db, ORG, a)).stay!.unit_id
     const joinedDelivery = JSON.stringify((await db.prepare('SELECT * FROM channel_night_pushes ORDER BY product_id, date').all()).results)
     await db.prepare("DELETE FROM listing_message_members WHERE listing_id = ? AND member_id = 'm-owner'").bind(b).run()
-    await assert.rejects(updateStayHome(env, db, member, a, { unit_id: null }, 'en'), (error: { status?: number }) => error.status === 403)
-    await assert.rejects(updateProduct(db, { env, organizationId: ORG, productId: a, actor: { actorId: OWNER }, patch: { stay: { unit_id: null } } }), (error: { status?: number }) => error.status === 403)
+    await assert.rejects(updateStayHome(env, db, member, a, { unit_with_product_id: null }, 'en'), (error: { status?: number }) => error.status === 403)
+    await assert.rejects(updateProduct(db, { env, organizationId: ORG, productId: a, actor: { actorId: OWNER }, patch: { stay: { unit_with_product_id: null } } }), (error: { status?: number }) => error.status === 403)
     assert.equal((await getProduct(db, ORG, a)).stay!.unit_id, joinedUnit)
     assert.equal(JSON.stringify((await db.prepare('SELECT * FROM channel_night_pushes ORDER BY product_id, date').all()).results), joinedDelivery)
     await db.prepare("INSERT INTO listing_message_members (organization_id, listing_id, member_id, access) VALUES (?, ?, 'm-owner', 'operations')").bind(ORG, b).run()
-    await updateProduct(db, { env, organizationId: ORG, productId: a, actor: { actorId: OWNER }, patch: { stay: { unit_id: null } } })
+    await updateProduct(db, { env, organizationId: ORG, productId: a, actor: { actorId: OWNER }, patch: { stay: { unit_with_product_id: null } } })
     assert.equal((await getProduct(db, ORG, a)).stay!.unit_id, null)
     await db.prepare("UPDATE member SET role = 'owner' WHERE id = 'm-owner'").run()
     await db.prepare("INSERT INTO business_locations (id, organization_id, slug, title, status, timezone, created_at, updated_at) VALUES ('other-zone', ?, 'other-zone', 'Other', 'active', 'Asia/Tokyo', ?, ?)").bind(ORG, new Date().toISOString(), new Date().toISOString()).run()
     await db.prepare("INSERT INTO product_locations (organization_id, product_id, location_id, created_by, updated_by) VALUES (?, ?, 'other-zone', 'owner-user', 'owner-user')").bind(ORG, b).run()
     await db.prepare("UPDATE product_stay_configs SET location_id = 'other-zone' WHERE product_id = ?").bind(b).run()
-    await assert.rejects(setStayUnit(db, env, manager, a, b), (error: { status?: number; data?: { field?: string } }) => error.status === 422 && error.data?.field === 'unit_id')
+    await assert.rejects(setStayUnit(db, env, manager, a, b), (error: { status?: number; data?: { field?: string } }) => error.status === 422 && error.data?.field === 'unit_with_product_id')
     const location = await updateLocation(db as unknown as D1Database, ORG, 'other-zone', { timezone: TZ }, OWNER, env)
     assert.equal(location.status, 200)
     await setStayUnit(db, env, manager, a, b)
@@ -1280,5 +1281,126 @@ test('unit updates resolve real member access, refuse a single-home grant withou
     await db.prepare('UPDATE products SET removed_at = ? WHERE id = ?').bind(new Date().toISOString(), b).run()
     const retainedZone = await updateLocation(db as unknown as D1Database, ORG, 'site', { timezone: 'Asia/Tokyo' }, OWNER, env)
     assert.equal(retainedZone.status, 422, 'a removed member with an upcoming guest still shares the unit time zone')
+  } finally { globalThis.fetch = realFetch; await runtime.dispose() }
+})
+
+test('opening a night of a unit opens it on every home, refuses only a sibling reservation, and leaves a home in no unit as before', async () => {
+  const { runtime, db, env, queue, connected: a, local: b, unpriced: solo } = await boot()
+  const channex = new FakeChannex(), realFetch = globalThis.fetch
+  globalThis.fetch = channex.fetch as typeof fetch
+  try {
+    await db.prepare('UPDATE product_channel_mappings SET enabled = 1 WHERE product_id = ?').bind(b).run()
+    // The home in no unit has no price, so it is not sent to a channel.
+    await db.prepare('UPDATE product_channel_mappings SET enabled = 0 WHERE product_id = ?').bind(solo).run()
+    await setStayUnit(db, env, manager, b, a)
+    const clear = async () => { await db.prepare("UPDATE channel_sync_log SET created_at = '2000-01-01T00:00:00.000Z'").run(); channex.take() }
+    const calendar = (productId: string, from = day(20), to = day(22)) => readHomeCalendar(db, manager, { productId, from, to })
+    const sibling = String((await readStayHome(db, manager, b)).internal_name)
+    const dashboard = { requireUnbooked: true, requireCurrentOrFuture: true } as const
+    await setStayNights(db, env, manager, { product_id: a, from: day(20), to: day(22), closed: true })
+    await setStayNights(db, env, manager, { product_id: b, from: day(20), to: day(22), closed: true })
+    for (const id of [a, b]) assert((await calendar(id)).nights.every(night => !night.available))
+    // A member who may change only one of the homes cannot open the unit's night, and nothing is written.
+    await db.prepare("UPDATE member SET role = 'member' WHERE id = 'm-owner'").run()
+    await db.prepare("INSERT INTO listing_message_members (organization_id, listing_id, member_id, access) VALUES (?, ?, 'm-owner', 'operations')").bind(ORG, a).run()
+    const blocked = JSON.stringify((await db.prepare('SELECT * FROM product_nights WHERE product_id IN (?, ?) ORDER BY product_id, date').bind(a, b).all()).results)
+    await assert.rejects(setStayNights(db, env, { organizationId: ORG, actorId: OWNER, manage: false, userId: OWNER, role: 'member' }, { product_id: a, from: day(20), to: day(22), closed: false }, dashboard),
+      (error: { status?: number; message?: string }) => error.status === 403 && !String(error.message).includes(sibling))
+    assert.equal(JSON.stringify((await db.prepare('SELECT * FROM product_nights WHERE product_id IN (?, ?) ORDER BY product_id, date').bind(a, b).all()).results), blocked)
+    await db.prepare("UPDATE member SET role = 'owner' WHERE id = 'm-owner'").run()
+    await clear()
+    await setStayNights(db, env, manager, { product_id: a, from: day(20), to: day(22), closed: false }, dashboard)
+    for (const id of [a, b]) {
+      const nights = (await calendar(id)).nights
+      assert(nights.every(night => night.available && !night.closed && night.sibling_closure === null), `${id} opens with the unit`)
+      for (const night of nights) {
+        assert.equal(night.channel?.state, 'pushed')
+        assert.equal(night.channel_delivery!.sent.availability, 1); assert.equal(night.channel_delivery!.sent.stop_sell, false)
+      }
+    }
+    assert.deepEqual(new Set(channex.take().flatMap(call => call.values.map(value => value.property_id))), new Set(['prop-1', 'prop-3']), 'both channels hear the opened nights')
+    // A night another home's reservation holds is still refused, naming that home, on the dashboard and for an assistant alike.
+    const held = await createStay(db, env, manager, { product_id: b, idempotency_key: 'unit-held', check_in_date: day(24), check_out_date: day(26), adults: 1, guest_name: 'Guest', total_minor: 30000 })
+    await queue.drain(env, 'stay.changed')
+    for (const options of [dashboard, undefined]) {
+      await assert.rejects(setStayNights(db, env, manager, { product_id: a, from: day(24), to: day(26), closed: false }, options),
+        (error: { status?: number; message?: string; data?: { code?: string } }) => error.status === 409 && error.data?.code === 'STAY_NIGHTS_UNAVAILABLE' && String(error.message).includes(sibling))
+    }
+    assert((await calendar(a, day(24), day(26))).nights.every(night => !night.available && night.sibling_closure?.booking_id === held.id))
+    // A home in no unit behaves as it always has: an assistant may change the setting of its own booked nights; the dashboard leaves booked nights alone.
+    const own = await createStay(db, env, manager, { product_id: solo, idempotency_key: 'solo-own', check_in_date: day(30), check_out_date: day(32), adults: 1, guest_name: 'Guest', total_minor: 30000 })
+    await queue.drain(env, 'stay.changed')
+    await setStayNights(db, env, manager, { product_id: solo, from: day(29), to: day(33), closed: false })
+    await setStayNights(db, env, manager, { product_id: solo, from: day(29), to: day(33), reset: true })
+    await assert.rejects(setStayNights(db, env, manager, { product_id: solo, from: day(29), to: day(33), closed: false }, dashboard),
+      (error: { status?: number; message?: string }) => error.status === 409 && !String(error.message).includes(sibling))
+    assert((await calendar(solo, day(30), day(32))).nights.every(night => night.booking_id === own.id))
+    // Pushes for a stay change queue only nights from today; a home in no unit queues no other home.
+    await pushNights(db, env, manager, a, [[day(-3), day(2)]], 'dates', true)
+    await pushNights(db, env, manager, solo, [[day(-3), day(2)]], 'dates', true)
+    assert.equal((await db.prepare('SELECT COUNT(*) AS count FROM channel_night_pushes WHERE date < ?').bind(day(0)).first())!.count, 0)
+  } finally { globalThis.fetch = realFetch; await runtime.dispose() }
+})
+
+test('Airbnb reporting a unit’s own deliveries back as busy never becomes a block, through opening and a cancellation', async () => {
+  const { runtime, db, env, queue, connected: a, local: b } = await boot()
+  const channex = new FakeChannex(), realFetch = globalThis.fetch
+  globalThis.fetch = channex.fetch as typeof fetch
+  try {
+    await db.prepare('UPDATE product_channel_mappings SET enabled = 1 WHERE product_id = ?').bind(b).run()
+    await setStayUnit(db, env, manager, b, a)
+    const busy = (offsets: number[]) => offsets.map(offset => ({ date: day(offset), available: false, closed_for_reservation: false, price_minor: null, min_stay_arrival: null, max_stay: null, closed_to_arrival: false, closed_to_departure: false }))
+    const calendar = (productId: string, from: string, to: string) => readHomeCalendar(db, manager, { productId, from, to })
+    const rows = () => db.prepare('SELECT product_id, date, closed, closed_for_reservation, source FROM product_nights WHERE product_id IN (?, ?) ORDER BY product_id, date').bind(a, b).all().then(read => JSON.stringify(read.results))
+    // Two listings Airbnb mirrors: a block on one comes back as busy on both.
+    await setStayNights(db, env, manager, { product_id: a, from: day(20), to: day(22), closed: true })
+    await importStayNights(db, env, manager, b, busy([20, 21]))
+    await importStayNights(db, env, manager, a, busy([20, 21]))
+    await setStayNights(db, env, manager, { product_id: a, from: day(20), to: day(22), closed: false })
+    for (const id of [a, b]) assert((await calendar(id, day(20), day(22))).nights.every(night => night.available), `${id} opens`)
+    const opened = await rows()
+    // Airbnb has not applied the opening yet: importing the same busy nights again changes nothing and adds no row.
+    await importStayNights(db, env, manager, b, busy([20, 21]))
+    await importStayNights(db, env, manager, a, busy([20, 21]))
+    assert.equal(await rows(), opened)
+    for (const id of [a, b]) assert((await calendar(id, day(20), day(22))).nights.every(night => night.available))
+    // A reservation on one listing comes back as busy on the other; after it is cancelled, a stale report of it does not hold either home.
+    const stay = await createStay(db, env, manager, { product_id: b, idempotency_key: 'mirror-stay', check_in_date: day(30), check_out_date: day(32), adults: 1, guest_name: 'Guest', total_minor: 30000 })
+    await queue.drain(env, 'stay.changed')
+    await importStayNights(db, env, manager, a, busy([30, 31]))
+    await cancelStay(db, env, manager, stay.id, { version: stay.version })
+    await queue.drain(env, 'stay.changed')
+    await importStayNights(db, env, manager, a, busy([30, 31]))
+    for (const id of [a, b]) {
+      const nights = (await calendar(id, day(30), day(32))).nights
+      assert(nights.every(night => night.available), `${id} is free after the cancellation`)
+      for (const night of nights) assert.equal(night.channel_delivery!.sent.availability, 1)
+    }
+  } finally { globalThis.fetch = realFetch; await runtime.dispose() }
+})
+
+test('stay changes queue every other home of the unit in the batch that saves them', async () => {
+  const { runtime, db, env, connected: a, local: b } = await boot()
+  const realFetch = globalThis.fetch
+  globalThis.fetch = new FakeChannex().fetch as typeof fetch
+  try {
+    await db.prepare('UPDATE product_channel_mappings SET enabled = 1 WHERE product_id = ?').bind(b).run()
+    await setStayUnit(db, env, manager, b, a)
+    await db.prepare("UPDATE channel_night_pushes SET state = 'pushed'").run()
+    const pending = (productId: string) => db.prepare("SELECT date FROM channel_night_pushes WHERE product_id = ? AND state = 'pending' ORDER BY date").bind(productId).all().then(read => read.results.map(row => row.date))
+    // No stay.changed consumer runs here: only the saving batch can have queued the other home.
+    const stay = await createStay(db, env, manager, { product_id: a, idempotency_key: 'batch-unit', check_in_date: day(10), check_out_date: day(12), adults: 1, guest_name: 'Guest', total_minor: 30000 })
+    await db.prepare("UPDATE channel_night_pushes SET state = 'pushed'").run()
+    const changed = await updateStay(db, env, manager, stay.id, { version: stay.version, check_in_date: day(11), check_out_date: day(13) }, 'en')
+    assert.deepEqual(await pending(b), [day(10), day(11), day(12)])
+    await db.prepare("UPDATE channel_night_pushes SET state = 'pushed'").run()
+    const spare = (await db.prepare('SELECT product_id FROM product_stay_configs WHERE product_id NOT IN (?, ?)').bind(a, b).first())!.product_id as string
+    await moveStay(db, env, manager, stay.id, { version: changed.version, product_id: spare }, 'en')
+    assert.deepEqual(await pending(b), [day(11), day(12)])
+    await db.prepare("UPDATE channel_night_pushes SET state = 'pushed'").run()
+    const channel = await applyChannelBooking(db, env, ORG, a, { provider: 'channex', external_booking_id: 'early', channel_booking_id: 'early', channel: 'airbnb', revision_id: 'early-1', provider_updated_at: new Date().toISOString(), cancelled: false, check_in_date: day(-1), check_out_date: day(3), adults: 1, children: 0, infants: 0, guest_name: 'Guest', guest_surname: null, guest_email: null, guest_phone: null, total_minor: 30000, currency: 'USD', imported: false })
+    await db.prepare("UPDATE channel_night_pushes SET state = 'pushed'").run()
+    await releaseStayNights(db, env, manager, channel.id, { version: channel.version, actual_check_out_date: day(0) })
+    assert.deepEqual(await pending(b), [day(0), day(1), day(2)])
   } finally { globalThis.fetch = realFetch; await runtime.dispose() }
 })

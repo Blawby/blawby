@@ -95,11 +95,11 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
   for (const cohort of ['separate', 'five-units'] as const) {
     if (arm === 'candidate') {
       for (const home of grouped) {
-        const save = await request.patch(`/api/dashboard/stay-homes/${home.id}`, { params: { org: tenant.slug }, headers: authRequestHeaders(baseURL!), data: { unit_id: null } })
+        const save = await request.patch(`/api/dashboard/stay-homes/${home.id}`, { params: { org: tenant.slug }, headers: authRequestHeaders(baseURL!), data: { unit_with_product_id: null } })
         expect(save.status(), await save.text()).toBe(200)
       }
       if (cohort === 'five-units') for (let index = 0; index < grouped.length; index += 2) {
-        const save = await request.patch(`/api/dashboard/stay-homes/${grouped[index]!.id}`, { params: { org: tenant.slug }, headers: authRequestHeaders(baseURL!), data: { unit_id: grouped[index + 1]!.id } })
+        const save = await request.patch(`/api/dashboard/stay-homes/${grouped[index]!.id}`, { params: { org: tenant.slug }, headers: authRequestHeaders(baseURL!), data: { unit_with_product_id: grouped[index + 1]!.id } })
         expect(save.status(), await save.text()).toBe(200)
       }
     }

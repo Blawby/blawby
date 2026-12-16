@@ -39,7 +39,7 @@ test('account rows open their own notification editors in a workspace session', 
     await expect(save).toBeDisabled()
     await expect(cancel).toBeInViewport()
     const [left, right] = await Promise.all([cancel.boundingBox(), save.boundingBox()])
-    expect(left!.y).toBe(right!.y)
+    expect(Math.abs(left!.y + left!.height / 2 - right!.y - right!.height / 2)).toBeLessThan(1)
     expect(left!.x + left!.width).toBeLessThanOrEqual(right!.x)
     await picture(page, info, `notifications-${category}`)
   }

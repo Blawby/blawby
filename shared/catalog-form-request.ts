@@ -69,5 +69,5 @@ export function catalogExitIsEmpty(empty: { field: string; defaults?: Record<str
   const source = getPath(values, empty.field) ?? Object.fromEntries(Object.entries(values).filter(([key]) => key.startsWith(empty.field + '.')).map(([key, value]) => [key.slice(empty.field.length + 1), value]))
   if (!source || typeof source !== 'object') return true
   const normalized = (value: unknown) => typeof value === 'boolean' ? String(Number(value)) : typeof value === 'string' ? value.trim().replace(/^(true|false)$/, text => text === 'true' ? '1' : '0') : String(value)
-  return Object.entries(source).every(([key, value]) => value == null || typeof value === 'string' && !value.trim() || Array.isArray(value) && value.length === 0 || normalized(value) === normalized(empty.defaults![key]))
+  return Object.entries(source).every(([key, value]) => value == null || typeof value === 'string' && !value.trim() || Array.isArray(value) && value.length === 0 || typeof value !== 'object' && Object.hasOwn(empty.defaults!, key) && normalized(value) === normalized(empty.defaults![key]))
 }

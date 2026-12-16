@@ -849,11 +849,12 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
       await expect(page.locator('#dashboard-panel-booking-details').getByText('Currently hosting · 2 days left', { exact: true })).toBeVisible()
       const reservation = resolveDashboardRoute(reservationPath)!.documentPath
       const dates = resolveDashboardRoute(reservationPath + '/dates')!.documentPath
-      const expected = width === 375 ? ['/api/analytics/interactions', reservation, dates] : [reservation]
+      // The third pane on wide screens has already read the reservation beside the thread.
+      const expected = width === 375 ? ['/api/analytics/interactions', reservation, dates] : []
       await expect.poll(() => reservationReads.slice().sort()).toEqual(expected.sort())
       page.off('request', countReservationRead)
       await writeFile(testInfo.outputPath(`stay-host-parity-reservation-requests-${width}.json`), JSON.stringify(reservationReads, null, 2))
-      expect(reservationReads.filter(path => path.startsWith('/api/dashboard/catalog?'))).toHaveLength(width === 375 ? 2 : 1)
+      expect(reservationReads.filter(path => path.startsWith('/api/dashboard/catalog?'))).toHaveLength(width === 375 ? 2 : 0)
     }
     const record = page.locator('#dashboard-panel-booking-details')
     await expect(record.getByText('Currently hosting · 2 days left', { exact: true })).toBeVisible()

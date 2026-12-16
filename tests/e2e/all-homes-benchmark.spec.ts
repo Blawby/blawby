@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { writeFile, access } from 'node:fs/promises'
 import { devices, expect, test, type Locator, type Page } from '@playwright/test'
 import { E2E_ADMIN_ID } from '../../config/development-auth-fixtures'
@@ -51,6 +52,7 @@ test.skip(!arm, 'Run the All Homes benchmark on its dedicated CI runner')
 test.use({ channel: 'chromium', trace: 'off' })
 
 test('All Homes cold mount, horizontal scroll and night selection', async ({ browser, request, baseURL }, info) => {
+  test.skip(process.env.DOCUMENT_BENCHMARK === '1', 'Document timing uses the request-only journey')
   const pair = info.repeatEachIndex
   const traced = pair === 10
   // The diagnostic pair waits for the other arm and profiles every cold navigation.
@@ -411,4 +413,74 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
     }
   }
   if (turns) await writeFile(`${turns}/${arm}-${pair}`, '')
+})
+
+
+test('Today and reservation document timing', async ({ request, baseURL }, info) => {
+  test.skip(process.env.DOCUMENT_BENCHMARK !== '1', 'Dedicated document measurement')
+  test.setTimeout(360_000)
+  if (turns) {
+    await writeFile(`${turns}/${arm}-documents-ready`, '')
+    await expect.poll(async () => {
+      try { await access(`${turns}/${arm === 'candidate' ? 'baseline' : 'candidate'}-documents-ready`); return true } catch (cause) {
+        if ((cause as NodeJS.ErrnoException).code === 'ENOENT') return false
+        throw cause
+      }
+    }, { timeout: 180_000, intervals: [200] }).toBe(true)
+  }
+  for (let pair = 0; pair < 10; pair++) {
+    // Balance which arm runs first so a fixed request order cannot favor either checkout.
+    const first = pair % 2 === 0 ? 'baseline' : 'candidate'
+    const previousLast = pair % 2 === 0 ? 'baseline' : 'candidate'
+    const predecessor = arm === first ? pair ? `${previousLast}-${pair - 1}` : undefined : `${first}-${pair}`
+    if (turns && predecessor) await expect.poll(async () => {
+      try { await access(`${turns}/${predecessor}`); return true } catch (cause) {
+        if ((cause as NodeJS.ErrnoException).code === 'ENOENT') return false
+        throw cause
+      }
+    }, { timeout: 180_000, intervals: [200] }).toBe(true)
+    const tenant = seededTenant('lodging')
+    await loginAs(request, baseURL!, undefined, tenant.organizationId)
+    const inventory = await request.get('/api/dashboard/bookings/calendar', { params: { view: 'screen', path: `/dashboard/${tenant.slug}/calendar`, pagination: 'grid' } })
+    expect(inventory.status()).toBe(200)
+    const operation = catalogScreenDocumentSchema.parse(await inventory.json()).business_calendar?.operation
+    if (operation?.kind !== 'inventory' || !operation.scope) throw new Error('Inventory fixture missing')
+    expect(operation.scope.all_homes_window.pagination?.total).toBe(64)
+    const booking = operation.scope.all_homes_window.bookings.find(row => row.to && row.product_id === tenant.products['cabin-01']!.id && row.check_in_date > operation.scope!.all_homes.viewport.anchor)
+    if (!booking?.to) throw new Error('Reservation fixture missing')
+    const id = booking.booking_id
+    const samples = []
+    for (const [document, path] of [
+      ['Today', '/api/dashboard/today?' + new URLSearchParams({ org: tenant.slug, range: 'today', document: 'true' })],
+      ['Reservation', '/api/dashboard/catalog?' + new URLSearchParams({ org: tenant.slug, document: 'true', view: 'booking', booking: id, leaf: 'detail' })],
+    ]) {
+      const response = await request.get(path!)
+      expect(response.status(), await response.text()).toBe(200)
+      expect(response.headers()['x-d1-batch-count']).toBe('1')
+      if (document === 'Reservation') expect(catalogScreenDocumentSchema.parse(await response.json()).rows.some(row => row.id === 'readiness')).toBe(true)
+      const wall = Number(response.headers()['x-total-duration-ms'])
+      const d1 = Number(response.headers()['x-d1-duration-ms'])
+      expect(Number.isFinite(wall)).toBe(true)
+      expect(Number.isFinite(d1)).toBe(true)
+      samples.push({ document, wall, d1 })
+    }
+    if (pair === 0) {
+      const turnover = execFileSync(process.execPath, ['--experimental-strip-types', '--import', './tests/unit/support/register-aliases.mjs', '--input-type=module', '-e', "import { stayTurnoverSql } from './server/domain/turnover-checklists.ts'; process.stdout.write(stayTurnoverSql('b', 'before'))"], { encoding: 'utf8' })
+      const quote = (value: string) => "'" + value.replaceAll("'", "''") + "'"
+      const sql = `EXPLAIN QUERY PLAN SELECT ${turnover} FROM bookings b WHERE b.id = ${quote(id)}`
+      const plan = execFileSync('corepack', ['yarn', 'wrangler', 'd1', 'execute', 'DB', '--local', '--yes', '--env', 'e2e', '--persist-to', `.wrangler/e2e-state-${new URL(baseURL!).port}`, '--command', sql, '--json'], { encoding: 'utf8' })
+      await writeFile(info.outputPath(`document-plan-${arm}.json`), plan)
+    }
+    await writeFile(info.outputPath(`document-${arm}-${pair}.json`), JSON.stringify({ arm, pair, samples }))
+    if (turns) await writeFile(`${turns}/${arm}-${pair}`, '')
+  }
+  if (turns) {
+    await writeFile(`${turns}/${arm}-documents-done`, '')
+    await expect.poll(async () => {
+      try { await access(`${turns}/${arm === 'candidate' ? 'baseline' : 'candidate'}-documents-done`); return true } catch (cause) {
+        if ((cause as NodeJS.ErrnoException).code === 'ENOENT') return false
+        throw cause
+      }
+    }, { timeout: 180_000, intervals: [200] }).toBe(true)
+  }
 })

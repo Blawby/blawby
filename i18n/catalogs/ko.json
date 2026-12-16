@@ -1,4 +1,8 @@
 {
+  "cms_metadata.today.clean_done": "청소 완료",
+  "cms_metadata.today.clean_scheduled": "{cleaner} 청소 예정",
+  "cms_metadata.today.clean_not_assigned": "청소 담당 미정",
+
   "cms.feature_icons.AcademicCapIcon": "교육",
   "cms.feature_icons.ArrowTrendingUpIcon": "성장",
   "cms.feature_icons.AdjustmentsHorizontalIcon": "조정",
@@ -3705,6 +3709,7 @@
   "cms.zoom_in": "확대",
   "cms.zoom_out": "축소",
   "cms_metadata.account.all_on": "모두 켜짐",
+  "cms_metadata.account.channels_off": "{channels} 꺼짐",
   "cms_metadata.account.appearance": "화면 설정",
   "cms_metadata.account.appearance_dark": "다크 테마",
   "cms_metadata.account.appearance_light": "라이트 테마",

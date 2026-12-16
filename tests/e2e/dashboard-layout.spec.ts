@@ -3071,7 +3071,7 @@ test.describe('dashboard pane hierarchy', () => {
     } finally { await release() }
   })
 
-  test('Account links open the same notification controls in the browser and the signed document', async ({ page }) => {
+  test('Account links open the same notification controls in the browser and the signed document', async ({ page }, testInfo) => {
     await page.setViewportSize(PHONE)
     const read = async (endpoint: string) => {
       const result = await page.request.get(endpoint)
@@ -3087,6 +3087,22 @@ test.describe('dashboard pane hierarchy', () => {
     if (!security?.document || !security.to) throw new Error('Notifications did not publish its Account and security document')
     const category = await read(security.document.endpoint)
     expect(category.fields.map(field => field.key)).toEqual(['email', 'whatsapp', 'push'])
+    const stored = await page.request.get('/api/user/notification-preferences')
+    expect(stored.status()).toBe(200)
+    const { preferences } = await stored.json() as { preferences: Record<string, { email: boolean; whatsapp: boolean; push: boolean }> }
+    const settings = Object.values(preferences)
+    expect(settings).toHaveLength(8)
+    const channels = ['email', 'whatsapp', 'push'] as const
+    const disabled = channels.filter(channel => settings.every(setting => !setting[channel]))
+    const names = { email: 'Email', whatsapp: 'WhatsApp', push: 'Push' }
+    const expectedSummary = settings.every(setting => channels.every(channel => setting[channel])) ? 'All on'
+      : disabled.length ? `${new Intl.ListFormat('en', { style: 'long', type: 'conjunction' }).format(disabled.map(channel => names[channel]))} off`
+        : `${settings.filter(setting => channels.some(channel => setting[channel])).length} of ${settings.length} on`
+    expect(notifications.summary).toBe(expectedSummary)
+    await page.setViewportSize({ width: 375, height: 844 })
+    await open(page, ACCOUNT_SETTINGS_DESTINATION.to)
+    await expect(page.getByTestId(`catalog-${notifications.id}`)).toContainText(notifications.summary!)
+    await page.screenshot({ path: testInfo.outputPath('notification-summary-375.png') })
 
     await open(page, ACCOUNT_SETTINGS_DESTINATION.to)
     await page.getByTestId(`catalog-${notifications.id}`).click()

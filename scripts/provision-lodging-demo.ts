@@ -35,6 +35,7 @@ interface DemoHome {
   country: string
   zip_code: string | null
   check_in_time: string
+  check_in_end_time?: string
   check_out_time: string
   max_guests: number
   min_nights: number
@@ -83,7 +84,7 @@ const HOMES: [DemoHome, DemoHome, DemoHome] = [
     amenities: ['wireless_internet', 'laptop_friendly_workspace', 'ac', 'kitchen', 'refrigerator', 'microwave', 'coffee_maker', 'cooking_basics', 'dishes_and_silverware', 'tv', 'beach_access', 'hot_water', 'essentials', 'bed_linens', 'smoke_detector', 'carbon_monoxide_detector', 'fire_extinguisher', 'first_aid_kit', 'long_term_stays_allowed'],
     cancellation_policy: 'moderate',
     check_in_method: 'smart_lock',
-    check_in_instructions: 'Check-in is from 15:00. Your door code for the smart lock arrives by message on your arrival day; enter it on the keypad and press the lock button.',
+    check_in_instructions: 'Your door code for the smart lock arrives by message on your arrival day; enter it on the keypad and press the lock button.',
     blocked: [],
   },
   {
@@ -109,8 +110,9 @@ const HOMES: [DemoHome, DemoHome, DemoHome] = [
     bathrooms: 3,
     amenities: ['wireless_internet', 'ac', 'pool', 'kitchen', 'washer', 'free_parking', 'patio_or_belcony', 'bbq_area', 'hot_water', 'essentials', 'smoke_detector', 'first_aid_kit'],
     cancellation_policy: 'moderate',
+    check_in_end_time: '21:00',
     check_in_method: 'in_person',
-    check_in_instructions: 'Collect your keys from the Saltleaf guest desk on Ao Nang Beach Road between 15:00 and 21:00. The villa gate code is sent the morning you arrive.',
+    check_in_instructions: 'Collect your keys from the Saltleaf guest desk on Ao Nang Beach Road during the check-in window. The villa gate code is sent the morning you arrive.',
     blocked: [[20, 23], [61, 64]],
   },
   {
@@ -376,7 +378,7 @@ async function main() {
     const { data: { home } } = await call<{ home: Home }>('POST', `/api/dashboard/stay-homes?${q}`, {
       idempotency_key: `lodging-demo:${org.id}:${spec.key}`,
       name: spec.name, assigned_member_id: org.member_id, timezone: spec.timezone, address: spec.address, city: spec.city, state: spec.state, country: spec.country, zip_code: spec.zip_code,
-      phone: null, email: null, check_in_time: spec.check_in_time, check_out_time: spec.check_out_time,
+      phone: null, email: null, check_in_time: spec.check_in_time, ...(spec.check_in_end_time ? { check_in_end_time: spec.check_in_end_time } : {}), check_out_time: spec.check_out_time,
       max_guests: spec.max_guests, min_nights: spec.min_nights, base_price_minor: spec.base_price_minor,
     }, [201])
     homes.set(spec.name, home)
@@ -388,7 +390,7 @@ async function main() {
     if (!createdHomes.has(spec.name)) continue
     const home = homes.get(spec.name)!
     await call('PATCH', `/api/dashboard/stay-homes/${home.product_id}?${q}`, {
-      description: spec.description, timezone: spec.timezone, check_in_time: spec.check_in_time, check_out_time: spec.check_out_time,
+      description: spec.description, timezone: spec.timezone, check_in_time: spec.check_in_time, ...(spec.check_in_end_time ? { check_in_end_time: spec.check_in_end_time } : {}), check_out_time: spec.check_out_time,
       max_guests: spec.max_guests, min_nights: spec.min_nights, base_price_minor: spec.base_price_minor,
       address: { address: spec.address, city: spec.city, state: spec.state, country: spec.country, zip_code: spec.zip_code },
       property_type_group: spec.property_type_group, property_type: spec.property_type, bedrooms: spec.bedrooms, beds: spec.beds, bathrooms: spec.bathrooms, amenities: spec.amenities,

@@ -4,6 +4,8 @@ on:
     branches: [staging]
     paths:
       - 'apps/dashboard/src/calendar/**'
+      - 'server/domain/today.ts'
+      - 'server/domain/turnover-checklists.ts'
       - 'tests/e2e/all-homes-benchmark.spec.ts'
       - 'apps/dashboard/src/shell/Shell.tsx'
       - 'server/utils/dashboard-static-frame.ts'
@@ -31,14 +33,18 @@ permissions:
 
 jobs:
   calendar:
-    name: ${{ inputs.profile && inputs.profile != 'all-homes' && format('document-taps-{0}', inputs.profile) || 'all-homes-benchmark' }}
+    name: ${{ inputs.profile && inputs.profile != 'all-homes' && format('document-taps-{0}', inputs.profile) || format('all-homes-benchmark ({0})', matrix.suite) }}
+    strategy:
+      matrix:
+        suite: ${{ fromJSON(inputs.profile && inputs.profile != 'all-homes' && '["calendar"]' || '["calendar","documents"]') }}
     runs-on: ubuntu-latest
     container: mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
     timeout-minutes: 50
     env:
       DASHBOARD_BENCHMARK_SPEC: ${{ inputs.profile && inputs.profile != 'all-homes' && 'document-taps-benchmark' || 'all-homes-benchmark' }}
       DASHBOARD_TAP_PROFILE: ${{ inputs.profile }}
-      PAIR_COUNT: ${{ inputs.profile && inputs.profile != 'all-homes' && '10' || '11' }}
+      PAIR_COUNT: ${{ matrix.suite == 'documents' && '1' || inputs.profile && inputs.profile != 'all-homes' && '10' || '11' }}
+      DOCUMENT_BENCHMARK: ${{ matrix.suite == 'documents' && '1' || '0' }}
       YARN_ENABLE_GLOBAL_CACHE: "false"
       YARN_CACHE_FOLDER: .yarn/cache
       BETTER_AUTH_SECRET: ${{ secrets.BETTER_AUTH_SECRET }}
@@ -133,7 +139,7 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: ${{ inputs.profile && inputs.profile != 'all-homes' && format('document-taps-{0}', inputs.profile) || 'all-homes-benchmark' }}
+          name: ${{ inputs.profile && inputs.profile != 'all-homes' && format('document-taps-{0}', inputs.profile) || matrix.suite == 'documents' && 'document-benchmark' || 'all-homes-benchmark' }}
           path: |
             /tmp/*-calendar.log
             /tmp/calendar-maps/**/*.map

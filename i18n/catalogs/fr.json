@@ -1,4 +1,8 @@
 {
+  "cms_metadata.today.clean_done": "Ménage terminé",
+  "cms_metadata.today.clean_scheduled": "Ménage prévu avec {cleaner}",
+  "cms_metadata.today.clean_not_assigned": "Ménage non attribué",
+
   "cms.feature_icons.AcademicCapIcon": "Éducation",
   "cms.feature_icons.ArrowTrendingUpIcon": "Croissance",
   "cms.feature_icons.AdjustmentsHorizontalIcon": "Réglages",
@@ -3705,6 +3709,7 @@
   "cms.zoom_in": "Zoom avant",
   "cms.zoom_out": "Zoom arrière",
   "cms_metadata.account.all_on": "Toutes activées",
+  "cms_metadata.account.channels_off": "Notifications désactivées : {channels}",
   "cms_metadata.account.appearance": "Apparence",
   "cms_metadata.account.appearance_dark": "Thème sombre",
   "cms_metadata.account.appearance_light": "Thème clair",

@@ -1,4 +1,8 @@
 {
+  "cms_metadata.today.clean_done": "Đã dọn xong",
+  "cms_metadata.today.clean_scheduled": "Đã lên lịch dọn với {cleaner}",
+  "cms_metadata.today.clean_not_assigned": "Chưa phân công dọn phòng",
+
   "cms.feature_icons.AcademicCapIcon": "Giáo dục",
   "cms.feature_icons.ArrowTrendingUpIcon": "Tăng trưởng",
   "cms.feature_icons.AdjustmentsHorizontalIcon": "Điều chỉnh",
@@ -3736,6 +3740,7 @@
   "cms.zoom_in": "Phóng to",
   "cms.zoom_out": "Thu nhỏ",
   "cms_metadata.account.all_on": "Đã bật tất cả",
+  "cms_metadata.account.channels_off": "{channels} đã tắt",
   "cms_metadata.account.appearance": "Giao diện",
   "cms_metadata.account.appearance_dark": "Giao diện tối",
   "cms_metadata.account.appearance_light": "Giao diện sáng",

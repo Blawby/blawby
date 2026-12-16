@@ -239,6 +239,7 @@ test('listing choices, custom link, booking mode and amenities save and reload o
     const expectedAmenities = original.stay!.amenities.includes('beach_access') ? original.stay!.amenities.filter(code => code !== 'beach_access') : [...original.stay!.amenities, 'beach_access']
     expect((await amenitiesRead.json()).product.stay.amenities.sort()).toEqual(expectedAmenities.sort())
     await open(page, `${listing}/amenities/add`)
+    await page.getByRole('checkbox').first().waitFor()
     const selected = page.getByRole('checkbox', { checked: true })
     while (await selected.count()) await selected.first().uncheck()
     const cleared = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === endpoint)

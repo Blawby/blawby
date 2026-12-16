@@ -76,7 +76,7 @@ export function offeringScreenPane(event: H3Event, slug: string, productId: stri
       }
       const amountKey = (index: number) => `variants.0.prices.${index}.unit_amount`
       const amount = (index: number, extra: Partial<CatalogField> = {}): CatalogField =>
-        ({ key: amountKey(index), label: platformText(locale, 'cms.amount'), kind: 'money', suffix: currency, value: major(current?.unit_amount), optional: true, minor_digits: digits, figure: { money: { currency, locale } }, ...extra })
+        ({ key: amountKey(index), label: platformText(locale, 'cms.amount'), kind: 'money', suffix: currency, value: major(current?.unit_amount), optional: true, minor_digits: digits, figure: { money: { currency, locale, caption: place ? t('price_at_value_1', { value_1: place.title }) : variant.name } }, ...extra })
       const currentBilling = current ? billingKey(billingOf(current)) : 'one_time'
       const changed = choices.filter(choice => choice.value !== currentBilling).map(choice => choice.value)
       const scoped = { currency, location_id: locationId, ...(current ? { tax_behavior: current.tax_behavior } : {}) }

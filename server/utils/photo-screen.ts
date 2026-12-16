@@ -64,7 +64,7 @@ async function photoScreen(event: H3Event, slug: string, productId: string, part
     if (!isOrganizationWideRole(organization.role)) throw new HTTPError({ statusCode: 404, message: 'Not found or access denied' })
     const library = (rows[0]!.results as unknown as MediaAsset[]).filter(asset => !photos.some(photo => photo.asset_id === asset.id))
     return { path, base: extraBody, fields: [
-      { key: 'asset_id', label: t('add_photos'), kind: 'upload', value: '', optional: true, empty_as_null: true, upload: { ...photoUpload(locale, organization.id), inline_library: true } },
+      { key: 'asset_id', hide_label: true, label: t('add_photos'), kind: 'upload', value: '', optional: true, empty_as_null: true, upload: { ...photoUpload(locale, organization.id), inline_library: true } },
       ...(library.length ? [{ key: 'library', label: t('content_1_add_from_media_library', { content_1: '' }).trim(), kind: 'radio' as const, choice_layout: 'tiles' as const, value: '', optional: true,
         choices: library.map(asset => ({ value: asset.id, label: asset.alt_text || t('photo_55c64d'), image: asset.thumbnail_url ?? asset.public_url, body: { asset_id: asset.id } })) }] : [])] }
   }

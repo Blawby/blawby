@@ -336,7 +336,7 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
   await expect(savedVisibility.getByText('Listed', { exact: true })).toBeVisible()
   await expect(savedVisibility).toContainText('Your listing is visible on your website.')
   await page.setViewportSize({ width: 375, height: 844 })
-  await page.screenshot({ path: testInfo.outputPath('listing-editor-publication-170-375.png'), animations: 'disabled' })
+  await page.screenshot({ path: testInfo.outputPath('listing-editor-row-07-listing-status-375.png'), animations: 'disabled' })
   await page.setViewportSize({ width: 1440, height: 900 })
   const listedProduct = await call<{ product: Product }>('get_product', { product_id: productId })
   expect(listedProduct.error).toBeNull()
@@ -617,8 +617,8 @@ test('All Homes draws a guest moved partway through a stay ending on the home th
 
 
 test('listing leaves reload saved check-in and featured choices and show studio capacity', async ({ page, baseURL }, testInfo) => {
-  test.setTimeout(120_000)
-  const { request, headers, slug, productId, call } = await createStayHome(page, baseURL!)
+  test.setTimeout(240_000)
+  const { request, headers, slug, productId, call, organizationId, ownerMemberId } = await createStayHome(page, baseURL!)
   const saved = await request.patch(`/api/dashboard/stay-homes/${productId}?org=${slug}`, {
     headers, data: { bedrooms: 0, beds: 1, bathrooms: 1 },
   })
@@ -643,7 +643,7 @@ test('listing leaves reload saved check-in and featured choices and show studio 
   const reloaded = await request.get(`/api/dashboard/stay-homes/${productId}?org=${slug}&view=editor`)
   await expectStatus(reloaded, 200)
   expect((await reloaded.json()).home).toMatchObject({ check_in_method: 'lockbox', check_in_instructions: 'Collect the key beside the entrance.' })
-  await page.screenshot({ path: testInfo.outputPath('listing-editor-check-in-method-167-375.png'), animations: 'disabled' })
+  await page.screenshot({ path: testInfo.outputPath('listing-editor-row-05-check-in-method-375.png'), animations: 'disabled' })
   await page.goto(`/dashboard/${slug}/products/${productId}/team`)
   await expect(page.getByTestId('profile-stat-card')).toBeVisible()
   await page.screenshot({ path: testInfo.outputPath('listing-editor-host-profile-143-375.png'), animations: 'disabled' })
@@ -661,9 +661,94 @@ test('listing leaves reload saved check-in and featured choices and show studio 
   await page.goto(featured)
   await page.reload()
   await expect(page.getByRole('radio', { name: 'Featured', exact: true })).toBeChecked()
-  await page.screenshot({ path: testInfo.outputPath('listing-editor-featured-170-375.png'), animations: 'disabled' })
+  await page.screenshot({ path: testInfo.outputPath('listing-editor-row-09-featured-375.png'), animations: 'disabled' })
 
 
+
+  const base = `/dashboard/${slug}/products/${productId}`
+  const fixture = Object.values(seededTenant('lodging').media)[0]!
+  const pixels = await request.get(fixture.public_url)
+  await expectStatus(pixels, 200)
+  const uploaded = await request.post(`/api/editor/organizations/${organizationId}/media/upload`, { headers,
+    multipart: { image: { name: 'listing-photo.jpg', mimeType: pixels.headers()['content-type']!.split(';')[0]!, buffer: await pixels.body() } } })
+  await expectStatus(uploaded, 200)
+  const asset = await uploaded.json()
+  await page.goto(`${base}/photo/add`)
+  await page.getByRole('radio').last().click()
+  await page.screenshot({ path: testInfo.outputPath('listing-editor-row-02-add-photos-375.png') })
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page).toHaveURL(url => url.pathname === `${base}/photo/photos`)
+  const attached = await call<{ product: Product }>('get_product', { product_id: productId })
+  expect(attached.error).toBeNull()
+  expect(attached.data!.product.image?.asset_id).toBe(asset.asset_id)
+  const detail = `${base}/photo/photos/${asset.asset_id}`
+  await page.goto(detail)
+  await page.getByRole('textbox', { name: 'Visual description', exact: true }).fill('A bright room with a welcoming entrance.')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await page.goto(detail)
+  await page.reload()
+  await expect(page.getByRole('textbox', { name: 'Visual description', exact: true })).toHaveValue('A bright room with a welcoming entrance.')
+  await expect(page.getByRole('img').first()).toBeVisible()
+  await page.goto(`${detail}/room`)
+  await page.getByRole('radio', { name: /^Add new Bedroom$/i }).click()
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await page.reload()
+  const movedPhoto = await call<{ product: Product }>('get_product', { product_id: productId })
+  expect(movedPhoto.error).toBeNull()
+  expect(movedPhoto.data!.product.stay!.photo_rooms).toContainEqual(expect.objectContaining({ type: 'bedroom', photo_ids: [asset.asset_id] }))
+  await page.screenshot({ path: testInfo.outputPath('listing-editor-row-03-photo-detail-375.png') })
+  const identity = await request.get('/api/auth/get-session')
+  const previous = (await identity.json()).user
+  try {
+    const portrait = await request.post('/api/auth/update-user', { headers, data: { image: asset.public_url } })
+    await expectStatus(portrait, 200)
+    const booking = await call('create_product_booking', { product_id: productId, idempotency_key: `${slug}-host-history`,
+      check_in_date: localDay(-4), check_out_date: localDay(-2), adults: 1, guest_name: 'Sample Guest', total_minor: 20000 })
+    expect(booking.error).toBeNull()
+    await page.goto(`${base}/team`)
+    await page.reload()
+    const card = page.getByTestId('profile-stat-card')
+    await expect(card.locator('img')).toBeVisible()
+    await expect(page.getByTestId('profile-figure-0')).toBeVisible()
+    const account = await request.get('/api/auth/get-session')
+    expect((await account.json()).user.image).toBe(asset.public_url)
+    await page.screenshot({ path: testInfo.outputPath('listing-editor-row-01-about-host-375.png') })
+  } finally {
+    const restored = await request.post('/api/auth/update-user', { headers, data: { image: previous.image } })
+    await expectStatus(restored, 200)
+  }
+  for (const [leaf, label, value, key] of [
+    ['description/listing-description', 'Listing description', 'A peaceful home with space to unwind.', 'description'],
+    ['description/tagline', 'Short introduction', 'A peaceful retreat.', 'tagline'],
+  ] as const) {
+    await page.goto(`${base}/${leaf}`)
+    await expect(page.getByRole('textbox')).toHaveCount(1)
+    await page.getByRole('textbox', { name: label, exact: true }).fill(value!)
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    const read = await call<{ product: Product }>('get_product', { product_id: productId })
+    expect(read.error).toBeNull()
+    expect(key === 'description' ? read.data!.product.description : read.data!.product.details.tagline).toBe(value)
+    await page.goto(`${base}/${leaf}`)
+    await page.reload()
+    await expect(page.getByRole('textbox', { name: label, exact: true })).toHaveValue(value!)
+    await page.screenshot({ path: testInfo.outputPath(`listing-editor-row-08-home-${key}-375.png`) })
+  }
+  await page.goto(`${base}/price/nightly`)
+  await page.getByRole('textbox', { name: 'Per night (THB)', exact: true }).fill('150')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  for (const duration of ['weekly', 'monthly']) {
+    await page.goto(`${base}/price/${duration}`)
+    await page.getByRole('textbox', { name: 'Discount', exact: true }).fill('10')
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    const read = await call<{ product: Product }>('get_product', { product_id: productId })
+    expect(read.error).toBeNull()
+    expect(read.data!.product.stay!.calendar_rules!.pricing_rules).toContainEqual(expect.objectContaining({ price_change: 10, threshold_one: duration === 'weekly' ? 7 : 28 }))
+    await page.goto(`${base}/price/${duration}`)
+    await page.reload()
+    await expect(page.getByRole('textbox', { name: 'Discount', exact: true })).toHaveValue('10')
+    await expect(page.getByText(/135.*per night|per night.*135/)).toBeVisible()
+    await page.screenshot({ path: testInfo.outputPath(`listing-editor-row-06-${duration}-discount-375.png`) })
+  }
 
 })
 
@@ -847,4 +932,91 @@ test('released native listing loaders retain their home and scoped offering cont
       }
     }
   }
+})
+
+for (const vertical of ['restaurant', 'service'] as const) test(`listing parity saves dish or consultation leaves in ${vertical}`, async ({ page, baseURL }, info) => {
+  test.setTimeout(180_000)
+  const request = page.request
+  await loginAs(request, baseURL!, E2E_ADMIN_ID)
+  const headers = authRequestHeaders(baseURL!)
+  const slug = `e2e-leaves-${crypto.randomUUID().slice(0, 8)}`
+  const org = await request.post('/api/auth/organization/create', { headers, data: { name: 'Listing verification', slug, default_currency: 'USD', timezone: 'UTC' } })
+  await expectStatus(org, 200)
+  const organizationId = (await org.json()).id
+  const provision = await request.post('/api/organizations', { headers, data: { organization_id: organizationId, name: 'Listing verification', subdomain: slug, vertical, source_locale: 'en' } })
+  await expectStatus(provision, 200)
+  const call = <T>(name: string, args: Record<string, unknown>) => tool<T>(request, baseURL!, organizationId, name, args)
+  const places = await call<{ locations: Array<{ id: string }> }>('list_locations', {})
+  expect(places.error).toBeNull()
+  const location = places.data!.locations[0]!
+  const endpoint = `/api/editor/organizations/${organizationId}/products`
+  const created = await request.post(endpoint, { headers, data: { kind: vertical === 'restaurant' ? 'dish' : 'service', name: vertical === 'restaurant' ? 'Seasonal soup' : 'Initial legal consultation',
+    idempotency_key: slug, locations: [{ location_id: location.id }], variants: [{ name: 'Standard', prices: [{ unit_amount: 2000, currency: 'USD', location_id: location.id }] }] } })
+  await expectStatus(created, 201)
+  const product = (await created.json()).product
+  if (vertical === 'service') {
+    const members = await request.get('/api/auth/organization/list-members', { params: { organizationId } })
+    await expectStatus(members, 200)
+    const attorney = (await members.json()).members.find((member: { role: string }) => member.role === 'owner')
+    const consultation = await request.put(`${endpoint}/${product.id}/booking`, { headers, data: { duration_minutes: 30, default_capacity: 1, confirmation_mode: 'review', online_payment_required: false, scheduling_mode: 'provider', assigned_member_id: attorney.id, held_online: false } })
+    await expectStatus(consultation, 200)
+  }
+  const base = `/dashboard/${slug}/products/${product.id}`
+  await page.setViewportSize({ width: 375, height: 844 })
+  for (const [leaf, value, key] of [ ['description', 'Clear details for your visit.', 'description'], ['attributes/tagline', 'Plan your visit.', 'tagline'] ] as const) {
+    await page.goto(`${base}/${leaf}`)
+    await expect(page.getByRole('textbox')).toHaveCount(1)
+    await page.getByRole('textbox').fill(value)
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    const read = await call<{ product: Product }>('get_product', { product_id: product.id })
+    expect(read.error).toBeNull()
+    expect(key === 'description' ? read.data!.product.description : read.data!.product.details.tagline).toBe(value)
+    await page.goto(`${base}/${leaf}`)
+    await page.reload()
+    await expect(page.getByRole('textbox')).toHaveValue(value)
+    await page.screenshot({ path: info.outputPath(`listing-editor-row-08-${vertical}-${key}-375.png`) })
+  }
+  await page.goto(`${base}/attributes/featured`)
+  await page.getByRole('radio', { name: 'Featured', exact: true }).click()
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  const feature = await call<{ product: Product }>('get_product', { product_id: product.id })
+  expect(feature.error).toBeNull()
+  expect(feature.data!.product.details.featured).toBe(true)
+  await page.goto(`${base}/attributes/featured`)
+  await page.reload()
+  await expect(page.getByRole('radio', { name: 'Featured', exact: true })).toBeChecked()
+  await page.screenshot({ path: info.outputPath(`listing-editor-row-09-${vertical}-featured-375.png`) })
+  const fixture = Object.values(seededTenant('lodging').media)[0]!
+  const pixels = await request.get(fixture.public_url)
+  await expectStatus(pixels, 200)
+  await page.goto(`${base}/photo`)
+  const uploadFinished = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/media/upload'))
+  const chooser = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: 'Add photo', exact: true }).click()
+  await (await chooser).setFiles({ name: 'listing-photo.jpg', mimeType: pixels.headers()['content-type']!.split(';')[0]!, buffer: await pixels.body() })
+  const uploadedImage = await uploadFinished
+  await expectStatus(uploadedImage, 200)
+  const uploadedAsset = await uploadedImage.json()
+  await expect(page.getByRole('img').first()).toBeVisible()
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  const media = await call<{ product: Product }>('get_product', { product_id: product.id })
+  expect(media.error).toBeNull()
+  expect(media.data!.product.image?.asset_id).toBe(uploadedAsset.asset_id)
+  await page.goto(`${base}/photo`)
+  await page.reload()
+  const picture = page.getByRole('img').first()
+  await expect(picture).toBeVisible()
+  expect((await picture.boundingBox())!.width).toBeGreaterThan(280)
+  await page.screenshot({ path: info.outputPath(`listing-editor-row-04-${vertical}-media-375.png`) })
+  const price = `${base}/price/amounts/${product.variants[0].id}?location_id=${location.id}`
+  await page.goto(price)
+  await page.getByRole('textbox', { name: 'Amount', exact: true }).fill('35')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  const priced = await call<{ product: Product }>('get_product', { product_id: product.id })
+  expect(priced.error).toBeNull()
+  expect(priced.data!.product.variants[0]!.prices).toContainEqual(expect.objectContaining({ unit_amount: 3500, location_id: location.id }))
+  await page.goto(price)
+  await page.reload()
+  await expect(page.getByRole('textbox', { name: 'Amount', exact: true })).toHaveValue('35.00')
+  await page.screenshot({ path: info.outputPath(`listing-editor-row-10-${vertical}-price-375.png`) })
 })

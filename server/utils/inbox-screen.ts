@@ -301,7 +301,7 @@ export async function readAutomaticMessagesScreen(event: H3Event, path: unknown)
   if (productId !== undefined && (!productId.trim() || productId.trim() !== productId)) throw bad('Choose one product')
   const page = parseMessageListQuery({ limit: '50', offset: url.searchParams.get('offset') ?? '0' })
   const slug = decodeURIComponent(match[1]!)
-  const plan = prepareMessageTemplates({ sql: BATCH_VIEWER.organization }, page, productId, quick ? 'quick_reply' : 'automatic')
+  const plan = prepareMessageTemplates({ sql: BATCH_VIEWER.organization }, page, productId, quick ? undefined : 'automatic')
   const { env, organization, rows, session } = await readDashboardMemberResources(event, { slug }, [
     plan.statement, messageOfferingsQuery({ sql: BATCH_VIEWER.organization }),
     ...(conversationId ? [conversationMessageVariablesQuery(conversationAccessQuery({ query: BATCH_VIEWER.user }, conversationId)), sourceLocaleQuery({ sql: BATCH_VIEWER.organization })] : []),

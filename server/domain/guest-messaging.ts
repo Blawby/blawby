@@ -86,11 +86,11 @@ export function messageTemplate(row: MessageTemplateRow): MessageTemplate {
   return { ...template, kind: schedule === null ? 'quick_reply' : 'automatic', schedule: schedule }
 }
 
-export function prepareMessageTemplates(organization: string | { sql: string }, page: MessageListQuery, productId?: string, kind?: MessageTemplateKind, filterKind?: MessageTemplateKind) {
+export function prepareMessageTemplates(organization: string | { sql: string }, page: MessageListQuery, productId?: string, kind?: MessageTemplateKind) {
   const org = typeof organization === 'string' ? '?' : organization.sql
   return {
     statement: {
-      query: `SELECT * FROM message_templates WHERE organization_id = ${org} ${filterKind === 'quick_reply' ? 'AND schedule_json IS NULL' : kind === 'automatic' ? 'AND schedule_json IS NOT NULL' : ''}
+      query: `SELECT * FROM message_templates WHERE organization_id = ${org} ${kind === 'quick_reply' ? 'AND schedule_json IS NULL' : kind === 'automatic' ? 'AND schedule_json IS NOT NULL' : ''}
         ${productId === undefined ? '' : "AND EXISTS (SELECT 1 FROM json_each(schedule_json, '$.product_ids') WHERE value = ?)"}
         ORDER BY updated_at DESC, id DESC LIMIT ? OFFSET ?`,
       params: [...(typeof organization === 'string' ? [organization] : []), ...(productId ? [productId] : []), page.limit + 1, page.offset],
@@ -103,7 +103,7 @@ export function prepareMessageTemplates(organization: string | { sql: string }, 
 }
 
 export async function listMessageTemplates(db: DbClient, access: StayAccess, query: MessageListQuery, productId?: string, kind?: MessageTemplateKind) {
-  const plan = prepareMessageTemplates(access.organizationId, query, productId, kind, kind)
+  const plan = prepareMessageTemplates(access.organizationId, query, productId, kind)
   return plan.read(await queryAll<MessageTemplateRow>(db, plan.statement.query, plan.statement.params))
 }
 

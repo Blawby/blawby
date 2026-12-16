@@ -83,7 +83,7 @@ export function LogoEditor({ doc, host, ink, saved }: { doc: CatalogScreenDocume
           <View accessibilityRole="button" accessibilityLabel={fill(labels.set_focus, logo.title.toLowerCase())}
             accessible accessibilityActions={[{ name: 'activate' }]} accessibilityState={{ disabled: busy }}
             onAccessibilityAction={() => centerFocus(logo.slot)} onAccessibilityTap={() => centerFocus(logo.slot)}
-            {...(Platform.OS === 'web' ? { tabIndex: busy ? -1 : 0, onClick(event: { detail: number }) { if (event.detail === 0) centerFocus(logo.slot) }, onKeyDown(event: { nativeEvent: { key: string }; preventDefault(): void }) {
+            {...(Platform.OS === 'web' ? { tabIndex: busy ? -1 : 0, onClick(event: Parameters<NonNullable<React.ComponentProps<typeof View>['onClick']>>[0]) { if ('detail' in event.nativeEvent && event.nativeEvent.detail === 0) centerFocus(logo.slot) }, onKeyDown(event: { nativeEvent: { key: string }; preventDefault(): void }) {
               if (!busy && ['Enter', ' '].includes(event.nativeEvent.key)) {
                 event.preventDefault()
                 centerFocus(logo.slot)

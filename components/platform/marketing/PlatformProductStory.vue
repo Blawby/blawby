@@ -44,7 +44,8 @@
 <script setup lang="ts">
 import type { PublicTenantPage } from '~/server/utils/public-tenant-pages'
 import type { TenantPageBlock } from '~/utils/tenant-page-blocks'
-import { blockMedia, blockRecords, blockText as text, isInternalRoute } from '~/utils/tenant-page-block-data'
+import { blockMedia, blockRecords, blockText as text } from '~/utils/tenant-page-block-data'
+import { isInternalRoute, siteHref } from '~/shared/site-link'
 import { mediaStillUrl, mediaPlaybackUrl } from '~/shared/media-placement-contract'
 
 const props = defineProps<{ block: TenantPageBlock; page: PublicTenantPage }>()
@@ -52,7 +53,7 @@ const editorial = computed(() => props.block.data.layout === 'editorial')
 const points = computed(() => blockRecords(props.block.data.items).filter(item => text(item.description)))
 const appScreens = computed(() => props.block.data.example_type === 'app_screens' && !editorial.value)
 const { localePath } = useI18n()
-function route(url: string) { return isInternalRoute(url) ? localePath(url) : url }
+function route(url: string) { return isInternalRoute(url) ? localePath(url) : siteHref(url) }
 const examples = computed(() => {
   const items = blockRecords(props.block.data.items).flatMap((item, index) => {
   const image = blockMedia(props.block, `items.${index}.image`)[0]

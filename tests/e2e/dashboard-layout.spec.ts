@@ -2,7 +2,7 @@ import { access, writeFile } from 'node:fs/promises'
 import { execFileSync } from 'node:child_process'
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test'
 import { pick } from 'zod/mini'
-import { dismissPreviewToolbar, embeddedDashboardDocument, openTenantPage, saveDashboardFixesEvidence } from './helpers'
+import { dismissPreviewToolbar, embeddedDashboardDocument, openTenantPage, saveDashboardFixesEvidence, waitForNuxtHydration } from './helpers'
 import { authRequestHeaders, loginAs } from './helpers/auth'
 import { mcpData, mcpRequest } from './helpers/mcp'
 import { acquireTenantMutationLock } from './helpers/tenant-mutation-lock'
@@ -148,6 +148,155 @@ test('listing pricing separates discount types and opens help from the price doc
     try {
       if (calendarRules) expect((await page.request.patch(homeApi, { data: calendarRules })).status()).toBe(200)
     } finally { await release() }
+  }
+})
+
+test('listing choices, custom link, booking mode and amenities save and reload on a phone', async ({ page, baseURL }, testInfo) => {
+  test.setTimeout(60_000)
+  const tenant = seededTenant('lodging')
+  const home = tenant.products['cabin-01']!
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  await page.setViewportSize({ width: 375, height: 812 })
+  const listing = `/dashboard/${tenant.slug}/products/${home.id}`
+  const endpoint = `/api/editor/organizations/${tenant.organizationId}/products/${home.id}`
+  const release = await acquireTenantMutationLock(testInfo, tenant.organizationId)
+  let otherOriginal: Product | undefined
+  let original: Product | undefined
+  try {
+    const before = await page.request.get(endpoint)
+    expect(before.status()).toBe(200)
+    original = (await before.json()).product as Product
+    await open(page, listing)
+    await page.getByTestId('catalog-custom-link').click()
+    const link = page.getByRole('textbox', { name: 'Custom link', exact: true })
+    await expect(link).toHaveValue(original.slug)
+    await link.fill(original.slug.toUpperCase() + '!')
+    await expect(page.getByText(/Nothing changed/)).toBeVisible()
+    await expect(page.getByTestId('catalog-save')).toBeDisabled()
+    const other = await page.request.get(`/api/editor/organizations/${tenant.organizationId}/products/${tenant.products['cabin-02']!.id}`)
+    expect(other.status()).toBe(200)
+    otherOriginal = (await other.json()).product as Product
+    await link.fill(otherOriginal.slug)
+    const refused = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === endpoint)
+    await page.getByTestId('catalog-save').click()
+    expect((await refused).status()).toBe(409)
+    await expect(page.getByText('This link is already in use; choose another link.', { exact: true })).toBeVisible()
+    const unchanged = await page.request.get(endpoint)
+    expect(unchanged.status()).toBe(200)
+    expect((await unchanged.json()).product.slug).toBe(original.slug)
+    await link.fill(original.slug.toUpperCase() + '!')
+    await expect(page.getByText(/Nothing changed/)).toBeVisible()
+    await expect(page.getByTestId('catalog-save')).toBeDisabled()
+    await expect(page.getByText('This link is already in use; choose another link.', { exact: true })).not.toBeVisible()
+
+    const slug = `${original.slug}-coastal`
+    const rawSlug = '!'.repeat(250) + slug.toUpperCase()
+    await link.fill(rawSlug)
+    await expect(link).toHaveValue(rawSlug)
+    const saved = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === endpoint)
+    await page.getByTestId('catalog-save').click()
+    expect((await saved).status()).toBe(200)
+    await open(page, `${listing}/custom-link`)
+    await page.reload()
+    await expect(link).toHaveValue(slug)
+    await expect(page.getByText(new RegExp(`https?://[^ ]+/stays/${slug}`)).last()).toBeVisible()
+    const read = await page.request.get(endpoint)
+    expect(read.status()).toBe(200)
+    expect((await read.json()).product.slug).toBe(slug)
+    const oldLink = await page.request.get(`${seededSiteURL('lodging')}/stays/${original.slug}`, { headers: seededSiteHeaders('lodging'), maxRedirects: 0 })
+    expect(oldLink.status()).toBe(301)
+    expect(new URL(oldLink.headers().location!, baseURL).pathname).toBe(`/stays/${slug}`)
+    await page.screenshot({ path: testInfo.outputPath('listing-editor-custom-link-reloaded-375.png') })
+
+    await open(page, `${listing}/property-type`)
+    await page.getByRole('radio', { name: 'Apartment', exact: true }).click()
+    await page.getByRole('radio', { name: /^Loft/ }).click()
+    const propertySaved = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === endpoint)
+    await page.getByTestId('catalog-save').click()
+    expect((await propertySaved).status()).toBe(200)
+    await open(page, `${listing}/property-type`)
+    await page.reload()
+    await expect(page.getByRole('radio', { name: /^Loft/ })).toBeChecked()
+    const propertyRead = await page.request.get(endpoint)
+    expect(propertyRead.status()).toBe(200)
+    expect((await propertyRead.json()).product.stay).toMatchObject({ property_type_group: 'apartments', property_type: 'loft' })
+    await page.getByRole('radio', { name: /^Loft/ }).scrollIntoViewIfNeeded()
+    await page.screenshot({ path: testInfo.outputPath('listing-editor-property-type-reloaded-375.png') })
+
+    const nextMode = original.stay!.confirmation_mode === 'instant' ? 'review' : 'instant'
+    const nextLabel = nextMode === 'review' ? 'Approve all reservations' : 'Instant Book'
+    await open(page, `${listing}/booking`)
+    await page.getByRole('radio', { name: nextLabel, exact: true }).click()
+    const bookingSaved = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === endpoint)
+    await page.getByTestId('catalog-save').click()
+    expect((await bookingSaved).status()).toBe(200)
+    await open(page, `${listing}/booking`)
+    await page.reload()
+    await expect(page.getByRole('radio', { name: nextLabel, exact: true })).toBeChecked()
+    const bookingRead = await page.request.get(endpoint)
+    expect(bookingRead.status()).toBe(200)
+    expect((await bookingRead.json()).product.stay.confirmation_mode).toBe(nextMode)
+    await page.screenshot({ path: testInfo.outputPath('listing-editor-booking-reloaded-375.png') })
+
+    await open(page, `${listing}/location`)
+    await page.getByTestId('catalog-features').click()
+    await expect(page).toHaveURL(url => url.searchParams.get('amenity_group') === 'location')
+    await expect(page.getByRole('radio', { name: 'Location features', exact: true })).toBeChecked()
+    await expect(page.getByRole('radio', { name: 'All', exact: true })).toBeVisible()
+    const beach = page.getByRole('checkbox', { name: 'Beach access', exact: true })
+    await beach.click()
+    const amenitiesSaved = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === endpoint)
+    await page.getByRole('button', { name: 'Done', exact: true }).click()
+    expect((await amenitiesSaved).status()).toBe(200)
+    const amenitiesRead = await page.request.get(endpoint)
+    expect(amenitiesRead.status()).toBe(200)
+    const expectedAmenities = original.stay!.amenities.includes('beach_access') ? original.stay!.amenities.filter(code => code !== 'beach_access') : [...original.stay!.amenities, 'beach_access']
+    expect((await amenitiesRead.json()).product.stay.amenities.sort()).toEqual(expectedAmenities.sort())
+    await open(page, `${listing}/amenities/add`)
+    await page.getByRole('checkbox').first().waitFor()
+    const selected = page.getByRole('checkbox', { checked: true })
+    while (await selected.count()) await selected.first().uncheck()
+    const cleared = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === endpoint)
+    await page.getByRole('button', { name: 'Done', exact: true }).click()
+    expect((await cleared).status()).toBe(200)
+    await open(page, `${listing}/amenities`)
+    await page.reload()
+    await expect(page.getByText('No amenities added yet', { exact: true })).toBeVisible()
+    await expect(page.getByTestId('empty-action')).toBeVisible()
+    const emptyRead = await page.request.get(endpoint)
+    expect(emptyRead.status()).toBe(200)
+    expect((await emptyRead.json()).product.stay.amenities).toEqual([])
+    await page.screenshot({ path: testInfo.outputPath('listing-editor-amenities-empty-375.png') })
+    const sharedSlug = `${original.slug}-shared`
+    const otherEndpoint = `/api/editor/organizations/${tenant.organizationId}/products/${tenant.products['cabin-02']!.id}`
+    const race = await Promise.all([endpoint, otherEndpoint].map(path => page.request.patch(path, { data: { slug: sharedSlug } })))
+    expect(race.map(response => response.status()).sort()).toEqual([200, 409])
+    const losing = race.find(response => response.status() === 409)!
+    const failureBody = JSON.stringify(await losing.json())
+    expect(failureBody).toContain('PRODUCT_SLUG_IN_USE')
+    expect(failureBody).toContain(sharedSlug)
+    for (const [index, path] of [endpoint, otherEndpoint].entries()) {
+      const stored = await page.request.get(path)
+      expect(stored.status()).toBe(200)
+      expect((await stored.json()).product.slug).toBe(race[index]!.status() === 200 ? sharedSlug : index === 0 ? slug : otherOriginal!.slug)
+    }
+
+  } finally {
+    try {
+      if (otherOriginal) {
+        const restoredOther = await page.request.patch(`/api/editor/organizations/${tenant.organizationId}/products/${tenant.products['cabin-02']!.id}`, { data: { slug: otherOriginal.slug } })
+        expect(restoredOther.status()).toBe(200)
+      }
+      if (original) {
+        const restored = await page.request.patch(endpoint, { data: { slug: original.slug, stay: { property_type: original.stay!.property_type, property_type_group: original.stay!.property_type_group, confirmation_mode: original.stay!.confirmation_mode, amenities: original.stay!.amenities, amenity_answers: original.stay!.amenity_answers } } })
+        expect(restored.status()).toBe(200)
+        const restoredRead = await page.request.get(endpoint)
+        expect(restoredRead.status()).toBe(200)
+        expect((await restoredRead.json()).product.stay.amenity_answers).toEqual(original.stay!.amenity_answers)
+      }
+    } finally {
+      await release()
+    }
   }
 })
 
@@ -1083,6 +1232,7 @@ test('missing dashboard records keep Expo chrome, HTTP 404 and their sign-in ret
       await visitor.goto(path)
       await expect(visitor).toHaveURL(url => url.origin === new URL(baseURL!).origin && url.pathname === '/login'
         && url.searchParams.get('redirect') === path && [...url.searchParams.keys()].length === 1)
+      await waitForNuxtHydration(visitor)
       await visitor.getByLabel('Email', { exact: true }).fill(findE2eAuthFixture(E2E_ADMIN_ID).email)
       await visitor.getByLabel('Password', { exact: true }).fill(E2E_PASSWORD)
       const returned = visitor.waitForResponse(response => response.request().isNavigationRequest() && new URL(response.url()).pathname === path)
@@ -3931,8 +4081,13 @@ test.describe('dashboard pane hierarchy', () => {
       } finally {
         await anonymous.dispose()
       }
+      await expect(preview.getByRole('tab', { name: 'Desktop view', exact: true })).toHaveAttribute('aria-selected', 'true')
       await preview.getByRole('tab', { name: 'Mobile view', exact: true }).click()
       await expect(page).toHaveURL(url => url.searchParams.get('previewViewport') === 'mobile')
+      await expect(preview.getByRole('tab', { name: 'Mobile view', exact: true })).toHaveAttribute('aria-selected', 'true')
+      await expect(preview.getByRole('tab', { name: 'Desktop view', exact: true })).toHaveAttribute('aria-selected', 'false')
+      await page.reload()
+      await expect(preview.getByRole('tab', { name: 'Mobile view', exact: true })).toHaveAttribute('aria-selected', 'true')
       await expect(frame).toHaveCSS('max-width', '390px')
       await page.setViewportSize(PHONE)
       await expect(listing).toBeVisible()

@@ -65,14 +65,15 @@ import MediaPreview from '~/components/MediaPreview.vue'
 import { usePreferredReducedMotion } from '@vueuse/core'
 import type { PublicTenantPage } from '~/server/utils/public-tenant-pages'
 import type { TenantPageBlock } from '~/utils/tenant-page-blocks'
-import { blockMedia, blockRecords, blockTextOrNull, isInternalRoute } from '~/utils/tenant-page-block-data'
+import { blockMedia, blockRecords, blockTextOrNull } from '~/utils/tenant-page-block-data'
+import { isInternalRoute, siteHref } from '~/shared/site-link'
 import { mediaStillUrl } from '~/shared/media-placement-contract'
 
 const props = defineProps<{ block: TenantPageBlock; page: PublicTenantPage }>()
 const benefitIndex = computed(() => props.page.blocks.filter(block => block.type === 'media_text').findIndex(block => block.id === props.block.id))
 const reducedMotion = usePreferredReducedMotion()
 const { localePath } = useI18n()
-function route(url: string) { return isInternalRoute(url) ? localePath(url) : url }
+function route(url: string) { return isInternalRoute(url) ? localePath(url) : siteHref(url) }
 
 const CLIENTS = [
   { name: 'ChatGPT', icon: 'simple-icons:openai', color: '#000000' },

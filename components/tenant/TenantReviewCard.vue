@@ -40,6 +40,7 @@
 </template>
 
 <script setup lang="ts">
+import { siteHref } from '~/shared/site-link'
 import type { GoogleReviewMetadata } from '~/shared/google-review'
 const { t } = useI18n()
 const { formatDate } = useLocaleDate()
@@ -68,7 +69,7 @@ const props = defineProps<{
 
 const author = computed(() => props.review.author_name ?? '')
 /** A Google author is attributed by linking their name to their Google profile. */
-const authorHref = computed(() => props.review.google_review_metadata?.author_uri ?? null)
+const authorHref = computed(() => siteHref(props.review.google_review_metadata?.author_uri ?? ''))
 const dateLabel = computed(() => {
   const imported = props.review.source === 'google_places' || props.review.source === 'airbnb'
   const writtenAt = imported ? props.review.original_review_date : props.review.created_at

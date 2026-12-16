@@ -24,7 +24,7 @@ import { listingScreenEndpoint, locationsScreenEndpoint, type CatalogField, type
 import { stayPriceHelp } from '~/server/utils/stay-home-screen'
 import { BATCH_VIEWER } from '~/server/utils/member-access'
 
-const PRODUCT_SCREENS = new Set(['description', 'accessibility', 'location', 'internal-name', 'amenities', 'amenities/unavailable', 'property-type', 'security-deposit', 'arrival-time', 'house-rules', 'house-rules/arrival-time', 'guests', 'availability', 'rooms', 'additional-rules', 'cancellation', 'cancellation/standard', 'cancellation/long-term', 'cancellation/additional'])
+const PRODUCT_SCREENS = new Set(['description', 'accessibility', 'location', 'internal-name', 'amenities', 'amenities/unavailable', 'property-type', 'custom-link', 'security-deposit', 'arrival-time', 'house-rules', 'house-rules/arrival-time', 'guests', 'availability', 'rooms', 'additional-rules', 'cancellation', 'cancellation/standard', 'cancellation/long-term', 'cancellation/additional'])
 
 /** The leaves that save the stay's own fields or details through the one product operation, drawn from the product's editor read. */
 export function productLeafScreen(event: H3Event, slug: string, productId: string, screen: string): ProductReadLeaf | null {
@@ -35,10 +35,10 @@ export function productLeafScreen(event: H3Event, slug: string, productId: strin
   if (!PRODUCT_SCREENS.has(screen) && !section && !safety && !accessibility && !screen.startsWith('amenities/') && !screen.startsWith('availability/')) return null
   const availability = screen === 'availability' || screen.startsWith('availability/')
   return { statements: availability ? [{ query: `SELECT 1 FROM product_airbnb_listings WHERE organization_id = ${BATCH_VIEWER.organization} AND product_id = ? LIMIT 1`, params: [productId] }] : [],
-    read: ({ product, locations }, { organization, rows }) => productLeaf(event, slug, productId, screen, section, safety, product, locations, organization, availability && rows.at(-1)!.results.length > 0) }
+    read: ({ product, locations, custom_link_url }, { organization, rows }) => productLeaf(event, slug, productId, screen, section, safety, product, locations, organization, availability && rows.at(-1)!.results.length > 0, custom_link_url) }
 }
 
-function productLeaf(event: H3Event, slug: string, productId: string, screen: string, section: string | null, safety: boolean, product: DashboardProductRead['product'], locations: DashboardProductRead['locations'], organization: MemberResources['organization'], mapped: boolean): CatalogScreenDocument {
+function productLeaf(event: H3Event, slug: string, productId: string, screen: string, section: string | null, safety: boolean, product: DashboardProductRead['product'], locations: DashboardProductRead['locations'], organization: MemberResources['organization'], mapped: boolean, publicUrl: string | null): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const stay = product.stay
@@ -50,11 +50,12 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
       base: { updated_at: product.updated_at, ...write }, return_to: to },
   })
   const number = (key: string, label: string, value: number | null, min: number, max: number, extra: Partial<CatalogField> = {}): CatalogField =>
-    ({ key, label, kind: 'number', value: value === null ? '' : String(value), min, max, ...extra })
+    ({ key, label, kind: 'number', value: value === null ? '' : String(value), min, max, ...(value === null ? { placeholder: t('not_set') } : {}), ...extra })
   const policyChoices = (policies: Record<string, { label: string; terms: readonly string[] }>) => Object.entries(policies).map(([value, policy]) => ({ value, label: policy.label, description: policy.terms.join('\n') }))
   const policyLabel = (policies: Record<string, { label: string }>, value: string | null) => value ? policies[value]?.label ?? '' : t('not_set')
-  const link = (id: string, label: string, summary: string, to: string): CatalogRow =>
-    ({ id, label, summary, to, document: { kind: 'catalog_screen', endpoint: listingScreenEndpoint(slug, productId, to.slice(base.length + 1)) } })
+  const link = (id: string, label: string, summary: string, to: string, group?: keyof ReturnType<typeof stayAmenityGroups>): CatalogRow =>
+    ({ id, label, summary, to: group ? `${to}?${new URLSearchParams({ amenity_group: group })}` : to,
+      document: { kind: 'catalog_screen', endpoint: listingScreenEndpoint(slug, productId, to.slice(base.length + 1) + (group ? `/${group}` : '')) } })
   const photos = uniqueMediaAssets([...(product.image ? [product.image] : []), ...product.gallery]).filter(photo => photo.kind === 'image')
   // A feature is yes with its photos, no, or not specified; its definition says what it means and how to photograph it.
   const accessibilityFields = (answer: { available: boolean | null; photo_ids: string[] }, definition: { label: string; guidelines: readonly string[] }, among?: string[]): CatalogField[] => [
@@ -64,7 +65,8 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
     { key: 'accessibility.photo_ids', label: t('photos'), kind: 'tags', value: '', values: answer.photo_ids, visible_when: [{ field: 'accessibility.available', values: ['yes'] }],
       hint: definition.guidelines.join('\n'),
       choices: photos.filter(photo => !among || among.includes(photo.asset_id)).map((photo, index) => ({ value: photo.asset_id, label: photo.alt_text || `${t('photo_55c64d')} ${index + 1}`, image: mediaStillUrl(photo) })) }]
-  if (screen.startsWith('amenities/') && screen !== 'amenities/unavailable' && screen !== 'amenities/add') {
+  const addingAmenities = screen === 'amenities/add' || screen.startsWith('amenities/add/')
+  if (screen.startsWith('amenities/') && screen !== 'amenities/unavailable' && !addingAmenities) {
     const code = screen.slice('amenities/'.length)
     if (!isStayAmenity(code)) throw new HTTPError({ statusCode: 404, message: 'Listing screen not found', data: { code: 'PRODUCT_SCREEN_NOT_FOUND', field: 'screen' } })
     const amenity = stayAmenities(locale)[code], answer = stayAmenityAvailability(stay.amenity_answers, code)
@@ -89,7 +91,7 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
       const total = stay.beds
       const amount = new Intl.NumberFormat(locale)
       const types = Object.entries(stayBedTypes(locale))
-      return roomForm(t('sleeping_arrangements'), types.map(([type, bed], index) => number(`sleeping_arrangements.${index}.count`, bed.label, room.sleeping_arrangements?.find(entry => entry.type === type)?.count ?? 0, 0, MAX_STAY_BEDS_PER_TYPE, { optional: true, whole_number: true })),
+      return roomForm(t('sleeping_arrangements'), types.map(([type, bed], index) => number(`sleeping_arrangements.${index}.count`, bed.label, room.sleeping_arrangements?.find(entry => entry.type === type)?.count ?? 0, 0, MAX_STAY_BEDS_PER_TYPE, { optional: true, whole_number: true, icon: bed.icon })),
         { sleeping_arrangements: types.map(([type]) => ({ type })) }, {
           lead: total === null ? t('choose_the_type_of_beds_in_this_room_set_the_listing_s_total_bed_count_before_adding_beds')
             : t('choose_the_type_of_beds_in_this_room_value_1_of_the_listing_s_value_2_beds_are_available_to_assign_here', { value_1: amount.format(Math.max(0, total - elsewhere)), value_2: amount.format(total) }),
@@ -142,7 +144,9 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
       commit: { kind: 'submit_request', path: `/api/dashboard/stay-homes/${encodeURIComponent(productId)}/accessibility?org=${encodeURIComponent(slug)}`, method: 'PATCH',
         base: { updated_at: product.updated_at, accessibility: { feature: answer.feature } }, return_to: `${base}/accessibility` } }
   }
-  switch (screen.startsWith('availability/') ? 'availability' : screen) {
+  switch (screen.startsWith('availability/') ? 'availability' : addingAmenities ? 'amenities/add' : screen) {
+    case 'custom-link':
+      return form(t('custom_link'), base, [{ key: 'slug', label: t('custom_link'), kind: 'text', value: product.slug, trim: true, max_length: PRODUCT_LIMITS.slug, slug_preview: { prefix: publicUrl?.slice(0, publicUrl.lastIndexOf('/') + 1) ?? '', unchanged: t('nothing_changed') } }], {}, { error_messages: { PRODUCT_SLUG_IN_USE: t('custom_link_taken') }, ...(publicUrl ? { lead: publicUrl } : {}) })
     case 'security-deposit': {
       const currency = organization.default_currency
       if (!isCurrencyCode(currency)) throw new Error('Unsupported organization currency')
@@ -179,8 +183,12 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
       const groups = Object.entries(stayPropertyTypeGroups(locale)), types = stayPropertyTypes(locale)
       const unset = { value: '', label: t('not_set') }
       return form(t('property_type'), base, [
-        { key: 'stay.property_type', label: t('property_type'), kind: 'select', value: stay.property_type ?? '', choices: [{ ...unset, body: { property_type: null, property_type_group: null } },
-          ...groups.flatMap(([group, entry]) => entry.types.map(type => ({ value: type, label: `${entry.label} · ${types[type].label}`, description: types[type].description, body: { property_type: type, property_type_group: group } })))] },
+        { key: 'stay.property_type_group', label: t('choose_property_type'), kind: 'radio', choice_layout: 'tiles', value: stay.property_type_group ?? '', clears: ['stay.property_type'], optional: true, empty_as_null: true,
+          choices: [{ ...unset, body: { property_type_group: null, property_type: null } }, ...groups.map(([value, entry]) => ({ value, label: entry.label, icon: entry.icon, body: { property_type_group: value } }))] },
+        { key: 'stay.property_type', label: t('property_type'), kind: 'radio', choice_layout: 'cards', value: stay.property_type ?? '',
+          visible_when: [{ field: 'stay.property_type_group', values: groups.map(([group]) => group) }],
+          choices_by_field: { field: 'stay.property_type_group', values: Object.fromEntries(groups.map(([group, entry]) => [group, [...entry.types]])) },
+          choices: Object.entries(types).map(([value, entry]) => ({ value, label: entry.label, description: entry.description, icon: entry.icon })) },
         { key: 'stay.listing_type', label: t('listing_type'), kind: 'select', value: stay.listing_type ?? '', optional: true, empty_as_null: true,
           choices: [unset, ...Object.entries(stayListingTypes(locale)).map(([value, entry]) => ({ value, label: entry.label, description: entry.description }))] },
         number('stay.total_floors', t('how_many_floors_in_the_building'), stay.total_floors, 1, 999, { optional: true }),
@@ -218,12 +226,12 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
         { id: 'timezone', label: t('timezone'), summary: place.timezone ? timezoneLabel(place.timezone) : t('select_time_zone'),
           to: `/dashboard/${encodeURIComponent(slug)}/locations/${encodeURIComponent(place.slug)}/hours/timezone`,
           document: { kind: 'catalog_screen', endpoint: locationsScreenEndpoint(slug, 'hours/timezone', { location_slug: place.slug }) } },
-        link('features', t('location_features'), names('location') || t('add_details'), `${base}/amenities/add`),
+        link('features', t('location_features'), names('location') || t('add_details'), `${base}/amenities/add`, 'location'),
         ...productDetailFields('stay', locale).filter(field => STAY_LOCATION_DETAIL_KEYS.some(key => key === field.key)).map(field => {
           const saved = product.details[field.key]
           return link(field.key, field.name, typeof saved === 'string' ? saved : t('add_details'), `${base}/location/${field.key}`)
         }),
-        link('scenic-views', t('scenic_views'), names('scenic_views') || t('add_details'), `${base}/amenities/add`),
+        link('scenic-views', t('scenic_views'), names('scenic_views') || t('add_details'), `${base}/amenities/add`, 'scenic_views'),
       ] }
     }
     case 'amenities': {
@@ -232,13 +240,17 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
       const chosen = stay.amenities.map(code => ({ code, ...amenities[code] })).sort((left, right) => left.label.localeCompare(right.label))
       return { title: t('amenities'), lead: t('you_ve_added_these_to_your_listing_so_far'), presentation: dashboardPresentation, fields: [], back_to: base,
         header_actions: [link('edit', t('edit'), '', `${base}/amenities/unavailable`), { ...link('add', t('add_amenity'), '', `${base}/amenities/add`), icon: 'i-lucide-plus' }],
-        empty_title: t('no_amenities_added_yet'), empty_illustration: '/images/empty-states/homes.webp',
+        empty_title: t('no_amenities_added_yet'), empty_illustration: '/images/empty-states/homes.webp', empty_action: { label: t('add_amenity'), to: `${base}/amenities/add` },
         rows: chosen.map((amenity): CatalogRow => ({ id: amenity.code, label: amenity.label, icon: amenity.icon, symbol: amenity.symbol, ...'description' in amenity ? { summary: amenity.description } : {} })) }
     }
     case 'amenities/add': {
       const amenities = stayAmenities(locale)
-      const choices = Object.values(stayAmenityGroups(locale)).flatMap(group => group.amenities.map(code => ({ value: code, label: amenities[code].label, icon: amenities[code].icon, group: group.label })))
-      return form(t('add_amenities'), `${base}/amenities`, [{ key: 'stay.amenities', label: t('amenities'), kind: 'tags', value: '', values: [...stay.amenities], choices, placeholder: t('search_amenities'), all_label: t('all'), empty_label: t('no_amenities_found') }])
+      const groups = stayAmenityGroups(locale)
+      const group = screen === 'amenities/add' ? null : screen.slice('amenities/add/'.length)
+      if (group !== null && !Object.hasOwn(groups, group)) throw new HTTPError({ statusCode: 404, message: 'Amenity group not found' })
+      const choices = Object.values(groups).flatMap(group => group.amenities.map(code => ({ value: code, label: amenities[code].label, icon: amenities[code].icon, group: group.label })))
+      return form(t('add_amenities'), `${base}/amenities`, [{ key: 'stay.amenities', label: t('amenities'), kind: 'tags', value: '', values: [...stay.amenities], optional: true, choices,
+        ...(group === null ? {} : { initial_group: groups[group as keyof typeof groups].label }), placeholder: t('search_amenities'), all_label: t('all'), empty_label: t('no_amenities_found') }], {}, { save_label: t('done') })
     }
     case 'amenities/unavailable': {
       const amenities = stayAmenities(locale)

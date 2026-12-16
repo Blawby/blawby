@@ -121,7 +121,7 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
         optional: true, empty_as_null: true, max_length: definition.validations.max_length,
         ...(kind === 'tags' ? { values: Array.isArray(value) ? value : [], max_items: definition.validations.max_items, placeholder: t('add_a_value') } : {}),
       }], undefined, undefined, false)
-      if (definition.key === 'featured') field_documents[`attributes/${definition.id}`]!.commit = { kind: 'submit_request', path: endpoint, method: 'PATCH', base: { updated_at: product.updated_at, details_mode: 'merge' }, return_to: web }
+      if (definition.key === 'featured') field_documents[`attributes/${definition.id}`]!.commit = { kind: 'submit_request', path: endpoint, method: 'PATCH', base: { updated_at: product.updated_at, details_mode: 'merge' }, return_to: `${web}${webQuery}` }
     }
     if (wide || stay) {
       const noun = dish ? 'section' : 'collection'

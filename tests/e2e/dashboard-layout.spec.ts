@@ -501,18 +501,13 @@ test('All Homes and selected-night pricing render from the calendar at phone and
 
   const cpu = await page.context().newCDPSession(page)
   await cpu.send('Emulation.setCPUThrottlingRate', { rate: 4 })
-  const entryUrl = /\/_expo\/static\/js\/web\/entry-[a-f0-9]+\.js$/
+  let pausedEntries = 0
+  cpu.on('Fetch.requestPaused', () => { pausedEntries++ })
   const holdEntry = async () => {
-    let release!: () => void
-    const ready = new Promise<void>(resolve => { release = resolve })
-    const gate = async (route: Route) => {
-      const documentUrl = route.request().frame().url()
-      await ready
-      // A native link abandons the original document's blocked request.
-      if (documentUrl === page.url()) await route.continue()
-    }
-    await page.route(entryUrl, gate)
-    return async () => { release(); await page.unroute(entryUrl, gate) }
+    pausedEntries = 0
+    await cpu.send('Fetch.enable', { patterns: [{ urlPattern: '*/_expo/static/js/web/entry-*.js', requestStage: 'Request' }] })
+    // Chromium releases active requests and disposes abandoned requests from the previous document.
+    return () => cpu.send('Fetch.disable')
   }
   const tapClock = (target: Locator) => target.evaluate(node => {
     node.addEventListener('click', () => sessionStorage.setItem('calendar-tap-at', String(performance.timeOrigin + performance.now())), { once: true })
@@ -528,10 +523,13 @@ test('All Homes and selected-night pricing render from the calendar at phone and
     if (!href) throw new Error('The opening reservation needs a real destination')
     const target = resolveDashboardLevels(href).at(-1)!
     reservationPane = page.locator('#dashboard-panel-' + target.id)
+    await expect.poll(() => pausedEntries).toBeGreaterThan(0)
+    const openingEntries = pausedEntries
     await tapClock(bar)
     await bar.click({ noWaitAfter: true })
     await page.waitForURL(new URL(href, baseURL!).href, { waitUntil: 'commit' })
     reservationNavigation = await elapsed()
+    await expect.poll(() => pausedEntries).toBeGreaterThan(openingEntries)
     await expect(reservationPane).toHaveCount(0)
   } finally {
     await releaseReservation()
@@ -559,7 +557,6 @@ test('All Homes and selected-night pricing render from the calendar at phone and
   await expect(grid.getByTestId(`night-${home.id}-${night.date}`)).toHaveAttribute('aria-selected', 'true')
   console.log('[All Homes held entry taps]', JSON.stringify({ width: 375, cpu: 4, reservationNavigation: reservationNavigation!, reservationContent, nightFeedback: nightFeedback!, nightSelection: await elapsed() }))
   await cpu.send('Emulation.setCPUThrottlingRate', { rate: 1 })
-  await cpu.detach()
   const reads: string[] = []
   page.on('request', request => {
     if (request.method() === 'GET' && new URL(request.url()).pathname === '/api/dashboard/stay-homes/nights') reads.push(request.url())
@@ -632,6 +629,7 @@ test('All Homes and selected-night pricing render from the calendar at phone and
     await expect(edit).toBeVisible()
   } finally {
     await releaseDuringPress()
+    await cpu.detach()
   }
 })
 

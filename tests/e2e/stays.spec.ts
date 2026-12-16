@@ -623,7 +623,7 @@ test('a studio listing shows Studio instead of zero bedrooms', async ({ page, ba
 
 test('guided home setup exits to its business Catalog on direct loads and resumes every saved step', async ({ page, baseURL }, testInfo) => {
   test.setTimeout(240_000)
-  const { request, headers, slug, productId } = await createStayHome(page, baseURL!)
+  const { request, headers, slug } = await createStayHome(page, baseURL!)
   const catalog = `/dashboard/${slug}/products?kind=stay`
   const setup = `/dashboard/${slug}/products/new?kind=stay&setup=guided`
   const api = `/api/dashboard/stay-homes/setup?org=${slug}`
@@ -640,7 +640,7 @@ test('guided home setup exits to its business Catalog on direct loads and resume
   await page.goto(`${setup}&${new URLSearchParams({ return_to: calendar })}`)
   await page.getByRole('button', { name: 'Save & exit', exact: true }).click()
   await expect(page).toHaveURL(new URL(calendar, baseURL).href)
-  await expect(page.locator(`[data-calendar-home="${productId}"]`).first()).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Cliff Cabin', exact: true })).toBeVisible()
   await page.screenshot({ path: testInfo.outputPath('listing-editor-calendar-exit-375.png') })
   const read = async () => {
     const response = await request.post(api, { headers, data: {} })

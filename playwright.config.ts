@@ -41,7 +41,7 @@ if (!previewUrl) {
   process.env.EMAIL_REPLY_SECRET = 'local-playwright-email-reply-secret'
 }
 
-const localWorkerEnvironment = [
+const localWorkerEnvironment = (port: number) => [
   // Wrangler reads .env natively. Include the runner's environment so CI secrets
   // and the local overrides below reach Worker bindings without a second list.
   'CLOUDFLARE_INCLUDE_PROCESS_ENV=true',
@@ -59,10 +59,10 @@ const localWorkerEnvironment = [
   `NUXT_PUBLIC_HELP_URL=${process.env.PLAYWRIGHT_HELP_URL ?? `http://localhost:${port}/help`}`,
 ].join(' ')
 
-const localWorkerCommand = [
-  localWorkerEnvironment,
-  `corepack yarn wrangler dev .output/server/index.mjs --env e2e --persist-to ${e2eStateDirectory}`,
-  '--assets .output/public',
+const localWorkerCommand = (port: number, output = '.output') => [
+  localWorkerEnvironment(port),
+  `corepack yarn wrangler dev ${output}/server/index.mjs --env e2e --persist-to .wrangler/e2e-state-${port}`,
+  `--assets ${output}/public`,
   `--port ${port}`,
   // Parallel local runs each need their own debugger port as well.
   `--inspector-port ${port + 10000}`,
@@ -71,9 +71,18 @@ const localWorkerCommand = [
   '--var GOOGLE_PLACES_API_KEY:',
 ].join(' ')
 
+const catalogWorkers = (process.env.CATALOG_TIMING === '1') ? [port, port + 1].map(workerPort => ({
+  command: `corepack yarn wrangler d1 migrations apply DB --local --env e2e --persist-to .wrangler/e2e-state-${workerPort} && ${localWorkerCommand(workerPort, workerPort === port ? '.output' : `${process.env.RUNNER_TEMP}/catalog-baseline`)}`,
+  url: `http://localhost:${workerPort}/api/health`,
+  reuseExistingServer: false,
+  timeout: 180_000,
+  stdout: 'ignore' as const,
+  stderr: 'pipe' as const,
+})) : undefined
+
 export default defineConfig({
   testDir: './tests/e2e',
-  globalSetup: './tests/e2e/seed/global-setup.ts',
+  globalSetup: catalogWorkers ? undefined : './tests/e2e/seed/global-setup.ts',
   timeout: 30_000,
   expect: {
     timeout: 10_000
@@ -98,10 +107,10 @@ export default defineConfig({
   },
   // Remote suites target an already-deployed Worker. Local suites prepare the
   // local D1 fixtures, build the production Worker, and run it in workerd.
-  webServer: previewUrl ? undefined : {
+  webServer: previewUrl ? undefined : catalogWorkers ?? {
     command: localPrepared
-      ? localWorkerCommand
-      : `${localWorkerEnvironment} E2E_STATE_DIRECTORY=${e2eStateDirectory} corepack yarn e2e:local:prepare && ${localWorkerCommand}`,
+      ? localWorkerCommand(port)
+      : `${localWorkerEnvironment(port)} E2E_STATE_DIRECTORY=${e2eStateDirectory} corepack yarn e2e:local:prepare && ${localWorkerCommand(port)}`,
     // Not `/`: the platform organization the page needs is created by the seed,
     // which runs only once the Worker answers. /api/health needs no content and
     // no session, and pings D1, so readiness means the Worker and its binding

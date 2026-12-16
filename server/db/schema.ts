@@ -1378,6 +1378,7 @@ export const product_stay_configs = sqliteTable("product_stay_configs", {
 	foreignKey({ columns: [table.organization_id, table.product_id, table.location_id], foreignColumns: [product_locations.organization_id, product_locations.product_id, product_locations.location_id], name: "product_stay_configs_location_scope_fk" }).onDelete("no action"),
 	unique("product_stay_configs_org_product_unique").on(table.organization_id, table.product_id),
 	index("product_stay_configs_org_unit_idx").on(table.organization_id, table.unit_id),
+	index("product_stay_configs_org_occupancy_idx").on(table.organization_id, sql`unit_id IS NULL`, sql`CASE WHEN unit_id IS NULL THEN product_id ELSE unit_id END`),
 	index("product_stay_configs_org_location_idx").on(table.organization_id, table.location_id),
 	check("product_stay_configs_instructions_check", sql`check_in_instructions IS NULL OR (length(trim(check_in_instructions)) BETWEEN 1 AND 5000)`),
 	check("product_stay_configs_property_type_group_check", sql`property_type_group IS NULL OR property_type_group IN ('apartments', 'houses', 'secondary_units', 'unique_homes', 'bnb', 'boutique_hotels_and_more')`),
@@ -1556,11 +1557,12 @@ export const occupied_stay_nights = sqliteView('occupied_stay_nights', {
 }).as(sql`
   SELECT n.organization_id, target.product_id, n.date, n.booking_id,
     COALESCE(n.held_order, CAST(ROUND(unixepoch(b.created_at, 'subsec') * 1000) AS INTEGER)) AS held_order,
-    source.product_id AS source_product_id, source.internal_name AS source_internal_name,
+    source.product_id AS source_product_id, COALESCE(NULLIF(source.internal_name, ''), source_home.name) AS source_internal_name,
     b.product_id AS booking_product_id, b.created_at, b.starts_at, b.ends_at
   FROM product_stay_configs target
   JOIN product_stay_configs source ON source.organization_id = target.organization_id
-    AND (source.product_id = target.product_id OR (target.unit_id IS NOT NULL AND source.unit_id = target.unit_id))
+    AND (source.unit_id IS NULL) = (target.unit_id IS NULL)
+    AND (CASE WHEN source.unit_id IS NULL THEN source.product_id ELSE source.unit_id END) = (CASE WHEN target.unit_id IS NULL THEN target.product_id ELSE target.unit_id END)
   JOIN stay_nights n ON n.organization_id = source.organization_id AND n.product_id = source.product_id
   JOIN bookings b ON b.organization_id = n.organization_id AND b.id = n.booking_id
   JOIN products source_home ON source_home.organization_id = source.organization_id AND source_home.id = source.product_id
@@ -1568,13 +1570,15 @@ export const occupied_stay_nights = sqliteView('occupied_stay_nights', {
   UNION ALL
   SELECT n.organization_id, target.product_id, n.date, n.booking_id,
     COALESCE(n.held_order, CAST(ROUND(unixepoch(b.created_at, 'subsec') * 1000) AS INTEGER)),
-    source.product_id AS source_product_id, source.internal_name AS source_internal_name,
+    source.product_id AS source_product_id, COALESCE(NULLIF(source.internal_name, ''), source_home.name) AS source_internal_name,
     b.product_id AS booking_product_id, b.created_at, b.starts_at, b.ends_at
   FROM product_stay_configs target
   JOIN product_stay_configs source ON source.organization_id = target.organization_id
-    AND (source.product_id = target.product_id OR (target.unit_id IS NOT NULL AND source.unit_id = target.unit_id))
+    AND (source.unit_id IS NULL) = (target.unit_id IS NULL)
+    AND (CASE WHEN source.unit_id IS NULL THEN source.product_id ELSE source.unit_id END) = (CASE WHEN target.unit_id IS NULL THEN target.product_id ELSE target.unit_id END)
   JOIN bookings b ON b.organization_id = source.organization_id AND b.booked_product_id = source.product_id AND b.status = 'confirmed'
   JOIN stay_nights n ON n.organization_id = b.organization_id AND n.booking_id = b.id AND n.product_id <> b.booked_product_id
+  JOIN products source_home ON source_home.organization_id = source.organization_id AND source_home.id = source.product_id
 `)
 
 

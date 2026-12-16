@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "6d076a12-b5ab-4f0a-b548-13deee2858f1",
+  "id": "e8f40d3c-2208-4d45-9254-6cc5c51ed871",
   "prevId": "98e2bc28-d5c2-4aec-9e7b-06bb803a11c9",
   "tables": {
     "account": {
@@ -1484,6 +1484,15 @@
             "organization_id",
             "starts_at",
             "status"
+          ],
+          "isUnique": false
+        },
+        "bookings_org_booked_product_starts_idx": {
+          "name": "bookings_org_booked_product_starts_idx",
+          "columns": [
+            "organization_id",
+            "booked_product_id",
+            "starts_at"
           ],
           "isUnique": false
         },
@@ -13616,6 +13625,15 @@
           ],
           "isUnique": false
         },
+        "product_stay_configs_org_occupancy_idx": {
+          "name": "product_stay_configs_org_occupancy_idx",
+          "columns": [
+            "organization_id",
+            "unit_id IS NULL",
+            "CASE WHEN unit_id IS NULL THEN product_id ELSE unit_id END"
+          ],
+          "isUnique": false
+        },
         "product_stay_configs_org_location_idx": {
           "name": "product_stay_configs_org_location_idx",
           "columns": [
@@ -18053,11 +18071,46 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
+        },
+        "source_internal_name": {
+          "name": "source_internal_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "booking_product_id": {
+          "name": "booking_product_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "starts_at": {
+          "name": "starts_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "ends_at": {
+          "name": "ends_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
         }
       },
       "name": "occupied_stay_nights",
       "isExisting": false,
-      "definition": "\n  SELECT n.organization_id, target.product_id, n.date, n.booking_id,\n    COALESCE(n.held_order, CAST(ROUND(unixepoch(b.created_at, 'subsec') * 1000) AS INTEGER)) AS held_order,\n    source.product_id AS source_product_id\n  FROM product_stay_configs target\n  JOIN product_stay_configs source ON source.organization_id = target.organization_id\n    AND (source.product_id = target.product_id OR (target.unit_id IS NOT NULL AND source.unit_id = target.unit_id))\n  JOIN stay_nights n ON n.organization_id = source.organization_id AND n.product_id = source.product_id\n  JOIN bookings b ON b.organization_id = n.organization_id AND b.id = n.booking_id\n  UNION ALL\n  SELECT n.organization_id, target.product_id, n.date, n.booking_id,\n    COALESCE(n.held_order, CAST(ROUND(unixepoch(b.created_at, 'subsec') * 1000) AS INTEGER)),\n    source.product_id AS source_product_id\n  FROM product_stay_configs target\n  JOIN product_stay_configs source ON source.organization_id = target.organization_id\n    AND (source.product_id = target.product_id OR (target.unit_id IS NOT NULL AND source.unit_id = target.unit_id))\n  JOIN bookings b ON b.organization_id = source.organization_id AND b.booked_product_id = source.product_id AND b.status = 'confirmed'\n  JOIN stay_nights n ON n.organization_id = b.organization_id AND n.booking_id = b.id AND n.product_id <> b.booked_product_id\n"
+      "definition": "\n  SELECT n.organization_id, target.product_id, n.date, n.booking_id,\n    COALESCE(n.held_order, CAST(ROUND(unixepoch(b.created_at, 'subsec') * 1000) AS INTEGER)) AS held_order,\n    source.product_id AS source_product_id, COALESCE(NULLIF(source.internal_name, ''), source_home.name) AS source_internal_name,\n    b.product_id AS booking_product_id, b.created_at, b.starts_at, b.ends_at\n  FROM product_stay_configs target\n  JOIN product_stay_configs source ON source.organization_id = target.organization_id\n    AND (source.unit_id IS NULL) = (target.unit_id IS NULL)\n    AND (CASE WHEN source.unit_id IS NULL THEN source.product_id ELSE source.unit_id END) = (CASE WHEN target.unit_id IS NULL THEN target.product_id ELSE target.unit_id END)\n  JOIN stay_nights n ON n.organization_id = source.organization_id AND n.product_id = source.product_id\n  JOIN bookings b ON b.organization_id = n.organization_id AND b.id = n.booking_id\n  JOIN products source_home ON source_home.organization_id = source.organization_id AND source_home.id = source.product_id\n    AND (source_home.removed_at IS NULL OR b.status = 'confirmed')\n  UNION ALL\n  SELECT n.organization_id, target.product_id, n.date, n.booking_id,\n    COALESCE(n.held_order, CAST(ROUND(unixepoch(b.created_at, 'subsec') * 1000) AS INTEGER)),\n    source.product_id AS source_product_id, COALESCE(NULLIF(source.internal_name, ''), source_home.name) AS source_internal_name,\n    b.product_id AS booking_product_id, b.created_at, b.starts_at, b.ends_at\n  FROM product_stay_configs target\n  JOIN product_stay_configs source ON source.organization_id = target.organization_id\n    AND (source.unit_id IS NULL) = (target.unit_id IS NULL)\n    AND (CASE WHEN source.unit_id IS NULL THEN source.product_id ELSE source.unit_id END) = (CASE WHEN target.unit_id IS NULL THEN target.product_id ELSE target.unit_id END)\n  JOIN bookings b ON b.organization_id = source.organization_id AND b.booked_product_id = source.product_id AND b.status = 'confirmed'\n  JOIN stay_nights n ON n.organization_id = b.organization_id AND n.booking_id = b.id AND n.product_id <> b.booked_product_id\n  JOIN products source_home ON source_home.organization_id = source.organization_id AND source_home.id = source.product_id\n"
     },
     "search_character_folds": {
       "columns": {
@@ -18146,6 +18199,16 @@
       "conversations_guest_email_idx": {
         "columns": {
           "lower(payload_json ->> '$.guest.email')": {
+            "isExpression": true
+          }
+        }
+      },
+      "product_stay_configs_org_occupancy_idx": {
+        "columns": {
+          "unit_id IS NULL": {
+            "isExpression": true
+          },
+          "CASE WHEN unit_id IS NULL THEN product_id ELSE unit_id END": {
             "isExpression": true
           }
         }

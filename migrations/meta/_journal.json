@@ -166,22 +166,8 @@
     {
       "idx": 23,
       "version": "6",
-      "when": 1797408847780,
-      "tag": "0023_tan_the_fury",
-      "breakpoints": true
-    },
-    {
-      "idx": 24,
-      "version": "6",
-      "when": 1797416827222,
-      "tag": "0024_cheerful_alex_wilder",
-      "breakpoints": true
-    },
-    {
-      "idx": 25,
-      "version": "6",
-      "when": 1797423673071,
-      "tag": "0025_lowly_agent_brand",
+      "when": 1797425917084,
+      "tag": "0023_cooing_norman_osborn",
       "breakpoints": true
     }
   ]

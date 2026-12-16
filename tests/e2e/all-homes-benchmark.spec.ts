@@ -111,11 +111,11 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
     for (const [surface, route, params] of routes) {
       const response = await request.get(route, { params })
       expect(response.status(), await response.text()).toBe(200)
-      samples.push({ cohort, units_configured: arm === 'candidate' && cohort === 'five-units', surface, wall_ms: Number(response.headers()['x-total-duration-ms']), d1_ms: Number(response.headers()['x-d1-duration-ms']), statements: Number(response.headers()['x-d1-query-count']), round_trips: Number(response.headers()['x-d1-round-trip-count']) })
+      samples.push({ cohort, units_configured: arm === 'candidate' && cohort === 'five-units', surface, wall_ms: Number(response.headers()['x-total-duration-ms']), d1_ms: Number(response.headers()['x-d1-duration-ms']), statements: Number(response.headers()['x-d1-query-count']), round_trips: Number(response.headers()['x-d1-round-trip-count']), rows_read: Number(response.headers()['x-d1-rows-read']) })
     }
     const response = await readLocalTenant(request, tenant.slug, `/api/public/products/${publicHome!.slug}/availability?from=${anchor}&to=${to}`)
     expect(response.status(), await response.text()).toBe(200)
-    samples.push({ cohort, units_configured: arm === 'candidate' && cohort === 'five-units', surface: 'public-availability', wall_ms: Number(response.headers()['x-total-duration-ms']), d1_ms: Number(response.headers()['x-d1-duration-ms']), statements: Number(response.headers()['x-d1-query-count']), round_trips: Number(response.headers()['x-d1-round-trip-count']) })
+    samples.push({ cohort, units_configured: arm === 'candidate' && cohort === 'five-units', surface: 'public-availability', wall_ms: Number(response.headers()['x-total-duration-ms']), d1_ms: Number(response.headers()['x-d1-duration-ms']), statements: Number(response.headers()['x-d1-query-count']), round_trips: Number(response.headers()['x-d1-round-trip-count']), rows_read: Number(response.headers()['x-d1-rows-read']) })
   }
   for (const sample of samples) {
     expect(Number.isFinite(sample.wall_ms)).toBe(true)

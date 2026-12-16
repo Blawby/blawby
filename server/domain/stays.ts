@@ -508,6 +508,8 @@ const heldNightBeforeSql = (held: string, mine: string) => `(${held}.held_order,
  */
 export const overbookedStaySql = (stay: string) => `EXISTS (SELECT 1 FROM occupied_stay_nights mine
   WHERE mine.organization_id = ${stay}.organization_id AND mine.booking_id = ${stay}.id AND mine.product_id = mine.source_product_id
+    AND mine.product_id IN (SELECT own.product_id FROM stay_nights own WHERE own.organization_id = ${stay}.organization_id AND own.booking_id = ${stay}.id
+      UNION SELECT original.booked_product_id FROM bookings original WHERE original.organization_id = ${stay}.organization_id AND original.id = ${stay}.id AND original.status = 'confirmed')
     AND EXISTS (SELECT 1 FROM occupied_stay_nights held
       WHERE held.organization_id = mine.organization_id AND held.date = mine.date AND held.product_id = mine.product_id
         AND ${heldNightBeforeSql('held', 'mine')}))`
@@ -2193,7 +2195,7 @@ function homeNightsQueries(organization: BatchQuery, products: BatchQuery, from:
         WHERE n.organization_id = ${org} AND ((n.date >= ? AND n.date < ?) OR n.closed = 1 OR n.min_stay_arrival IS NOT NULL) UNION ALL ${siblingBlocks}`,
       params: [...products.params!, ...around, ...organization.params!, from, to, ...organization.params!, ...products.params!, ...around],
     }, {
-      query: claimsRead(`SELECT n.*
+      query: claimsRead(`SELECT n.organization_id, n.product_id, n.date, n.booking_id, n.source_product_id, n.source_internal_name, n.booking_product_id, n.created_at
         FROM occupied_stay_nights n
         WHERE n.organization_id = ${org} AND n.product_id IN (${ids}) AND n.date >= ? AND n.date < ?
           AND n.starts_at >= ? AND n.starts_at < ? AND n.ends_at > ?`),
@@ -2222,7 +2224,7 @@ function homeNightsQueries(organization: BatchQuery, products: BatchQuery, from:
   if (!checkInventory) return [overrides]
   const occupiedReach = `max(${GAP_REACH}, ${preparationDaysSql})`
   return [overrides, {
-    query: claimsRead(`SELECT n.* FROM occupied_stay_nights n
+    query: claimsRead(`SELECT n.organization_id, n.product_id, n.date, n.booking_id, n.source_product_id, n.source_internal_name, n.booking_product_id, n.created_at FROM occupied_stay_nights n
       ${preparation ? "JOIN product_booking_configs cfg ON cfg.organization_id = n.organization_id AND cfg.product_id = n.product_id AND cfg.unit = 'nights'" : ''}
       WHERE n.organization_id = ${org} AND n.product_id IN (${ids})
         AND n.date >= ${preparation ? preparationDateSql('-', occupiedReach) : '?'} AND n.date < ${preparation ? preparationDateSql('+', occupiedReach) : '?'}

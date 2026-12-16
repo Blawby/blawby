@@ -101,7 +101,10 @@ jobs:
           import { addLocalDays, localDateAt } from './utils/timezone.ts'
           const tenant = seededTenant('lodging')
           const from = localDateAt(new Date(), tenant.timezone)
-          const plan = prepareStayCalendar({ from, to: addLocalDays(from, 30), page: { size: 16 } })
+          const calendars = [
+            ['all-homes', prepareStayCalendar({ from, to: addLocalDays(from, 30), page: { size: 16 } })],
+            ['home-month', prepareStayCalendar({ from, to: addLocalDays(from, 30), productId: tenant.products['cabin-01'].id })],
+          ]
           const port = process.env.BENCHMARK_ARM === 'baseline' ? 3001 : 3000
           const proxy = await getPlatformProxy({ configPath: 'wrangler.toml', environment: 'e2e', remoteBindings: false, persist: { path: `.wrangler/e2e-state-${port}/v3` } })
           try {
@@ -111,9 +114,13 @@ jobs:
             assert.equal(fixture.homes, 64)
             if (process.env.BENCHMARK_ARM === 'candidate') { assert.equal(fixture.unit_homes, 10); assert.equal(fixture.units, 5) }
             const plans = []
-            for (const query of plan.queries) {
-              const bound = withViewer(membershipByIdQuery(tenant.organizationId, E2E_ADMIN_ID), query)
-              plans.push({ query: bound.query, fixture, plan: (await db.prepare('EXPLAIN QUERY PLAN ' + bound.query).bind(...bound.params ?? []).all()).results })
+            for (const [surface, calendar] of calendars) {
+              const queries = calendar.queries.map(query => withViewer(membershipByIdQuery(tenant.organizationId, E2E_ADMIN_ID), query))
+              const read = await db.batch(queries.map(query => db.prepare(query.query).bind(...query.params ?? [])))
+              assert.equal(calendar.read(read, true).homes.length, surface === 'all-homes' ? 16 : 1)
+              for (const [index, bound] of queries.entries()) {
+                plans.push({ surface, query: bound.query, fixture, read_meta: read[index].meta, plan: (await db.prepare('EXPLAIN QUERY PLAN ' + bound.query).bind(...bound.params ?? []).all()).results })
+              }
             }
             writeFileSync(`/tmp/calendar-query-plan-${process.env.BENCHMARK_ARM}.json`, JSON.stringify(plans, null, 2))
           } finally { await proxy.dispose() }

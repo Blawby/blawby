@@ -1015,7 +1015,8 @@ test('missing dashboard records keep Expo chrome, HTTP 404 and their sign-in ret
     const visitor = await signedOut.newPage()
     for (const path of paths) {
       await visitor.goto(path)
-      await expect(visitor).toHaveURL(new URL(`/login?redirect=${encodeURIComponent(path)}`, baseURL).href)
+      await expect(visitor).toHaveURL(url => url.origin === new URL(baseURL!).origin && url.pathname === '/login'
+        && url.searchParams.get('redirect') === path && [...url.searchParams.keys()].length === 1)
       await visitor.getByLabel('Email', { exact: true }).fill(findE2eAuthFixture(E2E_ADMIN_ID).email)
       await visitor.getByLabel('Password', { exact: true }).fill(E2E_PASSWORD)
       const returned = visitor.waitForResponse(response => response.request().isNavigationRequest() && new URL(response.url()).pathname === path)

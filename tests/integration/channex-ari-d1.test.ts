@@ -1068,6 +1068,7 @@ test('unit availability derives sibling bookings and blocks and delivers only ea
     await assert.rejects(createStayRequest(db, env, { organizationId: ORG, buyerUserId: OWNER, key: 'unit-commit-block', fingerprint: 'unit-commit-block', home: publicHome, quote: frozenQuote, policy: stayCheckoutPolicy(publicHome.guestTerms, frozenQuote), guest: { name: 'Guest', email: 'guest@example.test', phone: null, notes: null }, locale: 'en', ipHash: 'proof', websiteSource: 'Direct' }), (error: { status?: number; data?: { code?: string } }) => error.status === 409 && error.data?.code === 'STAY_NIGHTS_UNAVAILABLE')
     assert.equal((await db.prepare("SELECT COUNT(*) AS count FROM bookings WHERE idempotency_key = 'unit-commit-block'").first())!.count, 0)
     assert.equal((await calendar()).nights[0]!.sibling_closure!.code, 'blocked')
+    await assert.rejects(setStayNights(db, env, manager, { product_id: b, from: day(10), to: day(12), closed: false }), (error: { status?: number; data?: { code?: string } }) => error.status === 409 && error.data?.code === 'STAY_NIGHTS_UNAVAILABLE')
     assert.equal(await unchanged(), before)
     await releaseWindow()
     await setStayUnit(db, env, manager, b, null)

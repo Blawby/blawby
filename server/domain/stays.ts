@@ -4169,7 +4169,7 @@ async function prepareStayNights(db: DbClient, env: StayMutationEnv, inputAccess
       params: [access.organizationId, home.product_id, JSON.stringify(home.restricted_checkin_weekdays), JSON.stringify(home.restricted_checkout_weekdays)],
     }] : []),
     ...((options?.requireUnbooked || reset || patch.closed === 0) ? [assertBookingBatchWrite({
-      query: `NOT EXISTS (SELECT 1 FROM occupied_stay_nights WHERE organization_id = ? AND product_id = ? AND date IN (${datesSql})) AND NOT EXISTS (SELECT 1 FROM product_stay_configs c, json_each(?) selected WHERE c.organization_id = ? AND c.product_id = ? AND ${stayHostClosedSql('c', 'selected.value', false)})`,
+      query: `NOT EXISTS (SELECT 1 FROM occupied_stay_nights WHERE organization_id = ? AND product_id = ? AND date IN (${datesSql})) AND NOT EXISTS (SELECT 1 FROM product_stay_configs c, json_each(?) selected WHERE c.organization_id = ? AND c.product_id = ? AND ${stayHostClosedSql('c', "json_extract(selected.value, '$.date')", false)})`,
       params: [access.organizationId, home.product_id, nights, nights, access.organizationId, home.product_id],
     })] : []),
     audit.before,
@@ -4201,7 +4201,7 @@ async function prepareStayNights(db: DbClient, env: StayMutationEnv, inputAccess
   /** Throws the refusal a failed commit means for this home; returns when the failure says nothing about it. */
   const refusal = async (cause: unknown) => {
     if (String(cause).includes('STAY_WEEKDAYS_CHANGED')) fail(409, 'STAY_HOME_CHANGED', 'The weekly rule changed. Reload the calendar and try again.', 'product_id')
-    if (bookingBatchWriteRefused(cause)) fail(409, 'STAY_NIGHTS_UNAVAILABLE', 'A selected night is now booked. Reload the calendar to edit the remaining nights.', 'from')
+    if (bookingBatchWriteRefused(cause)) fail(409, 'STAY_NIGHTS_UNAVAILABLE', 'A selected night is unavailable. Reload the calendar and change the booking or block on its own home.', 'from')
     if (percent !== null && String(cause).includes('Night price too large')) fail(422, 'INVALID_AMOUNT', 'A night’s price would be too large', 'price_change_percent')
     if ((await readStayHome(db, access, home.product_id)).updated_at !== home.updated_at) {
       fail(409, 'STAY_HOME_CHANGED', 'The listing changed while its nights were being edited. Reload the calendar and try again.', 'product_id')

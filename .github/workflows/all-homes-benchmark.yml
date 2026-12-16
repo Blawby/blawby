@@ -90,7 +90,7 @@ jobs:
           checkout="$GITHUB_WORKSPACE"
           port=3000
           if [[ "$arm" == baseline ]]; then checkout=/tmp/all-homes-staging; port=3001; fi
-          (cd "$checkout" && PLAYWRIGHT_PORT="$port" BENCHMARK_ARM="$arm" node --experimental-strip-types --import ./tests/unit/support/register-aliases.mjs --input-type=module - <<'EOF'
+          (cd "$checkout" && PLAYWRIGHT_PORT="$port" BENCHMARK_ARM="$arm" node --experimental-strip-types --import ./tests/unit/support/register-aliases.mjs - <<'EOF'
           import assert from 'node:assert/strict'
           import { writeFileSync } from 'node:fs'
           import { getPlatformProxy } from 'wrangler'

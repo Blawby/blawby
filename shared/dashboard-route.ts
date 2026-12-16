@@ -284,7 +284,7 @@ function product(context: RouteContext, slug: string, productId: string, rest: s
   const document = named(screen.screen ?? screen.path, params).replace(/\/\?(\w+)/g, (_, name: string) => context.query[name] ? `/${context.query[name]}` : '')
   const flags = { id: named(screen.id, params), index: screen.index ?? false, ...screen.column && { column: screen.column }, ...screen.column === 'frame' && { frame: true as const } }
   // A field document is drawn at the place the editor is scoped to.
-  return { route: catalog(listingScreenEndpoint(slug, productId, document, screen.field ? locationScope(context) : null), slug), flags }
+  return { route: catalog(listingScreenEndpoint(slug, productId, document, screen.field ? locationScope(context) : null), slug), flags, ...screen.under !== undefined && { under: `products/${productId}/${screen.under}` } }
 }
 
 // A small form returns to the page that opened it: the booking's own page, or the conversation's reservation pane. The rest return to the booking's page.

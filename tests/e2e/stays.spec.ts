@@ -1041,8 +1041,10 @@ for (const vertical of ['restaurant', 'service'] as const) test(`listing parity 
   await expect(picture).toBeVisible()
   expect((await picture.boundingBox())!.width).toBeGreaterThan(280)
   await page.screenshot({ path: info.outputPath(`listing-editor-row-04-${vertical}-media-375.png`) })
-  const price = `${base}/price/amounts/${product.variants[0].id}?location_id=${location.id}`
-  await page.goto(price)
+  await page.goto(`${base}/price`)
+  await page.getByTestId(new RegExp(`^catalog-.+:${location.id}$`)).click()
+  await expect(page).toHaveURL(url => url.pathname.startsWith(`${base}/price/amounts/`) && url.searchParams.get('location_id') === location.id)
+  const price = page.url()
   await page.getByRole('textbox', { name: 'Amount (USD)', exact: true }).fill('35')
   await commitListingLeaf(page)
   const priced = await call<{ product: Product }>('get_product', { product_id: product.id })

@@ -293,7 +293,7 @@ export const PRODUCT_SCREENS: readonly ProductScreen[] = [
   { path: 'photo/rooms/:room_id/privacy', id: 'product-room-privacy' },
   { path: 'photo/rooms/add', id: 'product-room-add' },
   { path: 'price', id: 'product-price', index: true },
-  { path: 'price/amounts/:product_variant_id', id: 'product-amount', screen: 'price/amounts/:product_variant_id/?location_id' },
+  { path: 'price/amounts/:product_variant_id', id: 'product-amount', screen: 'price/amounts/:product_variant_id/?location_id', under: 'price' },
   { path: 'price/early-bird', id: 'product-early-bird', index: true },
   { path: 'price/early-bird/:rule', id: 'product-early-bird-rule' },
   { path: 'price/last-minute', id: 'product-last-minute', index: true },

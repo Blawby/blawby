@@ -135,7 +135,7 @@ function Text_({ control, record, ink, save, put, begin }: Part) {
   const limit = control.max_length ?? 2000
   return <View style={{ gap: 8 }}>
     <Text style={{ color: ink.secondary }}>{`${label(control, 'characters_available').replace('{value_1}', String(limit - value.length))}`}</Text>
-    <TextField accessibilityLabel={label(control, 'input')} multiline={control.kind === 'bio'} grow={control.kind === 'bio'} maxLength={limit} value={value} onChangeText={value => { begin(); setValue(value) }} ink={ink} />
+    <TextField accessibilityLabel={label(control, 'input')} multiline={control.kind === 'bio'} grow={control.kind === 'bio'} frame={control.kind === 'bio' ? 'plain' : undefined} maxLength={limit} value={value} onChangeText={value => { begin(); setValue(value) }} ink={ink} />
     {save(control.save_label, () => void put({ [key]: (control.kind === 'name' ? value.trim() : value) || null }), value !== (record?.[key] ?? ''))}
   </View>
 }
@@ -173,7 +173,7 @@ function Profile({ control, context, record, host, ink, save, put, begin }: Part
       {photo ? <OutlineButton label={label(control, 'remove')} ink={ink} onPress={() => changePhoto(null)} /> : null}
     </View>
     <TextField accessibilityLabel={label(control, 'name')} placeholder={label(control, 'name')} maxLength={100} value={name} onChangeText={value => { begin(); setName(value) }} ink={ink} />
-    <TextField accessibilityLabel={label(control, 'bio')} placeholder={label(control, 'bio')} multiline grow maxLength={2000} value={bio} onChangeText={value => { begin(); setBio(value) }} ink={ink} />
+    <TextField accessibilityLabel={label(control, 'bio')} placeholder={label(control, 'bio')} multiline grow frame="plain" maxLength={2000} value={bio} onChangeText={value => { begin(); setBio(value) }} ink={ink} />
     {context.can_manage ? <ToggleRow label={label(control, 'published')} value={published} setValue={value => { begin(); setPublished(value) }} last ink={ink} /> : null}
     {save(control.save_label, () => void put({ public_name: name.trim() || null, public_bio: bio || null, public_photo_url: photo,
       ...(context.can_manage ? { public_approved: published } : {}) }), changed)}

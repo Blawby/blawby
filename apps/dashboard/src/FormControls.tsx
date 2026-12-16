@@ -52,12 +52,13 @@ export function TextField({ ink, style, multiline, grow, rows = 3, problem, suff
   suffix?: string }) {
   const [focused, setFocused] = useState(false)
   const [contentHeight, setContentHeight] = useState(0)
+  const borderHeight = variant === 'plain' ? focused || problem ? 2 : 0 : 2 * fieldFrame(ink).borderWidth
   const formatted = !focused && display?.value
   const frame = [problem && { borderColor: ink.accent }, focused && focusRing(ink), props.editable === false && { borderColor: ink.disabled_fill, color: ink.disabled }]
   const input = <TextInput {...props} {...problemProps(problem, props.accessibilityHint)} multiline={multiline} scrollEnabled={grow ? false : props.scrollEnabled} onContentSizeChange={event => { if (grow) setContentHeight(event.nativeEvent.contentSize.height); props.onContentSizeChange?.(event) }} placeholderTextColor={props.placeholderTextColor ?? ink.secondary}
     onFocus={event => { setFocused(true); onFocus?.(event) }} onBlur={event => { setFocused(false); onBlur?.(event) }}
     style={suffix ? [inputStyle(ink), { flex: 1, minWidth: 0, borderWidth: 0, paddingRight: 0, minHeight: 42 }, Platform.OS === 'web' && { outlineColor: 'transparent' }, props.editable === false && { color: ink.disabled }, style]
-      : [inputStyle(ink), multiline && { minHeight: rows * 20 + 24, textAlignVertical: 'top' }, ...(grow ? [{ height: Math.max(rows * 20 + 24, contentHeight + 2 * fieldFrame(ink).borderWidth), overflow: 'hidden' as const }] : []), ...frame, variant === 'plain' && {
+      : [inputStyle(ink), multiline && { minHeight: rows * 20 + 24, textAlignVertical: 'top' }, ...(grow ? [{ height: Math.max(rows * 20 + 24, contentHeight + borderHeight), overflow: 'hidden' as const }] : []), ...frame, variant === 'plain' && {
         borderWidth: 0, borderBottomWidth: focused || problem ? 2 : 0,
         ...(Platform.OS === 'web' && { boxShadow: undefined, outlineColor: 'transparent' }),
       }, style, formatted && { color: 'transparent' }]} />

@@ -201,8 +201,7 @@ async function presentToday(
       const timed = (value: string) => {
         if (value.length === 10) return platformText(locale, 'stay.all_day')
         const homeTime = time(value, zone)
-        const abbreviation = shortTimeZone(value, zone)
-        if (!viewerZone) return `${homeTime} ${abbreviation}`
+        if (!viewerZone) return `${homeTime} ${shortTimeZone(value, zone)}`
         const viewerTime = time(value, viewerZone)
         return viewerTime === homeTime ? homeTime : `${homeTime} (${viewerTime}, ${shortTimeZone(value, viewerZone)})`
       }

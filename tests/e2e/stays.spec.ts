@@ -576,7 +576,7 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
   }
 })
 
-test('All Homes draws a guest moved partway through a stay ending on the home they left and going on at the new one', async ({ page, baseURL }) => {
+test('All Homes draws a guest moved partway through a stay ending on the home they left and going on at the new one', async ({ page, baseURL }, info) => {
   test.setTimeout(180_000)
   test.skip(!['localhost', '127.0.0.1'].includes(new URL(baseURL!).hostname), 'Creates an organization; requires isolated local D1')
   const { request, headers, slug, organizationId, location, call, productId, ownerMemberId } = await createStayHome(page, baseURL!)
@@ -606,6 +606,19 @@ test('All Homes draws a guest moved partway through a stay ending on the home th
   await expect(grid.getByTestId(`stay-${booked.data!.booking_id}:0`)).toHaveAccessibleName(/^Cliff Cabin, .*Mira Moved$/)
   await expect(grid.getByTestId(`stay-${booked.data!.booking_id}:1`)).toHaveAccessibleName(/^Lake House, .*Mira Moved$/)
   await expect(grid.getByTestId(`stay-${booked.data!.booking_id}`)).toHaveCount(0)
+  const arrival = await call<{ booking_id: string }>('create_product_booking', { product_id: productId, idempotency_key: `${slug}-after-move`,
+    check_in_date: localDay(0), check_out_date: localDay(2), adults: 1, guest_name: 'Next Guest', total_minor: 400_00 })
+  expect(arrival.error).toBeNull()
+  const detail = await call<{ record: { readiness: { task_id: string } | null } }>('get_product_booking', { booking_id: arrival.data!.booking_id })
+  expect(detail.error).toBeNull()
+  expect(detail.data!.record.readiness).not.toBeNull()
+  const clean = await request.get(`/api/organizations/${organizationId}/tasks/${detail.data!.record.readiness!.task_id}`)
+  await expectStatus(clean, 200)
+  expect((await clean.json()).task).toMatchObject({ booking_id: booked.data!.booking_id, product_id: productId })
+  await page.setViewportSize({ width: 375, height: 844 })
+  await page.goto(`/dashboard/${slug}/bookings/${arrival.data!.booking_id}`)
+  await expect(page.getByTestId('catalog-readiness')).toBeVisible()
+  await page.screenshot({ path: info.outputPath('reservation-readiness-375.png') })
 })
 
 

@@ -879,7 +879,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
           </Pressable>
         })}
       </View> : null}
-      {grouped(field, problem, (field.text_editor || field.canvas === 'heading') ? <TextLeafEditor field={field} value={draft[field.key] ?? ''} change={next => change(field, next)}
+      {grouped(field, problem, (field.text_editor || field.canvas === 'heading') ? <TextLeafEditor previewed={Boolean(field.display_url && doc.gallery?.urls.includes(field.display_url))} field={field} value={draft[field.key] ?? ''} change={next => change(field, next)}
         disabled={busy || Boolean(field.disabled)} problem={problem} ink={ink} />
         : field.figure ? <HeroValueEditor field={field} value={draft[field.key] ?? ''} draft={draft} change={next => change(field, next)}
           disabled={busy || Boolean(field.disabled)} problem={problem} ink={ink} go={go} titled={!step && field.label === doc.title} />

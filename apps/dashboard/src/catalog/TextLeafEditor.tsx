@@ -5,8 +5,8 @@ import type { CatalogField } from '../../../../shared/catalog-screen'
 import { TextField, type Problem } from '../FormControls'
 import type { CatalogInk } from './ink'
 
-export function TextLeafEditor({ field, value, change, disabled, problem, ink }: {
-  field: CatalogField; value: string; change(value: string): void; disabled: boolean; problem?: Problem; ink: CatalogInk
+export function TextLeafEditor({ field, value, change, disabled, problem, ink, previewed }: {
+  field: CatalogField; value: string; change(value: string): void; disabled: boolean; problem?: Problem; ink: CatalogInk; previewed?: boolean
 }) {
   const multiline = field.kind === 'textarea'
   // A title is one stored line shown whole: its box grows and shrinks a line at a time as the words wrap, and Return ends the edit instead of breaking the line.
@@ -19,7 +19,7 @@ export function TextLeafEditor({ field, value, change, disabled, problem, ink }:
     ?.replace('{remaining}', String(counterLimit - value.length)).replace('{limit}', String(counterLimit))
   const label = field.accessible_label ?? field.label
   return <View style={{ gap: 8 }}>
-    {field.display_url ? <Image accessibilityLabel={field.label} source={{ uri: field.display_url }} style={{ width: '100%', aspectRatio: 1.5, borderRadius: 24 }} /> : null}
+    {field.display_url && !previewed ? <Image accessibilityLabel={field.label} source={{ uri: field.display_url }} style={{ width: '100%', aspectRatio: 1.5, borderRadius: 24 }} /> : null}
     {field.hint ? <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{field.hint}</Text> : null}
     {counter ? <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{counter}</Text> : null}
     <View>

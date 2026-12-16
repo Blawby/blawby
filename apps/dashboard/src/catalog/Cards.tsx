@@ -28,12 +28,12 @@ export function Gallery({ doc, ink }: { doc: CatalogScreenDocument; ink: Catalog
     style={{ position: 'absolute', top: '50%', [side]: 16, marginTop: -16, width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.scrim }}>
     <Glyph size={16} color={ink.on_scrim} /></Pressable>
   // The 4:3 frame is drawn in the muted surface from the first paint, as Vue's `bg-elevated` image, so nothing moves when the photos arrive.
-  return <View onLayout={event => setWidth(event.nativeEvent.layout.width)} style={{ width: '100%', aspectRatio: 4 / 3, borderRadius: doc.presentation.corner_radius, overflow: 'hidden', backgroundColor: ink.muted }}>
+  return <View onLayout={event => setWidth(event.nativeEvent.layout.width)} style={{ width: '100%', aspectRatio: gallery.image_ratio ?? 4 / 3, borderRadius: doc.presentation.corner_radius, overflow: 'hidden', backgroundColor: ink.muted }}>
     {width ? <ScrollView ref={scroller} accessibilityLabel={gallery.label} horizontal pagingEnabled showsHorizontalScrollIndicator={false} scrollEventThrottle={16}
       onScroll={event => setPage(Math.round(event.nativeEvent.contentOffset.x / width))}>
-      {gallery.urls.map((url, index) => <Image key={url} accessibilityIgnoresInvertColors
+      {gallery.urls.map((url, index) => <Image key={url} accessibilityLabel={gallery.label} accessibilityIgnoresInvertColors
         source={{ uri: Platform.OS === 'android' ? gallery.preview_urls?.[index] ?? url : url }} resizeMode="cover"
-        style={{ width, height: width * 3 / 4, backgroundColor: ink.muted }} />)}
+        style={{ width, height: width / (gallery.image_ratio ?? 4 / 3), backgroundColor: ink.muted }} />)}
     </ScrollView> : null}
     {count > 1 && page > 0 ? arrow(page - 1, gallery.previous_label, 'left', ArrowLeft) : null}
     {count > 1 && page < count - 1 ? arrow(page + 1, gallery.next_label, 'right', ArrowRight) : null}

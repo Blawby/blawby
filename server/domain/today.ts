@@ -202,7 +202,7 @@ async function presentToday(
         const abbreviation = shortTimeZone(value, zone)
         if (!viewerZone) return `${homeTime} ${abbreviation}`
         const viewerTime = time(value, viewerZone)
-        return viewerTime === homeTime ? homeTime : `${homeTime} (${viewerTime})`
+        return viewerTime === homeTime ? homeTime : `${homeTime} (${viewerTime}, ${shortTimeZone(value, viewerZone)})`
       }
       // An arrival card represents the whole arrival day, including a late check-in.
       const phase = start === today(zone) && end > start ? 'before' : stayReadinessPhase(record.starts_at, today(zone), end, now)

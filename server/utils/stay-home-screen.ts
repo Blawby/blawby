@@ -43,7 +43,7 @@ export function stayHomeScreenPane(event: H3Event, slug: string, productId: stri
       const t = (key: string) => platformText(applicationLocale(event), `cms.${key}`)
       const base = `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}`
       const peers = homes.filter(other => other.product_id !== productId && home.unit_id && other.unit_id === home.unit_id)
-      const patch = (unit_id: string | null) => ({ kind: 'request' as const, label: t('save'), requests: [{ path: `/api/dashboard/stay-homes/${encodeURIComponent(productId)}?org=${encodeURIComponent(slug)}`, method: 'PATCH' as const, body: { unit_id } }], return_to: base })
+      const patch = (unit_id: string | null) => ({ kind: 'request' as const, label: t(unit_id === null ? 'remove' : 'save'), requests: [{ path: `/api/dashboard/stay-homes/${encodeURIComponent(productId)}?org=${encodeURIComponent(slug)}`, method: 'PATCH' as const, body: { unit_id } }], return_to: base })
       return { title: t('same_unit_as'), presentation: dashboardPresentation, back_to: base, fields: [], lead: t('same_unit_explanation'),
         rows: [
           ...peers.map(other => ({ id: `peer-${other.product_id}`, label: other.internal_name, summary: t('same_unit_as') })),

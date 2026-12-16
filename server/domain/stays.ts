@@ -1307,6 +1307,7 @@ export async function setStayUnit(db: DbClient, env: CloudflareEnv, access: Stay
     })
     if (channel_push?.state !== 'pending' || completed.channel_push?.state === 'pending') channel_push = completed.channel_push
   }
+  await publishBusinessInvalidation(env, access.organizationId)
   return { home: await readStayHome(db, access, productId), channel_push, airbnb_unsynced: [] }
 }
 

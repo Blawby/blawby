@@ -33,7 +33,11 @@ export function stayIndexScreenPane(event: H3Event, slug: string, productId: str
   const listing = prepareDashboardProductRead(productId)
   const plan = screen === 'index' ? null : prepareStayHomeCore(productId)
   // Whether the home is linked to an Airbnb listing: removing one stops its sync, removing any other only leaves Blawby.
-  const linked = { query: `SELECT EXISTS (SELECT 1 FROM product_airbnb_listings WHERE organization_id = ${BATCH_VIEWER.organization} AND product_id = ?) AS linked`, params: [productId] }
+  const linked = { query: `SELECT EXISTS (SELECT 1 FROM product_airbnb_listings WHERE organization_id = ${BATCH_VIEWER.organization} AND product_id = ?) AS linked,
+    (SELECT json_group_array(internal_name ORDER BY internal_name, product_id) FROM (
+      SELECT sibling.internal_name, sibling.product_id FROM product_stay_configs source
+      JOIN product_stay_configs sibling ON sibling.organization_id = source.organization_id AND sibling.unit_id = source.unit_id AND sibling.product_id <> source.product_id
+      WHERE source.organization_id = ${BATCH_VIEWER.organization} AND source.product_id = ?)) AS unit_home_names`, params: [productId, productId] }
   return { slug, statements: [...listing.queries, ...plan?.queries ?? [], linked], read: async resources => {
     const read = await listing.read(resources.rows.slice(0, listing.queries.length), { ...resources, locale: applicationLocale(event) }, locationId)
     if (read.product.kind !== 'stay') {
@@ -41,13 +45,14 @@ export function stayIndexScreenPane(event: H3Event, slug: string, productId: str
       return read.offering
     }
     const plans = listing.queries.length + (plan?.queries.length ?? 0)
-    const airbnbLinked = Number((resources.rows[plans]!.results[0] as { linked: number }).linked) === 1
-    return stayIndexScreen(event, slug, productId, read, resources, plan ? plan.read(resources.rows.slice(listing.queries.length, plans)) : null, airbnbLinked, screen === 'arrival-preview')
+    const context = resources.rows[plans]!.results[0] as { linked: number; unit_home_names: string }
+    const airbnbLinked = Number(context.linked) === 1
+    return stayIndexScreen(event, slug, productId, read, resources, plan ? plan.read(resources.rows.slice(listing.queries.length, plans)) : null, airbnbLinked, screen === 'arrival-preview', JSON.parse(context.unit_home_names) as string[])
   } }
 }
 
 async function stayIndexScreen(event: H3Event, slug: string, productId: string, { product, locations, collections, preview_url, host_profile_published, assigned_member_name }: Awaited<ReturnType<ReturnType<typeof prepareDashboardProductRead>['read']>>,
-  { env, organization }: MemberResources, home: ReturnType<ReturnType<typeof prepareStayHomeCore>['read']> | null, airbnbLinked: boolean, showArrivalPreview: boolean): Promise<CatalogScreenDocument> {
+  { env, organization }: MemberResources, home: ReturnType<ReturnType<typeof prepareStayHomeCore>['read']> | null, airbnbLinked: boolean, showArrivalPreview: boolean, unitNames: string[]): Promise<CatalogScreenDocument> {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const stay = product.stay
@@ -144,7 +149,7 @@ async function stayIndexScreen(event: H3Event, slug: string, productId: string, 
     { ...row('photo', t('photos_5e3147'), photos.length ? count(photos.length, t('photo_55c64d'), t('photos')) : t('add_your_first_photo'), {
       placeholder: !photos.length, photo_summary: rooms, ...(photoTasks ? { note: { status: 'warning', label: photoTasks === 1 ? t('you_have_1_task') : t('you_have_value_1_tasks', { value_1: photoTasks }) } } : {}),
     }), photos: photos.slice(0, 3).map(mediaStillUrl).filter((url): url is string => Boolean(url)) },
-    row('unit', t('same_unit_as'), t('same_unit_summary')),
+    row('unit', t('same_unit_as'), unitNames.length ? new Intl.ListFormat(locale).format(unitNames) : t('same_unit_summary')),
     row('internal-name', t('internal_name'), stay.internal_name ?? '', { summary_style: 'title' }),
     { ...row('name', t('listing_title'), product.name || t('not_named_yet'), { placeholder: !product.name, ...(product.name ? { summary_style: 'title' as const } : {}) }), document: field('name') },
     row('description', t('description'), product.description || t('nothing_written_yet'), { placeholder: !product.description }),

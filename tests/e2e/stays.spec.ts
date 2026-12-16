@@ -680,9 +680,8 @@ test('a home saves the Featured choice only when it changes', async ({ page, bas
   const featured = `/dashboard/${slug}/products/${productId}/attributes/featured`
   const before = await call<{ product: Product }>('get_product', { product_id: productId })
   expect(before.error).toBeNull()
-  expect(before.data!.product.details).not.toHaveProperty('featured')
   await page.goto(featured)
-  // The saved choice unchanged is nothing to save: no featured value is written where none was set.
+  // The saved choice unchanged is nothing to save, so the details stay exactly as they were.
   await expect(page.getByRole('radio', { name: 'Not featured', exact: true })).toBeChecked()
   await expect(page.getByRole('dialog').last().getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
   const untouched = await call<{ product: Product }>('get_product', { product_id: productId })

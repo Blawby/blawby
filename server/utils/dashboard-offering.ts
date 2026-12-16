@@ -115,12 +115,13 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
       field_documents[`attributes/${definition.id}`] = form(definition.name, [{
         key: definition.key, section: 'details', label: definition.name, kind, value: kind === 'toggle' || definition.key === 'featured' ? String(value === true) : text(value),
         ...(definition.key === 'featured' ? { choice_layout: 'cards' as const, choices: [
-          { value: 'true', label: definition.name, description: definition.description, body: { featured: true } },
-          { value: 'false', label: t('not_featured'), description: t('not_featured_description'), body: { featured: false } },
+          { value: 'true', label: definition.name, description: definition.description, body: { details: { featured: true } } },
+          { value: 'false', label: t('not_featured'), description: t('not_featured_description'), body: { details: { featured: false } } },
         ] } : {}),
         optional: true, empty_as_null: true, max_length: definition.validations.max_length,
         ...(kind === 'tags' ? { values: Array.isArray(value) ? value : [], max_items: definition.validations.max_items, placeholder: t('add_a_value') } : {}),
       }], undefined, undefined, false)
+      if (definition.key === 'featured') field_documents[`attributes/${definition.id}`]!.commit = { kind: 'submit_request', path: endpoint, method: 'PATCH', base: { updated_at: product.updated_at, details_mode: 'merge' }, return_to: web }
     }
     if (wide || stay) {
       const noun = dish ? 'section' : 'collection'

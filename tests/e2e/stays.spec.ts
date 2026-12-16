@@ -617,7 +617,7 @@ test('All Homes draws a guest moved partway through a stay ending on the home th
 
 
 test('a studio listing shows Studio instead of zero bedrooms', async ({ page, baseURL }, testInfo) => {
-  const { request, headers, slug, productId } = await createStayHome(page, baseURL!)
+  const { request, headers, slug, productId, call } = await createStayHome(page, baseURL!)
   const saved = await request.patch(`/api/dashboard/stay-homes/${productId}?org=${slug}`, {
     headers, data: { bedrooms: 0, beds: 1, bathrooms: 1 },
   })
@@ -649,6 +649,19 @@ test('a studio listing shows Studio instead of zero bedrooms', async ({ page, ba
   await page.goto(`/dashboard/${slug}/products/${productId}/photo/add`)
   await expect(page.getByRole('button', { name: 'Add photos', exact: true })).toBeVisible()
   await page.screenshot({ path: testInfo.outputPath('listing-editor-add-photos-17-upload-photos-375.png'), animations: 'disabled' })
+  const featured = `/dashboard/${slug}/products/${productId}/attributes/featured`
+  await page.goto(featured)
+  await page.getByRole('radio', { name: 'Featured', exact: true }).click()
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page).toHaveURL(url => url.pathname === `/dashboard/${slug}/products/${productId}`)
+  const savedFeature = await call<{ product: Product }>('get_product', { product_id: productId })
+  expect(savedFeature.error).toBeNull()
+  expect(savedFeature.data!.product.details.featured).toBe(true)
+  await page.goto(featured)
+  await page.reload()
+  await expect(page.getByRole('radio', { name: 'Featured', exact: true })).toBeChecked()
+  await page.screenshot({ path: testInfo.outputPath('listing-editor-featured-170-375.png'), animations: 'disabled' })
+
 
 
 })

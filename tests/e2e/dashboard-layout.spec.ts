@@ -3303,6 +3303,8 @@ test.describe('dashboard pane hierarchy', () => {
     const formRead = await page.request.get(`/api/dashboard/message-templates/new?org=${tenant.slug}&kind=quick_reply&view=form`)
     expect(formRead.status()).toBe(200)
     const offering = (await formRead.json()).fields.find((field: { key: string }) => field.key === 'schedule.product_ids').choices.find((choice: { value: string }) => choice.value === home.id)
+    await page.getByRole('switch', { name: 'Send if booked late', exact: true }).click()
+    await expect(page.getByText(/or right after booking if booked later/)).toBeVisible()
     await page.getByRole('textbox', { name: 'Search homes', exact: true }).fill(offering.label)
     await page.getByRole('checkbox', { name: offering.label, exact: true }).click()
     await page.getByTestId('catalog-save').click()
@@ -3315,6 +3317,16 @@ test.describe('dashboard pane hierarchy', () => {
       await open(page, path + '/' + created.id)
       await page.getByRole('button', { name: /^Scheduling/ }).click()
       await expect(page.getByRole('radio', { name: '1 day before check-in at 10:00 AM', exact: true })).toBeChecked()
+      await page.getByRole('radio', { name: "Don't schedule", exact: true }).click()
+      await expect(page.getByText(/\d+ scheduled sends will be cancelled/)).toBeVisible()
+      await page.getByRole('button', { name: 'Apply', exact: true }).click()
+      await page.getByTestId('catalog-save').click()
+      await expect(page).toHaveURL(path)
+      const unscheduled = await page.request.get(api + '&kind=quick_reply')
+      expect(unscheduled.status()).toBe(200)
+      const stored = (await unscheduled.json()).templates.find((entry: { id: string }) => entry.id === created.id)
+      expect(stored).toMatchObject({ kind: 'quick_reply', schedule: null, version: 2 })
+      created.version = stored.version
     } finally {
       expect((await page.request.delete(`/api/dashboard/message-templates/${created.id}?org=${tenant.slug}&kind=quick_reply`, { data: { version: created.version } })).status()).toBe(200)
     }

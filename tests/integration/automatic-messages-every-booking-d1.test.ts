@@ -240,7 +240,7 @@ test('consultations, classes and table bookings are sent their automatic message
     const planned = (id: string, templateId: string) => db.prepare('SELECT * FROM scheduled_guest_messages WHERE booking_id = ? AND template_id = ?').bind(id, templateId).first<Record<string, string | null>>()
     await t.test('quick replies gain and remove schedules through the Worker', async () => {
       const manual = await createQuickReply('Contact details', 'Your arrival details are ready.')
-      const path = templatesPath + '/' + manual.id + quickKind
+      const path = templatesPath + '/' + manual.id + lawQuery
       assert.equal(manual.kind, 'quick_reply')
       const membership = await resolveMembership(env, { userId: OWNER, organizationId: law.organizationId })
       assert.ok(membership)

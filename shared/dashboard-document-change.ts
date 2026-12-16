@@ -33,9 +33,15 @@ function identity(path: string): string {
   if (url.pathname === '/api/dashboard/catalog' && view === 'listing') {
     return JSON.stringify([url.pathname, query.get('org'), query.get('product_id'), query.get('screen')])
   }
+  if (url.pathname === '/api/dashboard/stay-homes/nights') {
+    query.delete('concern')
+    query.sort()
+    return url.pathname + '?' + query
+  }
   if (url.pathname === calendarEndpoint && view === 'settings' && query.has('path')) {
     const route = new URL(query.get('path')!, base)
-    return JSON.stringify([url.pathname, view, route.pathname, route.searchParams.get('product_id')])
+    const settings = route.pathname.match(/^\/dashboard\/[^/]+\/calendar\/settings\/stay(?:\/|$)/)?.[0].replace(/\/$/, '')
+    return JSON.stringify([url.pathname, view, settings ?? route.pathname, route.searchParams.get('product_id')])
   }
   if (url.pathname.startsWith('/api/dashboard/message-templates/')) return JSON.stringify([url.pathname, query.get('org')])
   if (url.pathname === '/api/dashboard/message-templates' || url.pathname === '/api/dashboard/scheduled-guest-messages') {
@@ -93,12 +99,12 @@ export function writeDocuments(level: DashboardLevel, parents: readonly Dashboar
   const target = new URL(level.documentPath, 'https://dashboard.local')
   const view = target.searchParams.get('view')
   const leaf = target.searchParams.get('leaf')
-  const route = new URL(level.path, base)
+  const route = new URL(target.searchParams.get('path') ?? level.path, base)
   const settings = route.pathname.startsWith(root + '/calendar/settings/stay')
   const nights = level.id === 'stay-nights' || level.id === 'stay-night-setting'
   const listing = view === 'listing' || target.searchParams.get('owner') === 'booking'
   const productId = listing ? target.searchParams.get('product_id') : settings ? route.searchParams.get('product_id') : null
-  const productIds = productId ? [productId] : nights ? parseCalendarEditorHomeIds(route.searchParams.get('product_ids')) ?? [] : []
+  const productIds = productId ? [productId] : nights ? parseCalendarEditorHomeIds(target.searchParams.get('product_ids')) ?? [] : []
   const products = listing || settings || view === 'product_create' || view === 'stay_setup'
   const team = level.org && (view === 'team' || target.pathname === '/api/dashboard/members/invitations')
   const location = view === 'locations'
@@ -145,6 +151,6 @@ export function writeDocuments(level: DashboardLevel, parents: readonly Dashboar
   }
   // The visible nights grid already reads its edited dates through the beside notification.
   const refreshBeside = nights ? parents.find(pane => pane.id === 'org-calendar')?.documentPath : undefined
-  return { documents: [...new Set(paths)], refreshBeside,
+  return { documents: [...new Set(paths.filter(path => path !== refreshBeside))], refreshBeside,
     ...(team ? { assignmentOrg: level.org!, assignmentOrganizationId: organizationId ?? undefined } : {}) }
 }

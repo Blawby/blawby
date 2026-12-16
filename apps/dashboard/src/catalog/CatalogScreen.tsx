@@ -437,7 +437,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
     {doc.floating_action && !editing ? <FooterAction item={doc.floating_action} ink={ink} go={go} /> : null}
   </>
   return <LinkOrigin.Provider value={host.apiBaseUrl}><MediaLibraryLabels.Provider value={doc?.media_library}><View style={{ ...fit ? {} : fitted ? fitted.column : { flex: 1 }, minHeight: 0, backgroundColor: ink?.background }}>
-    {doc && ink ? doc.commit?.kind === 'save_notification_preferences' || doc.selection === 'single' && doc.rows.some(row => row.action?.kind === 'set_device_appearance')
+    {doc && ink ? doc.selection === 'single' && doc.rows.some(row => row.action?.kind === 'set_device_appearance')
       ? <Settings doc={doc} host={host} ink={ink} saved={saved} closed={() => host.closed?.()} render={render(doc, ink)} />
       : <CatalogForm route={route} doc={doc} waiting={valued?.waiting} settled={async () => {
           const latest = await document.settled()

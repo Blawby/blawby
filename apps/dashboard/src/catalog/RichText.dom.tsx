@@ -34,7 +34,7 @@ const BLOCK_ICONS: Record<SplitBlockType, LucideIcon> = { image: ImageIcon, faq:
  * it was. An Expo DOM component: the page on web and a
  * web view on iOS and Android run this one editor.
  */
-export default function RichText({ label, canvas, invalid, required, describedBy, value, placeholder, editable, labels, ink, inserts, sectionBoundaries, onChange, onSplit, onSource, onFailure, fontCss }: {
+export default function RichText({ label, canvas, invalid, required, describedBy, value, placeholder, editable, labels, ink, inserts, sectionBoundaries, onChange, onFocusChange, onSplit, onSource, onFailure, fontCss }: {
   label: string
   canvas?: boolean
   required: boolean
@@ -50,6 +50,7 @@ export default function RichText({ label, canvas, invalid, required, describedBy
   inserts: Array<{ value: SplitBlockType; label: string }>
   sectionBoundaries?: boolean
   onChange(markdown: string): Promise<void>
+  onFocusChange?(active: boolean): Promise<void>
   /** Opens the section form with a draft split at the end of the selected top-level block. */
   onSplit(block: SplitBlockType, before: string, after: string): Promise<void>
   /** The stored Markdown holds what this editor cannot keep (a table, raw HTML, a heading below 3): it is edited as its source instead. */
@@ -67,8 +68,8 @@ export default function RichText({ label, canvas, invalid, required, describedBy
   const [, redraw] = useState(0)
   const [linking, setLinking] = useState<string | null>(null)
   const placedCursor = useRef(false)
-  const latest = useRef({ onChange, onSplit })
-  latest.current = { onChange, onSplit }
+  const latest = useRef({ onChange, onFocusChange, onSplit })
+  latest.current = { onChange, onFocusChange, onSplit }
 
   const attributes = () => ({ role: 'textbox', 'aria-multiline': 'true', 'aria-label': label, 'aria-invalid': String(invalid), 'aria-required': String(required),
     ...describedBy ? { 'aria-describedby': describedBy } : {} })
@@ -87,7 +88,8 @@ export default function RichText({ label, canvas, invalid, required, describedBy
         reported.current.push(markdown)
         void latest.current.onChange(markdown)
       },
-      onFocus: () => { placedCursor.current = true },
+      onFocus: () => { placedCursor.current = true; void latest.current.onFocusChange?.(true) },
+      onBlur: () => { void latest.current.onFocusChange?.(false) },
       onSelectionUpdate: () => redraw(count => count + 1),
       onTransaction: () => redraw(count => count + 1),
     }) } catch (cause) {

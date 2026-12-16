@@ -36,7 +36,7 @@ import { SaveBar, TextStep } from '../SaveBar'
 import { DocumentSheet } from '../DocumentSheet'
 import { SheetFooter } from './SheetFooter'
 import { SetupStepHeading, SetupStepProgress } from './SetupStepShell'
-import { FieldError, FieldLabel, IconButton, NumberStepper, OutlineButton, SectionHeading, type Problem, SelectField, TextField, ToggleRow, fieldFrame, focusRing, problemProps, spacePresses } from '../FormControls'
+import { FieldError, FieldFocus, FieldLabel, IconButton, NumberStepper, OutlineButton, SectionHeading, type Problem, SelectField, TextField, ToggleRow, fieldFrame, focusRing, problemProps, spacePresses } from '../FormControls'
 import { Button } from '../agreement/ui'
 import { Avatar, RowButton } from './Rows'
 import { useLink } from './link'
@@ -330,7 +330,7 @@ function ChoiceGroups({ field, value, disabled, problem, choose, ink }: { field:
 
 function formCommit(doc: CatalogScreenDocument) {
   const commit = doc.commit
-  return commit?.kind === 'save_catalog_fields' || commit?.kind === 'save_organization_settings' || commit?.kind === 'submit_request' || commit?.kind === 'start_checkout' ? commit : undefined
+  return commit?.kind === 'save_catalog_fields' || commit?.kind === 'save_notification_preferences' || commit?.kind === 'save_organization_settings' || commit?.kind === 'submit_request' || commit?.kind === 'start_checkout' ? commit : undefined
 }
 
 /** An editable catalog record, saved as one change and read back before it is reported saved. */
@@ -567,7 +567,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
   }
   /** Resolves true when the change was saved; a failure is said on the form and resolves false. */
   async function save(leaving = false, split?: Split, overriding = false, publishing = false): Promise<boolean> {
-    if (!commit || waiting || (!publishing && !split && !canSubmit) || busy || publishing && !canPublish) return false
+    if (!commit || waiting || Object.keys(broken).length || (!publishing && !split && !canSubmit) || busy || publishing && !canPublish) return false
     setBusy(true)
     setFailure('')
     setOverride(null)
@@ -704,6 +704,12 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
         if (!announce(response, () => { if (to) go(to, true) }) && to) go(to, true)
         return true
       }
+      if (commit.kind === 'save_notification_preferences') {
+        await host.request(commit.path, commit.method, { ...commit.body, ...Object.fromEntries(sent.map(field => [field.key, field.value])) })
+        await saved()
+        if (refreshed.close_on_save) host.closed?.()
+        return true
+      }
       if (commit.kind === 'save_organization_settings') {
         const body: Record<string, unknown> = structuredClone(commit.base ?? {})
         for (const field of sent) setPath(body, field.key, field.value)
@@ -818,7 +824,11 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
   const stepShell = step && doc.setup_progress_label
   const singleField = !step && !toggles.length && fields.length === 1
   const focusedFigure = singleField && fields[0]!.figure
-  const renderField = (field: CatalogField) => {
+  const trackFocus = (key: string, active: boolean) => setFocused(current => active ? key : current === key ? undefined : current)
+  const renderField = (field: CatalogField) => <FieldFocus.Provider key={field.key} value={active => trackFocus(field.key, active)}>
+    {drawField(field)}
+  </FieldFocus.Provider>
+  const drawField = (field: CatalogField) => {
     const filter = field.choices_by_field
     const choices = [...(field.choices ?? []), ...(addedChoices[field.key] ?? [])].filter(choice => !filter || !choice.value || filter.values[draft[filter.field] ?? '']?.includes(choice.value))
     const { length, limit } = countField(field)
@@ -833,7 +843,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
         {field.section_heading ? <SectionHeading label={field.section_heading} ink={ink} style={{ marginTop: 12, marginBottom: 8 }} /> : null}
         <ToggleRow label={field.label} hint={field.hint} last disabled={busy || field.disabled} problem={problem} value={draft[field.key] === 'true'} setValue={on => change(field, String(on))} ink={ink} />
       </View>
-      const focus = { onFocus: () => setFocused(field.key), onBlur: () => setFocused(current => current === field.key ? undefined : current) }
+      const focus = { onFocus: () => trackFocus(field.key, true), onBlur: () => trackFocus(field.key, false) }
       return <View key={field.key} {...Platform.OS === 'web' && focus} style={{ gap: 4, ...(field.separated ? { paddingBottom: 16, borderBottomWidth: 1, borderBottomColor: ink.border } : {}) }}>
       {doc.field_summary?.before === field.key ? <View style={{ paddingBottom: 12, gap: 4 }}>
         <Text style={{ color: ink.text, fontWeight: '600' }}>{doc.field_summary.label}</Text>
@@ -881,7 +891,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
           disabled={busy || Boolean(field.disabled)} problem={problem} ink={ink} go={go} titled={!step && field.label === doc.title} />
         : field.kind === 'rich_text' && field.rich_text && !source.has(field.key) ? field.key in broken ? null : <EditorBoundary failed={cause => editorFailed(field.key, cause)}>
         <Suspense fallback={<ActivityIndicator style={{ minHeight: 170 }} />}>
-          <RichText label={field.label} canvas={field.canvas === 'body'} invalid={Boolean(problem)} required={!field.optional} describedBy={problem?.id} value={draft[field.key] ?? ''} placeholder={field.placeholder ?? ''} editable={!busy && !field.disabled} labels={field.rich_text.labels}
+          <RichText onFocusChange={async active => trackFocus(field.key, active)} label={field.label} canvas={field.canvas === 'body'} invalid={Boolean(problem)} required={!field.optional} describedBy={problem?.id} value={draft[field.key] ?? ''} placeholder={field.placeholder ?? ''} editable={!busy && !field.disabled} labels={field.rich_text.labels}
             ink={{ text: ink.text, secondary: ink.secondary, border: ink.field_border, accent: ink.accent, muted: ink.muted, card: ink.card }}
             sectionBoundaries={Boolean(field.rich_text.section_choices)}
             inserts={(field.rich_text.section_choices ?? field.rich_text.split_insert?.choices)?.map(({ value, label }) => ({ value, label })) ?? []}
@@ -970,7 +980,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
           : field.kind === 'phone' && field.phone ? <Suspense fallback={<ActivityIndicator />}><PhoneControl field={{ ...field, phone: field.phone }} value={draft[field.key] ?? ''} setValue={next => change(field, next)}
             disabled={busy || Boolean(field.disabled)} problem={problem} ink={ink} /></Suspense>
           : field.kind === 'text' && field.display_only && doc.save_in_header ? <Text style={{ color: ink.secondary }}>{field.display_value ?? field.value}</Text>
-          : <TextField {...Platform.OS !== 'web' && focus} secureTextEntry={field.secret} accessibilityLabel={field.accessible_label ?? field.label} editable={!busy && !field.disabled} multiline={field.kind === 'textarea' || field.kind === 'rich_text'} rows={field.rows} maxLength={field.max_length} placeholder={field.placeholder}
+          : <TextField secureTextEntry={field.secret} accessibilityLabel={field.accessible_label ?? field.label} editable={!busy && !field.disabled} multiline={field.kind === 'textarea' || field.kind === 'rich_text'} rows={field.rows} maxLength={field.max_length} placeholder={field.placeholder}
             inputMode={field.kind === 'url' || field.kind === 'email' ? field.kind : field.kind === 'phone' ? 'tel' : field.kind === 'money' ? 'decimal' : 'text'} autoComplete={field.kind === 'email' ? 'email' : undefined} autoCapitalize={field.kind === 'url' || field.kind === 'email' ? 'none' : undefined} value={field.display_only && field.display_value ? field.display_value : draft[field.key] ?? ''}
             selection={inserted?.key === field.key ? inserted : undefined}
             onSelectionChange={field.insertions ? ({ nativeEvent }) => {
@@ -1013,8 +1023,8 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
         else if (row.external_url) void host.openRoute({ to: row.external_url, presentation: 'external' })
       }} />)}
     </View> : null}
-    {toggles.length ? <View>{toggles.map((field, index) => <ToggleRow key={field.key} label={field.label} hint={field.hint} last={index === toggles.length - 1} disabled={busy || field.disabled} problem={problemOf(field)}
-      value={draft[field.key] === 'true'} setValue={on => change(field, String(on))} ink={ink} />)}</View> : null}
+    {toggles.length ? <View>{toggles.map((field, index) => <FieldFocus.Provider key={field.key} value={active => trackFocus(field.key, active)}><ToggleRow label={field.label} hint={field.hint} last={index === toggles.length - 1} disabled={busy || field.disabled} problem={problemOf(field)}
+      value={draft[field.key] === 'true'} setValue={on => change(field, String(on))} ink={ink} /></FieldFocus.Provider>)}</View> : null}
     <GroupedFields fields={fields.filter(field => !fieldSheet?.fields.includes(field.key))} ink={ink} render={renderField} />
     {fieldSheet ? (() => {
       const summary = doc.fields.find(field => field.key === fieldSheet.summary_field)

@@ -34,12 +34,12 @@ async function markTap(page: Page, control: Locator, marker: string, editable?: 
         const box = element.getBoundingClientRect()
         return box.width > 0 && box.height > 0 && box.right > 0 && box.left < innerWidth && box.bottom > 0 && box.top < innerHeight && getComputedStyle(element).visibility === 'visible'
       })
-      let painted: number | undefined
+      let painted: number | undefined, editableAt: number | undefined
       const frame = () => {
-        const elapsed = performance.now() - start
-        if (painted === undefined && visible(target)) painted = elapsed
-        if (painted !== undefined && (!editable || visible(editable))) {
-          requestAnimationFrame(() => Reflect.set(window, 'tapResult', { elapsed: painted, editable: editable ? elapsed : undefined, input, start }))
+        if (painted === undefined && visible(target)) requestAnimationFrame(time => { painted = time - start })
+        if (editable && editableAt === undefined && visible(editable)) requestAnimationFrame(time => { editableAt = time - start })
+        if (painted !== undefined && (!editable || editableAt !== undefined)) {
+          Reflect.set(window, 'tapResult', { elapsed: painted, editable: editableAt, input, start })
         } else requestAnimationFrame(frame)
       }
       requestAnimationFrame(frame)

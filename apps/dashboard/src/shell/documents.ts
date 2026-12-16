@@ -1,10 +1,10 @@
 import { createContext } from 'react'
 import type { DashboardHost } from '../host'
 import { affectedDocument, type DocumentChange } from '../../../../shared/dashboard-document-change'
-import { responseStatus } from '../catalog/ink'
+import { responseStatus } from '../../../../shared/error-telemetry'
 
 interface Held { value: unknown; opened: number; presented: boolean }
-interface Reading { promise: Promise<unknown>; controller: AbortController; discard(): void; callers: number }
+interface Reading { promise: Promise<unknown>; controller: AbortController; discard(): void; callers: number; foreground: number; replacement?: Reading }
 const changes = new Set<(scope: DocumentChange) => void>()
 export function changeDocuments(scope: DocumentChange) { for (const listener of changes) listener(scope) }
 export function subscribeChanges(listener: (scope: DocumentChange) => void) { changes.add(listener); return () => { changes.delete(listener) } }
@@ -53,7 +53,7 @@ export function createDocuments(request: () => DashboardHost['request']) {
     let discard!: () => void
     const discardedRead = new Promise<typeof discarded>(resolve => { discard = () => resolve(discarded) })
     const flight: Reading = {
-      controller, callers: 0, discard: () => { discard(); controller.abort() },
+      controller, callers: 0, foreground: 0, discard: () => { discard(); controller.abort() },
       promise: Promise.race([
         request()(path, undefined, undefined, controller.signal, low || held.has(path) ? 'low' : undefined),
         discardedRead,
@@ -74,6 +74,7 @@ export function createDocuments(request: () => DashboardHost['request']) {
 
   async function join(path: string, signal: AbortSignal | undefined, low: boolean, flight: Reading) {
     flight.callers++
+    if (!low) flight.foreground++
     let abort: (() => void) | undefined
     const waiting = signal ? new Promise<unknown>((resolve, reject) => {
       abort = () => reject(aborted(signal))
@@ -82,10 +83,15 @@ export function createDocuments(request: () => DashboardHost['request']) {
     }) : flight.promise
     try {
       const value = await waiting
-      if (value === discarded) return low ? undefined : currentRead(path, signal)
+      if (value === discarded) {
+        if (low) return undefined
+        if (signal?.aborted) throw aborted(signal)
+        return join(path, signal, false, flight.replacement ?? flightFor(path, false))
+      }
       if (!low && !held.get(path)?.opened) remember(path, value, true)
       return value
     } finally {
+      if (!low) flight.foreground--
       if (abort) signal?.removeEventListener('abort', abort)
       if (!--flight.callers && reading.get(path) === flight) {
         reading.delete(path)
@@ -139,6 +145,7 @@ export function createDocuments(request: () => DashboardHost['request']) {
         const outdated = reading.get(path)
         reading.delete(path)
         forget(path)
+        if (outdated?.foreground) outdated.replacement = flightFor(path, false)
         outdated?.discard()
       }
     },

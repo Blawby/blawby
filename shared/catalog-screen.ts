@@ -266,7 +266,7 @@ const figureSchema = z.object({
   money: z.optional(z.object({ locale: z.string(), currency: z.string(), caption: z.optional(z.string()) })),
   range: z.optional(z.object({ min: z.number(), max: z.number(), step: z.number().check(z.positive()), initial: z.optional(z.number()) })),
   consequence: z.optional(z.intersection(z.object({
-    label: z.string(), locale: z.string(), currency: z.string(),
+    label: z.string(), unit_label: z.optional(z.string()), locale: z.string(), currency: z.string(),
     nights: z.int().check(z.positive()), saved_percent: z.optional(z.number()), discount: z.optional(z.literal(true)),
   }), z.union([z.object({ base_field: z.string() }), z.object({ base_price_minor: z.nullable(z.int().check(z.nonnegative())) })]))),
   help: z.optional(z.object({ label: z.string(), to: z.string() })),

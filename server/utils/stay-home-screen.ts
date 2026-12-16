@@ -323,7 +323,7 @@ export function stayPriceScreen(event: H3Event, slug: string, productId: string,
       value: existing ? String(existing.price_change) : '', placeholder: t('not_set'), figure: {
         ...(duration ? { result_hero: true as const } : {}),
         range: { min: 1, max: 99, step: 1 },
-        consequence: { label: nightly, locale, currency, base_price_minor: price.base_price_minor, nights: 1, discount: true },
+        consequence: { label: duration ? t('stay_setup_discount_estimate', { value_1: '{amount}', value_2: duration.nights }) : nightly, ...(duration ? { unit_label: nightly } : {}), locale, currency, base_price_minor: price.base_price_minor, nights: duration?.nights ?? 1, discount: true },
       } }
     return form(title, list, duration ? [amount] : [thresholdField, amount], {
       back_to: list, allow_unchanged: false, require_valid_save: true,

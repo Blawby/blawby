@@ -757,6 +757,7 @@ test('listing leaves reload saved check-in and featured choices and show studio 
     await page.reload()
     await expect(page.getByRole('textbox', { name: 'Discount', exact: true })).toHaveValue('10')
     await expect(page.getByText(/135.*per night|per night.*135/)).toBeVisible()
+    await expect(page.getByTestId('figure-result')).toContainText(duration === 'weekly' ? '945' : '3,780')
     await page.screenshot({ path: testInfo.outputPath(`listing-editor-row-06-${duration}-discount-375.png`) })
   }
 

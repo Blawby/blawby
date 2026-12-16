@@ -73,7 +73,7 @@ jobs:
           path.write_text(text.replace(before, baseline))
           PYTHON
           corepack yarn build
-          mv .output "$RUNNER_TEMP/catalog-baseline"
+          mv .output .catalog-baseline
           mv "$RUNNER_TEMP/catalog-candidate" .output
           git restore server/utils/product-management.ts
       - name: Run the hosted Worker comparison

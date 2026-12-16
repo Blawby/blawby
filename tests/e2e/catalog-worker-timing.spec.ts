@@ -1,4 +1,4 @@
-import { writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { expect, test, type APIRequestContext } from '@playwright/test'
 import { catalogScreenDocumentSchema } from '../../shared/catalog-screen'
 import { loginAs } from './helpers/auth'
@@ -47,6 +47,7 @@ test('compare Catalog Worker timing on the same 64-home fixture', async ({ playw
     }
     const timings = { samples, beforeMedianMs: median(samples.map(pair => pair.before)), afterMedianMs: median(samples.map(pair => pair.after)) }
     console.log(JSON.stringify(timings))
+    mkdirSync('test-results', { recursive: true })
     writeFileSync('test-results/catalog-worker-timing.json', JSON.stringify(timings, null, 2))
   } finally {
     await Promise.all([before.request.dispose(), after.request.dispose()])

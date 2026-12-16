@@ -61,7 +61,7 @@ const localWorkerEnvironment = (port: number) => [
 
 const localWorkerCommand = (port: number, output = '.output') => [
   localWorkerEnvironment(port),
-  `corepack yarn wrangler dev ${output}/server/index.mjs --env e2e --persist-to .wrangler/e2e-state-${port}`,
+  `corepack yarn wrangler dev ${output}/server/index.mjs --config wrangler.toml --env e2e --persist-to .wrangler/e2e-state-${port}`,
   `--assets ${output}/public`,
   `--port ${port}`,
   // Parallel local runs each need their own debugger port as well.
@@ -72,7 +72,7 @@ const localWorkerCommand = (port: number, output = '.output') => [
 ].join(' ')
 
 const catalogWorkers = (process.env.CATALOG_TIMING === '1') ? [port, port + 1].map(workerPort => ({
-  command: `corepack yarn wrangler d1 migrations apply DB --local --env e2e --persist-to .wrangler/e2e-state-${workerPort} && ${localWorkerCommand(workerPort, workerPort === port ? '.output' : `${process.env.RUNNER_TEMP}/catalog-baseline`)}`,
+  command: `corepack yarn wrangler d1 migrations apply DB --local --env e2e --persist-to .wrangler/e2e-state-${workerPort} && ${localWorkerCommand(workerPort, workerPort === port ? '.output' : '.catalog-baseline')}`,
   url: `http://localhost:${workerPort}/api/health`,
   reuseExistingServer: false,
   timeout: 180_000,

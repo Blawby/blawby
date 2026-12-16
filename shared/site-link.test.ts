@@ -19,5 +19,9 @@ test('block writes validate link records, list records and playable videos', asy
     assert.throws(() => validateContentBlockData('button_group', { buttons: [{ label: 'Go', url }] }), /Enter a valid link/)
     assert.throws(() => validateContentBlockData('social_posts', { call_to_action: { label: 'Go', url } }), /Enter a valid link/)
   }
-  assert.throws(() => validateContentBlockData('video', { url: '/x' }), /Enter a valid link/)
+  assert.throws(() => validateContentBlockData('video', { url: '/x' }), /Enter a YouTube video link/)
+  for (const markdown of ['[Open](javascript:alert(1))', '<a href="ftp://example.com">Open</a>']) {
+    assert.throws(() => validateContentBlockData('markdown', { markdown, editor_mode: 'source' }), /Enter a valid link/)
+  }
+
 })

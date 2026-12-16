@@ -1,3 +1,5 @@
+import { marked } from 'marked'
+import { sanitizeHtmlForSsr } from './markdown'
 import { isSiteLink } from '../shared/site-link'
 import { memoize } from '../shared/memoize'
 import { platformText } from '~/shared/platform-locales'
@@ -823,9 +825,17 @@ export function validateContentBlockData(type: string, data: Record<string, unkn
   const checkLinks = (shape: Record<string, TenantPageField>, record: Record<string, unknown>) => {
     for (const [key, field] of Object.entries(shape)) {
       const value = record[key]
+      if (field.kind === 'markdown' && typeof value === 'string') {
+        marked.walkTokens(marked.lexer(value), token => {
+          if (token.type === 'link' && !token.href.startsWith('#') && !isSiteLink(token.href)
+            || token.type === 'html' && /\bhref\s*=/i.test(token.text) && sanitizeHtmlForSsr(token.text) !== token.text) {
+            throw new Error('Enter a valid link to this site, an HTTPS address, email or phone number.')
+          }
+        })
+      }
       if (field.kind === 'url' && typeof value === 'string' && value) {
         const video = key === 'video_url' || type === 'video' && key === 'url'
-        if (video ? !youTubeVideoId(value) : !isSiteLink(value)) throw new Error('Enter a valid link to this site, an HTTPS address, email or phone number.')
+        if (video ? !youTubeVideoId(value) : !isSiteLink(value)) throw new Error(video ? 'Enter a YouTube video link.' : 'Enter a valid link to this site, an HTTPS address, email or phone number.')
       }
       if (field.of && value && typeof value === 'object') {
         for (const item of Array.isArray(value) ? value : [value]) if (item && typeof item === 'object') checkLinks(field.of, item as Record<string, unknown>)

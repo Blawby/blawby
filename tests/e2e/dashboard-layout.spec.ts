@@ -184,6 +184,11 @@ test('listing choices, custom link, booking mode and amenities save and reload o
     const unchanged = await page.request.get(endpoint)
     expect(unchanged.status()).toBe(200)
     expect((await unchanged.json()).product.slug).toBe(original.slug)
+    await link.fill(original.slug.toUpperCase() + '!')
+    await expect(page.getByText(/Nothing changed/)).toBeVisible()
+    await expect(page.getByTestId('catalog-save')).toBeDisabled()
+    await expect(page.getByText('This link is already in use; choose another link.', { exact: true })).not.toBeVisible()
+
     const slug = `${original.slug}-coastal`
     const rawSlug = '!'.repeat(250) + slug.toUpperCase()
     await link.fill(rawSlug)
@@ -194,6 +199,7 @@ test('listing choices, custom link, booking mode and amenities save and reload o
     await open(page, `${listing}/custom-link`)
     await page.reload()
     await expect(link).toHaveValue(slug)
+    await expect(page.getByText(new RegExp(`https?://[^ ]+/stays/${slug}`)).last()).toBeVisible()
     const read = await page.request.get(endpoint)
     expect(read.status()).toBe(200)
     expect((await read.json()).product.slug).toBe(slug)

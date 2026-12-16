@@ -80,7 +80,12 @@ export function blockFields(locale: string, block: EditorBlock, prefix: string, 
     if (field.kind === 'text') {
       return [{ key: key(name), label: label(field), kind: field.multiline ? 'textarea' : 'text', value: String(block.data[name] ?? ''), optional, trim: true, ...omitWhenUnset(block.data[name]), ...(hint ? { hint } : {}), ...visible }]
     }
-    if (field.kind === 'url') return [{ key: key(name), label: label(field), kind: 'url', value: String(block.data[name] ?? ''), optional, trim: true, ...(name === 'video_url' || block.type === 'video' && name === 'url' ? { video_url: true as const } : { allow_internal_path: true as const }), invalid_label: t('enter_a_valid_site_link'), ...omitWhenUnset(block.data[name]), ...(hint ? { hint } : {}), ...visible }]
+    if (field.kind === 'url') {
+      const video = name === 'video_url' || block.type === 'video' && name === 'url'
+      return [{ key: key(name), label: label(field), kind: 'url', value: String(block.data[name] ?? ''), optional, trim: true,
+        ...(video ? { video_url: true as const } : { allow_internal_path: true as const }), invalid_label: t(video ? 'enter_a_valid_video_link' : 'enter_a_valid_site_link'),
+        ...omitWhenUnset(block.data[name]), ...(hint ? { hint } : {}), ...visible }]
+    }
     if (field.kind === 'enum') {
       return [{ key: key(name), label: label(field), kind: 'select', value: String(block.data[name] ?? field.default ?? ''), placeholder: t('not_set'), optional, ...omitWhenUnset(block.data[name]),
         choices: (field.options ?? []).filter(option => platform || !option.platformOnly).map(option => ({ value: option.value, label: option.label })), ...(hint ? { hint } : {}), ...visible }]

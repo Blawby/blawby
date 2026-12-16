@@ -753,11 +753,10 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
         return false
       }
       const catalogMessage = doc.error_messages?.[cause instanceof Error && 'code' in cause ? String(cause.code) : '']
-      if (catalogMessage) { setFailure(catalogMessage); return false }
       const key = refusedField(cause)
       const field = key ? baseline.fields.find(entry => (entry.key === key || entry.submit?.key === key) && shown(entry)) : undefined
-      if (field) setRefused(previous => ({ ...previous, [field.key]: { message: say(cause), sent: submission() } }))
-      else setFailure(say(cause))
+      if (field) setRefused(previous => ({ ...previous, [field.key]: { message: catalogMessage ?? say(cause), sent: submission() } }))
+      else setFailure(catalogMessage ?? say(cause))
       return false
     } finally { setBusy(false) }
   }

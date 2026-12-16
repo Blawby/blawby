@@ -35,7 +35,7 @@ export function productLeafScreen(event: H3Event, slug: string, productId: strin
   if (!PRODUCT_SCREENS.has(screen) && !section && !safety && !accessibility && !screen.startsWith('amenities/') && !screen.startsWith('availability/')) return null
   const availability = screen === 'availability' || screen.startsWith('availability/')
   return { statements: availability ? [{ query: `SELECT 1 FROM product_airbnb_listings WHERE organization_id = ${BATCH_VIEWER.organization} AND product_id = ? LIMIT 1`, params: [productId] }] : [],
-    read: ({ product, locations, public_url }, { organization, rows }) => productLeaf(event, slug, productId, screen, section, safety, product, locations, organization, availability && rows.at(-1)!.results.length > 0, public_url) }
+    read: ({ product, locations, custom_link_url }, { organization, rows }) => productLeaf(event, slug, productId, screen, section, safety, product, locations, organization, availability && rows.at(-1)!.results.length > 0, custom_link_url) }
 }
 
 function productLeaf(event: H3Event, slug: string, productId: string, screen: string, section: string | null, safety: boolean, product: DashboardProductRead['product'], locations: DashboardProductRead['locations'], organization: MemberResources['organization'], mapped: boolean, publicUrl: string | null): CatalogScreenDocument {

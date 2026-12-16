@@ -530,14 +530,16 @@ export function prepareProductPublicPresentation(organization: string | { sql: s
           paymentSetup: () => readStripeCheckoutSetup(db, organizationId, env, checkoutSellerFromRows(seller!.results)),
           ...(organizationCurrency === undefined ? {} : { currency: checkedOrganizationCurrency(organizationId, organizationCurrency) }) }) : null
       const page = !siteProduct && product.page ? pagePlan.read(pageRows, organizationId, product.page.path) : null
-      const origin = published!.results.length ? originPlan.read([originRow!], env) : null
+      const siteOrigin = originPlan.read([originRow!], env)
+      const origin = published!.results.length ? siteOrigin : null
       const publicPath = siteProduct ? path && (!readiness || readiness.ready) ? path : null
         : page && page.id === product.page?.id && page.product_id === product.id ? page.path : null
       const publicUrls: Record<string, string> = {}
       if (origin && product.kind === 'dish') for (const location of locations!.results as { id: string; slug: string }[]) {
         publicUrls[location.id] = new URL(presentationForProduct(product).productPath(location.slug, product.slug), origin).toString()
       }
-      return { readiness, publicUrl: origin && publicPath ? new URL(publicPath, origin).toString() : null, publicUrls }
+      return { readiness, publicUrl: origin && publicPath ? new URL(publicPath, origin).toString() : null, publicUrls,
+        customLinkUrl: product.kind === 'stay' && siteOrigin && path ? new URL(path, siteOrigin).toString() : null }
     },
   }
 }

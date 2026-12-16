@@ -332,6 +332,12 @@ test('public profile edits all authored fields together and reloads the saved pr
   await page.screenshot({ path: info.outputPath('account-setup-public-profile-375.png'), fullPage: true })
   await more.click()
   await expect(more).toHaveCount(0)
+  await page.goto(`${profile}/bio`)
+  const introduction = page.getByRole('textbox', { name: 'About you', exact: true })
+  await expect(introduction).toHaveValue(biography)
+  await expect(page.getByText('Tell guests a little about yourself so they can get to know you.', { exact: true })).toBeVisible()
+  await expect.poll(() => introduction.evaluate(element => element.clientHeight >= element.scrollHeight)).toBe(true)
+  await page.screenshot({ path: info.outputPath('account-setup-introduction-375.png'), fullPage: true })
 })
 
 test('earnings performance expands the selected month and preserves the future earnings choice', async ({ page, baseURL }, info) => {

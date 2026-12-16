@@ -579,6 +579,7 @@ export async function readMessageTemplateForm(event: H3Event, slug: string, temp
     const active = ['received', 'check_in', 'check_out', 'custom']
     const scheduling = fields.slice(writing.length).filter(control => control.key !== 'day_clock').map((control): CatalogField => ({ ...control,
       ...(control.key === 'trigger' ? { label: text('schedule_event') } : {}),
+      ...(control.key === 'schedule.send_if_booked_late' ? { hidden_when: [{ field: timingField.key, values: ['custom'] }, { field: 'trigger', values: choices.triggers.filter(choice => choice.body['schedule.trigger'] === 'booking_received').map(choice => choice.value) }] } : {}),
       ...(control.key === 'timing' ? { label: text('when_to_send') } : {}),
       ...(control.key === 'schedule.local_time' ? { label: text('time'), optional: true, omit_empty: true, value: 'offset_days' in schedule ? schedule.local_time ?? '' : '', placeholder: text('schedule_event_clock') } : {}),
       visible_when: [{ field: timingField.key, values: control.key === 'schedule.product_ids' || control.key === 'schedule.channels' ? active : control.key === 'schedule.send_if_booked_late' ? ['check_in', 'check_out', 'custom'] : ['custom'] },

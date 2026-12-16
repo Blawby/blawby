@@ -439,8 +439,8 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
     if (!unchanged) { setSource(new Set()); setBroken({}); setEditors(count => count + 1) }
   }, [doc])
   // A rule on a list of choices holds while any of its chosen values is one the rule names.
-  const shown = (field: CatalogField) => field.visible_when?.every(rule => 'min_count' in rule ? (lists[rule.field] ?? []).length >= rule.min_count
-    : (lists[rule.field] ?? [draft[rule.field] ?? '']).some(value => rule.values.includes(value))) ?? true
+  const shown = (field: CatalogField) => !(field.hidden_when?.every(rule => rule.values.includes(draft[rule.field] ?? '')) ?? false) && (field.visible_when?.every(rule => 'min_count' in rule ? (lists[rule.field] ?? []).length >= rule.min_count
+    : (lists[rule.field] ?? [draft[rule.field] ?? '']).some(value => rule.values.includes(value))) ?? true)
   // A form in steps shows only the fields of the step the reader is on.
   const here = (field: CatalogField) => shown(field) && (!step || step.fields.includes(field.key))
   const toggles = step?.controls ? [] : formFields.filter(field => field.kind === 'toggle' && !field.inline_toggle && here(field))

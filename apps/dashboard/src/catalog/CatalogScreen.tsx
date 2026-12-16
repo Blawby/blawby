@@ -216,6 +216,10 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   async function press(row: CatalogRow) {
     const action = row.action
     if (busy) return
+    if (!action && row.to && !row.append && !row.jump && !row.external_url) {
+      go(row.to, row.replace ?? false)
+      return
+    }
     // A confirmation is answered before the row turns busy: the row stays enabled, so the dialog returns focus to it when cancelled.
     const question = action?.kind === 'remove_product_location' ? { title: action.title, description: action.detail, confirmLabel: action.label, cancelLabel: action.cancel_label }
       : action?.kind === 'request' && action.confirm ? { title: action.confirm.title, description: action.confirm.detail, confirmLabel: action.confirm.confirm_label, cancelLabel: action.confirm.cancel_label }

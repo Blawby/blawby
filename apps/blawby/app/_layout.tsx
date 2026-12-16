@@ -24,10 +24,6 @@ const web = Platform.OS === 'web'
 export default function Layout() {
   useLayoutEffect(finishDashboardFrame, [])
   const session = authClient.useSession()
-  const scope = usePathname().split('/')[2]
-  const sessionId = session.data?.session.id
-  const userId = session.data?.user.id
-  const documents = useMemo(() => createDocuments(() => api), [scope, sessionId, userId])
   const [fontsReady, fontError] = useDashboardFonts()
   const dark = useColorScheme() === 'dark'
   const firstReadFailed = Boolean(useDashboardPageUnavailable()?.read_failure)
@@ -51,6 +47,12 @@ export default function Layout() {
   // The browser keeps its own history and its reader is signed in by now. Its one dashboard screen follows the address, keeping what it has read
   // and drawn; the router beneath records each visit in the browser's history.
   if (Platform.OS === 'web') return <><DashboardScreen /><Slot /></>
+  return <NativeStack signedIn={signedIn} dark={dark} sessionId={session.data?.session.id} userId={session.data?.user.id} />
+}
+
+function NativeStack({ signedIn, dark, sessionId, userId }: { signedIn: boolean; dark: boolean; sessionId?: string; userId?: string }) {
+  const scope = usePathname().split('/')[2]
+  const documents = useMemo(() => createDocuments(() => api), [scope, sessionId, userId])
   // Android draws the app under a transparent status bar whose icons are white unless asked otherwise; a sheet copies the app's choice.
   return <DashboardDocuments.Provider value={documents}><StatusBar barStyle={dark ? 'light-content' : 'dark-content'} /><Stack screenOptions={{ headerShown: false }}>
     <Stack.Protected guard={signedIn}>

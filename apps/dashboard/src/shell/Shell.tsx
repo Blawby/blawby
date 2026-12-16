@@ -158,14 +158,15 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
   // Beside an empty pane a wide screen opens the row a document names (Panes), and that row the one its own document names (a conversation, then
   // its reservation), so each of those documents is read ahead with it. The width is read as the reading starts.
   /** Reads ahead the rows a document opens beside it, as many as Panes follows; one the page already drew is not read again. */
-  const follow = async (level: DashboardLevel, value: unknown, address: string, firstPaint = false) => {
+  const follow = async (level: DashboardLevel, value: unknown, address: string, signal: AbortSignal, firstPaint = false) => {
     for (let hop = 0; widthNow('lg') && hop < 3 && dashboardAutoOpens(level, address); hop++) {
+      if (signal.aborted) return
       const opens = autoOpen(value)
       if (!opens || opens.split('?')[0] === level.path) return
       const beside = resolveDashboardLevels(opens).at(-1)
       if (!beside || beside.thirdPane && !widthNow('wide')) return
       const served = firstPaint ? seeds.current.documents?.[beside.documentPath] : undefined
-      value = served ?? await store.prefetch(beside.documentPath, FRESH_MS)
+      value = served ?? await store.prefetch(beside.documentPath, FRESH_MS, signal)
       level = beside
       address = opens
     }
@@ -173,12 +174,16 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
   // A page's documents open what they name beside them as the page arrives: a conversation's reservation is its own request, not part of the
   // page's, and goes out with the page's first draw rather than after the conversation has drawn.
   useEffect(() => {
+    const controller = new AbortController()
     const deepest = levels.at(-1)
     const served = deepest && seeded?.[deepest.documentPath]
-    if (deepest && served !== undefined) void follow(deepest, served, url, true).catch(error => host.reportError(error, 'Dashboard background refresh'))
-  }, [])
+    if (deepest && served !== undefined) void follow(deepest, served, url, controller.signal, true).catch(error => {
+      if (!controller.signal.aborted) host.reportError(error, 'Dashboard background refresh')
+    })
+    return () => controller.abort()
+  }, [store, url, seeded])
   // A tab's code downloads beside its document, so it draws on the click without waiting for either; it is drawn ahead once both are here.
-  const readAhead = async (level: DashboardLevel, draw: boolean, signal?: AbortSignal) => {
+  const readAhead = async (level: DashboardLevel, draw: boolean, signal: AbortSignal) => {
     const mark = store.generation(level.documentPath)
     const activity = warmup.current
     const [value] = await Promise.all([
@@ -188,15 +193,22 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
       }),
       preloadScreen(level.screen),
     ])
-    if (!draw || activity !== warmup.current || store.generation(level.documentPath) !== mark) return
+    if (!draw || signal.aborted || activity !== warmup.current || store.generation(level.documentPath) !== mark) return
     if (web && !openingCalendar() && value !== undefined && !drawnAhead.current.has(level.documentPath) && !shownPaths.current.has(level.documentPath)) {
       startTransition(() => setDrawingAhead(drawing => activity === warmup.current && store.generation(level.documentPath) === mark &&
         !drawing.some(entry => entry.level.documentPath === level.documentPath) ? [...drawing, { level, document: value }] : drawing))
     }
-    if (!openingCalendar()) await follow(level, value, level.path)
+    if (!openingCalendar()) await follow(level, value, level.path, signal)
   }
   const readAheadError = (error: unknown) => host.reportError(error, 'Dashboard background refresh')
-  const intent = (to: string, draw = false) => { const level = tabDocuments.get(to); if (level && level.tab !== activeTab.current) void readAhead(level, draw || !web).catch(readAheadError) }
+  const tabReads = useRef<AbortController>(undefined)
+  const intent = (to: string, draw = false) => {
+    const level = tabDocuments.get(to)
+    const signal = tabReads.current?.signal
+    if (level && signal && !signal.aborted && level.tab !== activeTab.current) {
+      void readAhead(level, draw || !web, signal).catch(error => { if (!signal.aborted) readAheadError(error) })
+    }
+  }
   useEffect(() => {
     if (!destinationDocument || covered || offline || failure) return
     const controller = new AbortController()
@@ -242,7 +254,9 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
     }
   }, [store, url, destinationDocument, covered, offline, failure])
   useEffect(() => {
-    if (!tabDocuments.size) return
+    if (!tabDocuments.size || covered || offline || failure) return
+    const controller = new AbortController()
+    tabReads.current = controller
     const ahead = (draw = false) => { for (const to of tabDocuments.keys()) intent(to, draw) }
     const focus = (event: FocusEvent) => {
       const link = event.target
@@ -274,6 +288,7 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
     if (web) ahead()
     schedule()
     return () => {
+      controller.abort()
       warmup.current++
       clearTimeout(timer)
       if (idle !== undefined) cancelIdleCallback(idle)
@@ -284,7 +299,7 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
         window.removeEventListener(dashboardFrameCommit, schedule)
       }
     }
-  }, [tabDocuments, store, active])
+  }, [tabDocuments, store, active, covered, offline, failure])
   const arrivingDocument = useMemo(() => (path: string) => {
     const entry = preparedNight.current
     if (entry?.path === path && entry.generation === store.generation(path) && entry.take) {

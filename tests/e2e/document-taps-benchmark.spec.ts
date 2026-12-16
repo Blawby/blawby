@@ -39,13 +39,14 @@ async function markTap(page: Page, control: Locator, marker: string) {
     }, { once: true, capture: true })
     Reflect.deleteProperty(window, 'tapResult')
   }, marker)
-  await control.click()
+  if (page.viewportSize()?.width === 375) await control.tap()
+  else await control.click()
   await page.waitForFunction(() => Reflect.has(window, 'tapResult'))
   return page.evaluate(() => Reflect.get(window, 'tapResult') as { elapsed: number; input: number })
 }
 
-function actions(node: DashboardLayoutNode): string[] {
-  return [...(node.action?.kind === 'route' ? [node.action.to] : []), ...(node.children ?? []).flatMap(actions)]
+function actions(node: DashboardLayoutNode): { to: string; id: string }[] {
+  return [...(node.action?.kind === 'route' ? [{ to: node.action.to, id: node.id }] : []), ...(node.children ?? []).flatMap(actions)]
 }
 
 test('fourteen dashboard taps across a fresh read, a held read and a revisit', async ({ browser, request, baseURL }, info) => {
@@ -87,18 +88,26 @@ test('fourteen dashboard taps across a fresh read, a held read and a revisit', a
   const night = monthDoc.date_grid?.months.flatMap(item => item.days).find(item => item.in_month && item.selectable && item.to?.includes('/calendar/nights') && !item.entries.length && !item.unavailable)
   if (!bar?.to || !next?.to || !nextMonth || !night?.to) throw new Error('The fixture needs a reservation, an editable night and next month')
   const inboxDoc = layoutDocumentSchema.parse(await read(inbox))
-  const threads = actions(inboxDoc.screen.layout.body).filter(to => new RegExp(`^${inbox}/[^/?]+$`).test(to))
+  const threads = actions(inboxDoc.screen.layout.body).map(action => action.to).filter(to => new RegExp(`^${inbox}/[^/?]+$`).test(to))
   const todayDoc = layoutDocumentSchema.parse(await read(root))
-  const todayThread = actions(todayDoc.screen.layout.body).find(to => to.startsWith(inbox + '/'))
-  if (!threads[1] || !todayThread) throw new Error('The fixture needs two Inbox threads and one Today conversation')
-  const thread = threads[0]!
-  const threadDoc = catalogScreenDocumentSchema.parse(await read(thread))
-  const reservation = threadDoc.thread?.reservation_to
-  const scheduled = threadDoc.thread?.scheduled_to
-  if (!reservation || !scheduled) throw new Error('The thread needs its reservation and scheduled messages')
-  const manage = `${reservation}/manage`
-  const change = catalogScreenDocumentSchema.parse(await read(manage)).rows.find(row => row.id === 'dates')?.to
-  if (!change) throw new Error('The fixture needs a changeable reservation')
+  const todayConversation = actions(todayDoc.screen.layout.body).find(action => action.to.startsWith(inbox + '/'))
+  if (!threads[1] || !todayConversation) throw new Error('The fixture needs two Inbox threads and one Today conversation')
+  const todayThread = todayConversation.to
+  let guest: { thread: string; reservation: string; scheduled: string; manage: string; change: string } | undefined
+  for (const thread of new Set([todayThread, ...threads])) {
+    const doc = catalogScreenDocumentSchema.parse(await read(thread)).thread
+    const reservation = doc?.reservation_to
+    const scheduled = doc?.scheduled_to
+    if (!reservation || !scheduled) continue
+    const manage = `${reservation}/manage`
+    const change = catalogScreenDocumentSchema.parse(await read(manage)).rows.find(row => row.id === 'dates')?.to
+    if (change) { guest = { thread, reservation, scheduled, manage, change }; break }
+  }
+  if (!guest) throw new Error('The fixture needs a guest thread with scheduled messages and a changeable reservation')
+  const { thread, reservation, scheduled, manage, change } = guest
+  const threadOnly = new URL(thread, baseURL)
+  threadOnly.searchParams.set('editMode', 'translations')
+  const threadSource = threadOnly.pathname + threadOnly.search
   const nightDoc = catalogScreenDocumentSchema.parse(await read(night.to))
   const nightly = nightDoc.cards?.find(row => row.id === 'night-price')?.to
   if (!nightly) throw new Error('The night needs a price editor')
@@ -112,20 +121,21 @@ test('fourteen dashboard taps across a fresh read, a held read and a revisit', a
     const control = page.getByRole('button', { name: 'Details', exact: true }).filter({ visible: true })
     if (await control.count()) await control.first().click()
   }
+  const reservationHeading = '#dashboard-panel-booking-details :is(h2, [role="heading"][aria-level="2"])'
   const cases: Destination[] = [
     { name: 'per-night', from: price, to: price + '/nightly', control: byId('catalog-nightly'), marker: 'input[aria-label^="Per night"]' },
     { name: 'monthly-discount', from: price, to: price + '/monthly', control: byId('catalog-monthly'), marker: 'input[aria-label^="Discount"]' },
     { name: 'agreement-template', from: agreement, to: agreement + '/template', control: byId('catalog-template'), marker: 'textarea[aria-label="Write your template"]:not([disabled]):not([readonly])' },
     { name: 'inbox-thread', from: inbox, to: threads[1]!, control: link(threads[1]!), marker: '[aria-label^="Write a message"]' },
-    { name: 'thread-reservation', from: thread + '?editMode=translations', to: reservation, prepare: details, control: page => page.getByText('Show reservation', { exact: true }).filter({ visible: true }).first(), marker: '#dashboard-panel-booking-details ' + id('catalog-summary') },
-    { name: 'calendar-reservation', from: month, to: bar.to, control: link(bar.to), marker: '#dashboard-panel-booking-details ' + id('catalog-summary') },
+    { name: 'thread-reservation', from: threadSource, to: reservation, prepare: details, control: page => page.getByText('Show reservation', { exact: true }).filter({ visible: true }).first(), marker: reservationHeading },
+    { name: 'calendar-reservation', from: month, to: bar.to, control: link(bar.to), marker: reservationHeading },
     { name: 'next-month', from: month, to: next.to, control: page => page.getByLabel('Next month', { exact: true }).first(), marker: id('month-' + nextMonth), back: async page => { await page.getByLabel('Previous month', { exact: true }).first().click() } },
     { name: 'home-month', from: all, to: month, control: page => page.getByRole('button', { name: cabin.home.internal_name, exact: true }).filter({ visible: true }).first(), marker: id('month-' + monthDoc.business_calendar?.month) },
-    { name: 'night-editor', from: month, to: night.to, control: link(night.to), marker: '#dashboard-panel-stay-nights :is(' + id('dashboard-menu-night-price') + ',' + id('catalog-night-price') + ')' },
+    { name: 'night-editor', from: month, to: night.to, control: link(night.to), marker: '#dashboard-panel-stay-nights ' + id('dashboard-menu-night-price') + ':is(a,[role="link"])' },
     { name: 'nightly-price', from: night.to, to: nightly, control: link(nightly), marker: 'input[aria-label^="Nightly price"]' },
-    { name: 'today-thread', from: root, to: todayThread, control: link(todayThread), marker: '[aria-label^="Write a message"]' },
+    { name: 'today-thread', from: root, to: todayThread, control: byId(todayConversation.id), marker: '[aria-label^="Write a message"]' },
     { name: 'inbox-search', from: inbox, to: search, control: byId('inbox-search-toggle'), marker: 'input[aria-label="Search messages"]', back: async page => { await page.getByRole('button', { name: 'Close search', exact: true }).first().click() } },
-    { name: 'sent-and-upcoming', from: thread + '?editMode=translations', to: scheduled, control: page => page.getByRole('button', { name: 'Sent and upcoming', exact: true }).filter({ visible: true }).first(), marker: '#dashboard-panel-conversation-outbox [role="heading"]' },
+    { name: 'sent-and-upcoming', from: threadSource, to: scheduled, control: page => page.getByRole('button', { name: 'Sent and upcoming', exact: true }).filter({ visible: true }).first(), marker: '#dashboard-panel-conversation-outbox [role="heading"]' },
     { name: 'change-dates', from: manage, to: change, control: byId('catalog-dates'), marker: '[aria-label="Check-in"]' },
   ]
   const storageState = await request.storageState()
@@ -141,8 +151,8 @@ test('fourteen dashboard taps across a fresh read, a held read and a revisit', a
     const results: unknown[] = []
     const paints: unknown[] = []
     const start = Date.now()
-    for (const [route, marker] of [[root, id('today-title')], [inbox, id('inbox-title')], [all, `[data-calendar-home], ${id('home-' + cabin.home.product_id)}`], [listing, id('catalog-name')]] as const) {
-      const context = await browser.newContext({ baseURL, storageState, viewport: { width, height: 900 }, hasTouch: width === 375, serviceWorkers: 'block' })
+    for (const [route, marker] of [[root, id('today-title')], [inbox, id('inbox-title')], [all, `[data-calendar-home], ${id('calendar-home-' + cabin.home.product_id)}`], [listing, id('catalog-name')]] as const) {
+      const context = await browser.newContext({ baseURL, storageState, viewport: { width, height: 900 }, isMobile: width === 375, hasTouch: width === 375, serviceWorkers: 'block' })
       try {
         const page = await context.newPage()
         const session = await context.newCDPSession(page)
@@ -158,7 +168,7 @@ test('fourteen dashboard taps across a fresh read, a held read and a revisit', a
       } finally { await context.close() }
     }
     for (const phase of ['early', 'ready'] as const) for (const step of cases) {
-      const context = await browser.newContext({ baseURL, storageState, viewport: { width, height: 900 }, hasTouch: width === 375, serviceWorkers: 'block' })
+      const context = await browser.newContext({ baseURL, storageState, viewport: { width, height: 900 }, isMobile: width === 375, hasTouch: width === 375, serviceWorkers: 'block' })
       try {
         const target = endpoint(step.to)
         await context.addInitScript(({ early, target }) => {

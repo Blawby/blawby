@@ -350,6 +350,7 @@ test('earnings performance expands the selected month and preserves the future e
     await breakdown.click()
     await expect(breakdown).toHaveAttribute('aria-expanded', 'true')
     for (const label of ['Gross earnings', 'Adjustments', 'Fees', 'Taxes', 'Total paid']) await expect(card.getByText(label, { exact: true })).toBeVisible()
+    await card.scrollIntoViewIfNeeded()
     await picture(page, info, `earnings-${vertical}-expanded`)
     await breakdown.click()
     await expect(card.getByText('Gross earnings', { exact: true })).toHaveCount(0)
@@ -358,11 +359,31 @@ test('earnings performance expands the selected month and preserves the future e
     await expect(page).toHaveURL(/future=true/)
     await page.reload()
     await expect(future).toBeChecked()
+    await page.getByTestId('dashboard-menu-comparison').scrollIntoViewIfNeeded()
     await picture(page, info, `earnings-${vertical}-comparison`)
+    // contract/1.9.6-74: MenuInsights.swift uses this exact performance query.
     const native = await page.request.get(`/api/dashboard/payments?org=${tenant.slug}&view=performance&year=${month.slice(0, 4)}&month=${month}&comparison=previous_year`)
     expect(native.status()).toBe(200)
     const report = await native.json() as { months: Array<{ month: string; total: number; paid: number; refunded: number; channels: number }>; comparison: { year: number } }
     expect(report.comparison.year).toBe(Number(month.slice(0, 4)) - 1)
     for (const entry of report.months) expect(entry.total).toBe(entry.paid - entry.refunded + entry.channels)
   }
+})
+
+
+test('released account and team requests retain their decoded fields', async ({ page, baseURL }) => {
+  const tenant = seededTenant('lodging')
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  // contract/1.9.6-74: AccountSettings.swift and TeamManagementView.swift.
+  const account = await page.request.get('/api/account/screen?view=account')
+  expect(account.status()).toBe(200)
+  const accountDocument = await account.json() as { title: string; rows: Array<{ id: string; label: string }> }
+  expect(accountDocument.title.length).toBeGreaterThan(0)
+  expect(accountDocument.rows.length).toBeGreaterThan(0)
+  for (const row of accountDocument.rows) { expect(typeof row.id).toBe('string'); expect(typeof row.label).toBe('string') }
+  const members = await page.request.get(`/api/dashboard/members?org=${tenant.slug}`)
+  expect(members.status()).toBe(200)
+  const team = await members.json() as { members: Array<{ id: string; role: string; user: { email: string } }> }
+  expect(team.members.length).toBeGreaterThan(0)
+  for (const member of team.members) { expect(typeof member.id).toBe('string'); expect(typeof member.role).toBe('string'); expect(typeof member.user.email).toBe('string') }
 })

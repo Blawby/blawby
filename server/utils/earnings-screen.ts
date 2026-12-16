@@ -161,10 +161,10 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
     const total = data.items.reduce((sum, item) => sum + item.paid, 0)
     const share = (paid: number) => total ? Math.round((paid / total) * 1000) / 10 : 0
     return withHelp({ title: t('cms.performance'), lead: t('cms.monthly_view_value_1', { value_1: year }),
-      filters: periodFilters(month, false), filter_label: t('cms.month'), active_filter: month,
+      filters: periodFilters(month, false, { future: future ? 'true' : undefined }), filter_label: t('cms.month'), active_filter: month,
       cards: [{ id: 'year', label: t('cms.summary'), value: money(selected.total, data.currency), summary: t('cms.total_for_value_1_value_2', { value_1: monthTitle(month, { month: 'long' }), value_2: data.currency }), card_style: 'report',
         chart: monthsChart(data.months.map(row => ({ month: row.month, parts: earningsParts(row), total: row.total })), { locale, currency: data.currency, selected: month, label: t('cms.earnings_by_month'), hidden: t('cms.future_value_hidden'), previous_label: t('cms.previous_month'), next_label: t('cms.next_month'),
-          table: chartTable(t('cms.total')), open: next => route('performance', { month: next, year: String(year) }) }) },
+          table: chartTable(t('cms.total')), open: next => route('performance', { month: next, year: String(year), future: future ? 'true' : undefined }) }) },
         { id: 'selected-month', label: monthTitle(month), card_style: 'report', columns: [
         { label: t('cms.paid'), value: money(paid, data.currency) }, { label: t('cms.upcoming'), value: money(upcoming, data.currency) }, { label: t('cms.total'), value: money(paid + upcoming, data.currency) }],
         details: { label: t('cms.paid_breakdown'), rows: [{ label: t('cms.gross_earnings'), value: money(selected.paid, data.currency) }, { label: t('cms.adjustments'), value: money(-selected.refunded, data.currency) }, { label: t('cms.fees'), value: money(-stored.costs.fees, data.currency) }, { label: t('payment.tax'), value: money(-stored.costs.tax, data.currency) }, { label: t('cms.total_paid'), value: money(paid, data.currency) }] } },

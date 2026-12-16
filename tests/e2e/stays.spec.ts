@@ -766,6 +766,10 @@ test('a host changes a cleaner assignment from the member and reads it from the 
   await page.goto(`/dashboard/${slug}/team/${memberId}/profile`)
   await expect(page.getByTestId('profile-stat-card')).toBeVisible()
   await expect(page.getByTestId('profile-stat-card').locator('[data-testid^="profile-figure-"]')).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Introduce yourself', exact: true })).toBeVisible()
+  await page.screenshot({ path: info.outputPath('account-setup-empty-profile-375.png'), fullPage: true })
+  await page.getByRole('link', { name: 'Introduce yourself', exact: true }).click()
+  await expect(page).toHaveURL(new RegExp(`/team/${memberId}/profile/edit$`))
   const memberPath = `/dashboard/${slug}/team/${memberId}`
   const homePath = `/dashboard/${slug}/products/${productId}/team`
   await page.goto(memberPath)

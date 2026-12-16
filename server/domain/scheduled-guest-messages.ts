@@ -510,7 +510,7 @@ export async function resendScheduledGuestMessage(db: DbClient, env: SendEnv, ac
   if (read.author_user_id === null && !access.manage) messagingError(403, 'MESSAGING_ROLE_REQUIRED', 'Only workspace managers can change automatic messages', 'permissions.operations.update')
   const { template_changed, ...found } = read
   const row = scheduledGuestMessage(found)
-  if (row.status !== 'failed' || row.message_id !== null || row.error_code === null
+  if (row.status !== 'failed' || row.message_id !== null || !isScheduledFailureCode(row.error_code)
     || scheduledFailureRemedy({ ...row, error_code: row.error_code, template_changed: template_changed === 1 }) !== 'resend') {
     messagingError(409, 'SCHEDULED_MESSAGE_NOT_RESENDABLE', 'Only a message whose provider call or delivery failed can be sent again; any other failure is fixed at its cause', 'status')
   }

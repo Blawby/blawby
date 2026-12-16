@@ -13,7 +13,7 @@ import guidedHomeRoute from '../../server/api/dashboard/stay-homes/setup.post.ts
 import calendarRoute from '../../server/api/dashboard/bookings/calendar.get.ts'
 import { getLocation } from '../../server/utils/location-management.ts'
 import { getProduct } from '../../server/utils/product-management.ts'
-import { publicStayCalendarRead, quoteStay, readStayHome } from '../../server/domain/stays.ts'
+import { cancelStay, createStay, publicStayCalendarRead, quoteStay, readStayHome } from '../../server/domain/stays.ts'
 import { executeBatch } from '../../server/db/index.ts'
 import { stayHomeAccessibilityDefinitions } from '../../shared/stay-accessibility.ts'
 import { addLocalDays, localDateAt } from '../../utils/timezone.ts'
@@ -376,6 +376,29 @@ test('a home added by hand is a new location and an unpublished stay, checked, r
     assert.deepEqual(catalogScreenDocumentSchema.parse(titleBody).fields[0]?.text_editor, {
       counter_limit: 50, counter: '{remaining}/{limit} available',
     })
+    // The authenticated unit documents keep a removed member only while its guest is upcoming, never as a picker action.
+    const otherId = (second.body.home as { product_id: string }).product_id
+    assert.equal((await call(owner, 'PATCH', { timezone: publishedHome.timezone, base_price_minor: 10000 }, otherId)).status, 200)
+    assert.equal((await call(owner, 'PATCH', { unit_id: made.product_id }, otherId)).status, 200)
+    const access = { organizationId: ORG, actorId: 'owner', manage: true }
+    const arrival = addLocalDays(firstDate, 10)
+    const guest = await createStay(db, env, access, { product_id: otherId, idempotency_key: 'removed-unit-guest', check_in_date: arrival, check_out_date: addLocalDays(arrival, 3), adults: 1, guest_name: 'Guest', total_minor: 30000 })
+    await db.prepare('UPDATE products SET active = 0, removed_at = ? WHERE organization_id = ? AND id = ?').bind(new Date().toISOString(), ORG, otherId).run()
+    const listing = async (leaf: string) => {
+      const response = await app.request(Object.assign(new Request(BASE + listingScreenEndpoint('org', made.product_id, leaf), {
+        headers: { cookie: owner, origin: BASE, 'accept-language': 'en-US' },
+      }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+      const body = await response.json()
+      assert.equal(response.status, 200, JSON.stringify(body))
+      return catalogScreenDocumentSchema.parse(body)
+    }
+    const picker = await listing('unit')
+    assert(picker.rows.some(row => row.id === `peer-${otherId}` && !row.action))
+    assert(!picker.rows.some(row => row.id === otherId), 'a removed home is not selectable')
+    assert((await listing('index')).rows.find(row => row.id === 'unit')!.summary!.includes('River Loft'))
+    await cancelStay(db, env, access, guest.id, { version: guest.version })
+    assert(!(await listing('unit')).rows.some(row => row.id === `peer-${otherId}` || row.id === otherId))
+    assert(!(await listing('index')).rows.find(row => row.id === 'unit')!.summary!.includes('River Loft'))
   } finally {
     await runtime.dispose()
   }

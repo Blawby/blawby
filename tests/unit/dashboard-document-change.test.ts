@@ -5,6 +5,25 @@ import { createDocuments } from '../../apps/dashboard/src/shell/documents.ts'
 import { affectedDocument, writeDocuments } from '../../shared/dashboard-document-change.ts'
 import { businessCalendarLink } from '../../shared/business-calendar.ts'
 
+test('the destination consumes the read started by navigation even if it already finished', async () => {
+  const path = '/api/dashboard/catalog?org=fixture&view=listing&product_id=home'
+  const reads: string[] = []
+  const store = createDocuments(() => async endpoint => {
+    reads.push(endpoint)
+    return { read: reads.length }
+  })
+  store.open(path)
+  await new Promise<void>(resolve => setImmediate(resolve))
+  assert.deepEqual(await store.read(path), { read: 1 })
+  assert.deepEqual(reads, [path])
+  assert.deepEqual(await store.read(path), { read: 2 })
+
+  store.open(path)
+  store.finishNavigation('/api/dashboard/today')
+  await new Promise<void>(resolve => setImmediate(resolve))
+  assert.deepEqual(await store.read(path), { read: 4 })
+})
+
 test('a pane waiting for a stale prefetch joins one post-write read', async () => {
   const task = '/api/dashboard/catalog?org=fixture&view=tasks&task_id=task&leaf=task'
   const edit = '/api/dashboard/catalog?org=fixture&view=tasks&task_id=task&leaf=edit'

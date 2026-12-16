@@ -55,6 +55,9 @@ export function createDocuments(request: () => DashboardHost['request']) {
   }
 
   return {
+    finishNavigation(path?: string) {
+      if (opening?.path !== path) opening = undefined
+    },
     open(path?: string, fresh = 0) {
       if (path && opening?.path === path && opening.generation === generation(path)) return
       opening = undefined

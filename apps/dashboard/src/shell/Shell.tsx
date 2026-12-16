@@ -71,13 +71,16 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
   const seeds = useRef({ source: initialDocuments, documents: initialDocuments })
   if (seeds.current.source !== initialDocuments) seeds.current = { source: initialDocuments, documents: initialDocuments }
   const preparedNight = useRef<{ path: string; generation: number; preview: unknown; take?: () => Promise<unknown>; shown?: true }>(undefined)
+  const destinationDocument = levels.at(-1)?.documentPath
+  useLayoutEffect(() => { store.finishNavigation(destinationDocument) }, [store, url, destinationDocument])
   // A navigation reads its foreground document while the router commits the new pane.
-  const open = useCallback((action: Parameters<DashboardHost['openRoute']>[0]) => {
+  const open = useCallback(async (action: Parameters<DashboardHost['openRoute']>[0]) => {
     const level = web && action.presentation === 'page' ? resolveDashboardRoute(action.to) : undefined
-    const startsRead = level && (level.id === 'booking-details' || level.id === 'product' || level.id === 'today' || level.id === 'organization-messages' ||
+    const startsRead = level && level.documentPath !== resolveDashboardRoute(window.location.pathname + window.location.search)?.documentPath &&
+      (level.id === 'booking-details' || level.pane === 'editor' && level.id === 'product' || level.id === 'today' || level.id === 'organization-messages' ||
       (level.id === 'org-calendar' && new URL(action.to, host.apiBaseUrl).searchParams.has('product_id')))
     store.open(startsRead ? level.documentPath : undefined, FRESH_MS)
-    return host.openRoute(action)
+    await host.openRoute(action)
   }, [host, store, web])
   const paneHost = useMemo<DashboardHost>(() => ({ ...host, async openRoute(action) {
     const level = web && action.presentation === 'page' ? resolveDashboardRoute(action.to) : undefined

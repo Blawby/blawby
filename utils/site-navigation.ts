@@ -52,11 +52,11 @@ function target(value: unknown, field: string): SiteNavigationTarget {
   const value_ = raw.trim()
   if (key === 'page_id') return { page_id: value_ }
   if (key === 'path') {
-    if (!value_.startsWith('/') || value_.startsWith('//') || /[\\\s]/.test(value_)) throw new Error('Enter a valid link to this site, an HTTPS address, email or phone number.')
+    if (!value_.startsWith('/') || value_.startsWith('//') || /[\\\s]/.test(value_)) throw new Error('Enter a valid link: HTTP or HTTPS, email, phone, SMS, a site path or an in-page anchor.')
     return { path: value_ }
   }
   if (key === 'url') {
-    if (!isSiteLink(value_)) throw new Error('Enter a valid link to this site, an HTTPS address, email or phone number.')
+    if (!isSiteLink(value_)) throw new Error('Enter a valid link: HTTP or HTTPS, email, phone, SMS, a site path or an in-page anchor.')
     return { url: value_ }
   }
   throw new Error(`${field} must name a page_id, a path or a url`)
@@ -162,13 +162,13 @@ export function resolveSiteNavigation(stored: StoredSiteNavigation | null, input
   const follow = (entry: StoredNavigationLink): NavigationLink | null => {
     if ('page_id' in entry.target) {
       const page = pages.get(entry.target.page_id)
-      return page && isInternalRoute(page.path) ? { label: entry.label || page.title, href: page.path, external: false } : null
+      return page && siteHref(page.path) ? { label: entry.label || page.title, href: page.path, external: false } : null
     }
     if ('url' in entry.target) {
       const href = siteHref(entry.target.url)
       return href ? { label: entry.label!, href, external: !isInternalRoute(href) } : null
     }
-    return isInternalRoute(entry.target.path) ? { label: entry.label!, href: entry.target.path, external: false } : null
+    return siteHref(entry.target.path) ? { label: entry.label!, href: entry.target.path, external: false } : null
   }
   const links = (entries: StoredNavigationLink[]) => entries.map(follow).filter((entry): entry is NavigationLink => entry !== null)
   const header = stored?.header

@@ -1,4 +1,4 @@
-import { isSiteLink } from '../shared/site-link';
+import { siteHref } from '../shared/site-link';
 import { marked, type MarkedOptions, type Token, type Tokens } from "marked";
 
 // marked's text renderer HTML-escapes apostrophes/quotes (e.g. "you're"
@@ -176,7 +176,7 @@ export function sanitizeHtmlForSsr(html: string) {
             // eslint-disable-next-line no-control-regex -- intentionally stripping control chars used to obfuscate protocols
             .replace(/[\u0000-\u001f\u007f\s]+/g, "")
             .toLowerCase();
-          if ((attr.toLowerCase() === 'href' && !value.startsWith('#') && !isSiteLink(decodeEntitiesForProtocolCheck(value))) || /^(javascript|data|vbscript|file):/i.test(normalized)) {
+          if ((attr.toLowerCase() === 'href' && value !== '' && !siteHref(value)) || /^(javascript|data|vbscript|file):/i.test(normalized)) {
             return quote ? `${attr}=${quote}#${quote}` : `${attr}=#`;
           }
           return match;

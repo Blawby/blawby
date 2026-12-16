@@ -35,7 +35,7 @@
   "cms.feature_icons.WrenchIcon": "Herramientas",
   "cms.feature_icons.XCircleIcon": "Cerrar",
   "cms.enter_a_valid_video_link": "Introduce un enlace de vídeo de YouTube.",
-  "cms.enter_a_valid_site_link": "Introduce un enlace válido a este sitio, una dirección HTTPS, un correo electrónico o un enlace telefónico.",
+  "cms.enter_a_valid_site_link": "Introduce un enlace válido: HTTP o HTTPS, correo, teléfono, SMS, ruta del sitio o ancla de página.",
   "cms.custom_link": "Enlace personalizado",
   "cms.nothing_changed": "No ha cambiado nada.",
   "cms.custom_link_taken": "Este enlace ya está en uso; elige otro enlace.",

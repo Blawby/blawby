@@ -4663,7 +4663,7 @@ export default {
     "this_field_is_required": "This field is required",
     "enter_a_valid_amount": "Enter a valid amount",
     "enter_a_valid_video_link": "Enter a YouTube video link.",
-    "enter_a_valid_site_link": "Enter a valid link to this site, an HTTPS address, email or phone number.",
+    "enter_a_valid_site_link": "Enter a valid link: HTTP or HTTPS, email, phone, SMS, a site path or an in-page anchor.",
     "enter_a_valid_link": "Enter a link starting with https://",
     "enter_a_valid_number": "Enter a valid number",
     "enter_a_valid_measurement": "Enter a valid measurement",

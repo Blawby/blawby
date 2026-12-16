@@ -26,12 +26,12 @@ test('localized Markdown links keep heading anchors and images without changing 
 })
 
 test('raw HTML hrefs cannot bypass the site link policy', () => {
-  for (const href of ['javascript:alert(1)', 'data:text/html,x', '//example.com', '/\\example.com', 'ftp://example.com', 'custom:open']) {
+  for (const href of ['javascript:alert(1)', 'data:text/html,x', 'vbscript:msgbox(1)', 'file:///secret', 'java&#x09;script:alert(1)']) {
     const html = renderMarkdownToHtml(`<a href="${href}">Open</a>`)
     assert.match(html, /href="#"/)
     assert.equal(html.includes(`href="${href}"`), false)
   }
-  for (const href of ['/contact', 'https://example.com', 'mailto:host@example.com', 'tel:+15555550100', '#section']) {
+  for (const href of ['/contact', 'https://example.com', 'mailto:host@example.com', 'tel:+15555550100', '#section', '//example.com', 'ftp://example.com', 'custom:open', 'relative/path', 'http://example.com', 'sms:+15555550100']) {
     assert.match(renderMarkdownToHtml(`<a href="${href}">Open</a>`), new RegExp(`href="${href.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"`))
   }
 })

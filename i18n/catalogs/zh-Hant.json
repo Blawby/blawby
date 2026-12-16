@@ -35,7 +35,7 @@
   "cms.feature_icons.WrenchIcon": "工具",
   "cms.feature_icons.XCircleIcon": "關閉",
   "cms.enter_a_valid_video_link": "請輸入 YouTube 影片連結。",
-  "cms.enter_a_valid_site_link": "請輸入本站路徑、HTTPS 網址、電子郵件或電話的有效連結。",
+  "cms.enter_a_valid_site_link": "請輸入有效連結：HTTP 或 HTTPS、電子郵件、電話、簡訊、站內路徑或頁內錨點。",
   "cms.custom_link": "自訂連結",
   "cms.nothing_changed": "沒有變更。",
   "cms.custom_link_taken": "此連結已被使用，請選擇其他連結。",

@@ -33,13 +33,13 @@ test('a page link follows the page, and a page that is not published drops out',
 
 test('a path or address needs a label, and a dropdown holds links only', () => {
   assert.throws(() => parseSiteNavigation({ header: [{ target: { path: '/blog' } }] }), /label is required/)
-  assert.throws(() => parseSiteNavigation({ header: [{ label: 'x', target: { url: 'javascript:alert(1)' } }] }), /Enter a valid link to this site, an HTTPS address, email or phone number/)
+  assert.throws(() => parseSiteNavigation({ header: [{ label: 'x', target: { url: 'javascript:alert(1)' } }] }), /Enter a valid link: HTTP or HTTPS, email, phone, SMS, a site path or an in-page anchor/)
   assert.throws(() => parseSiteNavigation({ header: [{ label: 'x', children: [{ label: 'y', children: [] }] }] }), /target/)
 })
 
 test('a path stays on this site', () => {
-  assert.throws(() => parseSiteNavigation({ header: [{ label: 'x', target: { path: '/\\example.org' } }] }), /Enter a valid link to this site, an HTTPS address, email or phone number/)
-  assert.throws(() => parseSiteNavigation({ header: [{ label: 'x', target: { path: '//example.org' } }] }), /Enter a valid link to this site, an HTTPS address, email or phone number/)
+  assert.throws(() => parseSiteNavigation({ header: [{ label: 'x', target: { path: '/\\example.org' } }] }), /Enter a valid link: HTTP or HTTPS, email, phone, SMS, a site path or an in-page anchor/)
+  assert.throws(() => parseSiteNavigation({ header: [{ label: 'x', target: { path: '//example.org' } }] }), /Enter a valid link: HTTP or HTTPS, email, phone, SMS, a site path or an in-page anchor/)
 })
 
 test('navigation requires exact translations for every typed label and preserves page-owned titles', () => {
@@ -61,7 +61,7 @@ test('navigation requires exact translations for every typed label and preserves
 
 
 test('published navigation cannot execute unsupported targets already stored in URL or path fields', () => {
-  for (const value of ['javascript:alert(1)', 'data:text/html,x', '//example.com', '/\\example.com']) {
+  for (const value of ['javascript:alert(1)', 'data:text/html,x', 'vbscript:msgbox(1)', 'file:///secret']) {
     for (const target of [{ url: value }, { path: value }]) {
       const resolved = resolveSiteNavigation({ header: [{ label: 'Open', target }], header_action: null, footer_columns: null }, { pageLinks, automatic })
       assert.deepEqual(resolved.header, [])

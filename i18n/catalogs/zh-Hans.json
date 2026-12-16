@@ -35,7 +35,7 @@
   "cms.feature_icons.WrenchIcon": "工具",
   "cms.feature_icons.XCircleIcon": "关闭",
   "cms.enter_a_valid_video_link": "请输入 YouTube 视频链接。",
-  "cms.enter_a_valid_site_link": "请输入本站路径、HTTPS 地址、电子邮件或电话的有效链接。",
+  "cms.enter_a_valid_site_link": "请输入有效链接：HTTP 或 HTTPS、电子邮件、电话、短信、站内路径或页内锚点。",
   "cms.custom_link": "自定义链接",
   "cms.nothing_changed": "没有更改。",
   "cms.custom_link_taken": "此链接已被使用，请选择其他链接。",

@@ -31,6 +31,7 @@ import { dashboardOrganizationSlug } from '~/utils/dashboard-path'
 import type { BatchQuery } from '~/server/db'
 import { HTTPError } from 'nitro'
 import { buildLoginUrl } from '~/shared/auth/return-target'
+import { bookingAccessPane } from '~/server/utils/dashboard-bookings'
 import { prepareAccountWorkspaces } from '~/server/utils/account-workspaces'
 import { withViewer } from '~/server/utils/member-access'
 import { prepareUnreadMailboxes } from '~/server/domain/guest-threads/repository'
@@ -116,12 +117,7 @@ export async function readDashboardAnswer(event: H3Event): Promise<DashboardAnsw
     const [session, account, , accountShell] = await Promise.all([readDashboardSession(event), readDashboardAccount(event), read(panes),
       slug ? undefined : readAccountShell(event)])
     const reservation = levels.find(level => level.org !== null && level.thirdPane)
-    if (reservation) {
-      const thread = levels.find(level => /\/api\/messages\/[^/]+\/screen/.test(level.documentPath))
-      const document = thread && documents[thread.documentPath]
-      const destination = isRecord(document) && isRecord(document.thread) ? document.thread.reservation_to : undefined
-      if (typeof destination !== 'string' || !(reservation.path === destination || reservation.path.startsWith(destination + '/'))) return { notFound: 'page', context }
-    }
+    if (reservation) await readLevel(reservation)
     // Each screen that opens a row on arrival is followed, so the panes it opens are drawn from this read too: a record being made at every width,
     // an index's first row beside it on a desktop.
     const opened: string[] = []
@@ -151,6 +147,10 @@ export async function readDashboardAnswer(event: H3Event): Promise<DashboardAnsw
 /** A workspace pane whose statements the dashboard page's batch can carry: the inbox, the calendar and its nights and dates forms, the catalog's screens and a scheduled time's form. */
 function memberPaneOf(event: H3Event, level: DashboardLevel, opened?: DashboardLevel): MemberPane | undefined {
   if (level.org === null) return undefined
+  if (level.thirdPane) {
+    const bookingId = /\/reservation\/([^/]+)/.exec(level.path)?.[1]
+    if (bookingId) return bookingAccessPane(event, level.org, decodeURIComponent(bookingId))
+  }
   const target = new URL(level.documentPath, event.url.origin)
   const query = Object.fromEntries(target.searchParams)
   if (target.pathname === '/api/messages' && query.view === 'screen') return inboxScreenPane(event, query)
@@ -334,12 +334,12 @@ function openedFrom(level: DashboardLevel, document: unknown, at: string, deskto
   return target && target.split('?')[0] !== level.path ? target : undefined
 }
 
-/** A reservation beside a conversation is fetched by the shell. Its conversation already names the only reservation it can open. */
+/** The shell reads reservation documents; first paint carries only their access check beside the conversation. */
 function arrivalLevels(levels: DashboardLevel[], desktop: boolean) {
   const visible = paintedLevels(levels, desktop)
   return visible.flatMap(level => {
     if (!(level.org !== null && level.thirdPane)) return [level]
     const thread = levels.find(candidate => /\/api\/messages\/[^/]+\/screen/.test(candidate.documentPath))
-    return thread && !visible.includes(thread) ? [thread] : []
+    return thread && !visible.includes(thread) ? [thread, level] : [level]
   })
 }

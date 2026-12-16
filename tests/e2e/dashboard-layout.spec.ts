@@ -2528,7 +2528,8 @@ test('All Homes opens two homes\' selected nights as a summary whose price, mini
     const gridReads = requests.filter(url => url.pathname === '/api/dashboard/bookings/calendar')
     expect(gridReads.map(url => [url.searchParams.get('from'), url.searchParams.get('to')])).toEqual([[window.from, window.to]])
     expect(requests.filter(url => url.pathname !== '/api/dashboard/bookings/calendar' && url.pathname !== '/api/dashboard/stay-homes/nights').map(url => url.pathname)).toEqual([])
-    await summary.getByTestId('dashboard-menu-night-minimum').click()
+    await summary.getByTestId('catalog-custom').click()
+    await setting.getByTestId('catalog-minimum').click()
     await setting.getByRole('radio', { name: '3 nights', exact: true }).click()
     const minimum = page.waitForResponse(response => new URL(response.url()).pathname === '/api/dashboard/stay-homes/nights' && response.request().method() === 'POST')
     await setting.getByRole('button', { name: 'Save', exact: true }).click()
@@ -3169,6 +3170,36 @@ test.describe('dashboard pane hierarchy', () => {
       await expect(payments.getByRole('link', { name: /Payments to collect|Unpaid/ })).toHaveCount(0)
       await expect(payments.getByText('Nobody owes you money', { exact: true })).toHaveCount(0)
     } finally { await release() }
+  })
+
+  test('calendar availability months save and reload without changing storage units', async ({ page }, testInfo) => {
+    const tenant = seededTenant('lodging')
+    const home = tenant.products['cabin-64']!
+    const api = `/api/dashboard/stay-homes/${home.id}?org=${tenant.slug}`
+    const path = `/dashboard/${tenant.slug}/calendar/settings/stay/max_days_notice?product_id=${home.id}&category=availability`
+    const release = await acquireTenantMutationLock(testInfo, tenant.organizationId)
+    const before = await page.request.get(api)
+    expect(before.status()).toBe(200)
+    const { home: original } = await before.json()
+    try {
+      await page.setViewportSize(EVIDENCE_PHONE)
+      await open(page, path)
+      for (const label of ['24 months', '12 months', '9 months', '6 months', '3 months', 'All future dates']) {
+        await expect(page.getByRole('radio', { name: label, exact: true })).toBeAttached()
+      }
+      await page.getByRole('radio', { name: '3 months', exact: true }).click()
+      await page.getByTestId('catalog-save').click()
+      await expect(page).not.toHaveURL(path)
+      const stored = await page.request.get(api)
+      expect(stored.status()).toBe(200)
+      expect((await stored.json()).home.calendar_rules.max_days_notice).toBe(90)
+      await open(page, path)
+      await expect(page.getByRole('radio', { name: '3 months', exact: true })).toBeChecked()
+      await page.screenshot({ path: testInfo.outputPath('111-airbnb-availability-window-expanded-375.png') })
+    } finally {
+      expect((await page.request.patch(api, { data: { calendar_rules: original.calendar_rules } })).status()).toBe(200)
+      await release()
+    }
   })
 
   test('quick reply presets save and reload their canonical schedule', async ({ page }, testInfo) => {

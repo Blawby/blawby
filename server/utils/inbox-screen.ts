@@ -563,7 +563,7 @@ export async function readMessageTemplateForm(event: H3Event, slug: string, temp
       { value: 'received', label: choices.triggers.find(choice => choice.value === 'booking_received')!.label,
         body: { 'schedule.trigger': 'booking_received', 'schedule.delay_minutes': 5 } },
       ...(['check_in', 'check_out'] as const).map(trigger => ({ value: trigger,
-        label: text(trigger === 'check_in' ? 'quick_schedule_check_in' : 'quick_schedule_check_out', { value_1: new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' }).format(new Date(Date.UTC(2000, 0, 1, trigger === 'check_in' ? 10 : 18))) }),
+        label: lodging ? text(trigger === 'check_in' ? 'quick_schedule_check_in' : 'quick_schedule_check_out', { value_1: new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' }).format(new Date(Date.UTC(2000, 0, 1, trigger === 'check_in' ? 10 : 18))) }) : messageScheduleLabel({ trigger, offset_days: -1, local_time: trigger === 'check_in' ? '10:00' : '18:00', product_ids: [] }, vertical, locale),
         body: { 'schedule.trigger': trigger, 'schedule.offset_days': -1, 'schedule.local_time': trigger === 'check_in' ? '10:00' : '18:00' },
       })),
     ]
@@ -581,7 +581,7 @@ export async function readMessageTemplateForm(event: H3Event, slug: string, temp
       ...(control.key === 'trigger' ? { label: text('schedule_event') } : {}),
       ...(control.key === 'timing' ? { label: text('when_to_send') } : {}),
       ...(control.key === 'schedule.local_time' ? { label: text('time') } : {}),
-      visible_when: [{ field: timingField.key, values: control.key === 'schedule.product_ids' || control.key === 'schedule.channels' || control.key === 'schedule.send_if_booked_late' ? active : ['custom'] },
+      visible_when: [{ field: timingField.key, values: control.key === 'schedule.product_ids' || control.key === 'schedule.channels' ? active : control.key === 'schedule.send_if_booked_late' ? ['check_in', 'custom'] : ['custom'] },
         ...(control.visible_when ?? []).filter(rule => rule.field !== 'day_clock')],
     }))
     const timeFields = ['trigger', 'timing', 'schedule.local_time']

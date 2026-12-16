@@ -1,4 +1,5 @@
 import { finishDashboardFrame } from '../../../../shared/dashboard-frame'
+import { calendarHomesOperation } from '../../../../shared/dashboard-first-paint'
 import { dashboardTabs } from '../../../../shared/dashboard-web-nav'
 import React, { memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Unreachable, useMessage } from '../catalog/ink'
@@ -101,6 +102,8 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
     .filter((entry): entry is readonly [string, DashboardLevel] => Boolean(entry[1]))), [tabs])
   // A tab's screen draws once, hidden, after its document is read ahead, so the first click on it pays no first-use cost: the browser's style rules,
   // the document's schema and the screen's code are ready.
+  // On a cold All Homes load, keep other tabs' reads and code warm without rendering their hidden trees beside the interactive grid.
+  const openingCalendar = useRef(web && Boolean(calendarHomesOperation(initialDocuments?.[levels.at(-1)?.documentPath ?? ''])))
   const drawnAhead = useRef(new Set<string>())
   const shownPaths = useRef(new Set<string>())
   for (const level of levels) shownPaths.current.add(level.documentPath)
@@ -167,7 +170,7 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
       preloadScreen(level.screen),
     ])
     if (store.generation(level.documentPath) !== mark) return
-    if (web && value !== undefined && !drawnAhead.current.has(level.documentPath) && !shownPaths.current.has(level.documentPath)) {
+    if (web && !openingCalendar.current && value !== undefined && !drawnAhead.current.has(level.documentPath) && !shownPaths.current.has(level.documentPath)) {
       drawnAhead.current.add(level.documentPath)
       startTransition(() => setDrawingAhead(drawing => [...drawing, { level, document: value }]))
     }

@@ -319,6 +319,11 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
       })
       expect(scroll.moved).toBeGreaterThan(0)
       expect(scroll.intervals.length).toBeGreaterThan(1)
+      if (traceComplete) {
+        await cdp.send('Tracing.end')
+        await traceComplete
+        await writeFile(info.outputPath(`trace-${arm}-${width}-${cpu}.json`), JSON.stringify({ traceEvents: events }))
+      }
       const editors: Record<string, unknown> = {}
       {
         const cold = async (name: string, measure: (page: Page) => Promise<unknown>) => {
@@ -388,11 +393,6 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
       }
       const output = info.outputPath(`calendar-${arm}-${width}-${cpu}.json`)
       await writeFile(output, JSON.stringify({ arm, pair, width, cpu, traced, timings, htmlBytes, tap, tapPresented, scroll, editors }))
-      if (traceComplete) {
-        await cdp.send('Tracing.end')
-        await traceComplete
-        await writeFile(info.outputPath(`trace-${arm}-${width}-${cpu}.json`), JSON.stringify({ traceEvents: events }))
-      }
     } finally {
       await context.close()
     }

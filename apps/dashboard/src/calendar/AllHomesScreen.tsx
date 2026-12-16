@@ -632,7 +632,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
       if (night) press(night.home, night.date)
       finishDashboardFrame('calendar')
     }
-    const frame = window.document.getElementById(dashboardFrameId)
+    const frame = globalThis.document.getElementById(dashboardFrameId)
     if (!frame?.hasAttribute('data-calendar-pressing')) { replace(); return }
     // Keep the native link or button under the pointer until it can receive its click.
     frame.addEventListener(calendarFramePressEnd, replace, { once: true })

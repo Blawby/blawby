@@ -877,7 +877,7 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
         expect(maps.pathname).toBe('/maps')
         expect([...maps.searchParams]).toEqual([...new URL(expectedDestination).searchParams])
       } else expect(destination.url()).toBe(expectedDestination)
-      if (id === 'listing') await expect(destination.getByRole('heading', { name: 'Cove Cabin 05', exact: true })).toBeVisible()
+      if (id === 'listing') await expect(destination.getByRole('heading', { level: 1, name: 'Cove Cabin 05', exact: true })).toBeVisible()
       await destination.close()
       await page.bringToFront()
     }

@@ -53,7 +53,7 @@ export async function readStayHomeSetupScreen(event: H3Event): Promise<CatalogSc
             purpose: 'address', min_length: 3, attribution: 'Google Maps',
             empty_label: t('no_matching_places_on_google_maps'), no_address_label: t('this_result_has_no_street_address_choose_another_result_or_enter_it'),
             search_failed_label: t('google_maps_search_failed_try_again'), details_failed_label: t('could_not_load_that_place_from_google_maps_try_again'),
-            targets: { country: key('country'), address: key('address'), city: key('city'), state: key('state'), zip_code: key('zip_code'), timezone: key('timezone') } } })
+            targets: { pin: 'pin', country: key('country'), address: key('address'), city: key('city'), state: key('state'), zip_code: key('zip_code'), timezone: key('timezone') } } })
         break
       case 'address':
         own.push({ key: key('country'), label: step.fields[0]!.label, kind: 'select', joined: true, value: String(answers.country ?? ''), clears, choices: listPhoneCountries().map(({ code, name }) => ({ value: code, label: name })) },

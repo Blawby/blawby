@@ -672,6 +672,29 @@ test('guided home setup exits to its business Catalog on direct loads and resume
         await page.getByRole('link', { name: /Continue your listing/ }).click()
       }
       await expect(page.getByRole('heading', { name: step.title, exact: true })).toBeVisible()
+      if (step.id === 'address-search') {
+        await context.grantPermissions([])
+        await page.getByRole('button', { name: 'Use my current location', exact: true }).click()
+        await expect(page.getByText('Location access was declined; you can still search for your address.', { exact: true })).toBeVisible()
+        await expect(page.getByRole('textbox').first()).toBeEditable()
+        await page.screenshot({ path: testInfo.outputPath(`account-setup-address-${entrance}-375.png`) })
+      }
+      if (step.id === 'highlights') {
+        for (const name of ['Peaceful', 'Unique']) {
+          const choice = page.getByRole('checkbox', { name, exact: true })
+          if (entrance === 'direct') await choice.click()
+          await expect(choice).toHaveAttribute('aria-checked', 'true')
+        }
+        await expect(page.getByRole('checkbox', { name: 'Family-friendly', exact: true })).toBeDisabled()
+        await expect(page.getByText('Choose up to two highlights to start your description.', { exact: true })).toBeVisible()
+        await page.screenshot({ path: testInfo.outputPath(`account-setup-highlights-${entrance}-375.png`) })
+      }
+      if (step.id === 'visibility') {
+        const precise = page.getByRole('switch', { name: 'Show the specific location', exact: true })
+        if (entrance === 'direct') await precise.click()
+        await expect(precise).toHaveAttribute('aria-checked', 'true')
+        await page.screenshot({ path: testInfo.outputPath(`account-setup-visibility-${entrance}-375.png`) })
+      }
       await page.getByRole('button', { name: 'Save & exit', exact: true }).click()
       await expect(page).toHaveURL(new URL(catalog, baseURL).href)
       await expect(page.getByRole('link', { name: /Continue your listing/ })).toBeVisible()
@@ -679,5 +702,7 @@ test('guided home setup exits to its business Catalog on direct loads and resume
     }
     flow = await read()
     expect(flow.draft?.answers.address_query).toBe('Ocean Avenue')
+    if (step.id === 'highlights') expect(flow.draft?.answers).toMatchObject({ peaceful: 1, unique: 1 })
+    if (step.id === 'visibility') expect(flow.draft?.answers.stay_map_sharing).toBe('specific')
   }
 })

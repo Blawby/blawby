@@ -54,7 +54,7 @@ export function availabilityOpens(section?: string, concern?: string) {
 
 export function accountAvailabilityScreen(
   path: string, context: NonNullable<CatalogScreenDocument['availability_context']>,
-  organization: { slug: string; name: string; canManageBilling: boolean; own: boolean }, locale: string, section?: string, concern?: string, calendarReturn?: string,
+  organization: { slug: string; name: string; canManageBilling: boolean; own: boolean; profile?: CatalogRow }, locale: string, section?: string, concern?: string, calendarReturn?: string,
   reference: (path: string, calendarReturn?: string) => CatalogRow['document'] = accountScreenReference,
 ): CatalogScreenDocument {
   const t = accountText(locale)
@@ -94,8 +94,7 @@ export function accountAvailabilityScreen(
   }
   if (section === 'profile' && !concern) {
     return { ...document, title: t('public_profile'),
-      cards: schedule?.public_name ? [{ id: 'identity', label: schedule.public_name, card_style: 'banner', image_size: 96, image: schedule.public_photo_url, avatar: true,
-        summary: schedule.public_bio ?? undefined, badge: { label: schedule.public_approved ? t('published') : t('not_published'), tone: 'neutral' } }] : [],
+      cards: organization.profile ? [{ ...organization.profile, label: schedule?.public_name || organization.profile.label, image: schedule?.public_photo_url || organization.profile.image, summary: schedule?.public_bio ?? undefined }] : [],
       header_actions: [{ id: 'edit', label: t('edit'), to: destination('/profile/edit'), document: reference(path + '/profile/edit', calendarReturn) }],
       rows: AVAILABILITY_PROFILE_CONCERNS.filter(id => id !== 'published' || context.can_manage).map(id => row(id, profileLabels[id], `/profile/${id}`, {
         name: schedule?.public_name ?? undefined, photo: undefined, bio: schedule?.public_bio ?? undefined,
@@ -172,6 +171,24 @@ export function accountAvailabilityScreen(
     ...(organization.canManageBilling ? { billing_to: offerDestination(offer('calendar_sync'), `/dashboard/${encodeURIComponent(organization.slug)}`) } : {}),
   })
   throw new HTTPError({ statusCode: 404, message: t('account_availability_field_unavailable') })
+}
+
+/** The host's identity and the reviews of the offerings they look after, in the screen's existing batch. */
+export function memberProfilePlan(organization: string | { sql: string }, member: string | { sql: string; params?: unknown[] }, locale: string) {
+  const t = accountText(locale)
+  const query: BatchQuery = { query: `SELECT u.name, u.image, u.emailVerified AS email_verified, COUNT(r.id) AS review_count, AVG(r.rating) AS rating
+    FROM member m JOIN user u ON u.id = m.userId
+    LEFT JOIN product_booking_configs b ON b.organization_id = m.organizationId AND b.assigned_member_id = m.id
+    LEFT JOIN reviews r ON r.organization_id = b.organization_id AND r.product_id = b.product_id
+    WHERE m.organizationId = ${typeof organization === 'string' ? '?' : organization.sql} AND m.id = ${typeof member === 'string' ? '?' : member.sql}
+    GROUP BY m.id`, params: [...typeof organization === 'string' ? [organization] : [], ...typeof member === 'string' ? [member] : member.params ?? []] }
+  return { query, read(result: D1Result): CatalogRow {
+    const row = result.results[0] as { name: string; image: string | null; email_verified: number; review_count: number; rating: number | null } | undefined
+    if (!row) throw new HTTPError({ statusCode: 404, message: t('account_availability_field_unavailable') })
+    return { id: 'identity', label: row.name, image: row.image, avatar: true, card_style: 'offer', image_size: 96,
+      badge: { label: `${t('email')} · ${row.email_verified ? t('verified') : t('not_verified')}`, tone: row.email_verified ? 'success' : 'neutral' },
+      ...(row.review_count > 0 && row.rating !== null ? { lines: [`${t('reviews')} · ${row.review_count.toLocaleString(locale)}`, `${t('rating')} · ${row.rating.toLocaleString(locale, { maximumFractionDigits: 2 })}`] } : {}) }
+  } }
 }
 
 const NOTIFICATION_SYMBOLS = {
@@ -435,6 +452,7 @@ function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareE
     }
     const target = { query: `(SELECT id FROM (${membership.query}))`, params: membership.params }
     const settings = prepareMemberSchedulingSettings(organizationId, target)
+    const profile = section === 'profile' ? memberProfilePlan(organizationId, { sql: target.query, params: target.params }, locale) : null
     const conflicts = section === 'google-calendar' ? prepareMemberCalendarConflicts(organizationId, target) : null
     const plan = prepareOrganizationPlan(organizationId)
     const opened = availabilityOpens(section, concern)
@@ -443,7 +461,7 @@ function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareE
       ...opened && !params.get('calendar_return') ? { opens: accountAvailabilityPath(organizationId) + opened } : {},
       queries: [membership, settings.query,
         { query: `${plan.query.query} AND EXISTS (${membership.query})`, params: [...plan.query.params, ...membership.params] },
-        ...(conflicts ? [conflicts.query] : [])],
+        ...(conflicts ? [conflicts.query] : []), ...(profile ? [profile.query] : [])],
       async read(_session: AccountSession, [memberResult, scheduleResult, subscription, candidates]: D1Result[]): Promise<CatalogScreenDocument> {
         const member = memberResult!.results[0] as { id: string; role: string; slug: string; name: string } | undefined
         if (!member) throw new HTTPError({ statusCode: 404, message: text('you_are_not_a_member_of_this_organization'), data: { code: 'ORGANIZATION_NOT_FOUND' } })
@@ -455,7 +473,7 @@ function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareE
         const path = accountAvailabilityPath(organizationId)
         const context = { organization_id: organizationId, member_id: member.id, can_manage: canManage, calendar_sync: calendarSync, scheduling: schedule }
         const canManageBilling = section === 'google-calendar' && await roleAllows({ organizationId, role: member.role, permissions: { billing: ['update'] } })
-        const document = accountAvailabilityScreen(path, context, { slug: member.slug, name: member.name, canManageBilling, own: true }, locale, section, concern, scopedAvailabilityReturn(params.get('calendar_return'), member.slug))
+        const document = accountAvailabilityScreen(path, context, { slug: member.slug, name: member.name, canManageBilling, own: true, ...(profile ? { profile: profile.read(candidates!) } : {}) }, locale, section, concern, scopedAvailabilityReturn(params.get('calendar_return'), member.slug))
         if (!conflicts || !calendarSync || !schedule || schedule.calendar_status !== 'ready') return document
         if (!schedule.timezone) throw new HTTPError({ statusCode: 409, message: text('account_calendar_no_timezone') })
         const timezone = schedule.timezone

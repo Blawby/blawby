@@ -35,6 +35,14 @@ async function expectStatus(response: Pick<APIResponse, 'status' | 'text'>, stat
   expect(response.status(), response.status() === status ? undefined : await response.text()).toBe(status)
 }
 
+async function commitListingLeaf(page: Page, status = 200) {
+  const written = page.waitForResponse(response => ['POST', 'PUT', 'PATCH'].includes(response.request().method()) && /^\/api\/(editor|dashboard)\//.test(new URL(response.url()).pathname))
+  const save = page.getByRole('button', { name: 'Save', exact: true })
+  await save.click()
+  await expectStatus(await written, status)
+  await expect.poll(async () => await save.count() === 0 || await save.isDisabled()).toBe(true)
+}
+
 async function createStayHome(page: Page, baseURL: string, options: { selectDifferentLocation?: boolean; internalName?: string; createInForm?: boolean } = {}) {
   const { selectDifferentLocation = false, internalName = 'Cliff Cabin', createInForm = false } = options
   const request = page.request
@@ -633,11 +641,11 @@ test('listing leaves reload saved check-in and featured choices and show studio 
   const checkIn = `/dashboard/${slug}/products/${productId}/check-in-method`
   await page.goto(`${checkIn}/method`)
   await page.getByRole('radio', { name: 'Lockbox', exact: true }).click()
-  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await commitListingLeaf(page)
   await expect(page).toHaveURL(url => url.pathname === checkIn)
   await page.goto(`${checkIn}/instructions`)
   await page.getByRole('textbox', { name: 'Check-in instructions', exact: true }).fill('Collect the key beside the entrance.')
-  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await commitListingLeaf(page)
   await expect(page).toHaveURL(url => url.pathname === checkIn)
   await page.reload()
   await expect(page.getByText('Collect the key beside the entrance.', { exact: true })).toBeVisible()
@@ -655,7 +663,7 @@ test('listing leaves reload saved check-in and featured choices and show studio 
   const featured = `/dashboard/${slug}/products/${productId}/attributes/featured`
   await page.goto(featured)
   await page.getByRole('radio', { name: 'Featured', exact: true }).click()
-  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await commitListingLeaf(page)
   await expect(page).toHaveURL(url => url.pathname === `/dashboard/${slug}/products/${productId}`)
   const savedFeature = await call<{ product: Product }>('get_product', { product_id: productId })
   expect(savedFeature.error).toBeNull()
@@ -678,7 +686,7 @@ test('listing leaves reload saved check-in and featured choices and show studio 
   await page.goto(`${base}/photo/add`)
   await page.getByRole('radio').last().click()
   await page.screenshot({ path: testInfo.outputPath('listing-editor-row-02-add-photos-375.png') })
-  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await commitListingLeaf(page, 201)
   await expect(page).toHaveURL(url => url.pathname === `${base}/photo/photos`)
   const attached = await call<{ product: Product }>('get_product', { product_id: productId })
   expect(attached.error).toBeNull()
@@ -686,14 +694,14 @@ test('listing leaves reload saved check-in and featured choices and show studio 
   const detail = `${base}/photo/photos/${asset.asset_id}`
   await page.goto(detail)
   await page.getByRole('textbox', { name: 'Visual description', exact: true }).fill('A bright room with a welcoming entrance.')
-  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await commitListingLeaf(page)
   await page.goto(detail)
   await page.reload()
   await expect(page.getByRole('textbox', { name: 'Visual description', exact: true })).toHaveValue('A bright room with a welcoming entrance.')
   await expect(page.getByRole('img').first()).toBeVisible()
   await page.goto(`${detail}/room`)
   await page.getByRole('radio', { name: /^Add new Bedroom$/i }).click()
-  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await commitListingLeaf(page)
   await page.reload()
   const movedPhoto = await call<{ product: Product }>('get_product', { product_id: productId })
   expect(movedPhoto.error).toBeNull()
@@ -726,7 +734,7 @@ test('listing leaves reload saved check-in and featured choices and show studio 
     await page.goto(`${base}/${leaf}`)
     await expect(page.getByRole('textbox')).toHaveCount(1)
     await page.getByRole('textbox', { name: label, exact: true }).fill(value!)
-    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await commitListingLeaf(page)
     const read = await call<{ product: Product }>('get_product', { product_id: productId })
     expect(read.error).toBeNull()
     expect(key === 'description' ? read.data!.product.description : read.data!.product.details.tagline).toBe(value)
@@ -737,11 +745,11 @@ test('listing leaves reload saved check-in and featured choices and show studio 
   }
   await page.goto(`${base}/price/nightly`)
   await page.getByRole('textbox', { name: 'Per night (THB)', exact: true }).fill('150')
-  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await commitListingLeaf(page)
   for (const duration of ['weekly', 'monthly']) {
     await page.goto(`${base}/price/${duration}`)
     await page.getByRole('textbox', { name: 'Discount', exact: true }).fill('10')
-    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await commitListingLeaf(page)
     const read = await call<{ product: Product }>('get_product', { product_id: productId })
     expect(read.error).toBeNull()
     expect(read.data!.product.stay!.calendar_rules!.pricing_rules).toContainEqual(expect.objectContaining({ price_change: 10, threshold_one: duration === 'weekly' ? 7 : 28 }))
@@ -969,7 +977,7 @@ for (const vertical of ['restaurant', 'service'] as const) test(`listing parity 
     await page.goto(`${base}/${leaf}`)
     await expect(page.getByRole('textbox')).toHaveCount(1)
     await page.getByRole('textbox').fill(value)
-    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await commitListingLeaf(page)
     const read = await call<{ product: Product }>('get_product', { product_id: product.id })
     expect(read.error).toBeNull()
     expect(key === 'description' ? read.data!.product.description : read.data!.product.details.tagline).toBe(value)
@@ -980,7 +988,7 @@ for (const vertical of ['restaurant', 'service'] as const) test(`listing parity 
   }
   await page.goto(`${base}/attributes/featured`)
   await page.getByRole('radio', { name: 'Featured', exact: true }).click()
-  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await commitListingLeaf(page)
   const feature = await call<{ product: Product }>('get_product', { product_id: product.id })
   expect(feature.error).toBeNull()
   expect(feature.data!.product.details.featured).toBe(true)
@@ -1000,7 +1008,7 @@ for (const vertical of ['restaurant', 'service'] as const) test(`listing parity 
   await expectStatus(uploadedImage, 200)
   const uploadedAsset = await uploadedImage.json()
   await expect(page.getByRole('img').first()).toBeVisible()
-  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await commitListingLeaf(page)
   const media = await call<{ product: Product }>('get_product', { product_id: product.id })
   expect(media.error).toBeNull()
   expect(media.data!.product.image?.asset_id).toBe(uploadedAsset.asset_id)
@@ -1013,7 +1021,7 @@ for (const vertical of ['restaurant', 'service'] as const) test(`listing parity 
   const price = `${base}/price/amounts/${product.variants[0].id}?location_id=${location.id}`
   await page.goto(price)
   await page.getByRole('textbox', { name: 'Amount', exact: true }).fill('35')
-  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await commitListingLeaf(page)
   const priced = await call<{ product: Product }>('get_product', { product_id: product.id })
   expect(priced.error).toBeNull()
   expect(priced.data!.product.variants[0]!.prices).toContainEqual(expect.objectContaining({ unit_amount: 3500, location_id: location.id }))

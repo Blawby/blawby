@@ -99,9 +99,11 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
       sql: `SELECT location_id FROM bookings WHERE organization_id = ${org} AND location_id IS NOT NULL AND status <> 'cancelled' AND ${window}
         UNION SELECT location_id FROM tasks WHERE organization_id = ${org} AND status = 'open' AND kind = 'maintenance' AND product_id IS NULL`, params: [wideTo, wideFrom] } })),
     withViewer(membership, bookingWelcomesQuery(managed, { now })),
-    // Whether each arriving stay's home is ready: the stored status of the turnover before it.
-    withViewer(membership, { query: `SELECT b.id, ${stayTurnoverSql('b', 'before')} AS before, ${stayTurnoverSql('b', 'after')} AS after FROM bookings b INDEXED BY bookings_org_starts_idx
-      WHERE b.organization_id = ${org} AND b.product_session_id IS NULL AND b.status = 'confirmed' AND b.starts_at <= ? AND b.ends_at >= ?`, params: [wideTo, wideFrom] }),
+    // Only arrivals need readiness, and only departures need their following clean. The wide UTC window includes every home's local day.
+    withViewer(membership, { query: `SELECT b.id, CASE WHEN b.starts_at >= ? THEN ${stayTurnoverSql('b', 'before')} END AS before,
+      CASE WHEN COALESCE(b.actual_check_out_date, b.ends_at) <= ? THEN ${stayTurnoverSql('b', 'after')} END AS after
+      FROM bookings b INDEXED BY bookings_org_starts_idx
+      WHERE b.organization_id = ${org} AND b.product_session_id IS NULL AND b.status = 'confirmed' AND b.starts_at <= ? AND b.ends_at >= ?`, params: [wideFrom, wideTo, wideTo, wideFrom] }),
     ...(input.document
       ? (range === 'today' ? [withViewer(membership, publishedFirstOfferingQuery(management)), withViewer(membership, bookingGuestReviewQuery(now))] : [])
       : [

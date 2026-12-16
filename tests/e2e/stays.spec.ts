@@ -789,9 +789,9 @@ test('a host changes a cleaner assignment from the member and reads it from the 
   await page.screenshot({ path: info.outputPath('account-setup-home-assignment-375.png'), fullPage: true })
   await page.getByRole('link', { name: 'Invite a team member', exact: true }).click()
   await expect(page).toHaveURL(new URL(`/dashboard/${slug}/team/invite?listing_id=${productId}`, baseURL).href)
-  const invitation = await request.get(`/api/dashboard/members/invitations?org=${slug}&listing_id=${productId}`)
-  await expectStatus(invitation, 200)
-  const form = await invitation.json() as { fields: Array<{ key: string; value: string }> }
+  const homeInvitation = await request.get(`/api/dashboard/members/invitations?org=${slug}&listing_id=${productId}`)
+  await expectStatus(homeInvitation, 200)
+  const form = await homeInvitation.json() as { fields: Array<{ key: string; value: string }> }
   expect(form.fields.find(field => field.key === `listing_access.${productId}`)?.value).toBe('tasks')
   await page.screenshot({ path: info.outputPath('account-setup-home-invite-375.png'), fullPage: true })
   await page.goto(homePath)

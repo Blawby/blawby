@@ -680,7 +680,8 @@ test('guided home setup exits to its business Catalog on direct loads and resume
         await page.getByRole('button', { name: 'Next', exact: true }).click()
       }
       if (step.id === 'discounts') {
-        for (const percent of ['7%', '10%', '20%']) await expect(page.getByText(percent, { exact: true })).toBeVisible()
+        for (const [field, percent] of [['last_minute_percent', '7%'], ['weekly_percent', '10%'], ['monthly_percent', '20%']]) await expect(page.getByTestId(`percent-card-answers.${field}_enabled`).getByText(percent!, { exact: true })).toBeVisible()
+        if (entrance === 'direct') await page.screenshot({ path: testInfo.outputPath('account-setup-discounts-off-375.png') })
         await expect(page.getByText('New listing promotion', { exact: true })).toHaveCount(0)
         const weekly = page.getByRole('switch', { name: 'Weekly discount', exact: true })
         if (entrance === 'direct') await weekly.check()
@@ -804,7 +805,7 @@ test('a host changes a cleaner assignment from the member and reads it from the 
   await page.goto(`/dashboard/${slug}/team`)
   const email = page.getByTestId(`catalog-${memberId}`).getByText(invitee.email, { exact: true })
   await expect(email).toBeVisible()
-  expect(await email.evaluate(element => { const text = document.createRange(); text.selectNodeContents(element); return text.getClientRects().length })).toBe(1)
+  expect(await email.evaluate(element => { const text = document.createRange(); text.selectNodeContents(element); return new Set([...text.getClientRects()].map(rect => rect.top)).size })).toBe(1)
   await expect(email).toHaveCSS('text-overflow', 'ellipsis')
   await page.screenshot({ path: info.outputPath('account-setup-team-list-375.png'), fullPage: true })
 })

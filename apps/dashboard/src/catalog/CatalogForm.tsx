@@ -824,7 +824,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
           <Picture name={group.icon} size={24} color={ink.text} /><Text style={{ color: ink.text, fontSize: 16 }}>{field.label}</Text>
         </Pressable>
       }
-      if (field.kind === 'toggle' && field.percent_card) return <View key={field.key} style={{ borderWidth: 1, borderColor: ink.border, borderRadius: 16, padding: 16, flexDirection: 'row', alignItems: 'center', gap: 16 }}>
+      if (field.kind === 'toggle' && field.percent_card) return <View testID={`percent-card-${field.key}`} key={field.key} style={{ borderWidth: 1, borderColor: ink.border, borderRadius: 16, padding: 16, flexDirection: 'row', alignItems: 'center', gap: 16 }}>
         <Text style={{ color: ink.text, fontSize: 24, fontWeight: '600' }}>{draft[field.percent_card.field]}%</Text>
         <View style={{ flex: 1 }}><ToggleRow label={field.label} hint={field.hint} last disabled={busy} value={draft[field.key] === 'true'} setValue={on => change(field, String(on))} ink={ink} /></View>
       </View>

@@ -1024,17 +1024,6 @@ test('missing dashboard records keep Expo chrome, HTTP 404 and their sign-in ret
       await expect(state).toContainText('This page is unavailable or you don’t have access to it.')
       await expect(page.getByTestId('dashboard-nav')).toBeVisible()
       await page.screenshot({ path: testInfo.outputPath(`dashboard-not-found-${index}-${width}.png`) })
-      if (index === 1 && width === 375) {
-        const tabs = page.getByTestId('dashboard-nav').locator('a.dn-tab')
-        await expect(tabs).toHaveCount(5)
-        const destinations = await tabs.evaluateAll(links => links.map(link => ({ to: (link as HTMLAnchorElement).href, label: link.getAttribute('aria-label')! })))
-        for (const destination of destinations) {
-          await page.getByTestId('dashboard-nav').getByRole('link', { name: destination.label, exact: true }).click()
-          await expect(page).toHaveURL(destination.to)
-          await page.goto(path)
-          await expect(page.getByTestId('dashboard-not-found')).toBeVisible()
-        }
-      }
       await state.getByRole('button', { name: index === 0 ? 'Your businesses' : 'Back', exact: true }).click()
       await expect(page).toHaveURL(new URL(index === 0 ? '/dashboard/select-organization' : `/dashboard/${tenant.slug}`, baseURL).href)
       await page.goto(path)
@@ -3915,5 +3904,24 @@ test('a failed check-in send has the same reason in Today and its thread, where 
         expect((await persisted.json()).booking.status).toBe('cancelled')
       }
     } finally { await release() }
+  }
+})
+
+
+test('every phone tab leaves a missing page inside an accessible business', async ({ page, baseURL }, info) => {
+  const tenant = seededTenant('lodging')
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  await page.setViewportSize({ width: 375, height: 900 })
+  const path = `/dashboard/${tenant.slug}/bookings/00000000-0000-0000-0000-000000000000`
+  expect((await page.goto(path))?.status()).toBe(404)
+  const tabs = page.getByTestId('dashboard-nav').locator('a.dn-tab')
+  await expect(tabs).toHaveCount(5)
+  const destinations = await tabs.evaluateAll(links => links.map(link => ({ to: (link as HTMLAnchorElement).href, label: link.getAttribute('aria-label')! })))
+  await page.screenshot({ path: info.outputPath('dashboard-not-found-tabs-375.png') })
+  for (const destination of destinations) {
+    await page.getByTestId('dashboard-nav').getByRole('link', { name: destination.label, exact: true }).click()
+    await expect(page).toHaveURL(destination.to)
+    expect((await page.goto(path))?.status()).toBe(404)
+    await expect(page.getByTestId('dashboard-not-found')).toBeVisible()
   }
 })

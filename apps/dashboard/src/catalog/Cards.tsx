@@ -459,7 +459,7 @@ export function PrimaryAction({ doc, ink, go }: { doc: CatalogScreenDocument; in
 function CardDetails({ details, ink }: { details: NonNullable<CatalogRow['details']>; ink: CatalogInk }) {
   const [expanded, setExpanded] = useState(false)
   return <View style={{ borderTopWidth: 1, borderColor: ink.border, paddingTop: 16, gap: 20 }}>
-    <Pressable accessibilityRole="button" accessibilityState={{ expanded }} onPress={() => setExpanded(value => !value)} style={{ flexDirection: 'row', justifyContent: 'space-between' }}><Text style={{ color: ink.text, fontWeight: '600' }}>{details.label}</Text><Text style={{ color: ink.text }}>{expanded ? '⌃' : '⌄'}</Text></Pressable>
+    <Pressable accessibilityRole="button" accessibilityState={{ expanded }} aria-expanded={expanded} onPress={() => setExpanded(value => !value)} style={{ flexDirection: 'row', justifyContent: 'space-between' }}><Text style={{ color: ink.text, fontWeight: '600' }}>{details.label}</Text><Text style={{ color: ink.text }}>{expanded ? '⌃' : '⌄'}</Text></Pressable>
     {expanded ? details.rows.map(row => <View key={row.label} style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 16 }}><Text style={{ color: ink.secondary, flex: 1 }}>{row.label}</Text><Text style={{ color: ink.text }}>{row.value}</Text></View>) : null}
   </View>
 }

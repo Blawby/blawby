@@ -49,7 +49,7 @@ export function createDocuments(request: () => DashboardHost['request']) {
     const response = request()(path, undefined, undefined, transport, priority ?? (held.has(path) ? 'low' : undefined))
     const pending: Promise<unknown> = Promise.race([response, invalidated]).then(value => {
       return value !== discarded && !transport?.aborted && generation(path) === before &&
-        (!controller || reading.get(path)?.promise === pending) ? remember(path, value, Boolean(priority && !flight.observed)) : discarded
+        (!controller || reading.get(path)?.promise === pending) ? remember(path, value, priority === 'low') : discarded
     }, (cause: unknown) => {
       if (generation(path) !== before && !transport?.aborted) return discarded
       throw cause

@@ -26,9 +26,10 @@ type Destination = { name: string; from: string; to: string; control(page: Page)
 async function markTap(page: Page, control: Locator, marker: string) {
   await page.evaluate(target => {
     window.addEventListener('pointerdown', event => {
-      window.dispatchEvent(new Event('dashboard-benchmark-tap'))
       const input = performance.now() - event.timeStamp
       const start = event.timeStamp
+      Reflect.set(window, 'tapStarted', start)
+      window.dispatchEvent(new Event('dashboard-benchmark-tap'))
       const frame = () => {
         const visible = [...document.querySelectorAll(target)].some(element => {
           const box = element.getBoundingClientRect()
@@ -39,11 +40,17 @@ async function markTap(page: Page, control: Locator, marker: string) {
       }
       requestAnimationFrame(frame)
     }, { once: true, capture: true })
+    Reflect.deleteProperty(window, 'tapStarted')
     Reflect.deleteProperty(window, 'tapResult')
   }, marker)
   if (page.viewportSize()?.width === 375) await control.tap()
   else await control.click()
-  await page.waitForFunction(() => Reflect.has(window, 'tapResult'), undefined, { timeout: 15_000 })
+  try {
+    await page.waitForFunction(() => Reflect.has(window, 'tapResult'), undefined, { timeout: 15_000 })
+  } catch (cause) {
+    const state = await page.evaluate(target => ({ tapped: Reflect.has(window, 'tapStarted'), marker: target, matches: document.querySelectorAll(target).length, path: location.pathname }), marker)
+    throw new Error(`Destination did not paint after the tap ${JSON.stringify(state)}`, { cause })
+  }
   return page.evaluate(() => Reflect.get(window, 'tapResult') as { elapsed: number; input: number; start: number })
 }
 
@@ -183,9 +190,11 @@ test('fourteen dashboard taps across a fresh read, a held read and a revisit', a
         const target = endpoint(step.to)
         await context.addInitScript(({ early, target }) => {
           const original = window.fetch
+          let tapped = false
+          window.addEventListener('dashboard-benchmark-tap', () => { tapped = true }, { once: true })
           window.fetch = function(input, init) {
             const url = new URL(input instanceof Request ? input.url : input.toString(), location.href)
-            if (early && init?.priority === 'low' && url.pathname + url.search === target) {
+            if (early && !tapped && init?.priority === 'low' && url.pathname + url.search === target) {
               return new Promise<Response>((resolve, reject) => {
                 const send = () => {
                   init.signal?.removeEventListener('abort', cancel)

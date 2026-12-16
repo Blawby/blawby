@@ -59,7 +59,6 @@ jobs:
           git cat-file -e "$BASE_SHA^{commit}" || git fetch --no-tags origin "$BASE_SHA"
           corepack yarn install --immutable
           DASHBOARD_PROFILE_MAPS=/tmp/calendar-maps/candidate E2E_STATE_DIRECTORY=.wrangler/e2e-state-3000 corepack yarn e2e:local:prepare
-          if [[ -z "$(git diff --name-only "$BASE_SHA" HEAD -- apps server shared)" ]]; then exit 0; fi
           git -c safe.directory="$PWD" worktree add --detach /tmp/all-homes-staging "$BASE_SHA"
           cp tests/e2e/all-homes-benchmark.spec.ts /tmp/all-homes-staging/tests/e2e/
           cd /tmp/all-homes-staging
@@ -69,10 +68,6 @@ jobs:
         shell: bash
         run: |
           export PLAYWRIGHT_LOCAL_PREPARED=true
-          if [[ ! -d /tmp/all-homes-staging ]]; then
-            ALL_HOMES_BENCHMARK_ARM=baseline corepack yarn playwright test all-homes-benchmark --repeat-each="$BENCHMARK_REPEATS" --max-failures=1
-            exit
-          fi
           export ALL_HOMES_BENCHMARK_TURNS=/tmp/calendar-turns
           mkdir -p "$ALL_HOMES_BENCHMARK_TURNS"
           (cd /tmp/all-homes-staging && ALL_HOMES_BENCHMARK_ARM=baseline PLAYWRIGHT_PORT=3001 corepack yarn playwright test all-homes-benchmark --repeat-each="$BENCHMARK_REPEATS" --max-failures=1) > /tmp/staging-calendar.log 2>&1 &

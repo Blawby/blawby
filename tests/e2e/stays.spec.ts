@@ -1,5 +1,5 @@
 import { seededTenant } from './seed/manifest'
-import { findE2eAuthFixture } from '../../config/development-auth-fixtures'
+import { E2E_ADMIN_ID, findE2eAuthFixture } from '../../config/development-auth-fixtures'
 import { mkdir } from 'node:fs/promises'
 import { expect, test, type APIRequestContext, type APIResponse, type Page } from '@playwright/test'
 import { acceptOrganizationInvitation, authRequestHeaders, loginAs } from './helpers/auth'
@@ -798,4 +798,34 @@ test('a host changes a cleaner assignment from the member and reads it from the 
   await page.getByTestId('catalog-save').click()
   await page.goto(memberPath)
   await expect(page.getByTestId(`catalog-home-${productId}`)).toContainText('Unassigned')
+})
+
+// Requests and pricing checks from contract/1.9.6-74's ListingCatalog and OfferingEditor loaders.
+test('released native listing loaders retain their home and scoped offering contracts', async ({ request, baseURL }) => {
+  await loginAs(request, baseURL!, E2E_ADMIN_ID)
+  for (const key of ['lodging', 'restaurant', 'legal'] as const) {
+    const tenant = seededTenant(key)
+    for (const product of Object.values(tenant.products).filter(product => ['stay', 'dish', 'service'].includes(product.kind))) {
+      if (product.kind === 'stay') {
+        const response = await request.get(`/api/dashboard/stay-homes/${product.id}`, { params: { org: tenant.slug, view: 'editor' } })
+        await expectStatus(response, 200)
+        expect((await response.json()).home.product_id).toBe(product.id)
+      } else {
+        const path = `/api/editor/organizations/${tenant.organizationId}/products/${product.id}`
+        const response = await request.get(path, { params: { org: tenant.slug, editor: '1' } })
+        await expectStatus(response, 200)
+        const initial = await response.json()
+        for (const location_id of [null, ...initial.locations.map((location: { id: string }) => location.id)] as Array<string | null>) {
+          const scoped = await request.get(path, { params: { org: tenant.slug, editor: '1', ...(location_id ? { location_id } : {}) } })
+          await expectStatus(scoped, 200)
+          const read = await scoped.json()
+          expect(read.product.id).toBe(product.id)
+          expect(read.pricing.location_id).toBe(location_id)
+          expect(read.pricing.currency).toBe(tenant.currency)
+          expect(read.pricing.variants.map((variant: { product_variant_id: string }) => variant.product_variant_id).sort())
+            .toEqual(read.product.variants.map((variant: { id: string }) => variant.id).sort())
+        }
+      }
+    }
+  }
 })

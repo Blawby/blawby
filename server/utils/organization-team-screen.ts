@@ -63,7 +63,7 @@ export function organizationTeamPane(event: H3Event, slug: string, leaf: TeamLea
       document: { kind: 'catalog_screen', endpoint: listingScreenEndpoint(slug, home.id, 'team') },
     }))
     if (leaf === 'index') return { ...screen, rows: screen.rows.map(row => ({ ...row, lines: homeRows(row.id).map(home => `${home.label} · ${home.summary}`) })) }
-    if (leaf === 'member') return { ...screen, groups: [...screen.groups ?? [], { id: 'homes', label: platformText(locale, 'cms.places_to_stay') }], rows: [...screen.rows, ...homeRows(memberId, canManage).map(row => ({ ...row, group: 'homes' }))] }
+    if (leaf === 'member' && assignments.length) return { ...screen, groups: [...screen.groups ?? [], { id: 'homes', label: platformText(locale, 'cms.places_to_stay') }], rows: [...screen.rows, ...homeRows(memberId, canManage).map(row => ({ ...row, group: 'homes' }))] }
     return screen
   } }
 }

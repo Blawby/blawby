@@ -57,7 +57,10 @@ test('Profile & availability opens the signed-in member’s public profile', asy
   await profile.click()
   await expect(page).toHaveURL(`${availability}/profile`)
   await expect(page.getByRole('heading', { name: 'Public profile', exact: true })).toBeVisible()
-  for (const id of ['name', 'photo', 'bio', 'published']) await expect(visibleRow(page, id)).toBeVisible()
+  await expect(page.getByTestId('profile-stat-card')).toBeVisible()
+  await page.getByRole('link', { name: 'Edit', exact: true }).click()
+  await expect(page.getByRole('dialog').getByRole('textbox', { name: 'Name', exact: true })).toBeVisible()
+  await expect(page.getByRole('dialog').getByRole('switch', { name: 'Publish profile', exact: true })).toBeVisible()
   await picture(page, info, 'public-profile')
 })
 

@@ -6201,5 +6201,6 @@
   "cms.gross_earnings": "รายได้รวม",
   "cms.adjustments": "รายการปรับปรุง",
   "cms.total_paid": "ยอดจ่ายแล้วทั้งหมด",
-  "cms.display_future_earnings": "แสดงรายได้ในอนาคต"
+  "cms.display_future_earnings": "แสดงรายได้ในอนาคต",
+  "cms.tax_included_in_gross": "ภาษีที่รวมในยอดรวม"
 }

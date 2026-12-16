@@ -6201,5 +6201,6 @@
   "cms.gross_earnings": "Ingresos brutos",
   "cms.adjustments": "Ajustes",
   "cms.total_paid": "Total pagado",
-  "cms.display_future_earnings": "Mostrar ingresos futuros"
+  "cms.display_future_earnings": "Mostrar ingresos futuros",
+  "cms.tax_included_in_gross": "Impuestos incluidos en el bruto"
 }

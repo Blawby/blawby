@@ -6201,5 +6201,6 @@
   "cms.gross_earnings": "總收入",
   "cms.adjustments": "調整",
   "cms.total_paid": "已付總額",
-  "cms.display_future_earnings": "顯示未來收入"
+  "cms.display_future_earnings": "顯示未來收入",
+  "cms.tax_included_in_gross": "總額中包含的稅費"
 }

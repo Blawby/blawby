@@ -6201,5 +6201,6 @@
   "cms.gross_earnings": "Thu nhập gộp",
   "cms.adjustments": "Điều chỉnh",
   "cms.total_paid": "Tổng đã thanh toán",
-  "cms.display_future_earnings": "Hiển thị thu nhập tương lai"
+  "cms.display_future_earnings": "Hiển thị thu nhập tương lai",
+  "cms.tax_included_in_gross": "Thuế đã bao gồm trong tổng"
 }

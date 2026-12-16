@@ -45,11 +45,14 @@ export function earningsScreenPane(event: H3Event, slug: string, leaf: EarningsL
     const plan = prepareDashboardEarnings({ month, year: String(year), ...(leaf === 'performance' && year > 2000 ? { comparison: 'previous_year' } : {}) }, locale)
     // Earnings leads with the payments still to collect: the balances its reservations owe, read in the same batch for the people who see who owes.
     const owed = [unpaidQuery({ sql: `CASE WHEN ${roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ payments: ['read'] }))} THEN ${BATCH_VIEWER.organization} END` })]
-    const costs = { query: `SELECT (SELECT COALESCE(SUM(c.amount), 0) FROM payment_cost_snapshots c WHERE c.organization_id = ${BATCH_VIEWER.organization} AND c.currency = upper(o.default_currency) AND substr(c.incurred_at, 1, 7) = ?) AS fees, (SELECT COALESCE(SUM(p.tax_amount), 0) FROM payments p WHERE p.organization_id = o.id AND p.captured_amount > 0 AND substr(p.created_at, 1, 7) = ?) AS tax FROM organization o WHERE o.id = ${BATCH_VIEWER.organization}`, params: [month, month] }
+    const costs = { query: `SELECT currency, SUM(fees) AS fees, SUM(tax) AS tax FROM (
+      SELECT upper(c.currency) AS currency, c.amount AS fees, 0 AS tax FROM payment_cost_snapshots c WHERE c.organization_id = ${BATCH_VIEWER.organization} AND substr(c.incurred_at, 1, 7) = ?
+      UNION ALL SELECT upper(p.currency), 0, p.tax_amount FROM payments p WHERE p.organization_id = ${BATCH_VIEWER.organization} AND p.captured_amount > 0 AND substr(p.created_at, 1, 7) = ?
+    ) GROUP BY currency`, params: [month, month] }
     return { slug, statements: [...plan.queries, ...owed, costs], read: async resources => {
       const performance = await plan.read({ ...resources, rows: resources.rows.slice(0, plan.queries.length) })
       const toCollect = owed.length ? unpaidBookings(resources.rows[plan.queries.length]!.results as UnpaidRow[], now) : []
-      return readEarningsScreen(event, slug, leaf, async () => leaf === 'index' ? { presentation: dashboardPresentation, month, performance, payouts: null } satisfies EarningsOverview : performance, now, resources.organization.vertical === 'agency', toCollect, { bookings: resources.rows[plan.queries.length]!.results as UnpaidRow[], costs: resources.rows.at(-1)!.results[0] as { fees: number; tax: number } })
+      return readEarningsScreen(event, slug, leaf, async () => leaf === 'index' ? { presentation: dashboardPresentation, month, performance, payouts: null } satisfies EarningsOverview : performance, now, resources.organization.vertical === 'agency', toCollect, { bookings: resources.rows[plan.queries.length]!.results as UnpaidRow[], costs: (resources.rows.at(-1)!.results as Array<{ currency: string; fees: number; tax: number }>).find(row => row.currency === performance.currency.toUpperCase()) ?? { fees: 0, tax: 0 } })
     } }
   }
   if (leaf === 'booking-value') {
@@ -157,7 +160,7 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
     const futureDues = stored.bookings.filter(row => row.currency?.toUpperCase() === data.currency.toUpperCase()).flatMap(row => bookingDues(row, row, now)).filter(due => !due.owed)
     const upcomingIn = (month: string) => futureDues.filter(due => due.due_on.startsWith(month)).reduce((sum, due) => sum + due.owed_minor, 0)
     const upcoming = upcomingIn(month)
-    const paid = selected.paid - selected.refunded - stored.costs.fees - stored.costs.tax
+    const paid = selected.paid - selected.refunded - stored.costs.fees
     const total = data.items.reduce((sum, item) => sum + item.paid, 0)
     const share = (paid: number) => total ? Math.round((paid / total) * 1000) / 10 : 0
     return withHelp({ title: t('cms.performance'), lead: t('cms.monthly_view_value_1', { value_1: year }),
@@ -167,7 +170,7 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
           table: chartTable(t('cms.total')), open: next => route('performance', { month: next, year: String(year), future: future ? 'true' : undefined }) }) },
         { id: 'selected-month', label: monthTitle(month), card_style: 'report', columns: [
         { label: t('cms.paid'), value: money(paid, data.currency) }, { label: t('cms.upcoming'), value: money(upcoming, data.currency) }, { label: t('cms.total'), value: money(paid + upcoming, data.currency) }],
-        details: { label: t('cms.paid_breakdown'), rows: [{ label: t('cms.gross_earnings'), value: money(selected.paid, data.currency) }, { label: t('cms.adjustments'), value: money(-selected.refunded, data.currency) }, { label: t('cms.fees'), value: money(-stored.costs.fees, data.currency) }, { label: t('payment.tax'), value: money(-stored.costs.tax, data.currency) }, { label: t('cms.total_paid'), value: money(paid, data.currency) }] } },
+        details: { label: t('cms.paid_breakdown'), rows: [{ label: t('cms.gross_earnings'), value: money(selected.paid, data.currency) }, { label: t('cms.adjustments'), value: money(-selected.refunded, data.currency) }, { label: t('cms.fees'), value: money(-stored.costs.fees, data.currency) }, { label: t('cms.tax_included_in_gross'), value: money(stored.costs.tax, data.currency) }, { label: t('cms.total_paid'), value: money(paid, data.currency) }] } },
         // Vue's earnings comparison: the two years as lines over the months, and the chosen month's amount for each, or "Not yet reported" for one still to come.
         ...(data.comparison ? [(() => {
           const comparison = data.comparison!

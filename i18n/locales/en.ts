@@ -4080,6 +4080,7 @@ export default {
     "years_hosting": "Years hosting",
     "assign_to_a_home": "Assign to a home",
     "gross_earnings": "Gross earnings",
+    "tax_included_in_gross": "Tax included in gross",
     "adjustments": "Adjustments",
     "total_paid": "Total paid",
     "display_future_earnings": "Display future earnings",

@@ -6201,5 +6201,6 @@
   "cms.gross_earnings": "총 수입",
   "cms.adjustments": "조정액",
   "cms.total_paid": "총 지급액",
-  "cms.display_future_earnings": "향후 수입 표시"
+  "cms.display_future_earnings": "향후 수입 표시",
+  "cms.tax_included_in_gross": "총액에 포함된 세금"
 }

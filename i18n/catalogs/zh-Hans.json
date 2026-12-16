@@ -6201,5 +6201,6 @@
   "cms.gross_earnings": "总收入",
   "cms.adjustments": "调整",
   "cms.total_paid": "已付总额",
-  "cms.display_future_earnings": "显示未来收入"
+  "cms.display_future_earnings": "显示未来收入",
+  "cms.tax_included_in_gross": "总额中包含的税费"
 }

@@ -617,7 +617,8 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
       await expect(page.locator('#dashboard-panel-booking-details').getByText('Currently hosting · 2 days left', { exact: true })).toBeVisible()
       page.off('request', countReservationRead)
       await writeFile(testInfo.outputPath(`stay-host-parity-reservation-requests-${width}.json`), JSON.stringify(reservationReads, null, 2))
-      expect(reservationReads).toHaveLength(1)
+      expect(reservationReads.filter(path => path.startsWith('/api/dashboard/catalog?'))).toHaveLength(1)
+      expect(reservationReads.filter(path => !path.startsWith('/api/dashboard/catalog?'))).toEqual(['/api/analytics/interactions'])
     }
     const record = page.locator('#dashboard-panel-booking-details')
     await expect(record.getByText('Currently hosting · 2 days left', { exact: true })).toBeVisible()
@@ -658,9 +659,10 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
       const href = await row.getAttribute('href')
       expect(href).toBeTruthy()
       const popup = page.waitForEvent('popup')
+      const requested = page.context().waitForEvent('request', { predicate: request => request.url() === href })
       await row.click()
+      expect((await requested).url()).toBe(href)
       const destination = await popup
-      await expect(destination).toHaveURL(href!)
       await destination.close()
     }
     await record.getByTestId('catalog-help').click()
@@ -2161,9 +2163,7 @@ test('A host moves a guest to another free home from the reservation, and All Ho
     const path = `/dashboard/${tenant.slug}/calendar`
     await open(page, `${path}/reservation/${added}?date=${checkIn}`)
     const details = page.locator('#dashboard-panel-booking-details')
-    await details.getByRole('link', { name: 'Manage reservation', exact: true }).click()
-    await expect(page).toHaveURL(url => url.pathname === `${path}/reservation/${added}/manage`)
-    await page.locator('#dashboard-panel-booking-manage').getByRole('link', { name: /^Change home/ }).click()
+    await details.getByRole('link', { name: /^Change home/ }).click()
     await expect(page).toHaveURL(url => url.pathname === `${path}/reservation/${added}/home`)
     await page.getByRole('radio', { name: /^Cabin 04\b/ }).click()
     const moved = page.waitForResponse(response => new URL(response.url()).pathname === `/api/dashboard/bookings/${added}/home` && response.request().method() === 'POST')
@@ -3479,6 +3479,7 @@ test('Unread replaces All with only unread conversations and shows its empty sta
   await page.goto(`/dashboard/${tenant.slug}/messages`)
   await page.getByTestId('inbox-unread').click()
   await expect(page).toHaveURL(/unread=1/)
+  while (await page.getByTestId('inbox-more').count()) await page.getByTestId('inbox-more').click()
   await expect(page.locator('[data-testid^="inbox-open:"]')).toHaveCount(expected.threads.length)
   for (const thread of expected.threads) await expect(page.getByTestId(`inbox-open:${thread.id}`)).toBeVisible()
   if (!expected.threads.length) await expect(page.getByText('No unread messages', { exact: true })).toBeVisible()

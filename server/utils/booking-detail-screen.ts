@@ -292,7 +292,8 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
     // With nothing left to change, the manage address opens the reservation itself.
     return { title: manageLabel, presentation: dashboardPresentation, fields: [], rows: manage, back_to: base, ...!manage.length && { redirect_to: base } }
   }
-  for (const row of manage) add({ ...row, group: 'actions' })
+  if (managed) for (const row of manage) add({ ...row, group: 'actions' })
+  else if (manage.length) add({ id: 'manage', group: 'actions', label: manageLabel, icon: 'i-lucide-pencil', ...link('manage') })
 
   // The people and the facts of the reservation.
   const partyLine = stay ? tx('cms_metadata.stay.value_guest_value_guests', { count: partySize, value: partySize }) : timed?.party_size != null ? resolveBookingPresentation(timed.product_kind!, timed.vertical, locale).formatCount(timed.party_size) : null

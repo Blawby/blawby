@@ -5,7 +5,7 @@ import { Unreachable, useMessage } from '../catalog/ink'
 import { ActivityIndicator, Platform, Pressable, useColorScheme, View } from 'react-native'
 import { Text } from '../Typography'
 import { DASHBOARD_READ_AHEAD_LIMIT, dashboardPresentation } from '../../../../shared/dashboard-presentation'
-import { dashboardAutoOpens, resolveDashboardLevels, resolveDashboardRoute, type DashboardLevel } from '../../../../shared/dashboard-route'
+import { dashboardAutoOpens, resolveDashboardLevels, resolveDashboardRoute, shownLevels, type DashboardLevel } from '../../../../shared/dashboard-route'
 import { Dashboard } from '../Dashboard'
 import { DialogsHidden } from '../Dialog'
 import { preloadScreen } from '../screens'
@@ -212,8 +212,10 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
   useEffect(() => {
     if (!destinationDocument || covered || offline || failure) return
     const controller = new AbortController()
-    const visible = levels.slice(-(web && widthNow('lg') ? widthNow('wide') ? 3 : 2 : 1))
-    const sources = new Set(visible.map(level => level.documentPath))
+    const sources = new Set([destinationDocument])
+    if (web && widthNow('lg')) {
+      for (const index of shownLevels(levels, true, widthNow('wide')).inline) sources.add(levels[index]!.documentPath)
+    }
     const scheduled = new Map<string, string>()
     const queued = new Map<string, string[]>()
     let frame = 0

@@ -687,7 +687,12 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
       expect(navigation.url()).toBe(expectedDestination)
       if (id !== 'directions') expect((await navigation.response())?.status()).toBe(200)
       const destination = await popup
+      await destination.bringToFront()
+      await destination.waitForLoadState('domcontentloaded')
+      expect(destination.url()).toBe(expectedDestination)
+      if (id === 'listing') await expect(destination.getByRole('heading', { name: 'Cove Cabin 05', exact: true })).toBeVisible()
       await destination.close()
+      await page.bringToFront()
     }
     printedItinerary = ''
     await record.getByTestId('catalog-itinerary').click()

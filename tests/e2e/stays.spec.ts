@@ -605,3 +605,79 @@ test('All Homes draws a guest moved partway through a stay ending on the home th
   await expect(grid.getByTestId(`stay-${booked.data!.booking_id}:1`)).toHaveAccessibleName(/^Lake House, .*Mira Moved$/)
   await expect(grid.getByTestId(`stay-${booked.data!.booking_id}`)).toHaveCount(0)
 })
+
+
+test('a studio listing shows Studio instead of zero bedrooms', async ({ page, baseURL }, testInfo) => {
+  const { request, headers, slug, productId } = await createStayHome(page, baseURL!)
+  const saved = await request.patch(`/api/dashboard/stay-homes/${productId}?org=${slug}`, {
+    headers, data: { bedrooms: 0, beds: 1, bathrooms: 1 },
+  })
+  await expectStatus(saved, 200)
+  await page.setViewportSize({ width: 375, height: 844 })
+  await page.goto(`/dashboard/${slug}/products/${productId}`)
+  await expect(page.getByTestId('catalog-rooms')).toContainText('Studio · 1 bed · 1 bath')
+  await page.getByTestId('catalog-rooms').scrollIntoViewIfNeeded()
+  await page.screenshot({ path: testInfo.outputPath('listing-editor-studio-375.png') })
+})
+
+
+test('guided home setup exits to its business Catalog on direct loads and resumes every saved step', async ({ page, baseURL }, testInfo) => {
+  test.setTimeout(240_000)
+  const { request, headers, slug } = await createStayHome(page, baseURL!)
+  const catalog = `/dashboard/${slug}/products?kind=stay`
+  const setup = `/dashboard/${slug}/products/new?kind=stay&setup=guided`
+  const api = `/api/dashboard/stay-homes/setup?org=${slug}`
+  const context = page.context()
+  await page.close()
+  page = await context.newPage()
+  await page.setViewportSize({ width: 375, height: 844 })
+  await page.goto(setup)
+  await page.getByRole('button', { name: 'Save & exit', exact: true }).click()
+  await expect(page).toHaveURL(new URL(catalog, baseURL).href)
+  await expect(page.getByRole('link', { name: /Continue your listing/ })).toHaveCount(0)
+  await page.screenshot({ path: testInfo.outputPath('listing-editor-setup-empty-exit-375.png') })
+  const read = async () => {
+    const response = await request.post(api, { headers, data: {} })
+    await expectStatus(response, 200)
+    return await response.json() as { steps: Array<{ id: string; title: string }>; defaults: Record<string, unknown>; draft: { revision: string; idempotency_key: string; answers: Record<string, unknown> } | null }
+  }
+  let flow = await read()
+  expect(flow.draft).toBeNull()
+  await page.route('**/api/dashboard/google-places/autocomplete', route => route.fulfill({ json: { suggestions: [{ google_place_id: 'studio-address', name: 'Ocean Avenue', address_label: 'Santa Monica' }] } }))
+  await page.route('**/api/dashboard/google-places/details', route => route.fulfill({ json: { address: { regionCode: 'US', addressLines: ['100 Ocean Avenue'], locality: 'Santa Monica', administrativeArea: 'CA', postalCode: '90401' }, timezone: 'America/Los_Angeles' } }))
+  await page.goto(setup)
+  await page.getByRole('textbox').first().fill('Ocean Avenue')
+  await page.getByRole('button', { name: 'Ocean Avenue Santa Monica', exact: true }).click()
+  await page.getByRole('button', { name: 'Save & exit', exact: true }).click()
+  await expect(page).toHaveURL(new URL(catalog, baseURL).href)
+  await expect(page.getByRole('link', { name: /Continue your listing/ })).toContainText('100 Ocean Avenue')
+  await page.getByRole('link', { name: /Continue your listing/ }).click()
+  await page.getByRole('button', { name: 'Next', exact: true }).click()
+  await expect(page.getByRole('textbox', { name: /Street address/ })).toHaveValue('100 Ocean Avenue')
+  await page.getByRole('button', { name: 'Save & exit', exact: true }).click()
+  flow = await read()
+  const key = flow.draft?.idempotency_key ?? crypto.randomUUID()
+  for (const step of flow.steps) {
+    const saved = await request.post(api, { headers, data: { step: step.id, action: 'exit', idempotency_key: key,
+      ...(flow.draft ? { revision: flow.draft.revision } : {}), answers: { ...flow.defaults, ...flow.draft?.answers, address_query: 'Ocean Avenue', amenities: [], photo_ids: [] } } })
+    await expectStatus(saved, 200)
+    for (const entrance of ['direct', 'catalog']) {
+      if (entrance === 'direct') {
+        await page.close()
+        page = await context.newPage()
+        await page.setViewportSize({ width: 375, height: 844 })
+        await page.goto(setup)
+      } else {
+        await page.goto(catalog)
+        await page.getByRole('link', { name: /Continue your listing/ }).click()
+      }
+      await expect(page.getByRole('heading', { name: step.title, exact: true })).toBeVisible()
+      await page.getByRole('button', { name: 'Save & exit', exact: true }).click()
+      await expect(page).toHaveURL(new URL(catalog, baseURL).href)
+      await expect(page.getByRole('link', { name: /Continue your listing/ })).toBeVisible()
+      if (step.id === 'address-search') await page.screenshot({ path: testInfo.outputPath(`listing-editor-setup-exit-${entrance}-375.png`) })
+    }
+    flow = await read()
+    expect(flow.draft?.answers.address_query).toBe('Ocean Avenue')
+  }
+})

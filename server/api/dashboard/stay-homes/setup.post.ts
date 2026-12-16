@@ -15,7 +15,8 @@ import { isStayAmenityCodes, parseStayMapSharing, stayListingTypes } from '~/sha
 import { coordinatesFailure } from '~/utils/location-map'
 import { isCurrencyCode } from '~/shared/currencies'
 import { STAY_SAFETY_DETAILS_LIMIT } from '~/shared/stay-safety'
-import { readStayHomeSetupFlow } from '~/server/utils/stay-setup-screen'
+import { catalogExitIsEmpty } from '~/shared/catalog-form-request'
+import { readStayHomeSetupScreen, readStayHomeSetupFlow } from '~/server/utils/stay-setup-screen'
 import { stayHomeSetupAddressDefaults, type StayHomeSetupLocation, stayHomeSetupSteps, highlightChoices, disclosures, suggestedDiscounts, SETUP_DISCOUNTS, propertyGroups, clearStayHomeSetupDraft, readStayHomeSetupDraft, reopenUncommittedStayHomeSetupDraft, stayHomeDraftChanged, stayHomeDraftPhotos, writeStayHomeSetupDraft } from '~/server/utils/stay-home-setup-draft'
 import { applicationLocale } from '~/server/utils/localization'
 import { platformText } from '~/shared/platform-locales'
@@ -80,6 +81,10 @@ export default defineHandler(async (event) => {
   const retryingFinish = finishing && current?.finishHash && current.idempotency_key === key
   if (current ? !retryingFinish && (current.revision !== revision || current.idempotency_key !== key) : revision !== null && !completedHome) throw stayHomeDraftChanged()
   if (body.action === 'exit') {
+    const document = await readStayHomeSetupScreen(event)
+    if (!current && document.commit?.kind === 'submit_request' && catalogExitIsEmpty(document.commit.exit?.empty, { answers })) {
+      return jsonResponse({ to: firstHomeSetupPath(organization.slug) })
+    }
     const input = snapshot()
     await stayHomeDraftPhotos(db, organization.id, input.photo_ids)
     await writeStayHomeSetupDraft(db, organization, input, current)

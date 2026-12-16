@@ -2294,6 +2294,24 @@ test('All Homes opens two homes\' selected nights as a summary whose price, mini
     await setting.getByRole('button', { name: 'Save', exact: true }).click()
     expect((await minimum).status()).toBe(200)
     await expect(summary.getByTestId('dashboard-menu-night-minimum')).toContainText('3 nights')
+    await page.setViewportSize(EVIDENCE_PHONE)
+    const monthRoute = `/dashboard/${tenant.slug}/calendar?${new URLSearchParams({ product_id: ids[0]!, view: 'month', month: night.date.slice(0, 7) })}`
+    await open(page, monthRoute)
+    await expect(page.getByTestId(`day-${night.date}`).getByText('Min 3', { exact: false })).toBeVisible()
+    await page.screenshot({ path: testInfo.outputPath('calendar-minimum-375.png') })
+    await page.getByRole('button', { name: 'Select nights', exact: true }).click()
+    await page.getByTestId(`day-${night.date}`).getByRole('button').click()
+    await page.getByTestId(`day-${addLocalDays(night.date, 2)}`).getByRole('button').click()
+    await page.getByRole('button', { name: 'Edit selected nights', exact: true }).click()
+    for (const [locale, expected] of [['en', 'Dec 17 – 19'], ['fr', '17–19 déc.']] as const) {
+      await page.context().addCookies([{ name: 'blawby-language', value: locale, url: baseURL! }])
+      await open(page, `/dashboard/${tenant.slug}/calendar/nights?${new URLSearchParams({ product_ids: JSON.stringify([ids[0]]), from: '2027-12-17', to: '2027-12-20' })}`)
+      await expect(page.locator('#dashboard-panel-stay-nights')).toContainText(expected)
+      await page.screenshot({ path: testInfo.outputPath(`calendar-range-${locale}-375.png`) })
+    }
+    await page.context().addCookies([{ name: 'blawby-language', value: 'en', url: baseURL! }])
+    await page.setViewportSize(WIDE)
+    await open(page, `/dashboard/${tenant.slug}/calendar/nights?${new URLSearchParams({ product_ids: JSON.stringify(ids), from: window.from, to: window.to, date: night.date })}`)
     // Read back through the nights route the iOS app reads, for both homes.
     const after = await edited()
     for (const id of ids) expect(after[id]).toEqual({ price_minor: price * 10 ** digits, min_stay_arrival: 3, source: 'host' })

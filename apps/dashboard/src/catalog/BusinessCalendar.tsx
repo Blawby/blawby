@@ -3,6 +3,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, View } from 'react-native'
 import { Text } from '../Typography'
 import { nightSheetPreview } from '../calendar/data'
+import { formatCalendarRange } from '../../../../utils/timezone'
 import { addLocalDays, isValidCalendarDate } from '../../../../shared/calendar-date'
 import { catalogScreenDocumentSchema, type BusinessCalendarScreen, type CatalogRow, type CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
@@ -226,7 +227,7 @@ export function BusinessCalendarControls({ doc, host, ink, go, saved, selection,
     {selection.selecting && nightPicking ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
       {button(nightPicking.cancel_label, selection.stop)}
       {button(nightPicking.edit_label, () => chosen && go(withValue(withValue(nightPicking.to, 'from', chosen.from), 'to', addLocalDays(chosen.to, 1)), false,
-        nightSheetPreview(nightPicking.sheet, [doc.lead, chosen.from === chosen.to ? chosen.from : `${chosen.from} – ${chosen.to}`].filter(Boolean).join(' · '))), { disabled: !chosen, solid: true })}
+        nightSheetPreview(nightPicking.sheet, [doc.lead, formatCalendarRange(chosen.from, chosen.to, header!.locale)].filter(Boolean).join(' · '))), { disabled: !chosen, solid: true })}
     </View> : null}
     {control.day && control.location_filter?.choices.length === 2 ? <Text style={{ color: ink.secondary }}>{control.location_filter.choices[1]?.label}</Text> : null}
     {control.location_hint ? <Text style={{ color: ink.secondary }}>{control.location_hint}</Text> : null}

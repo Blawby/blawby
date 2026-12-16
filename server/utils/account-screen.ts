@@ -179,7 +179,7 @@ export function memberProfilePlan(organization: string | { sql: string }, member
   const query: BatchQuery = { query: `SELECT u.name, u.image, u.emailVerified AS email_verified, COUNT(r.id) AS review_count, AVG(r.rating) AS rating
     FROM member m JOIN user u ON u.id = m.userId
     LEFT JOIN product_booking_configs b ON b.organization_id = m.organizationId AND b.assigned_member_id = m.id
-    LEFT JOIN reviews r ON r.organization_id = b.organization_id AND r.product_id = b.product_id
+    LEFT JOIN reviews r ON r.organization_id = b.organization_id AND r.product_id = b.product_id AND r.status = 'approved'
     WHERE m.organizationId = ${typeof organization === 'string' ? '?' : organization.sql} AND m.id = ${typeof member === 'string' ? '?' : member.sql}
     GROUP BY m.id`, params: [...typeof organization === 'string' ? [organization] : [], ...typeof member === 'string' ? [member] : member.params ?? []] }
   return { query, read(result: D1Result): CatalogRow {

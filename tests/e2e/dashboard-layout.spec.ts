@@ -185,7 +185,9 @@ test('listing choices, custom link, booking mode and amenities save and reload o
     expect(unchanged.status()).toBe(200)
     expect((await unchanged.json()).product.slug).toBe(original.slug)
     const slug = `${original.slug}-coastal`
-    await link.fill(slug.toUpperCase() + '!'.repeat(250))
+    const rawSlug = '!'.repeat(250) + slug.toUpperCase()
+    await link.fill(rawSlug)
+    await expect(link).toHaveValue(rawSlug)
     const saved = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === endpoint)
     await page.getByTestId('catalog-save').click()
     expect((await saved).status()).toBe(200)

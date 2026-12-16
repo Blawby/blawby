@@ -792,13 +792,14 @@ test('the home team shows the host portrait and figures', async ({ page, baseURL
     const portrait = await request.post('/api/auth/update-user', { headers, data: { image: portraitAsset.public_url } })
     await expectStatus(portrait, 200)
     const booking = await call('create_product_booking', { product_id: productId, idempotency_key: `${slug}-host-history`,
-      check_in_date: localDay(-4), check_out_date: localDay(-2), adults: 1, guest_name: 'Sample Guest', total_minor: 20000 })
+      check_in_date: localDay(-45), check_out_date: localDay(-43), adults: 1, guest_name: 'Sample Guest', total_minor: 20000 })
     expect(booking.error).toBeNull()
     await page.goto(`${base}/team`)
     await page.reload()
     const card = page.getByTestId('profile-stat-card')
     await expect(card.locator('img')).toHaveAttribute('src', new URL(portraitAsset.public_url, baseURL).href)
-    await expect(page.getByTestId('profile-figure-0')).toBeVisible()
+    // Hosting tenure shows from the first month, so the stay began more than a month ago.
+    await expect(page.getByTestId('profile-figure-0')).toContainText('Months hosting')
     const account = await request.get('/api/auth/get-session')
     expect((await account.json()).user.image).toBe(portraitAsset.public_url)
     await page.screenshot({ path: testInfo.outputPath('listing-editor-row-01-about-host-375.png') })

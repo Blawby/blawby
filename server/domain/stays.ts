@@ -2163,7 +2163,9 @@ function homeNightsQueries(organization: BatchQuery, products: BatchQuery, from:
   // A gap is known by the bookings and blocks on both sides of it, so those are read a gap's reach past each end.
   const around: [string, string] = [addLocalDays(from, -GAP_REACH), addLocalDays(to, GAP_REACH)]
   const sourceAccess = viewer ? `(${viewer.organizationWide} = 1 OR ${listingGrantSql('source.organization_id', 'source.product_id', viewer.member, 'details', viewer.role)})` : '1'
-  const claimAccess = viewer ? `(${sourceAccess} AND (${viewer.organizationWide} = 1 OR ${bookingListingScopeSql('b.organization_id', 'b.product_id', viewer.member, viewer.role!, 'details')}))` : '1'
+  const claimAccess = viewer ? `(${viewer.organizationWide} = 1 OR (${listingGrantSql('n.organization_id', 'n.source_product_id', viewer.member, 'details', viewer.role)} AND ${bookingListingScopeSql('n.organization_id', 'n.booking_product_id', viewer.member, viewer.role!, 'details')}))` : '1'
+  // Keep access checks outside the bounded claims so both view arms can use the booking date window.
+  const claimsRead = (query: string) => `WITH claims AS MATERIALIZED (${query}) SELECT n.product_id, n.date, n.booking_id, n.source_product_id, n.source_internal_name AS source_name, ${claimAccess} AS source_readable FROM claims n ORDER BY n.created_at DESC, n.booking_id DESC`
   const siblingBlocks = `SELECT target.product_id, n.date, n.closed, NULL AS min_stay_arrival, NULL AS max_stay,
       0 AS closed_to_arrival, 0 AS closed_to_departure, NULL AS cancellation_policy, n.source, 1 AS has_inventory,
       source.product_id AS sibling_product_id, source.internal_name AS sibling_name, ${sourceAccess} AS source_readable
@@ -2191,13 +2193,10 @@ function homeNightsQueries(organization: BatchQuery, products: BatchQuery, from:
         WHERE n.organization_id = ${org} AND ((n.date >= ? AND n.date < ?) OR n.closed = 1 OR n.min_stay_arrival IS NOT NULL) UNION ALL ${siblingBlocks}`,
       params: [...products.params!, ...around, ...organization.params!, from, to, ...organization.params!, ...products.params!, ...around],
     }, {
-      query: `SELECT n.product_id, n.date, n.booking_id, n.source_product_id, source.internal_name AS source_name, ${claimAccess} AS source_readable
+      query: claimsRead(`SELECT n.*
         FROM (${homes}) page_home CROSS JOIN occupied_stay_nights n ON n.product_id = page_home.product_id
-        JOIN product_stay_configs source ON source.organization_id = n.organization_id AND source.product_id = n.source_product_id
-        JOIN bookings b ON b.organization_id = n.organization_id AND b.id = n.booking_id
         WHERE n.organization_id = ${org} AND n.date >= ? AND n.date < ?
-          AND b.starts_at >= ? AND b.starts_at < ? AND b.ends_at > ?
-        ORDER BY b.created_at DESC, b.id DESC`,
+          AND n.starts_at >= ? AND n.starts_at < ? AND n.ends_at > ?`),
       params: [...products.params!, ...organization.params!, ...around, addLocalDays(around[0], -MAX_STAY_NIGHTS - 2), addLocalDays(around[1], 2), addLocalDays(around[0], -2)],
     }, channelPushes, {
       query: `SELECT page_home.product_id, pr.stay_date AS date, pr.unit_amount AS price_minor
@@ -2223,15 +2222,12 @@ function homeNightsQueries(organization: BatchQuery, products: BatchQuery, from:
   if (!checkInventory) return [overrides]
   const occupiedReach = `max(${GAP_REACH}, ${preparationDaysSql})`
   return [overrides, {
-    query: `SELECT n.product_id, n.date, n.booking_id, n.source_product_id, source.internal_name AS source_name, ${claimAccess} AS source_readable FROM occupied_stay_nights n
-      JOIN product_stay_configs source ON source.organization_id = n.organization_id AND source.product_id = n.source_product_id
-      JOIN bookings b ON b.organization_id = n.organization_id AND b.id = n.booking_id
+    query: claimsRead(`SELECT n.* FROM occupied_stay_nights n
       ${preparation ? "JOIN product_booking_configs cfg ON cfg.organization_id = n.organization_id AND cfg.product_id = n.product_id AND cfg.unit = 'nights'" : ''}
       WHERE n.organization_id = ${org} AND n.product_id IN (${ids})
         AND n.date >= ${preparation ? preparationDateSql('-', occupiedReach) : '?'} AND n.date < ${preparation ? preparationDateSql('+', occupiedReach) : '?'}
-      AND b.starts_at >= date(?, '-' || (${MAX_STAY_NIGHTS + 2}${preparation ? ` + ${preparationDaysSql}` : ''}) || ' days')
-      AND b.starts_at < ? AND b.ends_at > date(?, '-' || (2${preparation ? ` + ${preparationDaysSql}` : ''}) || ' days')
-      ORDER BY b.created_at DESC, b.id DESC`,
+      AND n.starts_at >= date(?, '-' || (${MAX_STAY_NIGHTS + 2}${preparation ? ` + ${preparationDaysSql}` : ''}) || ' days')
+      AND n.starts_at < ? AND n.ends_at > date(?, '-' || (2${preparation ? ` + ${preparationDaysSql}` : ''}) || ' days')`),
     params: [...organization.params!, ...products.params!, ...(preparation ? [from, to] : around), around[0], addLocalDays(around[1], 2), around[0]],
   }, ...(channel ? [{
     query: `SELECT push.product_id, push.date, push.state, push.detail, push.sent_json, json_extract(push.sent_json, '$.delivered_at') AS pushed_at,

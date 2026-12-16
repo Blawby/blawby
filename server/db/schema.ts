@@ -1552,10 +1552,12 @@ export const stay_nights = sqliteTable("stay_nights", {
 export const occupied_stay_nights = sqliteView('occupied_stay_nights', {
   organization_id: text().notNull(), product_id: text().notNull(), date: text().notNull(),
   booking_id: text().notNull(), held_order: integer().notNull(), source_product_id: text().notNull(),
+  source_internal_name: text().notNull(), booking_product_id: text().notNull(), created_at: text().notNull(), starts_at: text().notNull(), ends_at: text().notNull(),
 }).as(sql`
   SELECT n.organization_id, target.product_id, n.date, n.booking_id,
     COALESCE(n.held_order, CAST(ROUND(unixepoch(b.created_at, 'subsec') * 1000) AS INTEGER)) AS held_order,
-    source.product_id AS source_product_id
+    source.product_id AS source_product_id, source.internal_name AS source_internal_name,
+    b.product_id AS booking_product_id, b.created_at, b.starts_at, b.ends_at
   FROM product_stay_configs target
   JOIN product_stay_configs source ON source.organization_id = target.organization_id
     AND (source.product_id = target.product_id OR (target.unit_id IS NOT NULL AND source.unit_id = target.unit_id))
@@ -1566,7 +1568,8 @@ export const occupied_stay_nights = sqliteView('occupied_stay_nights', {
   UNION ALL
   SELECT n.organization_id, target.product_id, n.date, n.booking_id,
     COALESCE(n.held_order, CAST(ROUND(unixepoch(b.created_at, 'subsec') * 1000) AS INTEGER)),
-    source.product_id AS source_product_id
+    source.product_id AS source_product_id, source.internal_name AS source_internal_name,
+    b.product_id AS booking_product_id, b.created_at, b.starts_at, b.ends_at
   FROM product_stay_configs target
   JOIN product_stay_configs source ON source.organization_id = target.organization_id
     AND (source.product_id = target.product_id OR (target.unit_id IS NOT NULL AND source.unit_id = target.unit_id))

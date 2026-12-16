@@ -51,6 +51,7 @@ export function LogoEditor({ doc, host, ink, saved }: { doc: CatalogScreenDocume
       style={{ flexDirection: 'row', alignItems: 'center', gap: 6, padding: 12, borderRadius: 8, borderWidth: 1, borderColor: options.selected ? ink.text : ink.border, backgroundColor: options.selected ? ink.card : undefined }}>
       {options.selected ? <Check size={16} color={ink.text} /> : null}
       <Text style={{ color: busy || options.off ? ink.disabled : ink.text }}>{label}</Text></Pressable>
+  const centerFocus = (slot: string) => { if (!busy) change(slot, current => ({ ...current, presentation: { ...current.presentation, focus: { x: 0.5, y: 0.5 } } })) }
   const fill = (template: string | undefined, title: string) => (template ?? '').replace('{title}', title)
   const primary = drafts[0]
   const preview = (mode: 'light' | 'dark') => {
@@ -81,11 +82,11 @@ export function LogoEditor({ doc, host, ink, saved }: { doc: CatalogScreenDocume
           <Text style={{ color: ink.text }}>{labels.focus}</Text>
           <View accessibilityRole="button" accessibilityLabel={fill(labels.set_focus, logo.title.toLowerCase())}
             accessible accessibilityActions={[{ name: 'activate' }]} accessibilityState={{ disabled: busy }}
-            onAccessibilityAction={() => { if (!busy) change(logo.slot, current => ({ ...current, presentation: { ...current.presentation, focus: { x: 0.5, y: 0.5 } } })) }}
-            {...(Platform.OS === 'web' ? { tabIndex: busy ? -1 : 0, onKeyDown(event: { nativeEvent: { key: string }; preventDefault(): void }) {
+            onAccessibilityAction={() => centerFocus(logo.slot)} onAccessibilityTap={() => centerFocus(logo.slot)}
+            {...(Platform.OS === 'web' ? { tabIndex: busy ? -1 : 0, onClick(event: { detail: number }) { if (event.detail === 0) centerFocus(logo.slot) }, onKeyDown(event: { nativeEvent: { key: string }; preventDefault(): void }) {
               if (!busy && ['Enter', ' '].includes(event.nativeEvent.key)) {
                 event.preventDefault()
-                change(logo.slot, current => ({ ...current, presentation: { ...current.presentation, focus: { x: 0.5, y: 0.5 } } }))
+                centerFocus(logo.slot)
               }
             } } : {})}
             onStartShouldSetResponder={() => !busy} onResponderRelease={event => {

@@ -339,6 +339,14 @@ test('logo shape exposes its selected value and survives a reload', async ({ pag
     expect((await keyboardSaved).status()).toBe(200)
     await page.reload()
     expect((await read()).find(item => item.slot === 'logo')?.presentation?.focus).toEqual({ x: 0.5, y: 0.5 })
+    await keyboardFocus.scrollIntoViewIfNeeded()
+    const freshBounds = await keyboardFocus.boundingBox()
+    expect(freshBounds).not.toBeNull()
+    await page.mouse.click(freshBounds!.x + freshBounds!.width / 4, freshBounds!.y + freshBounds!.height / 2)
+    await expect(page.getByTestId('logo-save')).toBeEnabled()
+    await keyboardFocus.dispatchEvent('click', { detail: 0 })
+    await expect(page.getByTestId('logo-save')).toBeDisabled()
+
   } finally {
     try {
       if (before) {

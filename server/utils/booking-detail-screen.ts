@@ -415,7 +415,9 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   }
   // Every term the booking was made under, not only its cancellation line.
   for (const item of timed?.policy?.items ?? []) add({ id: `policy-${item.id}`, group: 'policy', label: item.text })
-  add({ id: 'help', group: 'support', label: t('visit_the_help_center'), icon: 'i-lucide-circle-help', external_url: cloudflareEnv(event).NUXT_PUBLIC_HELP_URL })
+  const helpUrl = cloudflareEnv(event).NUXT_PUBLIC_HELP_URL
+  if (!helpUrl) throw new HTTPError({ statusCode: 500, message: 'The help link is not configured' })
+  add({ id: 'help', group: 'support', label: t('visit_the_help_center'), icon: 'i-lucide-circle-help', external_url: helpUrl })
 
   const labels: Record<string, string> = { summary: phase ?? '', changes: tx('booking.change_review'), when: '', notes: '', actions: '', details: legal ? bookingWords!.label : t('reservation_details'), getting_there: t('getting_there'),
     checking_in: t('checking_in'), rules: t('rules_and_instructions'), host: host ? legal ? t('booking_attorney') : t('hosted_by_value_1', { value_1: host.name }) : '', party: legal ? bookingWords!.partyLabel : t('who_s_coming'), payments: t('payment_info'), policy: timed?.policy?.heading ?? '', support: t('get_support_anytime') }
@@ -428,7 +430,7 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
     ...(photos.length ? { gallery: { label: t('photos'), urls: photos, previous_label: t('previous_photo'), next_label: t('next_photo') } } : {}),
     ...(issues.length ? { issues } : {}),
     // Back and Close follow the route: the Calendar or conversation it opened under, or Today for a reservation at its own address.
-    // Airbnb's order: who and when, your notes, the guests, then how to get there and in, the one Manage row and the record's facts. An appointment's
+    // Airbnb's order: who and when, your notes, the guests, then how to get there and in, the reservation actions and the record's facts. An appointment's
     // help follows where it happens, as Vue's Online and Get help.
     groups: (managed ? ['summary', ...rows.some(row => row.group === 'contact') ? ['contact'] : [], 'changes', 'when', 'getting_there', 'checking_in', 'rules', 'notes', 'party', 'policy', 'payments', 'actions', 'details', 'support'] : [...['summary', 'changes', 'when', 'notes', 'party', 'getting_there'], ...timed ? ['support'] : [], ...['checking_in', 'actions', 'details', 'rules', 'host', 'payments', 'policy'], ...timed ? [] : ['support']])
       .map(id => ({ id, label: labels[id] ?? '', ...(id === 'contact' ? { phone_footer: true } : {}) })) }

@@ -32,6 +32,7 @@ export async function seedLodging(createTenant: CreateTenant): Promise<SeedTenan
     for (const key of ['cabin-02', 'cabin-05']) {
       await tool('update_stay_arrival_guide', {
         product_id: tenant.products[key]!.id,
+        check_in_method: 'lockbox', check_in_instructions: 'The lockbox code is 4821.',
         directions: 'Follow Cove Road to the gravel parking area. Take the lit path beside the garden to the cabin porch.',
         house_manual: [
           'The porch light switch is inside the front door. A flashlight and spare batteries are in the entry drawer.',
@@ -42,6 +43,8 @@ export async function seedLodging(createTenant: CreateTenant): Promise<SeedTenan
         ].join('\n\n'),
       })
     }
+    await tool('set_product_location', { product_id: tenant.products['cabin-05']!.id, location_id: location.id, active: true, published: true })
+    await tool('set_product_publication', { product_id: tenant.products['cabin-05']!.id, published: true })
     await seedLodgingPhotos(owner, tenant)
     await seedLodgingReservations(tool, tenant)
     return tenant

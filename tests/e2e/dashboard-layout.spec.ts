@@ -632,6 +632,7 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
     for (const section of ['Getting there', 'How to get inside', 'House rules', 'Checkout details', 'Visit the Help Center', 'Get a PDF for visa purposes']) {
       await expect(record.getByText(section, { exact: true }).first()).toBeVisible()
     }
+    await expect(record.getByText('The lockbox code is 4821.', { exact: false })).toBeVisible()
     await expect(record.getByText('Manage reservation', { exact: true })).toHaveCount(0)
     for (const [id, leaf] of [['dates', 'dates'], ['cancel', 'cancel'], ['home', 'home']] as const) {
       const action = record.getByTestId(`catalog-${id}`)
@@ -643,7 +644,9 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
     if (width === 375) {
       await record.getByText('Currently hosting · 2 days left', { exact: true }).scrollIntoViewIfNeeded()
       await page.screenshot({ path: testInfo.outputPath('stay-host-parity-reservation-top-375.png') })
-      await record.getByTestId('catalog-inside').scrollIntoViewIfNeeded()
+      await record.getByTestId('catalog-getting-there').scrollIntoViewIfNeeded()
+      await page.mouse.wheel(0, 160)
+      await expect(record.getByTestId('catalog-inside')).toBeInViewport()
       await page.screenshot({ path: testInfo.outputPath('stay-host-parity-reservation-arrival-375.png') })
       await record.getByTestId('catalog-dates').scrollIntoViewIfNeeded()
       await page.screenshot({ path: testInfo.outputPath('stay-host-parity-reservation-actions-375.png') })
@@ -663,15 +666,17 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
     const bookingResponse = await page.request.get(`/api/dashboard/bookings/${reservationPath.split('/').at(-1)}`, { params: { org: tenant.slug } })
     expect(bookingResponse.status()).toBe(200)
     const listingAvailable = Boolean((await bookingResponse.json()).home.listing)
+    expect(listingAvailable).toBe(true)
     await expect(record.getByTestId('catalog-listing')).toHaveCount(listingAvailable ? 1 : 0)
     for (const id of ['directions', ...listingAvailable ? ['listing'] : [], 'help']) {
       const row = record.getByTestId(`catalog-${id}`)
       const href = await row.getAttribute('href')
       expect(href).toBeTruthy()
       const popup = page.waitForEvent('popup')
-      const requested = page.context().waitForEvent('request', { predicate: request => request.url() === href })
+      const expectedDestination = new URL(href!, page.url()).href
+      const requested = page.context().waitForEvent('request', { predicate: request => request.url() === expectedDestination })
       await row.click()
-      expect((await requested).url()).toBe(href)
+      expect((await requested).url()).toBe(expectedDestination)
       const destination = await popup
       await destination.close()
     }
@@ -3495,6 +3500,7 @@ test('Unread replaces All with only unread conversations and shows its empty sta
   await page.goto(`/dashboard/${tenant.slug}/messages`)
   await page.getByTestId('inbox-unread').click()
   await expect(page).toHaveURL(/unread=1/)
+  await expect(page.locator('[data-testid^="inbox-open:"]')).toHaveCount(Math.min(15, expected.threads.length))
   while (await page.getByTestId('inbox-more').count()) {
     const shown = await page.locator('[data-testid^="inbox-open:"]').count()
     await page.getByTestId('inbox-more').click()

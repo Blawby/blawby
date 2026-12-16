@@ -71,6 +71,27 @@ export type ScheduledFailureCode = typeof SCHEDULED_FAILURE_CODES[number]
 
 // The outbox stores typed scheduling and delivery failures separately from their diagnostic text.
 /** The catalog sentence (cms.*) a host reads for each failure. */
+export const SCHEDULED_CANCELLATION_REASONS = {
+  cancelled_by_manager: 'scheduled_cancelled_by_manager',
+  cancelled_by_author: 'scheduled_cancelled_by_author',
+  template_deleted: 'scheduled_template_deleted',
+  stay_cancelled: 'scheduled_stay_cancelled',
+  booking_cancelled: 'scheduled_booking_cancelled',
+  channel_removed: 'scheduled_channel_removed',
+  offering_removed: 'scheduled_offering_removed',
+  empty_session: 'scheduled_empty_session',
+  shared_conversation: 'scheduled_shared_conversation',
+  individual_conversations: 'scheduled_individual_conversations',
+  stay_unconfirmed: 'scheduled_stay_unconfirmed',
+  missing_check_in_instructions: 'scheduled_missing_check_in_instructions',
+  missing_guest_conversation: 'scheduled_missing_guest_conversation',
+  job_changed: 'scheduled_job_changed',
+} as const
+export type ScheduledCancellationCode = keyof typeof SCHEDULED_CANCELLATION_REASONS
+export function isScheduledCancellationCode(value: unknown): value is ScheduledCancellationCode {
+  return typeof value === 'string' && Object.hasOwn(SCHEDULED_CANCELLATION_REASONS, value)
+}
+
 export const SCHEDULED_FAILURE_REASONS: Record<ScheduledFailureCode, string> = {
   THREAD_NOT_FOUND: 'scheduled_failure_thread',
   SOURCE_NOT_FOUND: 'scheduled_failure_source',

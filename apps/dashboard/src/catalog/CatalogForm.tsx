@@ -407,7 +407,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
   const check = (...keys: string[]) => setChecked(current => keys.every(key => current.has(key)) ? current : new Set([...current, ...keys]))
   const formId = useId()
   const [inserted, setInserted] = useState<{ key: string; start: number; end: number }>()
-  const insertionAt = useRef<Record<string, { start: number; end: number }>>({})
+  const [selections, setSelections] = useState<Record<string, { start: number; end: number }>>({})
   const [unfinishedRefresh, setUnfinishedRefresh] = useState('')
   const previous = useRef(doc)
   const dirtyRef = useRef(false)
@@ -533,8 +533,9 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
     if (refusal && refusal.sent === submission()) return refusal.message
     const base = step?.controls?.find(entry => entry.key === field.key) ?? baseline.fields.find(entry => entry.key === field.key)
     const edited = field.kind === 'tags' || field.kind === 'photos' ? current(field) !== JSON.stringify(base?.values ?? []) : current(field) !== (base && initialValue(base))
-    if (!edited && !checked.has(field.key) || fieldValid(field)) return undefined
+    if (fieldValid(field)) return undefined
     const empty = field.kind === 'tags' || field.kind === 'photos' ? !(lists[field.key] ?? []).length : !(draft[field.key] ?? '').trim()
+    if (!edited && !checked.has(field.key) && empty && sends && commit.kind === 'submit_request' && commit.method === 'POST') return undefined
     // The server finishes every catalog document with these words, and refuses to send one that lacks them.
     if (field.excluded_numbers?.values.includes(Number(draft[field.key]))) return field.excluded_numbers.label
     return empty && !field.optional ? doc.required_label : field.invalid_label
@@ -839,17 +840,17 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
       {field.insertions?.length ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingTop: 4 }}>
         {field.insertions.map(insertion => {
           const value = draft[field.key] ?? ''
-          return <Pressable key={insertion.value} accessibilityRole="button" disabled={busy || field.disabled}
+          const { start, end } = selections[field.key] ?? { start: value.length, end: value.length }
+          const next = value.slice(0, start) + insertion.value + value.slice(end)
+          const disabled = busy || field.disabled || field.max_length !== undefined && next.length > field.max_length
+          return <Pressable key={insertion.value} accessibilityRole="button" disabled={disabled} accessibilityState={{ disabled }}
             onPress={() => {
-              const { start, end } = insertionAt.current[field.key] ?? { start: value.length, end: value.length }
-              const next = value.slice(0, start) + insertion.value + value.slice(end)
-              if (field.max_length && next.length > field.max_length) return
               const cursor = start + insertion.value.length
-              insertionAt.current[field.key] = { start: cursor, end: cursor }
+              setSelections(current => ({ ...current, [field.key]: { start: cursor, end: cursor } }))
               setInserted({ key: field.key, start: cursor, end: cursor })
               change(field, next)
             }} style={{ minHeight: 36, paddingHorizontal: 12, justifyContent: 'center', borderWidth: 1, borderColor: ink.border, borderRadius: 18 }}>
-            <Text style={{ color: ink.text, fontSize: 14 }}>{insertion.label}</Text>
+            <Text style={{ color: disabled ? ink.disabled : ink.text, fontSize: 14 }}>{insertion.label}</Text>
           </Pressable>
         })}
       </View> : null}
@@ -950,7 +951,8 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
             inputMode={field.kind === 'url' || field.kind === 'email' ? field.kind : field.kind === 'phone' ? 'tel' : field.kind === 'money' ? 'decimal' : 'text'} autoComplete={field.kind === 'email' ? 'email' : undefined} autoCapitalize={field.kind === 'url' || field.kind === 'email' ? 'none' : undefined} value={field.display_only && field.display_value ? field.display_value : draft[field.key] ?? ''}
             selection={inserted?.key === field.key ? inserted : undefined}
             onSelectionChange={field.insertions ? ({ nativeEvent }) => {
-              insertionAt.current[field.key] = nativeEvent.selection
+              const { selection } = nativeEvent
+              setSelections(current => ({ ...current, [field.key]: selection }))
               setInserted(undefined)
             } : undefined}
             onChangeText={next => change(field, next)} onBlur={() => check(field.key)} suffix={field.suffix} problem={problem} ink={ink} frame={field.joined ? 'plain' : undefined}

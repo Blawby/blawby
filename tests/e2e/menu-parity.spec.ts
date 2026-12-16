@@ -15,9 +15,10 @@ const picture = (page: Page, info: TestInfo, name: string) =>
 const localSql = (baseURL: string, command: string) => {
   const local = new URL(baseURL)
   if (!['localhost', '127.0.0.1'].includes(local.hostname)) throw new Error('Menu parity fixtures require local test data')
-  return execFileSync('corepack', ['yarn', 'wrangler', 'd1', 'execute', 'DB', '--local', '--yes', '--env', 'e2e',
+  return execFileSync('corepack', ['yarn', 'wrangler', 'd1', 'execute', 'DB', '--local', '--yes', '--json', '--env', 'e2e',
     '--persist-to', `.wrangler/e2e-state-${local.port}`, '--command', command], { stdio: 'pipe' })
 }
+const readSql = (baseURL: string, command: string) => JSON.parse(localSql(baseURL, command).toString())[0].results
 
 test('account rows open their own notification editors in a workspace session', async ({ page, baseURL }, info) => {
   test.setTimeout(90_000)
@@ -33,7 +34,13 @@ test('account rows open their own notification editors in a workspace session', 
     const editor = page.getByRole('dialog')
     for (const name of ['Email', 'WhatsApp', 'Push']) await expect(editor.getByRole('switch', { name, exact: true })).toBeVisible()
     await expect(editor.getByRole('link', { name: 'Add a WhatsApp number' })).toBeVisible()
-    await expect(editor.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+    const save = editor.getByRole('button', { name: 'Save', exact: true })
+    const cancel = editor.getByRole('button', { name: 'Cancel', exact: true })
+    await expect(save).toBeDisabled()
+    await expect(cancel).toBeInViewport()
+    const [left, right] = await Promise.all([cancel.boundingBox(), save.boundingBox()])
+    expect(left!.y).toBe(right!.y)
+    expect(left!.x + left!.width).toBeLessThanOrEqual(right!.x)
     await picture(page, info, `notifications-${category}`)
   }
 })
@@ -98,11 +105,8 @@ test('location weekday switch draws both pieces in light and dark mode', async (
     await page.goto(`/dashboard/${tenant.slug}/locations/${tenant.locations.cove!.slug}/hours/monday`)
     const toggle = page.getByRole('switch', { name: 'Open', exact: true })
     await expect(toggle).toBeChecked()
-    const paint = await toggle.evaluate(element => {
-      const track = element.firstElementChild!
-      const thumb = track.firstElementChild!
-      return [track, thumb].map(node => ({ width: node.getBoundingClientRect().width, color: getComputedStyle(node).backgroundColor }))
-    })
+    const paint = await Promise.all(['switch-track', 'switch-thumb'].map(part => toggle.getByTestId(part).evaluate(node =>
+      ({ width: node.getBoundingClientRect().width, color: getComputedStyle(node).backgroundColor }))))
     expect(paint.map(part => part.width)).toEqual([40, 18])
     expect(paint[0]!.color).not.toBe('rgba(0, 0, 0, 0)')
     expect(paint[0]!.color).not.toBe(paint[1]!.color)
@@ -129,6 +133,20 @@ test('agreement chips insert at the selection and update the character count', a
   await expect(page.getByText(`${wording.length} / 20,000`, { exact: true })).toBeVisible()
   await expect(page.getByText(/\{\{business_name\}\}/)).toHaveCount(0)
   await picture(page, info, 'agreement-template')
+
+  await editor.fill('x'.repeat(20_000))
+  await editor.press('End')
+  await expect(chip).toBeDisabled()
+  await expect(page.getByText('20,000 / 20,000', { exact: true })).toBeVisible()
+  await picture(page, info, 'agreement-limit')
+})
+
+test('legal agreement shows a short retainer field label', async ({ page, baseURL }, info) => {
+  const tenant = seededTenant('legal')
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  await page.goto(`/dashboard/${tenant.slug}/products/${tenant.products['family-law']!.id}/agreement/template`)
+  await expect(page.getByRole('button', { name: 'Retainer in trust', exact: true })).toBeEnabled()
+  await picture(page, info, 'agreement-service')
 })
 
 test('Catalog searches beyond the first page and opens the matching listing', async ({ page, baseURL }, info) => {
@@ -221,6 +239,14 @@ test('card surcharge enables its action only in the operation’s accepted range
       await rate.fill(value)
       await expect(action).toBeEnabled()
     }
+    const path = '/api/dashboard/connect/surcharge?' + new URLSearchParams({ org: tenant.slug })
+    const refused = await page.request.post(path, { data: { basis_points: 0 }, headers: { origin: new URL(baseURL!).origin } })
+    expect(refused.status()).toBe(400)
+    await rate.fill('1.5')
+    const saved = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/dashboard/connect/surcharge')
+    await action.click()
+    expect((await saved).status()).toBe(200)
+    expect(readSql(baseURL!, `SELECT surcharge_basis_points FROM stripe_connected_accounts WHERE id = '${fixture}'`)).toEqual([{ surcharge_basis_points: 150 }])
   } finally {
     try { sql(`DELETE FROM stripe_connected_accounts WHERE id = '${fixture}'`) } finally { await release() }
   }
@@ -247,6 +273,11 @@ test('Sent and upcoming reads the cancellation reason from the cancelled message
     await expect(row.getByText('Cancelled', { exact: true })).toBeVisible()
     await expect(row.getByText('Cancelled by a workspace manager.', { exact: true })).toBeVisible()
     await picture(page, info, 'sent-and-upcoming')
+    expect(readSql(baseURL!, `SELECT reason, error_code FROM scheduled_guest_messages WHERE id = '${fixture}'`)).toEqual([{ reason: null, error_code: 'cancelled_by_manager' }])
+    await page.context().addCookies([{ name: 'blawby-language', value: 'th', url: baseURL! }])
+    await page.reload()
+    await expect(row.getByText('ผู้จัดการพื้นที่ทำงานยกเลิกแล้ว', { exact: true })).toBeVisible()
+    await picture(page, info, 'sent-and-upcoming-th')
   } finally {
     try { sql(`DELETE FROM scheduled_guest_messages WHERE id = '${fixture}'`) } finally { await release() }
   }

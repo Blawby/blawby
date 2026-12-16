@@ -733,6 +733,7 @@ export function prepareCatalogOfferings(input: { organizationId: string | { sql:
   const params = [...baseParams, ...match?.params ?? [], ...page?.after ?? [], ...page ? [page.size + 1] : []]
   const ids = { query: `SELECT p.id ${selection}`, params }
   const relationships = productHydrationQueries(organizationId, ids).slice(0, 6)
+  const images = (owners: { sql: string; params: typeof params }) => mediaPlacementsQuery({ organizationId, ownerType: 'product', slot: 'image', owners })
   const queries = [
     { query: `SELECT ${PRODUCT_COLUMNS}, NULLIF(c.internal_name, '') AS stay_internal_name FROM (
       SELECT ${PRODUCT_COLUMNS} ${selection}
@@ -742,9 +743,8 @@ export function prepareCatalogOfferings(input: { organizationId: string | { sql:
     ...relationships,
     // Materialize the selected IDs before projecting media so the scoped search
     // stays within D1's expression depth limit on mixed catalogs.
-    withCte('catalog_card_ids', ids, mediaPlacementsQuery({
-      organizationId, ownerType: 'product', slot: 'image', owners: { sql: 'SELECT id FROM catalog_card_ids', params: [] },
-    }), true),
+    match ? withCte('catalog_card_ids', ids, images({ sql: 'SELECT id FROM catalog_card_ids', params: [] }), true)
+      : images({ sql: ids.query, params }),
   ]
   return {
     queries,

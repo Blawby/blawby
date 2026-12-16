@@ -200,12 +200,13 @@ export function finishCatalogDocument<T extends CatalogScreenDocument | Agreemen
   document.required_label = platformText(locale, 'cms.this_field_is_required')
   const invalid = {
     money: platformText(locale, 'cms.enter_a_valid_amount'), url: platformText(locale, 'cms.enter_a_valid_link'), email: platformText(locale, 'cms.please_enter_a_valid_email_address'), number: platformText(locale, 'cms.enter_a_valid_number'),
-    time: platformText(locale, 'cms.enter_a_valid_time'), datetime: platformText(locale, 'cms.enter_a_valid_time'), records: platformText(locale, 'cms.complete_every_row'),
+    date: platformText(locale, 'cms.choose_a_valid_calendar_date'), time: platformText(locale, 'cms.enter_a_valid_time'), datetime: platformText(locale, 'cms.enter_a_valid_time'), records: platformText(locale, 'cms.complete_every_row'),
     navigation: platformText(locale, 'cms.give_every_menu_item_a_link'), palette: platformText(locale, 'cms.enter_every_colour_as_hex'),
   } satisfies Record<CheckedKind, string>
   for (const field of document.fields) {
     if (field.figure?.money) field.invalid_label ??= invalid.money
     else if (isCheckedKind(field.kind)) field.invalid_label ??= invalid[field.kind]
+    if (field.max_length || field.max_items || field.accepted_value !== undefined) field.invalid_label ??= platformText(locale, 'cms.check_this_field_value')
     if (field.suffix) field.accessible_label ??= platformText(locale, 'cms.label_with_unit_value_1_value_2', { value_1: field.label, value_2: field.suffix })
     if (field.text_editor && field.max_length) field.text_editor.counter = platformText(locale, 'cms.value_1_value_2_available', { value_1: '{remaining}', value_2: '{limit}' })
   }
@@ -537,11 +538,11 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
           targets: drafts } })
       }
     }
-    if (kind === 'stay' || kind === 'all' && listing_context) {
+    if (layout === 'listings') {
       document.search = { label: t('search_listings'), empty_label: t('no_listings_match_your_search') }
     }
     if (page) {
-      document.search ??= { label: t(specific === 'experience' ? 'search_experiences' : specific === 'item' ? 'search_products' : 'search'),
+      document.search ??= { label: t(specific === 'experience' ? 'search_experiences' : specific === 'item' ? 'search_products' : 'search_offerings'),
           empty_label: t('no_value_1_match_your_search', { value_1: t(specific === 'experience' ? 'experiences' : specific === 'item' ? 'products' : 'offerings') }) }
       const more = document.cards.length > page.size
       document.cards = document.cards.slice(0, page.size)

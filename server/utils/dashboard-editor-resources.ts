@@ -397,7 +397,7 @@ function prepareDashboardProductMetadata(organizationId: { sql: string }, produc
       ]
       return { success: true as const, product: hydrated!,
         ...(template ? { agreement_template_text: await template.read(env, rows.at(-1)!),
-          ...agreementTemplatePresentation(product.kind),
+          ...agreementTemplatePresentation(product.kind, previewLocale),
         } : {}),
         ...(access && organization.role.split(',').includes('owner') ? { listing_access: { staff_access_writes: staffAccessWritesEnabled(env), grants: listingAccessGrantsFromRows(rows[navigationEnd + 1 + (members?.queries.length ?? 0) + (schedule ? 1 : 0)]!.results) } } : {}),
         ...(members ? { member_options: members.read(rows.slice(navigationEnd + 1)) } : {}),

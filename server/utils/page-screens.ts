@@ -297,7 +297,7 @@ function sectionDocument(event: H3Event, slug: string, editor: Editor, blockId: 
       ...creating ? [] : [{ id: 'remove', group: 'order', label: t('remove'), action: { kind: 'request' as const, label: t('remove'), return_to: base,
         confirm: { title: t('remove'), detail: tenantPageBlockLabel(block.type, locale), confirm_label: t('remove'), cancel_label: t('cancel') },
         requests: [patch(blocks.filter(candidate => candidate.id !== block.id))] } }]],
-    save_label: creating ? t('add') : t('save'),
+    save_label: creating ? t('add') : t('save'), allow_unchanged: creating, require_valid_save: true,
     commit: { kind: 'submit_request', path: api, method: 'PATCH', base: body(sent),
       ...insert ? { section_insert: { index, revision: page.document.updated_at, rest: createTenantPageBlock('markdown', createTenantPageEditorData('markdown')) as unknown as Record<string, unknown>, failed: t('block_not_placed') } } : {}, ...creating ? { return_to: `${base}/sections/${encodeURIComponent(block.id)}` } : {} } }
 }
@@ -340,6 +340,6 @@ function recordDocument(event: H3Event, slug: string, editor: Editor, blockId: s
     groups: [{ id: 'order', label: '' }],
     rows: [...reorder(-1), ...reorder(1), ...creating ? [] : [{ id: 'remove', group: 'order', label: t('remove'), action: { kind: 'request' as const, label: t('remove'), return_to: section,
       requests: [{ path: api, method: 'PATCH' as const, body: pageBody(page, next(block => reorderTenantPageRecords(block as never, collection as TenantPageBlockCollection, remaining))) }] } }]],
-    save_label: creating ? t('add') : t('save'),
+    save_label: creating ? t('add') : t('save'), allow_unchanged: creating, require_valid_save: true,
     commit: { kind: 'submit_request', path: api, method: 'PATCH', base: pageBody(page, blocks.map((block, position) => position === index ? sent : block)), return_to: section } }
 }

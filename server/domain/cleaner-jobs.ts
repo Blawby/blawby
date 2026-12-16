@@ -98,15 +98,15 @@ interface PlannedSend { id: string; due_at: string; body: string; conversation_i
 /** The task's pending sends become exactly these: new ones stored, changed ones rewritten, the rest cancelled. A sent one is never touched. */
 function plannedSendQueries(task: Pick<TaskRow, 'id' | 'organization_id' | 'timezone'>, plan: PlannedSend[], now: string): BatchQuery[] {
   return [{
-    query: `UPDATE scheduled_guest_messages SET status = 'cancelled', reason = 'The job changed', updated_at = ?
+    query: `UPDATE scheduled_guest_messages SET status = 'cancelled', error_code = 'job_changed', reason = NULL, updated_at = ?
       WHERE organization_id = ? AND task_id = ? AND status = 'pending' AND id NOT IN (SELECT value FROM json_each(?))`,
     params: [now, task.organization_id, task.id, d1JsonStringSet(plan.map(send => send.id))],
   }, ...plan.map(send => ({
     query: `INSERT INTO scheduled_guest_messages (id, organization_id, task_id, conversation_id, body, due_at, timezone, status, created_at, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)
       ON CONFLICT (id) DO UPDATE SET conversation_id = excluded.conversation_id, body = excluded.body, due_at = excluded.due_at,
-        timezone = excluded.timezone, status = 'pending', reason = NULL, started_at = NULL, updated_at = excluded.updated_at
-        WHERE (scheduled_guest_messages.status = 'cancelled' AND (scheduled_guest_messages.reason IS NULL OR scheduled_guest_messages.reason = 'The job changed'))
+        timezone = excluded.timezone, status = 'pending', reason = NULL, error_code = NULL, started_at = NULL, updated_at = excluded.updated_at
+        WHERE (scheduled_guest_messages.status = 'cancelled' AND (scheduled_guest_messages.error_code IS NULL OR scheduled_guest_messages.error_code = 'job_changed'))
           OR (scheduled_guest_messages.status = 'pending'
           AND (scheduled_guest_messages.conversation_id IS NOT excluded.conversation_id OR scheduled_guest_messages.body <> excluded.body
             OR scheduled_guest_messages.due_at <> excluded.due_at OR scheduled_guest_messages.timezone <> excluded.timezone))`,

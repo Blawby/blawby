@@ -216,10 +216,10 @@ export function Toggle({ label, value, setValue, disabled, problem, ink, testID 
     {...spacePresses(() => setValue(!value), disabled)}
     style={{ width: 40, height: 22, flexShrink: 0, borderRadius: 11,
       ...focused && Platform.OS === 'web' && { outlineStyle: 'solid', outlineWidth: 2, outlineOffset: 2, outlineColor: ink.text } }}>
-    <View pointerEvents="none" style={{ width: 40, height: 22, borderRadius: 11, justifyContent: 'center', paddingHorizontal: 2,
+    <View testID="switch-track" pointerEvents="none" style={{ width: 40, height: 22, borderRadius: 11, justifyContent: 'center', paddingHorizontal: 2,
       alignItems: value ? 'flex-end' : 'flex-start', backgroundColor: disabled ? ink.disabled : value ? ink.text : ink.field_border,
       ...problem && { borderWidth: 1, borderColor: ink.accent, paddingHorizontal: 1 } }}>
-      <View style={{ width: 18, height: 18, borderRadius: 9, backgroundColor: ink.background,
+      <View testID="switch-thumb" style={{ width: 18, height: 18, borderRadius: 9, backgroundColor: ink.background,
         shadowColor: ink.shadow, shadowOpacity: 0.1, shadowRadius: 6, shadowOffset: { width: 0, height: 4 }, elevation: 2 }} />
     </View>
   </Pressable>

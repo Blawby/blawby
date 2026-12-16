@@ -23,7 +23,7 @@ const COMMON_LABELS: Record<AgreementTemplateField, string> = {
 }
 const KIND_LABELS: Partial<Record<ProductKind, Partial<Record<AgreementTemplateField, string>>>> = {
   stay: { client_name: 'agreement_template_tenant_name', client_email: 'agreement_template_tenant_email', host_name: 'agreement_template_landlord', offering: 'home', address: 'agreement_template_property_address', start_date: 'agreement_template_move_in_date', end_date: 'agreement_template_move_out_date', price: 'agreement_template_rent_total', payment_schedule: 'agreement_template_monthly_rent' },
-  service: { business_name: 'agreement_template_firm_name', client_name: 'message_client_name', client_email: 'agreement_template_client_email', host_name: 'booking_attorney', offering: 'agreement_template_practice_area', address: 'agreement_template_office_address', start_date: 'message_consultation_date', end_date: 'agreement_template_consultation_ends', price: 'agreement_template_fee', deposit: 'retainer_in_trust' },
+  service: { business_name: 'agreement_template_firm_name', client_name: 'message_client_name', client_email: 'agreement_template_client_email', host_name: 'booking_attorney', offering: 'agreement_template_practice_area', address: 'agreement_template_office_address', start_date: 'message_consultation_date', end_date: 'agreement_template_consultation_ends', price: 'agreement_template_fee', deposit: 'agreement_template_retainer_in_trust' },
   experience: { client_name: 'agreement_template_participant_name', client_email: 'agreement_template_participant_email', offering: 'agreement_template_experience', start_date: 'date', end_date: 'ends' },
   table: { client_name: 'hostaway_guest_name', offering: 'reservation_b456e6', start_date: 'date', end_date: 'ends' },
 }

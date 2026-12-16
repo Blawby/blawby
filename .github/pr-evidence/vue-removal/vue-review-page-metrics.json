@@ -1,0 +1,14 @@
+[
+  {
+    "statementCount": 14,
+    "batchRoundTrips": 1,
+    "d1DurationMs": 9,
+    "totalDurationMs": 20
+  },
+  {
+    "statementCount": 14,
+    "batchRoundTrips": 1,
+    "d1DurationMs": 12,
+    "totalDurationMs": 27
+  }
+]

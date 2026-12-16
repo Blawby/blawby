@@ -86,7 +86,7 @@ export function messageTemplate(row: MessageTemplateRow): MessageTemplate {
   return { ...template, kind: schedule === null ? 'quick_reply' : 'automatic', schedule: schedule }
 }
 
-export function prepareMessageTemplates<Kind extends MessageTemplateKind = 'automatic'>(organization: string | { sql: string }, page: MessageListQuery, productId?: string, kind?: Kind, filterKind?: MessageTemplateKind) {
+export function prepareMessageTemplates(organization: string | { sql: string }, page: MessageListQuery, productId?: string, kind?: MessageTemplateKind, filterKind?: MessageTemplateKind) {
   const org = typeof organization === 'string' ? '?' : organization.sql
   return {
     statement: {

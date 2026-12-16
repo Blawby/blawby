@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:a2517adfe1338f5ebf6b2fa58c5bad4bea0109e651a6a6ef09376b771dd07101",
-  "documentationFingerprint": "sha256:bbd982cc43077d717e0c888c59f0ea0e2b6e9ee123633098eb54348623b35f73",
+  "fingerprint": "sha256:9ccd0160193a410cd912b7a11a6a60c6dce29915aaae42930f91c2c81e3839a8",
+  "documentationFingerprint": "sha256:149b47d12643ef79c7825a8fe622e54538b7549cb876cb984d68981fda47c544",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -81124,7 +81124,7 @@
     {
       "name": "list_message_templates",
       "title": "List message templates",
-      "description": "Read saved messages, optionally filtered by derived kind: text the server sends every guest or client booked on the named homes, experiences, consultations or restaurant table products, on its own schedule. Follow page_info for every page.",
+      "description": "List saved messages, each of which may carry a schedule. Omit kind for all records; automatic selects scheduled records and quick_reply selects unscheduled records. Follow page_info for every page.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {

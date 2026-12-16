@@ -1,9 +1,5 @@
-import slugify from 'slugify'
-
-/** Shared slugify options for titles across posts, blog posts, and docs. */
-export function slugifyTitle(value: string): string {
-  return slugify(value, { lower: true, strict: true, trim: true })
-}
+import { slugifyTitle } from '../shared/slug'
+export { slugifyTitle } from '../shared/slug'
 
 /**
  * A post's route segment from its words, or '' when they hold nothing usable

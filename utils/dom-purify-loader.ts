@@ -1,3 +1,4 @@
+import { siteHref } from '../shared/site-link'
 type DomPurify = typeof import('isomorphic-dompurify')['default']
 
 let domPurifyPromise: Promise<DomPurify> | undefined
@@ -5,6 +6,10 @@ let domPurifyPromise: Promise<DomPurify> | undefined
 export function loadDomPurify(): Promise<DomPurify> {
   return domPurifyPromise ??= import('isomorphic-dompurify').then(({ default: DOMPurify }) => {
     DOMPurify.addHook('uponSanitizeAttribute', (_, data) => {
+      if (data.attrName?.toLowerCase() === 'href') {
+        data.keepAttr = !data.attrValue || Boolean(siteHref(data.attrValue))
+        data.forceKeepAttr = data.keepAttr
+      }
       if (data.attrName?.toLowerCase().startsWith('on')) {
         data.keepAttr = false
       }

@@ -60,9 +60,9 @@ export function PreviewScreen({ host, documentPath, colorScheme, route, initialD
         <Text accessibilityRole="header" numberOfLines={1} style={{ ...text, fontSize: 16, fontWeight: '600', flexShrink: 1 }}>{preview?.title}</Text>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
         {preview && width >= 1024 ? <View accessibilityRole="tablist" accessibilityLabel={preview.labels.device} style={{ flexDirection: 'row', gap: 4 }}>
-          {VIEWPORTS.map(value => <Pressable key={value} accessibilityRole="tab" accessibilityState={{ selected: viewport === value }} onPress={() => void go({ previewViewport: value }).catch(cause => setFailure(say(cause)))}
+          {VIEWPORTS.map(value => <Pressable key={value} accessibilityRole="tab" aria-selected={viewport === value} onPress={() => void go({ previewViewport: value }).catch(cause => setFailure(say(cause)))}
             style={{ paddingHorizontal: 12, height: 40, justifyContent: 'center', borderRadius: 8, backgroundColor: viewport === value ? ink?.card : undefined }}>
-            <Text style={text}>{preview.labels[value]}</Text>
+            <Text style={[text, { fontWeight: viewport === value ? '600' : '400' }]}>{preview.labels[value]}</Text>
           </Pressable>)}
         </View> : null}
         {share && shareUrl && (host.shareLink || host.clipboard) ? <Pressable testID="preview-share" accessibilityRole="button" onPress={() => void sharePreview()}

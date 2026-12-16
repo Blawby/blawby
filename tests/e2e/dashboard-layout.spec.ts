@@ -505,7 +505,12 @@ test('All Homes and selected-night pricing render from the calendar at phone and
   const holdEntry = async () => {
     let release!: () => void
     const ready = new Promise<void>(resolve => { release = resolve })
-    const gate = async (route: Route) => { await ready; await route.continue() }
+    const gate = async (route: Route) => {
+      const documentUrl = route.request().frame().url()
+      await ready
+      // A native link abandons the original document's blocked request.
+      if (documentUrl === page.url()) await route.continue()
+    }
     await page.route(entryUrl, gate)
     return async () => { release(); await page.unroute(entryUrl, gate) }
   }
@@ -525,7 +530,7 @@ test('All Homes and selected-night pricing render from the calendar at phone and
     reservationPane = page.locator('#dashboard-panel-' + target.id)
     await tapClock(bar)
     await bar.click({ noWaitAfter: true })
-    await page.waitForURL(new URL(href, baseURL!), { waitUntil: 'commit' })
+    await page.waitForURL(new URL(href, baseURL!).href, { waitUntil: 'commit' })
     reservationNavigation = await elapsed()
     await expect(reservationPane).toHaveCount(0)
   } finally {

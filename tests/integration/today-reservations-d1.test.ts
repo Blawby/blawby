@@ -366,7 +366,7 @@ test('All Homes uses the business homes’ civil dates in one calendar batch', {
       FROM business_locations WHERE id = 'inn-site'`).run()
     const create = (location: string, name: string) => createProduct(db, { env, organizationId: 'inn', actor: { actorId: OWNER }, product: {
       kind: 'stay', name, variants: [{ name: 'Night', prices: [{ unit_amount: 15_000, currency: 'USD' }] }],
-      stay: { location_id: location, check_in_time: '16:00', check_out_time: '10:00', max_guests: 6, min_nights: 1 },
+      stay: { location_id: location, check_in_time: '16:00', check_out_time: '10:00', max_guests: 6, min_nights: 1, assigned_member_id: 'inn-owner' },
     } })
     await create('inn-east', 'Eastern home')
     const read = async () => {

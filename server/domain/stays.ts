@@ -506,13 +506,15 @@ const heldNightBeforeSql = (held: string, mine: string) => `(${held}.held_order,
  * later one with nothing to write. A stay moved to another home is judged in
  * the home it sleeps in.
  */
-export const overbookedStaySql = (stay: string) => `EXISTS (SELECT 1 FROM occupied_stay_nights mine
-  WHERE mine.organization_id = ${stay}.organization_id AND mine.booking_id = ${stay}.id AND mine.product_id = mine.source_product_id
-    AND mine.product_id IN (SELECT own.product_id FROM stay_nights own WHERE own.organization_id = ${stay}.organization_id AND own.booking_id = ${stay}.id
-      UNION SELECT original.booked_product_id FROM bookings original WHERE original.organization_id = ${stay}.organization_id AND original.id = ${stay}.id AND original.status = 'confirmed')
-    AND EXISTS (SELECT 1 FROM occupied_stay_nights held
-      WHERE held.organization_id = mine.organization_id AND held.date = mine.date AND held.product_id = mine.product_id
-        AND ${heldNightBeforeSql('held', 'mine')}))`
+export const overbookedStaySql = (stay: string) => `EXISTS (WITH overlap_claims AS MATERIALIZED (
+    SELECT n.product_id, n.date, n.booking_id, n.source_product_id, n.held_order FROM occupied_stay_nights n
+    WHERE n.organization_id = ${stay}.organization_id
+      AND n.product_id IN (SELECT own.product_id FROM stay_nights own WHERE own.organization_id = ${stay}.organization_id AND own.booking_id = ${stay}.id
+        UNION SELECT original.booked_product_id FROM bookings original WHERE original.organization_id = ${stay}.organization_id AND original.id = ${stay}.id AND original.status = 'confirmed')
+      AND n.date IN (SELECT own.date FROM stay_nights own WHERE own.organization_id = ${stay}.organization_id AND own.booking_id = ${stay}.id)
+  ) SELECT 1 FROM overlap_claims mine WHERE mine.booking_id = ${stay}.id AND mine.product_id = mine.source_product_id
+    AND EXISTS (SELECT 1 FROM overlap_claims held WHERE held.date = mine.date AND held.product_id = mine.product_id
+      AND ${heldNightBeforeSql('held', 'mine')}))`
 
 const STAY_FROM = `bookings s JOIN product_stay_configs c ON c.organization_id = s.organization_id AND c.product_id = s.product_id
   JOIN conversations r ON r.organization_id = s.organization_id AND r.booking_id = s.id AND r.kind = 'booking'`

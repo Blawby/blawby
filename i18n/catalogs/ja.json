@@ -6199,7 +6199,7 @@
   "cms.schedule_late_booking_sentence": "。それ以降の予約では予約直後に送信します",
   "cms.months_hosting": "ホスティング月数",
   "cms.introduce_yourself": "自己紹介する",
-  "cms.profile_introduction_guidance": "ゲストにあなたのことを少し紹介しましょう。",
+  "cms.profile_introduction_guidance": "あなたのことを知ってもらえるように、自己紹介しましょう。",
   "cms.setup_stage_property": "宿泊先について教えてください",
   "cms.setup_stage_property_detail": "宿泊施設の種類、ゲストが利用できるスペース、定員を選びます。",
   "cms.setup_stage_amenities": "魅力を伝えましょう",

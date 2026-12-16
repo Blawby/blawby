@@ -335,7 +335,7 @@ test('public profile edits all authored fields together and reloads the saved pr
   await page.goto(`${profile}/bio`)
   const introduction = page.getByRole('textbox', { name: 'About you', exact: true })
   await expect(introduction).toHaveValue(biography)
-  await expect(page.getByText('Tell guests a little about yourself so they can get to know you.', { exact: true })).toBeVisible()
+  await expect(page.getByText('Share a little about yourself so people can get to know you.', { exact: true })).toBeVisible()
   await expect.poll(() => introduction.evaluate(element => element.clientHeight >= element.scrollHeight)).toBe(true)
   await page.screenshot({ path: info.outputPath('account-setup-introduction-375.png'), fullPage: true })
 })

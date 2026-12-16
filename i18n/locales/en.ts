@@ -4096,7 +4096,7 @@ export default {
     "display_future_earnings": "Display future earnings",
     "months_hosting": "Months hosting",
     "introduce_yourself": "Introduce yourself",
-    "profile_introduction_guidance": "Tell guests a little about yourself so they can get to know you.",
+    "profile_introduction_guidance": "Share a little about yourself so people can get to know you.",
     "setup_stage_property": "Tell us about your place",
     "setup_stage_property_detail": "Choose your property type, tell guests which spaces they can use, and share how many people can stay.",
     "setup_stage_amenities": "Make it stand out",

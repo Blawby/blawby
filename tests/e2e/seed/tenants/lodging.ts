@@ -3,7 +3,7 @@ import { addLocalDays, localDateAt } from '../../../../utils/timezone.ts'
 import type { SeedClient } from '../client.ts'
 import type { CreateTenant } from '../seed.ts'
 import { SEED_SUBDOMAINS, type SeedTenant } from '../manifest.ts'
-import { alwaysOpen, recordProduct, seedLocation, seedMedia, toolFor, type Tool } from './common.ts'
+import { alwaysOpen, publishProfile, recordProduct, seedLocation, seedMedia, toolFor, type Tool } from './common.ts'
 
 export async function seedLodging(createTenant: CreateTenant): Promise<SeedTenant> {
   const { owner, tenant, location_id } = await createTenant({
@@ -43,6 +43,7 @@ export async function seedLodging(createTenant: CreateTenant): Promise<SeedTenan
         ].join('\n\n'),
       })
     }
+    await publishProfile(tool, memberId, 'Cove host', 'Your host at Cove Cabins.')
     await tool('set_product_location', { product_id: tenant.products['cabin-05']!.id, location_id: location.id, active: true, published: true })
     await tool('set_product_publication', { product_id: tenant.products['cabin-05']!.id, published: true })
     await seedLodgingPhotos(owner, tenant)

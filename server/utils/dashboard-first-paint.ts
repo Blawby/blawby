@@ -116,7 +116,7 @@ export async function readDashboardAnswer(event: H3Event): Promise<DashboardAnsw
     let panes = arrivalLevels(levels, desktop)
     const [session, account, , accountShell] = await Promise.all([readDashboardSession(event), readDashboardAccount(event), read(panes),
       slug ? undefined : readAccountShell(event)])
-    const reservation = levels.findLast(level => level.org !== null && level.thirdPane)
+    const reservation = panes.findLast(level => level.org !== null && level.thirdPane)
     if (reservation) await readLevel(reservation)
     // Each screen that opens a row on arrival is followed, so the panes it opens are drawn from this read too: a record being made at every width,
     // an index's first row beside it on a desktop.

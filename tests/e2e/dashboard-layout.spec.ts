@@ -612,8 +612,29 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
     const record = page.locator('#dashboard-panel-booking-details')
     await expect(record.getByText('Currently hosting · 2 days left', { exact: true })).toBeVisible()
     await expect(record.getByTestId(width === 375 ? 'catalog-message' : 'dashboard-action-message')).toBeVisible()
-    for (const section of ['Getting there', 'Directions from your host', 'Checking in', 'House manual', 'Rules and instructions', 'Show listing', 'Get support anytime']) {
-      await expect(record.getByText(section, { exact: true })).toHaveCount(0)
+    for (const section of ['Getting there', 'How to get inside', 'House rules', 'Checkout details', 'Visit the Help Center', 'Get a PDF for visa purposes']) {
+      await expect(record.getByText(section, { exact: true }).first()).toBeVisible()
+    }
+    await expect(record.getByText('Manage reservation', { exact: true })).toHaveCount(0)
+    for (const [id, leaf] of [['dates', 'dates'], ['cancel', 'cancel'], ['home', 'home']] as const) {
+      const action = record.getByTestId(`catalog-${id}`)
+      await action.scrollIntoViewIfNeeded()
+      await action.click()
+      await expect(page).toHaveURL(new RegExp(`${reservationPath}/${leaf}$`))
+      await page.goto(reservationPath)
+    }
+    if (width === 375) {
+      await record.getByText('Currently hosting · 2 days left', { exact: true }).scrollIntoViewIfNeeded()
+      await page.screenshot({ path: testInfo.outputPath('stay-host-parity-reservation-top-375.png') })
+      await record.getByTestId('catalog-inside').scrollIntoViewIfNeeded()
+      await page.screenshot({ path: testInfo.outputPath('stay-host-parity-reservation-arrival-375.png') })
+      await record.getByTestId('catalog-dates').scrollIntoViewIfNeeded()
+      await page.screenshot({ path: testInfo.outputPath('stay-host-parity-reservation-actions-375.png') })
+    }
+    for (const [id, leaf] of [['getting-there', 'directions'], ['inside', 'check-in-method'], ['rules', 'house-rules'], ['checkout', 'checkout-instructions']] as const) {
+      await record.getByTestId(`catalog-${id}`).click()
+      await expect(page).toHaveURL(new RegExp(`/products/[^/]+/${leaf}$`))
+      await page.goto(reservationPath)
     }
     await expectDashboardFont(record.getByText('Currently hosting · 2 days left', { exact: true }))
     await page.screenshot({ path: testInfo.outputPath(`stay-host-parity-host-pane-${width}.png`) })
@@ -3414,4 +3435,22 @@ test.describe('dashboard pane hierarchy', () => {
     }
     if (failures.length) throw new AggregateError(failures, 'Legal Product creation or cleanup failed')
   })
+})
+
+test('Unread replaces All with only unread conversations and shows its empty state', async ({ page, baseURL }, testInfo) => {
+  const tenant = seededTenant('lodging')
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  await dismissPreviewToolbar(page)
+  await page.setViewportSize({ width: 375, height: 812 })
+  const response = await page.request.get('/api/messages', { params: { organization_id: tenant.organizationId, unread: '1', mailbox: 'current' } })
+  expect(response.status()).toBe(200)
+  const expected = await response.json() as { threads: Array<{ id: string; unread: boolean }> }
+  expect(expected.threads.every(thread => thread.unread)).toBe(true)
+  await page.goto(`/dashboard/${tenant.slug}/messages`)
+  await page.getByTestId('inbox-unread').click()
+  await expect(page).toHaveURL(/unread=1/)
+  await expect(page.locator('[data-testid^="inbox-open:"]')).toHaveCount(expected.threads.length)
+  for (const thread of expected.threads) await expect(page.getByTestId(`inbox-open:${thread.id}`)).toBeVisible()
+  if (!expected.threads.length) await expect(page.getByText('No unread messages', { exact: true })).toBeVisible()
+  await page.screenshot({ path: testInfo.outputPath('stay-host-parity-unread-375.png') })
 })

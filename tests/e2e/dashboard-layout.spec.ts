@@ -3157,7 +3157,7 @@ test.describe('dashboard pane hierarchy', () => {
 
   // A service is a Product and the page that shows it: Catalog's Add opens the
   // shared creation form, and Create writes both, bound, through one request.
-  test('Catalog adds a service with its page through the one Product editor', async ({ page, baseURL, playwright }) => {
+  test('Catalog adds a service with its page through the one Product editor', async ({ page, baseURL, playwright }, info) => {
     const legal = seededTenant('legal')
     const services = `/dashboard/${legal.slug}`
     const editor = `/api/editor/organizations/${legal.organizationId}`
@@ -3192,6 +3192,9 @@ test.describe('dashboard pane hierarchy', () => {
       const createPracticeArea = kind.getByRole('button', { name: 'Create practice area', exact: true })
       await expect(createPracticeArea).toBeDisabled()
       await expect(kind.getByText('This field is required', { exact: true })).toHaveCount(0)
+      await page.setViewportSize(PHONE)
+      await page.screenshot({ path: info.outputPath('menu-parity-practice-area-pristine-375.png'), animations: 'disabled' })
+      await page.setViewportSize(WIDE)
       const name = `E2E Service ${Date.now().toString(36)}`
       const description = 'An authored legal practice introduction supplied during creation.'
       await page.getByRole('textbox', { name: 'Name' }).fill(name)
@@ -3277,6 +3280,9 @@ test.describe('dashboard pane hierarchy', () => {
       await expect(consultationSetup.getByRole('radio', { checked: true })).toHaveCount(0)
       await expect(consultationSetup.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
       await expect(consultationSetup.getByText('This field is required', { exact: true })).toHaveCount(0)
+      await page.setViewportSize(PHONE)
+      await page.screenshot({ path: info.outputPath('menu-parity-consultation-pristine-375.png'), animations: 'disabled' })
+      await page.setViewportSize(WIDE)
 
       const officesRead = await page.request.get('/api/dashboard/locations', { params: { org: 'harbor-legal-aid', organization: 'true', status: 'all' } })
       expect(officesRead.status(), await officesRead.text()).toBe(200)

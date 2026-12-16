@@ -52,7 +52,7 @@ async function publishWebsite(page: Page, slug: string) {
   await expect(page.getByTestId('catalog-website-status-banner')).toContainText('Published')
 }
 
-test('a new owner builds a draft and creates a site through the routed flow', async ({ page, request, baseURL, browser, playwright }) => {
+test('a new owner builds a draft and creates a site through the routed flow', async ({ page, request, baseURL, browser, playwright }, info) => {
   test.setTimeout(60_000)
   const owner = await playwright.request.newContext({ baseURL })
   await loginAs(owner, baseURL!, 'user-e2e-kikuzuki-owner')
@@ -98,6 +98,10 @@ test('a new owner builds a draft and creates a site through the routed flow', as
   await expect(page.getByText('This field is required', { exact: true })).toHaveCount(0)
   await expect(step(1)).toBeVisible()
   await expect(page.getByRole('radio', { checked: true })).toHaveCount(0)
+  const viewport = page.viewportSize()!
+  await page.setViewportSize({ width: 375, height: 900 })
+  await page.screenshot({ path: info.outputPath('menu-parity-website-setup-pristine-375.png'), animations: 'disabled' })
+  await page.setViewportSize(viewport)
   await choice('Restaurant, café or bar').click()
   await expect(choice('Restaurant, café or bar')).toHaveAttribute('aria-checked', 'true')
   await expect(page.getByRole('radio', { checked: true })).toHaveCount(1)

@@ -37,9 +37,7 @@ export type ActivationReview = z.infer<typeof activationReviewSchema>
 
 const catalogBadgeSchema = z.object({ label: z.string(), tone: z.enum(['success', 'neutral', 'warning', 'error']) })
 
-const catalogChoiceSchema = z.object({ id: z.string(), label: z.string(), summary: z.optional(z.string()),
-  stat_card: z.optional(z.object({ verified: z.boolean(), figures: z.array(z.object({ value: z.string(), label: z.string() })).check(z.maxLength(3)) })),
-  paragraph: z.optional(z.literal(true)), image: z.optional(z.nullable(z.string())) })
+const catalogChoiceSchema = z.object({ id: z.string(), label: z.string(), summary: z.optional(z.string()), image: z.optional(z.nullable(z.string())) })
 const catalogListEditSchema = z.object({
   kind: z.literal('catalog_list_edit'), mode: z.enum(['order', 'add', 'remove', 'move']), resource: z.enum(['sections', 'items']),
   label: z.string(), title: z.string(), save_label: z.string(), cancel_label: z.string(), path: z.optional(z.string().check(z.startsWith('/api/editor/organizations/'))),
@@ -162,6 +160,8 @@ const catalogRowMapSchema = z.object({
 })
 
 const catalogRowSchema = z.object({
+  stat_card: z.optional(z.object({ verified: z.boolean(), figures: z.array(z.object({ value: z.string(), label: z.string() })).check(z.maxLength(3)) })),
+  paragraph: z.optional(z.literal(true)),
   id: z.string(), label: z.string(), summary: z.optional(z.string()),
   map: z.optional(catalogRowMapSchema),
   /** A link that opens the explanation supplied with this document. */

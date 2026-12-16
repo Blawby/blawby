@@ -127,7 +127,7 @@ async function stayIndexScreen(event: H3Event, slug: string, productId: string, 
   const numbers = new Intl.NumberFormat(locale)
   const units = new Intl.PluralRules(locale)
   const rooms = ([[stay.bedrooms, 'bedroom'], [stay.beds, 'bed'], [stay.bathrooms, 'bathroom']] as const)
-    .flatMap(([value, unit]) => value === null ? [] : [t(`photo_tour_${unit}_${units.select(value) === 'one' ? 'one' : 'other'}`, { value_1: numbers.format(value) })]).join(' · ')
+    .flatMap(([value, unit]) => value === null ? [] : [unit === 'bedroom' && value === 0 ? platformText(locale, 'stay.studio') : t(`photo_tour_${unit}_${units.select(value) === 'one' ? 'one' : 'other'}`, { value_1: numbers.format(value) })]).join(' · ')
   const photoTasks = stayPhotoTourTasks(stay.photo_rooms, photos.length).length
   const amenityLines = stay.amenities.map(code => stayAmenities(locale)[code]).sort((left, right) => left.label.localeCompare(right.label))
   const answered = stay.accessibility.filter(answer => answer.available !== null)

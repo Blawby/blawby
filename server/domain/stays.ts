@@ -1325,11 +1325,11 @@ export async function setStayUnit(db: DbClient, env: CloudflareEnv, access: Stay
  * ahead, because nights without their own value use them.
  */
 export async function updateStayHome(env: CloudflareEnv, db: DbClient, access: StayAccess, productId: string, body: Record<string, unknown>, locale: string, stayImport?: StayImportWrite, nativeWeekend = false): Promise<{ home: StayHome; channel_push: SuccessfulChannelPush | null; airbnb_unsynced: AirbnbUnsynced }> {
-  requireManager(access)
   if ('unit_id' in body) {
     if (Object.keys(body).some(key => !['unit_id', 'updated_at'].includes(key))) fail(422, 'INVALID_DETAIL', 'Save the unit separately', 'unit_id')
     return setStayUnit(db, env, access, productId, body.unit_id)
   }
+  requireManager(access)
   const home = await readStayHome(db, access, productId)
   const unknown = Object.keys(body).find(key => !(EDITABLE_HOME_FIELDS as readonly string[]).includes(key))
   if (unknown) fail(422, 'INVALID_DETAIL', `${unknown} cannot be changed here`, unknown)

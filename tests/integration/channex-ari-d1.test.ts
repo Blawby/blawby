@@ -1184,6 +1184,9 @@ test('removed homes keep reservations but not host blocks or delivery targets', 
     assert.equal(option!.taken_json, JSON.stringify([day(15), day(16)]))
     const stay = await createStay(db, env, manager, { product_id: a, idempotency_key: 'removed-unit', check_in_date: day(10), check_out_date: day(12), adults: 1, guest_name: 'Guest', total_minor: 30000 })
     await queue.drain(env, 'stay.changed')
+    const heldProbe = await createStay(db, env, manager, { product_id: spare, idempotency_key: 'move-held', check_in_date: day(10), check_out_date: day(12), adults: 1, guest_name: 'Guest', total_minor: 30000 })
+    const heldOptions = stayMoveOptionsQuery({ query: '?', params: [ORG] }, heldProbe.id, { sql: 'c.product_id = ?', params: [b] })
+    assert.equal((await db.prepare(heldOptions.query).bind(...heldOptions.params!).all()).results[0]!.taken_json, JSON.stringify([day(10), day(11)]))
     await db.prepare('UPDATE products SET removed_at = ? WHERE id = ?').bind(new Date().toISOString(), a).run()
     const unitList = async () => {
       const plan = prepareStayHomeCores(null, true)
@@ -1221,6 +1224,12 @@ test('unit updates resolve real member access, refuse a single-home grant withou
     assert.equal((await db.prepare('SELECT COUNT(*) AS count FROM product_stay_configs WHERE unit_id IS NOT NULL').first())!.count, 0)
     assert.equal(JSON.stringify((await db.prepare('SELECT * FROM channel_night_pushes ORDER BY product_id, date').all()).results), before)
     assert.deepEqual(channex.take(), [])
+    await db.prepare("INSERT INTO listing_message_members (organization_id, listing_id, member_id, access) VALUES (?, ?, 'm-owner', 'operations')").bind(ORG, b).run()
+    const member: StayAccess = { organizationId: ORG, actorId: OWNER, manage: false, userId: OWNER, role: 'member' }
+    await updateStayHome(env, db, member, a, { unit_id: b }, 'en')
+    assert.equal((await getProduct(db, ORG, a)).stay!.unit_id, (await getProduct(db, ORG, b)).stay!.unit_id)
+    await updateProduct(db, { env, organizationId: ORG, productId: a, actor: { actorId: OWNER }, patch: { stay: { unit_id: null } } })
+    assert.equal((await getProduct(db, ORG, a)).stay!.unit_id, null)
     await db.prepare("UPDATE member SET role = 'owner' WHERE id = 'm-owner'").run()
     await db.prepare("INSERT INTO business_locations (id, organization_id, slug, title, status, timezone, created_at, updated_at) VALUES ('other-zone', ?, 'other-zone', 'Other', 'active', 'Asia/Tokyo', ?, ?)").bind(ORG, new Date().toISOString(), new Date().toISOString()).run()
     await db.prepare("INSERT INTO product_locations (organization_id, product_id, location_id, created_by, updated_by) VALUES (?, ?, 'other-zone', 'owner-user', 'owner-user')").bind(ORG, b).run()

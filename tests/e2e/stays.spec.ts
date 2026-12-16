@@ -395,6 +395,7 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
   await expect(page.getByRole('heading', { name: 'Photo tour', exact: true })).toBeVisible()
   await page.setViewportSize({ width: 375, height: 844 })
   await page.screenshot({ path: testInfo.outputPath('photo-tour-146-375.png'), animations: 'disabled' })
+  await page.setViewportSize({ width: 1440, height: 900 })
   const arrivalTab = page.getByRole('tab', { name: 'Arrival guide', exact: true })
   await arrivalTab.click()
   await expect(arrivalTab).toHaveAttribute('aria-selected', 'true')
@@ -622,6 +623,23 @@ test('a studio listing shows Studio instead of zero bedrooms', async ({ page, ba
   await expect(page.getByTestId('catalog-rooms')).toContainText('Studio · 1 bed · 1 bath')
   await page.getByTestId('catalog-rooms').scrollIntoViewIfNeeded()
   await page.screenshot({ path: testInfo.outputPath('listing-editor-studio-375.png') })
+  const checkIn = `/dashboard/${slug}/products/${productId}/check-in-method`
+  await page.goto(`${checkIn}/method`)
+  await page.getByRole('radio', { name: 'Lockbox', exact: true }).click()
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page).toHaveURL(url => url.pathname === checkIn)
+  await page.goto(`${checkIn}/instructions`)
+  await page.getByRole('textbox', { name: 'Check-in instructions', exact: true }).fill('Collect the key beside the entrance.')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page).toHaveURL(url => url.pathname === checkIn)
+  await page.reload()
+  await expect(page.getByText('Collect the key beside the entrance.', { exact: true })).toBeVisible()
+  await expect(page.getByText('Lockbox', { exact: true })).toBeVisible()
+  const reloaded = await request.get(`/api/dashboard/stay-homes/${productId}?org=${slug}&view=editor`)
+  await expectStatus(reloaded, 200)
+  expect((await reloaded.json()).home).toMatchObject({ check_in_method: 'lockbox', check_in_instructions: 'Collect the key beside the entrance.' })
+  await page.screenshot({ path: testInfo.outputPath('check-in-method-167-375.png'), animations: 'disabled' })
+
 })
 
 

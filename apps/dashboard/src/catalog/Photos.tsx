@@ -189,8 +189,8 @@ export function PhotosControl({ field, values, setValues, host, disabled, ink }:
       {dropping && upload.browse_label ? <Text style={{ color: disabled ? ink.disabled : ink.text, fontSize: 14, lineHeight: 20, textDecorationLine: 'underline', fontWeight: '500' as const }}>{upload.browse_label}</Text> : null}</Pressable>}
     {videoUpload && host.uploadVideo && !full ? <OutlineButton icon={ArrowUp} ink={ink} label={videoUpload.label} disabled={disabled || busy} onPress={() => { void add(true) }} /> : null}
     {!full && gallery?.video_unavailable && (!videoUpload || !host.uploadVideo) ? <Text style={{ color: ink.secondary }}>{gallery.video_unavailable}</Text> : null}
-    <LibraryButton host={host} uploadPath={upload.path} accept={upload.accept} videoLabel={gallery?.video_label ?? field.library_video_label} disabled={disabled || busy || full} ink={ink}
-      pick={choice => append(choice.asset_id, choice.url, choice.category, choice.kind)} />
+    {upload.inline_library ? null : <LibraryButton host={host} uploadPath={upload.path} accept={upload.accept} videoLabel={gallery?.video_label ?? field.library_video_label} disabled={disabled || busy || full} ink={ink}
+      pick={choice => append(choice.asset_id, choice.url, choice.category, choice.kind)} />}
     {!editing && !!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
   </View>
 }

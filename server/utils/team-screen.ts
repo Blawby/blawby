@@ -38,7 +38,11 @@ export function teamScreenPane(event: H3Event, slug: string, productId: string, 
       title, presentation: dashboardPresentation, rows: [], fields, save_label: t('save'), cancel_label: t('cancel'), desktop_cancel: true, ...(lead ? { lead } : {}),
       commit: { kind: 'submit_request', path, method, return_to: returnTo, base: baseBody },
     })
-    const nameOf = (memberId: string) => people.find(member => member.id === memberId)?.name ?? memberId
+    const nameOf = (memberId: string) => {
+      const member = people.find(member => member.id === memberId)
+      if (!member) throw new HTTPError({ statusCode: 404, message: t('assigned_member_not_found_in_this_business') })
+      return member.name
+    }
 
     // The access levels a member's roles allow, and the one saved, as choices that each carry the body the participants operation takes.
     const writes = staffAccessWritesEnabled(env)

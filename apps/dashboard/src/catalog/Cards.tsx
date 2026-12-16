@@ -5,6 +5,7 @@ import { Modal } from '../Dialog'
 import Svg, { Polyline } from 'react-native-svg'
 import type { CatalogRow, CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
+import { Avatar } from './Rows'
 import { Picture } from '../Picture'
 import { ArrowLeft, ChevronRight } from '../Glyphs'
 import { ArrowRight, ChevronLeft, ImagePlus } from '../ScreenGlyphs'
@@ -269,7 +270,7 @@ export function Cards({ doc, ink, go, action, busy, showTable, toggleTable }: { 
       if (card.card_style === 'banner' || card.card_style === 'offer') {
         const banner = card.card_style === 'banner'
         const content = <>
-          {card.image ? <Image accessibilityIgnoresInvertColors source={image(card.image)} resizeMode="contain"
+          {card.avatar ? <Avatar image={card.image} label={card.label} size={card.image_size ?? 80} ink={ink} /> : card.image ? <Image accessibilityIgnoresInvertColors source={image(card.image)} resizeMode="contain"
             style={banner ? { width: '100%', height: card.image_size ?? 116, backgroundColor: ink.muted } : { width: card.image_size ?? 80, height: card.image_size ?? 80, ...(card.avatar ? { borderRadius: (card.image_size ?? 80) / 2 } : {}) }} /> : null}
           <View style={{ flex: 1, gap: 6, padding: 16 }}>
             {card.eyebrow ? <Text style={{ color: ink.secondary, fontSize: p.body_size }}>{card.eyebrow}</Text> : null}

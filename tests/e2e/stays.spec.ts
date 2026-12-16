@@ -1,6 +1,7 @@
+import { findE2eAuthFixture } from '../../config/development-auth-fixtures'
 import { mkdir } from 'node:fs/promises'
 import { expect, test, type APIRequestContext, type APIResponse, type Page } from '@playwright/test'
-import { authRequestHeaders, loginAs } from './helpers/auth'
+import { acceptOrganizationInvitation, authRequestHeaders, loginAs } from './helpers/auth'
 import { mcpRequest, publishOwnHostProfile } from './helpers/mcp'
 import { readLocalTenant } from './test-env'
 import type { Product } from '../../server/types/products'
@@ -710,4 +711,41 @@ test('guided home setup exits to its business Catalog on direct loads and resume
     if (step.id === 'highlights') expect(flow.draft?.answers).toMatchObject({ peaceful: 1, unique: 1 })
     if (step.id === 'visibility') expect(flow.draft?.answers.stay_map_sharing).toBe('specific')
   }
+})
+
+
+test('a host changes a cleaner assignment from the member and reads it from the home', async ({ page, baseURL, playwright }, info) => {
+  test.setTimeout(120_000)
+  const { request, headers, slug, organizationId, productId } = await createStayHome(page, baseURL!)
+  const invitee = findE2eAuthFixture('user-e2e-lodging-invitee')!
+  const invitation = await request.post('/api/auth/organization/invite-member', { headers, data: { organizationId, email: invitee.email, role: 'cleaner' } })
+  await expectStatus(invitation, 200)
+  const invited = await invitation.json() as { id: string }
+  const guest = await playwright.request.newContext({ baseURL })
+  let memberId: string
+  try {
+    await loginAs(guest, baseURL!, invitee.id)
+    memberId = (await acceptOrganizationInvitation(guest, baseURL!, invited.id)).id
+  } finally { await guest.dispose() }
+  await page.setViewportSize({ width: 375, height: 844 })
+  const memberPath = `/dashboard/${slug}/team/${memberId}`
+  const homePath = `/dashboard/${slug}/products/${productId}/team`
+  await page.goto(memberPath)
+  await page.getByTestId(`catalog-home-${productId}`).click()
+  await expect(page).toHaveURL(new URL(homePath, baseURL).href)
+  await page.getByTestId(`catalog-access-${memberId}`).click()
+  await page.getByRole('radio', { name: 'Tasks', exact: true }).click()
+  await page.getByTestId('catalog-save').click()
+  await page.goto(memberPath)
+  await page.reload()
+  await expect(page.getByTestId(`catalog-home-${productId}`)).toContainText('Cleaner')
+  await page.screenshot({ path: info.outputPath('account-setup-member-assignment-375.png'), fullPage: true })
+  await page.goto(homePath)
+  await expect(page.getByTestId(`catalog-access-${memberId}`)).toContainText('Tasks')
+  await page.screenshot({ path: info.outputPath('account-setup-home-assignment-375.png'), fullPage: true })
+  await page.getByTestId(`catalog-access-${memberId}`).click()
+  await page.getByRole('radio', { name: 'No additional access', exact: true }).click()
+  await page.getByTestId('catalog-save').click()
+  await page.goto(memberPath)
+  await expect(page.getByTestId(`catalog-home-${productId}`)).toContainText('Unassigned')
 })

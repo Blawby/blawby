@@ -52,16 +52,17 @@ export function organizationTeamPane(event: H3Event, slug: string, leaf: TeamLea
     WHERE p.organization_id = ${BATCH_VIEWER.organization} AND p.kind = 'stay' ORDER BY lower(name), p.id`, params: [] }
   return { slug, statements: [...team.queries, ...settings ? [settings.query] : [], homes], read: async ({ env, organization, userId, rows }) => {
     const data = await team.read(env, organization, userId, rows)
-    const assignments = rows.at(-1)!.results as Array<{ id: string; name: string; assigned_member_id: string | null; member_id: string | null; role: string | null; access: string | null }>
+    const canManage = await roleAllows({ organizationId: organization.id, role: organization.role, permissions: { members: ['update'] } })
+    const assignments = (rows.at(-1)!.results as Array<{ id: string; name: string; assigned_member_id: string | null; member_id: string | null; role: string | null; access: string | null }>).filter(home => canManage || home.member_id === organization.memberId || home.assigned_member_id === organization.memberId)
     const screen = leaf === 'index' ? teamIndexDocument(locale, slug, organization.id, data)
       : await teamDocument(locale, slug, leaf, query, organization, userId, data, settings ? settings.read(rows[team.queries.length]!) : undefined)
-    const homeRows = (memberId: string): CatalogRow[] => [...new Map(assignments.filter(home => home.member_id === memberId || home.assigned_member_id === memberId).map(home => [home.id, home])).values()].map(home => ({
-      id: `home-${home.id}`, label: home.name, summary: home.assigned_member_id === memberId ? platformText(locale, 'cms.looked_after_by') : organizationRoleLabel(home.role!, locale),
+    const homeRows = (memberId: string, available = false): CatalogRow[] => [...new Map(assignments.filter(home => available || home.member_id === memberId || home.assigned_member_id === memberId).map(home => [home.id, assignments.find(candidate => candidate.id === home.id && candidate.member_id === memberId) ?? home])).values()].map(home => ({
+      id: `home-${home.id}`, label: home.name, summary: home.assigned_member_id === memberId ? platformText(locale, 'cms.looked_after_by') : home.member_id === memberId ? organizationRoleLabel(home.role!, locale) : platformText(locale, 'cms.unassigned'),
       to: `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(home.id)}/team`,
       document: { kind: 'catalog_screen', endpoint: listingScreenEndpoint(slug, home.id, 'team') },
     }))
     if (leaf === 'index') return { ...screen, rows: screen.rows.map(row => ({ ...row, lines: homeRows(row.id).map(home => `${home.label} · ${home.summary}`) })) }
-    if (leaf === 'member') return { ...screen, groups: [...screen.groups ?? [], { id: 'homes', label: platformText(locale, 'cms.places_to_stay') }], rows: [...screen.rows, ...homeRows(memberId).map(row => ({ ...row, group: 'homes' }))] }
+    if (leaf === 'member') return { ...screen, groups: [...screen.groups ?? [], { id: 'homes', label: platformText(locale, 'cms.places_to_stay') }], rows: [...screen.rows, ...homeRows(memberId, canManage).map(row => ({ ...row, group: 'homes' }))] }
     return screen
   } }
 }

@@ -483,7 +483,7 @@ export async function readMessageTemplateForm(event: H3Event, slug: string, temp
   if (!access.manage) throw new HTTPError({ statusCode: 403, message: 'Only workspace managers can change automatic messages', data: { code: 'MESSAGING_ROLE_REQUIRED' } })
   const offerings = readMessageOfferings(rows[0]!.results as MessageOfferingRow[]).offerings
   const template = creating ? null : messageTemplate(requireMessageTemplate(rows[1]!.results[0] as MessageTemplateRow | undefined))
-  const manual = quick && !template?.schedule
+  const manual = template ? template.schedule === null : quick
   const path = '/api/dashboard/message-templates' + (creating ? '' : '/' + encodeURIComponent(templateId))
     + '?' + new URLSearchParams({ org: slug, ...(quick && { kind }) })
   const returnTo = (quick ? quickRepliesLink(slug) : automaticMessagesLink(slug, productId)).to
@@ -558,7 +558,7 @@ export async function readMessageTemplateForm(event: H3Event, slug: string, temp
       choices: STAY_CHANNELS.map(value => ({ value, label: messageChannelLabel(locale, value) })),
     }),
   ]
-  if (quick) {
+  if (quick || manual) {
     const presets = [
       { value: 'received', label: choices.triggers.find(choice => choice.value === 'booking_received')!.label,
         body: { 'schedule.trigger': 'booking_received', 'schedule.delay_minutes': 5 } },

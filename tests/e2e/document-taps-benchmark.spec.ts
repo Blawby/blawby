@@ -141,8 +141,10 @@ test('fourteen dashboard taps across a fresh read, a held read and a revisit', a
   const inboxReturn = new URL(automaticThreadDoc?.auto_open ?? automaticThread ?? inbox, baseURL).pathname
   const threads = actions(inboxDoc.screen.layout.body).filter(action => action.native === 'guest-conversation').map(action => action.to)
   const todayDoc = layoutDocumentSchema.parse(await read(root))
-  const todayConversation = actions(todayDoc.screen.layout.body).find(action => action.to.startsWith(inbox + '/'))
-  if (!threads[0] || !todayConversation) throw new Error('The fixture needs an Inbox guest thread and one Today conversation')
+  // The seeded in-progress stay keeps its place in Today when arrivals roll over at midnight.
+  const todayConversation = actions(todayDoc.screen.layout.body).find(action =>
+    action.id.startsWith('today-item:staying:') && action.to.startsWith(inbox + '/'))
+  if (!threads[0] || !todayConversation) throw new Error('The fixture needs an Inbox guest thread and a Today conversation for an in-progress stay')
   const todayThread = todayConversation.to
   let guest: { thread: string; reservation: string; scheduled: string; manage: string; change: string } | undefined
   for (const thread of new Set([todayThread, ...threads])) {
@@ -190,7 +192,9 @@ test('fourteen dashboard taps across a fresh read, a held read and a revisit', a
     { name: 'home-month', from: all, to: month, control: page => page.getByRole('button', { name: cabin.home.internal_name, exact: true }).filter({ visible: true }).first(), marker: id('month-' + monthDoc.business_calendar?.month) },
     { name: 'night-editor', from: month, to: night.to, control: link(night.to), marker: '#dashboard-panel-stay-nights ' + id('dashboard-menu-night-price') + ':is(a,[role="link"])' },
     { name: 'nightly-price', from: night.to, to: nightly, control: link(nightly), marker: 'input[aria-label^="Nightly price"]' },
-    { name: 'today-thread', from: root, to: todayThread, control: byId(todayConversation.id), marker: '[aria-label^="Write a message"]',
+    // The same conversation's Today card can change kind at local midnight.
+    { name: 'today-thread', from: root, to: todayThread,
+      control: page => page.locator(`#root a[data-testid^="today-item:"][href=${JSON.stringify(todayThread)}]`).filter({ visible: true }).first(), marker: '[aria-label^="Write a message"]',
       back: async page => { await page.locator('#root').getByRole('link', { name: 'Today', exact: true }).click() } },
     { name: 'inbox-search', from: inbox + '?editMode=translations', to: search, control: page => page.getByRole('button', { name: 'Search messages', exact: true }).first(), marker: 'input[aria-label="Search messages"]',
       back: async page => {

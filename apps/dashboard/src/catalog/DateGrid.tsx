@@ -86,6 +86,7 @@ export function DateGrid({ grid, ink, go, activeDay, selection, selectedNights, 
                 })}
                 {bars.map(({ id, begins, ends, left, right, lane }) => {
                   const stay = stays.get(id)!
+                  const captionKey = `${month.key}:${week}:${id}:${left}:${right}`
                   const firstSegment = !spoken.has(stay.id)
                   spoken.add(stay.id)
                   const barStyle = { position: 'absolute' as const, left: `${left * 100 / 7}%` as const, width: `${(right - left) * 100 / 7}%` as const,
@@ -97,10 +98,10 @@ export function DateGrid({ grid, ink, go, activeDay, selection, selectedNights, 
                     {stay.image ? <Image accessible={false} source={{ uri: stay.image }} style={{ width: 16, height: 16, borderRadius: 8 }} />
                       : <View style={{ width: 16, height: 16, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.background }}>
                         <Text style={{ color: ink.text, fontSize: 9, fontWeight: '600' as const }}>{Array.from(stay.label)[0]?.toLocaleUpperCase()}</Text></View>}
-                    <View style={{ flex: 1, minWidth: 0, flexDirection: 'row' }} onLayout={({ nativeEvent }) => setCaptionWidths(current => current[stay.id] === nativeEvent.layout.width ? current : { ...current, [stay.id]: nativeEvent.layout.width })}><Text onLayout={({ nativeEvent }) => {
+                    <View style={{ flex: 1, minWidth: 0, flexDirection: 'row' }} onLayout={({ nativeEvent }) => setCaptionWidths(current => current[captionKey] === nativeEvent.layout.width ? current : { ...current, [captionKey]: nativeEvent.layout.width })}><Text onLayout={({ nativeEvent }) => {
                       const measured = nativeEvent.layout.width
                       setNameWidths(current => current[stay.label] === measured ? current : { ...current, [stay.label]: measured })
-                    }} numberOfLines={1} style={{ flexShrink: 0, opacity: (nameWidths[stay.label] ?? Infinity) <= (captionWidths[stay.id] ?? 0) ? 1 : 0, color: ink.background, fontSize: 11, fontWeight: '600' as const, alignSelf: 'flex-start' }}>{stay.label}</Text></View>
+                    }} numberOfLines={1} style={{ flexShrink: 0, opacity: (nameWidths[stay.label] ?? Infinity) <= (captionWidths[captionKey] ?? 0) ? 1 : 0, color: ink.background, fontSize: 11, fontWeight: '600' as const, alignSelf: 'flex-start' }}>{stay.label}</Text></View>
                   </View>
                   return stay.to ? <Pressable key={stay.id} style={barStyle} accessibilityLabel={stay.accessibility_label}
                     accessible={firstSegment} focusable={firstSegment} importantForAccessibility={firstSegment ? 'yes' : 'no'}

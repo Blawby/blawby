@@ -79,8 +79,8 @@ export function LogoEditor({ doc, host, ink, saved }: { doc: CatalogScreenDocume
         </View>
         {logo.presentation.shape !== 'original' ? <>
           <Text style={{ color: ink.text }}>{labels.focus}</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel={fill(labels.set_focus, logo.title.toLowerCase())} disabled={busy}
-            onPressOut={event => {
+          <View accessibilityRole="button" accessibilityLabel={fill(labels.set_focus, logo.title.toLowerCase())}
+            onStartShouldSetResponder={() => !busy} onResponderRelease={event => {
               const { locationX, locationY } = event.nativeEvent
               const box = { width: 240, height: 160 }
               change(logo.slot, current => ({ ...current, presentation: { ...current.presentation, focus: { x: clamp(locationX / box.width), y: clamp(locationY / box.height) } } }))
@@ -88,7 +88,7 @@ export function LogoEditor({ doc, host, ink, saved }: { doc: CatalogScreenDocume
             <Image source={{ uri: logo.preview_url }} accessibilityLabel="" resizeMode="contain" style={{ width: '100%', height: '100%' }} />
             <View pointerEvents="none" style={{ position: 'absolute', width: 20, height: 20, marginLeft: -10, marginTop: -10, borderRadius: 10, borderWidth: 2, borderColor: ink.on_scrim,
               left: `${logo.presentation.focus.x * 100}%`, top: `${logo.presentation.focus.y * 100}%` }} />
-          </Pressable>
+          </View>
         </> : null}
       </> : null}
     </View>)}

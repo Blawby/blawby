@@ -185,7 +185,7 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
       return form(t('property_type'), base, [
         { key: 'stay.property_type_group', label: t('choose_property_type'), kind: 'radio', choice_layout: 'tiles', value: stay.property_type_group ?? '', clears: ['stay.property_type'], optional: true, empty_as_null: true,
           choices: [{ ...unset, body: { property_type_group: null, property_type: null } }, ...groups.map(([value, entry]) => ({ value, label: entry.label, icon: entry.icon, body: { property_type_group: value } }))] },
-        { key: 'stay.property_type', label: t('property_type'), kind: 'radio', choice_layout: 'tiles', value: stay.property_type ?? '',
+        { key: 'stay.property_type', label: t('property_type'), kind: 'radio', choice_layout: 'cards', value: stay.property_type ?? '',
           visible_when: [{ field: 'stay.property_type_group', values: groups.map(([group]) => group) }],
           choices_by_field: { field: 'stay.property_type_group', values: Object.fromEntries(groups.map(([group, entry]) => [group, [...entry.types]])) },
           choices: Object.entries(types).map(([value, entry]) => ({ value, label: entry.label, description: entry.description, icon: entry.icon })) },

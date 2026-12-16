@@ -372,14 +372,14 @@ export function pendingChannelNightsQuery(
 }
 
 /** Put the delivery in the save's own batch and schedule recovery if immediate delivery did not finish. */
-export function pendingConnectedChannelNightsQuery(organizationId: string, productId: string, dates: readonly string[] | BatchQuery, updatedAt: string, detail: string | null = null): BatchQuery {
+export function pendingConnectedChannelNightsQuery(organizationId: string, productId: string, dates: readonly string[] | BatchQuery, updatedAt: string, detail: string | null = null, shareUnit = false): BatchQuery {
   const source = 'query' in dates ? dates : { query: 'SELECT value AS date FROM json_each(?)', params: [JSON.stringify(dates)] }
   return {
     query: `INSERT INTO channel_night_pushes (organization_id, product_id, provider, date, state, detail, updated_at)
       SELECT mapping.organization_id, mapping.product_id, 'channex', dates.date, 'pending', ?, ?
       FROM product_stay_configs source
       JOIN product_stay_configs target ON target.organization_id = source.organization_id
-        AND (target.product_id = source.product_id OR (source.unit_id IS NOT NULL AND target.unit_id = source.unit_id))
+        AND (target.product_id = source.product_id${shareUnit ? ' OR (source.unit_id IS NOT NULL AND target.unit_id = source.unit_id)' : ''})
       JOIN product_channel_mappings mapping ON mapping.organization_id = target.organization_id AND mapping.product_id = target.product_id AND mapping.provider = 'channex' AND mapping.enabled = 1
       CROSS JOIN (${source.query}) dates
       WHERE source.organization_id = ? AND source.product_id = ?

@@ -1013,6 +1013,13 @@ test('unit availability derives sibling bookings and blocks and delivers only ea
       { path: '/availability', values: [{ property_id: 'prop-3', room_type_id: 'room-3', date_from: day(0), date_to: day(499), availability: 1 }] },
     ])
     await releaseWindow()
+    const siblingOutbox = () => db.prepare('SELECT * FROM channel_night_pushes WHERE product_id = ? ORDER BY date').bind(b).all().then(rows => rows.results)
+    const deliveryBeforePriceEdit = await siblingOutbox()
+    await setStayNights(db, env, manager, { product_id: a, from: day(20), to: day(22), price_minor: 17000 })
+    assert.deepEqual(channex.take().filter(call => call.values.some(value => value.property_id === 'prop-3')), [])
+    assert.deepEqual(await siblingOutbox(), deliveryBeforePriceEdit, 'a price edit does not enqueue a sibling')
+    assert.equal(await unchanged(), before)
+    await releaseWindow()
     const stay = await createStay(db, env, manager, { product_id: a, idempotency_key: 'unit-stay', check_in_date: day(10), check_out_date: day(12), adults: 1, guest_name: 'Guest', total_minor: 30000 })
     await queue.drain(env, 'stay.changed')
     let nights = (await calendar()).nights

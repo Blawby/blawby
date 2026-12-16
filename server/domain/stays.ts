@@ -2287,14 +2287,14 @@ function nightDates(ranges: ReadonlyArray<readonly [string, string]>): string[] 
  * retry wait holds them. The outcome is part of the write's result; a night
  * the channel did not take reads needs_review on the calendar.
  */
-export async function pushNights(db: DbClient, env: ChannexEnv & GuestInboxPublicationEnv, access: StayAccess, productId: string, ranges: ReadonlyArray<readonly [string, string]>, queue: NightQueue = 'dates'): Promise<ChannelPushCompletion> {
+export async function pushNights(db: DbClient, env: ChannexEnv & GuestInboxPublicationEnv, access: StayAccess, productId: string, ranges: ReadonlyArray<readonly [string, string]>, queue: NightQueue = 'dates', shareUnit = false): Promise<ChannelPushCompletion> {
   try {
     const [home] = await stayHomeRows(db, access.organizationId, productId, { sql: '1 = 1', params: [] })
     if (!home) fail(404, 'PRODUCT_NOT_FOUND', 'That place to stay is not in this organization')
-    const siblings = await queryAll<{ product_id: string }>(db, `SELECT sibling.product_id FROM product_stay_configs source
+    const siblings = shareUnit ? await queryAll<{ product_id: string }>(db, `SELECT sibling.product_id FROM product_stay_configs source
       JOIN product_stay_configs sibling ON sibling.organization_id = source.organization_id AND sibling.unit_id = source.unit_id
-      WHERE source.organization_id = ? AND source.product_id = ? AND sibling.product_id <> source.product_id`, [access.organizationId, productId])
-    if (queue !== 'saved') await executeBatch(db, [pendingConnectedChannelNightsQuery(access.organizationId, productId, nightDates(ranges), new Date().toISOString())], { operation: 'Queue unit availability' })
+      WHERE source.organization_id = ? AND source.product_id = ? AND sibling.product_id <> source.product_id`, [access.organizationId, productId]) : []
+    if (shareUnit && queue !== 'saved') await executeBatch(db, [pendingConnectedChannelNightsQuery(access.organizationId, productId, nightDates(ranges), new Date().toISOString(), null, true)], { operation: 'Queue unit availability' })
     let outcome = await pushStayNights(db, env, access.organizationId, home, nightDates(ranges), (from, to) => homeNights(db, access.organizationId, home, from, to), queue)
     for (const sibling of siblings) {
       const [other] = await stayHomeRows(db, access.organizationId, sibling.product_id, { sql: '1 = 1', params: [] })
@@ -4153,7 +4153,7 @@ async function prepareStayNights(db: DbClient, env: StayMutationEnv, inputAccess
         },
     ...prices,
     audit.after,
-    ...(touchesChannel ? [pendingConnectedChannelNightsQuery(access.organizationId, home.product_id, dates.filter(day => day >= localToday), now)] : []),
+    ...(touchesChannel ? [pendingConnectedChannelNightsQuery(access.organizationId, home.product_id, dates.filter(day => day >= localToday), now, null, reset || patch.closed !== undefined)] : []),
   ]
   /** Throws the refusal a failed commit means for this home; returns when the failure says nothing about it. */
   const refusal = async (cause: unknown) => {
@@ -4178,7 +4178,7 @@ async function prepareStayNights(db: DbClient, env: StayMutationEnv, inputAccess
       if (last?.[1] === night) last[1] = addLocalDays(night, 1)
       else ranges.push([night, addLocalDays(night, 1)])
     }
-    const channelPush = touchesChannel ? await pushNights(db, env, access, home.product_id, ranges, 'saved') : null
+    const channelPush = touchesChannel ? await pushNights(db, env, access, home.product_id, ranges, 'saved', reset || patch.closed !== undefined) : null
     const calendar = await completeChannelPush(channelPush, { product_id: home.product_id, updated_at: now, ranges }, async () => {
       await publishStayInvalidation(env, { type: 'nights.changed', organization_id: access.organizationId, location_id: home.location_id, product_id: home.product_id, booking_id: null }, { updated_at: now })
       // The home's calendar as the host Calendar reads it, after the write.
@@ -4591,7 +4591,7 @@ export async function reactToStayChange(env: CloudflareEnv, event: Extract<Domai
   let outcome: ChannelPushCompletion = null
   if (push_ranges.length) {
     for (const home of [product_id, ...(event.prior_homes ?? []).map(prior => prior.product_id)]) {
-      const pushed = await pushNights(db, env, { organizationId: organization_id, actorId: 'system', manage: true }, home, push_ranges)
+      const pushed = await pushNights(db, env, { organizationId: organization_id, actorId: 'system', manage: true }, home, push_ranges, 'dates', true)
       if (outcome === null || severity(pushed) > severity(outcome)) outcome = pushed
     }
   }

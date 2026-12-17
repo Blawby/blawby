@@ -263,7 +263,7 @@ test('a place to stay is a Product at exactly one location, priced per night', {
     assert.equal(cabin.unit_label, 'night')
     assert.deepEqual(cabin.stay, { unit_id: null, internal_name: 'Cabin', location_id: 'cabin-site', check_in_time: '16:00', check_in_end_time: null, check_out_time: '10:00', max_guests: 4, confirmation_mode: 'instant', min_nights: 2, calendar_rules: null, deposit_minor: null,
       property_type_group: null, property_type: null, listing_type: null, total_floors: null, listing_floor: null, year_built: null, property_size: null, property_size_unit: null,
-      bedrooms: null, beds: null, bathrooms: null, amenities: [], amenity_answers: [], cancellation_policy: 'flexible', long_term_cancellation_policy: 'firm', non_refundable_option: 'none', assigned_member_id: `m-${CLEANER}`, live: false, photo_rooms: [],
+      bedrooms: null, beds: null, bathrooms: null, amenities: [], amenity_answers: [], cancellation_policy: 'flexible', long_term_cancellation_policy: 'firm', non_refundable_option: false, assigned_member_id: `m-${CLEANER}`, live: false, photo_rooms: [],
       accessibility: Object.keys(stayHomeAccessibilityDefinitions()).map(feature => ({ feature, available: null, photo_ids: [] })),
       questions: [], questions_revision: formQuestionsRevision([]), restricted_checkin_weekdays: [], restricted_checkout_weekdays: [] })
     // Property classification is either one authored pair or fully unknown.
@@ -439,11 +439,11 @@ test('a stay on held nights is refused naming the stays there, saved overbooked 
     assert.deepEqual([await heldFirst(request!.id), await heldFirst(second.id)], [{ free: 1 }, { free: 0 }])
 
     // Airbnb's non-refundable option: an eligible trip is quoted both ways and the guest books the rate they chose.
-    assert.equal(listing.non_refundable_option, 'none')
+    assert.equal(listing.non_refundable_option, false)
     const rateTrip = { check_in_date: day(54), check_out_date: day(56), adults: 2 }
     assert.equal((await quoteStay(db, ORG, listing, rateTrip)).rates, null)
-    await updateStayHome(env, db, manager, cabin.id, { non_refundable_option: 'non_refundable' })
-    assert.equal((await readStayHome(db, manager, cabin.id)).non_refundable_option, 'non_refundable')
+    await updateStayHome(env, db, manager, cabin.id, { non_refundable_option: true })
+    assert.equal((await readStayHome(db, manager, cabin.id)).non_refundable_option, true)
     const offering = await readPublicStayHome(db, ORG, cabin.id)
     const refundable = await quoteStay(db, ORG, offering, rateTrip)
     const nonRefundable = await quoteStay(db, ORG, offering, { ...rateTrip, rate: 'non_refundable' })
@@ -994,6 +994,10 @@ test('a business’s site shows a guest the stay its signed link names, from any
     const otherGuest = await signIn()
     const stay = await buyStay(db, env, { id: 'site-stay', organizationId: ORG, productId: cabin.id, locationId: 'cabin-site', timezone: 'America/Denver', checkIn: '2026-11-01', checkOut: '2026-11-04', adults: 2,
       nightlyMinor: 15_000, currency: 'USD', buyerUserId: booker.id, guest: { name: 'Ana', email: 'ana@example.com', phone: null, notes: null } })
+    const surchargedStay = await buyStay(db, env, { id: 'site-surcharged-stay', organizationId: ORG, productId: cabin.id, locationId: 'cabin-site', timezone: 'America/Denver', checkIn: '2026-11-05', checkOut: '2026-11-07', adults: 2,
+      nightlyMinor: 15_000, surchargeMinor: 446, currency: 'USD', buyerUserId: otherGuest.id, guest: { name: 'Ana', email: 'ana@example.com', phone: null, notes: null } })
+    const strictStay = await buyStay(db, env, { id: 'site-strict-stay', organizationId: ORG, productId: cabin.id, locationId: 'cabin-site', timezone: 'America/Denver', checkIn: '2026-11-07', checkOut: '2026-11-09', adults: 2,
+      nightlyMinor: 15_000, surchargeMinor: 300, cancellationPolicy: 'strict', currency: 'USD', buyerUserId: otherGuest.id, guest: { name: 'Ana', email: 'ana@example.com', phone: null, notes: null } })
     await setProductPublication(db, { env, organizationId: ORG, productId: cabin.id, published: false, actor: { actorId: OWNER } })
     // The guest's stay is read by its activity ID: its conversation's, as the account reads it.
     const activityId = stay.conversation_id ?? stay.id
@@ -1006,10 +1010,10 @@ test('a business’s site shows a guest the stay its signed link names, from any
       app.get('/api/public/guest-stays/:activity_id', guestStayRoute)
       return app.request(Object.assign(new Request(`https://org.proof.example/api/public/guest-stays/${activityId}`, { headers: token ? { authorization: `Bearer ${token}` } : {} }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
     }
-    const accountRead = (cookie?: string) => {
+    const accountRead = (cookie?: string, bookingId = stay.id) => {
       const app = new H3()
       app.get('/api/account/bookings/:booking_id', accountStayRoute)
-      return app.request(Object.assign(new Request(`https://proof.example/api/account/bookings/${stay.id}`, { headers: cookie ? { cookie } : {} }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+      return app.request(Object.assign(new Request(`https://proof.example/api/account/bookings/${bookingId}`, { headers: cookie ? { cookie } : {} }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
     }
 
     // No session is sent: the link alone opens the stay, as from the email on another device.
@@ -1104,20 +1108,20 @@ test('a business’s site shows a guest the stay its signed link names, from any
     context.mock.method(globalThis, 'fetch', async (request: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(request instanceof Request ? request.url : String(request))
       if (url.origin !== 'https://api.stripe.com') return realFetch(request, init)
-      if (init?.method === 'GET' && url.pathname === '/v1/refunds/re_site_stay') {
+      if (init?.method === 'GET' && url.pathname === `/v1/refunds/${nativeRefund?.id}`) {
         assert(nativeRefund)
         return Response.json(nativeRefund)
       }
       assert.equal(`${init?.method} ${url.pathname}`, 'POST /v1/refunds')
       refunds++
       const form = new URLSearchParams(String(init?.body))
-      nativeRefund = { id: 're_site_stay', object: 'refund', amount: Number(form.get('amount') ?? 45_000), currency: 'usd', status: 'succeeded', payment_intent: form.get('payment_intent'), reason: form.get('reason'), metadata: { krabiclaw_refund_id: form.get('metadata[blawby_refund_id]') } }
+      nativeRefund = { id: `re_site_stay_${refunds}`, object: 'refund', amount: Number(form.get('amount') ?? 45_000), currency: 'usd', status: 'succeeded', payment_intent: form.get('payment_intent'), reason: form.get('reason'), metadata: { krabiclaw_refund_id: form.get('metadata[blawby_refund_id]') } }
       return Response.json(nativeRefund)
     })
-    const accountCancel = (cookie: string, version: number, headers = { cookie, origin: 'https://proof.example' } as Record<string, string>) => {
+    const accountCancel = (cookie: string, version: number, headers = { cookie, origin: 'https://proof.example' } as Record<string, string>, bookingId = stay.id) => {
       const app = new H3()
       app.post('/api/account/bookings/:booking_id/cancel', accountCancelRoute)
-      const request = new Request(`https://proof.example/api/account/bookings/${stay.id}/cancel`, {
+      const request = new Request(`https://proof.example/api/account/bookings/${bookingId}/cancel`, {
         method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify({ version }),
       })
       const runtime = { name: 'cloudflare', cloudflare: { env: { ...env, STRIPE_TEST_SECRET_KEY: 'sk_test_local_boundary', EMAIL_DELIVERY_MODE: 'log_only', WHATSAPP_DELIVERY_MODE: 'log_only' } } }
@@ -1141,6 +1145,23 @@ test('a business’s site shows a guest the stay its signed link names, from any
     assert.deepEqual(await replay.json(), cancellation)
     assert.equal(refunds, 1, 'the retry uses the recorded refund after the home changes')
     await db.prepare("UPDATE product_booking_configs SET check_in_time='16:00' WHERE product_id=?").bind(cabin.id).run()
+    const surchargedRead = await accountRead(otherGuest.cookie, surchargedStay.id)
+    assert.equal(surchargedRead.status, 200, await surchargedRead.clone().text())
+    const surcharged = await surchargedRead.json() as GuestStayAccount
+    assert.deepEqual(surcharged.cancellation, { policy: 'moderate', paid_minor: 30_446, refund_minor: 7_612, currency: 'USD' })
+    const otherGuestHeaders = { authorization: `Bearer ${otherGuest.token}` }
+    const surchargedCancel = await accountCancel(otherGuest.cookie, surcharged.booking.version, otherGuestHeaders, surchargedStay.id)
+    assert.equal(surchargedCancel.status, 200, await surchargedCancel.clone().text())
+    assert.deepEqual(await surchargedCancel.json(), { ...cancellation, refund_minor: 7_612 })
+    assert.equal((await requirePayment(db, ORG, 'site-surcharged-stay-payment')).refunded_amount, 7_612)
+    const strictRead = await accountRead(otherGuest.cookie, strictStay.id)
+    assert.equal(strictRead.status, 200, await strictRead.clone().text())
+    const strict = await strictRead.json() as GuestStayAccount
+    assert.deepEqual(strict.cancellation, { policy: 'strict', paid_minor: 30_300, refund_minor: 0, currency: 'USD' })
+    const strictCancel = await accountCancel(otherGuest.cookie, strict.booking.version, otherGuestHeaders, strictStay.id)
+    assert.equal(strictCancel.status, 200, await strictCancel.clone().text())
+    assert.deepEqual(await strictCancel.json(), { ...cancellation, refund_minor: 0 })
+    assert.equal(refunds, 2, 'the strict cancellation does not send the surcharge to Stripe as a refund')
     for (const response of [await read(ORG, link), await accountRead(booker.cookie)]) {
       assert.equal(response.status, 200)
       const cancelled = await response.json() as GuestStay | GuestStayAccount
@@ -1773,7 +1794,7 @@ test('a non-refundable stay booked through the site is charged and frozen at its
     ])
     const cabin = await home(db, env, { name: 'Cabin', location: 'cabin-site' })
     await writeMemberScheduling({ env, userId: OWNER, organizationId: ORG }, `m-${OWNER}`, { updated_at: null, public_name: 'Cabin host', public_approved: true })
-    await updateStayHome(env, db, manager, cabin.id, { cancellation_policy: 'flexible', non_refundable_option: 'non_refundable' })
+    await updateStayHome(env, db, manager, cabin.id, { cancellation_policy: 'flexible', non_refundable_option: true })
     await setProductPublication(db, { env, organizationId: ORG, productId: cabin.id, published: true, actor: { actorId: OWNER } })
     const reserved = await reserveStripeConnectedAccount(db, { organizationId: ORG, livemode: false })
     await projectStripeConnectedAccount(db, { reservationId: reserved.id, organizationId: ORG, stripeAccountId: 'acct_seller', country: 'US', livemode: false, cardPaymentsStatus: 'active', cardPaymentsResolutions: [], requirements: [], stripeRefreshedAt: new Date().toISOString() })
@@ -1849,7 +1870,7 @@ test('a non-refundable stay booked through the site is charged and frozen at its
 
     const guestStay = await book('non-refundable-guest', '2027-02-10', '2027-02-12', 270)
     const hostStay = await book('non-refundable-host', '2027-02-20', '2027-02-22')
-    await updateStayHome(env, db, manager, cabin.id, { non_refundable_option: 'none' })
+    await updateStayHome(env, db, manager, cabin.id, { non_refundable_option: false })
     const nextQuote = await call(`/api/public/products/${cabin.slug}/quote?check_in_date=2027-02-15&check_out_date=2027-02-17&adults=2`)
     assert.equal(nextQuote.status, 200, await nextQuote.clone().text())
     const { quote } = await nextQuote.json() as { quote: StayQuote }

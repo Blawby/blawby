@@ -6205,6 +6205,7 @@
   "cms.don_t_offer_an_additional_policy_option": "不提供其他政策选项。",
   "cms.non_refundable_rate_discount": "提供每晚房价 10% 的折扣。",
   "cms.non_refundable_rate_terms": "如果预订在入住前至少 7 天确认，确认后 24 小时内取消可获全额退款。其他情况下，房客取消预订将不予退款。",
+  "cms.non_refundable_rate_airbnb_sync": "开启或关闭不可退款选项时，您已关联的 Airbnb 房源也会同步更改此设置。",
   "cms.the_guest_moved_to_this_home_on_value_1_choose_a_checkout_after_that_or_move_them_back_first": "房客已于{value_1}搬到此房源。请选择之后的退房日期，或先将其搬回。",
   "stay.non_refundable_no_longer_offered": "此住宿不再提供不可退款价格。现在显示的是标准价格。",
   "cms.agreement_template_client_email": "委托人邮箱",

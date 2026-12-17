@@ -40,7 +40,7 @@ import { executeRefund, requirePayment, type Payment } from '~/server/domain/pay
 import { paymentsStripe } from '~/server/utils/stripe-connect'
 import { isRecord } from '~/server/utils/type-guards'
 import { isStayCheckInMethod, STAY_ARRIVAL_TEXT_LIMITS, STAY_CHECKOUT_DETAILS_LIMIT, type StayArrivalGuide } from '~/shared/stay-arrival'
-import { stayNightlyGroups, isStayAdditionalCancellationOption, type StayAdditionalCancellationOption, AIRBNB_CANCELLATION_CATEGORIES, AIRBNB_LONG_TERM_CANCELLATION_IDS, isStayAmenity, parseStayAmenityAnswers, parseStayMapSharing, STAY_ALARM_DETAIL_KEYS, stayCancellationPolicies, stayLongTermCancellationPolicies, type StayAmenityAnswer, type StayMapSharing, stayCheckInMethods, stayCheckoutTasks, stayAmenities, stayAmenityGroups, stayPropertyTypeGroups, stayPropertyTypes, type StayAmenity, type StayCancellationPolicy, type StayCheckInMethod, type StayCheckoutTask, type StayListingType, type StayLongTermCancellationPolicy, type StayPropertySizeUnit, type StayPropertyType, type StayPropertyTypeGroup } from '~/shared/stay-listing'
+import { stayNightlyGroups, AIRBNB_CANCELLATION_CATEGORIES, AIRBNB_LONG_TERM_CANCELLATION_IDS, isStayAmenity, parseStayAmenityAnswers, parseStayMapSharing, STAY_ALARM_DETAIL_KEYS, stayCancellationPolicies, stayLongTermCancellationPolicies, type StayAmenityAnswer, type StayMapSharing, stayCheckInMethods, stayCheckoutTasks, stayAmenities, stayAmenityGroups, stayPropertyTypeGroups, stayPropertyTypes, type StayAmenity, type StayCancellationPolicy, type StayCheckInMethod, type StayCheckoutTask, type StayListingType, type StayLongTermCancellationPolicy, type StayPropertySizeUnit, type StayPropertyType, type StayPropertyTypeGroup } from '~/shared/stay-listing'
 import { validateProductDetails, validateStayAlarmDetails, stayHouseRuleLines, type ProductDetails } from '~/shared/product-details'
 import { staySafetyLines, stayAlarmLines } from '~/shared/stay-safety'
 import { addLocalDays, dateTimeFormat, formatCalendarDate, formatCalendarRange, formatTime, isValidCalendarDate, isValidInstant, isValidTimezone, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
@@ -293,7 +293,7 @@ export interface StayHome extends StayRestrictedWeekdays {
   cancellation_policy: StayCancellationPolicy | null
   long_term_cancellation_policy: StayLongTermCancellationPolicy | null
   /** Guests may choose a non-refundable rate, 10% less, for a stay under 28 nights. */
-  non_refundable_option: StayAdditionalCancellationOption
+  non_refundable_option: boolean
   /**
    * The arrival guide. Private: only managers and the home's assigned members
    * read it here; no public page or payload carries it.
@@ -1100,7 +1100,7 @@ export interface NewStayHome {
   cancellation_policy?: StayCancellationPolicy | null
   long_term_cancellation_policy?: StayLongTermCancellationPolicy | null
   /** Airbnb's non-refundable option, as the listing has it; left out, a new home offers none. */
-  non_refundable_option?: StayAdditionalCancellationOption
+  non_refundable_option?: boolean
   /** The member (member.id) who looks after the home and handles its stays. */
   assigned_member_id: string
 }
@@ -1171,8 +1171,8 @@ export function stayHomeInput(body: Record<string, unknown>): NewStayHome {
     // Left out, the product writer gives a new home Airbnb's own; an empty one is refused before the location is made.
     ...policy('cancellation_policy', stayCancellationPolicies()),
     ...policy('long_term_cancellation_policy', stayLongTermCancellationPolicies()),
-    ...(body.non_refundable_option === undefined ? {} : isStayAdditionalCancellationOption(body.non_refundable_option) ? { non_refundable_option: body.non_refundable_option }
-      : fail(422, 'INVALID_DETAIL', 'non_refundable_option must be none or non_refundable', 'non_refundable_option')),
+    ...(body.non_refundable_option === undefined ? {} : typeof body.non_refundable_option === 'boolean' ? { non_refundable_option: body.non_refundable_option }
+      : fail(422, 'INVALID_DETAIL', 'non_refundable_option must be true or false', 'non_refundable_option')),
     assigned_member_id: text('assigned_member_id', 200, true)!,
   }
   if (home.email !== null && !isEmailAddress(home.email)) fail(422, 'INVALID_DETAIL', 'Enter a valid contact email', 'email')
@@ -2482,7 +2482,7 @@ export async function verifyStayCalendarsOccupancy(db: DbClient, env: ChannexEnv
   const through = last ? addLocalDays(last, 1) : null
   const productIds = { query: 'SELECT value FROM json_each(?)', params: [d1JsonStringSet(checkedHomes.map(({ home }) => home.product_id))] }
   const [listingRows, ...nightsRows] = await executeBatch(db, [
-    airbnbCalendarMappingsQuery(organization, homes.map(({ home }) => home.product_id)),
+    airbnbCalendarMappingsQuery({ query: '?', params: [organization] }, homes.map(({ home }) => home.product_id)),
     ...first && through ? homeNightsQueries({ query: '?', params: [organization] }, productIds, first, through) : [],
   ], { operation: 'Read migration calendar verification' })
   const listings = Map.groupBy(listingRows!.results as AirbnbCalendarMapping[], row => row.product_id)
@@ -2713,7 +2713,7 @@ function airbnbCancellationSettings(home: AirbnbHomeSettings, sections: Pick<Air
     // Channex's documented `non_refundable_price_factor` (https://docs.channex.io/api-v.1-documentation/airbnb-api.md,
     // Airbnb.CancellationPolicySettings): the price times the factor is offered as a non-refundable rate; null offers none.
     // Sent only by the write where the host changed the option, so no other push restates it.
-    ...(sections.non_refundable ? { non_refundable_price_factor: home.non_refundable_option === 'non_refundable' ? NON_REFUNDABLE_PRICE_FACTOR : null } : {}),
+    ...(sections.non_refundable ? { non_refundable_price_factor: home.non_refundable_option ? NON_REFUNDABLE_PRICE_FACTOR : null } : {}),
   }
   return Object.keys(settings).length ? { cancellation_policy_settings: settings } : {}
 }
@@ -3638,12 +3638,10 @@ function guestStayCancellationQuote(stay: Stay, payments: Payment[], home: { che
   const paid = payments.reduce((sum, entry) => sum + entry.captured_amount, 0)
   if (!confirmedAt || !isValidInstant(confirmedAt)) fail(409, 'STAY_CONFIRMATION_TIME_REQUIRED', platformText('en', 'cms.contact_your_host_to_cancel_this_reservation'), 'booking_id')
   const refundable = stayCancellationRefund({ policy: stay.cancellation_policy, nightly: purchase.nightly as StayCancellationInput['nightly'], booked_at: stay.created_at, confirmed_at: confirmedAt, now, timezone: stay.timezone, check_in_time: home.check_in_time })
-  const total = typeof purchase.total_minor === 'number' ? purchase.total_minor : null
-  if (total === null) throw new Error(`Stay ${stay.id} payment has no total`)
-  // The grace period returns the whole charge on a non-refundable booking, including any tax or card surcharge.
-  const refund = stay.cancellation_policy === 'non_refundable'
-    ? refundable === total ? held : 0
-    : Math.max(0, held - (total - refundable))
+  const total = purchase.total_minor
+  if (typeof total !== 'number' || !Number.isSafeInteger(total) || total <= 0) throw new Error(`Stay ${stay.id} payment has no valid total`)
+  const divisor = BigInt(total)
+  const refund = Number((BigInt(held) * BigInt(refundable) + divisor / 2n) / divisor)
   return { policy: stay.cancellation_policy, paid_minor: paid, refund_minor: refund, currency: payment.currency }
 }
 

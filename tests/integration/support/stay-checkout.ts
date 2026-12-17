@@ -21,6 +21,8 @@ export async function buyStay(db: D1Database, env: CloudflareEnv, input: {
   checkOut: string
   adults: number
   nightlyMinor: number
+  surchargeMinor?: number
+  cancellationPolicy?: StayPurchase['cancellation_policy']
   currency: string
   buyerUserId: string
   guest: StayPurchase['guest']
@@ -28,9 +30,11 @@ export async function buyStay(db: D1Database, env: CloudflareEnv, input: {
   const nights: string[] = []
   for (let day = new Date(`${input.checkIn}T00:00:00Z`); day < new Date(`${input.checkOut}T00:00:00Z`); day.setUTCDate(day.getUTCDate() + 1)) nights.push(day.toISOString().slice(0, 10))
   const total = nights.length * input.nightlyMinor
+  const surcharge = input.surchargeMinor ?? 0
+  const charged = total + surcharge
   const purchase: StayPurchase = {
     product_id: input.productId, location_id: input.locationId, timezone: input.timezone, check_in_date: input.checkIn, check_out_date: input.checkOut,
-    adults: input.adults, children: 0, infants: 0, total_minor: total, currency: input.currency, cancellation_policy: 'moderate',
+    adults: input.adults, children: 0, infants: 0, total_minor: total, currency: input.currency, cancellation_policy: input.cancellationPolicy ?? 'moderate',
     nightly: nights.map(date => ({ date, price_minor: input.nightlyMinor })), guest: input.guest,
   }
   // The terms checkout freezes with the purchase, from the home as it stands.
@@ -48,11 +52,11 @@ export async function buyStay(db: D1Database, env: CloudflareEnv, input: {
       .bind(holdId, input.organizationId, input.productId, input.locationId, input.timezone, input.buyerUserId, paymentId, input.adults, total, input.currency, input.checkIn, input.checkOut, expiresAt, now),
   ])
   const created = Math.floor(Date.parse(now) / 1000)
-  const charge = { id: `ch_${input.id}`, payment_intent: intentId, livemode: false, amount: total, created,
+  const charge = { id: `ch_${input.id}`, payment_intent: intentId, livemode: false, amount: charged, created,
     billing_details: { email: input.guest.email }, receipt_url: null }
-  const authorized = { id: intentId, livemode: false, currency: input.currency.toLowerCase(), amount: total, created,
+  const authorized = { id: intentId, livemode: false, currency: input.currency.toLowerCase(), amount: charged, amount_details: { surcharge: { amount: surcharge } }, created,
     status: 'requires_capture', metadata: { krabiclaw_payment_id: paymentId }, latest_charge: charge } as Stripe.PaymentIntent
-  const stripe = { paymentIntents: { capture: async () => ({ ...authorized, status: 'succeeded', amount_received: total }) } } as unknown as Stripe
+  const stripe = { paymentIntents: { capture: async () => ({ ...authorized, status: 'succeeded', amount_received: charged }) } } as unknown as Stripe
   await reconcilePaymentIntent(db, stripe, await requirePayment(db, input.organizationId, paymentId), authorized, env)
   const { subject_id: stayId } = await requirePayment(db, input.organizationId, paymentId)
   if (!stayId) throw new Error(`The checkout for ${input.id} did not convert into a stay`)

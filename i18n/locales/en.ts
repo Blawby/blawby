@@ -3215,6 +3215,7 @@ export default {
     "don_t_offer_an_additional_policy_option": "Don’t offer an additional policy option.",
     "non_refundable_rate_discount": "Offer 10% off the nightly price.",
     "non_refundable_rate_terms": "Full refund within 24 hours of confirmation if the booking was confirmed at least 7 days before check-in. Otherwise, guest cancellations are non-refundable.",
+    "non_refundable_rate_airbnb_sync": "Turning the non-refundable option on or off also changes it on your connected Airbnb listing.",
     "long_term_stays": "Long-term stays",
     "short_term_cancellation_policy": "Short-term cancellation policy",
     "long_term_cancellation_policy": "Long-term cancellation policy",

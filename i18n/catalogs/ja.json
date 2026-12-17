@@ -6205,6 +6205,7 @@
   "cms.don_t_offer_an_additional_policy_option": "追加のポリシーオプションを提供しない。",
   "cms.non_refundable_rate_discount": "1泊あたりの料金を10%割引にします。",
   "cms.non_refundable_rate_terms": "チェックインの7日前までに予約が確定していれば、確定から24時間以内のキャンセルは全額返金されます。それ以外の場合、ゲストがキャンセルしても返金されません。",
+  "cms.non_refundable_rate_airbnb_sync": "返金不可オプションをオンまたはオフにすると、連携しているAirbnbリスティングの設定も変わります。",
   "cms.the_guest_moved_to_this_home_on_value_1_choose_a_checkout_after_that_or_move_them_back_first": "ゲストは{value_1}にこの物件へ移動しました。それ以降のチェックアウトを選ぶか、先に元の物件へ戻してください。",
   "stay.non_refundable_no_longer_offered": "この滞在では返金不可の料金は提供されなくなりました。表示されている料金は通常料金です。",
   "cms.agreement_template_client_email": "依頼者のメールアドレス",

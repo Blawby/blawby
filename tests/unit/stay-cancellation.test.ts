@@ -74,15 +74,18 @@ test('Non-refundable: only the eligible 24-hour window returns what the guest pa
 })
 
 test('the non-refundable rate is offered only under 28 nights and costs 10% less a night, rounded to the minor unit', () => {
-  const enabled = 'non_refundable'
+  const enabled = true
   assert.equal(nonRefundableOffered(27, enabled, 'flexible', 1), true)
   assert.equal(nonRefundableOffered(28, enabled, 'flexible', 1), false)
-  assert.equal(nonRefundableOffered(3, 'none', 'flexible', 1), false)
+  assert.equal(nonRefundableOffered(3, false, 'flexible', 1), false)
   assert.equal(nonRefundableOffered(3, enabled, 'moderate', 4), false)
   assert.equal(nonRefundableOffered(3, enabled, 'moderate', 5), true)
   assert.equal(nonRefundableOffered(3, enabled, 'firm', 6), false)
   assert.equal(nonRefundableOffered(3, enabled, 'firm', 7), true)
-  assert.equal(nonRefundableOffered(27, enabled, 'strict', 33), false)
+  assert.equal(nonRefundableOffered(27, enabled, 'strict', 32), true)
+  assert.equal(nonRefundableOffered(27, enabled, 'strict', 33), true)
+  assert.equal(nonRefundableOffered(27, enabled, 'strict', 34), false)
   assert.equal(nonRefundableNightPrice(10000), 9000)
   assert.equal(nonRefundableNightPrice(12345), 11111)
+  assert.equal(nonRefundableNightPrice(Number.MAX_SAFE_INTEGER), 8106479329266892)
 })

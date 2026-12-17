@@ -4,7 +4,7 @@ import { mkdir, readFile } from 'node:fs/promises'
 import { expect, test, type APIRequestContext, type APIResponse, type Page } from '@playwright/test'
 import { acceptOrganizationInvitation, authRequestHeaders, loginAs } from './helpers/auth'
 import { mcpRequest, publishOwnHostProfile } from './helpers/mcp'
-import { readLocalTenant } from './test-env'
+import { localSql, readLocalTenant } from './test-env'
 import type { Product } from '../../server/types/products'
 import type { PublicStayCalendar, StayQuote } from '../../server/domain/stays'
 
@@ -257,19 +257,40 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
   expect(pricedProduct.data!.product.stay!.cancellation_policy).toBe('flexible')
   expect(pricedProduct.data!.product.publications.find(item => item.organization_id === organizationId)!.published).toBe(false)
   // Airbnb's additional policy option: the host lets guests pay 10% less for a non-refundable stay.
-  expect(pricedProduct.data!.product.stay!.non_refundable_option).toBe('none')
+  expect(pricedProduct.data!.product.stay!.non_refundable_option).toBe(false)
   await page.setViewportSize({ width: 375, height: 844 })
   await page.goto(`/dashboard/${slug}/products/${productId}/cancellation`)
   await page.getByRole('link', { name: /^Additional policy options/ }).click()
   await expect(page.getByRole('radio', { name: /^None/ })).toBeVisible()
   await expect(page.getByText(/Full refund within 24 hours of confirmation/)).toBeVisible()
-  await page.screenshot({ path: testInfo.outputPath('listing-editor-non-refundable-375.png'), animations: 'disabled' })
+  const airbnbDisclosure = page.getByText('Turning the non-refundable option on or off also changes it on your connected Airbnb listing.', { exact: true })
+  await expect(airbnbDisclosure).toHaveCount(0)
   await page.getByRole('radio', { name: /^Non-refundable/ }).click()
   const optionSaved = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === `/api/editor/organizations/${organizationId}/products/${productId}`)
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expectStatus(await optionSaved, 200)
   await expect(page.getByRole('link', { name: /^Additional policy options.*Non-refundable/ })).toBeVisible()
-  expect((await call<{ product: Product }>('get_product', { product_id: productId })).data!.product.stay!.non_refundable_option).toBe('non_refundable')
+  expect((await call<{ product: Product }>('get_product', { product_id: productId })).data!.product.stay!.non_refundable_option).toBe(true)
+  // Give this disposable home a connected Airbnb listing for the screen read.
+  // The connected fixture is removed before any further product writes.
+  const product = productId.replaceAll("'", "''")
+  const organization = organizationId.replaceAll("'", "''")
+  const channel = `non-refundable-${product}`
+  try {
+    localSql(baseURL!, `INSERT INTO channex_connections (id, organization_id, status, channel_id, connected_at)
+      VALUES ('${channel}', '${organization}', 'connected', '${channel}', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+      INSERT INTO product_channel_mappings (organization_id, product_id, provider, property_id, room_type_id, rate_plan_id, import_stage, enabled)
+      VALUES ('${organization}', '${product}', 'channex', '${channel}-property', '${channel}-room', '${channel}-rate', 'complete', 1);
+      INSERT INTO product_airbnb_listings (listing_id, organization_id, product_id, channel_id, import_stage, enabled)
+      VALUES ('${channel}', '${organization}', '${product}', '${channel}', 'complete', 1);`)
+    await page.goto(`/dashboard/${slug}/products/${productId}/cancellation/additional`)
+    await expect(airbnbDisclosure).toBeVisible()
+    await page.screenshot({ path: testInfo.outputPath('listing-editor-non-refundable-375.png'), animations: 'disabled' })
+  } finally {
+    localSql(baseURL!, `DELETE FROM product_airbnb_listings WHERE organization_id = '${organization}' AND listing_id = '${channel}';
+      DELETE FROM product_channel_mappings WHERE organization_id = '${organization}' AND product_id = '${product}' AND provider = 'channex';
+      DELETE FROM channex_connections WHERE organization_id = '${organization}' AND id = '${channel}';`)
+  }
   await page.setViewportSize({ width: 1440, height: 900 })
   const publicationPath = `/dashboard/${slug}/products/${productId}/publication`
   const publicationEndpoint = `/api/editor/organizations/${organizationId}/products/${productId}/publication`

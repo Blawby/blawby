@@ -1,7 +1,7 @@
 import { isLodgingConfirmationMode, stayConfirmationMode } from '~/shared/lodging-booking'
 import { searchIndexMatch, searchMatchSql } from '~/server/domain/search'
 import { changedTaskIds, publishChangedJobs } from '~/server/events'
-import { isStayAdditionalCancellationOption, isStayAmenityCodes, NEW_HOME_CANCELLATION_POLICIES, parseStayAmenityAnswers, planStayAmenityAnswers, STAY_ALARM_AMENITIES, STAY_ALARM_DETAIL_KEYS, stayAmenityAvailability, stayCodes, stayCancellationPolicies, stayLongTermCancellationPolicies, stayListingTypes, stayPropertySizeUnits, isStayPropertyType, type StayAdditionalCancellationOption, type StayCancellationPolicy, type StayLongTermCancellationPolicy, type StayPropertyType, type StayPropertyTypeGroup, type StayListingType, type StayPropertySizeUnit } from '~/shared/stay-listing'
+import { isStayAmenityCodes, NEW_HOME_CANCELLATION_POLICIES, parseStayAmenityAnswers, planStayAmenityAnswers, STAY_ALARM_AMENITIES, STAY_ALARM_DETAIL_KEYS, stayAmenityAvailability, stayCodes, stayCancellationPolicies, stayLongTermCancellationPolicies, stayListingTypes, stayPropertySizeUnits, isStayPropertyType, type StayCancellationPolicy, type StayLongTermCancellationPolicy, type StayPropertyType, type StayPropertyTypeGroup, type StayListingType, type StayPropertySizeUnit } from '~/shared/stay-listing'
 import { getSourceLocale } from '~/server/utils/organization-locales'
 import { assertResponsibleMember, ASSIGNED_SERVICE_SQL, assignedOfferingCondition, memberAccessPrincipal, resolveMembership, type OfferingReadScope } from '~/server/utils/member-access'
 import { assertPublishedHost } from '~/server/utils/public-provider'
@@ -1169,15 +1169,14 @@ export function planStayListing(stay: Record<string, unknown>): Pick<ProductStay
     amenity_answers: answers,
     cancellation_policy: stayPolicy(stay, 'cancellation_policy', stayCodes(stayCancellationPolicies())),
     long_term_cancellation_policy: stayPolicy(stay, 'long_term_cancellation_policy', stayCodes(stayLongTermCancellationPolicies())),
-    non_refundable_option: stay.non_refundable_option === undefined ? 'none'
-      : isStayAdditionalCancellationOption(stay.non_refundable_option) ? stay.non_refundable_option
-        : invalidStayField('non_refundable_option', 'stay.non_refundable_option must be none or non_refundable'),
+    non_refundable_option: stay.non_refundable_option === undefined ? false
+      : typeof stay.non_refundable_option === 'boolean' ? stay.non_refundable_option
+        : invalidStayField('non_refundable_option', 'stay.non_refundable_option must be true or false'),
   }
 }
 
-export function readStayAdditionalCancellationOption(value: unknown): StayAdditionalCancellationOption {
-  if (value === 0) return 'none'
-  if (value === 1) return 'non_refundable'
+export function readStayAdditionalCancellationOption(value: unknown): boolean {
+  if (value === 0 || value === 1) return value === 1
   throw new Error('Invalid stored non_refundable_option')
 }
 

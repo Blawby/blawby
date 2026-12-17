@@ -6205,6 +6205,7 @@
   "cms.don_t_offer_an_additional_policy_option": "ไม่เสนอตัวเลือกนโยบายเพิ่มเติม",
   "cms.non_refundable_rate_discount": "เสนอส่วนลด 10% จากราคาต่อคืน",
   "cms.non_refundable_rate_terms": "รับเงินคืนเต็มจำนวนเมื่อยกเลิกภายใน 24 ชั่วโมงหลังยืนยันการจอง หากยืนยันอย่างน้อย 7 วันก่อนเช็คอิน นอกเหนือจากนี้ ผู้เข้าพักที่ยกเลิกจะไม่ได้รับเงินคืน",
+  "cms.non_refundable_rate_airbnb_sync": "เมื่อเปิดหรือปิดตัวเลือกแบบไม่คืนเงิน การตั้งค่านี้ในประกาศ Airbnb ที่เชื่อมต่ออยู่จะเปลี่ยนด้วย",
   "cms.the_guest_moved_to_this_home_on_value_1_choose_a_checkout_after_that_or_move_them_back_first": "ผู้เข้าพักย้ายมาที่ที่พักนี้เมื่อ {value_1} เลือกวันเช็คเอาท์หลังจากนั้น หรือย้ายกลับก่อน",
   "stay.non_refundable_no_longer_offered": "ไม่มีอัตราแบบไม่สามารถขอคืนเงินได้สำหรับการเข้าพักนี้อีกต่อไป ราคาที่แสดงตอนนี้เป็นอัตรามาตรฐาน",
   "cms.agreement_template_client_email": "อีเมลของลูกความ",

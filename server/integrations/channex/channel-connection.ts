@@ -993,7 +993,7 @@ export class ChannexConnection {
     for (const field of ['bedrooms', 'beds', 'bathrooms'] as const) if (content[field] !== null) body[field] = content[field]
     // Airbnb's non-refundable option: none, or its own 10% less. Any other factor is reported and the home's stored option kept.
     const factor = content.nonRefundablePriceFactor
-    if (factor === null || factor === NON_REFUNDABLE_PRICE_FACTOR) body.non_refundable_option = factor === null ? 'none' : 'non_refundable'
+    if (factor === null || factor === NON_REFUNDABLE_PRICE_FACTOR) body.non_refundable_option = factor !== null
     else if (factor !== undefined) report.unsupported_non_refundable_price_factor = factor
     if (content.amenities.length) {
       const matched: StayAmenity[] = []

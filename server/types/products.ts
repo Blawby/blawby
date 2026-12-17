@@ -1,4 +1,4 @@
-import type { StayAmenity, StayAdditionalCancellationOption, StayCancellationPolicy, StayLongTermCancellationPolicy, StayPropertyType, StayPropertyTypeGroup, StayListingType, StayPropertySizeUnit } from '~/shared/stay-listing'
+import type { StayAmenity, StayCancellationPolicy, StayLongTermCancellationPolicy, StayPropertyType, StayPropertyTypeGroup, StayListingType, StayPropertySizeUnit } from '~/shared/stay-listing'
 import type { ResolvedMediaAsset } from '~/server/utils/media-asset-manager'
 import type { Price, PriceInput } from '~/shared/prices'
 import type { ProductDetails, ProductDetailsPatch, ProductKind } from '~/shared/product-details'
@@ -125,7 +125,7 @@ export interface ProductStayConfig {
   /** For stays of 28 nights or more. */
   long_term_cancellation_policy: StayLongTermCancellationPolicy | null
   /** Guests may choose a non-refundable rate, 10% less, for a stay under 28 nights (Airbnb's additional policy option). */
-  non_refundable_option: StayAdditionalCancellationOption
+  non_refundable_option: boolean
   /** Who looks after the home: their stays are what an assigned member sees. */
   assigned_member_id: string | null
   /** Whether the home is live, so billed: active at its active location, and published or syncing with Airbnb. Read only. */

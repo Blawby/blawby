@@ -6205,6 +6205,7 @@
   "cms.don_t_offer_an_additional_policy_option": "No ofrecer una opción de política adicional.",
   "cms.non_refundable_rate_discount": "Ofrece un 10 % de descuento sobre el precio por noche.",
   "cms.non_refundable_rate_terms": "Reembolso completo dentro de las 24 horas siguientes a la confirmación si la reserva se confirmó al menos 7 días antes de la llegada. En los demás casos, las cancelaciones del huésped no se reembolsan.",
+  "cms.non_refundable_rate_airbnb_sync": "Al activar o desactivar la opción no reembolsable, también se cambia en tu anuncio conectado de Airbnb.",
   "cms.the_guest_moved_to_this_home_on_value_1_choose_a_checkout_after_that_or_move_them_back_first": "El huésped se trasladó a este alojamiento el {value_1}. Elige una salida posterior o devuélvelo primero.",
   "stay.non_refundable_no_longer_offered": "La tarifa no reembolsable ya no se ofrece para esta estancia. El precio que se muestra ahora es la tarifa estándar.",
   "cms.agreement_template_client_email": "Correo del cliente",

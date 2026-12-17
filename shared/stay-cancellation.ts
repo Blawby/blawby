@@ -1,4 +1,4 @@
-import { stayCancellationPolicies, stayLongTermCancellationPolicies, stayNonRefundableTerms, type StayAdditionalCancellationOption, type StayCancellationPolicy, type StayLongTermCancellationPolicy } from './stay-listing.ts'
+import { stayCancellationPolicies, stayLongTermCancellationPolicies, stayNonRefundableTerms, type StayCancellationPolicy, type StayLongTermCancellationPolicy } from './stay-listing.ts'
 import { localDateTimeToInstant } from '../utils/timezone.ts'
 
 /**
@@ -22,10 +22,11 @@ export type StayNightCancellationPolicy = (typeof STAY_NIGHT_CANCELLATION_POLICI
 export const STAY_BOOKED_POLICIES = ['flexible', 'moderate', 'limited', 'firm', 'strict', 'long_term_firm', 'long_term_strict', 'non_refundable'] as const satisfies readonly StayBookedPolicy[]
 
 /** Airbnb's non-refundable option discounts the base price (Help Center article 2600). */
-export const NON_REFUNDABLE_PRICE_FACTOR = 0.9
+const nonRefundablePriceTenths = 9n
+export const NON_REFUNDABLE_PRICE_FACTOR = Number(nonRefundablePriceTenths) / 10
 
 /** A night's price on the non-refundable rate, in whole minor units. */
-export const nonRefundableNightPrice = (price: number) => Math.round(price * NON_REFUNDABLE_PRICE_FACTOR)
+export const nonRefundableNightPrice = (price: number) => Number((BigInt(price) * nonRefundablePriceTenths + 5n) / 10n)
 
 /** The terms of the policy a stay was booked under, in Airbnb's words. */
 export function bookedPolicyTerms(policy: StayBookedPolicy, locale: string = 'en') {
@@ -44,8 +45,8 @@ export function bookedPolicyFor(nights: number, home: { cancellation_policy: Sta
 /** Airbnb Help Center articles 2600 and 3045 give each standard policy its own booking cutoff. */
 const nonRefundableLeadDays = { flexible: 1, moderate: 5, limited: 7, firm: 7, strict: 7 } satisfies Record<StayCancellationPolicy, number>
 
-export function nonRefundableOffered(nights: number, option: StayAdditionalCancellationOption, policy: StayBookedPolicy, arrivalLeadDays: number) {
-  if (option !== 'non_refundable' || nights >= LONG_TERM_STAY_NIGHTS || arrivalLeadDays + nights >= 60) return false
+export function nonRefundableOffered(nights: number, enabled: boolean, policy: StayBookedPolicy, arrivalLeadDays: number) {
+  if (!enabled || nights >= LONG_TERM_STAY_NIGHTS || arrivalLeadDays + nights > 60) return false
   if (policy === 'non_refundable' || policy === 'long_term_firm' || policy === 'long_term_strict') return false
   return arrivalLeadDays >= nonRefundableLeadDays[policy]
 }

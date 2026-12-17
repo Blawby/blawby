@@ -9,7 +9,7 @@ import { organizationTool, PHONE_FORMAT, type McpToolDefinition } from './shared
 import { NOT_HANDLED, requiredString, type McpExecutorContext } from './execution'
 import { CHANNEL_PUSH_SCHEMA } from '~/shared/channel-push'
 import { STAY_NIGHT_CANCELLATION_POLICIES, STAY_BOOKED_POLICIES } from '~/shared/stay-cancellation'
-import { STAY_ADDITIONAL_CANCELLATION_OPTIONS, STAY_MAP_SHARING_MODES, stayAmenities, stayCancellationPolicies, stayCheckInMethods, stayCheckoutTasks, stayListingTypes, stayLongTermCancellationPolicies, stayPropertySizeUnits, stayPropertyTypeGroups, stayPropertyTypes } from '~/shared/stay-listing'
+import { STAY_MAP_SHARING_MODES, stayAmenities, stayCancellationPolicies, stayCheckInMethods, stayCheckoutTasks, stayListingTypes, stayLongTermCancellationPolicies, stayPropertySizeUnits, stayPropertyTypeGroups, stayPropertyTypes } from '~/shared/stay-listing'
 import { MAX_STAY_BEDS_PER_TYPE, stayBedTypes, stayPhotoRoomTypes } from '~/shared/stay-photos'
 import { stayHomeAccessibilityDefinitions, stayRoomAccessibilityDefinitions } from '~/shared/stay-accessibility'
 import { MAX_ORDERED_MEDIA_ASSETS } from '~/shared/media-placement-contract'
@@ -106,7 +106,7 @@ export const STAY_LISTING_SCHEMA = {
   amenity_answers: { type: 'array', items: { type: 'object', properties: { code: { type: 'string', enum: Object.keys(stayAmenities()) }, available: { type: 'boolean' } }, required: ['code', 'available'], additionalProperties: false }, description: 'Explicit amenity reports, each code once, in catalog order. Missing codes are unknown. amenities is the true-only projection.' },
   cancellation_policy: nullableCode(stayCancellationPolicies(), 'Policy shown to guests for stays under 28 nights. Null when the provider has not supplied one. New authored homes start on Flexible. It does not refund by itself.'),
   long_term_cancellation_policy: nullableCode(stayLongTermCancellationPolicies(), 'Policy shown to guests for stays of 28 nights or more. Null when the provider has not supplied one. New authored homes start on Firm Long Term.'),
-  non_refundable_option: { type: 'string', enum: [...STAY_ADDITIONAL_CANCELLATION_OPTIONS], description: 'Additional policy option for eligible short stays. non_refundable offers 10% off the nightly price. Guest cancellations are refunded only during the applicable 24-hour free cancellation period. none offers the standard policy alone. Syncs with Airbnb.' },
+  non_refundable_option: { type: 'boolean', description: 'Additional policy option for eligible short stays. True offers 10% off the nightly price. Guest cancellations are refunded only during the applicable 24-hour free cancellation period. False offers the standard policy alone. Syncs with connected Airbnb listings.' },
 }
 export const STAY_LISTING_WRITE_SCHEMA = { ...STAY_LISTING_SCHEMA,
   property_type_group: { ...STAY_LISTING_SCHEMA.property_type_group, description: `${STAY_LISTING_SCHEMA.property_type_group.description} Supply property_type with it; both are set or both null.` },

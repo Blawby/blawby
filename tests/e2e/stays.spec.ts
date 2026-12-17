@@ -1063,7 +1063,7 @@ test('same-unit homes share availability in both calendars at 375 px', async ({ 
   // Two homes holding reservations on the same nights cannot start sharing availability: the host is told which nights.
   const refusedJoin = await call('update_product', { product_id: b, stay: { unit_with_product_id: a } })
   const shown = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', timeZone: 'UTC' })
-  expect(refusedJoin.error).toContain(`Both homes have reservations on ${shown.formatRange(new Date(`${localDay(6)}T00:00:00Z`), new Date(`${localDay(7)}T00:00:00Z`))}. Move or cancel one before sharing availability.`)
+  expect(refusedJoin.error).toContain(`Both homes have reservations on ${shown.format(new Date(`${localDay(6)}T00:00:00Z`))}–${shown.format(new Date(`${localDay(7)}T00:00:00Z`))}. Move or cancel one before sharing availability.`)
   const later = await call<{ record: { version: number } }>('get_product_booking', { booking_id: conflictLater.data!.booking_id })
   expect(later.error).toBeNull()
   const cancelled = await call('cancel_product_booking', { booking_id: conflictLater.data!.booking_id, version: later.data!.record.version, idempotency_key: `${slug}-conflict-later-cancel` })

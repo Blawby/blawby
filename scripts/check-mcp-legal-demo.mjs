@@ -639,22 +639,40 @@ Whether navigating an intricate corporate merger, safeguarding family assets for
   if (!setup?.id) throw new Error('The incomplete practice area has no product id')
   const setupQuery = new URLSearchParams({ org: 'cedar-legal-demo', product_id: setup.id })
   const setupPath = `${BASE_URL}/api/dashboard/onboarding/offering?${setupQuery}`
-  const setupResponse = await fetch(setupPath, { headers })
-  if (setupResponse.status !== 200) throw new Error(`Practice-area guide returned ${setupResponse.status}`)
-  const guide = await setupResponse.json()
-  if (guide.step?.id !== 'description') throw new Error('The demo practice-area guide is no longer an incomplete description; preserve and review its saved state')
+  const readGuide = async (step) => {
+    const response = await fetch(`${setupPath}${step ? `&step=${step}` : ''}`, { headers })
+    if (response.status !== 200) throw new Error(`Practice-area guide returned ${response.status}`)
+    return response.json()
+  }
+  const answers = {
+    description: { description: 'Discuss estate planning goals with an attorney in a private consultation.' },
+    meeting: { meeting: CEDAR_LOCATION_ID },
+    attorney: { attorney: ATTORNEYS[0].member_id },
+  }
+  // Advance only these unfinished prerequisites; a rerun preserves their saved answers.
+  for (const step of ['description', 'meeting', 'attorney']) {
+    const guide = await readGuide()
+    if (guide.step?.id !== step) continue
+    const response = await fetch(setupPath, {
+      method: 'POST', headers: { ...headers, origin: new URL(BASE_URL).origin, 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'next', step, values: answers[step] }),
+    })
+    if (response.status !== 200) throw new Error(`Practice-area ${step} returned ${response.status}`)
+  }
+  for (const step of ['name', 'attorney', 'duration']) {
+    const guide = await readGuide(step)
+    if (guide.step?.id !== step) throw new Error(`The saved practice-area guide did not expose ${step}`)
+    console.log(`Verified ${BASE_URL}/dashboard/cedar-legal-demo/first-practice-area/${setup.id}?step=${step}: unpublished practice-area ${step} step`)
+  }
   const exitResponse = await fetch(setupPath, {
-    method: 'POST', headers: { ...headers, 'content-type': 'application/json' },
-    body: JSON.stringify({ action: 'exit', step: 'description', values: { description: '' } }),
+    method: 'POST', headers: { ...headers, origin: new URL(BASE_URL).origin, 'content-type': 'application/json' },
+    body: JSON.stringify({ action: 'exit', step: 'duration', values: {} }),
   })
   if (exitResponse.status !== 200 || (await exitResponse.json()).to !== '/dashboard/cedar-legal-demo') {
     throw new Error('The incomplete practice-area guide did not return to Today')
   }
-  const resumedResponse = await fetch(setupPath, { headers })
-  if (resumedResponse.status !== 200 || (await resumedResponse.json()).step?.id !== 'description') {
-    throw new Error('The saved incomplete practice-area guide could not be resumed')
-  }
-  console.log(`Verified ${BASE_URL}/dashboard/cedar-legal-demo/first-practice-area/${setup.id}: incomplete description and Save & exit return to Today`)
+  if ((await readGuide('duration')).step?.id !== 'duration') throw new Error('The incomplete practice-area duration could not be resumed')
+  console.log(`Verified ${BASE_URL}/dashboard/cedar-legal-demo/first-practice-area/${setup.id}?step=duration: incomplete guide and Save & exit return to Today`)
 
   console.log('\n All MCP operations completed successfully for Cedar Legal Demo!\n')
 }

@@ -2,7 +2,6 @@
   <DashboardLeafPanel
     id="product-turnover-checklist"
     :title="$t('cms.turnover_checklist')"
-    :lead="$t('cms.what_a_clean_must_leave_done_asks_the_cleaner_for_each_item')"
     desktop-cancel
     :saving="saving"
     :disabled="!manage || !changed || saving"
@@ -50,7 +49,7 @@
             <UInputNumber v-model="item.baseline" :min="0" :max="CHECKLIST_LIMITS.count" class="w-full" />
           </UFormField>
         </template>
-        <SettingRow v-model="item.photo_required" :label="$t('cms.photo_required')" :description="$t('cms.done_waits_for_a_photo_of_this_item')" />
+        <SettingRow v-model="item.photo_required" :label="$t('cms.photo_required')" />
         <div>
           <p class="text-base font-medium text-highlighted">{{ $t('cms.reference_photo') }}</p>
           <p class="mt-1 text-sm text-muted">{{ $t('cms.how_it_should_look_only_your_team_sees_it') }}</p>

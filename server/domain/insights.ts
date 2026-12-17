@@ -1,4 +1,4 @@
-import { staySegmentShares, staySegmentsFrom, staySegmentsSql } from '~/server/domain/stays'
+import { stayNightClosedSql, staySegmentShares, staySegmentsFrom, staySegmentsSql } from '~/server/domain/stays'
 import { attributionChannelLabel } from '~/shared/insights'
 import { platformText } from '~/shared/platform-locales'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
@@ -868,8 +868,8 @@ const PAGE_READS: Record<Exclude<InsightsStoredPageId, `quality/${string}`>, (co
         params: [...homeParams, ...context.organization.params, ...dates, ...scope.params]
       },
       {
-        query: `SELECT COALESCE(c.unit_id, n.product_id) AS product_id, n.date FROM product_nights n ${unitHome} WHERE n.organization_id = ${context.organization.sql} AND ${dateWindow} AND n.closed = 1
-          AND (night_home.unit_id IS NULL OR ((n.source = 'host' OR n.closed_for_reservation = 0) AND EXISTS (SELECT 1 FROM products present WHERE present.organization_id = n.organization_id AND present.id = n.product_id AND ${presentProductSql('present')}))) ${scope.sql}`,
+        query: `SELECT COALESCE(c.unit_id, n.product_id) AS product_id, n.date FROM product_nights n ${unitHome} WHERE n.organization_id = ${context.organization.sql} AND ${dateWindow} AND ${stayNightClosedSql('n', true)}
+          AND (night_home.unit_id IS NULL OR (${stayNightClosedSql('n')} AND EXISTS (SELECT 1 FROM products present WHERE present.organization_id = n.organization_id AND present.id = n.product_id AND ${presentProductSql('present')}))) ${scope.sql}`,
         params: [...homeParams, ...context.organization.params, ...dates, ...scope.params]
       },
     ]

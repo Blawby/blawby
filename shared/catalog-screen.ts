@@ -609,7 +609,8 @@ const catalogScreenSchema = z.object({
   header_actions: z.optional(z.array(catalogRowSchema)), insights: z.optional(z.nullable(insightsIndexSchema)),
   permissions: z.optional(z.object({ payments: z.boolean(), billing: z.boolean(), team: z.boolean(), invite: z.boolean() })),
   footer_links: z.optional(z.array(z.object({ label: z.string(), to: z.string() }))),
-  link_cards: z.optional(z.array(z.object({ id: z.string(), title: z.string(), url: z.string(), labelled: z.optional(z.literal(true)), open_label: z.string(),
+  link_cards_before_fields: z.optional(z.literal(true)),
+  link_cards: z.optional(z.array(z.object({ id: z.string(), title: z.string(), url: z.string(), labelled: z.optional(z.literal(true)), copy_only: z.optional(z.literal(true)), open_label: z.string(),
     copy_label: z.string(), copied_label: z.string(), copy_error: z.string() }))),
   install_prompt: z.optional(z.object({ label: z.string(), detail: z.string(), button_label: z.string(), image: z.string(), image_size: z.number().check(z.positive()) })),
   edit_label: z.optional(z.string()), done_label: z.optional(z.string()), primary_action: z.optional(catalogRowSchema),
@@ -704,7 +705,7 @@ const catalogScreenSchema = z.object({
       /** A saved name leaves social cards to regenerate; the form runs that refresh to its end. */
       social_cards: z.optional(z.object({ path: z.string().check(z.startsWith('/api/editor/organizations/')), label_failed: z.string(), retry_label: z.string(), updating_label: z.string(), done_label: z.string() })) }),
     /** A new record (a redirect) sent as one request: each field's key is a dotted path into its body; a chosen option's `body` merges beside the field. `return_to` may name the created record as `{id}`. */
-    z.object({ kind: z.literal('submit_request'), section_insert: z.optional(z.object({ index: z.int(), revision: z.string(), rest: formBodySchema, failed: z.string() })), path: z.string().check(z.startsWith('/api/')), method: z.enum(['POST', 'PUT', 'PATCH']), base: z.optional(z.record(z.string(), z.unknown())), return_to: z.optional(z.string().check(z.startsWith('/dashboard/'))), idempotency_key: z.optional(z.string()),
+    z.object({ kind: z.literal('submit_request'), success_key: z.optional(z.string()), section_insert: z.optional(z.object({ index: z.int(), revision: z.string(), rest: formBodySchema, failed: z.string() })), path: z.string().check(z.startsWith('/api/')), method: z.enum(['POST', 'PUT', 'PATCH']), base: z.optional(z.record(z.string(), z.unknown())), return_to: z.optional(z.string().check(z.startsWith('/dashboard/'))), idempotency_key: z.optional(z.string()),
       /** The request committed its write before a subsequent step failed. */
       completion_failed_label: z.optional(z.string()),
       /** Other documents of the record this write changes, such as a booking paid by a refund outside its panes. */

@@ -169,6 +169,13 @@
       "when": 1797437398730,
       "tag": "0023_shared_unit_availability",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "6",
+      "when": 1797483310008,
+      "tag": "0024_connected_calendars",
+      "breakpoints": true
     }
   ]
 }

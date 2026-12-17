@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { seededTenant } from './seed/manifest'
 import { E2E_ADMIN_ID, findE2eAuthFixture } from '../../config/development-auth-fixtures'
 import { mkdir, readFile } from 'node:fs/promises'
@@ -1396,6 +1397,55 @@ for (const vertical of ['restaurant', 'service'] as const) test(`listing parity 
   await page.reload()
   await expect(page.getByRole('textbox', { name: 'Amount (USD)', exact: true })).toHaveValue('35.00')
   await page.screenshot({ path: info.outputPath(`listing-editor-row-10-${vertical}-price-375.png`) })
+})
+
+test('calendar settings show the home link and the reason an external calendar could not be read', async ({ page, baseURL }, testInfo) => {
+  test.setTimeout(120_000)
+  test.skip(!['localhost', '127.0.0.1'].includes(new URL(baseURL!).hostname), 'Requires isolated CI D1')
+  const { slug, organizationId, productId, call } = await createStayHome(page, baseURL!)
+  await page.setViewportSize({ width: 375, height: 844 })
+  await page.addLocatorHandler(page.getByTestId('notification-offer'), () => page.getByTestId('notification-dismiss').click())
+  await page.goto(`/dashboard/${slug}/calendar/settings/stay?${new URLSearchParams({ product_id: productId, category: 'availability' })}`)
+  await page.getByRole('link', { name: 'Connect calendars', exact: true }).click()
+  await expect(page.getByText('Calendar import', { exact: true })).toBeVisible()
+  const product = await call<{ calendar_export_url: string }>('get_product', { product_id: productId })
+  expect(product.error).toBeNull()
+  const address = product.data!.calendar_export_url
+  const link = page.getByText(address, { exact: true })
+  await expect(link).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Copy link', exact: true })).toBeVisible()
+  const feed = await page.request.get(new URL(address).pathname)
+  expect(feed.status()).toBe(200)
+  expect(feed.headers()['content-type']).toBe('text/calendar; charset=utf-8')
+  expect(await feed.text()).toContain('BEGIN:VCALENDAR\r\n')
+  await page.screenshot({ path: testInfo.outputPath('calendar-import-375.png'), animations: 'disabled', mask: [link] })
+  const input = page.getByRole('textbox', { name: 'Other website link' })
+  const add = page.getByRole('button', { name: 'Add calendar', exact: true })
+  await input.fill('http://other.example.test/calendar.ics')
+  await page.getByRole('textbox', { name: 'Calendar name' }).fill('Other website')
+  await expect(add).toBeDisabled()
+  const ownExport = new URL(address)
+  ownExport.protocol = 'https:'
+  await input.fill(ownExport.href)
+  await add.click()
+  await expect(page.getByText('Use the calendar link from the other website.')).toBeVisible()
+  await expect(page.getByRole('textbox', { name: 'Calendar name' })).toHaveValue('Other website')
+
+  // The parser and scheduler are exercised on D1. This fixture supplies their saved
+  // failure to the actual settings document and shared renderer.
+  const quote = (value: string) => "'" + value.replaceAll("'", "''") + "'"
+  execFileSync('corepack', ['yarn', 'wrangler', 'd1', 'execute', 'DB', '--local', '--yes', '--env', 'e2e',
+    '--persist-to', `.wrangler/e2e-state-${new URL(baseURL!).port}`, '--command',
+    `INSERT INTO stay_connected_calendars (id, organization_id, product_id, name, url, last_read_at, last_failure)
+      VALUES (${quote(crypto.randomUUID())}, ${quote(organizationId)}, ${quote(productId)}, 'Other website',
+        'https://calendar.example.test/ical.html', strftime('%Y-%m-%dT%H:%M:%fZ','now'), 'calendar_feed_recurring')`], { stdio: 'pipe' })
+  await page.reload()
+  const failure = page.getByText('The calendar must list each stay separately.', { exact: true })
+  await failure.scrollIntoViewIfNeeded()
+  await expect(failure).toBeVisible()
+  await expect(page.getByText('Other website', { exact: true })).toBeVisible()
+  await page.screenshot({ path: testInfo.outputPath('calendar-failed-read-375.png'), animations: 'disabled',
+    mask: [link], maskColor: '#e5e7eb' })
 })
 
 test('a villa location-sharing preview requests the roadmap at 375 px', async ({ page, baseURL }, info) => {

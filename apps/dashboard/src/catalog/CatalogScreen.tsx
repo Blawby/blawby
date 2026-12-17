@@ -203,6 +203,9 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   // A save Airbnb does not receive keeps its screen until the owner has read where to make the same change.
   const [notice, setNotice] = useState<{ entries: Unsynced[]; next(): void }>()
   const announce = (response: unknown, next: () => void) => {
+    const successKey = doc?.commit?.kind === 'submit_request' ? doc.commit.success_key : undefined
+    const message = successKey && isRecord(response) ? response[successKey] : undefined
+    if (typeof message === 'string') setSucceeded(message)
     const entries = unsyncedOf(response)
     if (!entries.length || !doc?.airbnb_notice) return false
     setNotice({ entries, next })
@@ -394,6 +397,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
         aside={doc.intro?.layout === 'aside' ? <Intro doc={doc} ink={ink} go={go} /> : undefined} />}
       {(!cardPage || !term && !readingCards && !failedCards) && <EmptyState doc={doc} ink={ink} go={go} />}
       {doc.notification_control && <DeviceNotifications control={doc.notification_control} host={host} ink={ink} />}
+      {doc.link_cards_before_fields && <LinkCards doc={doc} host={host} ink={ink} />}
       {form}
       {notice && doc.airbnb_notice ? <AirbnbNotice notice={doc.airbnb_notice} entries={notice.entries} host={host} ink={ink} done={() => { const next = notice.next; setNotice(undefined); next() }} /> : null}
       {doc.edit_label && doc.done_label ? <Pressable accessibilityRole="button" onPress={() => setEditing(!editing)} style={{ alignSelf: 'flex-start', padding: 12, borderRadius: 8, backgroundColor: ink.card }}>
@@ -405,7 +409,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
       {doc.groups?.filter(group => group.list).map(group => <EditableList key={group.id} doc={doc} group={group} host={host} ink={ink} go={to => go(to)} saved={saved}
         confirm={action => asking.confirm({ title: action.title, description: action.detail, confirmLabel: action.label, cancelLabel: action.cancel_label })} />)}
       {doc.primary_action && !editing ? <PrimaryAction doc={doc} ink={ink} go={go} /> : null}
-      <LinkCards doc={doc} host={host} ink={ink} />
+      {!doc.link_cards_before_fields && <LinkCards doc={doc} host={host} ink={ink} />}
       <FieldEdits doc={doc} host={host} ink={ink} saved={saved} />
       {doc.schedule_control && doc.availability_context && <Schedule key={endpoint} doc={doc} control={doc.schedule_control} context={doc.availability_context} host={host} ink={ink} route={route} saved={saved} close={() => host.closed?.()}
         readSchedule={scheduling => edit(current => current.availability_context ? { ...current, availability_context: { ...current.availability_context, scheduling } } : current)} />}

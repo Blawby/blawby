@@ -342,9 +342,21 @@ test('a home added by hand is a new location and an unpublished stay, checked, r
       return catalogScreenDocumentSchema.parse(json)
     }
     const stored = await readSettings()
-    assert.deepEqual(stored.rows.slice(-4).map(row => [row.id, row.summary]), [
+    assert.deepEqual(stored.rows.slice(-5).map(row => [row.id, row.summary]), [
       ['booking_lead_time', '36 hours'], ['turnover_days', '3 nights blocked before and after each reservation'], ['max_days_notice', '45 days'], ['restricted-check-in-checkout', 'None'],
+      ['connected-calendars', undefined],
     ])
+    const connect = stored.rows.at(-1)!
+    assert.equal(connect.label, 'Connect calendars')
+    assert.equal(connect.to, calendarSettingsLink('org', { product_id: made.product_id, category: 'availability' }, '/stay/connected-calendars').to)
+    const createdToken = await db.prepare('SELECT calendar_export_token FROM product_stay_configs WHERE organization_id = ? AND product_id = ?')
+      .bind(ORG, made.product_id).first<string>('calendar_export_token')
+    assert.match(createdToken ?? '', /^[a-f0-9]{32}$/)
+    const calendarImport = await readSettings('/connected-calendars')
+    assert.equal(calendarImport.title, 'Calendar import')
+    const calendarAddress = calendarImport.link_cards?.[0]?.url
+    assert.equal(calendarAddress, `${BASE}/api/calendar/export/${createdToken}.ics`)
+    assert.equal((await readSettings('/connected-calendars')).link_cards?.[0]?.url, calendarAddress)
     const lead = (await readSettings('/booking_lead_time')).fields[0]!
     assert.equal(lead.value, '36')
     assert.deepEqual(lead.choices?.filter(option => option.value === lead.value), [{ value: '36', label: '36 hours', body: { booking_lead_time: 36 } }])

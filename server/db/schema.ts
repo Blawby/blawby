@@ -1327,6 +1327,7 @@ export const bookings = sqliteTable("bookings", {
 //   cannot be removed while the config names it.
 // Deletion: cascades from Product; refused while a booking moved off it names it (bookings.booked_product_id).
 export const product_stay_configs = sqliteTable("product_stay_configs", {
+	calendar_export_token: text(),
 	unit_id: text(),
 	// Operator-only identity; initialized from the listing title on creation, then independently editable.
 	internal_name: text(),
@@ -1377,6 +1378,7 @@ export const product_stay_configs = sqliteTable("product_stay_configs", {
 	foreignKey({ columns: [table.organization_id, table.product_id], foreignColumns: [products.organization_id, products.id], name: "product_stay_configs_product_scope_fk" }).onDelete("cascade"),
 	foreignKey({ columns: [table.organization_id, table.product_id, table.location_id], foreignColumns: [product_locations.organization_id, product_locations.product_id, product_locations.location_id], name: "product_stay_configs_location_scope_fk" }).onDelete("no action"),
 	unique("product_stay_configs_org_product_unique").on(table.organization_id, table.product_id),
+	uniqueIndex("product_stay_configs_calendar_export_token_idx").on(table.calendar_export_token),
 	index("product_stay_configs_org_unit_idx").on(table.organization_id, table.unit_id),
 	index("product_stay_configs_org_location_idx").on(table.organization_id, table.location_id),
 	check("product_stay_configs_instructions_check", sql`check_in_instructions IS NULL OR (length(trim(check_in_instructions)) BETWEEN 1 AND 5000)`),
@@ -1503,7 +1505,22 @@ export const message_templates = sqliteTable("message_templates", {
 //   the home was connected). A cancellation-policy-only row leaves the other
 //   fields open to channel import.
 // Deletion: cascades from the home.
+export const stay_connected_calendars = sqliteTable("stay_connected_calendars", {
+	id: text().primaryKey(),
+	organization_id: text().notNull(),
+	product_id: text().notNull(),
+	name: text().notNull(),
+	url: text().notNull(),
+	last_read_at: text(),
+	last_failure: text(),
+}, (table) => [
+	foreignKey({ columns: [table.organization_id, table.product_id], foreignColumns: [product_stay_configs.organization_id, product_stay_configs.product_id], name: "stay_connected_calendars_home_fk" }).onDelete("cascade"),
+	uniqueIndex("stay_connected_calendars_home_url_idx").on(table.organization_id, table.product_id, table.url),
+]);
+
 export const product_nights = sqliteTable("product_nights", {
+	// A night can be held independently by several feeds and by the host.
+	connected_calendar_ids: text({ mode: "json" }).$type<Record<string, 1>>(),
 	cancellation_policy: text().$type<import("../../shared/stay-cancellation").StayNightCancellationPolicy>(),
 	organization_id: text().notNull().references(() => organization.id, { onDelete: "cascade" }),
 	product_id: text().notNull(),

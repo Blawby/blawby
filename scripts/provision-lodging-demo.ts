@@ -364,11 +364,11 @@ async function saveRequiredPhotoChecklist(home: Home, organizationId: string, q:
         { title: 'Leave the bed ready for arrival', type: 'confirm', instructions: 'Attach a photo of the freshly made bed.', photo_required: true }],
     })
   }
-  type Job = { product_id: string | null; status: string; conversation_id: string | null; checklist: { items: Array<{ photo_required: boolean }> } | null }
+  type Job = { product_id: string | null; status: string; checklist: { items: Array<{ photo_required: boolean }> } | null }
   const { sections } = (await call<{ sections: Array<{ tasks: Job[] }> }>('GET', `/api/organizations/${organizationId}/tasks?range=today&assignee=all&kind=turnover`)).data
   const job = sections.flatMap(section => section.tasks).find(task => task.product_id === home.product_id && task.status === 'open' && task.checklist?.items.some(item => item.photo_required))
-  if (!job?.conversation_id) throw new StepError('The open turnover conversation did not expose its required-photo checklist')
-  console.log(`Verified ${BASE}/dashboard/${DEMO.slug}/messages/${job.conversation_id}: open turnover with a required photo still missing`)
+  if (!job) throw new StepError(`${home.name} has no open clean today asking for a required photo`)
+  console.log(`Verified ${BASE}/dashboard/${DEMO.slug}: ${home.name}'s open clean asks for a required photo`)
 }
 
 /** A shared group for the existing demo roster; Better Auth owns every seat. */

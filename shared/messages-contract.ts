@@ -67,6 +67,7 @@ export interface ConversationMessage {
   job_confirmation?: 'confirmed' | 'not_confirmed' | null
   /** A turnover checklist submitted with Done: each item as required and answered, flagged first, its photo one of `photos`. */
   checklist?: ChecklistSubmissionView
+  assigned_user_id?: string
   sent_at: string
   time: string | null
   body: string | null
@@ -144,6 +145,7 @@ export interface ConversationPage extends Omit<ConversationEntriesPage, 'convers
   work: { type: 'done'; task_id: string; version: number } | { type: 'review' } | null
   /** The open task each actionable job message represents, keyed by message ID. */
   job_actions?: Record<string, string>
+  job_checklists?: string[]
   /** The cleans the viewer can accept or hand back, by job message ID: their task and its version. */
   job_responses?: Record<string, { task_id: string; version: number }>
   /** For whoever creates tasks in a guest conversation: where a guest's report is, to make a maintenance job of it. */

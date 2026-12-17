@@ -3,6 +3,7 @@
     v-model:open="open"
     :title="title"
     :dismissible="false"
+    :content="closeAutoFocus ? { onCloseAutoFocus: closeAutoFocus } : undefined"
     :ui="{
       // Centred dialog at `sm` and up; a bottom sheet below it. One element, one
       // set of fields — the narrow and wide renderings cannot disagree about what
@@ -87,6 +88,7 @@ withDefaults(defineProps<{
   saveLabel?: string
   removeLabel?: string
   cancelLabel?: string
+  closeAutoFocus?: (event: Event) => void
 }>(), { showActions: true })
 
 defineEmits<{

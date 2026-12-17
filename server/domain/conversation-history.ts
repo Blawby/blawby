@@ -31,7 +31,7 @@ type TranscriptViewer = { conversationId: string; userId: string; organizationId
 type MessageContext = Pick<ConversationHistory, 'photos' | 'deliveriesByMessage'> & Partial<Pick<ConversationHistory, 'files'>>
 type HistoryContext = { order_id: string | null; order_number: number | null; vertical: string | null; product_kind: ProductKind | null; organization_name: string; organization_slug: string; timezone: string; record_title: string | null; session: string | null; session_guests: string | null; place_product_id: string | null; place_location_id: string | null; booking_type: 'booking' | 'stay' | null; booking_assigned: number; support: number; airbnb: number; roster: string | null; jobs: string | null; review: number | null; reservation: string | null }
 
-type ConversationJob = { task_id: string; version: number; message_id: string | null; respond: 0 | 1 }
+type ConversationJob = { task_id: string; version: number; message_id: string | null; respond: 0 | 1; has_checklist: 0 | 1 }
 
 type ReservationFacts = {
   created_at: string; starts_at: string; ends_at: string; timezone: string; party_size: number; status: string; stay: 0 | 1; product_kind: ProductKind; vertical: string | null
@@ -173,6 +173,7 @@ function presentEntries(
       const checklist = submissionView(payload.checklist, history.photos.get(message.id) ?? [], context.references)
       if (!checklist) throw new HTTPError({ statusCode: 500, message: `Message ${message.id} carries a checklist that cannot be read`, data: { code: 'INVALID_CHECKLIST_SUBMISSION', entry_id: message.id } })
       projected.checklist = checklist
+      if (message.assigned_user_id && role === 'member') projected.assigned_user_id = message.assigned_user_id
     }
     if (side === 'business') {
       if (newestBusiness && !conversationDeliveryFailed(newestBusiness.deliveries)) newestBusiness.receipt = null
@@ -229,9 +230,13 @@ export async function loadConversationPage(
           WHERE sb.organization_id = c.organization_id AND sb.product_session_id = c.product_session_id) END AS session_guests,
         -- A job action belongs to its latest assignment post in the current team's conversation.
         ${head ? `CASE WHEN c.viewer_role = 'member' AND (c.booking_id IS NOT NULL OR (c.kind = 'team' AND c.location_id IS NOT NULL)) THEN (
-          SELECT json_group_array(json_object('task_id', job.task_id, 'version', job.version, 'message_id', job.message_id, 'respond', job.respond))
+          SELECT json_group_array(json_object('task_id', job.task_id, 'version', job.version, 'message_id', job.message_id, 'respond', job.respond, 'has_checklist', job.has_checklist))
           FROM (
             SELECT t.id AS task_id, t.version,
+              t.kind = 'turnover' AND EXISTS (
+                SELECT 1 FROM product_stay_configs home WHERE home.product_id = t.product_id
+                  AND home.organization_id = t.organization_id AND json_array_length(home.turnover_checklist) > 0
+              ) AS has_checklist,
               t.kind = 'turnover' AND t.assigned_member_id = c.member_id AND t.accepted_member_id IS NOT c.member_id AS respond,
               CASE WHEN c.kind = 'team' AND EXISTS (
               SELECT 1 FROM conversation_participants seat JOIN member assigned
@@ -308,6 +313,7 @@ export async function loadConversationPage(
   const jobs = context.jobs === null ? [] : JSON.parse(context.jobs) as ConversationJob[]
   const job = jobs[0]
   const jobActions = Object.fromEntries(jobs.flatMap(({ message_id, task_id }) => message_id === null ? [] : [[message_id, task_id] as const]))
+  const jobChecklists = jobs.flatMap(({ message_id, has_checklist }) => message_id && has_checklist ? [message_id] : [])
   const jobResponses = Object.fromEntries(jobs.flatMap(({ message_id, task_id, version, respond }) => message_id === null || !respond ? [] : [[message_id, { task_id, version }] as const]))
   const managesBookingGuests = context.booking_type !== null || (role === 'member' && conversation.kind === 'booking' && conversation.booking_id !== null)
   const activityPath = context.booking_type ? accountActivityPath(context.booking_type, conversation.id) : null
@@ -341,6 +347,7 @@ export async function loadConversationPage(
     ...result, viewer_role: role,
     capabilities: { ...groupCapabilities, can_invite_guest: managesBookingGuests && conversation.blocked_at === null },
     work: job ? { type: 'done' as const, task_id: job.task_id, version: job.version } : context.review ? { type: 'review' as const } : null,
+    ...(jobChecklists.length ? { job_checklists: jobChecklists } : {}),
     ...(Object.keys(jobActions).length ? { job_actions: jobActions } : {}),
     ...(Object.keys(jobResponses).length ? { job_responses: jobResponses } : {}),
     // A guest's message can become a maintenance job for whoever creates tasks.

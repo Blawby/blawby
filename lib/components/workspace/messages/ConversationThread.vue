@@ -53,7 +53,7 @@
                       <UButton :label="$t('cms.accept')" color="neutral" block class="rounded-xl" :loading="closing" data-testid="conversation-job-accept" @click="emit('accept', message.id)" />
                       <UButton :label="$t('cms.can_t_do_it')" color="neutral" variant="outline" block class="rounded-xl" :disabled="closing" data-testid="conversation-job-decline" @click="emit('decline', message.id)" />
                     </div>
-                    <UButton v-if="data?.job_actions?.[message.id]" :label="$t('cms.done')" color="neutral" variant="soft" block class="mt-3 rounded-xl" :loading="closing" data-testid="conversation-job-done" @click="emit('done', message.id)" />
+                    <UButton v-if="data?.job_actions?.[message.id] && !data.job_responses?.[message.id]" :label="$t(data.job_checklists?.includes(message.id) ? 'cms.open_checklist' : 'cms.done')" color="neutral" variant="soft" block class="mt-3 rounded-xl" :loading="closing" data-testid="conversation-job-done" @click="emit('done', message.id)" />
                   </div>
                 </div>
                 <p v-else class="max-w-md whitespace-pre-wrap text-center text-sm text-muted" :data-team-message="message.id" data-automatic>{{ message.body }}</p>
@@ -67,7 +67,7 @@
               <div v-for="message in item.runs" :key="settledKeys[message.id] ?? message.id" class="group/message flex min-w-0 flex-col" :class="item.mine ? 'items-end' : 'items-start'" :data-team-message="thread.kind === 'team' ? message.id : undefined" :data-automatic="message.automatic || undefined">
                 <!-- A turnover checklist submitted with Done: one card, its photos beside their references. -->
                 <div v-if="message.checklist" class="flex w-full min-w-0 items-start gap-2" :class="item.mine ? 'flex-row-reverse' : ''">
-                  <TurnoverChecklistCard :checklist="message.checklist" :sent-at="message.sent_at" @view="(photos, at) => viewer = { photos: photos.map(photo => ({ url: photo.url })), at }" />
+                  <TurnoverChecklistCard :checklist="message.checklist" :sent-at="message.sent_at" :assignee="assigneeName(message.assigned_user_id)" @message="draftToAssignee" @view="(photos, at) => viewer = { photos: photos.map(photo => ({ url: photo.url })), at }" />
                   <UDropdownMenu v-if="messageActions(message, item.mine).length" :items="messageActions(message, item.mine)" :content="{ align: item.mine ? 'end' : 'start' }">
                     <UButton icon="i-lucide-ellipsis" color="neutral" variant="outline" square size="sm" class="shrink-0 rounded-full" :aria-label="$t('cms.actions_for_value_1_s_message', { value_1: message.author })" />
                   </UDropdownMenu>
@@ -152,7 +152,7 @@
         </p>
 
         <UAlert v-if="requestingChange" class="mb-3" color="info" variant="soft" :description="t(changeRequestSent ? 'booking.change_request_sent' : 'booking.change_request_help')" />
-        <MessageComposer v-model="draft" v-model:photos="chosen" v-model:send-at="sendAt" :sending="sending" :channel="thread.composer.channel" :send-later="!personalScope && thread.kind !== 'team'" :suggest-reply="suggestionsOn && !!latestGuestMessage && !personalScope" :generating-suggestions="generatingSuggestions" :placeholder="thread.kind === 'team' ? $t('cms.message_your_team') : undefined" :send-label="requestingChange && !changeRequestSent ? t('booking.request_change') : guestThread ? t('cms.send_reply') : t('cms.default_send_message')" @send="sendReply" @suggest-reply="generateSuggestions" />
+        <MessageComposer ref="composer" v-model="draft" v-model:photos="chosen" v-model:send-at="sendAt" :sending="sending" :channel="thread.composer.channel" :send-later="!personalScope && thread.kind !== 'team'" :suggest-reply="suggestionsOn && !!latestGuestMessage && !personalScope" :generating-suggestions="generatingSuggestions" :placeholder="thread.kind === 'team' ? $t('cms.message_your_team') : undefined" :send-label="requestingChange && !changeRequestSent ? t('booking.request_change') : guestThread ? t('cms.send_reply') : t('cms.default_send_message')" @send="sendReply" @suggest-reply="generateSuggestions" />
         <MessagePhotoViewer v-model="viewer" />
         <DashboardCreateForm v-if="repairing" :document="repairing" form-id="task-create-form" data-testid="task-create"
           @dismiss="dismissRepair" @saved="taskCreated" />
@@ -333,6 +333,15 @@ onScopeDispose(() => olderRequest?.abort())
 const guestActions = computed(() => `/api/dashboard/organizations/${organizationId.value}/guest-threads/${encodeURIComponent(props.threadId)}`)
 
 const draft = ref('')
+const composer = useTemplateRef('composer')
+function assigneeName(id?: string) {
+  if (!id || id === userId.value) return undefined
+  return thread.value?.participants.find(person => person.id === id)?.name.trim().split(/\s+/)[0]
+}
+function draftToAssignee(name: string) {
+  if (!draft.value.trim()) draft.value = t('cms.checklist_message_greeting', { name })
+  composer.value?.focus()
+}
 // A suggestion on Today opens the conversation with its message written in the navigation's state; the owner reviews and sends it.
 watch(() => props.threadId, () => {
   if (!import.meta.client || props.personalScope) return

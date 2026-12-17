@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react'
-import { Animated, Image, Pressable, StyleSheet, View } from 'react-native'
+import { Animated, Image, Platform, Pressable, StyleSheet, View } from 'react-native'
 import { Text } from '../Typography'
 import type { ImageSourcePropType } from 'react-native'
 import { STAY_CHANNEL_COLORS, STAY_CHANNEL_LABELS } from '../../../../shared/stay-channels'

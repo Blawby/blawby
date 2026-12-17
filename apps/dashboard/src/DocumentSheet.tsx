@@ -23,7 +23,7 @@ export function DocumentSheet({ sheet, background, foreground, scrim, busy, dism
   return <Modal visible transparent animationType={compact ? 'slide' : 'fade'} presentationStyle="overFullScreen"
     accessibilityLabel={sheet.accessibility_label} onRequestClose={dismiss}
     onShow={() => { setShown(true); if (Platform.OS === 'web') closeButton.current?.focus() }}>
-    <View style={{ flex: 1, opacity: shown ? 1 : 0, alignItems: 'center', justifyContent: compact ? 'flex-end' : 'center' }}>
+    <View pointerEvents={shown ? 'auto' : 'none'} style={{ flex: 1, opacity: shown ? 1 : 0, alignItems: 'center', justifyContent: compact ? 'flex-end' : 'center' }}>
       <Backdrop disabled={busy} onPress={dismiss} color={scrim} />
       <View testID={sheet.id} accessibilityViewIsModal onAccessibilityEscape={dismiss} style={{
         backgroundColor: background, width: compact ? '100%' : sheet.max_width, maxWidth: '100%', maxHeight: '92%',

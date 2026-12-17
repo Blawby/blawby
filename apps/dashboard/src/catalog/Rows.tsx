@@ -159,6 +159,7 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
     {/* A row's own action names itself at its end, as Airbnb's Connect or Log out this device, when its label says something the row does not. */}
     {named ? <Text style={{ color: ink.text, fontSize: doc.presentation.body_size, textDecorationLine: 'underline', fontWeight: '500' as const }}>{row.action!.label}</Text> : null}
     {row.badge ? <Badge badge={row.badge} ink={ink} /> : null}
+    {row.avatar && row.icon ? <Picture name={row.icon} size={20} color={ink.text} /> : null}
     {opens && (!card || row.status) && <ChevronRight size={20} color={ink.secondary} />}
   </Pressable>
   // Read more sits under the clamped words, outside the row's own control, and shows the rest in place.
@@ -195,6 +196,7 @@ export function Badge({ badge, ink }: { badge: NonNullable<CatalogRow['badge']>;
 /** A person's round picture over their name's first letter, as Vue's `UAvatar`: the letter shows while the picture loads, and in its place if it cannot. */
 export function Avatar({ image, label, size, ink, mark, more }: { image?: string | null; label: string; size: number; ink: CatalogInk; mark?: CatalogRow['avatar_mark']; more?: CatalogRow['avatar_more'] }) {
   const [failed, setFailed] = useState<string>()
+  const [drawn, setDrawn] = useState<string>()
   // The channel's mark sits over the circle's corner and the rest of the party overlaps its side, as Vue's reservation.
   if (mark || more) return <View style={{ flexDirection: 'row', alignItems: 'center' }}>
     <View><Avatar image={image} label={label} size={size} ink={ink} />
@@ -203,8 +205,9 @@ export function Avatar({ image, label, size, ink, mark, more }: { image?: string
       <Text style={{ color: ink.text, fontSize: 12, fontWeight: '600' as const }}>{more.text}</Text></View> : null}
   </View>
   return <View style={{ width: size, height: size, borderRadius: size / 2, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', backgroundColor: ink.muted }}>
-    <Text style={{ color: ink.text, fontWeight: '600' as const }}>{label.slice(0, 1).toUpperCase()}</Text>
-    {image && failed !== image ? <Image accessibilityIgnoresInvertColors source={{ uri: image }} onError={() => setFailed(image)} resizeMode="cover"
+    {/* The initial stands in for the picture until it has drawn, and where it fails; a drawn picture shows alone. */}
+    {image && drawn === image ? null : <Text style={{ color: ink.text, fontWeight: '600' as const }}>{[...label][0]?.toUpperCase()}</Text>}
+    {image && failed !== image ? <Image accessibilityIgnoresInvertColors source={{ uri: image }} onLoad={() => setDrawn(image)} onError={() => setFailed(image)} resizeMode="cover"
       style={{ position: 'absolute', top: 0, left: 0, width: size, height: size }} /> : null}
   </View>
 }

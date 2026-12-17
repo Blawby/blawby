@@ -92,7 +92,7 @@ onMounted(async () => {
   }
 })
 
-const policy = computed(() => guestStay.value?.stay.cancellation_policy ? bookedPolicyTerms(guestStay.value.stay.cancellation_policy, locale.value) : null)
+const policy = computed(() => guestStay.value?.stay.cancellation_policy ? bookedPolicyTerms(guestStay.value.stay.cancellation_policy, 'guest', locale.value) : null)
 const receiptTitle = computed(() => t(guestStay.value?.stay.status === 'cancelled' ? 'site.experience_cancel.cancelled_title' : guestStay.value?.stay.status === 'pending' ? 'booking.request_received' : 'stay.confirmed_title'))
 const day = (date: string) => formatCalendarDate(date, locale.value, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })
 const receiptDescription = computed(() => {

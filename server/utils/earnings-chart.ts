@@ -42,7 +42,6 @@ function bars(periods: Period[]): { top: number; bottom: number; drawn: Pick<Cha
   })) } }
 }
 
-/** A year of earnings as a small picture beside a card's total. */
 /** A source's step of the accent, as its part of a bar draws it; none for a source the bars don't show. */
 export function earningsSourceColor(key: string): { light: string; dark: string } | undefined {
   const percent = earningsSourceTint(key)

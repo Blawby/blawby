@@ -628,7 +628,7 @@ const stayPropertyFacts = computed(() => {
   ]
 })
 
-const stayCancellationTerms = computed(() => stayBooking.quote.value ? bookedPolicyTerms(stayBooking.quote.value.cancellation_policy, locale.value) : null)
+const stayCancellationTerms = computed(() => stayBooking.quote.value ? bookedPolicyTerms(stayBooking.quote.value.cancellation_policy, 'guest', locale.value) : null)
 
 const AMENITIES_SHOWN = 10
 // The full list in Airbnb's groups, each amenity once, under the first group that names it.

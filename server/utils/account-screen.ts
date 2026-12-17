@@ -545,7 +545,7 @@ function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareE
           id: organization.id, group: 'organizations', label: organization.name,
           summary: `${organization.workspace.label} · ${organizationRoleLabel(organization.role, locale)}`,
           image: organization.image_url, image_fit: 'contain', avatar: true,
-          ...(session.session.activeOrganizationId === organization.id ? { to } : {
+          ...(session.session.activeOrganizationId === organization.id ? { icon: 'i-lucide-check', symbol: 'checkmark' } : {
             action: { kind: 'switch_workspace', label: organization.name, organization_id: organization.id, to },
           }),
           ...(organization.can_delete && removeDocument ? { remove: { label: text('delete_organization'), to: removeTo, document: removeDocument } } : {}),

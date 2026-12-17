@@ -214,7 +214,7 @@ async function stayNightsDocument(event: H3Event, chosenNights: ReturnType<typeo
 
   const policies = new Set(free.map(({ home, night }) => bookedPolicyFor(1, home, night.cancellation_policy)))
   const policy = policies.size === 1 ? [...policies][0]! : undefined
-  const policyLabel = policy === undefined ? t('mixed') : policy === null ? t('not_set') : bookedPolicyTerms(policy, locale).label
+  const policyLabel = policy === undefined ? t('mixed') : policy === null ? t('not_set') : bookedPolicyTerms(policy, 'host', locale).label
   const policyTitle = t('cancellation_policy')
   if (concern === 'cancellation') {
     if (!prices) throw new HTTPError({ statusCode: 403, message: t('only_owners_and_admins_can_change_these_value_1', { value_1: nouns }) })
@@ -224,7 +224,7 @@ async function stayNightsDocument(event: H3Event, chosenNights: ReturnType<typeo
       ...page, title: policyTitle, lead: t('selected_dates_cancellation_policy_lead'), back_to: custom, rows: [], require_valid_save: true,
       fields: [{ key: 'cancellation_policy', label: policyTitle, kind: 'radio', value: policy && policy !== 'strict' ? policy : '', choice_layout: 'cards',
         selected_features_only: true, choices: STAY_NIGHT_CANCELLATION_POLICIES.map(value => {
-          const { label, terms } = bookedPolicyTerms(value, locale)
+          const { label, terms } = bookedPolicyTerms(value, 'host', locale)
           return { value, label, features: [...terms] }
         }) }],
       footer_action: { id: 'reset-policy', label: reset, action: { ...request(reset, { cancellation_policy: null }), return_to: custom } },

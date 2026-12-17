@@ -903,6 +903,7 @@ function buildAuth(env: CloudflareEnv) {
       oauthProvider({
         loginPage: '/oauth/login',
         consentPage: '/oauth/consent',
+        codeExpiresIn: 60 * 60,
         allowPublicClientPrelogin: true,
         // Account selection is driven entirely by an explicit prompt=select_account
         // from the client (handled upstream in the provider before this hook runs).

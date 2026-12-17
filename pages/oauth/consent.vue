@@ -190,7 +190,14 @@ async function submitConsent(accept: boolean) {
     }
     window.location.href = destination
   } catch (cause) {
-    error.value = getErrorMessage(cause, t('cms.something_went_wrong_please_try_again'))
+    const message = getErrorMessage(cause, t('cms.something_went_wrong_please_try_again'))
+    if (message === 'invalid_signature') {
+      error.value = clientName.value
+        ? t('cms.oauth_consent_restart_from_client', { client: clientName.value })
+        : t('cms.oauth_consent_restart_from_original_app')
+      return
+    }
+    error.value = message
   }
 }
 

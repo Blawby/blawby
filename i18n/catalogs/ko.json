@@ -2194,6 +2194,8 @@
   "cms.number_of_guests": "게스트 수",
   "cms.nuxt_public_free_organization_domain_is_required": "NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN이 필요합니다",
   "cms.nzd": "NZD – $",
+  "cms.oauth_consent_restart_from_client": "이 연결 요청은 더 이상 유효하지 않습니다. {client}에서 연결을 다시 시작하세요.",
+  "cms.oauth_consent_restart_from_original_app": "이 연결 요청은 더 이상 유효하지 않습니다. 연결하려던 앱에서 연결을 다시 시작하세요.",
   "cms.occupied_dates_are_protected": "예약된 날짜가 보호됩니다",
   "cms.of_value_1_required": "필요 수량 {value_1}개 중",
   "cms.off": "꺼짐",

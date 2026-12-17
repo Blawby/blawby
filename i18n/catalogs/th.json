@@ -2224,6 +2224,8 @@
   "cms.number_of_guests": "จำนวนผู้เข้าพัก",
   "cms.nuxt_public_free_organization_domain_is_required": "ต้องมี NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN",
   "cms.nzd": "NZD – $",
+  "cms.oauth_consent_restart_from_client": "คำขอเชื่อมต่อนี้ใช้ไม่ได้แล้ว ให้เริ่มเชื่อมต่อใหม่จาก {client}",
+  "cms.oauth_consent_restart_from_original_app": "คำขอเชื่อมต่อนี้ใช้ไม่ได้แล้ว ให้เริ่มเชื่อมต่อใหม่จากแอปที่คุณต้องการเชื่อมต่อ",
   "cms.occupied_dates_are_protected": "วันที่มีผู้เข้าพักได้รับการป้องกันแล้ว",
   "cms.of_value_1_required": "จากที่ต้องมี {value_1}",
   "cms.off": "ปิด",

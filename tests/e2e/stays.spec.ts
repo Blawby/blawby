@@ -1186,28 +1186,39 @@ test('arrival-day readiness uses the checkout on the same local day in a +07 hom
   await page.goto(`/dashboard/${slug}/bookings/${arrival.data!.booking_id}`)
   await expect(page.getByTestId('catalog-readiness')).toBeVisible()
 
-  // The cleaner's Done asks for towels for the one guest arriving that day, not the home's baseline of six.
+  // The cleaner's Done asks for towels for the guests arriving that day, not the home's baseline of four. Today's own arrival
+  // came at 01:00 and lapsed its clean, so the job opened here is a later stay whose next guests check in the day it ends.
   const empty = await call<{ checklist: { revision: string } }>('get_home_turnover_checklist', { product_id: productId })
   expect(empty.error).toBeNull()
   const saved = await call('set_home_turnover_checklist', { product_id: productId, expected_revision: empty.data!.checklist.revision,
-    items: [{ title: 'Bath towels', type: 'count', minimum: 2, per_guest: true, baseline: 6, photo_required: false }] })
+    items: [{ title: 'Bath towels', type: 'count', minimum: 2, per_guest: true, baseline: 4, photo_required: false }] })
   expect(saved.error).toBeNull()
-  const job = (await task.json()).task as { id: string }
-  const required = await call<{ checklist: { arrival: unknown; arrival_label: string; items: { required: number }[] } }>('get_turnover_requirements', { task_id: job.id })
+  const leaving = await call<{ booking_id: string }>('create_product_booking', {
+    product_id: productId, idempotency_key: `${slug}-leaving`, check_in_date: localDay(2), check_out_date: localDay(3), adults: 1, guest_name: 'Leaving Guest', total_minor: 10000,
+  })
+  expect(leaving.error).toBeNull()
+  const sameDay = await call<{ booking_id: string }>('create_product_booking', {
+    product_id: productId, idempotency_key: `${slug}-same-day`, check_in_date: localDay(3), check_out_date: localDay(4), adults: 2, children: 1, guest_name: 'Same Day Guest', total_minor: 10000,
+  })
+  expect(sameDay.error).toBeNull()
+  const clean = await call<{ record: { readiness: { task_id: string } | null } }>('get_product_booking', { booking_id: sameDay.data!.booking_id })
+  expect(clean.error).toBeNull()
+  const jobId = clean.data!.record.readiness!.task_id
+  const required = await call<{ checklist: { arrival: unknown; items: { required: number }[] } }>('get_turnover_requirements', { task_id: jobId })
   expect(required.error).toBeNull()
-  expect(required.data!.checklist).toMatchObject({ arrival: { guests: 1, check_in_date: localDay(0) }, items: [{ required: 2 }] })
-  // The host's own clean opens from Today into the job's team conversation, where its Done is.
+  expect(required.data!.checklist).toMatchObject({ arrival: { guests: 3, check_in_date: localDay(3) }, items: [{ required: 6 }] })
+  // The host's own clean opens from Upcoming into the job's team conversation, where its Done is.
   const jobCard = async () => {
-    const today = await request.get('/api/dashboard/today', { params: { org: slug } })
-    await expectStatus(today, 200)
-    const cards = ((await today.json()) as { cards: Array<{ id: string; to: string | null }> }).cards
-    return cards.find(card => card.id === `task:${job.id}`) ?? cards.map(card => card.id)
+    const upcoming = await request.get('/api/dashboard/today', { params: { org: slug, range: 'upcoming' } })
+    await expectStatus(upcoming, 200)
+    const cards = ((await upcoming.json()) as { cards: Array<{ id: string; to: string | null }> }).cards
+    return cards.find(card => card.id === `task:${jobId}`) ?? cards.map(card => card.id)
   }
-  await expect.poll(jobCard).toMatchObject({ id: `task:${job.id}`, to: expect.stringMatching(new RegExp(`^/dashboard/${slug}/messages/`)) })
+  await expect.poll(jobCard).toMatchObject({ id: `task:${jobId}`, to: expect.stringMatching(new RegExp(`^/dashboard/${slug}/messages/`)) })
   await page.goto(((await jobCard()) as { to: string }).to)
   await page.getByTestId('conversation-job-done').click()
   const sheet = page.getByTestId('turnover-checklist-sheet')
-  await expect(sheet.getByText('/ 2', { exact: true })).toBeVisible()
+  await expect(sheet.getByText('/ 6', { exact: true })).toBeVisible()
   await page.screenshot({ path: info.outputPath('turnover-checklist-same-day-375.png') })
 })
 

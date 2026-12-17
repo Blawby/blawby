@@ -6,7 +6,7 @@ import { applicationLocale } from '~/server/utils/localization'
 import { dashboardCalendarNight } from '~/server/utils/dashboard-bookings'
 import { organizationEventContext } from '~/server/utils/organization-events'
 import { readRequiredBody, jsonResponse } from '~/server/utils/api-response'
-import { prepareStayCalendar, setStayNightsAtHomes, stayAccessFor, stayNightPriceTotal } from '~/server/domain/stays'
+import { prepareStayCalendar, setStayNightsAtHomes, stayAccessFor, stayNightPriceTotal, type StayNight } from '~/server/domain/stays'
 import { parseCalendarEditorHomeIds } from '~/shared/home-calendar-viewport'
 import { addLocalDays, isValidCalendarDate } from '~/shared/calendar-date'
 import { bookedPolicyFor, bookedPolicyTerms, STAY_NIGHT_CANCELLATION_POLICIES } from '~/shared/stay-cancellation'
@@ -110,8 +110,8 @@ async function stayNightsDocument(event: H3Event, chosenNights: ReturnType<typeo
   const picked = inSelection(chosenNights)
   const chosen = calendar.homes.flatMap(row => row.nights.filter(night => picked(night.date)).map(night => dashboardCalendarNight(night, locale)).map(night => ({ home: row.home, night })))
   // A night another home of the unit blocked is this home's to open too; one its reservation holds is not.
-  const siblingBooked = (night: (typeof chosen)[number]['night']) => night.sibling_closure?.code === 'booked'
-  const locked = (night: (typeof chosen)[number]['night']) => Boolean(night.booking_id || siblingBooked(night) || night.connected_calendar)
+  const siblingBooked = (night: Pick<StayNight, 'sibling_closure'>) => night.sibling_closure?.code === 'booked'
+  const locked = (night: Pick<StayNight, 'booking_id' | 'sibling_closure' | 'connected_calendar'>) => Boolean(night.booking_id || siblingBooked(night) || night.connected_calendar)
   const free = chosen.filter(entry => !locked(entry.night))
   // Every home is priced in its business's one currency.
   const currency = calendar.homes[0]!.home.currency

@@ -137,7 +137,7 @@ export function PhotosControl({ field, values, setValues, host, disabled, ink }:
         const picture = urls[id] ? <Image accessibilityLabel={label} source={{ uri: urls[id] }} style={{ width: '100%', height: '100%' }} />
           : <Text style={{ color: ink.text, padding: 12 }}>{label}</Text>
         const marked = selected.includes(id)
-        return <View key={id} style={{ width: index === 0 ? width : tile, aspectRatio: index === 0 ? 2 : 1, borderRadius: 12, borderWidth: 1, borderColor: marked ? ink.text : ink.border, overflow: 'hidden', backgroundColor: ink.muted }}>
+        return <View key={id} style={{ width: index === 0 ? width : tile, aspectRatio: single ? 1 : index === 0 ? 2 : 1, borderRadius: 12, borderWidth: 1, borderColor: marked ? ink.text : ink.border, overflow: 'hidden', backgroundColor: ink.muted }}>
         {gallery ? <Pressable accessibilityRole={selecting ? 'checkbox' : 'button'} accessibilityLabel={label}
           accessibilityState={selecting ? { checked: marked } : { expanded: editing?.id === id }} disabled={disabled || busy}
           onPress={() => {
@@ -186,11 +186,11 @@ export function PhotosControl({ field, values, setValues, host, disabled, ink }:
         backgroundColor: over ? ink.muted : 'transparent', alignItems: 'center', justifyContent: 'center' })}>
       {busy ? <ActivityIndicator color={disabled ? ink.disabled : ink.text} /> : <Images size={32} color={disabled ? ink.disabled : ink.text} />}
       <Text style={{ color: disabled ? ink.disabled : ink.text, fontSize: 16, lineHeight: 24, textAlign: 'center', fontWeight: '600' as const }}>{single && values.length ? upload.replace_label : dropping ? upload.drop_label : values.length ? upload.replace_label : upload.choose_label}</Text>
-      {dropping && upload.browse_label ? <Text style={{ color: disabled ? ink.disabled : ink.text, fontSize: 14, lineHeight: 20, textDecorationLine: 'underline', fontWeight: '500' as const }}>{upload.browse_label}</Text> : null}</Pressable>}
+      {dropping && upload.browse_label ? <Text style={{ color: disabled ? ink.disabled : ink.background, backgroundColor: disabled ? ink.disabled_fill : ink.text, paddingHorizontal: 24, paddingVertical: 16, borderRadius: 12, fontSize: 14, lineHeight: 20, fontWeight: '600' as const }}>{upload.browse_label}</Text> : null}</Pressable>}
     {videoUpload && host.uploadVideo && !full ? <OutlineButton icon={ArrowUp} ink={ink} label={videoUpload.label} disabled={disabled || busy} onPress={() => { void add(true) }} /> : null}
     {!full && gallery?.video_unavailable && (!videoUpload || !host.uploadVideo) ? <Text style={{ color: ink.secondary }}>{gallery.video_unavailable}</Text> : null}
-    <LibraryButton host={host} uploadPath={upload.path} accept={upload.accept} videoLabel={gallery?.video_label ?? field.library_video_label} disabled={disabled || busy || full} ink={ink}
-      pick={choice => append(choice.asset_id, choice.url, choice.category, choice.kind)} />
+    {upload.inline_library ? null : <LibraryButton host={host} uploadPath={upload.path} accept={upload.accept} videoLabel={gallery?.video_label ?? field.library_video_label} disabled={disabled || busy || full} ink={ink}
+      pick={choice => append(choice.asset_id, choice.url, choice.category, choice.kind)} />}
     {!editing && !!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
   </View>
 }

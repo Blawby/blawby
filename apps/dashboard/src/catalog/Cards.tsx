@@ -6,6 +6,7 @@ import Svg, { Polyline } from 'react-native-svg'
 import type { CatalogRow, CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
 import { Avatar } from './Rows'
+import { ToggleRow } from '../FormControls'
 import { Picture } from '../Picture'
 import { ArrowLeft, ChevronRight } from '../Glyphs'
 import { ArrowRight, ChevronLeft, ImagePlus } from '../ScreenGlyphs'
@@ -28,12 +29,12 @@ export function Gallery({ doc, ink }: { doc: CatalogScreenDocument; ink: Catalog
     style={{ position: 'absolute', top: '50%', [side]: 16, marginTop: -16, width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.scrim }}>
     <Glyph size={16} color={ink.on_scrim} /></Pressable>
   // The 4:3 frame is drawn in the muted surface from the first paint, as Vue's `bg-elevated` image, so nothing moves when the photos arrive.
-  return <View onLayout={event => setWidth(event.nativeEvent.layout.width)} style={{ width: '100%', aspectRatio: 4 / 3, borderRadius: doc.presentation.corner_radius, overflow: 'hidden', backgroundColor: ink.muted }}>
+  return <View onLayout={event => setWidth(event.nativeEvent.layout.width)} style={{ width: '100%', aspectRatio: gallery.image_ratio ?? 4 / 3, borderRadius: doc.presentation.corner_radius, overflow: 'hidden', backgroundColor: ink.muted }}>
     {width ? <ScrollView ref={scroller} accessibilityLabel={gallery.label} horizontal pagingEnabled showsHorizontalScrollIndicator={false} scrollEventThrottle={16}
       onScroll={event => setPage(Math.round(event.nativeEvent.contentOffset.x / width))}>
-      {gallery.urls.map((url, index) => <Image key={url} accessibilityIgnoresInvertColors
+      {gallery.urls.map((url, index) => <Image key={url} accessibilityLabel={gallery.label} accessibilityIgnoresInvertColors
         source={{ uri: Platform.OS === 'android' ? gallery.preview_urls?.[index] ?? url : url }} resizeMode="cover"
-        style={{ width, height: width * 3 / 4, backgroundColor: ink.muted }} />)}
+        style={{ width, height: width / (gallery.image_ratio ?? 4 / 3), backgroundColor: ink.muted }} />)}
     </ScrollView> : null}
     {count > 1 && page > 0 ? arrow(page - 1, gallery.previous_label, 'left', ArrowLeft) : null}
     {count > 1 && page < count - 1 ? arrow(page + 1, gallery.next_label, 'right', ArrowRight) : null}
@@ -41,6 +42,13 @@ export function Gallery({ doc, ink }: { doc: CatalogScreenDocument; ink: Catalog
       {gallery.urls.map((url, index) => <View key={url} style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: index === page ? ink.on_scrim : alpha(ink.on_scrim, 0.6) }} />)}
     </View> : null}
   </View>
+}
+
+/** The picture a document opens with, centred above its rows. */
+export function Artwork({ doc }: { doc: CatalogScreenDocument }) {
+  const image = useImage()
+  if (!doc.artwork) return null
+  return <Image testID="catalog-artwork" accessibilityIgnoresInvertColors source={image(doc.artwork)} resizeMode="contain" style={{ width: 200, height: 200, alignSelf: 'center' }} />
 }
 
 /** Guided first-run choices above a catalog. */
@@ -272,7 +280,8 @@ export function Cards({ doc, ink, go, action, busy, showTable, toggleTable }: { 
       if ((card.card_style === 'banner' || card.card_style === 'offer') && !card.eyebrow && (card.to || card.action || card.dialog)) return <Pressable key={card.id}
         testID={card.dialog ? `offer-${card.id}` : `dashboard-menu-${card.id}`} accessibilityLabel={card.label} disabled={unavailable} {...nav}
         style={{ width: '100%', flexDirection: 'row', alignItems: 'center', gap: p.gap, padding: 20, borderRadius: 16, backgroundColor: ink.card }}>
-        {card.image ? <Image accessibilityIgnoresInvertColors source={image(card.image)} resizeMode="contain" style={{ width: card.image_size, height: card.image_size }} /> : null}
+        {card.image ? <Image accessibilityIgnoresInvertColors source={image(card.image)} resizeMode="contain" style={{ width: card.image_size, height: card.image_size }} />
+          : card.icon ? <Picture name={card.icon} size={24} color={ink.text} /> : null}
         <View style={{ flex: 1 }}>
           <Text style={{ color: ink.text, fontWeight: '600', fontSize: p.title_size }}>{card.label}</Text>
           {card.summary ? <Text style={{ color: ink.secondary, fontSize: p.body_size }}>{card.summary}</Text> : null}
@@ -305,13 +314,7 @@ export function Cards({ doc, ink, go, action, busy, showTable, toggleTable }: { 
       }
       const dark = scheme === 'dark'
       // A card's legend: each line led by a dot in its part's colour, with its amount at the end.
-      const legend = (margin: number) => card.columns?.length ? <View style={{ marginVertical: margin, gap: 12 }}>{card.columns.map(column => <View key={column.label} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flexShrink: 1 }}>
-            <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: (dark ? column.dark : column.light) ?? 'transparent' }} />
-            <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{column.label}</Text>
-          </View>
-          <Text style={{ color: ink.text, fontSize: 14, lineHeight: 20, fontWeight: '600' as const }}>{column.value}</Text>
-        </View>)}</View> : null
+      const legend = (margin: number) => card.columns?.length ? <View style={{ marginVertical: margin }}><ValueRows rows={card.columns} ink={ink} dark={dark} /></View> : null
       if (card.card_style === 'summary') return <View key={card.id} testID={`dashboard-menu-${card.id}`} style={{ width: '100%', padding: p.card_padding, ...edge }}>
         <Text accessibilityRole="header" style={{ textAlign: 'center', color: ink.text, fontSize: 14, lineHeight: 20, fontWeight: '600' as const }}>{card.label}</Text>
         {card.value ? <Text style={{ marginTop: 12, textAlign: 'center', color: ink.text, fontSize: 36, lineHeight: 40, letterSpacing: -0.9, fontWeight: '600' as const }}>{card.value}</Text> : null}
@@ -329,6 +332,7 @@ export function Cards({ doc, ink, go, action, busy, showTable, toggleTable }: { 
       const box = { flexGrow: 1, flexBasis: width, minHeight: p.card_height, padding: p.card_padding, gap: p.gap,
         ...edge }
       const content = <>
+        {card.leading_icon && card.icon ? <Picture name={card.icon} size={28} color={ink.text} /> : null}
         <Text style={{ color: ink.text, fontWeight: '600', fontSize: doc.presentation.title_size }}>{card.label}</Text>
         {card.summary ? <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{card.summary}</Text> : null}
         <View>
@@ -350,8 +354,11 @@ export function Cards({ doc, ink, go, action, busy, showTable, toggleTable }: { 
             </View>
               : card.image && doc.card_image_size ? <Image accessibilityIgnoresInvertColors source={image(card.image)} resizeMode={card.image_fit === 'contain' ? 'contain' : 'cover'}
                   style={{ width: doc.card_image_size, height: doc.card_image_size }} />
-                  : card.icon ? <Picture name={card.icon} size={28} color={ink.secondary} /> : null}
+                  : card.icon && !card.leading_icon ? <Picture name={card.icon} size={28} color={ink.secondary} /> : null}
         </View>
+        {!card.chart ? legend(12) : null}
+        {card.details ? <CardDetails details={card.details} ink={ink} dark={dark} /> : null}
+        {card.switch_link ? <ToggleRow label={card.switch_link.label} value={card.switch_link.value} setValue={() => go(card.switch_link!.to)} ink={ink} last /> : null}
       </>
       // A card that opens nothing is not a button, so a chart's own bars inside it stay pressable.
       return card.to || card.dialog ? <Pressable key={card.id} testID={`dashboard-menu-${card.id}`} accessibilityLabel={card.label} disabled={unavailable} {...nav} style={box}>{content}</Pressable>
@@ -410,9 +417,9 @@ export function LinkCards({ doc, host, ink }: { doc: CatalogScreenDocument; host
   const [copied, setCopied] = useState<string>()
   const [failed, setFailed] = useState<string>()
   if (!doc.link_cards?.length) return null
-  return <>{doc.link_cards.map(link => <View key={link.id} testID="product-public-link" style={{ gap: 8 }}>
-    <Text accessibilityRole="header" style={{ color: ink.text, fontWeight: '600' }}>{link.title}</Text>
-    <Text selectable style={{ color: ink.text, padding: 12, borderRadius: 8, backgroundColor: ink.card }}>{link.url}</Text>
+  return <>{doc.link_cards.map(link => <View key={link.id} testID="product-public-link" style={{ gap: 8, ...(link.labelled ? { flexDirection: 'row' as const, alignItems: 'center' as const } : {}) }}>
+    <Text accessibilityRole="header" style={{ color: ink.text, fontWeight: '600', ...(link.labelled ? { flex: 1 } : {}) }}>{link.title}</Text>
+    {link.labelled ? null : <Text selectable style={{ color: ink.text, padding: 12, borderRadius: 8, backgroundColor: ink.card }}>{link.url}</Text>}
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
       <Pressable {...anchor(link.url, () => void host.openRoute({ to: link.url, presentation: 'external' }))} style={{ padding: 12, borderRadius: 8, backgroundColor: ink.card }}>
         <Text style={{ color: ink.text }}>{link.open_label}</Text></Pressable>
@@ -451,4 +458,23 @@ export function PrimaryAction({ doc, ink, go }: { doc: CatalogScreenDocument; in
   return <Pressable testID={`catalog-${action.id}`} accessibilityLabel={action.label} disabled={!action.to} {...link(action.to, () => action.to && go(action.to))}
     style={{ flexDirection: 'row', alignItems: 'center', gap: 8, alignSelf: 'flex-start', padding: 12, borderRadius: 8, backgroundColor: ink.card }}>
     {action.icon ? <Picture name={action.icon} size={20} color={ink.text} /> : null}<Text style={{ color: ink.text }}>{action.label}</Text></Pressable>
+}
+
+function CardDetails({ details, ink, dark }: { details: NonNullable<CatalogRow['details']>; ink: CatalogInk; dark: boolean }) {
+  const [expanded, setExpanded] = useState(false)
+  return <View style={{ borderTopWidth: 1, borderColor: ink.border, paddingTop: 16, gap: 20 }}>
+    <Pressable accessibilityRole="button" accessibilityState={{ expanded }} aria-expanded={expanded} onPress={() => setExpanded(value => !value)} style={{ flexDirection: 'row', justifyContent: 'space-between' }}><Text style={{ color: ink.text, fontWeight: '600' }}>{details.label}</Text><Text style={{ color: ink.text }}>{expanded ? '⌃' : '⌄'}</Text></Pressable>
+    {expanded ? <ValueRows rows={details.rows} ink={ink} dark={dark} /> : null}
+  </View>
+}
+
+function ValueRows({ rows, ink, dark }: { rows: NonNullable<CatalogRow['columns']>; ink: CatalogInk; dark: boolean }) {
+  return <View style={{ gap: 16 }}>{rows.map(row => <View key={row.label} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 16,
+    ...(row.total ? { borderTopWidth: 1, borderColor: ink.border, paddingTop: 16 } : {}) }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flexShrink: 1 }}>
+      {row.light || row.dark ? <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: dark ? row.dark : row.light }} /> : null}
+      <Text style={{ color: row.total ? ink.text : ink.secondary, fontSize: 14, lineHeight: 20, fontWeight: row.total ? '600' : undefined }}>{row.label}</Text>
+    </View>
+    <Text style={{ color: ink.text, fontSize: 14, lineHeight: 20, fontWeight: '600' }}>{row.value}</Text>
+  </View>)}</View>
 }

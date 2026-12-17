@@ -255,7 +255,7 @@ function product(context: RouteContext, slug: string, productId: string, rest: s
   const id = 'product'
   if (productId === 'new' && !rest) {
     const kind = context.query.kind
-    const documentPath = kind === 'stay' && context.query.setup === 'guided' ? stayHomeSetupEndpoint(slug) : productCreateEndpoint(slug, { kind, location_id: context.query.location_id, collection_id: context.query.collection_id })
+    const documentPath = kind === 'stay' && context.query.setup === 'guided' ? stayHomeSetupEndpoint(slug) + (context.query.return_to ? `&${new URLSearchParams({ return_to: context.query.return_to })}` : '') : productCreateEndpoint(slug, { kind, location_id: context.query.location_id, collection_id: context.query.collection_id })
     return { route: catalog(documentPath, slug), flags: { id, index: true, frame: true } }
   }
   if (productId === 'new') {
@@ -284,7 +284,7 @@ function product(context: RouteContext, slug: string, productId: string, rest: s
   const document = named(screen.screen ?? screen.path, params).replace(/\/\?(\w+)/g, (_, name: string) => context.query[name] ? `/${context.query[name]}` : '')
   const flags = { id: named(screen.id, params), index: screen.index ?? false, ...screen.column && { column: screen.column }, ...screen.column === 'frame' && { frame: true as const } }
   // A field document is drawn at the place the editor is scoped to.
-  return { route: catalog(listingScreenEndpoint(slug, productId, document, screen.field ? locationScope(context) : null), slug), flags }
+  return { route: catalog(listingScreenEndpoint(slug, productId, document, screen.field ? locationScope(context) : null), slug), flags, ...screen.under !== undefined && { under: `products/${productId}/${screen.under}` } }
 }
 
 // A small form returns to the page that opened it: the booking's own page, or the conversation's reservation pane. The rest return to the booking's page.

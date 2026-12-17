@@ -97,6 +97,7 @@ export function accountAvailabilityScreen(
       cards: organization.profile ? [{ ...organization.profile, label: schedule?.public_name || organization.profile.label, image: schedule?.public_photo_url || organization.profile.image }] : [],
       header_actions: [{ id: 'edit', label: t('edit'), to: destination('/profile/edit'), document: reference(path + '/profile/edit', calendarReturn) }],
       rows: [
+        ...(organization.own && !schedule?.public_bio && !schedule?.public_photo_url && !organization.profile?.image ? [{ id: 'complete-profile', label: t('introduce_yourself'), to: destination('/profile/edit'), document: reference(path + '/profile/edit', calendarReturn) }] : []),
         ...(organization.profile?.badge ? [{ id: 'verification', label: organization.profile.badge.label, icon: 'i-lucide-shield-check' }] : []),
         ...(schedule?.public_bio ? [{ id: 'biography', label: schedule.public_bio, paragraph: true as const, clamp: { lines: 4, more: t('read_more') } }] : []),
       ],
@@ -138,13 +139,13 @@ export function accountAvailabilityScreen(
       name: profileLabels.name, bio: profileLabels.bio, photo: profileLabels.photo, published: profileLabels.published,
       use_account: t('use_your_account_photo'), add: t('add_a_photo'), remove: t('remove_photo'),
       unavailable: t('this_device_cannot_choose_a_file_here'), failed: t('the_photo_could_not_be_uploaded'), not_ready: t('this_photo_is_not_ready_yet'),
-    }, { lead, account_photo: organization.own ? true : undefined, media_upload: {
+    }, { lead: t('profile_introduction_guidance'), account_photo: organization.own ? true : undefined, media_upload: {
       path: `/api/editor/organizations/${encodeURIComponent(context.organization_id)}/media/upload`, ...uploadLimit(locale, MAX_IMAGE_BYTES),
     } })
     if (concern === 'name' || concern === 'bio') return control(profileLabels[concern], concern, {
       input: profileLabels[concern],
       characters_available: platformText(locale, 'cms.value_1_characters_available', { value_1: '{value_1}' }),
-    }, { lead, max_length: concern === 'name' ? 100 : 2000 })
+    }, { lead: concern === 'bio' ? t('profile_introduction_guidance') : lead, max_length: concern === 'name' ? 100 : 2000 })
     if (concern === 'photo') return { ...control(profileLabels.photo, 'photo', {
       use_account: t('use_your_account_photo'), choose: t('select_profile_photo'), change: t('change_photo'), add: t('add_a_photo'), remove: t('remove_photo'),
       unavailable: platformText(locale, 'cms.this_device_cannot_choose_a_file_here'),
@@ -190,12 +191,13 @@ export function memberProfilePlan(organization: string | { sql: string }, member
     if (!row) throw new HTTPError({ statusCode: 404, message: t('account_availability_field_unavailable') })
     const first = row.first_hosted_at ? new Date(row.first_hosted_at) : null
     const now = new Date()
+    const months = first ? (now.getUTCFullYear() - first.getUTCFullYear()) * 12 + now.getUTCMonth() - first.getUTCMonth() - (now.getUTCDate() < first.getUTCDate() ? 1 : 0) : 0
     const years = first ? now.getUTCFullYear() - first.getUTCFullYear() - (now.getUTCMonth() < first.getUTCMonth() || now.getUTCMonth() === first.getUTCMonth() && now.getUTCDate() < first.getUTCDate() ? 1 : 0) : null
     return { id: 'identity', label: row.name, image: row.image, avatar: true, card_style: 'offer', image_size: 96,
       badge: { label: `${t('email')} · ${row.email_verified ? t('verified') : t('not_verified')}`, tone: row.email_verified ? 'success' : 'neutral' },
       stat_card: { verified: Boolean(row.email_verified), figures: [
         ...(row.review_count > 0 && row.rating !== null ? [{ value: row.review_count.toLocaleString(locale), label: t('reviews') }, { value: row.rating.toLocaleString(locale, { maximumFractionDigits: 2 }), label: t('rating') }] : []),
-        ...(years !== null ? [{ value: years.toLocaleString(locale), label: t('years_hosting') }] : []),
+        ...(years ? [{ value: years.toLocaleString(locale), label: t('years_hosting') }] : months >= 1 ? [{ value: months.toLocaleString(locale), label: t('months_hosting') }] : []),
       ] } }
 
   } }

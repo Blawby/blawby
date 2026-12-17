@@ -147,9 +147,10 @@ export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
   { path: 'shipping/zones/:zone_id', id: 'shipping-zone', view: 'shipping', leaf: 'zone', take: ['zone_id', '?location_id'] },
 
   { path: 'team', id: 'organization-members', view: 'team', leaf: 'index', index: true, blank: true, meta: { tab: 'menu', back: 'menu' } },
-  { path: 'team/invite', id: 'team-invite', endpoint: '/api/dashboard/members/invitations', take: ['org=@org'] },
+  { path: 'team/invite', id: 'team-invite', endpoint: '/api/dashboard/members/invitations', take: ['org=@org', '?listing_id'] },
   { path: 'team/:member_id', id: 'team-member', view: 'team', leaf: 'member', take: ['member_id'], index: true, blank: true },
   { path: 'team/:member_id/role', id: 'team-member-role', view: 'team', leaf: 'role', take: ['member_id'] },
+  member('homes', 'homes'),
   member('hours', 'hours', { index: true, blank: true }),
   member('hours/:concern', 'hours'),
   member('profile', 'profile', { index: true, blank: true }),
@@ -226,7 +227,8 @@ export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
  * `field` marks a field of the product (read at the catalog's location scope) rather than a screen of the stay listing.
  */
 /** `frame` takes the whole frame, as Vue's photo grids did, stepping the editor aside. */
-export interface ProductScreen { path: string; id: string; screen?: string; field?: true; index?: true | 'when-open'; column?: 'leaf' | 'frame' }
+/** `under`: the product screen a leaf opens beside when a shorter path of its own would name another screen. */
+export interface ProductScreen { path: string; id: string; screen?: string; field?: true; index?: true | 'when-open'; column?: 'leaf' | 'frame'; under?: string }
 
 export const PRODUCT_SCREENS: readonly ProductScreen[] = [
   { path: 'accessibility', id: 'product-accessibility', index: true },
@@ -250,7 +252,6 @@ export const PRODUCT_SCREENS: readonly ProductScreen[] = [
   { path: 'cancellation', id: 'product-cancellation', index: true },
   { path: 'cancellation/:period', id: 'product-cancellation-policy' },
   { path: 'check-in-method', id: 'product-check-in-method', index: true },
-  { path: 'check-in-method/instructions', id: 'product-check-in-instructions' },
   { path: 'check-in-method/method', id: 'product-check-in-method-choice' },
   { path: 'checkout-instructions', id: 'product-checkout-instructions', index: true },
   { path: 'checkout-instructions/:task', id: 'product-checkout-instruction' },
@@ -295,7 +296,7 @@ export const PRODUCT_SCREENS: readonly ProductScreen[] = [
   { path: 'photo/rooms/:room_id/privacy', id: 'product-room-privacy' },
   { path: 'photo/rooms/add', id: 'product-room-add' },
   { path: 'price', id: 'product-price', index: true },
-  { path: 'price/amounts/:product_variant_id', id: 'product-amount', screen: 'price/amounts/:product_variant_id/?location_id' },
+  { path: 'price/amounts/:product_variant_id', id: 'product-amount', screen: 'price/amounts/:product_variant_id/?location_id', under: 'price' },
   { path: 'price/early-bird', id: 'product-early-bird', index: true },
   { path: 'price/early-bird/:rule', id: 'product-early-bird-rule' },
   { path: 'price/last-minute', id: 'product-last-minute', index: true },

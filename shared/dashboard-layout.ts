@@ -2,6 +2,16 @@ import { z } from 'zod/mini'
 import './zod'
 import { dashboardDocumentReferenceSchema, dashboardPresentationSchema, dashboardReadAheadSchema } from './dashboard-presentation-contract'
 
+/** A dashboard path of one workspace: `/dashboard/` and segments, none empty, `.` or `..`, and an optional query. */
+const isDashboardPath = (path: string) => /^\/dashboard\/[^?#]+(?:\?[^#]*)?$/.test(path) && path.split('?')[0]!.split('/').slice(2).every(segment => segment !== '' && segment !== '.' && segment !== '..')
+
+/** A screen's Back to `path`, which must be in the workspace `slug`'s own dashboard: a document never sends its reader to another workspace. */
+export function dashboardBackTo(slug: string, path: string) {
+  const root = '/dashboard/' + encodeURIComponent(slug)
+  if (!isDashboardPath(path) || path !== root && !path.startsWith(root + '/') && !path.startsWith(root + '?')) throw new Error(`Back to ${path} is not in the workspace ${slug}`)
+  return path
+}
+
 const length = z.number().check(z.nonnegative())
 const ink = z.enum(['background', 'card', 'text', 'secondary', 'border', 'accent', 'error'])
 const alignment = z.enum(['start', 'center', 'end', 'stretch'])
@@ -67,7 +77,9 @@ export const dashboardLayoutSchema = z.strictObject({
 })
 export type DashboardLayout = z.infer<typeof dashboardLayoutSchema>
 
-export const layoutScreenSchema = z.object({ title: z.string(), read_ahead: dashboardReadAheadSchema, auto_open: z.optional(z.string().check(z.startsWith('/dashboard/'))), dismiss_label: z.optional(z.string()), header_dismiss: z.optional(z.literal(true)), presentation: dashboardPresentationSchema, layout: dashboardLayoutSchema, refresh_control: z.optional(dashboardLayoutNodeSchema), refresh_interval_seconds: z.optional(z.int().check(z.positive())) })
+export const layoutScreenSchema = z.object({ title: z.string(), read_ahead: dashboardReadAheadSchema, auto_open: z.optional(z.string().check(z.startsWith('/dashboard/'))), dismiss_label: z.optional(z.string()), header_dismiss: z.optional(z.literal(true)),
+  /** Where the header's Back goes when it is not the level above, as a list opened from a sheet returns to that sheet: a path in the same workspace's dashboard (`dashboardBackTo`). */
+  back_to: z.optional(z.string().check(z.refine(isDashboardPath))), presentation: dashboardPresentationSchema, layout: dashboardLayoutSchema, refresh_control: z.optional(dashboardLayoutNodeSchema), refresh_interval_seconds: z.optional(z.int().check(z.positive())) })
 export type LayoutScreen = z.infer<typeof layoutScreenSchema>
 
 /** A layout screen response: the screen, the reader's unread state when it has one, and the session it was read for. */

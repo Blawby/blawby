@@ -1,3 +1,4 @@
+import { offeringReturnTo } from '~/shared/offering-setup'
 import { assertDemoOrganizationWriteAccess, hasPlatformEventPermission } from '~/server/utils/platform-admin-users'
 import { isDemoOrganization } from '~/shared/demo'
 import { defineHandler, HTTPError } from 'nitro'
@@ -83,14 +84,17 @@ export default defineHandler(async (event) => {
   const retryingFinish = finishing && current?.finishHash && current.idempotency_key === key
   if (current ? !retryingFinish && (current.revision !== revision || current.idempotency_key !== key) : revision !== null && !completedHome) throw stayHomeDraftChanged()
   if (body.action === 'exit') {
+    const destination = offeringReturnTo(body.return_to, organization.slug)
+    if (body.return_to !== undefined && !destination) throw new HTTPError({ statusCode: 400, message: 'Choose a return destination in this business' })
+    const returnTo = destination ?? firstHomeSetupPath(organization.slug)
     const document = await readStayHomeSetupScreen(event)
     if (!current && document.commit?.kind === 'submit_request' && catalogExitIsEmpty(document.commit.exit?.empty, { answers })) {
-      return jsonResponse({ to: firstHomeSetupPath(organization.slug) })
+      return jsonResponse({ to: returnTo })
     }
     const input = snapshot()
     await stayHomeDraftPhotos(db, organization.id, input.photo_ids)
     await writeStayHomeSetupDraft(db, organization, input, current)
-    return jsonResponse({ to: firstHomeSetupPath(organization.slug) })
+    return jsonResponse({ to: returnTo })
   }
   if (step.id === 'address-search') return next()
   const address = stayHomeSetupAddress(answers)

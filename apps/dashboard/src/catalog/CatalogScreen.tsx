@@ -12,7 +12,7 @@ import { BusinessCalendarControls, calendarMain, useDateSelection } from './Busi
 import { ActivationPanel, InvitationPanel, parseActivationReview, useConfirm } from './Actions'
 import { AirbnbNotice, unsyncedOf, type Unsynced } from './Airbnb'
 import { CatalogForm } from './CatalogForm'
-import { Cards, FooterLinks, Gallery, InstallPrompt, Intro, Issues, LinkCards, PrimaryAction, SearchBox, Tiles } from './Cards'
+import { Artwork, Cards, FooterLinks, Gallery, InstallPrompt, Intro, Issues, LinkCards, PrimaryAction, SearchBox, Tiles } from './Cards'
 import { EditableList, TargetPicker, writeListEdit } from './Lists'
 import { AirbnbSync } from './AirbnbSync'
 import { PlaceSearch } from './PlaceSearch'
@@ -378,6 +378,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
       {raw && <BusinessCalendarControls doc={raw} host={host} ink={ink} go={go} saved={saved} selection={selection} route={route} headless={headless} />}
       {!doc.business_calendar?.header && <ViewBar doc={doc} ink={ink} go={go} headless={headless} />}
       <Gallery doc={doc} ink={ink} />
+      <Artwork doc={doc} />
       {!(doc.date_grid && doc.intro?.layout === 'aside') && <Intro doc={doc} ink={ink} go={go} />}
       <SearchBox doc={doc} ink={ink} query={query} setQuery={setQuery} />
       <Tiles doc={doc} ink={ink} query={cardPage ? '' : query} go={go} route={route} />

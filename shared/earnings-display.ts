@@ -1,20 +1,35 @@
 import type { DashboardPresentation } from './dashboard-presentation'
 import type { StayChannel } from './stay-channels'
+import { paymentStateLabel } from './payment-display'
+import { platformText } from './platform-locales'
+import { STAY_PAYMENT_METHODS, stayPaymentMethodLabels } from './bookings'
 
-export type ChannelReservation = { channel:StayChannel; currency:string; amount:number; count:number }
+/** `upcoming` and `upcoming_count` are the part of `amount` and `count` whose guests arrive after today. */
+export type ChannelReservation = { channel:StayChannel; currency:string; amount:number; upcoming:number; count:number; upcoming_count:number }
 export const channelReservationLabelKey = (channel: StayChannel) => channel === 'direct' ? 'cms.direct_booking_channel' : `cms.${channel}_reservations`
 /** Payments and refunds by payment month, and stored channel reservation amounts by arrival month. */
-export interface EarningsMonth { month:string; paid:number; refunded:number; channels:number; total:number; channel_reservations:ChannelReservation[] }
+export interface EarningsMonth { month:string; paid:number; refunded:number; channels:number; upcoming:number; total:number; channel_reservations:ChannelReservation[] }
 
 /** The step of the business's accent assigned to each source. */
 const earningsTints = { paid: 100, direct: 75, airbnb: 55, booking_com: 35, vrbo: 20 } satisfies Record<'paid' | StayChannel, number>
 export const earningsSourceTint = (key:string) => Object.hasOwn(earningsTints, key) ? earningsTints[key as keyof typeof earningsTints] : null
-/** A month's bar parts: payments kept (received less refunded) and each channel's reservations. */
-export function earningsParts(row:EarningsMonth):Array<{key:string;amount:number}> {
- return [{ key:'paid', amount:row.paid-row.refunded }, ...row.channel_reservations.map(reservation => ({ key:reservation.channel, amount:reservation.amount }))].filter(part => part.amount !== 0)
+/** A month's bar parts: payments kept (received less refunded) and each channel's reservations, those whose guests have arrived unless `future` adds the rest. */
+export function earningsParts(row:EarningsMonth, future = false):Array<{key:string;amount:number}> {
+ return [{ key:'paid', amount:row.paid-row.refunded }, ...row.channel_reservations.map(reservation => ({ key:reservation.channel, amount:reservation.amount-(future?0:reservation.upcoming) }))].filter(part => part.amount !== 0)
 }
+/**
+ * The one figure a screen shows for a month: the money that has arrived, and with `future` what guests arriving later bring too. Without `future`
+ * a month after `current`, the business's month now, is not reported yet (`null`).
+ */
+export function shownEarnings(row:EarningsMonth, current:string, future = false):number|null {
+ return !future && row.month > current ? null : future ? row.total : arrivedEarnings(row)
+}
+/** A month's money that has arrived: its total less what guests arriving after today bring. */
+export const arrivedEarnings = (row:EarningsMonth) => row.total - row.upcoming
 /** What `view=performance` answers: the year by month and one month by what was sold. */
 export interface EarningsPerformance {
+ /** The month the detail is of: the one asked for, or the business's month now in its own clock. */
+ month:string
  presentation:DashboardPresentation
  booking_value_title:string
  breakdown:Array<{key:string;label:string;display:string}>
@@ -23,8 +38,10 @@ export interface EarningsPerformance {
  currency:string
  payouts_connected?:boolean|null
  channel_reservations:ChannelReservation[]
- recent_payments: Array<Pick<TransactionRow, 'id' | 'title' | 'image_url' | 'created_at' | 'currency' | 'captured_amount' | 'refunded_amount'> & { booking_id: string | null }>
+ recent_payments: Array<Pick<TransactionRow, 'id' | 'title' | 'image_url' | 'currency' | 'captured_amount' | 'refunded_amount'> & { created_at: string; booking_id: string | null }>
  months:EarningsMonth[]
+ /** The selected month's tax included in its payments. */
+ tax:number
  items:Array<{title:string;image_url:string|null;paid:number;count:number}>
 }
 /** `payouts` is always null: released iPhone builds (through 1.9.4) decode the key; payouts are shown in Stripe's Express Dashboard. */
@@ -34,9 +51,21 @@ export interface EarningsOverview { presentation:DashboardPresentation; month:st
 export interface PayoutItem { gross_amount:number; fee_amount:number; buyer_name:string|null; payment_id:string; title:string; image_url:string|null; amount:number; currency:string; starts_at:string|null; ends_at:string|null; timezone:string|null; name:string|null }
 export interface PayoutDetail { created:number; id:string; amount:number; currency:string; status:string; arrival_date:number; bank:{bank_name:string|null;last4:string}|null; items:PayoutItem[]; failure_code:string|null; failure_message:string|null }
 
-/** One line of the business's transactions list. */
-export interface TransactionRow { id:string; created_at:string; currency:string; amount:number; captured_amount:number; refunded_amount:number; title:string; image_url:string|null; buyer_name:string|null; starts_at:string|null; ends_at:string|null; timezone:string|null; to:string }
-export type TransactionsScreen = { payments: TransactionRow[]; next_cursor: string | null; totals: Array<{ currency: string; net: number }>; locations: Array<{ id: string; title: string; image_url: string | null }> }
+/**
+ * One line of the business's transactions list: a Blawby payment (`created_at`, its instant) or a payment the host recorded (`method`, how it was
+ * paid, or `withheld` for a deposit kept; no time). `day` is the business's own date for either.
+ */
+export interface TransactionRow { id:string; kind:'payment'|'offline'; day:string; created_at:string|null; method:string|null; currency:string; amount:number; captured_amount:number; refunded_amount:number; title:string; image_url:string|null; buyer_name:string|null; starts_at:string|null; ends_at:string|null; timezone:string|null; to:string }
+/** What happened to a line's money: a Blawby payment's state, how a recorded payment was paid, or a deposit kept. */
+export function transactionStateLabel(row: Pick<TransactionRow, 'kind' | 'method' | 'captured_amount' | 'refunded_amount'>, locale = 'en') {
+  if (row.kind === 'payment') return paymentStateLabel(row, locale)
+  if (row.method === 'withheld') return platformText(locale, 'cms.kept')
+  const method = STAY_PAYMENT_METHODS.find(value => value === row.method)
+  if (!method) throw new Error(`A recorded payment has no method: ${row.method}`)
+  return stayPaymentMethodLabels(locale)[method]
+}
+
+export type TransactionsScreen = { payments: TransactionRow[]; next_cursor: string | null; totals: Array<{ currency: string; net: number }>; timezone: string; from: string; through: string; locations: Array<{ id: string; title: string; image_url: string | null }> }
 
 /** Agreed booking values by the visit's local month, distinct from collections and payouts. */
 export interface BookingValueReport {

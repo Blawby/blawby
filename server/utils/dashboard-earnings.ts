@@ -1,26 +1,27 @@
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { HTTPError, type H3Event } from 'nitro'
-import { preparePaymentTransactions, preparePaymentPerformance, prepareBookingValueReport, paymentPayoutExport, payoutFilters, paymentPayoutDetail, paymentPayouts, paymentTransactionDestination } from '~/server/domain/payments/earnings'
+import { businessMonth, businessMonthCandidates, preparePaymentTransactions, preparePaymentPerformance, prepareBookingValueReport, paymentPayoutExport, payoutFilters, paymentPayoutDetail, paymentPayouts, paymentTransactionDestination } from '~/server/domain/payments/earnings'
 import { prepareDashboardLocationsResource } from '~/server/utils/dashboard-locations-resource'
 import { authorizePayments, listPayments, paymentSummary, readPaymentDetails } from '~/server/domain/payments'
-import { queryAll, queryFirst } from '~/server/db'
+import { queryAll, queryFirst, type BatchQuery } from '~/server/db'
 import { dashboardOrgQueryParam, readDashboardMemberResources, getDashboardContext, type MemberResources } from '~/server/utils/dashboard-context'
 import { BATCH_VIEWER, assertOrganizationWideAccess, memberAccessPrincipal } from '~/server/utils/member-access'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { stripeConnectedAccountFromRow, stripeConnectedAccountQuery } from '~/server/utils/stripe-connect'
 import type { EarningsOverview, TransactionRow } from '~/shared/earnings-display'
-import { paymentStateLabel } from '~/shared/payment-display'
+import { transactionStateLabel } from '~/shared/earnings-display'
 import { minorAmountToMajor } from '~/shared/prices'
 import type { CurrencyCode } from '~/shared/currencies'
 import { platformText } from '~/shared/platform-locales'
 import { applicationLocale } from '~/server/utils/localization'
+import { localDateAt } from '~/utils/timezone'
 
 /** A period's payments as a spreadsheet, every one of them, with the screen's columns in the reader's language. A buyer writes their own name, so text a spreadsheet would run as a formula is kept as text. */
 function transactionsCsv(rows: TransactionRow[], locale: string) {
   const t = (key: string) => platformText(locale, key)
   const cell = (value: string | number) => `"${(typeof value === 'string' && /^[=+\-@\t\r]/.test(value) && !/^-\d+(?:\.\d+)?$/.test(value) ? `'${value}` : String(value)).replace(/"/g, '""')}"`
   return [[t('cms.date'), t('cms.status'), t('cms.buyer'), t('cms.item'), t('cms.paid'), t('cms.refunded'), t('cms.insights_currency'), t('cms.payment_id')],
-    ...rows.map(row => [row.created_at.slice(0, 10), paymentStateLabel(row, locale), row.buyer_name ?? '', row.title, minorAmountToMajor(row.captured_amount, row.currency as CurrencyCode), minorAmountToMajor(row.refunded_amount, row.currency as CurrencyCode), row.currency, row.id])]
+    ...rows.map(row => [row.day, transactionStateLabel(row, locale), row.buyer_name ?? '', row.title, minorAmountToMajor(row.captured_amount, row.currency as CurrencyCode), minorAmountToMajor(row.refunded_amount, row.currency as CurrencyCode), row.currency, row.id])]
     .map(line => line.map(cell).join(',')).join('\n')
 }
 
@@ -31,27 +32,41 @@ export async function readDashboardEarnings(event: H3Event, query: { year?: unkn
   return plan.read(await readDashboardMemberResources(event, { slug }, plan.queries))
 }
 
-/** A year's earnings by month and one month's detail, as statements read under the viewer's membership. */
-export function prepareDashboardEarnings(query: { year?: unknown; month?: unknown; comparison?: unknown }, locale: string) {
+/**
+ * Plans for a period the business's own month decides when none is asked for. Its clock is read in the same batch as the period, so a plan is prepared
+ * for each month the business can be in now (two only around a month's turn) and the read keeps the one for its month.
+ */
+function inBusinessMonth<P extends { queries: BatchQuery[] }, R>(now: Date, period: (month: string) => string, prepare: (period: string) => P, read: (plan: P, resources: Pick<MemberResources, 'organization' | 'userId' | 'rows'>) => Promise<R>) {
+  const candidates = businessMonthCandidates(now)
+  const periods = [...new Set(candidates.map(period))]
+  const plans = periods.map(prepare)
+  return { queries: plans.flatMap(plan => plan.queries), read(resources: Pick<MemberResources, 'organization' | 'userId' | 'rows'>) {
+    const index = periods.indexOf(period(businessMonth(now, resources.organization.timezone)))
+    if (index < 0) throw new HTTPError({ statusCode: 500, message: 'The business’s month was not prepared', data: { code: 'EARNINGS_PERIOD_MISSING', field: 'month' } })
+    const start = plans.slice(0, index).reduce((sum, plan) => sum + plan.queries.length, 0)
+    return read(plans[index]!, { ...resources, rows: resources.rows.slice(start, start + plans[index]!.queries.length) })
+  } }
+}
+
+/** A year's earnings by month and one month's detail, as statements read under the viewer's membership; with no month asked for, the business's month now. */
+export function prepareDashboardEarnings(query: { year?: unknown; month?: unknown; comparison?: unknown }, locale: string, now = new Date()) {
   if (query.comparison !== undefined && query.comparison !== 'previous_year') throw new HTTPError({ statusCode: 400, message: 'comparison must be previous_year', data: { code: 'INVALID_EARNINGS_PERIOD', field: 'comparison' } })
   const comparison = query.comparison === 'previous_year'
-  const now = new Date()
-  const requestedMonth = typeof query.month === 'string' ? query.month : undefined
-  const year = Number(query.year ?? requestedMonth?.slice(0, 4) ?? now.getUTCFullYear())
-  const month = requestedMonth ?? `${year}-${now.toISOString().slice(5, 7)}`
   const readsPayments = roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ payments: ['read'] }))
   const readsPayouts = roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ payments: ['payouts'] }))
-  const plan = preparePaymentPerformance({ sql: `CASE WHEN ${readsPayments} THEN ${BATCH_VIEWER.organization} END` }, year, month, { sql: readsPayouts }, comparison && Number(month.slice(0, 4)) > 2000)
-  return { queries: plan.queries, async read({ organization, userId, rows }: Pick<MemberResources, 'organization' | 'userId' | 'rows'>) {
-    await authorizePayments({ organizationId: organization.id, userId, role: organization.role }, 'read')
-    return plan.read(rows, organization.id, locale)
-  } }
+  const asked = typeof query.month === 'string' ? query.month : undefined
+  return inBusinessMonth(now, current => asked ?? `${query.year ?? current.slice(0, 4)}-${current.slice(5)}`,
+    month => preparePaymentPerformance({ sql: `CASE WHEN ${readsPayments} THEN ${BATCH_VIEWER.organization} END` }, Number(query.year ?? month.slice(0, 4)), month, { sql: readsPayouts }, comparison && Number(month.slice(0, 4)) > 2000),
+    async (plan, { organization, userId, rows }) => {
+      await authorizePayments({ organizationId: organization.id, userId, role: organization.role }, 'read')
+      return plan.read(rows, organization.id, locale)
+    })
 }
 
 /** The Earnings landing page: the month's summary. Payouts are Stripe's, shown in its Express Dashboard; released iPhone builds (through 1.9.4) still decode the `payouts` key. */
 export async function readDashboardEarningsOverview(event: H3Event, query: { year?: unknown; month?: unknown }, orgSlug?: string): Promise<EarningsOverview> {
-  const month = typeof query.month === 'string' ? query.month : new Date().toISOString().slice(0, 7)
-  return { presentation: dashboardPresentation, month, performance: await readDashboardEarnings(event, { year: query.year, month }, orgSlug), payouts: null }
+  const performance = await readDashboardEarnings(event, { year: query.year, month: query.month }, orgSlug)
+  return { presentation: dashboardPresentation, month: performance.month, performance, payouts: null }
 }
 
 export async function readDashboardPayoutAccount(event: H3Event) {
@@ -74,14 +89,14 @@ export async function readDashboardBookingValue(event: H3Event, query: { year?: 
 }
 
 /** A year's booking value, as statements read under the viewer's membership. */
-export function prepareDashboardBookingValue(query: { year?: unknown }, locale: string) {
-  const year = Number(query.year ?? new Date().getUTCFullYear())
+export function prepareDashboardBookingValue(query: { year?: unknown }, locale: string, now = new Date()) {
   const allowed = roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ payments: ['read'] }))
-  const plan = prepareBookingValueReport({ sql: `CASE WHEN ${allowed} THEN ${BATCH_VIEWER.organization} END` }, year)
-  return { queries: plan.queries, async read({ organization, userId, rows }: Pick<MemberResources, 'organization' | 'userId' | 'rows'>) {
-    await authorizePayments({ organizationId: organization.id, userId, role: organization.role }, 'read')
-    return plan.read(rows, organization.id, organization.vertical, locale)
-  } }
+  return inBusinessMonth(now, current => String(query.year ?? current.slice(0, 4)),
+    year => prepareBookingValueReport({ sql: `CASE WHEN ${allowed} THEN ${BATCH_VIEWER.organization} END` }, Number(year)),
+    async (plan, { organization, userId, rows }) => {
+      await authorizePayments({ organizationId: organization.id, userId, role: organization.role }, 'read')
+      return plan.read(rows, organization.id, organization.vertical, locale)
+    })
 }
 
 /** Transactions, their pictures and the visible location filter are one authorized screen read. */
@@ -92,28 +107,38 @@ export async function readDashboardTransactions(event: H3Event, query: Record<st
   return plan.read(await readDashboardMemberResources(event, { slug }, plan.queries))
 }
 
-/** Transactions and the location filter as statements read under the viewer's membership, in a screen's batch or on their own. */
+/**
+ * Transactions and the location filter as statements read under the viewer's membership, in a screen's batch or on their own. `from` and `through`
+ * are the business's own days; without them the period is its last 12 months, this one included, read in its clock once the batch has read it.
+ */
 export function prepareDashboardTransactions(event: H3Event, query: Record<string, unknown>) {
-  for (const key of ['from', 'to', 'after', 'location_id'] as const) {
+  for (const key of ['from', 'through', 'after', 'location_id'] as const) {
     if (query[key] !== undefined && (typeof query[key] !== 'string' || !query[key].trim())) throw new HTTPError({ statusCode: 400, message: `A valid ${key} is required`, data: { code: 'INVALID_QUERY', field: key } })
   }
   if (query.earnings_type !== undefined && query.earnings_type !== 'paid' && query.earnings_type !== 'refunded') throw new HTTPError({ statusCode: 400, message: 'Choose a valid earnings type', data: { code: 'INVALID_QUERY', field: 'earnings_type' } })
   const now = new Date()
   const limit = query.limit === undefined ? undefined : typeof query.limit === 'string' && /^\d+$/.test(query.limit) ? Number(query.limit) : NaN
+  const asked = { from: query.from as string | undefined, through: query.through as string | undefined }
+  // Before the business's clock is read, its 12 months start in the month any clock is in now, eleven back, and end on the day any clock is on.
+  const months = businessMonthCandidates(now)
   const plan = preparePaymentTransactions({ sql: BATCH_VIEWER.organization }, {
-    from: query.from as string | undefined ?? new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString(),
-    to: query.to as string | undefined ?? now.toISOString(), after: query.after as string | undefined,
-    limit, location_id: query.location_id as string | undefined, earnings_type: query.earnings_type as 'paid' | 'refunded' | undefined,
+    from: asked.from ?? `${shiftMonth(months[0]!, -11)}-01`, through: asked.through ?? localDateAt(now, 'Etc/GMT-14'),
+    ...asked.from ? {} : { from_latest: `${shiftMonth(months.at(-1)!, -11)}-01` }, ...asked.through ? {} : { through_earliest: localDateAt(now, 'Etc/GMT+12') },
+    after: query.after as string | undefined, limit, location_id: query.location_id as string | undefined, earnings_type: query.earnings_type as 'paid' | 'refunded' | undefined,
     ...query.view === 'transactions_export' ? { all: true as const } : {},
   })
   const locations = prepareDashboardLocationsResource({ sql: BATCH_VIEWER.organization })
   return { queries: [...plan.queries, ...locations.queries], async read({ db, env, organization, userId, rows }: Pick<MemberResources, 'db' | 'env' | 'organization' | 'userId' | 'rows'>) {
     await assertOrganizationWideAccess(db, memberAccessPrincipal(organization, { env, event }))
     await authorizePayments({ organizationId: organization.id, userId, role: organization.role }, 'read')
-    return { ...plan.read(rows.slice(0, plan.queries.length), organization.id, organization.slug),
+    const timezone = organization.timezone
+    const period = { from: asked.from ?? `${shiftMonth(businessMonth(now, timezone), -11)}-01`, through: asked.through ?? localDateAt(now, timezone) }
+    return { ...plan.read(rows.slice(0, plan.queries.length), organization.id, organization.slug, { timezone, ...period }), from: period.from, through: period.through,
       locations: locations.read(rows.slice(plan.queries.length), organization.id).locations }
   } }
 }
+
+const shiftMonth = (month: string, by: number) => new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1 + by, 1)).toISOString().slice(0, 7)
 
 type FinancialPage = { rows: Array<{ id: string }>; next_cursor: string | null; source: string; refreshed_at: string }
 

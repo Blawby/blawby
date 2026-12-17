@@ -1,5 +1,5 @@
 import { matchesSearch } from '~/shared/search'
-import { uploadLimit } from '~/server/utils/media-mime'
+import { uploadLimit, MAX_IMAGE_BYTES } from '~/server/utils/media-mime'
 import { applicationLocale, translationControl } from '~/server/utils/localization'
 import { platformText } from '~/shared/platform-locales'
 import { integrationsListPane } from '~/server/utils/dashboard-connections'
@@ -348,7 +348,7 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
       document.create_open = name.to
     } else if (field === 'photo' && authoredSection) {
       document.fields = [{ key: 'asset_id', label: t(dishSection ? 'section_photo' : 'collection_photo'), kind: 'upload', value: authoredSection.image?.asset_id ?? '', display_url: authoredSection.image?.public_url ?? null,
-        optional: true, empty_as_null: true, upload: { path: `/api/editor/organizations/${encodeURIComponent(organization.id)}/media/upload`, field: 'image', accept: 'image', ...uploadLimit(locale, 20 * 1024 * 1024),
+        optional: true, empty_as_null: true, upload: { path: `/api/editor/organizations/${encodeURIComponent(organization.id)}/media/upload`, field: 'image', accept: 'image', ...uploadLimit(locale, MAX_IMAGE_BYTES),
           choose_label: t(authoredSection.image ? 'change_photo' : 'choose_photo'), replace_label: t('change_photo'), remove_label: t('remove_photo') } }]
       document.save_label = t('save')
       document.commit = { kind: 'submit_request', path: `/api/editor/organizations/${encodeURIComponent(organization.id)}/media/placements${queryScope}`, method: 'PUT',

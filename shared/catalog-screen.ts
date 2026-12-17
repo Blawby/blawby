@@ -191,6 +191,9 @@ const catalogRowSchema = z.object({
   /** `tile`: a compact muted card, its label over its value in large type, as a setting's current value that opens its screen. */
   /** `summary`: Vue's month surface: the label, the total in large type and its period centred over the chart, its columns as a legend, then its `open_label` button. */
   card_style: z.optional(z.enum(['report', 'summary', 'banner', 'offer', 'tile'])), image_size: z.optional(z.number().check(z.positive())),
+  details: z.optional(z.object({ label: z.string(), rows: z.array(z.object({ label: z.string(), value: z.string(), total: z.optional(z.literal(true)) })) })),
+  switch_link: z.optional(z.object({ label: z.string(), value: z.boolean(), to: z.string() })),
+  leading_icon: z.optional(z.literal(true)),
   chart: z.optional(catalogChartSchema), dialog: z.optional(catalogDialogSchema),
   avatar: z.optional(z.literal(true)), photos: z.optional(z.array(z.string())), photo_summary: z.optional(z.string()),
   /** An avatar's corner mark, as the channel a stay was booked through, and the party beyond this person as "+N" beside it, as Vue's reservation. */
@@ -208,10 +211,12 @@ const catalogRowSchema = z.object({
   clamp: z.optional(z.object({ lines: z.int().check(z.positive()), more: z.string() })),
   /** The summary is the record's own title, shown at title size. */
   summary_style: z.optional(z.literal('title')),
+  hero: z.optional(z.literal(true)),
+  label_lines: z.optional(z.int().check(z.positive())),
   summary_lines: z.optional(z.int().check(z.positive())),
   /** The summary as labelled values side by side, such as check-in beside checkout. */
   /** On a `summary` card, each is a legend line led by a dot in its part's colour (none for a value the chart doesn't draw). */
-  columns: z.optional(z.array(z.object({ label: z.string(), value: z.string(), light: z.optional(chartColor), dark: z.optional(chartColor) }))),
+  columns: z.optional(z.array(z.object({ label: z.string(), value: z.string(), light: z.optional(chartColor), dark: z.optional(chartColor), total: z.optional(z.literal(true)) }))),
   /** A full-width button at the card's foot opening its `to`, in place of the whole card being a link. */
   open_label: z.optional(z.string()),
   /** The first few of a record's chosen features, each with its picture, then a line naming how many more there are. */
@@ -259,12 +264,13 @@ const catalogFieldEditSchema = z.discriminatedUnion('kind', [
 const formBodySchema = z.record(z.string(), z.unknown())
 /** A large editable figure. A rate preview uses the same major amount and percentage as the draft. */
 const figureSchema = z.object({
+  result_hero: z.optional(z.literal(true)),
   step: z.optional(z.number().check(z.positive())),
   signed_percent: z.optional(z.literal(true)),
   money: z.optional(z.object({ locale: z.string(), currency: z.string(), caption: z.optional(z.string()) })),
   range: z.optional(z.object({ min: z.number(), max: z.number(), step: z.number().check(z.positive()), initial: z.optional(z.number()) })),
   consequence: z.optional(z.intersection(z.object({
-    label: z.string(), locale: z.string(), currency: z.string(),
+    label: z.string(), unit_label: z.optional(z.string()), locale: z.string(), currency: z.string(),
     nights: z.int().check(z.positive()), saved_percent: z.optional(z.number()), discount: z.optional(z.literal(true)),
   }), z.union([z.object({ base_field: z.string() }), z.object({ base_price_minor: z.nullable(z.int().check(z.nonnegative())) })]))),
   help: z.optional(z.object({ label: z.string(), to: z.string() })),
@@ -283,6 +289,8 @@ const catalogFieldSchema = z.object({
   joined: z.optional(z.literal(true)),
   separated: z.optional(z.literal(true)),
   choices: z.optional(z.array(z.object({ value: z.string(), label: z.string(), group: z.optional(z.string()), description: z.optional(z.string()),
+    /** How the choice reads inside the field summary's sentence, where its label's casing would be wrong ("check-in" for "Check-in"). */
+    sentence_label: z.optional(z.string()),
     /** A choice shown for what it is but not chosen here: its description says why. */
     disabled: z.optional(z.literal(true)),
     /** A plan card’s price and included features. */
@@ -329,6 +337,7 @@ const catalogFieldSchema = z.object({
   character_count: z.optional(z.object({ label: z.string(), locale: z.string() })),
   insertions: z.optional(z.array(z.object({ label: z.string(), value: z.string() }))),
   inline_toggle: z.optional(z.literal(true)),
+  percent_card: z.optional(z.object({ field: z.string() })),
   selection_group: z.optional(z.object({ id: z.string(), max: z.int().check(z.positive()), icon: z.string() })),
   /** The field's name as a screen reader says it, the label with its unit in the reader's language. Sent for a field with a `suffix`. */
   accessible_label: z.optional(z.string()),
@@ -372,7 +381,9 @@ const catalogFieldSchema = z.object({
     /** The first photo's mark, and what moving the second earlier does: it becomes the cover. */
     cover_label: z.optional(z.string()), make_cover_label: z.optional(z.string()),
     /** Where the device drops files, the words of the drop area and of its chooser button, and of a dropped file that is not a readable photo. */
-    drop_label: z.optional(z.string()), browse_label: z.optional(z.string()), unreadable_label: z.optional(z.string()), limit_label: z.optional(z.string()) })),
+    inline_library: z.optional(z.literal(true)),
+    /** Drawn as one large photo tile with its drop area, as a listing's photo leaves; other image uploads keep their compact control. */
+    tile: z.optional(z.literal(true)), drop_label: z.optional(z.string()), browse_label: z.optional(z.string()), unreadable_label: z.optional(z.string()), limit_label: z.optional(z.string()) })),
   /** Gallery tools belonging to an ordered media field. Category changes save on the asset, independently of its placement. */
   gallery: z.optional(z.object({
     asset_path: z.string().check(z.startsWith('/api/')),
@@ -535,6 +546,7 @@ export type ThreadScreen = z.infer<typeof threadSchema>
 
 const catalogStepSchema = z.object({
   id: z.string(), title: z.string(), progress: z.string(), detail: z.optional(z.string()), next_label: z.optional(z.string()), fields: z.array(z.string()),
+  introduction: z.optional(z.object({ title: z.string(), detail: z.string(), image: z.string(), progress: z.optional(z.object({ label: z.string(), position: z.int().check(z.gte(0)), total: z.int().check(z.positive()), segmented: z.optional(z.boolean()) })) })),
   controls: z.optional(z.array(catalogFieldSchema)),
   base: z.optional(formBodySchema),
   instructions: z.optional(z.array(z.string())),
@@ -574,9 +586,11 @@ const catalogScreenSchema = z.object({
   destination: z.optional(z.object({ view: z.string(), query: z.record(z.string(), z.string()) })),
   toolbar: z.optional(z.array(catalogRowSchema)),
   intro: z.optional(z.object({ title: z.optional(z.string()), icon: z.optional(z.string()), heading: z.optional(z.string()), layout: z.optional(z.literal('aside')), rows: z.array(catalogRowSchema) })),
+  /** A picture centred above the rows, as Airbnb's house over Listing status. */
+  artwork: z.optional(z.string()),
   /** Photos shown across the top, one to a page. */
   /** The photos the screen opens with, one to a page, with what its previous and next buttons are called. */
-  gallery: z.optional(z.object({ label: z.string(), urls: z.array(z.string()), preview_urls: z.optional(z.array(z.nullable(z.string()))), previous_label: z.string(), next_label: z.string() })),
+  gallery: z.optional(z.object({ image_ratio: z.optional(z.number().check(z.positive())), label: z.string(), urls: z.array(z.string()), preview_urls: z.optional(z.array(z.nullable(z.string()))), previous_label: z.string(), next_label: z.string() })),
   /** What a reservation's travel itinerary prints; shown by a row whose action is `print_itinerary`. */
   itinerary: z.optional(catalogItinerarySchema),
   card_layout: z.optional(z.object({ image_ratio: z.number().check(z.positive()), missing_image_label: z.string() })),
@@ -595,7 +609,7 @@ const catalogScreenSchema = z.object({
   header_actions: z.optional(z.array(catalogRowSchema)), insights: z.optional(z.nullable(insightsIndexSchema)),
   permissions: z.optional(z.object({ payments: z.boolean(), billing: z.boolean(), team: z.boolean(), invite: z.boolean() })),
   footer_links: z.optional(z.array(z.object({ label: z.string(), to: z.string() }))),
-  link_cards: z.optional(z.array(z.object({ id: z.string(), title: z.string(), url: z.string(), open_label: z.string(),
+  link_cards: z.optional(z.array(z.object({ id: z.string(), title: z.string(), url: z.string(), labelled: z.optional(z.literal(true)), open_label: z.string(),
     copy_label: z.string(), copied_label: z.string(), copy_error: z.string() }))),
   install_prompt: z.optional(z.object({ label: z.string(), detail: z.string(), button_label: z.string(), image: z.string(), image_size: z.number().check(z.positive()) })),
   edit_label: z.optional(z.string()), done_label: z.optional(z.string()), primary_action: z.optional(catalogRowSchema),

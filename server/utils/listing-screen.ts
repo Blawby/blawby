@@ -146,7 +146,7 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
   }
   switch (screen.startsWith('availability/') ? 'availability' : addingAmenities ? 'amenities/add' : screen) {
     case 'custom-link':
-      return form(t('custom_link'), base, [{ key: 'slug', label: t('custom_link'), kind: 'text', value: product.slug, trim: true, max_length: PRODUCT_LIMITS.slug, slug_preview: { prefix: publicUrl?.slice(0, publicUrl.lastIndexOf('/') + 1) ?? '', unchanged: t('nothing_changed') } }], {}, { error_messages: { PRODUCT_SLUG_IN_USE: t('custom_link_taken') }, ...(publicUrl ? { lead: publicUrl } : {}) })
+      return form(t('custom_link'), base, [{ key: 'slug', label: t('custom_link'), kind: 'text', value: product.slug, trim: true, max_length: PRODUCT_LIMITS.slug, slug_preview: { prefix: publicUrl?.slice(0, publicUrl.lastIndexOf('/') + 1) ?? '', unchanged: t('nothing_changed') } }], {}, { error_messages: { PRODUCT_SLUG_IN_USE: t('custom_link_taken') } })
     case 'security-deposit': {
       const currency = organization.default_currency
       if (!isCurrencyCode(currency)) throw new Error('Unsupported organization currency')
@@ -183,7 +183,7 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
       const groups = Object.entries(stayPropertyTypeGroups(locale)), types = stayPropertyTypes(locale)
       const unset = { value: '', label: t('not_set') }
       return form(t('property_type'), base, [
-        { key: 'stay.property_type_group', label: t('choose_property_type'), kind: 'radio', choice_layout: 'tiles', value: stay.property_type_group ?? '', clears: ['stay.property_type'], optional: true, empty_as_null: true,
+        { key: 'stay.property_type_group', label: t('which_is_most_like_your_place'), kind: 'radio', choice_layout: 'tiles', value: stay.property_type_group ?? '', clears: ['stay.property_type'], optional: true, empty_as_null: true,
           choices: [{ ...unset, body: { property_type_group: null, property_type: null } }, ...groups.map(([value, entry]) => ({ value, label: entry.label, icon: entry.icon, body: { property_type_group: value } }))] },
         { key: 'stay.property_type', label: t('property_type'), kind: 'radio', choice_layout: 'cards', value: stay.property_type ?? '',
           visible_when: [{ field: 'stay.property_type_group', values: groups.map(([group]) => group) }],
@@ -423,14 +423,13 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
     })
     return { title: t('description'), presentation: dashboardPresentation, fields: [], back_to: base, rows: [
       preview('listing-description', t('listing_description'), product.description),
+      preview('tagline', t('short_introduction'), product.details.tagline),
       ...fields.map(field => preview(field.key, field.name, product.details[field.key]))] }
   }
   if (section === 'listing-description' && screen.startsWith('description/')) {
-    const tagline = productDetailFields('stay', locale).find(field => field.key === 'tagline')
-    return form(t('listing_description'), base, [{ key: 'description', label: t('listing_description'), kind: 'textarea', value: product.description ?? '', max_length: PRODUCT_LIMITS.description, text_editor: {} },
-      ...tagline ? [{ key: 'details.tagline', label: t('short_introduction'), kind: 'text' as const, value: typeof product.details.tagline === 'string' ? product.details.tagline : '', optional: true, empty_as_null: true as const, hint: t('optional') }] : []],
-      { details_mode: 'merge' }, { allow_unchanged: false })
+    return form(t('listing_description'), `${base}/description`, [{ key: 'description', label: t('listing_description'), kind: 'textarea', value: product.description ?? '', max_length: PRODUCT_LIMITS.description, text_editor: {} }], {}, { allow_unchanged: false })
   }
+  if (section === 'tagline' && screen.startsWith('description/')) return form(t('short_introduction'), `${base}/description`, [{ key: 'details.tagline', label: t('short_introduction'), kind: 'text', value: typeof product.details.tagline === 'string' ? product.details.tagline : '', optional: true, empty_as_null: true, text_editor: {} }], { details_mode: 'merge' })
   const field = fields.find(entry => entry.key === section)
   if (!field) throw new HTTPError({ statusCode: 404, message: 'Listing screen not found', data: { code: 'PRODUCT_SCREEN_NOT_FOUND', field: 'screen' } })
   const value = product.details[field.key]

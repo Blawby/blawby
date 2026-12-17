@@ -4,7 +4,7 @@ import { stayTurnoverSql } from '~/server/domain/turnover-checklists'
 import { AIRBNB_ONLY_FIELD_KEYS, type AirbnbOnlyField } from '~/shared/catalog-screen'
 import { platformOrigin } from '~/server/utils/dashboard-notification-links'
 import { guestEmailRefusal } from '~/server/utils/email-delivery'
-import { stayReadinessPhase, turnoverReadiness, type StoredTurnover, type TurnoverReadiness } from '~/shared/turnover-checklist'
+import { turnoverReadiness, type StoredTurnover, type TurnoverReadiness } from '~/shared/turnover-checklist'
 import { PLATFORM_MESSAGE_AUTHOR_KIND } from '~/shared/messages-contract'
 import { platformText } from '~/shared/platform-locales'
 import { calendarDayOffset } from '~/shared/calendar-date'
@@ -1226,7 +1226,7 @@ async function checkInPhotoIds(db: DbClient, organizationId: string, productId: 
     WHERE mp.organization_id = ? AND mp.owner_type = 'product' AND mp.owner_id = ? AND mp.status = 'active' AND (mp.slot = 'check_in' OR mp.slot GLOB '${CHECK_IN_UPLOAD_SLOT}*')`,
   [organizationId, productId])
   const owned = new Set(held.map(row => row.asset_id))
-  if (ids.some(id => !owned.has(id))) fail(422, 'INVALID_DETAIL', 'Upload check-in photos from the check-in instructions editor', 'check_in_photo_ids')
+  if (ids.some(id => !owned.has(id))) fail(422, 'INVALID_DETAIL', 'Upload check-in photos from the check-in method screen', 'check_in_photo_ids')
   return { ids, dropped: [...new Set(held.filter(row => row.slot === 'check_in' && !ids.includes(row.asset_id)).map(row => row.asset_id))] }
 }
 
@@ -1887,7 +1887,7 @@ export function stayDetailQuery(access: StayAccess, stayId: string): BatchQuery 
 export function stayDetailSelection(organization: BatchQuery, stay: string | BatchQuery, manage: boolean, scope: ReturnType<typeof visibleHomes> = { sql: '1 = 1', params: [] }): BatchQuery {
   const paymentColumns = manage ? `, ${stayMoneyColumns('s')}` : ''
   return {
-    query: `SELECT ${STAY_COLUMNS}, (SELECT u.image FROM user u WHERE u.id = s.user_id) AS guest_image_url, ${stayTurnoverSql('s', 'before')} AS turnover_before, ${stayTurnoverSql('s', 'after')} AS turnover_after ${paymentColumns}
+    query: `SELECT ${STAY_COLUMNS}, (SELECT u.image FROM user u WHERE u.id = s.user_id) AS guest_image_url, ${stayTurnoverSql('s', 'before')} AS turnover_before ${paymentColumns}
       FROM ${STAY_FROM}
      WHERE s.organization_id = ${organization.query} AND s.id = ${typeof stay === 'string' ? '?' : stay.query} AND s.product_session_id IS NULL AND ${scope.sql}`,
     params: [...organization.params ?? [], ...(typeof stay === 'string' ? [stay] : stay.params ?? []), ...scope.params],
@@ -1896,12 +1896,12 @@ export function stayDetailSelection(organization: BatchQuery, stay: string | Bat
 
 export function stayDetailFrom<A extends StayAccess>(access: A, row: unknown, now = new Date(), locale = 'en'): StayDetailView<A> {
   if (!row) fail(404, 'STAY_NOT_FOUND', 'That stay is not in this organization')
-  const { offline_payments_json: offline, online_payments_json: online, installments_json: plan, guest_image_url, turnover_before: before, turnover_after: after, ...record } = row as Record<string, unknown>
-    & Pick<StayDetail, 'guest_image_url'> & { offline_payments_json?: string; online_payments_json?: string; installments_json?: string | null; turnover_before: string | null; turnover_after: string | null }
+  const { offline_payments_json: offline, online_payments_json: online, installments_json: plan, guest_image_url, turnover_before: before, ...record } = row as Record<string, unknown>
+    & Pick<StayDetail, 'guest_image_url'> & { offline_payments_json?: string; online_payments_json?: string; installments_json?: string | null; turnover_before: string | null }
   const stay = mapStay(record)
-  const phase = stayReadinessPhase(stay.starts_at, localDateAt(now, stay.timezone), stay.actual_check_out_date ?? stay.check_out_date, now)
-  const turnover = stay.status === 'confirmed' && phase ? phase === 'after' ? after : before : null
-  const readiness = turnover == null ? null : turnoverReadiness(JSON.parse(turnover) as StoredTurnover, phase === 'after' ? stay.ends_at : stay.starts_at, now, locale)
+  const today = localDateAt(now, stay.timezone)
+  const turnover = stay.status === 'confirmed' && today <= stay.check_in_date && today < (stay.actual_check_out_date ?? stay.check_out_date) ? before : null
+  const readiness = turnover == null ? null : turnoverReadiness(JSON.parse(turnover) as StoredTurnover, stay.starts_at, now, locale)
   if (!access.manage) return { ...stayTurnover(stay), readiness } as StayDetailView<A>
   if (offline === undefined || online === undefined) throw new Error('The stay detail query did not return its payment data')
   const money = stayMoney(stay, { offline_payments_json: offline, online_payments_json: online, installments_json: plan ?? null })
@@ -5352,15 +5352,18 @@ export function channelReservationAmountQuery(organizationId: string | { sql: st
   }
 }
 
-export function channelReservationAmounts(result: D1Result, year: number) {
+/** Each month's channel reservations by arrival day in the home's clock; `upcoming` and `upcoming_count` are the part arriving after today there. */
+export function channelReservationAmounts(result: D1Result, year: number, now = new Date()) {
   const reservations = result.results as Array<{ channel: StayChannel; currency: string; total_minor: number; starts_at: string; timezone: string }>
-  const totals = new Map<string, { month: string; channel: StayChannel; currency: string; amount: number; count: number }>()
+  const totals = new Map<string, { month: string; channel: StayChannel; currency: string; amount: number; upcoming: number; count: number; upcoming_count: number }>()
   for (const reservation of reservations) {
-    const month = bookingDay(reservation.starts_at, reservation.timezone).slice(0, 7)
+    const arrival = bookingDay(reservation.starts_at, reservation.timezone)
+    const month = arrival.slice(0, 7)
     if (!month.startsWith(`${year}-`)) continue
     const key = `${month} ${reservation.channel} ${reservation.currency}`
-    const total = totals.get(key) ?? { month, channel: reservation.channel, currency: reservation.currency, amount: 0, count: 0 }
-    totals.set(key, { ...total, amount: total.amount + reservation.total_minor, count: total.count + 1 })
+    const total = totals.get(key) ?? { month, channel: reservation.channel, currency: reservation.currency, amount: 0, upcoming: 0, count: 0, upcoming_count: 0 }
+    const ahead = arrival > localDateAt(now, reservation.timezone)
+    totals.set(key, { ...total, amount: total.amount + reservation.total_minor, upcoming: total.upcoming + (ahead ? reservation.total_minor : 0), count: total.count + 1, upcoming_count: total.upcoming_count + (ahead ? 1 : 0) })
   }
   const rows = [...totals.values()].sort((a, b) => a.channel.localeCompare(b.channel) || a.currency.localeCompare(b.currency))
   for (const row of rows) {

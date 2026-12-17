@@ -42,7 +42,7 @@ import { SetupStepHeading, SetupStepProgress } from './SetupStepShell'
 import { FieldError, FieldFocus, FieldLabel, IconButton, NumberStepper, OutlineButton, SectionHeading, type Problem, SelectField, TextField, ToggleRow, fieldFrame, focusRing, problemProps, spacePresses } from '../FormControls'
 import { Button } from '../agreement/ui'
 import { Avatar, RowButton } from './Rows'
-import { useLink } from './link'
+import { useImage, useLink } from './link'
 import { isEmailAddress } from '../../../../shared/email-address'
 
 // TipTap is its own chunk: only a screen with a rich text field loads it.
@@ -201,6 +201,7 @@ function UploadControl({ field, value, setValue, host, disabled, ink }: { field:
     } catch (cause) { setFailure(say(cause)) } finally { setBusy(false) }
   }
   const button = (label: string, onPress: () => void) => <OutlineButton label={label} onPress={onPress} disabled={disabled || busy} ink={ink} />
+  if (upload.accept === 'image' && upload.tile) return <PhotosControl field={{ ...field, max_items: 1, display_urls: preview && value ? { [value]: preview } : {} }} values={value ? [value] : []} setValues={next => setValue(next[0] ?? '')} host={host} disabled={disabled} ink={ink} />
   return <View style={{ gap: 8 }}>
     {preview && upload.accept === 'image' ? <Image accessibilityLabel={field.label} source={{ uri: preview }} style={{ width: 96, height: 96, borderRadius: 8 }} /> : null}
     {value && upload.accept === 'pdf' ? <Text style={{ color: ink.text }}>{name ?? field.label}</Text> : null}
@@ -379,6 +380,9 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
   const [visited, setVisited] = useState<string[]>([])
   const stepIndex = Math.max(0, steps?.findIndex(entry => entry.id === stepId) ?? 0)
   const step = doc.setup_step ?? steps?.[stepIndex]
+  const image = useImage()
+  const [introduced, setIntroduced] = useState<string[]>([])
+  const introduction = step?.introduction && !introduced.includes(step.id) ? step.introduction : undefined
   const finishing = step?.finish?.when.every(rule => rule.values.includes(draft[rule.field] ?? '')) ?? false
   const lastStep = !steps || stepIndex === steps.length - 1 || finishing
   const title = step?.title
@@ -835,6 +839,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
   const summaryText = () => {
     const summary = doc.field_summary
     if (!summary) return ''
+    const template = summary.templates?.find(entry => entry.values.includes(draft[entry.field] ?? ''))?.template ?? summary.template
     const values = summary.fields.map(key => {
       const source = doc.fields.find(candidate => candidate.key === key)
       const value = draft[key] ?? ''
@@ -842,9 +847,10 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
         const [hour, minute] = value.split(':').map(Number)
         return new Intl.DateTimeFormat(summary.locale, { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' }).format(new Date(Date.UTC(2000, 0, 1, hour, minute)))
       }
-      return source?.choices?.find(choice => choice.value === value)?.label ?? value
+      const choice = source?.choices?.find(candidate => candidate.value === value)
+      // Inside a sentence a choice reads in its sentence form; parts side by side keep their labels.
+      return choice ? (template && choice.sentence_label) || choice.label : value
     })
-    const template = summary.templates?.find(entry => entry.values.includes(draft[entry.field] ?? ''))?.template ?? summary.template
     const sentence = template ? template.replace(/\{(\d+)\}/g, (_, index: string) => values[Number(index)] ?? '') : values.filter(Boolean).join(summary.separator)
     return sentence + (summary.suffix && doc.fields.some(field => field.key === summary.suffix!.field && shown(field)) && draft[summary.suffix.field] === summary.suffix.value ? summary.suffix.text : '')
   }
@@ -872,6 +878,10 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
           <Picture name={group.icon} size={24} color={ink.text} /><Text style={{ color: ink.text, fontSize: 16 }}>{field.label}</Text>
         </Pressable>
       }
+      if (field.kind === 'toggle' && field.percent_card) return <View testID={`percent-card-${field.key}`} key={field.key} style={{ borderWidth: 1, borderColor: ink.border, borderRadius: 16, padding: 16, flexDirection: 'row', alignItems: 'center', gap: 16 }}>
+        <Text style={{ color: ink.text, fontSize: 24, fontWeight: '600' }}>{draft[field.percent_card.field]}%</Text>
+        <View style={{ flex: 1 }}><ToggleRow label={field.label} hint={field.hint} last disabled={busy} value={draft[field.key] === 'true'} setValue={on => change(field, String(on))} ink={ink} /></View>
+      </View>
       if (field.kind === 'toggle') return <View key={field.key}>
         {field.section_heading ? <SectionHeading label={field.section_heading} ink={ink} style={{ marginTop: 12, marginBottom: 8 }} /> : null}
         <ToggleRow label={field.label} hint={field.hint} last disabled={busy || field.disabled} problem={problem} value={draft[field.key] === 'true'} setValue={on => change(field, String(on))} ink={ink} />
@@ -914,7 +924,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
           </Pressable>
         })}
       </View> : null}
-      {grouped(field, problem, (field.text_editor || field.canvas === 'heading') ? <TextLeafEditor field={field} value={draft[field.key] ?? ''} change={next => change(field, next)}
+      {grouped(field, problem, (field.text_editor || field.canvas === 'heading') ? <TextLeafEditor previewed={Boolean(field.display_url && doc.gallery?.urls.includes(field.display_url))} field={field} value={draft[field.key] ?? ''} change={next => change(field, next)}
         disabled={busy || Boolean(field.disabled)} problem={problem} ink={ink} />
         : field.figure ? <HeroValueEditor field={field} value={draft[field.key] ?? ''} draft={draft} change={next => change(field, next)}
           disabled={busy || Boolean(field.disabled)} problem={problem} ink={ink} go={go} titled={!step && field.label === doc.title} />
@@ -1021,7 +1031,8 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
             onChangeText={next => change(field, next)} suffix={field.suffix} problem={problem} ink={ink} frame={field.joined ? 'plain' : undefined}
             style={field.joined ? { minHeight: 36, paddingHorizontal: 0, paddingVertical: 6 }
               : field.canvas ? { borderWidth: 0, paddingHorizontal: 0, ...(field.canvas === 'lead' ? { fontSize: 18, lineHeight: 26, color: ink.secondary } : {}) } : undefined} />)}
-      {field.slug_preview ? <Text style={{ color: ink.secondary }}>{field.slug_preview.prefix + slugifyTitle(draft[field.key] ?? '')}{slugifyTitle(draft[field.key] ?? '') === field.value ? ` · ${field.slug_preview.unchanged}` : ''}</Text> : null}
+      {/* The address the link makes, once; it says nothing changed only when what was typed still makes the saved link. */}
+      {field.slug_preview ? <Text style={{ color: ink.secondary }}>{field.slug_preview.prefix + slugifyTitle(draft[field.key] ?? '')}{(draft[field.key] ?? '') !== field.value && slugifyTitle(draft[field.key] ?? '') === field.value ? ` · ${field.slug_preview.unchanged}` : ''}</Text> : null}
       {field.presets?.length ? <View accessibilityRole="radiogroup" accessibilityLabel={field.label} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
         {field.presets.map(preset => { const chosen = (draft[field.key] ?? '') === preset.value && (preset.value !== '' || draft[field.key] !== field.value)
           return <Pressable key={preset.label} accessibilityRole="radio" aria-checked={chosen} disabled={busy || Boolean(field.disabled)} onPress={() => change(field, preset.value)}
@@ -1046,7 +1057,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
     ...(stepShell ? { alignSelf: 'center', width: '100%', maxWidth: 576 } : {}) }}>
     {doc.unsaved_label && (dirty || !doc.saved_label) ? <Text style={{ color: ink.secondary }}>{doc.unsaved_label}</Text> : null}
     {publish && headerSave ? <View style={{ alignSelf: 'flex-start' }}><Button ink={ink} primary label={publish.label} disabled={!canPublish} onPress={() => void save(false, undefined, false, true)} /></View> : null}
-    {stepShell ? <SetupStepHeading title={step.title} detail={step.detail} ink={ink} /> : step ? <View style={{ gap: 10 }}>
+    {introduction ? <View style={{ gap: 24 }}><Image testID="setup-introduction-art" source={image(introduction.image)} resizeMode="contain" style={{ width: '100%', height: 280 }} /><View>{introduction.progress ? <Text style={{ color: ink.text, fontSize: 16, fontWeight: '600' }}>{introduction.progress.label}</Text> : null}<SetupStepHeading title={introduction.title} detail={introduction.detail} ink={ink} /></View></View> : stepShell ? <SetupStepHeading title={step.title} detail={step.detail} ink={ink} /> : step ? <View style={{ gap: 10 }}>
       {step.progress || step.detail ? <Text style={{ color: ink.secondary }}>{[step.progress, step.detail].filter(Boolean).join(' · ')}</Text> : null}
       {step.instructions?.map(instruction => <Text key={instruction} style={{ color: ink.text, lineHeight: 22 }}>{instruction}</Text>)}
       {step.rows?.map(row => <RowButton key={row.id} row={row} doc={doc} ink={ink} active={false} busy={busy} press={() => {
@@ -1054,9 +1065,9 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
         else if (row.external_url) void host.openRoute({ to: row.external_url, presentation: 'external' })
       }} />)}
     </View> : null}
-    {toggles.length ? <View>{toggles.map((field, index) => <FieldFocus.Provider key={field.key} value={active => trackFocus(field.key, active)}><ToggleRow label={field.label} hint={field.hint} last={index === toggles.length - 1} disabled={busy || field.disabled} problem={problemOf(field)}
+    {!introduction && toggles.length ? <View>{toggles.map((field, index) => <FieldFocus.Provider key={field.key} value={active => trackFocus(field.key, active)}><ToggleRow label={field.label} hint={field.hint} last={index === toggles.length - 1} disabled={busy || field.disabled} problem={problemOf(field)}
       value={draft[field.key] === 'true'} setValue={on => change(field, String(on))} ink={ink} /></FieldFocus.Provider>)}</View> : null}
-    <GroupedFields fields={fields.filter(field => !fieldSheet?.fields.includes(field.key))} ink={ink} render={renderField} />
+    <GroupedFields fields={(introduction ? [] : fields).filter(field => !fieldSheet?.fields.includes(field.key))} ink={ink} render={renderField} />
     {fieldSheet ? (() => {
       const summary = doc.fields.find(field => field.key === fieldSheet.summary_field)
       const value = summary?.choices?.find(choice => choice.value === draft[summary.key])?.label
@@ -1105,8 +1116,8 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
         style={{ alignSelf: 'flex-start', padding: 12, borderRadius: 8, borderWidth: 1, borderColor: ink.border }}><Text style={{ color: ink.text }}>{commit.social_cards.retry_label}</Text></Pressable>
     </View> : null}
   </View>, saveLabel && !headerSave ? <SheetFooter ink={ink} progress={stepShell ? <SetupStepProgress label={doc.setup_progress_label!}
-    text={step.progress} step={doc.setup_step?.position ?? stepIndex + 1} total={doc.setup_step?.total ?? steps!.length} ink={ink} /> : undefined}
-    save={<Button testID="catalog-save" ink={ink} primary danger={doc.save_destructive} commit disabled={saveDisabled} busy={busy} onPress={() => void save()}
+    text={introduction?.progress?.label ?? step.progress} step={introduction?.progress?.position ?? doc.setup_step?.position ?? stepIndex + 1} total={introduction?.progress?.total ?? doc.setup_step?.total ?? steps!.length} segmented={introduction?.progress?.segmented} ink={ink} /> : undefined}
+    save={<Button testID="catalog-save" ink={ink} primary danger={doc.save_destructive} commit disabled={!introduction && saveDisabled} busy={busy} onPress={() => introduction && step ? setIntroduced(current => [...current, step.id]) : void save()}
       label={saveLabel} />}>
       {step && stepIndex > 0 && doc.back_step_label ? <TextStep testID="catalog-back" ink={ink} disabled={busy} label={doc.back_step_label} onPress={() => { setFailure(''); setStepId(visited.at(-1) ?? steps![stepIndex - 1]!.id); setVisited(current => current.slice(0, -1)) }} /> : null}
       {doc.setup_step && doc.back_to && doc.back_label ? <TextStep testID="catalog-back" ink={ink} disabled={busy} label={doc.back_label} onPress={() => go(doc.back_to!)} /> : null}

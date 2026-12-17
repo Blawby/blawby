@@ -20,7 +20,8 @@ function scheduleVocabulary(vertical: string | null, locale: string) {
   const t = (key: string, values?: Record<string, string>) => platformText(locale, `cms.schedule_${words}_${key}`, values)
   const received = (delay: BookingReceivedDelay) => delay === 0 ? t('received_now')
     : t('received', { value_1: new Intl.NumberFormat(locale, { style: 'unit', unit: 'minute', unitDisplay: 'long' }).format(delay) })
-  return { received, check_in: t('start_label'), check_out: t('end_label'), zone: t('zone'), scope: t('scope') }
+  // A moment named inside a sentence takes the language's own casing there ("1 day before check-in"); as a choice it is a label ("Check-in").
+  return { received, check_in: t('start_label'), check_out: t('end_label'), in_sentence: { check_in: t('start_phrase'), check_out: t('end_phrase') }, zone: t('zone'), scope: t('scope') }
 }
 
 type ScheduleTrigger = { trigger: 'booking_received'; delay_minutes: BookingReceivedDelay } | { trigger: 'check_in' | 'check_out' }
@@ -43,8 +44,8 @@ export function messageScheduleLabel(schedule: GuestMessageSchedule, vertical: s
   const t = (key: string, values: Record<string, string>) => platformText(locale, `cms.${key}`, values)
   const label = schedule.trigger === 'booking_received' ? t('quick_schedule_event_sentence', { value_1: words.received(schedule.delay_minutes) })
     : 'offset_days' in schedule && schedule.local_time !== undefined
-      ? t('quick_schedule_sentence', { value_1: offsetLabel('day', locale)(schedule.offset_days), value_2: words[schedule.trigger], value_3: new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' }).format(new Date('2000-01-01T' + schedule.local_time + ':00Z')) })
-      : t('quick_schedule_relative_sentence', { value_1: 'offset_hours' in schedule ? offsetLabel('hour', locale)(schedule.offset_hours) : offsetLabel('day', locale)(schedule.offset_days), value_2: words[schedule.trigger] })
+      ? t('quick_schedule_sentence', { value_1: offsetLabel('day', locale)(schedule.offset_days), value_2: words.in_sentence[schedule.trigger], value_3: new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' }).format(new Date('2000-01-01T' + schedule.local_time + ':00Z')) })
+      : t('quick_schedule_relative_sentence', { value_1: 'offset_hours' in schedule ? offsetLabel('hour', locale)(schedule.offset_hours) : offsetLabel('day', locale)(schedule.offset_days), value_2: words.in_sentence[schedule.trigger] })
   return label + (schedule.send_if_booked_late ? platformText(locale, 'cms.schedule_late_booking_sentence') : '')
 }
 
@@ -66,8 +67,8 @@ export function scheduleChoices(vertical: string | null, locale: string) {
         label: words.received(delay),
         body: { 'schedule.trigger': 'booking_received', 'schedule.delay_minutes': delay },
       })),
-      { value: 'check_in', label: words.check_in, body: { 'schedule.trigger': 'check_in' } },
-      { value: 'check_out', label: words.check_out, body: { 'schedule.trigger': 'check_out' } },
+      { value: 'check_in', label: words.check_in, sentence_label: words.in_sentence.check_in, body: { 'schedule.trigger': 'check_in' } },
+      { value: 'check_out', label: words.check_out, sentence_label: words.in_sentence.check_out, body: { 'schedule.trigger': 'check_out' } },
     ],
     days: offsets('day', SCHEDULE_LIMITS.days),
     hours: offsets('hour', SCHEDULE_LIMITS.hours),

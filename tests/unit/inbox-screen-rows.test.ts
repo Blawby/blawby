@@ -38,6 +38,7 @@ test('every conversation kind shows its title and recency, preview, then home an
   assert.deepEqual(lines(body, 'g'), [['Ana Silva', '2:33 PM'], ['Ana: See you soon'], ['Harbour Loft · Oct 16 – 23']])
   assert.deepEqual(lines(body, 't'), [['Turnover', '2:33 PM'], ['Ana: See you soon'], ['Harbour Loft · Oct 16 – 23']])
   assert.deepEqual(lines(body, 's'), [['Airbnb Support', '2:33 PM'], ['Ana: See you soon'], ['Harbour Loft · Oct 16 – 23']])
+  assert.equal(find(body, 'inbox-initial-text:s')?.text, 'A')
 })
 
 test('a chosen filter with no conversations says so for that filter, not the empty-inbox copy', () => {

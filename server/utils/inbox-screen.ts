@@ -222,7 +222,7 @@ export function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page:
     const portrait: Node = thread.image_url
       ? { kind: 'image', id: 'inbox-photo:' + id, url: thread.image_url, accessibility_label: thread.home ?? thread.title, style: 'photo' }
       : group('column', 'inbox-initial:' + id, 'avatar', [
-        label('inbox-initial-text:' + id, thread.kind === 'support' ? 'Airbnb' : thread.avatar_initial, 'avatarLetter'),
+        label('inbox-initial-text:' + id, thread.avatar_initial, 'avatarLetter'),
       ])
     // Where a guest wrote from: Airbnb's or Blawby's mark on the avatar's corner, as Vue's InboxAvatar; Instagram and Facebook are named under the name.
     const marked = thread.kind !== 'team' && (thread.channel === 'airbnb' || thread.channel === 'direct')

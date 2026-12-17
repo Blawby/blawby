@@ -536,9 +536,14 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
     await expect(rates.getByText('Get a full refund if you cancel up to a day before check-in.', { exact: true })).toBeVisible()
     await expect(rates.getByText(/Get a full refund if you cancel within 24 hours of confirmation.*Otherwise, your reservation is non-refundable/)).toBeVisible()
     const desktop = guest.viewportSize()!
+    // On a phone the rates are in the price details drawer the booking bar opens.
     await guest.setViewportSize({ width: 375, height: 812 })
-    await rates.scrollIntoViewIfNeeded()
+    await guest.getByRole('button', { name: 'THB 270 for 2 nights', exact: true }).click()
+    const drawer = guest.getByRole('dialog').filter({ has: guest.getByRole('heading', { name: 'Price details', exact: true }) })
+    await expect(drawer.getByTestId('stay-rate-choice').getByText('Get a full refund if you cancel up to a day before check-in.', { exact: true })).toBeVisible()
     await guest.screenshot({ path: testInfo.outputPath('stay-rate-choice-375.png') })
+    await guest.keyboard.press('Escape')
+    await expect(drawer).toBeHidden()
     await guest.setViewportSize(desktop)
     await page.goto(`${publicationPath}/availability`)
     const availability = page.locator('#dashboard-panel-product-availability')

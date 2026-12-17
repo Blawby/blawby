@@ -250,7 +250,7 @@ async function saveRooms(path: string, q: string, home: Home, rooms: ReadonlyArr
 
 async function saveTurnover(home: Home, q: string) {
   const day = today(home.timezone)
-  const dates = [addDays(day, -1), day]
+  const dates = [addDays(day, -1), day, addDays(day, 1)]
   const bookingIds: string[] = []
   for (const checkIn of dates) {
     const { booking } = (await call<{ booking: { booking_id: string } }>('POST', `/api/dashboard/bookings?${q}`, {
@@ -351,6 +351,16 @@ async function saveQuickReplies(home: Home, q: string) {
     throw new StepError('Manage quick replies did not list both quick replies with the scheduled one\'s time')
   }
   console.log(`Verified ${BASE}${path}: ${QUICK_REPLIES.length} quick replies, one scheduled the day before check-in at 10:00 AM`)
+}
+
+async function saveWelcomeDraft(home: Home, q: string) {
+  const path = `/api/dashboard/stay-homes/${home.product_id}?${q}`
+  const { home: saved } = (await call<{ home: { house_manual: string | null } }>('GET', path)).data
+  if (!saved.house_manual) await call('PATCH', path, { house_manual: 'Please leave shoes by the entrance and keep the balcony door closed when the air conditioning is running.' })
+  const { cards } = (await call<{ cards: Array<{ draft: string | null; to: string | null; line: string | null }> }>('GET', `/api/dashboard/today?${q}&range=upcoming`)).data
+  const card = cards.find(card => card.draft?.trim() && card.to && card.line?.includes(home.name))
+  if (!card?.draft || !card.to) throw new StepError('Upcoming Today did not expose a nonempty welcome draft and conversation destination')
+  console.log(`Verified ${BASE}/dashboard/${DEMO.slug}?range=upcoming: Today CTA carries a welcome draft from saved home instructions to ${BASE}${card.to}`)
 }
 
 async function saveRequiredPhotoChecklist(home: Home, organizationId: string, q: string) {
@@ -661,6 +671,7 @@ async function main() {
   if (!status) throw new StepError(`${home.name} did not show its publication status in All Homes`)
   console.log(`Verified ${home.name}: unpublished, shown as “${status}” in All Homes`)
   await saveTurnover(home, q)
+  await saveWelcomeDraft(home, q)
   await saveMapPin(homes.get(studio.name)!, q)
   await saveMapPin(homes.get(villa.name)!, q)
   await saveMinimumGap(homes.get(villa.name)!, q)

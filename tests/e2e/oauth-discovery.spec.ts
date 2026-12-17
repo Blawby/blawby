@@ -266,4 +266,41 @@ test.describe('OAuth discovery endpoints', () => {
     }
   })
 
+  test('an expired consent tab says to start again from the app it came from', async ({ page, baseURL }, testInfo) => {
+    await loginAs(page.request, baseURL!, 'user-e2e-kikuzuki-owner')
+    const clientId = process.env.MCP_CIMD_CLIENT_URL!
+    const authorize = await page.request.get(oauthAuthorizeUrl(baseURL!, {
+      client_id: clientId, redirect_uri: new URL('/oauth/test-callback', clientId).toString(), response_type: 'code', scope: 'openid tenant',
+      state: 'expired-tab', code_challenge: pkceChallenge('blawby-expired-consent-e2e-verifier-0123456789'), code_challenge_method: 'S256',
+      resource: `${baseURL}/api/mcp`, prompt: 'consent',
+    }), { maxRedirects: 0 })
+    expect(authorize.status()).toBe(302)
+    const consent = new URL(authorize.headers()['location']!, baseURL)
+    expect(consent.pathname).toBe('/oauth/consent')
+    const expired = (query: string) => { const params = new URLSearchParams(query); params.set('exp', String(Math.floor(Date.now() / 1000) - 60)); return params.toString() }
+    const agree = page.locator('#oauth-consent-agree')
+    const alert = page.getByRole('alert')
+    await page.setViewportSize({ width: 375, height: 844 })
+
+    // The tab opened while the request was signed, so the verified client name is known; the hour then passes before Agree.
+    await page.goto(consent.toString())
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Blawby MCP auth regression client wants to access your Blawby Account.')
+    await page.route('**/api/auth/oauth2/consent', route => {
+      const body = route.request().postDataJSON() as { accept: boolean; oauth_query: string }
+      return route.continue({ postData: JSON.stringify({ ...body, oauth_query: expired(body.oauth_query) }) })
+    })
+    const refused = page.waitForResponse(response => new URL(response.url()).pathname === '/api/auth/oauth2/consent')
+    await agree.click()
+    expect((await refused).status()).toBe(400)
+    await expect(alert).toHaveText('This connection request is no longer valid. Start the connection again from Blawby MCP auth regression client.')
+    await page.screenshot({ path: testInfo.outputPath('oauth-consent-expired-375.png'), fullPage: true })
+    await page.unroute('**/api/auth/oauth2/consent')
+
+    // Reopened after it expired, the request no longer names its client, and the page says so without one.
+    await page.goto(`${consent.pathname}?${expired(consent.search.slice(1))}`)
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('This app wants to access your Blawby Account.')
+    await agree.click()
+    await expect(alert).toHaveText('This connection request is no longer valid. Start the connection again from the app you were connecting.')
+  })
+
 })

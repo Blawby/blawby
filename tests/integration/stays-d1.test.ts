@@ -2747,7 +2747,7 @@ test('connected calendars release only their own nights and export the unit’s 
   const token = new URL(address).pathname.split('/').at(-1)!.slice(0, -4)
   const exportBefore = await exportStayCalendar(db, token)
   assert.deepEqual([...exportBefore.matchAll(/DTSTART;VALUE=DATE:(\d+)\r\nDTEND;VALUE=DATE:(\d+)\r\nSUMMARY:([^\r]+)/g)].map(match => match.slice(1)),
-    [['20261109', '20261110', 'Airbnb (Not available)'], ['20261111', '20261112', 'Reserved'], ['20261114', '20261115', 'Reserved']])
+    [['20261109', '20261110', 'Blawby (Not available)'], ['20261111', '20261112', 'Reserved'], ['20261114', '20261115', 'Reserved']])
   const headers = 'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Test//EN\r\n'
   const event = 'BEGIN:VEVENT\r\nUID:busy@example.test\r\nDTSTART;VALUE=DATE:20261109\r\nDTEND;VALUE=DATE:20261114\r\nEND:VEVENT\r\n'
   const url = 'https://other.example.test/ical.html?t=example'

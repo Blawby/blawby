@@ -532,7 +532,21 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
     expect((await nonRefundableRead.json() as { quote: StayQuote }).quote).toMatchObject({ rate: 'non_refundable', cancellation_policy: 'non_refundable', total_minor: 270_00 })
     await expect(rates.getByRole('radio', { name: /^Non-refundable/ })).toHaveAttribute('aria-checked', 'true')
     await expect(guest.getByRole('button', { name: 'THB 270 for 2 nights', exact: true })).toBeVisible()
-    await expect(rates.getByText(/Full refund within 24 hours of confirmation.*Otherwise, guest cancellations are non-refundable/)).toBeVisible()
+    // The guest reads each rate's terms addressed to them, as Airbnb's booking card; the host's editor keeps its own wording.
+    await expect(rates.getByText('Get a full refund if you cancel up to a day before check-in.', { exact: true })).toBeVisible()
+    await expect(rates.getByText(/Get a full refund if you cancel within 24 hours of confirmation.*Otherwise, your reservation is non-refundable/)).toBeVisible()
+    const desktop = guest.viewportSize()!
+    // On a phone the rates are in the price details drawer the booking bar opens.
+    await guest.setViewportSize({ width: 375, height: 812 })
+    await guest.getByRole('button', { name: 'THB 270 for 2 nights', exact: true }).click()
+    const drawer = guest.getByRole('dialog').filter({ has: guest.getByRole('heading', { name: 'Price details', exact: true }) })
+    const drawerRates = drawer.getByTestId('stay-rate-choice')
+    await expect(drawerRates.getByText('Get a full refund if you cancel up to a day before check-in.', { exact: true })).toBeVisible()
+    await drawerRates.scrollIntoViewIfNeeded()
+    await guest.screenshot({ path: testInfo.outputPath('stay-rate-choice-375.png') })
+    await guest.keyboard.press('Escape')
+    await expect(drawer).toBeHidden()
+    await guest.setViewportSize(desktop)
     await page.goto(`${publicationPath}/availability`)
     const availability = page.locator('#dashboard-panel-product-availability')
     const acceptBookings = availability.getByRole('switch', { name: 'Accept bookings', exact: true })

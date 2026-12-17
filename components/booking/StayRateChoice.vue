@@ -22,9 +22,9 @@ import { bookedPolicyTerms } from '~/shared/stay-cancellation'
 const props = defineProps<{ controller: StayBookingController }>()
 const { quote, quotePending, rate, money } = props.controller
 const { t, locale } = useI18n()
-const policy = computed(() => quote.value && bookedPolicyTerms(quote.value.cancellation_policy, locale.value))
+const policy = computed(() => quote.value && bookedPolicyTerms(quote.value.cancellation_policy, 'guest', locale.value))
 const options = computed(() => (quote.value?.rates ?? []).map(option => {
-  const terms = bookedPolicyTerms(option.cancellation_policy, locale.value)
+  const terms = bookedPolicyTerms(option.cancellation_policy, 'guest', locale.value)
   return { value: option.rate, label: terms.label, description: terms.summary, total: money(option.total_minor) }
 }))
 </script>

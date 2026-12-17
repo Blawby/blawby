@@ -107,36 +107,42 @@ export function isStayPropertyType(group: unknown, type: unknown): group is Stay
 /**
  * Airbnb's cancellation policies for stays shorter than 28 nights, in Airbnb's
  * words: the summary, the two terms and the partial-refund detail its listing
- * editor shows. Strict is Airbnb's invitation-only policy, worded as its Help
- * Center states it.
+ * editor shows the host, and the summary and detail a guest reads addressed to
+ * them. Strict is Airbnb's invitation-only policy, worded as its Help Center
+ * states it.
  */
 export const stayCancellationPolicies = memoize((locale: string = 'en') => ({
   flexible: {
     label: platformText(locale, 'cms.flexible'), summary: platformText(locale, 'cms_metadata.registry.guests_get_a_full_refund_if_they_cancel_up_to_a_day_9689f3'),
     terms: [platformText(locale, 'cms_metadata.stay.full_refund_at_least_1_day_before_check_in'), platformText(locale, 'cms_metadata.stay.partial_refund_within_1_day_of_check_in')],
     detail: platformText(locale, 'cms_metadata.stay.guests_who_cancel_within_1_day_of_check_in_will_be_charged_for_1_night_if_guests_cancel_during_their'),
+    guest: { summary: platformText(locale, 'cms_metadata.registry.get_a_full_refund_if_you_cancel_up_to_a_day_before_check_in'), detail: platformText(locale, 'cms_metadata.stay.if_you_cancel_within_1_day_of_check_in_you_are_charged_for_1_night') },
   },
   moderate: {
     label: platformText(locale, 'cms_metadata.registry.moderate_5c42af'), summary: platformText(locale, 'cms_metadata.registry.guests_get_a_full_refund_if_they_cancel_up_to_5_days_bd621f'),
     terms: [platformText(locale, 'cms_metadata.stay.full_refund_at_least_5_days_before_check_in'), platformText(locale, 'cms_metadata.stay.partial_refund_within_5_days_of_check_in')],
     detail: platformText(locale, 'cms_metadata.stay.guests_who_cancel_within_5_days_of_check_in_or_during_their_trip_will_be_charged_1_extra_night_and_r'),
+    guest: { summary: platformText(locale, 'cms_metadata.registry.get_a_full_refund_if_you_cancel_up_to_5_days_before_check_in'), detail: platformText(locale, 'cms_metadata.stay.if_you_cancel_within_5_days_of_check_in_or_during_your_trip') },
   },
   limited: {
     label: platformText(locale, 'cms_metadata.registry.limited_e5125d'), summary: platformText(locale, 'cms_metadata.registry.full_refund_at_least_14_days_before_check_in_3618c8'),
     terms: [platformText(locale, 'cms_metadata.registry.full_refund_at_least_14_days_before_check_in_3618c8'), platformText(locale, 'cms_metadata.stay.partial_refund_7_14_days_before_check_in')],
     detail: platformText(locale, 'cms_metadata.stay.guests_who_cancel_7_14_days_before_check_in_get_50_back_after_that_their_trip_is_non_refundable'),
+    guest: { summary: platformText(locale, 'cms_metadata.registry.full_refund_at_least_14_days_before_check_in_3618c8'), detail: platformText(locale, 'cms_metadata.stay.if_you_cancel_7_14_days_before_check_in_you_get_50_back') },
   },
   firm: {
     label: platformText(locale, 'cms_metadata.registry.firm_cf2643'), summary: platformText(locale, 'cms_metadata.registry.guests_get_a_full_refund_if_they_cancel_up_to_30_days_2e743d'),
     terms: [platformText(locale, 'cms_metadata.stay.full_refund_at_least_30_days_before_check_in'), platformText(locale, 'cms_metadata.stay.partial_refund_7_30_days_before_check_in')],
     detail: platformText(locale, 'cms_metadata.stay.guests_who_cancel_7_30_days_before_check_in_get_50_back_after_that_their_trip_is_non_refundable'),
+    guest: { summary: platformText(locale, 'cms_metadata.registry.get_a_full_refund_if_you_cancel_up_to_30_days_before_check_in'), detail: platformText(locale, 'cms_metadata.stay.if_you_cancel_7_30_days_before_check_in_you_get_50_back') },
   },
   strict: {
     label: platformText(locale, 'cms_metadata.registry.strict_2e1a4c'), summary: platformText(locale, 'cms_metadata.registry.guests_get_a_50_refund_if_they_cancel_at_least_7_days_378f33'),
     terms: [platformText(locale, 'cms_metadata.stay.50_refund_at_least_7_days_before_check_in'), platformText(locale, 'cms_metadata.stay.no_refund_within_7_days_of_check_in')],
     detail: platformText(locale, 'cms_metadata.stay.guests_who_cancel_at_least_7_days_before_check_in_get_50_back_after_that_their_trip_is_non_refundabl'),
+    guest: { summary: platformText(locale, 'cms_metadata.registry.get_a_50_refund_if_you_cancel_at_least_7_days_before_check_in'), detail: platformText(locale, 'cms_metadata.stay.if_you_cancel_at_least_7_days_before_check_in_you_get_50_back') },
   },
-} as const satisfies Record<string, { label: string; summary: string; terms: readonly string[]; detail: string }>), { getKey: (locale: string = 'en') => locale })
+} as const satisfies Record<string, { label: string; summary: string; terms: readonly string[]; detail: string; guest: { summary: string; detail: string } }>), { getKey: (locale: string = 'en') => locale })
 export type StayCancellationPolicy = keyof ReturnType<typeof stayCancellationPolicies>
 
 /** Airbnb's cancellation policies for stays of 28 nights or more, in Airbnb's words. */
@@ -162,6 +168,7 @@ export const stayAdditionalCancellationOptions = memoize((locale: string = 'en')
 export const stayNonRefundableTerms = memoize((locale: string = 'en') => ({
   label: platformText(locale, 'cms.non_refundable'), summary: platformText(locale, 'cms.non_refundable_rate_terms'),
   terms: [platformText(locale, 'cms.non_refundable_rate_terms')],
+  guest: { summary: platformText(locale, 'cms.non_refundable_rate_terms_for_you') },
 }), { getKey: (locale: string = 'en') => locale })
 
 /**

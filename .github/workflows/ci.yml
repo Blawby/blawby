@@ -137,12 +137,14 @@ jobs:
             test-results/**/notification-summary-375.png
             test-results/**/reservation-readiness-375.png
             test-results/**/turnover-checklist-*-375.png
+            test-results/**/oauth-consent-expired-375.png
             test-results/**/listing-editor-*-375.png
             test-results/**/listing-editor-weekday-1280.png
             test-results/**/listing-editor-pricing-*-1280.png
             test-results/**/catalog-paged-*.png
             test-results/**/automatic-message-preview.png
             test-results/**/home-price-and-fees.png
+            test-results/**/stay-rate-choice-375.png
             .github/pr-evidence/booking-method-and-requests/*-375.png
             .github/pr-evidence/stay-host-parity/*.png
             test-results/**/stay-host-parity-guest-review-timing.json

@@ -214,7 +214,7 @@ export function guestStayConfirmedMessage(input: GuestStayInput): NotificationMe
       fact('nights', labels['stay.nights']!, input.nights),
       fact('partySize', labels['stay.guests']!, input.guests),
       fact('total', labels['payment.paid']!, input.total),
-      fact('rate', labels['stay.cancellation_policy']!, input.cancellation_policy === 'non_refundable' ? bookedPolicyTerms(input.cancellation_policy, locale.locale).label : null),
+      fact('rate', labels['stay.cancellation_policy']!, input.cancellation_policy === 'non_refundable' ? bookedPolicyTerms(input.cancellation_policy, 'guest', locale.locale).label : null),
     ),
     primaryAction: input.receiptUrl ? { url: input.receiptUrl, label: labels['stay.arrival_guide']! } : manageAction(input),
     secondaryAction: input.receiptUrl ? manageAction(input) : undefined,

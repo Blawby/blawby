@@ -41,7 +41,7 @@
             <details v-if="stayPolicy" class="mt-2">
               <summary class="cursor-pointer font-semibold underline">{{ t('payment.full_policy') }}</summary>
               <ul class="mt-2 list-disc space-y-1 pl-5"><li v-for="term in stayPolicy.terms.slice(1)" :key="term">{{ term }}</li></ul>
-              <p v-if="'detail' in stayPolicy" class="mt-2">{{ stayPolicy.detail }}</p>
+              <p v-if="stayPolicy.detail" class="mt-2">{{ stayPolicy.detail }}</p>
             </details>
           </section>
 
@@ -307,7 +307,7 @@ const guests = computed(() => {
 })
 const stayPolicy = computed(() => {
   const policy = handoff.value?.stay?.cancellation_policy
-  return policy ? bookedPolicyTerms(policy, locale.value) : null
+  return policy ? bookedPolicyTerms(policy, 'guest', locale.value) : null
 })
 const policySummary = computed(() => {
   const value = handoff.value

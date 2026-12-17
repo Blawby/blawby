@@ -16,19 +16,19 @@ const instant = { type: 'string', format: 'date-time', description: 'An instant 
 const person = { type: 'object', properties: { type: { type: 'string', enum: ['member'] }, id: text, name: text, initial: text, you: { type: 'boolean' } }, required: ['type', 'id', 'name', 'initial', 'you'] }
 const photo = { type: 'object', properties: { id: text, url: text, thumbnail_url: text }, required: ['id', 'url', 'thumbnail_url'] }
 const nullablePhoto = { anyOf: [photo, { type: 'null' }] }
-const arrival = { anyOf: [{ type: 'object', properties: { guests: { type: 'integer' }, check_in_date: text }, required: ['guests', 'check_in_date'] }, { type: 'null' }], description: 'The next confirmed arrival at the home after this turnover, as bookings stand now; null when none is booked.' }
+const arrival = { anyOf: [{ type: 'object', properties: { guests: { type: 'integer' }, check_in_date: text }, required: ['guests', 'check_in_date'] }, { type: 'null' }], description: 'The confirmed arrival at the home on the scheduled day of this clean, as bookings stand now; null when none is booked.' }
 const taskChecklist = { anyOf: [{ type: 'object', properties: {
-  arrival, arrival_label: { ...text, description: '"4 guests arriving Fri, Nov 28" or "No arrival booked yet".' },
+  arrival, arrival_label: { ...text, description: '"4 guests arriving Fri, Nov 28" or "No same-day arrival".' },
   close_without: { type: 'boolean', description: 'You are an owner or admin and may close the job without the checklist; anyone else is refused CHECKLIST_REQUIRED.' },
   items: { type: 'array', items: { type: 'object', properties: { id: text, title: text, instructions: nullableText, type: { type: 'string', enum: ['confirm', 'count'] },
-    required: { type: ['integer', 'null'], description: 'For a count: the number this job requires for the arrival; null for a confirm.' }, photo_required: { type: 'boolean' }, reference_photo: nullablePhoto },
+    required: { type: ['integer', 'null'], description: 'For a count: the number this job requires; a per-guest count uses the baseline when there is no same-day arrival. Null for a confirm.' }, photo_required: { type: 'boolean' }, reference_photo: nullablePhoto },
   required: ['id', 'title', 'instructions', 'type', 'required', 'photo_required', 'reference_photo'] } },
 }, required: ['arrival', 'arrival_label', 'close_without', 'items'] }, { type: 'null' }], description: 'An open turnover at a home with a checklist: what Done asks for. Null otherwise.' }
 const homeItem = { id: text, title: { ...text, minLength: 1, maxLength: CHECKLIST_LIMITS.title }, instructions: { type: ['string', 'null'], maxLength: CHECKLIST_LIMITS.instructions },
   type: { type: 'string', enum: ['confirm', 'count'], description: 'confirm: done or not. count: the cleaner enters a number.' },
   minimum: { type: ['integer', 'null'], minimum: 0, maximum: CHECKLIST_LIMITS.count, description: 'For a count: the number required, or the number per arriving guest when per_guest. Null for a confirm.' },
-  per_guest: { type: 'boolean', description: 'For a count: minimum is per arriving guest (adults and children of the next confirmed stay).' },
-  baseline: { type: ['integer', 'null'], minimum: 0, maximum: CHECKLIST_LIMITS.count, description: 'For a per_guest count: what is required when no arrival is booked. Null otherwise.' },
+  per_guest: { type: 'boolean', description: 'For a count: minimum is per arriving guest (adults and children of the confirmed stay arriving on the same day as the clean).' },
+  baseline: { type: ['integer', 'null'], minimum: 0, maximum: CHECKLIST_LIMITS.count, description: 'For a per_guest count: what is required when no same-day arrival is booked. Null otherwise.' },
   photo_required: { type: 'boolean', description: 'Done is refused until the cleaner attaches a photo of this item.' } }
 const homeChecklist = { type: 'object', properties: { product_id: text, items: { type: 'array', items: { type: 'object', properties: { ...homeItem, reference_photo: nullablePhoto },
   required: ['id', 'title', 'instructions', 'type', 'minimum', 'per_guest', 'baseline', 'photo_required', 'reference_photo'] } }, revision: text }, required: ['product_id', 'items', 'revision'] }
@@ -91,7 +91,7 @@ export const TASK_TOOLS: McpToolDefinition[] = [
     inputSchema: { task_id: { ...text, minLength: 1 } }, required: ['task_id'],
     outputSchema: taskResult,
   }),
-  organizationTool({ name: 'get_home_turnover_checklist', domain: 'tasks', minimumRole: 'member', description: 'Read a place to stay’s turnover checklist: what a clean must leave, in order. Each item is confirmed or counted by the cleaner, counts can follow the guests arriving next, and some need a photo; each may have a staff-only reference photo of how it should look.',
+  organizationTool({ name: 'get_home_turnover_checklist', domain: 'tasks', minimumRole: 'member', description: 'Read a place to stay’s turnover checklist: what a clean must leave, in order. Each item is confirmed or counted by the cleaner, counts can follow guests arriving on the same day as the clean, and some need a photo; each may have a staff-only reference photo of how it should look.',
     inputSchema: { product_id: { ...text, minLength: 1 } }, required: ['product_id'],
     outputSchema: { type: 'object', properties: { checklist: homeChecklist }, required: ['checklist'] },
   }),
@@ -104,7 +104,7 @@ export const TASK_TOOLS: McpToolDefinition[] = [
     inputSchema: { product_id: { ...text, minLength: 1, description: 'The home to copy from.' }, to_product_ids: { type: 'array', minItems: 1, items: { ...text, minLength: 1 }, description: 'The homes to copy to.' } }, required: ['product_id', 'to_product_ids'],
     outputSchema: { type: 'object', properties: { product_ids: { type: 'array', items: text }, checklist: homeChecklist }, required: ['product_ids', 'checklist'] },
   }),
-  organizationTool({ name: 'get_turnover_requirements', domain: 'tasks', minimumRole: 'member', description: 'Read what an open turnover job’s Done requires at a home with a checklist: each item, counts resolved for the next confirmed arrival as bookings stand now, and which need a photo. checklist is null for a home without one.',
+  organizationTool({ name: 'get_turnover_requirements', domain: 'tasks', minimumRole: 'member', description: 'Read what an open turnover job’s Done requires at a home with a checklist: each item, per-guest counts resolved for a confirmed arrival on the same day as the clean, or from the baseline otherwise, and which need a photo. checklist is null for a home without one.',
     inputSchema: { task_id: { ...text, minLength: 1 } }, required: ['task_id'],
     outputSchema: { type: 'object', properties: { task_id: text, checklist: taskChecklist }, required: ['task_id', 'checklist'] },
   }),

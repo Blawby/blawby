@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:89602cf35ff3ef5e5c5fe899cd83be8adcbd437d064129736d9d2a3b5071d81a",
-  "documentationFingerprint": "sha256:2dcfcf69706649540301391c47cd50d4db686259e4b54d7fdd5c450044d3f24c",
+  "fingerprint": "sha256:caea0c93de9ad82c27a292dd6e3194ec941d61d75b71c218ad3cfb1d66b4a2d2",
+  "documentationFingerprint": "sha256:04c082f50fc41e083bc0ebddc696339c28cd89c435bcbef0e332371b976cdcba",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -15071,10 +15071,10 @@
                             "type": "null"
                           }
                         ],
-                        "description": "The next confirmed arrival at the home after this turnover, as bookings stand now; null when none is booked."
+                        "description": "The confirmed arrival at the home on the scheduled day of this clean, as bookings stand now; null when none is booked."
                       },
                       "arrival_label": {
-                        "description": "\"4 guests arriving Fri, Nov 28\" or \"No arrival booked yet\".",
+                        "description": "\"4 guests arriving Fri, Nov 28\" or \"No same-day arrival\".",
                         "type": "string"
                       },
                       "close_without": {
@@ -15123,7 +15123,7 @@
                               ]
                             },
                             "required": {
-                              "description": "For a count: the number this job requires for the arrival; null for a confirm.",
+                              "description": "For a count: the number this job requires; a per-guest count uses the baseline when there is no same-day arrival. Null for a confirm.",
                               "type": [
                                 "integer",
                                 "null"
@@ -15692,7 +15692,7 @@
                 "items": {
                   "properties": {
                     "baseline": {
-                      "description": "For a per_guest count: what is required when no arrival is booked. Null otherwise.",
+                      "description": "For a per_guest count: what is required when no same-day arrival is booked. Null otherwise.",
                       "maximum": 999,
                       "minimum": 0,
                       "type": [
@@ -15720,7 +15720,7 @@
                       ]
                     },
                     "per_guest": {
-                      "description": "For a count: minimum is per arriving guest (adults and children of the next confirmed stay).",
+                      "description": "For a count: minimum is per arriving guest (adults and children of the confirmed stay arriving on the same day as the clean).",
                       "type": "boolean"
                     },
                     "photo_required": {
@@ -42153,10 +42153,10 @@
                             "type": "null"
                           }
                         ],
-                        "description": "The next confirmed arrival at the home after this turnover, as bookings stand now; null when none is booked."
+                        "description": "The confirmed arrival at the home on the scheduled day of this clean, as bookings stand now; null when none is booked."
                       },
                       "arrival_label": {
-                        "description": "\"4 guests arriving Fri, Nov 28\" or \"No arrival booked yet\".",
+                        "description": "\"4 guests arriving Fri, Nov 28\" or \"No same-day arrival\".",
                         "type": "string"
                       },
                       "close_without": {
@@ -42205,7 +42205,7 @@
                               ]
                             },
                             "required": {
-                              "description": "For a count: the number this job requires for the arrival; null for a confirm.",
+                              "description": "For a count: the number this job requires; a per-guest count uses the baseline when there is no same-day arrival. Null for a confirm.",
                               "type": [
                                 "integer",
                                 "null"
@@ -55537,7 +55537,7 @@
     {
       "name": "get_home_turnover_checklist",
       "title": "Get home turnover checklist",
-      "description": "Read a place to stay’s turnover checklist: what a clean must leave, in order. Each item is confirmed or counted by the cleaner, counts can follow the guests arriving next, and some need a photo; each may have a staff-only reference photo of how it should look.",
+      "description": "Read a place to stay’s turnover checklist: what a clean must leave, in order. Each item is confirmed or counted by the cleaner, counts can follow guests arriving on the same day as the clean, and some need a photo; each may have a staff-only reference photo of how it should look.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -55567,7 +55567,7 @@
                 "items": {
                   "properties": {
                     "baseline": {
-                      "description": "For a per_guest count: what is required when no arrival is booked. Null otherwise.",
+                      "description": "For a per_guest count: what is required when no same-day arrival is booked. Null otherwise.",
                       "maximum": 999,
                       "minimum": 0,
                       "type": [
@@ -55595,7 +55595,7 @@
                       ]
                     },
                     "per_guest": {
-                      "description": "For a count: minimum is per arriving guest (adults and children of the next confirmed stay).",
+                      "description": "For a count: minimum is per arriving guest (adults and children of the confirmed stay arriving on the same day as the clean).",
                       "type": "boolean"
                     },
                     "photo_required": {
@@ -74669,7 +74669,7 @@
     {
       "name": "get_turnover_requirements",
       "title": "Get turnover requirements",
-      "description": "Read what an open turnover job’s Done requires at a home with a checklist: each item, counts resolved for the next confirmed arrival as bookings stand now, and which need a photo. checklist is null for a home without one.",
+      "description": "Read what an open turnover job’s Done requires at a home with a checklist: each item, per-guest counts resolved for a confirmed arrival on the same day as the clean, or from the baseline otherwise, and which need a photo. checklist is null for a home without one.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -74718,10 +74718,10 @@
                         "type": "null"
                       }
                     ],
-                    "description": "The next confirmed arrival at the home after this turnover, as bookings stand now; null when none is booked."
+                    "description": "The confirmed arrival at the home on the scheduled day of this clean, as bookings stand now; null when none is booked."
                   },
                   "arrival_label": {
-                    "description": "\"4 guests arriving Fri, Nov 28\" or \"No arrival booked yet\".",
+                    "description": "\"4 guests arriving Fri, Nov 28\" or \"No same-day arrival\".",
                     "type": "string"
                   },
                   "close_without": {
@@ -74770,7 +74770,7 @@
                           ]
                         },
                         "required": {
-                          "description": "For a count: the number this job requires for the arrival; null for a confirm.",
+                          "description": "For a count: the number this job requires; a per-guest count uses the baseline when there is no same-day arrival. Null for a confirm.",
                           "type": [
                             "integer",
                             "null"
@@ -74935,7 +74935,7 @@
                             "type": "null"
                           }
                         ],
-                        "description": "The next confirmed arrival at the home after this turnover, as bookings stand now; null when none is booked."
+                        "description": "The confirmed arrival at the home on the scheduled day of this clean, as bookings stand now; null when none is booked."
                       },
                       "arrival_label": {
                         "type": "string"
@@ -83175,10 +83175,10 @@
                                     "type": "null"
                                   }
                                 ],
-                                "description": "The next confirmed arrival at the home after this turnover, as bookings stand now; null when none is booked."
+                                "description": "The confirmed arrival at the home on the scheduled day of this clean, as bookings stand now; null when none is booked."
                               },
                               "arrival_label": {
-                                "description": "\"4 guests arriving Fri, Nov 28\" or \"No arrival booked yet\".",
+                                "description": "\"4 guests arriving Fri, Nov 28\" or \"No same-day arrival\".",
                                 "type": "string"
                               },
                               "close_without": {
@@ -83227,7 +83227,7 @@
                                       ]
                                     },
                                     "required": {
-                                      "description": "For a count: the number this job requires for the arrival; null for a confirm.",
+                                      "description": "For a count: the number this job requires; a per-guest count uses the baseline when there is no same-day arrival. Null for a confirm.",
                                       "type": [
                                         "integer",
                                         "null"
@@ -83645,7 +83645,7 @@
                               "type": "null"
                             }
                           ],
-                          "description": "The next confirmed arrival at the home after this turnover, as bookings stand now; null when none is booked."
+                          "description": "The confirmed arrival at the home on the scheduled day of this clean, as bookings stand now; null when none is booked."
                         },
                         "arrival_label": {
                           "type": "string"
@@ -115986,7 +115986,7 @@
               "additionalProperties": false,
               "properties": {
                 "baseline": {
-                  "description": "For a per_guest count: what is required when no arrival is booked. Null otherwise.",
+                  "description": "For a per_guest count: what is required when no same-day arrival is booked. Null otherwise.",
                   "maximum": 999,
                   "minimum": 0,
                   "type": [
@@ -116015,7 +116015,7 @@
                   ]
                 },
                 "per_guest": {
-                  "description": "For a count: minimum is per arriving guest (adults and children of the next confirmed stay).",
+                  "description": "For a count: minimum is per arriving guest (adults and children of the confirmed stay arriving on the same day as the clean).",
                   "type": "boolean"
                 },
                 "photo_required": {
@@ -116081,7 +116081,7 @@
                 "items": {
                   "properties": {
                     "baseline": {
-                      "description": "For a per_guest count: what is required when no arrival is booked. Null otherwise.",
+                      "description": "For a per_guest count: what is required when no same-day arrival is booked. Null otherwise.",
                       "maximum": 999,
                       "minimum": 0,
                       "type": [
@@ -116109,7 +116109,7 @@
                       ]
                     },
                     "per_guest": {
-                      "description": "For a count: minimum is per arriving guest (adults and children of the next confirmed stay).",
+                      "description": "For a count: minimum is per arriving guest (adults and children of the confirmed stay arriving on the same day as the clean).",
                       "type": "boolean"
                     },
                     "photo_required": {
@@ -119426,10 +119426,10 @@
                             "type": "null"
                           }
                         ],
-                        "description": "The next confirmed arrival at the home after this turnover, as bookings stand now; null when none is booked."
+                        "description": "The confirmed arrival at the home on the scheduled day of this clean, as bookings stand now; null when none is booked."
                       },
                       "arrival_label": {
-                        "description": "\"4 guests arriving Fri, Nov 28\" or \"No arrival booked yet\".",
+                        "description": "\"4 guests arriving Fri, Nov 28\" or \"No same-day arrival\".",
                         "type": "string"
                       },
                       "close_without": {
@@ -119478,7 +119478,7 @@
                               ]
                             },
                             "required": {
-                              "description": "For a count: the number this job requires for the arrival; null for a confirm.",
+                              "description": "For a count: the number this job requires; a per-guest count uses the baseline when there is no same-day arrival. Null for a confirm.",
                               "type": [
                                 "integer",
                                 "null"
@@ -147914,10 +147914,10 @@
                             "type": "null"
                           }
                         ],
-                        "description": "The next confirmed arrival at the home after this turnover, as bookings stand now; null when none is booked."
+                        "description": "The confirmed arrival at the home on the scheduled day of this clean, as bookings stand now; null when none is booked."
                       },
                       "arrival_label": {
-                        "description": "\"4 guests arriving Fri, Nov 28\" or \"No arrival booked yet\".",
+                        "description": "\"4 guests arriving Fri, Nov 28\" or \"No same-day arrival\".",
                         "type": "string"
                       },
                       "close_without": {
@@ -147966,7 +147966,7 @@
                               ]
                             },
                             "required": {
-                              "description": "For a count: the number this job requires for the arrival; null for a confirm.",
+                              "description": "For a count: the number this job requires; a per-guest count uses the baseline when there is no same-day arrival. Null for a confirm.",
                               "type": [
                                 "integer",
                                 "null"

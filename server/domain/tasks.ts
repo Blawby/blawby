@@ -531,7 +531,7 @@ export interface TaskView {
   /** The owner's instructions. */
   notes: string | null
   outcome: { note: string | null; photos: TaskPhoto[]; closed_at: string; closed_by: string | null } | null
-  /** A turnover at a home with a checklist: what Done asks for, counts resolved against the next arrival now. */
+  /** A turnover at a home with a checklist: what Done asks for, with counts for a same-day arrival. */
   checklist: TaskChecklist | null
   /**
    * An open clean: whether its cleaner has accepted it, and who could not do it and why (#2091).
@@ -554,12 +554,12 @@ export interface TaskView {
 export interface TaskSection { id: string; title: string | null; subtitle: string | null; tasks: TaskView[] }
 
 interface StayFacts { id: string; product_id: string; guest_name: string | null; adults: number; children: number; starts_at: string; ends_at: string; timezone: string; check_in_date: string; check_out_date: string; conversation_id: string }
-type StayRow = Omit<StayFacts, 'check_in_date' | 'check_out_date'> & { status: StayWindow['status'] }
+type StayRow = Omit<StayFacts, 'check_in_date' | 'check_out_date'> & StoredStay
 /** A nights booking with its guest as their conversation names them; `s` is the booking, `r` its guest conversation. */
-const STAY_FACTS = `s.id, s.product_id, s.status, json_extract(r.payload_json, '$.guest.name') AS guest_name, s.adults, s.children, s.starts_at, s.ends_at, s.timezone, r.id AS conversation_id`
+const STAY_FACTS = `s.id, s.product_id, s.status, json_extract(r.payload_json, '$.guest.name') AS guest_name, s.adults, s.children, s.starts_at, s.ends_at, s.actual_check_out_date, s.timezone, r.id AS conversation_id`
 function stayFacts(row: StayRow): StayFacts {
   if (row.adults === null || row.children === null) throw new Error(`Stay ${row.id} has no party breakdown`)
-  return { ...row, check_in_date: bookingDay(row.starts_at, row.timezone), check_out_date: bookingDay(row.ends_at, row.timezone) }
+  return { ...row, ...stayWindowOf(row) }
 }
 type BookedRow = { id: string; conversation_id: string | null; starts_at: string; ends_at: string; timezone: string; product_kind: ProductKind; unit: 'slot' | 'nights' }
 type DeliveryTaskMessage = { id: string; template_title: string; status: string; unreachable_reason: string | null; conversation_id: string | null; booking_id: string }
@@ -610,7 +610,7 @@ function taskContextQueries(organizationId: string | { sql: string }, listed: { 
     UNION SELECT incoming.id FROM listed task
       JOIN bookings outgoing ON outgoing.organization_id = task.organization_id AND outgoing.id = task.subject_id
       JOIN bookings incoming ON incoming.organization_id = outgoing.organization_id AND incoming.product_id = outgoing.product_id
-        AND incoming.product_session_id IS NULL AND incoming.status = 'confirmed' AND incoming.starts_at >= date(outgoing.ends_at, '-1 day')
+        AND incoming.product_session_id IS NULL AND incoming.status = 'confirmed' AND incoming.starts_at >= date(COALESCE(outgoing.actual_check_out_date, outgoing.ends_at), '-1 day')
       WHERE task.kind = 'turnover')`
   const productIds = `SELECT product_id FROM listed WHERE product_id IS NOT NULL UNION SELECT product_id FROM bookings WHERE organization_id = ${org} AND product_session_id IS NULL AND id IN ${stayIds}
     UNION SELECT product_id FROM order_lines WHERE organization_id = ${org} AND sort_order = 0 AND order_id IN ${subjects('order')}`
@@ -773,8 +773,9 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date):
       const checkout = row.starts_at === null ? null : time(row.starts_at)
       checkoutSide = { label: 'Checkout', time: checkout ?? 'Time not set', guest: who(stay.guest_name) }
       const next = context.arrival(stay)
-      // The home's checklist, its counts for the party arriving next as the bookings stand now.
-      checklist = resolveTaskChecklist(product.checklist, next ? { guests: next.adults + next.children, check_in_date: next.check_in_date } : null, isOrganizationWideRole(viewer.principal.role))
+      const cleanDay = row.starts_at === null ? stay.check_out_date : bookingDay(row.starts_at, zone)
+      const arrival = next?.check_in_date === cleanDay ? { guests: next.adults + next.children, check_in_date: next.check_in_date } : null
+      checklist = resolveTaskChecklist(product.checklist, arrival, isOrganizationWideRole(viewer.principal.role))
       if (next) {
         const localTime = row.due_at === null ? 'Time not set' : time(row.due_at)
         const party = next.adults + next.children

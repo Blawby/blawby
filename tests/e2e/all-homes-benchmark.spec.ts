@@ -12,6 +12,7 @@ import { readLocalTenant } from './test-env'
 import { mcpRequest, publishOwnHostProfile } from './helpers/mcp'
 import { addLocalDays } from '../../utils/timezone'
 import { seededTenant } from './seed/manifest'
+import { coveCabinReservations } from './seed/tenants/lodging'
 
 async function timeTap(page: Page, button: Locator, pane: string, content: string, text?: string) {
   await button.evaluate((element, target) => {
@@ -93,7 +94,11 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
   }
   // API measurements share each interleaved turn, before browser profiling.
   const samples = []
-  const grouped = [...fixture.filter(home => home.id === publicHome!.id), ...fixture.filter(home => home.id !== publicHome!.id)].slice(0, 10)
+  // Five units, each a home paired with one holding no seeded reservation: homes with reservations on the same nights cannot share availability.
+  const reserved = new Set(coveCabinReservations.map(stay => tenant.products[`cabin-${stay.cabin}`]!.id))
+  const leads = [...fixture.filter(home => home.id === publicHome!.id), ...fixture.filter(home => home.id !== publicHome!.id)].slice(0, 5)
+  const partners = fixture.filter(home => !reserved.has(home.id) && !leads.includes(home)).slice(0, 5)
+  const grouped = leads.flatMap((home, index) => [home, partners[index]!].filter(Boolean))
   expect(grouped).toHaveLength(10)
   for (const cohort of ['separate', 'five-units'] as const) {
     if (arm === 'candidate') {

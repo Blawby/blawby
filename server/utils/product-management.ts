@@ -1170,8 +1170,14 @@ export function planStayListing(stay: Record<string, unknown>): Pick<ProductStay
     cancellation_policy: stayPolicy(stay, 'cancellation_policy', stayCodes(stayCancellationPolicies())),
     long_term_cancellation_policy: stayPolicy(stay, 'long_term_cancellation_policy', stayCodes(stayLongTermCancellationPolicies())),
     non_refundable_option: stay.non_refundable_option === undefined ? false
-      : typeof stay.non_refundable_option === 'boolean' ? stay.non_refundable_option : invalidStayField('non_refundable_option', 'stay.non_refundable_option must be true or false'),
+      : typeof stay.non_refundable_option === 'boolean' ? stay.non_refundable_option
+        : invalidStayField('non_refundable_option', 'stay.non_refundable_option must be true or false'),
   }
+}
+
+export function readStayAdditionalCancellationOption(value: unknown): boolean {
+  if (value === 0 || value === 1) return value === 1
+  throw new Error('Invalid stored non_refundable_option')
 }
 
 /**
@@ -1204,7 +1210,7 @@ function storedStayListing(row: Row): Pick<ProductStayConfig, StayListingField> 
     amenity_answers: answers,
     cancellation_policy: row.cancellation_policy === null ? null : String(row.cancellation_policy) as StayCancellationPolicy,
     long_term_cancellation_policy: row.long_term_cancellation_policy === null ? null : String(row.long_term_cancellation_policy) as StayLongTermCancellationPolicy,
-    non_refundable_option: Number(row.non_refundable_option) === 1,
+    non_refundable_option: readStayAdditionalCancellationOption(row.non_refundable_option),
   }
 }
 

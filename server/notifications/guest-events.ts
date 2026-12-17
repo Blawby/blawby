@@ -3,6 +3,7 @@ import type { ProductKind } from '~/shared/product-details'
 import { platformLocale } from '~/shared/platform-locales'
 import { formatPhone } from '~/utils/phone'
 import { formatFormAnswer, type FormAnswerSnapshot } from '~/shared/form-questions'
+import { bookedPolicyTerms, type StayBookedPolicy } from '~/shared/stay-cancellation'
 
 /**
  * Guest-facing and account mail. Email only: a guest has no account, no
@@ -187,6 +188,7 @@ export interface GuestStayInput {
   nights: string
   guests: string
   total: string
+  cancellation_policy?: StayBookedPolicy | null
   checkInInstructions: string | null
   contactPhone: string | null
   contactEmail: string | null
@@ -212,6 +214,7 @@ export function guestStayConfirmedMessage(input: GuestStayInput): NotificationMe
       fact('nights', labels['stay.nights']!, input.nights),
       fact('partySize', labels['stay.guests']!, input.guests),
       fact('total', labels['payment.paid']!, input.total),
+      fact('rate', labels['stay.cancellation_policy']!, input.cancellation_policy === 'non_refundable' ? bookedPolicyTerms(input.cancellation_policy, locale.locale).label : null),
     ),
     primaryAction: input.receiptUrl ? { url: input.receiptUrl, label: labels['stay.arrival_guide']! } : manageAction(input),
     secondaryAction: input.receiptUrl ? manageAction(input) : undefined,

@@ -14,7 +14,7 @@ import type { CloudflareEnv } from '~/server/utils/auth'
 import { PUBLISHED_PROFILE_SQL, type SchedulingInterval, type WorkingHours } from '~/shared/member-scheduling'
 import { outsideNotice } from '~/shared/availability-settings'
 import { HTTPError } from 'nitro'
-import { prepareOrganizationProduct, readStayCalendarRules, requireOrganizationProduct } from '~/server/utils/product-management'
+import { prepareOrganizationProduct, readStayAdditionalCancellationOption, readStayCalendarRules, requireOrganizationProduct } from '~/server/utils/product-management'
 import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
 import { executeBatch, queryAll, queryFirst, schema, tableColumnsSql, type BatchQuery, type DbClient } from '~/server/db'
 import {
@@ -71,7 +71,6 @@ export interface NightsBookingSettings {
   weekend_adjustment_percent: number | null
   cancellation_policy: StayCancellationPolicy | null
   long_term_cancellation_policy: StayLongTermCancellationPolicy | null
-  /** Guests may choose a non-refundable rate, 10% less, for a stay under 28 nights; false on every slot unit. */
   non_refundable_option: boolean
 }
 
@@ -213,7 +212,7 @@ export function bookingConfigRecord(row: StoredBookingConfig): ProductBookingCon
   return {
     ...row, ...readStayRestrictedWeekdays(row), online_payment_required: Number(row.online_payment_required) === 1, held_online: Number(row.held_online) === 1,
     accessibility_contact_required: Number(row.accessibility_contact_required) === 1,
-    non_refundable_option: Number(row.non_refundable_option) === 1,
+    non_refundable_option: readStayAdditionalCancellationOption(row.non_refundable_option),
     prepayment_refundable: row.prepayment_refundable === null ? null : Number(row.prepayment_refundable) === 1,
     min_nights: row.min_nights === null ? null : Number(row.min_nights),
     calendar_rules: readStayCalendarRules(row.calendar_rules, null),
@@ -373,7 +372,7 @@ export async function prepareProductBookingConfig(db: DbClient, input: {
     questions, questions_revision: formQuestionsRevision(questions), ...guestTerms, ...restricted,
     check_in_time: night('check_in_time'), check_in_end_time: night('check_in_end_time'), check_out_time: night('check_out_time'), min_nights: night('min_nights'),
     calendar_rules: night('calendar_rules'), weekend_adjustment_percent: night('weekend_adjustment_percent'), cancellation_policy: night('cancellation_policy'), long_term_cancellation_policy: night('long_term_cancellation_policy'),
-    non_refundable_option: patch.non_refundable_option ?? (saved ? saved.non_refundable_option : false),
+    non_refundable_option: patch.non_refundable_option ?? saved?.non_refundable_option ?? false,
   } : {
     product_id: input.productId, organization_id: input.organizationId, unit,
     check_in_time: null, check_in_end_time: null, check_out_time: null, min_nights: null, calendar_rules: null, weekend_adjustment_percent: null, cancellation_policy: null, long_term_cancellation_policy: null, non_refundable_option: false,

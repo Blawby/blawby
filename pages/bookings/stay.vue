@@ -12,7 +12,7 @@
       :item-subtitle="guestStay.home.organization_name"
       :image-url="guestStay.home.photo_urls[0] ?? null"
       :receipt-rows="receiptRows"
-      :next-steps-kicker="t('stay.cancellation_policy')"
+      :next-steps-kicker="guestStay.stay.cancellation_policy === 'non_refundable' && policy ? policy.label : t('stay.cancellation_policy')"
       :next-steps="policy ? [...policy.terms] : []"
       next-steps-style="plain"
       :guest-email="guestStay.stay.guest_email"

@@ -50,15 +50,14 @@ export function ReservationBar({ bar, parts, offset, start, cellWidth, home, ove
     // Use its track position so React keeps the DOM and its measured caption.
     return <Pressable key={Math.round(start + part.left - left)} testID={index ? `stay-${barKey}-${index}` : 'stay-' + barKey}
       {...(index ? { accessible: false, focusable: false, importantForAccessibility: 'no' as const } : { nativeID: 'stay-' + barKey, accessibilityRole: 'button' as const,
-        accessibilityLabel: [home, day.label, stay.guest_name || name].join(', '),
+        accessibilityLabel: [home, day.label, stay.label].join(', '),
         accessibilityHint: [stay.overbooked && overbooked, channel && STAY_CHANNEL_LABELS[channel], stay.total_label, stay.status_label].filter(Boolean).join(', '),
         ...(Platform.OS === 'web' ? { onKeyDown, onBlur } : {}) })}
       onPress={open}
       style={[styles.bar, { left: part.left, width: part.right - part.left, top: part.top, height: part.height, backgroundColor: fill,
         borderTopLeftRadius: startRadius, borderBottomLeftRadius: startRadius,
         borderTopRightRadius: endRadius, borderBottomRightRadius: endRadius }]}>
-      {/* A stay that left on the first visible morning is only its last third of a day: too narrow for a name. */}
-      {part === named && width >= 16 + (channel ? 12 : 0) ? <Animated.View pointerEvents="none" style={[styles.caption, { maxWidth: width, width: Math.min(width, Math.max(cellWidth, shown)) },
+      {part === named ? <Animated.View pointerEvents="none" style={[styles.caption, { maxWidth: width, width: Math.min(width, Math.max(cellWidth, shown)) },
         measuring && styles.openingCaption, inset && { transform: [{ translateX: inset }] }]}>
         {channel === 'booking_com' ? <Text style={[styles.initial, { color: foreground }]}>B.</Text>
           : channel ? <Image accessible={false} source={marks[channel]} resizeMode="contain" style={styles.logo} /> : null}

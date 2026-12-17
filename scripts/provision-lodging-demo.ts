@@ -351,6 +351,42 @@ async function saveQuickReplies(home: Home, q: string) {
   console.log(`Verified ${BASE}${path}: ${QUICK_REPLIES.length} quick replies, one scheduled the day before check-in at 10:00 AM`)
 }
 
+/** Enough recorded receipts to exercise the existing Transactions cursor. */
+async function saveTransactionHistory(home: Home, q: string) {
+  type Page = { payments: Array<{ id: string }>; next_cursor: string | null; totals: Array<{ currency: string; net: number }> }
+  const path = `/api/dashboard/payments?${q}&view=transactions`
+  let first = (await call<Page>('GET', path)).data
+  if (!first.next_cursor) {
+    const day = today(home.timezone)
+    const month = day.slice(0, 7)
+    const guest = `Moss Willowmere (${month})`
+    const calendar = (await call<{ homes: Array<{ nights: CalendarNight[] }>; bookings: Array<{ booking_id: string; guest_name: string | null; check_in_date: string; status: string }> }>('GET',
+      `/api/dashboard/bookings/calendar?${q}&unit=nights&product_id=${home.product_id}&from=${day}&to=${addDays(day, 180)}`)).data
+    const existing = calendar.bookings.find(booking => booking.guest_name === guest && booking.status === 'confirmed')
+    const nights = calendar.homes[0]?.nights ?? []
+    const free = nights.find((_, index) => index >= 45 && nights.slice(index, index + 3).length === 3
+      && nights.slice(index, index + 3).every(night => night.available && !night.booking_id && !night.closed && night.min_stay_arrival <= 3))
+    const arrival = existing?.check_in_date ?? free?.date
+    if (!arrival) throw new StepError('No available three-night stay for demo transaction history')
+    const id = existing?.booking_id ?? (await call<{ booking: { booking_id: string } }>('POST', `/api/dashboard/bookings?${q}`, {
+      product_id: home.product_id, idempotency_key: `lodging-demo:transactions:${month}`,
+      check_in_date: arrival, check_out_date: addDays(arrival, 3), adults: 1, guest_name: guest, total_minor: 51_000,
+    }, [201])).data.booking.booking_id
+    for (let index = 0; index < 51; index++) {
+      await call('POST', `/api/dashboard/bookings/${id}/payments?${q}`, {
+        idempotency_key: `lodging-demo:transactions:${month}:${index}`, amount_minor: 1000,
+        method: 'bank_transfer', paid_on: `${month}-01`, reference: `Demo receipt ${index + 1}`,
+      }, [201])
+    }
+    first = (await call<Page>('GET', path)).data
+  }
+  if (first.payments.length !== 50 || !first.next_cursor) throw new StepError('Transactions did not offer another page after 50 receipts')
+  const second = (await call<Page>('GET', `${path}&after=${encodeURIComponent(first.next_cursor)}`)).data
+  if (!second.payments.length || second.payments.some(row => first.payments.some(previous => previous.id === row.id))
+    || JSON.stringify(second.totals) !== JSON.stringify(first.totals)) throw new StepError('Transactions paging repeated entries or changed the whole-period total')
+  console.log(`Verified ${BASE}/dashboard/${DEMO.slug}/earnings/transactions: 50 receipts, Show more, distinct next entries and unchanged totals`)
+}
+
 /** A shared group for the existing demo roster; Better Auth owns every seat. */
 async function saveTeamConversation(memberId: string, q: string) {
   const { members } = (await call<{ members: Array<{ id: string; member_id: string }> }>('GET', `/api/dashboard/team/members?${q}`)).data
@@ -588,6 +624,7 @@ async function main() {
   await saveMinimumGap(homes.get(villa.name)!, q)
   await saveQuickReplies(home, q)
   await saveTeamConversation(org.member_id, q)
+  await saveTransactionHistory(home, q)
   await saveGuestReviews(org.id, HOMES.map(spec => homes.get(spec.name)!.product_id))
   console.log(`Site: ${TARGET.site}`)
 }

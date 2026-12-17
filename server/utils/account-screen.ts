@@ -145,6 +145,7 @@ export function accountAvailabilityScreen(
     if (concern === 'name' || concern === 'bio') return control(profileLabels[concern], concern, {
       input: profileLabels[concern],
       characters_available: platformText(locale, 'cms.value_1_characters_available', { value_1: '{value_1}' }),
+      too_long: platformText(locale, 'cms.offering_setup_description_too_long'),
     }, { lead: concern === 'bio' ? t('profile_introduction_guidance') : lead, max_length: concern === 'name' ? 100 : 2000 })
     if (concern === 'photo') return { ...control(profileLabels.photo, 'photo', {
       use_account: t('use_your_account_photo'), choose: t('select_profile_photo'), change: t('change_photo'), add: t('add_a_photo'), remove: t('remove_photo'),

@@ -51,6 +51,8 @@
   "cms.custom_link": "맞춤 링크",
   "cms.nothing_changed": "변경 사항이 없습니다.",
   "cms.custom_link_taken": "이미 사용 중인 링크입니다. 다른 링크를 선택하세요.",
+  "cms.oauth_consent_restart_from_client": "이 연결 요청은 더 이상 유효하지 않습니다. {client}에서 연결을 다시 시작하세요.",
+  "cms.oauth_consent_restart_from_original_app": "이 연결 요청은 더 이상 유효하지 않습니다. 연결하려던 앱에서 연결을 다시 시작하세요.",
   "cms.uyu_u": "UYU – $U",
   "cms.uah": "UAH – ₴",
   "cms.ugx_ush": "UGX – USh",

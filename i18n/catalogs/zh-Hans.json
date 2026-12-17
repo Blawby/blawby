@@ -51,6 +51,8 @@
   "cms.custom_link": "自定义链接",
   "cms.nothing_changed": "没有更改。",
   "cms.custom_link_taken": "此链接已被使用，请选择其他链接。",
+  "cms.oauth_consent_restart_from_client": "此连接请求已失效。请从 {client} 重新发起连接。",
+  "cms.oauth_consent_restart_from_original_app": "此连接请求已失效。请从你要连接的应用重新发起连接。",
   "cms.uyu_u": "UYU – $U",
   "cms.uah": "UAH – ₴",
   "cms.ugx_ush": "UGX – USh",

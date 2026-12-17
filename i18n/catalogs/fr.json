@@ -51,6 +51,8 @@
   "cms.custom_link": "Lien personnalisé",
   "cms.nothing_changed": "Aucun changement.",
   "cms.custom_link_taken": "Ce lien est déjà utilisé ; choisissez un autre lien.",
+  "cms.oauth_consent_restart_from_client": "Cette demande de connexion n’est plus valide. Relancez la connexion depuis {client}.",
+  "cms.oauth_consent_restart_from_original_app": "Cette demande de connexion n’est plus valide. Relancez la connexion depuis l’application que vous souhaitiez connecter.",
   "cms.uyu_u": "UYU – $U",
   "cms.uah": "UAH – ₴",
   "cms.ugx_ush": "UGX – USh",

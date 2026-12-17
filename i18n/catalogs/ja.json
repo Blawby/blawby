@@ -51,6 +51,8 @@
   "cms.custom_link": "カスタムリンク",
   "cms.nothing_changed": "変更はありません。",
   "cms.custom_link_taken": "このリンクはすでに使用されています。別のリンクを選んでください。",
+  "cms.oauth_consent_restart_from_client": "この接続リクエストは無効になりました。{client} から接続をやり直してください。",
+  "cms.oauth_consent_restart_from_original_app": "この接続リクエストは無効になりました。接続しようとしたアプリからやり直してください。",
   "cms.uyu_u": "UYU – $U",
   "cms.uah": "UAH – ₴",
   "cms.ugx_ush": "UGX – USh",

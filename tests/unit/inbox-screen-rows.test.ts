@@ -32,12 +32,12 @@ function lines(body: DashboardLayoutNode, id: string) {
     .map(node => 'children' in node && node.children ? node.children.flatMap(texts) : texts(node))
 }
 
-test('a guest row is titled by the guest with the home and dates last; team and Airbnb Support rows keep the home as their title', () => {
+test('every conversation kind shows its title and recency, preview, then home and dates', () => {
   const page = { threads: [row('g', 'guest', 'Ana Silva'), row('t', 'team', 'Turnover'), row('s', 'support', 'Airbnb Support')], pagination: { limit: 40, offset: 0, has_more: false, next_offset: null }, has_unread: false }
   const body = inboxScreen({ slug: 'fixture', vertical: 'lodging', hosts_stays: true }, {}, page, 'en').layout.body
   assert.deepEqual(lines(body, 'g'), [['Ana Silva', '2:33 PM'], ['Ana: See you soon'], ['Harbour Loft · Oct 16 – 23']])
-  assert.deepEqual(lines(body, 't'), [['Oct 16 – 23', '2:33 PM'], ['Harbour Loft'], ['Ana: See you soon']])
-  assert.deepEqual(lines(body, 's'), [['Oct 16 – 23', '2:33 PM'], ['Harbour Loft'], ['Ana: See you soon']])
+  assert.deepEqual(lines(body, 't'), [['Turnover', '2:33 PM'], ['Ana: See you soon'], ['Harbour Loft · Oct 16 – 23']])
+  assert.deepEqual(lines(body, 's'), [['Airbnb Support', '2:33 PM'], ['Ana: See you soon'], ['Harbour Loft · Oct 16 – 23']])
 })
 
 test('a chosen filter with no conversations says so for that filter, not the empty-inbox copy', () => {

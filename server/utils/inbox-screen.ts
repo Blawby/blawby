@@ -213,7 +213,7 @@ export function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page:
     const listQuery = inboxScreenLink(slug, values).to.slice(base.length)
     const open: Link = { ...link(path + listQuery, thread.kind === 'team' ? 'team_conversation' : 'guest-conversation'), query: {conversation_id: id} }
     const actionBase = '/api/messages/' + encodeURIComponent(id)
-    // A guest's conversation is headed by the guest, with what they wrote under the name and the home and dates last, as Airbnb's inbox; a team's and Airbnb Support's keep their home.
+    // Every conversation keeps the same order: identity, preview, then home and dates.
     const preview = thread.preview ? [label('inbox-preview:' + id, [thread.preview_from, thread.preview].filter(Boolean).join(': '), thread.unread ? 'preview_unread' : 'preview')] : []
     const about = [thread.home === thread.title ? null : thread.home, thread.when].filter(Boolean).join(' · ')
     const summary: Node[] = [group('row', 'inbox-dates:' + id, 'statusLine', [

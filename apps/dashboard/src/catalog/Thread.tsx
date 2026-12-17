@@ -454,8 +454,18 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
       <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
         <Text style={{ color: ink.secondary, fontSize: 12 }}><Text style={{ ...text, fontWeight: '600' }}>{[first.author, first.side === 'business' ? person?.title : null].filter(Boolean).join(' · ')}</Text> {first.time}</Text>
       </View>
-      {row.runs.map(entry => <View key={entry.id} style={{ alignItems: row.mine ? 'flex-end' : 'flex-start', gap: 2 }}>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', maxWidth: '100%' }}>
+      {row.runs.map(entry => {
+          const items = [
+            ...(!data.personal ? entry.actions ?? [] : []).flatMap(option => option.action.kind === 'route'
+              ? [{ label: option.label, run: () => {
+                const action = option.action as Parameters<typeof host.openRoute>[0] & { document?: { kind: string; endpoint: string } }
+                if (action.presentation === 'dialog' && action.document?.kind === 'catalog_screen') setOpened(action.document.endpoint)
+                else void host.openRoute(action)
+              } }] : []),
+            ...(team && !entry.automatic && !row.mine && !entry.id.startsWith('pending:') ? [{ label: L('cms.report'), run: () => { setReportReason(''); setReporting(entry) } }] : []),
+          ]
+        return <View key={entry.id} style={{ alignItems: row.mine ? 'flex-end' : 'flex-start', gap: 2 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'flex-start', maxWidth: '100%' }}>
         <View style={{ flexShrink: 1, minWidth: 0 }}>
 
         {entry.comment ? <Text style={{ color: ink.secondary, fontSize: 12 }}>{entry.comment.label}{entry.comment.permalink
@@ -463,7 +473,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
         {entry.checklist ? <ChecklistCard checklist={entry.checklist} sentAt={entry.sent_at} ink={ink} L={L} view={photo => setViewer({ photos: [photo.url], at: 0 })} />
           : entry.photos.length ? <ThreadPhotos photos={entry.photos} label={n => L('cms.open_photo_value_1_of_value_2_from_value_3', { value_1: n, value_2: entry.photos.length, value_3: entry.author })}
             open={at => setViewer({ photos: entry.photos.map(photo => Platform.OS === 'android' ? photo.preview_url ?? photo.url : photo.url), at })} ink={ink} /> : null}
-        {entry.body && !entry.checklist ? <View style={{ paddingHorizontal: 14, paddingVertical: 10, borderRadius: 18, backgroundColor: row.mine ? entry.id.startsWith('pending:') ? ink.secondary : ink.text : ink.secondary }}>
+        {entry.body && !entry.checklist ? <View testID={`conversation-bubble:${entry.id}`} style={{ paddingHorizontal: 14, paddingVertical: 10, borderRadius: 18, backgroundColor: row.mine ? entry.id.startsWith('pending:') ? ink.secondary : ink.text : ink.secondary }}>
           <Text selectable style={{ color: ink.background }}>{linkParts(entry.body).map((part, index) => part.link
             ? <Text key={index} accessibilityRole="link" style={{ textDecorationLine: 'underline' }} onPress={() => void host.openRoute({ to: part.text, presentation: 'external' })}>{part.text}</Text> : part.text)}</Text></View> : null}
         {entry.files.map(file => <Pressable key={file.id} testID="conversation-file" accessibilityRole="link" accessibilityLabel={file.name} onPress={() => void host.openRoute({ to: file.url, presentation: 'external' })}
@@ -474,28 +484,12 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
         {entry.unshown_files ? <Text style={{ color: ink.secondary, fontSize: 12 }}>{entry.unshown_files === 1 ? L('cms.sent_a_file_that_can_t_be_shown_here') : L('cms.sent_value_1_files_that_can_t_be_shown_here', { value_1: entry.unshown_files })}</Text> : null}
 
         </View>
-        {(() => {
-          // The message's ⋯ menu: the server's actions for it (a maintenance job from a guest's message) and, in a team thread, Report.
-          const items = [
-            ...(!data.personal ? entry.actions ?? [] : []).flatMap(option => option.action.kind === 'route'
-              ? [{ label: option.label, run: () => {
-                const action = option.action as Parameters<typeof host.openRoute>[0] & { document?: { kind: string; endpoint: string } }
-                if (action.presentation === 'dialog' && action.document?.kind === 'catalog_screen') setOpened(action.document.endpoint)
-                else void host.openRoute(action)
-              } }] : []),
-            ...(team && !entry.automatic && !row.mine && !entry.id.startsWith('pending:') ? [{ label: L('cms.report'), run: () => { setReportReason(''); setReporting(entry) } }] : []),
-          ]
-          if (!items.length) return null
-          return <View style={{ width: menuFor === entry.id ? 200 : 44, flexShrink: 0, ...(menuFor === entry.id ? { flexBasis: '100%' } : {}) }}>
-            <Pressable accessibilityRole="button" accessibilityLabel={L('cms.actions_for_value_1_s_message', { value_1: entry.author })} onPress={() => setMenuFor(menuFor === entry.id ? null : entry.id)}
-              style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}><Text style={{ color: ink.secondary }}>⋯</Text></Pressable>
-            {menuFor === entry.id ? <View accessibilityRole="menu" style={{ width: 200, alignSelf: 'flex-end', padding: 4, borderRadius: 12, backgroundColor: ink.card, borderWidth: 1, borderColor: ink.border }}>
-              {items.map(item => <Pressable key={item.label} accessibilityRole="menuitem" onPress={() => { setMenuFor(null); item.run() }} style={{ paddingHorizontal: 12, paddingVertical: 8 }}><Text style={text}>{item.label}</Text></Pressable>)}</View> : null}
+        {items.length > 0 ? <Pressable testID={`conversation-actions:${entry.id}`} accessibilityRole="button" accessibilityLabel={L('cms.actions_for_value_1_s_message', { value_1: entry.author })} onPress={() => setMenuFor(menuFor === entry.id ? null : entry.id)}
+              style={{ width: 44, height: 44, flexShrink: 0, alignItems: 'center', justifyContent: 'center' }}><Text style={{ color: ink.secondary }}>⋯</Text></Pressable> : null}
 
-
-          </View>
-        })()}
         </View>
+            {menuFor === entry.id && items.length > 0 ? <View accessibilityRole="menu" style={{ width: 200, alignSelf: 'flex-end', padding: 4, borderRadius: 12, backgroundColor: ink.card, borderWidth: 1, borderColor: ink.border }}>
+              {items.map(item => <Pressable key={item.label} accessibilityRole="menuitem" onPress={() => { setMenuFor(null); item.run() }} style={{ paddingHorizontal: 12, paddingVertical: 8 }}><Text style={text}>{item.label}</Text></Pressable>)}</View> : null}
         {entry.receipt && (conversationDeliveryFailed(entry.deliveries) || entry.id === newestBusinessId) ? <Text style={{ fontSize: 12, color: conversationDeliveryFailed(entry.deliveries) ? ink.accent : ink.secondary }}>
           {entry.receipt}{entry.retryable ? <Text accessibilityRole="button" style={{ textDecorationLine: 'underline' }} onPress={() => void retry(entry.id)}>{` · ${L('cms.try_again')}`}</Text> : null}</Text> : null}
         {team && entry.deliveries.some(delivery => delivery.status === 'failed') ? (() => {
@@ -508,7 +502,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
             {expanded ? reasons.map(reason => <Text key={reason} style={{ fontSize: 12, color: ink.secondary }}>{reason}</Text>) : null}
           </View>
         })() : null}
-      </View>)}
+      </View>})}
     </View>
   }
 

@@ -861,6 +861,14 @@ test('Messages keep one row layout for every kind at 375 px', async ({ page, bas
   await page.screenshot({ path: testInfo.outputPath('stay-host-parity-legal-messages-375.png') })
   await rows.first().locator('[data-testid^="inbox-open:"]').click()
   await expect(page.getByTestId('conversation-header')).toBeVisible()
+  const bubble = page.locator('[data-testid^="conversation-bubble:"]').first()
+  const actions = page.locator('[data-testid^="conversation-actions:"]').first()
+  await expect(bubble).toBeVisible()
+  await expect(actions).toBeInViewport()
+  const bubbleBox = (await bubble.boundingBox())!
+  const actionsBox = (await actions.boundingBox())!
+  expect(actionsBox.x).toBeGreaterThanOrEqual(bubbleBox.x + bubbleBox.width - 1)
+  expect(actionsBox.y).toBeLessThan(bubbleBox.y + bubbleBox.height)
   await page.screenshot({ path: testInfo.outputPath('stay-host-parity-legal-thread-375.png') })
 })
 

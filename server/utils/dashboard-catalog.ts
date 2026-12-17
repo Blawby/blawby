@@ -42,7 +42,7 @@ import { isCurrencyCode } from '~/shared/currencies'
 import { PRODUCT_KINDS } from '~/shared/product-kinds'
 import { VERTICAL_PRODUCT_KINDS } from '~/config/cms-registry'
 import { getVerticalCopy, normalizeVertical, type OrganizationVertical } from '~/utils/vertical-copy'
-import { PRICING_NOTE_HANDLE } from '~/shared/product-details'
+import { PRICING_NOTE_HANDLE, productKindLabels } from '~/shared/product-details'
 import { PRODUCT_LIMITS } from '~/shared/product-limits'
 import { mediaStillUrl } from '~/shared/media-placement-contract'
 import { CATALOG_NON_PRODUCT_SEGMENTS, catalogFilterLink, catalogMenuLink, listingScreenEndpoint, type CatalogListEdit, type CatalogRow, type DeleteCatalogSection, type CatalogScreen, type CatalogScreenDocument, type CheckedKind, type TeamLeaf, type BillingLeaf, type EarningsLeaf, type ShippingLeaf, isCheckedKind } from '~/shared/catalog-screen'
@@ -378,10 +378,17 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
     }
     return { screen, document, filters: [], kind, can_create, has_stays: false, settings: null, layout: 'catalog', listing_context: null }
   }
+  const offered = VERTICAL_PRODUCT_KINDS[normalizeVertical(organization.vertical) as OrganizationVertical]
+  if (!offered) throw new Error(`Unsupported organization vertical: ${organization.vertical}`)
+  const newKind = kind === 'menu' ? 'dish' : kind === 'all' && offered.length === 1 ? offered[0]! : kind
+  const creationKinds = offered.filter(value => newKind === 'all' ? value !== 'stay' : value === newKind)
+  const dishKinds = offered.filter(value => value === 'dish')
   function createOffering(sectionId?: string): CatalogRow {
+    const labels = productKindLabels(locale)
     return {
       id: 'create-offering', native: 'create-offering', label: t(sectionId ? 'create_a_dish' : 'add_offering'),
       query: { ...(location ? { location_id: location.id } : {}), ...(sectionId ? { section_id: sectionId } : {}) },
+      kind_options: (sectionId ? dishKinds : creationKinds).map(value => ({ value, label: labels[value] })),
     }
   }
   if (query.view === 'menu' || query.view === 'section') {
@@ -409,7 +416,7 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
           { ...edit('section-photo', t('photo'), section.image ? t('section_photo') : t('no_photo_a13be0')), placeholder: !section.image, image: mediaStillUrl(section.image) },
           edit('section-membership', t('choose_dishes')),
           edit('section-move', t('move_a_dish')),
-          ...(can_create ? [createOffering(section.id)] : []),
+          ...(can_create && dishKinds.length ? [createOffering(section.id)] : []),
           edit('section-items', t('order_items')),
           edit('delete-section', t('delete_section')),
         )
@@ -429,7 +436,7 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
       ]
     }
   } else {
-    if (wide && can_create && query.native === '1') screen.rows.push(createOffering())
+    if (wide && can_create && query.native === '1' && creationKinds.length) screen.rows.push(createOffering())
     if (!page?.after && (kind === 'all' || kind === 'menu') && offers('menu')) {
       const hasSharedMenu = menu.some(section => section.location_id === null)
         || products.some(product => product.kind === 'dish' && !product.has_location)
@@ -473,10 +480,6 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
     image_size: 48, card_image_size: 72,
   }
   const newOffering = createOffering()
-  // Add offers what the business's vertical sells: one kind opens its form, none has no Add.
-  const offered = VERTICAL_PRODUCT_KINDS[normalizeVertical(organization.vertical) as OrganizationVertical]
-  if (!offered) throw new Error(`Unsupported organization vertical: ${organization.vertical}`)
-  const newKind = kind === 'menu' ? 'dish' : kind === 'all' && offered.length === 1 ? offered[0]! : kind
   const newQuery = new URLSearchParams()
   if (newKind !== 'all') newQuery.set('kind', newKind)
   const specific = kind === 'experience' || kind === 'item' ? kind : undefined
@@ -645,10 +648,9 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
         expected_ids: sectionList(section.id),
       }))
       const choices = offerings.filter(entry => (!dishSection || entry.product.kind === 'dish') && !expected.includes(entry.product.id)).map(entry => sectionItem(entry.product.id))
-      const { native } = dishSection ? createOffering(source.id) : createOffering()
       const creationQuery = { ...(dishSection ? { kind: 'dish' } : {}), collection_id: source.id, ...(source.location_id ? { location_id: source.location_id } : {}) }
       const add = listAction('choose-items', 'add', 'items', t(dishSection ? 'add_dishes' : 'add_items'), itemPath, expected, choices, {
-        ...(can_create ? { create: { label: t(dishSection ? 'create_a_new_dish' : 'create_a_new_item'), native, query: creationQuery, to: base + '/new?' + new URLSearchParams(creationQuery) } } : {}),
+        ...(can_create ? { create: { label: t(dishSection ? 'create_a_new_dish' : 'create_a_new_item'), native: 'create-offering', query: creationQuery, to: base + '/new?' + new URLSearchParams(creationQuery) } } : {}),
         labels: { search: t(dishSection ? 'search_dishes' : 'search_items'), empty: t(dishSection ? 'every_existing_dish_is_already_in_this_section' : 'every_existing_item_is_already_in_this_collection'), use_current: t('use_current_items') },
       })
       document.groups = [{ id: 'details', label: t(dishSection ? 'section_details' : 'collection_details') }, groupList('items', t('items'), t(dishSection ? 'no_items_in_this_section_yet' : 'no_items_in_this_collection_yet'), canEdit ? {

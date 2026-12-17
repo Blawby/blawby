@@ -405,12 +405,12 @@ async function saveIncompletePayments() {
 
 /** Enough recorded receipts to exercise the existing Transactions cursor. */
 async function saveTransactionHistory(home: Home, q: string) {
-  type Page = { payments: Array<{ id: string }>; next_cursor: string | null; totals: Array<{ currency: string; net: number }> }
+  type Page = { payments: Array<{ id: string }>; next_cursor: string | null; totals: Array<{ currency: string; net: number }>; through: string }
   const path = `/api/dashboard/payments?${q}&view=transactions`
   let first = (await call<Page>('GET', path)).data
   if (!first.next_cursor) {
     const day = today(home.timezone)
-    const month = day.slice(0, 7)
+    const month = first.through.slice(0, 7)
     const guest = `Moss Willowmere (${month})`
     const calendar = (await call<{ homes: Array<{ nights: CalendarNight[] }>; bookings: Array<{ booking_id: string; guest_name: string | null; check_in_date: string; status: string }> }>('GET',
       `/api/dashboard/bookings/calendar?${q}&unit=nights&product_id=${home.product_id}&from=${day}&to=${addDays(day, 180)}`)).data

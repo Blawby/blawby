@@ -2491,6 +2491,17 @@ export default {
     }
   },
   "cms": {
+    "booked_on_home": "Booked on {home}",
+    "blocked_on_home": "Blocked on {home}",
+    "booked_on_unit": "Booked on another home of this unit",
+    "blocked_on_unit": "Blocked on another home of this unit",
+    "same_unit_as": "Same unit as",
+    "same_unit_summary": "A night taken on one home is unavailable on the others.",
+    "same_unit_explanation": "A night taken on one of these homes is unavailable on the others. Prices, minimum stays and content stay separate for each home.",
+    "both_homes_have_reservations_on_value_1": "Both homes have reservations on {value_1}. Move or cancel one before sharing availability.",
+    "same_unit_change_at_source": "Change this reservation on the home shown here. This night cannot be opened here.",
+    "same_unit_open_opens_unit": "Opening this night here opens it on every home of this unit.",
+
     "featured_description": "Highlighted on your homepage.",
     "not_featured": "Not featured",
     "not_featured_description_stay": "This home appears on your site without a featured highlight.",

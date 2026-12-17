@@ -4,6 +4,10 @@ on:
     branches: [staging]
     paths:
       - 'apps/dashboard/src/calendar/**'
+      - 'server/domain/stays.ts'
+      - 'server/domain/product-bookings.ts'
+      - 'server/db/schema.ts'
+      - 'migrations/**'
       - 'server/domain/today.ts'
       - 'server/domain/turnover-checklists.ts'
       - 'tests/e2e/all-homes-benchmark.spec.ts'
@@ -117,6 +121,51 @@ jobs:
           tail -100 /tmp/staging-calendar.log
           tail -100 /tmp/candidate-calendar.log
           exit "$result"
+      - name: Explain both All Homes query plans
+        if: ${{ matrix.suite == 'calendar' && (!inputs.profile || inputs.profile == 'all-homes') }}
+        shell: bash
+        run: |
+          for arm in baseline candidate; do
+          checkout="$GITHUB_WORKSPACE"
+          port=3000
+          if [[ "$arm" == baseline ]]; then checkout=/tmp/all-homes-staging; port=3001; fi
+          (cd "$checkout" && PLAYWRIGHT_PORT="$port" BENCHMARK_ARM="$arm" node --experimental-strip-types --import ./tests/unit/support/register-aliases.mjs - <<'EOF'
+          import assert from 'node:assert/strict'
+          import { writeFileSync } from 'node:fs'
+          import { getPlatformProxy } from 'wrangler'
+          import { prepareStayCalendar } from './server/domain/stays.ts'
+          import { membershipByIdQuery, withViewer } from './server/utils/member-access.ts'
+          import { E2E_ADMIN_ID } from './config/development-auth-fixtures.ts'
+          import { seededTenant } from './tests/e2e/seed/manifest.ts'
+          import { addLocalDays, localDateAt } from './utils/timezone.ts'
+          const tenant = seededTenant('lodging')
+          const from = localDateAt(new Date(), tenant.timezone)
+          const calendars = [
+            ['all-homes', prepareStayCalendar({ from, to: addLocalDays(from, 30), page: { size: 16 } })],
+            ['home-month', prepareStayCalendar({ from, to: addLocalDays(from, 30), productId: tenant.products['cabin-01'].id })],
+          ]
+          const port = process.env.BENCHMARK_ARM === 'baseline' ? 3001 : 3000
+          const proxy = await getPlatformProxy({ configPath: 'wrangler.toml', environment: 'e2e', remoteBindings: false, persist: { path: `.wrangler/e2e-state-${port}/v3` } })
+          try {
+            const db = proxy.env.DB
+            const unitFields = process.env.BENCHMARK_ARM === 'candidate' ? ', COUNT(unit_id) AS unit_homes, COUNT(DISTINCT unit_id) AS units' : ''
+            const fixture = await db.prepare(`SELECT COUNT(*) AS homes${unitFields} FROM product_stay_configs WHERE organization_id = ?`).bind(tenant.organizationId).first()
+            assert.equal(fixture.homes, 64)
+            if (process.env.BENCHMARK_ARM === 'candidate') { assert.equal(fixture.unit_homes, 10); assert.equal(fixture.units, 5) }
+            const plans = []
+            for (const [surface, calendar] of calendars) {
+              const queries = calendar.queries.map(query => withViewer(membershipByIdQuery(tenant.organizationId, E2E_ADMIN_ID), query))
+              const read = await db.batch(queries.map(query => db.prepare(query.query).bind(...query.params ?? [])))
+              assert.equal(calendar.read(read, true).homes.length, surface === 'all-homes' ? 16 : 1)
+              for (const [index, bound] of queries.entries()) {
+                plans.push({ surface, query: bound.query, fixture, read_meta: read[index].meta, plan: (await db.prepare('EXPLAIN QUERY PLAN ' + bound.query).bind(...bound.params ?? []).all()).results })
+              }
+            }
+            writeFileSync(`/tmp/calendar-query-plan-${process.env.BENCHMARK_ARM}.json`, JSON.stringify(plans, null, 2))
+          } finally { await proxy.dispose() }
+          EOF
+          )
+          done
       - name: Decode the calendar viewport with iOS 1.9.6 build 74
         if: ${{ hashFiles('test-results/**/calendar-viewport.json') != '' }}
         shell: bash
@@ -142,6 +191,7 @@ jobs:
           name: ${{ inputs.profile && inputs.profile != 'all-homes' && format('document-taps-{0}', inputs.profile) || matrix.suite == 'documents' && 'document-benchmark' || 'all-homes-benchmark' }}
           path: |
             /tmp/*-calendar.log
+            /tmp/calendar-query-plan-*.json
             /tmp/calendar-maps/**/*.map
             /tmp/all-homes-staging/test-results/all-homes-benchmark-*/**
             test-results/all-homes-benchmark-*/**

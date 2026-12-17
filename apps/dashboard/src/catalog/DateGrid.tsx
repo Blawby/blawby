@@ -41,9 +41,10 @@ export const DateGrid = memo(function DateGrid({ grid, ink, go, activeDay, selec
             const { bars = [], overflow } = month.weeks?.[week] ?? {}
             const barHeight = compact ? 4 : 24
             const secondDetail = days.some(day => day.detail?.includes('\n'))
-            const barTop = compact ? 21 : (days.some(day => day.booking_count) ? 62 : 52) + (secondDetail ? 17 : 0)
+            const noteHeight = !compact && days.some(day => day.note) ? 42 : 0
+            const barTop = compact ? 21 : noteHeight + (days.some(day => day.booking_count) ? 62 : 52) + (secondDetail ? 17 : 0)
             const laneGap = compact ? 2 : 3
-            const height = Math.max(compact ? 28 : 76, barTop + (bars.length ? (1 + Math.max(...bars.map(bar => bar.lane))) * (barHeight + laneGap) : 0) + 1)
+            const height = Math.max(compact ? 28 : 76 + noteHeight, barTop + (bars.length ? (1 + Math.max(...bars.map(bar => bar.lane))) * (barHeight + laneGap) : 0) + 1)
             return <View key={days[0]!.date}>
               <View style={{ flexDirection: 'row', minHeight: height }}>
                 {days.map(day => {
@@ -69,6 +70,7 @@ export const DateGrid = memo(function DateGrid({ grid, ink, go, activeDay, selec
                       {!compact && day.detail ? <Text numberOfLines={day.detail.includes('\n') ? 2 : 1} adjustsFontSizeToFit minimumFontScale={0.8}
                         style={{ color: ink.secondary, fontSize: 11, lineHeight: 17, maxWidth: '100%', fontVariant: ['tabular-nums'],
                           textDecorationLine: day.unavailable ? 'line-through' : 'none' }}>{day.detail}</Text> : null}
+                      {!compact && day.note ? <Text numberOfLines={3} style={{ color: ink.secondary, fontSize: narrow ? 9 : 11, lineHeight: narrow ? 12 : 14, maxWidth: '100%', textAlign: 'center' }}>{day.note}</Text> : null}
                       {!compact && day.booking_count ? <View aria-hidden style={{ alignItems: 'center', maxWidth: '100%' }}>
                         <Text style={{ color: ink.secondary, fontSize: 11, lineHeight: 14, fontVariant: ['tabular-nums'] }}>{day.booking_count.value}</Text>
                         <Text numberOfLines={2} style={{ color: ink.secondary, fontSize: narrow ? 8 : 11, letterSpacing: narrow ? -0.5 : 0,

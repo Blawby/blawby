@@ -3547,6 +3547,7 @@ test.describe('dashboard pane hierarchy', () => {
     const restaurant = seededTenant('restaurant')
     await open(page, `/dashboard/${restaurant.slug}/products/first-menu`)
     await expect(page).toHaveURL(`/dashboard/${restaurant.slug}/products?kind=menu`)
+    await expect(page.getByTestId('catalog-create-offering')).toBeVisible()
     await page.screenshot({ path: testInfo.outputPath('calendar-walk40-existing-menu-375.png') })
   })
 

@@ -957,7 +957,7 @@ test('guided home setup exits to its business Catalog on direct loads and resume
       }
       if (step.id === 'pin') {
         await expect(page.getByText('Drag the map to reposition the pin.', { exact: true })).toBeVisible()
-        await expect(page.getByText(/100 Ocean Avenue/).first()).toBeVisible()
+        await expect(page.getByText(/^100 Ocean Avenue, /)).toBeVisible()
         await page.screenshot({ path: testInfo.outputPath(`account-setup-pin-${entrance}-375.png`) })
       }
       if (step.id === 'visibility') {

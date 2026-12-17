@@ -535,7 +535,7 @@ test('public profile edits all authored fields together and reloads the saved pr
   const editor = page.getByRole('dialog')
   await editor.getByRole('textbox', { name: 'Name', exact: true }).fill('Demo host')
   await editor.getByRole('textbox', { name: 'About you', exact: true }).fill(biography)
-  await expect.poll(() => editor.getByRole('textbox', { name: 'About you', exact: true }).evaluate(element => element.clientHeight >= element.scrollHeight)).toBe(true)
+  await expect.poll(() => editor.getByRole('textbox', { name: 'About you', exact: true }).evaluate(element => element.clientHeight < element.scrollHeight)).toBe(true)
   await editor.getByRole('button', { name: 'Browse your media library', exact: true }).click()
   await page.getByRole('button', { name: 'Cabin interior', exact: true }).click()
   await page.screenshot({ path: info.outputPath('account-setup-profile-editor-375.png'), fullPage: true })
@@ -562,7 +562,7 @@ test('public profile edits all authored fields together and reloads the saved pr
   const introduction = page.getByRole('textbox', { name: 'About you', exact: true })
   await expect(introduction).toHaveValue(biography)
   await expect(page.getByText('Share a little about yourself so people can get to know you.', { exact: true })).toBeVisible()
-  await expect.poll(() => introduction.evaluate(element => element.clientHeight >= element.scrollHeight)).toBe(true)
+  await expect.poll(() => introduction.evaluate(element => element.clientHeight < element.scrollHeight)).toBe(true)
   await page.screenshot({ path: info.outputPath('account-setup-introduction-375.png'), fullPage: true })
 })
 

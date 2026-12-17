@@ -2194,6 +2194,8 @@
   "cms.number_of_guests": "客人人数",
   "cms.nuxt_public_free_organization_domain_is_required": "需要 NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN",
   "cms.nzd": "NZD – $",
+  "cms.oauth_consent_restart_from_client": "此连接请求已失效。请从 {client} 重新发起连接。",
+  "cms.oauth_consent_restart_from_original_app": "此连接请求已失效。请从你要连接的应用重新发起连接。",
   "cms.occupied_dates_are_protected": "已占用日期受到保护",
   "cms.of_value_1_required": "共需{value_1}",
   "cms.off": "关闭",

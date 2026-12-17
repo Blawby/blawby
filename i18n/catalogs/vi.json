@@ -2224,6 +2224,8 @@
   "cms.number_of_guests": "Số khách",
   "cms.nuxt_public_free_organization_domain_is_required": "Cần NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN",
   "cms.nzd": "NZD – $",
+  "cms.oauth_consent_restart_from_client": "Yêu cầu kết nối này không còn hiệu lực. Hãy bắt đầu kết nối lại từ {client}.",
+  "cms.oauth_consent_restart_from_original_app": "Yêu cầu kết nối này không còn hiệu lực. Hãy bắt đầu kết nối lại từ ứng dụng bạn muốn kết nối.",
   "cms.occupied_dates_are_protected": "Các ngày có khách đã được bảo vệ",
   "cms.of_value_1_required": "trên {value_1} yêu cầu",
   "cms.off": "tắt",

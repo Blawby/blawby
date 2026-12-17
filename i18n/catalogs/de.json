@@ -2194,6 +2194,8 @@
   "cms.number_of_guests": "Anzahl der Gäste",
   "cms.nuxt_public_free_organization_domain_is_required": "NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN ist erforderlich",
   "cms.nzd": "NZD – $",
+  "cms.oauth_consent_restart_from_client": "Diese Verbindungsanfrage ist nicht mehr gültig. Starte die Verbindung erneut in {client}.",
+  "cms.oauth_consent_restart_from_original_app": "Diese Verbindungsanfrage ist nicht mehr gültig. Starte die Verbindung erneut in der App, die du verbinden wolltest.",
   "cms.occupied_dates_are_protected": "Belegte Daten sind geschützt",
   "cms.of_value_1_required": "von {value_1} erforderlich",
   "cms.off": "aus",

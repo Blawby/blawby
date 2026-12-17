@@ -2224,6 +2224,8 @@
   "cms.number_of_guests": "ゲスト数",
   "cms.nuxt_public_free_organization_domain_is_required": "NUXT_PUBLIC_FREE_ORGANIZATION_DOMAINが必要です",
   "cms.nzd": "NZD – $",
+  "cms.oauth_consent_restart_from_client": "この接続リクエストは無効になりました。{client} から接続をやり直してください。",
+  "cms.oauth_consent_restart_from_original_app": "この接続リクエストは無効になりました。接続しようとしたアプリからやり直してください。",
   "cms.occupied_dates_are_protected": "予約済みの日付は保護されています",
   "cms.of_value_1_required": "必要数：{value_1}",
   "cms.off": "無効",

@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react'
-import { Animated, Image, Platform, Pressable, StyleSheet, View } from 'react-native'
+import { Animated, Image, Pressable, StyleSheet, View } from 'react-native'
 import { Text } from '../Typography'
 import type { ImageSourcePropType } from 'react-native'
 import { STAY_CHANNEL_COLORS, STAY_CHANNEL_LABELS } from '../../../../shared/stay-channels'
@@ -23,7 +23,7 @@ export function ReservationBar({ bar, parts, offset, start, cellWidth, home, res
   const name = stayGuestFirstName(stay.guest_name) || (channel ? STAY_CHANNEL_LABELS[channel] : reserved)
   const labels = [name, ...(stay.total_label ? [stay.total_label] : []), ...(stay.status_label ? [stay.status_label] : [])]
   const [widths, measure] = useState<Record<string, number>>({})
-  const measuring = Platform.OS === 'web' && labels.some((label, index) => widths[`${index}:${label}`] === undefined)
+  const measuring = labels.some((label, index) => widths[`${index}:${label}`] === undefined)
   // A channel's bar is its own colour with white words; a direct stay is the palette's text colour, and a held night its secondary, each with the background's words on it.
   const fill = channel && channel !== 'direct' ? STAY_CHANNEL_COLORS[channel] : channel ? colors.text : colors.secondary
   const foreground = channel && channel !== 'direct' ? colors.on_scrim : colors.background
@@ -66,7 +66,7 @@ export function ReservationBar({ bar, parts, offset, start, cellWidth, home, res
         {caption.map(({ key, label, fits }, at) => <Text key={key} aria-hidden onLayout={({ nativeEvent }) => {
           const measured = Math.ceil(nativeEvent.layout.width)
           measure(current => current[key] === measured ? current : { ...current, [key]: measured })
-        }} numberOfLines={1} style={[styles.name, { color: foreground, opacity: measuring || fits ? 1 : 0 }]}>{at ? `· ${label}` : label}</Text>)}
+        }} numberOfLines={1} style={[styles.name, { color: foreground, opacity: at === 0 || measuring || fits ? 1 : 0 }]}>{at ? `· ${label}` : label}</Text>)}
       </Animated.View> : null}
       {!!stay.owed_minor && index === parts.length - 1 && <View pointerEvents="none" style={[styles.overdue, { backgroundColor: colors.accent, borderColor: foreground }]} />}
     </Pressable>

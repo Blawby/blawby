@@ -588,6 +588,7 @@ test('All Homes and selected-night pricing render from the calendar at phone and
     expect(Math.abs(first.stayBox.y - liveStay.y)).toBeLessThanOrEqual(1)
     expect(Math.abs(first.stayBox.height - liveStay.height)).toBeLessThanOrEqual(1)
     expect(Math.abs(Math.min(viewport.width, first.stayBox.x + first.stayBox.width) - Math.min(viewport.width, liveStay.x + liveStay.width))).toBeLessThanOrEqual(1)
+    if (viewport.width === 375) await shot('stay-host-parity-native-pill-375')
     const shifts = await page.evaluate(() => new Promise<Array<{ value: number; at: number; sources: string[] }>>(resolve => {
       const entries: Array<{ value: number; at: number; sources: string[] }> = []
       const observer = new PerformanceObserver(list => {
@@ -841,6 +842,29 @@ test('All Homes and selected-night pricing render from the calendar at phone and
     await cpu.send('Network.setCacheDisabled', { cacheDisabled: false })
     await cpu.detach()
   }
+})
+
+test('Messages keep one row layout for every kind at 375 px', async ({ page, baseURL }, testInfo) => {
+  const tenant = seededTenant('legal')
+  await dismissPreviewToolbar(page)
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  await page.setViewportSize({ width: 375, height: 812 })
+  await open(page, `/dashboard/${tenant.slug}/messages`)
+  const rows = page.locator('[data-testid^="inbox-thread:"]')
+  await expect(rows.first()).toBeVisible()
+  for (const row of await rows.all()) {
+    const title = row.locator('[data-testid^="inbox-name:"]')
+    const avatar = row.locator('[data-testid^="inbox-avatar:"]')
+    await expect(avatar).toBeVisible()
+    expect((await avatar.boundingBox())!.width).toBe(56)
+    const context = row.locator('[data-testid^="inbox-when:"]')
+    if (await context.count()) expect((await context.boundingBox())!.y).toBeGreaterThan((await title.boundingBox())!.y)
+    expect((await row.locator('[data-testid^="inbox-time:"]').boundingBox())!.x).toBeGreaterThan((await title.boundingBox())!.x)
+  }
+  await page.screenshot({ path: testInfo.outputPath('stay-host-parity-legal-messages-375.png') })
+  await rows.first().locator('[data-testid^="inbox-open:"]').click()
+  await expect(page.getByTestId('conversation-header')).toBeVisible()
+  await page.screenshot({ path: testInfo.outputPath('stay-host-parity-legal-thread-375.png') })
 })
 
 test('Today and Messages show accurate reservation details at phone and desktop widths', async ({ page, baseURL }, testInfo) => {

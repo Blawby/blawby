@@ -138,7 +138,7 @@ const styles: DashboardLayout['styles'] = {
     avatarLetter: { text_align: 'center', foreground: 'text', font_family: 'Jost', font_size: 18, font_weight: 600, line_height: 24 },
     unread: { width: 8, height: 8, radius: 4, background: 'accent' }, read: { width: 8, height: 8 },
     // The avatar's frame lets the channel's mark sit over its corner, as Vue's InboxAvatar.
-    avatar_frame: { width: 56, height: 56 }, channel_mark: { width: 22, height: 22, radius: 11, border_width: 2, border_color: 'background', overlay: 'bottom_end' },
+    avatar_frame: { grow: false, width: 56, height: 56 }, channel_mark: { width: 22, height: 22, radius: 11, border_width: 2, border_color: 'background', overlay: 'bottom_end' },
     empty: { width: 112, height: 112, image_fit: 'contain' }, center: { fill_width: true, align: 'center', gap: p.gap }, icon: { width: 22, height: 22, foreground: 'text' },
   }
 function messagingSettings(slug: string, vertical: string | null, manage: boolean, locale: string): LayoutScreen {
@@ -216,9 +216,7 @@ export function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page:
     // A guest's conversation is headed by the guest, with what they wrote under the name and the home and dates last, as Airbnb's inbox; a team's and Airbnb Support's keep their home.
     const preview = thread.preview ? [label('inbox-preview:' + id, [thread.preview_from, thread.preview].filter(Boolean).join(': '), thread.unread ? 'preview_unread' : 'preview')] : []
     const about = [thread.home === thread.title ? null : thread.home, thread.when].filter(Boolean).join(' · ')
-    const summary: Node[] = thread.kind !== 'guest' ? [group('row', 'inbox-dates:' + id, 'statusLine', [
-      label('inbox-when:' + id, thread.when ?? (thread.home ? thread.title : ''), 'row_date'), label('inbox-time:' + id, thread.time, 'row_time'),
-    ]), label('inbox-name:' + id, thread.home ?? thread.title, thread.unread ? 'bold' : 'text'), ...preview] : [group('row', 'inbox-dates:' + id, 'statusLine', [
+    const summary: Node[] = [group('row', 'inbox-dates:' + id, 'statusLine', [
       label('inbox-name:' + id, thread.title, thread.unread ? 'bold' : 'text'), label('inbox-time:' + id, thread.time, 'row_time'),
     ]), ...preview, ...about ? [label('inbox-when:' + id, about, 'detail')] : []]
     const portrait: Node = thread.image_url

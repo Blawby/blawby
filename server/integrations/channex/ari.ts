@@ -614,8 +614,8 @@ export async function syncAirbnbListing(db: DbClient, env: ChannexEnv, organizat
   }))
   const failures = results.filter(result => result.status === 'rejected').map(result => result.reason)
   if (failures.some(error => error instanceof ChannexError && error.providerStatus === 404)) {
-    await execute(db, `UPDATE channel_night_pushes SET state = 'needs_review', detail = ? WHERE organization_id = ? AND product_id = ? AND provider = 'channex' AND date >= ?`,
-      [MAPPING_MISSING, organizationId, productId, addLocalDays(today('UTC'), -1)])
+    await execute(db, `UPDATE channel_night_pushes SET state = 'needs_review', detail = ? WHERE organization_id = ? AND product_id = ? AND provider = 'channex' AND date >= date('now', '-1 day')`,
+      [MAPPING_MISSING, organizationId, productId])
   }
   if (failures.length) throw new AggregateError(failures, 'Channex could not sync every Airbnb listing on this home')
   return results.flatMap(result => result.status === 'fulfilled' ? [result.value] : [])

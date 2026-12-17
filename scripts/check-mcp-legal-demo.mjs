@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Prepare reviewable states in the existing legal demo through the product APIs.
 // Uses only the existing canary login. Does not rewrite published site content.
-// MCP_CREDENTIAL_LOGIN=1 node --env-file=.env --experimental-strip-types --import ./tests/unit/support/register-aliases.mjs scripts/check-mcp-legal-demo.mjs --base-url https://staging.blawby.com
+// corepack yarn test:mcp:legal --base-url https://staging.blawby.com
 import { credentialSession } from './utils/e2e-auth.mjs'
 import { BASE_URL, mcp, run, toolData } from './utils/mcp-check.mjs'
 
@@ -76,13 +76,18 @@ async function main() {
     meeting: { meeting: CEDAR_LOCATION_ID },
     attorney: { attorney: organization.member_id },
   }
-  // Advance only these unfinished prerequisites; a rerun preserves their saved answers.
-  for (const step of ['description', 'meeting', 'attorney']) {
+  // Resume from persisted progress, preserving answers completed on an earlier run.
+  const visited = new Set()
+  while (true) {
     const guide = await readGuide()
-    if (guide.step?.id !== step) continue
+    const step = guide.step?.id
+    if (['duration', 'office-times', 'fee'].includes(step)) break
+    if (!step || !Object.hasOwn(answers, step)) throw new Error(`Unknown practice-area guide step: ${step ?? guide.to ?? 'missing'}`)
+    if (visited.has(step)) throw new Error(`Practice-area guide did not advance from ${step}`)
+    visited.add(step)
     const response = await fetch(setupPath, {
       method: 'POST', headers: { ...headers, origin: new URL(BASE_URL).origin, 'content-type': 'application/json' },
-      body: JSON.stringify({ action: 'next', step, values: answers[step] }),
+      body: JSON.stringify({ action: 'next', step, values: answers[step], ...(guide.revision ? { revision: guide.revision } : {}) }),
     })
     if (response.status !== 200) throw new Error(`Practice-area ${step} returned ${response.status}`)
   }

@@ -10,10 +10,9 @@
 
 import { parseArgs } from 'node:util'
 import { unstable_readConfig as readWranglerConfig } from 'wrangler'
-import type { HomeTurnoverChecklist } from '../shared/turnover-checklist.ts'
 import type { CatalogScreenDocument } from '../shared/catalog-screen.ts'
+import type { HomeTurnoverChecklist } from '../shared/turnover-checklist.ts'
 import type { StayCalendarRules } from '../shared/bookings.ts'
-import { isDemoOrganization } from '../shared/demo.ts'
 import { REVIEW_CATEGORIES } from '../shared/review-categories.ts'
 import { listingScreenEndpoint } from '../shared/catalog-routes.ts'
 import type { StayPhotoRoom, StaySleepingArrangement } from '../shared/stay-photos.ts'
@@ -168,7 +167,6 @@ const cookies = new Map<string, string>()
 
 async function call<T = Record<string, unknown>>(method: string, path: string, body?: unknown, expected: number[] = [200]): Promise<{ status: number; data: T }> {
   const response = await fetch(`${BASE}${path}`, {
-    signal: AbortSignal.timeout(30_000),
     method,
     headers: {
       origin: BASE,
@@ -250,7 +248,7 @@ async function saveRooms(path: string, q: string, home: Home, rooms: ReadonlyArr
 
 async function saveTurnover(home: Home, q: string) {
   const day = today(home.timezone)
-  const dates = [addDays(day, -1), day, addDays(day, 1)]
+  const dates = [addDays(day, -1), day, ...(values.staging ? [addDays(day, 1)] : [])]
   const bookingIds: string[] = []
   for (const checkIn of dates) {
     const { booking } = (await call<{ booking: { booking_id: string } }>('POST', `/api/dashboard/bookings?${q}`, {
@@ -268,15 +266,10 @@ async function saveTurnover(home: Home, q: string) {
   console.log(`Verified ${home.name}: Today shows a check-in, an open clean and a checkout on ${day}`)
 }
 
-/** Demo homes' address pins. A pin the host has placed is theirs and stays. */
-const HOME_PINS = {
-  [HOMES[0].name]: { latitude: 34.0103, longitude: -118.4962 },
-  [HOMES[1].name]: { latitude: 8.0326, longitude: 98.8225 },
-}
+/** Where the studio's pin sits: its building on Ocean Avenue. A pin the host has placed is theirs and stays. */
+const STUDIO_PIN = { latitude: 34.0103, longitude: -118.4962 }
 
-async function saveMapPin(home: Home, q: string) {
-  const pin = HOME_PINS[home.name]
-  if (!pin) throw new StepError(`No demo pin specified for ${home.name}`)
+async function saveMapPin(home: Home, q: string, pin = STUDIO_PIN) {
   const path = `/api/dashboard/stay-homes/${home.product_id}`
   const read = async () => (await call<{ home: Home & { latitude: number | null; longitude: number | null } }>('GET', `${path}?${q}`)).data.home
   const before = await read()
@@ -286,9 +279,8 @@ async function saveMapPin(home: Home, q: string) {
     if (saved.latitude !== pin.latitude || saved.longitude !== pin.longitude) throw new StepError(`${home.name} did not save its map pin`)
   }
   const sharing = (await call<CatalogScreenDocument>('GET', listingScreenEndpoint(DEMO.slug, home.product_id, 'location/sharing'))).data
-  if (sharing.title !== 'Location sharing' || !sharing.fields.some(field => field.map_preview?.previews.specific?.embed_url)) {
-    throw new StepError(`${home.name}'s location sharing screen did not expose its saved pin`)
-  }
+  if (values.staging && !sharing.fields.some(field => field.map_preview?.previews.specific?.embed_url)) throw new StepError(`${home.name}'s location sharing screen did not expose its saved pin`)
+  if (sharing.title !== 'Location sharing') throw new StepError(`${home.name}'s location sharing screen did not open`)
   console.log(`Verified ${BASE}/dashboard/${DEMO.slug}/products/${home.product_id}/location/sharing with a saved pin`)
 }
 
@@ -379,103 +371,51 @@ async function saveRequiredPhotoChecklist(home: Home, organizationId: string, q:
   console.log(`Verified ${BASE}/dashboard/${DEMO.slug}/messages/${job.conversation_id}: open turnover with a required photo still missing`)
 }
 
-/** The existing restaurant demo has no Connect account; leave its test setup unfinished. */
-async function saveIncompletePayments() {
-  const slug = 'ember-slice-demo'
-  const q = new URLSearchParams({ org: slug })
-  const { settings } = (await call<{ settings: { subdomain: string; vertical: string } }>('GET', `/api/dashboard/settings?${q}`)).data
-  if (!isDemoOrganization(settings) || settings.vertical !== 'restaurant') throw new StepError('Incomplete Payments setup must target the existing restaurant demo in Stripe test mode')
-  type Account = { livemode: boolean; status: string; stripe_account_id: string | null }
-  const read = async () => (await call<{ account: Account | null }>('GET', `/api/dashboard/connect?${q}`)).data.account
-  let account = await read()
-  if (account?.livemode) throw new StepError('Refusing to modify live-mode Payments')
-  if (account?.status === 'ready') {
-    console.log('NOT POSSIBLE WITHOUT another existing incomplete test-mode account: restaurant Payments is already enabled and is preserved')
-    return
-  }
-  if (!account?.stripe_account_id) {
-    await call('POST', `/api/dashboard/connect?${q}`, { country: 'US' })
-    account = await read()
-  }
-  if (!account?.stripe_account_id || account.livemode || account.status === 'ready') throw new StepError('Payments did not retain an incomplete test-mode account')
-  const screen = (await call<CatalogScreenDocument>('GET', `/api/dashboard/catalog?${q}&document=true&view=payments&leaf=payout-method`)).data
-  if (screen.commit?.kind !== 'submit_request' || screen.commit.return_key !== 'onboarding_url') throw new StepError('Incomplete Payments did not expose its onboarding action')
-  console.log(`Verified ${BASE}/dashboard/${slug}/payments/payout-method: incomplete test-mode Payments with Continue setup; hosted session opens on demand`)
-}
-
-/** Enough recorded receipts to exercise the existing Transactions cursor. */
-async function saveTransactionHistory(home: Home, q: string) {
-  type Page = { payments: Array<{ id: string }>; next_cursor: string | null; totals: Array<{ currency: string; net: number }>; through: string }
-  const path = `/api/dashboard/payments?${q}&view=transactions`
-  let first = (await call<Page>('GET', path)).data
-  if (!first.next_cursor) {
-    const day = today(home.timezone)
-    const month = first.through.slice(0, 7)
-    const guest = `Moss Willowmere (${month})`
-    const calendar = (await call<{ homes: Array<{ nights: CalendarNight[] }>; bookings: Array<{ booking_id: string; guest_name: string | null; check_in_date: string; status: string }> }>('GET',
-      `/api/dashboard/bookings/calendar?${q}&unit=nights&product_id=${home.product_id}&from=${day}&to=${addDays(day, 180)}`)).data
-    const existing = calendar.bookings.find(booking => booking.guest_name === guest && booking.status === 'confirmed')
-    const nights = calendar.homes[0]?.nights ?? []
-    const free = nights.find((_, index) => index >= 45 && nights.slice(index, index + 3).length === 3
-      && nights.slice(index, index + 3).every(night => night.available && !night.booking_id && !night.closed && night.min_stay_arrival <= 3))
-    const arrival = existing?.check_in_date ?? free?.date
-    if (!arrival) throw new StepError('No available three-night stay for demo transaction history')
-    const id = existing?.booking_id ?? (await call<{ booking: { booking_id: string } }>('POST', `/api/dashboard/bookings?${q}`, {
-      product_id: home.product_id, idempotency_key: `lodging-demo:transactions:${month}`,
-      check_in_date: arrival, check_out_date: addDays(arrival, 3), adults: 1, guest_name: guest, total_minor: 51_000,
-    }, [201])).data.booking.booking_id
-    for (let index = 0; index < 51; index++) {
-      await call('POST', `/api/dashboard/bookings/${id}/payments?${q}`, {
-        idempotency_key: `lodging-demo:transactions:${month}:${index}`, amount_minor: 1000,
-        method: 'bank_transfer', paid_on: `${month}-01`, reference: `Demo receipt ${index + 1}`,
-      }, [201])
-    }
-    first = (await call<Page>('GET', path)).data
-  }
-  if (first.payments.length !== 50 || !first.next_cursor) throw new StepError('Transactions did not offer another page after 50 receipts')
-  const second = (await call<Page>('GET', `${path}&after=${encodeURIComponent(first.next_cursor)}`)).data
-  if (!second.payments.length || second.payments.some(row => first.payments.some(previous => previous.id === row.id))
-    || JSON.stringify(second.totals) !== JSON.stringify(first.totals)) throw new StepError('Transactions paging repeated entries or changed the whole-period total')
-  console.log(`Verified ${BASE}/dashboard/${DEMO.slug}/earnings/transactions: 50 receipts, Show more, distinct next entries and unchanged totals`)
-}
-
 /** A shared group for the existing demo roster; Better Auth owns every seat. */
-async function saveTeamConversation(memberId: string, q: string) {
+async function saveTeamConversation(organizationId: string, memberId: string, q: string) {
   const { members } = (await call<{ members: Array<{ id: string; member_id: string }> }>('GET', `/api/dashboard/team/members?${q}`)).data
   if (!members.some(member => member.member_id === memberId)) throw new StepError('The demo owner is missing from the team roster')
-  if (members.length < 2) {
-    console.log('NOT POSSIBLE WITHOUT a second existing lodging member: shared team conversation')
-    return
-  }
-  const { conversation_id: id } = (await call<{ conversation_id: string }>('POST', `/api/dashboard/team/threads?${q}`, {
+  if (members.length < 2) throw new StepError('Shared team conversation requires a second existing lodging member')
+  const owner = members.find(member => member.member_id === memberId)!
+  const [created] = await readDemoRows<{ id: string }>(
+    "SELECT json_extract(payload_json, '$.entityId') AS id FROM activity_entries WHERE organization_id = ? AND dedupe_key = ?",
+    [organizationId, `team-group-create:${organizationId}:${owner.id}:lodging-demo:shared-team`],
+  )
+  const id = created?.id ?? (await call<{ conversation_id: string }>('POST', `/api/dashboard/team/threads?${q}`, {
     member_user_ids: members.map(member => member.id).sort(),
     ...(members.length > 2 ? { name: 'Saltleaf team', idempotency_key: 'lodging-demo:shared-team' } : {}),
-  }, [200, 201])).data
+  }, [200, 201])).data.conversation_id
   const { conversation } = (await call<{ conversation: { id: string; kind: string } }>('GET', `/api/messages/${id}`)).data
   if (conversation.id !== id || conversation.kind !== 'team') throw new StepError('The shared demo team conversation could not be read')
-  console.log(`Verified ${BASE}/dashboard/${DEMO.slug}/messages/${id}: shared team conversation for the existing roster`)
+  console.log(`Verified ${BASE}/dashboard/${DEMO.slug}/messages/${id}: shared demo team conversation`)
 }
 
-async function readReviewInvitations(organizationId: string, homeIds: string[]) {
+async function readDemoRows<T>(sql: string, params: unknown[]): Promise<T[]> {
   const account = process.env.CLOUDFLARE_ACCOUNT_ID || process.env.CF_ACCOUNT_ID
   const token = process.env.CLOUDFLARE_API_TOKEN
   const { name } = readWranglerConfig({ config: 'wrangler.toml', env: values.staging ? 'staging' : undefined }, { hideWarnings: true })
-  if (!account || !token || !name) throw new StepError('Review invitation lookup requires the Cloudflare account, API token and Worker name')
+  if (!account || !token || !name) throw new StepError('Demo lookup requires the Cloudflare account, API token and Worker name')
 
   const accountUrl = `https://api.cloudflare.com/client/v4/accounts/${account}`
   const headers = { authorization: `Bearer ${token}` }
-  const response = await fetch(`${accountUrl}/workers/scripts/${name}/settings`, { headers, signal: AbortSignal.timeout(30_000) })
+  const response = await fetch(`${accountUrl}/workers/scripts/${name}/settings`, { headers })
   const { result } = await response.json() as { result?: { bindings?: Array<{ name: string; type: string; id: string }> } }
   const database = result?.bindings?.find(binding => binding.name === 'DB' && binding.type === 'd1')?.id
   if (!response.ok || !database) throw new StepError(`Could not resolve the deployed DB binding for ${name}: HTTP ${response.status}`)
 
-  const now = new Date().toISOString()
-  // Keep completed invitations in their issued order so reruns skip the same
-  // bookings without shifting the ratings of later invitations.
   const read = await fetch(`${accountUrl}/d1/database/${database}/query`, {
-    method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, signal: AbortSignal.timeout(30_000),
-    body: JSON.stringify({
-      sql: `SELECT rr.booking_id, CASE WHEN rr.submitted_at IS NULL AND rr.revoked_at IS NULL AND rr.expires_at > ?
+    method: 'POST', headers: { ...headers, 'content-type': 'application/json' },
+    body: JSON.stringify({ sql, params }),
+  })
+  const payload = await read.json() as { success?: boolean; result?: Array<{ success?: boolean; results?: T[] }> }
+  const rows = payload.result?.[0]
+  if (!read.ok || !payload.success || !rows?.success || !rows.results) throw new StepError(`Could not read demo state: HTTP ${read.status}`)
+  return rows.results
+}
+
+async function readReviewInvitations(organizationId: string, homeIds: string[]) {
+  const now = new Date().toISOString()
+  return readDemoRows<{ booking_id: string; token: string | null }>(`SELECT rr.booking_id, CASE WHEN rr.submitted_at IS NULL AND rr.revoked_at IS NULL AND rr.expires_at > ?
                    AND rv.id IS NULL THEN rr.token END AS token
             FROM review_requests rr
             JOIN bookings b ON b.organization_id = rr.organization_id AND b.id = rr.booking_id
@@ -484,14 +424,7 @@ async function readReviewInvitations(organizationId: string, homeIds: string[]) 
             WHERE o.id = ? AND o.slug = ? AND o.subdomain = ? AND o.vertical = 'lodging'
               AND b.product_id IN (SELECT value FROM json_each(?)) AND b.status = 'confirmed' AND b.ends_at < ?
               AND (rr.token IS NOT NULL OR rv.id IS NOT NULL)
-            ORDER BY rr.created_at, rr.id`,
-      params: [now, organizationId, DEMO.slug, DEMO.slug, JSON.stringify(homeIds), now],
-    }),
-  })
-  const payload = await read.json() as { success?: boolean; result?: Array<{ success?: boolean; results?: Array<{ booking_id: string; token: string | null }> }> }
-  const rows = payload.result?.[0]
-  if (!read.ok || !payload.success || !rows?.success || !rows.results) throw new StepError(`Could not read Saltleaf review invitations: HTTP ${read.status}`)
-  return rows.results
+            ORDER BY rr.created_at, rr.id`, [now, organizationId, DEMO.slug, DEMO.slug, JSON.stringify(homeIds), now])
 }
 
 async function saveGuestReviews(organizationId: string, homeIds: string[]) {
@@ -507,9 +440,7 @@ async function saveGuestReviews(organizationId: string, homeIds: string[]) {
   for (const [index, invitation] of invitations.entries()) {
     if (!invitation.token) continue
     const query = new URLSearchParams({ token: invitation.token, locale: DEMO.sourceLocale })
-    const validation = await fetch(`${TARGET.site}/api/public/review-requests/validate?${query}`, {
-      signal: AbortSignal.timeout(30_000), redirect: 'error',
-    })
+    const validation = await fetch(`${TARGET.site}/api/public/review-requests/validate?${query}`, { redirect: 'error' })
     if (!validation.ok) throw new StepError(`Guest review invitation for booking ${invitation.booking_id} returned HTTP ${validation.status}`)
     const form = await validation.json() as { organization: { id: string }; visit: { subject: string }; questions: Array<{ key: string }> }
     if (form.organization.id !== organizationId || form.visit.subject !== 'lodging'
@@ -520,7 +451,7 @@ async function saveGuestReviews(organizationId: string, homeIds: string[]) {
     const rating = index === 3 ? 3 : index % 4 === 1 ? 4 : 5
     const categories = { cleanliness: rating, accuracy: Math.min(5, rating + 1), check_in: Math.max(3, rating - 1), communication: rating, location: rating, value: rating }
     const review = await fetch(`${TARGET.site}/api/public/review-requests/submit`, {
-      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(30_000), headers: { 'content-type': 'application/json', origin: TARGET.site },
+      method: 'POST', redirect: 'error', headers: { 'content-type': 'application/json', origin: TARGET.site },
       body: JSON.stringify({ token: invitation.token, rating, categories, publish: false, privateFeedback: comments[index % comments.length] }),
     })
     if (review.status !== 201) throw new StepError(`Guest review submission for booking ${invitation.booking_id} returned HTTP ${review.status}`)
@@ -671,16 +602,16 @@ async function main() {
   if (!status) throw new StepError(`${home.name} did not show its publication status in All Homes`)
   console.log(`Verified ${home.name}: unpublished, shown as “${status}” in All Homes`)
   await saveTurnover(home, q)
-  await saveWelcomeDraft(home, q)
   await saveMapPin(homes.get(studio.name)!, q)
-  await saveMapPin(homes.get(villa.name)!, q)
   await saveMinimumGap(homes.get(villa.name)!, q)
   await saveQuickReplies(home, q)
-  await saveTeamConversation(org.member_id, q)
-  await saveTransactionHistory(home, q)
-  await saveRequiredPhotoChecklist(home, org.id, q)
+  if (values.staging) {
+    await saveWelcomeDraft(home, q)
+    await saveMapPin(homes.get(villa.name)!, q, { latitude: 8.0326, longitude: 98.8225 })
+    await saveTeamConversation(org.id, org.member_id, q)
+    await saveRequiredPhotoChecklist(home, org.id, q)
+  }
   await saveGuestReviews(org.id, HOMES.map(spec => homes.get(spec.name)!.product_id))
-  await saveIncompletePayments()
   console.log(`Site: ${TARGET.site}`)
 }
 

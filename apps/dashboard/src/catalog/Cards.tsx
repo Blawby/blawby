@@ -425,12 +425,12 @@ export function LinkCards({ doc, host, ink }: { doc: CatalogScreenDocument; host
         <Text style={{ color: ink.text }}>{link.open_label}</Text></Pressable> : null}
       <Pressable accessibilityRole="button" onPress={() => {
         setFailed(undefined)
-        if (!host.clipboard) { setFailed(link.id); return }
-        host.clipboard.write(link.url).then(() => setCopied(link.id), () => setFailed(link.id))
+        if (!host.clipboard) { setFailed(link.url); return }
+        host.clipboard.write(link.url).then(() => setCopied(link.url), () => setFailed(link.url))
       }} style={{ padding: 12, borderRadius: 8, backgroundColor: ink.card }}>
-        <Text style={{ color: ink.text }}>{copied === link.id ? link.copied_label : link.copy_label}</Text></Pressable>
+        <Text style={{ color: ink.text }}>{copied === link.url ? link.copied_label : link.copy_label}</Text></Pressable>
     </View>
-    {failed === link.id ? <Text accessibilityRole="alert" style={{ color: ink.accent }}>{link.copy_error}</Text> : null}
+    {failed === link.url ? <Text accessibilityRole="alert" style={{ color: ink.accent }}>{link.copy_error}</Text> : null}
   </View>)}</>
 }
 

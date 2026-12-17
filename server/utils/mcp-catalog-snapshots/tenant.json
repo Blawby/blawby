@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:7896a633a254bc24a56985a9f3f82b0938db0e63e98569fbb2621ea7e00228c3",
-  "documentationFingerprint": "sha256:f9a564068cd252cc28ad65f54eb5368dd804d7f6487ddbb68eb90d9ce68a538d",
+  "fingerprint": "sha256:95270f4db1f87eeabe33a73be5e476c4619fabbfacba22162ea1801f5f60f9e2",
+  "documentationFingerprint": "sha256:cad58eda788c887e282ac0306d878bb8a4fea95c8e893ff25bc91c9baa5bed10",
   "tools": [
     {
       "name": "add_connected_calendar",
@@ -76239,6 +76239,21 @@
                 "closed_to_departure": {
                   "type": "boolean"
                 },
+                "connected_calendar": {
+                  "description": "The calendar holding this night closed. Its name is null when it belongs to a home the caller cannot read.",
+                  "properties": {
+                    "name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "name"
+                  ],
+                  "type": "object"
+                },
                 "date": {
                   "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
                   "type": "string"
@@ -122019,6 +122034,21 @@
                 },
                 "closed_to_departure": {
                   "type": "boolean"
+                },
+                "connected_calendar": {
+                  "description": "The calendar holding this night closed. Its name is null when it belongs to a home the caller cannot read.",
+                  "properties": {
+                    "name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "name"
+                  ],
+                  "type": "object"
                 },
                 "date": {
                   "pattern": "^\\d{4}-\\d{2}-\\d{2}$",

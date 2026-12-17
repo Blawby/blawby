@@ -186,7 +186,7 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
           ...calendars.map(calendar => ({ id: calendar.id, label: calendar.name, group: 'connections',
             summary: calendar.last_read_at ? text('connected_calendar_last_read', { value_1: date.format(new Date(calendar.last_read_at)) }) : undefined,
             ...(calendar.last_failure ? { lines: [calendar.last_failure], status: 'error' as const } : {}),
-            inline_action: action(remove, { operation: 'remove', id: calendar.id }, text('remove_connected_calendar_detail')),
+            action: action(remove, { operation: 'remove', id: calendar.id }, text('remove_connected_calendar_detail')),
           })),
           { id: 'replace', group: 'export-settings', label: replace, action: action(replace, { operation: 'replace_address' }, text('replace_calendar_link_detail')) },
         ],
@@ -355,10 +355,10 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
         row('minimum', minimum.label, nights(home.min_nights)),
         row('maximum', maximum.label, rules.default_max_nights === undefined ? text('not_set') : nights(rules.default_max_nights)),
         ...choices.map(({ key, input, summary }) => row(key, input.label, summary)),
-        row('connected-calendars', text('connect_calendars'), ''),
         row(restrictionsId, restrictionsTitle, restrictedGroups.flatMap(({ key, summary }) => home[key].length
           ? [text(summary, { value_1: new Intl.ListFormat(locale).format(weekdays.filter(day => home[key].includes(day)).map(day => weekday(day, 'short'))) })]
           : []).join(' · ') || text('none')),
+        row('connected-calendars', text('connect_calendars'), ''),
       ],
       cancellations: () => [
         row('short-term', text('short_term_stays'), home.cancellation_policy ? policies[home.cancellation_policy].label : text('not_set'), `${listing}/cancellation/standard`),

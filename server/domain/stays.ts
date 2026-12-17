@@ -1395,7 +1395,7 @@ export async function setStayUnit(db: DbClient, env: CloudflareEnv, access: Stay
       const day = (date: string) => new Date(`${date}T00:00:00Z`)
       const shown = new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', timeZone: 'UTC' })
       const first = nights[0]!.date, last = nights.at(-1)!.date
-      fail(409, 'STAY_UNIT_OVERLAP', platformText(locale, 'cms.both_homes_have_reservations_on_value_1', { value_1: first === last ? shown.format(day(first)) : shown.formatRange(day(first), day(last)) }), 'unit_with_product_id')
+      fail(409, 'STAY_UNIT_OVERLAP', platformText(locale, 'cms.both_homes_have_reservations_on_value_1', { value_1: first === last ? shown.format(day(first)) : `${shown.format(day(first))}–${shown.format(day(last))}` }), 'unit_with_product_id')
     }
     throw cause
   })

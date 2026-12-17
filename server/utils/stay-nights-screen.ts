@@ -109,7 +109,9 @@ async function stayNightsDocument(event: H3Event, chosenNights: ReturnType<typeo
   }
   const picked = inSelection(chosenNights)
   const chosen = calendar.homes.flatMap(row => row.nights.filter(night => picked(night.date)).map(night => dashboardCalendarNight(night, locale)).map(night => ({ home: row.home, night })))
-  const free = chosen.filter(entry => !entry.night.booking_id)
+  // A night another home of the unit blocked is this home's to open too; one its reservation holds is not.
+  const siblingBooked = (night: (typeof chosen)[number]['night']) => night.sibling_closure?.code === 'booked'
+  const free = chosen.filter(entry => !entry.night.booking_id && !siblingBooked(entry.night))
   // Every home is priced in its business's one currency.
   const currency = calendar.homes[0]!.home.currency
   const prices = access.manage && !access.operationalOnly
@@ -139,14 +141,14 @@ async function stayNightsDocument(event: H3Event, chosenNights: ReturnType<typeo
   const days = weekdays ?? WEEKDAYS.map((_, index) => index)
   // Each range's `to` is the exclusive end: its last night is the day before it.
   const date_chip = ranges.map(([start, end]) => formatCalendarRange(start, addLocalDays(end, -1), locale)).join(', ')
-  const lead = [one ? one.internal_name : `${ids.length} ${t('homes_cd6688')}`, count(free.length),
+  const lead = [one ? one.internal_name : `${ids.length} ${t('homes_cd6688')}`, count(chosen.length),
     // With every night booked the summary's own row says so; the lead does not say it again.
-    ...(free.length && chosen.length > free.length ? [platformText(locale, 'cms_metadata.stay.count_booked_night_is_left_out_count_booked_nights_are_left_out', { count: chosen.length - free.length })] : []),
+    ...(free.length && chosen.length > free.length ? [chosen.some(entry => siblingBooked(entry.night)) ? `${t('unavailable')}: ${count(chosen.length - free.length)}` : platformText(locale, 'cms_metadata.stay.count_booked_night_is_left_out_count_booked_nights_are_left_out', { count: chosen.length - free.length })] : []),
     ...(weekdays ? [days.map(day => platformText(locale, `cms.${WEEKDAYS[day]}`)).join(', ')] : [])].join(' · ')
   // Every screen writes the selection in one request; the nights booked when it opened are left out of it.
   const write = `${NIGHTS_PATH}?${new URLSearchParams({ org: slug })}`
   const base = { product_ids: ids, ranges,
-    booked: Object.fromEntries(calendar.homes.map(row => [row.home.product_id, row.nights.filter(night => night.booking_id && picked(night.date)).map(night => night.date)])) }
+    booked: Object.fromEntries(calendar.homes.map(row => [row.home.product_id, row.nights.filter(night => (night.booking_id || night.sibling_closure?.code === 'booked') && picked(night.date)).map(night => night.date)])) }
   const request = (label: string, body: Record<string, unknown>, confirm?: { title: string; detail: string; confirm_label: string; cancel_label: string }) =>
     ({ kind: 'request' as const, label, requests: [{ path: write, method: 'POST' as const, body: { ...base, ...(weekdays ? { weekdays } : {}), ...body } }], ...(confirm ? { confirm } : {}) })
   const summary = selectionPath(chosenNights)
@@ -278,7 +280,7 @@ async function stayNightsDocument(event: H3Event, chosenNights: ReturnType<typeo
 
   // The summary: whether the nights are open, what they cost and their minimum, then the screens for the rest.
   const closed = same(night => night.closed)
-  const availability = !free.length ? [{ id: 'availability', label: chosen.length ? platformText(locale, 'cms_metadata.stay.count_booked_night_is_left_out_count_booked_nights_are_left_out', { count: chosen.length })
+  const availability = !free.length ? [{ id: 'availability', label: chosen.some(entry => siblingBooked(entry.night)) ? t('unavailable') : chosen.length ? platformText(locale, 'cms_metadata.stay.count_booked_night_is_left_out_count_booked_nights_are_left_out', { count: chosen.length })
     : t('no_selected_value_1_falls_on_the_chosen_weekdays', { value_1: t('night') }) }]
     : closed === undefined ? [
       { id: 'availability', label: t('availability'), value: t('mixed_availability') },
@@ -302,6 +304,11 @@ async function stayNightsDocument(event: H3Event, chosenNights: ReturnType<typeo
     rows: [
       { id: 'dates', label: t('dates'), value: date_chip, to: screen('dates') },
       ...availability,
+      ...chosen.filter(entry => entry.night.sibling_closure).map(({ home, night }) => ({
+        id: `sibling-${home.product_id}-${night.date}`, label: t(night.sibling_closure!.internal_name ? (night.sibling_closure!.code === 'booked' ? 'booked_on_home' : 'blocked_on_home') : (night.sibling_closure!.code === 'booked' ? 'booked_on_unit' : 'blocked_on_unit'), { home: night.sibling_closure!.internal_name ?? '' }),
+        summary: t(night.sibling_closure!.code === 'booked' ? 'same_unit_change_at_source' : 'same_unit_open_opens_unit'),
+        ...night.sibling_closure!.product_id ? { to: night.sibling_closure!.booking_id ? calendarReservationPath(slug, night.sibling_closure!.booking_id) : `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(night.sibling_closure!.product_id)}` } : {},
+      })),
       ...[...new Set(chosen.flatMap(entry => entry.night.booking_id ? [entry.night.booking_id] : []))].map(id => ({ id: `stay:${id}`, label: t('view_stay'), to: calendarReservationPath(slug, id) })),
       ...(editable ? [{ id: 'custom', label: t('custom_settings'), value: policyLabel, to: screen('custom') }] : []),
       ...(one && editable && ranges.length === 1 ? [{ id: 'add-stay', label: t('add_stay'), icon: 'i-lucide-plus', to: `/dashboard/${encodeURIComponent(slug)}/calendar/stays/new?${new URLSearchParams({ product_id: one.product_id, check_in_date: from, check_out_date: to })}` }] : []),

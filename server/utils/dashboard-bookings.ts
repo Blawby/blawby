@@ -64,7 +64,7 @@ export function nightSheetWords(text: (key: string) => string) {
 }
 
 export function dashboardCalendarNight({ minimum_gap: gap, ...night }: StayNight, locale: string) {
-  return { ...night, held_until: null, calendar: null, ...(gap ? { minimum_gap: { from: gap.from, to: gap.to,
+  return { ...night, ...(night.sibling_closure ? { sibling_closure: { ...night.sibling_closure, reason: platformText(locale, `cms.${night.sibling_closure.internal_name ? (night.sibling_closure.code === 'booked' ? 'booked_on_home' : 'blocked_on_home') : (night.sibling_closure.code === 'booked' ? 'booked_on_unit' : 'blocked_on_unit')}`, { home: night.sibling_closure.internal_name ?? '' }) } } : {}), held_until: null, calendar: null, ...(gap ? { minimum_gap: { from: gap.from, to: gap.to,
     detail: platformText(locale, 'cms.minimum_gap_explanation', { count: gap.nights, minimum: gap.first_minimum }) } } : {}) }
 }
 

@@ -118,13 +118,13 @@ function clock(instant: string): string {
 
 function ariValues(night: StayNight, home: AriHome): AriValues {
   return {
-    availability: night.booking_id === null ? 1 : 0,
+    availability: night.booking_id === null && !night.sibling_closure ? 1 : 0,
     rate: night.price_minor === null ? null : rate(night.price_minor, home.currency),
     min_stay_arrival: night.min_stay_arrival,
     max_stay: night.max_stay ?? 0,
     closed_to_arrival: night.closed_to_arrival,
     closed_to_departure: night.closed_to_departure,
-    stop_sell: night.closed,
+    stop_sell: night.sibling_closure ? night.closed_on_home === true : night.closed,
   }
 }
 
@@ -229,8 +229,9 @@ export async function logAriCall(db: DbClient, call: { organizationId: string; p
 }
 
 async function connectedMapping(db: DbClient, env: ChannexEnv, organizationId: string, productId: string): Promise<Mapping | null> {
-  const mapping = await queryFirst<Mapping>(db, `SELECT property_id, room_type_id, rate_plan_id FROM product_channel_mappings
-    WHERE organization_id = ? AND product_id = ? AND provider = 'channex' AND enabled = 1`, [organizationId, productId])
+  const mapping = await queryFirst<Mapping>(db, `SELECT mapping.property_id, mapping.room_type_id, mapping.rate_plan_id FROM product_channel_mappings mapping
+    JOIN products product ON product.organization_id = mapping.organization_id AND product.id = mapping.product_id AND product.removed_at IS NULL
+    WHERE mapping.organization_id = ? AND mapping.product_id = ? AND mapping.provider = 'channex' AND mapping.enabled = 1`, [organizationId, productId])
   if (mapping && (!env.CHANNEX_BASE_URL?.trim() || !env.CHANNEX_API_KEY?.trim())) throw new HTTPError({ statusCode: 503,
     message: 'CHANNEX_BASE_URL and CHANNEX_API_KEY are required to change a home connected to Channex',
     data: { code: 'CHANNEL_CONFIGURATION_REQUIRED', field: !env.CHANNEX_BASE_URL?.trim() ? 'CHANNEX_BASE_URL' : 'CHANNEX_API_KEY', product_id: productId } })
@@ -371,13 +372,31 @@ export function pendingChannelNightsQuery(
   }
 }
 
-/** Put the delivery in the save's own batch and schedule recovery if immediate delivery did not finish. */
-export function pendingConnectedChannelNightsQuery(organizationId: string, productId: string, dates: readonly string[] | BatchQuery, updatedAt: string, detail: string | null = null): BatchQuery {
-  const pending = pendingChannelNightsQuery(organizationId, productId, dates, updatedAt, {
-    query: "EXISTS (SELECT 1 FROM product_channel_mappings WHERE organization_id = ? AND product_id = ? AND provider = 'channex' AND enabled = 1)",
-    params: [organizationId, productId],
-  }, detail)
-  return { ...pending, event: { type: 'business.wake', organization_id: organizationId, kind: 'channex_ari', due_at: Date.parse(updatedAt) + RATE_WINDOW_MS } }
+/**
+ * Put the delivery in the save's own batch and schedule recovery if immediate delivery did not finish.
+ * `homes` names whose nights: the home's, its whole unit's, or only the other homes of its unit.
+ */
+export function pendingConnectedChannelNightsQuery(organizationId: string, productId: string, dates: readonly string[] | BatchQuery, updatedAt: string, detail: string | null = null,
+  homes: 'home' | 'unit' | 'siblings' = 'home', guard?: BatchQuery): BatchQuery {
+  const source = 'query' in dates ? dates : { query: 'SELECT value AS date FROM json_each(?)', params: [JSON.stringify(dates)] }
+  const unit = 'source.unit_id IS NOT NULL AND target.unit_id = source.unit_id'
+  return {
+    query: `INSERT INTO channel_night_pushes (organization_id, product_id, provider, date, state, detail, updated_at)
+      SELECT mapping.organization_id, mapping.product_id, 'channex', dates.date, 'pending', ?, ?
+      FROM product_stay_configs source
+      JOIN product_stay_configs target ON target.organization_id = source.organization_id
+        AND ${homes === 'home' ? 'target.product_id = source.product_id' : homes === 'unit' ? `(target.product_id = source.product_id OR (${unit}))` : `${unit} AND target.product_id <> source.product_id`}
+      JOIN products target_home ON target_home.id = target.product_id AND target_home.organization_id = target.organization_id AND target_home.removed_at IS NULL
+      JOIN product_channel_mappings mapping ON mapping.organization_id = target.organization_id AND mapping.product_id = target.product_id AND mapping.provider = 'channex' AND mapping.enabled = 1
+      CROSS JOIN (${source.query}) dates
+      WHERE source.organization_id = ? AND source.product_id = ? AND ${guard?.query ?? 'true'}
+      ON CONFLICT (product_id, provider, date) DO UPDATE SET state = 'pending',
+        updated_at = CASE WHEN excluded.updated_at > channel_night_pushes.updated_at THEN excluded.updated_at
+          ELSE strftime('%Y-%m-%dT%H:%M:%fZ', channel_night_pushes.updated_at, '+0.001 seconds') END,
+        detail = COALESCE(excluded.detail, CASE WHEN channel_night_pushes.state = 'pending' THEN channel_night_pushes.detail END)`,
+    params: [detail, updatedAt, ...(source.params ?? []), organizationId, productId, ...(guard?.params ?? [])],
+    event: { type: 'business.wake', organization_id: organizationId, kind: 'channex_ari', due_at: Date.parse(updatedAt) + RATE_WINDOW_MS },
+  }
 }
 
 export function pendingConnectedChannelCalendarQuery(organizationId: string, productId: string, timezone: string, updatedAt: string, defaults = true): BatchQuery {
@@ -614,8 +633,9 @@ export async function syncAirbnbListing(db: DbClient, env: ChannexEnv, organizat
   }))
   const failures = results.filter(result => result.status === 'rejected').map(result => result.reason)
   if (failures.some(error => error instanceof ChannexError && error.providerStatus === 404)) {
-    await execute(db, `UPDATE channel_night_pushes SET state = 'needs_review', detail = ? WHERE organization_id = ? AND product_id = ? AND provider = 'channex' AND date >= date('now', '-1 day')`,
-      [MAPPING_MISSING, organizationId, productId])
+    // From the day before the request clock's UTC date, which covers today in every time zone.
+    await execute(db, `UPDATE channel_night_pushes SET state = 'needs_review', detail = ? WHERE organization_id = ? AND product_id = ? AND provider = 'channex' AND date >= ?`,
+      [MAPPING_MISSING, organizationId, productId, new Date(Date.now() - 86_400_000).toISOString().slice(0, 10)])
   }
   if (failures.length) throw new AggregateError(failures, 'Channex could not sync every Airbnb listing on this home')
   return results.flatMap(result => result.status === 'fulfilled' ? [result.value] : [])

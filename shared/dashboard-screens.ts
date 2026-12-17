@@ -267,6 +267,7 @@ export const PRODUCT_SCREENS: readonly ProductScreen[] = [
   { path: 'house-rules', id: 'product-house-rules', index: 'when-open' },
   { path: 'house-rules/additional-rules', id: 'product-additional-rules', screen: 'additional-rules' },
   { path: 'house-rules/arrival-time', id: 'product-arrival-time' },
+  { path: 'unit', id: 'product-unit' },
   { path: 'internal-name', id: 'product-internal-name' },
   { path: 'kind', id: 'product-kind', field: true },
   { path: 'location', id: 'product-location', index: true },

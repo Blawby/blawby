@@ -4991,8 +4991,8 @@ export function stayQuoteNightQueries(organizationId: string, productId: string,
 }
 
 /** The booking discounts apply to the nightly prices before any payment terms. */
-function stayNightPrices(home: Pick<StayHomeCore, 'calendar_rules' | 'timezone'>, stayed: readonly (Pick<StayNight, 'date'> & { price_minor: number })[], rate: StayRate) {
-  const discount = stayPricingDiscount(home.calendar_rules?.pricing_rules, stayed.length, days(homeToday(home.timezone), stayed[0]!.date))
+function stayNightPrices(home: Pick<StayHomeCore, 'calendar_rules'>, stayed: readonly (Pick<StayNight, 'date'> & { price_minor: number })[], rate: StayRate, today: string) {
+  const discount = stayPricingDiscount(home.calendar_rules?.pricing_rules, stayed.length, days(today, stayed[0]!.date))
   return stayed.map(({ date, price_minor }) => {
     const standard = discount ? changeNightPrice(price_minor, -discount) : price_minor
     return { date, price_minor: rate === 'non_refundable' ? nonRefundableNightPrice(standard) : standard }
@@ -5003,7 +5003,7 @@ function stayNightPrices(home: Pick<StayHomeCore, 'calendar_rules' | 'timezone'>
 export function stayNightPriceTotal(home: StayCalendarHome, nights: readonly Pick<StayNight, 'date' | 'price_minor' | 'cancellation_policy'>[]): number | null {
   if (!nights.length || nights.some(night => night.price_minor === null)) return null
   const rate = bookedPolicyFor(nights.length, home, nights[0]!.cancellation_policy) === 'non_refundable' ? 'non_refundable' : 'refundable'
-  return stayNightPrices(home, nights.map(night => ({ date: night.date, price_minor: night.price_minor! })), rate).reduce((total, night) => total + night.price_minor, 0)
+  return stayNightPrices(home, nights.map(night => ({ date: night.date, price_minor: night.price_minor! })), rate, homeToday(home.timezone)).reduce((total, night) => total + night.price_minor, 0)
 }
 
 export function quoteStayAvailability(home: StayHomeCore, input: StayQuoteInput, nights: D1Result[], { checkInventory = true } = {}): StayQuote {
@@ -5044,7 +5044,7 @@ export function quoteStayAvailability(home: StayHomeCore, input: StayQuoteInput,
   const rate = forced ? 'non_refundable' : requested
   if (rate === 'non_refundable' && !forced && !offered) fail(409, 'STAY_NON_REFUNDABLE_UNAVAILABLE', 'This home has no non-refundable rate for this stay', 'rate')
   const prices = stayed.map(night => ({ date: night.date, price_minor: night.price_minor! }))
-  const nightly = stayNightPrices(home, prices, rate)
+  const nightly = stayNightPrices(home, prices, rate, today)
   const sumOf = (nights: typeof nightly) => nights.reduce((sum, night) => sum + night.price_minor, 0)
   const total = sumOf(nightly)
   if (!Number.isSafeInteger(total) || total < 1) fail(409, 'STAY_TOTAL_INVALID', 'These nights have no amount to pay', 'check_in_date')
@@ -5061,8 +5061,8 @@ export function quoteStayAvailability(home: StayHomeCore, input: StayQuoteInput,
     check_in_date: checkIn, check_out_date: checkOut, check_in_time: home.check_in_time, check_out_time: home.check_out_time,
     nights: count_, adults, children, infants, nightly, total_minor: total, cancellation_policy: rate === 'non_refundable' ? 'non_refundable' : cancellationPolicy,
     rate, rates: offered ? [
-      { rate: 'refundable', cancellation_policy: cancellationPolicy, total_minor: rate === 'refundable' ? total : sumOf(stayNightPrices(home, prices, 'refundable')) },
-      { rate: 'non_refundable', cancellation_policy: 'non_refundable', total_minor: rate === 'non_refundable' ? total : sumOf(stayNightPrices(home, prices, 'non_refundable')) },
+      { rate: 'refundable', cancellation_policy: cancellationPolicy, total_minor: rate === 'refundable' ? total : sumOf(stayNightPrices(home, prices, 'refundable', today)) },
+      { rate: 'non_refundable', cancellation_policy: 'non_refundable', total_minor: rate === 'non_refundable' ? total : sumOf(stayNightPrices(home, prices, 'non_refundable', today)) },
     ] : null,
     nightly_groups: stayNightlyGroups(nightly.map(night => night.price_minor)).map(group => ({ price_minor: group.price, nights: group.nights, total_minor: group.price * group.nights })),
     price_summary: { basis: monthly ? 'month' : 'stay', amount_minor: amount, display_amount_minor: displayAmount },

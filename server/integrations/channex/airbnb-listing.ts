@@ -343,7 +343,7 @@ export interface ListingContent {
    * (https://docs.channex.io/api-v.1-documentation/airbnb-api.md, Airbnb.CancellationPolicySettings):
    * the factor the price is multiplied by for the non-refundable rate, between 0 and 1; null when the listing offers none.
    */
-  nonRefundablePriceFactor: number | null
+  nonRefundablePriceFactor: number | null | undefined
 }
 
 /** A text Airbnb may leave out or leave blank: null for both; anything else must be a string. */
@@ -457,11 +457,11 @@ export async function listingContent(env: ChannexEnv, channelId: string, listing
   })
 }
 
-function priceFactor(value: unknown): number | null {
-  if (value === undefined || value === null) return null
+function priceFactor(value: unknown): number | null | undefined {
+  if (value === undefined || value === null) return undefined
   const factor = object(value, 'Cancellation policy settings').non_refundable_price_factor
-  if (factor === undefined || factor === null) return null
-  if (typeof factor !== 'number' || !Number.isFinite(factor)) throw new ChannexDataError(`cancellation_policy_settings.non_refundable_price_factor must be a number or null (got ${received(factor)})`)
+  if (factor === undefined || factor === null) return factor
+  if (typeof factor !== 'number' || !Number.isFinite(factor) || factor < 0 || factor > 1) throw new ChannexDataError(`cancellation_policy_settings.non_refundable_price_factor must be between 0 and 1 or null (got ${received(factor)})`)
   return factor
 }
 

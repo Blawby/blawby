@@ -438,6 +438,27 @@ test('Today resumes the activated restaurant menu without borrowing another busi
   expect(await screen.json()).toMatchObject({ title: 'What should your first menu section be called?', fields: [expect.objectContaining({ key: 'values.section' })],
     commit: { kind: 'submit_request', method: 'POST', return_key: 'to', base: { action: 'next', step: 'section' } } })
 
+  let currentGuide = await (await request.get('/api/dashboard/onboarding/offering', { params: { org: created.organization_slug, location_id: created.location_id } })).json()
+  for (const [step, value] of [['section', 'Lunch'], ['dish', 'Seasonal soup']]) {
+    const next = await request.post('/api/dashboard/onboarding/offering', { params: { org: created.organization_slug, location_id: created.location_id },
+      data: { action: 'next', step, revision: currentGuide.revision, values: { [step!]: value } } })
+    expect(next.status(), await next.text()).toBe(200)
+    const read = await request.get('/api/dashboard/onboarding/offering', { params: { org: created.organization_slug, location_id: created.location_id } })
+    expect(read.status()).toBe(200)
+    currentGuide = await read.json()
+  }
+  const resumed = await request.get('/api/dashboard/onboarding/offering', { params: { org: created.organization_slug } })
+  expect(resumed.status()).toBe(200)
+  expect((await resumed.json()).to).toBe(`/dashboard/${created.organization_slug}/products/first-menu?location_id=${created.location_id}&step=photo`)
+  const inactive = await request.patch(`/api/dashboard/locations/${created.location_id}`, { params: { org: created.organization_slug }, data: { status: 'inactive' } })
+  expect(inactive.status(), await inactive.text()).toBe(200)
+  const noLocation = await request.get('/api/dashboard/onboarding/offering', { params: { org: created.organization_slug } })
+  expect(noLocation.status()).toBe(200)
+  expect((await noLocation.json()).to).toBe(`/dashboard/${created.organization_slug}/locations/new`)
+  await page.goto(`/dashboard/${created.organization_slug}/locations/new`)
+  await expect(page.getByText('A menu needs a location first.', { exact: true })).toBeVisible()
+  await page.screenshot({ path: testInfo.outputPath('account-setup-menu-needs-location-375.png') })
+
   const established = seededTenant('restaurant')
   const owner = await playwright.request.newContext({ baseURL })
   try {
@@ -457,4 +478,49 @@ test('Today resumes the activated restaurant menu without borrowing another busi
   } finally {
     await owner.dispose()
   }
+})
+
+test('a guided consultation duration stays visible when empty and filled at 375 px', async ({ page, baseURL }, info) => {
+  test.setTimeout(120_000)
+  test.skip(Boolean(process.env.PLAYWRIGHT_PREVIEW_URL), 'Requires isolated CI data')
+  await loginAs(page.request, baseURL!, 'user-e2e-onboarding-wizard')
+  const saved = await page.request.post('/api/dashboard/onboarding/drafts/active', { data: {
+    name: 'Consultation setup', vertical: 'service', source_type: 'manual',
+    details: { name: 'Consultation setup', country: 'TH', timezone: 'Asia/Bangkok', source_locale: 'en', currency: 'THB' },
+  } })
+  expect(saved.status(), await saved.text()).toBe(200)
+  const draft = await saved.json()
+  const activated = await page.request.post(`/api/dashboard/onboarding/drafts/${draft.draft_id}/activate`, { data: { updated_at: draft.updated_at } })
+  expect(activated.status(), await activated.text()).toBe(200)
+  const created = await activated.json()
+  const org = created.organization_slug
+  let path = `/dashboard/${org}/first-practice-area`
+  let product_id: string | undefined
+  for (let index = 0; index < 15; index++) {
+    const params = { org, ...(product_id ? { product_id } : {}) }
+    const read = await page.request.get('/api/dashboard/onboarding/offering', { params })
+    expect(read.status(), await read.text()).toBe(200)
+    const guide = await read.json()
+    expect(guide.step).toBeDefined()
+    if (guide.step.id === 'duration') {
+      await page.setViewportSize({ width: 375, height: 812 })
+      await page.goto(path)
+      const field = page.getByRole('textbox', { name: guide.step.fields[0].label, exact: true })
+      await expect(field).toHaveValue('')
+      await expect(field).toHaveAttribute('placeholder', '0')
+      await expect(field).toBeVisible()
+      await page.screenshot({ path: info.outputPath('account-setup-duration-empty-375.png') })
+      await field.fill('30')
+      await expect(field).toHaveValue('30')
+      await page.screenshot({ path: info.outputPath('account-setup-duration-filled-375.png') })
+      return
+    }
+    const values = Object.fromEntries(guide.step.fields.map((field: { key: string; value: string; choices?: Array<{ value: string }> }) => [field.key, field.value || field.choices?.[0]?.value || '']))
+    Object.assign(values, { name: 'Legal consultation', description: 'Discuss your legal questions with an attorney.', meeting: 'online', profile: 'Review attorney', start: '09:00', end: '17:00', timezone: 'Asia/Bangkok' })
+    const next = await page.request.post('/api/dashboard/onboarding/offering', { params, data: { action: 'next', step: guide.step.id, revision: guide.revision, values } })
+    expect(next.status(), await next.text()).toBe(200)
+    path = (await next.json()).to
+    product_id = /\/first-practice-area\/([^/?]+)/.exec(path)?.[1]
+  }
+  throw new Error('The practice-area guide did not reach duration')
 })

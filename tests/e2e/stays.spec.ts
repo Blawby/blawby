@@ -1371,3 +1371,22 @@ for (const vertical of ['restaurant', 'service'] as const) test(`listing parity 
   await expect(page.getByRole('textbox', { name: 'Amount (USD)', exact: true })).toHaveValue('35.00')
   await page.screenshot({ path: info.outputPath(`listing-editor-row-10-${vertical}-price-375.png`) })
 })
+
+test('a villa location-sharing preview requests the roadmap at 375 px', async ({ page, baseURL }, info) => {
+  const { request, headers, slug, productId, call } = await createStayHome(page, baseURL!, { internalName: 'Villa' })
+  const typed = await call('update_product', { product_id: productId, stay: { property_type_group: 'houses', property_type: 'villa' } })
+  expect(typed.error).toBeNull()
+  // The villa pin from the repository's canonical lodging demo provisioning.
+  const saved = await request.patch(`/api/dashboard/stay-homes/${productId}?org=${slug}`, { headers, data: { latitude: 8.0326, longitude: 98.8225 } })
+  await expectStatus(saved, 200)
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.goto(`/dashboard/${slug}/products/${productId}/location/sharing`)
+  const frame = page.locator('iframe')
+  await expect(frame).toBeVisible()
+  const url = new URL((await frame.getAttribute('src'))!)
+  expect(url.searchParams.get('t')).toBe('m')
+  expect(url.searchParams.get('z')).toBe('12')
+  await expect.poll(() => page.frameLocator('iframe').locator('img').evaluateAll(nodes => nodes.some(node => (node as HTMLImageElement).naturalWidth >= 256 && (node as HTMLImageElement).naturalHeight >= 256)), { timeout: 30_000 }).toBe(true)
+  await expect(page.frameLocator('iframe').getByText('Sorry, we have no imagery here.', { exact: true })).toHaveCount(0)
+  await page.screenshot({ path: info.outputPath('account-setup-villa-roadmap-375.png') })
+})

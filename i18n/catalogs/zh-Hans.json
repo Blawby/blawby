@@ -6259,6 +6259,8 @@
   "cms.quick_reply_dont_schedule": "不安排发送",
   "cms.scheduled_sends_will_be_cancelled": "将取消 {value_1} 条定时发送 | 将取消 {value_1} 条定时发送",
   "cms.schedule_late_booking_sentence": "，若预订较晚则在预订后立即发送",
+  "cms.menu_needs_location_first": "创建菜单前需要先添加地点。",
+  "cms.text_is_too_long": "此文本过长。",
   "cms.same_unit_as": "同一单元",
   "cms.same_unit_summary": "一个房源上已被占用的晚上，在其他房源上将不可预订。",
   "cms.same_unit_no_homes_in_timezone": "只有同一时区的房源才能共享可订状态，而此商家的其他房源均不在此房源所在的时区。",

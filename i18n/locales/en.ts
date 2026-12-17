@@ -2495,6 +2495,8 @@ export default {
     "blocked_on_home": "Blocked on {home}",
     "booked_on_unit": "Booked on another home of this unit",
     "blocked_on_unit": "Blocked on another home of this unit",
+    "menu_needs_location_first": "A menu needs a location first.",
+    "text_is_too_long": "This text is too long.",
     "same_unit_as": "Same unit as",
     "same_unit_summary": "A night taken on one home is unavailable on the others.",
     "same_unit_no_homes_in_timezone": "Only homes in the same time zone can share availability, and none of this business’s other homes is in this home’s time zone.",

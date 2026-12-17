@@ -6259,6 +6259,8 @@
   "cms.quick_reply_dont_schedule": "Non programmare",
   "cms.scheduled_sends_will_be_cancelled": "{value_1} invio programmato sarà annullato | {value_1} invii programmati saranno annullati",
   "cms.schedule_late_booking_sentence": " oppure subito dopo la prenotazione se effettuata più tardi",
+  "cms.menu_needs_location_first": "Un menu richiede prima una sede.",
+  "cms.text_is_too_long": "Questo testo è troppo lungo.",
   "cms.same_unit_as": "Stessa unità di",
   "cms.same_unit_summary": "Una notte occupata in un alloggio non è disponibile negli altri.",
   "cms.same_unit_no_homes_in_timezone": "Solo gli alloggi nello stesso fuso orario possono condividere la disponibilità e nessun altro alloggio di questa attività si trova nel fuso orario di questo alloggio.",

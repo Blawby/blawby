@@ -59,6 +59,7 @@ function locationListDocument(event: H3Event, slug: string, leaf: string, index:
   if (leaf === 'new') {
     if (!index.can_create) throw new HTTPError({ statusCode: 403, message: 'Only the owner can add a location' })
     return { title: t('add_value_1', { value_1: noun }), presentation: dashboardPresentation, back_to: root, rows: [],
+      ...(organization.vertical === 'restaurant' && !index.locations.some(location => location.status === 'active') ? { lead: t('menu_needs_location_first') } : {}),
       fields: [
         { key: 'title', label: t('name'), kind: 'text', value: '', trim: true },
         { key: 'timezone', label: t('timezone'), kind: 'select', value: '', placeholder: t('choose_the_time_zone'),

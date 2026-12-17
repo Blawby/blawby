@@ -6259,6 +6259,8 @@
   "cms.quick_reply_dont_schedule": "スケジュールしない",
   "cms.scheduled_sends_will_be_cancelled": "予約送信{value_1}件がキャンセルされます | 予約送信{value_1}件がキャンセルされます",
   "cms.schedule_late_booking_sentence": "。それ以降の予約では予約直後に送信します",
+  "cms.menu_needs_location_first": "メニューを作成するには、まず店舗が必要です。",
+  "cms.text_is_too_long": "テキストが長すぎます。",
   "cms.same_unit_as": "同じ住戸",
   "cms.same_unit_summary": "ある施設で埋まった日は、他の施設では予約できなくなります。",
   "cms.same_unit_no_homes_in_timezone": "空室状況を共有できるのは同じタイムゾーンの宿泊施設のみですが、この事業のほかの宿泊施設には、この宿泊施設と同じタイムゾーンのものがありません。",

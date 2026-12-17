@@ -6259,6 +6259,8 @@
   "cms.quick_reply_dont_schedule": "예약하지 않음",
   "cms.scheduled_sends_will_be_cancelled": "예약 전송 {value_1}건이 취소됩니다 | 예약 전송 {value_1}건이 취소됩니다",
   "cms.schedule_late_booking_sentence": " 또는 이후 예약 시 예약 직후 전송",
+  "cms.menu_needs_location_first": "메뉴를 만들려면 먼저 장소가 필요합니다.",
+  "cms.text_is_too_long": "텍스트가 너무 깁니다.",
   "cms.same_unit_as": "같은 숙소",
   "cms.same_unit_summary": "한 숙소에서 예약된 날짜는 다른 숙소에서 예약할 수 없습니다.",
   "cms.same_unit_no_homes_in_timezone": "같은 시간대의 숙소만 예약 가능 여부를 공유할 수 있으며, 이 사업체의 다른 숙소 중 이 숙소와 같은 시간대에 있는 숙소가 없습니다.",

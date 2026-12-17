@@ -44,17 +44,17 @@ export const calculateMapEmbedUrl = (loc: MapLocation) => {
   if (coordinates) throw new TypeError(coordinates.error)
   const mapsUrl = parseMapUrl(loc.maps_url)
   const pin = mapPin({ latitude: loc.latitude ?? null, longitude: loc.longitude ?? null })
-  if (pin) return `https://maps.google.com/maps?q=${pin.latitude},${pin.longitude}&output=embed`
+  if (pin) return `https://maps.google.com/maps?q=${pin.latitude},${pin.longitude}&output=embed&t=m&z=12`
 
   const cid = mapsUrl?.searchParams.get('cid')
-  if (cid) return `https://maps.google.com/maps?cid=${encodeURIComponent(cid)}&output=embed`
+  if (cid) return `https://maps.google.com/maps?cid=${encodeURIComponent(cid)}&output=embed&t=m&z=12`
 
-  if (loc.area_label) return `https://maps.google.com/maps?q=${encodeURIComponent(loc.area_label)}&output=embed`
+  if (loc.area_label) return `https://maps.google.com/maps?q=${encodeURIComponent(loc.area_label)}&output=embed&t=m&z=12`
 
   const address = formatPostalAddress(loc.address ?? null)
   if (!address) return null
   const query = loc.title ? `${loc.title}, ${address}` : address
-  return `https://maps.google.com/maps?q=${encodeURIComponent(String(query))}&output=embed`
+  return `https://maps.google.com/maps?q=${encodeURIComponent(String(query))}&output=embed&t=m&z=12`
 }
 
 /** The same saved map destination as the embed, opened as a guest action. */

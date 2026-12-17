@@ -6259,6 +6259,8 @@
   "cms.quick_reply_dont_schedule": "Ne pas programmer",
   "cms.scheduled_sends_will_be_cancelled": "{value_1} envoi programmé sera annulé | {value_1} envois programmés seront annulés",
   "cms.schedule_late_booking_sentence": " ou juste après la réservation si elle est effectuée plus tard",
+  "cms.menu_needs_location_first": "Un menu nécessite d’abord un établissement.",
+  "cms.text_is_too_long": "Ce texte est trop long.",
   "cms.same_unit_as": "Même logement que",
   "cms.same_unit_summary": "Une nuit prise sur un logement n’est plus disponible sur les autres.",
   "cms.same_unit_no_homes_in_timezone": "Seuls les logements du même fuseau horaire peuvent partager leurs disponibilités, et aucun autre logement de cette entreprise ne se trouve dans le fuseau horaire de ce logement.",

@@ -3581,7 +3581,7 @@ test.describe('dashboard pane hierarchy', () => {
     await expect(page.getByText(/\d+ \/ 2000/)).toBeVisible()
     const original = await bio.inputValue()
     await bio.fill('a'.repeat(2001))
-    await expect(page.getByRole('alert').filter({ hasText: 'The description is too long' })).toBeVisible()
+    await expect(page.getByRole('alert').filter({ hasText: 'This text is too long.' })).toBeVisible()
     await expect(page.getByTestId('catalog-save')).toBeDisabled()
     await page.screenshot({ path: testInfo.outputPath('calendar-walk40-profile-validation-375.png') })
     await bio.fill(original)

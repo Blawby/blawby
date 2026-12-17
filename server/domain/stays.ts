@@ -3637,12 +3637,14 @@ function guestStayCancellationQuote(stay: Stay, payments: Payment[], home: { che
   const held = payments.reduce((sum, entry) => sum + entry.captured_amount - entry.refunded_amount, 0)
   const paid = payments.reduce((sum, entry) => sum + entry.captured_amount, 0)
   if (!confirmedAt || !isValidInstant(confirmedAt)) fail(409, 'STAY_CONFIRMATION_TIME_REQUIRED', platformText('en', 'cms.contact_your_host_to_cancel_this_reservation'), 'booking_id')
-  const owed = stayCancellationRefund({ policy: stay.cancellation_policy, nightly: purchase.nightly as StayCancellationInput['nightly'], booked_at: stay.created_at, confirmed_at: confirmedAt, now, timezone: stay.timezone, check_in_time: home.check_in_time })
-  // The policy keeps the stay's total less what it returns; whatever was paid beyond that comes back.
-  // A stay paid in full gets the policy's refund; one paid monthly, what it paid beyond what the policy keeps.
+  const refundable = stayCancellationRefund({ policy: stay.cancellation_policy, nightly: purchase.nightly as StayCancellationInput['nightly'], booked_at: stay.created_at, confirmed_at: confirmedAt, now, timezone: stay.timezone, check_in_time: home.check_in_time })
   const total = typeof purchase.total_minor === 'number' ? purchase.total_minor : null
   if (total === null) throw new Error(`Stay ${stay.id} payment has no total`)
-  return { policy: stay.cancellation_policy, paid_minor: paid, refund_minor: Math.max(0, held - (total - owed)), currency: payment.currency }
+  // The grace period returns the whole charge on a non-refundable booking, including any tax or card surcharge.
+  const refund = stay.cancellation_policy === 'non_refundable'
+    ? refundable === total ? held : 0
+    : Math.max(0, held - (total - refundable))
+  return { policy: stay.cancellation_policy, paid_minor: paid, refund_minor: refund, currency: payment.currency }
 }
 
 export interface StayReservationHome {

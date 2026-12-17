@@ -1811,6 +1811,7 @@ test('a non-refundable stay booked through the site is charged and frozen at its
     })
     app.get('/api/public/products/:slug/quote', publicQuoteRoute)
     app.post('/api/public/products/:slug/book', publicBookingRoute)
+    app.get('/api/account/bookings/:booking_id', accountStayRoute)
     app.post('/api/account/bookings/:booking_id/cancel', accountCancelRoute)
     const runtimeContext = { name: 'cloudflare', cloudflare: { env } }
     const call = (path: string, body?: Record<string, unknown>, headers: Record<string, string> = { cookie, origin: 'https://proof.example' }) => app.request(Object.assign(new Request(`https://proof.example${path}`, {
@@ -1819,7 +1820,7 @@ test('a non-refundable stay booked through the site is charged and frozen at its
     }), { runtime: runtimeContext }))
 
     // The guest books each stay at the non-refundable rate the site quoted, through the site's own checkout.
-    const book = async (key: string, checkIn: string, checkOut: string) => {
+    const book = async (key: string, checkIn: string, checkOut: string, surcharge = 0) => {
       const quoted = await call(`/api/public/products/${cabin.slug}/quote?check_in_date=${checkIn}&check_out_date=${checkOut}&adults=2&rate=non_refundable`)
       assert.equal(quoted.status, 200, await quoted.clone().text())
       const { quote } = await quoted.json() as { quote: StayQuote }
@@ -1834,17 +1835,19 @@ test('a non-refundable stay booked through the site is charged and frozen at its
       assert.deepEqual([payment.amount, snapshot.stay.total_minor, snapshot.stay.cancellation_policy, snapshot.policy.cancellation], [quote.total_minor, quote.total_minor, 'non_refundable', 'non_refundable'])
       assert.deepEqual(intents.at(-1), { id: payment.stripe_payment_intent_id, amount: quote.total_minor, payment: paymentId })
       // Stripe authorizes it; the booking is saved at that total under the non-refundable policy, then captured.
-      const charge = { id: `ch_${paymentId}`, payment_intent: payment.stripe_payment_intent_id, livemode: false, amount: payment.amount, created: Math.floor(Date.now() / 1000), billing_details: { email: 'ana@example.com' }, receipt_url: null }
-      const authorized = { id: payment.stripe_payment_intent_id, livemode: false, currency: 'usd', amount: payment.amount, created: charge.created, status: 'requires_capture', metadata: { blawby_payment_id: paymentId }, latest_charge: charge } as unknown as Stripe.PaymentIntent
-      await reconcilePaymentIntent(db, { paymentIntents: { capture: async () => ({ ...authorized, status: 'succeeded', amount_received: payment.amount }) } } as unknown as Stripe, payment, authorized, env)
+      const chargedAmount = payment.amount + surcharge
+      const charge = { id: `ch_${paymentId}`, payment_intent: payment.stripe_payment_intent_id, livemode: false, amount: chargedAmount, created: Math.floor(Date.now() / 1000), billing_details: { email: 'ana@example.com' }, receipt_url: null }
+      const authorized = { id: payment.stripe_payment_intent_id, livemode: false, currency: 'usd', amount: chargedAmount, amount_details: { surcharge: { amount: surcharge } }, created: charge.created, status: 'requires_capture', metadata: { blawby_payment_id: paymentId }, latest_charge: charge } as unknown as Stripe.PaymentIntent
+      await reconcilePaymentIntent(db, { paymentIntents: { capture: async () => ({ ...authorized, status: 'succeeded', amount_received: chargedAmount }) } } as unknown as Stripe, payment, authorized, env)
       const stayId = (await requirePayment(db, ORG, paymentId)).subject_id!
       const stored = await db.prepare('SELECT total_minor, policy_json FROM bookings WHERE id = ?').bind(stayId).first<{ total_minor: number; policy_json: string }>()
       assert.deepEqual([stored!.total_minor, JSON.parse(stored!.policy_json).cancellation], [quote.total_minor, 'non_refundable'])
-      assert.equal((await requirePayment(db, ORG, paymentId)).captured_amount, quote.total_minor)
-      return { stayId, paymentId }
+      const captured = await requirePayment(db, ORG, paymentId)
+      assert.deepEqual([captured.captured_amount, captured.surcharge_amount], [quote.total_minor + surcharge, surcharge])
+      return { stayId, paymentId, chargedAmount }
     }
 
-    const guestStay = await book('non-refundable-guest', '2027-02-10', '2027-02-12')
+    const guestStay = await book('non-refundable-guest', '2027-02-10', '2027-02-12', 270)
     const hostStay = await book('non-refundable-host', '2027-02-20', '2027-02-22')
     await updateStayHome(env, db, manager, cabin.id, { non_refundable_option: 'none' })
     const nextQuote = await call(`/api/public/products/${cabin.slug}/quote?check_in_date=2027-02-15&check_out_date=2027-02-17&adults=2`)
@@ -1853,11 +1856,19 @@ test('a non-refundable stay booked through the site is charged and frozen at its
     assert.deepEqual([quote.rates, quote.cancellation_policy, quote.total_minor], [null, 'flexible', 30_000])
     const frozen = await getStay(db, manager, guestStay.stayId)
     assert.deepEqual([frozen.cancellation_policy, frozen.total_minor], ['non_refundable', 27_000])
-    assert.equal((await requirePayment(db, ORG, guestStay.paymentId)).captured_amount, frozen.total_minor)
+    const recorded = await requirePayment(db, ORG, guestStay.paymentId)
+    assert.equal(recorded.captured_amount - recorded.surcharge_amount, frozen.total_minor)
+    const guestHeaders = { authorization: `Bearer ${token}` }
+    const guestPath = `/api/account/bookings/${guestStay.stayId}`
+    const freeCancellation = await call(guestPath, undefined, guestHeaders)
+    assert.equal(freeCancellation.status, 200, await freeCancellation.clone().text())
+    assert.deepEqual((await freeCancellation.json()).cancellation, {
+      policy: 'non_refundable', paid_minor: guestStay.chargedAmount, refund_minor: guestStay.chargedAmount, currency: 'USD',
+    })
 
     // After the free cancellation period ends, Stripe is not asked for a refund.
     t.mock.timers.setTime(Date.parse('2027-01-12T18:00:00.000Z'))
-    const guestCancel = await call(`/api/account/bookings/${guestStay.stayId}/cancel`, { version: (await getStay(db, manager, guestStay.stayId)).version }, { authorization: `Bearer ${token}` })
+    const guestCancel = await call(`${guestPath}/cancel`, { version: frozen.version }, guestHeaders)
     assert.equal(guestCancel.status, 200, await guestCancel.clone().text())
     assert.deepEqual(await guestCancel.json(), { success: true, status: 'cancelled', kind: 'stay', refund_minor: 0 })
     assert.deepEqual([refunds, await db.prepare('SELECT count(*) AS n FROM payment_refunds WHERE payment_id = ?').bind(guestStay.paymentId).first('n')], [[], 0])

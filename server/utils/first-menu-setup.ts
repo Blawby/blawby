@@ -55,7 +55,7 @@ export async function firstMenuSetup(context: OfferingSetupContext, locationId: 
     if (!menuSetupPayload(context)) return { to: `${offeringToday(orgSlug)}/products?kind=menu` }
     const available = locations.flatMap(location => {
       const state = readMenuSetup(context, location.id)
-      return state ? [{ location, state }] : []
+      return state && (!state.dish || state.resume) ? [{ location, state }] : []
     })
     const unfinished = available.filter(({ state }) => state.dish && state.resume)
     if (unfinished.length === 1) {

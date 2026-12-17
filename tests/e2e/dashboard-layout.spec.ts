@@ -588,6 +588,7 @@ test('All Homes and selected-night pricing render from the calendar at phone and
     expect(Math.abs(first.stayBox.y - liveStay.y)).toBeLessThanOrEqual(1)
     expect(Math.abs(first.stayBox.height - liveStay.height)).toBeLessThanOrEqual(1)
     expect(Math.abs(Math.min(viewport.width, first.stayBox.x + first.stayBox.width) - Math.min(viewport.width, liveStay.x + liveStay.width))).toBeLessThanOrEqual(1)
+    if (viewport.width === 375) await shot('stay-host-parity-native-pill-375')
     const shifts = await page.evaluate(() => new Promise<Array<{ value: number; at: number; sources: string[] }>>(resolve => {
       const entries: Array<{ value: number; at: number; sources: string[] }> = []
       const observer = new PerformanceObserver(list => {
@@ -620,19 +621,16 @@ test('All Homes and selected-night pricing render from the calendar at phone and
     console.log(`[64-home All Homes ${viewport.width}]`, ...['x-total-duration-ms', 'x-d1-duration-ms', 'x-d1-batch-count'].map(key => read?.headers()[key]))
     await expect(grid.getByText('Complete steps to publish', { exact: true }).first()).toBeVisible()
     await page.evaluate(() => document.fonts.ready.then(() => true))
-    const status = compact.getByText('· Confirmed', { exact: true })
-    await expect(status).toHaveCSS('opacity', '0')
-    const geometry = await status.evaluate(label => {
-      const caption = label.parentElement!
-      const style = getComputedStyle(caption)
-      const required = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + parseFloat(style.columnGap) * (caption.children.length - 1)
-        + [...caption.children].reduce((sum, node) => sum + Math.ceil(node.getBoundingClientRect().width), 0)
-      return { bar: Math.round(caption.parentElement!.getBoundingClientRect().width), required }
-    })
-    expect(geometry.bar).toBeLessThan(geometry.required)
-    console.log(`[All Homes status fit ${viewport.width}]`, geometry)
+    const caption = compact.getByTestId('calendar-reservation-caption')
+    await expect(caption).toHaveText([compactStay.label, compactStay.total_label, compactStay.status_label].filter(Boolean).join(' · '))
+    await expect(compact.getByText(compactStay.label, { exact: true })).toBeVisible()
+    await expect(caption).toHaveCSS('text-overflow', 'ellipsis')
+    await expect(caption).toHaveCSS('opacity', '1')
+    expect(await caption.evaluate(label => label.scrollWidth)).toBeGreaterThan(await caption.evaluate(label => label.clientWidth))
     if (viewport.width === 1280) {
-      await expect(roomy.getByText('· Confirmed', { exact: true })).toHaveCSS('opacity', '1')
+      const wideCaption = roomy.getByTestId('calendar-reservation-caption')
+      await expect(wideCaption).toContainText('Confirmed')
+      expect(await wideCaption.evaluate(label => label.scrollWidth)).toBeLessThanOrEqual(await wideCaption.evaluate(label => label.clientWidth))
     }
     await expectDashboardFont(grid.getByText('Complete steps to publish', { exact: true }).first())
     const checkout = grid.getByTestId(`night-${compactStay.product_id}-${compactStay.check_out_date}`).getByText(/\d/)
@@ -841,6 +839,34 @@ test('All Homes and selected-night pricing render from the calendar at phone and
     await cpu.send('Network.setCacheDisabled', { cacheDisabled: false })
     await cpu.detach()
   }
+})
+
+test('Messages keep one row layout for every kind at 375 px', async ({ page, baseURL }, testInfo) => {
+  const tenant = seededTenant('legal')
+  await dismissPreviewToolbar(page)
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  await page.setViewportSize({ width: 375, height: 812 })
+  await open(page, `/dashboard/${tenant.slug}/messages`)
+  const rows = page.locator('[data-testid^="inbox-thread:"]')
+  await expect(rows.first()).toBeVisible()
+  for (const row of await rows.all()) {
+    const title = row.locator('[data-testid^="inbox-name:"]')
+    const avatar = row.locator('[data-testid^="inbox-avatar:"]')
+    await expect(avatar).toBeVisible()
+    expect((await row.locator('[data-testid^="inbox-time:"]').boundingBox())!.x).toBeGreaterThan((await title.boundingBox())!.x)
+  }
+  await page.screenshot({ path: testInfo.outputPath('stay-host-parity-legal-messages-375.png') })
+  await rows.first().locator('[data-testid^="inbox-open:"]').click()
+  await expect(page.getByTestId('conversation-header')).toBeVisible()
+  const bubble = page.locator('[data-testid^="conversation-bubble:"]').first()
+  const actions = page.locator('[data-testid^="conversation-actions:"]').first()
+  await expect(bubble).toBeVisible()
+  await expect(actions).toBeInViewport()
+  const bubbleBox = (await bubble.boundingBox())!
+  const actionsBox = (await actions.boundingBox())!
+  expect(actionsBox.x).toBeGreaterThanOrEqual(bubbleBox.x + bubbleBox.width - 1)
+  expect(actionsBox.y).toBeLessThan(bubbleBox.y + bubbleBox.height)
+  await page.screenshot({ path: testInfo.outputPath('stay-host-parity-legal-thread-375.png') })
 })
 
 test('Today and Messages show accurate reservation details at phone and desktop widths', async ({ page, baseURL }, testInfo) => {

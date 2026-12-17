@@ -98,6 +98,7 @@ function LayoutNode(props: Props & { device?: DeviceSnapshot; deviceStates?: Not
   const item = node.role === 'listitem' ? node.id : props.item
   const failure = node.role === 'listitem' ? props.failures.get(node.id) : undefined
   const [width, setWidth] = useState(0)
+  const [failedImage, setFailedImage] = useState<string>()
   const control = useRef<React.ComponentRef<typeof Pressable>>(null)
   // The tab the arrow keys chose draws again with the new document; it takes the focus once it has.
   useEffect(() => {
@@ -130,11 +131,18 @@ function LayoutNode(props: Props & { device?: DeviceSnapshot; deviceStates?: Not
   }
   if (node.kind === 'divider') return <View {...aria} style={[frame, { borderBottomWidth: s.border_width ?? 1, borderColor: ink.border }]} />
   if (node.kind === 'spacer') return <View {...aria} style={[frame, { flexGrow: 1 }]} />
-  if (node.kind === 'image') return <Image {...aria} accessible={Boolean(node.accessibility_label)}
-    source={{ uri: new URL(node.url!, props.origin).href }} resizeMode={s.image_fit} style={{
-      width: frame.width, height: frame.height, aspectRatio: frame.aspectRatio, borderRadius: s.radius,
-      position: frame.position, right: frame.right, bottom: frame.bottom, top: frame.top, borderWidth: frame.borderWidth, borderColor: frame.borderColor,
-    }} />
+  if (node.kind === 'image') {
+    const picture = <Image {...aria} accessible={Boolean(node.accessibility_label)}
+      source={{ uri: new URL(node.url!, props.origin).href }} resizeMode={s.image_fit} onError={() => setFailedImage(node.url)} style={{
+        width: frame.width, height: frame.height, aspectRatio: frame.aspectRatio, borderRadius: s.radius,
+        position: frame.position, right: frame.right, bottom: frame.bottom, top: frame.top, borderWidth: frame.borderWidth, borderColor: frame.borderColor,
+        ...(node.children?.length ? { position: 'absolute', top: 0, left: 0 } as const : {}),
+      }} />
+    return node.children?.length ? <View style={frame}>
+      {node.children.map(child => renderChild(child))}
+      {failedImage !== node.url && picture}
+    </View> : picture
+  }
   const glyph = () => <Picture name={node.icon} size={s.width ?? s.font_size ?? 20} color={label.color as string} required />
   // A pending action's check turns to a spinner of the same size, as Vue's card.
   if (node.kind === 'icon') {

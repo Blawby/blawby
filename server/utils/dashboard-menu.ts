@@ -160,7 +160,7 @@ export function prepareDashboardMenu(native = false, locale = 'en', now = new Da
       ...cards.map((card): CatalogRow => ({
         id: card.id, label: card.title, value: card.value, summary: card.detail, symbol: card.symbol,
         to: `${base}/${card.id}`, native: card.id, photos: card.photos,
-        ...(card.months.length ? { chart: earningsChart(card.months) } : {}),
+        ...(card.months.length ? { chart: earningsChart(card.months.filter(row => row.month === month)) } : {}),
       })),
       ...(primary_action ? [{
         ...primary_action, summary: primary_action.detail, card_style: 'banner' as const, image: '/images/offers/create-listing.webp',

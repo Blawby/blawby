@@ -2,7 +2,7 @@ import type { createDocuments } from './documents'
 import { writeDocuments } from '../../../../shared/dashboard-document-change'
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { readRefused, useMessage } from '../catalog/ink'
-import { Image, Platform, Pressable, View, type ViewStyle } from 'react-native'
+import { Platform, Pressable, View, type ViewStyle } from 'react-native'
 import { Text } from '../Typography'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { Modal, dialogOpen } from '../Dialog'
@@ -13,6 +13,7 @@ import type { CatalogHead, DashboardHost, ShellWorkspace } from '../host'
 import type { CatalogRow } from '../../../../shared/catalog-screen'
 import { ArrowLeft, Languages, Search, X } from '../Glyphs'
 import { Picture } from '../Picture'
+import { Avatar } from '../catalog/Rows'
 import { LinkOrigin, useLink } from '../catalog/link'
 import { MenuPopover } from '../MenuPopover'
 import { data, useAt, useSheet, useShown, widthNow } from './breakpoints'
@@ -294,8 +295,7 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
     if (!action.to) return null
     if (action.avatar) {
       const avatar = <Round key={action.id} ink={ink} label={action.label} to={action.to} onPress={() => open(action.to!)}>
-      {action.image ? <Image accessibilityIgnoresInvertColors source={{ uri: action.image }} style={{ width: action.image_size ?? 32, height: action.image_size ?? 32, borderRadius: (action.image_size ?? 32) / 2 }} />
-        : <Text style={{ color: ink.text, fontWeight: '600' }}>{(action.summary ?? action.label).slice(0, 1).toUpperCase()}</Text>}</Round>
+        <Avatar image={action.image} label={action.summary ?? action.label} size={action.image_size ?? 32} ink={ink} /></Round>
       // The top bar carries the account from the tablet width.
       return <View key={action.id} style={{ display: at('md', 'flex', 'none') }}>{avatar}</View>
     }

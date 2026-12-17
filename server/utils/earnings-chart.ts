@@ -33,7 +33,7 @@ function bars(periods: Period[]): { top: number; bottom: number; drawn: Pick<Cha
   // Each side's share of the chart; a bar's one-percent floor never reaches past its own side.
   const upper = top / range * 100
   return { top, bottom, drawn: { ...(bottom < 0 ? { zero: upper } : {}), bars: periods.map(period => ({
-    height: above(period) || !below(period) ? Math.min(upper, Math.max(1, above(period) / range * 100)) : 0,
+    height: above(period) ? Math.min(upper, Math.max(1, above(period) / range * 100)) : 0,
     ...(below(period) ? { below: Math.min(100 - upper, Math.max(1, below(period) / range * 100)) } : {}),
     segments: positive(period).map(part => {
       const percent = earningsSourceTint(part.key) ?? 100
@@ -42,7 +42,6 @@ function bars(periods: Period[]): { top: number; bottom: number; drawn: Pick<Cha
   })) } }
 }
 
-/** A year of earnings as a small picture beside a card's total. */
 /** A source's step of the accent, as its part of a bar draws it; none for a source the bars don't show. */
 export function earningsSourceColor(key: string): { light: string; dark: string } | undefined {
   const percent = earningsSourceTint(key)

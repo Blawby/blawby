@@ -50,7 +50,7 @@ export function ReservationBar({ bar, parts, offset, start, cellWidth, home, ove
       {part === named ? <Animated.View pointerEvents="none" style={[styles.caption, { width }, inset && { transform: [{ translateX: inset }] }]}>
         {channel === 'booking_com' ? <Text style={[styles.initial, { color: foreground }]}>B.</Text>
           : channel ? <Image accessible={false} source={marks[channel]} resizeMode="contain" style={styles.logo} /> : null}
-        <Text aria-hidden numberOfLines={1} ellipsizeMode="tail" style={[styles.name, { color: foreground, flexShrink: 1, minWidth: 0 }]}>{labels.join(' · ')}</Text>
+        <Text testID="calendar-reservation-caption" aria-hidden numberOfLines={1} ellipsizeMode="tail" style={[styles.name, { color: foreground, flexShrink: 1, minWidth: 0 }]}><Text>{name}</Text>{labels.slice(1).map(label => <Text key={label}>{` · ${label}`}</Text>)}</Text>
       </Animated.View> : null}
       {!!stay.owed_minor && index === parts.length - 1 && <View pointerEvents="none" style={[styles.overdue, { backgroundColor: colors.accent, borderColor: foreground }]} />}
     </Pressable>

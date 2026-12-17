@@ -621,19 +621,16 @@ test('All Homes and selected-night pricing render from the calendar at phone and
     console.log(`[64-home All Homes ${viewport.width}]`, ...['x-total-duration-ms', 'x-d1-duration-ms', 'x-d1-batch-count'].map(key => read?.headers()[key]))
     await expect(grid.getByText('Complete steps to publish', { exact: true }).first()).toBeVisible()
     await page.evaluate(() => document.fonts.ready.then(() => true))
-    const status = compact.getByText('· Confirmed', { exact: true })
-    await expect(status).toHaveCSS('opacity', '0')
-    const geometry = await status.evaluate(label => {
-      const caption = label.parentElement!
-      const style = getComputedStyle(caption)
-      const required = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + parseFloat(style.columnGap) * (caption.children.length - 1)
-        + [...caption.children].reduce((sum, node) => sum + Math.ceil(node.getBoundingClientRect().width), 0)
-      return { bar: Math.round(caption.parentElement!.getBoundingClientRect().width), required }
-    })
-    expect(geometry.bar).toBeLessThan(geometry.required)
-    console.log(`[All Homes status fit ${viewport.width}]`, geometry)
+    const caption = compact.getByTestId('calendar-reservation-caption')
+    await expect(caption).toHaveText([compactStay.label, compactStay.total_label, compactStay.status_label].filter(Boolean).join(' · '))
+    await expect(compact.getByText(compactStay.label, { exact: true })).toBeVisible()
+    await expect(caption).toHaveCSS('text-overflow', 'ellipsis')
+    await expect(caption).toHaveCSS('opacity', '1')
+    expect(await caption.evaluate(label => label.scrollWidth)).toBeGreaterThan(await caption.evaluate(label => label.clientWidth))
     if (viewport.width === 1280) {
-      await expect(roomy.getByText('· Confirmed', { exact: true })).toHaveCSS('opacity', '1')
+      const wideCaption = roomy.getByTestId('calendar-reservation-caption')
+      await expect(wideCaption).toContainText('Confirmed')
+      expect(await wideCaption.evaluate(label => label.scrollWidth)).toBeLessThanOrEqual(await wideCaption.evaluate(label => label.clientWidth))
     }
     await expectDashboardFont(grid.getByText('Complete steps to publish', { exact: true }).first())
     const checkout = grid.getByTestId(`night-${compactStay.product_id}-${compactStay.check_out_date}`).getByText(/\d/)

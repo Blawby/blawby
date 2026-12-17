@@ -1192,11 +1192,18 @@ test('arrival-day readiness uses the checkout on the same local day in a +07 hom
   const saved = await call('set_home_turnover_checklist', { product_id: productId, expected_revision: empty.data!.checklist.revision,
     items: [{ title: 'Bath towels', type: 'count', minimum: 2, per_guest: true, baseline: 6, photo_required: false }] })
   expect(saved.error).toBeNull()
-  const job = (await task.json()).task as { id: string; conversation_id: string }
+  const job = (await task.json()).task as { id: string }
   const required = await call<{ checklist: { arrival: unknown; arrival_label: string; items: { required: number }[] } }>('get_turnover_requirements', { task_id: job.id })
   expect(required.error).toBeNull()
   expect(required.data!.checklist).toMatchObject({ arrival: { guests: 1, check_in_date: localDay(0) }, items: [{ required: 2 }] })
-  await page.goto(`/dashboard/${slug}/messages/${job.conversation_id}`)
+  // The host's own clean opens from Today into the job's team conversation, where its Done is.
+  const jobCard = async () => {
+    const today = await request.get('/api/dashboard/today', { params: { org: slug } })
+    await expectStatus(today, 200)
+    return ((await today.json()) as { cards: Array<{ id: string; to: string | null }> }).cards.find(card => card.id === `task:${job.id}`)
+  }
+  await expect.poll(async () => (await jobCard())?.to ?? null).toMatch(new RegExp(`^/dashboard/${slug}/messages/`))
+  await page.goto((await jobCard())!.to!)
   await page.getByTestId('conversation-job-done').click()
   const sheet = page.getByTestId('turnover-checklist-sheet')
   await expect(sheet.getByText('/ 2', { exact: true })).toBeVisible()

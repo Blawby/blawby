@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:af5f17316b1c8b903ccd7330aa3dcf79658db8dbaae323ac577dd2099b32f9a0",
-  "documentationFingerprint": "sha256:fbc3be82f985151335735b233d176a78445bbe703c8358fdddc0e91dc2cd2d83",
+  "fingerprint": "sha256:7896a633a254bc24a56985a9f3f82b0938db0e63e98569fbb2621ea7e00228c3",
+  "documentationFingerprint": "sha256:f9a564068cd252cc28ad65f54eb5368dd804d7f6487ddbb68eb90d9ce68a538d",
   "tools": [
     {
       "name": "add_connected_calendar",
@@ -79088,7 +79088,7 @@
       "annotations": {
         "destructiveHint": false,
         "idempotentHint": true,
-        "openWorldHint": true,
+        "openWorldHint": false,
         "readOnlyHint": true,
         "title": "List connected calendars"
       },
@@ -105096,7 +105096,7 @@
       },
       "annotations": {
         "destructiveHint": true,
-        "openWorldHint": false,
+        "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Remove connected calendar"
       },
@@ -115166,7 +115166,7 @@
       "annotations": {
         "destructiveHint": true,
         "idempotentHint": false,
-        "openWorldHint": false,
+        "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Replace stay calendar address"
       },

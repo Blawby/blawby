@@ -73,7 +73,7 @@ function calendarExportTokenQuery(product_id: string, organization: string, repl
     WHERE organization_id = ${organization} AND product_id = ? AND EXISTS (
       SELECT 1 FROM products p WHERE p.organization_id = product_stay_configs.organization_id
         AND p.id = product_stay_configs.product_id AND p.removed_at IS NULL)
-    RETURNING calendar_export_token`, params: [crypto.randomUUID(), ...params, product_id] }
+    ${replace ? '' : 'AND calendar_export_token IS NULL'} RETURNING calendar_export_token`, params: [crypto.randomUUID(), ...params, product_id] }
 }
 
 export function prepareConnectedCalendars(product_id: string) {
@@ -81,22 +81,26 @@ export function prepareConnectedCalendars(product_id: string) {
   const organization = `CASE WHEN ${allowed} THEN ${BATCH_VIEWER.organization} END`
   return {
     queries: [calendarExportTokenQuery(product_id, organization, false, []), connectedCalendarsQuery(product_id, organization),
-      { query: `SELECT l.timezone FROM product_stay_configs h ${homeJoin} WHERE h.organization_id = ${organization} AND h.product_id = ?`, params: [product_id] }],
+      { query: `SELECT l.timezone, h.calendar_export_token FROM product_stay_configs h ${homeJoin} WHERE h.organization_id = ${organization} AND h.product_id = ?`, params: [product_id] }],
     read(rows: { results: unknown[] }[]) {
-      const token = (rows[0]?.results[0] as { calendar_export_token: string } | undefined)?.calendar_export_token
-      const timezone = (rows[2]?.results[0] as { timezone: string } | undefined)?.timezone
-      if (!token || !timezone) throw new HTTPError({ statusCode: 404, message: 'Home not found.' })
-      return { calendar_export_token: token, timezone, calendars: connectedCalendarsFromRows(rows[1]!.results) }
+      const home = rows[2]?.results[0] as { timezone: string; calendar_export_token: string } | undefined
+      if (!home?.calendar_export_token) throw new HTTPError({ statusCode: 404, message: 'Home not found.' })
+      return { ...home, calendars: connectedCalendarsFromRows(rows[1]!.results) }
     },
   }
 }
 
 export async function stayCalendarExportAddress(db: DbClient, env: DashboardNotificationLinkEnv, access: StayAccess, product_id: string, replace = false) {
   assertCalendarManager(access, product_id)
+  if (!replace) {
+    const home = await calendarHome(db, access, product_id)
+    if (home.calendar_export_token) return calendarExportUrl(env, home.calendar_export_token)
+  }
   const { query, params } = calendarExportTokenQuery(product_id, '?', replace, [access.organizationId])
   const row = await queryFirst<{ calendar_export_token: string }>(db, query, params)
-  if (!row) throw new HTTPError({ statusCode: 404, message: 'Home not found.' })
-  return calendarExportUrl(env, row.calendar_export_token)
+  const token = row?.calendar_export_token ?? (await calendarHome(db, access, product_id)).calendar_export_token
+  if (!token) throw new HTTPError({ statusCode: 409, message: 'The calendar address changed. Open calendar settings and try again.' })
+  return calendarExportUrl(env, token)
 }
 
 export async function exportStayCalendar(db: DbClient, calendar_export_token: string): Promise<string> {

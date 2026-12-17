@@ -2496,8 +2496,9 @@ export default {
     "booked_on_unit": "Booked on another home of this unit",
     "blocked_on_unit": "Blocked on another home of this unit",
     "same_unit_as": "Same unit as",
-    "same_unit_summary": "Airbnb can take up to a few minutes to close the other listing. Two guests booking during that time are both kept and flagged.",
-    "same_unit_explanation": "A booking or block on any of these homes closes the others. Each keeps its own price and settings. Airbnb can take up to a few minutes to close the other listing. Two guests booking during that time are both kept and flagged.",
+    "same_unit_summary": "A night taken on one home is unavailable on the others.",
+    "same_unit_explanation": "A night taken on one of these homes is unavailable on the others. Prices, minimum stays and content stay separate for each home.",
+    "both_homes_have_reservations_on_value_1": "Both homes have reservations on {value_1}. Move or cancel one before sharing availability.",
     "same_unit_change_at_source": "Change this reservation on the home shown here. This night cannot be opened here.",
     "same_unit_open_opens_unit": "Opening this night here opens it on every home of this unit.",
 

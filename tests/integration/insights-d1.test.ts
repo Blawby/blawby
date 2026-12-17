@@ -401,5 +401,9 @@ test('Insights reads a home: occupancy, length of stay and nightly rate, and who
     assert.deepEqual(metrics(await read('rates/occupancy-rate')), { occupancy: '27.8%', nights_booked: '5 nights', nights_blocked: '2 nights', nights_unbooked: '13 nights' })
     await setStayUnit(db, env, access, home.id, null)
     assert.deepEqual(metrics(await read('rates/occupancy-rate')), { occupancy: '21.1%', nights_booked: '8 nights', nights_blocked: '2 nights', nights_unbooked: '30 nights' })
+    // A home in no unit counts every closed night as blocked, whatever closed it: an imported reservation-busy night too.
+    await db.prepare("INSERT INTO product_nights (organization_id, product_id, date, closed, closed_for_reservation, source, updated_at, updated_by) VALUES ('org-stays', ?, ?, 1, 1, 'import', ?, 'stays-owner')")
+      .bind(sibling.id, addLocalDays(today, 18), new Date().toISOString()).run()
+    assert.deepEqual(metrics(await read('rates/occupancy-rate')), { occupancy: '21.6%', nights_booked: '8 nights', nights_blocked: '3 nights', nights_unbooked: '29 nights' })
   } finally { await runtime.dispose() }
 })

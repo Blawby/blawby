@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:3b4bd239183038ad92e8bfedbefcf3158cc813bffd21144634f7fa33b59ebf01",
-  "documentationFingerprint": "sha256:e58525d03b74a2e84748ddd2231910bf5e8696578890c2cc22a3e3616a439ae3",
+  "fingerprint": "sha256:227c597e7b4fe85e507f88b14e075c50785b68e8615e48c30c5caf57fc4bc641",
+  "documentationFingerprint": "sha256:792566f7d07341541d7932c50aa133c03d5fc872ad2cf9bdd82fe1b8e09739c9",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -75443,7 +75443,7 @@
     {
       "name": "get_stay_calendar",
       "title": "Get stay calendar",
-      "description": "Read every night of a date range at one home: availability, nightly price, booking restrictions, the stays holding those nights and any stay checking out on its first day. Returns scheduling details; each stay is its dates, status, guest and party; members read the guest’s first name and no channel. Owners and admins use get_product_booking for one booking’s contact and payment details, or get_product for the home’s photos and room groups. Also returns home.unit_id, each unavailable night’s sibling_closure code (booked or blocked), with source home and reservation fields only when the caller may read them, and channel_delivery: the home’s last ARI fields accepted by Channex and pushed_at (null when no push time was recorded).",
+      "description": "Read every night of a date range at one home: availability, nightly price, booking restrictions, the stays holding those nights and any stay checking out on its first day. Returns scheduling details; each stay is its dates, status, guest and party; members read the guest’s first name and no channel. Owners and admins use get_product_booking for one booking’s contact and payment details, or get_product for the home’s photos and room groups. Also returns home.unit_id and each unavailable night’s sibling_closure code (booked or blocked), with source home and reservation fields only when the caller may read them.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -76132,28 +76132,6 @@
                   "required": [
                     "state",
                     "detail"
-                  ],
-                  "type": [
-                    "object",
-                    "null"
-                  ]
-                },
-                "channel_delivery": {
-                  "properties": {
-                    "pushed_at": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
-                    },
-                    "sent": {
-                      "additionalProperties": true,
-                      "type": "object"
-                    }
-                  },
-                  "required": [
-                    "sent",
-                    "pushed_at"
                   ],
                   "type": [
                     "object",
@@ -121710,28 +121688,6 @@
                     "null"
                   ]
                 },
-                "channel_delivery": {
-                  "properties": {
-                    "pushed_at": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
-                    },
-                    "sent": {
-                      "additionalProperties": true,
-                      "type": "object"
-                    }
-                  },
-                  "required": [
-                    "sent",
-                    "pushed_at"
-                  ],
-                  "type": [
-                    "object",
-                    "null"
-                  ]
-                },
                 "closed": {
                   "type": "boolean"
                 },
@@ -138871,7 +138827,7 @@
                 ]
               },
               "unit_with_product_id": {
-                "description": "Save separately: the product_id of another home of this business puts this home in that home’s physical unit; null takes this home out of its unit. The unit read back is stay.unit_id. A booking or block on any home of a unit closes the others, and opening a blocked night opens it on all of them; each home keeps its own price and settings. Two bookings seconds apart on two listings cannot be prevented: both are kept and the later is flagged overbooked.",
+                "description": "Save separately: the product_id of another home of this business puts this home in that home’s physical unit; null takes this home out of its unit. The unit read back is stay.unit_id. A night booked or blocked on one home of a unit is unavailable on the others, and opening a blocked night opens it on all of them; prices, minimum stays and content stay separate for each home. Refused while both homes have reservations on the same nights.",
                 "type": [
                   "string",
                   "null"
@@ -152145,7 +152101,7 @@
         "reorder_collections": "sha256:c8ad3c90e1fe802222fc5c184e33daa7f2f71b24f6161eddc408f1b1e485a59b",
         "set_collection_products": "sha256:8d8b4635380666c1e463edd4f7c73fb821b62984d062071ba0632088664bc32f",
         "update_menu": "sha256:84dafc8662d28e32e5cd22d8a5d30d30f8f500432f6b59db8b0828884fa3a8e6",
-        "update_product": "sha256:3f0c32217321012cb5417cc42c02b611c5a9feb1c0c4030bec187fb8eb46e854"
+        "update_product": "sha256:be38823221a123740de28f1cc45ee789a0f63ac927cfeed938cb355b8472c082"
       }
     },
     {
@@ -152306,7 +152262,7 @@
         "list_products": "sha256:accee6e93602f9ff06a65aa8762710a23976d6c9a25118e671e64248d7ef86b9",
         "replace_product_weekly_schedule": "sha256:114e8115176adaa1707ba8ca9cae7026ffd2ab4803fa566c727b7bd7c2c83e9b",
         "set_product_booking_config": "sha256:03d5ab930fab100098190ff24188d17488a8fe3670dc015ac7b66b0c14af70bc",
-        "update_product": "sha256:3f0c32217321012cb5417cc42c02b611c5a9feb1c0c4030bec187fb8eb46e854"
+        "update_product": "sha256:be38823221a123740de28f1cc45ee789a0f63ac927cfeed938cb355b8472c082"
       }
     },
     {
@@ -152325,7 +152281,7 @@
         "list_products": "sha256:accee6e93602f9ff06a65aa8762710a23976d6c9a25118e671e64248d7ef86b9",
         "list_site_pages": "sha256:5a49aa342807192ee45d329880f2f459d1914154e9a04a43562c0ea3587879cc",
         "set_media": "sha256:f9f07e8c1e7e057c6dd5a11da60f2f774950704994eb2f3a6163443bce3d66f3",
-        "update_product": "sha256:3f0c32217321012cb5417cc42c02b611c5a9feb1c0c4030bec187fb8eb46e854",
+        "update_product": "sha256:be38823221a123740de28f1cc45ee789a0f63ac927cfeed938cb355b8472c082",
         "update_site_page": "sha256:28a2b846455317d87fedb0c39469714529bf778212f6995fd8519669cd66ea8c"
       }
     },
@@ -152348,7 +152304,7 @@
         "list_products": "sha256:accee6e93602f9ff06a65aa8762710a23976d6c9a25118e671e64248d7ef86b9",
         "publish_post": "sha256:752fb1e9c0267e6ba03088081fa8a0e5c5f8034640f03df3c52078a8df8f95d4",
         "send_message": "sha256:85dc785dc198b1691b30e562b7a0e596da7a387a23ca51a439010a15f42e589b",
-        "update_product": "sha256:3f0c32217321012cb5417cc42c02b611c5a9feb1c0c4030bec187fb8eb46e854"
+        "update_product": "sha256:be38823221a123740de28f1cc45ee789a0f63ac927cfeed938cb355b8472c082"
       }
     }
   ]

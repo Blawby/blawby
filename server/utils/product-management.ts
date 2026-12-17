@@ -2414,13 +2414,13 @@ export async function updateProduct(db: DbClient, input: {
 }): Promise<ProductUpdate> {
   const env = input.env
   if (input.patch.stay && Object.hasOwn(input.patch.stay, 'unit_with_product_id')) {
-    if (Object.keys(input.patch).some(key => key !== 'stay' && key !== 'updated_at') || Object.keys(input.patch.stay).some(key => key !== 'unit_with_product_id') || input.booking || input.stayRoomUpdate || input.stayAccessibilityUpdate) invalid('Save stay.unit_with_product_id separately')
+    if (Object.keys(input.patch).some(key => key !== 'stay' && key !== 'updated_at') || Object.keys(input.patch.stay).some(key => key !== 'unit_with_product_id') || input.booking || input.stayRoomUpdate || input.stayAccessibilityUpdate) invalid('Change the shared availability on its own: send stay.unit_with_product_id without other changes.')
     const { setStayUnit, stayAccessFor } = await import('~/server/domain/stays')
     const { resolveMembership, memberAccessPrincipal } = await import('~/server/utils/member-access')
     const membership = await resolveMembership(env, { organizationId: input.organizationId, userId: input.actor.actorId })
     if (!membership) throw new HTTPError({ statusCode: 403, message: 'This operation requires access to both homes' })
     const access = await stayAccessFor(memberAccessPrincipal(membership, { env }))
-    const result = await setStayUnit(db, env, access, input.productId, input.patch.stay.unit_with_product_id)
+    const result = await setStayUnit(db, env, access, input.productId, input.patch.stay.unit_with_product_id, input.locale)
     return { ...await getProduct(db, input.organizationId, input.productId), airbnb_unsynced: result.airbnb_unsynced, channel_push: result.channel_push }
   }
   const roomUpdate = input.stayRoomUpdate
@@ -2688,6 +2688,7 @@ export async function deleteProduct(db: DbClient, input: {
   }
   const { ChannexConnection } = await import('~/server/integrations/channex/channel-connection')
   const released = stay ? await new ChannexConnection(db, input.env, input.organizationId, input.actorId).releaseHome(input.productId) : []
+  const leftUnit = stay ? await (await import('~/server/domain/stays')).unitHomeRemovalQueries(db, input.organizationId, input.productId) : []
   const kept = stay && (count(booked) > 0 || count(threads) > 0)
   const removal = kept ? [
     { query: 'UPDATE products SET active = 0, removed_at = ?, updated_at = ? WHERE organization_id = ? AND id = ? AND removed_at IS NULL', params: [now, now, input.organizationId, input.productId] },
@@ -2696,6 +2697,7 @@ export async function deleteProduct(db: DbClient, input: {
   ] : await productDeletionWrites(db, input)
   await executeProductWrites(db, input.env, input.organizationId, [
     ...released,
+    ...leftUnit,
     ...removal,
     publicResourceCacheInvalidationQuery(input.organizationId, 'product_deleted'),
   ], { operation: kept ? 'Remove home' : 'Delete product', action: kept ? 'remove it' : 'delete it', stay }).catch((error: unknown) => {

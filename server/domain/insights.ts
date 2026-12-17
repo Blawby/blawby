@@ -3,7 +3,7 @@ import { attributionChannelLabel } from '~/shared/insights'
 import { platformText } from '~/shared/platform-locales'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { HTTPError } from 'nitro'
-import { executeBatch, type BatchQuery, type DbClient } from '~/server/db'
+import { executeBatch, presentProductSql, type BatchQuery, type DbClient } from '~/server/db'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import type { MemberPane } from '~/server/utils/dashboard-context'
 import { prepareOrganizationPlan } from '~/server/utils/billing-access'
@@ -849,8 +849,10 @@ const PAGE_READS: Record<Exclude<InsightsStoredPageId, `quality/${string}`>, (co
     const dates = separated ? [previousStartDate, previousEndDate, startDate, endDate] : [previousStartDate, endDate]
     const dateWindow = separated ? '(n.date BETWEEN ? AND ? OR n.date BETWEEN ? AND ?)' : 'n.date BETWEEN ? AND ?'
     const inventory = listingScope(context, 'p.organization_id', 'p.id')
-    const listing = listingScope(context, 'n.organization_id', 'n.product_id')
-    const home = `JOIN product_stay_configs c ON c.organization_id = n.organization_id AND c.product_id = n.product_id ${locationId ? 'AND c.location_id = ?' : ''}`
+    // A home in no unit reads its own nights, as before units; a home in a unit also reads the nights of the other homes in it.
+    const unitHome = `JOIN product_stay_configs night_home ON night_home.organization_id = n.organization_id AND night_home.product_id = n.product_id
+      JOIN product_stay_configs c ON c.organization_id = n.organization_id AND (c.product_id = n.product_id OR (night_home.unit_id IS NOT NULL AND c.unit_id = night_home.unit_id)) ${locationId ? 'AND c.location_id = ?' : ''}`
+    const scope = listingScope(context, 'c.organization_id', 'c.product_id')
     const homeParams = locationId ? [locationId] : []
     const queries: BatchQuery[] = [
       {
@@ -858,21 +860,17 @@ const PAGE_READS: Record<Exclude<InsightsStoredPageId, `quality/${string}`>, (co
           WHERE p.organization_id = ${context.organization.sql} AND p.kind = 'stay' AND p.active = 1 ${locationId ? 'AND c.location_id = ?' : ''} ${inventory.sql} GROUP BY COALESCE(c.unit_id, p.id)`,
         params: [...context.organization.params, ...homeParams, ...inventory.params]
       },
-      // The occupied projection respects a selected sibling; unit/date keys count its inventory once.
+      // stay_nights holds each reservation's nights once, on the home it is on; a merged home's reservations moved there with it.
+      // Homes sharing a unit count as one home: a night booked or blocked on any of them is the unit's, under any of its homes' filters.
       {
-        query: `SELECT DISTINCT COALESCE(c.unit_id, n.product_id) AS product_id, n.date FROM occupied_stay_nights n ${home}
-          WHERE n.organization_id = ${context.organization.sql} AND ${dateWindow} ${listing.sql}`,
-        params: [...homeParams, ...context.organization.params, ...dates, ...listing.params]
+        query: `SELECT COALESCE(c.unit_id, n.product_id) AS product_id, n.date FROM stay_nights n ${unitHome}
+          WHERE n.organization_id = ${context.organization.sql} AND ${dateWindow} ${scope.sql}`,
+        params: [...homeParams, ...context.organization.params, ...dates, ...scope.params]
       },
       {
-        query: `SELECT DISTINCT COALESCE(target.unit_id, target.product_id) AS product_id, n.date FROM product_nights n
-          JOIN product_stay_configs source ON source.organization_id = n.organization_id AND source.product_id = n.product_id
-          JOIN products source_product ON source_product.id = source.product_id AND source_product.organization_id = source.organization_id AND source_product.removed_at IS NULL
-          JOIN product_stay_configs target ON target.organization_id = n.organization_id
-            AND (target.product_id = n.product_id OR (source.unit_id IS NOT NULL AND target.unit_id = source.unit_id))
-            ${locationId ? 'AND target.location_id = ?' : ''}
-          WHERE n.organization_id = ${context.organization.sql} AND ${dateWindow} AND n.closed = 1 AND (n.source = 'host' OR n.closed_for_reservation = 0) ${listingScope(context, 'target.organization_id', 'target.product_id').sql}`,
-        params: [...homeParams, ...context.organization.params, ...dates, ...listing.params]
+        query: `SELECT COALESCE(c.unit_id, n.product_id) AS product_id, n.date FROM product_nights n ${unitHome} WHERE n.organization_id = ${context.organization.sql} AND ${dateWindow} AND n.closed = 1
+          AND (night_home.unit_id IS NULL OR ((n.source = 'host' OR n.closed_for_reservation = 0) AND EXISTS (SELECT 1 FROM products present WHERE present.organization_id = n.organization_id AND present.id = n.product_id AND ${presentProductSql('present')}))) ${scope.sql}`,
+        params: [...homeParams, ...context.organization.params, ...dates, ...scope.params]
       },
     ]
     return {

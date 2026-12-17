@@ -5,9 +5,9 @@ import { syncAirbnbListing } from '../../server/integrations/channex/ari.ts'
 import { bindDatabaseEvents } from '../../server/db/index.ts'
 import { setProductBookingConfig } from '../../server/utils/availability.ts'
 import { updateLocation } from '../../server/utils/location-management.ts'
-import { createProduct, getProduct, reconcileProducts, updateProduct } from '../../server/utils/product-management.ts'
+import { createProduct, deleteProduct, getProduct, reconcileProducts, updateProduct } from '../../server/utils/product-management.ts'
 import { localDateAt, localDateTimeToInstant } from '../../utils/timezone.ts'
-import { readPublicStayHome, createStayRequest, stayCheckoutPolicy, prepareStayHomeCores, importStayNights, moveStay, pushNights, stayMoveOptionsQuery, publicStayCalendarRead, readStayCalendar, setStayUnit, applyChannelBooking, getStay, cancelStay, createStay, deliverPendingChannelNights, quoteStay, readHomeCalendar, readStayHome, releaseStayNights, setStayNights, updateStay, updateStayHome, verifyStayCalendarsOccupancy, type StayAccess } from '../../server/domain/stays.ts'
+import { readPublicStayHome, createStayRequest, stayCheckoutPolicy, prepareStayHomeCores, moveStay, pushNights, stayMoveOptionsQuery, publicStayCalendarRead, readStayCalendar, setStayUnit, applyChannelBooking, getStay, cancelStay, createStay, deliverPendingChannelNights, quoteStay, readHomeCalendar, readStayHome, releaseStayNights, setStayNights, updateStay, updateStayHome, verifyStayCalendarsOccupancy, type StayAccess } from '../../server/domain/stays.ts'
 import type { CloudflareEnv } from '../../server/utils/auth.ts'
 import { withViewer, membershipByIdQuery, memberAccessPrincipal } from '../../server/utils/member-access.ts'
 import { closeTask, listTasks, taskViewer } from '../../server/domain/tasks.ts'
@@ -40,6 +40,9 @@ function nextRoll(zone = TZ): number {
   const tomorrow = new Date(Date.parse(`${localDateAt(new Date(), zone)}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10)
   return localDateTimeToInstant(tomorrow, '00:00', zone, 'compatible').getTime()
 }
+
+const sentToChannex = async (db: { prepare: (query: string) => { bind: (...values: unknown[]) => { first: () => Promise<Record<string, unknown> | null> } } }, productId: string, date: string) =>
+  JSON.parse(String((await db.prepare("SELECT sent_json FROM channel_night_pushes WHERE product_id = ? AND provider = 'channex' AND date = ?").bind(productId, date).first())!.sent_json)) as Record<string, unknown>
 
 function day(offset: number): string {
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
@@ -1046,8 +1049,7 @@ test('unit availability derives sibling bookings and blocks and delivers only ea
     assert.deepEqual(channex.take().filter(call => call.values.some(value => value.property_id === 'prop-3')), [
       { path: '/availability', values: [{ property_id: 'prop-3', room_type_id: 'room-3', date_from: day(10), date_to: day(11), availability: 0 }] },
     ])
-    assert.deepEqual(nights[0]!.channel_delivery!.sent, { availability: 0, rate: '90.00', min_stay_arrival: 2, max_stay: 0, closed_to_arrival: false, closed_to_departure: false, stop_sell: false })
-    assert.equal(nights[0]!.channel_delivery!.pushed_at, new Date().toISOString())
+    assert.deepEqual(await sentToChannex(db, b, day(10)), { availability: 0, rate: '90.00', min_stay_arrival: 2, max_stay: 0, closed_to_arrival: false, closed_to_departure: false, stop_sell: false })
     for (const product_id of [a, b]) await assert.rejects(createStay(db, env, manager, { product_id, idempotency_key: `unit-refused-${product_id}`, check_in_date: day(10), check_out_date: day(12), adults: 1, guest_name: 'Other guest', total_minor: 30000 }), (error: { status?: number; data?: { code?: string } }) => error.status === 409 && error.data?.code === 'STAY_OVERLAP')
     assert.equal(await unchanged(), before)
     await releaseWindow()
@@ -1095,8 +1097,10 @@ test('unit availability derives sibling bookings and blocks and delivers only ea
     assert.equal((await calendar()).nights[0]!.sibling_closure, null)
     assert.equal(await unchanged(), before)
     await releaseWindow()
-    await setStayUnit(db, env, manager, b, a)
-    assert.equal((await getStay(db, manager, second.id)).overbooked, true, 'joining homes with existing overlapping stays is allowed and exposes the conflict')
+    // Two homes holding the same nights cannot start sharing availability: the join is refused and nothing changes.
+    await assert.rejects(setStayUnit(db, env, manager, b, a), (error: { status?: number; data?: { code?: string } }) => error.status === 409 && error.data?.code === 'STAY_UNIT_OVERLAP')
+    assert.equal((await getStay(db, manager, second.id)).overbooked, false)
+    assert.equal((await getProduct(db, ORG, b)).stay!.unit_id, null)
     assert.equal(await unchanged(), before)
   } finally { globalThis.fetch = realFetch; await runtime.dispose() }
 })
@@ -1119,7 +1123,9 @@ test('forming a new unit after leaving does not rejoin former siblings', async (
     await setStayUnit(db, env, manager, c, a)
     assert((await calendar()).nights.every(night => night.available), 'joining the explicitly named home must not bring back its former siblings')
     const [currentA, currentB, currentC] = await Promise.all([a, b, c].map(id => getProduct(db, ORG, id)))
-    assert.equal(currentB!.stay!.unit_id, formerUnit)
+    // A left alone, B is in no unit: a unit is never one home.
+    assert(formerUnit)
+    assert.equal(currentB!.stay!.unit_id, null)
     assert.equal(currentA!.stay!.unit_id, currentC!.stay!.unit_id)
     assert.notEqual(currentA!.stay!.unit_id, formerUnit)
   } finally { globalThis.fetch = realFetch; await runtime.dispose() }
@@ -1143,8 +1149,6 @@ test('unit imports cannot feed delivered occupancy back as host blocks; own move
     const stay = await createStay(db, env, manager, { product_id: b, idempotency_key: 'feedback', check_in_date: day(10), check_out_date: day(12), adults: 1, guest_name: 'Guest', total_minor: 30000 })
     await queue.drain(env, 'stay.changed')
     assert.equal((await calendar(a)).nights[0]!.available, false)
-    await importStayNights(db, env, manager, a, [10, 11].map(offset => ({ date: day(offset), available: false, closed_for_reservation: true, price_minor: null, min_stay_arrival: null, max_stay: null, closed_to_arrival: false, closed_to_departure: false })))
-    assert.equal((await db.prepare('SELECT closed FROM product_nights WHERE product_id = ? AND date = ?').bind(a, day(10)).first())!.closed, 0)
     await db.prepare("UPDATE member SET role = 'member' WHERE id = 'm-owner'").run()
     await db.prepare("INSERT INTO listing_message_members (organization_id, listing_id, member_id, access) VALUES (?, ?, 'm-owner', 'calendar')").bind(ORG, a).run()
     const restricted = await readHomeCalendar(db, { organizationId: ORG, actorId: OWNER, manage: false, userId: OWNER, role: 'member' }, { productId: a, from: day(10), to: day(12) })
@@ -1155,7 +1159,7 @@ test('unit imports cannot feed delivered occupancy back as host blocks; own move
     await queue.drain(env, 'stay.changed')
     for (const id of [a, b]) {
       assert((await calendar(id)).nights.every(night => night.available))
-      const sent = (await calendar(id)).nights[0]!.channel_delivery!.sent
+      const sent = await sentToChannex(db, id, day(10))
       assert.equal(sent.availability, 1); assert.equal(sent.stop_sell, false)
     }
     assert.deepEqual(channex.take().filter(call => call.path === '/availability').map(call => call.values), [
@@ -1307,6 +1311,8 @@ test('opening a night of a unit opens it on every home, refuses only a sibling r
     await assert.rejects(setStayNights(db, env, { organizationId: ORG, actorId: OWNER, manage: false, userId: OWNER, role: 'member' }, { product_id: a, from: day(20), to: day(22), closed: false }, dashboard),
       (error: { status?: number; message?: string }) => error.status === 403 && !String(error.message).includes(sibling))
     assert.equal(JSON.stringify((await db.prepare('SELECT * FROM product_nights WHERE product_id IN (?, ?) ORDER BY product_id, date').bind(a, b).all()).results), blocked)
+    // With nothing closed on the other home, the same member opens nights on their own home as on a home in no unit.
+    await setStayNights(db, env, { organizationId: ORG, actorId: OWNER, manage: false, userId: OWNER, role: 'member' }, { product_id: a, from: day(40), to: day(42), closed: false }, dashboard)
     await db.prepare("UPDATE member SET role = 'owner' WHERE id = 'm-owner'").run()
     await clear()
     await setStayNights(db, env, manager, { product_id: a, from: day(20), to: day(22), closed: false }, dashboard)
@@ -1315,7 +1321,8 @@ test('opening a night of a unit opens it on every home, refuses only a sibling r
       assert(nights.every(night => night.available && !night.closed && night.sibling_closure === null), `${id} opens with the unit`)
       for (const night of nights) {
         assert.equal(night.channel?.state, 'pushed')
-        assert.equal(night.channel_delivery!.sent.availability, 1); assert.equal(night.channel_delivery!.sent.stop_sell, false)
+        const sent = await sentToChannex(db, id, night.date)
+        assert.equal(sent.availability, 1); assert.equal(sent.stop_sell, false)
       }
     }
     assert.deepEqual(new Set(channex.take().flatMap(call => call.values.map(value => value.property_id))), new Set(['prop-1', 'prop-3']), 'both channels hear the opened nights')
@@ -1342,43 +1349,6 @@ test('opening a night of a unit opens it on every home, refuses only a sibling r
   } finally { globalThis.fetch = realFetch; await runtime.dispose() }
 })
 
-test('Airbnb reporting a unit’s own deliveries back as busy never becomes a block, through opening and a cancellation', async () => {
-  const { runtime, db, env, queue, connected: a, local: b } = await boot()
-  const channex = new FakeChannex(), realFetch = globalThis.fetch
-  globalThis.fetch = channex.fetch as typeof fetch
-  try {
-    await db.prepare('UPDATE product_channel_mappings SET enabled = 1 WHERE product_id = ?').bind(b).run()
-    await setStayUnit(db, env, manager, b, a)
-    const busy = (offsets: number[]) => offsets.map(offset => ({ date: day(offset), available: false, closed_for_reservation: false, price_minor: null, min_stay_arrival: null, max_stay: null, closed_to_arrival: false, closed_to_departure: false }))
-    const calendar = (productId: string, from: string, to: string) => readHomeCalendar(db, manager, { productId, from, to })
-    const rows = () => db.prepare('SELECT product_id, date, closed, closed_for_reservation, source FROM product_nights WHERE product_id IN (?, ?) ORDER BY product_id, date').bind(a, b).all().then(read => JSON.stringify(read.results))
-    // Two listings Airbnb mirrors: a block on one comes back as busy on both.
-    await setStayNights(db, env, manager, { product_id: a, from: day(20), to: day(22), closed: true })
-    await importStayNights(db, env, manager, b, busy([20, 21]))
-    await importStayNights(db, env, manager, a, busy([20, 21]))
-    await setStayNights(db, env, manager, { product_id: a, from: day(20), to: day(22), closed: false })
-    for (const id of [a, b]) assert((await calendar(id, day(20), day(22))).nights.every(night => night.available), `${id} opens`)
-    const opened = await rows()
-    // Airbnb has not applied the opening yet: importing the same busy nights again changes nothing and adds no row.
-    await importStayNights(db, env, manager, b, busy([20, 21]))
-    await importStayNights(db, env, manager, a, busy([20, 21]))
-    assert.equal(await rows(), opened)
-    for (const id of [a, b]) assert((await calendar(id, day(20), day(22))).nights.every(night => night.available))
-    // A reservation on one listing comes back as busy on the other; after it is cancelled, a stale report of it does not hold either home.
-    const stay = await createStay(db, env, manager, { product_id: b, idempotency_key: 'mirror-stay', check_in_date: day(30), check_out_date: day(32), adults: 1, guest_name: 'Guest', total_minor: 30000 })
-    await queue.drain(env, 'stay.changed')
-    await importStayNights(db, env, manager, a, busy([30, 31]))
-    await cancelStay(db, env, manager, stay.id, { version: stay.version })
-    await queue.drain(env, 'stay.changed')
-    await importStayNights(db, env, manager, a, busy([30, 31]))
-    for (const id of [a, b]) {
-      const nights = (await calendar(id, day(30), day(32))).nights
-      assert(nights.every(night => night.available), `${id} is free after the cancellation`)
-      for (const night of nights) assert.equal(night.channel_delivery!.sent.availability, 1)
-    }
-  } finally { globalThis.fetch = realFetch; await runtime.dispose() }
-})
-
 test('stay changes queue every other home of the unit in the batch that saves them', async () => {
   const { runtime, db, env, connected: a, local: b } = await boot()
   const realFetch = globalThis.fetch
@@ -1402,5 +1372,44 @@ test('stay changes queue every other home of the unit in the batch that saves th
     await db.prepare("UPDATE channel_night_pushes SET state = 'pushed'").run()
     await releaseStayNights(db, env, manager, channel.id, { version: channel.version, actual_check_out_date: day(0) })
     assert.deepEqual(await pending(b), [day(0), day(1), day(2)])
+  } finally { globalThis.fetch = realFetch; await runtime.dispose() }
+})
+
+test('homes with reservations on the same nights cannot share availability, and a unit never keeps one home', async () => {
+  const { runtime, db, env, queue, connected: a, local: b } = await boot()
+  const realFetch = globalThis.fetch
+  globalThis.fetch = new FakeChannex().fetch as typeof fetch
+  try {
+    // The home removed below has no channel of its own; the other home's channel hears its nights reopen.
+    await db.prepare('DELETE FROM product_airbnb_listings WHERE product_id = ?').bind(b).run()
+    await db.prepare('DELETE FROM product_channel_mappings WHERE product_id = ?').bind(b).run()
+    const units = () => db.prepare('SELECT product_id, unit_id FROM product_stay_configs WHERE product_id IN (?, ?) ORDER BY product_id').bind(a, b).all().then(read => read.results.map(row => row.unit_id))
+    const first = await createStay(db, env, manager, { product_id: a, idempotency_key: 'overlap-a', check_in_date: day(10), check_out_date: day(12), adults: 1, guest_name: 'Guest', total_minor: 30000 })
+    const second = await createStay(db, env, manager, { product_id: b, idempotency_key: 'overlap-b', check_in_date: day(11), check_out_date: day(14), adults: 1, guest_name: 'Guest', total_minor: 30000 })
+    await queue.drain(env, 'stay.changed')
+    const shown = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${day(11)}T00:00:00Z`))
+    await assert.rejects(setStayUnit(db, env, manager, b, a), (error: { status?: number; message?: string; data?: { code?: string } }) => error.status === 409 && error.data?.code === 'STAY_UNIT_OVERLAP'
+      && error.message === `Both homes have reservations on ${shown}. Move or cancel one before sharing availability.`)
+    assert.deepEqual(await units(), [null, null])
+    // A block does not refuse: it closes both homes once they share availability.
+    await cancelStay(db, env, manager, second.id, { version: second.version })
+    await queue.drain(env, 'stay.changed')
+    await setStayNights(db, env, manager, { product_id: b, from: day(20), to: day(22), closed: true })
+    await setStayUnit(db, env, manager, b, a)
+    const unit = (await units())[0]
+    assert(unit)
+    assert.deepEqual(await units(), [unit, unit])
+    // Leaving a unit of two leaves no unit of one.
+    await setStayUnit(db, env, manager, b, null)
+    assert.deepEqual(await units(), [null, null])
+    await setStayUnit(db, env, manager, b, a)
+    assert((await readHomeCalendar(db, manager, { productId: a, from: day(20), to: day(22) })).nights.every(night => !night.available && night.sibling_closure?.code === 'blocked'))
+    // Removing a home of the unit queues the other home's channel in the same batch and leaves no unit behind.
+    await db.prepare("UPDATE channel_night_pushes SET state = 'pushed'").run()
+    assert.deepEqual(await deleteProduct(db, { organizationId: ORG, productId: b, env, actorId: OWNER }), { deleted: false })
+    assert.deepEqual(await units(), [null, null])
+    assert.deepEqual((await db.prepare("SELECT date FROM channel_night_pushes WHERE product_id = ? AND state = 'pending' AND date IN (?, ?) ORDER BY date").bind(a, day(20), day(21)).all()).results.map(row => row.date), [day(20), day(21)])
+    assert((await readHomeCalendar(db, manager, { productId: a, from: day(20), to: day(22) })).nights.every(night => night.available))
+    assert.equal((await getStay(db, manager, first.id)).status, 'confirmed')
   } finally { globalThis.fetch = realFetch; await runtime.dispose() }
 })

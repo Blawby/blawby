@@ -368,7 +368,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   const content = (doc: CatalogScreenDocument, ink: CatalogInk, form?: React.ReactNode) => <>
       {!!(failure || oauth) && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure || oauth}</Text>}
       {unread ? <ReadFailure message={unread} retry={() => void reload()} color={ink.accent} label={unreadable?.retry_label} /> : null}
-      {stored.result && stored.failure ? <ReadFailure message={stored.failure} retry={stored.retry} color={ink.accent} label={unreadable?.retry_label} /> : null}
+      {stored.result && stored.failure ? <ReadFailure message={stored.failure} retry={stored.retry} color={ink.accent} label={raw?.values_from?.retry_label} /> : null}
       {failedRead ? <ReadFailure {...failedRead} disabled={busy} color={ink.accent} /> : null}
       {!!succeeded && !(failure || unread || oauth) && <Text accessibilityRole="alert" testID="catalog-succeeded" style={{ color: ink.success_accent }}>{succeeded}</Text>}
       {doc.date_chip && !doc.compact_sheet ? <View style={{ alignSelf: 'flex-start', borderRadius: 999, paddingHorizontal: 12, paddingVertical: 5, backgroundColor: ink.muted }}>

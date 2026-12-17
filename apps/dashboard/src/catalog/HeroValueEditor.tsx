@@ -58,11 +58,11 @@ export function HeroValueEditor({ field, value, draft, change, disabled, problem
     }
   }
   const unit = !display && field.suffix && value.trim() ? <Text aria-hidden style={{ color: ink.secondary, fontSize: 18, lineHeight: 26 }}>{field.suffix}</Text> : null
-  const stepper = { label, value, setValue: change, optional: field.optional, placeholder: field.placeholder, disabled, problem, ink,
+  const stepper = { label, value, setValue: change, optional: field.optional, placeholder: field.placeholder ?? '0', disabled, problem, ink,
     figure: editorType, unit, display, parseNumber: money ? (text: string) => enteredFigureAmount(field, text) : undefined }
   const editor = <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, width: '100%' }}>
     <TextField ink={ink} frame="plain" accessibilityLabel={label} aria-required={!field.optional} inputMode="decimal" value={value} display={display}
-      placeholder={field.placeholder} editable={!disabled} onChangeText={change} problem={problem}
+      placeholder={field.placeholder ?? '0'} editable={!disabled} onChangeText={change} problem={problem}
       style={{ ...editorType, flexShrink: 1, width: display ? 292 : undefined, minWidth: 56, maxWidth: '100%', paddingHorizontal: 4, paddingVertical: 0, textAlign: 'center',
         ...(!value && field.placeholder && { fontSize: 18, lineHeight: 28 }) }} />
     {unit}

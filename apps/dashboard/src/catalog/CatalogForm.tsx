@@ -39,7 +39,7 @@ import { SaveBar, TextStep } from '../SaveBar'
 import { DocumentSheet } from '../DocumentSheet'
 import { SheetFooter } from './SheetFooter'
 import { SetupStepHeading, SetupStepProgress } from './SetupStepShell'
-import { FieldError, FieldFocus, FieldLabel, IconButton, NumberStepper, OutlineButton, SectionHeading, type Problem, SelectField, TextField, ToggleRow, fieldFrame, focusRing, problemProps, spacePresses } from '../FormControls'
+import { InsertionText, FieldError, FieldFocus, FieldLabel, IconButton, NumberStepper, OutlineButton, SectionHeading, type Problem, SelectField, TextField, ToggleRow, fieldFrame, focusRing, problemProps, spacePresses } from '../FormControls'
 import { Button } from '../agreement/ui'
 import { Avatar, RowButton } from './Rows'
 import { useImage, useLink } from './link'
@@ -920,7 +920,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
               setInserted({ key: field.key, start: cursor, end: cursor })
               change(field, next)
             }} style={{ minHeight: 36, paddingHorizontal: 12, justifyContent: 'center', borderWidth: 1, borderColor: ink.border, borderRadius: 18 }}>
-            <Text style={{ color: disabled ? ink.disabled : ink.text, fontSize: 14 }}>{insertion.label}</Text>
+            <Text style={{ color: disabled ? ink.disabled : ink.text, fontSize: 14 }}><InsertionText text={insertion.value} insertions={[insertion]} ink={ink} /></Text>
           </Pressable>
         })}
       </View> : null}
@@ -979,8 +979,8 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
         : field.kind === 'radio' && field.pair ? <PairControl field={field} value={draft[field.key] ?? ''} disabled={busy || Boolean(field.disabled)} problem={problem} choose={next => change(field, next)} ink={ink} />
         : field.kind === 'select' || field.kind === 'radio' ? <View style={{ gap: 8 }}>
           {plainSelect ? <SelectField label={field.label} value={draft[field.key] ?? ''} choices={choices} placeholder={field.placeholder} disabled={busy || Boolean(field.disabled)} problem={problem} setValue={next => change(field, next)} ink={ink} frame={field.joined ? 'plain' : undefined} />
-            : groupedChoices ? <ChoiceGroups field={field} value={draft[field.key] ?? ''} disabled={busy || Boolean(field.disabled)} problem={problem} choose={next => change(field, next)} ink={ink} />
-            : <ChoiceCards field={field} value={draft[field.key] ?? ''} disabled={busy || Boolean(field.disabled)} problem={problem}
+            : groupedChoices ? <ChoiceGroups field={{ ...field, choices }} value={draft[field.key] ?? ''} disabled={busy || Boolean(field.disabled)} problem={problem} choose={next => change(field, next)} ink={ink} />
+            : <ChoiceCards field={{ ...field, choices }} value={draft[field.key] ?? ''} disabled={busy || Boolean(field.disabled)} problem={problem}
               choose={next => change(field, next)} ink={ink} origin={host.apiBaseUrl} go={go} />}
           {field.add_choice ? addingChoice === field.key ? <View style={{ gap: 8 }}>
             <TextField ink={ink} accessibilityLabel={field.add_choice.name_label} placeholder={field.add_choice.name_label}

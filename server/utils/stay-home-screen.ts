@@ -44,14 +44,16 @@ export function stayHomeScreenPane(event: H3Event, slug: string, productId: stri
       const base = `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}`
       const peers = homes.filter(other => other.product_id !== productId && home.unit_id && other.unit_id === home.unit_id)
       const patch = (unit_with_product_id: string | null) => ({ kind: 'request' as const, label: t(unit_with_product_id === null ? 'remove' : 'save'), requests: [{ path: `/api/dashboard/stay-homes/${encodeURIComponent(productId)}?org=${encodeURIComponent(slug)}`, method: 'PATCH' as const, body: { unit_with_product_id } }], return_to: base })
-      return { title: t('same_unit_as'), presentation: dashboardPresentation, back_to: base, fields: [], lead: t('same_unit_explanation'),
-        rows: [
+      const canManage = Boolean(homes.find(other => other.product_id === productId)?.can_manage_unit)
+      const rows: CatalogRow[] = [
           ...peers.map(other => ({ id: `peer-${other.product_id}`, label: other.internal_name, summary: t('same_unit_as') })),
-          ...(homes.find(other => other.product_id === productId)?.can_manage_unit ? [
+          ...(canManage ? [
             ...homes.filter(other => !other.removed_at && other.can_manage_unit && other.timezone === home.timezone && other.product_id !== productId && !peers.some(peer => peer.product_id === other.product_id)).map(other => ({ id: other.product_id, label: other.internal_name, action: patch(other.product_id) })),
             ...(home.unit_id ? [{ id: 'remove', label: t('remove'), action: patch(null) }] : []),
           ] : []),
-        ] } satisfies CatalogScreenDocument
+        ]
+      return { title: t('same_unit_as'), presentation: dashboardPresentation, back_to: base, fields: [], lead: t('same_unit_explanation'), rows,
+        ...(!rows.length ? { empty_title: canManage ? t('same_unit_no_homes_in_timezone') : platformText(applicationLocale(event), 'cms.only_owners_and_admins_can_change_these_value_1', { value_1: t('settings') }) } : {}) } satisfies CatalogScreenDocument
     }
     const sharing = listing ? await listing.read(resources.rows.slice(plan.queries.length), { ...resources, locale: applicationLocale(event) }, null) : undefined
     const checkInPhotos = photos ? await Promise.all((resources.rows[plan.queries.length]!.results as unknown as LinkedMediaAsset[])

@@ -1200,10 +1200,11 @@ test('arrival-day readiness uses the checkout on the same local day in a +07 hom
   const jobCard = async () => {
     const today = await request.get('/api/dashboard/today', { params: { org: slug } })
     await expectStatus(today, 200)
-    return ((await today.json()) as { cards: Array<{ id: string; to: string | null }> }).cards.find(card => card.id === `task:${job.id}`)
+    const cards = ((await today.json()) as { cards: Array<{ id: string; to: string | null }> }).cards
+    return cards.find(card => card.id === `task:${job.id}`) ?? cards.map(card => card.id)
   }
-  await expect.poll(async () => (await jobCard())?.to ?? null).toMatch(new RegExp(`^/dashboard/${slug}/messages/`))
-  await page.goto((await jobCard())!.to!)
+  await expect.poll(jobCard).toMatchObject({ id: `task:${job.id}`, to: expect.stringMatching(new RegExp(`^/dashboard/${slug}/messages/`)) })
+  await page.goto(((await jobCard()) as { to: string }).to)
   await page.getByTestId('conversation-job-done').click()
   const sheet = page.getByTestId('turnover-checklist-sheet')
   await expect(sheet.getByText('/ 2', { exact: true })).toBeVisible()

@@ -96,9 +96,11 @@ async function main() {
     if (guide.step?.id !== step) throw new Error(`The saved practice-area guide did not expose ${step}`)
     console.log(`Verified ${BASE_URL}/dashboard/cedar-legal-demo/first-practice-area/${setup.id}?step=${step}: unpublished practice-area ${step} step`)
   }
+  // Save & exit as the screen sends it: with the revision the guide was read at.
+  const { revision } = await readGuide('duration')
   const exitResponse = await fetch(setupPath, {
     method: 'POST', headers: { ...headers, origin: new URL(BASE_URL).origin, 'content-type': 'application/json' },
-    body: JSON.stringify({ action: 'exit', step: 'duration', values: {} }),
+    body: JSON.stringify({ action: 'exit', step: 'duration', values: {}, revision }),
   })
   if (exitResponse.status !== 200 || (await exitResponse.json()).to !== '/dashboard/cedar-legal-demo') {
     throw new Error('The incomplete practice-area guide did not return to Today')

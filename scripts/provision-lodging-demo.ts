@@ -12,6 +12,7 @@ import { parseArgs } from 'node:util'
 import { unstable_readConfig as readWranglerConfig } from 'wrangler'
 import type { CatalogScreenDocument } from '../shared/catalog-screen.ts'
 import type { StayCalendarRules } from '../shared/bookings.ts'
+import { isDemoOrganization } from '../shared/demo.ts'
 import { REVIEW_CATEGORIES } from '../shared/review-categories.ts'
 import { listingScreenEndpoint } from '../shared/catalog-routes.ts'
 import type { StayPhotoRoom, StaySleepingArrangement } from '../shared/stay-photos.ts'
@@ -351,6 +352,30 @@ async function saveQuickReplies(home: Home, q: string) {
   console.log(`Verified ${BASE}${path}: ${QUICK_REPLIES.length} quick replies, one scheduled the day before check-in at 10:00 AM`)
 }
 
+/** The existing restaurant demo has no Connect account; leave its test setup unfinished. */
+async function saveIncompletePayments() {
+  const slug = 'ember-slice-demo'
+  const q = new URLSearchParams({ org: slug })
+  const { settings } = (await call<{ settings: { subdomain: string; vertical: string } }>('GET', `/api/dashboard/settings?${q}`)).data
+  if (!isDemoOrganization(settings) || settings.vertical !== 'restaurant') throw new StepError('Incomplete Payments setup must target the existing restaurant demo in Stripe test mode')
+  type Account = { livemode: boolean; status: string; stripe_account_id: string | null }
+  const read = async () => (await call<{ account: Account | null }>('GET', `/api/dashboard/connect?${q}`)).data.account
+  let account = await read()
+  if (account?.livemode) throw new StepError('Refusing to modify live-mode Payments')
+  if (account?.status === 'ready') {
+    console.log('NOT POSSIBLE WITHOUT another existing incomplete test-mode account: restaurant Payments is already enabled and is preserved')
+    return
+  }
+  if (!account?.stripe_account_id) {
+    await call('POST', `/api/dashboard/connect?${q}`, { country: 'US' })
+    account = await read()
+  }
+  if (!account?.stripe_account_id || account.livemode || account.status === 'ready') throw new StepError('Payments did not retain an incomplete test-mode account')
+  const screen = (await call<CatalogScreenDocument>('GET', `/api/dashboard/catalog?${q}&document=true&view=payments&leaf=payout-method`)).data
+  if (screen.commit?.kind !== 'submit_request' || screen.commit.return_key !== 'onboarding_url') throw new StepError('Incomplete Payments did not expose its onboarding action')
+  console.log(`Verified ${BASE}/dashboard/${slug}/payments/payout-method: incomplete test-mode Payments with Continue setup; hosted session opens on demand`)
+}
+
 /** Enough recorded receipts to exercise the existing Transactions cursor. */
 async function saveTransactionHistory(home: Home, q: string) {
   type Page = { payments: Array<{ id: string }>; next_cursor: string | null; totals: Array<{ currency: string; net: number }> }
@@ -626,6 +651,7 @@ async function main() {
   await saveTeamConversation(org.member_id, q)
   await saveTransactionHistory(home, q)
   await saveGuestReviews(org.id, HOMES.map(spec => homes.get(spec.name)!.product_id))
+  await saveIncompletePayments()
   console.log(`Site: ${TARGET.site}`)
 }
 

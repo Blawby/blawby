@@ -450,11 +450,10 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
       : <Text key={entry.id} style={{ color: ink.secondary, textAlign: 'center' }}>{entry.body}</Text>)}</View>
     // Another person's run carries their circle at its foot, beside the last message, as Vue's and Airbnb's.
     return <View key={row.key} style={{ alignSelf: row.mine ? 'flex-end' : 'flex-start', alignItems: row.mine ? 'flex-end' : 'flex-start', maxWidth: '76%', gap: 2, marginTop: 8, ...row.mine ? {} : { paddingLeft: 40 } }}>
-      {!row.mine && <View style={{ position: 'absolute', left: 0, bottom: 0 }}><Avatar name={first.author} image={person?.image ?? null} ink={ink} size={32} support={conversation.kind === 'support'} /></View>}
       <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
         <Text style={{ color: ink.secondary, fontSize: 12 }}><Text style={{ ...text, fontWeight: '600' }}>{[first.author, first.side === 'business' ? person?.title : null].filter(Boolean).join(' · ')}</Text> {first.time}</Text>
       </View>
-      {row.runs.map(entry => {
+      {row.runs.map((entry, index) => {
           const items = [
             ...(!data.personal ? entry.actions ?? [] : []).flatMap(option => option.action.kind === 'route'
               ? [{ label: option.label, run: () => {
@@ -467,6 +466,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
         return <View key={entry.id} style={{ alignItems: row.mine ? 'flex-end' : 'flex-start', gap: 2 }}>
         <View style={{ flexDirection: 'row', alignItems: 'flex-start', maxWidth: '100%' }}>
         <View style={{ flexShrink: 1, minWidth: 0 }}>
+        {!row.mine && index === row.runs.length - 1 && <View style={{ position: 'absolute', left: -40, bottom: 0 }}><Avatar name={first.author} image={person?.image ?? null} ink={ink} size={32} support={conversation.kind === 'support'} /></View>}
 
         {entry.comment ? <Text style={{ color: ink.secondary, fontSize: 12 }}>{entry.comment.label}{entry.comment.permalink
           ? <Text accessibilityRole="link" style={{ textDecorationLine: 'underline' }} onPress={() => void host.openRoute({ to: entry.comment!.permalink!, presentation: 'external' })}>{` · ${L('cms.view_post')}`}</Text> : null}</Text> : null}

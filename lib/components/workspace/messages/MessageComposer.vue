@@ -1,5 +1,5 @@
 <template>
-  <div>
+  <div ref="composer">
     <UAlert v-if="selectionError" color="error" variant="soft" :description="selectionError" class="mb-3" />
     <p v-if="incompatibleContent" class="mb-3 text-sm text-warning">{{ $t('cms.send_text_and_photos_to_airbnb_separately_remove_the_text_or_photo') }}</p>
     <p v-if="sendAt && photos.length" class="mb-3 text-sm text-warning">{{ $t('cms.send_later_carries_text_only_remove_the_photo_or_send_it_now') }}</p>
@@ -75,6 +75,8 @@ const sendLabel = computed(() => props.sendLabel === undefined ? t('cms.default_
 
 const emit = defineEmits<{ send: []; suggestReply: [] }>()
 const body = defineModel<string>({ required: true })
+const composer = useTemplateRef<HTMLElement>('composer')
+defineExpose({ focus: () => composer.value?.querySelector('textarea')?.focus() })
 const photos = defineModel<MessagePhotoDraft[]>('photos', { required: true })
 /** When the message is sent later: an ISO instant, or null to send now. */
 const sendAt = defineModel<string | null>('sendAt', { default: null })

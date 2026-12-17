@@ -4,6 +4,9 @@
     <p class="mt-1 text-sm text-muted">
       {{ checklist.summary }}<template v-if="photoCount"> · {{ $t('cms.checklist_photo_count', { count: photoCount }) }}</template>
     </p>
+    <p v-if="firstFlagged" class="mt-2 text-sm text-highlighted">
+      {{ firstFlagged.title }} <span class="text-error">· {{ result(firstFlagged) }}</span>
+    </p>
     <UButton :label="$t('cms.view_checklist')" trailing-icon="i-lucide-chevron-right" color="neutral" variant="ghost" class="mt-2 -ms-2" @click="open = true" />
     <DashboardListItemDialog v-model:open="open" :title="$t('cms.turnover_checklist')" :show-actions="Boolean(assignee)" :save-label="$t('cms.message_value_1', { value_1: assignee })" :close-auto-focus="restoreFocus" @save="messageAssignee">
       <p class="text-sm text-muted">{{ checklist.arrival_label }}</p>
@@ -56,6 +59,7 @@ function restoreFocus(event: Event) {
   recipient = ''
 }
 const isPhoto = (photo: ChecklistPhoto | null): photo is ChecklistPhoto => photo !== null
+const firstFlagged = computed(() => props.checklist.items.find(item => item.flagged))
 const photoCount = computed(() => props.checklist.items.filter(item => item.photo).length)
 // The photos arrive with Done: when they were taken is when it was submitted.
 const taken = computed(() => new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(props.sentAt)))

@@ -10,6 +10,7 @@
 
 import { parseArgs } from 'node:util'
 import { unstable_readConfig as readWranglerConfig } from 'wrangler'
+import type { HomeTurnoverChecklist } from '../shared/turnover-checklist.ts'
 import type { CatalogScreenDocument } from '../shared/catalog-screen.ts'
 import type { StayCalendarRules } from '../shared/bookings.ts'
 import { isDemoOrganization } from '../shared/demo.ts'
@@ -352,6 +353,22 @@ async function saveQuickReplies(home: Home, q: string) {
   console.log(`Verified ${BASE}${path}: ${QUICK_REPLIES.length} quick replies, one scheduled the day before check-in at 10:00 AM`)
 }
 
+async function saveRequiredPhotoChecklist(home: Home, organizationId: string, q: string) {
+  const path = `/api/dashboard/stay-homes/${home.product_id}/turnover-checklist?${q}`
+  const { checklist } = (await call<{ checklist: HomeTurnoverChecklist }>('GET', path)).data
+  if (!checklist.items.some(item => item.photo_required)) {
+    await call('PUT', path, { expected_revision: checklist.revision,
+      items: [...checklist.items.map(({ reference_photo, ...item }) => ({ ...item, reference_photo_id: reference_photo?.id ?? null })),
+        { title: 'Leave the bed ready for arrival', type: 'confirm', instructions: 'Attach a photo of the freshly made bed.', photo_required: true }],
+    })
+  }
+  type Job = { product_id: string | null; status: string; conversation_id: string | null; checklist: { items: Array<{ photo_required: boolean }> } | null }
+  const { sections } = (await call<{ sections: Array<{ tasks: Job[] }> }>('GET', `/api/organizations/${organizationId}/tasks?range=today&assignee=all&kind=turnover`)).data
+  const job = sections.flatMap(section => section.tasks).find(task => task.product_id === home.product_id && task.status === 'open' && task.checklist?.items.some(item => item.photo_required))
+  if (!job?.conversation_id) throw new StepError('The open turnover conversation did not expose its required-photo checklist')
+  console.log(`Verified ${BASE}/dashboard/${DEMO.slug}/messages/${job.conversation_id}: open turnover with a required photo still missing`)
+}
+
 /** The existing restaurant demo has no Connect account; leave its test setup unfinished. */
 async function saveIncompletePayments() {
   const slug = 'ember-slice-demo'
@@ -650,6 +667,7 @@ async function main() {
   await saveQuickReplies(home, q)
   await saveTeamConversation(org.member_id, q)
   await saveTransactionHistory(home, q)
+  await saveRequiredPhotoChecklist(home, org.id, q)
   await saveGuestReviews(org.id, HOMES.map(spec => homes.get(spec.name)!.product_id))
   await saveIncompletePayments()
   console.log(`Site: ${TARGET.site}`)

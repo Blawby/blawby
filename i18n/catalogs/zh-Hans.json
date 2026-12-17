@@ -6261,6 +6261,7 @@
   "cms.schedule_late_booking_sentence": "，若预订较晚则在预订后立即发送",
   "cms.same_unit_as": "同一单元",
   "cms.same_unit_summary": "一个房源上已被占用的晚上，在其他房源上将不可预订。",
+  "cms.same_unit_no_homes_in_timezone": "只有同一时区的房源才能共享可订状态，而此商家的其他房源均不在此房源所在的时区。",
   "cms.same_unit_explanation": "这些房源中任一房源上已被占用的晚上，在其他房源上将不可预订。价格、最短入住晚数和内容仍按房源分别设置。",
   "cms.both_homes_have_reservations_on_value_1": "两个房源在{value_1}都有预订。请先移动或取消其中一个，再共享可订状态。",
   "cms.same_unit_change_at_source": "请在所示房源修改这笔预订。无法在此开放这一晚。",

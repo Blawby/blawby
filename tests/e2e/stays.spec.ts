@@ -995,6 +995,10 @@ test('same-unit homes share availability in both calendars at 375 px', async ({ 
   test.setTimeout(180_000)
   test.skip(!['localhost', '127.0.0.1'].includes(new URL(baseURL!).hostname), 'Requires isolated CI D1')
   const { request, headers, slug, organizationId, location, call, productId: a, ownerMemberId } = await createStayHome(page, baseURL!, { internalName: 'Home A' })
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.goto(`/dashboard/${slug}/products/${a}/unit`)
+  await expect(page.getByText('Only homes in the same time zone can share availability, and none of this business’s other homes is in this home’s time zone.', { exact: true })).toBeVisible()
+  await page.screenshot({ path: testInfo.outputPath('calendar-walk40-unit-empty-375.png') })
   const response = await request.post(`/api/editor/organizations/${organizationId}/products`, { headers, data: {
     kind: 'stay', name: 'Home B', active: true, idempotency_key: `${slug}-sibling`, stay: { internal_name: 'Home B', location_id: location.id, assigned_member_id: ownerMemberId, check_in_time: '15:00', check_out_time: '11:00', max_guests: 4, min_nights: 1 },
   } })

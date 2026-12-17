@@ -2497,6 +2497,7 @@ export default {
     "blocked_on_unit": "Blocked on another home of this unit",
     "same_unit_as": "Same unit as",
     "same_unit_summary": "A night taken on one home is unavailable on the others.",
+    "same_unit_no_homes_in_timezone": "Only homes in the same time zone can share availability, and none of this business’s other homes is in this home’s time zone.",
     "same_unit_explanation": "A night taken on one of these homes is unavailable on the others. Prices, minimum stays and content stay separate for each home.",
     "both_homes_have_reservations_on_value_1": "Both homes have reservations on {value_1}. Move or cancel one before sharing availability.",
     "same_unit_change_at_source": "Change this reservation on the home shown here. This night cannot be opened here.",

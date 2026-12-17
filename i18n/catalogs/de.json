@@ -6261,6 +6261,7 @@
   "cms.schedule_late_booking_sentence": " oder direkt nach der Buchung, wenn später gebucht",
   "cms.same_unit_as": "Gleiche Einheit wie",
   "cms.same_unit_summary": "Eine in einer Unterkunft belegte Nacht ist in den anderen nicht verfügbar.",
+  "cms.same_unit_no_homes_in_timezone": "Nur Unterkünfte in derselben Zeitzone können ihre Verfügbarkeit teilen, und keine andere Unterkunft dieses Unternehmens liegt in der Zeitzone dieser Unterkunft.",
   "cms.same_unit_explanation": "Eine in einer dieser Unterkünfte belegte Nacht ist in den anderen nicht verfügbar. Preise, Mindestaufenthalte und Inhalte bleiben für jede Unterkunft getrennt.",
   "cms.both_homes_have_reservations_on_value_1": "Beide Unterkünfte haben Buchungen am {value_1}. Verschiebe oder storniere eine davon, bevor du die Verfügbarkeit teilst.",
   "cms.same_unit_change_at_source": "Diese Buchung bei der genannten Unterkunft ändern. Diese Nacht kann hier nicht geöffnet werden.",

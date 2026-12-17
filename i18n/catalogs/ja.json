@@ -6261,6 +6261,7 @@
   "cms.schedule_late_booking_sentence": "。それ以降の予約では予約直後に送信します",
   "cms.same_unit_as": "同じ住戸",
   "cms.same_unit_summary": "ある施設で埋まった日は、他の施設では予約できなくなります。",
+  "cms.same_unit_no_homes_in_timezone": "空室状況を共有できるのは同じタイムゾーンの宿泊施設のみですが、この事業のほかの宿泊施設には、この宿泊施設と同じタイムゾーンのものがありません。",
   "cms.same_unit_explanation": "これらの施設のいずれかで埋まった日は、他の施設では予約できなくなります。料金、最短宿泊日数、掲載内容は施設ごとに別々のままです。",
   "cms.both_homes_have_reservations_on_value_1": "両方の施設に{value_1}の予約があります。空室状況を共有する前に、どちらかを移動またはキャンセルしてください。",
   "cms.same_unit_change_at_source": "表示された施設でこの予約を変更してください。ここではこの日を開放できません。",

@@ -6261,6 +6261,7 @@
   "cms.schedule_late_booking_sentence": " 또는 이후 예약 시 예약 직후 전송",
   "cms.same_unit_as": "같은 숙소",
   "cms.same_unit_summary": "한 숙소에서 예약된 날짜는 다른 숙소에서 예약할 수 없습니다.",
+  "cms.same_unit_no_homes_in_timezone": "같은 시간대의 숙소만 예약 가능 여부를 공유할 수 있으며, 이 사업체의 다른 숙소 중 이 숙소와 같은 시간대에 있는 숙소가 없습니다.",
   "cms.same_unit_explanation": "이 숙소 중 하나에서 예약된 날짜는 다른 숙소에서 예약할 수 없습니다. 요금, 최소 숙박일, 콘텐츠는 숙소마다 따로 유지됩니다.",
   "cms.both_homes_have_reservations_on_value_1": "두 숙소 모두 {value_1}에 예약이 있습니다. 예약 가능 여부를 공유하기 전에 하나를 옮기거나 취소하세요.",
   "cms.same_unit_change_at_source": "표시된 숙소에서 이 예약을 변경하세요. 여기서는 이 날짜를 열 수 없습니다.",

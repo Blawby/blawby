@@ -70,37 +70,36 @@ function coveCabinNightlyPrice(cabin: string) {
 }
 
 /** Direct stays spread across the opening Calendar range, including homes below the first screen. */
-export const coveCabinReservations = [
-  { cabin: '01', arrival: 0, nights: 3, guest: 'Mali Arun' },
-  { cabin: '01', arrival: 8, nights: 2, guest: 'Iris Tan' },
-  { cabin: '05', arrival: -1, nights: 3, guest: 'Demo Guest', email: findE2eAuthFixture('user-e2e-lodging-invitee').email },
-  { cabin: '02', arrival: 2, nights: 4, guest: 'Niran Chai' },
-  { cabin: '04', arrival: 4, nights: 2, guest: 'Anya Rao' },
-  { cabin: '04', arrival: 18, nights: 5, guest: 'Mina Lee' },
-  { cabin: '06', arrival: 12, nights: 3, guest: 'Luca Reed' },
-  { cabin: '08', arrival: 1, nights: 2, guest: 'Theo Lim' },
-  { cabin: '11', arrival: 6, nights: 4, guest: 'Bea Wong' },
-  { cabin: '13', arrival: 5, nights: 5, guest: 'Sara Iqbal' },
-  { cabin: '16', arrival: 17, nights: 3, guest: 'Hana Mori' },
-  { cabin: '19', arrival: 10, nights: 3, guest: 'Lin Chen' },
-  { cabin: '22', arrival: 7, nights: 3, guest: 'Owen Price' },
-  { cabin: '25', arrival: 20, nights: 4, guest: 'Leah Chen' },
-  { cabin: '28', arrival: 0, nights: 5, guest: 'Maya Das' },
-  { cabin: '30', arrival: 14, nights: 4, guest: 'Nina Cruz' },
-  { cabin: '34', arrival: 13, nights: 2, guest: 'Suki Han' },
-  { cabin: '38', arrival: 1, nights: 4, guest: 'Jo Santos' },
-  { cabin: '42', arrival: 3, nights: 3, guest: 'Arun Patel' },
-  { cabin: '46', arrival: 23, nights: 4, guest: 'Amira Noor' },
-  { cabin: '50', arrival: 11, nights: 6, guest: 'Nico Gray' },
-  { cabin: '53', arrival: 15, nights: 2, guest: 'Eli Brooks' },
-  { cabin: '56', arrival: 21, nights: 6, guest: 'May Lin' },
-  { cabin: '60', arrival: 8, nights: 3, guest: 'Nadia Aziz' },
-  { cabin: '64', arrival: 2, nights: 3, guest: 'June Park' },
-]
-
 async function seedLodgingReservations(tool: Tool, tenant: SeedTenant) {
   const today = localDateAt(new Date(), tenant.timezone)
-  for (const { cabin, arrival, nights, guest, email } of coveCabinReservations) {
+  const reservations = [
+    { cabin: '01', arrival: 0, nights: 3, guest: 'Mali Arun' },
+    { cabin: '01', arrival: 8, nights: 2, guest: 'Iris Tan' },
+    { cabin: '05', arrival: -1, nights: 3, guest: 'Demo Guest', email: findE2eAuthFixture('user-e2e-lodging-invitee').email },
+    { cabin: '02', arrival: 2, nights: 4, guest: 'Niran Chai' },
+    { cabin: '04', arrival: 4, nights: 2, guest: 'Anya Rao' },
+    { cabin: '04', arrival: 18, nights: 5, guest: 'Mina Lee' },
+    { cabin: '06', arrival: 12, nights: 3, guest: 'Luca Reed' },
+    { cabin: '08', arrival: 1, nights: 2, guest: 'Theo Lim' },
+    { cabin: '11', arrival: 6, nights: 4, guest: 'Bea Wong' },
+    { cabin: '13', arrival: 5, nights: 5, guest: 'Sara Iqbal' },
+    { cabin: '16', arrival: 17, nights: 3, guest: 'Hana Mori' },
+    { cabin: '19', arrival: 10, nights: 3, guest: 'Lin Chen' },
+    { cabin: '22', arrival: 7, nights: 3, guest: 'Owen Price' },
+    { cabin: '25', arrival: 20, nights: 4, guest: 'Leah Chen' },
+    { cabin: '28', arrival: 0, nights: 5, guest: 'Maya Das' },
+    { cabin: '30', arrival: 14, nights: 4, guest: 'Nina Cruz' },
+    { cabin: '34', arrival: 13, nights: 2, guest: 'Suki Han' },
+    { cabin: '38', arrival: 1, nights: 4, guest: 'Jo Santos' },
+    { cabin: '42', arrival: 3, nights: 3, guest: 'Arun Patel' },
+    { cabin: '46', arrival: 23, nights: 4, guest: 'Amira Noor' },
+    { cabin: '50', arrival: 11, nights: 6, guest: 'Nico Gray' },
+    { cabin: '53', arrival: 15, nights: 2, guest: 'Eli Brooks' },
+    { cabin: '56', arrival: 21, nights: 6, guest: 'May Lin' },
+    { cabin: '60', arrival: 8, nights: 3, guest: 'Nadia Aziz' },
+    { cabin: '64', arrival: 2, nights: 3, guest: 'June Park' },
+  ]
+  for (const { cabin, arrival, nights, guest, email } of reservations) {
     const product = tenant.products[`cabin-${cabin}`]
     if (!product) throw new Error(`The Cove Cabins fixture is missing Cabin ${cabin}`)
     const check_in_date = addLocalDays(today, arrival)

@@ -12,7 +12,6 @@ import { readLocalTenant } from './test-env'
 import { mcpRequest, publishOwnHostProfile } from './helpers/mcp'
 import { addLocalDays } from '../../utils/timezone'
 import { seededTenant } from './seed/manifest'
-import { coveCabinReservations } from './seed/tenants/lodging'
 
 async function timeTap(page: Page, button: Locator, pane: string, content: string, text?: string) {
   await button.evaluate((element, target) => {
@@ -94,8 +93,15 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
   }
   // API measurements share each interleaved turn, before browser profiling.
   const samples = []
-  // Five units, each a home paired with one holding no seeded reservation: homes with reservations on the same nights cannot share availability.
-  const reserved = new Set(coveCabinReservations.map(stay => tenant.products[`cabin-${stay.cabin}`]!.id))
+  // Five units, each a home paired with one holding no reservation: homes with reservations on the same nights cannot share availability.
+  const reserved = new Set<string>()
+  for (let cursor: string | null = null, more = true; more;) {
+    const page = await mcpRequest(request, baseURL!, { method: 'tools/call', toolName: 'list_product_bookings', args: { organization_id: tenant.organizationId, unit: 'nights', limit: 100, ...(cursor ? { cursor } : {}) } })
+    expect(page.status()).toBe(200)
+    const { bookings, page_info } = (await page.json() as { result: { structuredContent: { bookings: Array<{ product_id: string; status: string }>; page_info: { has_more: boolean; next_cursor: string | null } } } }).result.structuredContent
+    for (const booking of bookings) if (booking.status !== 'cancelled') reserved.add(booking.product_id)
+    cursor = page_info.next_cursor; more = page_info.has_more
+  }
   const leads = [...fixture.filter(home => home.id === publicHome!.id), ...fixture.filter(home => home.id !== publicHome!.id)].slice(0, 5)
   const partners = fixture.filter(home => !reserved.has(home.id) && !leads.includes(home)).slice(0, 5)
   const grouped = leads.flatMap((home, index) => [home, partners[index]!].filter(Boolean))

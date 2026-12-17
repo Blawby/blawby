@@ -74,6 +74,7 @@
 <script setup lang="ts">
 import DashboardListItemDialog from '~/components/dashboard/DashboardListItemDialog.vue'
 import { productEditorKey } from '~/components/dashboard/ProductEditorPage.vue'
+import SettingRow from '~/components/dashboard/SettingRow.vue'
 import { CHECKLIST_LIMITS, isHomeTurnoverChecklist, type ChecklistPhoto, type HomeTurnoverChecklist } from '~/shared/turnover-checklist'
 import { getErrorMessage } from '~/utils/errors'
 const { t } = useI18n()
@@ -108,7 +109,7 @@ const changed = computed(() => Boolean(saved.value && draft.value && JSON.string
 
 function itemSummary(item: DraftItem): string {
   const count = item.type === 'confirm' ? 'Done or not'
-    : item.per_guest ? `${item.minimum} per arriving guest · ${item.baseline} when none booked` : `At least ${item.minimum}`
+    : item.per_guest ? `${item.minimum} per arriving guest · ${item.baseline} with no same-day arrival` : `At least ${item.minimum}`
   return [count, item.photo_required ? 'Photo required' : null].filter(Boolean).join(' · ')
 }
 

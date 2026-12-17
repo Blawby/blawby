@@ -5,7 +5,7 @@ import { cyrb53 } from './form-questions'
 /**
  * A home's turnover checklist (#2091): what a clean must leave, each item
  * confirmed or counted by the cleaner, some with a photo. Counts can follow
- * the party arriving next. The submission is the closer's one message in the
+ * the party arriving on the same day as the clean. The submission is the closer's one message in the
  * job's conversation; nothing judges a photo.
  */
 
@@ -24,7 +24,7 @@ export interface TurnoverChecklistItem {
   /** For `count`: the number required, or the number per arriving guest when `per_guest`. Null for `confirm`. */
   minimum: number | null
   per_guest: boolean
-  /** For a `per_guest` count: what is required when no arrival is booked. */
+  /** For a `per_guest` count: what is required when no same-day arrival is booked. */
   baseline: number | null
   photo_required: boolean
 }
@@ -53,7 +53,7 @@ export interface ChecklistArrival { guests: number; check_in_date: string }
 /** A turnover job's checklist, resolved when the job is read. */
 export interface TaskChecklist {
   arrival: ChecklistArrival | null
-  /** "4 guests arriving Fri, Nov 28" or "No arrival booked yet". */
+  /** "4 guests arriving Fri, Nov 28" or "No same-day arrival". */
   arrival_label: string
   /** The viewer is an owner or admin and may close the job without the checklist; anyone else is refused `CHECKLIST_REQUIRED`. */
   close_without: boolean

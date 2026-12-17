@@ -10,6 +10,8 @@
 
 import { parseArgs } from 'node:util'
 import { unstable_readConfig as readWranglerConfig } from 'wrangler'
+import type { CatalogScreenDocument } from '../shared/catalog-screen.ts'
+import type { HomeTurnoverChecklist } from '../shared/turnover-checklist.ts'
 import type { StayCalendarRules } from '../shared/bookings.ts'
 import { REVIEW_CATEGORIES } from '../shared/review-categories.ts'
 import { listingScreenEndpoint } from '../shared/catalog-routes.ts'
@@ -165,7 +167,6 @@ const cookies = new Map<string, string>()
 
 async function call<T = Record<string, unknown>>(method: string, path: string, body?: unknown, expected: number[] = [200]): Promise<{ status: number; data: T }> {
   const response = await fetch(`${BASE}${path}`, {
-    signal: AbortSignal.timeout(30_000),
     method,
     headers: {
       origin: BASE,
@@ -247,7 +248,7 @@ async function saveRooms(path: string, q: string, home: Home, rooms: ReadonlyArr
 
 async function saveTurnover(home: Home, q: string) {
   const day = today(home.timezone)
-  const dates = [addDays(day, -1), day]
+  const dates = [addDays(day, -1), day, ...(values.staging ? [addDays(day, 1)] : [])]
   const bookingIds: string[] = []
   for (const checkIn of dates) {
     const { booking } = (await call<{ booking: { booking_id: string } }>('POST', `/api/dashboard/bookings?${q}`, {
@@ -268,17 +269,18 @@ async function saveTurnover(home: Home, q: string) {
 /** Where the studio's pin sits: its building on Ocean Avenue. A pin the host has placed is theirs and stays. */
 const STUDIO_PIN = { latitude: 34.0103, longitude: -118.4962 }
 
-async function saveMapPin(home: Home, q: string) {
+async function saveMapPin(home: Home, q: string, pin = STUDIO_PIN) {
   const path = `/api/dashboard/stay-homes/${home.product_id}`
   const read = async () => (await call<{ home: Home & { latitude: number | null; longitude: number | null } }>('GET', `${path}?${q}`)).data.home
   const before = await read()
   if (before.latitude === null || before.longitude === null) {
-    await call('PATCH', `${path}?${q}`, STUDIO_PIN)
+    await call('PATCH', `${path}?${q}`, pin)
     const saved = await read()
-    if (saved.latitude !== STUDIO_PIN.latitude || saved.longitude !== STUDIO_PIN.longitude) throw new StepError(`${home.name} did not save its map pin`)
+    if (saved.latitude !== pin.latitude || saved.longitude !== pin.longitude) throw new StepError(`${home.name} did not save its map pin`)
   }
-  const { title } = (await call<{ title: string }>('GET', listingScreenEndpoint(DEMO.slug, home.product_id, 'location/sharing'))).data
-  if (title !== 'Location sharing') throw new StepError(`${home.name}'s location sharing screen did not open`)
+  const sharing = (await call<CatalogScreenDocument>('GET', listingScreenEndpoint(DEMO.slug, home.product_id, 'location/sharing'))).data
+  if (values.staging && !sharing.fields.some(field => field.map_preview?.previews.specific?.embed_url)) throw new StepError(`${home.name}'s location sharing screen did not expose its saved pin`)
+  if (sharing.title !== 'Location sharing') throw new StepError(`${home.name}'s location sharing screen did not open`)
   console.log(`Verified ${BASE}/dashboard/${DEMO.slug}/products/${home.product_id}/location/sharing with a saved pin`)
 }
 
@@ -343,26 +345,77 @@ async function saveQuickReplies(home: Home, q: string) {
   console.log(`Verified ${BASE}${path}: ${QUICK_REPLIES.length} quick replies, one scheduled the day before check-in at 10:00 AM`)
 }
 
-async function readReviewInvitations(organizationId: string, homeIds: string[]) {
+async function saveWelcomeDraft(home: Home, q: string) {
+  const path = `/api/dashboard/stay-homes/${home.product_id}?${q}`
+  const { home: saved } = (await call<{ home: { house_manual: string | null } }>('GET', path)).data
+  if (!saved.house_manual) await call('PATCH', path, { house_manual: 'Please leave shoes by the entrance and keep the balcony door closed when the air conditioning is running.' })
+  const { cards } = (await call<{ cards: Array<{ draft: string | null; to: string | null; line: string | null }> }>('GET', `/api/dashboard/today?${q}&range=upcoming`)).data
+  const card = cards.find(card => card.draft?.trim() && card.to && card.line?.includes(home.name))
+  if (!card?.draft || !card.to) throw new StepError('Upcoming Today did not expose a nonempty welcome draft and conversation destination')
+  console.log(`Verified ${BASE}/dashboard/${DEMO.slug}?range=upcoming: Today CTA carries a welcome draft from saved home instructions to ${BASE}${card.to}`)
+}
+
+async function saveRequiredPhotoChecklist(home: Home, organizationId: string, q: string) {
+  const path = `/api/dashboard/stay-homes/${home.product_id}/turnover-checklist?${q}`
+  const { checklist } = (await call<{ checklist: HomeTurnoverChecklist }>('GET', path)).data
+  if (!checklist.items.some(item => item.photo_required)) {
+    await call('PUT', path, { expected_revision: checklist.revision,
+      items: [...checklist.items.map(({ reference_photo, ...item }) => ({ ...item, reference_photo_id: reference_photo?.id ?? null })),
+        { title: 'Leave the bed ready for arrival', type: 'confirm', instructions: 'Attach a photo of the freshly made bed.', photo_required: true }],
+    })
+  }
+  type Job = { product_id: string | null; status: string; conversation_id: string | null; checklist: { items: Array<{ photo_required: boolean }> } | null }
+  const { sections } = (await call<{ sections: Array<{ tasks: Job[] }> }>('GET', `/api/organizations/${organizationId}/tasks?range=today&assignee=all&kind=turnover`)).data
+  const job = sections.flatMap(section => section.tasks).find(task => task.product_id === home.product_id && task.status === 'open' && task.checklist?.items.some(item => item.photo_required))
+  if (!job?.conversation_id) throw new StepError('The open turnover conversation did not expose its required-photo checklist')
+  console.log(`Verified ${BASE}/dashboard/${DEMO.slug}/messages/${job.conversation_id}: open turnover with a required photo still missing`)
+}
+
+/** A shared group for the existing demo roster; Better Auth owns every seat. */
+async function saveTeamConversation(organizationId: string, memberId: string, q: string) {
+  const { members } = (await call<{ members: Array<{ id: string; member_id: string }> }>('GET', `/api/dashboard/team/members?${q}`)).data
+  if (!members.some(member => member.member_id === memberId)) throw new StepError('The demo owner is missing from the team roster')
+  if (members.length < 2) throw new StepError('Shared team conversation requires a second existing lodging member')
+  const owner = members.find(member => member.member_id === memberId)!
+  const [created] = await readDemoRows<{ id: string }>(
+    "SELECT json_extract(payload_json, '$.entityId') AS id FROM activity_entries WHERE organization_id = ? AND dedupe_key = ?",
+    [organizationId, `team-group-create:${organizationId}:${owner.id}:lodging-demo:shared-team`],
+  )
+  const id = created?.id ?? (await call<{ conversation_id: string }>('POST', `/api/dashboard/team/threads?${q}`, {
+    member_user_ids: members.map(member => member.id).sort(),
+    ...(members.length > 2 ? { name: 'Saltleaf team', idempotency_key: 'lodging-demo:shared-team' } : {}),
+  }, [200, 201])).data.conversation_id
+  const { conversation } = (await call<{ conversation: { id: string; kind: string } }>('GET', `/api/messages/${id}`)).data
+  if (conversation.id !== id || conversation.kind !== 'team') throw new StepError('The shared demo team conversation could not be read')
+  console.log(`Verified ${BASE}/dashboard/${DEMO.slug}/messages/${id}: shared demo team conversation`)
+}
+
+async function readDemoRows<T>(sql: string, params: unknown[]): Promise<T[]> {
   const account = process.env.CLOUDFLARE_ACCOUNT_ID || process.env.CF_ACCOUNT_ID
   const token = process.env.CLOUDFLARE_API_TOKEN
   const { name } = readWranglerConfig({ config: 'wrangler.toml', env: values.staging ? 'staging' : undefined }, { hideWarnings: true })
-  if (!account || !token || !name) throw new StepError('Review invitation lookup requires the Cloudflare account, API token and Worker name')
+  if (!account || !token || !name) throw new StepError('Demo lookup requires the Cloudflare account, API token and Worker name')
 
   const accountUrl = `https://api.cloudflare.com/client/v4/accounts/${account}`
   const headers = { authorization: `Bearer ${token}` }
-  const response = await fetch(`${accountUrl}/workers/scripts/${name}/settings`, { headers, signal: AbortSignal.timeout(30_000) })
+  const response = await fetch(`${accountUrl}/workers/scripts/${name}/settings`, { headers })
   const { result } = await response.json() as { result?: { bindings?: Array<{ name: string; type: string; id: string }> } }
   const database = result?.bindings?.find(binding => binding.name === 'DB' && binding.type === 'd1')?.id
   if (!response.ok || !database) throw new StepError(`Could not resolve the deployed DB binding for ${name}: HTTP ${response.status}`)
 
-  const now = new Date().toISOString()
-  // Keep completed invitations in their issued order so reruns skip the same
-  // bookings without shifting the ratings of later invitations.
   const read = await fetch(`${accountUrl}/d1/database/${database}/query`, {
-    method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, signal: AbortSignal.timeout(30_000),
-    body: JSON.stringify({
-      sql: `SELECT rr.booking_id, CASE WHEN rr.submitted_at IS NULL AND rr.revoked_at IS NULL AND rr.expires_at > ?
+    method: 'POST', headers: { ...headers, 'content-type': 'application/json' },
+    body: JSON.stringify({ sql, params }),
+  })
+  const payload = await read.json() as { success?: boolean; result?: Array<{ success?: boolean; results?: T[] }> }
+  const rows = payload.result?.[0]
+  if (!read.ok || !payload.success || !rows?.success || !rows.results) throw new StepError(`Could not read demo state: HTTP ${read.status}`)
+  return rows.results
+}
+
+async function readReviewInvitations(organizationId: string, homeIds: string[]) {
+  const now = new Date().toISOString()
+  return readDemoRows<{ booking_id: string; token: string | null }>(`SELECT rr.booking_id, CASE WHEN rr.submitted_at IS NULL AND rr.revoked_at IS NULL AND rr.expires_at > ?
                    AND rv.id IS NULL THEN rr.token END AS token
             FROM review_requests rr
             JOIN bookings b ON b.organization_id = rr.organization_id AND b.id = rr.booking_id
@@ -371,14 +424,7 @@ async function readReviewInvitations(organizationId: string, homeIds: string[]) 
             WHERE o.id = ? AND o.slug = ? AND o.subdomain = ? AND o.vertical = 'lodging'
               AND b.product_id IN (SELECT value FROM json_each(?)) AND b.status = 'confirmed' AND b.ends_at < ?
               AND (rr.token IS NOT NULL OR rv.id IS NOT NULL)
-            ORDER BY rr.created_at, rr.id`,
-      params: [now, organizationId, DEMO.slug, DEMO.slug, JSON.stringify(homeIds), now],
-    }),
-  })
-  const payload = await read.json() as { success?: boolean; result?: Array<{ success?: boolean; results?: Array<{ booking_id: string; token: string | null }> }> }
-  const rows = payload.result?.[0]
-  if (!read.ok || !payload.success || !rows?.success || !rows.results) throw new StepError(`Could not read Saltleaf review invitations: HTTP ${read.status}`)
-  return rows.results
+            ORDER BY rr.created_at, rr.id`, [now, organizationId, DEMO.slug, DEMO.slug, JSON.stringify(homeIds), now])
 }
 
 async function saveGuestReviews(organizationId: string, homeIds: string[]) {
@@ -394,9 +440,7 @@ async function saveGuestReviews(organizationId: string, homeIds: string[]) {
   for (const [index, invitation] of invitations.entries()) {
     if (!invitation.token) continue
     const query = new URLSearchParams({ token: invitation.token, locale: DEMO.sourceLocale })
-    const validation = await fetch(`${TARGET.site}/api/public/review-requests/validate?${query}`, {
-      signal: AbortSignal.timeout(30_000), redirect: 'error',
-    })
+    const validation = await fetch(`${TARGET.site}/api/public/review-requests/validate?${query}`, { redirect: 'error' })
     if (!validation.ok) throw new StepError(`Guest review invitation for booking ${invitation.booking_id} returned HTTP ${validation.status}`)
     const form = await validation.json() as { organization: { id: string }; visit: { subject: string }; questions: Array<{ key: string }> }
     if (form.organization.id !== organizationId || form.visit.subject !== 'lodging'
@@ -407,7 +451,7 @@ async function saveGuestReviews(organizationId: string, homeIds: string[]) {
     const rating = index === 3 ? 3 : index % 4 === 1 ? 4 : 5
     const categories = { cleanliness: rating, accuracy: Math.min(5, rating + 1), check_in: Math.max(3, rating - 1), communication: rating, location: rating, value: rating }
     const review = await fetch(`${TARGET.site}/api/public/review-requests/submit`, {
-      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(30_000), headers: { 'content-type': 'application/json', origin: TARGET.site },
+      method: 'POST', redirect: 'error', headers: { 'content-type': 'application/json', origin: TARGET.site },
       body: JSON.stringify({ token: invitation.token, rating, categories, publish: false, privateFeedback: comments[index % comments.length] }),
     })
     if (review.status !== 201) throw new StepError(`Guest review submission for booking ${invitation.booking_id} returned HTTP ${review.status}`)
@@ -561,6 +605,12 @@ async function main() {
   await saveMapPin(homes.get(studio.name)!, q)
   await saveMinimumGap(homes.get(villa.name)!, q)
   await saveQuickReplies(home, q)
+  if (values.staging) {
+    await saveWelcomeDraft(home, q)
+    await saveMapPin(homes.get(villa.name)!, q, { latitude: 8.0326, longitude: 98.8225 })
+    await saveTeamConversation(org.id, org.member_id, q)
+    await saveRequiredPhotoChecklist(home, org.id, q)
+  }
   await saveGuestReviews(org.id, HOMES.map(spec => homes.get(spec.name)!.product_id))
   console.log(`Site: ${TARGET.site}`)
 }

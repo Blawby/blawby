@@ -508,7 +508,7 @@ function prepareHomesCalendar(event: H3Event, window: HomesWindow, slug: string,
         if (!isCurrencyCode(record.currency)) throw new Error(`Reservation ${stay.booking_id} has no currency`)
         total_label = formatMinorAmount(total_minor, record.currency, locale)
       }
-      return { ...stay, guest_count_label: platformText(locale, 'cms_metadata.stay.value_guest_value_guests', { count, value: count }),
+      return { ...stay, accessibility_label: readable.has(stay.booking_id) && stay.guest_name || platformText(locale, 'cms.reserved'), label: readable.has(stay.booking_id) && stayGuestFirstName(stay.guest_name) || platformText(locale, 'cms.reserved'), guest_count_label: platformText(locale, 'cms_metadata.stay.value_guest_value_guests', { count, value: count }),
         ...(readable.has(stay.booking_id) ? { status_label, total_label, to: calendarReservationPath(slug, stay.booking_id) } : {}) }
     }
     const inWindow = (stay: { check_in_date: string; check_out_date: string }) => stay.check_in_date < shown.to && stay.check_out_date > shown.from

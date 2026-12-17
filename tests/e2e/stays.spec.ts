@@ -956,6 +956,8 @@ test('guided home setup exits to its business Catalog on direct loads and resume
         await page.screenshot({ path: testInfo.outputPath(`account-setup-highlights-${entrance}-375.png`) })
       }
       if (step.id === 'pin') {
+        await expect(page.getByText('Loading map', { exact: true })).toBeHidden({ timeout: 30_000 })
+        await expect(page.locator('canvas.maplibregl-canvas')).toBeVisible()
         await expect(page.getByText('Drag the map to reposition the pin.', { exact: true })).toBeVisible()
         await expect(page.getByText(/^100 Ocean Avenue, /)).toBeVisible()
         await page.screenshot({ path: testInfo.outputPath(`account-setup-pin-${entrance}-375.png`) })

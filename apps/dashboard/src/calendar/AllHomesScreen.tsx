@@ -193,7 +193,8 @@ const NightCell = memo(function NightCell({ homeId, homeName, minNights, night, 
     {!active && (blocked || today) && <View pointerEvents="none" style={[StyleSheet.absoluteFill, blocked ? nightsStyle.closed : nightsStyle.today]} />}
     {!blocked && minimum ? <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}
       style={[styles.nightAmount, styles.nightMinimum, active ? nightsStyle.activeText : nightsStyle.minimum]}>{minimum}</Text> : null}
-    {(!blocked || price) && <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}
+    {night?.sibling_closure ? <Text numberOfLines={3} style={[{ fontSize: 11, padding: 3 }, active ? nightsStyle.activeText : nightsStyle.amount]}>{night.sibling_closure.reason}</Text> : null}
+    {!night?.sibling_closure && (!blocked || price) && <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}
       style={[styles.nightAmount, active ? nightsStyle.activeText : nightsStyle.amount, blocked && styles.struckPrice]}>{blocked ? price?.visible : value}</Text>}
     {channel ? <View pointerEvents="none" testID={`stay-homes-channel-${channel.state}`} style={styles.channelMark}>
       {channel.state === 'pending' ? <ArrowUp size={12} color={active ? colors.background : colors.secondary} /> : <TriangleAlert size={12} color={active ? colors.background : colors.accent} />}

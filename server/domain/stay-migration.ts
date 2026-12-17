@@ -1,3 +1,4 @@
+import { stayHostClosedSql } from './stays'
 import { HTTPError } from 'nitro'
 import { executeBatch, type DbClient } from '~/server/db'
 import { createStay, listStayHomes, requireManager, setStayNightsAtHomes, updateStayHome, verifyStayCalendarsOccupancy, type StayAccess, type StayHome } from '~/server/domain/stays'
@@ -162,8 +163,8 @@ async function plan(db: DbClient, access: StayAccess, body: unknown, draft?: Exp
     { query: `SELECT id, product_id, channel, channel_booking_id, idempotency_key, status, starts_at, ends_at, timezone FROM bookings WHERE organization_id = ? AND product_session_id IS NULL
       AND (idempotency_key IN (SELECT value FROM json_each(?)) OR channel_booking_id IN (SELECT value FROM json_each(?)))`,
       params: [access.organizationId, JSON.stringify(heldReservations.map(stay => keyFor(String(stay.id)))), JSON.stringify(heldReservations.flatMap(stay => [stay.confirmationCode, stay.channelReservationId].filter(Boolean)))] },
-    { query: `SELECT product_id, date, closed, min_stay_arrival, 0 AS booked FROM product_nights WHERE organization_id = ? AND date >= ? AND date < ?
-      UNION ALL SELECT product_id, date, 0, NULL, 1 FROM stay_nights WHERE organization_id = ? AND date >= ? AND date < ?`, params: [access.organizationId, from, to, access.organizationId, from, to] },
+    { query: `SELECT home.product_id, n.date, CASE WHEN ${stayHostClosedSql('home', 'n.date')} THEN 1 ELSE 0 END AS closed, CASE WHEN home.product_id = n.product_id THEN n.min_stay_arrival END AS min_stay_arrival, 0 AS booked FROM product_nights n JOIN product_stay_configs source ON source.organization_id = n.organization_id AND source.product_id = n.product_id JOIN product_stay_configs home ON home.organization_id = n.organization_id AND (home.product_id = source.product_id OR (home.unit_id IS NOT NULL AND home.unit_id = source.unit_id)) WHERE n.organization_id = ? AND n.date >= ? AND n.date < ?
+      UNION ALL SELECT product_id, date, 0, NULL, 1 FROM occupied_stay_nights WHERE organization_id = ? AND date >= ? AND date < ?`, params: [access.organizationId, from, to, access.organizationId, from, to] },
   ], { operation: 'read Hostaway migration inventory' })
   const airbnb = airbnbResult!.results as { product_id: string; listing_id: string }[]
   const existing = existingResult!.results as ExistingStay[]

@@ -106,8 +106,8 @@ export function calendarFrame(value: unknown, url: URL) {
         const { start, end } = reservationCorners(bar, part)
         const fill = channel && channel !== 'direct' ? STAY_CHANNEL_COLORS[channel] : channel ? 'var(--ink-text)' : 'var(--ink-secondary)'
         const foreground = channel && channel !== 'direct' ? 'var(--ink-on-scrim)' : 'var(--ink-background)'
-        return `<a class="cf-bar" href="${stay.to ? destination(stay.to) : destination(row.to, bar.day.date)}" aria-label="${esc([home.internal_name, bar.day.label, stay.accessibility_label].join(', '))}"${index ? ' tabindex="-1"' : ''} data-calendar-reservation="${esc(bar.key)}" style="left:${px(part.left)};top:${px(part.top)};width:${px(width)};height:${px(part.height)};border-radius:${start}px ${end}px ${end}px ${start}px;background:${fill};color:${foreground}">
-          ${part === named ? `<div class="cf-caption">${image}${text([name, stay.total_label, stay.status_label].filter(Boolean).join(' · '), 'cf-guest')}</div>` : ''}
+        return `<a class="cf-bar" href="${stay.to ? destination(stay.to) : destination(row.to, bar.day.date)}" aria-label="${esc([home.internal_name, bar.day.label, stay.accessibility_label, stay.overbooked && labels.overbooked].filter(Boolean).join(', '))}"${index ? ' tabindex="-1"' : ''} data-calendar-reservation="${esc(bar.key)}" style="left:${px(part.left)};top:${px(part.top)};width:${px(width)};height:${px(part.height)};border-radius:${start}px ${end}px ${end}px ${start}px;background:${fill};color:${foreground}">
+          ${part === named ? `<div class="cf-caption">${stay.overbooked ? icon('triangle-alert', 12) : ''}${image}${text([name, stay.overbooked && labels.overbooked, stay.total_label, stay.status_label].filter(Boolean).join(' · '), 'cf-guest')}</div>` : ''}
           ${stay.owed_minor && index === sections.length - 1 ? '<span class="cf-overdue"></span>' : ''}
         </a>`
       }).join('')

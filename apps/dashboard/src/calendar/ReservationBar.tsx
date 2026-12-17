@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react'
 import { Animated, Image, Platform, Pressable, StyleSheet, View } from 'react-native'
 import { Text } from '../Typography'
+import { TriangleAlert } from '../ScreenGlyphs'
 import type { ImageSourcePropType } from 'react-native'
 import { STAY_CHANNEL_COLORS, STAY_CHANNEL_LABELS } from '../../../../shared/stay-channels'
 import { allHomesVisual, reservationCorners, type VisibleStay, type BarPart } from '../../../../shared/all-homes-layout'
@@ -20,7 +21,7 @@ export function ReservationBar({ bar, parts, offset, start, cellWidth, home, ove
   const { stay, key: barKey, day, left } = bar
   const channel = stay.channel
   const name = stay.label
-  const labels = [name, ...(stay.total_label ? [stay.total_label] : []), ...(stay.status_label ? [stay.status_label] : [])]
+  const labels = [name, ...(stay.overbooked && overbooked ? [overbooked] : []), ...(stay.total_label ? [stay.total_label] : []), ...(stay.status_label ? [stay.status_label] : [])]
   // A channel's bar is its own colour with white words; a direct stay is the palette's text colour, and a held night its secondary, each with the background's words on it.
   const fill = channel && channel !== 'direct' ? STAY_CHANNEL_COLORS[channel] : channel ? colors.text : colors.secondary
   const foreground = channel && channel !== 'direct' ? colors.on_scrim : colors.background
@@ -40,7 +41,7 @@ export function ReservationBar({ bar, parts, offset, start, cellWidth, home, ove
     // Use its track position so React keeps the DOM and its caption.
     return <Pressable key={Math.round(start + part.left - left)} testID={index ? `stay-${barKey}-${index}` : 'stay-' + barKey}
       {...(index ? { accessible: false, focusable: false, importantForAccessibility: 'no' as const } : { nativeID: 'stay-' + barKey, accessibilityRole: 'button' as const,
-        accessibilityLabel: [home, day.label, stay.accessibility_label].join(', '),
+        accessibilityLabel: [home, day.label, stay.accessibility_label, stay.overbooked && overbooked].filter(Boolean).join(', '),
         accessibilityHint: [stay.overbooked && overbooked, channel && STAY_CHANNEL_LABELS[channel], stay.total_label, stay.status_label].filter(Boolean).join(', '),
         ...(Platform.OS === 'web' ? { onKeyDown, onBlur } : {}) })}
       onPress={open}
@@ -48,6 +49,7 @@ export function ReservationBar({ bar, parts, offset, start, cellWidth, home, ove
         borderTopLeftRadius: startRadius, borderBottomLeftRadius: startRadius,
         borderTopRightRadius: endRadius, borderBottomRightRadius: endRadius }]}>
       {part === named ? <Animated.View pointerEvents="none" style={[styles.caption, { width }, inset && { transform: [{ translateX: inset }] }]}>
+        {stay.overbooked ? <View testID={`stay-overbooked-${stay.booking_id}`}><TriangleAlert size={12} color={foreground} /></View> : null}
         {channel === 'booking_com' ? <Text style={[styles.initial, { color: foreground }]}>B.</Text>
           : channel ? <Image accessible={false} source={marks[channel]} resizeMode="contain" style={styles.logo} /> : null}
         <Text testID="calendar-reservation-caption" aria-hidden numberOfLines={1} ellipsizeMode="tail" style={[styles.name, { color: foreground, flexShrink: 1, minWidth: 0 }]}><Text>{name}</Text>{labels.slice(1).map(label => <Text key={label}>{` · ${label}`}</Text>)}</Text>

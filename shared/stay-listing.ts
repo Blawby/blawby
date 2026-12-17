@@ -152,16 +152,23 @@ export const stayLongTermCancellationPolicies = memoize((locale: string = 'en') 
 } as const satisfies Record<string, { label: string; summary: string; terms: readonly string[] }>), { getKey: (locale: string = 'en') => locale })
 export type StayLongTermCancellationPolicy = keyof ReturnType<typeof stayLongTermCancellationPolicies>
 
-/** Airbnb's additional policy options for stays under 28 nights, in its listing editor's words. Airbnb extended cancellation is Airbnb's own product and is not offered. */
+export const STAY_ADDITIONAL_CANCELLATION_OPTIONS = ['none', 'non_refundable'] as const
+export type StayAdditionalCancellationOption = typeof STAY_ADDITIONAL_CANCELLATION_OPTIONS[number]
+
+export function isStayAdditionalCancellationOption(value: unknown): value is StayAdditionalCancellationOption {
+  return STAY_ADDITIONAL_CANCELLATION_OPTIONS.some(option => option === value)
+}
+
+/** The additional rate a host can offer for stays under 28 nights. */
 export const stayAdditionalCancellationOptions = memoize((locale: string = 'en') => ({
   none: { label: platformText(locale, 'cms.none'), description: platformText(locale, 'cms.don_t_offer_an_additional_policy_option') },
-  non_refundable: { label: platformText(locale, 'cms.non_refundable'), description: platformText(locale, 'cms.allow_guests_to_pay_you_10_less_for_a_non_refundable_reservation_you_ll_keep_your_payout_no_matter_when_they_cancel') },
-} as const), { getKey: (locale: string = 'en') => locale })
+  non_refundable: { label: platformText(locale, 'cms.non_refundable'), description: [platformText(locale, 'cms.non_refundable_rate_discount'), platformText(locale, 'cms.non_refundable_rate_terms')].join(' ') },
+} as const satisfies Record<StayAdditionalCancellationOption, { label: string; description: string }>), { getKey: (locale: string = 'en') => locale })
 
 /** The terms a guest books under when they choose the non-refundable rate. */
 export const stayNonRefundableTerms = memoize((locale: string = 'en') => ({
-  label: platformText(locale, 'cms.non_refundable'), summary: platformText(locale, 'payment.non_refundable'),
-  terms: [platformText(locale, 'payment.non_refundable')],
+  label: platformText(locale, 'cms.non_refundable'), summary: platformText(locale, 'cms.non_refundable_rate_terms'),
+  terms: [platformText(locale, 'cms.non_refundable_rate_terms')],
 }), { getKey: (locale: string = 'en') => locale })
 
 /**

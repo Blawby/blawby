@@ -4,7 +4,7 @@ import type { MemberResources } from '~/server/utils/dashboard-context'
 import { applicationLocale } from '~/server/utils/localization'
 import { mapPin } from '~/utils/location-map'
 import { formatPostalAddress } from '~/utils/postal-address'
-import { isStayAmenity, type StayAmenity, parseStayMapSharing, stayAdditionalCancellationOptions, stayCancellationPolicies, stayListingTypes, stayLongTermCancellationPolicies, stayPropertySizeUnits, stayPropertyTypeGroups, stayPropertyTypes, stayAmenities, stayAmenityGroups, STAY_ALARM_AMENITIES, STAY_ALARM_DETAIL_KEYS, stayAmenityAvailability } from '~/shared/stay-listing'
+import { isStayAmenity, type StayAmenity, parseStayMapSharing, STAY_ADDITIONAL_CANCELLATION_OPTIONS, stayAdditionalCancellationOptions, stayCancellationPolicies, stayListingTypes, stayLongTermCancellationPolicies, stayPropertySizeUnits, stayPropertyTypeGroups, stayPropertyTypes, stayAmenities, stayAmenityGroups, STAY_ALARM_AMENITIES, STAY_ALARM_DETAIL_KEYS, stayAmenityAvailability } from '~/shared/stay-listing'
 import { formatTime, timezoneLabel } from '~/utils/timezone'
 import { productDetailFields, STAY_DESCRIPTION_DETAIL_KEYS, STAY_LOCATION_DETAIL_KEYS, STAY_QUIET_HOUR_TIMES, stayHouseRuleToggles } from '~/shared/product-details'
 import type { DashboardProductRead, ProductReadLeaf } from '~/server/utils/dashboard-editor-resources'
@@ -25,6 +25,20 @@ import { stayPriceHelp } from '~/server/utils/stay-home-screen'
 import { BATCH_VIEWER } from '~/server/utils/member-access'
 
 const PRODUCT_SCREENS = new Set(['description', 'accessibility', 'location', 'internal-name', 'amenities', 'amenities/unavailable', 'property-type', 'custom-link', 'security-deposit', 'arrival-time', 'house-rules', 'house-rules/arrival-time', 'guests', 'availability', 'rooms', 'additional-rules', 'cancellation', 'cancellation/standard', 'cancellation/long-term', 'cancellation/additional'])
+
+export function stayCancellationRows(slug: string, productId: string, locale: string, stay: Pick<NonNullable<DashboardProductRead['product']['stay']>, 'cancellation_policy' | 'long_term_cancellation_policy' | 'non_refundable_option'>): CatalogRow[] {
+  const t = (key: string) => platformText(locale, `cms.${key}`)
+  const row = (id: string, label: string, summary: string, value: string): CatalogRow => ({
+    id, label, summary, value,
+    to: `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}/cancellation/${id}`,
+    document: { kind: 'catalog_screen', endpoint: listingScreenEndpoint(slug, productId, `cancellation/${id}`) },
+  })
+  return [
+    row('standard', t('short_term_stays'), t('for_less_than_28_nights'), stay.cancellation_policy ? stayCancellationPolicies(locale)[stay.cancellation_policy].label : t('not_set')),
+    row('long-term', t('long_term_stays'), t('for_28_nights_or_more'), stay.long_term_cancellation_policy ? stayLongTermCancellationPolicies(locale)[stay.long_term_cancellation_policy].label : t('not_set')),
+    row('additional', t('additional_policy_options'), t('for_less_than_28_nights'), stayAdditionalCancellationOptions(locale)[stay.non_refundable_option].label),
+  ]
+}
 
 /** The leaves that save the stay's own fields or details through the one product operation, drawn from the product's editor read. */
 export function productLeafScreen(event: H3Event, slug: string, productId: string, screen: string): ProductReadLeaf | null {
@@ -52,7 +66,6 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
   const number = (key: string, label: string, value: number | null, min: number, max: number, extra: Partial<CatalogField> = {}): CatalogField =>
     ({ key, label, kind: 'number', value: value === null ? '' : String(value), min, max, ...(value === null ? { placeholder: t('not_set') } : {}), ...extra })
   const policyChoices = (policies: Record<string, { label: string; terms: readonly string[] }>) => Object.entries(policies).map(([value, policy]) => ({ value, label: policy.label, description: policy.terms.join('\n') }))
-  const policyLabel = (policies: Record<string, { label: string }>, value: string | null) => value ? policies[value]?.label ?? '' : t('not_set')
   const link = (id: string, label: string, summary: string, to: string, group?: keyof ReturnType<typeof stayAmenityGroups>): CatalogRow =>
     ({ id, label, summary, to: group ? `${to}?${new URLSearchParams({ amenity_group: group })}` : to,
       document: { kind: 'catalog_screen', endpoint: listingScreenEndpoint(slug, productId, to.slice(base.length + 1) + (group ? `/${group}` : '')) } })
@@ -371,22 +384,13 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
         kind: 'radio', value: (short ? stay.cancellation_policy : stay.long_term_cancellation_policy) ?? '', choices: policyChoices(policies) }], {}, { lead: short ? t('for_less_than_28_nights') : t('for_28_nights_or_more'), rows: [stayPriceHelp(t, t('cancellation_policy'), 'cancellation')] })
     }
     case 'cancellation/additional': {
-      // Airbnb's additional policy options, for stays under 28 nights. Airbnb extended cancellation is Airbnb's own product and is not offered here.
       const options = stayAdditionalCancellationOptions(locale)
       return form(t('additional_policy_options'), `${base}/cancellation`, [{ key: 'stay.non_refundable_option', label: t('additional_policy_options'), kind: 'radio',
-        value: stay.non_refundable_option ? 'non_refundable' : 'none', choices: (['none', 'non_refundable'] as const).map(value => ({
-          value, label: options[value].label, description: options[value].description, body: { non_refundable_option: value === 'non_refundable' } })) }], {}, { lead: t('for_less_than_28_nights'), rows: [stayPriceHelp(t, t('cancellation_policy'), 'cancellation')] })
+        value: stay.non_refundable_option, choices: STAY_ADDITIONAL_CANCELLATION_OPTIONS.map(value => ({
+          value, label: options[value].label, description: options[value].description })) }], {}, { lead: t('for_less_than_28_nights'), rows: [stayPriceHelp(t, t('cancellation_policy'), 'cancellation')] })
     }
-    case 'cancellation': {
-      const row = (id: string, label: string, detail: string, selected: string, to: string): CatalogRow =>
-        ({ id, label, summary: detail, value: selected, to, document: { kind: 'catalog_screen', endpoint: listingScreenEndpoint(slug, productId, to.slice(base.length + 1)) } })
-      return { title: t('cancellation_policy'), presentation: dashboardPresentation, fields: [], back_to: base, rows: [
-        row('standard', t('short_term_stays'), t('for_less_than_28_nights'), policyLabel(stayCancellationPolicies(locale), stay.cancellation_policy), `${base}/cancellation/standard`),
-        row('long-term', t('long_term_stays'), t('for_28_nights_or_more'), policyLabel(stayLongTermCancellationPolicies(locale), stay.long_term_cancellation_policy), `${base}/cancellation/long-term`),
-        row('additional', t('additional_policy_options'), t('for_less_than_28_nights'),
-          stayAdditionalCancellationOptions(locale)[stay.non_refundable_option ? 'non_refundable' : 'none'].label, `${base}/cancellation/additional`),
-      ] }
-    }
+    case 'cancellation':
+      return { title: t('cancellation_policy'), presentation: dashboardPresentation, fields: [], back_to: base, rows: stayCancellationRows(slug, productId, locale, stay) }
   }
   if (safety) {
     const id = screen.slice('guest-safety/'.length)

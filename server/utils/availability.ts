@@ -14,7 +14,7 @@ import type { CloudflareEnv } from '~/server/utils/auth'
 import { PUBLISHED_PROFILE_SQL, type SchedulingInterval, type WorkingHours } from '~/shared/member-scheduling'
 import { outsideNotice } from '~/shared/availability-settings'
 import { HTTPError } from 'nitro'
-import { prepareOrganizationProduct, readStayCalendarRules, requireOrganizationProduct } from '~/server/utils/product-management'
+import { prepareOrganizationProduct, readStayAdditionalCancellationOption, readStayCalendarRules, requireOrganizationProduct } from '~/server/utils/product-management'
 import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
 import { executeBatch, queryAll, queryFirst, schema, tableColumnsSql, type BatchQuery, type DbClient } from '~/server/db'
 import {
@@ -32,7 +32,7 @@ import {
   type ProductSessionStatus,
 } from '~/shared/bookings'
 import { formQuestionsRevision, parseStoredFormQuestions, type FormAnswerSnapshot, type FormQuestion } from '~/shared/form-questions'
-import type { StayCancellationPolicy, StayLongTermCancellationPolicy } from '~/shared/stay-listing'
+import type { StayAdditionalCancellationOption, StayCancellationPolicy, StayLongTermCancellationPolicy } from '~/shared/stay-listing'
 import { prepareFormQuestionsWrite } from '~/server/domain/form-questions'
 import { depositTaskQuery } from '~/server/domain/unpaid'
 import { sessionConversationQueries } from '~/server/domain/conversation-participants'
@@ -71,8 +71,7 @@ export interface NightsBookingSettings {
   weekend_adjustment_percent: number | null
   cancellation_policy: StayCancellationPolicy | null
   long_term_cancellation_policy: StayLongTermCancellationPolicy | null
-  /** Guests may choose a non-refundable rate, 10% less, for a stay under 28 nights; false on every slot unit. */
-  non_refundable_option: boolean
+  non_refundable_option: StayAdditionalCancellationOption
 }
 
 export interface ProductBookingConfigRecord extends NightsBookingSettings, StayRestrictedWeekdays {
@@ -213,7 +212,7 @@ export function bookingConfigRecord(row: StoredBookingConfig): ProductBookingCon
   return {
     ...row, ...readStayRestrictedWeekdays(row), online_payment_required: Number(row.online_payment_required) === 1, held_online: Number(row.held_online) === 1,
     accessibility_contact_required: Number(row.accessibility_contact_required) === 1,
-    non_refundable_option: Number(row.non_refundable_option) === 1,
+    non_refundable_option: readStayAdditionalCancellationOption(row.non_refundable_option),
     prepayment_refundable: row.prepayment_refundable === null ? null : Number(row.prepayment_refundable) === 1,
     min_nights: row.min_nights === null ? null : Number(row.min_nights),
     calendar_rules: readStayCalendarRules(row.calendar_rules, null),
@@ -373,10 +372,10 @@ export async function prepareProductBookingConfig(db: DbClient, input: {
     questions, questions_revision: formQuestionsRevision(questions), ...guestTerms, ...restricted,
     check_in_time: night('check_in_time'), check_in_end_time: night('check_in_end_time'), check_out_time: night('check_out_time'), min_nights: night('min_nights'),
     calendar_rules: night('calendar_rules'), weekend_adjustment_percent: night('weekend_adjustment_percent'), cancellation_policy: night('cancellation_policy'), long_term_cancellation_policy: night('long_term_cancellation_policy'),
-    non_refundable_option: patch.non_refundable_option ?? (saved ? saved.non_refundable_option : false),
+    non_refundable_option: patch.non_refundable_option ?? saved?.non_refundable_option ?? 'none',
   } : {
     product_id: input.productId, organization_id: input.organizationId, unit,
-    check_in_time: null, check_in_end_time: null, check_out_time: null, min_nights: null, calendar_rules: null, weekend_adjustment_percent: null, cancellation_policy: null, long_term_cancellation_policy: null, non_refundable_option: false,
+    check_in_time: null, check_in_end_time: null, check_out_time: null, min_nights: null, calendar_rules: null, weekend_adjustment_percent: null, cancellation_policy: null, long_term_cancellation_policy: null, non_refundable_option: 'none',
     duration_minutes: patch.duration_minutes === undefined ? current?.duration_minutes ?? null : patch.duration_minutes as number | null,
     seating_interval_minutes: patch.seating_interval_minutes === undefined ? current?.seating_interval_minutes ?? null : patch.seating_interval_minutes as number | null,
     default_capacity: patch.default_capacity === undefined ? current?.default_capacity ?? null : patch.default_capacity as number | null,
@@ -395,6 +394,7 @@ export async function prepareProductBookingConfig(db: DbClient, input: {
   }
   const stored = (record: ProductBookingConfigRecord | StoredBookingConfig, field: typeof fields[number]): unknown => {
     const value = record[field]
+    if (field === 'non_refundable_option' && typeof value === 'string') return value === 'non_refundable' ? 1 : 0
     if (field === 'calendar_rules' || STAY_RESTRICTED_WEEKDAY_FIELDS.some(key => key === field)) return value === null || typeof value === 'string' ? value : JSON.stringify(value)
     return typeof value === 'boolean' ? (value ? 1 : 0) : value
   }

@@ -257,15 +257,20 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
   expect(pricedProduct.data!.product.stay!.cancellation_policy).toBe('flexible')
   expect(pricedProduct.data!.product.publications.find(item => item.organization_id === organizationId)!.published).toBe(false)
   // Airbnb's additional policy option: the host lets guests pay 10% less for a non-refundable stay.
-  expect(pricedProduct.data!.product.stay!.non_refundable_option).toBe(false)
+  expect(pricedProduct.data!.product.stay!.non_refundable_option).toBe('none')
+  await page.setViewportSize({ width: 375, height: 844 })
   await page.goto(`/dashboard/${slug}/products/${productId}/cancellation`)
   await page.getByRole('link', { name: /^Additional policy options/ }).click()
+  await expect(page.getByRole('radio', { name: /^None/ })).toBeVisible()
+  await expect(page.getByText(/Full refund within 24 hours of confirmation/)).toBeVisible()
+  await page.screenshot({ path: testInfo.outputPath('listing-editor-non-refundable-375.png'), animations: 'disabled' })
   await page.getByRole('radio', { name: /^Non-refundable/ }).click()
   const optionSaved = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === `/api/editor/organizations/${organizationId}/products/${productId}`)
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expectStatus(await optionSaved, 200)
   await expect(page.getByRole('link', { name: /^Additional policy options.*Non-refundable/ })).toBeVisible()
-  expect((await call<{ product: Product }>('get_product', { product_id: productId })).data!.product.stay!.non_refundable_option).toBe(true)
+  expect((await call<{ product: Product }>('get_product', { product_id: productId })).data!.product.stay!.non_refundable_option).toBe('non_refundable')
+  await page.setViewportSize({ width: 1440, height: 900 })
   const publicationPath = `/dashboard/${slug}/products/${productId}/publication`
   const publicationEndpoint = `/api/editor/organizations/${organizationId}/products/${productId}/publication`
   // Guests see who looks after a home, so it is listed only with a host whose profile is published.
@@ -505,7 +510,7 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
     expect((await nonRefundableRead.json() as { quote: StayQuote }).quote).toMatchObject({ rate: 'non_refundable', cancellation_policy: 'non_refundable', total_minor: 270_00 })
     await expect(rates.getByRole('radio', { name: /^Non-refundable/ })).toHaveAttribute('aria-checked', 'true')
     await expect(guest.getByRole('button', { name: 'THB 270 for 2 nights', exact: true })).toBeVisible()
-    await expect(guest.getByText('This booking is non-refundable.', { exact: true }).first()).toBeVisible()
+    await expect(rates.getByText(/Full refund within 24 hours of confirmation.*Otherwise, guest cancellations are non-refundable/)).toBeVisible()
     await page.goto(`${publicationPath}/availability`)
     const availability = page.locator('#dashboard-panel-product-availability')
     const acceptBookings = availability.getByRole('switch', { name: 'Accept bookings', exact: true })

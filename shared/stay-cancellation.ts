@@ -1,4 +1,4 @@
-import { stayCancellationPolicies, stayLongTermCancellationPolicies, stayNonRefundableTerms, type StayCancellationPolicy, type StayLongTermCancellationPolicy } from './stay-listing.ts'
+import { stayCancellationPolicies, stayLongTermCancellationPolicies, stayNonRefundableTerms, type StayAdditionalCancellationOption, type StayCancellationPolicy, type StayLongTermCancellationPolicy } from './stay-listing.ts'
 import { localDateTimeToInstant } from '../utils/timezone.ts'
 
 /**
@@ -21,7 +21,7 @@ export type StayNightCancellationPolicy = (typeof STAY_NIGHT_CANCELLATION_POLICI
 
 export const STAY_BOOKED_POLICIES = ['flexible', 'moderate', 'limited', 'firm', 'strict', 'long_term_firm', 'long_term_strict', 'non_refundable'] as const satisfies readonly StayBookedPolicy[]
 
-/** Airbnb's non-refundable option: the guest pays 10% less and nothing is refunded (Airbnb's listing editor, Additional policy options). */
+/** Airbnb's non-refundable option discounts the base price (Help Center article 2600). */
 export const NON_REFUNDABLE_PRICE_FACTOR = 0.9
 
 /** A night's price on the non-refundable rate, in whole minor units. */
@@ -41,8 +41,14 @@ export function bookedPolicyFor(nights: number, home: { cancellation_policy: Sta
   return checkInPolicy ?? home.cancellation_policy
 }
 
-/** Whether a guest may choose the non-refundable rate: the home offers it and the stay is under 28 nights. */
-export const nonRefundableOffered = (nights: number, home: { non_refundable_option: boolean }) => home.non_refundable_option && nights < LONG_TERM_STAY_NIGHTS
+/** Airbnb Help Center articles 2600 and 3045 give each standard policy its own booking cutoff. */
+const nonRefundableLeadDays = { flexible: 1, moderate: 5, limited: 7, firm: 7, strict: 7 } satisfies Record<StayCancellationPolicy, number>
+
+export function nonRefundableOffered(nights: number, option: StayAdditionalCancellationOption, policy: StayBookedPolicy, arrivalLeadDays: number) {
+  if (option !== 'non_refundable' || nights >= LONG_TERM_STAY_NIGHTS || arrivalLeadDays + nights >= 60) return false
+  if (policy === 'non_refundable' || policy === 'long_term_firm' || policy === 'long_term_strict') return false
+  return arrivalLeadDays >= nonRefundableLeadDays[policy]
+}
 
 const HOUR = 3_600_000
 const DAY = 24 * HOUR
@@ -64,8 +70,6 @@ export interface StayCancellationInput {
 
 /** The minor amount a guest's own cancellation refunds; 0 when the policy returns nothing. */
 export function stayCancellationRefund(input: StayCancellationInput): number {
-  // A guest who chose the non-refundable rate is refunded nothing, whenever they cancel.
-  if (input.policy === 'non_refundable') return 0
   const nightStarts = input.nightly.map(night => localDateTimeToInstant(night.date, input.check_in_time, input.timezone, 'compatible').getTime())
   const now = Date.parse(input.now)
   const booked = Date.parse(input.booked_at)
@@ -87,9 +91,11 @@ export function stayCancellationRefund(input: StayCancellationInput): number {
     return free ? total : sum(prices.slice(spent + 30))
   }
 
-  // Every standard policy is free for 24 hours after booking, if booked at least 7 days before check-in.
+  // Article 475 applies the same grace period to the non-refundable rate.
   if (now >= confirmed && now - confirmed <= DAY && checkIn - confirmed >= 7 * DAY) return total
   switch (input.policy) {
+    case 'non_refundable':
+      return 0
     case 'flexible':
       // The guest pays the nights spent and one more night.
       return before && untilCheckIn >= DAY ? total : sum(prices.slice(spent + 1))

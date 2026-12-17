@@ -263,7 +263,7 @@ test('a place to stay is a Product at exactly one location, priced per night', {
     assert.equal(cabin.unit_label, 'night')
     assert.deepEqual(cabin.stay, { unit_id: null, internal_name: 'Cabin', location_id: 'cabin-site', check_in_time: '16:00', check_in_end_time: null, check_out_time: '10:00', max_guests: 4, confirmation_mode: 'instant', min_nights: 2, calendar_rules: null, deposit_minor: null,
       property_type_group: null, property_type: null, listing_type: null, total_floors: null, listing_floor: null, year_built: null, property_size: null, property_size_unit: null,
-      bedrooms: null, beds: null, bathrooms: null, amenities: [], amenity_answers: [], cancellation_policy: 'flexible', long_term_cancellation_policy: 'firm', non_refundable_option: false, assigned_member_id: `m-${CLEANER}`, live: false, photo_rooms: [],
+      bedrooms: null, beds: null, bathrooms: null, amenities: [], amenity_answers: [], cancellation_policy: 'flexible', long_term_cancellation_policy: 'firm', non_refundable_option: 'none', assigned_member_id: `m-${CLEANER}`, live: false, photo_rooms: [],
       accessibility: Object.keys(stayHomeAccessibilityDefinitions()).map(feature => ({ feature, available: null, photo_ids: [] })),
       questions: [], questions_revision: formQuestionsRevision([]), restricted_checkin_weekdays: [], restricted_checkout_weekdays: [] })
     // Property classification is either one authored pair or fully unknown.
@@ -438,14 +438,15 @@ test('a stay on held nights is refused naming the stays there, saved overbooked 
     }
     assert.deepEqual([await heldFirst(request!.id), await heldFirst(second.id)], [{ free: 1 }, { free: 0 }])
 
-    // Airbnb's non-refundable option: once the host offers it, a stay under 28 nights is quoted both ways and the guest books the one they chose.
-    assert.equal(listing.non_refundable_option, false)
-    assert.equal((await quoteStay(db, ORG, listing, { check_in_date: day(70), check_out_date: day(72), adults: 2 })).rates, null)
-    await updateStayHome(env, db, manager, cabin.id, { non_refundable_option: true })
-    assert.equal((await readStayHome(db, manager, cabin.id)).non_refundable_option, true)
+    // Airbnb's non-refundable option: an eligible trip is quoted both ways and the guest books the rate they chose.
+    assert.equal(listing.non_refundable_option, 'none')
+    const rateTrip = { check_in_date: day(50), check_out_date: day(52), adults: 2 }
+    assert.equal((await quoteStay(db, ORG, listing, rateTrip)).rates, null)
+    await updateStayHome(env, db, manager, cabin.id, { non_refundable_option: 'non_refundable' })
+    assert.equal((await readStayHome(db, manager, cabin.id)).non_refundable_option, 'non_refundable')
     const offering = await readPublicStayHome(db, ORG, cabin.id)
-    const refundable = await quoteStay(db, ORG, offering, { check_in_date: day(70), check_out_date: day(72), adults: 2 })
-    const nonRefundable = await quoteStay(db, ORG, offering, { check_in_date: day(70), check_out_date: day(72), adults: 2, rate: 'non_refundable' })
+    const refundable = await quoteStay(db, ORG, offering, rateTrip)
+    const nonRefundable = await quoteStay(db, ORG, offering, { ...rateTrip, rate: 'non_refundable' })
     assert.deepEqual([refundable.rate, refundable.cancellation_policy, nonRefundable.rate, nonRefundable.cancellation_policy], ['refundable', 'moderate', 'non_refundable', 'non_refundable'])
     assert.deepEqual(nonRefundable.nightly.map(night => night.price_minor), refundable.nightly.map(night => Math.round(night.price_minor * 0.9)))
     assert.deepEqual(refundable.rates, nonRefundable.rates)
@@ -1772,7 +1773,7 @@ test('a non-refundable stay booked through the site is charged and frozen at its
     ])
     const cabin = await home(db, env, { name: 'Cabin', location: 'cabin-site' })
     await writeMemberScheduling({ env, userId: OWNER, organizationId: ORG }, `m-${OWNER}`, { updated_at: null, public_name: 'Cabin host', public_approved: true })
-    await updateStayHome(env, db, manager, cabin.id, { cancellation_policy: 'flexible', non_refundable_option: true })
+    await updateStayHome(env, db, manager, cabin.id, { cancellation_policy: 'flexible', non_refundable_option: 'non_refundable' })
     await setProductPublication(db, { env, organizationId: ORG, productId: cabin.id, published: true, actor: { actorId: OWNER } })
     const reserved = await reserveStripeConnectedAccount(db, { organizationId: ORG, livemode: false })
     await projectStripeConnectedAccount(db, { reservationId: reserved.id, organizationId: ORG, stripeAccountId: 'acct_seller', country: 'US', livemode: false, cardPaymentsStatus: 'active', cardPaymentsResolutions: [], requirements: [], stripeRefreshedAt: new Date().toISOString() })
@@ -1843,16 +1844,26 @@ test('a non-refundable stay booked through the site is charged and frozen at its
       return { stayId, paymentId }
     }
 
-    // The guest cancels a non-refundable stay: nothing is refunded and Stripe is not asked.
     const guestStay = await book('non-refundable-guest', '2027-02-10', '2027-02-12')
+    const hostStay = await book('non-refundable-host', '2027-02-20', '2027-02-22')
+    await updateStayHome(env, db, manager, cabin.id, { non_refundable_option: 'none' })
+    const nextQuote = await call(`/api/public/products/${cabin.slug}/quote?check_in_date=2027-02-15&check_out_date=2027-02-17&adults=2`)
+    assert.equal(nextQuote.status, 200, await nextQuote.clone().text())
+    const { quote } = await nextQuote.json() as { quote: StayQuote }
+    assert.deepEqual([quote.rates, quote.cancellation_policy, quote.total_minor], [null, 'flexible', 30_000])
+    const frozen = await getStay(db, manager, guestStay.stayId)
+    assert.deepEqual([frozen.cancellation_policy, frozen.total_minor], ['non_refundable', 27_000])
+    assert.equal((await requirePayment(db, ORG, guestStay.paymentId)).captured_amount, frozen.total_minor)
+
+    // After the free cancellation period ends, Stripe is not asked for a refund.
+    t.mock.timers.setTime(Date.parse('2027-01-12T18:00:00.000Z'))
     const guestCancel = await call(`/api/account/bookings/${guestStay.stayId}/cancel`, { version: (await getStay(db, manager, guestStay.stayId)).version }, { authorization: `Bearer ${token}` })
     assert.equal(guestCancel.status, 200, await guestCancel.clone().text())
     assert.deepEqual(await guestCancel.json(), { success: true, status: 'cancelled', kind: 'stay', refund_minor: 0 })
     assert.deepEqual([refunds, await db.prepare('SELECT count(*) AS n FROM payment_refunds WHERE payment_id = ?').bind(guestStay.paymentId).first('n')], [[], 0])
 
     // The host cancels one: the whole payment is refunded, as Airbnb's host cancellation does, whatever the guest's rate.
-    const hostStay = await book('non-refundable-host', '2027-02-20', '2027-02-22')
-    await db.prepare("INSERT INTO payment_authorizations (id, organization_id, user_id, payment_id, action, amount, expires_at, approved_at) VALUES ('host-refund', ?, ?, ?, 'cancel_booking', NULL, '2027-01-11T00:00:00.000Z', '2027-01-10T18:00:00.000Z')").bind(ORG, OWNER, hostStay.paymentId).run()
+    await db.prepare("INSERT INTO payment_authorizations (id, organization_id, user_id, payment_id, action, amount, expires_at, approved_at) VALUES ('host-refund', ?, ?, ?, 'cancel_booking', NULL, '2027-01-13T00:00:00.000Z', '2027-01-12T18:00:00.000Z')").bind(ORG, OWNER, hostStay.paymentId).run()
     const cancelled = await cancelStay(db, env, manager, hostStay.stayId, { version: (await getStay(db, manager, hostStay.stayId)).version, reason: 'Pipe burst', authorization_id: 'host-refund', actorRole: 'owner' })
     assert.equal(cancelled.status, 'cancelled')
     assert.deepEqual(await db.prepare('SELECT amount, status FROM payment_refunds WHERE payment_id = ?').bind(hostStay.paymentId).all().then(rows => rows.results), [{ amount: null, status: 'queued' }])

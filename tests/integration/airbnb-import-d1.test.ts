@@ -540,7 +540,7 @@ test('a listing imports through every stage into a home Channex and Blawby agree
     // Offering the non-refundable rate sets Airbnb's own, 10% less, in Channex's documented request
     // (PUT /channels/{channel_id}/execute/update_booking_setting, Airbnb.CancellationPolicySettings.non_refundable_price_factor).
     channex.settings = []
-    await updateStayHome(env, db, manager, productId, { non_refundable_option: true })
+    await updateStayHome(env, db, manager, productId, { non_refundable_option: 'non_refundable' })
     const sentPolicies = () => channex.settings.map(sent => { const { channel_rate_plan_id, data } = (sent as { booking: { channel_rate_plan_id: string; data: Record<string, unknown> } }).booking; return [channel_rate_plan_id, data.cancellation_policy_settings] })
     assert.deepEqual(sentPolicies(), [['map-1', { cancellation_policy_category: 'firm_14', lts_cancellation_policy_id: 'CANCEL_LONG_TERM_WITH_GRACE_PERIOD', non_refundable_price_factor: 0.9 }]])
     // Any other push leaves the factor as Airbnb has it.
@@ -728,7 +728,7 @@ test('a listing imports through every stage into a home Channex and Blawby agree
     channex.settings = []
     const unsupported = await connection.refreshContent(LISTING)
     assert.equal(unsupported.content!.unsupported_non_refundable_price_factor, 0.8)
-    assert.equal((await readStayHome(db, manager, productId)).non_refundable_option, true)
+    assert.equal((await readStayHome(db, manager, productId)).non_refundable_option, 'non_refundable')
     // Reading Airbnb's value back never sends the factor.
     assert(channex.settings.every(sent => !JSON.stringify(sent).includes('non_refundable_price_factor')))
 

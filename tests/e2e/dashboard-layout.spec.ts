@@ -3562,6 +3562,7 @@ test.describe('dashboard pane hierarchy', () => {
     const root = `/dashboard/${tenant.slug}`
     await open(page, `${root}/earnings/performance`)
     await expect(page.getByRole('dialog', { name: 'Performance', exact: true }).getByRole('heading', { name: 'Performance', exact: true })).toBeVisible()
+    await expect(page.getByRole('dialog', { name: 'Performance', exact: true }).getByRole('heading', { name: 'Summary', exact: true })).toHaveCount(0)
     await expect(page.getByRole('group', { name: 'Earnings by month', exact: true })).toBeVisible()
     await page.screenshot({ fullPage: true, path: testInfo.outputPath('calendar-walk40-performance-off-375.png') })
     await page.getByRole('switch', { name: 'Display future earnings', exact: true }).click()

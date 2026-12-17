@@ -293,7 +293,7 @@ test.describe('OAuth discovery endpoints', () => {
     await agree.click()
     expect((await refused).status()).toBe(400)
     await expect(alert).toHaveText('This connection request is no longer valid. Start the connection again from Blawby MCP auth regression client.')
-    await page.screenshot({ path: testInfo.outputPath('oauth-consent-expired-375.png') })
+    await page.screenshot({ path: testInfo.outputPath('oauth-consent-expired-375.png'), fullPage: true })
     await page.unroute('**/api/auth/oauth2/consent')
 
     // Reopened after it expired, the request no longer names its client, and the page says so without one.

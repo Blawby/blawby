@@ -28,12 +28,18 @@ export const NON_REFUNDABLE_PRICE_FACTOR = Number(nonRefundablePriceTenths) / 10
 /** A night's price on the non-refundable rate, in whole minor units. */
 export const nonRefundableNightPrice = (price: number) => Number((BigInt(price) * nonRefundablePriceTenths + 5n) / 10n)
 
-/** The terms of the policy a stay was booked under, in Airbnb's words. */
-export function bookedPolicyTerms(policy: StayBookedPolicy, locale: string = 'en') {
-  if (policy === 'non_refundable') return stayNonRefundableTerms(locale)
-  return policy.startsWith('long_term_')
-    ? stayLongTermCancellationPolicies(locale)[policy.slice('long_term_'.length) as StayLongTermCancellationPolicy]
-    : stayCancellationPolicies(locale)[policy as StayCancellationPolicy]
+/**
+ * The terms of the policy a stay was booked under, in Airbnb's words: a guest reads them addressed to them ("Get a full refund if you cancel…"),
+ * the host about their guests. The long-term terms address no one, so both read them alike.
+ */
+export function bookedPolicyTerms(policy: StayBookedPolicy, audience: 'guest' | 'host', locale: string = 'en'): { label: string; summary: string; terms: readonly string[]; detail?: string } {
+  if (policy === 'non_refundable') {
+    const rate = stayNonRefundableTerms(locale)
+    return audience === 'guest' ? { label: rate.label, summary: rate.guest.summary, terms: [rate.guest.summary] } : rate
+  }
+  if (policy.startsWith('long_term_')) return stayLongTermCancellationPolicies(locale)[policy.slice('long_term_'.length) as StayLongTermCancellationPolicy]
+  const { label, terms, summary, detail, guest } = stayCancellationPolicies(locale)[policy as StayCancellationPolicy]
+  return { label, terms, ...audience === 'guest' ? guest : { summary, detail } }
 }
 
 /** The rates a guest can choose for a stay this long: the home's policy, and its non-refundable rate where it offers one. */

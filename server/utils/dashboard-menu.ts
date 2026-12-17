@@ -15,7 +15,7 @@ import { readMemberPane, type DashboardOrganizationRow, type MemberPane, type Me
 import { applicationLocale } from '~/server/utils/localization'
 import { prepareInsightsIndex, insightsReader, insightsReviewEligibility } from '~/server/domain/insights'
 import { businessMonth, businessMonthCandidates, earningsYear, earningsYearQueries } from '~/server/domain/payments/earnings'
-import { arrivedEarnings } from '~/shared/earnings-display'
+import { arrivedEarnings, earningsParts } from '~/shared/earnings-display'
 import { BATCH_VIEWER, roleAllows } from '~/server/utils/member-access'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { paymentMoney } from '~/shared/payment-display'
@@ -157,11 +157,13 @@ export function prepareDashboardMenu(native = false, locale = 'en', now = new Da
     rows: [...groups, workspaces, personal, help, ...(payments ? [payments] : []), ...(support ? [support] : []), accountSignOutRow(locale)],
     // Earnings and Insights share a row on a phone, as Airbnb's Menu, so Create a listing and the settings stay in reach.
     cards: [
-      ...cards.map((card): CatalogRow => ({
-        id: card.id, label: card.title, value: card.value, summary: card.detail, symbol: card.symbol,
-        to: `${base}/${card.id}`, native: card.id, photos: card.photos,
-        ...(card.months.length ? { chart: earningsChart(card.months.filter(row => row.month === month)) } : {}),
-      })),
+      ...cards.map((card): CatalogRow => {
+        // The month's one bar split by where its money came from, as the Earnings card draws it; a month with nothing earned draws none.
+        const shown = card.months.find(row => row.month === month)
+        return { id: card.id, label: card.title, value: card.value, summary: card.detail, symbol: card.symbol,
+          to: `${base}/${card.id}`, native: card.id, photos: card.photos,
+          ...(shown && earningsParts(shown).length ? { chart: earningsChart([shown]) } : {}) }
+      }),
       ...(primary_action ? [{
         ...primary_action, summary: primary_action.detail, card_style: 'banner' as const, image: '/images/offers/create-listing.webp',
         image_fit: 'contain' as const, image_size: 64,

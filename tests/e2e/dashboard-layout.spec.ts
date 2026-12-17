@@ -872,6 +872,8 @@ test('Messages keep one row layout for every kind at 375 px', async ({ page, bas
     const title = row.locator('[data-testid^="inbox-name:"]')
     const avatar = row.locator('[data-testid^="inbox-avatar:"]')
     await expect(avatar).toBeVisible()
+    // Every row carries its initial, under the photo where there is one, so no row is left without an avatar while a photo loads or fails.
+    await expect(avatar.locator('[data-testid^="inbox-initial-text:"]')).toHaveText(/^\S$/)
     expect((await row.locator('[data-testid^="inbox-time:"]').boundingBox())!.x).toBeGreaterThan((await title.boundingBox())!.x)
   }
   await page.screenshot({ path: testInfo.outputPath('stay-host-parity-legal-messages-375.png') })

@@ -309,7 +309,8 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   const added = managed?.created_at ?? timed?.created_at
   if (added) add({ id: 'added', group: 'details', label: t(stay ? 'message_booking_date' : 'added'), value: formatTimestamp(added, locale, 'UTC', { dateStyle: 'full' }) })
   add({ id: 'code', group: 'details', label: t('confirmation_code'), value: code, copy_value: code })
-  const policyText = managed?.cancellation_policy ? `${bookedPolicyTerms(managed.cancellation_policy, locale).label} · ${bookedPolicyTerms(managed.cancellation_policy, locale).summary}` : timed?.policy?.items.find(item => item.id === 'cancellation')?.text
+  const booked = managed?.cancellation_policy ? bookedPolicyTerms(managed.cancellation_policy, 'host', locale) : null
+  const policyText = booked ? `${booked.label} · ${booked.summary}` : timed?.policy?.items.find(item => item.id === 'cancellation')?.text
   if (policyText) add({ id: 'policy', group: managed ? 'policy' : 'details', label: t('cancellation_policy'), value: policyText })
   if (managed?.cancellation_reason) add({ id: 'cancellation_reason', group: 'details', label: t('cancellation_reason'), value: managed.cancellation_reason })
   const noted = managed?.private_notes ?? timed?.private_notes

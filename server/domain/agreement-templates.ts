@@ -126,8 +126,8 @@ function cancellationText(facts: Facts): string {
   const policy = parseBookingPolicy(facts.policy_json)
   if (facts.kind === 'stay') {
     if (!policy.cancellation || !(STAY_BOOKED_POLICIES as readonly string[]).includes(policy.cancellation)) throw new Error('A stay was booked without a cancellation policy')
-    const terms = bookedPolicyTerms(policy.cancellation as StayBookedPolicy)
-    return [`${terms.label}.`, terms.summary, 'detail' in terms ? terms.detail : null].filter(Boolean).join(' ')
+    const terms = bookedPolicyTerms(policy.cancellation as StayBookedPolicy, 'host')
+    return [`${terms.label}.`, terms.summary, terms.detail].filter(Boolean).join(' ')
   }
   const item = formatBookingPolicySummary(policy, 'en', facts.kind).items.find(entry => entry.id === 'cancellation')
   if (!item) throw new Error('A booking policy has no cancellation term')

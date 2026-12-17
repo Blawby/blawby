@@ -133,7 +133,7 @@ export async function exportStayCalendar(db: DbClient, calendar_export_token: st
     ...runs.flatMap(({ start, end, reserved }) => [
       'BEGIN:VEVENT', `UID:${namespace}-${compact(start)}@blawby.com`, `DTSTAMP:${stamp}`,
       `DTSTART;VALUE=DATE:${compact(start)}`, `DTEND;VALUE=DATE:${compact(end)}`,
-      `SUMMARY:${reserved ? 'Reserved' : 'Airbnb (Not available)'}`, 'END:VEVENT',
+      `SUMMARY:${reserved ? 'Reserved' : 'Blawby (Not available)'}`, 'END:VEVENT',
     ]), 'END:VCALENDAR', ''].join('\r\n')
 }
 

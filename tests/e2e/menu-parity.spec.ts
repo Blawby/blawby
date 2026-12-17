@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process'
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
 import { ACCOUNT_NOTIFICATIONS_PATH, accountAvailabilityPath } from '../../shared/account-screen'
 import { NOTIFICATION_CATEGORIES } from '../../shared/notification-categories'
@@ -6,6 +5,7 @@ import { loginAs } from './helpers/auth'
 import { acquireTenantMutationLock } from './helpers/tenant-mutation-lock'
 import { seededTenant } from './seed/manifest'
 import { resolveDashboardLevels } from '../../shared/dashboard-route'
+import { localSql } from './test-env'
 
 test.use({ viewport: { width: 375, height: 900 } })
 
@@ -13,12 +13,6 @@ const account = '/dashboard/account/profile'
 const visibleRow = (page: Page, id: string) => page.getByTestId(`catalog-${id}`).filter({ visible: true })
 const picture = (page: Page, info: TestInfo, name: string) =>
   page.screenshot({ animations: 'disabled', path: info.outputPath(`menu-parity-${name}-375.png`) })
-const localSql = (baseURL: string, command: string) => {
-  const local = new URL(baseURL)
-  if (!['localhost', '127.0.0.1'].includes(local.hostname)) throw new Error('Menu parity fixtures require local test data')
-  return execFileSync('corepack', ['yarn', 'wrangler', 'd1', 'execute', 'DB', '--local', '--yes', '--json', '--env', 'e2e',
-    '--persist-to', `.wrangler/e2e-state-${local.port}`, '--command', command], { stdio: 'pipe' })
-}
 const readSql = (baseURL: string, command: string) => JSON.parse(localSql(baseURL, command).toString())[0].results
 
 test('account rows open their own notification editors in a workspace session', async ({ page, baseURL }, info) => {

@@ -13,3 +13,6 @@ CREATE UNIQUE INDEX `stay_connected_calendars_home_url_idx` ON `stay_connected_c
 ALTER TABLE `product_nights` ADD `connected_calendar_ids` text;--> statement-breakpoint
 ALTER TABLE `product_stay_configs` ADD `calendar_export_token` text;--> statement-breakpoint
 CREATE UNIQUE INDEX `product_stay_configs_calendar_export_token_idx` ON `product_stay_configs` (`calendar_export_token`);
+--> statement-breakpoint
+-- Give every existing home its private export address before it can be read.
+UPDATE product_stay_configs SET calendar_export_token = lower(hex(randomblob(16))) WHERE calendar_export_token IS NULL;

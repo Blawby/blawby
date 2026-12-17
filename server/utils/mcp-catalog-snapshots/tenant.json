@@ -1,12 +1,12 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:95270f4db1f87eeabe33a73be5e476c4619fabbfacba22162ea1801f5f60f9e2",
-  "documentationFingerprint": "sha256:cad58eda788c887e282ac0306d878bb8a4fea95c8e893ff25bc91c9baa5bed10",
+  "fingerprint": "sha256:6ef3838e70d8f56fe49ea5432bec7ce1af526a44037baeb0ae270a64e43adec7",
+  "documentationFingerprint": "sha256:1c68dc746e87d3105997100ddccf663cee73669674f0dd7f72761b261d16b4a6",
   "tools": [
     {
       "name": "add_connected_calendar",
       "title": "Add connected calendar",
-      "description": "Read an HTTPS .ics link now and have it keep its busy nights blocked on this home. Returns the number of upcoming nights found. Copy the home’s calendar_export_url from get_product to the other website for syncing in both directions.",
+      "description": "Read an HTTPS calendar link now and have it keep its busy nights blocked on this home. Returns the number of upcoming nights found. Copy the home’s calendar_export_url from get_product to the other website for syncing in both directions.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -79053,6 +79053,17 @@
                   "type": "string"
                 },
                 "last_failure": {
+                  "description": "Why the last read failed, as a message key. Null after a successful read.",
+                  "enum": [
+                    "calendar_feed_recurring",
+                    "calendar_feed_too_large",
+                    "calendar_feed_unreadable",
+                    "calendar_feed_https",
+                    "calendar_feed_use_external",
+                    "calendar_feed_load_failed",
+                    "calendar_feed_redirects",
+                    null
+                  ],
                   "type": [
                     "string",
                     "null"

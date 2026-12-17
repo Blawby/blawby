@@ -1,13 +1,14 @@
 import { HTTPError } from 'nitro'
 import { execute, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
-import { importStayNights, requireManager, stayNightClosedSql, type StayAccess } from '~/server/domain/stays'
+import { importStayNights, requireManager, type StayAccess } from '~/server/domain/stays'
 import type { GuestInboxPublicationEnv } from '~/server/cloudflare/guest-inbox-events'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { BATCH_VIEWER } from '~/server/utils/member-access'
 import { platformOrigin, type DashboardNotificationLinkEnv } from '~/server/utils/dashboard-notification-links'
 import { readBoundedStream } from '~/server/utils/media-mime'
 import { addLocalDays, localDateAt } from '~/utils/timezone'
-import { busyCalendarNights } from './stay-ical'
+import { platformText } from '~/shared/platform-locales'
+import { busyCalendarNights, CalendarReadError, type CalendarReadFailure } from './stay-ical'
 
 const EXPORT_PATH = '/api/calendar/export/'
 type CalendarEnv = GuestInboxPublicationEnv & DashboardNotificationLinkEnv
@@ -24,7 +25,7 @@ interface ConnectedCalendar {
   name: string
   url: string
   last_read_at: string | null
-  last_failure: string | null
+  last_failure: CalendarReadFailure | null
 }
 
 const calendarColumns = 'c.id, c.organization_id, c.product_id, c.name, c.url, c.last_read_at, c.last_failure'
@@ -37,7 +38,8 @@ function assertCalendarManager(access: StayAccess, product_id: string) {
   if (access.listingId && product_id !== access.listingId) throw new HTTPError({ statusCode: 404, message: 'Home not found.' })
 }
 
-export function calendarExportUrl(env: DashboardNotificationLinkEnv, calendar_export_token: string) {
+export function calendarExportUrl(env: DashboardNotificationLinkEnv, calendar_export_token: string | null) {
+  if (!calendar_export_token) throw new HTTPError({ statusCode: 500, message: 'This home’s calendar address is missing.' })
   return new URL(EXPORT_PATH + calendar_export_token + '.ics', platformOrigin(env)).href
 }
 
@@ -68,43 +70,39 @@ export async function listConnectedCalendars(db: DbClient, access: StayAccess, p
   return queryAll<ConnectedCalendar>(db, query, params)
 }
 
-function calendarExportTokenQuery(product_id: string, organization: string, replace: boolean, params: string[]): BatchQuery {
-  return { query: `UPDATE product_stay_configs SET calendar_export_token = ${replace ? '?' : 'COALESCE(calendar_export_token, ?)'}
-    WHERE organization_id = ${organization} AND product_id = ? AND EXISTS (
-      SELECT 1 FROM products p WHERE p.organization_id = product_stay_configs.organization_id
-        AND p.id = product_stay_configs.product_id AND p.removed_at IS NULL)
-    ${replace ? '' : 'AND calendar_export_token IS NULL'} RETURNING calendar_export_token`, params: [crypto.randomUUID(), ...params, product_id] }
-}
-
 export function prepareConnectedCalendars(product_id: string) {
   const allowed = roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ operations: ['update'], products: ['update'] }))
   const organization = `CASE WHEN ${allowed} THEN ${BATCH_VIEWER.organization} END`
   return {
-    queries: [calendarExportTokenQuery(product_id, organization, false, []), connectedCalendarsQuery(product_id, organization),
+    queries: [connectedCalendarsQuery(product_id, organization),
       { query: `SELECT l.timezone, h.calendar_export_token FROM product_stay_configs h ${homeJoin} WHERE h.organization_id = ${organization} AND h.product_id = ?`, params: [product_id] }],
     read(rows: { results: unknown[] }[]) {
-      const home = rows[2]?.results[0] as { timezone: string; calendar_export_token: string } | undefined
-      if (!home?.calendar_export_token) throw new HTTPError({ statusCode: 404, message: 'Home not found.' })
-      return { ...home, calendars: connectedCalendarsFromRows(rows[1]!.results) }
+      const home = rows[1]?.results[0] as { timezone: string; calendar_export_token: string | null } | undefined
+      if (!home) throw new HTTPError({ statusCode: 404, message: 'Home not found.' })
+      return { ...home, calendars: connectedCalendarsFromRows(rows[0]!.results) }
     },
   }
 }
 
-export async function stayCalendarExportAddress(db: DbClient, env: DashboardNotificationLinkEnv, access: StayAccess, product_id: string, replace = false) {
+export async function stayCalendarExportAddress(db: DbClient, env: DashboardNotificationLinkEnv, access: StayAccess, product_id: string) {
+  const home = await calendarHome(db, access, product_id)
+  return calendarExportUrl(env, home.calendar_export_token)
+}
+
+export async function replaceStayCalendarExportAddress(db: DbClient, env: DashboardNotificationLinkEnv, access: StayAccess, product_id: string) {
   assertCalendarManager(access, product_id)
-  if (!replace) {
-    const home = await calendarHome(db, access, product_id)
-    if (home.calendar_export_token) return calendarExportUrl(env, home.calendar_export_token)
-  }
-  const { query, params } = calendarExportTokenQuery(product_id, '?', replace, [access.organizationId])
-  const row = await queryFirst<{ calendar_export_token: string }>(db, query, params)
-  const token = row?.calendar_export_token ?? (await calendarHome(db, access, product_id)).calendar_export_token
-  if (!token) throw new HTTPError({ statusCode: 409, message: 'The calendar address changed. Open calendar settings and try again.' })
-  return calendarExportUrl(env, token)
+  const row = await queryFirst<{ calendar_export_token: string }>(db,
+    `UPDATE product_stay_configs SET calendar_export_token = lower(hex(randomblob(16)))
+      WHERE organization_id = ? AND product_id = ? AND EXISTS (
+        SELECT 1 FROM products p WHERE p.organization_id = product_stay_configs.organization_id
+          AND p.id = product_stay_configs.product_id AND p.removed_at IS NULL)
+      RETURNING calendar_export_token`, [access.organizationId, product_id])
+  if (!row) throw new HTTPError({ statusCode: 404, message: 'Home not found.' })
+  return calendarExportUrl(env, row.calendar_export_token)
 }
 
 export async function exportStayCalendar(db: DbClient, calendar_export_token: string): Promise<string> {
-  if (!/^[a-f0-9-]{36}$/.test(calendar_export_token)) throw new HTTPError({ statusCode: 404, message: 'Calendar not found.' })
+  if (!/^[a-f0-9]{32}$/.test(calendar_export_token)) throw new HTTPError({ statusCode: 404, message: 'Calendar not found.' })
   const rows = await queryAll<{ date: string | null; reserved: number }>(db, `WITH home AS MATERIALIZED (
       SELECT h.organization_id, h.product_id, h.unit_id FROM product_stay_configs h
       JOIN products p ON p.organization_id = h.organization_id AND p.id = h.product_id AND p.removed_at IS NULL
@@ -116,7 +114,7 @@ export async function exportStayCalendar(db: DbClient, calendar_export_token: st
       JOIN product_stay_configs source ON source.organization_id = h.organization_id AND (source.product_id = h.product_id OR source.unit_id = h.unit_id)
       JOIN products p ON p.organization_id = source.organization_id AND p.id = source.product_id AND p.removed_at IS NULL
       JOIN product_nights n ON n.organization_id = source.organization_id AND n.product_id = source.product_id
-      WHERE ${stayNightClosedSql('n')} OR (source.product_id = h.product_id AND n.closed = 1)
+      WHERE n.closed = 1 AND n.source = 'host'
     )
     SELECT nights.date, MAX(nights.reserved) AS reserved FROM home LEFT JOIN nights ON true GROUP BY nights.date ORDER BY nights.date`, [calendar_export_token])
   if (!rows.length) throw new HTTPError({ statusCode: 404, message: 'Calendar not found.' })
@@ -139,15 +137,13 @@ export async function exportStayCalendar(db: DbClient, calendar_export_token: st
     ]), 'END:VCALENDAR', ''].join('\r\n')
 }
 
-class CalendarReadError extends Error {}
-
 function calendarUrl(value: string, base?: URL) {
   const url = URL.parse(value, base)
-  if (!url || url.protocol !== 'https:' || url.username || url.password || !url.pathname.toLowerCase().endsWith('.ics')) {
-    throw new CalendarReadError('Enter an HTTPS calendar link ending in .ics.')
+  if (!url || url.protocol !== 'https:' || url.username || url.password) {
+    throw new CalendarReadError('calendar_feed_https')
   }
   if (url.pathname.replace(/%[\da-f]{2}/gi, escape => String.fromCharCode(parseInt(escape.slice(1), 16))).toLowerCase().includes(EXPORT_PATH)) {
-    throw new CalendarReadError('Use the calendar link from the other website.')
+    throw new CalendarReadError('calendar_feed_use_external')
   }
   url.hash = ''
   return url
@@ -161,27 +157,29 @@ async function fetchCalendar(url: URL, today: string, timezone: string) {
       if (response.status >= 300 && response.status < 400) {
         const location = response.headers.get('location')
         await response.body?.cancel()
-        if (!location) throw new CalendarReadError('The other website did not return a calendar.')
+        if (!location) throw new CalendarReadError('calendar_feed_unreadable')
         current = calendarUrl(location, current)
         continue
       }
-      if (!response.ok || !response.body) {
+      if (!response.ok) {
         await response.body?.cancel()
-        throw new CalendarReadError('The calendar could not be read from the other website.')
+        throw new CalendarReadError('calendar_feed_load_failed')
       }
-      const bytes = await readBoundedStream(response.body, 2_000_000)
-      if (!bytes) throw new CalendarReadError('The other website’s calendar is too large.')
+      if (!response.body) throw new CalendarReadError('calendar_feed_unreadable')
+      const bytes = await readBoundedStream(response.body, 2_000_000, { allowEmpty: true })
+      if (!bytes) throw new CalendarReadError('calendar_feed_too_large')
       try {
         return busyCalendarNights(new TextDecoder('utf-8', { fatal: true }).decode(bytes), today, timezone)
-      } catch {
-        throw new CalendarReadError('The link did not return a calendar with readable dates.')
+      } catch (error) {
+        if (error instanceof CalendarReadError) throw error
+        throw new CalendarReadError('calendar_feed_unreadable')
       }
     } catch (error) {
       if (error instanceof CalendarReadError) throw error
-      throw new CalendarReadError('The calendar could not be read from the other website.')
+      throw new CalendarReadError('calendar_feed_load_failed')
     }
   }
-  throw new CalendarReadError('The calendar link redirects too many times.')
+  throw new CalendarReadError('calendar_feed_redirects')
 }
 
 function importedBlocks(dates: string[]) {
@@ -189,7 +187,7 @@ function importedBlocks(dates: string[]) {
     min_stay_arrival: null, max_stay: null, closed_to_arrival: false, closed_to_departure: false }))
 }
 
-export async function addConnectedCalendar(db: DbClient, env: CalendarEnv, access: StayAccess, product_id: string, input: { name: unknown; url: unknown }) {
+export async function addConnectedCalendar(db: DbClient, env: CalendarEnv, access: StayAccess, product_id: string, input: { name: unknown; url: unknown }, locale: string) {
   const home = await calendarHome(db, access, product_id)
   const name = typeof input.name === 'string' ? input.name.trim() : ''
   if (!name || name.length > 100) throw new HTTPError({ statusCode: 422, message: 'Enter a calendar name of 100 characters or fewer.' })
@@ -200,7 +198,7 @@ export async function addConnectedCalendar(db: DbClient, env: CalendarEnv, acces
     url = calendarUrl(typeof input.url === 'string' ? input.url.trim() : '')
     dates = await fetchCalendar(url, today, home.timezone)
   } catch (error) {
-    if (error instanceof CalendarReadError) throw new HTTPError({ statusCode: 422, message: error.message, data: { field: 'url' } })
+    if (error instanceof CalendarReadError) throw new HTTPError({ statusCode: 422, message: platformText(locale, `cms.${error.key}`), data: { code: error.key, field: 'url' } })
     throw error
   }
   const id = crypto.randomUUID()
@@ -249,7 +247,7 @@ export async function refreshConnectedCalendars(db: DbClient, env: CalendarEnv) 
         dates = await fetchCalendar(calendarUrl(feed.url), today, feed.timezone)
       } catch (error) {
         if (!(error instanceof CalendarReadError)) throw error
-        await execute(db, `UPDATE stay_connected_calendars SET last_failure = ? WHERE ${scopedFeed} AND last_read_at IS ?`, [error.message, ...params])
+        await execute(db, `UPDATE stay_connected_calendars SET last_failure = ? WHERE ${scopedFeed} AND last_read_at IS ?`, [error.key, ...params])
         return
       }
       const now = new Date().toISOString()

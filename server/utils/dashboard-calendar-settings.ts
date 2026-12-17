@@ -179,13 +179,13 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
         link_cards: [{ id: 'export', title: text('connected_calendar_export_step'), url: calendarExportUrl(env, calendar_export_token),
           copy_only: true, open_label: text('open_calendar'), copy_label: text('copy_link'), copied_label: text('copied'), copy_error: text('calendar_link_copy_failed') }],
         fields: [
-          { key: 'url', kind: 'url', label: text('other_website_calendar_link'), value: '', trim: true, section_heading: text('connected_calendar_import_step') },
+          { key: 'url', kind: 'url', label: text('other_website_calendar_link'), value: '', trim: true, hint: text('connected_calendar_link_hint'), section_heading: text('connected_calendar_import_step') },
           { key: 'name', kind: 'text', label: text('connected_calendar_name'), value: '', trim: true, max_length: 100 },
         ],
         rows: [
           ...calendars.map(calendar => ({ id: calendar.id, label: calendar.name, group: 'connections',
             summary: calendar.last_read_at ? text('connected_calendar_last_read', { value_1: date.format(new Date(calendar.last_read_at)) }) : undefined,
-            ...(calendar.last_failure ? { lines: [calendar.last_failure], status: 'error' as const } : {}),
+            ...(calendar.last_failure ? { lines: [text(calendar.last_failure)], status: 'error' as const } : {}),
             action: action(remove, { operation: 'remove', id: calendar.id }, text('remove_connected_calendar_detail')),
           })),
           { id: 'replace', group: 'export-settings', label: replace, action: action(replace, { operation: 'replace_address' }, text('replace_calendar_link_detail')) },

@@ -1,6 +1,21 @@
 import ICAL from 'ical.js'
 import { addLocalDays, calendarDateOf, isValidCalendarDate, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
 
+export const CALENDAR_READ_FAILURES = [
+  'calendar_feed_recurring', 'calendar_feed_too_large', 'calendar_feed_unreadable',
+  'calendar_feed_https', 'calendar_feed_use_external', 'calendar_feed_load_failed', 'calendar_feed_redirects',
+] as const
+export type CalendarReadFailure = typeof CALENDAR_READ_FAILURES[number]
+
+export class CalendarReadError extends Error {
+  readonly key: CalendarReadFailure
+
+  constructor(key: CalendarReadFailure) {
+    super(key)
+    this.key = key
+  }
+}
+
 /** A lodging event occupies the arrival date through the night before checkout. */
 export function busyCalendarNights(source: string, today: string, timezone: string): string[] {
   const parsed: unknown = ICAL.parse(source)
@@ -18,7 +33,7 @@ export function busyCalendarNights(source: string, today: string, timezone: stri
       }
     }
     const event = new ICAL.Event(component)
-    if (event.isRecurring() || event.isRecurrenceException()) throw new Error('The calendar must list individual stays')
+    if (event.isRecurring() || event.isRecurrenceException()) throw new CalendarReadError('calendar_feed_recurring')
     const start = event.startDate
     const end = event.endDate
     if (!start || !end || start.isDate !== end.isDate) throw new Error('Invalid event dates')
@@ -44,7 +59,7 @@ export function busyCalendarNights(source: string, today: string, timezone: stri
     if (from > next) next = from
     for (; next < to; next = addLocalDays(next, 1)) {
       busy.push(next)
-      if (busy.length > 10_000) throw new Error('The calendar lists too many nights')
+      if (busy.length > 10_000) throw new CalendarReadError('calendar_feed_too_large')
     }
   }
   return busy

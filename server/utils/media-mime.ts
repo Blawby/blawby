@@ -33,7 +33,7 @@ export const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
 export const MAX_POSTER_BYTES = 10 * 1024 * 1024;
 export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 
-export async function readBoundedStream(stream: ReadableStream<Uint8Array>, maxBytes: number): Promise<Uint8Array<ArrayBuffer> | null> {
+export async function readBoundedStream(stream: ReadableStream<Uint8Array>, maxBytes: number, { allowEmpty = false } = {}): Promise<Uint8Array<ArrayBuffer> | null> {
   const reader = stream.getReader()
   const chunks: Uint8Array[] = []
   let size = 0
@@ -47,7 +47,7 @@ export async function readBoundedStream(stream: ReadableStream<Uint8Array>, maxB
     }
     chunks.push(value)
   }
-  if (size === 0) return null
+  if (size === 0 && !allowEmpty) return null
 
   const buffer = new Uint8Array(size)
   let offset = 0

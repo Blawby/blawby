@@ -18,7 +18,7 @@ import { checklistRevision } from '../../shared/turnover-checklist.ts'
 import { bindDatabaseEvents, executeBatch, mergeStatements, rowsJson } from '../../server/db/index.ts'
 import { createProduct, deleteProduct, getProduct, listOrganizationProducts, removeProductLocation, setProductLocation, setProductPublication, updateProduct } from '../../server/utils/product-management.ts'
 import { deleteDepositEntry, readBookingDeposit, recordDepositEntry, setBookingDeposit } from '../../server/domain/deposits.ts'
-import { addConnectedCalendar, exportStayCalendar, listConnectedCalendars, refreshConnectedCalendars, removeConnectedCalendar, stayCalendarExportAddress } from '../../server/domain/stay-connected-calendars.ts'
+import { addConnectedCalendar, exportStayCalendar, listConnectedCalendars, refreshConnectedCalendars, removeConnectedCalendar, replaceStayCalendarExportAddress, stayCalendarExportAddress } from '../../server/domain/stay-connected-calendars.ts'
 import { applyChannelBooking, setStayUnit, cancelStay, createStay, deleteStayPayment, getStay, readHomeCalendar, readStayCalendar, prepareStayCalendar, readStayHome, recordStayPayment, importStayNights, moveStay, stayMoveOptionsFrom, stayMoveOptionsQuery, quoteStay, setStayNights, stayCheckoutPolicy, updateStay, updateStayHome, type GuestStay, type StayAccess, type StayQuote, cancelStayAsGuest, createStayRequest, dispatchStayCheckoutDeadlines, readPublicStayHome, type PublicStayCalendar, stayNightsHeldFirst } from '../../server/domain/stays.ts'
 import { closeTask, listTasks, parseTaskListQuery, taskViewer } from '../../server/domain/tasks.ts'
 import { readUnpaid } from '../../server/domain/unpaid.ts'
@@ -2664,29 +2664,43 @@ test('connected calendars release only their own nights and export the unit’s 
     [['20261109', '20261110', 'Airbnb (Not available)'], ['20261111', '20261112', 'Reserved'], ['20261114', '20261115', 'Reserved']])
   const headers = 'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Test//EN\r\n'
   const event = 'BEGIN:VEVENT\r\nUID:busy@example.test\r\nDTSTART;VALUE=DATE:20261109\r\nDTEND;VALUE=DATE:20261114\r\nEND:VEVENT\r\n'
-  const url = 'https://other.example.test/calendar.ics'
-  let body = headers + event + 'END:VCALENDAR\r\n'
+  const url = 'https://other.example.test/ical.html?t=example'
+  const target = 'https://other.example.test/calendar'
+  const feed = (entry: string) => headers + entry + 'END:VCALENDAR\r\n'
+  let body = feed(event.replace('END:VEVENT', 'RRULE:FREQ=DAILY\r\nEND:VEVENT'))
   const fetch = globalThis.fetch
   context.mock.method(globalThis, 'fetch', (input: RequestInfo | URL, init?: RequestInit) =>
-    String(input) === url ? Promise.resolve(new Response(body)) : fetch(input, init))
-  const result = await addConnectedCalendar(db, env, manager, a, { name: 'Other website', url })
+    String(input) === url ? Promise.resolve(Response.redirect(target))
+      : String(input) === target ? Promise.resolve(new Response(body)) : fetch(input, init))
+  const add = () => addConnectedCalendar(db, env, manager, a, { name: 'Other website', url }, 'en')
+  await assert.rejects(add(), { status: 422, message: 'The calendar must list each stay separately.' })
+  body = feed(event)
+  const result = await add()
   assert.equal(result.nights_found, 5)
+  // The feed closes extra dates, while only the existing reservations and host block go back out.
+  assert.equal(await exportStayCalendar(db, token), exportBefore)
   const calendar = (productId: string) => calendarPage(db, { productId, from: '2026-11-09', to: '2026-11-16' }).then(page => page.homes[0]!.nights)
   const before = await calendar(b)
   assert.equal(before.find(night => night.date === '2026-11-13')?.available, false)
   assert.equal(before.find(night => night.date === '2026-11-13')?.connected_calendar?.name, 'Other website')
   await assert.rejects(setStayNights(db, env, manager, { product_id: b, from: '2026-11-13', to: '2026-11-14', closed: false }), code('STAY_CONNECTED_CALENDAR'))
-  body = '<html>Unexpected reply</html>'
-  await refreshConnectedCalendars(db, env)
-  assert.equal((await listConnectedCalendars(db, manager, a))[0]?.last_failure, 'The link did not return a calendar with readable dates.')
-  assert.deepEqual(await calendar(b), before)
+  for (const [failedBody, failure] of [
+    [feed(event.replace('END:VEVENT', 'RRULE:FREQ=DAILY\r\nEND:VEVENT')), 'calendar_feed_recurring'],
+    ['x'.repeat(2_000_001), 'calendar_feed_too_large'],
+    ['<html>Unexpected reply</html>', 'calendar_feed_unreadable'],
+  ] as const) {
+    body = failedBody
+    await refreshConnectedCalendars(db, env)
+    assert.equal((await listConnectedCalendars(db, manager, a))[0]?.last_failure, failure)
+    assert.deepEqual(await calendar(b), before)
+  }
   body = headers + event.replace('20261114', '20261113') + 'END:VCALENDAR\r\n'
   await refreshConnectedCalendars(db, env)
   assert.equal((await listConnectedCalendars(db, manager, a))[0]?.last_failure, null)
   assert.equal((await calendar(b)).find(night => night.date === '2026-11-13')?.available, true)
   await removeConnectedCalendar(db, env, manager, a, result.id)
   assert.equal(await exportStayCalendar(db, token), exportBefore)
-  const replaced = await stayCalendarExportAddress(db, env, manager, a, true)
+  const replaced = await replaceStayCalendarExportAddress(db, env, manager, a)
   assert.notEqual(replaced, address)
   await assert.rejects(exportStayCalendar(db, token), { status: 404 })
 })

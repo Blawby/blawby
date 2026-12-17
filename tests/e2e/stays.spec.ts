@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { seededTenant } from './seed/manifest'
 import { E2E_ADMIN_ID, findE2eAuthFixture } from '../../config/development-auth-fixtures'
 import { mkdir, readFile } from 'node:fs/promises'
@@ -1361,10 +1362,10 @@ for (const vertical of ['restaurant', 'service'] as const) test(`listing parity 
   await page.screenshot({ path: info.outputPath(`listing-editor-row-10-${vertical}-price-375.png`) })
 })
 
-test('calendar settings provide a copyable home link and refuse an invalid calendar', async ({ page, baseURL }, testInfo) => {
+test('calendar settings show the home link and the reason an external calendar could not be read', async ({ page, baseURL }, testInfo) => {
   test.setTimeout(120_000)
   test.skip(!['localhost', '127.0.0.1'].includes(new URL(baseURL!).hostname), 'Requires isolated CI D1')
-  const { slug, productId, call } = await createStayHome(page, baseURL!)
+  const { slug, organizationId, productId, call } = await createStayHome(page, baseURL!)
   await page.setViewportSize({ width: 375, height: 844 })
   await page.addLocatorHandler(page.getByTestId('notification-offer'), () => page.getByTestId('notification-dismiss').click())
   await page.goto(`/dashboard/${slug}/calendar/settings/stay?${new URLSearchParams({ product_id: productId, category: 'availability' })}`)
@@ -1386,8 +1387,26 @@ test('calendar settings provide a copyable home link and refuse an invalid calen
   await input.fill('http://other.example.test/calendar.ics')
   await page.getByRole('textbox', { name: 'Calendar name' }).fill('Other website')
   await expect(add).toBeDisabled()
-  await input.fill('https://other.example.test/calendar')
+  const ownExport = new URL(address)
+  ownExport.protocol = 'https:'
+  await input.fill(ownExport.href)
   await add.click()
-  await expect(page.getByText('Enter an HTTPS calendar link ending in .ics.')).toBeVisible()
+  await expect(page.getByText('Use the calendar link from the other website.')).toBeVisible()
   await expect(page.getByRole('textbox', { name: 'Calendar name' })).toHaveValue('Other website')
+
+  // The parser and scheduler are exercised on D1. This fixture supplies their saved
+  // failure to the actual settings document and shared renderer.
+  const quote = (value: string) => "'" + value.replaceAll("'", "''") + "'"
+  execFileSync('corepack', ['yarn', 'wrangler', 'd1', 'execute', 'DB', '--local', '--yes', '--env', 'e2e',
+    '--persist-to', `.wrangler/e2e-state-${new URL(baseURL!).port}`, '--command',
+    `INSERT INTO stay_connected_calendars (id, organization_id, product_id, name, url, last_read_at, last_failure)
+      VALUES (${quote(crypto.randomUUID())}, ${quote(organizationId)}, ${quote(productId)}, 'Other website',
+        'https://calendar.example.test/ical.html', strftime('%Y-%m-%dT%H:%M:%fZ','now'), 'calendar_feed_recurring')`], { stdio: 'pipe' })
+  await page.reload()
+  const failure = page.getByText('The calendar must list each stay separately.', { exact: true })
+  await failure.scrollIntoViewIfNeeded()
+  await expect(failure).toBeVisible()
+  await expect(page.getByText('Other website', { exact: true })).toBeVisible()
+  await page.screenshot({ path: testInfo.outputPath('calendar-failed-read-375.png'), animations: 'disabled',
+    mask: [link], maskColor: '#e5e7eb' })
 })

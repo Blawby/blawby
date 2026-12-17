@@ -349,12 +349,13 @@ test('a home added by hand is a new location and an unpublished stay, checked, r
     const connect = stored.rows.at(-1)!
     assert.equal(connect.label, 'Connect calendars')
     assert.equal(connect.to, calendarSettingsLink('org', { product_id: made.product_id, category: 'availability' }, '/stay/connected-calendars').to)
-    // Homes created before the migration have no address until their first authorized read.
-    await db.prepare('UPDATE product_stay_configs SET calendar_export_token = NULL WHERE organization_id = ? AND product_id = ?').bind(ORG, made.product_id).run()
+    const createdToken = await db.prepare('SELECT calendar_export_token FROM product_stay_configs WHERE organization_id = ? AND product_id = ?')
+      .bind(ORG, made.product_id).first<string>('calendar_export_token')
+    assert.match(createdToken ?? '', /^[a-f0-9]{32}$/)
     const calendarImport = await readSettings('/connected-calendars')
     assert.equal(calendarImport.title, 'Calendar import')
     const calendarAddress = calendarImport.link_cards?.[0]?.url
-    assert.match(calendarAddress ?? '', /^https:\/\/proof\.example\/api\/calendar\/export\/[a-f0-9-]{36}\.ics$/)
+    assert.equal(calendarAddress, `${BASE}/api/calendar/export/${createdToken}.ics`)
     assert.equal((await readSettings('/connected-calendars')).link_cards?.[0]?.url, calendarAddress)
     const lead = (await readSettings('/booking_lead_time')).fields[0]!
     assert.equal(lead.value, '36')

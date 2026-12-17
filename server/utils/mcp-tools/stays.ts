@@ -1,4 +1,5 @@
-import { addConnectedCalendar, listConnectedCalendars, removeConnectedCalendar, stayCalendarExportAddress } from '~/server/domain/stay-connected-calendars'
+import { addConnectedCalendar, listConnectedCalendars, removeConnectedCalendar, replaceStayCalendarExportAddress } from '~/server/domain/stay-connected-calendars'
+import { CALENDAR_READ_FAILURES } from '~/server/domain/stay-ical'
 import { negotiatePlatformLocale, platformText } from '~/shared/platform-locales'
 import { applicationLocale } from '~/server/utils/localization'
 import { getSourceLocale } from '~/server/utils/organization-locales'
@@ -238,12 +239,12 @@ export function nightBookingMutation(stay: StayDetail) {
 }
 
 const calendarConnection = { type: 'object', properties: {
-  id: text, product_id: text, organization_id: text, name: text, url: text, last_read_at: nullableText, last_failure: nullableText,
+  id: text, product_id: text, organization_id: text, name: text, url: text, last_read_at: nullableText, last_failure: { ...nullableText, enum: [...CALENDAR_READ_FAILURES, null], description: 'Why the last read failed, as a message key. Null after a successful read.' },
 }, required: ['id', 'product_id', 'organization_id', 'name', 'url', 'last_read_at', 'last_failure'] }
 export const STAYS_TOOLS: McpToolDefinition[] = [
   organizationTool({ name: 'list_connected_calendars', domain: 'stays', minimumRole: 'admin', description: 'List the other websites’ calendars connected to one home, with their last successful read and any failure.',
     inputSchema: { product_id: productId }, required: ['product_id'], outputSchema: { type: 'object', properties: { calendars: { type: 'array', items: calendarConnection } }, required: ['calendars'] } }),
-  organizationTool({ name: 'add_connected_calendar', domain: 'stays', minimumRole: 'admin', description: 'Read an HTTPS .ics link now and have it keep its busy nights blocked on this home. Returns the number of upcoming nights found. Copy the home’s calendar_export_url from get_product to the other website for syncing in both directions.',
+  organizationTool({ name: 'add_connected_calendar', domain: 'stays', minimumRole: 'admin', description: 'Read an HTTPS calendar link now and have it keep its busy nights blocked on this home. Returns the number of upcoming nights found. Copy the home’s calendar_export_url from get_product to the other website for syncing in both directions.',
     inputSchema: { product_id: productId, url: { ...text, format: 'uri' }, name: { ...text, minLength: 1, maxLength: 100 } }, required: ['product_id', 'url', 'name'],
     outputSchema: { type: 'object', properties: { id: text, name: text, last_read_at: text, nights_found: { type: 'integer' } }, required: ['id', 'name', 'last_read_at', 'nights_found'] } }),
   organizationTool({ name: 'remove_connected_calendar', domain: 'stays', minimumRole: 'admin', description: 'Stop reading one of this home’s connected calendars and release its blocks. Reservations and other blocks continue to hold those nights.',
@@ -295,9 +296,10 @@ export async function handleStaysTools(ctx: McpExecutorContext): Promise<unknown
   }
   switch (toolName) {
     case 'list_connected_calendars': return { calendars: await listConnectedCalendars(db, access, requiredString(args, 'product_id')) }
-    case 'add_connected_calendar': return addConnectedCalendar(db, env, access, requiredString(args, 'product_id'), { name: args.name, url: args.url })
+    case 'add_connected_calendar': return addConnectedCalendar(db, env, access, requiredString(args, 'product_id'), { name: args.name, url: args.url },
+      ctx.event ? applicationLocale(ctx.event) : negotiatePlatformLocale(await getSourceLocale(db, organization.organizationId)))
     case 'remove_connected_calendar': return removeConnectedCalendar(db, env, access, requiredString(args, 'product_id'), requiredString(args, 'id'))
-    case 'replace_stay_calendar_address': return { calendar_export_url: await stayCalendarExportAddress(db, env, access, requiredString(args, 'product_id'), true) }
+    case 'replace_stay_calendar_address': return { calendar_export_url: await replaceStayCalendarExportAddress(db, env, access, requiredString(args, 'product_id')) }
     case 'get_stay_calendar': return readHomeCalendar(db, access, { productId: requiredString(args, 'product_id'), from: args.from, to: args.to })
     case 'create_home_room': {
       const { home, room } = await createStayPhotoRoom(db, env, access, requiredString(args, 'product_id'), { type: args.type })

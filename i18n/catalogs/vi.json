@@ -1867,7 +1867,7 @@
   "cms.the_upload_could_not_be_verified": "Không thể xác minh bản tải lên.",
   "cms.step_value_1_of_value_2": "Bước {value_1}/{value_2}",
   "cms.no_matching_places_on_google_maps": "Không có địa điểm phù hợp trên Google Maps",
-  "cms.map_move_it_to_place_the_pin": "Bản đồ. Di chuyển để đặt ghim.",
+  "cms.map_move_it_to_place_the_pin": "Kéo bản đồ để điều chỉnh vị trí ghim.",
   "cms.show_the_general_area": "Hiển thị khu vực chung",
   "cms.guests_see_an_area_around_your_home_until_they_book": "Khách thấy một khu vực quanh nơi ở của bạn cho đến khi đặt phòng.",
   "cms.show_the_specific_location": "Hiển thị vị trí chính xác",

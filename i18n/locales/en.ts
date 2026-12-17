@@ -4925,7 +4925,7 @@ export default {
     "the_upload_could_not_be_verified": "The upload could not be verified.",
     "step_value_1_of_value_2": "Step {value_1} of {value_2}",
     "no_matching_places_on_google_maps": "No matching places on Google Maps",
-    "map_move_it_to_place_the_pin": "Map. Move it to place the pin.",
+    "map_move_it_to_place_the_pin": "Drag the map to reposition the pin.",
     "show_the_general_area": "Show the general area",
     "guests_see_an_area_around_your_home_until_they_book": "Guests see an area around your home until they book.",
     "show_the_specific_location": "Show the specific location",

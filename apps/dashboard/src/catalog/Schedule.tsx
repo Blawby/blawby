@@ -133,9 +133,11 @@ function Text_({ control, record, ink, save, put, begin }: Part) {
   const key = control.kind === 'name' ? 'public_name' : 'public_bio'
   const [value, setValue] = useState(record?.[key] ?? '')
   const limit = control.max_length ?? 2000
+  const counter = <Text style={{ color: ink.secondary }}>{label(control, 'characters_available').replace('{value_1}', String(limit - value.length))}</Text>
   return <View style={{ gap: 8 }}>
-    <Text style={{ color: ink.secondary }}>{`${label(control, 'characters_available').replace('{value_1}', String(limit - value.length))}`}</Text>
-    <TextField accessibilityLabel={label(control, 'input')} multiline={control.kind === 'bio'} grow={control.kind === 'bio'} frame={control.kind === 'bio' ? 'plain' : undefined} maxLength={limit} value={value} onChangeText={value => { begin(); setValue(value) }} ink={ink} />
+    {control.kind === 'name' ? counter : null}
+    <TextField accessibilityLabel={label(control, 'input')} multiline={control.kind === 'bio'} rows={6} scrollEnabled maxLength={limit} value={value} onChangeText={value => { begin(); setValue(value) }} ink={ink} />
+    {control.kind === 'bio' ? counter : null}
     {save(control.save_label, () => void put({ [key]: (control.kind === 'name' ? value.trim() : value) || null }), value !== (record?.[key] ?? ''))}
   </View>
 }

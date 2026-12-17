@@ -37,7 +37,7 @@ export default (): ExpoConfig => withEarlierAppScenes({
     supportsTablet: true,
     usesAppleSignIn: true,
     associatedDomains: ['applinks:blawby.com', 'applinks:staging.blawby.com'],
-    infoPlist: { CFBundleAllowMixedLocalizations: true },
+    infoPlist: { CFBundleAllowMixedLocalizations: true, ITSAppUsesNonExemptEncryption: false },
   },
   android: {
     package: 'com.blawby.app',

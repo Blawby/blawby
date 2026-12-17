@@ -1836,7 +1836,7 @@
   "cms.the_upload_could_not_be_verified": "Non è stato possibile verificare il caricamento.",
   "cms.step_value_1_of_value_2": "Passaggio {value_1} di {value_2}",
   "cms.no_matching_places_on_google_maps": "Nessun luogo corrispondente su Google Maps",
-  "cms.map_move_it_to_place_the_pin": "Mappa. Spostala per posizionare il segnaposto.",
+  "cms.map_move_it_to_place_the_pin": "Trascina la mappa per riposizionare il segnaposto.",
   "cms.show_the_general_area": "Mostra la zona generale",
   "cms.guests_see_an_area_around_your_home_until_they_book": "Gli ospiti vedono un’area intorno al tuo alloggio fino alla prenotazione.",
   "cms.show_the_specific_location": "Mostra la posizione esatta",

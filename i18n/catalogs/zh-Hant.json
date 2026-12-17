@@ -1836,7 +1836,7 @@
   "cms.the_upload_could_not_be_verified": "無法驗證上傳。",
   "cms.step_value_1_of_value_2": "第 {value_1} 步，共 {value_2} 步",
   "cms.no_matching_places_on_google_maps": "Google 地圖上沒有相符的地點",
-  "cms.map_move_it_to_place_the_pin": "地圖。移動地圖以放置大頭針。",
+  "cms.map_move_it_to_place_the_pin": "拖曳地圖以調整圖釘位置。",
   "cms.show_the_general_area": "顯示大致區域",
   "cms.guests_see_an_area_around_your_home_until_they_book": "預訂之前，房客會看到您住所周圍的區域。",
   "cms.show_the_specific_location": "顯示確切位置",

@@ -955,6 +955,11 @@ test('guided home setup exits to its business Catalog on direct loads and resume
         await expect(page.getByText('Choose up to two highlights to start your description.', { exact: true })).toBeVisible()
         await page.screenshot({ path: testInfo.outputPath(`account-setup-highlights-${entrance}-375.png`) })
       }
+      if (step.id === 'pin') {
+        await expect(page.getByText('Drag the map to reposition the pin.', { exact: true })).toBeVisible()
+        await expect(page.getByText(/100 Ocean Avenue/).first()).toBeVisible()
+        await page.screenshot({ path: testInfo.outputPath(`account-setup-pin-${entrance}-375.png`) })
+      }
       if (step.id === 'visibility') {
         const precise = page.getByRole('switch', { name: 'Show the specific location', exact: true })
         if (entrance === 'direct') await precise.click()

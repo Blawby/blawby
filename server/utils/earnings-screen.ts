@@ -109,12 +109,6 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
   const withHelp = (doc: Omit<CatalogScreenDocument, 'presentation' | 'fields'> & { fields?: CatalogScreenDocument['fields'] }): CatalogScreenDocument => ({
     presentation: dashboardPresentation, fields: [], ...doc, rows: [...doc.rows.map(row => row.group ? row : { ...row, group: 'main' }), ...help.rows], groups: [{ id: 'main', label: '' }, ...doc.groups ?? [], { id: 'help', label: help.group.label }] })
   const monthTitle = (month: string, options: Intl.DateTimeFormatOptions = { month: 'long', year: 'numeric' }) => formatCalendarDate(`${month}-01`, locale, options)
-  // A year navigator and a month picker as one filter list: each choice is the same screen for another period.
-  const periodFilters = (current: string, years: boolean, other: Record<string, string | undefined> = {}) => {
-    const year = Number(current.slice(0, 4))
-    return Array.from({ length: 12 }, (_, index) => `${year}-${String(index + 1).padStart(2, '0')}`).map(month => ({ value: month, label: monthTitle(month, { month: 'long' }),
-      ...route(years ? 'booking-value' : 'performance', { ...other, month, year: String(year) }) }))
-  }
   const sourceKey = (key: string) => key === 'captured_amount' ? 'paid' : key.replace(/^channel_/, '')
 
   if (leaf === 'index') {
@@ -136,7 +130,7 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
           status: 'warning' as const, value_align: 'end' as const, value: money(row.owed_minor, row.currency), to: bookingConversationOrRecordPath(slug, row.booking_id, row.conversation_id) })),
         ...toCollect.length > 3 ? [{ id: 'to-collect-all', group: 'to-collect', label: t('cms.show_all'), to: `/dashboard/${encodeURIComponent(slug)}/payments/unpaid` }] : [],
         ...performance.recent_payments.map(row => ({ id: row.id, group: 'activity', label: row.title,
-          summary: `${paymentStateLabel(row, locale)} · ${formatTimestamp(row.created_at, locale, 'UTC', { month: 'short', day: 'numeric' })}`,
+          summary: `${paymentStateLabel(row, locale)} · ${formatCalendarDate(row.day, locale, { month: 'short', day: 'numeric' })}`,
           image: row.image_url, image_size: 48, icon: 'i-lucide-receipt', value_align: 'end' as const,
           value: money(row.captured_amount - row.refunded_amount, row.currency), to: paymentTransactionPath(slug, row.id, row.booking_id) })),
         ...(performance.payouts_connected ? [{ ...stripeDashboardRow(locale, slug), group: 'payouts' }]
@@ -164,8 +158,7 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
     const total = data.items.reduce((sum, item) => sum + item.paid, 0)
     const share = (paid: number) => total ? Math.round((paid / total) * 1000) / 10 : 0
     return withHelp({ title: t('cms.performance'), lead: t('cms.monthly_view_value_1', { value_1: year }),
-      filters: periodFilters(month, false, { future: future ? 'true' : undefined }), filter_label: t('cms.month'), active_filter: month,
-      cards: [{ id: 'year', label: t('cms.summary'), value: value(shown(selected), data.currency), summary: t('cms.total_for_value_1_value_2', { value_1: monthTitle(month, { month: 'long' }), value_2: data.currency }), card_style: 'report',
+      cards: [{ id: 'year', label: t('cms.earnings_by_month'), card_style: 'report',
         chart: monthsChart(data.months.map(row => ({ month: row.month, parts: later(row) ? null : earningsParts(row, future), ...(later(row) ? {} : { total: shown(row)! }) })), { locale, current, currency: data.currency, selected: month, label: t('cms.earnings_by_month'), hidden: t('cms.future_value_hidden'), previous_label: t('cms.previous_month'), next_label: t('cms.next_month'),
           table: chartTable(t('cms.total')), open: next => visit({ month: next, year: String(year) }) }) },
         // The month by source, each led by its colour in the bars, then what is still to come and the total; the paid part opens into its breakdown.

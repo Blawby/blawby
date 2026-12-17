@@ -385,7 +385,7 @@ test('a new owner builds a draft and creates a site through the routed flow', as
   expect(placesRequests).toEqual([])
 })
 
-test('Today resumes the activated restaurant menu without borrowing another business location', async ({ request, playwright, baseURL }) => {
+test('Today resumes the activated restaurant menu without borrowing another business location', async ({ request, playwright, page, baseURL }, testInfo) => {
   test.skip(Boolean(process.env.PLAYWRIGHT_PREVIEW_URL), 'Onboarding writes require local disposable data.')
   await loginAs(request, baseURL!, 'user-e2e-onboarding-wizard')
   const name = `E2E Menu Resume ${Date.now().toString(36)}`
@@ -422,6 +422,14 @@ test('Today resumes the activated restaurant menu without borrowing another busi
     id: `product.create:${created.organization_id}`, to: expectedPath,
     destination: expect.objectContaining({ native: 'guided-offering', query: { kind: 'dish', location_id: created.location_id } }),
   }))
+  await loginAs(page.request, baseURL!, 'user-e2e-onboarding-wizard')
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.goto(`/dashboard/${created.organization_slug}/products/first-menu`)
+  await expect(page.getByRole('heading', { name: 'Choose a location for the menu', exact: true })).toBeVisible()
+  await page.screenshot({ path: testInfo.outputPath('account-setup-empty-menu-375.png') })
+  const unscoped = await request.get('/api/dashboard/onboarding/offering', { params: { org: created.organization_slug } })
+  expect(unscoped.status()).toBe(200)
+  expect((await unscoped.json()).step.id).toBe('location')
   const guide = await request.get('/api/dashboard/onboarding/offering', { params: { org: created.organization_slug, location_id: created.location_id } })
   expect(guide.status(), await guide.text()).toBe(200)
   expect((await guide.json()).step).toMatchObject({ id: 'section', title: 'What should your first menu section be called?' })
@@ -434,6 +442,9 @@ test('Today resumes the activated restaurant menu without borrowing another busi
   const owner = await playwright.request.newContext({ baseURL })
   try {
     await loginAs(owner, baseURL!, 'user-e2e-kikuzuki-owner')
+    const firstMenu = await owner.get('/api/dashboard/catalog', { params: { org: established.slug, view: 'offering_setup', document: 'true' } })
+    expect(firstMenu.status()).toBe(200)
+    expect((await firstMenu.json()).redirect_to).toBe(`/dashboard/${established.slug}/products?kind=menu`)
     const establishedToday = await owner.get('/api/dashboard/today', { params: { org: established.slug } })
     expect(establishedToday.status(), await establishedToday.text()).toBe(200)
     const body = await establishedToday.json() as { cards: Array<{ to: string | null }> }

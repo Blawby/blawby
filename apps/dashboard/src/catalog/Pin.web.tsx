@@ -67,7 +67,9 @@ export function PinControl({ field, value, setValue, draft, disabled, ink }: Pin
     })()
     return () => { live = false; map?.remove() }
   }, [attempt, selectedCenter])
-  return <View style={{ gap: 8 }}><View accessibilityLabel={config.interactive ? config.move_label : field.label} style={{ borderRadius: 12, overflow: 'hidden', borderWidth: 1, borderColor: ink.border, position: 'relative' }}>
+  return <View style={{ gap: 8 }}>
+    {config.address_keys ? <Text style={{ color: ink.text }}>{config.address_keys.map(key => draft[key]).filter(Boolean).join(', ')}</Text> : null}
+    {config.instruction ? <Text style={{ color: ink.secondary }}>{config.instruction}</Text> : null}<View accessibilityLabel={config.interactive ? config.move_label : field.label} style={{ borderRadius: 12, overflow: 'hidden', borderWidth: 1, borderColor: ink.border, position: 'relative' }}>
     <div ref={container} data-testid="stay-setup-map" data-pin-placed={Boolean(readPin(value))} style={{ width: '100%', height: config.interactive ? 400 : 240 }} />
     {ready && (value || suggestion) ? <View pointerEvents="none" style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, alignItems: 'center', justifyContent: 'center' }}>
       {start.approximate ? <View style={{ width: 112, height: 112, borderRadius: 56, borderWidth: 1, borderColor: ink.accent, backgroundColor: alpha(ink.accent, 0.15) }} />

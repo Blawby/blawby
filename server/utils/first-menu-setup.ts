@@ -43,7 +43,20 @@ function readMenuSetup(context: OfferingSetupContext, locationId: string) {
 
 export async function firstMenuSetup(context: OfferingSetupContext, locationId: string | undefined, requested: string | undefined, answer: OfferingSetupAnswer | null): Promise<OfferingSetupResponse> {
   const { db, env, organizationId, orgSlug, actorId, principal, t } = context
-  if (!locationId) throw invalidOfferingAnswer(t('offering_setup_choose_menu_location'))
+  if (!locationId) {
+    if (context.read.products.length) return { to: `${offeringToday(orgSlug)}/products?kind=menu` }
+    const locations = [...context.read.fullLocations.values()].filter(location => location.status === 'active')
+    if (answer?.action === 'exit') return { to: context.exitTo ?? offeringToday(orgSlug) }
+    if (answer) {
+      if (answer.step !== 'location') throw offeringSetupChanged(t)
+      const selected = submittedValue(answer, 'location')
+      if (!locations.some(location => location.id === selected)) throw invalidOfferingAnswer(t('offering_setup_choose_menu_location'))
+      return { to: firstMenuSectionSetupPath(orgSlug, selected), guide: true }
+    }
+    return offeringScreen(t, { id: 'location', title: t('offering_setup_choose_menu_location'), index: 0, total: 1,
+      fields: [offeringField('location', t('location'), 'choice', '', { choices: locations.map(location => ({ value: location.id, label: location.title })) })],
+      backTo: context.exitTo ?? offeringToday(orgSlug), exitTo: context.exitTo ?? offeringToday(orgSlug) })
+  }
   const location = context.read.fullLocations.get(locationId)
   if (location?.id !== locationId || location.status !== 'active') {
     throw new HTTPError({ statusCode: 404, statusMessage: t('offering_setup_active_location_not_found'), data: { code: 'LOCATION_NOT_FOUND', field: 'location_id' } })

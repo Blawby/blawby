@@ -1867,7 +1867,7 @@
   "cms.the_upload_could_not_be_verified": "アップロードを確認できませんでした。",
   "cms.step_value_1_of_value_2": "ステップ {value_1}/{value_2}",
   "cms.no_matching_places_on_google_maps": "Google マップに一致する場所がありません",
-  "cms.map_move_it_to_place_the_pin": "地図。動かしてピンの位置を決めてください。",
+  "cms.map_move_it_to_place_the_pin": "地図をドラッグしてピンの位置を調整してください。",
   "cms.show_the_general_area": "おおよそのエリアを表示",
   "cms.guests_see_an_area_around_your_home_until_they_book": "予約が確定するまで、ゲストには住まい周辺のエリアが表示されます。",
   "cms.show_the_specific_location": "正確な場所を表示",

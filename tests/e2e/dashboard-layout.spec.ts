@@ -8,7 +8,7 @@ import { mcpData, mcpRequest } from './helpers/mcp'
 import { acquireTenantMutationLock } from './helpers/tenant-mutation-lock'
 import type { Product, CatalogProduct } from '../../server/types/products'
 import { catalogScreenDocumentSchema, type CatalogScreenDocument } from '../../shared/catalog-screen'
-import { ACCOUNT_SETTINGS_DESTINATION } from '../../shared/account-screen'
+import { accountAvailabilityPath, ACCOUNT_SETTINGS_DESTINATION } from '../../shared/account-screen'
 import { countCatalog, type CatalogCounts } from '../../utils/product-presentation'
 import { seed, seededTenant } from './seed/manifest'
 import { devLoginHeaders, readLocalTenant, seededSiteHeaders, seededSiteURL } from './test-env'
@@ -171,7 +171,7 @@ test('listing choices, custom link, booking mode and amenities save and reload o
     const link = page.getByRole('textbox', { name: 'Custom link', exact: true })
     await expect(link).toHaveValue(original.slug)
     // Before the host types, the public address shows once, under the field, and nothing says it is unchanged.
-    await expect(page.getByText(new RegExp(`^https?://[^ ]+/stays/${original.slug}$`))).toHaveCount(1)
+    await expect(page.getByRole('dialog', { name: 'Custom link', exact: true }).getByText(new RegExp(`^https?://[^ ]+/stays/${original.slug}$`))).toHaveCount(1)
     await expect(page.getByText(/Nothing changed/)).toHaveCount(0)
     await page.screenshot({ path: testInfo.outputPath('listing-editor-row-04-custom-link-375.png') })
     await link.fill(original.slug.toUpperCase() + '!')
@@ -213,9 +213,28 @@ test('listing choices, custom link, booking mode and amenities save and reload o
     await page.screenshot({ path: testInfo.outputPath('listing-editor-custom-link-reloaded-375.png') })
 
     await open(page, `${listing}/property-type`)
+    const propertyTypes = page.getByRole('radiogroup', { name: 'Property type', exact: true })
+    await page.getByRole('radio', { name: 'House', exact: true }).click()
+    await expect(propertyTypes.getByRole('radio', { name: /^Townhouse/ })).toBeVisible()
+    await expect(propertyTypes.getByRole('radio', { name: /^Rental unit/ })).toHaveCount(0)
+    await propertyTypes.getByRole('radio', { name: 'Home', exact: true }).click()
+    const houseSaved = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === endpoint)
+    await page.getByTestId('catalog-save').click()
+    expect((await houseSaved).status()).toBe(200)
+    const houseRead = await page.request.get(endpoint)
+    expect(houseRead.status()).toBe(200)
+    expect((await houseRead.json()).product.stay).toMatchObject({ property_type_group: 'houses', property_type: 'house' })
+    await open(page, `${listing}/property-type`)
+    await expect(page.getByRole('radio', { name: 'House', exact: true })).toBeChecked()
+    await expect(propertyTypes.getByRole('radio', { name: /^Townhouse/ })).toBeVisible()
+    await expect(propertyTypes.getByRole('radio', { name: /^Rental unit/ })).toHaveCount(0)
+    await propertyTypes.getByRole('radio', { name: 'Home', exact: true }).scrollIntoViewIfNeeded()
+    await page.screenshot({ path: testInfo.outputPath('calendar-walk40-house-types-375.png') })
     // Two groups, titled as Airbnb titles them: the kind of place, then its type.
     await expect(page.getByText('Which is most like your place?', { exact: true })).toBeVisible()
     await page.getByRole('radio', { name: 'Apartment', exact: true }).click()
+    await expect(propertyTypes.getByRole('radio', { name: /^Townhouse/ })).toHaveCount(0)
+    await expect(propertyTypes.getByRole('radio', { name: /^Rental unit/ })).toBeVisible()
     await expect(page.getByText('Property type', { exact: true }).last()).toBeVisible()
     await page.getByRole('radio', { name: /^Loft/ }).click()
     const propertySaved = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === endpoint)
@@ -2337,7 +2356,7 @@ test('All Homes draws its first dates from the calendar document and returns to 
     expect((await staleWrite.json()).data.code).toBe('STAY_NIGHT_IN_PAST')
     expect(await readPastNight()).toEqual(beforeRejectedWrite)
 
-    const filters = page.getByRole('button', { name: 'Filters', exact: true })
+    const filters = page.getByRole('button', { name: 'Search', exact: true })
     const search = page.getByRole('searchbox', { name: 'Search', exact: true })
     await expect(search).toHaveCount(0)
     await filters.click()
@@ -2363,6 +2382,8 @@ test('All Homes draws its first dates from the calendar document and returns to 
     await expect(search).toHaveCount(0)
     await filters.click()
     await expect(search).toBeVisible()
+    await page.setViewportSize(EVIDENCE_PHONE)
+    await page.screenshot({ path: testInfo.outputPath('calendar-walk40-search-375.png') })
     await expect(search).toHaveValue('')
     const currentMonth = june.check_in_date.slice(0, 7)
     const nextMonth = addLocalDays(currentMonth + '-01', 31).slice(0, 7)
@@ -3535,6 +3556,47 @@ test.describe('dashboard pane hierarchy', () => {
     }
   })
 
+  test('walk corrections show the host the selected month and bounded introduction', async ({ page }, testInfo) => {
+    const tenant = seededTenant('lodging')
+    await page.setViewportSize(EVIDENCE_PHONE)
+    const root = `/dashboard/${tenant.slug}`
+    await open(page, `${root}/earnings/performance`)
+    await expect(page.getByRole('dialog', { name: 'Performance', exact: true }).getByRole('heading', { name: 'Performance', exact: true })).toBeVisible()
+    await expect(page.getByRole('dialog', { name: 'Performance', exact: true }).getByRole('heading', { name: 'Summary', exact: true })).toHaveCount(0)
+    await expect(page.getByRole('group', { name: 'Earnings by month', exact: true })).toBeVisible()
+    await page.screenshot({ fullPage: true, path: testInfo.outputPath('calendar-walk40-performance-off-375.png') })
+    await page.getByRole('switch', { name: 'Display future earnings', exact: true }).click()
+    await expect(page.getByRole('switch', { name: 'Display future earnings', exact: true })).toBeChecked()
+    await page.screenshot({ fullPage: true, path: testInfo.outputPath('calendar-walk40-performance-on-375.png') })
+    await open(page, `${root}/earnings`)
+    await expect(page.getByTestId('dashboard-menu-performance')).toBeVisible()
+    await page.screenshot({ path: testInfo.outputPath('calendar-walk40-earnings-375.png') })
+    await open(page, `${root}/products/${tenant.products['cabin-64']!.id}`)
+    await expect(page.getByTestId('catalog-custom-link')).toContainText('http')
+    await page.getByTestId('catalog-custom-link').scrollIntoViewIfNeeded()
+    await page.screenshot({ path: testInfo.outputPath('calendar-walk40-custom-link-375.png') })
+    await open(page, accountAvailabilityPath(tenant.organizationId) + '/profile/bio')
+    const bio = page.getByRole('textbox', { name: 'About you', exact: true })
+    await expect(bio).toBeVisible()
+    await expect(bio).toHaveCSS('border-top-width', '1px')
+    await expect(page.getByText(/\d+ \/ 2000/)).toBeVisible()
+    const original = await bio.inputValue()
+    await bio.fill('a'.repeat(2001))
+    await expect(page.getByRole('alert').filter({ hasText: 'This text is too long.' })).toBeVisible()
+    await expect(page.getByTestId('catalog-save')).toBeDisabled()
+    await page.screenshot({ path: testInfo.outputPath('calendar-walk40-profile-validation-375.png') })
+    await bio.fill(original)
+    await page.screenshot({ path: testInfo.outputPath('calendar-walk40-profile-375.png') })
+    await open(page, accountAvailabilityPath(tenant.organizationId) + '/profile/name')
+    await expect(page.getByRole('textbox', { name: 'Name', exact: true })).toBeVisible()
+    await page.screenshot({ path: testInfo.outputPath('calendar-walk40-profile-name-unchanged-375.png') })
+    const restaurant = seededTenant('restaurant')
+    await open(page, `/dashboard/${restaurant.slug}/products/first-menu`)
+    await expect(page).toHaveURL(`/dashboard/${restaurant.slug}/products?kind=menu`)
+    await expect(page.getByTestId(`selector-item-menu-${restaurant.locations['west-village']!.id}`)).toBeVisible()
+    await page.screenshot({ path: testInfo.outputPath('calendar-walk40-existing-menu-375.png') })
+  })
+
   test('quick reply presets save and reload their canonical schedule', async ({ page }, testInfo) => {
     const tenant = seededTenant('lodging')
     const home = tenant.products['cabin-64']!
@@ -3559,7 +3621,7 @@ test.describe('dashboard pane hierarchy', () => {
     await page.screenshot({ path: testInfo.outputPath('calendar-row-02-message-variables-375.png') })
     const title = 'Arrival timing'
     await page.getByRole('textbox', { name: 'Name', exact: true }).fill(title)
-    await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Your arrival details are ready.')
+    await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Your {{nights}} nights arrival details are ready.')
     await page.getByRole('button', { name: /^Scheduling/ }).click()
     await expect(page.getByRole('radio', { name: '5 minutes after a new reservation', exact: true })).toBeInViewport()
     await expect(page.getByRole('radio', { name: 'Custom time', exact: true })).toBeInViewport()
@@ -3590,6 +3652,10 @@ test.describe('dashboard pane hierarchy', () => {
     const created = (await response.json()).templates.find((entry: { title: string }) => entry.title === title)
     await writeFile(testInfo.outputPath('calendar-saved-message-scheduled.json'), JSON.stringify(created))
     expect(created.schedule).toMatchObject({ trigger: 'check_in', offset_days: -1, local_time: '10:00', send_if_booked_late: true, product_ids: [home.id] })
+    await open(page, path)
+    await expect(page.getByText('Nights', { exact: true })).toBeVisible()
+    await expect(page.getByText('Nights', { exact: true })).toHaveCSS('font-weight', '500')
+    await page.screenshot({ path: testInfo.outputPath('calendar-walk40-quick-tokens-375.png') })
     const quickDocument = await page.request.get(`/api/dashboard/message-templates?path=${encodeURIComponent(path)}`)
     expect(quickDocument.status()).toBe(200)
     const quickList = await quickDocument.json()
@@ -3737,6 +3803,10 @@ test.describe('dashboard pane hierarchy', () => {
       await page.screenshot({ path: testInfo.outputPath('automatic-message-preview.png') })
       await form.getByRole('button', { name: 'Create automatic message', exact: true }).click()
       await expect(form).toBeHidden()
+      await page.setViewportSize(EVIDENCE_PHONE)
+      await expect(page.getByText('First name', { exact: true })).toBeVisible()
+      await expect(page.getByText('First name', { exact: true })).toHaveCSS('font-weight', '500')
+      await page.screenshot({ path: testInfo.outputPath('calendar-walk40-automatic-tokens-375.png') })
       const list = await page.request.get(templates, { params: { org: tenant.slug, limit: '100', offset: '0' } })
       expect(list.status()).toBe(200)
       const { templates: entries } = await list.json() as { templates: Array<{ id: string; version: number; title: string; body: string; schedule: unknown }> }

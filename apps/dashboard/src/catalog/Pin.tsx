@@ -27,7 +27,9 @@ export function PinControl({ field, value, setValue, draft, disabled, ink }: Pin
       .catch((cause: unknown) => { if (live) setFailure(say(cause, 'read', config.lookup_failed_label)) })
     return () => { live = false }
   }, [attempt, selectedCenter])
-  return <View style={{ gap: 8 }}><View accessibilityLabel={config.interactive ? config.move_label : field.label} style={{ height: config.interactive ? 400 : 240, borderRadius: 12, overflow: 'hidden', borderWidth: 1, borderColor: ink.border }}>
+  return <View style={{ gap: 8 }}>
+    {config.address_keys ? <Text style={{ color: ink.text }}>{config.address_keys.map(key => draft[key]).filter(Boolean).join(', ')}</Text> : null}
+    {config.instruction ? <Text style={{ color: ink.secondary }}>{config.instruction}</Text> : null}<View accessibilityLabel={config.interactive ? config.move_label : field.label} style={{ height: config.interactive ? 400 : 240, borderRadius: 12, overflow: 'hidden', borderWidth: 1, borderColor: ink.border }}>
     {view ? <Map style={{ flex: 1 }} mapStyle={config.style_url} dragPan={config.interactive} touchRotate={false} touchPitch={false}
       onRegionDidChange={event => {
         const { userInteraction, center, zoom } = event.nativeEvent

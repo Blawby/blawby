@@ -6,7 +6,7 @@ import { Modal, dialogOpen } from '../Dialog'
 import type { ListRenderItem, NativeScrollEvent, NativeSyntheticEvent } from 'react-native'
 import type { DashboardHost, DashboardProps, HostRoute } from '../host'
 import { CatalogReadPlaceholder } from '../catalog/CatalogReadPlaceholder'
-import { ArrowLeft, ChevronRight, Plus, X } from '../Glyphs'
+import { ArrowLeft, ChevronRight, Plus, Search, X } from '../Glyphs'
 import { ArrowUp, ChevronDown, ChevronLeft, List, Settings, SlidersHorizontal, TriangleAlert } from '../ScreenGlyphs'
 import type { BusinessCalendarScreen as CalendarDocument } from '../../../../shared/catalog-screen'
 import { homeCalendarToday, homeCalendarScopeSchema, type homeCalendarViewportSchema, type HomeCalendarWindow } from '../../../../shared/home-calendar-viewport'
@@ -277,6 +277,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
   const previousSearch = useRef(search)
   const searchQuery = search.trim()
   const [showSearch, setShowSearch] = useState(false)
+  const [showFilters, setShowFilters] = useState(false)
   const openingResult = useRef(false)
   const committedSearch = useRef<{ to: string } | undefined>(undefined)
   const observedSearch = useRef({ route: webRoute, query: routeSearch })
@@ -773,11 +774,9 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
     {location && location.choices.length > 1 ? <View style={{ minWidth: 140, maxWidth: 240 }}>
       <SelectField label={location.label} value={location.value} choices={location.choices} ink={colors} pill setValue={value => {
         const choice = location.choices.find(option => option.value === value)
-        if (choice) { setShowSearch(false); void open(atVisibleMonth(choice.to)) }
+        if (choice) { setShowFilters(false); void open(atVisibleMonth(choice.to)) }
       }} />
     </View> : null}
-    <View style={styles.search}><SearchField label={bookingSearch.label} value={search} setValue={updateSearch} ink={colors} maxLength={200}
-      close={search.length > 0 ? { label: labels.close, action: () => updateSearch('') } : undefined} /></View>
   </View>
   const dismissPicker = () => setPicker(undefined)
   function pickDate(day: string) {
@@ -838,11 +837,14 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
               disabled={refreshing} action={() => setPicker('view')} />}
             {wide && addStay && <Control label={labels.add_stay} icon={Plus} colors={colors} size={controlSize} action={() => { void open(addStay) }} />}
             {!refreshing && document.settings_to && <Control round label={p.settings_label} icon={Settings} colors={colors} size={controlSize} action={() => { void open(document.settings_to!) }} />}
-            <Control round label={filters?.label ?? bookingSearch.label} icon={SlidersHorizontal} colors={colors} size={controlSize} selected={showSearch} action={() => setShowSearch(value => !value)} />
+            <Control round label={bookingSearch.label} icon={Search} colors={colors} size={controlSize} selected={showSearch} action={() => setShowSearch(value => !value)} />
+            {location && location.choices.length > 1 && <Control round label={filters!.label} icon={SlidersHorizontal} colors={colors} size={controlSize} selected={showFilters} action={() => setShowFilters(value => !value)} />}
           </View>
       </View>
       {!wide && <View style={styles.compactDates}>{dateControls}</View>}
-      {showSearch && filterPanel}
+      {showFilters && filterPanel}
+      {showSearch && <View style={styles.search}><SearchField label={bookingSearch.label} value={search} setValue={updateSearch} ink={colors} maxLength={200} autoFocus
+      close={search.length > 0 ? { label: labels.close, action: () => updateSearch('') } : undefined} /></View>}
     </View>
     {picker && <Modal visible transparent animationType="fade" presentationStyle="overFullScreen"
       accessibilityLabel={picker === 'month' ? labels.month : labels.view} onRequestClose={dismissPicker}>
@@ -986,7 +988,7 @@ const styles = StyleSheet.create({
   monthButton: allHomesVisual.monthButton,
   month: allHomesVisual.month,
   filters: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingTop: 8 },
-  search: { flexGrow: 1, flexBasis: 200, maxWidth: 320 },
+  search: { width: '100%', maxWidth: 320 },
   dateHeader: { borderBottomWidth: StyleSheet.hairlineWidth },
   dateColumns: { alignItems: 'stretch' },
   day: allHomesVisual.day,

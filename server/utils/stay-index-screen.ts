@@ -53,7 +53,7 @@ export function stayIndexScreenPane(event: H3Event, slug: string, productId: str
   } }
 }
 
-async function stayIndexScreen(event: H3Event, slug: string, productId: string, { product, locations, collections, preview_url, host_profile_published, assigned_member_name }: Awaited<ReturnType<ReturnType<typeof prepareDashboardProductRead>['read']>>,
+async function stayIndexScreen(event: H3Event, slug: string, productId: string, { product, locations, collections, preview_url, custom_link_url, host_profile_published, assigned_member_name }: Awaited<ReturnType<ReturnType<typeof prepareDashboardProductRead>['read']>>,
   { env, organization }: MemberResources, home: ReturnType<ReturnType<typeof prepareStayHomeCore>['read']> | null, airbnbLinked: boolean, showArrivalPreview: boolean, unitNames: string[]): Promise<CatalogScreenDocument> {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
@@ -158,7 +158,7 @@ async function stayIndexScreen(event: H3Event, slug: string, productId: string, 
     ...(product.page ? [{ id: 'page', label: t('page_content'), summary: product.page.title,
       ...(canPreview ? { to: `/dashboard/${encodeURIComponent(slug)}/website/pages/${encodeURIComponent(product.page.id)}`, native: 'page', query: { page_id: product.page.id } } : {}) }] : []),
     row('price', t('pricing'), nightly || (typeof pricingNote === 'string' && pricingNote.trim() ? pricingNote : t('no_price_set')), { placeholder: !nightly && !(typeof pricingNote === 'string' && pricingNote.trim()), to: `${base}/price`, document: listing('price'), ...(nightly ? { summary_style: 'title' } : {}) }),
-    row('custom-link', t('custom_link'), product.slug),
+    row('custom-link', t('custom_link'), custom_link_url ?? (product.slug || t('not_set'))),
     row('property-type', t('property_type'), typeLabel || t('choose_property_type'), { placeholder: !typeLabel }),
     row('rooms', t('rooms_and_beds'), rooms || t('none_set'), { placeholder: stay.bedrooms === null && stay.beds === null && stay.bathrooms === null }),
     { ...row('amenities', t('amenities'), amenityLines.length ? count(amenityLines.length, t('amenity'), t('amenities_514362')) : t('no_amenities_selected'), { placeholder: !amenityLines.length }),

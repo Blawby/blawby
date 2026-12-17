@@ -556,7 +556,11 @@ test('public profile edits all authored fields together and reloads the saved pr
   const introduction = page.getByRole('textbox', { name: 'About you', exact: true })
   await expect(introduction).toHaveValue(biography)
   await expect(page.getByText('Share a little about yourself so people can get to know you.', { exact: true })).toBeVisible()
-  await expect.poll(() => introduction.evaluate(element => element.clientHeight >= element.scrollHeight)).toBe(true)
+  const boundedHeight = await introduction.evaluate(element => element.clientHeight)
+  await introduction.fill('An introduction with enough text to scroll. '.repeat(40))
+  await expect.poll(() => introduction.evaluate(element => element.clientHeight)).toBe(boundedHeight)
+  await expect.poll(() => introduction.evaluate(element => element.scrollHeight > element.clientHeight)).toBe(true)
+  await introduction.fill(biography)
   await page.screenshot({ path: info.outputPath('account-setup-introduction-375.png'), fullPage: true })
 })
 

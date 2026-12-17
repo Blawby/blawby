@@ -7,7 +7,7 @@ import { applicationLocale, sourceLocaleFromRows, sourceLocaleQuery } from '~/se
 import { automaticMessageReader, automaticMessagesLink, scheduledMessagesLink, quickRepliesLink, inboxScreenFilters, inboxScreenLink, type InboxScreenQuery } from '~/shared/inbox-screen'
 import type { InboxListPage } from '~/server/domain/guest-threads/types'
 import { messageTemplate, messageTemplateQuery, messageOfferingsQuery, prepareMessageTemplates, readMessageOfferings, requireMessageTemplate, type MessageTemplateRow, type MessageOfferingRow, type MessageTemplateKind } from '~/server/domain/guest-messaging'
-import { conversationMessageVariablesQuery, GUEST_MESSAGE_VARIABLES, hasGuestMessageVariables, labelGuestMessageVariables, renderQuickReply, type ConversationMessageVariablesRow } from '~/server/domain/guest-message-variables'
+import { conversationMessageVariablesQuery, GUEST_MESSAGE_VARIABLES, hasGuestMessageVariables, guestMessageInsertions, renderQuickReply, type ConversationMessageVariablesRow } from '~/server/domain/guest-message-variables'
 import { STAY_CHANNELS, STAY_CHANNEL_LABELS, type StayChannel } from '~/shared/stay-channels'
 import { isScheduledCancellationCode, isScheduledFailureCode, SCHEDULED_CANCELLATION_REASONS, SCHEDULED_FAILURE_REASONS, messagingError, parseMessageListQuery, scheduledFailureFix, scheduledFailureRemedy } from '~/server/domain/guest-message-schedule'
 import { prepareScheduledGuestMessages } from '~/server/domain/guest-messaging'
@@ -332,7 +332,7 @@ export async function readAutomaticMessagesScreen(event: H3Event, path: unknown)
     const draft = conversation && sourceLocale ? renderQuickReply(template.body, conversation, sourceLocale) : null
     const row = group('column', 'automatic-message:' + template.id, 'body', [
       label('automatic-name:' + template.id, template.title, 'bold'),
-      ...(!conversationId || draft !== null ? [label('automatic-body:' + template.id, draft ?? labelGuestMessageVariables(template.body, key => t(variableLabels[key])))] : []),
+      ...(!conversationId || draft !== null ? [{ ...label('automatic-body:' + template.id, draft ?? template.body), ...(draft === null ? { insertions: guestMessageInsertions(template.body, key => t(variableLabels[key])) } : {}) }] : []),
       ...(conversationId && draft === null ? [label('quick-reply-unavailable:' + template.id, t('quick_reply_variables_unavailable'), 'detail')] : []),
       ...(template.schedule && !conversationId ? [
         label('automatic-schedule:' + template.id, messageScheduleLabel(template.schedule, organization.vertical, applicationLocale(event)), 'detail'),

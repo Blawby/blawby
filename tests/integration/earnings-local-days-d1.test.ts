@@ -61,7 +61,7 @@ test('transactions are the money of the business\'s own days, as its months coun
       assert.equal(response.status, 200, `${path}: ${await response.clone().text()}`)
       return response
     }
-    type Document = { rows: Array<{ id: string; label: string; group?: string; value?: string; to?: string }>; groups: Array<{ id: string; label: string }> }
+    type Document = { rows: Array<{ id: string; label: string; group?: string; value?: string; summary?: string; to?: string }>; groups: Array<{ id: string; label: string }> }
     const screen = async (query: string) => await (await get(`/api/dashboard/catalog?org=org-a&document=true&view=earnings&${query}`)).json() as Document
     const thb = (value: string | undefined) => value?.replace(/\s/g, ' ')
 
@@ -70,6 +70,10 @@ test('transactions are the money of the business\'s own days, as its months coun
     assert.equal(march.rows.find(row => row.id === 'month-transactions')?.to, '/dashboard/org-a/earnings/transactions?from=2026-03-01&through=2026-03-31')
     const performance = await (await get('/api/dashboard/payments?org=org-a&view=performance&year=2026&month=2026-03')).json() as { months: Array<{ month: string; total: number }> }
     assert.equal(performance.months.find(month => month.month === '2026-03')?.total, 151000)
+    const landing = await screen('leaf=index&month=2026-03')
+    assert.equal(landing.rows.find(row => row.id === 'pay-march')?.summary, 'Paid · Mar 1')
+    const ledger = await (await get('/api/dashboard/payments?org=org-a&view=transactions&from=2026-03-01&through=2026-03-31')).json() as { payments: Array<{ id: string; day: string }> }
+    assert.equal(ledger.payments.find(row => row.id === 'pay-march')?.day, '2026-03-01')
 
     // The link's screen lists the payment made at 00:30 on 1 March, not the one at 23:30 the night before, and the recorded cash; its total, under
     // its own heading, is the Performance month's and the sum of its lines. Export CSV is a row of its own.

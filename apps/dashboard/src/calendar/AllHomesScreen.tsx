@@ -221,7 +221,7 @@ const HomeRow = memo(function HomeRow({ row, columns, stays, bars, left, homeWid
       const parts = shared!.parts.get(bar.key)
       return parts ? <ReservationBar key={bar.key}
         bar={bar} parts={parts} offset={offset} start={left - homeWidth + bar.left} cellWidth={cellWidth}
-        home={home.internal_name} reserved={labels.held} overbooked={labels.overbooked} colors={colors}
+        home={home.internal_name} overbooked={labels.overbooked} colors={colors}
         open={() => press(home.product_id, bar.day.date, bar.stay)} onKeyDown={event => keyDown(event, home.product_id, bar.day.date, bar.stay)}
         onBlur={() => blurStay(bar.stay.booking_id)} /> : null
     })}{shared?.crowds.map((crowd) => {

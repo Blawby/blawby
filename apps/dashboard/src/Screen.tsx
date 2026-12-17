@@ -245,10 +245,12 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     }, node, action.kind === 'submit' ? { item: item ?? node ?? 'screen', title: action.failure.title, dismiss: action.failure.dismiss } : undefined)
   }
   async function updateDevice(command: DeviceCommand) {
-    const revision = ++deviceRevision.current
+    ++deviceRevision.current
     const snapshot = await host.device(command)
-    if (deviceRevision.current === revision) { setDevice(snapshot); setDeviceError(false) }
-    else if (current.current.available) await current.current.readDevice()
+    // The device command notifies subscribers before returning. Its completed result supersedes those reads.
+    ++deviceRevision.current
+    setDevice(snapshot)
+    setDeviceError(false)
   }
   function deviceAction(command: DeviceCommand) {
     return act(() => command === 'notificationState' ? readDevice(true) : updateDevice(command), 'device')

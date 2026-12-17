@@ -3,7 +3,6 @@ import { Animated, Image, Platform, Pressable, StyleSheet, View } from 'react-na
 import { Text } from '../Typography'
 import type { ImageSourcePropType } from 'react-native'
 import { STAY_CHANNEL_COLORS, STAY_CHANNEL_LABELS } from '../../../../shared/stay-channels'
-import { stayGuestFirstName } from '../../../../shared/bookings'
 import { allHomesVisual, reservationCorners, type VisibleStay, type BarPart } from '../../../../shared/all-homes-layout'
 import type { DashboardPresentation } from '../../../../shared/dashboard-presentation'
 
@@ -14,13 +13,13 @@ const marks: Record<'airbnb' | 'vrbo' | 'direct', ImageSourcePropType> = {
 }
 
 type KeyHandler = NonNullable<React.ComponentProps<typeof Pressable>['onKeyDown']>
-export function ReservationBar({ bar, parts, offset, start, cellWidth, home, reserved, overbooked, colors, open, onKeyDown, onBlur }: {
+export function ReservationBar({ bar, parts, offset, start, cellWidth, home, overbooked, colors, open, onKeyDown, onBlur }: {
   bar: VisibleStay; parts: readonly BarPart[]; offset: Animated.Value; start: number; cellWidth: number
-  home: string; reserved: string; overbooked?: string; colors: DashboardPresentation['light']; open: () => void; onKeyDown: KeyHandler; onBlur: () => void
+  home: string; overbooked?: string; colors: DashboardPresentation['light']; open: () => void; onKeyDown: KeyHandler; onBlur: () => void
 }) {
   const { stay, key: barKey, day, left } = bar
   const channel = stay.channel
-  const name = stayGuestFirstName(stay.guest_name) || (channel ? STAY_CHANNEL_LABELS[channel] : reserved)
+  const name = stay.label
   const labels = [name, ...(stay.total_label ? [stay.total_label] : []), ...(stay.status_label ? [stay.status_label] : [])]
   const [widths, measure] = useState<Record<string, number>>({})
   const measuring = labels.some((label, index) => widths[`${index}:${label}`] === undefined)
@@ -59,14 +58,14 @@ export function ReservationBar({ bar, parts, offset, start, cellWidth, home, res
         borderTopLeftRadius: startRadius, borderBottomLeftRadius: startRadius,
         borderTopRightRadius: endRadius, borderBottomRightRadius: endRadius }]}>
       {/* A stay that left on the first visible morning is only its last third of a day: too narrow for a name. */}
-      {part === named && width >= 16 + (channel ? 12 : 0) ? <Animated.View pointerEvents="none" style={[styles.caption,
+      {part === named && width >= 16 + (channel ? 12 : 0) ? <Animated.View pointerEvents="none" style={[styles.caption, { maxWidth: width, width: Math.min(width, Math.max(cellWidth, shown)) },
         measuring && styles.openingCaption, inset && { transform: [{ translateX: inset }] }]}>
         {channel === 'booking_com' ? <Text style={[styles.initial, { color: foreground }]}>B.</Text>
           : channel ? <Image accessible={false} source={marks[channel]} resizeMode="contain" style={styles.logo} /> : null}
         {caption.map(({ key, label, fits }, at) => <Text key={key} aria-hidden onLayout={({ nativeEvent }) => {
           const measured = Math.ceil(nativeEvent.layout.width)
           measure(current => current[key] === measured ? current : { ...current, [key]: measured })
-        }} numberOfLines={1} style={[styles.name, { color: foreground, opacity: at === 0 || measuring || fits ? 1 : 0 }]}>{at ? `· ${label}` : label}</Text>)}
+        }} numberOfLines={1} ellipsizeMode="tail" style={[styles.name, at === 0 && { flexShrink: 1 }, { color: foreground, opacity: at === 0 || measuring || fits ? 1 : 0 }]}>{at ? `· ${label}` : label}</Text>)}
       </Animated.View> : null}
       {!!stay.owed_minor && index === parts.length - 1 && <View pointerEvents="none" style={[styles.overdue, { backgroundColor: colors.accent, borderColor: foreground }]} />}
     </Pressable>

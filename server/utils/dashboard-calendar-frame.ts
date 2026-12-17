@@ -6,8 +6,7 @@ import type { CatalogScreenDocument } from '~/shared/catalog-screen'
 import { dashboardFrameId } from '~/shared/dashboard-frame'
 import { calendarHomesOperation } from '~/shared/dashboard-first-paint'
 import { escapeDashboardHtml as esc } from '~/shared/dashboard-web-nav'
-import { STAY_CHANNEL_COLORS, STAY_CHANNEL_LABELS } from '~/shared/stay-channels'
-import { stayGuestFirstName } from '~/shared/bookings'
+import { STAY_CHANNEL_COLORS } from '~/shared/stay-channels'
 
 const root = '#' + dashboardFrameId
 const px = (n: number) => n + 'px'
@@ -100,7 +99,7 @@ export function calendarFrame(value: unknown, url: URL) {
       const named = sections.reduce((wide, part) => part.right - part.left > wide.right - wide.left ? part : wide)
       const stay = bar.stay
       const channel = stay.channel
-      const name = stayGuestFirstName(stay.guest_name) || (channel ? STAY_CHANNEL_LABELS[channel] : labels.held)
+      const name = stay.label
       const image = channel === 'booking_com' ? '<b>B.</b>' : channel ? `<img alt="" width="12" height="12" src="${channelImages[channel]}">` : ''
       return sections.map((part, index) => {
         const width = part.right - part.left
@@ -108,7 +107,7 @@ export function calendarFrame(value: unknown, url: URL) {
         const fill = channel && channel !== 'direct' ? STAY_CHANNEL_COLORS[channel] : channel ? 'var(--ink-text)' : 'var(--ink-secondary)'
         const foreground = channel && channel !== 'direct' ? 'var(--ink-on-scrim)' : 'var(--ink-background)'
         return `<a class="cf-bar" href="${stay.to ? destination(stay.to) : destination(row.to, bar.day.date)}" aria-label="${esc([home.internal_name, bar.day.label, stay.guest_name || name].join(', '))}"${index ? ' tabindex="-1"' : ''} data-calendar-reservation="${esc(bar.key)}" style="left:${px(part.left)};top:${px(part.top)};width:${px(width)};height:${px(part.height)};border-radius:${start}px ${end}px ${end}px ${start}px;background:${fill};color:${foreground}">
-          ${part === named && width >= 16 + (channel ? 12 : 0) ? `<div class="cf-caption">${image}${text(name, '')}${stay.total_label ? text('· ' + stay.total_label, '') : ''}${stay.status_label ? text('· ' + stay.status_label, '') : ''}</div>` : ''}
+          ${part === named && width >= 16 + (channel ? 12 : 0) ? `<div class="cf-caption">${image}${text(name, 'cf-guest')}${stay.total_label ? text('· ' + stay.total_label, '') : ''}${stay.status_label ? text('· ' + stay.status_label, '') : ''}</div>` : ''}
           ${stay.owed_minor && index === sections.length - 1 ? '<span class="cf-overdue"></span>' : ''}
         </a>`
       }).join('')
@@ -179,6 +178,7 @@ ${root} .cf-caption{display:flex;${css(visual.reservationCaption)};${css(visual.
 ${root} .cf-caption b{${css(visual.reservationInitial)}}
 ${root} .cf-caption img{object-fit:contain}
 ${root} .cf-caption span{white-space:nowrap}
+${root} .cf-caption .cf-guest{min-width:0;flex-shrink:1;overflow:hidden;text-overflow:ellipsis}
 ${root} .cf-overdue{${css(visual.reservationOverdue)};border-style:solid;border-color:currentColor;background:var(--ink-accent)}
 ${root} .cf-crowd{justify-content:center;border-radius:5px;background:var(--ink-secondary);color:var(--ink-background);font-size:12px;font-weight:600}
 @media(min-width:${allHomesBreakpoints.compactFit}px){${root} .cf-calendar{--cf-home:min(${compact}px,calc(100dvw - ${allHomesBreakpoints.compactDays * cellWidth}px))}}

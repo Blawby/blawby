@@ -492,7 +492,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
   const requireValid = !sends || doc.require_valid_save || step?.controls || commit?.kind === 'submit_request' && commit.method === 'POST'
   // A failed submission can be retried when the server already persisted the edit.
   const canSubmit = sends || dirty || Boolean(failure)
-  const saveDisabled = Boolean(waiting) || Boolean(Object.keys(broken).length) || Boolean(requireValid && !valid) || !canSubmit
+  const saveDisabled = Boolean(waiting && !waiting.loaded) || Boolean(Object.keys(broken).length) || Boolean(requireValid && !valid) || !canSubmit
   const saveLabel = (doc.saved_label && !dirty && !failure ? doc.saved_label : undefined) ?? (finishing ? step?.finish?.label : step && !lastStep ? step.next_label : undefined) ?? doc.save_label
   const publish = doc.publish
   function countField(field: CatalogField) {
@@ -511,7 +511,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
       return { length: body.length, limit: Math.min(...providerLimits), invalid: true }
     }
   }
-  const canPublish = hasContent(publish?.any_content) && valid && !busy && !waiting && (!publish?.required_field || Boolean(draft[publish.required_field])) &&
+  const canPublish = hasContent(publish?.any_content) && valid && !busy && (!waiting || waiting.loaded) && (!publish?.required_field || Boolean(draft[publish.required_field])) &&
     (!publish?.targets || Boolean(lists[publish.targets.field]?.length)) &&
     formFields.every(field => { const count = countField(field); return !count.invalid && count.length <= count.limit })
   const headerSave = doc.save_in_header ? host.formCommit : undefined
@@ -575,7 +575,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
   }
   /** Resolves true when the change was saved; a failure is said on the form and resolves false. */
   async function save(leaving = false, split?: Split, overriding = false, publishing = false): Promise<boolean> {
-    if (!commit || waiting || Object.keys(broken).length || (!publishing && !split && !canSubmit) || busy || publishing && !canPublish) return false
+    if (!commit || waiting && !waiting.loaded || Object.keys(broken).length || (!publishing && !split && !canSubmit) || busy || publishing && !canPublish) return false
     return runSave(() => performSave(commit, leaving, split, overriding, publishing))
   }
 
@@ -1124,6 +1124,6 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
       {commit.kind === 'submit_request' && commit.exit ? <TextStep testID="catalog-exit" ink={ink} disabled={busy} label={catalogExitIsEmpty(commit.exit.empty, { ...draft, ...lists }) ? commit.exit.empty?.label ?? commit.exit.label : commit.exit.label} onPress={() => void save(true)} /> : null}
       {publish ? <Button ink={ink} primary label={publish.label} disabled={!canPublish} onPress={() => void save(false, undefined, false, true)} /> : null}
       {doc.cancel_label ? <TextStep ink={ink} disabled={busy} label={doc.cancel_label} onPress={() => { reset(); host.closed?.() }} /> : null}
-      {doc.footer_action && footerAction ? <TextStep ink={ink} disabled={busy || Boolean(waiting)} label={doc.footer_action.label} onPress={() => footerAction(doc.footer_action!)} /> : null}
+      {doc.footer_action && footerAction ? <TextStep ink={ink} disabled={busy || Boolean(waiting && !waiting.loaded)} label={doc.footer_action.label} onPress={() => footerAction(doc.footer_action!)} /> : null}
   </SheetFooter> : null)
 }

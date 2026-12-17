@@ -1185,6 +1185,22 @@ test('arrival-day readiness uses the checkout on the same local day in a +07 hom
 
   await page.goto(`/dashboard/${slug}/bookings/${arrival.data!.booking_id}`)
   await expect(page.getByTestId('catalog-readiness')).toBeVisible()
+
+  // The cleaner's Done asks for towels for the one guest arriving that day, not the home's baseline of six.
+  const empty = await call<{ checklist: { revision: string } }>('get_home_turnover_checklist', { product_id: productId })
+  expect(empty.error).toBeNull()
+  const saved = await call('set_home_turnover_checklist', { product_id: productId, expected_revision: empty.data!.checklist.revision,
+    items: [{ title: 'Bath towels', type: 'count', minimum: 2, per_guest: true, baseline: 6, photo_required: false }] })
+  expect(saved.error).toBeNull()
+  const job = (await task.json()).task as { id: string; conversation_id: string }
+  const required = await call<{ checklist: { arrival: unknown; arrival_label: string; items: { required: number }[] } }>('get_turnover_requirements', { task_id: job.id })
+  expect(required.error).toBeNull()
+  expect(required.data!.checklist).toMatchObject({ arrival: { guests: 1, check_in_date: localDay(0) }, items: [{ required: 2 }] })
+  await page.goto(`/dashboard/${slug}/messages/${job.conversation_id}`)
+  await page.getByTestId('conversation-job-done').click()
+  const sheet = page.getByTestId('turnover-checklist-sheet')
+  await expect(sheet.getByText('/ 2', { exact: true })).toBeVisible()
+  await page.screenshot({ path: info.outputPath('turnover-checklist-same-day-375.png') })
 })
 
 test('a host changes a cleaner assignment from the member and reads it from the home', async ({ page, baseURL, playwright }, info) => {

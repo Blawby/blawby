@@ -987,7 +987,7 @@ const styles = StyleSheet.create({
   monthButton: allHomesVisual.monthButton,
   month: allHomesVisual.month,
   filters: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingTop: 8 },
-  search: { flexGrow: 1, flexBasis: 200, maxWidth: 320 },
+  search: { width: '100%', maxWidth: 320 },
   dateHeader: { borderBottomWidth: StyleSheet.hairlineWidth },
   dateColumns: { alignItems: 'stretch' },
   day: allHomesVisual.day,

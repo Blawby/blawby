@@ -139,7 +139,7 @@ function Text_({ control, record, ink, save, put, begin }: Part) {
     {control.kind === 'name' ? counter : null}
     <TextField accessibilityLabel={label(control, 'input')} multiline={control.kind === 'bio'} rows={6} scrollEnabled problem={problem} maxLength={control.kind === 'name' ? limit : undefined} value={value} onChangeText={value => { begin(); setValue(value) }} ink={ink} />
     {control.kind === 'bio' ? <Text style={{ color: ink.secondary }}>{value.length} / {limit}</Text> : null}
-    <FieldError problem={problem} ink={ink} />
+    {problem ? <View accessibilityRole="alert"><FieldError problem={problem} ink={ink} /></View> : null}
     {save(control.save_label, () => void put({ [key]: (control.kind === 'name' ? value.trim() : value) || null }), !problem && value !== (record?.[key] ?? ''))}
   </View>
 }

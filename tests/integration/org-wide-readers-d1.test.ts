@@ -218,7 +218,7 @@ test('a member whose role reaches only their own work is refused the workspace-w
         VALUES (?, 'org-a', 'home', 'home-night', 'home-place', ?, ?, 'Asia/Bangkok', 1, 1, 0, 0, 'confirmed', '{}', ?, 'USD', 'airbnb', 'channel', 'channex', ?)`, id, arrives, leaves, amount, id)
     }
     type Report = { months: Array<{ month: string; paid: number; refunded: number; channels: number; upcoming: number; total: number }> }
-    type Screen = { cards: Array<{ id: string; value?: string; columns?: Array<{ label: string; value: string }>; details?: { rows: Array<{ label: string; value: string }> }; switch_link?: { value: boolean; to: string }
+    type Screen = { cards: Array<{ id: string; value?: string; columns?: Array<{ label: string; value: string; total?: boolean }>; details?: { rows: Array<{ label: string; value: string }> }; switch_link?: { value: boolean; to: string }
       chart?: { bars: Array<{ label: string; table?: { amount: string } }>; lines?: Array<{ label: string; points: Array<number | null> }> } }> }
     const performance = async (month: string, future: boolean) => {
       const [api, screen] = [await read(`/api/dashboard/payments?org=org-a&view=performance&year=${month.slice(0, 4)}&month=${month}&comparison=previous_year`, owner),

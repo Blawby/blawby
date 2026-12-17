@@ -24,7 +24,7 @@ import { MAX_STAY_NIGHTS, NIGHT_PRICE_CHANGE_PERCENT, STAY_CALENDAR_DAYS, STAY_P
 import { d1JsonStringSet, execute, executeBatch, MERGED_SET, mergeStatements, presentProductSql, queryAll, queryFirst, withCte, type BatchQuery, type DbClient } from '~/server/db'
 import { agreementQueries, bookingAgreementFromRows } from '~/server/domain/agreements'
 import { assignedOperationsRoles, roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
-import { assertResponsibleMember, assertRoleAllows, BATCH_VIEWER, bookingOperationsScope, membershipByIdQuery, roleAllows, withViewer, type MemberAccessPrincipal } from '~/server/utils/member-access'
+import { assertResponsibleMember, assertRoleAllows, BATCH_VIEWER, bookingListingScopeSql, bookingOperationsScope, membershipByIdQuery, roleAllows, withViewer, type MemberAccessPrincipal } from '~/server/utils/member-access'
 import { bookedRecordsInRange, type BookedRecordInRange } from '~/server/domain/product-bookings'
 import { organizationEventQuery, type OrganizationEvent } from '~/server/utils/organization-events'
 import { createLocation, updateLocation, type UpdateLocationInput } from '~/server/utils/location-management'
@@ -44,13 +44,13 @@ import { stayNightlyGroups, AIRBNB_CANCELLATION_CATEGORIES, AIRBNB_LONG_TERM_CAN
 import { validateProductDetails, validateStayAlarmDetails, stayHouseRuleLines, type ProductDetails } from '~/shared/product-details'
 import { staySafetyLines, stayAlarmLines } from '~/shared/stay-safety'
 import { addLocalDays, dateTimeFormat, formatCalendarDate, formatCalendarRange, formatTime, isValidCalendarDate, isValidInstant, isValidTimezone, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
-import { createProduct, getProduct, readStayCalendarRules, setProductPublication, stayImportWrittenQuery, updateProduct, type StayImportWrite } from '~/server/utils/product-management'
+import { createProduct, getProduct, readStayAdditionalCancellationOption, readStayCalendarRules, setProductPublication, stayImportWrittenQuery, updateProduct, type StayImportWrite } from '~/server/utils/product-management'
 import type { Product, ProductStayConfig, UpdateProductInput } from '~/server/types/products'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { currencyFractionDigits, isCurrencyCode, type CurrencyCode } from '~/shared/currencies'
 import { selectPrice, type Price, type PriceTaxBehavior } from '~/shared/prices'
 import type { ChannexEnv } from '~/server/integrations/channex/client'
-import { activeAirbnbMappings, airbnbCalendarMappingsQuery, completeChannelPush, deliverStayNights, pendingChannelNightsQuery, pendingConnectedChannelNightsQuery, pushAirbnbBookingSettings, pushAirbnbListingRules, pushStayCalendar, pushStayNights, requireChannelPush, syncAirbnbListing, type AirbnbCalendarMapping, type ChannelPushCompletion, type ChannexMapping, type NightQueue } from '~/server/integrations/channex/ari'
+import { activeAirbnbMappings, airbnbCalendarMappingsQuery, completeChannelPush, deliverStayNights, pendingConnectedChannelNightsQuery, pushAirbnbBookingSettings, pushAirbnbListingRules, pushStayCalendar, pushStayNights, requireChannelPush, syncAirbnbListing, type AirbnbCalendarMapping, type ChannelPushCompletion, type ChannexMapping, type NightQueue } from '~/server/integrations/channex/ari'
 import type { ChannelPush, SuccessfulChannelPush } from '~/shared/channel-push'
 import { bookingContactQuery, bookingConversationQueries, bookingDay, isBookingDay, nightsBoundary, noStayRequestPaymentInFlightSql, requestInsertQueries, stayRequestPayBySql, bookingConfirmedAtSql, stayRequestProgress, stayRequestRespondBySql, threadPayloadForGuest, validateGuestRequest } from '~/server/domain/requests'
 import { bookingPolicy, parseBookingPolicy, type BookingPolicy } from '~/server/utils/booking-policy-summary'
@@ -246,6 +246,9 @@ export interface StayHome extends StayRestrictedWeekdays {
   /** Public listing title, independently editable from the operator name. */
   name: string
   internal_name: string
+  can_manage_unit?: boolean
+  removed_at?: string | null
+  unit_id?: string | null
   location_id: string
   timezone: string
   currency: CurrencyCode
@@ -367,11 +370,14 @@ export interface StayPhoto {
 }
 
 export interface StayNight {
+  connected_calendar?: { name: string | null }
   cancellation_policy: StayNightCancellationPolicy | null
   date: string
   available: boolean
   booking_id: string | null
   closed: boolean
+  closed_on_home?: boolean
+  sibling_closure?: { product_id: string | null; internal_name: string | null; booking_id: string | null; code: 'booked' | 'blocked' } | null
   price_minor: number | null
   min_stay_arrival: number
   max_stay: number | null
@@ -491,6 +497,10 @@ export function staySegmentShares(total: number, segments: ReadonlyArray<{ produ
 /** Which claim on a shared night came first, by booking id when a historical timestamp ties. */
 const heldNightBeforeSql = (held: string, mine: string) => `(${held}.held_order, ${held}.booking_id) < (${mine}.held_order, ${mine}.booking_id)`
 
+/** The homes and nights a stay's claims can be on: its segments' homes, the home it was booked on, and its nights. */
+const stayHomesSql = (stay: string) => `SELECT own.product_id FROM stay_nights own WHERE own.organization_id = ${stay}.organization_id AND own.booking_id = ${stay}.id
+        UNION SELECT original.booked_product_id FROM bookings original WHERE original.organization_id = ${stay}.organization_id AND original.id = ${stay}.id AND original.status = 'confirmed'`
+const stayDatesSql = (stay: string) => `SELECT own.date FROM stay_nights own WHERE own.organization_id = ${stay}.organization_id AND own.booking_id = ${stay}.id`
 /**
  * The one definition of an overbooked stay, which every reader uses: a stay is
  * overbooked while a stay that took its nights before it occupies its home on one of its
@@ -498,13 +508,23 @@ const heldNightBeforeSql = (held: string, mine: string) => `(${held}.held_order,
  * booking that landed on held nights and a stay the host added anyway both
  * claim their nights, so cancelling or moving the earlier stay promotes the
  * later one with nothing to write. A stay moved to another home is judged in
- * the home it sleeps in.
+ * the home it sleeps in. A stay on homes in no unit is checked claim by claim;
+ * a stay on a unit's home reads its homes' claims once and compares first claims.
  */
-export const overbookedStaySql = (stay: string) => `EXISTS (SELECT 1 FROM occupied_stay_nights mine
-  WHERE mine.organization_id = ${stay}.organization_id AND mine.booking_id = ${stay}.id
-    AND EXISTS (SELECT 1 FROM occupied_stay_nights held
-      WHERE held.organization_id = mine.organization_id AND held.date = mine.date AND held.product_id = mine.product_id
-        AND ${heldNightBeforeSql('held', 'mine')}))`
+export const overbookedStaySql = (stay: string) => `CASE WHEN EXISTS (SELECT 1 FROM product_stay_configs unit_home
+    WHERE unit_home.organization_id = ${stay}.organization_id AND unit_home.product_id IN (${stayHomesSql(stay)}) AND unit_home.unit_id IS NOT NULL)
+  THEN EXISTS (WITH overlap_claims AS MATERIALIZED (
+    SELECT n.product_id, n.date, n.booking_id, n.source_product_id,
+      first_value(n.booking_id) OVER (PARTITION BY n.product_id, n.date ORDER BY n.held_order, n.booking_id) AS first_booking_id
+    FROM occupied_stay_nights n
+    WHERE n.organization_id = ${stay}.organization_id AND n.product_id IN (${stayHomesSql(stay)}) AND n.date IN (${stayDatesSql(stay)})
+  ) SELECT 1 FROM overlap_claims mine WHERE mine.booking_id = ${stay}.id AND mine.product_id = mine.source_product_id
+    AND mine.first_booking_id <> mine.booking_id)
+  ELSE EXISTS (SELECT 1 FROM occupied_stay_nights mine
+    WHERE mine.organization_id = ${stay}.organization_id AND mine.product_id IN (${stayHomesSql(stay)}) AND mine.date IN (${stayDatesSql(stay)}) AND mine.booking_id = ${stay}.id
+      AND EXISTS (SELECT 1 FROM occupied_stay_nights held
+        WHERE held.organization_id = mine.organization_id AND held.date = mine.date AND held.product_id = mine.product_id
+          AND ${heldNightBeforeSql('held', 'mine')})) END`
 
 const STAY_FROM = `bookings s JOIN product_stay_configs c ON c.organization_id = s.organization_id AND c.product_id = s.product_id
   JOIN conversations r ON r.organization_id = s.organization_id AND r.booking_id = s.id AND r.kind = 'booking'`
@@ -543,6 +563,41 @@ export function stayHomeMemberScope(alias: string, member: string, role: string,
   return `((${assigned} AND EXISTS (SELECT 1 FROM product_booking_configs looked_after
     WHERE looked_after.organization_id = ${alias}.organization_id AND looked_after.product_id = ${alias}.product_id AND looked_after.assigned_member_id = ${member}))
     OR ${listingGrantSql(`${alias}.organization_id`, `${alias}.product_id`, member, 'calendar', role)})`
+}
+
+/** Checkouts from two days before the request clock's UTC date: wider than any time zone, so the decoder's local check decides. */
+const unitStayCutoff = () => new Date(Date.now() - 2 * 86_400_000).toISOString().slice(0, 10)
+
+/** Candidate removed members; the decoder checks their guest’s local checkout date. */
+export function unitHomePresentSql(home: string, product: string) {
+  return `(${product}.removed_at IS NULL OR EXISTS (SELECT 1 FROM bookings unit_upcoming
+    WHERE unit_upcoming.organization_id = ${home}.organization_id
+      AND (unit_upcoming.product_id = ${home}.product_id OR unit_upcoming.booked_product_id = ${home}.product_id)
+      AND unit_upcoming.status = 'confirmed' AND unit_upcoming.ends_at > '${unitStayCutoff()}'))`
+}
+
+/** Confirmed checkout dates are decoded with the home's time zone and the request clock. */
+export function unitHomeStaysSql(home: string) {
+  return `(SELECT json_group_array(unit_stay.ends_at) FROM bookings unit_stay
+    WHERE unit_stay.organization_id = ${home}.organization_id
+      AND (unit_stay.product_id = ${home}.product_id OR unit_stay.booked_product_id = ${home}.product_id)
+      AND unit_stay.status = 'confirmed' AND unit_stay.ends_at > '${unitStayCutoff()}')`
+}
+
+export function unitHomePresent(home: Record<string, unknown>): boolean {
+  if (home.removed_at === null) return true
+  const dates = JSON.parse(String(home.unit_stays)) as string[]
+  const today = homeToday(String(home.timezone))
+  return dates.some(end => /^\d{4}-\d{2}-\d{2}$/.test(end) ? end > today : Date.parse(end) > Date.now())
+}
+
+/** Structural unit edits require control of every home they can affect. */
+function unitManageSql(home: string, member: string, role: string) {
+  return `(${roleMatchesSql(role, rolesAllowing({ products: ['update'] }))} OR (
+    ${listingGrantSql(`${home}.organization_id`, `${home}.product_id`, member, 'update', role)}
+    AND NOT EXISTS (SELECT 1 FROM product_stay_configs unit_peer
+      WHERE unit_peer.organization_id = ${home}.organization_id AND ${home}.unit_id IS NOT NULL AND unit_peer.unit_id = ${home}.unit_id
+        AND NOT ${listingGrantSql('unit_peer.organization_id', 'unit_peer.product_id', member, 'update', role)})))`
 }
 
 export function visibleHomes(access: StayAccess, alias = 'c'): { sql: string; params: string[] } {
@@ -681,9 +736,10 @@ export function prepareStayHomeDraftTargets(locationId?: string): BatchQuery {
 }
 
 /** The viewer's homes' settings and nightly offers for a screen's batch, without the photos, rooms and accessibility it doesn't show. */
-export function prepareStayHomeCores(productId: string | null = null) {
-  const queries = stayHomeQueries({ query: BATCH_VIEWER.organization, params: [] }, productId, viewerHomes())
-  return { queries, read: ([rows, prices]: D1Result[]): StayHomeCore[] => stayHomesFrom(rows!, prices!, stayHomeDetailsFrom) }
+export function prepareStayHomeCores(productId: string | null = null, includeInactive = false) {
+  const selected = includeInactive && productId === null ? { query: `SELECT product_id FROM product_stay_configs WHERE organization_id = ${BATCH_VIEWER.organization}`, params: [] } : productId
+  const queries = stayHomeQueries({ query: BATCH_VIEWER.organization, params: [] }, selected, viewerHomes(), 'full', false, undefined, BATCH_VIEWER, includeInactive)
+  return { queries, read: ([rows, prices]: D1Result[]): StayHomeCore[] => stayHomesFrom(includeInactive ? { ...rows!, results: rows!.results.filter(row => unitHomePresent(row as Record<string, unknown>)) } : rows!, prices!, stayHomeDetailsFrom) }
 }
 
 /** One home's settings and nightly offer for a screen's batch. */
@@ -719,7 +775,7 @@ export function prepareStayHomeDocument(productId: string) {
 
 /** A home's settings and nightly offer, without its photos, rooms and accessibility. */
 export type StayHomeCore = Omit<StayHome, 'photos' | 'photo_rooms' | 'accessibility'>
-type StayHomeSelection = Omit<StayCalendarHome, 'photos'> & StayRestrictedWeekdays & Pick<StayHomeCore, 'variant_id' | 'location_id' | 'base_price_tax_behavior'>
+type StayHomeSelection = Omit<StayCalendarHome, 'photos'> & StayRestrictedWeekdays & Pick<StayHomeCore, 'can_manage_unit' | 'removed_at' | 'variant_id' | 'location_id' | 'base_price_tax_behavior'>
 
 /** The statements that read homes and their nightly prices, for a caller's batch; `organization` is SQL naming the organization. */
 function stayHomeQueries(
@@ -730,6 +786,7 @@ function stayHomeQueries(
   paged = false,
   priceAt?: string,
   viewer = BATCH_VIEWER,
+  includeRemovedWithStays = false,
 ): [BatchQuery, BatchQuery] {
   const target = typeof product === 'string' ? { query: '?', params: [product] } : product
   const full = projection === 'full'
@@ -744,7 +801,7 @@ function stayHomeQueries(
   return [{
     query: `
     SELECT p.id AS product_id, (SELECT json_group_array(v.id) FROM product_variants v WHERE v.organization_id = c.organization_id AND v.product_id = c.product_id) AS variant_ids,
-           p.name, ${homeDisplayNameSql} AS internal_name, c.location_id, l.timezone, l.address, o.default_currency,
+           p.name, ${includeRemovedWithStays ? `p.removed_at, CASE WHEN p.removed_at IS NULL THEN '[]' ELSE ${unitHomeStaysSql('c')} END AS unit_stays, ${unitManageSql('c', viewer.member, viewer.role!)} AS can_manage_unit,` : ''} c.unit_id, ${homeDisplayNameSql} AS internal_name, c.location_id, l.timezone, l.address, o.default_currency,
            b.min_nights, b.confirmation_mode, b.calendar_rules, b.weekend_adjustment_percent, b.restricted_checkin_weekdays, b.restricted_checkout_weekdays, b.cancellation_policy, b.long_term_cancellation_policy, b.non_refundable_option
            ${full ? `, p.updated_at, p.description, p.details_json, l.latitude, l.longitude, l.stay_map_sharing,
            b.check_in_time, b.check_in_end_time, b.check_out_time, b.default_capacity AS max_guests,
@@ -770,7 +827,7 @@ function stayHomeQueries(
       LEFT JOIN user assigned_user ON assigned_user.id = assigned_member.userId` : ''}
       ${projection === 'calendar' ? 'LEFT JOIN product_publications pp ON pp.organization_id = c.organization_id AND pp.product_id = c.product_id' : ''}
       ${projection === 'calendar' && paged ? '' : "LEFT JOIN product_channel_mappings m ON m.organization_id = c.organization_id AND m.product_id = c.product_id AND m.provider = 'channex'"}
-     WHERE c.organization_id = ${organization.query} AND ${presentProductSql('p')} ${selected ? '' : target ? `AND c.product_id IN (${target.query})` : 'AND p.active = 1'} AND ${scope.sql}
+     WHERE c.organization_id = ${organization.query} AND ${includeRemovedWithStays ? unitHomePresentSql('c', 'p') : presentProductSql('p')} ${selected ? '' : target ? `AND c.product_id IN (${target.query})` : 'AND p.active = 1'} AND ${scope.sql}
      ORDER BY ${homeDisplayNameSql}, p.id`,
     params: selected ? [...selected.params ?? [], ...organization.params!, ...scope.params] : [...organization.params!, ...target?.params ?? [], ...scope.params],
   }, {
@@ -789,11 +846,6 @@ function stayHomeQueries(
   }]
 }
 
-async function stayHomeRows(db: DbClient, organizationId: string, productId: string | null, scope: { sql: string; params: string[] }): Promise<StayHomeCore[]> {
-  const [rows, prices] = await executeBatch(db, stayHomeQueries({ query: '?', params: [organizationId] }, productId, scope), { operation: 'Read homes' })
-  return stayHomesFrom(rows!, prices!, stayHomeDetailsFrom)
-}
-
 /** Decode the home and its effective price for both calendar and listing reads. */
 function stayHomesFrom<T extends StayHomeSelection>(
   rows: D1Result,
@@ -810,14 +862,14 @@ function stayHomesFrom<T extends StayHomeSelection>(
     const own = (pricesByHome.get(String(row.product_id)) ?? []).map(price => ({ ...price, active: Number(price.active) === 1 }))
     const base = selectPrice(own, { currency: row.default_currency, location_id: String(row.location_id), at: priceAt })
     return project({
-      product_id: String(row.product_id), variant_id: variants[0]!, name: String(row.name), internal_name: row.internal_name, location_id: String(row.location_id), timezone: String(row.timezone),
+      ...row.can_manage_unit === undefined ? {} : { can_manage_unit: Number(row.can_manage_unit) === 1, removed_at: nullableText(row.removed_at) }, unit_id: nullableText(row.unit_id), product_id: String(row.product_id), variant_id: variants[0]!, name: String(row.name), internal_name: row.internal_name, location_id: String(row.location_id), timezone: String(row.timezone),
       currency: row.default_currency, base_price_minor: base ? base.unit_amount : null, base_price_tax_behavior: base ? base.tax_behavior : null,
       min_nights: Number(row.min_nights), calendar_rules: readStayCalendarRules(row.calendar_rules, row.weekend_adjustment_percent),
       ...readStayRestrictedWeekdays(row),
       address: stayAddress(row.address),
       cancellation_policy: nullableText(row.cancellation_policy) as StayCancellationPolicy | null,
       long_term_cancellation_policy: nullableText(row.long_term_cancellation_policy) as StayLongTermCancellationPolicy | null,
-      non_refundable_option: Number(row.non_refundable_option) === 1,
+      non_refundable_option: readStayAdditionalCancellationOption(row.non_refundable_option),
     }, row)
   })
 }
@@ -1254,6 +1306,113 @@ function locationPatch(body: Record<string, unknown>): UpdateLocationInput {
   return patch
 }
 
+/** Join the explicitly named home's unit, or remove this home. The relation never touches channel mappings or night rows. */
+/** Changing a unit, or opening a night every home of it shares, requires update access to every home of each named home's unit. */
+async function requireUnitManage(db: DbClient, access: StayAccess, productIds: readonly string[], field: string) {
+  const refused = () => fail(403, 'STAY_ROLE_REQUIRED', 'This change requires access to every home sharing the unit.', field)
+  if (access.manage && access.operationalOnly) refused()
+  if (!access.manage && await queryFirst(db, `SELECT 1 FROM product_stay_configs source
+    WHERE source.organization_id = ? AND source.product_id IN (SELECT value FROM json_each(?))
+      AND NOT EXISTS (SELECT 1 FROM member m WHERE m.organizationId = source.organization_id AND m.userId = ? AND ${unitManageSql('source', 'm.id', 'm.role')}) LIMIT 1`,
+  [access.organizationId, JSON.stringify(productIds), access.userId])) refused()
+}
+
+/** A unit left with one present home is no unit: that home, and any removed home still carrying it, leave it in the same batch. */
+export function loneUnitQuery(organizationId: string, unitId: string): BatchQuery {
+  return { query: `UPDATE product_stay_configs SET unit_id = NULL WHERE organization_id = ? AND unit_id = ?
+      AND (SELECT COUNT(*) FROM product_stay_configs peer JOIN products peer_home ON peer_home.organization_id = peer.organization_id AND peer_home.id = peer.product_id AND ${presentProductSql('peer_home')}
+        WHERE peer.organization_id = ? AND peer.unit_id = ?) <= 1`, params: [organizationId, unitId, organizationId, unitId] }
+}
+
+/**
+ * Removing a home of a unit: the other homes' channel calendars are queued from
+ * today, so nights its blocks closed reopen there, and the home leaves the unit,
+ * taking a lone remaining home out with it. Runs before the removal in its batch.
+ */
+export async function unitHomeRemovalQueries(db: DbClient, organizationId: string, productId: string): Promise<BatchQuery[]> {
+  const home = await queryFirst<{ unit_id: string | null; timezone: string }>(db, `SELECT c.unit_id, l.timezone FROM product_stay_configs c
+    JOIN business_locations l ON l.organization_id = c.organization_id AND l.id = c.location_id WHERE c.organization_id = ? AND c.product_id = ?`, [organizationId, productId])
+  if (!home?.unit_id) return []
+  const from = homeToday(home.timezone)
+  return [
+    pendingConnectedChannelNightsQuery(organizationId, productId, nightDates([[from, addLocalDays(from, STAY_CALENDAR_DAYS)]]), new Date().toISOString(), null, 'siblings'),
+    { query: 'UPDATE product_stay_configs SET unit_id = NULL WHERE organization_id = ? AND product_id = ?', params: [organizationId, productId] },
+    loneUnitQuery(organizationId, home.unit_id),
+  ]
+}
+
+/** The nights two homes both hold from today: their reservations and pending requests, which sharing availability would turn into a double booking. */
+const unitOverlapSql = `FROM occupied_stay_nights mine
+  JOIN occupied_stay_nights theirs ON theirs.organization_id = mine.organization_id AND theirs.product_id = ? AND theirs.date = mine.date AND theirs.booking_id <> mine.booking_id
+  WHERE mine.organization_id = ? AND mine.product_id = ? AND mine.source_product_id = mine.product_id AND mine.date >= ?`
+
+export async function setStayUnit(db: DbClient, env: CloudflareEnv, access: StayAccess, productId: string, unit_with_product_id: unknown, locale = 'en') {
+  if (access.manage && access.operationalOnly) fail(403, 'STAY_ROLE_REQUIRED', 'This change requires access to every home sharing the unit.', 'unit_with_product_id')
+  const homeAccess = await stayOperationAccess(db, access, { listingId: productId })
+  const home = await readStayHome(db, homeAccess, productId)
+  if (unit_with_product_id !== null && (typeof unit_with_product_id !== 'string' || !unit_with_product_id.trim() || unit_with_product_id === productId)) fail(422, 'INVALID_STAY_FIELD', 'Choose another home of this business', 'unit_with_product_id')
+  const targetAccess = unit_with_product_id === null ? null : await stayOperationAccess(db, access, { listingId: unit_with_product_id as string })
+  const target = unit_with_product_id === null ? null : await readStayHome(db, targetAccess!, unit_with_product_id as string)
+  if (target && target.timezone !== home.timezone) fail(422, 'INVALID_STAY_FIELD', 'Homes sharing a unit must use the same time zone.', 'unit_with_product_id')
+  const now = new Date().toISOString()
+  const requested = JSON.stringify([productId, ...target ? [target.product_id] : []])
+  await requireUnitManage(db, access, [productId, ...target ? [target.product_id] : []], 'unit_with_product_id')
+
+  const members = {
+    query: `SELECT DISTINCT sibling.product_id, sibling.location_id FROM product_stay_configs source
+      JOIN product_stay_configs sibling ON sibling.organization_id = source.organization_id
+        AND (sibling.product_id = source.product_id OR (source.unit_id IS NOT NULL AND sibling.unit_id = source.unit_id))
+      JOIN products member_home ON member_home.id = sibling.product_id AND member_home.organization_id = sibling.organization_id AND member_home.removed_at IS NULL
+      WHERE source.organization_id = ? AND source.product_id IN (SELECT value FROM json_each(?))`,
+    params: [access.organizationId, requested],
+  }
+  const from = homeToday(home.timezone), to = addLocalDays(from, STAY_CALENDAR_DAYS)
+  const dates = nightDates([[from, to]])
+  const joining = target && !(home.unit_id && home.unit_id === target.unit_id)
+  const overlapParams = target ? [target.product_id, access.organizationId, productId, from] : []
+  const results = await executeBatch(db, [
+    ...(joining ? [{ query: `SELECT CASE WHEN EXISTS (SELECT 1 ${unitOverlapSql}) THEN json_extract('{}', 'STAY_UNIT_OVERLAP') END`, params: overlapParams }] : []),
+    { query: `SELECT CASE WHEN (SELECT COUNT(*) FROM product_stay_configs c
+        JOIN products p ON p.organization_id = c.organization_id AND p.id = c.product_id
+        WHERE c.organization_id = ? AND c.product_id IN (SELECT value FROM json_each(?)) AND p.kind = 'stay' AND ${presentProductSql('p')}) = ?
+        THEN NULL ELSE json_extract('{}', 'STAY_UNIT_HOME_CHANGED') END`,
+      params: [access.organizationId, requested, target ? 2 : 1] },
+    members,
+    pendingConnectedChannelNightsQuery(access.organizationId, productId, dates, now, null, 'unit'),
+    ...(target ? [
+      pendingConnectedChannelNightsQuery(access.organizationId, target.product_id, dates, now, null, 'unit'),
+      { query: 'UPDATE product_stay_configs SET unit_id = COALESCE(unit_id, ?) WHERE organization_id = ? AND product_id = ?', params: [crypto.randomUUID(), access.organizationId, target.product_id] },
+    ] : []),
+    { query: `UPDATE product_stay_configs SET unit_id = ${target ? '(SELECT unit_id FROM product_stay_configs WHERE organization_id = ? AND product_id = ?)' : 'NULL'},
+        updated_at = ?, updated_by = ? WHERE organization_id = ? AND product_id = ?`,
+      params: [...target ? [access.organizationId, target.product_id] : [], now, access.actorId, access.organizationId, productId] },
+    ...(home.unit_id && home.unit_id !== target?.unit_id ? [loneUnitQuery(access.organizationId, home.unit_id)] : []),
+    pendingConnectedChannelNightsQuery(access.organizationId, productId, dates, now, null, 'unit'),
+    members,
+  ], { operation: 'Set home unit' }).catch(async (cause: unknown) => {
+    if (String(cause).includes('STAY_UNIT_HOME_CHANGED')) fail(409, 'STAY_HOME_CHANGED', 'A selected home changed. Reload and choose it again.', 'unit_with_product_id')
+    if (String(cause).includes('STAY_UNIT_OVERLAP')) {
+      const nights = await queryAll<{ date: string }>(db, `SELECT DISTINCT mine.date ${unitOverlapSql} ORDER BY mine.date`, overlapParams)
+      const day = (date: string) => new Date(`${date}T00:00:00Z`)
+      const shown = new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', timeZone: 'UTC' })
+      const first = nights[0]!.date, last = nights.at(-1)!.date
+      fail(409, 'STAY_UNIT_OVERLAP', platformText(locale, 'cms.both_homes_have_reservations_on_value_1', { value_1: first === last ? shown.format(day(first)) : `${shown.format(day(first))}–${shown.format(day(last))}` }), 'unit_with_product_id')
+    }
+    throw cause
+  })
+  const affected = [...new Map([results[joining ? 2 : 1]!, results.at(-1)!].flatMap(row => row.results as Array<{ product_id: string; location_id: string }>).map(row => [row.product_id, row])).values()]
+  let channel_push: SuccessfulChannelPush | null = null
+  for (const other of affected) {
+    const completed = await completeChannelPush(await pushNights(db, env, access, other.product_id, [[from, to]], 'saved'), { product_id: other.product_id, ranges: [[from, to]] }, async () => {
+      await publishStayInvalidation(env, { type: 'nights.changed', organization_id: access.organizationId, location_id: other.location_id, product_id: other.product_id, booking_id: null }, { updated_at: now })
+      return {}
+    })
+    if (channel_push?.state !== 'pending' || completed.channel_push?.state === 'pending') channel_push = completed.channel_push
+  }
+  await publishBusinessInvalidation(env, access.organizationId)
+  return { home: await readStayHome(db, homeAccess, productId), channel_push, airbnb_unsynced: [] }
+}
+
 /**
  * Change a home's details. Fields left out keep their value. Its time zone is
  * its location's, so it moves every home at that location. Who looks after it
@@ -1262,6 +1421,10 @@ function locationPatch(body: Record<string, unknown>): UpdateLocationInput {
  * ahead, because nights without their own value use them.
  */
 export async function updateStayHome(env: CloudflareEnv, db: DbClient, access: StayAccess, productId: string, body: Record<string, unknown>, locale: string, stayImport?: StayImportWrite, nativeWeekend = false): Promise<{ home: StayHome; channel_push: SuccessfulChannelPush | null; airbnb_unsynced: AirbnbUnsynced }> {
+  if ('unit_with_product_id' in body) {
+    if (Object.keys(body).some(key => !['unit_with_product_id', 'updated_at'].includes(key))) fail(422, 'INVALID_DETAIL', 'Change the shared availability on its own: send unit_with_product_id without other changes.', 'unit_with_product_id')
+    return setStayUnit(db, env, access, productId, body.unit_with_product_id, locale)
+  }
   requireManager(access)
   const home = await readStayHome(db, access, productId)
   const unknown = Object.keys(body).find(key => !(EDITABLE_HOME_FIELDS as readonly string[]).includes(key))
@@ -1835,7 +1998,7 @@ export async function readHomeCalendar(db: DbClient, access: StayAccess, input: 
 }
 
 /** What of a home the host calendar draws. */
-export const STAY_CALENDAR_HOME_FIELDS = ['product_id', 'name', 'internal_name', 'timezone', 'currency', 'base_price_minor', 'min_nights', 'calendar_rules', 'address', 'cancellation_policy', 'long_term_cancellation_policy', 'non_refundable_option', 'photos'] as const
+export const STAY_CALENDAR_HOME_FIELDS = ['product_id', 'unit_id', 'name', 'internal_name', 'timezone', 'currency', 'base_price_minor', 'min_nights', 'calendar_rules', 'address', 'cancellation_policy', 'long_term_cancellation_policy', 'non_refundable_option', 'photos'] as const
 export type StayCalendarHome = Pick<StayHome, typeof STAY_CALENDAR_HOME_FIELDS[number]>
 
 /** A stay as the host calendar draws it; a member reads the guest's first name and no channel. */
@@ -1902,7 +2065,7 @@ export function prepareStayCalendar(
   const bookings = bookedRecordsInRange(viewer, { from: input.from, to: input.to, cancelled: input.cancelled,
     includeAssignedStays: true, includeCalendarGrants: true, includePayments: true, includeOverbooking: !input.page,
     calendarHomes: { ...shown, includeTimed: input.includeTimed, paged: Boolean(input.page) } })
-  const nightQueries = homeNightsQueries(organization, input.page ? shown : homes, input.from, input.to, { channel: true, visiblePage: Boolean(input.page) })
+  const nightQueries = homeNightsQueries(organization, input.page ? shown : homes, input.from, input.to, { channel: true, visiblePage: Boolean(input.page), viewer })
   const photoOwners = input.coverPhotoOnly ? stayCoverPlacementIds(organization, shown, Boolean(input.page)) : { sql: shown.query, params: shown.params }
   const homeQueries = [
     ...stayHomeQueries(organization, shown, { sql: '1', params: [] }, 'calendar', Boolean(input.page), undefined, viewer),
@@ -2035,19 +2198,49 @@ const GAP_REACH = STAY_GAP_NIGHTS.max + 1
  * selects: overrides, occupied nights and, when asked,
  * what each channel last took. `organization` is SQL naming the organization.
  */
-const nightHasInventory = (night: string) => `(${night}.source = 'host' OR ${night}.closed = 1 OR ${night}.closed_for_reservation = 1
+const nightHasInventory = (night: string) => `(${night}.connected_calendar_ids IS NOT NULL OR ${night}.source = 'host' OR ${night}.closed = 1 OR ${night}.closed_for_reservation = 1
   OR ${night}.min_stay_arrival IS NOT NULL OR ${night}.max_stay IS NOT NULL OR ${night}.closed_to_arrival = 1 OR ${night}.closed_to_departure = 1)`
+
+/** Feed blocks and saved blocks are independent holds on the same night. */
+export function stayNightClosedSql(night: string, includeReservation = false) {
+  return `(${night}.connected_calendar_ids IS NOT NULL OR (${night}.closed = 1${includeReservation ? '' : ` AND (${night}.source = 'host' OR ${night}.closed_for_reservation = 0)`}))`
+}
+
+/** Host decisions at the home or an active sibling; reservation-busy imports are not host blocks. */
+export function stayHostClosedSql(home: string, night: string, includeOwn = true) {
+  return `EXISTS (SELECT 1 FROM product_stay_configs closure_home
+    JOIN products closure_product ON closure_product.organization_id = closure_home.organization_id AND closure_product.id = closure_home.product_id AND closure_product.removed_at IS NULL
+    JOIN product_nights closure_night ON closure_night.organization_id = closure_home.organization_id AND closure_night.product_id = closure_home.product_id
+    WHERE closure_home.organization_id = ${home}.organization_id
+      AND (${includeOwn ? `closure_home.product_id = ${home}.product_id OR` : ''} (${home}.unit_id IS NOT NULL AND closure_home.unit_id = ${home}.unit_id${includeOwn ? '' : ` AND closure_home.product_id <> ${home}.product_id`}))
+      AND closure_night.date = ${night} AND (${stayNightClosedSql('closure_night')}${includeOwn ? ` OR (closure_home.product_id = ${home}.product_id AND closure_night.closed = 1)` : ''}))`
+}
 
 const preparationDaysSql = "COALESCE(json_extract(cfg.calendar_rules, '$.turnover_days'), 0)"
 const preparationDateSql = (operator: '-' | '+', days: string) =>
   `COALESCE(date(?, '${operator}' || ${days} || ' days'), '${operator === '-' ? '0000-01-01' : '9999-12-31'}')`
 
 function homeNightsQueries(organization: BatchQuery, products: BatchQuery, from: string, to: string,
-  { channel = false, checkInventory = true, visiblePage = false, preparation = false } = {}): BatchQuery[] {
+  { channel = false, checkInventory = true, visiblePage = false, preparation = false, viewer = null as { organizationWide: string; member: string; role?: string } | null } = {}): BatchQuery[] {
   const org = organization.query, ids = products.query
   const homes = ids === '?' ? 'SELECT ?' : ids
   // A gap is known by the bookings and blocks on both sides of it, so those are read a gap's reach past each end.
-  const around = [addLocalDays(from, -GAP_REACH), addLocalDays(to, GAP_REACH)]
+  const around: [string, string] = [addLocalDays(from, -GAP_REACH), addLocalDays(to, GAP_REACH)]
+  const sourceAccess = viewer ? `CASE WHEN ${viewer.organizationWide} = 1 THEN 1 ELSE ${listingGrantSql('source.organization_id', 'source.product_id', viewer.member, 'details', viewer.role)} END` : '1'
+  const claimAccess = viewer ? `CASE WHEN ${viewer.organizationWide} = 1 THEN 1 ELSE (${listingGrantSql('n.organization_id', 'n.source_product_id', viewer.member, 'details', viewer.role)} AND ${bookingListingScopeSql('n.organization_id', 'n.booking_product_id', viewer.member, viewer.role!, 'details')}) END` : '1'
+  // Keep access checks outside the bounded claims so both view arms can use the booking date window.
+  const claimsRead = (query: string) => `WITH claims AS MATERIALIZED (${query}) SELECT n.product_id, n.date, n.booking_id, n.source_product_id, n.source_internal_name AS source_name, ${claimAccess} AS source_readable FROM claims n ORDER BY n.created_at DESC, n.booking_id DESC`
+  const calendarName = viewer ? `CASE WHEN n.connected_calendar_ids IS NOT NULL THEN
+    (SELECT json_object('name', name) FROM stay_connected_calendars c JOIN json_each(n.connected_calendar_ids) ids ON ids.key = c.id
+      WHERE c.organization_id = n.organization_id AND c.product_id = n.product_id ORDER BY c.name, c.id LIMIT 1) END` : 'NULL'
+  const siblingBlocks = `SELECT target.product_id, n.date, 1 AS closed, NULL AS min_stay_arrival, NULL AS max_stay,
+      0 AS closed_to_arrival, 0 AS closed_to_departure, NULL AS cancellation_policy, n.source, 1 AS has_inventory,
+      source.product_id AS sibling_product_id, source.internal_name AS sibling_name, ${sourceAccess} AS source_readable, ${calendarName} AS connected_calendar
+    FROM product_stay_configs target
+    JOIN product_stay_configs source ON source.organization_id = target.organization_id AND source.unit_id = target.unit_id AND source.product_id <> target.product_id
+    JOIN products source_home ON source_home.id = source.product_id AND source_home.organization_id = source.organization_id AND source_home.removed_at IS NULL
+    JOIN product_nights n ON n.organization_id = source.organization_id AND n.product_id = source.product_id AND ${stayNightClosedSql('n')}
+    WHERE target.organization_id = ${org} AND target.product_id IN (${ids}) AND target.unit_id IS NOT NULL AND n.date >= ? AND n.date < ?`
   if (visiblePage) {
     const page = `(${homes}) page_home`
     const channelPushes = {
@@ -2062,26 +2255,16 @@ function homeNightsQueries(organization: BatchQuery, products: BatchQuery, from:
       params: [...products.params!, ...organization.params!, from, to],
     }
     return [{
-      query: `SELECT n.product_id, n.date, n.closed, n.min_stay_arrival, n.max_stay, n.closed_to_arrival, n.closed_to_departure, n.cancellation_policy, n.source, ${nightHasInventory('n')} AS has_inventory
+      query: `SELECT n.product_id, n.date, ${stayNightClosedSql('n', true)} AS closed, n.min_stay_arrival, n.max_stay, n.closed_to_arrival, n.closed_to_departure, n.cancellation_policy, n.source, ${nightHasInventory('n')} AS has_inventory, NULL AS sibling_product_id, NULL AS sibling_name, 1 AS source_readable, ${calendarName} AS connected_calendar
         FROM ${page} CROSS JOIN product_nights n ON n.product_id = page_home.product_id AND n.date >= ? AND n.date < ?
-        WHERE n.organization_id = ${org} AND ((n.date >= ? AND n.date < ?) OR n.closed = 1 OR n.min_stay_arrival IS NOT NULL)`,
-      params: [...products.params!, ...around, ...organization.params!, from, to],
+        WHERE n.organization_id = ${org} AND ((n.date >= ? AND n.date < ?) OR ${stayNightClosedSql('n', true)} OR n.min_stay_arrival IS NOT NULL) UNION ALL ${siblingBlocks}`,
+      params: [...products.params!, ...around, ...organization.params!, from, to, ...organization.params!, ...products.params!, ...around],
     }, {
-      query: `SELECT claims.product_id, claims.date, claims.booking_id FROM (
-        SELECT n.product_id, n.date, n.booking_id, b.created_at
-        FROM ${page} CROSS JOIN stay_nights n ON n.product_id = page_home.product_id AND n.date >= ? AND n.date < ?
-        JOIN bookings b ON b.organization_id = n.organization_id AND b.id = n.booking_id
-        WHERE n.organization_id = ${org}
-        UNION ALL
-        SELECT b.booked_product_id AS product_id, n.date, n.booking_id, b.created_at
-        FROM bookings b INDEXED BY bookings_org_starts_idx
-        CROSS JOIN stay_nights n ON n.organization_id = b.organization_id AND n.booking_id = b.id AND n.date >= ? AND n.date < ?
-        WHERE b.organization_id = ${org} AND b.starts_at >= ? AND b.starts_at < ? AND b.ends_at > ?
-          AND b.status = 'confirmed' AND b.booked_product_id IN (${homes}) AND b.booked_product_id <> n.product_id
-        ) claims ORDER BY claims.created_at DESC, claims.booking_id DESC`,
-      params: [...products.params!, ...around, ...organization.params!, ...around, ...organization.params!,
-        addLocalDays(around[0]!, -MAX_STAY_NIGHTS - 2) + 'T00:00:00.000Z',
-        addLocalDays(around[1]!, 1) + 'T00:00:00.000Z', addLocalDays(around[0]!, -1) + 'T00:00:00.000Z', ...products.params!],
+      query: claimsRead(`SELECT n.organization_id, n.product_id, n.date, n.booking_id, n.source_product_id, n.source_internal_name, n.booking_product_id, n.created_at
+        FROM occupied_stay_nights n
+        WHERE n.organization_id = ${org} AND n.product_id IN (${ids}) AND n.date >= ? AND n.date < ?
+          AND n.starts_at >= ? AND n.starts_at < ? AND n.ends_at > ?`),
+      params: [...organization.params!, ...products.params!, ...around, addLocalDays(around[0], -MAX_STAY_NIGHTS - 2), addLocalDays(around[1], 2), addLocalDays(around[0], -2)],
     }, channelPushes, {
       query: `SELECT page_home.product_id, pr.stay_date AS date, pr.unit_amount AS price_minor
         FROM ${page} CROSS JOIN prices pr INDEXED BY prices_stay_date_unique
@@ -2096,23 +2279,23 @@ function homeNightsQueries(organization: BatchQuery, products: BatchQuery, from:
       night_variants AS MATERIALIZED (
         SELECT product_id, ${stayNightVariantSql(org, 'night_homes.product_id')} AS variant_id FROM night_homes
       )
-      SELECT n.product_id, n.date, n.closed, n.min_stay_arrival, n.max_stay, n.closed_to_arrival, n.closed_to_departure, n.cancellation_policy, n.source, ${nightHasInventory('n')} AS has_inventory,
-        CASE WHEN n.date >= ? AND n.date < ? THEN ${stayNightPriceSql('home.variant_id')} END AS price_minor
+      SELECT n.product_id, n.date, ${stayNightClosedSql('n', true)} AS closed, n.min_stay_arrival, n.max_stay, n.closed_to_arrival, n.closed_to_departure, n.cancellation_policy, n.source, ${nightHasInventory('n')} AS has_inventory,
+        CASE WHEN n.date >= ? AND n.date < ? THEN ${stayNightPriceSql('home.variant_id')} END AS price_minor, NULL AS sibling_product_id, NULL AS sibling_name, 1 AS source_readable, ${calendarName} AS connected_calendar
       FROM night_variants home CROSS JOIN product_nights n
         ON n.product_id = home.product_id AND n.date >= ? AND n.date < ?
-      WHERE n.organization_id = ${org}`,
-    params: [...products.params!, ...organization.params!, from, to, ...around, ...organization.params!],
+      WHERE n.organization_id = ${org} UNION ALL ${siblingBlocks.replace("source.product_id AS sibling_product_id", "NULL AS price_minor, source.product_id AS sibling_product_id")}`,
+    params: [...products.params!, ...organization.params!, from, to, ...around, ...organization.params!, ...organization.params!, ...products.params!, ...around],
   }
   if (!checkInventory) return [overrides]
   const occupiedReach = `max(${GAP_REACH}, ${preparationDaysSql})`
   return [overrides, {
-    query: `SELECT n.product_id, n.date, n.booking_id FROM occupied_stay_nights n
-      JOIN bookings b ON b.organization_id = n.organization_id AND b.id = n.booking_id
+    query: claimsRead(`SELECT n.organization_id, n.product_id, n.date, n.booking_id, n.source_product_id, n.source_internal_name, n.booking_product_id, n.created_at FROM occupied_stay_nights n
       ${preparation ? "JOIN product_booking_configs cfg ON cfg.organization_id = n.organization_id AND cfg.product_id = n.product_id AND cfg.unit = 'nights'" : ''}
       WHERE n.organization_id = ${org} AND n.product_id IN (${ids})
         AND n.date >= ${preparation ? preparationDateSql('-', occupiedReach) : '?'} AND n.date < ${preparation ? preparationDateSql('+', occupiedReach) : '?'}
-      ORDER BY b.created_at DESC, b.id DESC`,
-    params: [...organization.params!, ...products.params!, ...(preparation ? [from, to] : around)],
+      AND n.starts_at >= date(?, '-' || (${MAX_STAY_NIGHTS + 2}${preparation ? ` + ${preparationDaysSql}` : ''}) || ' days')
+      AND n.starts_at < ? AND n.ends_at > date(?, '-' || (2${preparation ? ` + ${preparationDaysSql}` : ''}) || ' days')`),
+    params: [...organization.params!, ...products.params!, ...(preparation ? [from, to] : around), around[0], addLocalDays(around[1], 2), around[0]],
   }, ...(channel ? [{
     query: `SELECT push.product_id, push.date, push.state, push.detail,
         CASE WHEN mapping.enabled = 1 AND push.state = 'pushed'
@@ -2136,17 +2319,24 @@ function homeNightsFrom(homes: ReadonlyArray<StayRestrictedWeekdays & Pick<StayH
   const dates = nightDates([[from, to]])
   const [overrides, claims = [], pushes, datedPrices] = results.map(result => result.results) as [
     Array<Record<string, unknown>>,
-    Array<{ product_id: string; date: string; booking_id: string }>,
+    Array<{ product_id: string; date: string; booking_id: string; source_product_id?: string; source_name?: string; source_readable?: number }>,
     Array<{ product_id: string; date: string | null; state: 'pending' | 'pushed' | 'needs_review'; detail: string | null; sent_minimum: number | null }> | undefined,
     Array<{ product_id: string; date: string; price_minor: number }> | undefined,
   ]
   const pushByNight = pushes && new Map(pushes.filter(row => row.date !== null).map(row => [`${row.product_id} ${row.date}`, row]))
   const priceByNight = datedPrices && new Map(datedPrices.map(row => [`${row.product_id} ${row.date}`, row.price_minor]))
-  const overrideByNight = new Map(overrides.map(row => {
+  const siblingBlocksByNight = new Map<string, Record<string, unknown>>()
+  for (const row of overrides) if (row.sibling_product_id) {
+    const key = `${row.product_id} ${row.date}`
+    if (!siblingBlocksByNight.get(key)?.connected_calendar) siblingBlocksByNight.set(key, row)
+  }
+  const overrideByNight = new Map(overrides.filter(row => !row.sibling_product_id).map(row => {
     const key = `${String(row.product_id)} ${String(row.date)}`
     return [key, priceByNight ? { ...row, price_minor: priceByNight.get(key) ?? null } : row]
   }))
-  const bookingByNight = new Map(claims.map(row => [`${row.product_id} ${row.date}`, row.booking_id]))
+  const orderedClaims = [...claims.filter(row => row.source_product_id !== row.product_id), ...claims.filter(row => row.source_product_id === row.product_id)]
+  const claimByNight = new Map(orderedClaims.map(row => [`${row.product_id} ${row.date}`, row]))
+  const bookingByNight = new Map(orderedClaims.map(row => [`${row.product_id} ${row.date}`, row.booking_id]))
   const bookedDates = explainMinimumGaps ? new Map<string, Set<string>>() : undefined
   if (bookedDates) for (const { product_id, date } of claims) {
     const booked = bookedDates.get(product_id)
@@ -2160,7 +2350,7 @@ function homeNightsFrom(homes: ReadonlyArray<StayRestrictedWeekdays & Pick<StayH
     const today = explainMinimumGaps || pushByNight?.size || reach || lastMinuteDays !== undefined ? homeToday(home.timezone) : ''
     const lastMinute = lastMinuteDays === undefined ? null
       : { through: addLocalDays(today, lastMinuteDays), nights: home.calendar_rules!.last_minute_min_nights! }
-    const free = (date: string) => date >= today && !bookingByNight.has(`${home.product_id} ${date}`) && Number(overrideByNight.get(`${home.product_id} ${date}`)?.closed ?? 0) !== 1
+    const free = (date: string) => date >= today && !bookingByNight.has(`${home.product_id} ${date}`) && !siblingBlocksByNight.has(`${home.product_id} ${date}`) && Number(overrideByNight.get(`${home.product_id} ${date}`)?.closed ?? 0) !== 1
     /** The free nights around this one, when a booking, a block or today ends them on both sides within the home's reach. */
     const gap = (night: string): number | null => {
       let length = 1
@@ -2206,7 +2396,13 @@ function homeNightsFrom(homes: ReadonlyArray<StayRestrictedWeekdays & Pick<StayH
       const key = `${home.product_id} ${night}`
       const row = overrideByNight.get(key)
       const stayId = bookingByNight.get(key) ?? null
-      const closed = Number(row?.closed ?? 0) === 1
+      const claim = claimByNight.get(key)
+      const siblingBlock = siblingBlocksByNight.get(key)
+      const sibling: NonNullable<StayNight['sibling_closure']> | null = claim?.source_product_id && claim.source_product_id !== home.product_id
+        ? { product_id: claim.source_product_id, internal_name: claim.source_name!, booking_id: claim.booking_id, code: 'booked' as const }
+        : !claim && siblingBlock ? { product_id: String(siblingBlock.sibling_product_id), internal_name: String(siblingBlock.sibling_name), booking_id: null, code: 'blocked' as const } : null
+      if (sibling && Number(claim ? claim.source_readable : siblingBlock?.source_readable) === 0) { sibling.product_id = null; sibling.internal_name = null; sibling.booking_id = null }
+      const closed = Number(row?.closed ?? 0) === 1 || sibling !== null
       const push = pushByNight?.get(key)
       const policy = policyFor(night, row)
       const minimumDiffers = push && night >= today
@@ -2214,9 +2410,11 @@ function homeNightsFrom(homes: ReadonlyArray<StayRestrictedWeekdays & Pick<StayH
       const channel: StayNight['channel'] = push ? minimumDiffers
         ? { state: 'needs_review', detail: `Blawby has a ${policy.min_stay_arrival}-night minimum. Channex last confirmed a ${push.sent_minimum}-night minimum.` }
         : { state: push.state, detail: push.detail } : null
+      const connected = row?.connected_calendar ?? siblingBlock?.connected_calendar
+      const connected_calendar = typeof connected === 'string' ? JSON.parse(connected) as { name: string } : undefined
       const minimumGap = minimumGaps?.get(night)
       nights.push({
-        date: night, available: !closed && stayId === null, booking_id: stayId, closed,
+        date: night, available: !closed && stayId === null, booking_id: sibling ? null : stayId, closed, closed_on_home: Number(row?.closed ?? 0) === 1, sibling_closure: sibling,
         ...policy,
         cancellation_policy: row ? row.cancellation_policy as StayNightCancellationPolicy | null : null,
         max_stay: row?.max_stay == null ? null : Number(row.max_stay),
@@ -2224,6 +2422,7 @@ function homeNightsFrom(homes: ReadonlyArray<StayRestrictedWeekdays & Pick<StayH
         closed_to_departure: stayEndpointClosed(night, row?.closed_to_departure, home.restricted_checkout_weekdays),
         source: row && (row.cancellation_policy == null || Number(row.has_inventory) === 1 || row.price_minor != null) ? row.source as 'host' | 'import' : null,
         ...(pushByNight ? { channel } : {}),
+        ...(connected_calendar ? { connected_calendar: !row?.connected_calendar && Number(siblingBlock?.source_readable) === 0 ? { name: null } : connected_calendar } : {}),
         ...(minimumGap ? { minimum_gap: minimumGap } : {}),
       })
     }
@@ -2241,11 +2440,29 @@ function nightDates(ranges: ReadonlyArray<readonly [string, string]>): string[] 
  * retry wait holds them. The outcome is part of the write's result; a night
  * the channel did not take reads needs_review on the calendar.
  */
-export async function pushNights(db: DbClient, env: ChannexEnv & GuestInboxPublicationEnv, access: StayAccess, productId: string, ranges: ReadonlyArray<readonly [string, string]>, queue: NightQueue = 'dates'): Promise<ChannelPushCompletion> {
+export async function pushNights(db: DbClient, env: ChannexEnv & GuestInboxPublicationEnv, access: StayAccess, productId: string, ranges: ReadonlyArray<readonly [string, string]>, queue: NightQueue = 'dates', shareUnit = false): Promise<ChannelPushCompletion> {
   try {
-    const [home] = await stayHomeRows(db, access.organizationId, productId, { sql: '1 = 1', params: [] })
-    if (!home) fail(404, 'PRODUCT_NOT_FOUND', 'That place to stay is not in this organization')
-    return await pushStayNights(db, env, access.organizationId, home, nightDates(ranges), (from, to) => homeNights(db, access.organizationId, home, from, to), queue)
+    const all = { sql: '1 = 1', params: [] }
+    const organization = { query: '?', params: [access.organizationId] }
+    // The home and, when its nights are the unit's, the present homes sharing its unit: read through the same home query, in one batch.
+    const siblingIds = { query: `SELECT sibling.product_id FROM product_stay_configs source
+      JOIN product_stay_configs sibling ON sibling.organization_id = source.organization_id AND sibling.unit_id = source.unit_id AND sibling.product_id <> source.product_id
+      WHERE source.organization_id = ? AND source.product_id = ? AND source.unit_id IS NOT NULL`, params: [access.organizationId, productId] }
+    const read = await executeBatch(db, [...stayHomeQueries(organization, productId, all), ...shareUnit ? stayHomeQueries(organization, siblingIds, all) : []], { operation: 'Read homes' })
+    const [home] = stayHomesFrom(read[0]!, read[1]!, stayHomeDetailsFrom)
+    if (!home && !await queryFirst(db, 'SELECT id FROM products WHERE organization_id = ? AND id = ? AND removed_at IS NOT NULL', [access.organizationId, productId])) fail(404, 'PRODUCT_NOT_FOUND', 'That place to stay is not in this organization')
+    const siblings = shareUnit ? stayHomesFrom(read[2]!, read[3]!, stayHomeDetailsFrom) : []
+    // Homes of one unit share a time zone; only nights from today there are queued for them.
+    const siblingDates = siblings.length ? nightDates(ranges).filter(night => night >= homeToday(siblings[0]!.timezone)) : []
+    if (siblingDates.length && queue !== 'saved') await executeBatch(db, [pendingConnectedChannelNightsQuery(access.organizationId, productId, siblingDates, new Date().toISOString(), null, 'siblings')], { operation: 'Queue unit availability' })
+    let outcome = home ? await pushStayNights(db, env, access.organizationId, home, nightDates(ranges), (from, to) => homeNights(db, access.organizationId, home, from, to), queue) : null
+    if (!siblingDates.length) return outcome
+    for (const other of siblings) {
+      const pushed = await pushStayNights(db, env, access.organizationId, other, siblingDates, (from, to) => homeNights(db, access.organizationId, other, from, to), 'dates')
+      await publishStayInvalidation(env, { type: 'nights.changed', organization_id: access.organizationId, location_id: other.location_id, product_id: other.product_id, booking_id: null }, { updated_at: new Date().toISOString() })
+      if (pushed?.state === 'needs_review' || (pushed?.state === 'pending' && outcome?.state !== 'needs_review') || outcome === null) outcome = pushed
+    }
+    return outcome
   } catch (cause) {
     return cause instanceof Error ? cause : new Error(String(cause))
   }
@@ -2324,6 +2541,7 @@ export async function deliverPendingChannelNights(env: CloudflareEnv, organizati
       EXISTS (SELECT 1 FROM channel_night_pushes p WHERE p.organization_id = m.organization_id AND p.product_id = m.product_id
         AND p.provider = 'channex' AND p.state = 'pending') AS due
     FROM product_channel_mappings m
+    JOIN products target_home ON target_home.organization_id = m.organization_id AND target_home.id = m.product_id AND target_home.removed_at IS NULL
     JOIN product_stay_configs c ON c.organization_id = m.organization_id AND c.product_id = m.product_id
     JOIN business_locations l ON l.organization_id = c.organization_id AND l.id = c.location_id
     WHERE m.organization_id = ? AND m.provider = 'channex' AND m.enabled = 1`, [organizationId]))
@@ -2935,10 +3153,10 @@ export async function updateStay(db: DbClient, env: StayMutationEnv, inputAccess
   const ranges = nightsChanged ? [[before.check_in_date, before.check_out_date], [fields.check_in_date, fields.check_out_date]] as const : []
   const today = localDateAt(new Date(now), home.timezone)
   const dates = [...new Set(nightDates(ranges).filter(day => day >= today))]
-  const ari = dates.length ? [pendingChannelNightsQuery(access.organizationId, current.product_id, dates, now, {
-    query: `EXISTS (SELECT 1 FROM bookings WHERE organization_id = ? AND id = ? AND version = ? AND updated_at = ?)
-      AND EXISTS (SELECT 1 FROM product_channel_mappings WHERE organization_id = ? AND product_id = ? AND provider = 'channex' AND enabled = 1)`,
-    params: [access.organizationId, stayId, next, now, access.organizationId, current.product_id],
+  // The home's own channel and every other home of its unit learn the changed nights in the stay's own batch.
+  const ari = dates.length ? [pendingConnectedChannelNightsQuery(access.organizationId, current.product_id, dates, now, null, 'unit', {
+    query: 'EXISTS (SELECT 1 FROM bookings WHERE organization_id = ? AND id = ? AND version = ? AND updated_at = ?)',
+    params: [access.organizationId, stayId, next, now],
   })] : []
   const turnovers = turnoverTaskQueries({ organizationId: access.organizationId, now, before: current, homes: [home],
     after: { id: stayId, product_id: current.product_id, status: current.status, check_in_date: fields.check_in_date, check_out_date: fields.check_out_date } })
@@ -3020,25 +3238,19 @@ export function stayMoveOptionsQuery(organization: BatchQuery, stayId: string, s
   const org = organization.query
   const orgParams = organization.params ?? []
   return { query: `WITH stay AS (SELECT id, product_id, currency, adults, children, starts_at, ends_at, timezone FROM bookings WHERE organization_id = ${org} AND id = ? AND product_session_id IS NULL),
-      own AS (SELECT n.date FROM stay JOIN stay_nights n ON n.booking_id = stay.id),
-      moved AS (SELECT mb.booked_product_id AS product_id, n.date FROM stay CROSS JOIN bookings mb INDEXED BY bookings_org_starts_idx
-        JOIN stay_nights n ON n.organization_id = mb.organization_id AND n.booking_id = mb.id
-        WHERE mb.organization_id = ${org} AND mb.starts_at >= date(stay.starts_at, '-${MAX_STAY_NIGHTS + 2} days') AND mb.starts_at < stay.ends_at
-          AND mb.status = 'confirmed' AND mb.booked_product_id IS NOT NULL AND mb.booked_product_id <> n.product_id AND mb.id <> stay.id
-          AND n.date IN (SELECT date FROM own))
+      own AS (SELECT n.date FROM stay JOIN stay_nights n ON n.booking_id = stay.id)
     SELECT c.product_id, ${homeDisplayNameSql} AS internal_name, o.default_currency AS currency, b.default_capacity AS max_guests,
       stay.currency AS stay_currency, stay.timezone AS stay_timezone, stay.adults + stay.children AS party,
       (SELECT json_group_array(own.date) FROM own
-        WHERE EXISTS (SELECT 1 FROM stay_nights held WHERE held.product_id = c.product_id AND held.date = own.date AND held.organization_id = c.organization_id AND held.booking_id <> stay.id)
-          OR EXISTS (SELECT 1 FROM moved WHERE moved.product_id = c.product_id AND moved.date = own.date)
-          OR EXISTS (SELECT 1 FROM product_nights shut WHERE shut.organization_id = c.organization_id AND shut.product_id = c.product_id AND shut.date = own.date AND shut.closed = 1)) AS taken_json
+        WHERE EXISTS (SELECT 1 FROM occupied_stay_nights held WHERE held.product_id = c.product_id AND held.date = own.date AND held.organization_id = c.organization_id AND held.booking_id <> stay.id)
+          OR ${stayHostClosedSql('c', 'own.date')}) AS taken_json
     FROM stay CROSS JOIN product_stay_configs c
     JOIN products p ON p.organization_id = c.organization_id AND p.id = c.product_id
     JOIN product_booking_configs b ON b.organization_id = c.organization_id AND b.product_id = c.product_id
     JOIN organization o ON o.id = c.organization_id
     WHERE c.organization_id = ${org} AND p.active = 1 AND b.unit = 'nights' AND c.product_id <> stay.product_id AND ${scope.sql}
     ORDER BY internal_name, c.product_id`,
-  params: [...orgParams, stayId, ...orgParams, ...orgParams, ...scope.params] }
+  params: [...orgParams, stayId, ...orgParams, ...scope.params] }
 }
 
 /** The rows of `stayMoveOptionsQuery`, free homes first. A night the guest has slept stays where it was slept, so only the nights from today count. */
@@ -3125,10 +3337,8 @@ export async function moveStay(db: DbClient, env: StayMutationEnv, inputAccess: 
   const moveOut = moveOutTurnoverQueries({ organizationId: access.organizationId, stayId, home: leftHome, moveDate, now, guard: moved })
   const dates = nightDates([[current.check_in_date, occupiedCheckout]]).filter(day => day >= moveDate)
   // Both homes' channels learn their nights: the home left frees them unless it is the listing the channel booked, the new home closes them.
-  const ari = dates.length ? [from.product_id, to.product_id].map(productId => pendingChannelNightsQuery(access.organizationId, productId, dates, now, {
-    query: `${moved.query} AND EXISTS (SELECT 1 FROM product_channel_mappings WHERE organization_id = ? AND product_id = ? AND provider = 'channex' AND enabled = 1)`,
-    params: [...moved.params, access.organizationId, productId],
-  })) : []
+  // So does every other home of either home's unit, in the move's own batch.
+  const ari = dates.length ? [from.product_id, to.product_id].map(productId => pendingConnectedChannelNightsQuery(access.organizationId, productId, dates, now, null, 'unit', moved)) : []
   const ready = `stay_ready:${stayId}`
   const guest = stayGuestFirstName(current.guest_name) ?? platformText(locale, 'cms_metadata.today.the_guest')
   // The new home is made ready by the guest's arrival, or now for a guest already staying.
@@ -3250,10 +3460,7 @@ export async function releaseStayNights(db: DbClient, env: StayMutationEnv, inpu
       eventType: 'stay.updated', entityType: 'stay', entityId: stayId, onlyIfPreviousChangedOneRow: true, metadata: { actual_check_out_date: checkout } }),
     ...reconcileNightsQueries(access.organizationId, stayId, occupied, 'channel'),
     ...turnovers.queries,
-    ...homes.flatMap(productId => ranges.map(([from, to]) => pendingChannelNightsQuery(access.organizationId, productId, nightDates([[from, to]]), now, {
-      query: `${guard.query} AND EXISTS (SELECT 1 FROM product_channel_mappings WHERE organization_id = ? AND product_id = ? AND provider = 'channex' AND enabled = 1)`,
-      params: [...guard.params, access.organizationId, productId],
-    }))),
+    ...homes.flatMap(productId => ranges.map(([from, to]) => pendingConnectedChannelNightsQuery(access.organizationId, productId, nightDates([[from, to]]), now, null, 'unit', guard))),
     stayDetailQuery(access, stayId),
   ], { operation: 'Record early Airbnb checkout' })
   if (!versionChanged(results)) fail(409, 'STAY_VERSION_CONFLICT', 'This stay changed since you opened it; reload it and try again', 'version')
@@ -3443,15 +3650,28 @@ function guestStayCancellationQuote(stay: Stay, payments: Payment[], home: { che
   if (!isRecord(purchase) || !Array.isArray(purchase.nightly)) throw new Error(`Stay ${stay.id} payment has no nightly prices`)
   if (!home) throw new Error(`Stay ${stay.id} has no home`)
   if (home.check_in_time === null) fail(409, 'STAY_CANCELLATION_TIME_REQUIRED', 'The home has no check-in time for calculating the cancellation refund. Contact the host to cancel.', 'check_in_time')
-  const held = payments.reduce((sum, entry) => sum + entry.captured_amount - entry.refunded_amount, 0)
+  let heldBase = 0
+  let heldSurcharge = 0
+  for (const entry of payments) {
+    const surcharge = entry.surcharge_amount
+    if (!Number.isSafeInteger(surcharge) || surcharge < 0 || surcharge > entry.captured_amount) {
+      throw new Error('A stay payment has no valid recorded surcharge')
+    }
+    const held = entry.captured_amount - entry.refunded_amount
+    // Earlier refunds reduce the base first. A payment can only hold as much surcharge as it still holds in total.
+    const surchargeHeld = Math.min(held, surcharge)
+    heldBase += held - surchargeHeld
+    heldSurcharge += surchargeHeld
+  }
   const paid = payments.reduce((sum, entry) => sum + entry.captured_amount, 0)
   if (!confirmedAt || !isValidInstant(confirmedAt)) fail(409, 'STAY_CONFIRMATION_TIME_REQUIRED', platformText('en', 'cms.contact_your_host_to_cancel_this_reservation'), 'booking_id')
-  const owed = stayCancellationRefund({ policy: stay.cancellation_policy, nightly: purchase.nightly as StayCancellationInput['nightly'], booked_at: stay.created_at, confirmed_at: confirmedAt, now, timezone: stay.timezone, check_in_time: home.check_in_time })
-  // The policy keeps the stay's total less what it returns; whatever was paid beyond that comes back.
-  // A stay paid in full gets the policy's refund; one paid monthly, what it paid beyond what the policy keeps.
-  const total = typeof purchase.total_minor === 'number' ? purchase.total_minor : null
-  if (total === null) throw new Error(`Stay ${stay.id} payment has no total`)
-  return { policy: stay.cancellation_policy, paid_minor: paid, refund_minor: Math.max(0, held - (total - owed)), currency: payment.currency }
+  const refundable = stayCancellationRefund({ policy: stay.cancellation_policy, nightly: purchase.nightly as StayCancellationInput['nightly'], booked_at: stay.created_at, confirmed_at: confirmedAt, now, timezone: stay.timezone, check_in_time: home.check_in_time })
+  const total = purchase.total_minor
+  if (typeof total !== 'number' || !Number.isSafeInteger(total) || total <= 0) throw new Error(`Stay ${stay.id} payment has no valid total`)
+  const refundBase = Math.max(0, heldBase - (total - refundable))
+  const divisor = BigInt(heldBase)
+  const refund = heldBase === 0 ? 0 : refundBase + Number((BigInt(heldSurcharge) * BigInt(refundBase) + divisor / 2n) / divisor)
+  return { policy: stay.cancellation_policy, paid_minor: paid, refund_minor: refund, currency: payment.currency }
 }
 
 export interface StayReservationHome {
@@ -3992,6 +4212,8 @@ async function prepareStayNights(db: DbClient, env: StayMutationEnv, inputAccess
   }
   const reset = input.reset === true
   if (reset === (Object.keys(patch).length > 0 || price !== undefined || percent !== null)) fail(422, 'INVALID_STAY_FIELD', reset ? 'reset cannot be combined with night settings' : 'Name at least one night setting to change, or reset')
+  // Homes of a unit share availability, so a block is the unit's: opening or resetting a night opens it on every home of the unit.
+  const unitOpening = (reset || patch.closed === 0) && Boolean(home.unit_id)
   // The dashboard only edits endpoint flags on nights the weekly rule leaves open.
   const scoped = new Map<string, string>()
   if (options?.respectWeeklyRules) {
@@ -4036,6 +4258,13 @@ async function prepareStayNights(db: DbClient, env: StayMutationEnv, inputAccess
   // A night with no price of its own moves from the listing's price as read above; the batch refuses if the listing changed since.
   const listingGuard = { query: "SELECT CASE WHEN EXISTS (SELECT 1 FROM products WHERE organization_id = ? AND id = ? AND updated_at = ?) THEN NULL ELSE json('Stay listing changed') END", params: [access.organizationId, home.product_id, home.updated_at] }
   const datesSql = "SELECT json_extract(value, '$.date') FROM json_each(?)"
+  // Opening a night another home of the unit blocked changes that home too, which needs access to every home of the unit.
+  const siblingClosed = unitOpening && Boolean(await queryFirst(db, `SELECT 1 FROM product_nights n
+    JOIN product_stay_configs peer ON peer.organization_id = n.organization_id AND peer.product_id = n.product_id
+    JOIN products peer_home ON peer_home.organization_id = peer.organization_id AND peer_home.id = peer.product_id AND ${presentProductSql('peer_home')}
+    WHERE n.organization_id = ? AND n.date IN (${datesSql}) AND n.closed = 1 AND (n.source = 'host' OR n.closed_for_reservation = 0)
+      AND peer.unit_id = ? AND peer.product_id <> ? LIMIT 1`, [access.organizationId, nights, home.unit_id, home.product_id]))
+  if (siblingClosed) await requireUnitManage(db, inputAccess, [home.product_id], 'closed')
   const priceScope = 'organization_id = ? AND product_variant_id = ?'
   const priceParams = [access.organizationId, home.variant_id]
   const prices: BatchQuery[] = []
@@ -4062,13 +4291,24 @@ async function prepareStayNights(db: DbClient, env: StayMutationEnv, inputAccess
   const queries: BatchQuery[] = [
     ...(clearingPolicy ? [clearedPolicies] : []),
     listingGuard,
+    {
+      query: `SELECT CASE WHEN EXISTS (SELECT 1 FROM product_nights n
+        JOIN product_stay_configs peer ON peer.organization_id = n.organization_id AND peer.product_id = n.product_id
+        JOIN product_stay_configs target ON target.organization_id = peer.organization_id AND target.product_id = ?
+        JOIN products p ON p.organization_id = n.organization_id AND p.id = n.product_id AND p.removed_at IS NULL
+        WHERE n.organization_id = ? AND n.date IN (${datesSql}) AND n.connected_calendar_ids IS NOT NULL
+          AND (peer.product_id = target.product_id OR peer.unit_id = target.unit_id))
+        THEN json_extract('{}', 'STAY_CONNECTED_CALENDAR') END`,
+      params: [home.product_id, access.organizationId, nights],
+    },
     ...(scoped.size ? [{
       query: `SELECT CASE WHEN EXISTS (SELECT 1 FROM product_booking_configs WHERE organization_id = ? AND product_id = ?
         AND json(restricted_checkin_weekdays) = ? AND json(restricted_checkout_weekdays) = ?) THEN NULL ELSE json_extract('{}', 'STAY_WEEKDAYS_CHANGED') END`,
       params: [access.organizationId, home.product_id, JSON.stringify(home.restricted_checkin_weekdays), JSON.stringify(home.restricted_checkout_weekdays)],
     }] : []),
-    ...(options?.requireUnbooked ? [assertBookingBatchWrite({
-      query: `NOT EXISTS (SELECT 1 FROM occupied_stay_nights WHERE organization_id = ? AND product_id = ? AND date IN (${datesSql}))`,
+    // A night another home's reservation holds stays closed on every home of the unit.
+    ...(options?.requireUnbooked || unitOpening ? [assertBookingBatchWrite({
+      query: `NOT EXISTS (SELECT 1 FROM occupied_stay_nights WHERE organization_id = ? AND product_id = ? AND date IN (${datesSql})${options?.requireUnbooked ? '' : ' AND source_product_id <> product_id'})`,
       params: [access.organizationId, home.product_id, nights],
     })] : []),
     audit.before,
@@ -4093,14 +4333,29 @@ async function prepareStayNights(db: DbClient, env: StayMutationEnv, inputAccess
           params: [access.organizationId, home.product_id, touchesChannel ? 'host' : 'import', now, access.actorId, ...columns.map(column => scoped.get(column) ?? patch[column]), nights,
             ...columns.flatMap(column => scoped.has(column) ? [scoped.get(column)] : [])],
         },
+    ...(siblingClosed ? [{
+      query: `UPDATE product_nights SET closed = 0, closed_for_reservation = 0, updated_at = ?, updated_by = ?
+        WHERE organization_id = ? AND date IN (${datesSql}) AND closed = 1 AND (source = 'host' OR closed_for_reservation = 0)
+          AND product_id IN (SELECT peer.product_id FROM product_stay_configs peer
+            JOIN products peer_home ON peer_home.organization_id = peer.organization_id AND peer_home.id = peer.product_id AND peer_home.removed_at IS NULL
+            WHERE peer.organization_id = ? AND peer.unit_id = ? AND peer.product_id <> ?)`,
+      params: [now, access.actorId, access.organizationId, nights, access.organizationId, home.unit_id, home.product_id],
+    }] : []),
     ...prices,
     audit.after,
-    ...(touchesChannel ? [pendingConnectedChannelNightsQuery(access.organizationId, home.product_id, dates.filter(day => day >= localToday), now)] : []),
+    ...(touchesChannel ? [pendingConnectedChannelNightsQuery(access.organizationId, home.product_id, dates.filter(day => day >= localToday), now, null, reset || patch.closed !== undefined ? 'unit' : 'home')] : []),
   ]
   /** Throws the refusal a failed commit means for this home; returns when the failure says nothing about it. */
   const refusal = async (cause: unknown) => {
+    if (String(cause).includes('STAY_CONNECTED_CALENDAR')) fail(409, 'STAY_CONNECTED_CALENDAR', 'Change these nights on their connected calendar.', 'from')
     if (String(cause).includes('STAY_WEEKDAYS_CHANGED')) fail(409, 'STAY_HOME_CHANGED', 'The weekly rule changed. Reload the calendar and try again.', 'product_id')
-    if (bookingBatchWriteRefused(cause)) fail(409, 'STAY_NIGHTS_UNAVAILABLE', 'A selected night is now booked. Reload the calendar to edit the remaining nights.', 'from')
+    if (bookingBatchWriteRefused(cause)) {
+      // Only a caller who may change every home of the unit is told which home's reservation holds the night.
+      const holder = unitOpening ? await queryFirst<{ name: string }>(db, `SELECT source_internal_name AS name FROM occupied_stay_nights
+        WHERE organization_id = ? AND product_id = ? AND date IN (${datesSql}) AND source_product_id <> product_id ORDER BY date LIMIT 1`, [access.organizationId, home.product_id, nights]) : null
+      if (holder) fail(409, 'STAY_NIGHTS_UNAVAILABLE', `${holder.name} has a reservation on a selected night. Change that reservation on ${holder.name}.`, 'from')
+      fail(409, 'STAY_NIGHTS_UNAVAILABLE', 'A selected night is now booked. Reload the calendar to edit the remaining nights.', 'from')
+    }
     if (percent !== null && String(cause).includes('Night price too large')) fail(422, 'INVALID_AMOUNT', 'A night’s price would be too large', 'price_change_percent')
     if ((await readStayHome(db, access, home.product_id)).updated_at !== home.updated_at) {
       fail(409, 'STAY_HOME_CHANGED', 'The listing changed while its nights were being edited. Reload the calendar and try again.', 'product_id')
@@ -4120,7 +4375,7 @@ async function prepareStayNights(db: DbClient, env: StayMutationEnv, inputAccess
       if (last?.[1] === night) last[1] = addLocalDays(night, 1)
       else ranges.push([night, addLocalDays(night, 1)])
     }
-    const channelPush = touchesChannel ? await pushNights(db, env, access, home.product_id, ranges, 'saved') : null
+    const channelPush = touchesChannel ? await pushNights(db, env, access, home.product_id, ranges, 'saved', reset || patch.closed !== undefined) : null
     const calendar = await completeChannelPush(channelPush, { product_id: home.product_id, updated_at: now, ranges }, async () => {
       await publishStayInvalidation(env, { type: 'nights.changed', organization_id: access.organizationId, location_id: home.location_id, product_id: home.product_id, booking_id: null }, { updated_at: now })
       // The home's calendar as the host Calendar reads it, after the write.
@@ -4181,36 +4436,86 @@ export interface ImportedNight {
  * replacing any earlier import and never a night the host set themselves.
  * One statement, so the calendar lands whole or not at all.
  */
-export async function importStayNights(db: DbClient, env: GuestInboxPublicationEnv, access: StayAccess, productId: string, nights: readonly ImportedNight[]): Promise<void> {
+interface ConnectedNightImport {
+  id: string
+  location_id: string
+  from: string
+  now: string
+  mode: 'add' | 'refresh' | 'remove'
+  last_read_at?: string | null
+  connectionWrite: BatchQuery
+}
+
+export async function importStayNights(db: DbClient, env: GuestInboxPublicationEnv, access: StayAccess, productId: string, nights: readonly ImportedNight[], feed?: ConnectedNightImport): Promise<void> {
   requireManager(access)
-  const home = await readStayHome(db, access, productId)
-  if (!nights.length) return
+  if (access.listingId && productId !== access.listingId) fail(404, 'PRODUCT_NOT_FOUND', 'This home was not found.')
+  const home = feed ? null : await readStayHome(db, access, productId)
+  if (!feed && !nights.length) return
   for (const night of nights) date(night.date, 'date')
-  const now = new Date().toISOString()
-  const audit = nightAudit(home, access, nights.map(night => night.date), 'stay.nights_imported', {
+  const now = feed?.now ?? new Date().toISOString()
+  const audit = home && nightAudit(home, access, nights.map(night => night.date), 'stay.nights_imported', {
     from: nights[0]!.date, to: nights.at(-1)!.date, nights: nights.length, provider: 'channex',
   }, nights)
   const incoming = JSON.stringify(nights.map(night => ({
-    id: crypto.randomUUID(), date: night.date, closed: night.available ? 0 : 1, closed_for_reservation: !night.available && night.closed_for_reservation ? 1 : 0, price_minor: night.price_minor,
+    id: crypto.randomUUID(), date: night.date, closed: feed || night.available ? 0 : 1, closed_for_reservation: !night.available && night.closed_for_reservation ? 1 : 0, price_minor: night.price_minor,
     min_stay_arrival: night.min_stay_arrival, max_stay: night.max_stay,
     closed_to_arrival: night.closed_to_arrival ? 1 : 0, closed_to_departure: night.closed_to_departure ? 1 : 0,
   })))
   const importedDates = `FROM json_each(?) d JOIN product_nights n ON n.organization_id = ? AND n.product_id = ? AND n.date = json_extract(d.value, '$.date')
     WHERE n.source = 'import'`
-  const dateParams = [incoming, access.organizationId, home.product_id]
-  await executeBatch(db, [
-    audit.before,
+  const dateParams = [incoming, access.organizationId, productId]
+  const feedPath = feed ? '$."' + feed.id + '"' : null
+  // The comparison is inside the batch, against the same snapshot from which the rows are written.
+  const owns = 'json_type(n.connected_calendar_ids, ?) IS NOT NULL'
+  const incomingDates = "SELECT value ->> '$.date' FROM json_each(?)"
+  const scope = 'n.organization_id = ? AND n.product_id = ?' + (feed?.mode === 'remove' ? '' : ' AND n.date >= ?')
+  const guard = feed && feed.mode !== 'add' ? {
+    query: 'EXISTS (SELECT 1 FROM stay_connected_calendars WHERE organization_id = ? AND product_id = ? AND id = ?' +
+      (feed.mode === 'refresh' ? ' AND last_read_at IS ?' : '') + ')',
+    params: [access.organizationId, productId, feed.id, ...(feed.mode === 'refresh' ? [feed.last_read_at ?? null] : [])],
+  } : { query: 'true', params: [] }
+  const removed = `${scope} AND ${owns} AND n.date NOT IN (${incomingDates}) AND ${guard.query}`
+  const removedParams = feed ? [access.organizationId, productId, ...(feed.mode === 'remove' ? [] : [feed.from]), feedPath, incoming, ...guard.params] : []
+  const changedNights: BatchQuery = {
+    query: `SELECT d.value ->> '$.date' AS date FROM json_each(?) d
+      LEFT JOIN product_nights n ON n.organization_id = ? AND n.product_id = ? AND n.date = d.value ->> '$.date'
+      WHERE n.date IS NULL OR NOT ${stayNightClosedSql('n')}
+      UNION ALL SELECT n.date FROM product_nights n WHERE ${removed}
+        AND NOT (n.closed = 1 AND (n.source = 'host' OR n.closed_for_reservation = 0))
+        AND json_remove(n.connected_calendar_ids, ?) = '{}'${feed?.mode === 'remove' ? ' AND n.date >= ?' : ''}`,
+    params: [...dateParams, ...removedParams, feedPath, ...feed?.mode === 'remove' ? [feed.from] : []],
+  }
+  const results = await executeBatch(db, [
+    ...feed && feed.mode === 'add' ? [feed.connectionWrite] : [],
+    ...feed ? [
+      pendingConnectedChannelNightsQuery(access.organizationId, productId, changedNights, now, null, 'unit', guard),
+      {
+        query: `DELETE FROM product_nights AS n WHERE ${removed} AND json_remove(n.connected_calendar_ids, ?) = '{}'
+          AND n.source = 'import' AND n.closed = 0 AND n.closed_for_reservation = 0 AND n.cancellation_policy IS NULL
+          AND n.min_stay_arrival IS NULL AND n.max_stay IS NULL AND n.closed_to_arrival = 0 AND n.closed_to_departure = 0
+          AND NOT EXISTS (SELECT 1 FROM prices p WHERE p.organization_id = n.organization_id
+            AND p.product_variant_id = ${stayNightVariantSql('n.organization_id', 'n.product_id')} AND p.stay_date = n.date)`,
+        params: [...removedParams, feedPath],
+      }, {
+        query: `UPDATE product_nights AS n SET connected_calendar_ids = NULLIF(json_remove(connected_calendar_ids, ?), '{}')
+          WHERE ${removed}`,
+        params: [feedPath, ...removedParams],
+      },
+    ] : [audit!.before],
     {
-      query: `INSERT INTO product_nights (organization_id, product_id, date, closed, closed_for_reservation, min_stay_arrival, max_stay, closed_to_arrival, closed_to_departure, source, updated_at, updated_by)
+      query: `INSERT INTO product_nights (organization_id, product_id, date, closed, closed_for_reservation, min_stay_arrival, max_stay, closed_to_arrival, closed_to_departure, source, updated_at, updated_by, connected_calendar_ids)
               SELECT ?, ?, json_extract(value, '$.date'), json_extract(value, '$.closed'), json_extract(value, '$.closed_for_reservation'), json_extract(value, '$.min_stay_arrival'),
-                     json_extract(value, '$.max_stay'), json_extract(value, '$.closed_to_arrival'), json_extract(value, '$.closed_to_departure'), 'import', ?, ?
-                FROM json_each(?) WHERE true
-              ON CONFLICT (product_id, date) DO UPDATE SET closed = excluded.closed, closed_for_reservation = excluded.closed_for_reservation, min_stay_arrival = excluded.min_stay_arrival,
+                     json_extract(value, '$.max_stay'), json_extract(value, '$.closed_to_arrival'), json_extract(value, '$.closed_to_departure'), 'import', ?, ?, json(?)
+                FROM json_each(?) WHERE ${guard.query}
+              ON CONFLICT (product_id, date) DO UPDATE SET ${feed ? `
+                connected_calendar_ids = json_patch(COALESCE(product_nights.connected_calendar_ids, '{}'), excluded.connected_calendar_ids)
+                WHERE json_type(product_nights.connected_calendar_ids, ?) IS NULL` : `closed = excluded.closed, closed_for_reservation = excluded.closed_for_reservation, min_stay_arrival = excluded.min_stay_arrival,
                 max_stay = excluded.max_stay, closed_to_arrival = excluded.closed_to_arrival, closed_to_departure = excluded.closed_to_departure,
                 updated_at = excluded.updated_at, updated_by = excluded.updated_by
-              WHERE product_nights.source = 'import'`,
-      params: [access.organizationId, home.product_id, now, access.actorId, incoming],
-    }, {
+              WHERE product_nights.source = 'import'`}`,
+      params: [access.organizationId, productId, now, access.actorId, feed ? JSON.stringify({ [feed.id]: 1 }) : null, incoming, ...guard.params, ...feed ? [feedPath] : []],
+    },
+    ...home ? [{
       query: `DELETE FROM prices WHERE organization_id = ? AND product_variant_id = ? AND stay_date IN
         (SELECT n.date ${importedDates} AND json_extract(d.value, '$.price_minor') IS NULL)`,
       params: [access.organizationId, home.variant_id, ...dateParams],
@@ -4222,9 +4527,12 @@ export async function importStayNights(db: DbClient, env: GuestInboxPublicationE
           source = excluded.source, updated_at = excluded.updated_at, updated_by = excluded.updated_by`,
       params: [access.organizationId, home.variant_id, home.currency, now, now, access.actorId, access.actorId, ...dateParams],
     },
-    audit.after,
+    audit!.after,
+    ] : feed!.mode !== 'add' ? [feed!.connectionWrite] : [],
   ], { operation: 'Import stay nights' })
-  await publishStayInvalidation(env, { type: 'nights.changed', organization_id: access.organizationId, location_id: home.location_id, product_id: home.product_id, booking_id: null }, { updated_at: now })
+  if ((feed ? results.slice(feed.mode === 'add' ? 1 : 0, feed.mode === 'add' ? undefined : -1) : results).some(result => result.meta.changes > 0)) {
+    await publishStayInvalidation(env, { type: 'nights.changed', organization_id: access.organizationId, location_id: feed?.location_id ?? home!.location_id, product_id: productId, booking_id: null }, { updated_at: now })
+  }
 }
 
 /** A channel's booking as its current state reads, ready to land as a stay. */
@@ -4533,7 +4841,7 @@ export async function reactToStayChange(env: CloudflareEnv, event: Extract<Domai
   let outcome: ChannelPushCompletion = null
   if (push_ranges.length) {
     for (const home of [product_id, ...(event.prior_homes ?? []).map(prior => prior.product_id)]) {
-      const pushed = await pushNights(db, env, { organizationId: organization_id, actorId: 'system', manage: true }, home, push_ranges)
+      const pushed = await pushNights(db, env, { organizationId: organization_id, actorId: 'system', manage: true }, home, push_ranges, 'dates', true)
       if (outcome === null || severity(pushed) > severity(outcome)) outcome = pushed
     }
   }
@@ -4775,18 +5083,20 @@ export function stayQuoteNightQueries(organizationId: string, productId: string,
   return homeNightsQueries({ query: '?', params: [organizationId] }, { query: '?', params: [productId] }, from, addLocalDays(until, 1), { checkInventory, preparation: true })
 }
 
-/** Nightly guest prices after the listing's applicable discount, shared by quotes and the host calendar. */
-function refundableStayPrices(home: Pick<StayHomeCore, 'calendar_rules' | 'timezone'>, stayed: readonly (Pick<StayNight, 'date'> & { price_minor: number })[]) {
-  const discount = stayPricingDiscount(home.calendar_rules?.pricing_rules, stayed.length, days(homeToday(home.timezone), stayed[0]!.date))
-  return stayed.map(({ date, price_minor }) => ({ date, price_minor: discount ? changeNightPrice(price_minor, -discount) : price_minor }))
+/** The booking discounts apply to the nightly prices before any payment terms. */
+function stayNightPrices(home: Pick<StayHomeCore, 'calendar_rules'>, stayed: readonly (Pick<StayNight, 'date'> & { price_minor: number })[], rate: StayRate, today: string) {
+  const discount = stayPricingDiscount(home.calendar_rules?.pricing_rules, stayed.length, days(today, stayed[0]!.date))
+  return stayed.map(({ date, price_minor }) => {
+    const standard = discount ? changeNightPrice(price_minor, -discount) : price_minor
+    return { date, price_minor: rate === 'non_refundable' ? nonRefundableNightPrice(standard) : standard }
+  })
 }
 
 /** The saved guest price for a consecutive range, independent of whether the guest can book it. */
 export function stayNightPriceTotal(home: StayCalendarHome, nights: readonly Pick<StayNight, 'date' | 'price_minor' | 'cancellation_policy'>[]): number | null {
   if (!nights.length || nights.some(night => night.price_minor === null)) return null
-  const prices = refundableStayPrices(home, nights.map(night => ({ date: night.date, price_minor: night.price_minor! })))
-  const nonRefundable = bookedPolicyFor(nights.length, home, nights[0]!.cancellation_policy) === 'non_refundable'
-  return prices.reduce((total, night) => total + (nonRefundable ? nonRefundableNightPrice(night.price_minor) : night.price_minor), 0)
+  const rate = bookedPolicyFor(nights.length, home, nights[0]!.cancellation_policy) === 'non_refundable' ? 'non_refundable' : 'refundable'
+  return stayNightPrices(home, nights.map(night => ({ date: night.date, price_minor: night.price_minor! })), rate, homeToday(home.timezone)).reduce((total, night) => total + night.price_minor, 0)
 }
 
 export function quoteStayAvailability(home: StayHomeCore, input: StayQuoteInput, nights: D1Result[], { checkInventory = true } = {}): StayQuote {
@@ -4818,17 +5128,16 @@ export function quoteStayAvailability(home: StayHomeCore, input: StayQuoteInput,
   const restriction = stayNightRestriction(stayed, departure, limits.maxStay(stayed[0]!), checkInventory)
   if (restriction) fail(restriction.statusCode, restriction.code, restriction.message, restriction.field, restriction.detail)
   if (home.base_price_tax_behavior === null) fail(409, 'STAY_BASE_PRICE_REQUIRED', 'This home has no base nightly price', 'base_price_minor')
-  const refundable = refundableStayPrices(home, stayed.map(night => ({ date: night.date, price_minor: night.price_minor! })))
-  // A home that offers Airbnb's non-refundable option lets the guest pay 10% less for a stay under 28 nights, with no refund.
   const cancellationPolicy = bookedPolicyFor(count_, home, stayed[0]!.cancellation_policy)
+  if (!cancellationPolicy) fail(409, 'STAY_CANCELLATION_POLICY_REQUIRED', `This home has no cancellation policy for stays of ${count_ >= LONG_TERM_STAY_NIGHTS ? `${LONG_TERM_STAY_NIGHTS} nights or more` : `under ${LONG_TERM_STAY_NIGHTS} nights`}`, count_ >= LONG_TERM_STAY_NIGHTS ? 'long_term_cancellation_policy' : 'cancellation_policy')
   const forced = cancellationPolicy === 'non_refundable'
-  const offered = !forced && nonRefundableOffered(count_, home)
+  const offered = nonRefundableOffered(count_, home.non_refundable_option, cancellationPolicy, days(today, checkIn))
   const requested: StayRate = input.rate === undefined || input.rate === null ? 'refundable'
     : STAY_RATES.includes(input.rate as StayRate) ? input.rate as StayRate : fail(422, 'INVALID_STAY_RATE', 'rate must be refundable or non_refundable', 'rate')
   const rate = forced ? 'non_refundable' : requested
   if (rate === 'non_refundable' && !forced && !offered) fail(409, 'STAY_NON_REFUNDABLE_UNAVAILABLE', 'This home has no non-refundable rate for this stay', 'rate')
-  const nonRefundable = refundable.map(night => ({ date: night.date, price_minor: nonRefundableNightPrice(night.price_minor) }))
-  const nightly = rate === 'non_refundable' ? nonRefundable : refundable
+  const prices = stayed.map(night => ({ date: night.date, price_minor: night.price_minor! }))
+  const nightly = stayNightPrices(home, prices, rate, today)
   const sumOf = (nights: typeof nightly) => nights.reduce((sum, night) => sum + night.price_minor, 0)
   const total = sumOf(nightly)
   if (!Number.isSafeInteger(total) || total < 1) fail(409, 'STAY_TOTAL_INVALID', 'These nights have no amount to pay', 'check_in_date')
@@ -4840,14 +5149,13 @@ export function quoteStayAvailability(home: StayHomeCore, input: StayQuoteInput,
   const unit = 10 ** currencyFractionDigits(home.currency)
   const displayAmount = Number((BigInt(amount) + BigInt(unit) - 1n) / BigInt(unit) * BigInt(unit))
   if (!Number.isSafeInteger(amount) || !Number.isSafeInteger(displayAmount)) fail(409, 'STAY_TOTAL_INVALID', 'These nights have no valid comparison amount', 'check_in_date')
-  if (!cancellationPolicy) fail(409, 'STAY_CANCELLATION_POLICY_REQUIRED', `This home has no cancellation policy for stays of ${count_ >= LONG_TERM_STAY_NIGHTS ? `${LONG_TERM_STAY_NIGHTS} nights or more` : `under ${LONG_TERM_STAY_NIGHTS} nights`}`, count_ >= LONG_TERM_STAY_NIGHTS ? 'long_term_cancellation_policy' : 'cancellation_policy')
   return {
     product_id: home.product_id, name: home.name, location_id: home.location_id, timezone: home.timezone, currency: home.currency, tax_behavior: home.base_price_tax_behavior,
     check_in_date: checkIn, check_out_date: checkOut, check_in_time: home.check_in_time, check_out_time: home.check_out_time,
     nights: count_, adults, children, infants, nightly, total_minor: total, cancellation_policy: rate === 'non_refundable' ? 'non_refundable' : cancellationPolicy,
     rate, rates: offered ? [
-      { rate: 'refundable', cancellation_policy: cancellationPolicy, total_minor: sumOf(refundable) },
-      { rate: 'non_refundable', cancellation_policy: 'non_refundable', total_minor: sumOf(nonRefundable) },
+      { rate: 'refundable', cancellation_policy: cancellationPolicy, total_minor: rate === 'refundable' ? total : sumOf(stayNightPrices(home, prices, 'refundable', today)) },
+      { rate: 'non_refundable', cancellation_policy: 'non_refundable', total_minor: rate === 'non_refundable' ? total : sumOf(stayNightPrices(home, prices, 'non_refundable', today)) },
     ] : null,
     nightly_groups: stayNightlyGroups(nightly.map(night => night.price_minor)).map(group => ({ price_minor: group.price, nights: group.nights, total_minor: group.price * group.nights })),
     price_summary: { basis: monthly ? 'month' : 'stay', amount_minor: amount, display_amount_minor: displayAmount },
@@ -4874,8 +5182,8 @@ function publicStayHoldPredicate(input: StayAvailability) {
                 AND ${preparationDaysSql} > 0
                 AND n.date >= ${preparationDateSql('-', preparationDaysSql)}
                 AND n.date < ${preparationDateSql('+', preparationDaysSql)}))
-            AND NOT EXISTS (SELECT 1 FROM product_nights WHERE organization_id = ? AND product_id = ? AND date >= ? AND date < ? AND closed = 1)`,
-    params: [input.organizationId, input.productId, input.checkIn, input.checkOut, input.organizationId, input.productId, input.checkIn, input.checkOut],
+            AND NOT EXISTS (SELECT 1 FROM product_stay_configs closure_target, json_each(?) dates WHERE closure_target.organization_id = ? AND closure_target.product_id = ? AND ${stayHostClosedSql('closure_target', 'dates.value')})`,
+    params: [input.organizationId, input.productId, input.checkIn, input.checkOut, JSON.stringify(nightDates([[input.checkIn, input.checkOut]])), input.organizationId, input.productId],
   }
 }
 

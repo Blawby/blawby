@@ -314,3 +314,17 @@ export function PageSheet({ visible = true, label, background, close, children }
     <SafeAreaView edges={['top', 'bottom']} style={{ flex: 1, backgroundColor: background }}>{children}</SafeAreaView>
   </Modal>
 }
+
+/** The editor's insertion labels, highlighted wherever a template is shown. */
+export function InsertionText({ text, insertions, ink }: { text: string; insertions: readonly { value: string; label: string }[]; ink: Ink }) {
+  const parts: React.ReactNode[] = []
+  let offset = 0
+  while (offset < text.length) {
+    const next = insertions.map(item => ({ ...item, at: text.indexOf(item.value, offset) })).filter(item => item.at >= 0).sort((a, b) => a.at - b.at)[0]
+    if (!next) { parts.push(text.slice(offset)); break }
+    parts.push(text.slice(offset, next.at))
+    parts.push(<Text key={next.at} style={{ backgroundColor: ink.muted, color: ink.text, borderRadius: 4, fontWeight: '500' }}>{next.label}</Text>)
+    offset = next.at + next.value.length
+  }
+  return <>{parts}</>
+}

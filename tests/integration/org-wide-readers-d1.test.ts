@@ -218,7 +218,7 @@ test('a member whose role reaches only their own work is refused the workspace-w
         VALUES (?, 'org-a', 'home', 'home-night', 'home-place', ?, ?, 'Asia/Bangkok', 1, 1, 0, 0, 'confirmed', '{}', ?, 'USD', 'airbnb', 'channel', 'channex', ?)`, id, arrives, leaves, amount, id)
     }
     type Report = { months: Array<{ month: string; paid: number; refunded: number; channels: number; upcoming: number; total: number }> }
-    type Screen = { cards: Array<{ id: string; value?: string; columns?: Array<{ label: string; value: string }>; details?: { rows: Array<{ label: string; value: string }> }; switch_link?: { value: boolean; to: string }
+    type Screen = { cards: Array<{ id: string; value?: string; columns?: Array<{ label: string; value: string; total?: boolean }>; details?: { rows: Array<{ label: string; value: string }> }; switch_link?: { value: boolean; to: string }
       chart?: { bars: Array<{ label: string; table?: { amount: string } }>; lines?: Array<{ label: string; points: Array<number | null> }> } }> }
     const performance = async (month: string, future: boolean) => {
       const [api, screen] = [await read(`/api/dashboard/payments?org=org-a&view=performance&year=${month.slice(0, 4)}&month=${month}&comparison=previous_year`, owner),
@@ -230,7 +230,7 @@ test('a member whose role reaches only their own work is refused the workspace-w
     const march = await performance('2026-03', false)
     assert.deepEqual(march.months.slice(1, 4).map(row => [row.month, row.paid, row.channels, row.upcoming, row.total]), [['2026-02', 0, 0, 0, 0], ['2026-03', 20000, 50000, 0, 70000], ['2026-04', 7000, 0, 0, 7000]])
     // The month's total, its bar and its line in the comparison are the report's total, Airbnb included.
-    assert.equal(march.year.value, '$700.00')
+    assert.equal(march.month.columns!.find(column => column.total)!.value, '$700.00')
     assert.equal(march.year.chart!.bars[2]!.table!.amount, '$700.00')
     assert.deepEqual(march.month.columns, [{ label: 'Paid', value: '$200.00', ...pick(march.month.columns![0]!) }, { label: 'Airbnb reservations', value: '$500.00', ...pick(march.month.columns![1]!) }, { label: 'Total', value: '$700.00', total: true }])
     assert.deepEqual(march.month.details!.rows.map(row => [row.label, row.value]), [['Gross earnings', '$200.00'], ['Adjustments', '$0.00'], ['Total paid', '$200.00'], ['Tax included in gross', '$10.00']])
@@ -239,12 +239,12 @@ test('a member whose role reaches only their own work is refused the workspace-w
     const later = await performance('2099-06', false)
     assert.deepEqual(later.months[5], { ...later.months[5], channels: 80000, upcoming: 80000, total: 80000 })
     assert.equal(JSON.stringify(later.screen).includes('$800.00'), false)
-    assert.equal(later.year.value, 'Not yet reported')
+    assert.equal(later.month.columns!.find(column => column.total)!.value, 'Not yet reported')
     assert.equal(later.year.chart!.bars[5]!.table, undefined)
     assert.equal(later.comparison.chart!.lines!.find(line => line.label === '2099')!.points[5], null)
     assert.deepEqual(later.comparison.switch_link, { label: 'Display future earnings', value: false, to: '/dashboard/org-a/earnings/performance?month=2099-06&year=2099&future=true' })
     const shownLater = await performance('2099-06', true)
-    assert.equal(shownLater.year.value, '$800.00')
+    assert.equal(shownLater.month.columns!.find(column => column.total)!.value, '$800.00')
     assert.equal(shownLater.year.chart!.bars[5]!.table!.amount, '$800.00')
     assert.deepEqual(shownLater.month.columns!.slice(-2), [{ label: 'Upcoming', value: '$800.00' }, { label: 'Total', value: '$800.00', total: true }])
     assert.equal(shownLater.comparison.columns![0]!.value, '$800.00')
@@ -269,7 +269,7 @@ test('a member whose role reaches only their own work is refused the workspace-w
       const before = await landing()
       assert.equal(before.card.value, '$200.00')
       assert.equal(JSON.stringify(before.screen).includes('$700.00'), false)
-      assert.equal((await performance('2026-03', false)).year.value, '$200.00')
+      assert.equal((await performance('2026-03', false)).month.columns!.find(column => column.total)!.value, '$200.00')
       assert.equal(await menu(), '$200.00')
     } finally { mock.timers.reset() }
     // 03:00 on 1 January in Bangkok is still 31 December in UTC: the business's month is January, with the payment made at 02:00 that night.
@@ -283,7 +283,7 @@ test('a member whose role reaches only their own work is refused the workspace-w
       const performanceScreen = await read(catalog('view=earnings&leaf=performance'), then)
       assert.equal(performanceScreen.status, 200)
       const year = (performanceScreen.body as unknown as Screen).cards.find(card => card.id === 'year')!
-      assert.equal(year.value, '$90.00')
+      assert.equal((performanceScreen.body as unknown as Screen).cards.find(card => card.id === 'selected-month')!.columns!.find(column => column.total)!.value, '$90.00')
       assert.equal(year.chart!.bars[0]!.table!.amount, '$90.00')
       assert.equal(await menu(then), '$90.00')
     } finally { mock.timers.reset() }

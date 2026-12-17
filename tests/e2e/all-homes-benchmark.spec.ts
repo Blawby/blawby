@@ -7,7 +7,10 @@ import { catalogScreenDocumentSchema } from '../../shared/catalog-screen'
 import { resolveDashboardLevels } from '../../shared/dashboard-route'
 import { stayGuestFirstName } from '../../shared/bookings'
 import { brotliCompressSync } from 'node:zlib'
-import { loginAs } from './helpers/auth'
+import { authRequestHeaders, loginAs } from './helpers/auth'
+import { readLocalTenant } from './test-env'
+import { mcpRequest, publishOwnHostProfile } from './helpers/mcp'
+import { addLocalDays } from '../../utils/timezone'
 import { seededTenant } from './seed/manifest'
 
 async function timeTap(page: Page, button: Locator, pane: string, content: string, text?: string) {
@@ -55,19 +58,29 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
   test.skip(process.env.DOCUMENT_BENCHMARK === '1', 'Document timing uses the request-only journey')
   const pair = info.repeatEachIndex
   const traced = pair === 10
-  // The diagnostic pair waits for the other arm and profiles every cold navigation.
-  test.setTimeout(traced ? 360_000 : 240_000)
-  const predecessor = arm === 'candidate' ? `baseline-${pair}` : pair ? `candidate-${pair - 1}` : undefined
+  // The diagnostic pair profiles every cold navigation. A turn waits up to the whole of its predecessor's run, then runs its own.
+  const run = traced ? 360_000 : 240_000
+  test.setTimeout(2 * run)
+  // Arms alternate which goes first in a pair, so neither always reads right after the other's turn.
+  const order = (index: number) => index % 2 ? ['candidate', 'baseline'] : ['baseline', 'candidate']
+  const predecessor = arm === order(pair)[1] ? `${order(pair)[0]}-${pair}` : pair ? `${order(pair - 1)[1]}-${pair - 1}` : undefined
   if (turns && predecessor) {
     await expect.poll(async () => {
       try { await access(`${turns}/${predecessor}`); return true } catch (cause) {
         if ((cause as NodeJS.ErrnoException).code === 'ENOENT') return false
         throw cause
       }
-    }, { timeout: 180_000, intervals: [200] }).toBe(true)
+    }, { timeout: run, intervals: [200] }).toBe(true)
   }
   const tenant = seededTenant('lodging')
   await loginAs(request, baseURL!, undefined, tenant.organizationId)
+  if (pair === 0) await publishOwnHostProfile(request, baseURL!, tenant.organizationId, 'Host')
+  const publication = await mcpRequest(request, baseURL!, { method: 'tools/call', toolName: 'list_products', args: { organization_id: tenant.organizationId, kind: 'stay', published_only: true } })
+  expect(publication.status()).toBe(200)
+  const published = (await publication.json() as { result: { structuredContent: { products: Array<{ id: string; slug: string }> } } }).result.structuredContent.products
+  const fixture = Object.keys(tenant.products).filter(key => /^cabin-/.test(key)).sort().map(key => tenant.products[key]!)
+  const publicHome = published.find(home => fixture.some(item => item.id === home.id))
+  expect(publicHome, `the 64-home fixture has an existing published home: ${JSON.stringify(published)}`).toBeDefined()
   const path = `/dashboard/${tenant.slug}/calendar`
   const read = await request.get('/api/dashboard/bookings/calendar', { params: { view: 'screen', path, pagination: 'grid' } })
   expect(read.status()).toBe(200)
@@ -78,11 +91,68 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
   if (pair === 0 && arm === 'candidate') {
     await writeFile(info.outputPath('calendar-viewport.json'), JSON.stringify(operation.scope.all_homes))
   }
-  const cabin = inventory.homes[0]!
+  // API measurements share each interleaved turn, before browser profiling.
+  const samples = []
+  // Five units, each a home paired with one holding no reservation: homes with reservations on the same nights cannot share availability.
+  const reserved = new Set<string>()
+  for (let cursor: string | null = null, more = true; more;) {
+    const page = await mcpRequest(request, baseURL!, { method: 'tools/call', toolName: 'list_product_bookings', args: { organization_id: tenant.organizationId, unit: 'nights', limit: 100, ...(cursor ? { cursor } : {}) } })
+    expect(page.status()).toBe(200)
+    const { bookings, page_info } = (await page.json() as { result: { structuredContent: { bookings: Array<{ product_id: string; status: string }>; page_info: { has_more: boolean; next_cursor: string | null } } } }).result.structuredContent
+    for (const booking of bookings) if (booking.status !== 'cancelled') reserved.add(booking.product_id)
+    cursor = page_info.next_cursor; more = page_info.has_more
+  }
+  const leads = [...fixture.filter(home => home.id === publicHome!.id), ...fixture.filter(home => home.id !== publicHome!.id)].slice(0, 5)
+  const partners = fixture.filter(home => !reserved.has(home.id) && !leads.includes(home)).slice(0, 5)
+  const grouped = leads.flatMap((home, index) => [home, partners[index]!].filter(Boolean))
+  expect(grouped).toHaveLength(10)
+  for (const cohort of ['separate', 'five-units'] as const) {
+    if (arm === 'candidate') {
+      for (const home of grouped) {
+        const save = await request.patch(`/api/dashboard/stay-homes/${home.id}`, { params: { org: tenant.slug }, headers: authRequestHeaders(baseURL!), data: { unit_with_product_id: null } })
+        expect(save.status(), await save.text()).toBe(200)
+      }
+      if (cohort === 'five-units') for (let index = 0; index < grouped.length; index += 2) {
+        const save = await request.patch(`/api/dashboard/stay-homes/${grouped[index]!.id}`, { params: { org: tenant.slug }, headers: authRequestHeaders(baseURL!), data: { unit_with_product_id: grouped[index + 1]!.id } })
+        expect(save.status(), await save.text()).toBe(200)
+      }
+    }
+    const first = grouped[0]!, to = addLocalDays(anchor, 30)
+    const routes = [
+      ['all-homes', '/api/dashboard/bookings/calendar', { view: 'screen', path, pagination: 'grid' }],
+      ['home-month', '/api/dashboard/bookings/calendar', { view: 'screen', path: `${path}?product_id=${first.id}&view=month&month=${anchor.slice(0, 7)}` }],
+      ['today', '/api/dashboard/today', { org: tenant.slug, range: 'today', document: 'true' }],
+      ['reservations', '/api/dashboard/bookings', { org: tenant.slug, unit: 'nights', from: anchor, to }],
+    ] as const
+    // Both arms read every surface once before recording, so no recorded read follows a unit write directly.
+    for (const [, route, params] of routes) expect((await request.get(route, { params })).status()).toBe(200)
+    expect((await readLocalTenant(request, tenant.slug, `/api/public/products/${publicHome!.slug}/availability?from=${anchor}&to=${to}`)).status()).toBe(200)
+    for (const [surface, route, params] of routes) {
+      const response = await request.get(route, { params })
+      expect(response.status(), await response.text()).toBe(200)
+      samples.push({ cohort, units_configured: arm === 'candidate' && cohort === 'five-units', surface, wall_ms: Number(response.headers()['x-total-duration-ms']), d1_ms: Number(response.headers()['x-d1-duration-ms']), statements: Number(response.headers()['x-d1-query-count']), round_trips: Number(response.headers()['x-d1-round-trip-count']), rows_read: Number(response.headers()['x-d1-rows-read']) })
+    }
+    const response = await readLocalTenant(request, tenant.slug, `/api/public/products/${publicHome!.slug}/availability?from=${anchor}&to=${to}`)
+    expect(response.status(), await response.text()).toBe(200)
+    samples.push({ cohort, units_configured: arm === 'candidate' && cohort === 'five-units', surface: 'public-availability', wall_ms: Number(response.headers()['x-total-duration-ms']), d1_ms: Number(response.headers()['x-d1-duration-ms']), statements: Number(response.headers()['x-d1-query-count']), round_trips: Number(response.headers()['x-d1-round-trip-count']), rows_read: Number(response.headers()['x-d1-rows-read']) })
+  }
+  for (const sample of samples) {
+    expect(Number.isFinite(sample.wall_ms)).toBe(true)
+    expect(Number.isFinite(sample.d1_ms)).toBe(true)
+    expect(sample.statements).toBeGreaterThan(0)
+    expect(sample.round_trips).toBe(1)
+  }
+  await writeFile(info.outputPath(`api-${arm}.json`), JSON.stringify({ arm, pair, traced, samples }))
+  const refreshed = await request.get('/api/dashboard/bookings/calendar', { params: { view: 'screen', path, pagination: 'grid' } })
+  expect(refreshed.status()).toBe(200)
+  const currentOperation = catalogScreenDocumentSchema.parse(await refreshed.json()).business_calendar?.operation
+  if (currentOperation?.kind !== 'inventory' || !currentOperation.scope) throw new Error('The current fixture calendar is missing')
+  const currentInventory = currentOperation.scope.all_homes_window
+  const cabin = currentInventory.homes[0]!
   const night = cabin.nights.find(day => day.date >= anchor && day.available && !day.closed && !day.booking_id)
   if (!night) throw new Error('The first fixture row needs an available night')
   const cellId = `night-${cabin.home.product_id}-${night.date}`
-  const stay = inventory.bookings.find(stay => stay.to && stay.check_in_date <= anchor && stay.check_out_date > anchor)
+  const stay = currentInventory.bookings.find(stay => stay.to && stay.check_in_date <= anchor && stay.check_out_date > anchor)
   if (!stay?.to || !stay.guest_name) throw new Error('The fixture requires a visible reservation with a guest')
   const reservePane = resolveDashboardLevels(stay.to).at(-1)!.id
   const storageState = await request.storageState()

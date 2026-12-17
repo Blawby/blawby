@@ -64,16 +64,28 @@ test('Long term: free until the cutoff, then the nights spent and the next 30 ar
   assert.equal(refund('long_term_strict', '2026-09-23T00:00:00Z', { nightly: month }), 50000)
 })
 
-test('Non-refundable: the host keeps the payout whenever the guest cancels, even right after booking', () => {
-  assert.equal(refund('non_refundable', '2026-09-20T12:00:01Z'), 0)
+test('Non-refundable: only the eligible 24-hour window returns what the guest paid', () => {
+  assert.equal(refund('non_refundable', '2026-09-20T12:00:01Z'), 32000)
+  assert.equal(refund('non_refundable', '2026-09-21T12:00:00Z'), 32000)
+  assert.equal(refund('non_refundable', '2026-09-21T12:00:01Z'), 0)
+  assert.equal(refund('non_refundable', '2026-10-17T00:00:00Z', { confirmed_at: '2026-10-16T22:00:01Z' }), 0)
   assert.equal(refund('non_refundable', '2026-10-01T00:00:00Z'), 0)
   assert.equal(refund('non_refundable', '2026-10-24T03:00:00Z'), 0)
 })
 
 test('the non-refundable rate is offered only under 28 nights and costs 10% less a night, rounded to the minor unit', () => {
-  assert.equal(nonRefundableOffered(27, { non_refundable_option: true }), true)
-  assert.equal(nonRefundableOffered(28, { non_refundable_option: true }), false)
-  assert.equal(nonRefundableOffered(3, { non_refundable_option: false }), false)
+  const enabled = true
+  assert.equal(nonRefundableOffered(27, enabled, 'flexible', 1), true)
+  assert.equal(nonRefundableOffered(28, enabled, 'flexible', 1), false)
+  assert.equal(nonRefundableOffered(3, false, 'flexible', 1), false)
+  assert.equal(nonRefundableOffered(3, enabled, 'moderate', 4), false)
+  assert.equal(nonRefundableOffered(3, enabled, 'moderate', 5), true)
+  assert.equal(nonRefundableOffered(3, enabled, 'firm', 6), false)
+  assert.equal(nonRefundableOffered(3, enabled, 'firm', 7), true)
+  assert.equal(nonRefundableOffered(27, enabled, 'strict', 32), true)
+  assert.equal(nonRefundableOffered(27, enabled, 'strict', 33), true)
+  assert.equal(nonRefundableOffered(27, enabled, 'strict', 34), false)
   assert.equal(nonRefundableNightPrice(10000), 9000)
   assert.equal(nonRefundableNightPrice(12345), 11111)
+  assert.equal(nonRefundableNightPrice(Number.MAX_SAFE_INTEGER), 8106479329266892)
 })

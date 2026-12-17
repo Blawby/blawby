@@ -70,7 +70,7 @@ export async function readStayHomeSetupScreen(event: H3Event): Promise<CatalogSc
         own.push({ key: key('listing_type'), label: step.title, kind: 'radio', value: String(answers.listing_type ?? ''), choices: step.choices.map(choice => ({ value: choice.value, label: choice.label, description: choice.detail, icon: choice.icon })) })
         break
       case 'pin':
-        own.push({ key: 'pin', label: step.title, kind: 'pin', value: pinValue, optional: true, omit_empty: true, pin: pin(true) })
+        own.push({ key: 'pin', label: step.title, kind: 'pin', value: pinValue, optional: true, omit_empty: true, pin: pin(true, { address_keys: [key('address'), key('city'), key('state'), key('zip_code'), key('country')], instruction: t('map_move_it_to_place_the_pin') }) })
         break
       case 'visibility':
         own.push({ key: 'preview.pin', label: step.title, kind: 'pin', value: '', display_only: true, optional: true, pin: pin(false, { source: 'pin', approximate_when: { field: key('stay_map_sharing'), value: 'general' } }) },

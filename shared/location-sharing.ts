@@ -73,8 +73,8 @@ export function projectPublicLocation<T extends LocationInput>(location: T, sour
     approximate,
   }
   const mapEmbedUrl = center
-    ? calculateMapEmbedUrl({ title: '', latitude: center.latitude, longitude: center.longitude })
-    : calculateMapEmbedUrl({ title: '', area_label: label })
+    ? calculateMapEmbedUrl({ title: '', latitude: center.latitude, longitude: center.longitude }, privacy.mode === 'general')
+    : calculateMapEmbedUrl({ title: '', area_label: label }, privacy.mode === 'general')
   return {
     ...location,
     phone: null,

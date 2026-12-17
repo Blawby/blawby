@@ -64,7 +64,7 @@ export function nightSheetWords(text: (key: string) => string) {
 }
 
 export function dashboardCalendarNight({ minimum_gap: gap, ...night }: StayNight, locale: string) {
-  return { ...night, held_until: null, calendar: null, ...(gap ? { minimum_gap: { from: gap.from, to: gap.to,
+  return { ...night, ...(night.sibling_closure ? { sibling_closure: { ...night.sibling_closure, reason: platformText(locale, `cms.${night.sibling_closure.internal_name ? (night.sibling_closure.code === 'booked' ? 'booked_on_home' : 'blocked_on_home') : (night.sibling_closure.code === 'booked' ? 'booked_on_unit' : 'blocked_on_unit')}`, { home: night.sibling_closure.internal_name ?? '' }) } } : {}), held_until: null, calendar: null, ...(gap ? { minimum_gap: { from: gap.from, to: gap.to,
     detail: platformText(locale, 'cms.minimum_gap_explanation', { count: gap.nights, minimum: gap.first_minimum }) } } : {}) }
 }
 
@@ -508,7 +508,7 @@ function prepareHomesCalendar(event: H3Event, window: HomesWindow, slug: string,
         if (!isCurrencyCode(record.currency)) throw new Error(`Reservation ${stay.booking_id} has no currency`)
         total_label = formatMinorAmount(total_minor, record.currency, locale)
       }
-      return { ...stay, guest_count_label: platformText(locale, 'cms_metadata.stay.value_guest_value_guests', { count, value: count }),
+      return { ...stay, accessibility_label: readable.has(stay.booking_id) && stay.guest_name || platformText(locale, 'cms.reserved'), label: readable.has(stay.booking_id) && stayGuestFirstName(stay.guest_name) || platformText(locale, 'cms.reserved'), guest_count_label: platformText(locale, 'cms_metadata.stay.value_guest_value_guests', { count, value: count }),
         ...(readable.has(stay.booking_id) ? { status_label, total_label, to: calendarReservationPath(slug, stay.booking_id) } : {}) }
     }
     const inWindow = (stay: { check_in_date: string; check_out_date: string }) => stay.check_in_date < shown.to && stay.check_out_date > shown.from

@@ -16,13 +16,18 @@ const menuKey = (locationId: string) => `first-menu-setup:${locationId}`
 const stages = ['section', 'dish', 'photo', 'description', 'price'] as const
 type Step = typeof stages[number]
 
+function menuSetupPayload(context: OfferingSetupContext) {
+  const payload = context.read.draft ? parseOnboardingDraftPayload(context.read.draft.payload_json) : null
+  return payload && firstMenuSetupApplies(payload) ? payload : null
+}
+
 function readMenuSetup(context: OfferingSetupContext, locationId: string) {
   const { t } = context
   const { draft, collections: sections, currency, photos } = context.read
   const products = context.read.products.filter(product => product.locations.some(row => row.location_id === locationId))
+  const payload = menuSetupPayload(context)
+  if (!draft || !payload) return null
   const creation = context.read.creation(menuKey(locationId))
-  const payload = draft ? parseOnboardingDraftPayload(draft.payload_json) : null
-  if (!draft || !payload || !firstMenuSetupApplies(payload)) return null
   const menuSections = sections.filter(section => section.location_id === locationId || section.location_id === null)
   const draftDishes = products.filter(product => product.variants.length === 1 && !product.publications.some(row => row.published)
     && product.locations.some(row => row.location_id === locationId && row.active && !row.published))
@@ -43,7 +48,31 @@ function readMenuSetup(context: OfferingSetupContext, locationId: string) {
 
 export async function firstMenuSetup(context: OfferingSetupContext, locationId: string | undefined, requested: string | undefined, answer: OfferingSetupAnswer | null): Promise<OfferingSetupResponse> {
   const { db, env, organizationId, orgSlug, actorId, principal, t } = context
-  if (!locationId) throw invalidOfferingAnswer(t('offering_setup_choose_menu_location'))
+  if (!locationId) {
+    if (answer?.action === 'exit') return { to: context.exitTo ?? offeringToday(orgSlug) }
+    const locations = [...context.read.fullLocations.values()].filter(location => location.status === 'active')
+    if (!locations.length) return { to: `${offeringToday(orgSlug)}/locations/new` }
+    if (!menuSetupPayload(context)) return { to: `${offeringToday(orgSlug)}/products?kind=menu` }
+    const available = locations.flatMap(location => {
+      const state = readMenuSetup(context, location.id)
+      return state && (!state.dish || state.resume) ? [{ location, state }] : []
+    })
+    const unfinished = available.filter(({ state }) => state.dish && state.resume)
+    if (unfinished.length === 1) {
+      const saved = unfinished[0]!
+      return { to: `${firstMenuSectionSetupPath(orgSlug, saved.location.id)}&step=${saved.state.resume}`, guide: true }
+    }
+    if (!available.length) return { to: `${offeringToday(orgSlug)}/products?kind=menu` }
+    if (answer) {
+      if (answer.step !== 'location') throw offeringSetupChanged(t)
+      const selected = submittedValue(answer, 'location')
+      if (!available.some(({ location }) => location.id === selected)) throw invalidOfferingAnswer(t('offering_setup_choose_menu_location'))
+      return { to: firstMenuSectionSetupPath(orgSlug, selected), guide: true }
+    }
+    return offeringScreen(t, { id: 'location', title: t('offering_setup_choose_menu_location'), index: 0, total: 1,
+      fields: [offeringField('location', t('location'), 'choice', '', { choices: available.map(({ location }) => ({ value: location.id, label: location.title })) })],
+      backTo: context.exitTo ?? offeringToday(orgSlug), exitTo: context.exitTo ?? offeringToday(orgSlug) })
+  }
   const location = context.read.fullLocations.get(locationId)
   if (location?.id !== locationId || location.status !== 'active') {
     throw new HTTPError({ statusCode: 404, statusMessage: t('offering_setup_active_location_not_found'), data: { code: 'LOCATION_NOT_FOUND', field: 'location_id' } })

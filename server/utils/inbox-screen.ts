@@ -7,7 +7,7 @@ import { applicationLocale, sourceLocaleFromRows, sourceLocaleQuery } from '~/se
 import { automaticMessageReader, automaticMessagesLink, scheduledMessagesLink, quickRepliesLink, inboxScreenFilters, inboxScreenLink, type InboxScreenQuery } from '~/shared/inbox-screen'
 import type { InboxListPage } from '~/server/domain/guest-threads/types'
 import { messageTemplate, messageTemplateQuery, messageOfferingsQuery, prepareMessageTemplates, readMessageOfferings, requireMessageTemplate, type MessageTemplateRow, type MessageOfferingRow, type MessageTemplateKind } from '~/server/domain/guest-messaging'
-import { conversationMessageVariablesQuery, GUEST_MESSAGE_VARIABLES, hasGuestMessageVariables, labelGuestMessageVariables, renderQuickReply, type ConversationMessageVariablesRow } from '~/server/domain/guest-message-variables'
+import { conversationMessageVariablesQuery, GUEST_MESSAGE_VARIABLES, hasGuestMessageVariables, guestMessageInsertions, renderQuickReply, type ConversationMessageVariablesRow } from '~/server/domain/guest-message-variables'
 import { STAY_CHANNELS, STAY_CHANNEL_LABELS, type StayChannel } from '~/shared/stay-channels'
 import { isScheduledCancellationCode, isScheduledFailureCode, SCHEDULED_CANCELLATION_REASONS, SCHEDULED_FAILURE_REASONS, messagingError, parseMessageListQuery, scheduledFailureFix, scheduledFailureRemedy } from '~/server/domain/guest-message-schedule'
 import { prepareScheduledGuestMessages } from '~/server/domain/guest-messaging'
@@ -138,7 +138,7 @@ const styles: DashboardLayout['styles'] = {
     avatarLetter: { text_align: 'center', foreground: 'text', font_family: 'Jost', font_size: 18, font_weight: 600, line_height: 24 },
     unread: { width: 8, height: 8, radius: 4, background: 'accent' }, read: { width: 8, height: 8 },
     // The avatar's frame lets the channel's mark sit over its corner, as Vue's InboxAvatar.
-    avatar_frame: { width: 56, height: 56 }, channel_mark: { width: 22, height: 22, radius: 11, border_width: 2, border_color: 'background', overlay: 'bottom_end' },
+    avatar_frame: { grow: false, width: 56, height: 56 }, channel_mark: { width: 22, height: 22, radius: 11, border_width: 2, border_color: 'background', overlay: 'bottom_end' },
     empty: { width: 112, height: 112, image_fit: 'contain' }, center: { fill_width: true, align: 'center', gap: p.gap }, icon: { width: 22, height: 22, foreground: 'text' },
   }
 function messagingSettings(slug: string, vertical: string | null, manage: boolean, locale: string): LayoutScreen {
@@ -213,18 +213,16 @@ export function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page:
     const listQuery = inboxScreenLink(slug, values).to.slice(base.length)
     const open: Link = { ...link(path + listQuery, thread.kind === 'team' ? 'team_conversation' : 'guest-conversation'), query: {conversation_id: id} }
     const actionBase = '/api/messages/' + encodeURIComponent(id)
-    // A guest's conversation is headed by the guest, with what they wrote under the name and the home and dates last, as Airbnb's inbox; a team's and Airbnb Support's keep their home.
+    // Every conversation keeps the same order: identity, preview, then home and dates.
     const preview = thread.preview ? [label('inbox-preview:' + id, [thread.preview_from, thread.preview].filter(Boolean).join(': '), thread.unread ? 'preview_unread' : 'preview')] : []
     const about = [thread.home === thread.title ? null : thread.home, thread.when].filter(Boolean).join(' · ')
-    const summary: Node[] = thread.kind !== 'guest' ? [group('row', 'inbox-dates:' + id, 'statusLine', [
-      label('inbox-when:' + id, thread.when ?? (thread.home ? thread.title : ''), 'row_date'), label('inbox-time:' + id, thread.time, 'row_time'),
-    ]), label('inbox-name:' + id, thread.home ?? thread.title, thread.unread ? 'bold' : 'text'), ...preview] : [group('row', 'inbox-dates:' + id, 'statusLine', [
+    const summary: Node[] = [group('row', 'inbox-dates:' + id, 'statusLine', [
       label('inbox-name:' + id, thread.title, thread.unread ? 'bold' : 'text'), label('inbox-time:' + id, thread.time, 'row_time'),
     ]), ...preview, ...about ? [label('inbox-when:' + id, about, 'detail')] : []]
     const portrait: Node = thread.image_url
       ? { kind: 'image', id: 'inbox-photo:' + id, url: thread.image_url, accessibility_label: thread.home ?? thread.title, style: 'photo' }
       : group('column', 'inbox-initial:' + id, 'avatar', [
-        label('inbox-initial-text:' + id, thread.kind === 'support' ? 'Airbnb' : thread.avatar_initial, 'avatarLetter'),
+        label('inbox-initial-text:' + id, thread.avatar_initial, 'avatarLetter'),
       ])
     // Where a guest wrote from: Airbnb's or Blawby's mark on the avatar's corner, as Vue's InboxAvatar; Instagram and Facebook are named under the name.
     const marked = thread.kind !== 'team' && (thread.channel === 'airbnb' || thread.channel === 'direct')
@@ -334,7 +332,7 @@ export async function readAutomaticMessagesScreen(event: H3Event, path: unknown)
     const draft = conversation && sourceLocale ? renderQuickReply(template.body, conversation, sourceLocale) : null
     const row = group('column', 'automatic-message:' + template.id, 'body', [
       label('automatic-name:' + template.id, template.title, 'bold'),
-      ...(!conversationId || draft !== null ? [label('automatic-body:' + template.id, draft ?? labelGuestMessageVariables(template.body, key => t(variableLabels[key])))] : []),
+      ...(!conversationId || draft !== null ? [{ ...label('automatic-body:' + template.id, draft ?? template.body), ...(draft === null ? { insertions: guestMessageInsertions(template.body, key => t(variableLabels[key])) } : {}) }] : []),
       ...(conversationId && draft === null ? [label('quick-reply-unavailable:' + template.id, t('quick_reply_variables_unavailable'), 'detail')] : []),
       ...(template.schedule && !conversationId ? [
         label('automatic-schedule:' + template.id, messageScheduleLabel(template.schedule, organization.vertical, applicationLocale(event)), 'detail'),

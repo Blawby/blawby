@@ -7,8 +7,8 @@ import { businessCalendarLink } from '~/shared/business-calendar'
 import { MAX_STAY_NIGHTS, STAY_AVAILABILITY_WINDOW_24_MONTHS, STAY_BOOKING_LEAD_TIMES, STAY_EXTRA_PERSON_PRICE, STAY_PRICING_RULE_TYPES, STAY_RESTRICTED_WEEKDAY_FIELDS, STAY_STANDARD_FEE_TYPES, STAY_TURNOVER_DAYS, type StayPricingRuleType, type StayStandardFeeType } from '~/shared/bookings'
 import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
 import { formatMinorAmount } from '~/shared/prices'
-import { stayCancellationPolicies, stayAdditionalCancellationOptions, stayLongTermCancellationPolicies } from '~/shared/stay-listing'
 import { stayAvailabilityWindowLabel, stayRequestExceptionField } from '~/shared/lodging-booking'
+import { calendarExportUrl, prepareConnectedCalendars } from '~/server/domain/stay-connected-calendars'
 import { prepareStayHomeCore, stayAccessFor } from '~/server/domain/stays'
 import { finishCatalogDocument } from './dashboard-catalog'
 import { stayDiscountRows, stayHomeForm, stayPriceScreen, stayWeekendSummary } from './stay-home-screen'
@@ -27,6 +27,7 @@ import { applicationLocale } from './localization'
 import { readMemberPane, type MemberPane } from './dashboard-context'
 import { prepareDashboardLocationOverview } from './dashboard-editor-resources'
 import { locationHoursScreens } from './location-hours-screen'
+import { stayCancellationRows } from './listing-screen'
 import { calendarCoverageQuery } from '~/server/domain/member-scheduling'
 import { calendarConnectionQuery, calendarSettingsFromRows } from './google-calendar'
 import { BATCH_VIEWER, isOrganizationWideRole, memberAccessPrincipal, roleAllows } from './member-access'
@@ -156,8 +157,45 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
   if (!Object.hasOwn(STAY_CATEGORIES, category)) throw new HTTPError({ statusCode: 404, message: 'Calendar setting not found' })
   const locale = applicationLocale(event)
   const text = (key: string, values?: Record<string, number | string>) => platformText(locale, `cms.${key}`, values)
-  const plan = prepareStayHomeCore(product)
   const index = calendarSettingsLink(slug, scope, '/stay')
+  if (field === 'connected-calendars') {
+    const plan = prepareConnectedCalendars(product)
+    return { slug, statements: plan.queries, read: async ({ rows, env, organization }) => {
+      const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
+      if (!access.manage || access.operationalOnly) throw new HTTPError({ statusCode: 403, message: 'You cannot change this home’s settings' })
+      const { calendar_export_token, calendars, timezone } = plan.read(rows)
+      const path = `/api/dashboard/stay-homes/${encodeURIComponent(product)}/connected-calendars?${new URLSearchParams({ org: slug })}`
+      const confirm = (label: string, detail: string) => ({ title: label, detail, confirm_label: label, cancel_label: text('cancel') })
+      const action = (label: string, body: Record<string, unknown>, detail: string) => ({
+        kind: 'request' as const, label, requests: [{ path, method: 'POST' as const, body }], confirm: confirm(label, detail),
+      })
+      const date = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone: timezone })
+      const replace = text('replace_calendar_link')
+      const remove = text('remove')
+      return finishCatalogDocument(event, {
+        title: text('calendar_import'), lead: text('connected_calendar_intro'), presentation: dashboardPresentation,
+        back_to: index.to, cancel_label: text('cancel'), save_label: text('add_calendar'), require_valid_save: true,
+        link_cards_before_fields: true,
+        link_cards: [{ id: 'export', title: text('connected_calendar_export_step'), url: calendarExportUrl(env, calendar_export_token),
+          copy_only: true, open_label: text('open_calendar'), copy_label: text('copy_link'), copied_label: text('copied'), copy_error: text('calendar_link_copy_failed') }],
+        fields: [
+          { key: 'url', kind: 'url', label: text('other_website_calendar_link'), value: '', trim: true, hint: text('connected_calendar_link_hint'), section_heading: text('connected_calendar_import_step') },
+          { key: 'name', kind: 'text', label: text('connected_calendar_name'), value: '', trim: true, max_length: 100 },
+        ],
+        rows: [
+          ...calendars.map(calendar => ({ id: calendar.id, label: calendar.name, group: 'connections',
+            summary: calendar.last_read_at ? text('connected_calendar_last_read', { value_1: date.format(new Date(calendar.last_read_at)) }) : undefined,
+            ...(calendar.last_failure ? { lines: [text(calendar.last_failure)], status: 'error' as const } : {}),
+            action: action(remove, { operation: 'remove', id: calendar.id }, text('remove_connected_calendar_detail')),
+          })),
+          { id: 'replace', group: 'export-settings', label: replace, action: action(replace, { operation: 'replace_address' }, text('replace_calendar_link_detail')) },
+        ],
+        groups: [{ id: 'connections', label: text('connected_calendars') }, { id: 'export-settings', label: '' }],
+        commit: { kind: 'submit_request', method: 'POST', path, base: { operation: 'add' }, success_key: 'message' },
+      })
+    } }
+  }
+  const plan = prepareStayHomeCore(product)
   const calendar = businessCalendarLink(slug, scope).to
   const listing = `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(product)}`
   return { slug, statements: plan.queries, read: async ({ rows, env, organization }) => {
@@ -300,8 +338,6 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
           : { badge: { tone: 'neutral', label: text('add') } }),
       }
     }
-    const policies = stayCancellationPolicies(locale)
-    const longPolicies = stayLongTermCancellationPolicies(locale)
     const fields = {
       pricing: () => [
         row('nightly', text('per_night'), home.base_price_minor === null ? text('not_set') : amount(home.base_price_minor)),
@@ -320,12 +356,9 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
         row(restrictionsId, restrictionsTitle, restrictedGroups.flatMap(({ key, summary }) => home[key].length
           ? [text(summary, { value_1: new Intl.ListFormat(locale).format(weekdays.filter(day => home[key].includes(day)).map(day => weekday(day, 'short'))) })]
           : []).join(' · ') || text('none')),
+        row('connected-calendars', text('connect_calendars'), ''),
       ],
-      cancellations: () => [
-        row('short-term', text('short_term_stays'), home.cancellation_policy ? policies[home.cancellation_policy].label : text('not_set'), `${listing}/cancellation/standard`),
-        row('long-term', text('long_term_stays'), home.long_term_cancellation_policy ? longPolicies[home.long_term_cancellation_policy].label : text('not_set'), `${listing}/cancellation/long-term`),
-        row('additional', text('additional_policy_options'), stayAdditionalCancellationOptions(locale)[home.non_refundable_option ? 'non_refundable' : 'none'].label, `${listing}/cancellation/additional`),
-      ],
+      cancellations: () => stayCancellationRows(slug, home.product_id, locale, home),
     }
     return {
       title: text('settings'), lead: home.internal_name, presentation: dashboardPresentation, fields: [], ...(category === 'discounts' ? { row_style: 'cards' as const } : {}), rows: fields[category as keyof typeof fields](), back_to: calendar, back_label: text('done'),

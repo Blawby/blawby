@@ -28,7 +28,7 @@ export function organizationCalendarLink(slug: string): DashboardDocumentLink {
 export function calendarSettingsPatterns(slug: string) {
   const root = calendarSettingsLink(slug, {}).to
   const availability = root + '/availability'
-  return [organizationCalendarLink(slug).to, root, availability, availability + '/hours', availability + '/google-calendar',
+  return [organizationCalendarLink(slug).to, root, root + '/stay/connected-calendars', availability, availability + '/hours', availability + '/google-calendar',
     ...CALENDAR_SETTINGS_LEAVES.map(day => availability + '/hours/' + day)]
     .map(path_template => ({ path_template, path_parameter: 'path', query_parameters: CALENDAR_SCOPE,
       document: { kind: 'catalog_screen' as const, endpoint: CALENDAR_SETTINGS_ENDPOINT + '?view=settings' } }))

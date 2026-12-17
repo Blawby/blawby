@@ -1,6 +1,14 @@
+import { execFileSync } from 'node:child_process'
 import type { APIRequestContext } from '@playwright/test'
 import { SEED_SUBDOMAINS } from './seed/manifest'
 import type { SeedTenantKey } from '../../config/development-auth-fixtures'
+
+export function localSql(baseURL: string, command: string) {
+  const local = new URL(baseURL)
+  if (!['localhost', '127.0.0.1'].includes(local.hostname)) throw new Error('E2E fixtures require local test data')
+  return execFileSync('corepack', ['yarn', 'wrangler', 'd1', 'execute', 'DB', '--local', '--yes', '--json', '--env', 'e2e',
+    '--persist-to', `.wrangler/e2e-state-${local.port}`, '--command', command], { stdio: 'pipe' })
+}
 
 export function testBaseUrl() {
   const previewUrl = process.env.PLAYWRIGHT_PREVIEW_URL

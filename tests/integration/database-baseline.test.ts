@@ -295,3 +295,32 @@ test('the Airbnb category migration preserves every existing review category row
     assert.deepEqual(db.pragma('foreign_key_check'), [])
   } finally { db.close() }
 })
+
+test('the connected calendars migration gives each existing home its own export address', () => {
+  const db = new Database(':memory:')
+  try {
+    db.pragma('foreign_keys = ON')
+    const journal = JSON.parse(readFileSync('migrations/meta/_journal.json', 'utf8')) as { entries: { tag: string }[] }
+    const migration = journal.entries.findIndex(entry => entry.tag.endsWith('_connected_calendars'))
+    assert(migration > 0)
+    const apply = ({ tag }: { tag: string }) => db.exec(readFileSync(`migrations/${tag}.sql`, 'utf8'))
+    journal.entries.slice(0, migration).forEach(apply)
+    db.exec(`
+      INSERT INTO organization (id, name, slug, default_currency, timezone) VALUES ('org', 'Homes', 'homes', 'USD', 'UTC');
+      INSERT INTO business_locations (id, organization_id, slug, title, timezone) VALUES ('location', 'org', 'location', 'Homes', 'UTC');
+      INSERT INTO products (id, organization_id, kind, name, slug, created_by, updated_by) VALUES
+        ('a', 'org', 'stay', 'Home A', 'a', 'fixture', 'fixture'), ('b', 'org', 'stay', 'Home B', 'b', 'fixture', 'fixture');
+      INSERT INTO product_locations (organization_id, product_id, location_id, created_by, updated_by) VALUES
+        ('org', 'a', 'location', 'fixture', 'fixture'), ('org', 'b', 'location', 'fixture', 'fixture');
+      INSERT INTO product_stay_configs (product_id, organization_id, location_id, created_by, updated_by) VALUES
+        ('a', 'org', 'location', 'fixture', 'fixture'), ('b', 'org', 'location', 'fixture', 'fixture');
+    `)
+    apply(journal.entries[migration]!)
+    const rows = db.prepare('SELECT calendar_export_token FROM product_stay_configs ORDER BY product_id').pluck().all() as string[]
+    assert.equal(rows.length, 2)
+    for (const token of rows) assert.match(token, /^[a-f0-9]{32}$/)
+    assert.notEqual(rows[0], rows[1])
+  } finally {
+    db.close()
+  }
+})

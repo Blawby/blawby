@@ -39,17 +39,18 @@ interface MapLocation {
   area_label?: string | null
 }
 
-export const calculateMapEmbedUrl = (loc: MapLocation) => {
+export const calculateMapEmbedUrl = (loc: MapLocation, generalLocation = false) => {
   const coordinates = coordinatesFailure(loc)
   if (coordinates) throw new TypeError(coordinates.error)
   const mapsUrl = parseMapUrl(loc.maps_url)
   const pin = mapPin({ latitude: loc.latitude ?? null, longitude: loc.longitude ?? null })
-  if (pin) return `https://maps.google.com/maps?q=${pin.latitude},${pin.longitude}&output=embed`
+  const view = generalLocation ? '&t=m&z=12' : ''
+  if (pin) return `https://maps.google.com/maps?q=${pin.latitude},${pin.longitude}&output=embed${view}`
 
   const cid = mapsUrl?.searchParams.get('cid')
   if (cid) return `https://maps.google.com/maps?cid=${encodeURIComponent(cid)}&output=embed`
 
-  if (loc.area_label) return `https://maps.google.com/maps?q=${encodeURIComponent(loc.area_label)}&output=embed`
+  if (loc.area_label) return `https://maps.google.com/maps?q=${encodeURIComponent(loc.area_label)}&output=embed${view}`
 
   const address = formatPostalAddress(loc.address ?? null)
   if (!address) return null

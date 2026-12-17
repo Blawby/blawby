@@ -168,7 +168,7 @@ export function publicProduct<T extends Product>(product: T): PublicProduct<T> {
     return shown
   }
   const publicStay = (config: ProductStayConfig): Omit<ProductStayConfig, StaffAssignment | 'live' | 'internal_name'> => {
-    const { live: _live, internal_name: _internalName, ...shown } = strip(config)
+    const { live: _live, internal_name: _internalName, unit_id: _unitId, ...shown } = strip(config)
     return shown
   }
   return { ...rest, booking: booking ? strip(booking) : null, stay: stay ? publicStay(stay) : null }
@@ -314,7 +314,7 @@ function productHydrationQueries(organizationId: string | { sql: string }, selec
     { query: `SELECT product_id, id, path, title FROM content_documents
       WHERE organization_id = ${org} AND row_role = 'root' AND kind = 'page' AND product_id IN (${selection.query})`, params },
     // How a home is booked is its booking configuration, presented here with what the home is.
-    { query: `SELECT c.product_id, c.internal_name, c.location_id, b.check_in_time, b.check_in_end_time, b.check_out_time, b.default_capacity AS max_guests, b.min_nights, b.confirmation_mode, b.calendar_rules, b.weekend_adjustment_percent, b.restricted_checkin_weekdays, b.restricted_checkout_weekdays, c.property_type_group, c.property_type,
+    { query: `SELECT c.product_id, c.unit_id, c.internal_name, c.location_id, b.check_in_time, b.check_in_end_time, b.check_out_time, b.default_capacity AS max_guests, b.min_nights, b.confirmation_mode, b.calendar_rules, b.weekend_adjustment_percent, b.restricted_checkin_weekdays, b.restricted_checkout_weekdays, c.property_type_group, c.property_type,
         c.listing_type, c.total_floors, c.listing_floor, c.year_built, c.property_size, c.property_size_unit, c.bedrooms, c.beds, c.bathrooms, c.amenities,
         b.cancellation_policy, b.long_term_cancellation_policy, b.non_refundable_option, b.assigned_member_id, b.questions, b.deposit_minor, ${liveHomeSql('p')} AS live
       FROM product_stay_configs c CROSS JOIN products p ON p.organization_id = c.organization_id AND p.id = c.product_id
@@ -386,7 +386,7 @@ function hydrateProductRows(
     if (product) product.stay = {
       photo_rooms: photoRooms.get(product.id) ?? [],
       accessibility: accessibility.get(product.id)!,
-      internal_name: requireTrimmedProductString(row.internal_name, 'stay.internal_name', PRODUCT_LIMITS.name),
+      unit_id: row.unit_id as string | null, internal_name: requireTrimmedProductString(row.internal_name, 'stay.internal_name', PRODUCT_LIMITS.name),
       location_id: String(row.location_id), check_in_time: row.check_in_time === null ? null : String(row.check_in_time),
       check_in_end_time: row.check_in_end_time === null ? null : String(row.check_in_end_time), check_out_time: row.check_out_time === null ? null : String(row.check_out_time),
       max_guests: Number(row.max_guests), confirmation_mode: stayConfirmationMode(row.confirmation_mode), min_nights: Number(row.min_nights), calendar_rules: readStayCalendarRules(row.calendar_rules, row.weekend_adjustment_percent),
@@ -1170,8 +1170,14 @@ export function planStayListing(stay: Record<string, unknown>): Pick<ProductStay
     cancellation_policy: stayPolicy(stay, 'cancellation_policy', stayCodes(stayCancellationPolicies())),
     long_term_cancellation_policy: stayPolicy(stay, 'long_term_cancellation_policy', stayCodes(stayLongTermCancellationPolicies())),
     non_refundable_option: stay.non_refundable_option === undefined ? false
-      : typeof stay.non_refundable_option === 'boolean' ? stay.non_refundable_option : invalidStayField('non_refundable_option', 'stay.non_refundable_option must be true or false'),
+      : typeof stay.non_refundable_option === 'boolean' ? stay.non_refundable_option
+        : invalidStayField('non_refundable_option', 'stay.non_refundable_option must be true or false'),
   }
+}
+
+export function readStayAdditionalCancellationOption(value: unknown): boolean {
+  if (value === 0 || value === 1) return value === 1
+  throw new Error('Invalid stored non_refundable_option')
 }
 
 /**
@@ -1204,7 +1210,7 @@ function storedStayListing(row: Row): Pick<ProductStayConfig, StayListingField> 
     amenity_answers: answers,
     cancellation_policy: row.cancellation_policy === null ? null : String(row.cancellation_policy) as StayCancellationPolicy,
     long_term_cancellation_policy: row.long_term_cancellation_policy === null ? null : String(row.long_term_cancellation_policy) as StayLongTermCancellationPolicy,
-    non_refundable_option: Number(row.non_refundable_option) === 1,
+    non_refundable_option: readStayAdditionalCancellationOption(row.non_refundable_option),
   }
 }
 
@@ -1478,8 +1484,8 @@ function productWrites(
     }, {
       query: `INSERT INTO product_stay_configs (product_id, organization_id, internal_name, location_id,
                  property_type_group, property_type, listing_type, total_floors, listing_floor, year_built, property_size, property_size_unit,
-                 bedrooms, beds, bathrooms, amenities, created_at, updated_at, created_by, updated_by)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 bedrooms, beds, bathrooms, amenities, created_at, updated_at, created_by, updated_by, calendar_export_token)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, lower(hex(randomblob(16))))
                ON CONFLICT (product_id) DO UPDATE SET ${[...assignments, 'updated_at = excluded.updated_at', 'updated_by = excluded.updated_by'].join(', ')}
                WHERE product_stay_configs.organization_id = excluded.organization_id AND product_stay_configs.location_id = excluded.location_id`,
       params: [planned.id, organizationId, planned.stay.internal_name, planned.stay.location_id, planned.stay.property_type_group, planned.stay.property_type,
@@ -2413,6 +2419,16 @@ export async function updateProduct(db: DbClient, input: {
   locale?: string
 }): Promise<ProductUpdate> {
   const env = input.env
+  if (input.patch.stay && Object.hasOwn(input.patch.stay, 'unit_with_product_id')) {
+    if (Object.keys(input.patch).some(key => key !== 'stay' && key !== 'updated_at') || Object.keys(input.patch.stay).some(key => key !== 'unit_with_product_id') || input.booking || input.stayRoomUpdate || input.stayAccessibilityUpdate) invalid('Change the shared availability on its own: send stay.unit_with_product_id without other changes.')
+    const { setStayUnit, stayAccessFor } = await import('~/server/domain/stays')
+    const { resolveMembership, memberAccessPrincipal } = await import('~/server/utils/member-access')
+    const membership = await resolveMembership(env, { organizationId: input.organizationId, userId: input.actor.actorId })
+    if (!membership) throw new HTTPError({ statusCode: 403, message: 'This operation requires access to both homes' })
+    const access = await stayAccessFor(memberAccessPrincipal(membership, { env }))
+    const result = await setStayUnit(db, env, access, input.productId, input.patch.stay.unit_with_product_id, input.locale)
+    return { ...await getProduct(db, input.organizationId, input.productId), airbnb_unsynced: result.airbnb_unsynced, channel_push: result.channel_push }
+  }
   const roomUpdate = input.stayRoomUpdate
   const homeUpdate = input.stayAccessibilityUpdate
   let photoPlan: Awaited<ReturnType<typeof prepareArrangeProductPhotos>> | undefined
@@ -2678,6 +2694,7 @@ export async function deleteProduct(db: DbClient, input: {
   }
   const { ChannexConnection } = await import('~/server/integrations/channex/channel-connection')
   const released = stay ? await new ChannexConnection(db, input.env, input.organizationId, input.actorId).releaseHome(input.productId) : []
+  const leftUnit = stay ? await (await import('~/server/domain/stays')).unitHomeRemovalQueries(db, input.organizationId, input.productId) : []
   const kept = stay && (count(booked) > 0 || count(threads) > 0)
   const removal = kept ? [
     { query: 'UPDATE products SET active = 0, removed_at = ?, updated_at = ? WHERE organization_id = ? AND id = ? AND removed_at IS NULL', params: [now, now, input.organizationId, input.productId] },
@@ -2686,6 +2703,7 @@ export async function deleteProduct(db: DbClient, input: {
   ] : await productDeletionWrites(db, input)
   await executeProductWrites(db, input.env, input.organizationId, [
     ...released,
+    ...leftUnit,
     ...removal,
     publicResourceCacheInvalidationQuery(input.organizationId, 'product_deleted'),
   ], { operation: kept ? 'Remove home' : 'Delete product', action: kept ? 'remove it' : 'delete it', stay }).catch((error: unknown) => {

@@ -169,7 +169,7 @@ export function preparePaymentPerformance(
       recent_payments: payments.slice(0, 3).map(payment => ({
         id: payment.id, title: paymentSnapshot(payment).title, image_url: (payment.product_id ? products.get(payment.product_id)
           : !payment.booking_id && payment.location_id ? locations.get(payment.location_id) : null)?.imageUrl ?? null,
-        created_at: payment.created_at, currency: payment.currency, captured_amount: payment.captured_amount, refunded_amount: payment.refunded_amount,
+        created_at: payment.created_at, day: localDateAt(new Date(payment.created_at), account.timezone), currency: payment.currency, captured_amount: payment.captured_amount, refunded_amount: payment.refunded_amount,
         booking_id: payment.booking_id,
       })),
       breakdown: [

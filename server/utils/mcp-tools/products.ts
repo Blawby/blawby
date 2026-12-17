@@ -50,6 +50,7 @@ import { listOrganizationsForUser } from '~/server/utils/mcp-workflows'
 import type { McpExecutorContext } from './execution'
 import { NOT_HANDLED, objectArray, omit, requiredString, requiredStringArray } from './execution'
 import { CHANNEL_PUSH_SCHEMA } from '~/shared/channel-push'
+import { stayCalendarExportAddress } from '~/server/domain/stay-connected-calendars'
 import { airbnbFinish, readStayHome, requireManager, stayAccessFor } from '~/server/domain/stays'
 import { assertDemoOrganizationWriteAccess } from '~/server/utils/platform-admin-users'
 
@@ -264,14 +265,14 @@ const stayRules = {
   assigned_member_id: { type: 'string', description: 'Host membership ID from list_organization_members → members[].id or get_member_scheduling → members[].id, not userId. Every home has one: it handles the home\'s stays and turnovers and shows their approved public profile to guests. Publication requires an approved profile with a nonblank public_name; read get_member_public_profile.' },
   ...STAY_LISTING_SCHEMA,
 }
-const stayObject = { type: ['object', 'null'], description: 'Non-null exactly for a place to stay: its one location and stay settings (arrival, departure, guests, minimum nights, who looks after it, what it is and offers, its cancellation policies). Guest-facing house rules are the house_rules detail. Authored photo_rooms and listing accessibility are read-only here and use their stay operations.', properties: { location_id: { type: 'string' }, ...stayRules, ...restrictedWeekdayFields,
+const stayObject = { type: ['object', 'null'], description: 'Non-null exactly for a place to stay: its one location and stay settings (arrival, departure, guests, minimum nights, who looks after it, what it is and offers, its cancellation policies). Guest-facing house rules are the house_rules detail. Authored photo_rooms and listing accessibility are read-only here and use their stay operations.', properties: { unit_id: { type: ['string', 'null'] }, location_id: { type: 'string' }, ...stayRules, ...restrictedWeekdayFields,
   assigned_member_id: { type: ['string', 'null'], description: 'Better Auth organization membership ID of the home’s assigned host; null only after that member left the business.' },
   photo_rooms: { type: 'array', items: STAY_PHOTO_ROOM_SCHEMA }, accessibility: STAY_HOME_ACCESSIBILITY_SCHEMA,
   questions: { ...questionsRead, description: 'The host\'s own questions asked with each direct stay booking.' }, questions_revision: questionsRevisionRead },
   required: ['internal_name', 'location_id', 'check_in_time', 'check_in_end_time', 'check_out_time', 'max_guests', 'confirmation_mode', 'min_nights', 'calendar_rules', 'assigned_member_id', 'photo_rooms', 'accessibility', 'questions', 'questions_revision', ...Object.keys(STAY_LISTING_SCHEMA), ...Object.keys(restrictedWeekdayFields)] }
 const staySetup = { type: 'object', description: 'Required for kind stay and refused for every other kind: the location the home is at (fixed once created) and its stay settings. Guest-facing house rules go in details.house_rules. Base nightly rate is the variant price.',
   properties: { location_id: { type: 'string' }, ...stayRules, calendar_rules: STAY_CALENDAR_RULES_WRITE_SCHEMA, ...STAY_LISTING_WRITE_SCHEMA }, required: ['location_id', 'check_in_time', 'check_out_time', 'max_guests', 'min_nights', 'assigned_member_id'], additionalProperties: false }
-const stayPatch = { type: 'object', description: 'Stay settings to change on a place to stay. Its location is fixed.', properties: { ...stayRules, calendar_rules: STAY_CALENDAR_RULES_WRITE_SCHEMA, ...STAY_LISTING_WRITE_SCHEMA,
+const stayPatch = { type: 'object', description: 'Stay settings to change on a place to stay. Its location is fixed.', properties: { unit_with_product_id: { type: ['string', 'null'], description: 'Save separately: the product_id of another home of this business puts this home in that home’s physical unit; null takes this home out of its unit. The unit read back is stay.unit_id. A night booked or blocked on one home of a unit is unavailable on the others, and opening a blocked night opens it on all of them; prices, minimum stays and content stay separate for each home. Refused while both homes have reservations on the same nights.' }, ...stayRules, calendar_rules: STAY_CALENDAR_RULES_WRITE_SCHEMA, ...STAY_LISTING_WRITE_SCHEMA,
   questions: { ...questionsWrite.questions, description: 'Replace the questions asked with each direct stay booking. Read get_product first and keep existing question IDs.' }, expected_questions_revision: { ...questionsWrite.expected_questions_revision, description: 'stay.questions_revision from get_product; required with questions.' } }, additionalProperties: false }
 
 const productObject = {
@@ -320,6 +321,7 @@ const productListItemObject = {
       type: { type: 'string', enum: [...PRICE_TYPES] },
       recurring_interval: { type: 'string', enum: [...PRICE_RECURRING_INTERVALS] }, recurring_interval_count: { type: 'integer', minimum: 1 },
     }, required: ['variant_id', 'location_id', 'currency', 'unit_amount', 'type'] } },
+    unit_id: { type: ['string', 'null'] },
     pricing_note: { type: 'string' },
   },
   required: ['id', 'kind', 'name', 'slug', 'active', 'featured', 'variant_count', 'collections', 'publications', 'locations', 'prices'],
@@ -363,7 +365,7 @@ const productWrite = {
 } as const
 
 const productResult = { type: 'object', properties: { product: productObject }, required: ['product'] } as const
-const getProductResult = { ...productResult, properties: { ...productResult.properties, airbnb_finish: AIRBNB_FINISH_SCHEMA } } as const
+const getProductResult = { ...productResult, properties: { ...productResult.properties, airbnb_finish: AIRBNB_FINISH_SCHEMA, calendar_export_url: { type: 'string', description: 'Private shareable .ics address for a home, available to its managers.' } } } as const
 const productMutationObject = { ...productObject, properties: { ...productObject.properties, channel_push: CHANNEL_PUSH_SCHEMA }, required: [...productObject.required, 'channel_push'] } as const
 const productUpdateResult = { type: 'object', properties: { product: { ...productMutationObject, properties: { ...productMutationObject.properties, airbnb_unsynced: AIRBNB_UNSYNCED_SCHEMA, airbnb_finish: AIRBNB_FINISH_SCHEMA }, required: [...productMutationObject.required, 'airbnb_unsynced'] } }, required: ['product'] } as const
 
@@ -525,6 +527,7 @@ function productListItem(product: Product, locationId?: string, at = new Date().
     slug: product.slug,
     active: product.active,
     featured: product.details.featured === true,
+    ...(product.stay ? { unit_id: product.stay.unit_id ?? null } : {}),
     variant_count: product.variants.length,
     collections: product.collections,
     publications: product.publications,
@@ -611,15 +614,18 @@ export async function handleProductsTools(ctx: McpExecutorContext) {
     }
     case 'get_product': {
       const product = await requireOrganizationProduct(organization.db, { ...scope, productId: requiredString(args, 'product_id') })
-      const response = await productResponse(ctx, product)
+      const result = await productResponse(ctx, product)
+      const access = product.kind === 'stay' && managesCatalog ? await stayAccessFor(principal) : undefined
+      const response = access?.manage && !access.operationalOnly
+        ? { ...result, calendar_export_url: await stayCalendarExportAddress(organization.db, organization.env, access, product.id) } : result
       const fields = args.airbnb_finish as AirbnbOnlyField[] | undefined
       if (!fields) return response
       // The fields an assistant was asked to finish on Airbnb, read only when it asks: the arrival guide is the home's owners' and admins' to read.
       if (product.kind !== 'stay') throw new HTTPError({ statusCode: 422, message: 'Only a place to stay is finished on Airbnb', data: { code: 'STAY_REQUIRED', field: 'airbnb_finish' } })
-      const access = await stayAccessFor(memberAccessPrincipal(organization.membership, { env: organization.env }))
+      const finishAccess = access ?? await stayAccessFor(principal)
       // The finish names the home's Wi-Fi, directions and arrival guide: owners and admins only, not a role that runs operations.
-      requireManager(access)
-      return { ...response, airbnb_finish: await airbnbFinish(organization.db, organization.env, await readStayHome(organization.db, access, product.id), fields) }
+      requireManager(finishAccess)
+      return { ...response, airbnb_finish: await airbnbFinish(organization.db, organization.env, await readStayHome(organization.db, finishAccess, product.id), fields) }
     }
 
     case 'create_product': {

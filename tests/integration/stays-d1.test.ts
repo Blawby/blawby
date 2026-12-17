@@ -440,7 +440,7 @@ test('a stay on held nights is refused naming the stays there, saved overbooked 
 
     // Airbnb's non-refundable option: an eligible trip is quoted both ways and the guest books the rate they chose.
     assert.equal(listing.non_refundable_option, 'none')
-    const rateTrip = { check_in_date: day(50), check_out_date: day(52), adults: 2 }
+    const rateTrip = { check_in_date: day(54), check_out_date: day(56), adults: 2 }
     assert.equal((await quoteStay(db, ORG, listing, rateTrip)).rates, null)
     await updateStayHome(env, db, manager, cabin.id, { non_refundable_option: 'non_refundable' })
     assert.equal((await readStayHome(db, manager, cabin.id)).non_refundable_option, 'non_refundable')

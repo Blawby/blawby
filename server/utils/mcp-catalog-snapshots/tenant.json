@@ -1,8 +1,93 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:bbc851f173dd53101d12ac37a933410d1e1290f00e2fdbb338bf229c42d52754",
-  "documentationFingerprint": "sha256:1ad90c809326f0221a5a71dc84fe6dd0985f24c245ac57161ca1cad7dcc15451",
+  "fingerprint": "sha256:84b4e6b31a0c02206eedc0656d853f062ea64aba1667e7490287205c24ac1347",
+  "documentationFingerprint": "sha256:3de2017e80db188e9d96f00342d3cca28378926d6a5f66ce63383cb2f9a6ea39",
   "tools": [
+    {
+      "name": "add_connected_calendar",
+      "title": "Add connected calendar",
+      "description": "Read an HTTPS calendar link now and have it keep its busy nights blocked on this home. Returns the number of upcoming nights found. Copy the home’s calendar_export_url from get_product to the other website for syncing in both directions.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          },
+          "organization_id": {
+            "description": "Internal organization ID from get_workspace_context or list_organizations. If omitted, uses the accessible organization saved by set_workspace_context, or the only accessible organization when no saved selection applies. Otherwise the call fails and requires a selection. Read get_workspace_context before relying on the default. A URL, domain, slug or business name is not an ID.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          },
+          "product_id": {
+            "description": "The place to stay: a product of kind stay, from list_products.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "url": {
+            "format": "uri",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "product_id",
+          "url",
+          "name"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "id": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "last_read_at": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "name": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "nights_found": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "last_read_at",
+          "nights_found"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true,
+        "readOnlyHint": false,
+        "title": "Add connected calendar"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "stays",
+      "minimumRole": "admin",
+      "requiredEntitlement": null,
+      "fileParams": [],
+      "uiResourceUri": null
+    },
     {
       "name": "add_google_ads_keywords",
       "title": "Add Google Ads keywords",
@@ -10630,7 +10715,7 @@
                       "type": "integer"
                     },
                     "non_refundable_option": {
-                      "description": "Airbnb’s additional policy option for stays under 28 nights: true lets guests choose to pay 10% less for a non-refundable reservation, and the host keeps the payout whenever they cancel. False offers only cancellation_policy. Syncs with Airbnb.",
+                      "description": "Additional policy option for eligible short stays. True offers 10% off the nightly price. Guest cancellations are refunded only during the applicable 24-hour free cancellation period. False offers the standard policy alone. Syncs with connected Airbnb listings.",
                       "type": "boolean"
                     },
                     "property_size": {
@@ -12991,7 +13076,7 @@
                       "type": "integer"
                     },
                     "non_refundable_option": {
-                      "description": "Airbnb’s additional policy option for stays under 28 nights: true lets guests choose to pay 10% less for a non-refundable reservation, and the host keeps the payout whenever they cancel. False offers only cancellation_policy. Syncs with Airbnb.",
+                      "description": "Additional policy option for eligible short stays. True offers 10% off the nightly price. Guest cancellations are refunded only during the applicable 24-hour free cancellation period. False offers the standard policy alone. Syncs with connected Airbnb listings.",
                       "type": "boolean"
                     },
                     "photo_rooms": {
@@ -13562,6 +13647,12 @@
                       "minimum": 1,
                       "type": [
                         "integer",
+                        "null"
+                      ]
+                    },
+                    "unit_id": {
+                      "type": [
+                        "string",
                         "null"
                       ]
                     },
@@ -30448,7 +30539,7 @@
                 "type": "integer"
               },
               "non_refundable_option": {
-                "description": "Airbnb’s additional policy option for stays under 28 nights: true lets guests choose to pay 10% less for a non-refundable reservation, and the host keeps the payout whenever they cancel. False offers only cancellation_policy. Syncs with Airbnb.",
+                "description": "Additional policy option for eligible short stays. True offers 10% off the nightly price. Guest cancellations are refunded only during the applicable 24-hour free cancellation period. False offers the standard policy alone. Syncs with connected Airbnb listings.",
                 "type": "boolean"
               },
               "property_size": {
@@ -32798,7 +32889,7 @@
                     "type": "integer"
                   },
                   "non_refundable_option": {
-                    "description": "Airbnb’s additional policy option for stays under 28 nights: true lets guests choose to pay 10% less for a non-refundable reservation, and the host keeps the payout whenever they cancel. False offers only cancellation_policy. Syncs with Airbnb.",
+                    "description": "Additional policy option for eligible short stays. True offers 10% off the nightly price. Guest cancellations are refunded only during the applicable 24-hour free cancellation period. False offers the standard policy alone. Syncs with connected Airbnb listings.",
                     "type": "boolean"
                   },
                   "photo_rooms": {
@@ -33369,6 +33460,12 @@
                     "minimum": 1,
                     "type": [
                       "integer",
+                      "null"
+                    ]
+                  },
+                  "unit_id": {
+                    "type": [
+                      "string",
                       "null"
                     ]
                   },
@@ -60996,6 +61093,10 @@
             },
             "type": "array"
           },
+          "calendar_export_url": {
+            "description": "Private shareable .ics address for a home, available to its managers.",
+            "type": "string"
+          },
           "product": {
             "additionalProperties": false,
             "properties": {
@@ -62994,7 +63095,7 @@
                     "type": "integer"
                   },
                   "non_refundable_option": {
-                    "description": "Airbnb’s additional policy option for stays under 28 nights: true lets guests choose to pay 10% less for a non-refundable reservation, and the host keeps the payout whenever they cancel. False offers only cancellation_policy. Syncs with Airbnb.",
+                    "description": "Additional policy option for eligible short stays. True offers 10% off the nightly price. Guest cancellations are refunded only during the applicable 24-hour free cancellation period. False offers the standard policy alone. Syncs with connected Airbnb listings.",
                     "type": "boolean"
                   },
                   "photo_rooms": {
@@ -63565,6 +63666,12 @@
                     "minimum": 1,
                     "type": [
                       "integer",
+                      "null"
+                    ]
+                  },
+                  "unit_id": {
+                    "type": [
+                      "string",
                       "null"
                     ]
                   },
@@ -75425,7 +75532,7 @@
     {
       "name": "get_stay_calendar",
       "title": "Get stay calendar",
-      "description": "Read every night of a date range at one home: availability, nightly price, booking restrictions, the stays holding those nights and any stay checking out on its first day. Returns scheduling details; each stay is its dates, status, guest and party; members read the guest’s first name and no channel. Owners and admins use get_product_booking for one booking’s contact and payment details, or get_product for the home’s photos and room groups.",
+      "description": "Read every night of a date range at one home: availability, nightly price, booking restrictions, the stays holding those nights and any stay checking out on its first day. Returns scheduling details; each stay is its dates, status, guest and party; members read the guest’s first name and no channel. Owners and admins use get_product_booking for one booking’s contact and payment details, or get_product for the home’s photos and room groups. Also returns home.unit_id and each unavailable night’s sibling_closure code (booked or blocked), with source home and reservation fields only when the caller may read them.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -75975,7 +76082,7 @@
                 "type": "string"
               },
               "non_refundable_option": {
-                "description": "Airbnb’s additional policy option for stays under 28 nights: true lets guests choose to pay 10% less for a non-refundable reservation, and the host keeps the payout whenever they cancel. False offers only cancellation_policy. Syncs with Airbnb.",
+                "description": "Additional policy option for eligible short stays. True offers 10% off the nightly price. Guest cancellations are refunded only during the applicable 24-hour free cancellation period. False offers the standard policy alone. Syncs with connected Airbnb listings.",
                 "type": "boolean"
               },
               "photos": {
@@ -76041,9 +76148,16 @@
               "timezone": {
                 "minLength": 1,
                 "type": "string"
+              },
+              "unit_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
+              "unit_id",
               "product_id",
               "name",
               "internal_name",
@@ -76116,11 +76230,29 @@
                 "closed": {
                   "type": "boolean"
                 },
+                "closed_on_home": {
+                  "type": "boolean"
+                },
                 "closed_to_arrival": {
                   "type": "boolean"
                 },
                 "closed_to_departure": {
                   "type": "boolean"
+                },
+                "connected_calendar": {
+                  "description": "The calendar holding this night closed. Its name is null when it belongs to a home the caller cannot read.",
+                  "properties": {
+                    "name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "name"
+                  ],
+                  "type": "object"
                 },
                 "date": {
                   "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
@@ -76138,6 +76270,45 @@
                 "price_minor": {
                   "type": [
                     "integer",
+                    "null"
+                  ]
+                },
+                "sibling_closure": {
+                  "properties": {
+                    "booking_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "code": {
+                      "enum": [
+                        "booked",
+                        "blocked"
+                      ],
+                      "type": "string"
+                    },
+                    "internal_name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "product_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "product_id",
+                    "internal_name",
+                    "booking_id",
+                    "code"
+                  ],
+                  "type": [
+                    "object",
                     "null"
                   ]
                 },
@@ -78847,6 +79018,121 @@
       "uiResourceUri": null
     },
     {
+      "name": "list_connected_calendars",
+      "title": "List connected calendars",
+      "description": "List the other websites’ calendars connected to one home, with their last successful read and any failure.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "organization_id": {
+            "description": "Internal organization ID from get_workspace_context or list_organizations. If omitted, uses the accessible organization saved by set_workspace_context, or the only accessible organization when no saved selection applies. Otherwise the call fails and requires a selection. Read get_workspace_context before relying on the default. A URL, domain, slug or business name is not an ID.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          },
+          "product_id": {
+            "description": "The place to stay: a product of kind stay, from list_products.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "product_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "calendars": {
+            "items": {
+              "properties": {
+                "id": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "last_failure": {
+                  "description": "Why the last read failed, as a message key. Null after a successful read.",
+                  "enum": [
+                    "calendar_feed_recurring",
+                    "calendar_feed_too_large",
+                    "calendar_feed_unreadable",
+                    "calendar_feed_https",
+                    "calendar_feed_use_external",
+                    "calendar_feed_load_failed",
+                    "calendar_feed_redirects",
+                    null
+                  ],
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "last_read_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "name": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "organization_id": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "product_id": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "url": {
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "product_id",
+                "organization_id",
+                "name",
+                "url",
+                "last_read_at",
+                "last_failure"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "calendars"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "List connected calendars"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "stays",
+      "minimumRole": "admin",
+      "requiredEntitlement": null,
+      "fileParams": [],
+      "uiResourceUri": null
+    },
+    {
       "name": "list_conversation_recipients",
       "title": "List conversation recipients",
       "description": "Read the current organization members you can start a team conversation with. Select actual user IDs from these results; current_user_id identifies you. It does not include guests.",
@@ -80268,6 +80554,12 @@
                 },
                 "slug": {
                   "type": "string"
+                },
+                "unit_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "variant_count": {
                   "type": "integer"
@@ -84023,6 +84315,12 @@
                 },
                 "slug": {
                   "type": "string"
+                },
+                "unit_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "variant_count": {
                   "type": "integer"
@@ -100925,7 +101223,7 @@
                       "type": "integer"
                     },
                     "non_refundable_option": {
-                      "description": "Airbnb’s additional policy option for stays under 28 nights: true lets guests choose to pay 10% less for a non-refundable reservation, and the host keeps the payout whenever they cancel. False offers only cancellation_policy. Syncs with Airbnb.",
+                      "description": "Additional policy option for eligible short stays. True offers 10% off the nightly price. Guest cancellations are refunded only during the applicable 24-hour free cancellation period. False offers the standard policy alone. Syncs with connected Airbnb listings.",
                       "type": "boolean"
                     },
                     "property_size": {
@@ -103327,7 +103625,7 @@
                       "type": "integer"
                     },
                     "non_refundable_option": {
-                      "description": "Airbnb’s additional policy option for stays under 28 nights: true lets guests choose to pay 10% less for a non-refundable reservation, and the host keeps the payout whenever they cancel. False offers only cancellation_policy. Syncs with Airbnb.",
+                      "description": "Additional policy option for eligible short stays. True offers 10% off the nightly price. Guest cancellations are refunded only during the applicable 24-hour free cancellation period. False offers the standard policy alone. Syncs with connected Airbnb listings.",
                       "type": "boolean"
                     },
                     "photo_rooms": {
@@ -103898,6 +104196,12 @@
                       "minimum": 1,
                       "type": [
                         "integer",
+                        "null"
+                      ]
+                    },
+                    "unit_id": {
+                      "type": [
+                        "string",
                         "null"
                       ]
                     },
@@ -104764,6 +105068,74 @@
       ],
       "domain": "bookings",
       "minimumRole": "member",
+      "requiredEntitlement": null,
+      "fileParams": [],
+      "uiResourceUri": null
+    },
+    {
+      "name": "remove_connected_calendar",
+      "title": "Remove connected calendar",
+      "description": "Stop reading one of this home’s connected calendars and release its blocks. Reservations and other blocks continue to hold those nights.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "ID from list_connected_calendars.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "organization_id": {
+            "description": "Internal organization ID from get_workspace_context or list_organizations. If omitted, uses the accessible organization saved by set_workspace_context, or the only accessible organization when no saved selection applies. Otherwise the call fails and requires a selection. Read get_workspace_context before relying on the default. A URL, domain, slug or business name is not an ID.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          },
+          "product_id": {
+            "description": "The place to stay: a product of kind stay, from list_products.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "product_id",
+          "id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "id": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "removed": {
+            "const": true
+          }
+        },
+        "required": [
+          "id",
+          "removed"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": false,
+        "title": "Remove connected calendar"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "stays",
+      "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
       "uiResourceUri": null
@@ -114780,6 +115152,65 @@
       "uiResourceUri": null
     },
     {
+      "name": "replace_stay_calendar_address",
+      "title": "Replace stay calendar address",
+      "description": "Replace the home’s export address. The old address immediately stops working and the other websites need the new address.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "organization_id": {
+            "description": "Internal organization ID from get_workspace_context or list_organizations. If omitted, uses the accessible organization saved by set_workspace_context, or the only accessible organization when no saved selection applies. Otherwise the call fails and requires a selection. Read get_workspace_context before relying on the default. A URL, domain, slug or business name is not an ID.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          },
+          "product_id": {
+            "description": "The place to stay: a product of kind stay, from list_products.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "product_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "calendar_export_url": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "calendar_export_url"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true,
+        "readOnlyHint": false,
+        "title": "Replace stay calendar address"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "stays",
+      "minimumRole": "admin",
+      "requiredEntitlement": null,
+      "fileParams": [],
+      "uiResourceUri": null
+    },
+    {
       "name": "request_product_booking_change",
       "title": "Request product booking change",
       "description": "Propose a different session or party size to the guest, or apply the move now when allowed. A proposal emails the guest a link to accept or decline and the booking stays as it is until they accept; send no separate message about it. Legal consultation time changes require client acceptance. Give product_id for a table move to a different offering. A booking paid by a deposit takes a new party size at the price it was booked at: its total and balance change, nothing more is charged online, and a smaller party gets no automatic refund. For a stay, give new dates with apply true.",
@@ -117848,6 +118279,12 @@
                 },
                 "slug": {
                   "type": "string"
+                },
+                "unit_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "variant_count": {
                   "type": "integer"
@@ -121452,7 +121889,7 @@
                 "type": "string"
               },
               "non_refundable_option": {
-                "description": "Airbnb’s additional policy option for stays under 28 nights: true lets guests choose to pay 10% less for a non-refundable reservation, and the host keeps the payout whenever they cancel. False offers only cancellation_policy. Syncs with Airbnb.",
+                "description": "Additional policy option for eligible short stays. True offers 10% off the nightly price. Guest cancellations are refunded only during the applicable 24-hour free cancellation period. False offers the standard policy alone. Syncs with connected Airbnb listings.",
                 "type": "boolean"
               },
               "photos": {
@@ -121518,9 +121955,16 @@
               "timezone": {
                 "minLength": 1,
                 "type": "string"
+              },
+              "unit_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
+              "unit_id",
               "product_id",
               "name",
               "internal_name",
@@ -121593,11 +122037,29 @@
                 "closed": {
                   "type": "boolean"
                 },
+                "closed_on_home": {
+                  "type": "boolean"
+                },
                 "closed_to_arrival": {
                   "type": "boolean"
                 },
                 "closed_to_departure": {
                   "type": "boolean"
+                },
+                "connected_calendar": {
+                  "description": "The calendar holding this night closed. Its name is null when it belongs to a home the caller cannot read.",
+                  "properties": {
+                    "name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "name"
+                  ],
+                  "type": "object"
                 },
                 "date": {
                   "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
@@ -121615,6 +122077,45 @@
                 "price_minor": {
                   "type": [
                     "integer",
+                    "null"
+                  ]
+                },
+                "sibling_closure": {
+                  "properties": {
+                    "booking_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "code": {
+                      "enum": [
+                        "booked",
+                        "blocked"
+                      ],
+                      "type": "string"
+                    },
+                    "internal_name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "product_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "product_id",
+                    "internal_name",
+                    "booking_id",
+                    "code"
+                  ],
+                  "type": [
+                    "object",
                     "null"
                   ]
                 },
@@ -138507,7 +139008,7 @@
                 "type": "integer"
               },
               "non_refundable_option": {
-                "description": "Airbnb’s additional policy option for stays under 28 nights: true lets guests choose to pay 10% less for a non-refundable reservation, and the host keeps the payout whenever they cancel. False offers only cancellation_policy. Syncs with Airbnb.",
+                "description": "Additional policy option for eligible short stays. True offers 10% off the nightly price. Guest cancellations are refunded only during the applicable 24-hour free cancellation period. False offers the standard policy alone. Syncs with connected Airbnb listings.",
                 "type": "boolean"
               },
               "property_size": {
@@ -138683,6 +139184,13 @@
                 "minimum": 1,
                 "type": [
                   "integer",
+                  "null"
+                ]
+              },
+              "unit_with_product_id": {
+                "description": "Save separately: the product_id of another home of this business puts this home in that home’s physical unit; null takes this home out of its unit. The unit read back is stay.unit_id. A night booked or blocked on one home of a unit is unavailable on the others, and opening a blocked night opens it on all of them; prices, minimum stays and content stay separate for each home. Refused while both homes have reservations on the same nights.",
+                "type": [
+                  "string",
                   "null"
                 ]
               },
@@ -141053,7 +141561,7 @@
                     "type": "integer"
                   },
                   "non_refundable_option": {
-                    "description": "Airbnb’s additional policy option for stays under 28 nights: true lets guests choose to pay 10% less for a non-refundable reservation, and the host keeps the payout whenever they cancel. False offers only cancellation_policy. Syncs with Airbnb.",
+                    "description": "Additional policy option for eligible short stays. True offers 10% off the nightly price. Guest cancellations are refunded only during the applicable 24-hour free cancellation period. False offers the standard policy alone. Syncs with connected Airbnb listings.",
                     "type": "boolean"
                   },
                   "photo_rooms": {
@@ -141624,6 +142132,12 @@
                     "minimum": 1,
                     "type": [
                       "integer",
+                      "null"
+                    ]
+                  },
+                  "unit_id": {
+                    "type": [
+                      "string",
                       "null"
                     ]
                   },
@@ -151937,18 +152451,18 @@
         "text": "Update the catalog from: <items_description> Use get_workspace_context, list_organizations and list_locations to resolve the business and explicit location. Read every relevant list_location_products and list_collections page before matching existing IDs. For a restaurant menu, use update_menu with a stable idempotency_key, the stated sections and prices. Match existing product, variant, price and collection IDs. Omitted items and order remain; use set_collection_products or reorder_collections only when the user requests a complete new order. For other products, use create_product for new entries or update_product for partial edits. Use reconcile_products only when the user requests complete replacement of the supplied entries. Ask for missing prices or booking facts. Use get_product and list_location_products to read back the result, then open the returned public URL before reporting completion."
       },
       "toolContracts": {
-        "create_product": "sha256:9437cde2ea4e3426b907433ff05ac46739053a7703ab6e68149f44014215ac95",
-        "get_product": "sha256:3696d3ec2a3a46c2612dc0dadefaca71f3d4a05df964805cb77463d04aa0ccc8",
+        "create_product": "sha256:6d1550779a7309ae4344e2900d7c17480f46772bc41b70bb5e90227d95aec0db",
+        "get_product": "sha256:d45f024fdf369ebd370f07d722ef3ad5a5ffea32a103d4003d6a3597088780a4",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_collections": "sha256:7eb8f62291a619df46fa146bc6142f898aac1de8bda513b7a0bf92182faff563",
-        "list_location_products": "sha256:1daa691e9f5ee49957b2c73141c5fc3bced3d5a4fbba3322d2112befef4ccc53",
+        "list_location_products": "sha256:480875776c104f109d2db16f6152aaa788d06187ea6a75ab61592710c1886097",
         "list_locations": "sha256:7dd88e7fc4bd7ec81ea85799fc2bfd56d6e492a30ddab39669e4286937b9efdd",
         "list_organizations": "sha256:dc1b45423396a800e47e6ca24661305ab670a033738f7ceecc6e8e021ddd3ca9",
-        "reconcile_products": "sha256:52de65cf15437388494f6ee13f83e6aec890819f3bca26a5d530190f79da6b51",
+        "reconcile_products": "sha256:11860c38861677145a099cb05d2da0bfed4e63265535f32e31fac08684cb62cf",
         "reorder_collections": "sha256:c8ad3c90e1fe802222fc5c184e33daa7f2f71b24f6161eddc408f1b1e485a59b",
-        "set_collection_products": "sha256:547c0dcabda1318de7e48e14d32ddbd51dcf806cec9ed415f14fad81de321aef",
+        "set_collection_products": "sha256:8d8b4635380666c1e463edd4f7c73fb821b62984d062071ba0632088664bc32f",
         "update_menu": "sha256:84dafc8662d28e32e5cd22d8a5d30d30f8f500432f6b59db8b0828884fa3a8e6",
-        "update_product": "sha256:4a9e651d945807e9e35f81087cae83dafc2d4b6b5f0dbc354d2e136b12b38619"
+        "update_product": "sha256:824d4803350d62041dada5e206a8e76bd9153de2ab8c0f1e0ddcb2969796dc6c"
       }
     },
     {
@@ -151992,12 +152506,12 @@
       },
       "toolContracts": {
         "attach_media": "sha256:8f7934e7d29b198a9eafade7749e5b018cd523ec825e68e61d851d40c151c4b2",
-        "create_product": "sha256:9437cde2ea4e3426b907433ff05ac46739053a7703ab6e68149f44014215ac95",
-        "get_product": "sha256:3696d3ec2a3a46c2612dc0dadefaca71f3d4a05df964805cb77463d04aa0ccc8",
+        "create_product": "sha256:6d1550779a7309ae4344e2900d7c17480f46772bc41b70bb5e90227d95aec0db",
+        "get_product": "sha256:d45f024fdf369ebd370f07d722ef3ad5a5ffea32a103d4003d6a3597088780a4",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_locations": "sha256:7dd88e7fc4bd7ec81ea85799fc2bfd56d6e492a30ddab39669e4286937b9efdd",
         "list_product_booking_sessions": "sha256:3649a6bc69afde8d124ed5c8452177c30a70dad2c9301cc7d3f10c9522536376",
-        "list_products": "sha256:76e112cfe8092528c778c4d066d079837db14504dab1eec99eefd21b499e7970",
+        "list_products": "sha256:accee6e93602f9ff06a65aa8762710a23976d6c9a25118e671e64248d7ef86b9",
         "save_media_attachment": "sha256:1d67ef21d2f5bb65697f5ccd578c8531794f88b21556e288e1b78fe8d33ec92a"
       }
     },
@@ -152060,7 +152574,7 @@
         "attach_media": "sha256:8f7934e7d29b198a9eafade7749e5b018cd523ec825e68e61d851d40c151c4b2",
         "get_location": "sha256:eeb473e44df629a24ceb82a2db6873a6b1f108dd852c2fa923f605a637439f34",
         "get_post": "sha256:fd95e9d97a5f0624dda58886752832eee80a1fef08c9c7a64d8c2af4ff3481d1",
-        "get_product": "sha256:3696d3ec2a3a46c2612dc0dadefaca71f3d4a05df964805cb77463d04aa0ccc8",
+        "get_product": "sha256:d45f024fdf369ebd370f07d722ef3ad5a5ffea32a103d4003d6a3597088780a4",
         "get_site_page": "sha256:d8c324f540cb1a95378e24dc7e6a303b1e35d6eb0096788861962f242bf7ea5c",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "save_media_attachment": "sha256:1d67ef21d2f5bb65697f5ccd578c8531794f88b21556e288e1b78fe8d33ec92a",
@@ -152076,14 +152590,14 @@
         "text": "Use get_workspace_context and list_organizations to resolve the business. For an unfinished website use get_website_draft, save_website_draft and publish_website with the returned draft_id and updated_at. For an existing website use get_organization, list_locations, list_site_pages, get_site_page and list_products to identify the missing facts. Check for missing brand assets like logo, favicon, social card, palette colors, hero media, and about page story. Ask for those facts, use update_organization_settings, update_site_page, update_menu or create_product for the requested setup, and read back its public result."
       },
       "toolContracts": {
-        "create_product": "sha256:9437cde2ea4e3426b907433ff05ac46739053a7703ab6e68149f44014215ac95",
+        "create_product": "sha256:6d1550779a7309ae4344e2900d7c17480f46772bc41b70bb5e90227d95aec0db",
         "get_organization": "sha256:be4891efa8ad393a88869138bf2dacb5a66a3af6005298cfbd261f378cb6c1aa",
         "get_site_page": "sha256:d8c324f540cb1a95378e24dc7e6a303b1e35d6eb0096788861962f242bf7ea5c",
         "get_website_draft": "sha256:554f9864f2ddc0d2e95c76d6fb84236893dddba9dcfc978b0ae11f8db403911e",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_locations": "sha256:7dd88e7fc4bd7ec81ea85799fc2bfd56d6e492a30ddab39669e4286937b9efdd",
         "list_organizations": "sha256:dc1b45423396a800e47e6ca24661305ab670a033738f7ceecc6e8e021ddd3ca9",
-        "list_products": "sha256:76e112cfe8092528c778c4d066d079837db14504dab1eec99eefd21b499e7970",
+        "list_products": "sha256:accee6e93602f9ff06a65aa8762710a23976d6c9a25118e671e64248d7ef86b9",
         "list_site_pages": "sha256:5a49aa342807192ee45d329880f2f459d1914154e9a04a43562c0ea3587879cc",
         "publish_website": "sha256:e6856cc57434225006a35c794253cbd35a838569f2dd13bdf7698da06dc73507",
         "save_website_draft": "sha256:99eca6e87c35fc558ea59ef670eded72d9b5c7c7d40ac4dd07ac3d6cfb024b13",
@@ -152102,14 +152616,14 @@
       },
       "toolContracts": {
         "get_location": "sha256:eeb473e44df629a24ceb82a2db6873a6b1f108dd852c2fa923f605a637439f34",
-        "get_product": "sha256:3696d3ec2a3a46c2612dc0dadefaca71f3d4a05df964805cb77463d04aa0ccc8",
+        "get_product": "sha256:d45f024fdf369ebd370f07d722ef3ad5a5ffea32a103d4003d6a3597088780a4",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_locations": "sha256:7dd88e7fc4bd7ec81ea85799fc2bfd56d6e492a30ddab39669e4286937b9efdd",
         "list_product_booking_sessions": "sha256:3649a6bc69afde8d124ed5c8452177c30a70dad2c9301cc7d3f10c9522536376",
-        "list_products": "sha256:76e112cfe8092528c778c4d066d079837db14504dab1eec99eefd21b499e7970",
+        "list_products": "sha256:accee6e93602f9ff06a65aa8762710a23976d6c9a25118e671e64248d7ef86b9",
         "replace_product_weekly_schedule": "sha256:114e8115176adaa1707ba8ca9cae7026ffd2ab4803fa566c727b7bd7c2c83e9b",
         "set_product_booking_config": "sha256:03d5ab930fab100098190ff24188d17488a8fe3670dc015ac7b66b0c14af70bc",
-        "update_product": "sha256:4a9e651d945807e9e35f81087cae83dafc2d4b6b5f0dbc354d2e136b12b38619"
+        "update_product": "sha256:824d4803350d62041dada5e206a8e76bd9153de2ab8c0f1e0ddcb2969796dc6c"
       }
     },
     {
@@ -152125,10 +152639,10 @@
         "get_site_page": "sha256:d8c324f540cb1a95378e24dc7e6a303b1e35d6eb0096788861962f242bf7ea5c",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_media_assets": "sha256:d65b8fcf9714e2530392479cf8800e539dae7a156e83432e541e3be45ae5f98d",
-        "list_products": "sha256:76e112cfe8092528c778c4d066d079837db14504dab1eec99eefd21b499e7970",
+        "list_products": "sha256:accee6e93602f9ff06a65aa8762710a23976d6c9a25118e671e64248d7ef86b9",
         "list_site_pages": "sha256:5a49aa342807192ee45d329880f2f459d1914154e9a04a43562c0ea3587879cc",
         "set_media": "sha256:f9f07e8c1e7e057c6dd5a11da60f2f774950704994eb2f3a6163443bce3d66f3",
-        "update_product": "sha256:4a9e651d945807e9e35f81087cae83dafc2d4b6b5f0dbc354d2e136b12b38619",
+        "update_product": "sha256:824d4803350d62041dada5e206a8e76bd9153de2ab8c0f1e0ddcb2969796dc6c",
         "update_site_page": "sha256:28a2b846455317d87fedb0c39469714529bf778212f6995fd8519669cd66ea8c"
       }
     },
@@ -152144,14 +152658,14 @@
         "create_post": "sha256:a2a95f5e752b47a10f2d42dfaaca0caca19afd2a4110adc3fd97dad2eb8a763a",
         "get_conversation": "sha256:b0da81e73c18e216396459dc2ca6aff858c7924d5b18c7544dda4e1d4ac90cfd",
         "get_organization_analytics": "sha256:a9369775ee0da2b397a53aa3677d2371dbd7becbc35a0b2b9fc590a93f4f1fd7",
-        "get_product": "sha256:3696d3ec2a3a46c2612dc0dadefaca71f3d4a05df964805cb77463d04aa0ccc8",
+        "get_product": "sha256:d45f024fdf369ebd370f07d722ef3ad5a5ffea32a103d4003d6a3597088780a4",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_conversations": "sha256:e1792661d9adbc3536776dc81e35e094a4c803876dc1a684ef970573bb79b8d0",
         "list_product_booking_sessions": "sha256:3649a6bc69afde8d124ed5c8452177c30a70dad2c9301cc7d3f10c9522536376",
-        "list_products": "sha256:76e112cfe8092528c778c4d066d079837db14504dab1eec99eefd21b499e7970",
+        "list_products": "sha256:accee6e93602f9ff06a65aa8762710a23976d6c9a25118e671e64248d7ef86b9",
         "publish_post": "sha256:752fb1e9c0267e6ba03088081fa8a0e5c5f8034640f03df3c52078a8df8f95d4",
         "send_message": "sha256:85dc785dc198b1691b30e562b7a0e596da7a387a23ca51a439010a15f42e589b",
-        "update_product": "sha256:4a9e651d945807e9e35f81087cae83dafc2d4b6b5f0dbc354d2e136b12b38619"
+        "update_product": "sha256:824d4803350d62041dada5e206a8e76bd9153de2ab8c0f1e0ddcb2969796dc6c"
       }
     }
   ]

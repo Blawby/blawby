@@ -7,6 +7,7 @@
 // auth failures. Every tool result is encoded by the SDK.
 
 import { isAPIError } from 'better-auth/api'
+import { HTTPError } from 'nitro'
 import { isChannelPush } from '~/shared/channel-push'
 import { isValidCalendarDate, isValidInstant } from '~/utils/timezone'
 
@@ -115,9 +116,11 @@ export function asMcpError(error: unknown): McpErrorShape {
   // REST and MCP share typed failures. Preserve their status and recovery fields.
   const status = error && typeof error === 'object' && 'statusCode' in error ? Number(error.statusCode) : NaN
   if (error && typeof error === 'object' && Number.isInteger(status) && status >= 400 && status < 600) {
-    const message = typeof (error as { statusMessage?: unknown }).statusMessage === 'string'
-      ? (error as { statusMessage: string }).statusMessage
-      : error instanceof Error ? error.message : 'Invalid request.'
+    // h3 keeps the message whole and strips characters outside Latin-1 from statusMessage, its HTTP status line.
+    const message = HTTPError.isError(error) ? error.message
+      : typeof (error as { statusMessage?: unknown }).statusMessage === 'string'
+        ? (error as { statusMessage: string }).statusMessage
+        : error instanceof Error ? error.message : 'Invalid request.'
     const details = isAPIError(error) ? error.body ?? {} : 'data' in error && error.data && typeof error.data === 'object' ? error.data : {}
     const data = {
       status,

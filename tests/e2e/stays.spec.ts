@@ -1,10 +1,11 @@
+import { execFileSync } from 'node:child_process'
 import { seededTenant } from './seed/manifest'
 import { E2E_ADMIN_ID, findE2eAuthFixture } from '../../config/development-auth-fixtures'
 import { mkdir, readFile } from 'node:fs/promises'
 import { expect, test, type APIRequestContext, type APIResponse, type Page } from '@playwright/test'
 import { acceptOrganizationInvitation, authRequestHeaders, loginAs } from './helpers/auth'
 import { mcpRequest, publishOwnHostProfile } from './helpers/mcp'
-import { readLocalTenant } from './test-env'
+import { localSql, readLocalTenant } from './test-env'
 import type { Product } from '../../server/types/products'
 import type { PublicStayCalendar, StayQuote } from '../../server/domain/stays'
 
@@ -258,14 +259,40 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
   expect(pricedProduct.data!.product.publications.find(item => item.organization_id === organizationId)!.published).toBe(false)
   // Airbnb's additional policy option: the host lets guests pay 10% less for a non-refundable stay.
   expect(pricedProduct.data!.product.stay!.non_refundable_option).toBe(false)
+  await page.setViewportSize({ width: 375, height: 844 })
   await page.goto(`/dashboard/${slug}/products/${productId}/cancellation`)
   await page.getByRole('link', { name: /^Additional policy options/ }).click()
+  await expect(page.getByRole('radio', { name: /^None/ })).toBeVisible()
+  await expect(page.getByText(/Full refund within 24 hours of confirmation/)).toBeVisible()
+  const airbnbDisclosure = page.getByText('Turning the non-refundable option on or off also changes it on your connected Airbnb listing.', { exact: true })
+  await expect(airbnbDisclosure).toHaveCount(0)
   await page.getByRole('radio', { name: /^Non-refundable/ }).click()
   const optionSaved = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === `/api/editor/organizations/${organizationId}/products/${productId}`)
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expectStatus(await optionSaved, 200)
   await expect(page.getByRole('link', { name: /^Additional policy options.*Non-refundable/ })).toBeVisible()
   expect((await call<{ product: Product }>('get_product', { product_id: productId })).data!.product.stay!.non_refundable_option).toBe(true)
+  // Give this disposable home a connected Airbnb listing for the screen read.
+  // The connected fixture is removed before any further product writes.
+  const product = productId.replaceAll("'", "''")
+  const organization = organizationId.replaceAll("'", "''")
+  const channel = `non-refundable-${product}`
+  try {
+    localSql(baseURL!, `INSERT INTO channex_connections (id, organization_id, status, channel_id, connected_at)
+      VALUES ('${channel}', '${organization}', 'connected', '${channel}', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+      INSERT INTO product_channel_mappings (organization_id, product_id, provider, property_id, room_type_id, rate_plan_id, import_stage, enabled)
+      VALUES ('${organization}', '${product}', 'channex', '${channel}-property', '${channel}-room', '${channel}-rate', 'complete', 0);
+      INSERT INTO product_airbnb_listings (listing_id, organization_id, product_id, channel_id, import_stage, enabled)
+      VALUES ('${channel}', '${organization}', '${product}', '${channel}', 'complete', 1);`)
+    await page.goto(`/dashboard/${slug}/products/${productId}/cancellation/additional`)
+    await expect(airbnbDisclosure).toBeVisible()
+    await page.screenshot({ path: testInfo.outputPath('listing-editor-non-refundable-375.png'), animations: 'disabled' })
+  } finally {
+    localSql(baseURL!, `DELETE FROM product_airbnb_listings WHERE organization_id = '${organization}' AND listing_id = '${channel}';
+      DELETE FROM product_channel_mappings WHERE organization_id = '${organization}' AND product_id = '${product}' AND provider = 'channex';
+      DELETE FROM channex_connections WHERE organization_id = '${organization}' AND id = '${channel}';`)
+  }
+  await page.setViewportSize({ width: 1440, height: 900 })
   const publicationPath = `/dashboard/${slug}/products/${productId}/publication`
   const publicationEndpoint = `/api/editor/organizations/${organizationId}/products/${productId}/publication`
   // Guests see who looks after a home, so it is listed only with a host whose profile is published.
@@ -505,7 +532,7 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
     expect((await nonRefundableRead.json() as { quote: StayQuote }).quote).toMatchObject({ rate: 'non_refundable', cancellation_policy: 'non_refundable', total_minor: 270_00 })
     await expect(rates.getByRole('radio', { name: /^Non-refundable/ })).toHaveAttribute('aria-checked', 'true')
     await expect(guest.getByRole('button', { name: 'THB 270 for 2 nights', exact: true })).toBeVisible()
-    await expect(guest.getByText('This booking is non-refundable.', { exact: true }).first()).toBeVisible()
+    await expect(rates.getByText(/Full refund within 24 hours of confirmation.*Otherwise, guest cancellations are non-refundable/)).toBeVisible()
     await page.goto(`${publicationPath}/availability`)
     const availability = page.locator('#dashboard-panel-product-availability')
     const acceptBookings = availability.getByRole('switch', { name: 'Accept bookings', exact: true })
@@ -897,6 +924,7 @@ test('guided home setup exits to its business Catalog on direct loads and resume
   await expect(page).toHaveURL(new URL(catalog, baseURL).href)
   await expect(page.getByRole('link', { name: /Continue your listing/ })).toContainText('100 Ocean Avenue')
   await page.getByRole('link', { name: /Continue your listing/ }).click()
+  await expect(page).toHaveURL(new URL(setup, baseURL).href)
   await page.getByRole('button', { name: 'Next', exact: true }).click()
   await expect(page.getByRole('textbox', { name: /Street address/ })).toHaveValue('100 Ocean Avenue')
   await page.getByRole('button', { name: 'Save & exit', exact: true }).click()
@@ -955,6 +983,13 @@ test('guided home setup exits to its business Catalog on direct loads and resume
         await expect(page.getByText('Choose up to two highlights to start your description.', { exact: true })).toBeVisible()
         await page.screenshot({ path: testInfo.outputPath(`account-setup-highlights-${entrance}-375.png`) })
       }
+      if (step.id === 'pin') {
+        await expect(page.getByText('Loading map', { exact: true })).toBeHidden({ timeout: 30_000 })
+        await expect(page.locator('canvas.maplibregl-canvas')).toBeVisible()
+        await expect(page.getByText('Drag the map to reposition the pin.', { exact: true })).toBeVisible()
+        await expect(page.getByText(/^100 Ocean Avenue, /)).toBeVisible()
+        await page.screenshot({ path: testInfo.outputPath(`account-setup-pin-${entrance}-375.png`) })
+      }
       if (step.id === 'visibility') {
         const precise = page.getByRole('switch', { name: 'Show the specific location', exact: true })
         if (entrance === 'direct') await precise.click()
@@ -983,6 +1018,103 @@ test('guided home setup exits to its business Catalog on direct loads and resume
   }
 })
 
+test('same-unit homes share availability in both calendars at 375 px', async ({ page, baseURL }, testInfo) => {
+  test.setTimeout(180_000)
+  test.skip(!['localhost', '127.0.0.1'].includes(new URL(baseURL!).hostname), 'Requires isolated CI D1')
+  const { request, headers, slug, organizationId, location, call, productId: a, ownerMemberId } = await createStayHome(page, baseURL!, { internalName: 'Home A' })
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.goto(`/dashboard/${slug}/products/${a}/unit`)
+  await expect(page.getByText('Only homes in the same time zone can share availability, and none of this business’s other homes is in this home’s time zone.', { exact: true })).toBeVisible()
+  await page.screenshot({ path: testInfo.outputPath('calendar-walk40-unit-empty-375.png') })
+  const response = await request.post(`/api/editor/organizations/${organizationId}/products`, { headers, data: {
+    kind: 'stay', name: 'Home B', active: true, idempotency_key: `${slug}-sibling`, stay: { internal_name: 'Home B', location_id: location.id, assigned_member_id: ownerMemberId, check_in_time: '15:00', check_out_time: '11:00', max_guests: 4, min_nights: 1 },
+  } })
+  await expectStatus(response, 201)
+  const b = (await response.json() as { product: { id: string } }).product.id
+  await page.addLocatorHandler(page.getByTestId('notification-offer'), () => page.getByTestId('notification-dismiss').click())
+  await page.setViewportSize({ width: 375, height: 812 })
+  const editor = `/dashboard/${slug}/products/${b}`
+  await page.goto(editor)
+  await page.getByRole('link', { name: /Same unit as/ }).scrollIntoViewIfNeeded()
+  await expect(page.getByTestId('catalog-unit')).toContainText('A night taken on one home is unavailable on the others.')
+  await page.screenshot({ path: testInfo.outputPath('listing-editor-unit-row-375.png') })
+  await page.getByRole('link', { name: /Same unit as/ }).click()
+  await expect(page.getByText('A night taken on one of these homes is unavailable on the others. Prices, minimum stays and content stay separate for each home.')).toBeVisible()
+  await page.screenshot({ path: testInfo.outputPath('listing-editor-unit-picker-375.png') })
+  await page.getByTestId(`catalog-${a}`).click()
+  await expect(page).toHaveURL(editor)
+  await expect(page.getByTestId('catalog-unit')).toContainText('Home A')
+  const reservation = await call<{ booking_id: string; version: number }>('create_product_booking', { product_id: a, idempotency_key: `${slug}-unit-stay`, check_in_date: localDay(2), check_out_date: localDay(4), adults: 1, guest_name: 'Guest', total_minor: 20000 })
+  expect(reservation.error).toBeNull()
+  const calendar = await call<{ nights: Array<{ available: boolean; sibling_closure: { booking_id: string; code: string } | null }> }>('get_stay_calendar', { product_id: b, from: localDay(2), to: localDay(4) })
+  expect(calendar.error).toBeNull()
+  expect(calendar.data!.nights).toEqual(expect.arrayContaining([expect.objectContaining({ available: false, sibling_closure: expect.objectContaining({ booking_id: reservation.data!.booking_id, code: 'booked' }) })]))
+  const releasedUnblock = await page.request.put(`/api/dashboard/stay-homes/${b}/nights?org=${encodeURIComponent(slug)}`, { headers: authRequestHeaders(baseURL!), data: { from: localDay(2), to: localDay(4), closed: false } })
+  expect(releasedUnblock.status()).toBe(409)
+  const refusal = await releasedUnblock.json() as { data: { code: string } }
+  expect(refusal.data.code).toBe('STAY_NIGHTS_UNAVAILABLE')
+  const afterUnblock = await call<{ nights: unknown[] }>('get_stay_calendar', { product_id: b, from: localDay(2), to: localDay(4) })
+  expect(afterUnblock.data!.nights).toEqual(calendar.data!.nights)
+
+  for (const [view, query] of [['one', `product_id=${b}`], ['all', 'view=homes']] as const) {
+    await page.goto(`/dashboard/${slug}/calendar?${query}&from=${localDay(2)}`)
+    const cell = view === 'one' ? page.getByRole('link', { name: /Booked on Home A/ }).first() : page.getByTestId(`night-${b}-${localDay(2)}`)
+    if (view === 'one') await expect(cell).toHaveAttribute('href', new RegExp(`from=${localDay(2)}`))
+    await expect(cell).toHaveAccessibleName(/Booked on Home A/)
+    await expect(cell.getByText('Booked on Home A', { exact: true })).toBeVisible()
+    await cell.scrollIntoViewIfNeeded()
+    await page.screenshot({ path: testInfo.outputPath(`calendar-unit-${view}-375.png`) })
+    await cell.click()
+    if (view === 'all') await page.getByRole('button', { name: 'Edit selected nights', exact: true }).click()
+    const source = page.getByTestId(`catalog-sibling-${b}-${localDay(2)}`)
+    await expect(source).toBeVisible()
+    await expect(source).toHaveAccessibleName(/Booked on Home A/)
+    await expect(source).toHaveAttribute('href', new RegExp(reservation.data!.booking_id))
+    await page.screenshot({ path: testInfo.outputPath(`calendar-unit-night-pane-${view}-375.png`) })
+    await source.click()
+    await expect(page).toHaveURL(new RegExp(reservation.data!.booking_id))
+  }
+  const conflictFirst = await call<{ booking_id: string }>('create_product_booking', { product_id: a, idempotency_key: `${slug}-conflict-first`, check_in_date: localDay(6), check_out_date: localDay(8), adults: 1, guest_name: 'First guest', total_minor: 20000 })
+  expect(conflictFirst.error).toBeNull()
+  const conflictLater = await call<{ booking_id: string }>('create_product_booking', { product_id: b, overbooking: true, idempotency_key: `${slug}-conflict-later`, check_in_date: localDay(6), check_out_date: localDay(8), adults: 1, guest_name: 'Later guest', total_minor: 20000 })
+  expect(conflictLater.error).toBeNull()
+  await page.goto(`/dashboard/${slug}/calendar?view=homes&from=${localDay(6)}`)
+  const marker = page.getByTestId(`stay-${conflictLater.data!.booking_id}`)
+  await expect(marker).toHaveAccessibleName(/Overbooked/i)
+  await expect(page.getByTestId(`stay-overbooked-${conflictLater.data!.booking_id}`)).toBeVisible()
+  await marker.scrollIntoViewIfNeeded()
+  await page.screenshot({ path: testInfo.outputPath('calendar-unit-conflict-375.png') })
+  await page.goto(`${editor}/unit`)
+  await page.getByRole('button', { name: 'Remove', exact: true }).click()
+  await expect(page).toHaveURL(editor)
+  await expect(page.getByTestId('catalog-unit')).not.toContainText('Home A')
+  const reopened = await call<{ nights: Array<{ available: boolean }> }>('get_stay_calendar', { product_id: b, from: localDay(2), to: localDay(4) })
+  expect(reopened.error).toBeNull()
+  expect(reopened.data!.nights.every(night => night.available)).toBe(true)
+  await page.goto(`/dashboard/${slug}/calendar?view=homes&from=${localDay(2)}`)
+  await expect(page.getByTestId(`night-${b}-${localDay(2)}`)).not.toHaveAccessibleName(/Booked on/)
+  // Two homes holding reservations on the same nights cannot start sharing availability: the host is told which nights.
+  const refusedJoin = await call('update_product', { product_id: b, stay: { unit_with_product_id: a } })
+  const shown = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', timeZone: 'UTC' })
+  expect(refusedJoin.error).toContain(`Both homes have reservations on ${shown.format(new Date(`${localDay(6)}T00:00:00Z`))}–${shown.format(new Date(`${localDay(7)}T00:00:00Z`))}. Move or cancel one before sharing availability.`)
+  const later = await call<{ record: { version: number } }>('get_product_booking', { booking_id: conflictLater.data!.booking_id })
+  expect(later.error).toBeNull()
+  const cancelled = await call('cancel_product_booking', { booking_id: conflictLater.data!.booking_id, version: later.data!.record.version, idempotency_key: `${slug}-conflict-later-cancel` })
+  expect(cancelled.error).toBeNull()
+  const joinedByTool = await call<{ product: { stay: { unit_id: string } } }>('update_product', { product_id: b, stay: { unit_with_product_id: a } })
+  expect(joinedByTool.error).toBeNull()
+  const targetUnit = await call<{ product: { stay: { unit_id: string } } }>('get_product', { product_id: a })
+  expect(targetUnit.error).toBeNull()
+  expect(joinedByTool.data!.product.stay.unit_id).toBeTruthy()
+  expect(joinedByTool.data!.product.stay.unit_id).toBe(targetUnit.data!.product.stay.unit_id)
+  const listed = await call<{ products: Array<{ id: string; unit_id: string | null }> }>('list_products', { kind: 'stay' })
+  expect(listed.error).toBeNull()
+  expect(listed.data!.products.find(product => product.id === b)!.unit_id).toBe(targetUnit.data!.product.stay.unit_id)
+  const removedByTool = await call<{ product: { stay: { unit_id: string | null } } }>('update_product', { product_id: b, stay: { unit_with_product_id: null } })
+  expect(removedByTool.error).toBeNull()
+  expect(removedByTool.data!.product.stay.unit_id).toBeNull()
+
+})
 
 test('reservation readiness stops after arrival day', async ({ page, baseURL }, testInfo) => {
   test.setTimeout(180_000)
@@ -1265,4 +1397,77 @@ for (const vertical of ['restaurant', 'service'] as const) test(`listing parity 
   await page.reload()
   await expect(page.getByRole('textbox', { name: 'Amount (USD)', exact: true })).toHaveValue('35.00')
   await page.screenshot({ path: info.outputPath(`listing-editor-row-10-${vertical}-price-375.png`) })
+})
+
+test('calendar settings show the home link and the reason an external calendar could not be read', async ({ page, baseURL }, testInfo) => {
+  test.setTimeout(120_000)
+  test.skip(!['localhost', '127.0.0.1'].includes(new URL(baseURL!).hostname), 'Requires isolated CI D1')
+  const { slug, organizationId, productId, call } = await createStayHome(page, baseURL!)
+  await page.setViewportSize({ width: 375, height: 844 })
+  await page.addLocatorHandler(page.getByTestId('notification-offer'), () => page.getByTestId('notification-dismiss').click())
+  await page.goto(`/dashboard/${slug}/calendar/settings/stay?${new URLSearchParams({ product_id: productId, category: 'availability' })}`)
+  await page.getByRole('link', { name: 'Connect calendars', exact: true }).click()
+  await expect(page.getByText('Calendar import', { exact: true })).toBeVisible()
+  const product = await call<{ calendar_export_url: string }>('get_product', { product_id: productId })
+  expect(product.error).toBeNull()
+  const address = product.data!.calendar_export_url
+  const link = page.getByText(address, { exact: true })
+  await expect(link).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Copy link', exact: true })).toBeVisible()
+  const feed = await page.request.get(new URL(address).pathname)
+  expect(feed.status()).toBe(200)
+  expect(feed.headers()['content-type']).toBe('text/calendar; charset=utf-8')
+  expect(await feed.text()).toContain('BEGIN:VCALENDAR\r\n')
+  await page.screenshot({ path: testInfo.outputPath('calendar-import-375.png'), animations: 'disabled', mask: [link] })
+  const input = page.getByRole('textbox', { name: 'Other website link' })
+  const add = page.getByRole('button', { name: 'Add calendar', exact: true })
+  await input.fill('http://other.example.test/calendar.ics')
+  await page.getByRole('textbox', { name: 'Calendar name' }).fill('Other website')
+  await expect(add).toBeDisabled()
+  const ownExport = new URL(address)
+  ownExport.protocol = 'https:'
+  await input.fill(ownExport.href)
+  await add.click()
+  await expect(page.getByText('Use the calendar link from the other website.')).toBeVisible()
+  await expect(page.getByRole('textbox', { name: 'Calendar name' })).toHaveValue('Other website')
+
+  // The parser and scheduler are exercised on D1. This fixture supplies their saved
+  // failure to the actual settings document and shared renderer.
+  const quote = (value: string) => "'" + value.replaceAll("'", "''") + "'"
+  execFileSync('corepack', ['yarn', 'wrangler', 'd1', 'execute', 'DB', '--local', '--yes', '--env', 'e2e',
+    '--persist-to', `.wrangler/e2e-state-${new URL(baseURL!).port}`, '--command',
+    `INSERT INTO stay_connected_calendars (id, organization_id, product_id, name, url, last_read_at, last_failure)
+      VALUES (${quote(crypto.randomUUID())}, ${quote(organizationId)}, ${quote(productId)}, 'Other website',
+        'https://calendar.example.test/ical.html', strftime('%Y-%m-%dT%H:%M:%fZ','now'), 'calendar_feed_recurring')`], { stdio: 'pipe' })
+  await page.reload()
+  const failure = page.getByText('The calendar must list each stay separately.', { exact: true })
+  await failure.scrollIntoViewIfNeeded()
+  await expect(failure).toBeVisible()
+  await expect(page.getByText('Other website', { exact: true })).toBeVisible()
+  await page.screenshot({ path: testInfo.outputPath('calendar-failed-read-375.png'), animations: 'disabled',
+    mask: [link], maskColor: '#e5e7eb' })
+})
+
+test('a villa location-sharing preview requests the roadmap at 375 px', async ({ page, baseURL }, info) => {
+  const { request, headers, slug, productId, call } = await createStayHome(page, baseURL!, { internalName: 'Villa' })
+  const typed = await call('update_product', { product_id: productId, stay: { property_type_group: 'houses', property_type: 'villa' } })
+  expect(typed.error).toBeNull()
+  // The villa pin from the repository's canonical lodging demo provisioning.
+  const saved = await request.patch(`/api/dashboard/stay-homes/${productId}?org=${slug}`, { headers, data: { latitude: 8.0326, longitude: 98.8225 } })
+  await expectStatus(saved, 200)
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.goto(`/dashboard/${slug}/products/${productId}/location/sharing`)
+  const frame = page.locator('iframe')
+  await expect(frame).toBeVisible()
+  const url = new URL((await frame.getAttribute('src'))!)
+  expect(url.searchParams.get('t')).toBe('m')
+  expect(url.searchParams.get('z')).toBe('12')
+  await expect.poll(() => page.frameLocator('iframe').locator('img').evaluateAll(nodes => nodes.some(node => (node as HTMLImageElement).naturalWidth >= 256 && (node as HTMLImageElement).naturalHeight >= 256)), { timeout: 30_000 }).toBe(true)
+  await expect(page.frameLocator('iframe').getByText('Sorry, we have no imagery here.', { exact: true })).toHaveCount(0)
+  await page.screenshot({ path: info.outputPath('account-setup-villa-roadmap-375.png') })
+  await page.getByText('Show specific location', { exact: true }).click()
+  await expect(frame).toHaveAttribute('src', 'https://maps.google.com/maps?q=8.0326,98.8225&output=embed')
+  await expect.poll(() => page.frameLocator('iframe').locator('img').evaluateAll(nodes => nodes.some(node => (node as HTMLImageElement).naturalWidth >= 256 && (node as HTMLImageElement).naturalHeight >= 256)), { timeout: 30_000 }).toBe(true)
+  await expect(page.frameLocator('iframe').getByText('Sorry, we have no imagery here.', { exact: true })).toHaveCount(0)
+  await page.screenshot({ path: info.outputPath('account-setup-villa-specific-roadmap-375.png') })
 })

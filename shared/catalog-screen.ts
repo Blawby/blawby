@@ -9,6 +9,7 @@ import { memberSchedulingSettingsSchema } from './member-scheduling'
 import { parseOpeningHours, parseSpecialHours, type OpeningHours, type SpecialHours } from './reservation-hours'
 import type { ConversationPage } from './messages-contract'
 import { listingScreenEndpoint } from './catalog-routes'
+import { PRODUCT_KINDS } from './product-kinds'
 
 export {
   bookingScreenEndpoint, catalogFilterLink, catalogMenuLink, contentScreenEndpoint, listingScreenEndpoint,
@@ -204,6 +205,7 @@ const catalogRowSchema = z.object({
   share: z.optional(z.number().check(z.gte(0)).check(z.lte(100))),
   remove: z.optional(z.object({ label: z.string(), to: z.string(), document: dashboardDocumentReferenceSchema })), badge: z.optional(catalogBadgeSchema), authorization: z.optional(z.string()), group: z.optional(z.string()), plan: z.optional(z.nullable(z.string())),
   native: z.optional(z.string()), display_url: z.optional(z.nullable(z.string())),
+  kind_options: z.optional(z.array(z.object({ value: z.enum(PRODUCT_KINDS), label: z.string() }))),
   replace: z.optional(z.boolean()), append: z.optional(z.literal(true)), append_group: z.optional(z.string()), query: z.optional(z.record(z.string(), z.string())),
   /** The row's state in its tone: a list row's words and icon take the colour, an editor card leads its label with a dot of it. */
   status: z.optional(z.enum(['success', 'neutral', 'warning', 'error'])), placeholder: z.optional(z.boolean()),
@@ -449,7 +451,7 @@ const catalogFieldSchema = z.object({
   /** Each chosen photo is sent as an object of `key` (its asset) and these members. With `into` they are appended to the array at that path of the request body instead of replacing the field's own key, so several photo fields can fill one list. */
   entry: z.optional(z.object({ key: z.string(), first: z.record(z.string(), z.string()), rest: z.record(z.string(), z.string()), into: z.optional(z.string()) })),
   /** A pin's value is `{latitude, longitude}` JSON, sent under `target` (at the top of the body when `target` is empty). The reader moves the map under a fixed marker; `approximate_when` shows an area in place of the marker. */
-  pin: z.optional(z.object({ target: z.string(), interactive: z.boolean(), source: z.optional(z.string()), center_key: z.optional(z.string()), town: z.optional(z.object({ city: z.string(), region: z.string(), country: z.string() })), confirm_label: z.optional(z.string()), city_key: z.optional(z.string()), region_key: z.optional(z.string()), country_key: z.optional(z.string()),
+  pin: z.optional(z.object({ address_keys: z.optional(z.array(z.string())), instruction: z.optional(z.string()), target: z.string(), interactive: z.boolean(), source: z.optional(z.string()), center_key: z.optional(z.string()), town: z.optional(z.object({ city: z.string(), region: z.string(), country: z.string() })), confirm_label: z.optional(z.string()), city_key: z.optional(z.string()), region_key: z.optional(z.string()), country_key: z.optional(z.string()),
     approximate_when: z.optional(z.object({ field: z.string(), value: z.string() })), style_url: z.url(), move_label: z.string(), loading_label: z.string(), failed_label: z.string(), lookup_failed_label: z.string() })),
   /** A place search fills the address fields it names from the place the reader chooses. */
   place: z.optional(z.object({ autocomplete_path: z.string().check(z.startsWith('/api/')), details_path: z.string().check(z.startsWith('/api/')), /** `address` searches street addresses; left out, the search finds businesses. */
@@ -609,7 +611,8 @@ const catalogScreenSchema = z.object({
   header_actions: z.optional(z.array(catalogRowSchema)), insights: z.optional(z.nullable(insightsIndexSchema)),
   permissions: z.optional(z.object({ payments: z.boolean(), billing: z.boolean(), team: z.boolean(), invite: z.boolean() })),
   footer_links: z.optional(z.array(z.object({ label: z.string(), to: z.string() }))),
-  link_cards: z.optional(z.array(z.object({ id: z.string(), title: z.string(), url: z.string(), labelled: z.optional(z.literal(true)), open_label: z.string(),
+  link_cards_before_fields: z.optional(z.literal(true)),
+  link_cards: z.optional(z.array(z.object({ id: z.string(), title: z.string(), url: z.string(), labelled: z.optional(z.literal(true)), copy_only: z.optional(z.literal(true)), open_label: z.string(),
     copy_label: z.string(), copied_label: z.string(), copy_error: z.string() }))),
   install_prompt: z.optional(z.object({ label: z.string(), detail: z.string(), button_label: z.string(), image: z.string(), image_size: z.number().check(z.positive()) })),
   edit_label: z.optional(z.string()), done_label: z.optional(z.string()), primary_action: z.optional(catalogRowSchema),
@@ -704,7 +707,7 @@ const catalogScreenSchema = z.object({
       /** A saved name leaves social cards to regenerate; the form runs that refresh to its end. */
       social_cards: z.optional(z.object({ path: z.string().check(z.startsWith('/api/editor/organizations/')), label_failed: z.string(), retry_label: z.string(), updating_label: z.string(), done_label: z.string() })) }),
     /** A new record (a redirect) sent as one request: each field's key is a dotted path into its body; a chosen option's `body` merges beside the field. `return_to` may name the created record as `{id}`. */
-    z.object({ kind: z.literal('submit_request'), section_insert: z.optional(z.object({ index: z.int(), revision: z.string(), rest: formBodySchema, failed: z.string() })), path: z.string().check(z.startsWith('/api/')), method: z.enum(['POST', 'PUT', 'PATCH']), base: z.optional(z.record(z.string(), z.unknown())), return_to: z.optional(z.string().check(z.startsWith('/dashboard/'))), idempotency_key: z.optional(z.string()),
+    z.object({ kind: z.literal('submit_request'), success_key: z.optional(z.string()), section_insert: z.optional(z.object({ index: z.int(), revision: z.string(), rest: formBodySchema, failed: z.string() })), path: z.string().check(z.startsWith('/api/')), method: z.enum(['POST', 'PUT', 'PATCH']), base: z.optional(z.record(z.string(), z.unknown())), return_to: z.optional(z.string().check(z.startsWith('/dashboard/'))), idempotency_key: z.optional(z.string()),
       /** The request committed its write before a subsequent step failed. */
       completion_failed_label: z.optional(z.string()),
       /** Other documents of the record this write changes, such as a booking paid by a refund outside its panes. */

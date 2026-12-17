@@ -421,16 +421,16 @@ export function LinkCards({ doc, host, ink }: { doc: CatalogScreenDocument; host
     <Text accessibilityRole="header" style={{ color: ink.text, fontWeight: '600', ...(link.labelled ? { flex: 1 } : {}) }}>{link.title}</Text>
     {link.labelled ? null : <Text selectable style={{ color: ink.text, padding: 12, borderRadius: 8, backgroundColor: ink.card }}>{link.url}</Text>}
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-      <Pressable {...anchor(link.url, () => void host.openRoute({ to: link.url, presentation: 'external' }))} style={{ padding: 12, borderRadius: 8, backgroundColor: ink.card }}>
-        <Text style={{ color: ink.text }}>{link.open_label}</Text></Pressable>
+      {!link.copy_only ? <Pressable {...anchor(link.url, () => void host.openRoute({ to: link.url, presentation: 'external' }))} style={{ padding: 12, borderRadius: 8, backgroundColor: ink.card }}>
+        <Text style={{ color: ink.text }}>{link.open_label}</Text></Pressable> : null}
       <Pressable accessibilityRole="button" onPress={() => {
         setFailed(undefined)
-        if (!host.clipboard) { setFailed(link.id); return }
-        host.clipboard.write(link.url).then(() => setCopied(link.id), () => setFailed(link.id))
+        if (!host.clipboard) { setFailed(link.url); return }
+        host.clipboard.write(link.url).then(() => setCopied(link.url), () => setFailed(link.url))
       }} style={{ padding: 12, borderRadius: 8, backgroundColor: ink.card }}>
-        <Text style={{ color: ink.text }}>{copied === link.id ? link.copied_label : link.copy_label}</Text></Pressable>
+        <Text style={{ color: ink.text }}>{copied === link.url ? link.copied_label : link.copy_label}</Text></Pressable>
     </View>
-    {failed === link.id ? <Text accessibilityRole="alert" style={{ color: ink.accent }}>{link.copy_error}</Text> : null}
+    {failed === link.url ? <Text accessibilityRole="alert" style={{ color: ink.accent }}>{link.copy_error}</Text> : null}
   </View>)}</>
 }
 

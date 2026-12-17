@@ -71,6 +71,7 @@ const calendarHome = z.object({
 })
 
 const calendarNight = z.object({
+  sibling_closure: z.optional(z.nullable(z.object({ product_id: z.nullable(z.string()), internal_name: z.nullable(z.string()), booking_id: z.nullable(z.string()), code: z.enum(['booked', 'blocked']), reason: z.optional(z.string()) }))),
   date: calendarDate, available: z.boolean(), booking_id: z.nullable(z.string()), closed: z.boolean(),
   price_minor: z.nullable(amount), min_stay_arrival: positive, max_stay: z.nullable(positive),
   closed_to_arrival: z.boolean(), closed_to_departure: z.boolean(), source: z.nullable(z.enum(['host', 'import'])),
@@ -84,7 +85,7 @@ const nightEditor = z.object({
 
 const calendarStay = z.object({
   unit: z.literal('nights'), booking_id: z.string().check(z.minLength(1)), product_id: z.string().check(z.minLength(1)),
-  status: z.string(), guest_name: z.nullable(z.string()), adults: amount, children: amount,
+  label: z.string(), accessibility_label: z.string(), status: z.string(), guest_name: z.nullable(z.string()), adults: amount, children: amount,
   check_in_date: calendarDate, check_out_date: calendarDate,
   conversation_id: z.optional(z.nullable(z.string())), total_minor: z.optional(amount), paid_minor: z.optional(z.int()),
   guest_count_label: z.string(), total_label: z.optional(z.string()), status_label: z.optional(z.string()), channel: z.optional(z.enum(STAY_CHANNELS)), overbooked: z.optional(z.literal(true)), owed_minor: z.optional(amount), to: z.optional(path),

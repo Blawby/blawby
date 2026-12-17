@@ -27,10 +27,9 @@ export function guestMessageVariables(body: string): Variable[] {
   })
 }
 
-export function labelGuestMessageVariables(body: string, label: (variable: Variable) => string): string {
+export function guestMessageInsertions(body: string, label: (variable: Variable) => string): Array<{ value: string; label: string }> {
   const variables = guestMessageVariables(body)
-  let index = 0
-  return body.replaceAll(tokenPattern, () => label(variables[index++]!))
+  return Array.from(body.matchAll(tokenPattern), ([value], index) => ({ value, label: label(variables[index]!) }))
 }
 
 export interface GuestMessageBooking extends Pick<BookedRecord, 'id' | 'starts_at' | 'ends_at' | 'timezone' | 'unit'> {

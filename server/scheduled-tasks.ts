@@ -8,16 +8,19 @@ interface ScheduledTaskDefinition {
 
 export type ScheduledTaskName =
   | 'google-places-sync'
+  | 'connected-calendars'
 
 type TaskLoader = () => Promise<{ default: ScheduledTaskDefinition }>
 
 /** The single source of truth for cron-to-task dispatch in Nitro's scheduled hook. */
 export const SCHEDULED_TASKS: Readonly<Record<string, readonly ScheduledTaskName[]>> = {
   '0 0 * * SUN': ['google-places-sync'],
+  '0 */3 * * *': ['connected-calendars'],
 }
 
 const TASK_LOADERS: Readonly<Record<ScheduledTaskName, TaskLoader>> = {
   'google-places-sync': async () => import('./tasks/google-places-sync'),
+  'connected-calendars': async () => import('./tasks/connected-calendars'),
 }
 
 /**

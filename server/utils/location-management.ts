@@ -508,6 +508,13 @@ export async function prepareLocationUpdate(db: D1Database, organizationId: stri
     };
   }
 
+  if (normalizedTimezone !== undefined && normalizedTimezone !== existing.timezone) {
+    const sibling = await db.prepare(`SELECT 1 FROM product_stay_configs home
+      JOIN product_stay_configs peer ON peer.organization_id = home.organization_id AND peer.unit_id = home.unit_id AND peer.location_id <> home.location_id
+      JOIN business_locations place ON place.organization_id = peer.organization_id AND place.id = peer.location_id
+      WHERE home.organization_id = ? AND home.location_id = ? AND place.timezone <> ? LIMIT 1`).bind(organizationId, existing.id, normalizedTimezone).first()
+    if (sibling) return { status: 422, data: { error: 'Homes sharing a unit must use the same time zone.', code: 'INVALID_LOCATION_FIELD', field: 'timezone' } }
+  }
   const now = new Date(Math.max(Date.now(), Date.parse(existing.updated_at!) + 1)).toISOString();
   const sets: string[] = ["updated_at = ?"];
   const params: Array<string | number | null> = [now];

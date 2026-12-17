@@ -13,7 +13,7 @@ import guidedHomeRoute from '../../server/api/dashboard/stay-homes/setup.post.ts
 import calendarRoute from '../../server/api/dashboard/bookings/calendar.get.ts'
 import { getLocation } from '../../server/utils/location-management.ts'
 import { getProduct } from '../../server/utils/product-management.ts'
-import { publicStayCalendarRead, quoteStay, readStayHome } from '../../server/domain/stays.ts'
+import { cancelStay, createStay, publicStayCalendarRead, quoteStay, readStayHome } from '../../server/domain/stays.ts'
 import { executeBatch } from '../../server/db/index.ts'
 import { stayHomeAccessibilityDefinitions } from '../../shared/stay-accessibility.ts'
 import { addLocalDays, localDateAt } from '../../utils/timezone.ts'
@@ -92,7 +92,7 @@ test('a home added by hand is a new location and an unpublished stay, checked, r
     assert.deepEqual(refusal(await call(await cookieFor('helper'), 'POST', cabin)), { status: 403, code: 'STAY_ROLE_REQUIRED' })
 
     const unspecifiedPropertyDetails = { listing_type: null, total_floors: null, listing_floor: null, year_built: null, property_size: null, property_size_unit: null }
-    const home = {
+    const home = { unit_id: null,
       name: 'Cliff Cabin', internal_name: 'Cliff Cabin', timezone: 'America/Denver', currency: 'USD', base_price_minor: 189_50, base_price_tax_behavior: 'unspecified', check_in_time: '15:00', check_in_end_time: null, check_out_time: '11:00', max_guests: 4, min_nights: 2, confirmation_mode: 'instant', calendar_rules: null, check_in_instructions: null, assigned_member_id: 'm-owner', assigned_member_name: 'owner', channel: null, photos: [], photo_rooms: [], stay_map_sharing: 'general',
       accessibility: Object.keys(stayHomeAccessibilityDefinitions()).map(feature => ({ feature, available: null, photo_ids: [] })),
       address: { address: '1 Cliff Rd', city: 'Moab', state: 'UT', country: 'US', zip_code: '84532' }, latitude: null, longitude: null,
@@ -151,7 +151,7 @@ test('a home added by hand is a new location and an unpublished stay, checked, r
       max_guests: 6, min_nights: 3, base_price_minor: 210_00, assigned_member_id: 'm-helper',
     })
     assert.equal(edited.status, 200)
-    const changed = {
+    const changed = { unit_id: null,
       product_id: made.product_id, variant_id: catalogHome.variants[0]!.id, updated_at: (await getProduct(db, ORG, made.product_id)).updated_at, location_id: made.location_id, name: 'Cliff Cabin North', internal_name: 'Cliff Cabin', timezone: 'America/Los_Angeles', currency: 'USD', base_price_minor: 210_00, base_price_tax_behavior: 'unspecified',
       check_in_time: '16:00', check_in_end_time: '21:00', check_out_time: '10:00', max_guests: 6, min_nights: 3, confirmation_mode: home.confirmation_mode, calendar_rules: null, check_in_instructions: null, assigned_member_id: 'm-helper', assigned_member_name: 'helper', channel: null, photos: [], photo_rooms: [], stay_map_sharing: 'general',
       accessibility: home.accessibility, questions: home.questions, questions_revision: home.questions_revision, host_profile_published: false,
@@ -342,9 +342,21 @@ test('a home added by hand is a new location and an unpublished stay, checked, r
       return catalogScreenDocumentSchema.parse(json)
     }
     const stored = await readSettings()
-    assert.deepEqual(stored.rows.slice(-4).map(row => [row.id, row.summary]), [
+    assert.deepEqual(stored.rows.slice(-5).map(row => [row.id, row.summary]), [
       ['booking_lead_time', '36 hours'], ['turnover_days', '3 nights blocked before and after each reservation'], ['max_days_notice', '45 days'], ['restricted-check-in-checkout', 'None'],
+      ['connected-calendars', undefined],
     ])
+    const connect = stored.rows.at(-1)!
+    assert.equal(connect.label, 'Connect calendars')
+    assert.equal(connect.to, calendarSettingsLink('org', { product_id: made.product_id, category: 'availability' }, '/stay/connected-calendars').to)
+    const createdToken = await db.prepare('SELECT calendar_export_token FROM product_stay_configs WHERE organization_id = ? AND product_id = ?')
+      .bind(ORG, made.product_id).first<string>('calendar_export_token')
+    assert.match(createdToken ?? '', /^[a-f0-9]{32}$/)
+    const calendarImport = await readSettings('/connected-calendars')
+    assert.equal(calendarImport.title, 'Calendar import')
+    const calendarAddress = calendarImport.link_cards?.[0]?.url
+    assert.equal(calendarAddress, `${BASE}/api/calendar/export/${createdToken}.ics`)
+    assert.equal((await readSettings('/connected-calendars')).link_cards?.[0]?.url, calendarAddress)
     const lead = (await readSettings('/booking_lead_time')).fields[0]!
     assert.equal(lead.value, '36')
     assert.deepEqual(lead.choices?.filter(option => option.value === lead.value), [{ value: '36', label: '36 hours', body: { booking_lead_time: 36 } }])
@@ -386,6 +398,29 @@ test('a home added by hand is a new location and an unpublished stay, checked, r
     assert.deepEqual(catalogScreenDocumentSchema.parse(titleBody).fields[0]?.text_editor, {
       counter_limit: 50, counter: '{remaining}/{limit} available',
     })
+    // The authenticated unit documents keep a removed member only while its guest is upcoming, never as a picker action.
+    const otherId = (second.body.home as { product_id: string }).product_id
+    assert.equal((await call(owner, 'PATCH', { timezone: publishedHome.timezone, base_price_minor: 10000 }, otherId)).status, 200)
+    assert.equal((await call(owner, 'PATCH', { unit_with_product_id: made.product_id }, otherId)).status, 200)
+    const access = { organizationId: ORG, actorId: 'owner', manage: true }
+    const arrival = addLocalDays(firstDate, 10)
+    const guest = await createStay(db, env, access, { product_id: otherId, idempotency_key: 'removed-unit-guest', check_in_date: arrival, check_out_date: addLocalDays(arrival, 3), adults: 1, guest_name: 'Guest', total_minor: 30000 })
+    await db.prepare('UPDATE products SET active = 0, removed_at = ? WHERE organization_id = ? AND id = ?').bind(new Date().toISOString(), ORG, otherId).run()
+    const listing = async (leaf: string) => {
+      const response = await app.request(Object.assign(new Request(BASE + listingScreenEndpoint('org', made.product_id, leaf), {
+        headers: { cookie: owner, origin: BASE, 'accept-language': 'en-US' },
+      }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+      const body = await response.json()
+      assert.equal(response.status, 200, JSON.stringify(body))
+      return catalogScreenDocumentSchema.parse(body)
+    }
+    const picker = await listing('unit')
+    assert(picker.rows.some(row => row.id === `peer-${otherId}` && !row.action))
+    assert(!picker.rows.some(row => row.id === otherId), 'a removed home is not selectable')
+    assert((await listing('index')).rows.find(row => row.id === 'unit')!.summary!.includes('River Loft'))
+    await cancelStay(db, env, access, guest.id, { version: guest.version })
+    assert(!(await listing('unit')).rows.some(row => row.id === `peer-${otherId}` || row.id === otherId))
+    assert(!(await listing('index')).rows.find(row => row.id === 'unit')!.summary!.includes('River Loft'))
   } finally {
     await runtime.dispose()
   }

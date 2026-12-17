@@ -190,14 +190,15 @@ async function submitConsent(accept: boolean) {
     }
     window.location.href = destination
   } catch (cause) {
-    const message = getErrorMessage(cause, t('cms.something_went_wrong_please_try_again'))
-    if (message === 'invalid_signature') {
-      error.value = clientName.value
-        ? t('cms.oauth_consent_restart_from_client', { client: clientName.value })
-        : t('cms.oauth_consent_restart_from_original_app')
+    // Better Auth answers invalid_signature for a request it no longer accepts, expired or altered; only the app can start a new one.
+    // Its other answers are protocol codes, never shown as they are.
+    if (getErrorMessage(cause, '') !== 'invalid_signature') {
+      error.value = t('cms.something_went_wrong_please_try_again')
       return
     }
-    error.value = message
+    error.value = clientName.value
+      ? t('cms.oauth_consent_restart_from_client', { client: clientName.value })
+      : t('cms.oauth_consent_restart_from_original_app')
   }
 }
 

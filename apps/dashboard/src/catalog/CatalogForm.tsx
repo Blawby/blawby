@@ -979,8 +979,8 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
         : field.kind === 'radio' && field.pair ? <PairControl field={field} value={draft[field.key] ?? ''} disabled={busy || Boolean(field.disabled)} problem={problem} choose={next => change(field, next)} ink={ink} />
         : field.kind === 'select' || field.kind === 'radio' ? <View style={{ gap: 8 }}>
           {plainSelect ? <SelectField label={field.label} value={draft[field.key] ?? ''} choices={choices} placeholder={field.placeholder} disabled={busy || Boolean(field.disabled)} problem={problem} setValue={next => change(field, next)} ink={ink} frame={field.joined ? 'plain' : undefined} />
-            : groupedChoices ? <ChoiceGroups field={field} value={draft[field.key] ?? ''} disabled={busy || Boolean(field.disabled)} problem={problem} choose={next => change(field, next)} ink={ink} />
-            : <ChoiceCards field={field} value={draft[field.key] ?? ''} disabled={busy || Boolean(field.disabled)} problem={problem}
+            : groupedChoices ? <ChoiceGroups field={{ ...field, choices }} value={draft[field.key] ?? ''} disabled={busy || Boolean(field.disabled)} problem={problem} choose={next => change(field, next)} ink={ink} />
+            : <ChoiceCards field={{ ...field, choices }} value={draft[field.key] ?? ''} disabled={busy || Boolean(field.disabled)} problem={problem}
               choose={next => change(field, next)} ink={ink} origin={host.apiBaseUrl} go={go} />}
           {field.add_choice ? addingChoice === field.key ? <View style={{ gap: 8 }}>
             <TextField ink={ink} accessibilityLabel={field.add_choice.name_label} placeholder={field.add_choice.name_label}

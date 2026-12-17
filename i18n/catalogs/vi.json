@@ -77,6 +77,8 @@
   "cms.custom_link": "Liên kết tùy chỉnh",
   "cms.nothing_changed": "Không có thay đổi.",
   "cms.custom_link_taken": "Liên kết này đã được sử dụng; hãy chọn liên kết khác.",
+  "cms.oauth_consent_restart_from_client": "Yêu cầu kết nối này không còn hiệu lực. Hãy bắt đầu kết nối lại từ {client}.",
+  "cms.oauth_consent_restart_from_original_app": "Yêu cầu kết nối này không còn hiệu lực. Hãy bắt đầu kết nối lại từ ứng dụng bạn muốn kết nối.",
   "cms.uyu_u": "UYU – $U",
   "cms.uah": "UAH – ₴",
   "cms.ugx_ush": "UGX – USh",

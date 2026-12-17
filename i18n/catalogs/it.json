@@ -77,6 +77,8 @@
   "cms.custom_link": "Link personalizzato",
   "cms.nothing_changed": "Nessuna modifica.",
   "cms.custom_link_taken": "Questo link è già in uso; scegli un altro link.",
+  "cms.oauth_consent_restart_from_client": "Questa richiesta di collegamento non è più valida. Avvia di nuovo il collegamento da {client}.",
+  "cms.oauth_consent_restart_from_original_app": "Questa richiesta di collegamento non è più valida. Avvia di nuovo il collegamento dall’app che volevi collegare.",
   "cms.uyu_u": "UYU – $U",
   "cms.uah": "UAH – ₴",
   "cms.ugx_ush": "UGX – USh",

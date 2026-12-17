@@ -77,6 +77,8 @@
   "cms.custom_link": "ลิงก์ที่กำหนดเอง",
   "cms.nothing_changed": "ไม่มีการเปลี่ยนแปลง",
   "cms.custom_link_taken": "ลิงก์นี้มีผู้ใช้แล้ว โปรดเลือกลิงก์อื่น",
+  "cms.oauth_consent_restart_from_client": "คำขอเชื่อมต่อนี้ใช้ไม่ได้แล้ว ให้เริ่มเชื่อมต่อใหม่จาก {client}",
+  "cms.oauth_consent_restart_from_original_app": "คำขอเชื่อมต่อนี้ใช้ไม่ได้แล้ว ให้เริ่มเชื่อมต่อใหม่จากแอปที่คุณต้องการเชื่อมต่อ",
   "cms.uyu_u": "UYU – $U",
   "cms.uah": "UAH – ₴",
   "cms.ugx_ush": "UGX – USh",

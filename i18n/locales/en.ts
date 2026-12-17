@@ -5646,6 +5646,8 @@ export default {
     "could_not_sign_out_please_try_again": "Could not sign out. Please try again.",
     "the_authorization_server_did_not_send_us_anywhere_to_continue_start_the": "The authorization server did not send us anywhere to continue. Start the connection again from the app.",
     "something_went_wrong_please_try_again": "Something went wrong. Please try again.",
+    "oauth_consent_restart_from_client": "This connection request is no longer valid. Start the connection again from {client}.",
+    "oauth_consent_restart_from_original_app": "This connection request is no longer valid. Start the connection again from the app you were connecting.",
     "connection_failed": "Connection failed",
     "connecting_an_ai_assistant": "Connecting an AI assistant?",
     "if_this_occurred_while_reconnecting_chatgpt_claude_or_another_mcp_client_your": "If this occurred while reconnecting ChatGPT, Claude, or another MCP client, your assistant is using an outdated connection ID.",

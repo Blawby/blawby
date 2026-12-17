@@ -184,6 +184,24 @@ async function main() {
     expectSuccess('set_media on social_share succeeds', setSocial)
   }
 
+  // The location editor reads its gallery, separately from the public hero.
+  // Attach preserves every other saved office photo and reuses this asset on rerun.
+  const officePhoto = mediaMap['raleigh-office']
+  if (!officePhoto) throw new Error('The office photo was not imported')
+  expectSuccess('attach office gallery photo succeeds', await mcp(headers, 'attach_media', {
+    placement: { owner_type: 'business_location', owner_id: CEDAR_LOCATION_ID, slot: 'gallery' },
+    asset_id: officePhoto,
+  }))
+  const office = expectSuccess('read office for gallery verification', await mcp(headers, 'get_location', { location_id: CEDAR_LOCATION_ID })).location
+  const galleryQuery = new URLSearchParams({ org: 'cedar-legal-demo', document: 'true', view: 'locations', leaf: 'photos', location_slug: office.slug })
+  const galleryResponse = await fetch(`${BASE_URL}/api/dashboard/catalog?${galleryQuery}`, { headers })
+  if (galleryResponse.status !== 200) throw new Error(`Office media screen returned ${galleryResponse.status}`)
+  const gallery = await galleryResponse.json()
+  if (!gallery.fields?.some(field => field.kind === 'photos' && field.values?.includes(officePhoto))) {
+    throw new Error('The office Media screen did not contain the saved gallery photo')
+  }
+  console.log(`Verified ${BASE_URL}/dashboard/cedar-legal-demo/locations/${office.slug}/photos: office gallery photo`)
+
   // 4. Office Location & Hours
   console.log('\n── Step 4: Configure Law Office Location & Consultation Hours ──')
   const updateLocationRes = await mcp(headers, 'update_location', {
@@ -610,6 +628,33 @@ Whether navigating an intricate corporate merger, safeguarding family assets for
       },
     },
   ])
+
+  // Keep an unpublished guide in the existing workspace, without removing a
+  // published practice area or creating another organization.
+  const setup = expectSuccess('create incomplete practice-area guide', await mcp(headers, 'create_product', {
+    kind: 'service', name: 'Estate planning consultation draft', active: false,
+    page: { title: 'Estate planning consultation draft', blocks: [] },
+    idempotency_key: 'cedar-legal:incomplete-practice-area',
+  })).product
+  if (!setup?.id) throw new Error('The incomplete practice area has no product id')
+  const setupQuery = new URLSearchParams({ org: 'cedar-legal-demo', product_id: setup.id })
+  const setupPath = `${BASE_URL}/api/dashboard/onboarding/offering?${setupQuery}`
+  const setupResponse = await fetch(setupPath, { headers })
+  if (setupResponse.status !== 200) throw new Error(`Practice-area guide returned ${setupResponse.status}`)
+  const guide = await setupResponse.json()
+  if (guide.step?.id !== 'description') throw new Error('The demo practice-area guide is no longer an incomplete description; preserve and review its saved state')
+  const exitResponse = await fetch(setupPath, {
+    method: 'POST', headers: { ...headers, 'content-type': 'application/json' },
+    body: JSON.stringify({ action: 'exit', step: 'description', values: { description: '' } }),
+  })
+  if (exitResponse.status !== 200 || (await exitResponse.json()).to !== '/dashboard/cedar-legal-demo') {
+    throw new Error('The incomplete practice-area guide did not return to Today')
+  }
+  const resumedResponse = await fetch(setupPath, { headers })
+  if (resumedResponse.status !== 200 || (await resumedResponse.json()).step?.id !== 'description') {
+    throw new Error('The saved incomplete practice-area guide could not be resumed')
+  }
+  console.log(`Verified ${BASE_URL}/dashboard/cedar-legal-demo/first-practice-area/${setup.id}: incomplete description and Save & exit return to Today`)
 
   console.log('\n All MCP operations completed successfully for Cedar Legal Demo!\n')
 }

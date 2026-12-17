@@ -10,6 +10,7 @@
 
 import { parseArgs } from 'node:util'
 import { unstable_readConfig as readWranglerConfig } from 'wrangler'
+import type { CatalogScreenDocument } from '../shared/catalog-screen.ts'
 import type { StayCalendarRules } from '../shared/bookings.ts'
 import { REVIEW_CATEGORIES } from '../shared/review-categories.ts'
 import { listingScreenEndpoint } from '../shared/catalog-routes.ts'
@@ -265,20 +266,27 @@ async function saveTurnover(home: Home, q: string) {
   console.log(`Verified ${home.name}: Today shows a check-in, an open clean and a checkout on ${day}`)
 }
 
-/** Where the studio's pin sits: its building on Ocean Avenue. A pin the host has placed is theirs and stays. */
-const STUDIO_PIN = { latitude: 34.0103, longitude: -118.4962 }
+/** Demo homes' address pins. A pin the host has placed is theirs and stays. */
+const HOME_PINS = {
+  [HOMES[0].name]: { latitude: 34.0103, longitude: -118.4962 },
+  [HOMES[1].name]: { latitude: 8.0326, longitude: 98.8225 },
+}
 
 async function saveMapPin(home: Home, q: string) {
+  const pin = HOME_PINS[home.name]
+  if (!pin) throw new StepError(`No demo pin specified for ${home.name}`)
   const path = `/api/dashboard/stay-homes/${home.product_id}`
   const read = async () => (await call<{ home: Home & { latitude: number | null; longitude: number | null } }>('GET', `${path}?${q}`)).data.home
   const before = await read()
   if (before.latitude === null || before.longitude === null) {
-    await call('PATCH', `${path}?${q}`, STUDIO_PIN)
+    await call('PATCH', `${path}?${q}`, pin)
     const saved = await read()
-    if (saved.latitude !== STUDIO_PIN.latitude || saved.longitude !== STUDIO_PIN.longitude) throw new StepError(`${home.name} did not save its map pin`)
+    if (saved.latitude !== pin.latitude || saved.longitude !== pin.longitude) throw new StepError(`${home.name} did not save its map pin`)
   }
-  const { title } = (await call<{ title: string }>('GET', listingScreenEndpoint(DEMO.slug, home.product_id, 'location/sharing'))).data
-  if (title !== 'Location sharing') throw new StepError(`${home.name}'s location sharing screen did not open`)
+  const sharing = (await call<CatalogScreenDocument>('GET', listingScreenEndpoint(DEMO.slug, home.product_id, 'location/sharing'))).data
+  if (sharing.title !== 'Location sharing' || !sharing.fields.some(field => field.map_preview?.previews.specific?.embed_url)) {
+    throw new StepError(`${home.name}'s location sharing screen did not expose its saved pin`)
+  }
   console.log(`Verified ${BASE}/dashboard/${DEMO.slug}/products/${home.product_id}/location/sharing with a saved pin`)
 }
 
@@ -341,6 +349,23 @@ async function saveQuickReplies(home: Home, q: string) {
     throw new StepError('Manage quick replies did not list both quick replies with the scheduled one\'s time')
   }
   console.log(`Verified ${BASE}${path}: ${QUICK_REPLIES.length} quick replies, one scheduled the day before check-in at 10:00 AM`)
+}
+
+/** A shared group for the existing demo roster; Better Auth owns every seat. */
+async function saveTeamConversation(memberId: string, q: string) {
+  const { members } = (await call<{ members: Array<{ id: string; member_id: string }> }>('GET', `/api/dashboard/team/members?${q}`)).data
+  if (!members.some(member => member.member_id === memberId)) throw new StepError('The demo owner is missing from the team roster')
+  if (members.length < 2) {
+    console.log('NOT POSSIBLE WITHOUT a second existing lodging member: shared team conversation')
+    return
+  }
+  const { conversation_id: id } = (await call<{ conversation_id: string }>('POST', `/api/dashboard/team/threads?${q}`, {
+    member_user_ids: members.map(member => member.id).sort(),
+    ...(members.length > 2 ? { name: 'Saltleaf team', idempotency_key: 'lodging-demo:shared-team' } : {}),
+  }, [200, 201])).data
+  const { conversation } = (await call<{ conversation: { id: string; kind: string } }>('GET', `/api/messages/${id}`)).data
+  if (conversation.id !== id || conversation.kind !== 'team') throw new StepError('The shared demo team conversation could not be read')
+  console.log(`Verified ${BASE}/dashboard/${DEMO.slug}/messages/${id}: shared team conversation for the existing roster`)
 }
 
 async function readReviewInvitations(organizationId: string, homeIds: string[]) {
@@ -559,8 +584,10 @@ async function main() {
   console.log(`Verified ${home.name}: unpublished, shown as “${status}” in All Homes`)
   await saveTurnover(home, q)
   await saveMapPin(homes.get(studio.name)!, q)
+  await saveMapPin(homes.get(villa.name)!, q)
   await saveMinimumGap(homes.get(villa.name)!, q)
   await saveQuickReplies(home, q)
+  await saveTeamConversation(org.member_id, q)
   await saveGuestReviews(org.id, HOMES.map(spec => homes.get(spec.name)!.product_id))
   console.log(`Site: ${TARGET.site}`)
 }

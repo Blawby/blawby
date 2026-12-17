@@ -2482,7 +2482,7 @@ export async function verifyStayCalendarsOccupancy(db: DbClient, env: ChannexEnv
   const through = last ? addLocalDays(last, 1) : null
   const productIds = { query: 'SELECT value FROM json_each(?)', params: [d1JsonStringSet(checkedHomes.map(({ home }) => home.product_id))] }
   const [listingRows, ...nightsRows] = await executeBatch(db, [
-    airbnbCalendarMappingsQuery({ query: '?', params: [organization] }, homes.map(({ home }) => home.product_id)),
+    airbnbCalendarMappingsQuery(organization, homes.map(({ home }) => home.product_id)),
     ...first && through ? homeNightsQueries({ query: '?', params: [organization] }, productIds, first, through) : [],
   ], { operation: 'Read migration calendar verification' })
   const listings = Map.groupBy(listingRows!.results as AirbnbCalendarMapping[], row => row.product_id)
@@ -3634,14 +3634,27 @@ function guestStayCancellationQuote(stay: Stay, payments: Payment[], home: { che
   if (!isRecord(purchase) || !Array.isArray(purchase.nightly)) throw new Error(`Stay ${stay.id} payment has no nightly prices`)
   if (!home) throw new Error(`Stay ${stay.id} has no home`)
   if (home.check_in_time === null) fail(409, 'STAY_CANCELLATION_TIME_REQUIRED', 'The home has no check-in time for calculating the cancellation refund. Contact the host to cancel.', 'check_in_time')
-  const held = payments.reduce((sum, entry) => sum + entry.captured_amount - entry.refunded_amount, 0)
+  let heldBase = 0
+  let heldSurcharge = 0
+  for (const entry of payments) {
+    const surcharge = entry.surcharge_amount
+    if (!Number.isSafeInteger(surcharge) || surcharge < 0 || surcharge > entry.captured_amount) {
+      throw new Error('A stay payment has no valid recorded surcharge')
+    }
+    const held = entry.captured_amount - entry.refunded_amount
+    // Earlier refunds reduce the base first. A payment can only hold as much surcharge as it still holds in total.
+    const surchargeHeld = Math.min(held, surcharge)
+    heldBase += held - surchargeHeld
+    heldSurcharge += surchargeHeld
+  }
   const paid = payments.reduce((sum, entry) => sum + entry.captured_amount, 0)
   if (!confirmedAt || !isValidInstant(confirmedAt)) fail(409, 'STAY_CONFIRMATION_TIME_REQUIRED', platformText('en', 'cms.contact_your_host_to_cancel_this_reservation'), 'booking_id')
   const refundable = stayCancellationRefund({ policy: stay.cancellation_policy, nightly: purchase.nightly as StayCancellationInput['nightly'], booked_at: stay.created_at, confirmed_at: confirmedAt, now, timezone: stay.timezone, check_in_time: home.check_in_time })
   const total = purchase.total_minor
   if (typeof total !== 'number' || !Number.isSafeInteger(total) || total <= 0) throw new Error(`Stay ${stay.id} payment has no valid total`)
-  const divisor = BigInt(total)
-  const refund = Number((BigInt(held) * BigInt(refundable) + divisor / 2n) / divisor)
+  const refundBase = Math.max(0, heldBase - (total - refundable))
+  const divisor = BigInt(heldBase)
+  const refund = heldBase === 0 ? 0 : refundBase + Number((BigInt(heldSurcharge) * BigInt(refundBase) + divisor / 2n) / divisor)
   return { policy: stay.cancellation_policy, paid_minor: paid, refund_minor: refund, currency: payment.currency }
 }
 

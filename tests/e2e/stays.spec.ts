@@ -280,7 +280,7 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
     localSql(baseURL!, `INSERT INTO channex_connections (id, organization_id, status, channel_id, connected_at)
       VALUES ('${channel}', '${organization}', 'connected', '${channel}', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
       INSERT INTO product_channel_mappings (organization_id, product_id, provider, property_id, room_type_id, rate_plan_id, import_stage, enabled)
-      VALUES ('${organization}', '${product}', 'channex', '${channel}-property', '${channel}-room', '${channel}-rate', 'complete', 1);
+      VALUES ('${organization}', '${product}', 'channex', '${channel}-property', '${channel}-room', '${channel}-rate', 'complete', 0);
       INSERT INTO product_airbnb_listings (listing_id, organization_id, product_id, channel_id, import_stage, enabled)
       VALUES ('${channel}', '${organization}', '${product}', '${channel}', 'complete', 1);`)
     await page.goto(`/dashboard/${slug}/products/${productId}/cancellation/additional`)

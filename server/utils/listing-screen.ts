@@ -49,11 +49,12 @@ export function productLeafScreen(event: H3Event, slug: string, productId: strin
   const safety = screen === 'guest-safety' || screen.startsWith('guest-safety/')
   if (!PRODUCT_SCREENS.has(screen) && !section && !safety && !accessibility && !screen.startsWith('amenities/') && !screen.startsWith('availability/')) return null
   const availability = screen === 'availability' || screen.startsWith('availability/')
-  const additionalPolicy = screen === 'cancellation/additional'
+  const mappings = screen === 'cancellation/additional' ? airbnbCalendarMappingsQuery('', [productId]) : null
+  // Resolve the mapping query's organization argument from the viewer in the same screen batch.
   return { statements: availability ? [{ query: `SELECT 1 FROM product_airbnb_listings WHERE organization_id = ${BATCH_VIEWER.organization} AND product_id = ? LIMIT 1`, params: [productId] }]
-    : additionalPolicy ? [airbnbCalendarMappingsQuery({ query: BATCH_VIEWER.organization }, [productId])] : [],
+    : mappings ? [{ query: mappings.query.replace('l.organization_id = ?', `l.organization_id = ${BATCH_VIEWER.organization}`), params: mappings.params!.slice(1) }] : [],
     read: ({ product, locations, custom_link_url }, { organization, rows }) => {
-      const mapped = additionalPolicy ? (rows.at(-1)!.results as AirbnbCalendarMapping[]).some(mapping => mapping.active === 1)
+      const mapped = mappings ? (rows.at(-1)!.results as AirbnbCalendarMapping[]).some(mapping => mapping.active === 1)
         : availability && rows.at(-1)!.results.length > 0
       return productLeaf(event, slug, productId, screen, section, safety, product, locations, organization, mapped, custom_link_url)
     } }

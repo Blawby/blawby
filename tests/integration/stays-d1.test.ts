@@ -998,6 +998,16 @@ test('a business’s site shows a guest the stay its signed link names, from any
       nightlyMinor: 15_000, surchargeMinor: 446, currency: 'USD', buyerUserId: otherGuest.id, guest: { name: 'Ana', email: 'ana@example.com', phone: null, notes: null } })
     const strictStay = await buyStay(db, env, { id: 'site-strict-stay', organizationId: ORG, productId: cabin.id, locationId: 'cabin-site', timezone: 'America/Denver', checkIn: '2026-11-07', checkOut: '2026-11-09', adults: 2,
       nightlyMinor: 15_000, surchargeMinor: 300, cancellationPolicy: 'strict', currency: 'USD', buyerUserId: otherGuest.id, guest: { name: 'Ana', email: 'ana@example.com', phone: null, notes: null } })
+    const fullStay = await buyStay(db, env, { id: 'site-full-stay', organizationId: ORG, productId: cabin.id, locationId: 'cabin-site', timezone: 'America/Denver', checkIn: '2026-11-09', checkOut: '2026-11-11', adults: 2,
+      nightlyMinor: 15_000, surchargeMinor: 300, cancellationPolicy: 'flexible', currency: 'USD', buyerUserId: otherGuest.id, guest: { name: 'Ana', email: 'ana@example.com', phone: null, notes: null } })
+    const splitStay = await buyStay(db, env, { id: 'site-split-stay', organizationId: ORG, productId: cabin.id, locationId: 'cabin-site', timezone: 'America/Denver', checkIn: '2026-11-11', checkOut: '2026-11-13', adults: 2,
+      nightlyMinor: 15_000, capturedBaseMinor: 25_000, surchargeMinor: 250, currency: 'USD', buyerUserId: otherGuest.id, guest: { name: 'Ana', email: 'ana@example.com', phone: null, notes: null } })
+    await db.prepare(`INSERT INTO payments (id, organization_id, buyer_user_id, stripe_account_id, livemode, subject_type, subject_id, location_id,
+      currency, amount, captured_amount, surcharge_amount, stripe_payment_intent_id, price_snapshot_json, created_at, updated_at)
+      VALUES ('site-split-balance', ?, ?, 'acct_seller', 0, 'booking', ?, 'cabin-site', 'USD', 5000, 5050, 50, 'pi_site_split_balance', '{}', ?, ?)`)
+      .bind(ORG, otherGuest.id, splitStay.id, new Date(Date.now() + 1).toISOString(), new Date(Date.now() + 1).toISOString()).run()
+    const firstMonthStay = await buyStay(db, env, { id: 'site-first-month-stay', organizationId: ORG, productId: cabin.id, locationId: 'cabin-site', timezone: 'America/Denver', checkIn: '2026-11-15', checkOut: '2027-02-13', adults: 2,
+      nightlyMinor: 1_000, capturedBaseMinor: 30_000, cancellationPolicy: 'long_term_firm', currency: 'USD', buyerUserId: otherGuest.id, guest: { name: 'Ana', email: 'ana@example.com', phone: null, notes: null } })
     await setProductPublication(db, { env, organizationId: ORG, productId: cabin.id, published: false, actor: { actorId: OWNER } })
     // The guest's stay is read by its activity ID: its conversation's, as the account reads it.
     const activityId = stay.conversation_id ?? stay.id
@@ -1115,7 +1125,9 @@ test('a business’s site shows a guest the stay its signed link names, from any
       assert.equal(`${init?.method} ${url.pathname}`, 'POST /v1/refunds')
       refunds++
       const form = new URLSearchParams(String(init?.body))
-      nativeRefund = { id: `re_site_stay_${refunds}`, object: 'refund', amount: Number(form.get('amount') ?? 45_000), currency: 'usd', status: 'succeeded', payment_intent: form.get('payment_intent'), reason: form.get('reason'), metadata: { krabiclaw_refund_id: form.get('metadata[blawby_refund_id]') } }
+      const held = await db.prepare('SELECT captured_amount - refunded_amount AS held FROM payments WHERE stripe_payment_intent_id = ?').bind(form.get('payment_intent')).first<number>('held')
+      assert(held !== null)
+      nativeRefund = { id: `re_site_stay_${refunds}`, object: 'refund', amount: Number(form.get('amount') ?? held), currency: 'usd', status: 'succeeded', payment_intent: form.get('payment_intent'), reason: form.get('reason'), metadata: { krabiclaw_refund_id: form.get('metadata[blawby_refund_id]') } }
       return Response.json(nativeRefund)
     })
     const accountCancel = (cookie: string, version: number, headers = { cookie, origin: 'https://proof.example' } as Record<string, string>, bookingId = stay.id) => {
@@ -1139,6 +1151,7 @@ test('a business’s site shows a guest the stay its signed link names, from any
     assert.equal(cancelledByBuyer.status, 200, await cancelledByBuyer.clone().text())
     const cancellation = { success: true, status: 'cancelled', kind: 'stay', refund_minor: 7_500 }
     assert.deepEqual(await cancelledByBuyer.json(), cancellation)
+    assert.equal((await requirePayment(db, ORG, 'site-stay-payment')).refunded_amount, 7_500)
     await db.prepare("UPDATE product_booking_configs SET check_in_time=NULL WHERE product_id=?").bind(cabin.id).run()
     const replay = await accountCancel(booker.cookie, bookingVersion)
     assert.equal(replay.status, 200, await replay.clone().text())
@@ -1162,6 +1175,36 @@ test('a business’s site shows a guest the stay its signed link names, from any
     assert.equal(strictCancel.status, 200, await strictCancel.clone().text())
     assert.deepEqual(await strictCancel.json(), { ...cancellation, refund_minor: 0 })
     assert.equal(refunds, 2, 'the strict cancellation does not send the surcharge to Stripe as a refund')
+    assert.equal((await requirePayment(db, ORG, 'site-strict-stay-payment')).refunded_amount, 0)
+
+    for (const scenario of [
+      { stay: fullStay, payment: 'site-full-stay-payment', policy: 'flexible', paid: 30_300, refund: 30_300 },
+      { stay: firstMonthStay, payment: 'site-first-month-stay-payment', policy: 'long_term_firm', paid: 30_000, refund: 0 },
+    ]) {
+      const response = await accountRead(otherGuest.cookie, scenario.stay.id)
+      assert.equal(response.status, 200, await response.clone().text())
+      const booking = await response.json() as GuestStayAccount
+      assert.deepEqual(booking.cancellation, { policy: scenario.policy, paid_minor: scenario.paid, refund_minor: scenario.refund, currency: 'USD' })
+      const cancelled = await accountCancel(otherGuest.cookie, booking.booking.version, otherGuestHeaders, scenario.stay.id)
+      assert.equal(cancelled.status, 200, await cancelled.clone().text())
+      assert.deepEqual(await cancelled.json(), { ...cancellation, refund_minor: scenario.refund })
+      assert.equal((await requirePayment(db, ORG, scenario.payment)).refunded_amount, scenario.refund)
+    }
+    assert.equal(refunds, 3, 'the amount held for the first month does not exceed the policy amount kept')
+
+    context.mock.timers.setTime(Date.parse('2026-11-07T19:00:00.000Z'))
+    const splitRead = await accountRead(otherGuest.cookie, splitStay.id)
+    assert.equal(splitRead.status, 200, await splitRead.clone().text())
+    const split = await splitRead.json() as GuestStayAccount
+    assert.deepEqual(split.cancellation, { policy: 'moderate', paid_minor: 30_300, refund_minor: 7_575, currency: 'USD' })
+    const splitCancel = await accountCancel(otherGuest.cookie, split.booking.version, otherGuestHeaders, splitStay.id)
+    assert.equal(splitCancel.status, 200, await splitCancel.clone().text())
+    assert.deepEqual(await splitCancel.json(), { ...cancellation, refund_minor: 7_575 })
+    const splitPayments = await db.prepare('SELECT captured_amount, refunded_amount FROM payments WHERE organization_id = ? AND subject_id = ? ORDER BY created_at, id')
+      .bind(ORG, splitStay.id).all()
+    assert.deepEqual(splitPayments.results, [{ captured_amount: 25_250, refunded_amount: 2_525 }, { captured_amount: 5_050, refunded_amount: 5_050 }])
+    assert.equal(refunds, 5)
+    context.mock.timers.setTime(duringStay)
     for (const response of [await read(ORG, link), await accountRead(booker.cookie)]) {
       assert.equal(response.status, 200)
       const cancelled = await response.json() as GuestStay | GuestStayAccount

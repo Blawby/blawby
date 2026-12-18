@@ -1077,18 +1077,18 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
       return <>
         <OutlineButton ink={ink} label={value ? `${fieldSheet.title} · ${value}` : fieldSheet.title} disabled={busy} onPress={() => setSheetDraft({ draft, lists })} />
         <DocumentSheet visible={Boolean(sheetDraft)} sheet={{ id: 'catalog-field-sheet', accessibility_label: sheetTitle, close_label: fieldSheet.close_label,
-          compact_below: 768, max_width: 560, corner_radius: 20 }} background={ink.background} foreground={ink.text} scrim={ink.scrim}
-          busy={busy} dismiss={cancelFieldSheet} footer={<View style={{ paddingHorizontal: 24 }}>
+          compact_below: 768, max_width: 560, corner_radius: 20 }} colors={{ background: ink.background, foreground: ink.text, scrim: ink.scrim }}
+          busy={busy} dismiss={cancelFieldSheet} footer={() => <View style={{ paddingHorizontal: 24 }}>
             <SaveBar ink={ink} save={<Button ink={ink} primary label={fieldSheet.apply_label}
               disabled={sheetFields.some(field => !fieldValid(field))} onPress={() => setSheetDraft(null)} />}>
               <TextStep ink={ink} label={fieldSheet.cancel_label} onPress={cancelFieldSheet} />
             </SaveBar>
           </View>}>
-          <View style={{ width: '100%', padding: 24, gap: 24 }}>
+          {() => <View style={{ width: '100%', padding: 24, gap: 24 }}>
             <SectionHeading ink={ink} label={sheetTitle} />
             {sheetFields.map(renderField)}
             {detail && doc.field_summary?.template ? <Text accessibilityLiveRegion="polite" style={{ color: ink.text }}>{summaryText()}</Text> : null}
-          </View>
+          </View>}
         </DocumentSheet>
       </>
     })() : null}

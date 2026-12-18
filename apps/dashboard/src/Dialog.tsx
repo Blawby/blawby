@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react'
+import React, { type ReactNode, createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react'
 import { Modal as NativeModal, Platform, type ModalProps } from 'react-native'
 
 /**
@@ -34,7 +34,8 @@ export const ModalScope = createContext<object | undefined>(undefined)
 /** A modal of this screen is on screen or still leaving on iOS. */
 export const useScopeModalShown = (scope: object) => useSyncExternalStore(watch, () => line[0]?.scope === scope && line[0].shown)
 
-export function Modal({ visible: requested = true, onDismiss, onShow, children, ...props }: ModalProps) {
+/** Children may be a function, so a closed modal builds nothing: it is called only while the modal wants to show. */
+export function Modal({ visible: requested = true, onDismiss, onShow, children, ...props }: Omit<ModalProps, 'children'> & { children?: ReactNode | (() => ReactNode) }) {
   const hidden = useContext(DialogsHidden)
   const scope = useContext(ModalScope)
   const nested = useContext(InModal)
@@ -42,8 +43,8 @@ export function Modal({ visible: requested = true, onDismiss, onShow, children, 
   const wants = requested && !hidden
   const self = useRef({}).current
   const turn = useRef<Turn>(undefined)
-  // Shown turns this modal has stopped wanting, oldest first, each held until iOS reports its dismissal.
-  const leaving = useRef<Turn[]>([])
+  // The turn iOS reported shown: it holds the slot until iOS reports that presentation dismissed.
+  const shown = useRef<Turn>(undefined)
   const first = useSyncExternalStore(watch, () => line[0])
   const visible = wants && (!waits || (turn.current !== undefined && first === turn.current))
   useLayoutEffect(() => {
@@ -55,16 +56,17 @@ export function Modal({ visible: requested = true, onDismiss, onShow, children, 
     } else if (!wants && turn.current) {
       const stopped = turn.current
       turn.current = undefined
-      if (stopped.shown) leaving.current.push(stopped)
-      else leave(stopped)
+      if (stopped !== shown.current) leave(stopped)
     }
   }, [wants, waits])
   useEffect(() => () => {
-    for (const held of [turn.current, ...leaving.current]) if (held) leave(held)
+    for (const held of [turn.current, shown.current]) if (held) leave(held)
+    turn.current = undefined
+    shown.current = undefined
   }, [])
   // While it leaves, the modal keeps drawing what it held, so a dialog its owner has emptied still animates out with its content.
-  const kept = useRef(children)
-  if (wants) kept.current = children
+  const kept = useRef<ReactNode>(null)
+  if (wants) kept.current = typeof children === 'function' ? children() : children
   const opener = useRef<{ element: HTMLElement | null; pane: string | undefined }>(undefined)
   const cancelRestore = useRef<() => void>(undefined)
   useLayoutEffect(() => {
@@ -115,8 +117,17 @@ export function Modal({ visible: requested = true, onDismiss, onShow, children, 
   // A modal taken off the screen while open never reports its dismissal.
   useEffect(() => () => { cancelRestore.current?.(); queueMicrotask(() => restore(false)) }, [])
   return <NativeModal visible={visible} {...props}
-    onShow={event => { if (turn.current && line[0] === turn.current) turn.current.shown = true; changed(); onShow?.(event) }}
-    onDismiss={() => { const done = leaving.current.shift(); if (done) leave(done); restore(); onDismiss?.() }}>
-    <InModal.Provider value>{wants ? children : kept.current}</InModal.Provider>
+    onShow={event => {
+      if (turn.current && line[0] === turn.current) { turn.current.shown = true; shown.current = turn.current; changed() }
+      onShow?.(event)
+    }}
+    onDismiss={() => {
+      const done = shown.current
+      shown.current = undefined
+      if (done && done !== turn.current) leave(done)
+      restore()
+      onDismiss?.()
+    }}>
+    <InModal.Provider value>{kept.current}</InModal.Provider>
   </NativeModal>
 }

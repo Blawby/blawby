@@ -309,10 +309,10 @@ export function FieldLabel({ label, required, hint, ink }: { label: string; requ
  * navigation bars itself.
  */
 export function PageSheet({ visible = true, label, background, close, children }: {
-  visible?: boolean; label?: string; background?: string; close: () => void; children: React.ReactNode
+  visible?: boolean; label?: string; background?: string; close: () => void; children: React.ReactNode | (() => React.ReactNode)
 }) {
   return <Modal visible={visible} accessibilityLabel={label} animationType="slide" presentationStyle="pageSheet" onRequestClose={close}>
-    <SafeAreaView edges={['top', 'bottom']} style={{ flex: 1, backgroundColor: background }}>{children}</SafeAreaView>
+    {() => <SafeAreaView edges={['top', 'bottom']} style={{ flex: 1, backgroundColor: background }}>{typeof children === 'function' ? children() : children}</SafeAreaView>}
   </Modal>
 }
 

@@ -1,5 +1,5 @@
 import { ReadFailure } from './ReadFailure'
-import React, { Suspense, startTransition, use, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import React, { startTransition, use, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useMessage, Said } from './catalog/ink'
 import { ActivityIndicator, AppState, Platform, Pressable, ScrollView, useColorScheme, View } from 'react-native'
 import { Text } from './Typography'
@@ -308,16 +308,15 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
       {renderNode(screen.layout.body)}
       {pageError && <ReadFailure message={pageError} color={ink.accent} retry={() => { const next = nextLayoutPage(screen.layout.body); if (next) void perform(next) }} />}
     </ScrollView> : documentError === null && <ActivityIndicator />}
-    {sheet && ink && <DocumentSheet visible={Boolean(showSheet)} sheet={sheet} background={ink.card} foreground={ink.text} scrim={ink.scrim} busy={acting.size > 0}
-      dismiss={() => void perform(sheet.dismiss_action)}>
-      {renderNode(sheet.content)}
-      {alerts}
-    </DocumentSheet>}
+    <DocumentSheet visible={Boolean(showSheet)} sheet={sheet} colors={ink && { background: ink.card, foreground: ink.text, scrim: ink.scrim }} busy={acting.size > 0}
+      dismiss={() => { if (sheet) void perform(sheet.dismiss_action) }}>
+      {() => <>{sheet ? renderNode(sheet.content) : null}{alerts}</>}
+    </DocumentSheet>
     <PageSheet visible={dialog?.document?.kind === 'layout'} background={ink?.background} close={() => { if (dialog) void act(() => closeDialog(dialog.return_to)) }}>
       {dialog?.document?.kind === 'layout' ? <Screen key={dialog.document.endpoint} host={host} screen="layout" documentPath={dialog.document.endpoint} colorScheme={colorScheme}
         dismiss={() => void act(() => closeDialog(dialog.return_to))} /> : null}
     </PageSheet>
-    {dialog?.document && dialog.document.kind !== 'layout' && <Suspense fallback={<ActivityIndicator />}><FormSheet key={dialog.document.endpoint} host={host} colorScheme={colorScheme} endpoint={dialog.document.endpoint}
-      close={(returnTo, saved) => closeDialog(returnTo ?? dialog.return_to, saved)} /></Suspense>}
+    <FormSheet host={host} colorScheme={colorScheme} endpoint={dialog?.document && dialog.document.kind !== 'layout' ? dialog.document.endpoint : undefined}
+      close={(returnTo, saved) => closeDialog(returnTo ?? dialog?.return_to, saved)} />
   </View></DeviceView.Provider>
 }

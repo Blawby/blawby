@@ -296,7 +296,7 @@ async function presentToday(
       if (range === 'today' && administration && work.booking_id) payments.set(work.booking_id, [...payments.get(work.booking_id) ?? [], work])
       continue
     }
-    const job = work.kind === 'turnover' || work.kind === 'consultation_follow_up' || work.kind === 'consultation_prep' || work.kind === 'maintenance'
+    const job = work.kind === 'turnover' || work.kind === 'maintenance'
     const bookingZone = work.booking_timezone ?? work.timezone
     const at = work.starts_at ?? work.due_at
     // An untimed job is on its booking's day: a clean on the checkout.
@@ -377,8 +377,6 @@ async function presentToday(
       continue
     }
     if (day === null || (range === 'today' ? day > today(work.timezone) : !shows(day, work.timezone))) continue
-    // A follow-up is due the day after its visit: it is work on the day it is due, and Upcoming already shows the visit.
-    if (work.kind === 'consultation_follow_up' && range === 'upcoming') continue
     // A job always has someone. Another person's clean is the action of its booking's card on that day ("Casey is cleaning");
     // the viewer's own job is its own card, which opens the job's conversation, where its Done is.
     const confirmed = work.accepted_member_id !== null && work.accepted_member_id === work.assigned_member_id
@@ -407,19 +405,10 @@ async function presentToday(
       if (held?.day === day && !held.id.startsWith('staying:')) held.action = { title: offered ? platformText(locale, 'cms_metadata.today.available_to_accept') : confirmed ? platformText(locale, 'cms_metadata.today.cleaner_is_cleaning', { cleaner }) : platformText(locale, 'cms_metadata.today.cleaner_hasn_t_confirmed_yet', { cleaner }), detail: guest && work.viewer_seated ? platformText(locale, 'cms_metadata.today.message_guest', { guest }) : held.action.detail }
       continue
     }
-    // Prep is the host's own preparation for a visit already on their list.
-    if (work.kind === 'consultation_prep') {
-      if (manage || work.product_kind !== 'service' || (work.booking_id && byBooking.has(work.booking_id))) continue
-      add({ id: `task:${work.id}`, noun: 'task', order: [1, at ?? ''], bookings: [], day,
-        when: at ? visitWhen(at, work.timezone) : null, image_url: picture('product', work.product_id), icon: 'i-lucide-list-checks',
-        headline: platformText(locale, 'cms_metadata.today.prepare_for_consultation'), line: work.product_name, action: { title: platformText(locale, 'cms_metadata.today.mark_as_done'), detail: platformText(locale, 'cms_metadata.today.one_tap_when_it_s_finished') },
-        to: null, draft: null, done: { path: taskUpdatePath(viewer.organization_id, work.id) + '/complete' } })
-      continue
-    }
-    const headline = work.kind === 'turnover' ? platformText(locale, 'cms_metadata.today.clean_up_after_group', { group }) : platformText(locale, 'cms_metadata.today.follow_up_with_group', { group })
+    const headline = platformText(locale, 'cms_metadata.today.clean_up_after_group', { group })
     const team = work.team_conversation_id
     add({
-      id: `task:${work.id}`, noun: work.kind === 'consultation_follow_up' ? 'follow_up' : 'clean', order: [0, at ?? untimed ?? ''], bookings: [], day,
+      id: `task:${work.id}`, noun: 'clean', order: [0, at ?? untimed ?? ''], bookings: [], day,
       when: at ? visitWhen(at, work.timezone) : range === 'today' ? platformText(locale, 'cms.today') : formatTimestamp(`${day}T12:00:00.000Z`, locale, 'UTC', { weekday: 'short', month: 'short', day: 'numeric' }),
       image_url: picture('product', work.product_id), icon: todayIcon(work.product_kind), headline: headline.charAt(0).toUpperCase() + headline.slice(1),
       line: work.booking_unit === 'nights' ? work.product_name : work.location_id === null ? platformText(locale, 'cms.online') : work.location_title,

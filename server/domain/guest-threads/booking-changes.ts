@@ -652,7 +652,7 @@ export async function moveBooking(db: DbClient, env: CloudflareEnv, thread: Gues
       // A moved booking is the party it moved with, no longer "this many or more".
       query: 'UPDATE bookings SET party_size_is_minimum = 0 WHERE id = ? AND organization_id = ? AND EXISTS (SELECT 1 FROM messages WHERE id = ?)',
       params: [before.recordId, thread.organization_id, id],
-    }, ...conversationTaskQueries(thread.id, now, before.sessionId),
+    }, ...conversationTaskQueries(thread.id, now),
     ...sessionConversationQueries(thread.organization_id, before.recordId, now),
     assertBookingBatchWrite({ query: 'EXISTS (SELECT 1 FROM messages WHERE id=?)', params: [id] })]
     try {
@@ -775,7 +775,7 @@ export async function respondToBookingChange(db: DbClient, env: ChangeEnv, input
         params: [current.recordId, thread.organization_id, id],
       })
     }
-    queries.push(...conversationTaskQueries(thread.id, now, current.sessionId))
+    queries.push(...conversationTaskQueries(thread.id, now))
     if (destination) queries.push(...sessionConversationQueries(thread.organization_id, current.recordId, now))
 
     if (destination) queries.push(assertBookingBatchWrite({ query: guard, params: [id] }))

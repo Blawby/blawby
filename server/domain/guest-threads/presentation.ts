@@ -5,7 +5,7 @@ import { agreementLabel } from '~/shared/agreements'
 import type { ProductKind } from '~/shared/product-details'
 import { resolveBookingPresentation } from '~/utils/booking-presentation'
 import { isRecord } from '~/server/utils/type-guards'
-import { messageRole, parseMessagePayload, type MessageRow } from '~/server/domain/conversations'
+import { messageRole, parseMessagePayload, REVIEW_REQUESTED_EVENT, type MessageRow } from '~/server/domain/conversations'
 import { platformText } from '~/shared/platform-locales'
 /*
   How the inbox says a time, a date range and a person, formatted once here on
@@ -221,7 +221,7 @@ export function conversationEventText(message: Pick<MessageRow, 'event_name' | '
     if (typeof home !== 'string' || !home) throw new HTTPError({ statusCode: 500, message: 'A stay move names no home', data: { code: 'INVALID_CONVERSATION_EVENT', entry_id: message.id } })
     return platformText(locale, 'cms_metadata.messages.moved_to_home', { home })
   }
-  if (name === 'review.requested') return platformText(locale, 'cms_metadata.messages.review_invitation_sent')
+  if (name === REVIEW_REQUESTED_EVENT) return platformText(locale, 'cms_metadata.messages.review_invitation_sent')
   const firstLine = entryText(message.body)?.split('\n')[0]?.trim()
   if (firstLine) return firstLine
   throw new HTTPError({ statusCode: 500, message: `The conversation activity ${name} has nothing to say`, data: { code: 'INVALID_CONVERSATION_EVENT', field: 'event_name', entry_id: message.id } })

@@ -418,7 +418,7 @@ export async function reconcileResponsibilities(env: GuestInboxPublicationEnv & 
     // A job always has someone: it goes to the owner; a task someone added and an offering are left with nobody.
     const open = table === 'tasks' ? " AND status = 'open'" : ''
     const released = table === 'tasks'
-      ? `CASE WHEN kind IN ('turnover', 'consultation_follow_up', 'consultation_prep', 'maintenance') THEN ${organizationOwnerSql('tasks.organization_id')} END`
+      ? `CASE WHEN kind IN ('turnover', 'maintenance') THEN ${organizationOwnerSql('tasks.organization_id')} END`
       : 'NULL'
     // A repair also leaves someone whose role no longer does maintenance.
     const repairer = roleMatchesSql('m.role', [...workspaceManagementRoles, 'maintenance'])
@@ -444,14 +444,6 @@ export async function reconcileResponsibilities(env: GuestInboxPublicationEnv & 
       if (chunk.some((_row, index) => results[index * 2]?.meta.changes === 1)) changed = true
       taskIds.push(...changedTaskIds(results))
     }
-  }
-  if (changed) {
-    const { sessionPrepTaskQueries } = await import('~/server/domain/tasks')
-    const results = await executeBatch(db, sessionPrepTaskQueries({
-      query: "SELECT subject_id FROM tasks WHERE organization_id = ? AND kind = 'consultation_prep' AND subject_type = 'product_session' AND status = 'open'",
-      params: [input.organizationId],
-    }, now), { operation: 'Reconcile session prep after member departure' })
-    taskIds.push(...changedTaskIds(results))
   }
   // Someone who left the organization leaves its conversations: their seats in
   // the team's, and their read positions in the guests'. A guest keeps their own.

@@ -3,6 +3,7 @@ import { pricingCalculatorColumns, pricingCalculatorConfig, pricingCalculatorRow
 import { tenantPageBlockRegistry, type TenantPageField } from '~/utils/tenant-page-blocks'
 import { tenantFeatureIcon, tenantFeatureIconChoices } from '~/shared/tenant-feature-icons'
 import { SPLIT_BLOCK_TYPES, type CatalogField, type SplitBlockType } from '~/shared/catalog-screen'
+import { hasMcpToolReference } from '~/server/utils/mcp-documentation'
 
 /** What a reference field may point at: each kind's choices, as `{ value, label }`. */
 export type BlockReferences = Record<'page' | 'product' | 'collection' | 'location', Array<{ value: string; label: string }>>
@@ -14,7 +15,19 @@ export interface BlockFieldOptions {
   /** Where a text block sits in the request's `list`: the text after the cursor moves to `rest`, saved after it, and the block chosen there is made on the screen `to` names. */
   split?: { list: string; index: number; to(type: SplitBlockType): string; rest: Record<string, unknown> }
   sectionChoices?: (type: SplitBlockType) => string
+  /** The block is the whole form: its fields are grouped under the headings of what they change, the words first and how they are laid out last. */
+  grouped?: boolean
 }
+
+/** The heading over each group of a section's fields, by the registry's `section`. A group without one joins the group before it. */
+const GROUP_HEADINGS: Record<string, string> = {
+  headline: 'cms.headline', copy: 'cms_metadata.registry.page_copy_section', content: 'cms_metadata.registry.content_47bd29', image: 'cms.image',
+  featured: 'cms_metadata.registry.product_image_1d9518', video: 'cms_metadata.registry.video_d534be', button: 'cms.button', second_button: 'cms.second_button',
+  buttons: 'cms_metadata.registry.buttons_d45258', materials: 'cms_metadata.registry.tools_and_supplies_d12e05', calculator: 'cms_metadata.registry.calculator_668b80',
+  link: 'cms.link', icon: 'cms.icon', search: 'cms_metadata.registry.search_results_e978b0', settings: 'cms.settings',
+}
+/** How a section looks and how search engines read it come after what it says. */
+const LAST_GROUPS = ['settings', 'search']
 
 
 /** The words of a rich text field's controls. */
@@ -54,7 +67,20 @@ export function blockFields(locale: string, block: EditorBlock, prefix: string, 
   if (!definition) throw new Error(`Block type ${block.type} is not registered.`)
   const label = (field: TenantPageField) => number === null ? field.label : field.label === definition.label ? `${definition.label} ${number}` : `${definition.label} ${number}: ${field.label}`
   const key = (name: string) => `${prefix}.data.${name}`
-  return Object.entries(definition.fields).flatMap(([name, field]): CatalogField[] => {
+  let previous = 'content'
+  const groups = Object.entries(definition.fields).map(([name, field]) => {
+    previous = field.section === 'image_display' ? 'settings' : field.section ?? previous
+    return { group: previous, fields: control(name, field) }
+  })
+  if (!options.grouped) return groups.flatMap(entry => entry.fields)
+  // Each group sits where its first field is declared; the layout and search groups go last.
+  const order = [...new Set(groups.filter(entry => entry.fields.length).map(entry => entry.group))]
+  const ordered = [...order.filter(group => !LAST_GROUPS.includes(group)), ...LAST_GROUPS.filter(group => order.includes(group))]
+  const headed = ordered.filter(group => GROUP_HEADINGS[group])
+  return ordered.flatMap(group => groups.filter(entry => entry.group === group).flatMap(entry => entry.fields)
+    .map((field, at) => at === 0 && headed.length >= 2 && GROUP_HEADINGS[group] ? { ...field, section_heading: platformText(locale, GROUP_HEADINGS[group]!) } : field))
+
+  function control(name: string, field: TenantPageField): CatalogField[] {
     const optional = !field.required
     const visible = field.availableWhen ? { visible_when: [{ field: key(field.availableWhen.field), values: [...field.availableWhen.equals] }] } : {}
     const hint = field.description
@@ -66,14 +92,16 @@ export function blockFields(locale: string, block: EditorBlock, prefix: string, 
         display_urls: Object.fromEntries(media.flatMap(item => { const url = item.thumbnail_url ?? item.public_url; return url ? [[item.asset_id, url]] : [] })), ...(hint ? { hint } : {}) }]
     }
     if (field.store === 'level') return [{ key: `${prefix}.level`, label: label(field), kind: 'number', value: String(block.level ?? field.default ?? ''), min: 1, max: 6 }]
-    // A text block the writer set to Markdown source is edited as its source.
-    if (field.kind === 'markdown' && block.data.editor_mode === 'source') {
-      return [{ key: key(name), label: label(field), kind: 'textarea', value: String(block.data[name] ?? ''), optional, placeholder: t('start_writing_in_markdown'), ...(hint ? { hint } : {}), ...visible }]
+    // Text is written formatted. How it was last edited is the editor's own record, not something the writer chooses.
+    if (block.type === 'markdown' && name === 'editor_mode') return []
+    // The documentation's tool reference is a directive, not prose: it is kept as its source.
+    if (field.kind === 'markdown' && hasMcpToolReference([block])) {
+      return [{ key: key(name), label: label(field), kind: 'textarea', value: String(block.data[name] ?? ''), optional, ...(hint ? { hint } : {}), ...visible }]
     }
     if (field.kind === 'markdown') {
       const split = options.split && block.type === 'markdown' ? options.split : undefined
       const registry = tenantPageBlockRegistry(locale)
-      return [{ key: key(name), label: label(field), kind: 'rich_text', value: String(block.data[name] ?? ''), optional, placeholder: t('start_writing_in_markdown'), ...(hint ? { hint } : {}), ...visible,
+      return [{ key: key(name), label: label(field), kind: 'rich_text', value: String(block.data[name] ?? ''), optional, placeholder: t('start_writing'), ...(hint ? { hint } : {}), ...visible,
         rich_text: { labels: richTextLabels(locale), ...split ? { split_insert: { list: split.list, index: split.index, rest: split.rest, rest_key: `data.${name}`,
           choices: SPLIT_BLOCK_TYPES.map(type => ({ value: type, label: registry[type].label, to: split.to(type) })) } } : {}, ...options.sectionChoices && block.type === 'markdown' ? { section_choices: SPLIT_BLOCK_TYPES.map(type => ({ value: type, label: registry[type].label, to: options.sectionChoices!(type) })) } : {} } }]
     }
@@ -132,7 +160,7 @@ export function blockFields(locale: string, block: EditorBlock, prefix: string, 
         records: { item_label: `${field.label} {value_1}`, remove_label: t('remove_value_1', { value_1: '{value_1}' }), add_label: t('add_value_1', { value_1: field.label }), columns }, ...visible }]
     }
     throw new Error(`${block.type}.${name} (${field.kind}) cannot be edited in a form.`)
-  })
+  }
 }
 
 /** One record of a list: its own columns as form fields, and its pictures as the block's placements at `<collection>.<index>.<slot>`. */

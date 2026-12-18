@@ -870,17 +870,16 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string
         UNION
         -- A guest moved off a page home partway through a stay left their slept nights on it.
         SELECT ${gridColumns}
-        FROM (SELECT DISTINCT moved_night.product_id, moved_night.booking_id FROM (${homes.query}) page_home
+        FROM (SELECT DISTINCT moved_night.organization_id, moved_night.product_id, moved_night.booking_id FROM (${homes.query}) page_home
           JOIN stay_nights moved_night ON moved_night.product_id = page_home.product_id AND moved_night.date >= ? AND moved_night.date < ?) moved_night
-        JOIN bookings b ON b.id = moved_night.booking_id AND b.product_id <> moved_night.product_id
+        JOIN bookings b ON b.organization_id = moved_night.organization_id AND b.id = moved_night.booking_id AND b.product_id <> moved_night.product_id
         ${gridJoins}
       ), grid_receipts AS (
         SELECT subject_id, json_extract(price_snapshot_json, '$.installment.period_start') AS period_start, captured_amount, refunded_amount,
           CASE WHEN row_number() OVER (PARTITION BY subject_id ORDER BY created_at, id) = 1
             THEN json_extract(price_snapshot_json, '$.installments') END AS installments
-        FROM payments
-        WHERE organization_id = CASE WHEN ${management} AND EXISTS (SELECT 1 FROM grid_bookings b WHERE ${tracksMoney}) THEN ${viewer.organization} END
-          AND subject_type = 'booking' AND subject_id IN (SELECT b.id FROM grid_bookings b WHERE ${tracksMoney})
+        -- The page's bookings pick their own rows in the join below; naming grid_bookings here materialized it a second time.
+        FROM payments WHERE organization_id = CASE WHEN ${management} THEN ${viewer.organization} END AND subject_type = 'booking'
       ), grid_payments AS (
         SELECT subject_id, MAX(installments) AS installments_json, json_group_array(json_object(
           'period_start', period_start, 'captured_minor', captured_minor, 'refunded_minor', refunded_minor)) AS online_payments_json

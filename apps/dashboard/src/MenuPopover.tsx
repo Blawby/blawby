@@ -1,5 +1,5 @@
 import React from 'react'
-import { Pressable, View } from 'react-native'
+import { Pressable, useWindowDimensions, View } from 'react-native'
 import { Text } from './Typography'
 import type { CatalogRow } from '../../../shared/catalog-screen'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
@@ -18,7 +18,11 @@ export function MenuPopover({ ink, choices, testID, top, choose, onLayout }: {
   onLayout?: React.ComponentProps<typeof View>['onLayout']
 }) {
   const link = useLink()
-  return <View accessibilityRole="menu" onLayout={onLayout} style={{ position: 'absolute', top, right: 0, zIndex: 3, minWidth: 128, padding: 4, borderRadius: 6, borderWidth: 1, borderColor: ink.border,
+  const screen = useWindowDimensions()
+  // Native layout sizes an absolute view to the button it hangs from, which cut every label to that width: the menu is sized by its
+  // labels inside a frame as wide as the screen allows, and kept to the frame's end.
+  return <View pointerEvents="box-none" style={{ position: 'absolute', top, right: 0, zIndex: 3, width: Math.min(320, screen.width - 16), alignItems: 'flex-end' }}>
+    <View accessibilityRole="menu" onLayout={onLayout} style={{ minWidth: 128, maxWidth: '100%', padding: 4, borderRadius: 6, borderWidth: 1, borderColor: ink.border,
     backgroundColor: ink.background, shadowColor: ink.shadow, shadowOpacity: 0.1, shadowRadius: 16, shadowOffset: { width: 0, height: 6 }, elevation: 4 }}>
     {choices.map(choice => {
       // A menu holds menu items: a choice that goes somewhere keeps its address but stays an item of the menu.
@@ -27,8 +31,9 @@ export function MenuPopover({ ink, choices, testID, top, choose, onLayout }: {
         style={({ hovered }: { hovered?: boolean }) => ({ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 8, paddingVertical: 6, borderRadius: 4,
           backgroundColor: hovered && !choice.disabled ? ink.muted : undefined })}>
         {choice.icon ? <Picture name={choice.icon} size={16} color={choice.disabled ? ink.disabled : ink.text} /> : null}
-        <Text numberOfLines={1} style={{ color: choice.disabled ? ink.disabled : ink.text, fontSize: 14, lineHeight: 20 }}>{choice.label}</Text>
+        <Text numberOfLines={1} style={{ flexShrink: 1, color: choice.disabled ? ink.disabled : ink.text, fontSize: 14, lineHeight: 20 }}>{choice.label}</Text>
       </Pressable>
     })}
+    </View>
   </View>
 }

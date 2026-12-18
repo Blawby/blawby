@@ -149,15 +149,13 @@ ${root} .cf-weekday{${css(visual.weekday)};color:var(--ink-secondary)}
 ${root} .cf-number{font-size:${visual.dayNumber.fontSize}px;font-weight:${visual.dayNumber.fontWeight};font-variant-numeric:tabular-nums}
 ${root} .cf-today{background:var(--ink-today-fill)}
 ${root} .cf-blocked{background:var(--ink-closed-fill)}
-${root} .cf-home{width:var(--cf-home);display:flex;${css(visual.home)};flex:none}
-${root} .cf-status{${css(visual.compactHome)}}
-${root} .cf-cover{display:flex;flex:none;background:var(--ink-border);${css(visual.cover)};${css(visual.coverInitial)}}
-${root} .cf-status .cf-cover{${css(visual.compactCover)}}
+${root} .cf-home{width:var(--cf-home);display:flex;${css(visual.home)};${css(visual.compactHome)};flex:none}
+${root} .cf-cover{display:flex;flex:none;background:var(--ink-border);${css(visual.cover)};${css(visual.compactCover)};${css(visual.coverInitial)}}
 ${root} .cf-cover img{width:100%;height:100%;object-fit:cover}
 ${root} .cf-home-text{flex:1;flex-shrink:1!important;min-width:0}
 ${root} .cf-name,${root} .cf-status-label,${root} .cf-minimum-label{display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden;-webkit-line-clamp:1}
-${root} .cf-name{${css(visual.homeName)};-webkit-line-clamp:3}
-${root} .cf-status .cf-name{-webkit-line-clamp:1}
+${root} .cf-name{${css(visual.homeName)};-webkit-line-clamp:2}
+${root} .cf-status .cf-minimum-label{display:none}
 ${root} .cf-status-label,${root} .cf-minimum-label{${css(visual.homeMinimum)};color:var(--ink-secondary)}
 ${root} .cf-status-label{-webkit-line-clamp:2}
 ${root} .cf-night{position:relative;justify-content:center;${css(visual.nightValue)};font-size:${visual.nightAmount.fontSize}px;text-align:center;font-variant-numeric:tabular-nums;color:var(--ink-secondary)}
@@ -188,9 +186,9 @@ ${root} .cf-crowd{justify-content:center;border-radius:5px;background:var(--ink-
   ${root} .cf-compact{display:none}
   ${root} .cf-actions{gap:0}
   ${root} .cf-dates{border-top:1px solid var(--ink-border)}
-  ${root} .cf-status{${css(visual.home)};flex:none}
-  ${root} .cf-status .cf-cover{width:${visual.cover.width}px;height:${visual.cover.height}px}
-  ${root} .cf-status .cf-name{-webkit-line-clamp:2}
+  ${root} .cf-home{${css(visual.home)};flex:none}
+  ${root} .cf-cover{width:${visual.cover.width}px;height:${visual.cover.height}px}
+  ${root} .cf-status .cf-minimum-label{display:-webkit-box}
   ${root} .cf-status-label{-webkit-line-clamp:1}
 }
 `

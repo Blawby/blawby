@@ -7,7 +7,7 @@ import { publishConversationEvent, publishStayInvalidation, type GuestInboxPubli
 import { ChannexError, type ChannexEnv } from '~/server/integrations/channex/client'
 import { landBookingRevision, pendingBookingRevisions } from '~/server/integrations/channex/booking-revisions'
 import { getChannexThread, listChannexMessages, listChannexThreads, sendChannexMessage, type ChannexMessage, type ChannexMessageThread } from '~/server/integrations/channex/messages'
-import { MIRRORED_EVENT, MessageDedupeConflictError, SCHEDULED_MESSAGE_EVENT, appendMessage, assertMessageWriteAccess, findMessageByDedupeKey, getMessage, parseMessagePayload, type ConversationGuard, type MessageRow } from '~/server/domain/conversations'
+import { MEMBER_REPLY_EVENT, MIRRORED_EVENT, MessageDedupeConflictError, SCHEDULED_MESSAGE_EVENT, appendMessage, assertMessageWriteAccess, findMessageByDedupeKey, getMessage, parseMessagePayload, type ConversationGuard, type MessageRow } from '~/server/domain/conversations'
 import { getDeliveryById, getDeliveryByProviderMessageId, isDeliverySent, recordDeliveryOutcome } from './deliveries'
 import { resolveScheduledDeliveryFailure } from './repository'
 import { assertMessagePhotos, attachGuestPhotos, hasMessagePhotos, isMessagePhoto, sortGuestFiles, type MessagePhoto } from './attachments'
@@ -177,8 +177,10 @@ async function adoptThread(db: DbClient, env: ChannelEnv, home: HomeMapping, thr
   await executeBatch(db, [...joined, ...(retired ? [{
     // An Airbnb alteration to another listing moves the stay, and Channex opens the thread again on the new home.
     query: `UPDATE channel_threads SET external_thread_id = ?, external_booking_id = ?, product_id = ?, moved_from_thread_id = external_thread_id, provider_updated_at = ?, updated_at = ?
-      WHERE provider = 'channex' AND external_thread_id = ? AND conversation_id = ? AND organization_id = ? AND product_id = ?`,
-    params: [thread.id, thread.bookingId, home.product_id, thread.updatedAt, now, retired.external_thread_id, requestId, home.organization_id, retired.product_id],
+      WHERE provider = 'channex' AND external_thread_id = ? AND conversation_id = ? AND organization_id = ? AND product_id = ?
+        AND EXISTS (SELECT 1 FROM bookings b JOIN conversations c ON c.booking_id = b.id AND c.organization_id = b.organization_id
+          WHERE c.id = channel_threads.conversation_id AND b.provider = 'channex' AND b.external_booking_id = ? AND COALESCE(b.booked_product_id, b.product_id) = ?)`,
+    params: [thread.id, thread.bookingId, home.product_id, thread.updatedAt, now, retired.external_thread_id, requestId, home.organization_id, retired.product_id, thread.bookingId, home.product_id],
   }] : []), {
     // A guest who has not booked yet is known only by the channel's title; their account comes with the booking.
     query: `INSERT INTO conversations (id, kind, organization_id, location_id, user_id, payload_json, last_message_at, created_at)
@@ -224,13 +226,17 @@ async function mirrorMessage(db: DbClient, env: ChannelEnv, mapping: ChannelThre
   }
   if (await alreadySent()) return
   const authorKind = message.sender === 'guest' ? 'guest' : message.sender === 'property' ? 'member' : PLATFORM_MESSAGE_AUTHOR_KIND
-  // A moved conversation's new account delivers its Airbnb history again under
+  // A moved conversation's new thread delivers its Airbnb history again under
   // new ids: the same sender, Airbnb timestamp, text and attachment count is a
-  // message the conversation already has.
-  if (mapping.moved_from_thread_id !== null && !await findMessageByDedupeKey(db, `channex-message:${message.id}`)
-    && await queryFirst(db, `SELECT id FROM messages WHERE conversation_id = ? AND event_name = '${MIRRORED_EVENT}' AND author_kind = ? AND body IS ?
-      AND json_extract(payload_json, '$.provider_inserted_at') = ? AND json_array_length(payload_json, '$.attachments') = ?`,
-    [mapping.conversation_id, authorKind, message.text, message.insertedAt, message.attachments.length])) return
+  // message the conversation already has, and a host message with the text of a
+  // reply Blawby sent minutes either side of Airbnb's time is that reply.
+  const replayed = mapping.moved_from_thread_id === null || await findMessageByDedupeKey(db, `channex-message:${message.id}`) ? null
+    : await queryFirst<{ id: string }>(db, `SELECT id FROM messages WHERE conversation_id = ? AND body IS ? AND ((event_name = '${MIRRORED_EVENT}' AND author_kind = ?
+        AND json_extract(payload_json, '$.provider_inserted_at') = ? AND json_array_length(payload_json, '$.attachments') = ?)
+        OR (? = 'member' AND event_name IN ('${MEMBER_REPLY_EVENT}', '${SCHEDULED_MESSAGE_EVENT}') AND abs(julianday(occurred_at) - julianday(?)) * 86400 <= 300))
+      ORDER BY sequence LIMIT 1`,
+    [mapping.conversation_id, message.text, authorKind, message.insertedAt, message.attachments.length, authorKind, message.insertedAt])
+  if (replayed) return await mirrorMessagePhotos(db, env, mapping.organization_id, replayed.id, message.attachments)
   const entry = await appendMessage(db, {
     // A channel's guest and host write on Airbnb, not as a Blawby account; Airbnb Support is relayed by Blawby.
     conversationId: mapping.conversation_id, authorKind, authorUserId: null,
@@ -303,9 +309,12 @@ async function boundedBody(response: Response, limit: number): Promise<Uint8Arra
   return bytes
 }
 
-export async function mirrorChannexThread(db: DbClient, env: ChannelEnv, threadId: string, expectedPropertyId: string, assignedBookingId?: string, expectedMessageId?: string): Promise<{ status: 'mirrored'; conversation_id: string; messages: number } | { status: 'ignored_disconnected' }> {
+export async function mirrorChannexThread(db: DbClient, env: ChannelEnv, threadId: string, expectedPropertyId: string, assignedBookingId?: string, expectedMessageId?: string): Promise<{ status: 'mirrored'; conversation_id: string; messages: number } | { status: 'ignored_disconnected' } | { status: 'moved'; conversation_id: string }> {
   const home = await homeMapping(db, expectedPropertyId)
   if (!home || home.enabled !== 1) return { status: 'ignored_disconnected' }
+  // The thread its conversation left when Airbnb moved the reservation to another listing: the conversation goes on at its new address.
+  const moved = await queryFirst<{ conversation_id: string }>(db, "SELECT conversation_id FROM channel_threads WHERE provider = 'channex' AND moved_from_thread_id = ?", [threadId])
+  if (moved) return { status: 'moved', conversation_id: moved.conversation_id }
   const thread = await getChannexThread(env, threadId)
   if (thread.propertyId !== expectedPropertyId || (thread.channelId !== null && !await queryFirst(db, 'SELECT 1 FROM product_airbnb_listings WHERE organization_id = ? AND product_id = ? AND channel_id = ? AND enabled = 1', [home.organization_id, home.product_id, thread.channelId]))) fail(502, 'INVALID_PROVIDER_RESPONSE', 'The provider conversation is outside its local property mapping', 'relationships.property')
   if (assignedBookingId !== undefined && thread.bookingId !== assignedBookingId) fail(409, 'CHANNEL_THREAD_ASSOCIATION_CONFLICT', 'The assignment event does not match the provider conversation', 'payload.booking_id')

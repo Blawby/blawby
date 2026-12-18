@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:32b4a32abbb91d020ef11f381dc4d5f8088b3216e73fc9005580460694a42a29",
-  "documentationFingerprint": "sha256:3fca3d0cbd00ea12329fe74ecf9ec7c294b32551502f03d0f09a938d27d9aaea",
+  "fingerprint": "sha256:142343e2361e442ad3b446899f161d8d92aa29b53459fd3541f6836fb20f89d8",
+  "documentationFingerprint": "sha256:4fc4b75812096e2ae26dd030ce0b5bac4222718abf020290303fdd8781763123",
   "tools": [
     {
       "name": "add_connected_calendar",
@@ -15732,6 +15732,13 @@
                   "null"
                 ]
               },
+              "overdue": {
+                "description": "Open work whose day has passed, e.g. \"Overdue since Thu, Dec 17\": a clean by its checkout day, other work by its due day; null otherwise.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "path": {
                 "type": [
                   "string",
@@ -15828,6 +15835,7 @@
                 "type": "string"
               },
               "status_line": {
+                "description": "The state beside the place, e.g. \"Arriving today\", \"Waiting for your approval\", \"Done at 11:48 AM\"; the place is in `place`.",
                 "type": [
                   "string",
                   "null"
@@ -43224,6 +43232,13 @@
                   "null"
                 ]
               },
+              "overdue": {
+                "description": "Open work whose day has passed, e.g. \"Overdue since Thu, Dec 17\": a clean by its checkout day, other work by its due day; null otherwise.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "path": {
                 "type": [
                   "string",
@@ -43320,6 +43335,7 @@
                 "type": "string"
               },
               "status_line": {
+                "description": "The state beside the place, e.g. \"Arriving today\", \"Waiting for your approval\", \"Done at 11:48 AM\"; the place is in `place`.",
                 "type": [
                   "string",
                   "null"
@@ -85533,6 +85549,13 @@
                           "null"
                         ]
                       },
+                      "overdue": {
+                        "description": "Open work whose day has passed, e.g. \"Overdue since Thu, Dec 17\": a clean by its checkout day, other work by its due day; null otherwise.",
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
                       "path": {
                         "type": [
                           "string",
@@ -85629,6 +85652,7 @@
                         "type": "string"
                       },
                       "status_line": {
+                        "description": "The state beside the place, e.g. \"Arriving today\", \"Waiting for your approval\", \"Done at 11:48 AM\"; the place is in `place`.",
                         "type": [
                           "string",
                           "null"
@@ -122893,6 +122917,13 @@
                   "null"
                 ]
               },
+              "overdue": {
+                "description": "Open work whose day has passed, e.g. \"Overdue since Thu, Dec 17\": a clean by its checkout day, other work by its due day; null otherwise.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "path": {
                 "type": [
                   "string",
@@ -122989,6 +123020,7 @@
                 "type": "string"
               },
               "status_line": {
+                "description": "The state beside the place, e.g. \"Arriving today\", \"Waiting for your approval\", \"Done at 11:48 AM\"; the place is in `place`.",
                 "type": [
                   "string",
                   "null"
@@ -152138,6 +152170,13 @@
                   "null"
                 ]
               },
+              "overdue": {
+                "description": "Open work whose day has passed, e.g. \"Overdue since Thu, Dec 17\": a clean by its checkout day, other work by its due day; null otherwise.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "path": {
                 "type": [
                   "string",
@@ -152234,6 +152273,7 @@
                 "type": "string"
               },
               "status_line": {
+                "description": "The state beside the place, e.g. \"Arriving today\", \"Waiting for your approval\", \"Done at 11:48 AM\"; the place is in `place`.",
                 "type": [
                   "string",
                   "null"

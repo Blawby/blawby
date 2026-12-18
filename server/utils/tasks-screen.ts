@@ -90,7 +90,7 @@ function taskList(event: H3Event, slug: string, list: TaskListQuery, { sections,
   const items: CatalogRow[] = sections.flatMap(section => section.tasks.map(task => {
     const summary = history
       ? [t(taskStatusLabelKey(task)), formatTimestamp(task.outcome!.closed_at, locale, task.timezone, { dateStyle: 'medium', timeStyle: 'short' }), task.sheet.heading, task.place]
-      : [task.when, task.place, task.status_line]
+      : [task.overdue, task.when, task.place, task.status_line]
     return {
       id: task.id, label: task.title, group: section.id, image: task.image_url, ...(task.overdue ? { badge: { label: t('overdue'), tone: 'error' as const } } : {}),
       summary: [...new Set(summary.filter(Boolean))].join(' · '),
@@ -170,11 +170,13 @@ async function readTask(event: H3Event, slug: string, task: Awaited<ReturnType<R
         : task.confirmation?.state === 'confirmed' ? { label: t('confirmed'), tone: 'success' }
           : task.confirmation?.state === 'offered' ? { label: platformText(locale, 'cms_metadata.today.available_to_accept'), tone: 'neutral' }
             : task.confirmation ? { label: t('not_confirmed_yet'), tone: 'warning' } : { label: t('open'), tone: 'neutral' }
-  const items: CatalogRow[] = [{ id: 'summary', group: 'summary', heading: true, label: task.place ?? task.sheet.title,
-    summary: (task.overdue ? [task.when] : [...new Set([task.sheet.date, task.when])]).filter(Boolean).join(' · '),
+  // Where the work is, or its subject's short name (the guest, home or order); never the screen's own title again.
+  const subject = task.place ?? (task.sheet.title && task.sheet.title !== task.title ? task.sheet.title : task.sheet.heading)
+  const items: CatalogRow[] = [{ id: 'summary', group: 'summary', heading: true, label: subject,
+    summary: [...new Set([task.overdue, task.sheet.date, task.when])].filter(Boolean).join(' · '),
     ...(task.assignee ? { avatars: [{ label: task.assignee.name, image: null }] } : {}), badge }]
   const info = (id: string, label: string, extra: Partial<CatalogRow> = {}) => items.push({ id, label, group: 'details', ...extra })
-  for (const side of [task.sheet.checkout, task.sheet.checkin]) if (side) info(side.label, [side.label, side.time, side.guest].filter(Boolean).join(' · '))
+  for (const side of [task.sheet.checkout, task.sheet.checkin]) if (side) info(side.label, [side.label === 'Checkout' ? t('checkout') : t('check_in'), side.time, side.guest].filter(Boolean).join(' · '))
   const said = [...new Set([task.status_line, task.detail, task.notes, task.outcome?.note ?? task.note].filter((part): part is string => Boolean(part)))]
   said.forEach((line, index) => info(`line-${index}`, line))
   if (task.assignee) info('assignee', t('assigned_to_value_1', { value_1: task.assignee.name }))

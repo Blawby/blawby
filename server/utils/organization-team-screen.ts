@@ -137,7 +137,8 @@ function teamIndexDocument(locale: string, slug: string, organization: Dashboard
   const link = (to: string, endpoint: string) => ({ to, document: { kind: 'catalog_screen' as const, endpoint } })
   const members = data.members.map((member): CatalogRow => ({
     id: member.id, group: 'members', label: (published.get(member.id)?.public_name.trim() || member.user.name || member.user.email) + (member.isCurrentUser ? ` ${t('you')}` : ''), summary: member.user.email, summary_lines: 1, label_lines: 1,
-    image: published.get(member.id)?.public_photo_url ?? member.user.image, avatar: true, badge: { label: organizationRoleLabel(member.role, locale), tone: 'neutral' },
+    // Name and photo are one identity: an approved profile without a photo shows its own initial, not the account's photo.
+    image: published.has(member.id) ? published.get(member.id)!.public_photo_url : member.user.image, avatar: true, badge: { label: organizationRoleLabel(member.role, locale), tone: 'neutral' },
     ...link(`${base}/${encodeURIComponent(member.id)}`, teamScreenEndpoint(slug, 'member', { member_id: member.id })),
     ...member.canRemove ? { menu_label: t('options_for_value_1', { value_1: member.user.name || member.user.email }),
       menu: [{ id: 'remove', label: t('remove_member'), icon: 'i-lucide-trash-2', action: removeMember(t, base, organizationId, member) }] } : {},

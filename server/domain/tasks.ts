@@ -564,10 +564,10 @@ export interface TaskView {
   title: string
   /** The listing or location the work is at: "Ocean Avenue Studio", "Raleigh office". */
   place: string | null
-  /** The stored window: "11:00 AM – 3:00 PM", "11:00 AM"; "Overdue since Thu, Dec 17" once its day has passed. */
+  /** The stored window: "11:00 AM – 3:00 PM", "11:00 AM". */
   when: string | null
-  /** Open work whose day has passed: Today lists it first. */
-  overdue: boolean
+  /** Open work whose day has passed, as Today says it: "Overdue since Thu, Dec 17". A clean by its checkout day, other work by its due day; Today lists it first. */
+  overdue: string | null
   /** One sentence of context. */
   detail: string | null
   /** What our record says went wrong: "Check-in instructions didn’t send". */
@@ -839,28 +839,30 @@ const initialOf = (name: string) => name.trim().charAt(0).toUpperCase()
 function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date, locale = 'en'): TaskView {
   const zone = row.timezone
   const tx = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms_metadata.today.${key}`, values)
+  const ct = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
   // A person's request, as Today's card names it: "Parity’s group of 2 wants to book".
   const group = (name: string | null, participant: string | null, party: number) => capital(name ? guestGroup(name, party, locale) : participant ?? guestGroup(null, party, locale))
   const today = localDateAt(now, zone)
-  const time = (instant: string) => formatTimestamp(instant, 'en', zone, { hour: 'numeric', minute: '2-digit' })
-  const day = (instant: string) => formatTimestamp(instant, 'en', zone, { weekday: 'short', month: 'short', day: 'numeric' })
-  const calendarDay = (date: string) => formatCalendarDate(date, 'en', { weekday: 'short', month: 'short', day: 'numeric' })
+  const time = (instant: string) => formatTimestamp(instant, locale, zone, { hour: 'numeric', minute: '2-digit' })
+  const day = (instant: string) => formatTimestamp(instant, locale, zone, { weekday: 'short', month: 'short', day: 'numeric' })
+  const calendarDay = (date: string) => formatCalendarDate(date, locale, { weekday: 'short', month: 'short', day: 'numeric' })
   const sameDay = (a: string, b: string) => localDateAt(new Date(a), zone) === localDateAt(new Date(b), zone)
   const product = row.product_id ? context.product(row.product_id) : null
   const place = product?.name ?? (row.location_id ? context.locations.get(row.location_id) ?? null : null)
   const member = row.assigned_member_id ? context.people.get(row.assigned_member_id) : null
-  const assignee: TaskPerson | null = row.assigned_member_id && member ? { type: 'member', id: row.assigned_member_id, name: member.userId === viewer.principal.userId ? 'You' : member.name, initial: initialOf(member.name), you: member.userId === viewer.principal.userId } : null
-  const closerName = row.closed_by_user_id === null ? null : row.closed_by_user_id === viewer.principal.userId ? 'You' : context.users.get(row.closed_by_user_id) ?? 'A former member'
-  const closer: TaskPerson | null = closerName === null ? null : { type: 'member', id: row.closed_by_user_id!, name: closerName, initial: initialOf(closerName === 'You' ? context.users.get(row.closed_by_user_id!) ?? 'Y' : closerName), you: closerName === 'You' }
+  const assignee: TaskPerson | null = row.assigned_member_id && member ? { type: 'member', id: row.assigned_member_id, name: member.userId === viewer.principal.userId ? ct('you_08b041') : member.name, initial: initialOf(member.name), you: member.userId === viewer.principal.userId } : null
+  const closedByViewer = row.closed_by_user_id !== null && row.closed_by_user_id === viewer.principal.userId
+  const closerName = row.closed_by_user_id === null ? null : closedByViewer ? ct('you_08b041') : context.users.get(row.closed_by_user_id) ?? ct('task_a_former_member')
+  const closer: TaskPerson | null = closerName === null ? null : { type: 'member', id: row.closed_by_user_id!, name: closerName, initial: initialOf(closedByViewer ? context.users.get(row.closed_by_user_id!) ?? closerName : closerName), you: closedByViewer }
   const conversation = (conversation_id: string | null) => conversation_id ? guestConversationPath(context.slug, conversation_id) : null
   const bookingPath = (bookingId: string) => bookingEditorPath(context.slug, bookingId)
-  const who = (name: string | null) => name ? firstName(name) : 'Guest'
+  const who = (name: string | null) => name ? firstName(name) : ct('guest')
   let status_line: string | null = null, title = '', when: string | null = null, detail: string | null = null, error: string | null = null, path: string | null = null
   let booking_id = row.subject_type === 'booking' ? row.subject_id : null
   let conversation_id: string | null = null
   let action: TaskView['action'] = { type: 'complete', label: 'Done' }
-  let sheet: Omit<TaskView['sheet'], 'checkout' | 'checkin'> = { heading: 'Task', title: '', date: null }
+  let sheet: Omit<TaskView['sheet'], 'checkout' | 'checkin'> = { heading: ct('task_task'), title: '', date: null }
   let checkoutSide: TaskSheetSide | null = null, checkinSide: TaskSheetSide | null = null
   let face: TaskView['face'] = product ? 'photo' : 'compact'
   let image: string | null = product?.imageUrl ?? null
@@ -875,24 +877,24 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date, 
       title = capital(tx('clean_up_after_group', { group: guestGroup(stay.guest_name, stay.adults + stay.children, locale) }))
       // The stored window: checkout, and the next arrival when it is the same day.
       const checkout = row.starts_at === null ? null : time(row.starts_at)
-      checkoutSide = { label: 'Checkout', time: checkout ?? 'Time not set', guest: who(stay.guest_name) }
+      checkoutSide = { label: 'Checkout', time: checkout ?? tx('time_not_set'), guest: who(stay.guest_name) }
       const next = context.arrival(stay)
       const cleanDay = row.starts_at === null ? stay.check_out_date : bookingDay(row.starts_at, zone)
       workDay = cleanDay
       const arrival = next?.check_in_date === cleanDay ? { guests: next.adults + next.children, check_in_date: next.check_in_date } : null
       checklist = resolveTaskChecklist(product.checklist, arrival, isOrganizationWideRole(viewer.principal.role))
       if (next) {
-        const localTime = row.due_at === null ? 'Time not set' : time(row.due_at)
+        const localTime = row.due_at === null ? tx('time_not_set') : time(row.due_at)
         const party = next.adults + next.children
         checkinSide = { label: 'Check-in', time: next.check_in_date === stay.check_out_date ? localTime : `${calendarDay(next.check_in_date)}, ${localTime}`,
-          guest: `${who(next.guest_name)} · ${party} ${party === 1 ? 'guest' : 'guests'}` }
+          guest: `${who(next.guest_name)} · ${platformText(locale, 'cms_metadata.stay.value_guest_value_guests', { count: party, value: party })}` }
       }
       when = checkout && row.due_at !== null && sameDay(row.starts_at!, row.due_at) ? `${checkout} – ${time(row.due_at)}` : checkout
       // The job as its team reads it: "Clean Ocean Avenue Studio after Parity checks out, Sun Nov 15, 11:00 AM."
-      const checkoutDay = (row.starts_at === null ? calendarDay(stay.check_out_date) : day(row.starts_at)).replace(',', '')
-      detail = `Clean ${product.name} after ${who(stay.guest_name)} checks out, ${checkoutDay}${checkout ? `, ${checkout}` : ''}.`
+      const checkoutDay = row.starts_at === null ? calendarDay(stay.check_out_date) : day(row.starts_at)
+      detail = ct('task_clean_home_after_guest_checks_out', { home: product.name, guest: who(stay.guest_name), when: [checkoutDay, checkout].filter(Boolean).join(', ') })
       path = viewer.manage ? bookingPath(stay.id) : null
-      sheet = { heading: 'Turnover', title: product.name, date: row.starts_at === null ? calendarDay(stay.check_out_date) : day(row.starts_at) }
+      sheet = { heading: ct('task_turnover'), title: product.name, date: row.starts_at === null ? calendarDay(stay.check_out_date) : day(row.starts_at) }
       break
     }
     case 'message_delivery': {
@@ -901,17 +903,20 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date, 
       conversation_id = message.conversation_id
       booking_id = message.booking_id
       // Only what our own record knows: the message, and that it did not send.
-      error = `${message.template_title} didn’t send`
-      // The task view is built in English throughout; this failure reads as the conversation's catalog sentence for it.
-      detail = message.guest_unreachable ? platformText('en', `cms.${SCHEDULED_FAILURE_REASONS.GUEST_UNREACHABLE}`) : (message.status === 'needs_review' ? 'Its send was already used for a different message. Check the conversation before sending it again.' : 'You can send it yourself from the conversation.')
+      error = ct('task_message_didn_t_send', { message: message.template_title })
+      // An unreachable guest reads as the conversation's sentence for that failure.
+      detail = message.guest_unreachable ? ct(SCHEDULED_FAILURE_REASONS.GUEST_UNREACHABLE) : message.status === 'needs_review' ? ct('task_send_was_already_used') : ct('task_send_it_yourself_from_the_conversation')
       const stay = context.stay(message.booking_id)
+      // Who it was for, by first name: the sheet's short name for the subject.
+      let subject = who(null)
       if (stay) {
+        subject = who(stay.guest_name)
         const arrival = stay.check_in_date > today
-          ? stay.check_in_date === addLocalDays(today, 1) ? 'Arriving tomorrow' : `Arriving ${calendarDay(stay.check_in_date)}`
-          : stay.check_in_date === today ? 'Arriving today' : stay.check_out_date > today ? 'Staying now' : `Checked out ${calendarDay(stay.check_out_date)}`
+          ? ct('arriving_value_1', { value_1: stay.check_in_date === addLocalDays(today, 1) ? tx('tomorrow') : calendarDay(stay.check_in_date) })
+          : stay.check_in_date === today ? ct('arriving_value_1', { value_1: tx('today') }) : stay.check_out_date > today ? ct('task_staying_now') : ct('task_checked_out_date', { date: calendarDay(stay.check_out_date) })
         status_line = arrival
         title = tx('message_to_guest_didn_t_send', { message: message.template_title, guest: stay.guest_name ? firstName(stay.guest_name) : tx('the_guest') })
-        avatar = { initial: initialOf(stay.guest_name ?? title), tone: 'cool' }
+        avatar = stay.guest_name ? { initial: initialOf(stay.guest_name), tone: 'cool' } : null
         path = conversation(message.conversation_id) ?? bookingPath(message.booking_id)
         action = { type: 'open', label: message.conversation_id ? 'Open conversation' : 'Open stay', path }
       } else {
@@ -920,13 +925,14 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date, 
         if (!record) throw new Error(`Delivery task ${row.id} has no booking`)
         const request = record.conversation_id ? context.requests.get(record.conversation_id) : undefined
         const guest = request?.guest_name ? firstName(request.guest_name) : request?.participant ?? null
+        subject = guest ?? subject
         title = tx('message_to_guest_didn_t_send', { message: message.template_title, guest: guest ?? tx('the_guest') })
-        avatar = { initial: initialOf(guest ?? title), tone: 'cool' }
+        avatar = guest ? { initial: initialOf(guest), tone: 'cool' } : null
         status_line = `${day(record.starts_at)}, ${time(record.starts_at)}`
         path = conversation(message.conversation_id)
         action = path ? { type: 'open', label: 'Open conversation', path } : { type: 'complete', label: 'Done' }
       }
-      sheet = { heading: 'Message', title, date: null }
+      sheet = { heading: ct('message'), title: subject, date: null }
       face = 'compact'
       break
     }
@@ -937,15 +943,15 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date, 
       conversation_id = record.conversation_id
       const nights = record.unit === 'nights'
       title = tx('group_wants_to_book', { group: group(request.guest_name, request.participant, record.party_size) })
-      status_line = 'Waiting for your approval'
+      status_line = ct('task_waiting_for_your_approval')
       const checkin = nights ? bookingDay(record.starts_at, record.timezone) : null
       const checkout = nights ? bookingDay(record.ends_at, record.timezone) : null
       detail = checkin && checkout ? `${calendarDay(checkin)} – ${calendarDay(checkout)}` : `${day(record.starts_at)}, ${time(record.starts_at)}`
       path = bookingPath(record.id)
       action = { type: 'open', label: 'Review', path }
-      sheet = { heading: nights ? 'Stay request' : 'Booking request', title, date: checkin ? calendarDay(checkin) : day(record.starts_at) }
+      sheet = { heading: nights ? ct('task_stay_request') : ct('task_booking_request'), title: request.guest_name ? firstName(request.guest_name) : request.participant ?? who(null), date: checkin ? calendarDay(checkin) : day(record.starts_at) }
       face = 'compact'
-      avatar = { initial: initialOf(request.guest_name ?? request.participant ?? title), tone: 'warm' }
+      avatar = request.guest_name ?? request.participant ? { initial: initialOf(request.guest_name ?? request.participant!), tone: 'warm' } : null
       break
     }
     case 'booking_change': {
@@ -957,32 +963,32 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date, 
       booking_id = stay?.id ?? (record ? row.subject_id : null)
       const asking = group(request.guest_name, request.participant, stay ? stay.adults + stay.children : record!.party_size)
       title = stay ? tx('group_asked_to_change_their_stay', { group: asking }) : record!.product_kind === 'service' ? tx('group_asked_to_change_their_consultation', { group: asking }) : tx('group_asked_to_change_their_booking', { group: asking })
-      const status = row.starts_at === null ? 'Change requested'
-        : row.starts_at > now.toISOString() ? 'Change proposal waiting on the guest' : 'Change proposal expired'
+      const status = row.starts_at === null ? ct('task_change_requested')
+        : row.starts_at > now.toISOString() ? ct('task_change_proposal_waiting') : ct('task_change_proposal_expired')
       status_line = status
       detail = record ? `${day(record.starts_at)}, ${time(record.starts_at)}` : null
       path = booking_id ? bookingPath(booking_id) : null
       // A change closes when it is answered or proposed again.
       action = { type: 'open', label: 'Review', path: path! }
-      sheet = { heading: 'Change', title, date: null }
+      sheet = { heading: ct('change'), title: request.guest_name ? firstName(request.guest_name) : request.participant ?? who(null), date: null }
       face = 'compact'
-      avatar = { initial: initialOf(request.guest_name ?? request.participant ?? title), tone: 'cool' }
+      avatar = request.guest_name ?? request.participant ? { initial: initialOf(request.guest_name ?? request.participant!), tone: 'cool' } : null
       break
     }
     case 'maintenance': {
       // The guest's words are context: a job whose report left with its conversation is still the job.
       const report = row.subject_type === 'message' ? context.reports.get(row.subject_id!) : undefined
       title = row.title!
-      status_line = 'Maintenance'
+      status_line = platformText(locale, 'cms_metadata.registry.maintenance_17ccfa')
       // What the guest said, by first name: the job's people read it without the guest's conversation.
       if (report?.body) {
         const words = report.body.length > REPORT_QUOTE_MAX ? `${report.body.slice(0, REPORT_QUOTE_MAX - 1).trimEnd()}…` : report.body
-        detail = `${report.guest_name ? firstName(report.guest_name) : report.participant ?? 'The guest'} wrote: “${words}”`
+        detail = ct('task_name_wrote_words', { name: report.guest_name ? firstName(report.guest_name) : report.participant ?? capital(tx('the_guest')), words })
       }
       // The guest's conversation opens for the people who manage the business.
       conversation_id = viewer.manage && report ? report.conversation_id : null
       path = conversation(conversation_id)
-      sheet = { heading: 'Maintenance', title, date: row.due_at ? day(row.due_at) : null }
+      sheet = { heading: platformText(locale, 'cms_metadata.registry.maintenance_17ccfa'), title, date: row.due_at ? day(row.due_at) : null }
       break
     }
     case 'order_fulfillment': {
@@ -992,13 +998,13 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date, 
       const shipping = order.delivery_method === 'shipping'
       const buyer = order.guest_name ? firstName(order.guest_name) : tx('the_buyer')
       title = shipping ? tx('ship_order_number_to_buyer', { number: order.number, buyer }) : tx('order_number_for_pickup_by_buyer', { number: order.number, buyer })
-      status_line = shipping ? `Ship to ${order.country ?? ''}`.trim() : 'Pickup'
+      status_line = shipping ? order.country ? ct('task_ship_to_country', { country: order.country }) : ct('ship_to') : ct('pickup')
       detail = order.items
-      when = row.due_at ? `Ship by ${day(row.due_at)}` : null
+      when = row.due_at ? tx('ship_by_date', { date: day(row.due_at) }) : null
       conversation_id = order.conversation_id
       path = conversation(conversation_id)
       action = path ? { type: 'open', label: shipping ? 'Ship' : 'Collected', path } : null
-      sheet = { heading: 'Order', title, date: row.due_at ? day(row.due_at) : null }
+      sheet = { heading: ct('task_order'), title: platformText(locale, 'order.number', { number: order.number }), date: row.due_at ? day(row.due_at) : null }
       const picture = order.first_product_id ? context.product(order.first_product_id) : null
       face = picture ? 'photo' : 'compact'
       image = picture?.imageUrl ?? null
@@ -1007,23 +1013,21 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date, 
     case 'custom':
       title = row.title!
       detail = row.notes
-      sheet = { heading: 'Task', title, date: row.due_at ? day(row.due_at) : null }
+      sheet = { heading: ct('task_task'), title, date: row.due_at ? day(row.due_at) : null }
       face = 'compact'
       break
   }
   // Its next guests have arrived: the clean can still be closed late, but it is no longer today's work.
-  if (row.kind === 'turnover' && row.status === 'open' && row.due_at !== null && row.due_at <= now.toISOString()) status_line = 'Not marked done'
+  if (row.kind === 'turnover' && row.status === 'open' && row.due_at !== null && row.due_at <= now.toISOString()) status_line = ct('task_not_marked_done')
   // A person's work whose day has passed is overdue: a clean on its checkout day, anything else on its due day.
-  workDay ??= PERSON_WORK.has(row.kind) || row.kind === 'order_fulfillment' ? [row.due_at, row.starts_at].map(at => at && localDateAt(new Date(at), zone)).find(Boolean) ?? null : null
-  const overdue = row.status === 'open' && workDay !== null && workDay < today
-  if (overdue) when = tx('overdue_since_date', { date: formatCalendarDate(workDay!, locale, { weekday: 'short', month: 'short', day: 'numeric' }) })
+  workDay ??= (PERSON_WORK.has(row.kind) || row.kind === 'order_fulfillment') && row.due_at !== null ? localDateAt(new Date(row.due_at), zone) : null
+  const overdue = row.status === 'open' && workDay !== null && workDay < today ? tx('overdue_since_date', { date: calendarDay(workDay) }) : null
   if (row.status !== 'open') {
     face = 'compact'
     when = null
     error = null
     const at = sameDay(row.closed_at!, now.toISOString()) ? time(row.closed_at!) : day(row.closed_at!)
-    const status = taskStatusLabelKey(row)
-    status_line = `${status[0]!.toUpperCase() + status.slice(1)} at ${at}`
+    status_line = ct('task_status_at_time', { status: ct(taskStatusLabelKey(row)), time: at })
     detail = null
   }
   // A clean offered to the home's cleaners is held by its host until one of them accepts it.
@@ -1040,7 +1044,7 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date, 
   const confirmed = row.kind === 'turnover' && Boolean(row.accepted_member_id) && row.accepted_member_id === row.assigned_member_id
   const confirmation: TaskView['confirmation'] = row.kind !== 'turnover' || row.status !== 'open' ? null : {
     state: confirmed ? 'confirmed' : offered ? 'offered' : 'not_confirmed',
-    label: confirmed ? `Confirmed by ${assignee?.you ? 'you' : member ? firstName(member.name) : 'a former member'}` : offered ? 'Offered to the home’s cleaners' : 'Not confirmed yet',
+    label: confirmed ? assignee?.you ? ct('task_confirmed_by_you') : ct('task_confirmed_by_name', { name: member ? firstName(member.name) : ct('task_a_former_member') }) : offered ? ct('task_offered_to_the_home_s_cleaners') : ct('not_confirmed_yet'),
     declined: context.declines.get(row.id) ?? [],
   }
   const can = {
@@ -1215,7 +1219,7 @@ async function presentTaskList([read, ...related]: D1Result[], viewer: TaskViewe
   const context = await taskContext(viewer.principal.env, organizationId, rows, related)
   const views = shown.map(row => ({ row, view: present(row, viewer, context, now, locale) }))
   if (query.range === 'today') {
-    const open = views.filter(item => item.row.status === 'open').sort((a, b) => Number(b.view.overdue) - Number(a.view.overdue) || TODAY_ORDER[a.row.kind] - TODAY_ORDER[b.row.kind]).map(item => item.view)
+    const open = views.filter(item => item.row.status === 'open').sort((a, b) => Number(Boolean(b.view.overdue)) - Number(Boolean(a.view.overdue)) || TODAY_ORDER[a.row.kind] - TODAY_ORDER[b.row.kind]).map(item => item.view)
     const closed = views.filter(item => item.row.status !== 'open').sort((a, b) => b.row.closed_at!.localeCompare(a.row.closed_at!)).map(item => item.view)
     return { resolved_at, sections: [
       ...(open.length ? [{ id: 'open', title: null, subtitle: null, tasks: open }] : []),

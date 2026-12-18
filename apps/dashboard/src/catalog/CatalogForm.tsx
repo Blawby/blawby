@@ -1076,7 +1076,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
       const sheetFields = fields.filter(field => fieldSheet.fields.includes(field.key) && field.key !== detail?.field)
       return <>
         <OutlineButton ink={ink} label={value ? `${fieldSheet.title} · ${value}` : fieldSheet.title} disabled={busy} onPress={() => setSheetDraft({ draft, lists })} />
-        {sheetDraft ? <DocumentSheet sheet={{ id: 'catalog-field-sheet', accessibility_label: sheetTitle, close_label: fieldSheet.close_label,
+        <DocumentSheet visible={Boolean(sheetDraft)} sheet={{ id: 'catalog-field-sheet', accessibility_label: sheetTitle, close_label: fieldSheet.close_label,
           compact_below: 768, max_width: 560, corner_radius: 20 }} background={ink.background} foreground={ink.text} scrim={ink.scrim}
           busy={busy} dismiss={cancelFieldSheet} footer={<View style={{ paddingHorizontal: 24 }}>
             <SaveBar ink={ink} save={<Button ink={ink} primary label={fieldSheet.apply_label}
@@ -1089,7 +1089,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
             {sheetFields.map(renderField)}
             {detail && doc.field_summary?.template ? <Text accessibilityLiveRegion="polite" style={{ color: ink.text }}>{summaryText()}</Text> : null}
           </View>
-        </DocumentSheet> : null}
+        </DocumentSheet>
       </>
     })() : null}
     {photoParts && host.photos ? <>

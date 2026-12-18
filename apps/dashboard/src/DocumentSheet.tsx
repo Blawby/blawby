@@ -5,7 +5,8 @@ import { X } from './Glyphs'
 import type { NotificationSheet } from '../../../shared/today-screen'
 import { Backdrop } from './Backdrop'
 
-export function DocumentSheet({ sheet, background, foreground, scrim, busy, dismiss, footer, children }: {
+export function DocumentSheet({ visible, sheet, background, foreground, scrim, busy, dismiss, footer, children }: {
+  visible: boolean
   sheet: { id: string } & Pick<NotificationSheet, 'accessibility_label' | 'close_label' | 'compact_below' | 'max_width' | 'corner_radius'>
   background: string
   foreground: string
@@ -19,7 +20,7 @@ export function DocumentSheet({ sheet, background, foreground, scrim, busy, dism
   const compact = width < sheet.compact_below
   const radius = sheet.corner_radius
   const closeButton = useRef<React.ComponentRef<typeof Pressable>>(null)
-  return <Modal visible transparent animationType={compact ? 'slide' : 'fade'} presentationStyle="overFullScreen"
+  return <Modal visible={visible} transparent animationType={compact ? 'slide' : 'fade'} presentationStyle="overFullScreen"
     accessibilityLabel={sheet.accessibility_label} onRequestClose={dismiss}
     onShow={() => { if (Platform.OS === 'web') closeButton.current?.focus() }}>
     <View style={{ flex: 1, alignItems: 'center', justifyContent: compact ? 'flex-end' : 'center' }}>

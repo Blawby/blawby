@@ -192,22 +192,27 @@ export function EditableList({ doc, group, host, ink, go, saved, confirm }: {
 }
 
 /** Choosing the section a product joins or leaves from its own screen, then writing the membership. */
-export function TargetPicker({ action, host, ink, cancel, done }: { action: CatalogListEdit; host: DashboardHost; ink: CatalogInk; cancel(): void; done(): Promise<void> }) {
+export function TargetPicker({ action: offered, host, ink, cancel, done }: { action: CatalogListEdit | undefined; host: DashboardHost; ink: CatalogInk; cancel(): void; done(): Promise<void> }) {
   const say = useMessage()
   const [target, setTarget] = useState('')
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState('')
+  // The picker stays mounted while closed so iOS reports its dismissal (Dialog.tsx); each offer starts unchosen.
+  const [action, setAction] = useState(offered)
+  if (offered && offered !== action) { setAction(offered); setTarget(''); setFailure('') }
+  if (!action) return <Modal visible={false} transparent animationType="fade" onRequestClose={cancel} />
+  const edit = action
   async function save() {
-    const chosen = action.targets?.find(option => option.id === target)
-    if (!action.selected_ids || !chosen || busy) return
-    const expected = action.mode === 'add' ? chosen.expected_ids : action.expected_ids
-    const selected = action.selected_ids
-    const ids = action.mode === 'add' ? [...new Set([...expected, ...selected])] : expected.filter(id => !selected.includes(id))
+    const chosen = edit.targets?.find(option => option.id === target)
+    if (!edit.selected_ids || !chosen || busy) return
+    const expected = edit.mode === 'add' ? chosen.expected_ids : edit.expected_ids
+    const selected = edit.selected_ids
+    const ids = edit.mode === 'add' ? [...new Set([...expected, ...selected])] : expected.filter(id => !selected.includes(id))
     setBusy(true)
     setFailure('')
-    try { await writeListEdit(host, action, ids, expected, chosen); await done() } catch (cause) { setFailure(say(cause)) } finally { setBusy(false) }
+    try { await writeListEdit(host, edit, ids, expected, chosen); await done() } catch (cause) { setFailure(say(cause)) } finally { setBusy(false) }
   }
-  return <Modal visible transparent animationType="fade" onRequestClose={() => { if (!busy) cancel() }}>
+  return <Modal visible={Boolean(offered)} transparent animationType="fade" onRequestClose={() => { if (!busy) cancel() }}>
     <View style={{ flex: 1, justifyContent: 'center', padding: 16, backgroundColor: ink.scrim }}>
       <View role="dialog" accessibilityLabel={action.title} accessibilityViewIsModal style={{ gap: 12, padding: 20, borderRadius: 16, backgroundColor: ink.background, maxWidth: 480, width: '100%', alignSelf: 'center' }}>
         <Text accessibilityRole="header" style={{ color: ink.text, fontWeight: '600', fontSize: 20 }}>{action.title}</Text>

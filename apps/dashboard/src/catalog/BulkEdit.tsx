@@ -90,7 +90,7 @@ export function BulkEdit({ doc, bulk, host, ink, close, saved, announce }: { doc
           toggle: id => busy ? undefined : setSelected(current => current.includes(id) ? current.filter(other => other !== id) : [...current, id]) }} />
       </ScrollView>
     </View>
-    {asking?.choices ? <Modal visible transparent animationType="fade" onRequestClose={() => { if (!busy) setAsking(undefined) }}>
+    <Modal visible={Boolean(asking?.choices)} transparent animationType="fade" onRequestClose={() => { if (!busy) setAsking(undefined) }}>{asking?.choices ? <>
       <View style={{ flex: 1, justifyContent: 'center', padding: 16, backgroundColor: ink.scrim }}>
         <View role="dialog" accessibilityLabel={asking.label} accessibilityViewIsModal style={{ maxHeight: '90%', gap: 12, padding: 20, borderRadius: 16, backgroundColor: ink.background, maxWidth: 480, width: '100%', alignSelf: 'center' }}>
           <Text accessibilityRole="header" style={{ color: ink.text, fontSize: 20, fontWeight: '600' as const }}>{asking.label}</Text>
@@ -111,7 +111,7 @@ export function BulkEdit({ doc, bulk, host, ink, close, saved, announce }: { doc
           </View>
         </View>
       </View>
-    </Modal> : null}
+    </> : null}</Modal>
     {confirming.dialog}
   </PageSheet>
 }

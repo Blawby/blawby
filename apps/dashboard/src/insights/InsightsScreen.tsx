@@ -233,7 +233,7 @@ function Overview({ data, days, setDays, open, pageLink, colors }: { data: Insig
     <View style={{ alignItems: 'flex-start', gap: 16 }}>
       {underline(data.labels.all_insights, () => setDialog('pages'), dialog === 'pages')}
     </View>
-    {dialog ? <Modal visible transparent animationType="fade" presentationStyle="overFullScreen" onRequestClose={closeDialog}>
+    <Modal visible={Boolean(dialog)} transparent animationType="fade" presentationStyle="overFullScreen" onRequestClose={closeDialog}>{dialog ? <>
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
         <Backdrop onPress={closeDialog} color={ink.scrim} />
         <View role="dialog" accessibilityViewIsModal accessibilityLabel={titles[dialog]}
@@ -254,7 +254,7 @@ function Overview({ data, days, setDays, open, pageLink, colors }: { data: Insig
           </ScrollView>
         </View>
       </View>
-    </Modal> : null}
+    </> : null}</Modal>
   </View>
 }
 
@@ -322,7 +322,7 @@ function PageView({ data, numbers, url, base, route, open, pageLink, colors, bac
           label={choice.selected.length ? `${choice.label} (${choice.selected.length})` : choice.label}
           selected={choice.selected.length > 0} onPress={() => setListingPicker({ choice, selected: choice.selected })} />)}
       </View>
-      {listingPicker ? <Modal visible transparent animationType="fade" presentationStyle="overFullScreen" onRequestClose={() => setListingPicker(undefined)}>
+      <Modal visible={Boolean(listingPicker)} transparent animationType="fade" presentationStyle="overFullScreen" onRequestClose={() => setListingPicker(undefined)}>{listingPicker ? <>
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
           <Backdrop onPress={() => setListingPicker(undefined)} color={colors.scrim} />
           <View role="dialog" accessibilityViewIsModal accessibilityLabel={listingPicker.choice.label}
@@ -347,7 +347,7 @@ function PageView({ data, numbers, url, base, route, open, pageLink, colors, bac
             </ScrollView>
           </View>
         </View>
-      </Modal> : null}
+      </> : null}</Modal>
       {offeringOpen && data.filters.offering ? data.filters.offering.choices.map(choice => <View key={choice.param} style={styles.column}>
         <Text style={{ color: colors.secondary }}>{choice.legend}</Text>
         <View style={styles.row}>{choice.options.map(option => <Link key={option.value} colors={colors} label={option.label} selected={choice.selected === option.value}

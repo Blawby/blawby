@@ -130,7 +130,8 @@ export function Popover({ anchor, open, close, width, ink, children }: {
     if (!open) { setAt(undefined); setHeight(0); return }
     anchor.current?.measureInWindow((x, y, w, h) => setAt({ x, y, width: w, height: h }))
   }, [open, anchor, screen.width, screen.height])
-  if (!open || !at) return null
+  // Closed, the modal stays mounted so iOS reports its dismissal (Dialog.tsx).
+  if (!open || !at) return <Modal transparent visible={false} animationType="none" onRequestClose={close} />
   const panel = Math.min(width ?? at.width, screen.width - 16)
   const left = Math.max(8, Math.min(at.x, screen.width - panel - 8))
   const below = at.y + at.height + 8

@@ -433,7 +433,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
         <Text style={{ color: ink.text }}>{doc.more_label}</Text></Pressable> : null}
       <FooterLinks doc={doc} ink={ink} go={go} />
       {confirmation && <Confirmation key={confirmation.kind} action={confirmation} host={host} ink={ink} cancel={() => setConfirmation(undefined)} />}
-      {targets && <TargetPicker action={targets} host={host} ink={ink} cancel={() => setTargets(undefined)} done={async () => { setTargets(undefined); await saved() }} />}
+      <TargetPicker action={targets} host={host} ink={ink} cancel={() => setTargets(undefined)} done={async () => { setTargets(undefined); await saved() }} />
       {asking.dialog}
       {doc.bulk_edit && search.get('select') === '1' ? <BulkEdit doc={doc} bulk={doc.bulk_edit} host={host} ink={ink} saved={saved} close={unpick} announce={announce} /> : null}
   </>

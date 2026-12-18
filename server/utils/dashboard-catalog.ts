@@ -493,15 +493,16 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
     return step ? [{ id: `required-${home.product_id}`, label: step.label, summary: `${t('required_to_publish')} · ${home.internal_name}`, icon: step.icon, to: step.to }] : []
   })
   const setup = location || page?.search ? undefined : listing_context?.first_home_setup
+  const resume = listings?.resume_home_setup
+  const resumeRow = resume && { ...addHome, label: t('continue_your_listing'), summary: resume.place || t('pick_up_where_you_left_off'), to: resume.to }
   if (listings && setup) {
-    document.intro = { title: setup.title, rows: [
-      { ...addHome, label: setup.manual.label, summary: setup.manual.detail, to: setup.manual.to },
-      { id: 'airbnb', label: setup.airbnb.label, summary: setup.airbnb.detail, icon: 'i-simple-icons-airbnb', symbol: 'house',
-        to: setup.airbnb.can_connect ? setup.airbnb.to : dashboard + '/billing', native: setup.airbnb.can_connect ? 'airbnb-connections' : 'plan-billing', query: { mode: 'onboarding' } },
+    document.intro = { title: t('how_would_you_like_to_add_a_home'), rows: [
+      resumeRow || { ...addHome, label: t('add_your_first_home'), summary: t('start_with_the_location_and_listing_details'), to: setup.manual_to },
+      { id: 'airbnb', label: t('import_from_airbnb'), summary: t(setup.can_connect ? 'choose_the_listings_to_bring_over' : 'choose_the_listings_to_bring_over_airbnb_sync_requires_business'), icon: 'i-simple-icons-airbnb', symbol: 'house',
+        to: setup.can_connect ? setup.airbnb_to : dashboard + '/billing', native: setup.can_connect ? 'airbnb-connections' : 'plan-billing', query: { mode: 'onboarding' } },
     ] }
-  } else if (!location && listings?.resume_home_setup) {
-    const resume = listings.resume_home_setup
-    document.intro = { rows: [...required.slice(0, 1), { ...addHome, label: resume.label, summary: resume.detail, to: resume.to }] }
+  } else if (!location && resumeRow) {
+    document.intro = { rows: [...required.slice(0, 1), resumeRow] }
   } else if (required.length) document.intro = { rows: required.slice(0, 1) }
   if (!isMenu) {
     document.card_layout = { image_ratio: 20 / 19, missing_image_label: t('add_a_photo') }

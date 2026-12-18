@@ -11,24 +11,36 @@ const nights = (from: string, count: number, price = (_date: string) => 12_000) 
 const totalPriced = { check_in_date: '2027-03-01', check_out_date: '2027-03-05' }
 
 test('one night added to a stay priced by its total is that night at the home’s price', () => {
-  assert.deepEqual(stayExtension(totalPriced, { ...totalPriced, check_out_date: '2027-03-06', monthly_rate_minor: null }, { home, nights: nights('2027-03-05', 1) }, 'en'),
+  assert.deepEqual(stayExtension(totalPriced, { ...totalPriced, check_out_date: '2027-03-06', monthly_rate_minor: null }, { home, nights: nights('2027-03-05', 1) }),
     { from: '2027-03-05', nights: 1, amount_minor: 12_000 })
 })
 
-test('a month added to a stay priced by its total takes the discount its added nights reach, on each night’s own price', () => {
+test('a month added to a stay priced by its total takes the long-stay discount on each night’s own price', () => {
   const added = nights('2027-03-05', 28, date => date === '2027-03-13' ? 15_000 : 12_000)
-  assert.deepEqual(stayExtension(totalPriced, { ...totalPriced, check_out_date: '2027-04-02', monthly_rate_minor: null }, { home, nights: added }, 'en'),
+  assert.deepEqual(stayExtension(totalPriced, { ...totalPriced, check_out_date: '2027-04-02', monthly_rate_minor: null }, { home, nights: added }),
     { from: '2027-03-05', nights: 28, amount_minor: 27 * 9_600 + 12_000 })
+})
+
+test('nights added to a stay take the discount of its whole new length', () => {
+  const stay = { check_in_date: '2027-03-01', check_out_date: '2027-03-26' }
+  assert.deepEqual(stayExtension(stay, { ...stay, check_out_date: '2027-03-31', monthly_rate_minor: null }, { home, nights: nights('2027-03-26', 5) }),
+    { from: '2027-03-26', nights: 5, amount_minor: 5 * 9_600 })
 })
 
 test('a month added to a stay at a monthly rate is what that month adds to its total', () => {
   const lease = { check_in_date: '2027-01-17', check_out_date: '2027-03-01' }
-  assert.deepEqual(stayExtension(lease, { ...lease, check_out_date: '2027-04-01', monthly_rate_minor: 150_000 }, null, 'en'), { from: '2027-03-01', nights: 31, amount_minor: 150_000 })
+  assert.deepEqual(stayExtension(lease, { ...lease, check_out_date: '2027-04-01', monthly_rate_minor: 150_000 }, null), { from: '2027-03-01', nights: 31, amount_minor: 150_000 })
 })
 
 test('no extension when no night was added at the end', () => {
-  const after = (dates: { check_in_date: string; check_out_date: string }) => stayExtension(totalPriced, { ...dates, monthly_rate_minor: null }, null, 'en')
+  const after = (dates: { check_in_date: string; check_out_date: string }) => stayExtension(totalPriced, { ...dates, monthly_rate_minor: null }, null)
   assert.equal(after({ ...totalPriced, check_out_date: '2027-03-04' }), null)
   assert.equal(after({ ...totalPriced, check_in_date: '2027-02-28' }), null)
   assert.equal(after({ check_in_date: '2027-03-02', check_out_date: '2027-03-07' }), null)
+})
+
+test('an added night the home has no price for leaves the extension without an amount, not zero or a part', () => {
+  const added = nights('2027-03-05', 2, date => date === '2027-03-06' ? null as unknown as number : 12_000)
+  assert.deepEqual(stayExtension(totalPriced, { ...totalPriced, check_out_date: '2027-03-07', monthly_rate_minor: null }, { home, nights: added }),
+    { from: '2027-03-05', nights: 2, amount_minor: null })
 })

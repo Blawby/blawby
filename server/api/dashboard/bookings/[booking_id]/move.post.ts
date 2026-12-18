@@ -14,9 +14,11 @@ export default defineHandler(async event => {
   }, applicationLocale(event))
   if (result.kind === 'stay') {
     const saved = savedStayResponse(result.stay, Boolean(booking.can_read_payments))
-    // The stay's page, or, when its check-out moved later and the reader prices stays, the question of what the added nights add to its total.
+    // The page the dates form returns to, or, when its check-out moved later by something and the reader prices stays, the question of what the
+    // added nights add to its total. It names the version this save made, so it is answered once: a later save, its own included, retires it.
     const back = bookingScreenBase(event, organization.slug, bookingId)
-    const to = 'extension' in saved && saved.extension ? `${back}/extension?${new URLSearchParams({ from: saved.extension.from, to: saved.booking.check_out_date })}` : back
+    const to = 'extension' in saved && saved.extension && saved.extension.amount_minor !== 0
+      ? `${back}/extension?${new URLSearchParams({ from: saved.extension.from, to: saved.booking.check_out_date, version: String(saved.booking.version) })}` : back
     return jsonResponse({ ...saved, to })
   }
   return jsonResponse({ ...await dashboardBookingDetails(event), change_status: result.changeStatus })

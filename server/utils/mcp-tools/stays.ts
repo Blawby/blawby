@@ -213,7 +213,7 @@ const calendar = { type: 'object', properties: { home: calendarHome, nights: { t
   } }, required: ['home', 'nights', 'stays', 'segments'] }
 const nightReceiptProperties = { booking_id: text, unit: { const: 'nights' }, product_id: text, conversation_id: text, status: stayProperties.status, version: stayProperties.version, updated_at: text, check_in_date: day, check_out_date: day }
 const extensionProperties = { from: { ...day, description: 'The first night added: the check-out before the change.' }, nights: { type: 'integer', minimum: 1, description: 'How many nights were added.' },
-  amount_minor: { type: 'integer', description: 'What the added nights are worth, in whole minor units of the stay currency: at a monthly rate, what they added to the total; for a stay priced by its total, those nights at the home\'s nightly prices and length-of-stay discounts, which the total does not include until it is updated.' } }
+  amount_minor: { type: ['integer', 'null'], description: 'Null when the home has no price for one of those nights: ask the host for the amount. Otherwise what the added nights are worth, in whole minor units of the stay currency: at a monthly rate, what they added to the total; for a stay priced by its total, those nights at the home\'s nightly prices and length-of-stay discounts, which the total does not include until it is updated.' } }
 export const nightBookingReceipt = { type: 'object', properties: { ...nightReceiptProperties,
   extension: { type: 'object', properties: extensionProperties, required: Object.keys(extensionProperties), additionalProperties: false,
     description: 'Present when the change moved check-out later with check-in kept, for a caller who reads payments.' } }, required: Object.keys(nightReceiptProperties) }

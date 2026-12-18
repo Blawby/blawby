@@ -70,10 +70,11 @@ export function bookingLeafPane(event: H3Event, slug: string, bookingId: string,
   change ? [change.query] : homes ? [homes] : nights ?? [], Boolean(change))
 }
 
-/** The nights an extension added, [from, to), as the dates form's save names them: two days a stay could span, or no such screen. */
-function extensionRange({ from, to }: Record<string, unknown>) {
-  if (!isValidCalendarDate(from) || !isValidCalendarDate(to) || to <= from || to > addLocalDays(from, MAX_STAY_NIGHTS)) throw notFound('This stay has no extension to price')
-  return { from, to }
+/** The nights an extension added, [from, to), and the version the dates save made, as that save names them; anything else asks nothing. */
+function extensionRange({ from, to, version }: Record<string, unknown>) {
+  const saved = typeof version === 'string' && /^[1-9]\d{0,9}$/.test(version) ? Number(version) : null
+  if (saved === null || !isValidCalendarDate(from) || !isValidCalendarDate(to) || to <= from || to > addLocalDays(from, MAX_STAY_NIGHTS)) return null
+  return { from, to, version: saved }
 }
 
 /** A later window's first day, from the change form's address, as an instant at UTC midnight: a day within the booking horizon, or refused. */
@@ -87,7 +88,7 @@ function changeWindowStart(from: unknown) {
 const refuseWindow = () => new HTTPError({ statusCode: 400, message: `Choose a day within ${BOOKING_HORIZON_DAYS} days of today`, data: { code: 'CHANGE_WINDOW_OUT_OF_RANGE', field: 'from' } })
 
 function bookingLeafDocument(event: H3Event, slug: string, bookingId: string, leaf: string, read: BookingDraw['read'] | BookingDatesFacts | { booking: BookingChangeFacts | null }, query: URLSearchParams, change: { parts: D1Result[]; slots: BookingChangeSlots } | null, homes: StayMoveOption[] | null = null,
-  added: { from: string; to: string; rows: D1Result[] } | null = null): CatalogScreenDocument {
+  added: { from: string; to: string; version: number; rows: D1Result[] } | null = null): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t: Text = (key, values) => platformText(locale, `cms.${key}`, values)
   const org = encodeURIComponent(slug)
@@ -283,21 +284,33 @@ function bookingLeafDocument(event: H3Event, slug: string, bookingId: string, le
   // What a later check-out added, asked once the dates are saved: the dates form's price, the total suggested with the added nights' worth.
   if (leaf === 'extension') {
     const stay = night?.total_minor !== undefined && night.available_actions.includes('edit') && !isChannelManagedStay(night) ? night : null
-    if (!stay || !added) throw notFound(t('this_stay_records_no_payments_here'))
+    // The question is asked once, of the stay as the dates save left it: answered, changed again, or never asked, the page it came from opens.
+    const leave: CatalogScreenDocument = { title: '', presentation: dashboardPresentation, rows: [], fields: [], redirect_to: back }
+    if (!stay || !added || stay.version !== added.version || stay.check_out_date !== added.to || added.from <= stay.check_in_date) return leave
     const currency = stay.currency
     if (!isCurrencyCode(currency)) throw new Error(t('unsupported_stay_currency_value_1', { value_1: currency }))
-    // A stay whose dates moved again since has nothing to ask: its page opens instead.
-    if (stay.check_out_date !== added.to || added.from <= stay.check_in_date) return { title: '', presentation: dashboardPresentation, rows: [], fields: [], redirect_to: back }
     const rate = stay.monthly_rate_minor ?? null
-    const extension = stayExtension({ check_in_date: stay.check_in_date, check_out_date: added.from }, { ...stay, monthly_rate_minor: rate }, stayExtensionNightsFrom(added.rows, added.from, added.to), locale)!
+    const extension = stayExtension({ check_in_date: stay.check_in_date, check_out_date: added.from }, { ...stay, monthly_rate_minor: rate }, stayExtensionNightsFrom(added.rows, added.from, added.to))!
     const money = (minor: number) => formatMinorAmount(minor, currency, locale)
+    const commit = { kind: 'submit_request' as const, path: `${path}?org=${org}`, method: 'PATCH' as const, base: { version: stay.version }, return_to: back }
+    const desktop_cancel = true as const
+    if (extension.amount_minor === 0) return leave
+    // A night with no price on the home leaves the amount to the host: the total as it is, saved once they change it.
+    if (extension.amount_minor === null) {
+      return form(t('add_an_amount_for_this_extension'), stayPrice(t, currency, stay.total_minor!, rate), commit,
+        { cancel_label: t('not_now'), desktop_cancel, save_label: t('save'), allow_unchanged: false, lead: t('extension_nights_unpriced', { count: extension.nights }) })
+    }
     const amount = money(extension.amount_minor)
-    // At a monthly rate the total already followed the dates; a total is suggested with what the added nights cost.
-    return form(t('add_value_1_for_this_extension', { value_1: amount }), stayPrice(t, currency, rate === null ? stay.total_minor! + extension.amount_minor : stay.total_minor!, rate),
-      { kind: 'submit_request', path: `${path}?org=${org}`, method: 'PATCH', base: { version: stay.version }, return_to: back },
-      { save_label: rate === null ? t('add_value_1', { value_1: amount }) : t('save'), cancel_label: t('not_now'), desktop_cancel: true, allow_unchanged: rate === null,
-        lead: rate === null ? t('extension_total_before', { total: money(stay.total_minor!), count: extension.nights })
-          : t('extension_monthly_total_now', { rate: money(rate), total: money(stay.total_minor!), amount, count: extension.nights }) })
+    // At a monthly rate the total already followed the dates, which the screen states; the host may still change the rate or price by a total.
+    if (rate !== null) {
+      return form(t('this_extension_adds_value_1', { value_1: amount }), stayPrice(t, currency, stay.total_minor!, rate), commit,
+        { cancel_label: t('done'), desktop_cancel, save_label: t('save'), allow_unchanged: false,
+          lead: t('extension_monthly_total_now', { rate: money(rate), total: money(stay.total_minor!), amount, count: extension.nights }) })
+    }
+    // A total is suggested with what the added nights cost.
+    return form(t('add_value_1_for_this_extension', { value_1: amount }), stayPrice(t, currency, stay.total_minor! + extension.amount_minor, rate), commit,
+      { cancel_label: t('not_now'), desktop_cancel, save_label: t('add_value_1', { value_1: amount }), allow_unchanged: true,
+        lead: t('extension_total_before', { total: money(stay.total_minor!), count: extension.nights }) })
   }
 
   // A deposit: what the business asks for and what it holds, then one form for each thing it can record.

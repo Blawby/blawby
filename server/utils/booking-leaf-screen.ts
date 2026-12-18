@@ -290,7 +290,7 @@ function bookingLeafDocument(event: H3Event, slug: string, bookingId: string, le
     const currency = stay.currency
     if (!isCurrencyCode(currency)) throw new Error(t('unsupported_stay_currency_value_1', { value_1: currency }))
     const rate = stay.monthly_rate_minor ?? null
-    const extension = stayExtension({ check_in_date: stay.check_in_date, check_out_date: added.from }, { ...stay, monthly_rate_minor: rate }, stayExtensionNightsFrom(added.rows, added.from, added.to))!
+    const extension = stayExtension({ ...stay, check_out_date: added.from }, { ...stay, monthly_rate_minor: rate }, stayExtensionNightsFrom(added.rows, added.from, added.to))!
     const money = (minor: number) => formatMinorAmount(minor, currency, locale)
     const commit = { kind: 'submit_request' as const, path: `${path}?org=${org}`, method: 'PATCH' as const, base: { version: stay.version }, return_to: back }
     const desktop_cancel = true as const

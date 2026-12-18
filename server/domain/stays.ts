@@ -3150,7 +3150,7 @@ export async function updateStay(db: DbClient, env: StayMutationEnv, inputAccess
   const extending = fields.check_in_date === before.check_in_date && fields.check_out_date > before.check_out_date && fields.monthly_rate_minor === null
   const added = extending ? stayExtensionNightsFrom(await executeBatch(db, stayExtensionNightsQueries({ query: '?', params: [access.organizationId] }, stayId, before.check_out_date, fields.check_out_date),
     { operation: 'Read stay extension nights' }), before.check_out_date, fields.check_out_date) : null
-  const extension = stayExtension(before, fields, added)
+  const extension = stayExtension({ ...before, created_at: current.created_at, timezone: current.timezone }, fields, added)
   const window = stayWindow(fields, home)
   const next = current.version + 1
   const now = new Date().toISOString()
@@ -5096,8 +5096,9 @@ export function stayQuoteNightQueries(organizationId: string, productId: string,
 }
 
 /** The booking discounts apply to the nightly prices before any payment terms. */
-function stayNightPrices(home: Pick<StayHomeCore, 'calendar_rules'>, stayed: readonly (Pick<StayNight, 'date'> & { price_minor: number })[], rate: StayRate, today: string, length = stayed.length) {
-  const discount = stayPricingDiscount(home.calendar_rules?.pricing_rules, length, days(today, stayed[0]!.date))
+function stayNightPrices(home: Pick<StayHomeCore, 'calendar_rules'>, stayed: readonly (Pick<StayNight, 'date'> & { price_minor: number })[], rate: StayRate, today: string,
+  stay: { nights: number; booked_on: string; check_in_date: string } = { nights: stayed.length, booked_on: today, check_in_date: stayed[0]!.date }) {
+  const discount = stayPricingDiscount(home.calendar_rules?.pricing_rules, stay.nights, days(stay.booked_on, stay.check_in_date))
   return stayed.map(({ date, price_minor }) => {
     const standard = discount ? changeNightPrice(price_minor, -discount) : price_minor
     return { date, price_minor: rate === 'non_refundable' ? nonRefundableNightPrice(standard) : standard }
@@ -5105,15 +5106,15 @@ function stayNightPrices(home: Pick<StayHomeCore, 'calendar_rules'>, stayed: rea
 }
 
 /**
- * The saved guest price for a consecutive range, independent of whether the guest can book it: a stay of those nights, or
- * those nights as part of a stay of `stayNights`, whose length sets their discount and cancellation tier.
+ * The saved guest price for a consecutive range, independent of whether the guest can book it: a stay of those nights booked
+ * today, or those nights as part of `stay`, whose length and lead time (from the day it was booked to its check-in) set
+ * their discounts, and whose length sets their cancellation tier.
  */
-export function stayNightPriceTotal(home: StayPricedHome, nights: readonly Pick<StayNight, 'date' | 'price_minor' | 'cancellation_policy'>[], stayNights?: number): number | null {
+export function stayNightPriceTotal(home: StayPricedHome, nights: readonly Pick<StayNight, 'date' | 'price_minor' | 'cancellation_policy'>[], stay?: { nights: number; booked_on: string; check_in_date: string }): number | null {
   if (!nights.length || nights.some(night => night.price_minor === null)) return null
-  const length = stayNights ?? nights.length
   // Part of a longer stay, the range has no arrival night of its own: the home's policy for the stay's length applies.
-  const rate = bookedPolicyFor(length, home, stayNights === undefined ? nights[0]!.cancellation_policy : null) === 'non_refundable' ? 'non_refundable' : 'refundable'
-  return stayNightPrices(home, nights.map(night => ({ date: night.date, price_minor: night.price_minor! })), rate, homeToday(home.timezone), length).reduce((total, night) => total + night.price_minor, 0)
+  const rate = bookedPolicyFor(stay?.nights ?? nights.length, home, stay ? null : nights[0]!.cancellation_policy) === 'non_refundable' ? 'non_refundable' : 'refundable'
+  return stayNightPrices(home, nights.map(night => ({ date: night.date, price_minor: night.price_minor! })), rate, homeToday(home.timezone), stay).reduce((total, night) => total + night.price_minor, 0)
 }
 
 /** What of a home prices a run of its nights. */
@@ -5124,24 +5125,25 @@ export interface StayExtension { from: string; nights: number; amount_minor: num
 
 /**
  * What moving a stay's check-out later added: the nights of [old check-out, new check-out), at a monthly rate
- * the months they add to its total, otherwise those nights at the home's nightly prices, with the length-of-stay
- * discount and cancellation tier of the whole new stay, or no amount when one of those nights has no price. Null when no night was added or check-in moved. `added` is the home and those nights, read by
+ * the months they add to its total, otherwise those nights at the home's nightly prices, with the discounts and
+ * cancellation tier of the whole new stay as booked (its length, and its lead time from the day it was booked to check-in), or no amount when one of those nights has no price. Null when no night was added or check-in moved. `added` is the home and those nights, read by
  * `stayExtensionNightsQueries`; a stay at a monthly rate needs none.
  */
-export function stayExtension(before: Pick<Stay, 'check_in_date' | 'check_out_date'>, after: Pick<Stay, 'check_in_date' | 'check_out_date' | 'monthly_rate_minor'>,
+export function stayExtension(before: Pick<Stay, 'check_in_date' | 'check_out_date' | 'created_at' | 'timezone'>, after: Pick<Stay, 'check_in_date' | 'check_out_date' | 'monthly_rate_minor'>,
   added: { home: StayPricedHome; nights: readonly Pick<StayNight, 'date' | 'price_minor' | 'cancellation_policy'>[] } | null): StayExtension | null {
   if (after.check_in_date !== before.check_in_date || after.check_out_date <= before.check_out_date) return null
   const from = before.check_out_date
   const nights = days(from, after.check_out_date)
   const rate = after.monthly_rate_minor
   if (rate !== null) {
-    return { from, nights, amount_minor: monthlyRateTotal({ ...after, monthly_rate_minor: rate }) - monthlyRateTotal({ ...before, monthly_rate_minor: rate }) }
+    return { from, nights, amount_minor: monthlyRateTotal({ ...after, monthly_rate_minor: rate }) - monthlyRateTotal({ check_in_date: before.check_in_date, check_out_date: before.check_out_date, monthly_rate_minor: rate }) }
   }
   const dates = nightDates([[from, after.check_out_date]])
   if (!added || added.nights.length !== dates.length || added.nights.some((night, index) => night.date !== dates[index])) {
     throw new Error(`The nights read for the extension of ${from} to ${after.check_out_date} are not those nights`)
   }
-  return { from, nights, amount_minor: stayNightPriceTotal(added.home, added.nights, days(after.check_in_date, after.check_out_date)) }
+  return { from, nights, amount_minor: stayNightPriceTotal(added.home, added.nights,
+    { nights: days(after.check_in_date, after.check_out_date), booked_on: localDateAt(new Date(before.created_at), before.timezone), check_in_date: after.check_in_date }) }
 }
 
 /** The home a stay is at and its nights of [from, to) with their prices, as statements of a caller's batch; `organization` is SQL naming the organization. */

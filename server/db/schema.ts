@@ -3318,6 +3318,7 @@ export const payment_refunds = sqliteTable("payment_refunds", {
  stripe_refund_id: text(),
  /** Stripe's refunded amount once it answers; NULL while a full-remaining refund is still with Stripe. */
  amount: integer(),
+ /** The reason sent to Stripe; 'business' when the business cancelled or declined and Stripe got none, 'provider' for a refund made in Stripe. */
  reason: text().notNull(),
  /** What the business told the buyer when it sent the money, as Airbnb's refund carries a message. */
  note: text(),

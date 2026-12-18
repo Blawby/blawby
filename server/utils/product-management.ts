@@ -9,7 +9,7 @@ import type { ProductBookingSetupInput } from '~/server/utils/availability'
 import type { PaymentBasis } from '~/shared/booking-payment'
 import { HTTPError } from 'nitro'
 import { BOOKING_HORIZON_DAYS, MAX_STAY_NIGHTS, STAY_REQUEST_EXCEPTION_FIELDS, STAY_WEEKEND_ADJUSTMENT_MIN, STAY_WEEKEND_ADJUSTMENT_MAX, stayWeekendPrice, parseStayCalendarRules, StayCalendarRuleError, readStayRestrictedWeekdays, type StayCalendarRules } from '~/shared/bookings'
-import { d1JsonArray, d1JsonValue, executeBatch, MERGED_SET, mergeStatements, presentProductSql, queryAll, queryFirst, schema, tableColumnsSql, withCte, type BatchQuery, type DbClient } from '~/server/db'
+import { d1JsonArray, d1JsonValue, executeBatch, MERGED_SET, mergeStatements, presentProductSql, queryAll, queryFirst, schema, tableColumnsSql, type BatchQuery, type DbClient } from '~/server/db'
 import { MAX_D1_BATCH_STATEMENTS } from '~/server/db/d1-limits'
 import { resourceLocalizationDeletionQueries } from '~/server/utils/localization'
 import { loadPublicSocialMedia } from '~/server/utils/public-social-image'
@@ -738,24 +738,23 @@ export function prepareCatalogOfferings(input: { organizationId: string | { sql:
   const selection = `${base}${input.includeDishes ? '' : " AND p.kind <> 'dish'"}${match ? ` AND p.id IN (${match.sql})` : ''}${page?.after ? ` AND (${name}, p.id) > (?, ?)` : ''}
     ${page ? `ORDER BY ${name}, p.id LIMIT ?` : ''}`
   const params = [...baseParams, ...match?.params ?? [], ...page?.after ?? [], ...page ? [page.size + 1] : []]
+  // The page's offerings are selected once; the cards, their relationships and their pictures read that set in one statement.
   const ids = { query: `SELECT p.id ${selection}`, params }
-  const relationships = productHydrationQueries(organizationId, ids).slice(0, 6)
-  const images = (owners: { sql: string; params: typeof params }) => mediaPlacementsQuery({ organizationId, ownerType: 'product', slot: 'image', owners })
-  const queries = [
-    { query: `SELECT ${PRODUCT_COLUMNS}, NULLIF(c.internal_name, '') AS stay_internal_name FROM (
-      SELECT ${PRODUCT_COLUMNS} ${selection}
-    ) p LEFT JOIN product_stay_configs c ON c.organization_id = p.organization_id AND c.product_id = p.id
-      AND EXISTS (SELECT 1 FROM product_booking_configs b WHERE b.organization_id = p.organization_id AND b.product_id = p.id AND b.unit = 'nights')
-    ORDER BY ${page ? "COALESCE(NULLIF(c.internal_name, ''), p.name)" : 'p.name'}, p.id`, params },
-    ...relationships,
-    // Materialize the selected IDs before projecting media so the scoped search
-    // stays within D1's expression depth limit on mixed catalogs.
-    match ? withCte('catalog_card_ids', ids, images({ sql: 'SELECT id FROM catalog_card_ids', params: [] }), true)
-      : images({ sql: ids.query, params }),
-  ]
+  const inSet = { query: `SELECT id FROM ${MERGED_SET}` }
+  const org = typeof organizationId === 'string' ? '?' : organizationId.sql
+  const merged = mergeStatements(ids, [
+    { query: `SELECT ${PRODUCT_COLUMNS}, NULLIF(c.internal_name, '') AS stay_internal_name FROM products p
+      LEFT JOIN product_stay_configs c ON c.organization_id = p.organization_id AND c.product_id = p.id
+        AND EXISTS (SELECT 1 FROM product_booking_configs b WHERE b.organization_id = p.organization_id AND b.product_id = p.id AND b.unit = 'nights')
+      WHERE p.organization_id = ${org} AND p.id IN (${inSet.query})
+      ORDER BY ${page ? "COALESCE(NULLIF(c.internal_name, ''), p.name)" : 'p.name'}, p.id`, params: typeof organizationId === 'string' ? [organizationId] : [] },
+    ...productHydrationQueries(organizationId, inSet).slice(0, 6),
+    mediaPlacementsQuery({ organizationId, ownerType: 'product', slot: 'image', owners: { sql: inSet.query, params: [] } }),
+  ])
   return {
-    queries,
-    read: ([products, ...rest]: Awaited<ReturnType<typeof executeBatch>>) => {
+    queries: [merged.query],
+    read: ([result]: Awaited<ReturnType<typeof executeBatch>>) => {
+      const [products, ...rest] = merged.read(result!)
       const rows = products!.results as Row[]
       const images = groupMediaPlacements(rest.at(-1)!.results)
       const offerings = hydrateProductRows(rows.map(mapProductRow), rest.slice(0, -1), new Map(), new Map())

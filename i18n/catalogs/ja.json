@@ -5134,6 +5134,7 @@
   "cms_metadata.today.not_cleaned_yet_cleaner_confirmed": "まだ清掃されていません · {cleaner}さんが確認済み",
   "cms_metadata.today.nothing_needs_you_in_the_coming_days": "今後数日間に対応することはありません",
   "cms_metadata.today.nothing_needs_you_today": "今日対応することはありません",
+  "cms_metadata.today.one_tap_when_it_s_finished": "終わったらワンタップ",
   "cms_metadata.today.open_booking": "予約を開く",
   "cms_metadata.today.open_guest_s_conversation": "{guest}さんの会話を開く",
   "cms_metadata.today.open_order": "注文を開く",

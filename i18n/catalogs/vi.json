@@ -5134,6 +5134,7 @@
   "cms_metadata.today.not_cleaned_yet_cleaner_confirmed": "Chưa dọn · {cleaner} đã xác nhận",
   "cms_metadata.today.nothing_needs_you_in_the_coming_days": "Những ngày tới không có việc cần bạn xử lý",
   "cms_metadata.today.nothing_needs_you_today": "Hôm nay không có việc cần bạn xử lý",
+  "cms_metadata.today.one_tap_when_it_s_finished": "Chạm một lần khi hoàn thành",
   "cms_metadata.today.open_booking": "Mở đặt chỗ",
   "cms_metadata.today.open_guest_s_conversation": "Mở cuộc trò chuyện của {guest}",
   "cms_metadata.today.open_order": "Mở đơn hàng",

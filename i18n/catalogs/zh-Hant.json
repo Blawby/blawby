@@ -5104,6 +5104,7 @@
   "cms_metadata.today.not_cleaned_yet_cleaner_confirmed": "尚未清潔 · {cleaner}已確認",
   "cms_metadata.today.nothing_needs_you_in_the_coming_days": "未來幾天沒有需要您處理的事項",
   "cms_metadata.today.nothing_needs_you_today": "今天沒有需要您處理的事項",
+  "cms_metadata.today.one_tap_when_it_s_finished": "完成後輕點一下",
   "cms_metadata.today.open_booking": "開啟預訂",
   "cms_metadata.today.open_guest_s_conversation": "開啟{guest}的對話",
   "cms_metadata.today.open_order": "開啟訂單",

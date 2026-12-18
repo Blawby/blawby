@@ -5104,6 +5104,7 @@
   "cms_metadata.today.not_cleaned_yet_cleaner_confirmed": "Non ancora pulita · {cleaner} ha confermato",
   "cms_metadata.today.nothing_needs_you_in_the_coming_days": "Niente richiede la tua attenzione nei prossimi giorni",
   "cms_metadata.today.nothing_needs_you_today": "Niente richiede la tua attenzione oggi",
+  "cms_metadata.today.one_tap_when_it_s_finished": "Un tocco quando è finito",
   "cms_metadata.today.open_booking": "Apri prenotazione",
   "cms_metadata.today.open_guest_s_conversation": "Apri la conversazione di {guest}",
   "cms_metadata.today.open_order": "Apri ordine",

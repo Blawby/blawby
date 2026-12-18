@@ -1,7 +1,8 @@
 import React, { useState } from 'react'
 import { Image, Pressable, ScrollView, View } from 'react-native'
 import { Text } from '../Typography'
-import type { ChecklistPhoto, ChecklistSubmissionView, TaskChecklist } from '../../../../shared/turnover-checklist-types'
+import type { ChecklistArrival, ChecklistPhoto, ChecklistSubmissionView, TaskChecklist } from '../../../../shared/turnover-checklist-types'
+import { formatCalendarDate } from '../../../../utils/timezone'
 import { IconButton, TextField } from '../FormControls'
 import { X } from '../Glyphs'
 import { Images } from '../ScreenGlyphs'
@@ -11,16 +12,23 @@ import { tones } from './Rows'
 import type { PhotoUploadLimit } from '../../../../shared/catalog-screen'
 import type { ThreadWords } from './Thread'
 
+/** Whose arrival a checklist's counts follow, in the app's language: "3 guests arriving Mon, Dec 21", or "No same-day arrival" where the baseline applies. */
+function arrivalWords(arrival: ChecklistArrival | null, L: ThreadWords, locale: string) {
+  if (!arrival) return L('cms.no_same_day_arrival')
+  const day = formatCalendarDate(arrival.check_in_date, locale, { weekday: 'short', month: 'short', day: 'numeric' })
+  return arrival.guests === 1 ? L('cms.one_guest_arriving_value_1', { value_1: day }) : L('cms.value_1_guests_arriving_value_2', { value_1: arrival.guests, value_2: day })
+}
+
 /** A submitted turnover checklist: progress, what is short first, each photo beside how it should look. */
-export function ChecklistCard({ checklist, sentAt, ink, L, view }: { checklist: ChecklistSubmissionView; sentAt: string; ink: CatalogInk; L: ThreadWords; view(photo: ChecklistPhoto): void }) {
+export function ChecklistCard({ checklist, sentAt, locale, ink, L, view }: { checklist: ChecklistSubmissionView; sentAt: string; locale: string; ink: CatalogInk; L: ThreadWords; view(photo: ChecklistPhoto): void }) {
   const done = checklist.items.filter(item => !item.flagged).length
-  const taken = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(sentAt))
+  const taken = new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(sentAt))
   const result = (item: ChecklistSubmissionView['items'][number]) => item.type === 'confirm'
     ? (item.confirmed ? L('cms.done') : L('cms.not_done'))
     : `${L('cms.value_1_of_value_2', { value_1: item.counted ?? 0, value_2: item.required ?? 0 })}${item.shortage ? ` · ${L('cms.short_by_value_1', { value_1: item.shortage })}` : ''}`
   const complete = done === checklist.items.length
   return <View testID="turnover-checklist-card" style={{ width: '100%', maxWidth: 448, padding: 16, borderRadius: 24, backgroundColor: ink.card, gap: 8 }}>
-    <Text style={{ color: ink.secondary }}>{L('cms.turnover_checklist_value_1', { value_1: checklist.arrival_label })}</Text>
+    <Text style={{ color: ink.secondary }}>{L('cms.turnover_checklist_value_1', { value_1: arrivalWords(checklist.arrival, L, locale) })}</Text>
     <Text style={{ color: ink.text, fontWeight: '600', fontSize: 16 }}>{checklist.summary}</Text>
     {/* Vue's progress: what is done of the list, green once all of it is, amber while anything is short. */}
     <View accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: checklist.items.length, now: done }} style={{ height: 6, borderRadius: 3, backgroundColor: ink.muted, overflow: 'hidden', marginTop: 4 }}>
@@ -46,7 +54,7 @@ export function ChecklistCard({ checklist, sentAt, ink, L, view }: { checklist: 
 }
 
 /** Done on a turnover with a checklist: each item with its reference photo, a yes/no or a number, and a photo where required. The server checks every answer and photo and names what is missing. */
-export function ChecklistSheet({ photoUpload, checklist, path, host, ink, L, view, close, done }: { photoUpload: PhotoUploadLimit; checklist: TaskChecklist; path: string; host: DashboardHost; ink: CatalogInk; L: ThreadWords
+export function ChecklistSheet({ photoUpload, checklist, path, locale, host, ink, L, view, close, done }: { photoUpload: PhotoUploadLimit; checklist: TaskChecklist; path: string; locale: string; host: DashboardHost; ink: CatalogInk; L: ThreadWords
   view(photo: ChecklistPhoto): void; close(): void; done(): void }) {
   const say = useMessage()
   const [answers, setAnswers] = useState<Record<string, { confirmed?: boolean; counted?: number }>>({})
@@ -97,7 +105,7 @@ export function ChecklistSheet({ photoUpload, checklist, path, host, ink, L, vie
     {!!error && <Text accessibilityRole="alert" style={{ color: ink.accent, paddingHorizontal: 16 }}>{error}</Text>}
     <ScrollView contentContainerStyle={{ padding: 16, gap: 16 }} keyboardShouldPersistTaps="handled">
       {/* Whose arrival the counts are for: "3 guests arriving Fri, Dec 20", or "No same-day arrival" where the baseline applies. */}
-      <Text testID="turnover-checklist-arrival" style={{ color: ink.secondary }}>{checklist.arrival_label}</Text>
+      <Text testID="turnover-checklist-arrival" style={{ color: ink.secondary }}>{arrivalWords(checklist.arrival, L, locale)}</Text>
       {checklist.items.map(item => <View key={item.id} style={{ gap: 10 }}>
         <View style={{ flexDirection: 'row', gap: 12 }}>
           {item.reference_photo ? <Pressable accessibilityRole="imagebutton" accessibilityLabel={item.title} onPress={() => view(item.reference_photo!)}>

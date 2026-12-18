@@ -82,7 +82,7 @@
 
 <script setup lang="ts">
 import { authClient } from '~/lib/auth-client'
-import { fetchOAuthClientPrelogin, oauthContinuationDestination } from '~/shared/auth/oauth-login'
+import { fetchOAuthClientPrelogin, isLapsedOAuthRequest, oauthContinuationDestination } from '~/shared/auth/oauth-login'
 const { t } = useI18n()
 
 
@@ -108,11 +108,15 @@ const session = authClient.useSession()
 const existingSession = computed(() => session.value.data?.user ?? null)
 
 onMounted(async () => {
-  // The banner names the app requesting access. With no client to look up, or
-  // a lookup that fails, the banner is omitted and the generic copy stands.
-  const client = await fetchOAuthClientPrelogin(route.query.client_id, window.location.search.slice(1))
-  clientName.value = client?.clientName ?? null
-  clientIcon.value = client?.logoUri ?? null
+  // The banner names the app requesting access; with no client to look up the
+  // generic copy stands. A request that lapsed says how to start again.
+  try {
+    const client = await fetchOAuthClientPrelogin(route.query.client_id, window.location.search.slice(1))
+    clientName.value = client?.clientName ?? null
+    clientIcon.value = client?.logoUri ?? null
+  } catch (cause) {
+    error.value = isLapsedOAuthRequest(cause) ? t('cms.oauth_consent_restart_from_original_app') : t('cms.something_went_wrong_please_try_again')
+  }
 })
 
 // ── Existing session state ────────────────────────────────────────────────────

@@ -236,9 +236,9 @@ const HomeRow = memo(function HomeRow({ row, columns, stays, bars, left, homeWid
     })}</View>
     <Animated.View style={[styles.pinned, pinnedTransform, { width: homeWidth, height: rowHeight, borderBottomColor: colors.border,
       borderBottomWidth: StyleSheet.hairlineWidth, backgroundColor: colors.background }]}>
-      <Pressable testID={`calendar-home-${home.product_id}`} style={styles.home} accessibilityRole="button" accessibilityLabel={home.internal_name}
+      <Pressable testID={`calendar-home-${home.product_id}`} style={[styles.home, compact && styles.compactHome]} accessibilityRole="button" accessibilityLabel={home.internal_name}
         accessibilityHint={[row.status_label, homeMinimum].filter(Boolean).join(', ')} accessibilityState={{ selected: picked }} onPress={() => press(home.product_id)}>
-        <View style={[styles.cover, { backgroundColor: colors.border }]}>
+        <View style={[styles.cover, compact && styles.compactCover, { backgroundColor: colors.border }]}>
           {home.photos[0] ? <Image source={{ uri: home.photos[0].url }} resizeMethod="resize" accessible={false} style={styles.coverImage} />
             : <Text style={[styles.coverInitial, { color: colors.text }]}>{home.internal_name.slice(0, 1).toUpperCase()}</Text>}
         </View>
@@ -1007,6 +1007,8 @@ const styles = StyleSheet.create({
   cells: { position: 'absolute', top: 0, bottom: 0, flexDirection: 'row', alignItems: 'center' },
   pinned: { position: 'absolute', zIndex: 1, top: 0, bottom: 0, left: 0 },
   home: allHomesVisual.home,
+  compactHome: allHomesVisual.compactHome,
+  compactCover: allHomesVisual.compactCover,
   cover: allHomesVisual.cover,
   coverInitial: allHomesVisual.coverInitial,
   coverImage: { width: '100%', height: '100%' },

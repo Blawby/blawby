@@ -108,6 +108,9 @@ export const allHomesVisual = {
   dayNumber: { fontSize: 14, fontWeight: '600', fontVariant: ['tabular-nums'] as 'tabular-nums'[] },
   channelMark: { position: 'absolute', top: 4, right: 4 },
   home: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 8, paddingRight: 6 },
+  /** Below the wide breakpoint every row narrows its spacing and cover, so a status keeps two whole lines beside it. */
+  compactHome: { gap: 4, paddingLeft: 4, paddingRight: 3 },
+  compactCover: { width: 24, height: 24 },
   cover: { width: 32, height: 32, borderRadius: 6, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
   coverInitial: { fontSize: 14, fontWeight: '600' },
   homeName: { fontSize: 13, lineHeight: 16, fontWeight: '600' },

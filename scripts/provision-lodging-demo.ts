@@ -355,7 +355,7 @@ async function saveWelcomeDraft(home: Home, q: string) {
   console.log(`Verified ${BASE}/dashboard/${DEMO.slug}?range=upcoming: Today CTA carries a welcome draft from saved home instructions to ${BASE}${card.to}`)
 }
 
-async function saveRequiredPhotoChecklist(home: Home, organizationId: string, q: string) {
+async function saveRequiredPhotoChecklist(home: Home, organizationId: string, cleaner: { member_id: string; name: string }, q: string) {
   const path = `/api/dashboard/stay-homes/${home.product_id}/turnover-checklist?${q}`
   const { checklist } = (await call<{ checklist: HomeTurnoverChecklist }>('GET', path)).data
   if (!checklist.items.some(item => item.photo_required)) {
@@ -364,11 +364,10 @@ async function saveRequiredPhotoChecklist(home: Home, organizationId: string, q:
         { title: 'Leave the bed ready for arrival', type: 'confirm', instructions: 'Attach a photo of the freshly made bed.', photo_required: true }],
     })
   }
-  type Job = { product_id: string | null; status: string; checklist: { items: Array<{ photo_required: boolean }> } | null }
-  const { sections } = (await call<{ sections: Array<{ tasks: Job[] }> }>('GET', `/api/organizations/${organizationId}/tasks?range=today&assignee=all&kind=turnover`)).data
-  const job = sections.flatMap(section => section.tasks).find(task => task.product_id === home.product_id && task.status === 'open' && task.checklist?.items.some(item => item.photo_required))
-  if (!job) throw new StepError(`${home.name} has no open clean today asking for a required photo`)
-  console.log(`Verified ${BASE}/dashboard/${DEMO.slug}: ${home.name}'s open clean asks for a required photo`)
+  const job = (await openCleans(organizationId)).find(task => task.product_id === home.product_id
+    && task.assignee?.id === cleaner.member_id && task.checklist?.items.some(item => item.photo_required))
+  if (!job) throw new StepError(`${home.name} has no open clean assigned to ${cleaner.name} asking for a required photo`)
+  console.log(`Verified ${BASE}${job.path}: ${home.name}'s open clean is ${cleaner.name}'s and asks for a required photo`)
 }
 
 /** A shared group for the existing demo roster; Better Auth owns every seat. */
@@ -463,6 +462,113 @@ async function saveGuestReviews(organizationId: string, homeIds: string[]) {
     const scores = submitted.map(review => review[key])
     console.log(`${key}: ${scores.length} rating(s), average ${(scores.reduce((sum, score) => sum + score, 0) / scores.length).toFixed(1)}, ${(100 * scores.filter(score => score === 5).length / scores.length).toFixed(0)}% five-star`)
   }
+}
+
+/** The roster's cleaner cleans every home: each home's open cleans nobody has accepted go to them. */
+async function saveCleaner(organizationId: string, homeIds: string[], q: string) {
+  const { members } = (await call<{ members: Array<{ member_id: string; name: string; role: string }> }>('GET', `/api/dashboard/team/members?${q}`)).data
+  const cleaner = members.find(member => member.role.split(',').includes('cleaner'))
+  if (!cleaner) throw new StepError('The demo roster has no member with the cleaner role')
+  for (const id of homeIds) {
+    const { team } = (await call<{ team: { cleaner_ids: string[] } }>('GET', `/api/dashboard/stay-homes/${id}/cleaning?${q}`)).data
+    if (team.cleaner_ids.includes(cleaner.member_id)) continue
+    await call('PUT', `/api/messages/listings/${id}/participants?organization_id=${organizationId}`, { member_id: cleaner.member_id, access: 'tasks' })
+    const { team: saved } = (await call<{ team: { cleaner_ids: string[] } }>('GET', `/api/dashboard/stay-homes/${id}/cleaning?${q}`)).data
+    if (!saved.cleaner_ids.includes(cleaner.member_id)) throw new StepError(`${cleaner.name} did not become a cleaner of home ${id}`)
+  }
+  // A clean someone accepted stays with whoever holds it: reassigning clears the acceptance.
+  const handed = (job: Job) => homeIds.includes(job.product_id!) && job.confirmation?.state !== 'confirmed'
+  for (const job of await openCleans(organizationId)) {
+    if (!handed(job) || job.assignee?.id === cleaner.member_id) continue
+    await call('PATCH', `/api/organizations/${organizationId}/tasks/${job.id}`, { version: job.version, assigned_member_id: cleaner.member_id })
+  }
+  const left = (await openCleans(organizationId)).filter(job => handed(job) && job.assignee?.id !== cleaner.member_id)
+  if (left.length) throw new StepError(`${left.length} unaccepted open clean(s) are not ${cleaner.name}'s`)
+  console.log(`Verified ${cleaner.name} cleans all ${homeIds.length} homes and holds every open clean nobody has accepted`)
+  return cleaner
+}
+
+type Job = { id: string; version: number; path: string; product_id: string | null; status: string; assignee: { id: string } | null; checklist: { items: Array<{ photo_required: boolean }> } | null; confirmation: { state: 'confirmed' | 'not_confirmed' | 'offered' } | null }
+
+/** Today's and upcoming open cleans, as Today and the job list read them. */
+async function openCleans(organizationId: string) {
+  const jobs: Job[] = []
+  for (const range of ['today', 'upcoming']) {
+    const { sections } = (await call<{ sections: Array<{ tasks: Job[] }> }>('GET', `/api/organizations/${organizationId}/tasks?range=${range}&assignee=all&kind=turnover`)).data
+    jobs.push(...sections.flatMap(section => section.tasks).filter(job => job.status === 'open' && !jobs.some(seen => seen.id === job.id)))
+  }
+  return jobs
+}
+
+/** Earlier guests of the loft who paid by bank transfer or in cash, enough that Earnings' last 12 months run past one page. */
+const PAST_GUESTS = [
+  'Clara Hughes', 'Tomás Ferreira', 'Grace Whitfield', 'Kenji Watanabe', 'Amélie Laurent', 'Owen Gallagher', 'Sara Lindgren', 'Ravi Menon',
+  'Chloe Dubois', 'Mateus Costa', 'Hannah Becker', 'Liam O’Connor', 'Yuki Tanaka', 'Nina Petrova', 'Diego Herrera', 'Freya Nilsson',
+  'Arjun Kapoor', 'Isla Murray', 'Felix Wagner', 'Leah Goldberg', 'Marco Bianchi', 'Zoe Castillo', 'Henrik Dahl', 'Ana Ribeiro',
+] as const
+
+async function saveEarningsHistory(home: Home, q: string) {
+  const transactions = async () => (await call<{ next_cursor: string | null }>('GET', `/api/dashboard/payments?${q}&view=transactions`)).data
+  if (!(await transactions()).next_cursor) {
+    const day = today(home.timezone)
+    const from = addDays(day, -300)
+    const { homes: [calendar] } = (await call<{ homes: Array<{ nights: CalendarNight[] }> }>('GET',
+      `/api/dashboard/bookings/calendar?${q}&unit=nights&product_id=${home.product_id}&from=${from}&to=${addDays(day, -14)}`)).data
+    const free = (night: CalendarNight | undefined) => Boolean(night && !night.booking_id && !night.closed)
+    const nights = calendar?.nights ?? []
+    let guest = 0
+    for (let at = 0; at + 2 < nights.length && guest < PAST_GUESTS.length; at++) {
+      if (!free(nights[at]) || !free(nights[at + 1]) || !free(nights[at + 2])) continue
+      const checkIn = nights[at]!.date
+      const total = 3 * HOMES.find(spec => spec.name === home.name)!.base_price_minor
+      await call('POST', `/api/dashboard/bookings?${q}`, {
+        product_id: home.product_id, idempotency_key: `lodging-demo:${home.product_id}:history:${checkIn}`,
+        check_in_date: checkIn, check_out_date: addDays(checkIn, 3), adults: 2, guest_name: PAST_GUESTS[guest], total_minor: total,
+        payment: { amount_minor: total, method: guest % 3 === 2 ? 'cash' : 'bank_transfer', paid_on: checkIn },
+      }, [201])
+      guest++
+      at += 9
+    }
+  }
+  if (!(await transactions()).next_cursor) throw new StepError('Earnings for the last 12 months still fit on one page')
+  console.log(`Verified ${BASE}/dashboard/${DEMO.slug}/earnings/transactions: the last 12 months run past one page`)
+}
+
+/**
+ * A restaurant set up through website setup like a new owner's, with its seeded location removed, so the first-menu flow starts
+ * from nothing. Only the run that creates it empties it; later runs leave what a walk made.
+ */
+const FIRST_MENU = { name: 'Juniper Table', subdomain: 'juniper-table-demo' } as const
+
+async function saveFirstMenuWorkspace() {
+  type Listed = { organizations: Array<{ id: string; slug: string }> }
+  const find = async () => (await call<Listed>('GET', '/api/account/organizations?onboarding_status=active')).data.organizations.find(row => row.slug === FIRST_MENU.subdomain)
+  const existing = await find()
+  if (existing) {
+    const q = `org=${encodeURIComponent(existing.slug)}`
+    const { locations } = (await call<{ locations: unknown[] }>('GET', `/api/dashboard/locations?${q}`)).data
+    const { products } = (await call<{ products: unknown[] }>('GET', `/api/editor/organizations/${existing.id}/products`)).data
+    console.log(`${FIRST_MENU.name} exists with ${locations.length} location(s) and ${products.length} product(s); left as it is`)
+    return
+  }
+  const answers = { vertical: 'restaurant', name: FIRST_MENU.name, place_id: '', subdomain: FIRST_MENU.subdomain, country: 'US', street_address: '214 NW Juniper Street', address_line_2: '',
+    city: 'Portland', region: 'OR', postal_code: '97209', timezone: 'America/Los_Angeles', source_locale: 'en', currency: 'USD', confirmation_mode: '' }
+  let step: string | undefined = 'type'
+  for (let guard = 0; step && guard < 8; guard++) {
+    step = (await call<{ next?: string }>('POST', '/api/dashboard/onboarding/step', { step, answers })).data.next
+  }
+  if (step) throw new StepError(`Website setup for ${FIRST_MENU.name} stopped at step "${step}" after 8 steps without finishing`)
+  const found = await find()
+  if (!found) throw new StepError(`Website setup did not make ${FIRST_MENU.name} an active workspace`)
+  const q = `org=${encodeURIComponent(found.slug)}`
+  type Locations = { locations: Array<{ id: string }> }
+  for (const location of (await call<Locations>('GET', `/api/dashboard/locations?${q}`)).data.locations) {
+    await call('DELETE', `/api/organizations/${found.id}/locations/${location.id}`)
+  }
+  const { locations } = (await call<Locations>('GET', `/api/dashboard/locations?${q}`)).data
+  const { products } = (await call<{ products: unknown[] }>('GET', `/api/editor/organizations/${found.id}/products`)).data
+  if (locations.length || products.length) throw new StepError(`${FIRST_MENU.name} still has ${locations.length} location(s) and ${products.length} product(s)`)
+  console.log(`Verified ${BASE}/dashboard/${found.slug}: ${FIRST_MENU.name} has no locations and no menu`)
 }
 
 async function organization() {
@@ -609,7 +715,10 @@ async function main() {
     await saveWelcomeDraft(home, q)
     await saveMapPin(homes.get(villa.name)!, q, { latitude: 8.0326, longitude: 98.8225 })
     await saveTeamConversation(org.id, org.member_id, q)
-    await saveRequiredPhotoChecklist(home, org.id, q)
+    const cleaner = await saveCleaner(org.id, HOMES.map(spec => homes.get(spec.name)!.product_id), q)
+    await saveRequiredPhotoChecklist(home, org.id, cleaner, q)
+    await saveEarningsHistory(home, q)
+    await saveFirstMenuWorkspace()
   }
   await saveGuestReviews(org.id, HOMES.map(spec => homes.get(spec.name)!.product_id))
   console.log(`Site: ${TARGET.site}`)

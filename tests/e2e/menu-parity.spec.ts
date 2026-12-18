@@ -333,7 +333,8 @@ test('the agreement opens with its held text and refreshes behind the editor', a
     expect(personal?.to).toBeUndefined()
     expect(personal?.action).toBeUndefined()
     await page.goto(ACCOUNT_WORKSPACE_PICKER.to)
-    await expect(visibleRow(page, 'personal')).toBeDisabled()
+    // The account screen behind the sheet has its own "personal" row (Personal information); the sheet's Personal is a disabled button.
+    await expect(page.getByRole('button', { name: 'Personal', exact: true })).toBeDisabled()
     await picture(page, info, 'workspace-picker-personal')
     expect((await page.request.post('/api/auth/organization/set-active', { headers: authRequestHeaders(baseURL!), data: { organizationId: other.organizationId } })).status()).toBe(200)
     await page.goto(`/dashboard/${other.slug}`)
@@ -421,7 +422,10 @@ test('the listing scroll clears View and other Catalog filters expose their tool
 
   for (const [kind, add, search] of [['experience', 'Add experience', 'Search experiences'], ['item', 'Add product', 'Search products']]) {
     await page.goto(`${root}?kind=${kind}`)
-    await expect(page.getByRole('link', { name: add, exact: true })).toHaveAttribute('href', `${root}/new?kind=${kind}`)
+    // The header's Add, not the empty state's action that goes to the same place.
+    const addLink = page.getByTestId('catalog-add').filter({ visible: true })
+    await expect(addLink).toHaveAccessibleName(add)
+    await expect(addLink).toHaveAttribute('href', `${root}/new?kind=${kind}`)
     await expect(page.getByRole('searchbox', { name: search, exact: true })).toBeVisible()
     await picture(page, info, `catalog-${kind}`)
   }

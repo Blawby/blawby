@@ -646,7 +646,7 @@ const catalogScreenSchema = z.object({
   /** Heading over the rows flagged `optional_detail`, the details not added yet. */
   add_detail_label: z.optional(z.string()),
   filter_label: z.optional(z.string()), active_filter: z.optional(z.string()), /** Cards: raised editor cards. Grid: the rows with a picture as square tiles, the rest as rows below them. */
-  row_style: z.optional(z.enum(['cards', 'grid'])), filter_style: z.optional(z.enum(['segmented', 'pills'])),
+  row_style: z.optional(z.enum(['cards', 'grid'])), filter_style: z.optional(z.literal('segmented')),
   revision: z.optional(z.string()), save_in_header: z.optional(z.literal(true)), save_label: z.optional(z.string()), cancel_label: z.optional(z.string()), close_on_save: z.optional(z.boolean()),
   /** The save moves money or removes something for good, so its button is Vue's error colour, as Approve refund. */
   save_destructive: z.optional(z.literal(true)),

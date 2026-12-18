@@ -1,4 +1,4 @@
-import { stayAvailabilityWindowLabel, stayRequestExceptionField } from '~/shared/lodging-booking'
+import { stayAvailabilityWindowLabel, stayRequestExceptionField, type LodgingConfirmationMode } from '~/shared/lodging-booking'
 import { HTTPError, type H3Event } from 'nitro'
 import type { MemberResources } from '~/server/utils/dashboard-context'
 import { applicationLocale } from '~/server/utils/localization'
@@ -9,7 +9,7 @@ import { formatTime, timezoneLabel } from '~/utils/timezone'
 import { productDetailFields, STAY_DESCRIPTION_DETAIL_KEYS, STAY_LOCATION_DETAIL_KEYS, STAY_QUIET_HOUR_TIMES, stayHouseRuleToggles } from '~/shared/product-details'
 import type { DashboardProductRead, ProductReadLeaf } from '~/server/utils/dashboard-editor-resources'
 import { stayArrivalSummary } from '~/shared/stay-arrival'
-import { AIRBNB_AVAILABILITY_WINDOWS, STAY_AVAILABILITY_WINDOWS, MAX_STAY_NIGHTS, STAY_GAP_NIGHTS, STAY_LAST_MINUTE, STAY_TURNOVER_DAYS } from '~/shared/bookings'
+import { STAY_AVAILABILITY_WINDOW_24_MONTHS, MAX_STAY_NIGHTS, STAY_GAP_NIGHTS, STAY_LAST_MINUTE, STAY_TURNOVER_DAYS, type StayCalendarRules } from '~/shared/bookings'
 import { STAY_SAFETY_DETAILS_LIMIT, stayAlarmLines, staySafetyDetailFields, staySafetyFields, staySafetyLines, staySafetySections, type StaySafetySection } from '~/shared/stay-safety'
 import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
 import { PRODUCT_LIMITS } from '~/shared/product-limits'
@@ -21,18 +21,21 @@ import { MAP_STYLE } from '~/server/utils/stay-setup-screen'
 import { platformText } from '~/shared/platform-locales'
 import { listingScreenEndpoint, locationsScreenEndpoint, type CatalogField, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
 
-import { stayPriceHelp } from '~/server/utils/stay-home-screen'
+import { stayPriceHelp, type CalendarSettingsContext } from '~/server/utils/stay-home-screen'
 import { BATCH_VIEWER } from '~/server/utils/member-access'
 import { airbnbCalendarMappingsQuery, type AirbnbCalendarMapping } from '~/server/integrations/channex/ari'
 
 const PRODUCT_SCREENS = new Set(['description', 'accessibility', 'location', 'internal-name', 'amenities', 'amenities/unavailable', 'property-type', 'custom-link', 'security-deposit', 'arrival-time', 'house-rules', 'house-rules/arrival-time', 'guests', 'availability', 'rooms', 'additional-rules', 'cancellation', 'cancellation/standard', 'cancellation/long-term', 'cancellation/additional'])
 
-export function stayCancellationRows(slug: string, productId: string, locale: string, stay: Pick<NonNullable<DashboardProductRead['product']['stay']>, 'cancellation_policy' | 'long_term_cancellation_policy' | 'non_refundable_option'>): CatalogRow[] {
+/** The home's cancellation policies, each opening its editor under the listing, or under the calendar's settings when `calendar` places them there. */
+export function stayCancellationRows(slug: string, productId: string, locale: string, stay: Pick<NonNullable<DashboardProductRead['product']['stay']>, 'cancellation_policy' | 'long_term_cancellation_policy' | 'non_refundable_option'>, calendar?: CalendarSettingsContext): CatalogRow[] {
   const t = (key: string) => platformText(locale, `cms.${key}`)
   const row = (id: string, label: string, summary: string, value: string): CatalogRow => ({
     id, label, summary, value,
-    to: `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}/cancellation/${id}`,
-    document: { kind: 'catalog_screen', endpoint: listingScreenEndpoint(slug, productId, `cancellation/${id}`) },
+    ...calendar?.link(`cancellation-${id}`) ?? {
+      to: `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}/cancellation/${id}`,
+      document: { kind: 'catalog_screen' as const, endpoint: listingScreenEndpoint(slug, productId, `cancellation/${id}`) },
+    },
   })
   return [
     row('standard', t('short_term_stays'), t('for_less_than_28_nights'), stay.cancellation_policy ? stayCancellationPolicies(locale)[stay.cancellation_policy].label : t('not_set')),
@@ -41,8 +44,83 @@ export function stayCancellationRows(slug: string, productId: string, locale: st
   ]
 }
 
+function numberField(key: string, label: string, value: number | null, min: number, max: number, locale: string, extra: Partial<CatalogField> = {}): CatalogField {
+  return { key, label, kind: 'number', value: value === null ? '' : String(value), min, max, ...(value === null ? { placeholder: platformText(locale, 'cms.not_set') } : {}), ...extra }
+}
+
+/** Airbnb's advance notice of a day or more, in hours; less than a day is the same day, with the hours it still needs before check-in. */
+const NOTICE_DAYS = [24, 48, 72, 168]
+
+/**
+ * A home's availability rules, as its listing's Availability and the calendar's settings show and edit them: each its field, the value it reads as,
+ * the fields that follow it on its editor and the field its request exception belongs to.
+ */
+export function stayAvailabilitySettings(stay: { min_nights: number; calendar_rules: StayCalendarRules | null; confirmation_mode: LodgingConfirmationMode }, locale: string, mapped: boolean) {
+  const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
+  const rules = stay.calendar_rules
+  const numberFormat = new Intl.NumberFormat(locale)
+  const units = (value: number, unit: 'hour' | 'day' | 'month') => new Intl.NumberFormat(locale, { style: 'unit', unit, unitDisplay: 'long' }).format(value)
+  const inNights = (value: number) => value === 1 ? t('1_night') : t('stay_preparation_nights', { value_1: numberFormat.format(value) })
+  const number = (key: string, label: string, value: number | null, min: number, max: number, extra: Partial<CatalogField> = {}) => numberField(key, label, value, min, max, locale, extra)
+  type Entry = { id: string; field: CatalogField; summary: string; more?: CatalogField[]; exception?: CatalogField }
+  const nightRule = (id: string, key: string, label: string, value: number | undefined, max: number, extra: Partial<CatalogField> = {}): Entry => ({
+    id, field: number(key, t(label), value ?? null, 1, max, { figure: { step: 1 }, optional: true, placeholder: t('not_set'), ...extra }),
+    summary: value === undefined ? extra.placeholder ?? t('not_set') : inNights(value),
+  })
+  const window: Entry = { id: 'last-minute-window', field: number('stay.calendar_rules.last_minute_days', t('stay_last_minute_window'), rules?.last_minute_days ?? null, 0, STAY_LAST_MINUTE.max_days,
+    { figure: { step: 1 }, suffix: t('stay_days_unit'), placeholder: t('not_set'), hint: t('stay_last_minute_window_detail') }),
+    summary: rules?.last_minute_days === undefined ? t('not_set') : units(rules.last_minute_days, 'day') }
+  const lastMinimum = nightRule('last-minute-minimum', 'stay.calendar_rules.last_minute_min_nights', 'stay_last_minute_minimum', rules?.last_minute_min_nights, MAX_STAY_NIGHTS, { optional: false })
+  const weekdays = rules?.day_of_week_min_nights ?? Array<number>(7).fill(-1)
+  const settings = [
+    { id: 'availability-window', key: 'max_days_notice', offered: [...mapped ? [] : [STAY_AVAILABILITY_WINDOW_24_MONTHS], 365, 270, 180, 90, -1, 0], label: 'stay_availability_window', hint: 'stay_availability_window_detail',
+      choice: (days: number) => stayAvailabilityWindowLabel(days, locale) },
+    { id: 'preparation-time', key: 'turnover_days', offered: STAY_TURNOVER_DAYS, label: 'stay_preparation_time', hint: 'calendar_settings_preparation_help',
+      choice: (nights: number) => nights === 0 ? t('stay_no_nights_blocked') : t('stay_blocked_nights_before_and_after', { value_1: inNights(nights) }) },
+  ] as const
+  // Airbnb's advance notice: the same day or a few days, and for the same day how long before check-in a guest can still book. Every stored value stays chosen.
+  const lead = rules?.booking_lead_time
+  const sameDay = lead !== undefined && lead < 24
+  const dayNotice = (hours: number) => t('at_least_value_1', { value_1: units(hours / 24, 'day') })
+  const beforeCheckIn = (hours: number) => hours === 0 ? t('up_until_check_in') : t('value_1_before_check_in', { value_1: units(hours, 'hour') })
+  const notice: CatalogField = { key: 'stay.calendar_rules.advance_notice', label: t('advance_notice'), hint: t('calendar_settings_notice_help'), hide_label: true, kind: 'select', choice_layout: 'cards', optional: true,
+    value: lead === undefined ? '' : sameDay ? 'same_day' : String(lead),
+    choices: [{ value: 'same_day', label: t('stay_same_day'), body: {} },
+      ...[...new Set([...NOTICE_DAYS, ...lead !== undefined && !sameDay ? [lead] : []])].map(hours => ({ value: String(hours), label: dayNotice(hours), body: { booking_lead_time: hours } }))] }
+  const sameDayNotice: CatalogField = { key: 'stay.calendar_rules.booking_lead_time', label: t('same_day_advance_notice'), kind: 'select', value: sameDay ? String(lead) : '0',
+    visible_when: [{ field: notice.key, values: ['same_day'] }],
+    choices: Array.from({ length: 24 }, (_, hours) => ({ value: String(hours), label: beforeCheckIn(hours), body: { booking_lead_time: hours } })) }
+  // A check-in day's own minimum, kept under the minimum it departs from, as Airbnb's Customize by check-in day.
+  const days = weekdays.map((saved, day) => {
+    const weekday = new Intl.DateTimeFormat(locale, { weekday: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(2024, 0, 1 + day)))
+    const label = t('minimum_nights_when_checking_in_on_value_1', { value_1: weekday })
+    const entry = nightRule(`check-in-day/${day}`, `stay.calendar_rules.day_of_week_min_nights.${day}`, 'minimum_nights', saved > 0 ? saved : undefined, MAX_STAY_NIGHTS,
+      { placeholder: t('value_1_default', { value_1: inNights(stay.min_nights) }) })
+    return { ...entry, weekday, field: { ...entry.field, label } }
+  })
+  const entries: Entry[] = [
+    nightRule('minimum-nights', 'stay.min_nights', 'minimum_nights', stay.min_nights, MAX_STAY_NIGHTS, { optional: false, hint: t('date_specific_minimums_take_precedence_over_this_default') }),
+    nightRule('maximum-nights', 'stay.calendar_rules.default_max_nights', 'maximum_nights', rules?.default_max_nights, MAX_STAY_NIGHTS),
+    { id: 'advance-notice', field: notice, more: [sameDayNotice], exception: sameDayNotice,
+      summary: lead === undefined ? t('not_set') : sameDay ? lead === 0 ? t('stay_same_day') : `${t('stay_same_day')} · ${beforeCheckIn(lead)}` : dayNotice(lead) },
+    ...settings.map(({ id, key, offered, label, hint, choice }): Entry => {
+      const saved = rules?.[key]
+      const values = new Set<number>(offered)
+      if (saved !== undefined) values.add(saved)
+      const field: CatalogField = { key: `stay.calendar_rules.${key}`, label: t(label), hint: t(hint), hide_label: true, kind: 'select', choice_layout: 'cards', optional: true,
+        value: saved === undefined ? '' : String(saved),
+        choices: [...values].map(value => ({ value: String(value), label: choice(value), body: { [key]: value } })) }
+      return { id, field, summary: saved === undefined ? t('not_set') : choice(saved) }
+    }),
+    nightRule('gap-nights', 'stay.calendar_rules.gap_nights', 'stay_gap_nights', rules?.gap_nights, STAY_GAP_NIGHTS.max, { hint: t('stay_gap_nights_detail') }),
+    window, lastMinimum,
+    ...days,
+  ]
+  return { entries, days, window, lastMinimum, weekdays, inNights }
+}
+
 /** The leaves that save the stay's own fields or details through the one product operation, drawn from the product's editor read. */
-export function productLeafScreen(event: H3Event, slug: string, productId: string, screen: string): ProductReadLeaf | null {
+export function productLeafScreen(event: H3Event, slug: string, productId: string, screen: string, calendar?: CalendarSettingsContext): ProductReadLeaf | null {
   const detail = screen.startsWith('location/') ? screen.slice('location/'.length) : null
   const accessibility = screen.startsWith('accessibility/') || screen.startsWith('photo/rooms/')
   const section = screen.startsWith('description/') ? screen.slice('description/'.length) : detail === 'address' || detail === 'sharing' || detail === 'pin' ? null : detail
@@ -56,11 +134,11 @@ export function productLeafScreen(event: H3Event, slug: string, productId: strin
     read: ({ product, locations, custom_link_url }, { organization, rows }) => {
       const mapped = mappings ? (rows.at(-1)!.results as AirbnbCalendarMapping[]).some(mapping => mapping.active === 1)
         : availability && rows.at(-1)!.results.length > 0
-      return productLeaf(event, slug, productId, screen, section, safety, product, locations, organization, mapped, custom_link_url)
+      return productLeaf(event, slug, productId, screen, section, safety, product, locations, organization, mapped, custom_link_url, calendar)
     } }
 }
 
-function productLeaf(event: H3Event, slug: string, productId: string, screen: string, section: string | null, safety: boolean, product: DashboardProductRead['product'], locations: DashboardProductRead['locations'], organization: MemberResources['organization'], mapped: boolean, publicUrl: string | null): CatalogScreenDocument {
+function productLeaf(event: H3Event, slug: string, productId: string, screen: string, section: string | null, safety: boolean, product: DashboardProductRead['product'], locations: DashboardProductRead['locations'], organization: MemberResources['organization'], mapped: boolean, publicUrl: string | null, calendar?: CalendarSettingsContext): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const stay = product.stay
@@ -71,8 +149,9 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
     commit: { kind: 'submit_request', path: `/api/editor/organizations/${encodeURIComponent(product.organization_id)}/products/${encodeURIComponent(productId)}`, method: 'PATCH',
       base: { updated_at: product.updated_at, ...write }, return_to: to },
   })
-  const number = (key: string, label: string, value: number | null, min: number, max: number, extra: Partial<CatalogField> = {}): CatalogField =>
-    ({ key, label, kind: 'number', value: value === null ? '' : String(value), min, max, ...(value === null ? { placeholder: t('not_set') } : {}), ...extra })
+  const number = (key: string, label: string, value: number | null, min: number, max: number, extra: Partial<CatalogField> = {}): CatalogField => numberField(key, label, value, min, max, locale, extra)
+  // Opened from the calendar's settings, an editor returns there and closes with its X, as Airbnb's, its Save the only button below it.
+  const inCalendar: Partial<CatalogScreenDocument> = calendar ? { back_to: calendar.back, cancel_label: undefined } : {}
   const policyChoices = (policies: Record<string, { label: string; terms: readonly string[] }>) => Object.entries(policies).map(([value, policy]) => ({ value, label: policy.label, description: policy.terms.join('\n') }))
   const link = (id: string, label: string, summary: string, to: string, group?: keyof ReturnType<typeof stayAmenityGroups>): CatalogRow =>
     ({ id, label, summary, to: group ? `${to}?${new URLSearchParams({ amenity_group: group })}` : to,
@@ -284,51 +363,9 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
     case 'availability': {
       const rules = stay.calendar_rules
       const index = `${base}/availability`
-      const numberFormat = new Intl.NumberFormat(locale)
-      const units = (value: number, unit: 'hour' | 'day' | 'month') => new Intl.NumberFormat(locale, { style: 'unit', unit, unitDisplay: 'long' }).format(value)
-      const inNights = (value: number) => value === 1 ? t('1_night') : t('stay_preparation_nights', { value_1: numberFormat.format(value) })
-      const nightRule = (id: string, key: string, label: string, value: number | undefined, max: number, extra: Partial<CatalogField> = {}) => ({
-        id, field: number(key, t(label), value ?? null, 1, max, { figure: { step: 1 }, optional: true, placeholder: t('not_set'), ...extra }),
-        summary: value === undefined ? extra.placeholder ?? t('not_set') : inNights(value),
-      })
-      const window = { id: 'last-minute-window', field: number('stay.calendar_rules.last_minute_days', t('stay_last_minute_window'), rules?.last_minute_days ?? null, 0, STAY_LAST_MINUTE.max_days,
-        { figure: { step: 1 }, suffix: t('stay_days_unit'), placeholder: t('not_set'), hint: t('stay_last_minute_window_detail') }),
-        summary: rules?.last_minute_days === undefined ? t('not_set') : units(rules.last_minute_days, 'day') }
-      const lastMinimum = nightRule('last-minute-minimum', 'stay.calendar_rules.last_minute_min_nights', 'stay_last_minute_minimum', rules?.last_minute_min_nights, MAX_STAY_NIGHTS, { optional: false })
-      const weekdays = rules?.day_of_week_min_nights ?? Array<number>(7).fill(-1)
-      const settings = [
-        { id: 'advance-notice', key: 'booking_lead_time', offered: [0, 24, 48, 72, 168], label: 'advance_notice', hint: 'stay_advance_notice_detail',
-          choice: (hours: number) => hours === 0 ? t('stay_same_day') : t('at_least_value_1', { value_1: hours < 24 ? units(hours, 'hour') : units(hours / 24, 'day') }) },
-        { id: 'availability-window', key: 'max_days_notice', offered: mapped ? AIRBNB_AVAILABILITY_WINDOWS : STAY_AVAILABILITY_WINDOWS, label: 'stay_availability_window', hint: 'stay_availability_window_detail',
-          choice: (days: number) => stayAvailabilityWindowLabel(days, locale) },
-        { id: 'preparation-time', key: 'turnover_days', offered: STAY_TURNOVER_DAYS, label: 'stay_preparation_time', hint: 'calendar_settings_preparation_help',
-          choice: (nights: number) => nights === 0 ? t('stay_no_nights_blocked') : t('stay_blocked_nights_before_and_after', { value_1: inNights(nights) }) },
-      ] as const
-      // A check-in day's own minimum, kept under the minimum it departs from, as Airbnb's Customize by check-in day.
-      const days = weekdays.map((saved, day) => {
-        const weekday = new Intl.DateTimeFormat(locale, { weekday: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(2024, 0, 1 + day)))
-        const label = t('minimum_nights_when_checking_in_on_value_1', { value_1: weekday })
-        const entry = nightRule(`check-in-day/${day}`, `stay.calendar_rules.day_of_week_min_nights.${day}`, 'minimum_nights', saved > 0 ? saved : undefined, MAX_STAY_NIGHTS,
-          { placeholder: t('value_1_default', { value_1: inNights(stay.min_nights) }) })
-        return { ...entry, weekday, field: { ...entry.field, label } }
-      })
-      const entries = [
-        nightRule('minimum-nights', 'stay.min_nights', 'minimum_nights', stay.min_nights, MAX_STAY_NIGHTS, { optional: false, hint: t('date_specific_minimums_take_precedence_over_this_default') }),
-        nightRule('maximum-nights', 'stay.calendar_rules.default_max_nights', 'maximum_nights', rules?.default_max_nights, MAX_STAY_NIGHTS),
-        ...settings.map(({ id, key, offered, label, hint, choice }) => {
-          const saved = rules?.[key]
-          const values = new Set<number>(offered)
-          if (saved !== undefined) values.add(saved)
-          const field: CatalogField = { key: `stay.calendar_rules.${key}`, label: t(label), hint: t(hint), hide_label: true, kind: 'select', choice_layout: 'cards', optional: true,
-            value: saved === undefined ? '' : String(saved),
-            choices: [...values].map(value => ({ value: String(value), label: choice(value), body: { [key]: value } })) }
-          return { id, field, summary: saved === undefined ? t('not_set') : choice(saved) }
-        }),
-        nightRule('gap-nights', 'stay.calendar_rules.gap_nights', 'stay_gap_nights', rules?.gap_nights, STAY_GAP_NIGHTS.max, { hint: t('stay_gap_nights_detail') }),
-        window, lastMinimum,
-        ...days,
-      ]
-      const card = ({ id, field, summary }: typeof entries[number]) => ({ ...link(id, field.label, summary, `${index}/${id}`), summary_style: 'title' as const,
+      const { entries, days, window, lastMinimum, weekdays, inNights } = stayAvailabilitySettings(stay, locale, mapped)
+      const open = (id: string, label: string, summary: string, path: string): CatalogRow => calendar ? { id, label, summary, ...calendar.link(path) } : link(id, label, summary, `${index}/${path}`)
+      const card = ({ id, field, summary }: typeof entries[number]) => ({ ...open(id, field.label, summary, id), summary_style: 'title' as const,
         ...(field.value === '' && { badge: { label: t('add'), tone: 'neutral' as const } }) })
       // Airbnb's three settings lead, with the calendar that customizes them by date; the home's further rules follow.
       const leading = ['minimum-nights', 'maximum-nights', 'advance-notice']
@@ -340,31 +377,35 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
             to: `/dashboard/${encodeURIComponent(slug)}/calendar?product_id=${encodeURIComponent(productId)}` },
           ...entries.filter(entry => !leading.includes(entry.id) && !entry.id.startsWith('check-in-day/')).map(entry => ({ ...card(entry), group: 'more' }))],
       }
+      const minimumTo = calendar?.link('minimum-nights').to ?? `${index}/minimum-nights`
+      const checkInDays = calendar?.link('check-in-day').to ?? `${index}/check-in-day`
       if (screen === 'availability/check-in-day') return {
-        title: t('customize_by_check_in_day'), lead: t('value_1_default', { value_1: inNights(stay.min_nights) }), presentation: dashboardPresentation, fields: [], back_to: `${index}/minimum-nights`, row_style: 'cards',
+        title: t('customize_by_check_in_day'), lead: t('value_1_default', { value_1: inNights(stay.min_nights) }), presentation: dashboardPresentation, fields: [], back_to: minimumTo, row_style: 'cards',
         rows: days.map(entry => ({ ...card(entry), label: entry.weekday })),
       }
       const entry = entries.find(({ id }) => screen === `availability/${id}`)
       if (!entry) throw new HTTPError({ statusCode: 404, message: 'Availability setting not found' })
       const { id, field } = entry
+      const settings = calendar?.back ?? index
       const lastMinute = entry === window || entry === lastMinimum
       // The window and shorter minimum become one rule. A host adding it must name both.
       const companion = entry === window ? lastMinimum.field : window.field
       const fields = lastMinute && companion.value === '' ? [field, { ...companion, figure: undefined }]
-        : [field, ...stayRequestExceptionField(stay, field, locale)]
+        : [field, ...entry.more ?? [], ...stayRequestExceptionField(stay, entry.exception ?? field, locale)]
       const calendarRules = { ...rules, ...(id.startsWith('check-in-day/') && { day_of_week_min_nights: weekdays }) }
       const rows: CatalogRow[] = lastMinute && fields.length === 1 ? [{
-        id: 'clear', label: t('clear'), action: { kind: 'request', label: t('clear'), return_to: index, requests: [{
+        id: 'clear', label: t('clear'), action: { kind: 'request', label: t('clear'), return_to: settings, requests: [{
           path: `/api/editor/organizations/${encodeURIComponent(product.organization_id)}/products/${encodeURIComponent(productId)}`, method: 'PATCH',
           body: { updated_at: product.updated_at, stay: { calendar_rules: { ...calendarRules, last_minute_days: null, last_minute_min_nights: null } } },
         }] },
       }] : []
       // The minimum is per stay, and opens the check-in days that depart from it.
       const minimum = id === 'minimum-nights'
-      const returns = id.startsWith('check-in-day/') ? `${index}/check-in-day` : index
+      const returns = id.startsWith('check-in-day/') ? checkInDays : settings
       return form(field.label, returns, fields, field.key.startsWith('stay.calendar_rules.') ? { stay: { calendar_rules: calendarRules } } : {}, {
-        allow_unchanged: false, back_to: returns, ...(!field.figure && field.hint ? { lead: field.hint } : minimum ? { lead: t('per_stay') } : {}),
-        rows: minimum ? [{ ...link('check-in-day', t('customize_by_check_in_day'), days.some(day => day.field.value !== '') ? days.filter(day => day.field.value !== '').map(day => `${day.weekday} · ${day.summary}`).join('\n') : '', `${index}/check-in-day`) }] : rows,
+        allow_unchanged: false, back_to: returns, ...(!field.figure && field.hint ? { lead: field.hint } : minimum && !calendar ? { lead: t('per_stay') } : {}),
+        rows: minimum ? [{ ...open('check-in-day', t('customize_by_check_in_day'), days.some(day => day.field.value !== '') ? days.filter(day => day.field.value !== '').map(day => `${day.weekday} · ${day.summary}`).join('\n') : '', 'check-in-day') }] : rows,
+        ...inCalendar, ...(calendar && { back_to: returns }),
       })
     }
     case 'rooms': {
@@ -388,15 +429,15 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
     case 'cancellation/standard': case 'cancellation/long-term': {
       const short = screen === 'cancellation/standard'
       const policies = short ? stayCancellationPolicies(locale) : stayLongTermCancellationPolicies(locale)
-      return form(short ? t('short_term_stays') : t('long_term_stays'), `${base}/cancellation`, [{ key: short ? 'stay.cancellation_policy' : 'stay.long_term_cancellation_policy', label: short ? t('short_term_cancellation_policy') : t('long_term_cancellation_policy'),
-        kind: 'radio', value: (short ? stay.cancellation_policy : stay.long_term_cancellation_policy) ?? '', choices: policyChoices(policies) }], {}, { lead: short ? t('for_less_than_28_nights') : t('for_28_nights_or_more'), rows: [stayPriceHelp(t, t('cancellation_policy'), 'cancellation')] })
+      return form(short ? t('short_term_stays') : t('long_term_stays'), calendar?.back ?? `${base}/cancellation`, [{ key: short ? 'stay.cancellation_policy' : 'stay.long_term_cancellation_policy', label: short ? t('short_term_cancellation_policy') : t('long_term_cancellation_policy'),
+        kind: 'radio', value: (short ? stay.cancellation_policy : stay.long_term_cancellation_policy) ?? '', choices: policyChoices(policies) }], {}, { lead: short ? t('for_less_than_28_nights') : t('for_28_nights_or_more'), rows: [stayPriceHelp(t, t('cancellation_policy'), 'cancellation')], ...inCalendar })
     }
     case 'cancellation/additional': {
       const options = stayAdditionalCancellationOptions(locale)
-      return form(t('additional_policy_options'), `${base}/cancellation`, [{ key: 'stay.non_refundable_option', label: t('additional_policy_options'), kind: 'radio',
+      return form(t('additional_policy_options'), calendar?.back ?? `${base}/cancellation`, [{ key: 'stay.non_refundable_option', label: t('additional_policy_options'), kind: 'radio',
         value: stay.non_refundable_option ? 'non_refundable' : 'none', choices: (['none', 'non_refundable'] as const).map(value => ({
           value, label: options[value].label, description: options[value].description, body: { non_refundable_option: value === 'non_refundable' } })),
-        ...(mapped ? { note: t('non_refundable_rate_airbnb_sync') } : {}) }], {}, { lead: t('for_less_than_28_nights'), rows: [stayPriceHelp(t, t('cancellation_policy'), 'cancellation')] })
+        ...(mapped ? { note: t('non_refundable_rate_airbnb_sync') } : {}) }], {}, { lead: t('for_less_than_28_nights'), rows: [stayPriceHelp(t, t('cancellation_policy'), 'cancellation')], ...inCalendar })
     }
     case 'cancellation':
       return { title: t('cancellation_policy'), presentation: dashboardPresentation, fields: [], back_to: base, rows: stayCancellationRows(slug, productId, locale, stay) }

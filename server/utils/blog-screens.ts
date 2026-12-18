@@ -95,7 +95,7 @@ function blogListDocument(event: H3Event, slug: string, organization: DashboardO
     .map(([value, label]) => ({ value: value!, label: label!, to: `${base}${value === 'all' ? '' : `?${new URLSearchParams({ filter: value! })}`}`, document: screen(value === 'all' ? {} : { filter: value! }) }))
   const article = (id: string) => ({ to: `${base}/${encodeURIComponent(id)}`, document: { kind: 'catalog_screen' as const, endpoint: contentScreenEndpoint(slug, 'article', { post_id: id }) } })
   const addTail = collection ? `?${new URLSearchParams({ collection })}` : ''
-  // Categories sit beside Add in the header; each article is its cover, its title, its state and filing, then when it was published and last updated.
+  // Categories sit beside Add in the header; each article is its cover, its title and state, who wrote it and where it is filed, then when it was published and last updated.
   return { title: t('blog'), presentation: dashboardPresentation, fields: [], groups: [{ id: 'main', label: '' }], image_size: 64,
     filters, filter_label: t('post_status'), active_filter: filter ?? 'all',
     empty_title: t('no_posts_yet'), empty_illustration: '/images/empty-states/articles.webp',
@@ -107,8 +107,9 @@ function blogListDocument(event: H3Event, slug: string, organization: DashboardO
       ...(page.posts as unknown as ListedPost[]).map((post): CatalogRow => {
         const cover = mediaStillUrl(post.cover)
         return { id: post.id, group: 'main', label: post.title.trim() || t('untitled_post'), image: cover ?? null, icon: 'i-lucide-newspaper',
-          summary: [post.collection && post.collection !== 'blog' ? ARTICLE_COLLECTIONS[post.collection as ArticleCollection]?.label : '', post.category?.name ?? t('no_category')].filter(Boolean).join(' · '),
-          lines: [...post.published_at ? [t('published_value_1', { value_1: date(post.published_at) })] : [], t('updated_value_1', { value_1: date(post.updated_at) }), ...post.author_name ? [t('by_value_1', { value_1: post.author_name })] : []],
+          summary: [post.author_name ? t('by_value_1', { value_1: post.author_name }) : '', post.collection && post.collection !== 'blog' ? ARTICLE_COLLECTIONS[post.collection as ArticleCollection]?.label : '',
+            post.category?.name ?? t('no_category')].filter(Boolean).join(' · '),
+          lines: [[...post.published_at ? [t('published_value_1', { value_1: date(post.published_at) })] : [], t('updated_value_1', { value_1: date(post.updated_at) })].join(' · ')],
           // The draft state and the visibility are each their own label: a draft says so, a live article says whether it is listed.
           badge: post.status === 'draft' ? { label: t('draft'), tone: 'neutral' } : { label: post.visibility === 'unlisted' ? t('unlisted') : t('listed'), tone: post.visibility === 'unlisted' ? 'neutral' : 'success' },
           ...article(post.id) }
@@ -159,7 +160,7 @@ function articleDocument(event: H3Event, slug: string, organization: DashboardOr
         rest: structuredClone(NEW_BLOCKS.markdown!) as unknown as Record<string, unknown>, to: type => tail({ add: type, at: String(index) }, creating ? createdPath : here) } })
       if (!text) return controls
       return controls.flatMap((field): CatalogField[] => {
-        if (field.key === `${prefix}.data.editor_mode` || field.key === `${prefix}.data.title` && !field.value) return []
+        if (field.key === `${prefix}.data.title` && !field.value) return []
         return [{ ...field, ...(field.key === `${prefix}.data.markdown` ? { canvas: 'body', label: t('article_body') } : { canvas: 'heading' }) }]
       })
     }),
@@ -215,8 +216,6 @@ function articleDocument(event: H3Event, slug: string, organization: DashboardOr
       action: { kind: 'request', label: t(direction < 0 ? 'move_up' : 'move_down'), requests: [{ path: `${api}/order`, method: 'PUT', body: { collection, post_ids: next } }] } }]
   }
   const publishRows: CatalogRow[] = post ? [
-    ...post.status === 'published' ? [] : [{ id: 'publish', group: 'publish', label: t('publish'), summary: t('saving_here_publishes_the_article_now_nothing_is_published_later_on_its'), needs_saved: t('save_your_changes_before_publishing'),
-      action: { kind: 'request' as const, label: t('publish'), requests: [{ path: `${api}/${encodeURIComponent(postId)}/publish`, method: 'POST' as const, body: { updated_at: post.updated_at } }] } }],
     ...publicUrl ? [{ id: 'view', group: 'publish', label: t('view'), external_url: publicUrl }] : [],
     ...reorder(-1), ...reorder(1),
     { id: 'delete', group: 'publish', label: t('delete_article'), status: 'error' as const,
@@ -225,14 +224,15 @@ function articleDocument(event: H3Event, slug: string, organization: DashboardOr
   ] : []
 
   return { title: post ? t('article') : t('new_article'), presentation: dashboardPresentation, fields,
-    groups: [{ id: 'blocks', label: '' }, { id: 'add', label: t('add_a_block') }, { id: 'tools', label: '' }, ...publishRows.length ? [{ id: 'publish', label: t('publish') }] : []],
+    groups: [{ id: 'blocks', label: '' }, { id: 'add', label: t('add_a_block') }, { id: 'tools', label: '' }, { id: 'publish', label: '' }],
     rows: [...saved_blocks.flatMap((_, index) => blockRows(index)), ...addRows,
       { id: 'manage-categories', group: 'tools', label: t('manage_categories'), icon: 'i-lucide-folder', to: `${base}/categories?${new URLSearchParams({ collection })}`,
         document: { kind: 'catalog_screen', endpoint: contentScreenEndpoint(slug, 'categories', { collection }) } },
       ...publishRows],
     save_in_header: true, require_valid_save: true, save_label: post ? t('save') : t('save_draft'),
     unsaved_label: t('draft_not_saved'),
-    ...!post ? { publish: { label: t('publish'), path: `${api}/{id}/publish`, id_key: 'id', revision_key: 'post.updated_at', required_field: 'category_id' } } : {},
+    // Publishing saves the article and makes it public in one press, for a new article and a saved draft alike; a published article only saves.
+    ...post?.status === 'published' ? {} : { publish: { label: t('publish'), path: `${api}/{id}/publish`, id_key: post ? 'post.id' : 'id', revision_key: 'post.updated_at', required_field: 'category_id' } },
     // A saved article with nothing changed says Saved in the header and waits; blocks being added are a change to save.
     ...post ? added.length || at !== null ? { allow_unchanged: true } : { saved_label: t('saved') } : {},
     // The header previews the article and, while it has none, adds a cover: the image the article opens with.

@@ -62,8 +62,9 @@ export function calendarSettingsPane(event: H3Event, path: string, requestedOrg?
     const managedOrg = { sql: `CASE WHEN ${BATCH_VIEWER.organizationWide} = 1 THEN ${BATCH_VIEWER.organization} END` }
     const plan = prepareOrganizationPlan(managedOrg)
     const locationQueries = locationPlan?.queries ?? []
-    // Settings lists the homes whose calendar settings it opens, as the one home's calendar does, then the workspace's availability.
-    const homesPlan = section === '' ? prepareStayHomeCores() : null
+    // From All Homes, Settings lists the homes whose calendar settings it opens, then the workspace's availability. Elsewhere it opens
+    // Availability beside it, read in its batch.
+    const homesPlan = section === '' && scope.view === 'homes' ? prepareStayHomeCores() : null
     const statements = [
       ...locationQueries, plan.query, calendarConnectionQuery(managedOrg),
       calendarCoverageQuery({ organization: managedOrg.sql, user: BATCH_VIEWER.user,
@@ -71,7 +72,7 @@ export function calendarSettingsPane(event: H3Event, path: string, requestedOrg?
       ...homesPlan?.queries ?? [],
     ]
     const own = statements.length - (homesPlan?.queries.length ?? 0)
-    return { slug, statements, ...section === '' ? { opens: calendarSettingsLink(slug, scope, '/availability').to } : {}, read: async ({ rows, organization, env }) => {
+    return { slug, statements, ...section === '' && !homesPlan ? { opens: calendarSettingsLink(slug, scope, '/availability').to } : {}, read: async ({ rows, organization, env }) => {
     const location = locationPlan?.read(rows.slice(0, locationQueries.length), organization)
     const loc = location?.location.location
     const wide = isOrganizationWideRole(organization.role)

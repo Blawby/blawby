@@ -70,7 +70,7 @@
 import { $fetch } from 'ofetch'
 import type { PlatformIconName } from '~/components/platform/PlatformIcon.vue'
 import { authClient } from '~/lib/auth-client'
-import { fetchOAuthClientPrelogin, oauthContinuationDestination } from '~/shared/auth/oauth-login'
+import { fetchOAuthClientPrelogin, isLapsedOAuthRequest, oauthContinuationDestination } from '~/shared/auth/oauth-login'
 const { t } = useI18n()
 
 
@@ -86,8 +86,13 @@ const session = authClient.useSession()
 const currentUser = computed(() => session.value.data?.user ?? null)
 
 onMounted(async () => {
-  const client = await fetchOAuthClientPrelogin(route.query.client_id, window.location.search.slice(1))
-  clientName.value = client?.clientName ?? null
+  try {
+    const client = await fetchOAuthClientPrelogin(route.query.client_id, window.location.search.slice(1))
+    clientName.value = client?.clientName ?? null
+  } catch (cause) {
+    // A tab opened after its request lapsed cannot name the app; it says at once how to start again.
+    error.value = isLapsedOAuthRequest(cause) ? t('cms.oauth_consent_restart_from_original_app') : t('cms.something_went_wrong_please_try_again')
+  }
 })
 
 // ── Permission groups ─────────────────────────────────────────────────────────
@@ -101,11 +106,11 @@ const permissionGroups = computed(() => {
   const scopes = new Set(requestedScopes.value)
   const groups: Array<{ icon: PlatformIconName, title: string, items: string[] }> = []
 
-  if (scopes.has('openid')) {
+  if (scopes.has('openid') || scopes.has('email')) {
     groups.push({
       icon: 'fingerprint',
       get title() { return t('cms.verify_your_identity') },
-      items: ['Confirm you are who you say you are'],
+      get items() { return [scopes.has('openid') && t('cms.oauth_scope_identity'), scopes.has('email') && t('cms.oauth_scope_email')].filter((item): item is string => Boolean(item)) },
     })
   }
 
@@ -113,14 +118,7 @@ const permissionGroups = computed(() => {
     groups.push({
       icon: 'layout-dashboard',
       get title() { return t('cms.access_your_blawby_workspace') },
-      items: [
-        'Read and edit your website, products, prices, articles, translations, and location settings',
-        'Save attachments as public media and publish to your website or connected Facebook and Instagram accounts',
-        'Read customer inquiries, reservations, booking details, names, contact information, and messages',
-        'Create and manage bookings, cancel reservations, and email guests about confirmations, cancellations, and proposed changes',
-        'Read payment reports, transactions, balances, payout history, and usage invoices; payment collection and refunds require the dashboard',
-        'Read reviews and manage authored Q&A, team schedules, calendar availability, and saved workspace selections',
-      ],
+      get items() { return [t('cms.oauth_scope_content'), t('cms.oauth_scope_media'), t('cms.oauth_scope_customers'), t('cms.oauth_scope_bookings'), t('cms.oauth_scope_payments'), t('cms.oauth_scope_reviews')] },
     })
   }
 
@@ -128,20 +126,11 @@ const permissionGroups = computed(() => {
     groups.push({
       icon: 'key',
       get title() { return t('cms.keep_this_connection_active') },
-      items: ['Continue accessing these permissions when you are not signed in, until you revoke access'],
+      get items() { return [t('cms.oauth_scope_offline')] },
     })
   }
 
-  const known = new Set(['openid', 'tenant', 'offline_access'])
-  const unknown = [...scopes].filter(s => !known.has(s))
-  if (unknown.length) {
-    groups.push({
-      icon: 'key',
-      get title() { return t('cms.additional_permissions') },
-      items: unknown,
-    })
-  }
-
+  // Better Auth refuses any scope the provider does not list (openid, email, offline_access, tenant) before consent.
   return groups
 })
 
@@ -190,9 +179,8 @@ async function submitConsent(accept: boolean) {
     }
     window.location.href = destination
   } catch (cause) {
-    // Better Auth answers invalid_signature for a request it no longer accepts, expired or altered; only the app can start a new one.
-    // Its other answers are protocol codes, never shown as they are.
-    if (getErrorMessage(cause, '') !== 'invalid_signature') {
+    // Better Auth's other answers are protocol codes, never shown as they are.
+    if (!isLapsedOAuthRequest(cause)) {
       error.value = t('cms.something_went_wrong_please_try_again')
       return
     }

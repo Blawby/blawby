@@ -221,12 +221,13 @@ export async function approveRefundAuthorization(db: DbClient, principal: Financ
     if(!replay)throw new HTTPError({statusCode:409,statusMessage:'Financial authorization expired or unavailable'})
   }
 }
+/** A refund the business chose to give: Stripe gets no customer reason, and it is stored as the business's. */
 export async function refundPayment(db: DbClient, stripe: Stripe, principal: FinancialPrincipal, authorizationId: string, env: CloudflareEnv) {
   await authorizePayments(principal, 'refund')
   // Expiry prevents a new financial instruction; an already-authorized durable intent still needs recovery.
   const authorization = await queryFirst<{payment_id:string;amount:number|null;note:string|null}>(db, `SELECT a.payment_id,a.amount,a.note FROM payment_authorizations a WHERE a.id=? AND a.organization_id=? AND a.user_id=? AND a.action='refund' AND a.approved_at IS NOT NULL AND (a.expires_at>? OR a.consumed_at IS NOT NULL)`, [authorizationId, principal.organizationId, principal.userId, new Date().toISOString()])
   if (!authorization) throw new HTTPError({ statusCode: 403, statusMessage: 'Explicit browser financial approval is required' })
-  return await executeRefund(db,stripe,await requirePayment(db,principal.organizationId,authorization.payment_id),authorization.amount,`approved:${authorizationId}`,'requested_by_customer',principal.userId,env,authorization.note)
+  return await executeRefund(db,stripe,await requirePayment(db,principal.organizationId,authorization.payment_id),authorization.amount,`approved:${authorizationId}`,null,principal.userId,env,authorization.note)
 }
 /** Stripe keeps an idempotency key for at least this long; after it, a lost response can no longer be matched to its refund. */
 const REFUND_IDEMPOTENCY_WINDOW_MS = 24 * 60 * 60 * 1000

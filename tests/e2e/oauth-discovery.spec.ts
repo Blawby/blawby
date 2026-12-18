@@ -296,11 +296,13 @@ test.describe('OAuth discovery endpoints', () => {
     await page.screenshot({ path: testInfo.outputPath('oauth-consent-expired-375.png'), fullPage: true })
     await page.unroute('**/api/auth/oauth2/consent')
 
-    // Reopened after it expired, the request no longer names its client, and the page says so without one.
+    // Reopened after it expired, the request no longer names its client: the page says how to start again as it opens, and Agree says the same.
+    const restart = 'This connection request is no longer valid. Start the connection again from the app you were connecting.'
     await page.goto(`${consent.pathname}?${expired(consent.search.slice(1))}`)
+    await expect(alert).toHaveText(restart)
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('This app wants to access your Blawby Account.')
     await agree.click()
-    await expect(alert).toHaveText('This connection request is no longer valid. Start the connection again from the app you were connecting.')
+    await expect(alert).toHaveText(restart)
   })
 
 })

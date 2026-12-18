@@ -7,6 +7,7 @@ import { menuInstallPrompt, searchPalette } from '~/server/utils/dashboard-menu'
 import { offer, offerActionLabel, offerDestination } from '~/shared/offers'
 import { WEEKDAYS } from '~/shared/reservation-hours'
 import type { CatalogRow, CatalogScreen, CatalogScreenDocument } from '~/shared/catalog-screen'
+import { catalogFilterLink } from '~/shared/catalog-routes'
 import { ACCOUNT_ACTIVITY_FILTERS, ACCOUNT_ACTIVITY_PATH, accountActivityPath, type AccountActivityFilter, type AccountActivityItem } from '~/shared/account-activity'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { paymentMoney, paymentRows, paymentStateLabel } from '~/shared/payment-display'
@@ -525,12 +526,12 @@ function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareE
       for (const organization of organizations) {
         const state = states.get(organization.id)!
         const name = organization.name
-        const menu = `/dashboard/${encodeURIComponent(organization.slug)}/products?kind=dish`
+        const menu = catalogFilterLink(organization.slug, 'menu').to
         const found = (kind: string, label: string, to: string) => issues.push({ id: `setup:${organization.id}:${kind}`, group: 'setup', label, to })
         if (state.onboarding_status !== 'active') found('website', text('setup_website', { name }), WEBSITE_ONBOARDING_RESUME_ACTION.to)
         else if (organization.vertical === 'restaurant') {
           const manages = organization.catalog_access === 'products'
-          if (manages && !state.dishes) found('menu', text('setup_no_menu', { name }), menu)
+          if (manages && !state.dishes) found('menu', text('setup_no_menu', { name }), `/dashboard/${encodeURIComponent(organization.slug)}/products/first-menu`)
           if (manages && state.unpriced) found('prices', text('setup_unpriced_dishes', { name, count: state.unpriced }), menu)
           if (state.dishes && state.payments_missing) {
             found('payments', text('setup_no_payments', { name }), `/dashboard/${encodeURIComponent(organization.slug)}/payments`)
@@ -554,8 +555,9 @@ function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareE
       const workspace = personalWorkspace(locale)
       const personal = workspace.sections[0]!
       rows.push(
-        { id: 'personal', group: 'other', label: workspace.label, icon: personal.icon, symbol: personal.symbol,
-          ...(session.session.activeOrganizationId ? { action: { kind: 'switch_workspace', label: workspace.label, organization_id: null, to: personal.to } } : { to: personal.to }) },
+        // Personal is drawn as a workspace beside the businesses: the account's own picture, and a check while it is the one open.
+        { id: 'personal', group: 'other', label: workspace.label, image: session.user.image ?? null, image_fit: 'cover', avatar: true,
+          ...(session.session.activeOrganizationId ? { action: { kind: 'switch_workspace', label: workspace.label, organization_id: null, to: personal.to } } : { icon: 'i-lucide-check', symbol: 'checkmark' }) },
         { id: 'join', group: 'other', label: text('account_join_with_invitation'), icon: 'i-lucide-mail-plus', symbol: 'envelope.badge',
           action: { kind: 'join_invitation', to: '/dashboard/account/invitations/{id}', label: text('account_join_with_invitation'), input_label: text('invitation_link'), submit_label: text('continue'),
             cancel_label: text('cancel'), error: text('account_valid_invitation_link') } },

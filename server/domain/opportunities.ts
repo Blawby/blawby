@@ -41,7 +41,7 @@ export interface OpportunityView {
 const FIRST_OFFERING = {
   lodging: { kind: 'stay', native: 'create-stay', title: 'cms_metadata.today.add_your_first_home', detail: 'cms_metadata.today.start_your_listing', path: firstHomeSetupPath },
   experience: { kind: 'experience', native: 'guided-offering', title: 'cms_metadata.today.add_your_first_experience', detail: 'cms_metadata.today.give_guests_something_to_book', path: firstExperienceSetupPath },
-  restaurant: { kind: 'dish', native: 'create-offering', title: 'cms_metadata.today.add_your_first_dish', detail: 'cms_metadata.today.start_your_menu', path: (slug: string) => `${productEditorPath(slug, 'new')}?kind=dish` },
+  restaurant: { kind: 'dish', native: 'guided-offering', title: 'cms_metadata.today.add_your_first_dish', detail: 'cms_metadata.today.start_your_menu', path: (slug: string) => `${productEditorPath(slug, 'first-menu')}` },
   service: { kind: 'service', native: 'guided-offering', title: 'cms_metadata.today.add_your_first_practice_area', detail: 'cms_metadata.today.start_with_the_name_clients_will_see', path: firstPracticeAreaPath },
 } as const
 const FIRST_KINDS = JSON.stringify(Object.fromEntries(Object.entries(FIRST_OFFERING).map(([vertical, offering]) => [vertical, offering.kind])))

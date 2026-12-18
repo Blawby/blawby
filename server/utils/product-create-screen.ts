@@ -2,6 +2,9 @@ import { uploadLimit, MAX_IMAGE_BYTES } from '~/server/utils/media-mime'
 import type { H3Event } from 'nitro'
 import { prepareOrganizationLocations, type MemberPane, type MemberResources } from '~/server/utils/dashboard-context'
 import { BATCH_VIEWER } from '~/server/utils/member-access'
+import { prepareCatalogMenu } from '~/server/utils/product-management'
+import { firstMenuSectionSetupPath } from '~/server/utils/dashboard-links'
+import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { applicationLocale } from '~/server/utils/localization'
 import { prepareMemberSchedulingList } from '~/server/domain/member-scheduling'
 import { PRODUCT_KINDS } from '~/shared/product-kinds'
@@ -22,11 +25,17 @@ import { normalizeVertical, type OrganizationVertical } from '~/utils/vertical-c
 export function productCreatePane(event: H3Event, slug: string, query: Record<string, unknown>): MemberPane<CatalogScreenDocument> {
   const members = prepareMemberSchedulingList({ sql: BATCH_VIEWER.organization }, BATCH_VIEWER)
   const locationPlan = prepareOrganizationLocations(BATCH_VIEWER)
-  return { slug, statements: [...members.queries, ...locationPlan.queries], read: async ({ organization, rows }) => productCreateDocument(event, slug, query, organization, rows, members, locationPlan) }
+  // Choosing a kind asks the Catalog's own question, at the Catalog's location: is there a menu here for a dish to be saved into?
+  const placeId = typeof query.location_id === 'string' && query.location_id !== 'online' ? query.location_id : null
+  const menuRead = PRODUCT_KINDS.includes(query.kind as never) ? null : prepareCatalogMenu({ organizationId: { sql: BATCH_VIEWER.organization },
+    assignedUserId: { user: BATCH_VIEWER.user, unrestricted: roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ products: ['read'] })) } }, placeId)
+  const own = members.queries.length + locationPlan.queries.length
+  return { slug, statements: [...members.queries, ...locationPlan.queries, ...menuRead?.queries ?? []], read: async ({ organization, rows }) =>
+    productCreateDocument(event, slug, query, organization, rows.slice(0, own), members, locationPlan, menuRead?.read(rows.slice(own)).hasMenu ?? null) }
 }
 
 function productCreateDocument(event: H3Event, slug: string, query: Record<string, unknown>, organization: MemberResources['organization'], rows: MemberResources['rows'],
-  members: ReturnType<typeof prepareMemberSchedulingList>, locationPlan: ReturnType<typeof prepareOrganizationLocations>): CatalogScreenDocument {
+  members: ReturnType<typeof prepareMemberSchedulingList>, locationPlan: ReturnType<typeof prepareOrganizationLocations>, hasMenu: boolean | null): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t = (key: string) => platformText(locale, `cms.${key}`)
   const fixed = PRODUCT_KINDS.find(kind => kind === query.kind) ?? null
@@ -37,7 +46,9 @@ function productCreateDocument(event: H3Event, slug: string, query: Record<strin
     if (!offered) throw new Error(`Unsupported organization vertical: ${organization.vertical}`)
     return { title: t('what_would_you_like_to_add'), presentation: dashboardPresentation, fields: [], back_to: base, ...offered.length ? {} : { empty_title: t('no_offerings') },
       rows: offered
-        .map(kind => ({ id: kind, label: labels[kind], icon: PRODUCT_KIND_ICONS[kind], to: productCreatePath(slug, { ...query, kind }) })) }
+        // A dish is saved into a menu: with none yet, Food or drink starts the first one.
+        .map(kind => ({ id: kind, label: labels[kind], icon: PRODUCT_KIND_ICONS[kind], to: kind !== 'dish' || hasMenu ? productCreatePath(slug, { ...query, kind })
+          : typeof query.location_id === 'string' && query.location_id !== 'online' ? firstMenuSectionSetupPath(slug, query.location_id) : `${base}/first-menu` })) }
   }
   const people = members.read(rows.slice(0, members.queries.length)).members
   const placeId = typeof query.location_id === 'string' && query.location_id !== 'online' ? query.location_id : null

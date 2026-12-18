@@ -1443,6 +1443,8 @@ for (const vertical of ['restaurant', 'service'] as const) test(`listing parity 
   const price = page.url()
   await page.getByRole('textbox', { name: 'Amount (USD)', exact: true }).fill('35')
   await commitListingLeaf(page)
+  // Saving returns to the editor the price opened from.
+  await expect(page).toHaveURL(url => url.pathname === base)
   const priced = await call<{ product: Product }>('get_product', { product_id: product.id })
   expect(priced.error).toBeNull()
   expect(priced.data!.product.variants[0]!.prices).toContainEqual(expect.objectContaining({ unit_amount: 3500, location_id: location.id }))

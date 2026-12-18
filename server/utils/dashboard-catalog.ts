@@ -481,7 +481,8 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
   if (settings && !isMenu) document.toolbar!.push({ ...settings, id: 'settings', icon: 'i-lucide-settings', symbol: 'gearshape', native: 'shipping-pickup' })
   // A draft that cannot be published yet names its first missing step, as Airbnb's listings say Action required: the nightly price, then a host profile guests can see.
   const requirement = (home: NonNullable<typeof listing_context>['homes'][number]) => {
-    if (stayHomeStatus(home) !== 'draft') return null
+    // A home still arriving from Airbnb has its price and host on the way; nothing is asked of the host until the import ends.
+    if (stayHomeStatus(home) !== 'draft' || home.channel?.status === 'importing') return null
     const listing = `${base}/${encodeURIComponent(home.product_id)}`
     if (home.base_price_minor === null) return { label: t('add_a_nightly_price'), icon: 'i-lucide-tag', to: `${listing}/price/nightly` }
     if (!home.host_profile_published) return { label: t('publish_your_host_profile'), icon: 'i-lucide-user-round',
@@ -522,12 +523,11 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
       const label = home.internal_name
       const place = [home.address?.city, home.address?.country].filter(Boolean).join(', ')
       const status = stayHomeStatus(home)
-      const blocked = Boolean(requirement(home))
+      const listing = `${base}/${encodeURIComponent(home.product_id)}`
       return { id: home.product_id, label, summary: place || t('address_not_set'), search_text: [label, home.name, home.address?.address, place].filter(Boolean).join(' '),
-        image: home.photos[0]?.url ?? null, image_fit: 'cover', native: 'stay', query: { product_id: home.product_id },
-        // A draft that needs action opens its steps to publish, each a link to the step.
-        to: `${base}/${encodeURIComponent(home.product_id)}${blocked ? '/publication' : ''}?kind=stay`,
-        badge: blocked ? { label: t('action_required'), tone: 'error' } : { label: t(status), tone: status === 'listed' ? 'success' : 'neutral' } }
+        image: home.photos[0]?.url ?? null, image_fit: 'cover', to: `${listing}?kind=stay`, native: 'stay', query: { product_id: home.product_id },
+        // The pill of a draft that needs action opens its steps to publish, each a link to the step; the tile opens the listing as every tile does.
+        badge: requirement(home) ? { label: t('action_required'), tone: 'error', to: `${listing}/publication?kind=stay` } : { label: t(status), tone: status === 'listed' ? 'success' : 'neutral' } }
     }
     const homes = new Map(listing_context?.homes.map(home => [home.product_id, home]))
     document.cards = screen.rows.filter(row => row.to).map(row => {

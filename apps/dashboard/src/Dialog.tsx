@@ -65,8 +65,13 @@ export function Modal({ visible: requested = true, onDismiss, onShow, children, 
     shown.current = undefined
   }, [])
   // While it leaves, the modal keeps drawing what it held, so a dialog its owner has emptied still animates out with its content.
+  // Each opening is a new instance of the content, so a modal opened again starts fresh. It is built only while the modal is on screen: one
+  // reopened while its last opening is still leaving keeps drawing the old instance until its own turn comes.
+  const opening = useRef({ count: 0, wanted: false })
+  if (wants && !opening.current.wanted) opening.current.count++
+  opening.current.wanted = wants
   const kept = useRef<ReactNode>(null)
-  if (wants) kept.current = typeof children === 'function' ? children() : children
+  if (visible) kept.current = <React.Fragment key={opening.current.count}>{typeof children === 'function' ? children() : children}</React.Fragment>
   const opener = useRef<{ element: HTMLElement | null; pane: string | undefined }>(undefined)
   const cancelRestore = useRef<() => void>(undefined)
   useLayoutEffect(() => {

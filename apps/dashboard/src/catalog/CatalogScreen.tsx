@@ -481,28 +481,42 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
  * route the form returns to, as saved; its Cancel and the sheet's dismissal close it toward the same route unsaved. Until the form has loaded,
  * and if it never does, the sheet keeps the platform's close. While a save is being sent the sheet cannot be dismissed, and a sheet closes once.
  */
-/** A form in a page sheet. It stays mounted while closed, so iOS reports its dismissal (Dialog.tsx); each endpoint opened starts afresh. */
+/**
+ * A form in a page sheet. It stays mounted while closed, so iOS reports its dismissal (Dialog.tsx); each opening draws a new form
+ * (the sheet's content is a new instance per opening), so a form opened again has no earlier error or edits.
+ */
 export function FormSheet({ host, endpoint, colorScheme, close }: { host: DashboardHost; endpoint: string | undefined; colorScheme?: 'light' | 'dark'; close(to?: string, saved?: boolean): Promise<void> }) {
+  const systemScheme = useColorScheme()
+  const ink = inkOf(dashboardPresentation, (colorScheme ?? systemScheme) === 'dark' ? 'dark' : 'light')
+  const [title, setTitle] = useState<string>()
+  // The open form's own dismissal, for the device's back and the sheet's swipe.
+  const dismiss = useRef<() => void>(undefined)
+  return <PageSheet visible={Boolean(endpoint)} label={title} background={ink.background} close={() => dismiss.current?.()}>
+    {() => endpoint ? <FormSheetBody host={host} endpoint={endpoint} colorScheme={colorScheme} close={close} ink={ink} titled={setTitle} dismiss={dismiss} /> : null}
+  </PageSheet>
+}
+
+function FormSheetBody({ host, endpoint, colorScheme, close, ink, titled, dismiss: dismissal }: {
+  host: DashboardHost; endpoint: string; colorScheme?: 'light' | 'dark'; close(to?: string, saved?: boolean): Promise<void>
+  ink: ReturnType<typeof inkOf>; titled(title: string | undefined): void; dismiss: React.RefObject<(() => void) | undefined>
+}) {
   const say = useMessage()
   const [title, setTitle] = useState<string>()
   const [loaded, setLoaded] = useState(false)
   const [failure, setFailure] = useState('')
   const returnTo = useRef<string | undefined>(undefined)
   const closeLabel = useContext(CloseLabel)
-  const systemScheme = useColorScheme()
-  const ink = inkOf(dashboardPresentation, (colorScheme ?? systemScheme) === 'dark' ? 'dark' : 'light')
   // The writes in flight, and whether the sheet has closed: a save that lands after its sheet closed must not close the screen opened since.
   const sending = useRef(0)
   const closed = useRef(false)
-  const [opened, setOpened] = useState(endpoint)
-  if (endpoint && endpoint !== opened) { setOpened(endpoint); setTitle(undefined); setLoaded(false); setFailure('') }
-  useLayoutEffect(() => { if (endpoint) { closed.current = false; returnTo.current = undefined } }, [endpoint])
   const shut = useCallback((to?: string, saved?: boolean) => {
     if (closed.current) return Promise.resolve()
     closed.current = true
     return close(to, saved).catch((cause: unknown) => { closed.current = false; setFailure(say(cause)) })
   }, [close])
   const dismiss = useCallback(() => { if (!sending.current) void shut(returnTo.current) }, [shut])
+  useLayoutEffect(() => { dismissal.current = dismiss }, [dismiss])
+  useLayoutEffect(() => { titled(title) }, [title])
   const read = useCallback((doc: CatalogScreenDocument) => { returnTo.current = doc.commit?.kind === 'submit_request' ? doc.commit.return_to : undefined; setLoaded(true) }, [])
   const sheet = useMemo<DashboardHost>(() => ({ ...host, titled: head => { setTitle(head.title); host.titled?.(head) }, closed: dismiss,
     request: async (path, method, body, signal) => {
@@ -511,10 +525,10 @@ export function FormSheet({ host, endpoint, colorScheme, close }: { host: Dashbo
       try { return await host.request(path, method, body, signal) } finally { sending.current-- }
     },
     openRoute: action => action.presentation === 'external' ? host.openRoute(action) : shut(action.to, true) }), [host, shut, dismiss])
-  return <PageSheet visible={Boolean(endpoint)} label={title} background={ink.background} close={dismiss}>{() => opened ? <>
+  return <>
     {title ? <Text accessibilityRole="header" style={{ color: ink.text, fontSize: 24, fontWeight: '600', paddingHorizontal: 24, paddingTop: 24, paddingBottom: 16 }}>{title}</Text> : null}
     {failure ? <Text accessibilityRole="alert" style={{ color: ink.accent, paddingHorizontal: 24 }}>{failure}</Text> : null}
-    <SurfaceInset.Provider value={24}><Suspense fallback={<ActivityIndicator />}><CatalogScreen key={opened} host={sheet} endpoint={opened} colorScheme={colorScheme} read={read} headless /></Suspense></SurfaceInset.Provider>
+    <SurfaceInset.Provider value={24}><Suspense fallback={<ActivityIndicator />}><CatalogScreen key={endpoint} host={sheet} endpoint={endpoint} colorScheme={colorScheme} read={read} headless /></Suspense></SurfaceInset.Provider>
     {!loaded && closeLabel ? <View style={{ paddingHorizontal: 24 }}><SaveBar ink={ink} save={null}><TextStep ink={ink} label={closeLabel} onPress={() => { if (!sending.current) void shut() }} /></SaveBar></View> : null}
-  </> : null}</PageSheet>
+  </>
 }

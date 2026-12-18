@@ -5180,6 +5180,7 @@
   "cms_metadata.today.not_cleaned_yet_not_confirmed_yet": "아직 청소되지 않음 · 아직 확인되지 않음",
   "cms_metadata.today.nothing_needs_you_in_the_coming_days": "다가오는 며칠간 처리할 일이 없습니다",
   "cms_metadata.today.nothing_needs_you_today": "오늘 처리할 일이 없습니다",
+  "cms_metadata.today.one_tap_when_it_s_finished": "완료하면 한 번 탭하세요",
   "cms_metadata.today.open_booking": "예약 열기",
   "cms_metadata.today.open_guest_s_conversation": "{guest}님의 대화 열기",
   "cms_metadata.today.open_order": "주문 열기",

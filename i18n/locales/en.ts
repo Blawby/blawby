@@ -2380,6 +2380,7 @@ export default {
       "added_by_you": "Added by you",
       "available_to_claim": "Available to claim",
       "mark_as_done": "Mark as done",
+      "one_tap_when_it_s_finished": "One tap when it’s finished",
       "claim": "Claim",
       "the_buyer": "the buyer",
       "open_order": "Open order",

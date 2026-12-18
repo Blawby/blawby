@@ -5210,6 +5210,7 @@
   "cms_metadata.today.not_cleaned_yet_not_confirmed_yet": "ยังไม่ได้ทำความสะอาด · ยังไม่ยืนยัน",
   "cms_metadata.today.nothing_needs_you_in_the_coming_days": "อีกไม่กี่วันข้างหน้าไม่มีสิ่งที่ต้องให้คุณจัดการ",
   "cms_metadata.today.nothing_needs_you_today": "วันนี้ไม่มีสิ่งที่ต้องให้คุณจัดการ",
+  "cms_metadata.today.one_tap_when_it_s_finished": "แตะครั้งเดียวเมื่อเสร็จ",
   "cms_metadata.today.open_booking": "เปิดการจอง",
   "cms_metadata.today.open_guest_s_conversation": "เปิดบทสนทนาของ{guest}",
   "cms_metadata.today.open_order": "เปิดคำสั่งซื้อ",

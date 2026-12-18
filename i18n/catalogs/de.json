@@ -5180,6 +5180,7 @@
   "cms_metadata.today.not_cleaned_yet_not_confirmed_yet": "Noch nicht gereinigt · noch nicht bestätigt",
   "cms_metadata.today.nothing_needs_you_in_the_coming_days": "In den kommenden Tagen braucht nichts deine Aufmerksamkeit",
   "cms_metadata.today.nothing_needs_you_today": "Heute braucht nichts deine Aufmerksamkeit",
+  "cms_metadata.today.one_tap_when_it_s_finished": "Ein Tippen, wenn es fertig ist",
   "cms_metadata.today.open_booking": "Buchung öffnen",
   "cms_metadata.today.open_guest_s_conversation": "Unterhaltung von {guest} öffnen",
   "cms_metadata.today.open_order": "Bestellung öffnen",

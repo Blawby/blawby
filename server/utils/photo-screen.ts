@@ -65,7 +65,7 @@ async function photoScreen(event: H3Event, slug: string, productId: string, part
     return { path, base: extraBody, fields: [
       { key: 'asset_id', hide_label: true, label: t('add_photos'), kind: 'upload', value: '', optional: true, empty_as_null: true, upload: { ...photoUpload(locale, organization.id), inline_library: true, tile: true } },
       ...(library.length ? [{ key: 'library', label: t('content_1_add_from_media_library', { content_1: '' }).trim(), kind: 'radio' as const, choice_layout: 'tiles' as const, value: '', optional: true,
-        choices: library.map(asset => ({ value: asset.id, label: asset.alt_text || t('photo_55c64d'), image: asset.thumbnail_url ?? asset.public_url, body: { asset_id: asset.id } })) }] : [])] }
+        choices: library.map(asset => ({ value: asset.id, label: asset.alt_text || t('photo_55c64d'), image: asset.public_url, body: { asset_id: asset.id } })) }] : [])] }
   }
 
   if (product.kind !== 'stay' || !product.stay) {

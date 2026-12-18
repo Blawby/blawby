@@ -195,16 +195,22 @@ export function EditableList({ doc, group, host, ink, go, saved, confirm }: {
 export function TargetPicker({ action, host, ink, cancel, saved }: { action: CatalogListEdit | undefined; host: DashboardHost; ink: CatalogInk; cancel(): void; saved(): Promise<void> }) {
   // A write in flight keeps the picker open against the device's back.
   const busy = useRef(false)
+  // A failed write or re-read, held here so the opening on screen shows it even when the one that wrote has since been replaced. A closed
+  // picker holds none, so the next opening starts without one.
+  const [failure, setFailure] = useState('')
+  if (!action && failure) setFailure('')
   return <Modal visible={Boolean(action)} transparent animationType="fade" onRequestClose={() => { if (!busy.current) cancel() }}>
-    {() => action ? <TargetChoice action={action} host={host} ink={ink} cancel={cancel} saved={saved} writing={busy} /> : null}
+    {() => action ? <TargetChoice action={action} host={host} ink={ink} cancel={cancel} saved={saved} writing={busy} failure={failure} setFailure={setFailure} /> : null}
   </Modal>
 }
 
-function TargetChoice({ action, host, ink, cancel, saved, writing }: { action: CatalogListEdit; host: DashboardHost; ink: CatalogInk; cancel(): void; saved(): Promise<void>; writing: React.RefObject<boolean> }) {
+function TargetChoice({ action, host, ink, cancel, saved, writing, failure, setFailure }: {
+  action: CatalogListEdit; host: DashboardHost; ink: CatalogInk; cancel(): void; saved(): Promise<void>; writing: React.RefObject<boolean>
+  failure: string; setFailure(failure: string): void
+}) {
   const say = useMessage()
   const [target, setTarget] = useState('')
   const [busy, setBusy] = useState(false)
-  const [failure, setFailure] = useState('')
   useLayoutEffect(() => { writing.current = busy }, [busy])
   // An opening the picker has since replaced (its screen covered and shown again) does not close the one now showing.
   const retired = useRef(false)
@@ -221,10 +227,7 @@ function TargetChoice({ action, host, ink, cancel, saved, writing }: { action: C
     const ids = action.mode === 'add' ? [...new Set([...expected, ...selected])] : expected.filter(id => !selected.includes(id))
     setBusy(true)
     setFailure('')
-    try { await writeListEdit(host, action, ids, expected, chosen); await done() } catch (cause) {
-      if (retired.current) throw cause
-      setFailure(say(cause))
-    } finally { setBusy(false) }
+    try { await writeListEdit(host, action, ids, expected, chosen); await done() } catch (cause) { setFailure(say(cause)) } finally { setBusy(false) }
   }
   return <>
     <View style={{ flex: 1, justifyContent: 'center', padding: 16, backgroundColor: ink.scrim }}>
@@ -237,7 +240,7 @@ function TargetChoice({ action, host, ink, cancel, saved, writing }: { action: C
           {option.summary ? <Text style={{ color: ink.secondary }}>{option.summary}</Text> : null}
         </Pressable>) : <Text style={{ color: ink.secondary }}>{action.labels.empty}</Text>}
         {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
-        {!!failure && action.labels.use_current ? <Pressable accessibilityRole="button" disabled={busy} onPress={() => void done()} style={{ padding: 12, borderRadius: 8, backgroundColor: ink.card }}>
+        {!!failure && action.labels.use_current ? <Pressable accessibilityRole="button" disabled={busy} onPress={() => void done().catch((cause: unknown) => setFailure(say(cause)))} style={{ padding: 12, borderRadius: 8, backgroundColor: ink.card }}>
           <Text style={{ color: ink.text }}>{action.labels.use_current}</Text></Pressable> : null}
         <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 12 }}>
           <Pressable accessibilityRole="button" disabled={busy} onPress={cancel} style={{ padding: 12 }}><Text style={{ color: ink.text }}>{action.cancel_label}</Text></Pressable>

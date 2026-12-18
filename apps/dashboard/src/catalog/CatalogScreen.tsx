@@ -517,7 +517,11 @@ function FormSheetBody({ host, endpoint, colorScheme, close, refresh, ink, title
   const retired = useRef(false)
   useEffect(() => { retired.current = false; return () => { retired.current = true } }, [])
   const shut = useCallback((to?: string, saved?: boolean) => {
-    if (retired.current) return saved ? refresh() : Promise.resolve()
+    if (retired.current) {
+      if (closed.current || !saved) return Promise.resolve()
+      closed.current = true
+      return refresh()
+    }
     if (closed.current) return Promise.resolve()
     closed.current = true
     return close(to, saved).catch((cause: unknown) => { closed.current = false; setFailure(say(cause)) })

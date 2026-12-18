@@ -187,7 +187,7 @@ function prepareBusinessCalendar(event: H3Event, path: unknown, requestedOrg: un
   const agenda = !params.product_id && !gridOnly && (day || params.location_id || !['availability', 'homes', 'places'].includes(requestedView ?? '')) ? prepareAgenda({ organizationId: organizationScope }, {
     from: day ?? params.week ?? first, to: day ?? (params.week ? addLocalDays(params.week, 6) : last),
     organizationSlug: slug, locationId: params.location_id, assignedMemberId: params.assigned_member_id, kinds, spanningStays: Boolean(params.week),
-  }, null, { itemsWhen, calendarStays: requestedView === 'month' || requestedView === 'year' || requestedView === undefined }) : null
+  }, null, { calendarStays: requestedView === 'month' || requestedView === 'year' || requestedView === undefined }) : null
   const operations = !day && requestedView === 'availability' && !params.product_id ? prepareEditorCatalog({
     organizationId: organizationScope, assignedUserId: { user: member.user, unrestricted: roleMatchesSql(member.role!, rolesAllowing({ products: ['read'] })) },
     locationId: params.location_id,
@@ -217,7 +217,7 @@ function prepareBusinessCalendar(event: H3Event, path: unknown, requestedOrg: un
       FROM business_locations l WHERE l.organization_id = ${member.organization} AND ${calendarLocationAccessSql('l', member.user)}
       ORDER BY l.title, l.id`, params: locationPictures.params },
     ...(params.product_id ? [productScope(params.product_id), ...productPlacement(params.product_id)] : []),
-    ...(agenda?.queries.map((statement, index) => index < 1 ? onlyWithAgenda(statement) : statement) ?? []),
+    ...(agenda?.queries.map(onlyWithAgenda) ?? []),
     ...(people?.queries.map(onlyWithAgenda) ?? []), ...(search ? [search.query] : []), ...(operations?.queries ?? []),
   ]
   return { slug, day, params, requestedView, kinds, locale, text, now, agenda, calendar, operations, search, people, homes, homeView, slots, pages: page.length, slotCount: slotStatements.length,

@@ -191,7 +191,7 @@ export function prepareAgenda(
   scope: AgendaPlanScope,
   query: AgendaQuery,
   staff: ResolvedMembership | null,
-  document?: { membership?: BatchQuery; itemsWhen?: BatchQuery; calendarStays?: boolean },
+  document?: { membership?: BatchQuery; calendarStays?: boolean },
 ) {
   assertCalendarDate(query.from)
   assertCalendarDate(query.to)
@@ -206,15 +206,14 @@ export function prepareAgenda(
   const assignedRequests = staffUser ? assignedGuestThreadScope('rq', staffUser) : null
 
   const wants = (kind: AgendaKind) => !query.kinds?.length || query.kinds.includes(kind)
-  const queries: BatchQuery[] = [
-    { query: `WITH agenda_organizations(organization_id) AS MATERIALIZED (
+  // Which kinds the reader's businesses offer, read as the merged statement's last part.
+  const availability: BatchQuery = { query: `WITH agenda_organizations(organization_id) AS MATERIALIZED (
         ${scope.buyerUserId ? `SELECT DISTINCT r.organization_id FROM conversations r WHERE r.user_id = ${buyer.query} AND ${CURRENT_GUEST_SQL('r')}` : `SELECT ${org}`}
       ) SELECT
         EXISTS (SELECT 1 FROM product_booking_configs WHERE organization_id IN agenda_organizations)
           OR EXISTS (SELECT 1 FROM bookings WHERE organization_id IN agenda_organizations) AS booking,
         EXISTS (SELECT 1 FROM product_stay_configs WHERE organization_id IN agenda_organizations) AS stay`,
-      params: scope.buyerUserId ? buyer.params : orgParams },
-  ]
+      params: scope.buyerUserId ? buyer.params : orgParams }
   // Bookings, posts and locations are each read once, and their pictures are found from those rows in the same statement.
   const sets: Array<BatchQuery & { name: string; order?: string }> = []
   const locationIndex = scope.organizationId ? sets.push({
@@ -281,19 +280,15 @@ export function prepareAgenda(
       ${locationIndex >= 0 ? `UNION ALL SELECT ${field('organization_id')}, 'business_location', ${field('id')} FROM json_each(agenda_locations.rows) owner` : ''}
     ) ${media.query}`,
     params: media.params,
-  }], sets.map(set => ({ query: `${set.name} AS MATERIALIZED (${rowsJson(set)})`, params: set.params })), sets.map(set => set.name))
-  // A calendar that may open on another view reads these rows only when it opens on the agenda.
-  const gate = document?.itemsWhen
-  queries.push(gate ? { query: `WITH agenda_items_visible AS MATERIALIZED (${gate.query})
-    SELECT item.* FROM agenda_items_visible CROSS JOIN (${merged.query.query}) item`, params: [...gate.params ?? [], ...merged.query.params] } : merged.query)
+  }, availability], sets.map(set => ({ query: `${set.name} AS MATERIALIZED (${rowsJson(set)})`, params: set.params })), sets.map(set => set.name))
   const membership = document?.membership
-  return { queries: membership ? queries.map(statement => withViewer(membership, statement)) : queries, read }
+  return { queries: [membership ? withViewer(membership, merged.query) : merged.query], read }
 
-  async function read([availability, read]: D1Result[], isStaff: boolean): Promise<AgendaPayload> {
-    const available = availability!.results[0] as { booking: number; stay: number }
-    // A calendar that opened on another view read none of these rows.
-    const results = read!.results.length ? merged.read(read!).map((part, index) => index < sets.length
-      ? { ...part, results: JSON.parse((part.results[0] as { rows: string }).rows) as unknown[] } : part) : []
+  async function read([read]: D1Result[], isStaff: boolean): Promise<AgendaPayload> {
+    if (!read!.results.length) throw new Error('The agenda was read on a calendar that opened on another view')
+    const results = merged.read(read!).map((part, index) => index < sets.length
+      ? { ...part, results: JSON.parse((part.results[0] as { rows: string }).rows) as unknown[] } : part)
+    const available = results.at(-1)!.results[0] as { booking: number; stay: number }
     const locations = (results[locationIndex]?.results ?? []) as LocationRow[]
     const availableKinds = AGENDA_KINDS.filter(kind => ({
       booking: Boolean(available.booking), stay: Boolean(available.stay), post: showPosts && !isStaff,

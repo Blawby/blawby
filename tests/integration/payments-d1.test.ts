@@ -704,7 +704,7 @@ test('buyer conversations hide merchant facts and preserve public unread receipt
   await db.batch(opening.map(write=>db.prepare(write.query).bind(...write.params)))
   const question=(await db.prepare("SELECT id FROM messages WHERE conversation_id='buyer-conversation' AND event_name='thread.submission'").first<string>('id'))!
   const publicReply=await appendMessage(db,{conversationId:'buyer-conversation',authorKind:'member',authorUserId:'other',channel:'web',eventName:'thread.member_reply',body:'Public host reply',payload:{provider_secret:'private-diagnostic'},dedupeKey:'public-host-reply'})
-  const capture=await appendMessage(db,{conversationId:'buyer-conversation',authorKind:PLATFORM_MESSAGE_AUTHOR_KIND,authorUserId:null,eventName:'payment.payment_captured',body:'Payment received',payload:{stripe_charge_id:'private-charge'},dedupeKey:'public-capture'})
+  const capture=await appendMessage(db,{conversationId:'buyer-conversation',authorKind:PLATFORM_MESSAGE_AUTHOR_KIND,authorUserId:null,eventName:'payment.payment_captured',body:'Payment received',payload:{stripe_charge_id:'private-charge',amount:10000,currency:'USD'},dedupeKey:'public-capture'})
   // A member's words that are not a reply to the guest, and a dispute: the business's alone.
   await appendMessage(db,{conversationId:'buyer-conversation',authorKind:'member',authorUserId:'other',body:'Internal staff note',dedupeKey:'internal-note'})
   await appendMessage(db,{conversationId:'buyer-conversation',authorKind:PLATFORM_MESSAGE_AUTHOR_KIND,authorUserId:null,eventName:'payment.dispute_created',body:'Merchant dispute diagnostic',payload:{stripe_dispute_id:'private-dispute'},dedupeKey:'merchant-dispute'})
@@ -716,16 +716,16 @@ test('buyer conversations hide merchant facts and preserve public unread receipt
   assert(thread.entries.every(entry=>entry.type!=='message'||((entry.author_user_id===null||(entry.side==='guest'&&entry.author_user_id==='verified'))&&entry.deliveries.length===0)))
   assert.equal(thread.capabilities.can_manage_participants,false)
   assert.deepEqual(thread.entries.filter(item=>item.type!=='day').map(item=>item.type==='message'?[item.side,item.author,item.body]:item.type==='event'?['event',item.text]:[item.type]),
-   [['guest','You','My question'],['business','Payments','Public host reply'],['event','Payment received']])
+   [['guest','You','My question'],['business','Payments','Public host reply'],['event','Payment received · $100.00']])
   if(thread.conversation.kind==='team')throw new Error('Expected the buyer’s conversation')
   assert.deepEqual(thread.conversation.composer,{channel:'email'})
   for(const secret of secrets)assert.equal(JSON.stringify(thread).includes(secret),false,secret)
   const inbox=await listConversations(db,null,{userId:'verified',buyerAudience:true})
   // The newest messages are the internal note and the dispute; the buyer's row previews the newest message they can read
   // (Blawby's payment message, from the business), unread.
-  assert.deepEqual(inbox.map(row=>[row.id,row.preview,row.preview_from,row.title,row.unread]),[['buyer-conversation','Payment received','Payments','Payments',true]])
+  assert.deepEqual(inbox.map(row=>[row.id,row.preview,row.preview_from,row.title,row.unread]),[['buyer-conversation','Payment received · $100.00','Payments','Payments',true]])
   const thaiInbox=await listConversations(db,null,{userId:'verified',buyerAudience:true,locale:'th'})
-  assert.deepEqual(thaiInbox.map(row=>[row.id,row.preview,row.preview_from,row.title,row.unread]),[['buyer-conversation','ได้รับการชำระเงินแล้ว','Payments','Payments',true]])
+  assert.deepEqual(thaiInbox.map(row=>[row.id,row.preview,row.preview_from,row.title,row.unread]),[['buyer-conversation','ได้รับการชำระเงินแล้ว · US$100.00','Payments','Payments',true]])
   assert.deepEqual(await listConversations(db,null,{userId:'other',buyerAudience:true}),[])
   // Opening it reads it through the newest message they were shown; what they cannot see does not keep it unread.
   await markConversationRead(db,{organizationId:ORG,conversationId:'buyer-conversation',userId:'verified',throughMessageId:capture.id})

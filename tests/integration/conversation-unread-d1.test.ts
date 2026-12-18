@@ -80,7 +80,7 @@ test('unread is a message from someone else after your read position, the same c
     assert.deepEqual(await surfaces(OWNER), [])
 
     // Blawby's messages count as unread: an event in the conversation (here a payment) is unread to the business and the guest.
-    await appendMessage(db, { conversationId: 'booking-conversation', authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: null, eventName: 'payment.payment_captured', body: 'Payment received' })
+    await appendMessage(db, { conversationId: 'booking-conversation', authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: null, eventName: 'payment.payment_captured', body: 'Payment received', payload: { amount: 10000, currency: 'USD' } })
     assert.deepEqual(await surfaces(OWNER), ['booking-conversation'])
     assert.equal(await guestUnread(GUEST), 1)
     // A business reply is the guest's to read; the member who wrote it has read it.

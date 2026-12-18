@@ -1,5 +1,5 @@
 import React from 'react'
-import { Image, Pressable, View, useWindowDimensions } from 'react-native'
+import { Image, Pressable, View, useWindowDimensions, type ViewStyle } from 'react-native'
 import { Text } from '../Typography'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { CatalogRow, CatalogScreenDocument } from '../../../../shared/catalog-screen'
@@ -86,16 +86,27 @@ export function Filters({ doc, ink, go }: { doc: CatalogScreenDocument; ink: Cat
     {linked.map(filter => <Chip key={filter.value} accessibilityRole="tab" aria-selected={doc.active_filter === filter.value} label={filter.label}
       selected={doc.active_filter === filter.value} ink={ink} onPress={() => go(filter.to!)} />)}
   </ChipRow>
-  return <View accessibilityRole="tablist" accessibilityLabel={doc.filter_label} style={segmented
-    ? { flexDirection: 'row', gap: 8, padding: 4, borderRadius: 999, backgroundColor: ink.muted, marginBottom: 28 } : { flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}>
+  if (segmented) return <Segmented label={doc.filter_label} active={doc.active_filter} ink={ink} style={{ marginBottom: 28 }}
+    choices={linked.map(filter => ({ value: filter.value, label: filter.label, onPress: () => go(filter.to!) }))} />
+  return <View accessibilityRole="tablist" accessibilityLabel={doc.filter_label} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}>
     {linked.map(filter => {
       const active = doc.active_filter === filter.value
       return <Pressable key={filter.value} accessibilityRole="tab" aria-selected={active} onPress={() => go(filter.to!)}
-        style={segmented ? { flex: 1, height: 40, borderRadius: 999, alignItems: 'center', justifyContent: 'center',
-          ...(active ? { backgroundColor: ink.card, shadowColor: ink.shadow, shadowOpacity: 0.06, shadowRadius: 3, shadowOffset: { width: 0, height: 1 }, elevation: 1 } : {}) }
-          : { height: 40, paddingHorizontal: 9, borderRadius: 20, justifyContent: 'center', backgroundColor: active ? ink.text : ink.muted }}>
-        <Text style={segmented ? { color: active ? ink.text : ink.secondary, fontSize: 14, lineHeight: 20, fontWeight: '600' as const }
-          : { color: active ? ink.background : ink.text, fontSize: 13, lineHeight: 24, fontWeight: '500' as const }}>{filter.label}</Text></Pressable>
+        style={{ height: 40, paddingHorizontal: 9, borderRadius: 20, justifyContent: 'center', backgroundColor: active ? ink.text : ink.muted }}>
+        <Text style={{ color: active ? ink.background : ink.text, fontSize: 13, lineHeight: 24, fontWeight: '500' as const }}>{filter.label}</Text></Pressable>
+    })}
+  </View>
+}
+
+/** The segmented control: its choices share one muted track on one line and the chosen one is raised in it. */
+export function Segmented({ label, choices, active, ink, style }: { label?: string; choices: Array<{ value: string; label: string; onPress(): void }>; active?: string; ink: CatalogInk; style?: ViewStyle }) {
+  return <View accessibilityRole="tablist" accessibilityLabel={label} style={[{ flexDirection: 'row', gap: 8, padding: 4, borderRadius: 999, backgroundColor: ink.muted }, style]}>
+    {choices.map(choice => {
+      const chosen = active === choice.value
+      return <Pressable key={choice.value} accessibilityRole="tab" aria-selected={chosen} onPress={choice.onPress}
+        style={{ flex: 1, height: 40, borderRadius: 999, alignItems: 'center', justifyContent: 'center',
+          ...(chosen ? { backgroundColor: ink.card, shadowColor: ink.shadow, shadowOpacity: 0.06, shadowRadius: 3, shadowOffset: { width: 0, height: 1 }, elevation: 1 } : {}) }}>
+        <Text numberOfLines={1} style={{ color: chosen ? ink.text : ink.secondary, fontSize: 14, lineHeight: 20, fontWeight: '600' as const }}>{choice.label}</Text></Pressable>
     })}
   </View>
 }

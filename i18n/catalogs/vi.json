@@ -5080,7 +5080,7 @@
   "cms_metadata.today.create_a_post_for_your_business": "Tạo bài đăng cho doanh nghiệp",
   "cms_metadata.today.currently_hosting": "Đang đón khách",
   "cms_metadata.today.describe_name": "Mô tả “{name}”",
-  "cms_metadata.today.details_completed": "Đã hoàn tất chi tiết",
+  "cms_metadata.today.description_added": "Đã thêm mô tả",
   "cms_metadata.today.due_date": "Đến hạn {date}",
   "cms_metadata.today.due_today": "Đến hạn hôm nay",
   "cms_metadata.today.finish_setting_up_payments": "Hoàn tất thiết lập thanh toán",

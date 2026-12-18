@@ -5080,7 +5080,7 @@
   "cms_metadata.today.create_a_post_for_your_business": "事業者の投稿を作成",
   "cms_metadata.today.currently_hosting": "現在滞在中",
   "cms_metadata.today.describe_name": "「{name}」を説明",
-  "cms_metadata.today.details_completed": "詳細入力済み",
+  "cms_metadata.today.description_added": "説明追加済み",
   "cms_metadata.today.due_date": "期限{date}",
   "cms_metadata.today.due_today": "本日期限",
   "cms_metadata.today.finish_setting_up_payments": "決済設定を完了",

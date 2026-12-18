@@ -37,21 +37,27 @@ function paymentSnapshot(payment: Pick<Payment, 'id' | 'price_snapshot_json'>) {
   return snapshot as { title: string; stay?: unknown }
 }
 
+/** The name a payment's buyer gave, for the payment whose id `payment` names: their checkout, booking or order conversation's guest, a membership's member, else their account's name, never an anonymous account's "Anonymous". */
+export const paymentBuyerNameSql = (payment: string) => `(SELECT COALESCE(json_extract(hc.payload_json, '$.guest.name'), json_extract(bc.payload_json, '$.guest.name'), json_extract(oc.payload_json, '$.guest.name'),
+    json_extract(bp.price_snapshot_json, '$.membership.member_name'), CASE WHEN COALESCE(u."isAnonymous", 0) = 0 THEN u.name END)
+  FROM payments bp
+  LEFT JOIN user u ON u.id = bp.buyer_user_id
+  LEFT JOIN payment_checkout_holds h ON h.payment_id = bp.id
+  LEFT JOIN conversations hc ON hc.id = h.conversation_id AND hc.organization_id = bp.organization_id
+  LEFT JOIN conversations bc ON bp.subject_type = 'booking' AND bc.booking_id = bp.subject_id AND bc.organization_id = bp.organization_id AND bc.kind = 'booking'
+  LEFT JOIN orders o ON bp.subject_type = 'order' AND o.id = bp.subject_id AND o.organization_id = bp.organization_id
+  LEFT JOIN conversations oc ON oc.id = o.conversation_id AND oc.organization_id = bp.organization_id
+  WHERE bp.id = ${payment} LIMIT 1)`
+
 /** The payment's immutable title, its subject's picture and dates, and the buyer when the list presents them: named by what they typed, never an anonymous account's "Anonymous". */
 function preparePaymentPictures(organizationId: string | { sql: string }, selection: { sql: string; params: unknown[] }, includeBuyer: boolean) {
   const subjects: BatchQuery = {
     query: `
     SELECT p.id, b.id AS booking_id, ${paymentProductSql} AS product_id, pr.name, b.starts_at, b.ends_at, b.timezone,
-      ${includeBuyer ? `COALESCE(json_extract(r.payload_json, '$.guest.name'), json_extract(bc.payload_json, '$.guest.name'), json_extract(oc.payload_json, '$.guest.name'), json_extract(p.price_snapshot_json, '$.membership.member_name'), CASE WHEN COALESCE(u."isAnonymous", 0) = 0 THEN u.name END)` : 'NULL'} AS buyer_name
+      ${includeBuyer ? paymentBuyerNameSql('p.id') : 'NULL'} AS buyer_name
       FROM payments p
       ${paymentBookingJoin}
       LEFT JOIN products pr ON pr.id = ${paymentProductSql} AND pr.organization_id = p.organization_id
-      ${includeBuyer ? `LEFT JOIN user u ON u.id = p.buyer_user_id
-      LEFT JOIN payment_checkout_holds h ON h.payment_id = p.id
-      LEFT JOIN conversations r ON r.id = h.conversation_id AND r.organization_id = p.organization_id
-      LEFT JOIN conversations bc ON bc.booking_id = b.id AND bc.organization_id = p.organization_id AND bc.kind = 'booking'
-      LEFT JOIN orders o ON p.subject_type = 'order' AND o.id = p.subject_id AND o.organization_id = p.organization_id
-      LEFT JOIN conversations oc ON oc.id = o.conversation_id AND oc.organization_id = p.organization_id` : ''}
      WHERE ${selection.sql}`, params: selection.params
   }
   const media = (ownerType: 'product' | 'business_location', sql: string) => mediaPlacementsQuery({
@@ -110,7 +116,7 @@ export function preparePaymentPerformance(
   const queries = [...earningsYearQueries(organization, year),
   {
     query: `SELECT p.id, p.location_id, p.price_snapshot_json, p.captured_amount, p.refunded_amount, p.tax_amount, p.created_at, p.currency,
-        b.id AS booking_id, ${paymentProductSql} AS product_id ${period} ORDER BY p.created_at DESC, p.id DESC`, params: periodParams
+        b.id AS booking_id, ${paymentProductSql} AS product_id, ${paymentBuyerNameSql('p.id')} AS buyer_name ${period} ORDER BY p.created_at DESC, p.id DESC`, params: periodParams
   },
   {
     query: `SELECT o.default_currency, o.vertical, o.timezone, CASE WHEN ${payoutGuard} THEN EXISTS (
@@ -128,7 +134,7 @@ export function preparePaymentPerformance(
     if (!account) throw new HTTPError({ statusCode: 404, statusMessage: 'Organization not found' })
     const { currencies, months: earned } = earningsYear([yearPayments!, yearChannels!], year, account.timezone)
     const payments = (monthResult!.results as Array<Pick<Payment, 'id' | 'location_id' | 'price_snapshot_json' | 'captured_amount' | 'refunded_amount' | 'created_at' | 'currency'>
-      & { tax_amount: number; booking_id: string | null; product_id: string | null }>).filter(payment => bookingDay(payment.created_at, account.timezone).startsWith(month))
+      & { tax_amount: number; booking_id: string | null; product_id: string | null; buyer_name: string | null }>).filter(payment => bookingDay(payment.created_at, account.timezone).startsWith(month))
     const productIds = payments.flatMap(payment => payment.product_id ? [payment.product_id] : [])
     const locationIds = payments.flatMap(payment => payment.location_id ? [payment.location_id] : [])
     const products = ownerPicturesFromRows(organizationId, 'product', productIds, productMedia!.results, false)
@@ -170,7 +176,7 @@ export function preparePaymentPerformance(
         id: payment.id, title: paymentSnapshot(payment).title, image_url: (payment.product_id ? products.get(payment.product_id)
           : !payment.booking_id && payment.location_id ? locations.get(payment.location_id) : null)?.imageUrl ?? null,
         created_at: payment.created_at, day: localDateAt(new Date(payment.created_at), account.timezone), currency: payment.currency, captured_amount: payment.captured_amount, refunded_amount: payment.refunded_amount,
-        booking_id: payment.booking_id,
+        booking_id: payment.booking_id, buyer_name: payment.buyer_name,
       })),
       breakdown: [
         { key: 'captured_amount', label: platformText(locale, 'cms.payments_received'), display: paymentMoney(selected.paid, currency, locale) },

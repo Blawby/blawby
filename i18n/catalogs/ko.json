@@ -5050,7 +5050,7 @@
   "cms_metadata.today.create_a_post_for_your_business": "사업체 게시물 만들기",
   "cms_metadata.today.currently_hosting": "현재 호스팅 중",
   "cms_metadata.today.describe_name": "“{name}” 설명 작성",
-  "cms_metadata.today.details_completed": "상세 정보 작성됨",
+  "cms_metadata.today.description_added": "설명 추가됨",
   "cms_metadata.today.due_date": "기한 {date}",
   "cms_metadata.today.due_today": "오늘 마감",
   "cms_metadata.today.finish_setting_up_payments": "결제 설정 완료",

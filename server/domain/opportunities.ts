@@ -83,6 +83,8 @@ export async function listOpportunities(db: DbClient, principal: MemberAccessPri
 export function setupQueries(organization: { sql: string; params?: unknown[] }, input: { now: Date; locationId?: string }): BatchQuery[] {
   const at = input.now.toISOString(), locationId = input.locationId
   const menu = firstMenuProgressSql('o.id', locationId)
+  const productAt = locationId ? 'AND EXISTS (SELECT 1 FROM product_locations l WHERE l.organization_id = p.organization_id AND l.product_id = p.id AND l.location_id = ?)' : ''
+  const scoped = [...organization.params ?? [], ...(locationId ? [locationId] : [])]
   return [
     { query: `SELECT o.id, o.slug, o.vertical, s.status AS stripe_status, s.status = 'ready' AND s.card_payments_status = 'active' AS payments_ready,
         EXISTS (SELECT 1 FROM products p WHERE p.organization_id = o.id AND p.active = 1 AND p.kind = json_extract(?, '$.' || o.vertical)) AS has_offering,
@@ -98,23 +100,25 @@ export function setupQueries(organization: { sql: string; params?: unknown[] }, 
             AND (pr.valid_from_at IS NULL OR pr.valid_from_at <= ?) AND (pr.valid_until_at IS NULL OR pr.valid_until_at > ?)
             ${locationId ? 'AND (pr.location_id IS NULL OR pr.location_id = ?)' : ''})
       ORDER BY p.created_at, p.id`, params: [...organization.params ?? [], ...(locationId ? [locationId] : []), at, at, ...(locationId ? [locationId] : [])] },
+    // One suggestion per owner per unmet check, each named and measured by that check alone: a listing's own photos (an offering bought on a recurring
+    // price has no gallery to fill), an offering's description, and a location's gallery where the location has a page of its own (not a home's address
+    // or an agency's records). Nothing is stored: a suggestion goes away when the write that meets its check lands.
     { query: `SELECT * FROM (
-        SELECT p.id, p.name, p.kind, NULL AS slug, 'product' AS owner_type,
-          CASE WHEN p.kind <> 'service' AND NOT EXISTS (SELECT 1 FROM media_placements m WHERE m.organization_id = p.organization_id
-            AND m.owner_type = 'product' AND m.owner_id = p.id AND m.slot IN ('image', 'gallery') AND m.status = 'active') THEN 'photo' ELSE 'description' END AS missing,
-          (CASE WHEN trim(p.description) <> '' THEN 1 ELSE 0 END + CASE WHEN p.kind <> 'service' AND EXISTS (SELECT 1 FROM media_placements m WHERE m.organization_id = p.organization_id AND m.owner_type = 'product' AND m.owner_id = p.id AND m.slot IN ('image', 'gallery') AND m.status = 'active') THEN 1 ELSE 0 END) AS completed,
-          CASE WHEN p.kind = 'service' THEN 1 ELSE 2 END AS total
-        FROM products p WHERE p.organization_id = ${organization.sql} AND p.active = 1 AND p.kind IN ('dish', 'experience', 'stay', 'service')
-          ${locationId ? 'AND EXISTS (SELECT 1 FROM product_locations l WHERE l.organization_id = p.organization_id AND l.product_id = p.id AND l.location_id = ?)' : ''}
-          AND (trim(p.description) = '' OR p.kind <> 'service' AND NOT EXISTS (SELECT 1 FROM media_placements m WHERE m.organization_id = p.organization_id
-            AND m.owner_type = 'product' AND m.owner_id = p.id AND m.slot IN ('image', 'gallery') AND m.status = 'active'))
-        UNION ALL SELECT l.id, l.title, NULL AS kind, l.slug, 'business_location', 'photo', 0 AS completed, 1 AS total FROM business_locations l
+        SELECT p.id, p.name, p.kind, NULL AS slug, 'product' AS owner_type, 'photo' AS missing FROM products p
+        WHERE p.organization_id = ${organization.sql} AND p.active = 1 AND p.kind IN ('dish', 'experience', 'stay') ${productAt}
+          AND NOT EXISTS (SELECT 1 FROM product_variants v JOIN prices pr ON pr.organization_id = v.organization_id AND pr.product_variant_id = v.id
+            WHERE v.organization_id = p.organization_id AND v.product_id = p.id AND v.active = 1 AND pr.active = 1 AND pr.type = 'recurring')
+          AND NOT EXISTS (SELECT 1 FROM media_placements m WHERE m.organization_id = p.organization_id
+            AND m.owner_type = 'product' AND m.owner_id = p.id AND m.slot IN ('image', 'gallery') AND m.status = 'active')
+        UNION ALL SELECT p.id, p.name, p.kind, NULL, 'product', 'description' FROM products p
+        WHERE p.organization_id = ${organization.sql} AND p.active = 1 AND p.kind IN ('dish', 'experience', 'stay', 'service') ${productAt}
+          AND COALESCE(trim(p.description), '') = ''
+        UNION ALL SELECT l.id, l.title, NULL, l.slug, 'business_location', 'photo' FROM business_locations l
         WHERE l.organization_id = ${organization.sql} AND l.status = 'active' ${locationId ? 'AND l.id = ?' : ''}
-          -- An agency's address records have no public page or gallery to fill.
-          AND NOT EXISTS (SELECT 1 FROM organization lo WHERE lo.id = l.organization_id AND lo.vertical = 'agency')
+          AND NOT EXISTS (SELECT 1 FROM organization lo WHERE lo.id = l.organization_id AND lo.vertical IN ('agency', 'lodging'))
           AND NOT EXISTS (SELECT 1 FROM media_placements m WHERE m.organization_id = l.organization_id
             AND m.owner_type = 'business_location' AND m.owner_id = l.id AND m.slot IN ('image', 'gallery') AND m.status = 'active')
-      ) ORDER BY owner_type, name, id`, params: [...organization.params ?? [], ...(locationId ? [locationId] : []), ...organization.params ?? [], ...(locationId ? [locationId] : [])] },
+      ) ORDER BY owner_type, name, missing DESC, id`, params: [...scoped, ...scoped, ...organization.params ?? [], ...(locationId ? [locationId] : [])] },
   ]
 }
 
@@ -144,13 +148,15 @@ export function setupViews(factRows: unknown[], unpricedRows: unknown[], improve
   for (const product of unpricedRows as Array<{ id: string; name: string }>) {
     offer(`product.readiness:${product.id}`, platformText(locale, 'cms.catalog'), platformText(locale, 'cms_metadata.today.set_a_booking_price_for_name', { name: product.name }), platformText(locale, 'cms_metadata.today.this_experience_needs_a_price_before_guests_can_book_it_on_your_site'), `${productEditorPath(slug, product.id)}/price`, 'i-lucide-list-checks', 'offering', { product_id: product.id, field: 'price' }, product.id)
   }
-  for (const row of improvementRows as Array<{ id: string; name: string; kind: ProductKind | null; slug: string | null; owner_type: string; missing: string; completed: number; total: number }>) {
-    const location = row.owner_type === 'business_location'
-    const path = location ? `${locationEditorPath(slug, row.slug!)}/photos` : `${productEditorPath(slug, row.id)}/${row.missing === 'photo' ? 'photo' : 'description'}`
+  for (const row of improvementRows as Array<{ id: string; name: string; kind: ProductKind | null; slug: string | null; owner_type: string; missing: 'photo' | 'description' }>) {
+    const location = row.owner_type === 'business_location', photo = row.missing === 'photo'
+    // A listing's photos are its photo tour, the page its editor opens for them; a location's are its own gallery.
+    const path = location ? `${locationEditorPath(slug, row.slug!)}/photos` : `${productEditorPath(slug, row.id)}/${row.missing}`
     offer(`${row.owner_type}.${row.missing}:${row.id}`, location ? platformText(locale, 'cms.location') : platformText(locale, 'cms.catalog'),
-      row.missing === 'photo' ? platformText(locale, 'cms_metadata.today.add_photos_of_name', { name: row.name }) : platformText(locale, 'cms_metadata.today.describe_name', { name: row.name }),
-      row.missing === 'photo' ? platformText(locale, 'cms_metadata.today.help_people_see_what_to_expect') : platformText(locale, 'cms_metadata.today.help_people_decide_whether_it_s_right_for_them'), path,
-      'i-lucide-list-checks', location ? 'business-location-photos' : row.kind === 'stay' ? 'stay' : 'offering', location ? { location_id: row.id } : { product_id: row.id, field: row.missing === 'photo' ? 'photo' : 'description' }, location ? null : row.id, { completed: row.completed, total: row.total, label: location ? platformText(locale, 'cms_metadata.today.photos_added') : platformText(locale, 'cms_metadata.today.details_completed') })
+      platformText(locale, photo ? 'cms_metadata.today.add_photos_of_name' : 'cms_metadata.today.describe_name', { name: row.name }),
+      platformText(locale, photo ? 'cms_metadata.today.help_people_see_what_to_expect' : 'cms_metadata.today.help_people_decide_whether_it_s_right_for_them'), path,
+      'i-lucide-list-checks', location ? 'business-location-photos' : row.kind === 'stay' ? 'stay' : 'offering', location ? { location_id: row.id } : { product_id: row.id, field: row.missing }, location ? null : row.id,
+      { completed: 0, total: 1, label: platformText(locale, photo ? 'cms_metadata.today.photos_added' : 'cms_metadata.today.description_added') })
   }
   if (!items.length && !organization.has_post) offer(`marketing.post:${organizationId}`, platformText(locale, 'cms_metadata.today.marketing'), platformText(locale, 'cms_metadata.today.create_a_post_for_your_business'), platformText(locale, 'cms_metadata.today.share_something_people_can_look_forward_to'), `/dashboard/${encodeURIComponent(slug)}/website/posts/new`, 'i-lucide-list-checks', 'website-content', { kind: 'post' })
   return { slug, vertical: organization.vertical, opportunities: items }

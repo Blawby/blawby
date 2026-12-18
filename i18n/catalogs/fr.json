@@ -5050,7 +5050,7 @@
   "cms_metadata.today.create_a_post_for_your_business": "Créez une publication pour votre entreprise",
   "cms_metadata.today.currently_hosting": "Voyageurs actuellement accueillis",
   "cms_metadata.today.describe_name": "Décrire « {name} »",
-  "cms_metadata.today.details_completed": "Détails complétés",
+  "cms_metadata.today.description_added": "Description ajoutée",
   "cms_metadata.today.due_date": "Échéance le {date}",
   "cms_metadata.today.due_today": "Échéance aujourd'hui",
   "cms_metadata.today.finish_setting_up_payments": "Terminez la configuration des paiements",

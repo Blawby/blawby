@@ -38,7 +38,7 @@ export interface EarningsPerformance {
  currency:string
  payouts_connected?:boolean|null
  channel_reservations:ChannelReservation[]
- recent_payments: Array<Pick<TransactionRow, 'id' | 'title' | 'image_url' | 'currency' | 'captured_amount' | 'refunded_amount'> & { created_at: string; day: string; booking_id: string | null }>
+ recent_payments: Array<Pick<TransactionRow, 'id' | 'title' | 'image_url' | 'currency' | 'captured_amount' | 'refunded_amount' | 'buyer_name'> & { created_at: string; day: string; booking_id: string | null }>
  months:EarningsMonth[]
  /** The selected month's tax included in its payments. */
  tax:number

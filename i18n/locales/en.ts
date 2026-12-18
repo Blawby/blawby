@@ -2475,7 +2475,7 @@ export default {
       "help_people_see_what_to_expect": "Help people see what to expect.",
       "help_people_decide_whether_it_s_right_for_them": "Help people decide whether it’s right for them.",
       "photos_added": "Photos added",
-      "details_completed": "Details completed",
+      "description_added": "Description added",
       "marketing": "Marketing",
       "create_a_post_for_your_business": "Create a post for your business",
       "share_something_people_can_look_forward_to": "Share something people can look forward to.",

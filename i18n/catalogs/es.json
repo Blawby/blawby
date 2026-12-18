@@ -5050,7 +5050,7 @@
   "cms_metadata.today.create_a_post_for_your_business": "Crea una publicación para tu negocio",
   "cms_metadata.today.currently_hosting": "Alojando actualmente",
   "cms_metadata.today.describe_name": "Describe “{name}”",
-  "cms_metadata.today.details_completed": "Detalles completados",
+  "cms_metadata.today.description_added": "Descripción añadida",
   "cms_metadata.today.due_date": "Vence el {date}",
   "cms_metadata.today.due_today": "Vence hoy",
   "cms_metadata.today.finish_setting_up_payments": "Termina de configurar los pagos",

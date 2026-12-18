@@ -175,9 +175,10 @@ async function adoptThread(db: DbClient, env: ChannelEnv, home: HomeMapping, thr
   const now = new Date().toISOString()
   const joined = joining ? await joinBookingConversationQueries(db, { organizationId: home.organization_id, bookingId: joining.id, from: joining.conversation_id, into: requestId, now }) : []
   await executeBatch(db, [...joined, ...(retired ? [{
-    query: `UPDATE channel_threads SET external_thread_id = ?, external_booking_id = ?, moved_from_thread_id = external_thread_id, provider_updated_at = ?, updated_at = ?
+    // An Airbnb alteration to another listing moves the stay, and Channex opens the thread again on the new home.
+    query: `UPDATE channel_threads SET external_thread_id = ?, external_booking_id = ?, product_id = ?, moved_from_thread_id = external_thread_id, provider_updated_at = ?, updated_at = ?
       WHERE provider = 'channex' AND external_thread_id = ? AND conversation_id = ? AND organization_id = ? AND product_id = ?`,
-    params: [thread.id, thread.bookingId, thread.updatedAt, now, retired.external_thread_id, requestId, home.organization_id, home.product_id],
+    params: [thread.id, thread.bookingId, home.product_id, thread.updatedAt, now, retired.external_thread_id, requestId, home.organization_id, retired.product_id],
   }] : []), {
     // A guest who has not booked yet is known only by the channel's title; their account comes with the booking.
     query: `INSERT INTO conversations (id, kind, organization_id, location_id, user_id, payload_json, last_message_at, created_at)

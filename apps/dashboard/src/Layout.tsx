@@ -359,14 +359,14 @@ function ActionDisclosure({ node, frame, ink, action, busy, menuRef, compact, ch
       style={compact ? [frame, { position: 'absolute', right: 0, opacity: focused || busy ? 1 : 0, backgroundColor: ink.background }] : frame}
       pointerEvents={compact && !focused && !busy ? 'none' : 'auto'}
       onPress={() => reveal()}>{children}</Pressable>
-    {at ? <Modal transparent visible animationType="none" onRequestClose={dismiss}>
+    <Modal visible={Boolean(at)} transparent animationType="none" onRequestClose={dismiss}>{at ? <>
       <Pressable accessible={false} onPress={dismiss} style={StyleSheet.absoluteFill} />
       {/* Below the button where the choices fit, else above it; drawn once its height is known, so it never shows where it will not stay. */}
       <View style={{ position: 'absolute', left: Math.max(8, Math.min(at.x + at.width - 240, screen.width - 248)), width: 240, opacity: height ? 1 : 0,
         top: !height || at.y + at.height + 4 + height <= screen.height - 8 ? at.y + at.height + 4 : Math.max(8, at.y - 4 - height) }}>
         <MenuPopover ink={ink} choices={choices} testID={node.id} top={0} onLayout={event => setHeight(event.nativeEvent.layout.height)} choose={choice => { dismiss(); action(options[Number(choice.id)]!.action) }} />
       </View>
-    </Modal> : null}
+    </> : null}</Modal>
   </>
 }
 

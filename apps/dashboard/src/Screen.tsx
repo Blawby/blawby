@@ -288,6 +288,9 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     painted.current = true
     host.rendered?.().catch(cause => setActionError({ detail: say(cause) }))
   }
+  const formEndpoint = dialog?.document && dialog.document.kind !== 'layout' ? dialog.document.endpoint : undefined
+  const [formOpened, setFormOpened] = useState(false)
+  if (formEndpoint && !formOpened) setFormOpened(true)
   const showSheet = available && !dialog && sheet && device && !device.dismissed && !device.registered && sheet.states[device.status].show_in_offer
   const alertStyle = { color: ink?.text, padding: 16 }
   const deviceReadFailure = deviceError && sheet?.states.check_failed
@@ -308,16 +311,16 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
       {renderNode(screen.layout.body)}
       {pageError && <ReadFailure message={pageError} color={ink.accent} retry={() => { const next = nextLayoutPage(screen.layout.body); if (next) void perform(next) }} />}
     </ScrollView> : documentError === null && <ActivityIndicator />}
-    {showSheet && sheet && ink && <DocumentSheet sheet={sheet} background={ink.card} foreground={ink.text} scrim={ink.scrim} busy={acting.size > 0}
-      dismiss={() => void perform(sheet.dismiss_action)}>
-      {renderNode(sheet.content)}
-      {alerts}
-    </DocumentSheet>}
-    {dialog?.document?.kind === 'layout' && <PageSheet background={ink?.background} close={() => void act(() => closeDialog(dialog.return_to))}>
-      <Screen key={dialog.document.endpoint} host={host} screen="layout" documentPath={dialog.document.endpoint} colorScheme={colorScheme}
-        dismiss={() => void act(() => closeDialog(dialog.return_to))} />
-    </PageSheet>}
-    {dialog?.document && dialog.document.kind !== 'layout' && <Suspense fallback={<ActivityIndicator />}><FormSheet key={dialog.document.endpoint} host={host} colorScheme={colorScheme} endpoint={dialog.document.endpoint}
-      close={(returnTo, saved) => closeDialog(returnTo ?? dialog.return_to, saved)} /></Suspense>}
+    <DocumentSheet visible={Boolean(showSheet)} sheet={sheet} colors={ink && { background: ink.card, foreground: ink.text, scrim: ink.scrim }} busy={acting.size > 0}
+      dismiss={() => { if (sheet) void perform(sheet.dismiss_action) }}>
+      {() => <>{sheet ? renderNode(sheet.content) : null}{alerts}</>}
+    </DocumentSheet>
+    <PageSheet visible={dialog?.document?.kind === 'layout'} background={ink?.background} close={() => { if (dialog) void act(() => closeDialog(dialog.return_to)) }}>
+      {dialog?.document?.kind === 'layout' ? <Screen key={dialog.document.endpoint} host={host} screen="layout" documentPath={dialog.document.endpoint} colorScheme={colorScheme}
+        dismiss={() => void act(() => closeDialog(dialog.return_to))} /> : null}
+    </PageSheet>
+    {/* The form's code is loaded the first time a form opens; from then the sheet stays mounted, so iOS reports its dismissal (Dialog.tsx). */}
+    {formOpened ? <Suspense fallback={<ActivityIndicator />}><FormSheet host={host} colorScheme={colorScheme} endpoint={formEndpoint} refresh={refresh}
+      close={(returnTo, saved) => closeDialog(returnTo ?? dialog?.return_to, saved)} /></Suspense> : null}
   </View></DeviceView.Provider>
 }

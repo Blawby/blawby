@@ -8,6 +8,9 @@ import { useLink } from './catalog/link'
 
 export type MenuChoice = NonNullable<CatalogRow['menu']>[number]
 
+/** The widest a list of choices grows to fit its labels: 320 px, or the screen less its 8 px margins. */
+export const menuWidth = (screenWidth: number) => Math.min(320, screenWidth - 16)
+
 /**
  * The choices a button opens in place of going anywhere itself, as Vue's dropdown: 14 px items on one line each under the button's end.
  * A choice that goes somewhere is a link; one that cannot apply is drawn off.
@@ -21,7 +24,7 @@ export function MenuPopover({ ink, choices, testID, top, choose, onLayout }: {
   const screen = useWindowDimensions()
   // Native layout sizes an absolute view to the button it hangs from, which cut every label to that width: the menu is sized by its
   // labels inside a frame as wide as the screen allows, and kept to the frame's end.
-  return <View pointerEvents="box-none" style={{ position: 'absolute', top, right: 0, zIndex: 3, width: Math.min(320, screen.width - 16), alignItems: 'flex-end' }}>
+  return <View pointerEvents="box-none" style={{ position: 'absolute', top, right: 0, zIndex: 3, width: menuWidth(screen.width), alignItems: 'flex-end' }}>
     <View accessibilityRole="menu" onLayout={onLayout} style={{ minWidth: 128, maxWidth: '100%', padding: 4, borderRadius: 6, borderWidth: 1, borderColor: ink.border,
     backgroundColor: ink.background, shadowColor: ink.shadow, shadowOpacity: 0.1, shadowRadius: 16, shadowOffset: { width: 0, height: 6 }, elevation: 4 }}>
     {choices.map(choice => {

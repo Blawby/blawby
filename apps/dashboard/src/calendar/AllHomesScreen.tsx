@@ -847,8 +847,8 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
       {showSearch && <View style={styles.search}><SearchField label={bookingSearch.label} value={search} setValue={updateSearch} ink={colors} maxLength={200} autoFocus
       close={search.length > 0 ? { label: labels.close, action: () => updateSearch('') } : undefined} /></View>}
     </View>
-    {picker && <Modal visible transparent animationType="fade" presentationStyle="overFullScreen"
-      accessibilityLabel={picker === 'month' ? labels.month : labels.view} onRequestClose={dismissPicker}>
+    <Modal visible={Boolean(picker)} transparent animationType="fade" presentationStyle="overFullScreen"
+      accessibilityLabel={picker === 'month' ? labels.month : labels.view} onRequestClose={dismissPicker}>{picker ? <>
       <View style={styles.pickerBackdrop}>
         <Backdrop onPress={dismissPicker} color={colors.scrim} />
         <View accessibilityViewIsModal onAccessibilityEscape={dismissPicker} style={[styles.picker, { backgroundColor: colors.card }]}>
@@ -884,7 +884,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
           </ScrollView>
         </View>
       </View>
-    </Modal>}
+    </> : null}</Modal>
     {(scopeError || data.error || actionError || searchWriteError) && <View style={styles.notice}>
       <Text accessibilityRole="alert" style={{ color: colors.text }}>{scopeError || data.error || actionError || searchWriteError?.message}</Text>
       {(scopeError || data.error) && <Control label={labels.retry} colors={colors} action={scopeError && retryScope ? retryScope : data.reload} />}

@@ -333,7 +333,7 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
     : <View testID="dashboard-nav" style={{ height: 72, borderBottomWidth: 1, borderBottomColor: ink.border, backgroundColor: ink.background }} />
   const navFirst = web || at('md', !tabs.length, true)
 
-  return <LinkOrigin.Provider value={host.apiBaseUrl}><CloseLabel.Provider value={chrome?.close_label}><Unreachable.Provider value={failureWords}><EmptyDateLabel.Provider value={chrome?.empty_date_label}><DialogsHidden.Provider value={hideContent}><View {...data({ shell: 'root' })} style={{ flex: 1, minHeight: 0, backgroundColor: ink.background }}>
+  return <LinkOrigin.Provider value={host.apiBaseUrl}><CloseLabel.Provider value={chrome?.close_label}><Unreachable.Provider value={failureWords}><EmptyDateLabel.Provider value={chrome?.empty_date_label}><DialogsHidden.Provider value={hideContent || Boolean(covered)}><View {...data({ shell: 'root' })} style={{ flex: 1, minHeight: 0, backgroundColor: ink.background }}>
     {offline && chrome ? <OfflineBanner status={chrome.offline.status} ink={ink} /> : null}
     {navFirst ? nav : null}
     {navigationError ? <Text accessibilityRole="alert" style={{ color: ink.accent, padding: 12 }}>{navigationError}</Text> : null}

@@ -71,7 +71,7 @@ export function LibraryButton({ host, uploadPath, upload, accept, videoLabel, di
   }
   return <>
     <OutlineButton label={labels.label} disabled={disabled} onPress={() => setOpen(true)} ink={ink} />
-    {open ? <Modal visible transparent animationType="fade" presentationStyle="overFullScreen" accessibilityLabel={labels.label} onRequestClose={close}>
+    <Modal visible={Boolean(open)} transparent animationType="fade" presentationStyle="overFullScreen" accessibilityLabel={labels.label} onRequestClose={close}>{open ? <>
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
         <Backdrop onPress={close} color={ink.scrim} />
         <View accessibilityViewIsModal testID="media-library" style={{ backgroundColor: ink.background, width: 640, maxWidth: '96%', maxHeight: '88%', borderRadius: 12, overflow: 'hidden' }}>
@@ -98,6 +98,6 @@ export function LibraryButton({ host, uploadPath, upload, accept, videoLabel, di
           </ScrollView>
         </View>
       </View>
-    </Modal> : null}
+    </> : null}</Modal>
   </>
 }

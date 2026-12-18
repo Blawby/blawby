@@ -6,6 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
 import { Plus, Search, X } from './Glyphs'
 import { Picture } from './Picture'
+import { menuWidth } from './MenuPopover'
 
 type Ink = DashboardPresentation['light']
 
@@ -125,20 +126,27 @@ export function Popover({ anchor, open, close, width, ink, children }: {
 }) {
   const screen = useWindowDimensions()
   const [at, setAt] = useState<{ x: number; y: number; width: number; height: number }>()
-  const [height, setHeight] = useState(0)
+  const [drawn, setDrawn] = useState({ width: 0, height: 0 })
+  const height = drawn.height
   useLayoutEffect(() => {
-    if (!open) { setAt(undefined); setHeight(0); return }
+    if (!open) { setAt(undefined); setDrawn({ width: 0, height: 0 }); return }
     anchor.current?.measureInWindow((x, y, w, h) => setAt({ x, y, width: w, height: h }))
   }, [open, anchor, screen.width, screen.height])
-  if (!open || !at) return null
-  const panel = Math.min(width ?? at.width, screen.width - 16)
-  const left = Math.max(8, Math.min(at.x, screen.width - panel - 8))
+  // Closed, the modal stays mounted so iOS reports its dismissal (Dialog.tsx).
+  if (!open || !at) return <Modal transparent visible={false} animationType="none" onRequestClose={close} />
+  // A set width is kept; otherwise the list is at least as wide as its field and grows to fit its labels up to the menu width, and is
+  // measured at the screen's margin before it is placed under the field, so the space right of the field does not wrap its labels.
+  const least = Math.min(at.width, screen.width - 16)
+  const size = width === undefined ? { minWidth: least, maxWidth: Math.max(least, menuWidth(screen.width)) } : { width: Math.min(width, screen.width - 16) }
+  const panel = width === undefined ? drawn.width : size.width!
+  const left = panel ? Math.max(8, Math.min(at.x, screen.width - panel - 8)) : 8
   const below = at.y + at.height + 8
   // Below the field where it fits, else above it, else as low as the screen lets it sit, over the field.
   const top = !height || below + height <= screen.height - 8 ? below : at.y - 8 - height >= 8 ? at.y - 8 - height : Math.max(8, screen.height - 8 - height)
   return <Modal transparent visible animationType="none" onRequestClose={close}>
     <Pressable accessible={false} onPress={close} style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }} />
-    <View onLayout={event => setHeight(event.nativeEvent.layout.height)} style={{ position: 'absolute', top, left, width: panel, maxHeight: screen.height - 16, opacity: height ? 1 : 0,
+    <View onLayout={event => { const { width: w, height: h } = event.nativeEvent.layout; setDrawn(last => last.width === w && last.height === h ? last : { width: w, height: h }) }}
+      style={{ position: 'absolute', top, left, ...size, maxHeight: screen.height - 16, opacity: height ? 1 : 0,
       padding: 16, borderRadius: 16, borderWidth: 1, borderColor: ink.border, backgroundColor: ink.card,
       shadowColor: ink.shadow, shadowOpacity: 0.12, shadowRadius: 24, shadowOffset: { width: 0, height: 8 }, elevation: 8 }}>
       <ScrollView keyboardShouldPersistTaps="handled" style={{ flexGrow: 0, flexShrink: 1 }} contentContainerStyle={{ gap: 8 }}>{children}</ScrollView>
@@ -182,7 +190,8 @@ export function SelectField({ label, value, choices, setValue, placeholder, disa
         {shown.map(choice => <Pressable key={choice.value} role="option" accessibilityLabel={choice.label} aria-selected={choice.value === value}
           onPress={() => { setValue(choice.value); close() }} {...spacePresses(() => { setValue(choice.value); close() })} style={({ hovered }: { hovered?: boolean }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8, backgroundColor: hovered ? ink.muted : undefined })}>
           {choice.icon ? <Picture name={choice.icon} required size={20} color={ink.text} /> : null}
-          <View style={{ flex: 1 }}>
+          {/* Grown from its labels' own width, so a list sized by its labels reads each on one line where it fits. */}
+          <View style={{ flexGrow: 1, flexShrink: 1 }}>
             <Text style={{ color: ink.text, fontSize: 16 }}>{choice.label}</Text>
             {choice.description ? <Text style={{ color: ink.secondary, fontSize: 14 }}>{choice.description}</Text> : null}
           </View>
@@ -308,10 +317,10 @@ export function FieldLabel({ label, required, hint, ink }: { label: string; requ
  * navigation bars itself.
  */
 export function PageSheet({ visible = true, label, background, close, children }: {
-  visible?: boolean; label?: string; background?: string; close: () => void; children: React.ReactNode
+  visible?: boolean; label?: string; background?: string; close: () => void; children: React.ReactNode | (() => React.ReactNode)
 }) {
   return <Modal visible={visible} accessibilityLabel={label} animationType="slide" presentationStyle="pageSheet" onRequestClose={close}>
-    <SafeAreaView edges={['top', 'bottom']} style={{ flex: 1, backgroundColor: background }}>{children}</SafeAreaView>
+    {() => <SafeAreaView edges={['top', 'bottom']} style={{ flex: 1, backgroundColor: background }}>{typeof children === 'function' ? children() : children}</SafeAreaView>}
   </Modal>
 }
 

@@ -37,13 +37,13 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
         style={{ minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' }}>
         <Text style={inlineLink}>{row.label}</Text>
       </Pressable>
-      {open ? <DocumentSheet sheet={{ id: 'catalog-explanation', accessibility_label: title, close_label, compact_below: 768, max_width: 480, corner_radius: 20 }}
-        background={ink.background} foreground={ink.text} scrim={ink.scrim} busy={false} dismiss={() => setOpen(false)}>
-        <View accessibilityViewIsModal style={{ width: '100%', padding: 24, gap: 12 }}>
+      <DocumentSheet visible={open} sheet={{ id: 'catalog-explanation', accessibility_label: title, close_label, compact_below: 768, max_width: 480, corner_radius: 20 }}
+        colors={{ background: ink.background, foreground: ink.text, scrim: ink.scrim }} busy={false} dismiss={() => setOpen(false)}>
+        {() => <View accessibilityViewIsModal style={{ width: '100%', padding: 24, gap: 12 }}>
           <Text accessibilityRole="header" style={{ color: ink.text, paddingRight: 36, fontSize: 20, fontWeight: '600' as const }}>{title}</Text>
           <Text style={{ ...bodyText, lineHeight: doc.presentation.body_size * 1.5 }}>{detail}</Text>
-        </View>
-      </DocumentSheet> : null}
+        </View>}
+      </DocumentSheet>
     </>
   }
   if (row.map) return <MapCard row={{ ...row, map: row.map }} ink={ink} press={press} />

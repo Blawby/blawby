@@ -8,7 +8,7 @@ import { usePathname } from 'expo-router/build/hooks/usePathname'
 import { useUnstableGlobalHref } from 'expo-router/build/hooks/useUnstableGlobalHref'
 import { useIsFocused } from 'expo-router/build/useIsFocused'
 import { useNavigation } from 'expo-router/build/useNavigation'
-import { DashboardShell, inkOf } from '@blawby/dashboard/native'
+import { DashboardShell, inkOf, ModalScope, useScopeModalShown } from '@blawby/dashboard/native'
 import { isUnreachable, message } from '@blawby/dashboard/host'
 import { resolveDashboardLevels } from '../../../../shared/dashboard-route'
 import { appWords, BusinessUnavailableScreen, DashboardReadFailureScreen, PageForbiddenScreen, OfflineScreen, NotFoundScreen } from '../../src/AppStateScreen'
@@ -72,7 +72,11 @@ function DashboardRoute({ top }: { top: string }) {
   const host = useMemo(() => ({ ...createHost({ org, organizationId: routed?.id ?? null, userId: user?.id, here, stack }), loaded: shell.loaded }), [org, routed?.id, user?.id])
   const insets = useSafeAreaInsets()
   const account = useMemo(() => user ? { name: user.name || user.email, image: user.image ?? null } : undefined, [user?.name, user?.email, user?.image])
-  if (covered && scope !== top.split('/')[2]) return null
+  // A covered screen of another workspace stops drawing once its own sheet has left: taken away while up, iOS would still be dismissing it as
+  // the next screen's opens.
+  const modalScope = useRef({}).current
+  const modalShown = useScopeModalShown(modalScope)
+  if (covered && scope !== top.split('/')[2] && !modalShown) return null
   if (!levels.length) return <NotFoundScreen />
   // A business address the person's businesses don't include opens none of its tabs.
   if (org && ready && !business) return <BusinessUnavailableScreen />
@@ -87,8 +91,8 @@ function DashboardRoute({ top }: { top: string }) {
   return <View style={{ flex: 1, backgroundColor: workspace && inkOf(workspace.presentation, shell.colorScheme ?? 'light').background }}>
     {/* The edges this view keeps clear are not kept clear again inside it: a footer that takes the bottom inset itself takes none here. */}
     <SafeAreaView style={{ flex: 1 }} edges={['top', 'bottom']}><SafeAreaInsetsContext.Provider value={{ ...insets, top: 0, bottom: 0 }}>
-      {card || ready && !problem ? <DashboardShell key={JSON.stringify([session.data?.session.id, user?.id, org, routed?.id])} host={host} url={url} levels={levels} failure={card} workspace={workspace} personal={!business} covered={covered} colorScheme={shell.colorScheme} unread={shell.unread}
-        initialDocuments={shell.initialDocuments} account={account} impersonating={impersonated ? user?.email : undefined} />
+      {card || ready && !problem ? <ModalScope.Provider value={modalScope}><DashboardShell key={JSON.stringify([session.data?.session.id, user?.id, org, routed?.id])} host={host} url={url} levels={levels} failure={card} workspace={workspace} personal={!business} covered={covered} colorScheme={shell.colorScheme} unread={shell.unread}
+        initialDocuments={shell.initialDocuments} account={account} impersonating={impersonated ? user?.email : undefined} /></ModalScope.Provider>
         : problem ? <Text accessibilityRole="alert">{problem}</Text> : <ActivityIndicator />}
     </SafeAreaInsetsContext.Provider></SafeAreaView>
   </View>

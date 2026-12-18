@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Image, Pressable, ScrollView, View } from 'react-native'
 import { Text, TextInput } from '../Typography'
 import { Modal } from '../Dialog'
@@ -191,12 +191,34 @@ export function EditableList({ doc, group, host, ink, go, saved, confirm }: {
   </View>
 }
 
-/** Choosing the section a product joins or leaves from its own screen, then writing the membership. */
-export function TargetPicker({ action, host, ink, cancel, done }: { action: CatalogListEdit; host: DashboardHost; ink: CatalogInk; cancel(): void; done(): Promise<void> }) {
+/** Choosing the section a product joins or leaves from its own screen, then writing the membership. Each opening starts unchosen (Dialog.tsx). */
+export function TargetPicker({ action, host, ink, cancel, saved }: { action: CatalogListEdit | undefined; host: DashboardHost; ink: CatalogInk; cancel(): void; saved(): Promise<void> }) {
+  // A write in flight keeps the picker open against the device's back.
+  const busy = useRef(false)
+  // A failed write or re-read, held here so the opening on screen shows it even when the one that wrote has since been replaced. A closed
+  // picker holds none, so the next opening starts without one.
+  const [failure, setFailure] = useState('')
+  if (!action && failure) setFailure('')
+  return <Modal visible={Boolean(action)} transparent animationType="fade" onRequestClose={() => { if (!busy.current) cancel() }}>
+    {() => action ? <TargetChoice action={action} host={host} ink={ink} cancel={cancel} saved={saved} writing={busy} failure={failure} setFailure={setFailure} /> : null}
+  </Modal>
+}
+
+function TargetChoice({ action, host, ink, cancel, saved, writing, failure, setFailure }: {
+  action: CatalogListEdit; host: DashboardHost; ink: CatalogInk; cancel(): void; saved(): Promise<void>; writing: React.RefObject<boolean>
+  failure: string; setFailure(failure: string): void
+}) {
   const say = useMessage()
   const [target, setTarget] = useState('')
   const [busy, setBusy] = useState(false)
-  const [failure, setFailure] = useState('')
+  useLayoutEffect(() => { writing.current = busy }, [busy])
+  // An opening the picker has since replaced (its screen covered and shown again) does not close the one now showing.
+  const retired = useRef(false)
+  useEffect(() => { retired.current = false; return () => { retired.current = true } }, [])
+  async function done() {
+    if (!retired.current) cancel()
+    await saved()
+  }
   async function save() {
     const chosen = action.targets?.find(option => option.id === target)
     if (!action.selected_ids || !chosen || busy) return
@@ -207,7 +229,7 @@ export function TargetPicker({ action, host, ink, cancel, done }: { action: Cata
     setFailure('')
     try { await writeListEdit(host, action, ids, expected, chosen); await done() } catch (cause) { setFailure(say(cause)) } finally { setBusy(false) }
   }
-  return <Modal visible transparent animationType="fade" onRequestClose={() => { if (!busy) cancel() }}>
+  return <>
     <View style={{ flex: 1, justifyContent: 'center', padding: 16, backgroundColor: ink.scrim }}>
       <View role="dialog" accessibilityLabel={action.title} accessibilityViewIsModal style={{ gap: 12, padding: 20, borderRadius: 16, backgroundColor: ink.background, maxWidth: 480, width: '100%', alignSelf: 'center' }}>
         <Text accessibilityRole="header" style={{ color: ink.text, fontWeight: '600', fontSize: 20 }}>{action.title}</Text>
@@ -218,7 +240,7 @@ export function TargetPicker({ action, host, ink, cancel, done }: { action: Cata
           {option.summary ? <Text style={{ color: ink.secondary }}>{option.summary}</Text> : null}
         </Pressable>) : <Text style={{ color: ink.secondary }}>{action.labels.empty}</Text>}
         {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
-        {!!failure && action.labels.use_current ? <Pressable accessibilityRole="button" disabled={busy} onPress={() => void done()} style={{ padding: 12, borderRadius: 8, backgroundColor: ink.card }}>
+        {!!failure && action.labels.use_current ? <Pressable accessibilityRole="button" disabled={busy} onPress={() => void done().catch((cause: unknown) => setFailure(say(cause)))} style={{ padding: 12, borderRadius: 8, backgroundColor: ink.card }}>
           <Text style={{ color: ink.text }}>{action.labels.use_current}</Text></Pressable> : null}
         <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 12 }}>
           <Pressable accessibilityRole="button" disabled={busy} onPress={cancel} style={{ padding: 12 }}><Text style={{ color: ink.text }}>{action.cancel_label}</Text></Pressable>
@@ -227,5 +249,5 @@ export function TargetPicker({ action, host, ink, cancel, done }: { action: Cata
         </View>
       </View>
     </View>
-  </Modal>
+  </>
 }

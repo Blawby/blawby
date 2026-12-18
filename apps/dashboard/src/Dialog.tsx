@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
+import React, { type ReactNode, createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react'
 import { Modal as NativeModal, Platform, type ModalProps } from 'react-native'
 
 /**
@@ -10,12 +10,77 @@ const showing = new Set<object>()
 export const dialogOpen = () => showing.size > 0
 export const DialogsHidden = createContext(false)
 
-export function Modal({ visible: requested = true, onDismiss, ...props }: ModalProps) {
+/**
+ * iOS presents one modal at a time from the app's root and refuses another while one is up or still leaving: the refused one never shows and its
+ * empty host takes every touch. So the dashboard's top-level modals take turns. Each modal that wants to show joins the line; only the first is
+ * passed to iOS. From the commit that hands it to iOS (React Native starts the presentation then, before onShow) it holds its turn until iOS
+ * reports it dismissed; a turn that stops wanting to show while still waiting is given up at once. A modal opened from inside another is
+ * presented by that one, so it does not wait.
+ */
+type Turn = { scope: object | undefined; handed: boolean }
+const line: Turn[] = []
+const watchers = new Set<() => void>()
+const changed = () => { for (const watcher of watchers) watcher() }
+const watch = (watcher: () => void) => { watchers.add(watcher); return () => { watchers.delete(watcher) } }
+const leave = (turn: Turn) => {
+  const at = line.indexOf(turn)
+  if (at < 0) return
+  line.splice(at, 1)
+  changed()
+}
+const takesTurns = Platform.OS === 'ios'
+const InModal = createContext(false)
+/** The screen a modal belongs to, so the screen can tell whether its own modal is still on screen or leaving. */
+export const ModalScope = createContext<object | undefined>(undefined)
+/** A modal of this screen has been handed to iOS and is not yet reported dismissed. */
+export const useScopeModalShown = (scope: object) => useSyncExternalStore(watch, () => line[0]?.scope === scope && line[0].handed)
+
+/** Children may be a function, so a closed modal builds nothing: it is called only while the modal wants to show. */
+export function Modal({ visible: requested = true, onDismiss, onShow, children, ...props }: Omit<ModalProps, 'children'> & { children?: ReactNode | (() => ReactNode) }) {
   const hidden = useContext(DialogsHidden)
-  const visible = requested && !hidden
+  const scope = useContext(ModalScope)
+  const nested = useContext(InModal)
+  const waits = takesTurns && !nested
+  const wants = requested && !hidden
+  const self = useRef({}).current
+  const turn = useRef<Turn>(undefined)
+  // The turn handed to iOS: it holds the slot until iOS reports that presentation dismissed.
+  const handed = useRef<Turn>(undefined)
+  const first = useSyncExternalStore(watch, () => line[0])
+  const visible = wants && (!waits || (turn.current !== undefined && first === turn.current))
+  useLayoutEffect(() => {
+    if (!waits) return
+    if (wants && !turn.current) {
+      turn.current = { scope, handed: false }
+      line.push(turn.current)
+      changed()
+    } else if (!wants && turn.current) {
+      const stopped = turn.current
+      turn.current = undefined
+      if (stopped !== handed.current) leave(stopped)
+    }
+  }, [wants, waits])
+  useLayoutEffect(() => {
+    if (!visible || !turn.current || turn.current.handed) return
+    turn.current.handed = true
+    handed.current = turn.current
+    changed()
+  }, [visible])
+  useEffect(() => () => {
+    for (const held of [turn.current, handed.current]) if (held) leave(held)
+    turn.current = undefined
+    handed.current = undefined
+  }, [])
+  // While it leaves, the modal keeps drawing what it held, so a dialog its owner has emptied still animates out with its content.
+  // Each opening is a new instance of the content, so a modal opened again starts fresh. It is built only while the modal is on screen: one
+  // reopened while its last opening is still leaving keeps drawing the old instance until its own turn comes.
+  const opening = useRef({ count: 0, wanted: false })
+  if (wants && !opening.current.wanted) opening.current.count++
+  opening.current.wanted = wants
+  const kept = useRef<ReactNode>(null)
+  if (visible) kept.current = <React.Fragment key={opening.current.count}>{typeof children === 'function' ? children() : children}</React.Fragment>
   const opener = useRef<{ element: HTMLElement | null; pane: string | undefined }>(undefined)
   const cancelRestore = useRef<() => void>(undefined)
-  const self = useRef({}).current
   useLayoutEffect(() => {
     if (!visible) return
     showing.add(self)
@@ -63,5 +128,17 @@ export function Modal({ visible: requested = true, onDismiss, ...props }: ModalP
   }, [beforeShow])
   // A modal taken off the screen while open never reports its dismissal.
   useEffect(() => () => { cancelRestore.current?.(); queueMicrotask(() => restore(false)) }, [])
-  return <NativeModal visible={visible} onDismiss={() => { restore(); onDismiss?.() }} {...props} />
+  return <NativeModal visible={visible} {...props}
+    onShow={onShow}
+    onDismiss={() => {
+      const done = handed.current
+      handed.current = undefined
+      // Dismissed while still wanted (a swipe): nothing of it is on screen, so its turn ends as soon as its owner closes it.
+      if (done && done === turn.current) done.handed = false
+      else if (done) leave(done)
+      restore()
+      onDismiss?.()
+    }}>
+    <InModal.Provider value>{kept.current}</InModal.Provider>
+  </NativeModal>
 }

@@ -161,7 +161,7 @@ export function PhotosControl({ field, values, setValues, host, disabled, ink }:
         </View>) : null}
       </View> }) : null}
     </View> : gallery ? <EmptyPanel title={values.length ? gallery.labels.no_matches : gallery.labels.empty} illustration={gallery.empty_illustration} ink={ink} /> : null}
-    {gallery && editing ? <Modal visible transparent animationType="fade" presentationStyle="overFullScreen" onRequestClose={closeCategory}>
+    <Modal visible={Boolean(gallery && editing)} transparent animationType="fade" presentationStyle="overFullScreen" onRequestClose={closeCategory}>{gallery && editing ? <>
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
         <Backdrop onPress={closeCategory} color={ink.scrim} disabled={busy} />
         <View role="dialog" accessibilityViewIsModal accessibilityLabel={editingLabel}
@@ -179,7 +179,7 @@ export function PhotosControl({ field, values, setValues, host, disabled, ink }:
           </View>
         </View>
       </View>
-    </Modal> : null}
+    </> : null}</Modal>
     {/* Where files can be dropped the area says so, with its own Browse for the chooser, as Airbnb's upload. */}
     {full ? null : <Pressable ref={area} accessibilityRole="button" accessibilityLabel={values.length ? upload.replace_label : upload.choose_label} disabled={disabled || busy} onPress={() => void add()}
       style={({ hovered }: { hovered?: boolean }) => ({ minHeight: values.length || gallery ? undefined : 320, padding: gallery ? 16 : 40, gap: 12, borderRadius: 12, borderWidth: 2, borderStyle: 'dashed', borderColor: hovered || over ? ink.field_border : ink.border,

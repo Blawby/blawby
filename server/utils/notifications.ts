@@ -489,7 +489,7 @@ async function sendWhatsAppThreadNotification(
   env: NotificationEnv,
   db: DbClient,
   opts: { delivery: ThreadDeliveryContext; send: () => Promise<SendWhatsAppResult> },
-): Promise<boolean> {
+): Promise<'sent' | 'skipped' | 'failed'> {
   const delivery = await createDeliveryReceipt(db, {
     subject: opts.delivery.subject,
     channel: 'whatsapp',
@@ -497,7 +497,8 @@ async function sendWhatsAppThreadNotification(
     purpose: opts.delivery.purpose,
     idempotencyKey: opts.delivery.idempotencyKey,
   })
-  if (isDeliverySent(delivery) || delivery.status === 'skipped') return true
+  if (isDeliverySent(delivery)) return 'sent'
+  if (delivery.status === 'skipped') return 'skipped'
 
   const result = await opts.send()
   await recordDeliveryOutcome(db, {
@@ -507,7 +508,7 @@ async function sendWhatsAppThreadNotification(
     error: result.status === 'skipped' ? result.reason : result.success ? null : result.error,
   })
   await publishReceipt(env, db, opts.delivery)
-  return result.success
+  return result.status === 'sent' ? 'sent' : result.status === 'skipped' ? 'skipped' : 'failed'
 }
 
 /**
@@ -672,7 +673,7 @@ function memberNotificationSends(
     const toPhone = recipient.phone
     const template = input.whatsappTemplate
     if (!reached && toPhone && template) {
-      reached = await sendWhatsAppThreadNotification(env, db, {
+      const outcome = await sendWhatsAppThreadNotification(env, db, {
         delivery: threadDelivery(input.context, 'owner_alert', 'whatsapp', template, toPhone, input.eventKey),
         send: () => {
           let vars: Record<string, string>
@@ -685,16 +686,18 @@ function memberNotificationSends(
           return sendWhatsAppNotification(env, { organizationId: input.organizationId, locationId: input.locationId ?? null, toPhone, template, vars })
         },
       })
-      if (!reached) whatsAppFailure = new RecordedDeliveryFailure(`WhatsApp notification was not delivered for organization ${input.organizationId}`)
+      // A send skipped (messaging switched off since) reached nobody: email follows.
+      reached = outcome === 'sent'
+      if (outcome === 'failed') whatsAppFailure = new RecordedDeliveryFailure(`WhatsApp notification was not delivered for organization ${input.organizationId}`)
       // No approved template has an image header, so the message's photos follow it as images,
       // which Meta delivers only while the member's 24-hour service window is open.
       const photos = reached ? input.message.quote?.photos ?? [] : []
       if (photos.length && await whatsAppServiceWindowOpen(db, recipient.userId)) {
         for (const [index, photo] of photos.entries()) {
-          if (!await sendWhatsAppThreadNotification(env, db, {
+          if (await sendWhatsAppThreadNotification(env, db, {
             delivery: threadDelivery(input.context, 'owner_alert', 'whatsapp', `${template}:photo:${index}`, toPhone, input.eventKey && `${input.eventKey}:photo:${index}`),
             send: () => sendWhatsAppImage(env, { organizationId: input.organizationId, toPhone, imageUrl: photo.imageUrl }),
-          })) { whatsAppFailure = new RecordedDeliveryFailure(`WhatsApp photo was not delivered for organization ${input.organizationId}`); break }
+          }) === 'failed') { whatsAppFailure = new RecordedDeliveryFailure(`WhatsApp photo was not delivered for organization ${input.organizationId}`); break }
         }
       }
     }

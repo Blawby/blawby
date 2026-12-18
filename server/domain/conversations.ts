@@ -222,8 +222,8 @@ export function unreadSql(conversation: string, viewer: string | { sql: string }
 
 /**
  * What the business sent its guest (an automatic message, a review invitation)
- * is the business's own message to every member, like their own reply: it is
- * news only to the guest. `user` is used once.
+ * is never unread to its members, like their own reply. A guest's unread is
+ * still what they can see of it. `user` is used once.
  */
 const newsToViewerSql = (message: string, conversation: string, user = '?') => `(${message}.event_name IS NULL
   OR ${message}.event_name NOT IN ('${SCHEDULED_MESSAGE_EVENT}', '${REVIEW_REQUESTED_EVENT}')

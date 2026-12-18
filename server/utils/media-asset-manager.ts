@@ -430,8 +430,8 @@ export function mediaPlacementsQuery(input: {
            ${tableColumnsSql(schema.media_assets, 'ma')}
       FROM ${fromIds ? `(${fromIds.placementIds}) placements CROSS JOIN media_placements mp ON mp.id = placements.id` : 'media_placements mp'}
       JOIN media_assets ma ON ma.id = mp.asset_id AND ma.organization_id = mp.organization_id
-     -- A named owner type reads by owner, so the business's other placements are not walked.
-     WHERE ${typeof input.ownerType === 'string' ? '+' : ''}mp.organization_id = ${organization}
+     -- Placements are read by owner (or by id), so the business's other placements are not walked.
+     WHERE +mp.organization_id = ${organization}
        AND ((mp.owner_type = ${typeof input.ownerType === 'string' ? '?' : input.ownerType.sql} AND ${fromIds ? '1' : owners.sql})
          ${input.includeOrganizationFallback ? `OR (mp.owner_type = 'organization' AND mp.owner_id = ${organization} AND mp.slot = 'social_share')` : ''})
        -- A turnover checklist's reference photos are read only by the checklist (server/domain/turnover-checklists.ts).

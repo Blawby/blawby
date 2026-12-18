@@ -417,40 +417,51 @@ async function queryDemo<T>(sql: string, params: unknown[]): Promise<T[]> {
 const WALK_BUYERS = ['Maple Tumbleworth', 'Juniper Hollyhock', 'Fennel Ashgrove', 'Clover Pennywhistle', 'Hazel Brightwater', 'Rowan Fiddlestone',
   'Saffron Meadowlark', 'Linden Oakhurst', 'Poppy Wrenfield', 'Basil Thornbury', 'Marigold Featherstone', 'Sorrel Larkspur', 'Thistle Copperfield',
   'Briar Wainwright', 'Laurel Puddingstone', 'Teasel Morrow', 'Bramble Ashcombe', 'Quill Hawthorne'] as const
-const walkNamed = (column: string) => `(${column} LIKE '%Walk%' OR ${column} LIKE '%Test%' OR ${column} LIKE '%Verification%')`
-/** A buyer named for the walk that made them, or for their role, or for the check it ran ("V26 Reply Check"). */
-const placeholderBuyer = (column: string) => `(${walkNamed(column)} OR ${column} IN ('Owner', 'Guest') OR ${column} LIKE '% Check')`
+/** A name that is a walk's or test's label: the words Walk, Test or Verification standing on their own, as "Owner Walk" or "Walk Test Chess Set". */
+const WALK_WORDS = ['Walk', 'Test', 'Verification']
+const wordIn = (column: string, word: string) => `(${column} GLOB '${word}' OR ${column} GLOB '${word} *' OR ${column} GLOB '* ${word}' OR ${column} GLOB '* ${word} *')`
+const walkNamed = (column: string) => `(${WALK_WORDS.map(word => wordIn(column, word)).join(' OR ')})`
+/** A buyer named for the walk that made them, for their role ("Owner", "Guest"), or for the check it ran ("V26 Reply Check"). */
+const placeholderBuyer = (column: string) => `(${walkNamed(column)} OR ${column} IN ('Owner', 'Guest') OR ${wordIn(column, 'Check')})`
 const GUEST_NAME = "json_extract(c.payload_json, '$.guest.name')"
-const PLACEHOLDER = `(SELECT COUNT(*) FROM conversations c WHERE c.organization_id = ?1 AND ${placeholderBuyer(GUEST_NAME)})
-  + (SELECT COUNT(*) FROM payments p WHERE p.organization_id = ?1 AND (${placeholderBuyer("json_extract(p.price_snapshot_json, '$.membership.member_name')")} OR ${walkNamed("json_extract(p.price_snapshot_json, '$.title')")}))
-  + (SELECT COUNT(*) FROM order_lines l WHERE l.organization_id = ?1 AND ${walkNamed('l.title')})`
+const MEMBER_NAME = "json_extract(payments.price_snapshot_json, '$.membership.member_name')"
+const MEMBER_CONVERSATION = `EXISTS (SELECT 1 FROM conversations c WHERE c.organization_id = payments.organization_id
+  AND c.id = json_extract(payments.price_snapshot_json, '$.membership.conversation_id') AND ${GUEST_NAME} IS NOT NULL)`
+/** An item bought under a walk's label whose product has a name of its own to take. */
+const WALK_LINE = `FROM order_lines l JOIN products pr ON pr.organization_id = l.organization_id AND pr.id = l.product_id
+  WHERE l.organization_id = ? AND ${walkNamed('l.title')} AND NOT ${walkNamed('pr.name')}`
 
 /**
  * Renames what earlier walks left under placeholder names: the buyers on their conversations, which orders, bookings and Today name them
- * from; a membership's buyer as its payment recorded them; and items bought under a test name, to the product's own name. Walk-named buyers
- * take the list in the order they were made, as staging's were renamed, then the others take the names no buyer has yet. A renamed row no
- * longer matches, so a re-run adds nothing.
+ * from; a membership's buyer as its payment recorded them, from that conversation; and items bought under a walk's label, to the product's
+ * own name. Walk-named buyers take the list in the order they were made, as staging's were renamed, then the others take the names no buyer
+ * has yet. Each rename is checked with its own selection afterwards, and a renamed row no longer matches, so a re-run adds nothing.
  */
 async function renameWalkLeftovers(organizationId: string) {
-  const walked = await queryDemo<{ id: string }>(`SELECT c.id FROM conversations c JOIN organization o ON o.id = c.organization_id
-    WHERE o.id = ? AND o.slug = ? AND ${placeholderBuyer(GUEST_NAME)} ORDER BY CASE WHEN ${walkNamed(GUEST_NAME)} THEN 0 ELSE 1 END, c.created_at, c.id`, [organizationId, DEMO.slug])
+  const [demo] = await queryDemo<{ id: string }>('SELECT id FROM organization WHERE id = ? AND slug = ?', [organizationId, DEMO.slug])
+  if (!demo) throw new StepError(`Organization ${organizationId} is not ${DEMO.slug}; nothing was renamed`)
+  const buyers = `FROM conversations c WHERE c.organization_id = ? AND ${placeholderBuyer(GUEST_NAME)}`
+  const walked = await queryDemo<{ id: string }>(`SELECT c.id ${buyers} ORDER BY CASE WHEN ${walkNamed(GUEST_NAME)} THEN 0 ELSE 1 END, c.created_at, c.id`, [organizationId])
   const taken = new Set((await queryDemo<{ name: string }>(`SELECT DISTINCT ${GUEST_NAME} AS name FROM conversations c WHERE c.organization_id = ? AND ${GUEST_NAME} IS NOT NULL`, [organizationId])).map(row => row.name))
   const names = WALK_BUYERS.filter(name => !taken.has(name))
   if (walked.length > names.length) throw new StepError(`${walked.length} walk buyers need names; only ${names.length} unused names are written`)
   for (const [index, { id }] of walked.entries()) {
     await queryDemo(`UPDATE conversations SET payload_json = json_set(payload_json, '$.guest.name', ?) WHERE organization_id = ? AND id = ?`, [names[index], organizationId, id])
   }
+  const members = `FROM payments WHERE organization_id = ? AND ${placeholderBuyer(MEMBER_NAME)}`
   await queryDemo(`UPDATE payments SET price_snapshot_json = json_set(price_snapshot_json, '$.membership.member_name',
-      (SELECT json_extract(c.payload_json, '$.guest.name') FROM conversations c WHERE c.organization_id = payments.organization_id AND c.id = json_extract(payments.price_snapshot_json, '$.membership.conversation_id')))
-    WHERE organization_id = ? AND ${placeholderBuyer("json_extract(price_snapshot_json, '$.membership.member_name')")}`, [organizationId])
-  const lines = await queryDemo<{ title: string; name: string }>(`SELECT DISTINCT l.title, pr.name FROM order_lines l JOIN products pr ON pr.organization_id = l.organization_id AND pr.id = l.product_id
-    WHERE l.organization_id = ? AND ${walkNamed('l.title')} AND NOT ${walkNamed('pr.name')}`, [organizationId])
+      (SELECT ${GUEST_NAME} FROM conversations c WHERE c.organization_id = payments.organization_id AND c.id = json_extract(payments.price_snapshot_json, '$.membership.conversation_id')))
+    WHERE organization_id = ? AND ${placeholderBuyer(MEMBER_NAME)} AND ${MEMBER_CONVERSATION}`, [organizationId])
+  const lines = await queryDemo<{ title: string; name: string }>(`SELECT DISTINCT l.title, pr.name ${WALK_LINE}`, [organizationId])
+  const orderTitles = (title: string) => `FROM payments WHERE organization_id = ? AND subject_type = 'order' AND instr(json_extract(price_snapshot_json, '$.title'), ${title}) > 0`
   for (const { title, name } of lines) {
     await queryDemo(`UPDATE order_lines SET title = ? WHERE organization_id = ? AND title = ?`, [name, organizationId, title])
     await queryDemo(`UPDATE payments SET price_snapshot_json = json_set(price_snapshot_json, '$.title', replace(json_extract(price_snapshot_json, '$.title'), ?, ?))
       WHERE organization_id = ? AND subject_type = 'order' AND instr(json_extract(price_snapshot_json, '$.title'), ?) > 0`, [title, name, organizationId, title])
   }
-  const [left] = await queryDemo<{ count: number }>(`SELECT ${PLACEHOLDER} AS count`, [organizationId])
+  const [left] = await queryDemo<{ count: number }>(`SELECT (SELECT COUNT(*) ${buyers}) + (SELECT COUNT(*) ${members}) + (SELECT COUNT(*) ${WALK_LINE})
+    + (SELECT COUNT(*) FROM json_each(?) t WHERE EXISTS (SELECT 1 ${orderTitles('t.value')})) AS count`,
+  [organizationId, organizationId, organizationId, JSON.stringify(lines.map(line => line.title)), organizationId])
   if (left?.count) throw new StepError(`${left.count} walk leftovers kept their placeholder names`)
   console.log(`Verified ${walked.length} walk buyers and ${lines.length} item names renamed; none left under a placeholder name`)
 }

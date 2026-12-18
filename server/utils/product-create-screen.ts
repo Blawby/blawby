@@ -1,8 +1,10 @@
 import { uploadLimit, MAX_IMAGE_BYTES } from '~/server/utils/media-mime'
 import type { H3Event } from 'nitro'
-import type { BatchQuery } from '~/server/db'
 import { prepareOrganizationLocations, type MemberPane, type MemberResources } from '~/server/utils/dashboard-context'
 import { BATCH_VIEWER } from '~/server/utils/member-access'
+import { prepareCatalogMenu } from '~/server/utils/product-management'
+import { firstMenuSectionSetupPath } from '~/server/utils/dashboard-links'
+import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { applicationLocale } from '~/server/utils/localization'
 import { prepareMemberSchedulingList } from '~/server/domain/member-scheduling'
 import { PRODUCT_KINDS } from '~/shared/product-kinds'
@@ -23,16 +25,17 @@ import { normalizeVertical, type OrganizationVertical } from '~/utils/vertical-c
 export function productCreatePane(event: H3Event, slug: string, query: Record<string, unknown>): MemberPane<CatalogScreenDocument> {
   const members = prepareMemberSchedulingList({ sql: BATCH_VIEWER.organization }, BATCH_VIEWER)
   const locationPlan = prepareOrganizationLocations(BATCH_VIEWER)
-  // A menu is a dish or a section holding nothing but dishes, as the catalog counts it.
-  const menu: BatchQuery = { query: `SELECT EXISTS (SELECT 1 FROM products WHERE organization_id = ${BATCH_VIEWER.organization} AND kind = 'dish')
-    OR EXISTS (SELECT 1 FROM collections c WHERE c.organization_id = ${BATCH_VIEWER.organization} AND NOT EXISTS (SELECT 1 FROM collection_products pc
-      JOIN products p ON p.organization_id = pc.organization_id AND p.id = pc.product_id WHERE pc.organization_id = c.organization_id AND pc.collection_id = c.id AND p.kind <> 'dish')) AS has_menu` }
-  return { slug, statements: [...members.queries, ...locationPlan.queries, menu], read: async ({ organization, rows }) =>
-    productCreateDocument(event, slug, query, organization, rows.slice(0, -1), members, locationPlan, Boolean((rows.at(-1)!.results[0] as { has_menu: number }).has_menu)) }
+  // Choosing a kind asks the Catalog's own question, at the Catalog's location: is there a menu here for a dish to be saved into?
+  const placeId = typeof query.location_id === 'string' && query.location_id !== 'online' ? query.location_id : null
+  const menuRead = PRODUCT_KINDS.includes(query.kind as never) ? null : prepareCatalogMenu({ organizationId: { sql: BATCH_VIEWER.organization },
+    assignedUserId: { user: BATCH_VIEWER.user, unrestricted: roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ products: ['read'] })) } }, placeId)
+  const own = members.queries.length + locationPlan.queries.length
+  return { slug, statements: [...members.queries, ...locationPlan.queries, ...menuRead?.queries ?? []], read: async ({ organization, rows }) =>
+    productCreateDocument(event, slug, query, organization, rows.slice(0, own), members, locationPlan, menuRead?.read(rows.slice(own)).hasMenu ?? null) }
 }
 
 function productCreateDocument(event: H3Event, slug: string, query: Record<string, unknown>, organization: MemberResources['organization'], rows: MemberResources['rows'],
-  members: ReturnType<typeof prepareMemberSchedulingList>, locationPlan: ReturnType<typeof prepareOrganizationLocations>, hasMenu: boolean): CatalogScreenDocument {
+  members: ReturnType<typeof prepareMemberSchedulingList>, locationPlan: ReturnType<typeof prepareOrganizationLocations>, hasMenu: boolean | null): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t = (key: string) => platformText(locale, `cms.${key}`)
   const fixed = PRODUCT_KINDS.find(kind => kind === query.kind) ?? null
@@ -44,7 +47,8 @@ function productCreateDocument(event: H3Event, slug: string, query: Record<strin
     return { title: t('what_would_you_like_to_add'), presentation: dashboardPresentation, fields: [], back_to: base, ...offered.length ? {} : { empty_title: t('no_offerings') },
       rows: offered
         // A dish is saved into a menu: with none yet, Food or drink starts the first one.
-        .map(kind => ({ id: kind, label: labels[kind], icon: PRODUCT_KIND_ICONS[kind], to: kind === 'dish' && !hasMenu ? `${base}/first-menu` : productCreatePath(slug, { ...query, kind }) })) }
+        .map(kind => ({ id: kind, label: labels[kind], icon: PRODUCT_KIND_ICONS[kind], to: kind !== 'dish' || hasMenu ? productCreatePath(slug, { ...query, kind })
+          : typeof query.location_id === 'string' && query.location_id !== 'online' ? firstMenuSectionSetupPath(slug, query.location_id) : `${base}/first-menu` })) }
   }
   const people = members.read(rows.slice(0, members.queries.length)).members
   const placeId = typeof query.location_id === 'string' && query.location_id !== 'online' ? query.location_id : null

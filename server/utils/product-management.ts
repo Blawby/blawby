@@ -3072,6 +3072,38 @@ export function prepareCollectionList(input: { organizationId: string | { sql: s
   }
 }
 
+/**
+ * The catalog's offerings and sections as one location sees them, and its menu: the sections holding nothing but dishes, shared or at that
+ * location, and whether any menu is there at all. The Catalog and Add read the same answer.
+ */
+export function prepareCatalogMenu(scope: { organizationId: string | { sql: string }; assignedUserId?: OfferingReadScope }, locationId: string | null) {
+  const assignment = scope.assignedUserId ? assignedOfferingCondition(scope.assignedUserId) : null
+  const org = typeof scope.organizationId === 'string' ? '?' : scope.organizationId.sql
+  const scopeParams = [...typeof scope.organizationId === 'string' ? [scope.organizationId] : [], ...assignment?.params ?? []]
+  const collectionRead = prepareCollectionList(scope)
+  const queries: BatchQuery[] = [{ query: `
+      SELECT p.id, p.kind,
+        EXISTS (SELECT 1 FROM product_locations pl WHERE pl.organization_id = p.organization_id AND pl.product_id = p.id) AS has_location,
+        EXISTS (SELECT 1 FROM product_locations pl WHERE pl.organization_id = p.organization_id AND pl.product_id = p.id AND pl.location_id = ?) AS at_location,
+        (SELECT json_group_array(json_object('id', cp.collection_id, 'position', cp.sort_order)) FROM collection_products cp WHERE cp.organization_id = p.organization_id AND cp.product_id = p.id) AS memberships
+      FROM products p WHERE p.organization_id = ${org} AND ${presentProductSql('p')}${assignment ? ` AND (${assignment.unrestricted} OR (${assignment.sql}))` : ''}`,
+    params: [locationId, ...scopeParams] }, ...collectionRead.queries]
+  return { queries, read([identityRows, ...collectionRows]: Awaited<ReturnType<typeof executeBatch>>) {
+    const products = (identityRows!.results as { id: string; kind: ProductKind; has_location: number; at_location: number; memberships: string }[]).map(product => {
+      if (!PRODUCT_KINDS.includes(product.kind)) throw new Error('The catalog contains an invalid offering kind')
+      const memberships = JSON.parse(product.memberships) as { id: string; position: number }[]
+      return { ...product, memberships, collection_ids: memberships.map(membership => membership.id) }
+    })
+    const collections = collectionRead.read(collectionRows)
+    const scopedProducts = locationId ? products.filter(product => product.at_location) : products
+    const scopedCollections = locationId ? collections.filter(section => section.location_id === null || section.location_id === locationId) : collections
+    const occupied = new Set(products.flatMap(product => product.collection_ids))
+    const dishSections = new Set(products.filter(product => product.kind === 'dish').flatMap(product => product.collection_ids))
+    const menu = scopedCollections.filter(section => !occupied.has(section.id) || dishSections.has(section.id))
+    return { products, collections, scopedProducts, scopedCollections, menu, hasMenu: menu.length > 0 || scopedProducts.some(product => product.kind === 'dish') }
+  } }
+}
+
 export function prepareEditorCatalog(input: { organizationId: string | { sql: string }; assignedUserId?: OfferingReadScope; kind?: ProductKind; locationId?: string }) {
   const { organizationId } = input
   const cards = prepareCatalogOfferings({ ...input, includeDishes: true })

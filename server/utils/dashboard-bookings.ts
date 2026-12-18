@@ -86,14 +86,14 @@ export async function dashboardBookingContext(event: H3Event, action: 'read' | '
   ) : null
   const patchBody = patch && 'body' in patch ? patch.body : undefined
   const changesStay = patchBody ? bookingPatchChangesStay(patchBody) : false
-  const stayQueries = changesStay ? dashboardStayEditQueries({ query: BATCH_VIEWER.organization }, bookingId, patchBody?.check_in_date) : []
-  const [memberResult, bookingResult, stayResult, homeResult] = await executeBatch(db, [
+  const stayQueries = changesStay ? dashboardStayEditQueries({ query: BATCH_VIEWER.organization, params: [] }, bookingId, patchBody!) : []
+  const [memberResult, bookingResult, stayResult, homeResult, ...nightResults] = await executeBatch(db, [
     membership, withViewer(membership, bookingAccessQuery(bookingId)), ...stayQueries.map(query => withViewer(membership, query)),
   ], { operation: 'Read dashboard booking access' })
   const organization = organizationFrom(memberResult?.results[0])
   const { principal, access, booking } = await bookingAccessFrom(event, env, organization, bookingResult, action, readPatch && !changesStay)
   if (patch && 'error' in patch) throw patch.error
-  const stayEdit = changesStay ? { current: stayResult?.results[0], home: homeResult?.results[0] } : undefined
+  const stayEdit = changesStay ? { current: stayResult?.results[0], home: homeResult?.results[0], nights: nightResults } : undefined
   return { db, env, session, userId, organization, principal, access, bookingId, booking, patchBody, stayEdit }
 }
 

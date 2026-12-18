@@ -1,8 +1,8 @@
 import React, { useState } from 'react'
 import { Image, Pressable, ScrollView, View } from 'react-native'
-import { Text, TextInput } from '../Typography'
+import { Text } from '../Typography'
 import type { ChecklistPhoto, ChecklistSubmissionView, TaskChecklist } from '../../../../shared/turnover-checklist-types'
-import { IconButton } from '../FormControls'
+import { IconButton, TextField } from '../FormControls'
 import { X } from '../Glyphs'
 import { Images } from '../ScreenGlyphs'
 import type { DashboardHost, PickedPhoto } from '../host'
@@ -96,6 +96,8 @@ export function ChecklistSheet({ photoUpload, checklist, path, host, ink, L, vie
     </View>
     {!!error && <Text accessibilityRole="alert" style={{ color: ink.accent, paddingHorizontal: 16 }}>{error}</Text>}
     <ScrollView contentContainerStyle={{ padding: 16, gap: 16 }} keyboardShouldPersistTaps="handled">
+      {/* Whose arrival the counts are for: "3 guests arriving Fri, Dec 20", or "No same-day arrival" where the baseline applies. */}
+      <Text testID="turnover-checklist-arrival" style={{ color: ink.secondary }}>{checklist.arrival_label}</Text>
       {checklist.items.map(item => <View key={item.id} style={{ gap: 10 }}>
         <View style={{ flexDirection: 'row', gap: 12 }}>
           {item.reference_photo ? <Pressable accessibilityRole="imagebutton" accessibilityLabel={item.title} onPress={() => view(item.reference_photo!)}>
@@ -107,8 +109,8 @@ export function ChecklistSheet({ photoUpload, checklist, path, host, ink, L, vie
             {choice(L('cms.done'), answers[item.id]?.confirmed === true, () => setAnswers({ ...answers, [item.id]: { confirmed: true } }))}
             {choice(L('cms.not_done'), answers[item.id]?.confirmed === false, () => setAnswers({ ...answers, [item.id]: { confirmed: false } }))}
           </> : <>
-            <TextInput accessibilityLabel={item.title} keyboardType="number-pad" value={answers[item.id]?.counted === undefined ? '' : String(answers[item.id]!.counted)}
-              onChangeText={value => setAnswers({ ...answers, [item.id]: /^\d+$/.test(value) ? { counted: Number(value) } : {} })} style={{ width: 96, padding: 10, borderRadius: 8, backgroundColor: ink.card, color: ink.text }} />
+            <TextField ink={ink} accessibilityLabel={item.title} keyboardType="number-pad" value={answers[item.id]?.counted === undefined ? '' : String(answers[item.id]!.counted)}
+              onChangeText={value => setAnswers({ ...answers, [item.id]: /^\d+$/.test(value) ? { counted: Number(value) } : {} })} style={{ width: 96 }} />
             <Text style={{ color: ink.secondary }}>{`/ ${item.required ?? 0}`}</Text>
             {shortage(item) > 0 ? <Text style={{ color: ink.accent, fontWeight: '500' }}>{L('cms.short_by_value_1', { value_1: shortage(item) })}</Text> : null}
           </>}
@@ -121,7 +123,7 @@ export function ChecklistSheet({ photoUpload, checklist, path, host, ink, L, vie
           </View>
         </View>
       </View>)}
-      <TextInput multiline value={note} onChangeText={setNote} accessibilityLabel={L('cms.note')} placeholder={L('cms.note')} placeholderTextColor={ink.secondary} style={{ minHeight: 64, padding: 12, borderRadius: 8, backgroundColor: ink.card, color: ink.text }} />
+      <TextField ink={ink} multiline rows={2} value={note} onChangeText={setNote} accessibilityLabel={L('cms.note')} placeholder={L('cms.note')} />
       {checklist.close_without ? <Text testID="turnover-checklist-close-without" accessibilityRole="button" style={{ color: ink.accent, textDecorationLine: 'underline' }} onPress={() => void closeWithout()}>{L('cms.close_without_the_checklist')}</Text> : null}
       <Pressable accessibilityRole="button" disabled={busy} onPress={() => void submit()} style={{ padding: 14, borderRadius: 8, backgroundColor: busy ? ink.disabled_fill : ink.text, alignItems: 'center' }}><Text style={{ color: busy ? ink.disabled : ink.background }}>{L('cms.done')}</Text></Pressable>
     </ScrollView>

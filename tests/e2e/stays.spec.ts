@@ -1233,6 +1233,7 @@ test('arrival-day readiness uses the checkout on the same local day in a +07 hom
   await page.getByTestId('conversation-job-done').click()
   const sheet = page.getByTestId('turnover-checklist-sheet')
   await expect(sheet.getByText('/ 6', { exact: true })).toBeVisible()
+  await expect(sheet.getByTestId('turnover-checklist-arrival')).toHaveText(/^3 guests arriving /)
   await page.screenshot({ path: info.outputPath('turnover-checklist-same-day-375.png') })
 })
 

@@ -20,7 +20,7 @@ export interface RequestDataMetrics {
   startedAt: number
   phases: Record<string, number>
   transcript?: { finishDispatch?: () => void; firstAppD1Ms?: number }
-  resources: Map<string, number>
+  resources: Set<string>
   externalCalls: Partial<Record<'better_auth_google_refresh' | 'stripe', number>>
   finalized: boolean
   // A telemetry write that failed. It never replaces the operation's own
@@ -64,7 +64,7 @@ export function getRequestDataMetrics(event: HTTPEvent): RequestDataMetrics {
       d1Colos: new Set(),
       startedAt: performance.now(),
       phases: {},
-      resources: new Map(),
+      resources: new Set(),
       externalCalls: {},
       finalized: false,
       telemetryErrors: [],
@@ -347,11 +347,7 @@ export function finalizeRequestMetrics<T>(
   const resolvedCacheStatus =
     cacheStatus
     ?? String(getResponseHeader(event, 'x-bootstrap-cache') ?? 'BYPASS')
-  const serializeStartedAt = performance.now()
-  const responseBytes = new TextEncoder().encode(JSON.stringify(payload)).byteLength
-  const serializeDuration = performance.now() - serializeStartedAt
-  metrics.resources.set(resource, responseBytes)
-  metrics.phases.serialize = (metrics.phases.serialize ?? 0) + serializeDuration
+  metrics.resources.add(resource)
   metrics.finalized = true
   applyMetricHeaders(event, metrics, resolvedCacheStatus)
   return payload
@@ -362,7 +358,6 @@ function applyMetricHeaders(
   metrics: RequestDataMetrics,
   cacheStatus: string,
 ) {
-  const responseBytes = [...metrics.resources.values()].reduce((total, bytes) => total + bytes, 0)
   const totalDuration = performance.now() - metrics.startedAt
   setHeader(event, 'x-request-id', metrics.requestId)
   setHeader(event, 'x-data-cache', cacheStatus)
@@ -374,7 +369,6 @@ function applyMetricHeaders(
   setHeader(event, 'x-d1-rows-read', String(metrics.rowsRead))
   setHeader(event, 'x-d1-rows-written', String(metrics.rowsWritten))
   setHeader(event, 'x-d1-duration-ms', metrics.d1DurationMs.toFixed(2))
-  setHeader(event, 'x-response-bytes', String(responseBytes))
   setHeader(event, 'x-total-duration-ms', totalDuration.toFixed(2))
   setHeader(event, 'server-timing', serverTiming(metrics, totalDuration))
 }
@@ -393,19 +387,10 @@ export async function flushRequestMetrics(event: HTTPEvent, response: Response) 
   if (!metrics) return
   markTranscriptHandlerEntry(event)
 
-  // h3 holds the response until this hook settles, and an event stream such as
-  // MCP's subscriptions/listen never ends: reading it held the stream from the
-  // client until the isolate died. Its size does not exist yet, so none is logged.
-  const streamed = response.headers.get('content-type')?.includes('text/event-stream') ?? false
-  if (metrics.resources.size === 0 && response.status !== 101 && !streamed) {
-    const serialized = await response.clone().text()
-    metrics.resources.set(new URL(event.req.url).pathname, new TextEncoder().encode(serialized).byteLength)
-  }
   if (!metrics.finalized) {
     metrics.finalized = true
   }
   const cacheStatus = String(response.headers.get('x-bootstrap-cache') ?? 'BYPASS')
-  const responseBytes = streamed ? null : [...metrics.resources.values()].reduce((total, bytes) => total + bytes, 0)
   const status = response.status
   const errorCode = status >= 400 ? `HTTP_${status}` : null
   const totalDuration = performance.now() - metrics.startedAt
@@ -443,7 +428,7 @@ export async function flushRequestMetrics(event: HTTPEvent, response: Response) 
     d1MetaCount: metrics.d1MetaCount,
     d1Colos: [...metrics.d1Colos],
     externalCalls: metrics.externalCalls,
-    resource: [...metrics.resources.keys()].join(',') || new URL(event.req.url).pathname,
+    resource: [...metrics.resources].join(',') || new URL(event.req.url).pathname,
     cacheStatus,
     attemptCount: 1,
     statementCount: metrics.statementCount,
@@ -453,7 +438,6 @@ export async function flushRequestMetrics(event: HTTPEvent, response: Response) 
     rowsRead: metrics.rowsRead,
     rowsWritten: metrics.rowsWritten,
     d1DurationMs: Number(metrics.d1DurationMs.toFixed(2)),
-    responseBytes,
     totalDurationMs: Number(totalDuration.toFixed(2)),
     status,
     errorCode,

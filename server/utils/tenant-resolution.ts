@@ -416,7 +416,7 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
   panes: DashboardPanes) {
   const user = { sql: BATCH_VIEWER.user }
   const host = platformTenantQuery()
-  const workspace = prepareDashboardWorkspaceAccess({ sql: BATCH_VIEWER.organization }, user, true, applicationLocale(event), requestNow(event))
+  const workspace = prepareDashboardWorkspaceAccess({ sql: BATCH_VIEWER.organization }, user, false, applicationLocale(event), requestNow(event))
   const todayPresentation = { env, event, notificationOffers: false }
   const today = panel === '' ? prepareToday({
     slug, membership, now: requestNow(event), locale: applicationLocale(event), range: event.url.searchParams.get('range') === 'upcoming' ? 'upcoming' : 'today',
@@ -462,7 +462,7 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
     const userId = session.user.id
     if (organization.userId !== userId) throw new Error('Dashboard membership does not match the Better Auth session')
     event.context.dashboardWorkspaceSlug = organization.slug
-    await readDashboardWorkspaceAccess(event, { db, env, organization }, true, workspace.read(rest.slice(0, workspace.queries.length), organization.id))
+    await readDashboardWorkspaceAccess(event, { db, env, organization }, false, workspace.read(rest.slice(0, workspace.queries.length), organization.id))
     const panelRows = rest.slice(workspace.queries.length)
     if (today) {
       todayPresentation.notificationOffers = !session.session.impersonatedBy

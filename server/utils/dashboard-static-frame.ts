@@ -115,16 +115,23 @@ function todayFrame(document: unknown) {
   }
 
   const gridStyles = new Map<string, string>()
+  // Above the fold is the headline and the first three cards, in document order: a section's heading is painted only with a card under it.
+  let room = 3
   const body = layout.body.children?.map(node => {
-    if (node.kind !== 'grid' || (node.id !== 'today-schedule' && node.id !== 'today-list')) {
-      return ['today-title', 'today-empty', 'today-website', 'cleaning-assignments', 'today-list', 'today-follow-ups'].includes(node.id) ? cardContent(node) : ''
+    if (node.kind !== 'grid') {
+      if (node.id.startsWith('today-section:')) return room > 0 ? cardContent(node) : ''
+      // The personal agenda's visits are one column list.
+      return ['today-title', 'today-empty', 'today-website', 'cleaning-assignments', 'today-list'].includes(node.id) ? cardContent(node) : ''
     }
+    if (room <= 0 || !(node.id === 'today-schedule' || node.id === 'today-list' || node.id.startsWith('today-list:'))) return ''
     const settings = styleOf(node)
     const steps = layoutGridSteps(settings)
     const gap = dashboardCssNumber(settings.gap ?? 0)
     const key = dashboardGridId('layout', gap, steps)
     gridStyles.set(key, `<style id="dashboard-grid-${key}">${dashboardGridCss(key, gap, steps)}</style>`)
-    const cards = node.children?.slice(0, 3).map(card => `<div data-grid-cell="${key}" style="display:flex;flex-direction:column">${cardContent(card)}</div>`).join('')
+    const shown = node.children?.slice(0, room) ?? []
+    room -= shown.length
+    const cards = shown.map(card => `<div data-grid-cell="${key}" style="display:flex;flex-direction:column">${cardContent(card)}</div>`).join('')
     return `<div data-first-part="${esc(node.id)}" data-grid="${key}" class="${style(node, 'grid')}">${cards}</div>`
   }).join('')
   const content = `${header}<main aria-hidden="true" inert class="${style(layout.body)}">${body}</main>`

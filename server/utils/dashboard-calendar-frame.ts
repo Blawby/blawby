@@ -186,9 +186,7 @@ ${root} .cf-crowd{justify-content:center;border-radius:5px;background:var(--ink-
   ${root} .cf-compact{display:none}
   ${root} .cf-actions{gap:0}
   ${root} .cf-dates{border-top:1px solid var(--ink-border)}
-  ${root} .cf-status{${css(visual.home)};flex:none}
-  ${root} .cf-status .cf-cover{width:${visual.cover.width}px;height:${visual.cover.height}px}
-  ${root} .cf-status .cf-name{-webkit-line-clamp:2}
+  ${root} .cf-status .cf-minimum-label{display:-webkit-box}
   ${root} .cf-status-label{-webkit-line-clamp:1}
 }
 `

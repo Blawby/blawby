@@ -8,7 +8,7 @@ import { wantsCategoryEmailSql } from '~/server/domain/notification-preferences'
 import { formatCalendarDate, formatTimestamp } from '~/utils/timezone'
 import { resolveBookingPresentation } from '~/utils/booking-presentation'
 import { notifyReviewRequest } from '~/server/utils/notifications'
-import { appendMessage } from '~/server/domain/conversations'
+import { appendMessage, REVIEW_REQUESTED_EVENT } from '~/server/domain/conversations'
 import { publishConversationEvent } from '~/server/cloudflare/guest-inbox-events'
 import {
   automaticReviewRequestsSql,
@@ -56,7 +56,7 @@ export async function sendReviewRequestForBooking(
   const threadId = context.request_id
   const entry = await appendMessage(db, {
     conversationId: threadId, authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: null,
-    eventName: 'review.requested', body: 'Review invitation sent',
+    eventName: REVIEW_REQUESTED_EVENT, body: 'Review invitation sent',
     dedupeKey: `review-request:${request.id}`,
   })
 

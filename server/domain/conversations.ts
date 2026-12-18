@@ -139,6 +139,8 @@ export const GUEST_VISIBLE_EVENTS = [
 export const OPENING_EVENT = 'thread.opening'
 export const SCHEDULED_MESSAGE_EVENT = 'thread.scheduled_message'
 export const MEMBER_REPLY_EVENT = 'thread.member_reply'
+/** The record of the review invitation the business emailed its guest. */
+export const REVIEW_REQUESTED_EVENT = 'review.requested'
 export const MIRRORED_EVENT = 'channel.message_mirrored'
 /** A contact form's own words: the guest's first message. */
 export const SUBMISSION_EVENT = 'thread.submission'
@@ -201,10 +203,20 @@ export function unreadSql(conversation: string, viewer: string | { sql: string }
       WHERE unread_message.conversation_id = ${conversation}.id
         AND unread_message.author_user_id IS NOT ${user}
         AND ${viewerMessageVisibility('unread_message', conversation, user)}
+        AND ${newsToViewerSql('unread_message', conversation, user)}
         AND unread_message.sequence > ${sequence.sql})`,
-    params: [...parameters, ...parameters, ...sequence.params],
+    params: [...parameters, ...parameters, ...parameters, ...sequence.params],
   }
 }
+
+/**
+ * What the business sent its guest (an automatic message, a review invitation)
+ * is the business's own message to every member, like their own reply: it is
+ * news only to the guest. `user` is used once.
+ */
+const newsToViewerSql = (message: string, conversation: string, user = '?') => `(${message}.event_name IS NULL
+  OR ${message}.event_name NOT IN ('${SCHEDULED_MESSAGE_EVENT}', '${REVIEW_REQUESTED_EVENT}')
+  OR EXISTS (SELECT 1 FROM (SELECT ${user} AS user_id) audience WHERE ${guestSeatSql(conversation, 'audience.user_id')}))`
 
 /** The newest message from someone else the viewer can see, and the one before it, for marking unread. */
 async function newestFromSomeoneElse(db: DbClient, conversationId: string, userId: string): Promise<{ id: string; previous_id: string | null } | null> {
@@ -212,8 +224,8 @@ async function newestFromSomeoneElse(db: DbClient, conversationId: string, userI
     SELECT m.id, (SELECT before.id FROM messages before WHERE before.conversation_id = m.conversation_id
       AND before.sequence < m.sequence AND ${viewerMessageVisibility('before', 'c')} ORDER BY before.sequence DESC LIMIT 1) AS previous_id
       FROM messages m JOIN conversations c ON c.id = m.conversation_id
-     WHERE m.conversation_id = ? AND m.author_user_id IS NOT ? AND ${viewerMessageVisibility('m', 'c')}
-     ORDER BY m.sequence DESC LIMIT 1`, [userId, conversationId, userId, userId])
+     WHERE m.conversation_id = ? AND m.author_user_id IS NOT ? AND ${viewerMessageVisibility('m', 'c')} AND ${newsToViewerSql('m', 'c')}
+     ORDER BY m.sequence DESC LIMIT 1`, [userId, conversationId, userId, userId, userId])
 }
 
 export interface ConversationRow {

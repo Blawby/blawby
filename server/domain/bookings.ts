@@ -3,7 +3,7 @@ import { executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } fr
 import { isRecord } from '~/server/utils/type-guards'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import type { Payment } from '~/server/domain/payments'
-import { publishChangedJobs, publishEvent } from '~/server/events'
+import { publishEvent } from '~/server/events'
 import { revokeReviewRequestQuery } from '~/server/utils/review-requests'
 import type { CurrencyCode } from '~/shared/currencies'
 import { selectPrice, type Price } from '~/shared/prices'
@@ -76,10 +76,6 @@ export async function cancelFailedCheckoutBooking(db: DbClient, env: CloudflareE
   }
   const { planSourceMessages } = await import('~/server/domain/scheduled-guest-messages')
   await planSourceMessages(db, organizationId, bookingId)
-  const jobs = await queryAll<{ id: string }>(db, `SELECT id FROM tasks WHERE organization_id = ? AND (
-      (kind = 'consultation_follow_up' AND subject_type = 'booking' AND subject_id = ?)
-      OR (kind = 'consultation_prep' AND subject_type = 'product_session' AND subject_id = ?))`, [organizationId, bookingId, target.product_session_id])
-  await publishChangedJobs(env, organizationId, jobs.map(job => job.id))
   await publishEvent(env, { type: 'calendar.changed', organization_id: organizationId, booking_id: bookingId })
 }
 

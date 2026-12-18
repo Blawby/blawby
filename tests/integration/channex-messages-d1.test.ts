@@ -354,7 +354,7 @@ test('routine guest email requires opt-in and Support email stays immediate', as
       ['routine', 'guest', true, [{ channel: 'push', status: 'sent' }]],
       ['support', 'agent', true, [{ channel: 'email', status: 'sent' }, { channel: 'push', status: 'sent' }]],
       ['no-push', 'guest', false, [{ channel: 'push', status: 'failed' }]],
-      ['email-preferred', 'guest', true, [{ channel: 'email', status: 'sent' }, { channel: 'push', status: 'sent' }]],
+      ['email-preferred', 'guest', true, [{ channel: 'push', status: 'sent' }]],
       ['no-device', 'guest', true, []],
       ['routine-email-off', 'guest', true, []],
       ['support-email-off', 'agent', true, [{ channel: 'email', status: 'sent' }]],

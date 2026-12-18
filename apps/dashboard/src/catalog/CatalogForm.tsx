@@ -116,6 +116,68 @@ function Tags({ field, values, setValues, disabled, ink }: { field: CatalogField
   </View>
 }
 
+type Insertion = { value: string; label: string }
+type Piece = { text: string; insertion?: Insertion }
+/** A message with variables, as the host reads it: each variable the field offers is one piece shown by its label; the rest is the host's own text. */
+function insertionPieces(value: string, insertions: readonly Insertion[]): Piece[] {
+  const pieces: Piece[] = []
+  let text = ''
+  for (let at = 0; at < value.length;) {
+    const insertion = insertions.find(item => value.startsWith(item.value, at))
+    if (!insertion) { text += value[at]; at++; continue }
+    if (text) pieces.push({ text })
+    text = ''
+    pieces.push({ text: insertion.label, insertion })
+    at += insertion.value.length
+  }
+  if (text) pieces.push({ text })
+  return pieces
+}
+const piecesShown = (pieces: readonly Piece[]) => pieces.map(piece => piece.text).join('')
+/**
+ * Puts `put` in place of the shown range [start, end). A variable the range touches is removed whole, so no part of a label is left as text;
+ * answers the value stored, with every variable as its token, the text shown and where the caret goes.
+ */
+function replaceShown(pieces: readonly Piece[], start: number, end: number, put: Piece[]) {
+  const before: Piece[] = [], after: Piece[] = []
+  let at = 0
+  for (const piece of pieces) {
+    const from = at
+    at += piece.text.length
+    if (at <= start) before.push(piece)
+    else if (from >= end) after.push(piece)
+    else if (!piece.insertion) {
+      if (start > from) before.push({ text: piece.text.slice(0, start - from) })
+      if (end < at) after.push({ text: piece.text.slice(end - from) })
+    }
+  }
+  const joined = [...before, ...put, ...after].reduce<Piece[]>((all, piece) => {
+    const last = all.at(-1)
+    if (last && !last.insertion && !piece.insertion) all[all.length - 1] = { text: last.text + piece.text }
+    else if (piece.text) all.push(piece)
+    return all
+  }, [])
+  return { stored: joined.map(piece => piece.insertion?.value ?? piece.text).join(''), shown: piecesShown(joined), caret: piecesShown(before).length + piecesShown(put).length }
+}
+/**
+ * Which range of `previous` a change replaced to make `next`. The caret last reported, before or after the change as each platform sends it, says where
+ * the change was; where it does not fit, the longest unchanged start and end do.
+ */
+function shownChange(previous: string, next: string, caret?: { start: number; end: number }) {
+  const grown = next.length - previous.length
+  const fits = ([start, end]: [number, number]) => start >= 0 && end >= start && end <= previous.length && next.length - (previous.length - end) >= start
+    && next.startsWith(previous.slice(0, start)) && next.endsWith(previous.slice(end))
+  let prefix = 0
+  while (prefix < Math.min(previous.length, next.length) && previous[prefix] === next[prefix]) prefix++
+  let suffix = 0
+  while (suffix < Math.min(previous.length, next.length) - prefix && previous[previous.length - 1 - suffix] === next[next.length - 1 - suffix]) suffix++
+  const candidates: [number, number][] = caret ? [[caret.start, caret.end],
+    ...caret.start === caret.end ? grown < 0 ? [[caret.start + grown, caret.start], [caret.start, caret.start - grown]] as [number, number][]
+      : [[caret.end - grown, caret.end - grown]] as [number, number][] : []] : []
+  const [start, end] = candidates.find(fits) ?? [prefix, previous.length - suffix]
+  return { start, end, put: next.slice(start, next.length - (previous.length - end)) }
+}
+
 /** A tags field that names its choices is picked from them: a searchable list in its groups, each choice with its picture and a round add or chosen mark. */
 function ChoicePicker({ field, values, setValues, disabled, ink }: { field: CatalogField; values: string[]; setValues(next: string[]): void; disabled: boolean; ink: CatalogInk }) {
   const [query, setQuery] = useState('')
@@ -169,9 +231,10 @@ function ChoicePicker({ field, values, setValues, disabled, ink }: { field: Cata
           style={{ flexDirection: 'row', alignItems: 'center', gap: person ? 12 : 20, paddingVertical: person ? 10 : 20, ...person && { borderBottomWidth: 1, borderColor: ink.border } }}>
           {choice.icon ? <Picture name={choice.icon} size={28} color={disabled ? ink.disabled : ink.text} /> : null}
           {person ? <Avatar image={choice.image} label={choice.label} size={36} ink={ink} /> : choice.image ? <Image source={{ uri: choice.image }} accessibilityIgnoresInvertColors style={{ width: 64, height: 48, borderRadius: 6 }} /> : null}
-          <View style={{ flex: 1, gap: 2 }}>
-            <Text style={{ color: disabled ? ink.disabled : ink.text, fontSize: 16 }}>{choice.label}</Text>
-            {choice.description ? <Text style={{ color: disabled ? ink.disabled : ink.secondary, fontSize: 14 }}>{choice.description}</Text> : null}
+          {/* A person is one line of name and one of address, shortened in the middle rather than broken inside a word. */}
+          <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+            <Text numberOfLines={person ? 1 : undefined} style={{ color: disabled ? ink.disabled : ink.text, fontSize: 16 }}>{choice.label}</Text>
+            {choice.description ? <Text numberOfLines={person ? 1 : undefined} ellipsizeMode={person ? 'middle' : undefined} style={{ color: disabled ? ink.disabled : ink.secondary, fontSize: 14 }}>{choice.description}</Text> : null}
           </View>
           <View style={{ width: person ? 20 : 32, height: person ? 20 : 32, borderRadius: person ? 4 : 16, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: disabled ? ink.disabled_fill : on ? ink.text : ink.border, backgroundColor: on ? disabled ? ink.disabled_fill : ink.text : undefined }}>
             {on ? <Check size={16} color={disabled ? ink.disabled : ink.background} /> : person ? null : <Plus size={16} color={disabled ? ink.disabled : ink.text} />}</View>
@@ -909,16 +972,16 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
       {!field.text_editor && field.remaining_label !== undefined && Number.isFinite(limit) ? <Text style={{ color: ink.secondary, fontWeight: '600' }}>{limit - length}/{limit} {field.remaining_label}</Text> : null}
       {field.insertions?.length ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingTop: 4 }}>
         {field.insertions.map(insertion => {
-          const value = draft[field.key] ?? ''
-          const { start, end } = selections[field.key] ?? { start: value.length, end: value.length }
-          const next = value.slice(0, start) + insertion.value + value.slice(end)
-          const disabled = busy || field.disabled || field.max_length !== undefined && next.length > field.max_length
+          const pieces = insertionPieces(draft[field.key] ?? '', field.insertions!)
+          const shown = piecesShown(pieces).length
+          const { start, end } = selections[field.key] ?? { start: shown, end: shown }
+          const next = replaceShown(pieces, start, end, [{ text: insertion.label, insertion }])
+          const disabled = busy || field.disabled || field.max_length !== undefined && next.stored.length > field.max_length
           return <Pressable key={insertion.value} accessibilityRole="button" disabled={disabled} accessibilityState={{ disabled }}
             onPress={() => {
-              const cursor = start + insertion.value.length
-              setSelections(current => ({ ...current, [field.key]: { start: cursor, end: cursor } }))
-              setInserted({ key: field.key, start: cursor, end: cursor })
-              change(field, next)
+              setSelections(current => ({ ...current, [field.key]: { start: next.caret, end: next.caret } }))
+              setInserted({ key: field.key, start: next.caret, end: next.caret })
+              change(field, next.stored)
             }} style={{ minHeight: 36, paddingHorizontal: 12, justifyContent: 'center', borderWidth: 1, borderColor: ink.border, borderRadius: 18 }}>
             <Text style={{ color: disabled ? ink.disabled : ink.text, fontSize: 14 }}><InsertionText text={insertion.value} insertions={[insertion]} ink={ink} /></Text>
           </Pressable>
@@ -1020,15 +1083,31 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
           : field.kind === 'phone' && field.phone ? <Suspense fallback={<ActivityIndicator />}><PhoneControl field={{ ...field, phone: field.phone }} value={draft[field.key] ?? ''} setValue={next => change(field, next)}
             disabled={busy || Boolean(field.disabled)} problem={problem} ink={ink} /></Suspense>
           : field.kind === 'text' && field.display_only && doc.save_in_header ? <Text style={{ color: ink.secondary }}>{field.display_value ?? field.value}</Text>
-          : <TextField secureTextEntry={field.secret} accessibilityLabel={field.accessible_label ?? field.label} editable={!busy && !field.disabled} multiline={field.kind === 'textarea' || field.kind === 'rich_text'} rows={field.rows} maxLength={field.slug_preview ? undefined : field.max_length} placeholder={field.placeholder}
-            inputMode={field.kind === 'url' || field.kind === 'email' ? field.kind : field.kind === 'phone' ? 'tel' : field.kind === 'money' ? 'decimal' : 'text'} autoComplete={field.kind === 'email' ? 'email' : undefined} autoCapitalize={field.kind === 'url' || field.kind === 'email' ? 'none' : undefined} value={field.display_only && field.display_value ? field.display_value : draft[field.key] ?? ''}
+          // A field with variables shows each by its label and stores its token; the field's limit is the stored message's, checked with the form.
+          // A field of several lines grows with what it holds, so all of it shows.
+          : <TextField secureTextEntry={field.secret} accessibilityLabel={field.accessible_label ?? field.label} editable={!busy && !field.disabled} multiline={field.kind === 'textarea' || field.kind === 'rich_text'} grow={field.kind === 'textarea' || field.kind === 'rich_text'} rows={field.rows} maxLength={field.slug_preview || field.insertions ? undefined : field.max_length} placeholder={field.placeholder}
+            inputMode={field.kind === 'url' || field.kind === 'email' ? field.kind : field.kind === 'phone' ? 'tel' : field.kind === 'money' ? 'decimal' : 'text'} autoComplete={field.kind === 'email' ? 'email' : undefined} autoCapitalize={field.kind === 'url' || field.kind === 'email' ? 'none' : undefined}
+            value={field.display_only && field.display_value ? field.display_value : field.insertions ? piecesShown(insertionPieces(draft[field.key] ?? '', field.insertions)) : draft[field.key] ?? ''}
             selection={inserted?.key === field.key ? inserted : undefined}
             onSelectionChange={field.insertions ? ({ nativeEvent }) => {
               const { selection } = nativeEvent
               setSelections(current => ({ ...current, [field.key]: selection }))
               setInserted(undefined)
             } : undefined}
-            onChangeText={next => change(field, next)} suffix={field.suffix} problem={problem} ink={ink} frame={field.joined ? 'plain' : undefined}
+            onChangeText={next => {
+              if (!field.insertions) { change(field, next); return }
+              const pieces = insertionPieces(draft[field.key] ?? '', field.insertions)
+              const shown = piecesShown(pieces)
+              if (next === shown) return
+              const edit = shownChange(shown, next, selections[field.key])
+              const result = replaceShown(pieces, edit.start, edit.end, edit.put ? [{ text: edit.put }] : [])
+              // An edit that took part of a label took the whole variable: the caret goes where the edit ended.
+              if (result.shown !== next) {
+                setSelections(current => ({ ...current, [field.key]: { start: result.caret, end: result.caret } }))
+                setInserted({ key: field.key, start: result.caret, end: result.caret })
+              }
+              change(field, result.stored)
+            }} suffix={field.suffix} problem={problem} ink={ink} frame={field.joined ? 'plain' : undefined}
             style={field.joined ? { minHeight: 36, paddingHorizontal: 0, paddingVertical: 6 }
               : field.canvas ? { borderWidth: 0, paddingHorizontal: 0, ...(field.canvas === 'lead' ? { fontSize: 18, lineHeight: 26, color: ink.secondary } : {}) } : undefined} />)}
       {/* The address the link makes, once; it says nothing changed only when what was typed still makes the saved link. */}

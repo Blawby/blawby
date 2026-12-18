@@ -133,38 +133,59 @@ const styles: DashboardLayout['styles'] = {
     search: { fill_width: true, min_height: 44, padding_x: 12, border_color: 'border', border_width: 1, radius: 22, foreground: 'text', font_family: 'Poppins', font_size: 15, font_weight: 400, line_height: 22 },
     body: { fill_width: true, align: 'stretch', padding_x: p.card_padding, padding_y: p.gap, gap: p.gap },
     list: { fill_width: true, align: 'stretch' }, thread: { grow: true, min_height: 68, padding_y: 8, gap: p.gap, align: 'center' },
-    photo: { width: 56, height: 56, radius: 28, image_fit: 'cover' },
+    // A home's photo is a rounded square, as Airbnb's; a person's initial stays a circle.
+    photo: { width: 56, height: 56, radius: 12, image_fit: 'cover' },
     avatar: { width: 56, height: 56, radius: 28, align: 'center', justify: 'center', background: 'card', border_width: 1, border_color: 'border' },
     avatarLetter: { text_align: 'center', foreground: 'text', font_family: 'Jost', font_size: 18, font_weight: 600, line_height: 24 },
     unread: { width: 8, height: 8, radius: 4, background: 'accent' }, read: { width: 8, height: 8 },
     // The avatar's frame lets the channel's mark sit over its corner, as Vue's InboxAvatar.
     avatar_frame: { grow: false, width: 56, height: 56 }, channel_mark: { width: 22, height: 22, radius: 11, border_width: 2, border_color: 'background', overlay: 'bottom_end' },
     empty: { width: 112, height: 112, image_fit: 'contain' }, center: { fill_width: true, align: 'center', gap: p.gap }, icon: { width: 22, height: 22, foreground: 'text' },
+    // A pushed level's compact title, one line between Back and its actions.
+    pushedTitle: { grow: true, foreground: 'text', font_family: 'Poppins', font_weight: 600, font_size: 16, line_height: 24, text_align: 'center', max_lines: 1 },
+    title: { foreground: 'text', font_family: 'Poppins', font_weight: 600, font_size: p.body_size, line_height: 21, max_lines: 1 },
+    titleLine: { grow: true, foreground: 'text', font_family: 'Poppins', font_weight: 600, font_size: p.body_size, line_height: 21, max_lines: 1 },
+    settingRow: { fill_width: true, min_height: 56, align: 'center', gap: 16, padding_y: p.gap },
+    settingLabel: { grow: true, foreground: 'text', font_family: 'Poppins', font_weight: 400, font_size: 16, line_height: 24 },
+    chevron: { width: 20, height: 20, foreground: 'secondary' },
+    card: { fill_width: true, align: 'stretch', gap: 4, padding_x: 20, padding_y: 16, radius: 12, border_width: 1, border_color: 'border' },
+    cards: { fill_width: true, align: 'stretch', gap: p.gap },
+    preview_line: { foreground: 'secondary', font_family: 'Poppins', font_size: 14, font_weight: 400, line_height: 20, max_lines: 1 },
+    coverage: { foreground: 'secondary', font_family: 'Poppins', font_size: 13, font_weight: 400, line_height: 19, max_lines: 1 },
+    primary: { background: 'text', foreground: 'background', min_height: 40, padding_x: 16, justify: 'center', align: 'center', radius: 20, font_family: 'Poppins', font_weight: 600, font_size: 15, line_height: 22 },
   }
 function messagingSettings(slug: string, vertical: string | null, manage: boolean, locale: string): LayoutScreen {
   const t = words(locale)
   const title = t('messaging_settings')
   const base = inboxScreenLink(slug).to
+  // Each place the settings open is a row with its picture and a chevron, as Airbnb's Messaging settings.
+  const entry = (id: string, text: string, icon: string, symbol: string, action: Link): Node => ({ ...group('row', 'messaging-' + id, 'settingRow', [
+    { kind: 'icon', id: 'messaging-icon-' + id, style: 'icon', icon, symbol },
+    label('messaging-label-' + id, text, 'settingLabel'),
+    { kind: 'icon', id: 'messaging-chevron-' + id, style: 'chevron', icon: 'i-lucide-chevron-right', symbol: 'chevron.right' },
+  ]), accessibility_label: text, action })
   const links: Node[] = [
-    { ...label('messaging-quick-replies', t('quick_replies'), 'action'), action: { kind: 'route', presentation: 'page', ...quickRepliesLink(slug) } },
+    entry('quick-replies', t('quick_replies'), 'i-lucide-message-square-text', 'text.bubble', { kind: 'route', presentation: 'page', ...quickRepliesLink(slug) }),
+    entry('past', t('past_conversations'), 'i-lucide-archive', 'archivebox', { kind: 'route', presentation: 'page', ...inboxScreenLink(slug, { mailbox: 'past' }) }),
   ]
-  links.push({ ...label('messaging-past', t('past_conversations'), 'action'),
-    action: { kind: 'route', presentation: 'page', ...inboxScreenLink(slug, { mailbox: 'past' }) } })
-  if (manage && vertical !== 'agency') links.push({ ...label('messaging-automatic', t('automatic_messages'), 'action'), action: { kind: 'route', presentation: 'page', ...automaticMessagesLink(slug) } })
+  if (manage && vertical !== 'agency') links.push(entry('automatic', t('automatic_messages'), 'i-lucide-calendar-clock', 'calendar.badge.clock', { kind: 'route', presentation: 'page', ...automaticMessagesLink(slug) }))
   links.push(
-    { ...label('messaging-scheduled', t('sent_and_upcoming'), 'action'), action: link(base + '/scheduled', 'scheduled_messages') },
-    { ...label('messaging-blocked', t('blocked_value_1', { value_1: getVerticalCopy(vertical, locale).guestsLabelPlural }), 'action'),
-      action: { kind: 'route', presentation: 'page', ...inboxScreenLink(slug, { mailbox: 'blocked' }) } },
+    entry('scheduled', t('sent_and_upcoming'), 'i-lucide-send', 'paperplane', link(base + '/scheduled', 'scheduled_messages')),
+    entry('blocked', t('blocked_value_1', { value_1: getVerticalCopy(vertical, locale).guestsLabelPlural }), 'i-lucide-ban', 'nosign',
+      { kind: 'route', presentation: 'page', ...inboxScreenLink(slug, { mailbox: 'blocked' }) }),
   )
+  const rows = links.flatMap((node, index) => index ? [{ kind: 'divider' as const, id: 'messaging-divider-' + index, style: 'divider' }, node] : [node])
+  // A page under Messages: the shared header's Back returns to the inbox.
   return {
-    title, dismiss_label: t('done'), presentation: p,
+    title, header_dismiss: true, back_to: dashboardBackTo(slug, base), presentation: p,
     layout: {
       styles,
-      header: group('column', 'messaging-settings-header', 'header', [{ ...label('messaging-settings-title', title, 'heading'), role: 'heading' }]),
+      header: group('row', 'messaging-settings-header', 'headerLine', [{ ...label('messaging-settings-title', title, 'pushedTitle'), role: 'heading' }]),
       body: group('column', 'messaging-settings-body', 'body', [
         { id: 'messaging-suggestions', kind: 'toggle', binding: 'suggested_replies', text: t('suggested_replies'), accessibility_label: t('suggested_replies'), style: 'bold' },
         label('messaging-suggestions-detail', t('suggested_replies_are_drafted_from'), 'detail'),
-        ...links,
+        { kind: 'divider', id: 'messaging-divider-suggestions', style: 'divider' },
+        ...rows,
       ]),
     },
   }
@@ -184,11 +205,13 @@ export function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page:
   }
   const searchOpen = Boolean(values.q || values.search)
   const search = target({ search: searchOpen ? undefined : '1', q: undefined })
-  const headerLine: Node[] = [{ ...label('inbox-title', title, 'heading'), role: 'heading' },
+  // Past conversations and blocked guests are pages under Messages: a compact title on one line, the shared Back to the inbox, and only search beside it.
+  const pushed = !values.q && !current
+  const headerLine: Node[] = [{ ...label('inbox-title', title, pushed ? 'pushedTitle' : 'heading'), role: 'heading' },
     { id: 'inbox-search-toggle', kind: 'icon', style: 'icon', icon: 'i-lucide-search', symbol: 'magnifyingglass', accessibility_label: searchOpen ? t('close_search') : t('search_messages'), action: search }]
-  if (scope) headerLine.push({ kind: 'icon', id: 'inbox-settings', style: 'icon', icon: 'i-lucide-settings', symbol: 'gearshape',
-    accessibility_label: t('messaging_settings'), action: { ...target({ settings: '1' }), presentation: 'dialog', return_to: target({}).to } })
-  if (scope) headerLine.push({ kind: 'icon', id: 'inbox-compose', style: 'icon', icon: 'i-lucide-square-pen', symbol: 'square.and.pencil', accessibility_label: t('message_your_team'), action: link(base + '/new', 'message_team') })
+  if (scope && !pushed) headerLine.push({ kind: 'icon', id: 'inbox-settings', style: 'icon', icon: 'i-lucide-settings', symbol: 'gearshape',
+    accessibility_label: t('messaging_settings'), action: { kind: 'route', presentation: 'page', ...inboxScreenLink(slug, { settings: '1' }) } })
+  if (scope && !pushed) headerLine.push({ kind: 'icon', id: 'inbox-compose', style: 'icon', icon: 'i-lucide-square-pen', symbol: 'square.and.pencil', accessibility_label: t('message_your_team'), action: link(base + '/new', 'message_team') })
   const header = [group('row', 'inbox-heading', 'line', headerLine)]
   if (searchOpen) header.push({ kind: 'search', id: 'inbox-search', style: 'search', accessibility_label: t('search_messages'), text: values.q ?? '', input_key: 'q', action: target({ search: '1', q: undefined }) })
   if (scope) {
@@ -213,12 +236,14 @@ export function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page:
     const listQuery = inboxScreenLink(slug, values).to.slice(base.length)
     const open: Link = { ...link(path + listQuery, thread.kind === 'team' ? 'team_conversation' : 'guest-conversation'), query: {conversation_id: id} }
     const actionBase = '/api/messages/' + encodeURIComponent(id)
-    // Every conversation keeps the same order: identity, preview, then home and dates.
-    const preview = thread.preview ? [label('inbox-preview:' + id, [thread.preview_from, thread.preview].filter(Boolean).join(': '), thread.unread ? 'preview_unread' : 'preview')] : []
+    // Every conversation keeps Airbnb's order: the home and dates with the time, the bold title, then the preview.
+    // Blawby's own notices are said by the row's picture and title, so their text is not headed "Blawby:".
+    const from = thread.preview_from === 'Blawby' ? null : thread.preview_from
+    const preview = thread.preview ? [label('inbox-preview:' + id, [from, thread.preview].filter(Boolean).join(': '), thread.unread ? 'preview_unread' : 'preview')] : []
     const about = [thread.home === thread.title ? null : thread.home, thread.when].filter(Boolean).join(' · ')
-    const summary: Node[] = [group('row', 'inbox-dates:' + id, 'statusLine', [
-      label('inbox-name:' + id, thread.title, thread.unread ? 'bold' : 'text'), label('inbox-time:' + id, thread.time, 'row_time'),
-    ]), ...preview, ...about ? [label('inbox-when:' + id, about, 'detail')] : []]
+    const name = label('inbox-name:' + id, thread.title, 'title')
+    const summary: Node[] = about ? [group('row', 'inbox-dates:' + id, 'statusLine', [label('inbox-when:' + id, about, 'row_date'), label('inbox-time:' + id, thread.time, 'row_time')]), name, ...preview]
+      : [group('row', 'inbox-dates:' + id, 'statusLine', [{ ...name, style: 'titleLine' }, label('inbox-time:' + id, thread.time, 'row_time')]), ...preview]
     const initial = group('column', 'inbox-initial:' + id, 'avatar', [
       label('inbox-initial-text:' + id, thread.avatar_initial, 'avatarLetter'),
     ])
@@ -268,14 +293,17 @@ export function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page:
     body.push(group('column','inbox-empty','center',[{kind:'image', id:'inbox-empty-image', style:'empty',url: filtered ? '/images/empty-states/search-empty.webp' : '/images/empty-states/messages.webp'}, label('inbox-empty-title',empty,'bold'), ...(detail ? [label('inbox-empty-detail',detail,'detail')] : [])]))
   }
   if (page.pagination.has_more && page.pagination.next_offset !== null) body.push({...label('inbox-more',t('load_more_conversations'),'action'), action:{kind:'append', list_id:'inbox-list',control_id:'inbox-more',document:inboxScreenLink(slug,{...values,offset:String(page.pagination.next_offset)}).document}})
-  if (!values.q && values.starred !== '1') body.push({...label('inbox-mailbox',t(current ? 'past_conversations' : 'current_conversations'),'action'),action:target({mailbox:current ? 'past' : 'current'})})
+  if (!values.q && values.starred !== '1' && current) body.push({...label('inbox-mailbox',t('past_conversations'),'action'),action:target({mailbox:'past'})})
   const first = threads[0]?.children?.[0]?.action
   const read_ahead = [search.to, ...threads.slice(0, DASHBOARD_READ_AHEAD_LIMIT - 1).flatMap(thread => {
     const action = thread.children?.[0]?.action
     return action?.kind === 'route' ? [action.to] : []
   })]
-  return { title, read_ahead, ...(first?.kind === 'route' ? { auto_open: first.to } : {}), presentation:p, layout:{styles, header:group('column','inbox-header','header',header),body:group('column','inbox-body','body',body)} }
+  return { title, read_ahead, ...(first?.kind === 'route' ? { auto_open: first.to } : {}), ...pushed && { header_dismiss: true as const, back_to: inboxScreenLink(slug).to }, presentation:p, layout:{styles, header:group('column','inbox-header','header',header),body:group('column','inbox-body','body',body)} }
 }
+
+/** Which words a business's offerings are counted in, as its schedules name them (`message-schedule-presentation`). */
+const scopeWords = (vertical: string | null) => vertical === 'lodging' ? 'stay' : vertical === 'service' ? 'consultation' : vertical === 'restaurant' ? 'reservation' : 'booking'
 
 function messageVariableLabels(vertical: string | null): Record<typeof GUEST_MESSAGE_VARIABLES[number], string> {
   const lodging = vertical === 'lodging'
@@ -326,10 +354,23 @@ export async function readAutomaticMessagesScreen(event: H3Event, path: unknown)
   const title = t(quick ? conversationId ? 'quick_replies' : 'manage_quick_replies' : 'automatic_messages')
   const heading: Node[] = [{ ...label('automatic-title', title, 'heading'), role: 'heading' }]
   if (access.manage && !conversationId) heading.push(quick
-    ? { ...label('automatic-new', t('create'), 'action'), action: detail('new'), accessibility_label: t('new_quick_reply') }
+    ? { ...label('automatic-new', t('create'), 'primary'), action: detail('new'), accessibility_label: t('new_quick_reply') }
     : { kind: 'icon', id: 'automatic-new', icon: 'i-lucide-plus', symbol: 'plus', style: 'icon', accessibility_label: t('new_automatic_message'), action: detail('new') })
   const variableLabels = messageVariableLabels(organization.vertical)
-  const items = templates.map(template => {
+  const locale = applicationLocale(event)
+  const scope = scopeWords(organization.vertical)
+  /** A quick reply as Airbnb's card: its title, its text on one line, and which homes it is for with whether it is scheduled. */
+  const quickCard = (template: typeof templates[number]): Node => {
+    const homes = template.schedule?.product_ids ?? []
+    const coverage = [homes.length === 0 ? t(`schedule_${scope}_scope_all`) : homes.length === 1 ? names.get(homes[0]!) ?? t('automatic_offering_unavailable') : t(`schedule_${scope}_scope_count`, { count: homes.length }),
+      template.schedule ? messageScheduleLabel(template.schedule, organization.vertical, locale) : t('quick_reply_not_scheduled')].join(' · ')
+    return { ...group('column', 'automatic-message:' + template.id, 'card', [
+      label('automatic-name:' + template.id, template.title, 'title'),
+      { ...label('automatic-body:' + template.id, template.body, 'preview_line'), insertions: guestMessageInsertions(template.body, key => t(variableLabels[key])) },
+      label('automatic-coverage:' + template.id, coverage, 'coverage'),
+    ]), role: 'listitem', ...access.manage ? { action: detail(template.id) } : {} }
+  }
+  const items = quick && !conversationId ? templates.map(quickCard) : templates.map(template => {
     const draft = conversation && sourceLocale ? renderQuickReply(template.body, conversation, sourceLocale) : null
     const row = group('column', 'automatic-message:' + template.id, 'body', [
       label('automatic-name:' + template.id, template.title, 'bold'),
@@ -338,7 +379,7 @@ export async function readAutomaticMessagesScreen(event: H3Event, path: unknown)
       ...(template.schedule && !conversationId ? [
         label('automatic-schedule:' + template.id, messageScheduleLabel(template.schedule, organization.vertical, applicationLocale(event)), 'detail'),
         label('automatic-coverage:' + template.id, new Intl.ListFormat(applicationLocale(event)).format((template.schedule?.product_ids ?? []).map(id => names.get(id) ?? t('automatic_offering_unavailable'))), 'detail'),
-      ] : quick && !conversationId ? [label('quick-reply-not-scheduled:' + template.id, t('quick_reply_not_scheduled'), 'detail')] : []),
+      ] : []),
     ])
     row.role = 'listitem'
     const editor = detail(template.id)
@@ -348,7 +389,7 @@ export async function readAutomaticMessagesScreen(event: H3Event, path: unknown)
     }
     return row
   })
-  const body: Node[] = [{ ...group('column', 'automatic-list', 'list', items), role: 'list' }]
+  const body: Node[] = [{ ...group('column', 'automatic-list', quick && !conversationId ? 'cards' : 'list', items), role: 'list' }]
   if (!items.length) body.push(group('column', 'automatic-empty', 'center', [
     { kind: 'image', id: 'automatic-empty-image', style: 'empty', url: '/images/empty-states/messages.webp' },
     label('automatic-empty-title', t(quick ? 'no_quick_replies_yet' : 'no_automatic_messages_yet'), 'bold'),
@@ -494,7 +535,8 @@ export async function readMessageTemplateForm(event: H3Event, slug: string, temp
   const path = '/api/dashboard/message-templates' + (creating ? '' : '/' + encodeURIComponent(templateId))
     + '?' + new URLSearchParams({ org: slug, ...(quick && { kind }) })
   const returnTo = (quick ? quickRepliesLink(slug) : automaticMessagesLink(slug, productId)).to
-  const remove = text(manual ? 'delete_quick_reply' : 'delete_automatic_message')
+  // A quick reply is deleted as one, scheduled or not; what the confirmation says follows whether it has sends waiting.
+  const remove = text(quick ? 'delete_quick_reply' : 'delete_automatic_message')
   const title = template?.title ?? text(quick ? 'new_quick_reply' : 'new_automatic_message')
   const save = text(creating ? quick ? 'create' : 'create_automatic_message' : 'save')
   const field = (key: string, label: string, kind: CatalogField['kind'], value: string, extra: Partial<CatalogField> = {}): CatalogField => ({ key, label, value, kind, optional: false, ...extra })
@@ -511,7 +553,8 @@ export async function readMessageTemplateForm(event: H3Event, slug: string, temp
       insertions: variableKeys.map(key => ({ label: text(variableLabels[key]), value: '{{' + key + '}}' })) }),
   ]
   const common: CatalogScreenDocument = {
-    title, presentation: dashboardPresentation, save_label: save, cancel_label: text('cancel'), require_valid_save: true, fields: writing,
+    // Saving an existing message waits for a change, as the quick reply editor's does.
+    title, presentation: dashboardPresentation, save_label: save, cancel_label: text('cancel'), require_valid_save: true, ...!creating && { allow_unchanged: false }, fields: writing,
     rows: template ? [{ id: 'delete', label: remove, status: 'error',
       action: { kind: 'request', label: remove, return_to: returnTo, requests: [{ path, method: 'DELETE', body: { version: template.version } }],
         confirm: { title: remove, detail: text(manual ? 'deleting_quick_reply_help' : 'its_pending_messages_are_cancelled_messages_already_sent_stay_in_each_conversation'), confirm_label: remove, cancel_label: text('cancel') } } }] : [],

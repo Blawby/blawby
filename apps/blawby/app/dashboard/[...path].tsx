@@ -8,7 +8,7 @@ import { usePathname } from 'expo-router/build/hooks/usePathname'
 import { useUnstableGlobalHref } from 'expo-router/build/hooks/useUnstableGlobalHref'
 import { useIsFocused } from 'expo-router/build/useIsFocused'
 import { useNavigation } from 'expo-router/build/useNavigation'
-import { DashboardShell, inkOf } from '@blawby/dashboard/native'
+import { DashboardShell, inkOf, useModalPresented } from '@blawby/dashboard/native'
 import { isUnreachable, message } from '@blawby/dashboard/host'
 import { resolveDashboardLevels } from '../../../../shared/dashboard-route'
 import { appWords, BusinessUnavailableScreen, DashboardReadFailureScreen, PageForbiddenScreen, OfflineScreen, NotFoundScreen } from '../../src/AppStateScreen'
@@ -72,7 +72,9 @@ function DashboardRoute({ top }: { top: string }) {
   const host = useMemo(() => ({ ...createHost({ org, organizationId: routed?.id ?? null, userId: user?.id, here, stack }), loaded: shell.loaded }), [org, routed?.id, user?.id])
   const insets = useSafeAreaInsets()
   const account = useMemo(() => user ? { name: user.name || user.email, image: user.image ?? null } : undefined, [user?.name, user?.email, user?.image])
-  if (covered && scope !== top.split('/')[2]) return null
+  // A screen of another workspace stops drawing once its sheet has left: taken away while up, iOS would still be dismissing it as the next opens.
+  const modalPresented = useModalPresented()
+  if (covered && scope !== top.split('/')[2] && !modalPresented) return null
   if (!levels.length) return <NotFoundScreen />
   // A business address the person's businesses don't include opens none of its tabs.
   if (org && ready && !business) return <BusinessUnavailableScreen />

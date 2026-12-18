@@ -70,12 +70,12 @@ export function prepareCalendarCapabilities(organization: BatchQuery, userId: st
 export function readDashboardWorkspaceAccess(
   event: H3Event,
   { db, organization }: Pick<MemberResources, 'db' | 'env' | 'organization'>,
-  includeLocations = Boolean(event.context.dashboardDocumentProvider),
+  full: boolean,
   preloaded?: Awaited<ReturnType<ReturnType<typeof prepareDashboardWorkspaceAccess>['read']>>,
 ) {
-  return oncePerRequest(event, `dashboard-workspace-access:${organization.id}:${includeLocations}`, async () => {
+  return oncePerRequest(event, `dashboard-workspace-access:${organization.id}:${full}`, async () => {
     if (preloaded) return preloaded
-    const plan = prepareDashboardWorkspaceAccess(organization.id, organization.userId, includeLocations, applicationLocale(event), requestNow(event))
+    const plan = prepareDashboardWorkspaceAccess(organization.id, organization.userId, full, applicationLocale(event), requestNow(event))
     return plan.read(await executeBatch(db, plan.queries, { operation: 'Read dashboard workspace access' }), organization.id)
   })
 }
@@ -86,38 +86,39 @@ const ORGANIZATION_LOGO_URL_SQL = `(SELECT NULLIF(CASE ma.kind WHEN 'image' THEN
   WHERE mp.organization_id = o.id AND mp.owner_type = 'organization' AND mp.owner_id = o.id AND mp.slot = 'logo' AND mp.status = 'active'
   ORDER BY mp.sort_order LIMIT 1)`
 
-export function prepareDashboardWorkspaceAccess(organizationId: string | { sql: string }, userId: string | { sql: string }, includeLocations: boolean, locale: string, now: Date) {
-  const plan = prepareOrganizationPlan(organizationId)
+/**
+ * What the shell draws for a workspace: the Messages dot, the workspace switcher and the Calendar tab's view. `full` adds what only
+ * `/api/dashboard/context` answers with: the plan, the features and the locations with their pictures.
+ */
+export function prepareDashboardWorkspaceAccess(organizationId: string | { sql: string }, userId: string | { sql: string }, full: boolean, locale: string, now: Date) {
   const user = typeof userId === 'string' ? '?' : userId.sql
   const calendar = prepareCalendarCapabilities({ query: typeof organizationId === 'string' ? '?' : organizationId.sql, params: typeof organizationId === 'string' ? [organizationId] : [] }, userId, locale)
-  const locations = includeLocations ? prepareDashboardLocations(organizationId, undefined, false, true) : null
+  const plan = full ? prepareOrganizationPlan(organizationId) : null
+  const locations = full ? prepareDashboardLocations(organizationId, undefined, false, true) : null
   // Each workspace's Calendar tab opens the view its calendar defaults to, so the tab reads that view alone.
   const listed = prepareCalendarCapabilities({ query: 'o.id', params: [] }, { sql: 'm.userId' }, locale)
   return {
     queries: [
-      plan.query,
-      organizationFeaturesQuery(organizationId),
-      ...(locations ? [
-        hasUnreadQuery(organizationId, userId, now),
-        // Each workspace's mark is its `logo` placement, read here so the switcher shows it beside the name.
-        { query: `SELECT o.id, o.name, o.slug, o.vertical, m.role, ${ORGANIZATION_LOGO_URL_SQL} AS image_url,
-            (${listed.query.query}) AS calendar_json FROM member m JOIN organization o ON o.id = m.organizationId
-          WHERE m.userId = ${user} ORDER BY o.name, o.id`, params: typeof userId === 'string' ? [userId] : [] },
-        ...locations.queries,
-      ] : []),
+      hasUnreadQuery(organizationId, userId, now),
+      // Each workspace's mark is its `logo` placement, read here so the switcher shows it beside the name.
+      { query: `SELECT o.id, o.name, o.slug, o.vertical, m.role, ${ORGANIZATION_LOGO_URL_SQL} AS image_url,
+          (${listed.query.query}) AS calendar_json FROM member m JOIN organization o ON o.id = m.organizationId
+        WHERE m.userId = ${user} ORDER BY o.name, o.id`, params: typeof userId === 'string' ? [userId] : [] },
       calendar.query,
+      ...(plan && locations ? [plan.query, organizationFeaturesQuery(organizationId), ...locations.queries] : []),
     ],
-    read(results: D1Result[], resolvedId: string) {
-      const [subscription, featureRows, unread, workspaces, ...locationRows] = results.slice(0, -1)
+    read([unread, workspaces, calendarRow, subscription, featureRows, ...locationRows]: D1Result[], resolvedId: string) {
       return {
-        calendar: calendar.read(results.at(-1)!),
-        effective_plan: plan.read(subscription!, resolvedId),
-        features: organizationFeaturesFromRow(featureRows!.results[0] as Parameters<typeof organizationFeaturesFromRow>[0]),
-        locationData: locations?.read(locationRows, resolvedId),
-        has_unread: locations ? presentHasUnread(unread) : undefined,
-        workspaces: (workspaces?.results as Array<Omit<DashboardWorkspaceLink, 'workspace'> & { vertical: string; role: string; calendar_json: string }> | undefined)
-          ?.map(({ vertical, role, calendar_json, ...link }): DashboardWorkspaceLink => ({ ...link,
+        calendar: calendar.read(calendarRow!),
+        has_unread: presentHasUnread(unread!),
+        workspaces: (workspaces!.results as Array<Omit<DashboardWorkspaceLink, 'workspace'> & { vertical: string; role: string; calendar_json: string }>)
+          .map(({ vertical, role, calendar_json, ...link }): DashboardWorkspaceLink => ({ ...link,
             workspace: describeWorkspace({ name: link.name, slug: link.slug, vertical, role }, locale, listed.decode(calendar_json).default_mode) })),
+        full: plan && locations ? {
+          effective_plan: plan.read(subscription!, resolvedId),
+          features: organizationFeaturesFromRow(featureRows!.results[0] as Parameters<typeof organizationFeaturesFromRow>[0]),
+          ...locations.read(locationRows, resolvedId),
+        } : null,
       }
     },
   }
@@ -133,6 +134,7 @@ export function prepareDashboardWorkspaceAccess(organizationId: string | { sql: 
 export async function loadDashboardContext(
   event: H3Event,
   scope: { orgSlug: string | null } = { orgSlug: dashboardOrgQueryParam(event) },
+  full = false,
 ) {
   const contextStartedAt = performance.now()
   const context = await readDashboardMemberResources(event, { slug: scope.orgSlug })
@@ -140,23 +142,24 @@ export async function loadDashboardContext(
   recordRequestPhase(event, 'context', contextStartedAt)
 
   const resourcesStartedAt = performance.now()
-  const access = await readDashboardWorkspaceAccess(event, context, true)
+  const access = await readDashboardWorkspaceAccess(event, context, full)
   recordRequestPhase(event, 'resources', resourcesStartedAt)
   return presentDashboardContext(organization, access, applicationLocale(event))
 }
 
+/** A dashboard page carries what its shell draws; `/api/dashboard/context` adds the plan, features, media and locations. */
 export function presentDashboardContext(
   organization: DashboardOrganizationRow,
-  { effective_plan, features, calendar, locationData, has_unread, workspaces }: Awaited<ReturnType<typeof readDashboardWorkspaceAccess>>,
+  { calendar, has_unread, workspaces, full }: Awaited<ReturnType<typeof readDashboardWorkspaceAccess>>,
   locale: string,
 ) {
-  const { locations, media } = locationData!
   const { memberId, ...business } = organization
   return {
     success: true as const,
     personal_workspace: personalWorkspace(locale),
-    organization: { ...business, effective_plan, media, features, calendar, workspace: describeWorkspace(business, locale, calendar.default_mode), member_id: memberId },
-    locations,
+    organization: { ...business, ...full && { effective_plan: full.effective_plan, media: full.media, features: full.features }, calendar,
+      workspace: describeWorkspace(business, locale, calendar.default_mode), member_id: memberId },
+    ...full && { locations: full.locations },
     has_unread,
     workspaces,
   }

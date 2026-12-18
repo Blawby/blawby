@@ -27,6 +27,15 @@ export function isNightBooking(value: unknown): value is { booking: NightBooking
     && (value.booking.guest_image_url === null || typeof value.booking.guest_image_url === 'string')
 }
 
+/** What a stay's later check-out added, as a dates save returns it to a reader who prices stays: null when it added nothing. */
+export function savedStayExtension(value: { booking: unknown } & Record<string, unknown>): { from: string; nights: number; amount_minor: number | null } | null {
+  const extension = value.extension
+  if (extension === undefined) return null
+  if (!isRecord(extension) || typeof extension.from !== 'string' || !Number.isSafeInteger(extension.nights)
+    || !(extension.amount_minor === null || Number.isSafeInteger(extension.amount_minor))) throw new Error('The saved stay returned an unreadable extension')
+  return { from: extension.from, nights: extension.nights as number, amount_minor: extension.amount_minor as number | null }
+}
+
 export function isBookingDetailsResponse(value: unknown): value is { booking: DashboardBookingDetails } {
   return isRecord(value)
     && isRecord(value.booking)

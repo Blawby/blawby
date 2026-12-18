@@ -6073,5 +6073,11 @@
   "cms.change_dates_guests_and_price": "變更日期、房客和價格",
   "cms.priced_by": "計價方式",
   "cms.monthly_rate": "月租",
-  "cms.monthly_rate_due_on_the_1st": "適用於28晚以上的入住。首個不滿一個月的部分在入住時支付，之後租金於每月1日到期；首尾不滿一個月的部分按天折算。"
+  "cms.monthly_rate_due_on_the_1st": "適用於28晚以上的入住。首個不滿一個月的部分在入住時支付，之後租金於每月1日到期；首尾不滿一個月的部分按天折算。",
+  "cms.add_value_1_for_this_extension": "為這次延住增加 {value_1}？",
+  "cms.extension_total_before": "增加 {count} 晚之前，總價為 {total}。 | 增加 {count} 晚之前，總價為 {total}。",
+  "cms.extension_monthly_total_now": "按每月 {rate} 計算，總價現為 {total}：新增的 {count} 晚多出 {amount}。 | 按每月 {rate} 計算，總價現為 {total}：新增的 {count} 晚多出 {amount}。",
+  "cms.extension_nights_unpriced": "新增的這晚在此房源上沒有設定價格。 | 新增的 {count} 晚中有部分在此房源上沒有設定價格。",
+  "cms.add_an_amount_for_this_extension": "為這次延住增加一筆金額？",
+  "cms.this_extension_adds_value_1": "這次延住增加 {value_1}"
 }

@@ -548,7 +548,7 @@ export interface BookingEditor {
   /** The booking's refundable deposit for the business's Deposit leaf; null where the booking has no currency or the viewer is the guest. */
   deposit: ComputedRef<{ bookingId: string; current: import('~/shared/deposits').BookingDeposit; today: string } | null>
   /** A stay's Change reservation step: what it is now, and the write. */
-  stayChange: { stay: ComputedRef<{ version: number; check_in_date: string; check_out_date: string; adults: number; children: number; total_minor: number; monthly_rate_minor: number | null } | null>; currency: ComputedRef<string | null>; save: (input: StayChangeInput) => Promise<void> }
+  stayChange: { stay: ComputedRef<{ version: number; check_in_date: string; check_out_date: string; adults: number; children: number; total_minor: number; monthly_rate_minor: number | null } | null>; currency: ComputedRef<string | null>; save: (input: StayChangeInput) => Promise<ReturnType<typeof savedStayExtension>> }
   /** A stay the business recorded: its guest as the Guest leaf edits them. Null for any other record. */
   stayGuest: { guest: ComputedRef<{ version: number; name: string; email: string | null; phone: string | null } | null>; save: (input: { version: number; guest_name: string; guest_email: string | null; guest_phone: string | null }) => Promise<void> }
 }
@@ -1307,9 +1307,10 @@ async function changeStay(input: StayChangeInput) {
   const value = detail.value
   if (!value) throw new Error(t('cms.the_stay_is_not_loaded'))
   const revision = accessChangeRevision
-  const { booking: saved } = await dashboardApi(`${dashboardBookingPath(value.booking_id)}/move`, {
+  const response = await dashboardApi(`${dashboardBookingPath(value.booking_id)}/move`, {
     method: 'POST', validate: isNightBooking, body: input,
   })
+  const saved = response.booking
   const current = managedStay.value
   if (accessChangeRevision !== revision || !current || current.booking.booking_id !== saved.booking_id) {
     throw new Error(t('cms.reservation_access_changed_while_saving'))
@@ -1318,6 +1319,7 @@ async function changeStay(input: StayChangeInput) {
     data.value = { ...current, booking: { ...current.booking, ...saved } }
     realtime.savedReservation.value = saved
   }
+  return savedStayExtension(response)
 }
 
 // A stay the business recorded names its guest here; a channel's guest is the channel's, and a request waiting on the guest is edited once they pay.

@@ -37,7 +37,8 @@ function paymentSnapshot(payment: Pick<Payment, 'id' | 'price_snapshot_json'>) {
   return snapshot as { title: string; stay?: unknown }
 }
 
-/** The name a payment's buyer gave, for the payment whose id `payment` names: their checkout, booking or order conversation's guest, a membership's member, else their account's name, never an anonymous account's "Anonymous". */
+/** The name a payment's buyer gave, for the payment whose id `payment` names: their checkout, booking or order conversation's guest, a membership's member, else their account's name, never an anonymous account's "Anonymous". Every join is on a unique key
+ * (the payment, its one checkout hold, a conversation by id, a booking's one guest conversation, an order), so it reads at most one row. */
 export const paymentBuyerNameSql = (payment: string) => `(SELECT COALESCE(json_extract(hc.payload_json, '$.guest.name'), json_extract(bc.payload_json, '$.guest.name'), json_extract(oc.payload_json, '$.guest.name'),
     json_extract(bp.price_snapshot_json, '$.membership.member_name'), CASE WHEN COALESCE(u."isAnonymous", 0) = 0 THEN u.name END)
   FROM payments bp
@@ -47,7 +48,7 @@ export const paymentBuyerNameSql = (payment: string) => `(SELECT COALESCE(json_e
   LEFT JOIN conversations bc ON bp.subject_type = 'booking' AND bc.booking_id = bp.subject_id AND bc.organization_id = bp.organization_id AND bc.kind = 'booking'
   LEFT JOIN orders o ON bp.subject_type = 'order' AND o.id = bp.subject_id AND o.organization_id = bp.organization_id
   LEFT JOIN conversations oc ON oc.id = o.conversation_id AND oc.organization_id = bp.organization_id
-  WHERE bp.id = ${payment} LIMIT 1)`
+  WHERE bp.id = ${payment})`
 
 /** The payment's immutable title, its subject's picture and dates, and the buyer when the list presents them: named by what they typed, never an anonymous account's "Anonymous". */
 function preparePaymentPictures(organizationId: string | { sql: string }, selection: { sql: string; params: unknown[] }, includeBuyer: boolean) {
@@ -394,7 +395,7 @@ export function preparePaymentTransactions(organization: string | { sql: string 
   const pictures = preparePaymentPictures(organization, { sql: `p.id IN (${cards.sql})`, params: cards.params }, true)
   const offline = prepareOfflinePictures(organization, recorded)
   // Totals: the payments inside the period in any clock summed in SQL, those in the edge bands by quarter hour for the read to place.
-  const totals: BatchQuery = { query: `SELECT currency, at, SUM(paid - refunded) AS net FROM (SELECT currency, paid, refunded,
+  const totals: BatchQuery = { query: `SELECT currency, at, SUM(paid) AS paid, SUM(refunded) AS refunded FROM (SELECT currency, paid, refunded,
       CASE WHEN source = 'payment' AND (sort_at < ? OR sort_at >= ?) THEN ${quarterHourSql('sort_at')} END AS at FROM (${entries.query})) GROUP BY 1, 2`,
   params: [olderEnd, newerStart, ...entries.params!] }
   const queries = [...shown, ...pictures.queries, ...offline.queries, totals]
@@ -413,13 +414,16 @@ export function preparePaymentTransactions(organization: string | { sql: string 
     const cardEntries = listed.filter(entry => entry.source === 'payment') as Array<TransactionEntry & { price_snapshot_json: string }>
     const cardPictures = pictures.read(cardEntries.map(entry => ({ id: entry.id, location_id: entry.location_id, price_snapshot_json: entry.price_snapshot_json })), rows.slice(at, at + pictures.queries.length), organizationId)
     const offlinePictures = offline.read(listed.filter(entry => entry.source === 'offline').map(entry => entry.id), rows.slice(at + pictures.queries.length, at + pictures.queries.length + offline.queries.length), organizationId)
-    const net = new Map<string, number>()
-    for (const row of rows.at(-1)!.results as Array<{ currency: string; at: string | null; net: number }>) {
-      if (row.at === null || within({ day: null, sort_at: row.at })) net.set(row.currency, (net.get(row.currency) ?? 0) + Number(row.net))
+    // What the period's rows add up to per currency: paid, refunded, and the net between them.
+    const sums = new Map<string, { paid: number; refunded: number }>()
+    for (const row of rows.at(-1)!.results as Array<{ currency: string; at: string | null; paid: number; refunded: number }>) {
+      if (row.at !== null && !within({ day: null, sort_at: row.at })) continue
+      const sum = sums.get(row.currency) ?? { paid: 0, refunded: 0 }
+      sums.set(row.currency, { paid: sum.paid + Number(row.paid), refunded: sum.refunded + Number(row.refunded) })
     }
     return {
       next_cursor, timezone,
-      totals: [...net].sort(([a], [b]) => a.localeCompare(b)).map(([currency, amount]) => ({ currency, net: amount })),
+      totals: [...sums].sort(([a], [b]) => a.localeCompare(b)).map(([currency, { paid, refunded }]) => ({ currency, paid, refunded, net: paid - refunded })),
       payments: listed.map(entry => {
         const picture = entry.source === 'payment' ? cardPictures.get(entry.id) : offlinePictures.get(entry.id)
         if (!picture) throw new Error(`Transaction ${entry.id} is missing from its business`)

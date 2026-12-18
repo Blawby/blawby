@@ -100,14 +100,16 @@ export function setupQueries(organization: { sql: string; params?: unknown[] }, 
             AND (pr.valid_from_at IS NULL OR pr.valid_from_at <= ?) AND (pr.valid_until_at IS NULL OR pr.valid_until_at > ?)
             ${locationId ? 'AND (pr.location_id IS NULL OR pr.location_id = ?)' : ''})
       ORDER BY p.created_at, p.id`, params: [...organization.params ?? [], ...(locationId ? [locationId] : []), at, at, ...(locationId ? [locationId] : [])] },
-    // One suggestion per owner per unmet check, each named and measured by that check alone: a listing's own photos (an offering bought on a recurring
-    // price has no gallery to fill), an offering's description, and a location's gallery where the location has a page of its own (not a home's address
-    // or an agency's records). Nothing is stored: a suggestion goes away when the write that meets its check lands.
+    // One suggestion per owner per unmet check, each named and measured by that check alone: a listing's own photos, an offering's description, and a
+    // location's gallery where the location has a public page of its own (`hasPublicLocationPages`: not lodging, whose homes are its pages, nor agency). Nothing is stored: a suggestion goes away when the write that meets its check lands.
     { query: `SELECT * FROM (
         SELECT p.id, p.name, p.kind, NULL AS slug, 'product' AS owner_type, 'photo' AS missing FROM products p
         WHERE p.organization_id = ${organization.sql} AND p.active = 1 AND p.kind IN ('dish', 'experience', 'stay') ${productAt}
-          AND NOT EXISTS (SELECT 1 FROM product_variants v JOIN prices pr ON pr.organization_id = v.organization_id AND pr.product_variant_id = v.id
-            WHERE v.organization_id = p.organization_id AND v.product_id = p.id AND v.active = 1 AND pr.active = 1 AND pr.type = 'recurring')
+          -- A membership, whose active prices are all recurring, has no gallery; an offering also sold for a one-time price does.
+          AND NOT (EXISTS (SELECT 1 FROM product_variants v JOIN prices pr ON pr.organization_id = v.organization_id AND pr.product_variant_id = v.id
+              WHERE v.organization_id = p.organization_id AND v.product_id = p.id AND v.active = 1 AND pr.active = 1 AND pr.type = 'recurring')
+            AND NOT EXISTS (SELECT 1 FROM product_variants v JOIN prices pr ON pr.organization_id = v.organization_id AND pr.product_variant_id = v.id
+              WHERE v.organization_id = p.organization_id AND v.product_id = p.id AND v.active = 1 AND pr.active = 1 AND pr.type <> 'recurring'))
           AND NOT EXISTS (SELECT 1 FROM media_placements m WHERE m.organization_id = p.organization_id
             AND m.owner_type = 'product' AND m.owner_id = p.id AND m.slot IN ('image', 'gallery') AND m.status = 'active')
         UNION ALL SELECT p.id, p.name, p.kind, NULL, 'product', 'description' FROM products p

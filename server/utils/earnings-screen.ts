@@ -24,11 +24,11 @@ export const EARNINGS_LEAVES: readonly EarningsLeaf[] = ['index', 'performance',
 
 type Refund = { id: string; payment_id: string; amount: number | null; currency: string; status: string; subject_type: string; subject_id: string | null
   title: string; buyer_name: string | null; starts_at: string | null; ends_at: string | null; timezone: string | null }
-/** A payment's figure in a list: what it kept, and for one refunded in full, the refund going back to the buyer as a negative amount, never "0.00". Minor units. */
-const listedAmount = (row: { captured_amount: number; refunded_amount: number }) => row.captured_amount > 0 && row.refunded_amount >= row.captured_amount ? -row.refunded_amount : row.captured_amount - row.refunded_amount
 type Approval = { subject_type: string; subject_id: string | null; id: string; action: 'refund' | 'reject_booking' | 'cancel_booking'; amount: number; note: string | null; currency: string; payment_id: string }
 
-const REFUND_STATUS: Record<string, string> = { succeeded: 'cms.refunded', pending: 'cms.on_its_way', queued: 'cms.requested', creating: 'cms.requested', requires_action: 'cms.needs_attention', failed: 'cms.failed', canceled: 'cms.cancelled' }
+const REFUND_STATUS: Record<string, string> = { succeeded: 'cms.refunded', pending: 'cms.pending', queued: 'cms.requested', creating: 'cms.requested', requires_action: 'cms.needs_attention', failed: 'cms.failed', canceled: 'cms.canceled' }
+/** The refunds whose money has left the balance for the buyer (Stripe deducts a pending refund at once), and the disputes whose funds Stripe has withdrawn and not returned: these read as negative amounts. */
+const RETURNED: Record<'refunds' | 'disputes', readonly string[]> = { refunds: ['succeeded', 'pending'], disputes: ['needs_response', 'under_review', 'lost'] }
 export const DISPUTE_STATUS: Record<string, string> = { needs_response: 'cms.needs_a_response', warning_needs_response: 'cms.needs_a_response', under_review: 'cms.under_review', warning_under_review: 'cms.under_review', won: 'cms.won', lost: 'cms.lost', warning_closed: 'cms.closed', charge_refunded: 'cms.refunded' }
 const APPROVAL: Record<Approval['action'], [string, string]> = {
   refund: ['cms.send_a_refund_of_value_1', 'cms.approve_and_send_refund'],
@@ -114,6 +114,9 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
   const monthTitle = (month: string, options: Intl.DateTimeFormatOptions = { month: 'long', year: 'numeric' }) => formatCalendarDate(`${month}-01`, locale, options)
   const sourceKey = (key: string) => key === 'captured_amount' ? 'paid' : key.replace(/^channel_/, '')
   const shortDate = (day: string) => formatCalendarDate(day, locale, { month: 'short', day: 'numeric' })
+  /** As Stripe's Payments list: a payment's figure is what the buyer paid, and its state says Refunded, or Partially refunded and by how much. */
+  const paymentState = (row: { captured_amount: number; refunded_amount: number; currency: string }, otherwise: string) => row.captured_amount > 0 && row.refunded_amount >= row.captured_amount ? t('cms.refunded')
+    : row.refunded_amount > 0 ? t('cms.partially_refunded_value_1', { value_1: money(row.refunded_amount, row.currency) }) : otherwise
   /** What was paid for and, for a booking, its dates in the booking's own clock. */
   const when = (row: { title: string; starts_at: string | null; ends_at: string | null; timezone: string | null }) => {
     if (!row.starts_at || !row.timezone) return row.title
@@ -140,11 +143,11 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
           summary: `${row.product_name} · ${t('cms.value_1_since_value_2', { value_1: row.items.map(item => item.label).join(', '), value_2: formatCalendarDate(row.owed_since, locale, { month: 'short', day: 'numeric' }) })}`,
           value_align: 'end' as const, value: money(row.owed_minor, row.currency), to: bookingConversationOrRecordPath(slug, row.booking_id, row.conversation_id) })),
         ...toCollect.length > 3 ? [{ id: 'to-collect-all', group: 'to-collect', label: t('cms.show_all'), to: `/dashboard/${encodeURIComponent(slug)}/payments/unpaid` }] : [],
-        // Who paid first, then what for and when; the figure is the money kept, or a full refund going back, with its state under it.
+        // Who paid first, then what for and when; the figure is what they paid, with its state under it.
         ...performance.recent_payments.map(row => ({ id: row.id, group: 'activity', label: row.buyer_name ?? row.title,
           summary: `${row.buyer_name ? `${row.title} · ` : ''}${shortDate(row.day)}`,
           image: row.image_url, image_size: 48, icon: 'i-lucide-receipt', value_align: 'end' as const,
-          value: money(listedAmount(row), row.currency), value_detail: paymentStateLabel(row, locale), to: paymentTransactionPath(slug, row.id, row.booking_id) })),
+          value: money(row.captured_amount, row.currency), value_detail: paymentState(row, paymentStateLabel(row, locale)), to: paymentTransactionPath(slug, row.id, row.booking_id) })),
         ...(performance.payouts_connected ? [{ ...stripeDashboardRow(locale, slug), group: 'payouts' }]
           : performance.payouts_connected === false ? [{ id: 'payments', group: 'payouts', label: t('cms.payouts'), summary: t('cms.add_a_payout_method_with_stripe_to_receive_your_earnings'), icon: 'i-lucide-credit-card', to: `/dashboard/${encodeURIComponent(slug)}/payments` }] : []),
         ...agency ? [] : [{ id: 'booking-value', group: 'reports', label: performance.booking_value_title, ...route('booking-value') }],
@@ -250,10 +253,10 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
     const refundsAfter = query(event, 'refunds_after'), disputesAfter = query(event, 'disputes_after')
     type Page = { rows: Refund[]; next_cursor: string | null }
     const [refunds, disputes] = await view<[Page, Page]>()
-    // Each names the buyer, then what was paid for with its booking's dates, the amount going back and its state.
-    const entry = (row: Refund, group: string, words: Record<string, string>): CatalogRow => ({ id: row.id, group, label: row.buyer_name ?? when(row),
+    // Each names the buyer, then what was paid for with its booking's dates, its state in Stripe's words, and its amount: negative while the money is the buyer's again.
+    const entry = (row: Refund, group: 'refunds' | 'disputes', words: Record<string, string>): CatalogRow => ({ id: row.id, group, label: row.buyer_name ?? when(row),
       ...(row.buyer_name ? { summary: when(row) } : {}), lines: [words[row.status] ? t(words[row.status]!) : row.status.replace(/_/g, ' ')],
-      value_align: 'end' as const, value: row.amount === null ? t('cms.everything_still_held_for_this_payment') : money(group === 'refunds' ? -row.amount : row.amount, row.currency),
+      value_align: 'end' as const, value: row.amount === null ? t('cms.everything_still_held_for_this_payment') : money(RETURNED[group].includes(row.status) ? -row.amount : row.amount, row.currency),
       // The record the payment paid for, from the subject the refund's own read carries: the booking, or the purchase itself.
       to: paymentTransactionPath(slug, row.payment_id, row.subject_type === 'booking' ? row.subject_id : null) })
     return withHelp({ title: t('cms.refunds_and_disputes'), groups: [{ id: 'refunds', label: t('cms.refunds'), empty_label: t('cms.no_refunds_yet'), empty_illustration: '/images/empty-states/payments.webp' }, { id: 'disputes', label: t('cms.disputes'), empty_label: t('cms.no_disputes'), empty_illustration: '/images/empty-states/payments.webp' }],
@@ -309,14 +312,18 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
     // The list, its Show more, the whole period's total per currency, then the export of every line.
     groups: [{ id: 'transactions', label: t('cms.transactions') }, { id: 'more', label: '' }, { id: 'total', label: t('cms.total') }, { id: 'export', label: '' }],
     rows: [
-      // The buyer first, then what was paid for with its dates, then the state and day it was paid; a full refund's figure is the money going back.
+      // The buyer first, then what was paid for with its dates, then the state and the day it was paid; the figure is what the buyer paid.
       ...data.payments.map(row => ({ id: row.id, group: 'transactions', image: row.image_url, image_size: 48, icon: 'i-lucide-receipt', value_align: 'end' as const,
         label: row.buyer_name ?? when(row), ...(row.buyer_name ? { summary: when(row) } : {}),
-        lines: [[transactionStateLabel(row, locale), shortDate(row.day), ...row.refunded_amount > 0 && row.refunded_amount < row.captured_amount ? [t('cms.refunded_value_1', { value_1: money(row.refunded_amount, row.currency) })] : []].join(' · ')],
-        value: money(listedAmount(row), row.currency), value_detail: row.currency, to: row.to })),
+        lines: [`${paymentState(row, transactionStateLabel(row, locale))} · ${shortDate(row.day)}`],
+        value: money(row.captured_amount, row.currency), value_detail: row.currency, to: row.to })),
       // The next page is appended under these rows in place; the totals and the export are the whole period's.
       ...(data.next_cursor ? [{ id: 'more', group: 'more', label: t('cms.show_more'), append: true as const, append_group: 'transactions', ...route('transactions', { ...filters, after: data.next_cursor }) }] : []),
-      ...data.totals.map(total => ({ id: `total-${total.currency}`, group: 'total', label: total.currency, value: money(total.net, total.currency) })),
+      // How the rows become the total, per currency: what was paid, what went back, and the net between them.
+      ...data.totals.flatMap(total => [
+        { id: `paid-${total.currency}`, group: 'total', label: t('cms.paid'), value_align: 'end' as const, value: money(total.paid, total.currency), value_detail: total.currency },
+        { id: `refunded-${total.currency}`, group: 'total', label: t('cms.refunded'), value_align: 'end' as const, value: money(-total.refunded, total.currency), value_detail: total.currency },
+        { id: `total-${total.currency}`, group: 'total', label: t('cms.net'), value_align: 'end' as const, value: money(total.net, total.currency), value_detail: total.currency }]),
       ...(data.payments.length ? [{ id: 'export', group: 'export', label: t('cms.export_csv'), action: { kind: 'download' as const, label: t('cms.export_csv'), filename: `transactions-${slug}-${from ?? 'last-12-months'}.csv`,
         path: '/api/dashboard/payments?' + new URLSearchParams({ ...whole, view: 'transactions_export', org: slug }) } }] : []),
     ] })

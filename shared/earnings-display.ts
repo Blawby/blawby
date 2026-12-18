@@ -65,7 +65,7 @@ export function transactionStateLabel(row: Pick<TransactionRow, 'kind' | 'method
   return stayPaymentMethodLabels(locale)[method]
 }
 
-export type TransactionsScreen = { payments: TransactionRow[]; next_cursor: string | null; totals: Array<{ currency: string; net: number }>; timezone: string; from: string; through: string; locations: Array<{ id: string; title: string; image_url: string | null }> }
+export type TransactionsScreen = { payments: TransactionRow[]; next_cursor: string | null; totals: Array<{ currency: string; paid: number; refunded: number; net: number }>; timezone: string; from: string; through: string; locations: Array<{ id: string; title: string; image_url: string | null }> }
 
 /** Agreed booking values by the visit's local month, distinct from collections and payouts. */
 export interface BookingValueReport {

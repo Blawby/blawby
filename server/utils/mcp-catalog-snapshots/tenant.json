@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:caea0c93de9ad82c27a292dd6e3194ec941d61d75b71c218ad3cfb1d66b4a2d2",
-  "documentationFingerprint": "sha256:04c082f50fc41e083bc0ebddc696339c28cd89c435bcbef0e332371b976cdcba",
+  "fingerprint": "sha256:787214b642033a786f29fd6cbd9668de50e1828da6004499fa39e9e1985ff4bd",
+  "documentationFingerprint": "sha256:6aa6280378cbe91db1f9ffa1cb121d3800536ab4e0271cd0b7c729834ca48826",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -15260,8 +15260,6 @@
                   "booking_review",
                   "booking_change",
                   "custom",
-                  "consultation_prep",
-                  "consultation_follow_up",
                   "maintenance",
                   "order_fulfillment"
                 ],
@@ -42342,8 +42340,6 @@
                   "booking_review",
                   "booking_change",
                   "custom",
-                  "consultation_prep",
-                  "consultation_follow_up",
                   "maintenance",
                   "order_fulfillment"
                 ],
@@ -82974,8 +82970,6 @@
               "booking_review",
               "booking_change",
               "custom",
-              "consultation_prep",
-              "consultation_follow_up",
               "maintenance",
               "order_fulfillment"
             ],
@@ -83364,8 +83358,6 @@
                           "booking_review",
                           "booking_change",
                           "custom",
-                          "consultation_prep",
-                          "consultation_follow_up",
                           "maintenance",
                           "order_fulfillment"
                         ],
@@ -119615,8 +119607,6 @@
                   "booking_review",
                   "booking_change",
                   "custom",
-                  "consultation_prep",
-                  "consultation_follow_up",
                   "maintenance",
                   "order_fulfillment"
                 ],
@@ -148103,8 +148093,6 @@
                   "booking_review",
                   "booking_change",
                   "custom",
-                  "consultation_prep",
-                  "consultation_follow_up",
                   "maintenance",
                   "order_fulfillment"
                 ],

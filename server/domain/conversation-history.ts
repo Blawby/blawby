@@ -246,7 +246,7 @@ export async function loadConversationPage(
               AND ${jobPostMatchSql('t', 'm')} ORDER BY m.sequence DESC LIMIT 1) END AS message_id
             FROM tasks t WHERE t.organization_id = c.organization_id AND t.status = 'open'
               -- A booking's jobs, or a repair in its place's team conversation.
-              AND ((t.kind IN ('turnover', 'consultation_follow_up', 'consultation_prep') AND (${jobBookingIdSql('t')}) = c.booking_id)
+              AND ((t.kind = 'turnover' AND (${jobBookingIdSql('t')}) = c.booking_id)
                 OR (t.kind = 'maintenance' AND c.kind = 'team' AND c.booking_id IS NULL AND t.location_id = c.location_id))
               AND (c.kind = 'team' OR c.member_id = t.assigned_member_id OR (t.assigned_member_id IS NULL AND c.member_role IN ('owner', 'admin')))
               AND ${taskScopeSql('t', () => ({

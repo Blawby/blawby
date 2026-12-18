@@ -2,8 +2,7 @@ import { platformText } from '~/shared/platform-locales'
 import type { ProductKind } from '~/shared/product-details'
 import { isPlatformMessageAuthor } from '~/shared/messages-contract'
 import { HTTPError } from 'nitro'
-import { jobAssigneeSql, sessionPrepTaskQueries } from '~/server/domain/tasks'
-import { BOOKING_ENDS_SQL, BOOKING_RECORDS_SQL, bookingDay, parseGuestRequest, stayRequestPayBySql, stayRequestRespondBySql } from '~/server/domain/requests'
+import { BOOKING_ENDS_SQL, bookingDay, parseGuestRequest, stayRequestPayBySql, stayRequestRespondBySql } from '~/server/domain/requests'
 import {
   MEMBER_REPLY_EVENT, MIRRORED_EVENT, OPENING_EVENT, SUPPORT_CONVERSATION_SQL,
   archiveQuery, isEventMessage, conversationAccessDenied, participantGuard, guestVisibleSql, listUnreadIds, messageHasContentSql, unreadSql, type ConversationGuard, type MessageRow,
@@ -491,29 +490,6 @@ export function prepareUnreadMailboxes(now = new Date()) {
 /** Which of these conversations the viewer has unread, by the one statement. */
 export { listUnreadIds }
 
-// The follow-up belongs to the guest's booking and moves with it; it is its host's, else the owner's.
-function bookingFollowUpQueries(conversation: BatchQuery, now: string): BatchQuery[] {
-  const dueAt = "strftime('%Y-%m-%dT%H:%M:%fZ', br.ends_at, '+1 day')"
-  return [{
-    query: `UPDATE tasks SET status = 'cancelled', closed_at = ?, closed_by_user_id = NULL, version = tasks.version + 1, updated_at = ?
-      FROM ${BOOKING_RECORDS_SQL} br WHERE br.conversation_id = ${conversation.query} AND br.unit = 'slot' AND br.status <> 'confirmed' AND tasks.status = 'open'
-        AND tasks.subject_type = 'booking' AND tasks.subject_id = br.id AND tasks.kind = 'consultation_follow_up' RETURNING id AS changed_task_id`,
-    params: [now, now, ...conversation.params ?? []],
-  }, {
-    query: `INSERT INTO tasks (id, organization_id, kind, subject_type, subject_id, product_id, location_id, assigned_member_id, starts_at, due_at, timezone, status, dedupe_key, version, created_at, updated_at)
-      SELECT ?, br.organization_id, 'consultation_follow_up', 'booking', br.id, br.product_id, br.location_id, ${jobAssigneeSql('br.organization_id', 'br.assigned_member_id')}, ${dueAt}, ${dueAt}, br.timezone, 'open', 'consultation_follow_up:' || br.id, 1, ?, ?
-        FROM ${BOOKING_RECORDS_SQL} br
-       WHERE br.conversation_id = ${conversation.query} AND br.unit = 'slot' AND br.status = 'confirmed' AND ${dueAt} > ?
-      ON CONFLICT (dedupe_key) DO UPDATE SET status = CASE WHEN tasks.status = 'cancelled' THEN 'open' ELSE tasks.status END, closed_at = CASE WHEN tasks.status = 'cancelled' THEN NULL ELSE tasks.closed_at END,
-        product_id = excluded.product_id, location_id = excluded.location_id, timezone = excluded.timezone,
-        starts_at = excluded.starts_at, due_at = excluded.due_at, assigned_member_id = excluded.assigned_member_id, version = tasks.version + 1, updated_at = excluded.updated_at
-        WHERE tasks.status = 'cancelled' OR (tasks.status = 'open' AND (tasks.starts_at IS NOT excluded.starts_at
-          OR tasks.assigned_member_id IS NOT excluded.assigned_member_id OR tasks.product_id IS NOT excluded.product_id
-          OR tasks.location_id IS NOT excluded.location_id OR tasks.timezone IS NOT excluded.timezone)) RETURNING id AS changed_task_id`,
-    params: [crypto.randomUUID(), now, now, ...conversation.params ?? [], now],
-  }]
-}
-
 /** A successful manual reply can resolve a failed scheduled delivery for the same booking. */
 export function resolveScheduledDeliveryFailure(message: BatchQuery, now: string): BatchQuery {
   return {
@@ -526,8 +502,8 @@ export function resolveScheduledDeliveryFailure(message: BatchQuery, now: string
   }
 }
 
-/** Booking mutations also reconcile approval, follow-ups, session prep and change requests. */
-export function conversationTaskQueries(conversationId: string | BatchQuery, now: string, previousSessionId: string | null = null): BatchQuery[] {
+/** Booking mutations also reconcile approval and change requests. */
+export function conversationTaskQueries(conversationId: string | BatchQuery, now: string): BatchQuery[] {
   const conversation = typeof conversationId === 'string' ? { query: '?', params: [conversationId] } : conversationId
   const conversationParams = conversation.params ?? []
   return [{
@@ -550,12 +526,7 @@ export function conversationTaskQueries(conversationId: string | BatchQuery, now
        WHERE c.id = ${conversation.query} AND c.kind = 'booking' AND b.status = 'pending' AND ${stayRequestPayBySql('c.id')} IS NULL
       ON CONFLICT (dedupe_key) DO NOTHING`,
     params: [crypto.randomUUID(), now, now, ...conversationParams],
-  }, ...bookingFollowUpQueries(conversation, now), ...sessionPrepTaskQueries({
-    query: `SELECT b.product_session_id FROM conversations c
-      JOIN bookings b ON b.id = c.booking_id AND b.organization_id = c.organization_id WHERE c.id = ${conversation.query} AND c.kind = 'booking'
-      UNION SELECT s.id FROM product_sessions s JOIN conversations c ON c.organization_id = s.organization_id WHERE c.id = ${conversation.query} AND s.id = ?`,
-    params: [...conversationParams, ...conversationParams, previousSessionId],
-  }, now), {
+  }, {
     // A change is answered, or replaced by a newer proposal or a move: its task is done, by whoever answered or replaced it.
     // A change on a cancelled booking has nothing left to answer: its task is cancelled.
     query: `UPDATE tasks SET status = CASE WHEN ${CHANGE_ANSWERED_SQL} THEN 'done' ELSE 'cancelled' END, closed_at = ?, version = tasks.version + 1, updated_at = ?,

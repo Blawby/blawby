@@ -5,7 +5,7 @@ import { agreementLabel } from '~/shared/agreements'
 import type { ProductKind } from '~/shared/product-details'
 import { resolveBookingPresentation } from '~/utils/booking-presentation'
 import { isRecord } from '~/server/utils/type-guards'
-import { messageRole, parseMessagePayload, type MessageRow } from '~/server/domain/conversations'
+import { messageRole, parseMessagePayload, REVIEW_REQUESTED_EVENT, type MessageRow } from '~/server/domain/conversations'
 import { platformText } from '~/shared/platform-locales'
 /*
   How the inbox says a time, a date range and a person, formatted once here on
@@ -215,7 +215,7 @@ export function conversationEventText(message: Pick<MessageRow, 'event_name' | '
   if (action === 'confirm' || action === 'confirmed') return productKind === 'service' ? platformText(locale, 'cms_metadata.messages.actor_confirmed_the_consultation', { actor }) : reservation ? platformText(locale, 'cms_metadata.messages.actor_confirmed_the_reservation', { actor: actor }) : platformText(locale, 'cms_metadata.messages.actor_confirmed_the_booking', { actor: actor })
   if (action === 'reject') return productKind === 'service' ? platformText(locale, 'cms_metadata.messages.actor_declined_the_consultation', { actor }) : reservation ? platformText(locale, 'cms_metadata.messages.actor_declined_the_reservation', { actor: actor }) : platformText(locale, 'cms_metadata.messages.actor_declined_the_booking', { actor: actor })
   if (action === 'no_show') return productKind === 'service' ? platformText(locale, 'cms_metadata.messages.actor_marked_the_consultation_as_a_no_show', { actor }) : reservation ? platformText(locale, 'cms_metadata.messages.actor_marked_the_reservation_as_a_no_show', { actor }) : platformText(locale, 'cms_metadata.messages.actor_marked_the_booking_as_a_no_show', { actor })
-  if (name === 'review.requested') return platformText(locale, 'cms_metadata.messages.review_invitation_sent')
+  if (name === REVIEW_REQUESTED_EVENT) return platformText(locale, 'cms_metadata.messages.review_invitation_sent')
   const firstLine = entryText(message.body)?.split('\n')[0]?.trim()
   if (firstLine) return firstLine
   throw new HTTPError({ statusCode: 500, message: `The conversation activity ${name} has nothing to say`, data: { code: 'INVALID_CONVERSATION_EVENT', field: 'event_name', entry_id: message.id } })

@@ -8,6 +8,10 @@ import { setStayUnit, applyChannelBooking, cancelStay, createStay, getStay, rele
 import { applyBookingRevision } from '../../server/integrations/channex/booking-revisions.ts'
 import { ChannexConnection } from '../../server/integrations/channex/channel-connection.ts'
 import { startVrboSetup, vrboHomes } from '../../server/integrations/channex/hosted-channel.ts'
+import { saveHomeChecklist } from '../../server/domain/home-checklists.ts'
+import { getTask, taskViewer } from '../../server/domain/tasks.ts'
+import { memberAccessPrincipal } from '../../server/utils/member-access.ts'
+import { checklistRevision } from '../../shared/turnover-checklist.ts'
 import { captureEvents } from './support/events.ts'
 import { addLocalDays, localDateAt } from '../../utils/timezone.ts'
 import { applySchema } from './support/schema.ts'
@@ -436,6 +440,18 @@ test('early Airbnb checkout releases room availability and keeps the provider st
     assert.deepEqual(await nights(db, landed.booking_id), [arrival, addLocalDays(today, -1)])
     const revised = await getStay(db, access, landed.booking_id)
     assert.deepEqual([revised.actual_check_out_date, revised.check_out_date, revised.total_minor], [today, departure, 61_000])
+
+    await createStay(db, env, access, { product_id: saved.product_id, idempotency_key: 'same-day-after-early-checkout',
+      check_in_date: today, check_out_date: addLocalDays(today, 1), adults: 3, guest_name: 'New guest', total_minor: 15_000 })
+    await saveHomeChecklist(db, env, access, saved.product_id, { expected_revision: checklistRevision([]),
+      items: [{ title: 'Bath towels', type: 'count', minimum: 1, per_guest: true, baseline: 2, photo_required: false }] })
+    const turnover = await db.prepare('SELECT id FROM tasks WHERE organization_id = ? AND dedupe_key = ?')
+      .bind(ORG, `turnover:${saved.id}`).first<string>('id')
+    assert.ok(turnover, 'early checkout has a turnover task')
+    const viewer = await taskViewer(memberAccessPrincipal({ organizationId: ORG, userId: OWNER, memberId: 'm-owner', role: 'owner' } as never, { env }))
+    const { checklist } = await getTask(db, viewer, turnover)
+    assert.deepEqual(checklist?.arrival, { guests: 3, check_in_date: today })
+    assert.equal(checklist?.items[0]?.required, 3)
   } finally {
     globalThis.fetch = realFetch
     await runtime.dispose()

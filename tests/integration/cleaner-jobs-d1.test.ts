@@ -339,7 +339,7 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     await reconcileResponsibilities(env, db, { organizationId: ORG })
     assert.equal(await db.prepare('SELECT assigned_member_id FROM tasks WHERE id = ?').bind(leak.id).first<string>('assigned_member_id'), 'm-owner')
 
-    // A home's turnover checklist (#2091): Done names what is missing, counts follow the party arriving next, and the submission is one message.
+    // A home's turnover checklist (#2091): Done names what is missing, counts follow only a same-day arrival, and the submission is one message.
     // A reference photo is uploaded for the checklist and stored privately: its link is signed, and it is never a library asset.
     const reference = (await storePrivateHomePhoto(db, env, { purpose: 'checklist', organizationId: ORG, userId: 'owner', productId: cabin.id, idempotencyKey: 'bed-reference', sourceFileId: 'bed-file', file: async () => ({ buffer: pixels, contentType: 'image/avif', filename: 'bed.avif' }) })).asset_id
     assert.equal((await db.prepare('SELECT public_url FROM media_assets WHERE id = ?').bind(reference).first('public_url')), null)
@@ -369,14 +369,15 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     const withoutLinks = (items: typeof saved.items) => items.map(({ reference_photo, ...item }) => ({ ...item, reference_photo: reference_photo?.id ?? null }))
     assert.deepEqual(withoutLinks((await readHomeChecklist(db, env, manager, loft.id)).items), withoutLinks(saved.items))
     const ann = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'ann', check_in_date: day(10), check_out_date: day(12), adults: 2, guest_name: 'Ann', guest_email: 'ann@example.test', total_minor: 30_000 })
-    const bo = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'bo', check_in_date: day(13), check_out_date: day(14), adults: 3, children: 1, guest_name: 'Bo', guest_email: 'bo@example.test', total_minor: 15_000 })
+    const bo = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'bo', check_in_date: day(42), check_out_date: day(43), adults: 3, children: 1, guest_name: 'Bo', guest_email: 'bo@example.test', total_minor: 15_000 })
     const annTurnover = (await taskRow(`turnover:${ann.id}`))!
     const required = async () => (await getTask(db, cookViewer, annTurnover.id)).checklist!
-    assert.deepEqual([(await required()).arrival, (await required()).items.find(item => item.id === towels)!.required], [{ guests: 4, check_in_date: day(13) }, 4])
-    // The arrival is read as it stands: cancelled, the baseline applies.
+    const laterArrival = await required()
+    assert.deepEqual([laterArrival.arrival, laterArrival.arrival_label, laterArrival.items.find(item => item.id === towels)!.required], [null, 'No same-day arrival', 2])
     await cancelStay(db, env, manager, bo.id, { version: bo.version, reason: 'Plans changed', financial_writes_allowed: false })
-    assert.deepEqual([(await required()).arrival_label, (await required()).items.find(item => item.id === towels)!.required], ['No arrival booked yet', 2])
-    const cy = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'cy', check_in_date: day(13), check_out_date: day(14), adults: 4, guest_name: 'Cy', guest_email: 'cy@example.test', total_minor: 15_000 })
+    const cy = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'cy', check_in_date: day(12), check_out_date: day(14), adults: 3, children: 1, guest_name: 'Cy', guest_email: 'cy@example.test', total_minor: 15_000 })
+    const sameDayArrival = await required()
+    assert.deepEqual([sameDayArrival.arrival, sameDayArrival.items.find(item => item.id === towels)!.required], [{ guests: 4, check_in_date: day(12) }, 4])
     await runOrganizationJobs(queue, env, db, ORG, at(day(5), '10:20'))
     const submit = async (body: FormData) => app.request(Object.assign(new Request(`https://proof.example/api/organizations/${ORG}/tasks/${annTurnover.id}/complete`, {
       method: 'POST', headers: { authorization: `Bearer ${token}` }, body,
@@ -390,7 +391,7 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     // Cy's card says the home is not cleaned yet, from the stored turnover; once Cy has arrived, the open job is no longer open work.
     const cyCard = async (when: Date) => (await readToday({ slug: ORG, userId: 'owner', range: 'upcoming', now: when })).cards.find(item => item.id === `booking:${cy.id}`)
     assert.match((await cyCard(at(day(9), '09:00')))!.line ?? '', /Not cleaned yet/)
-    const afterArrival = at(day(13), '16:00')
+    const afterArrival = at(day(12), '16:00')
     assert.match((await getTask(db, cookViewer, annTurnover.id, afterArrival)).status_line ?? '', /^Not marked done/)
     assert.ok(!(await listTasks(db, cookViewer, { range: 'today', assignee: 'all' }, afterArrival)).sections.some(section => section.tasks.some(task => task.id === annTurnover.id)), 'a lapsed turnover is not open work')
     // The installed app's empty Done: a cleaner is told to update, whatever the client.

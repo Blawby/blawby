@@ -13,7 +13,7 @@ import {
   arrival guide on product_stay_configs; an item's reference photo is the
   product's `turnover_checklist.<item id>` media placement, which public media
   reads and the media library leave out. A job reads the checklist with the
-  next confirmed arrival at that moment; the submission is the closer's one
+  confirmed arrival on the clean’s day; the submission is the closer’s one
   message in the job's conversation (tasks.ts closeTask), carrying what it was
   made against. Nothing here judges a photo.
 */
@@ -122,13 +122,13 @@ export function checkedItem(value: unknown, field: string, stored = false): Omit
   }
 }
 
-/** "4 guests arriving Fri, Nov 28", or "No arrival booked yet". */
+/** "4 guests arriving Fri, Nov 28", or "No same-day arrival". */
 export function arrivalLabel(arrival: ChecklistArrival | null): string {
-  if (!arrival) return 'No arrival booked yet'
+  if (!arrival) return 'No same-day arrival'
   return `${arrival.guests} ${arrival.guests === 1 ? 'guest' : 'guests'} arriving ${formatCalendarDate(arrival.check_in_date, 'en', { weekday: 'short', month: 'short', day: 'numeric' })}`
 }
 
-/** What a turnover job requires: the home's items, counts resolved against the next arrival as it stands now. */
+/** What a turnover job requires: the home's items, counts resolved for a confirmed arrival on the same day. */
 export function resolveTaskChecklist(items: HomeTurnoverChecklist['items'], arrival: ChecklistArrival | null, closeWithout: boolean): TaskChecklist | null {
   if (!items.length) return null
   return {

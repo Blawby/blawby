@@ -14,7 +14,7 @@ export interface TurnoverChecklistItem {
   /** For `count`: the number required, or the number per arriving guest when `per_guest`. Null for `confirm`. */
   minimum: number | null
   per_guest: boolean
-  /** For a `per_guest` count: what is required when no arrival is booked. */
+  /** For a `per_guest` count: what is required when no same-day arrival is booked. */
   baseline: number | null
   photo_required: boolean
 }
@@ -38,7 +38,7 @@ export interface ChecklistArrival { guests: number; check_in_date: string }
 /** A turnover job's checklist, resolved when the job is read. */
 export interface TaskChecklist {
   arrival: ChecklistArrival | null
-  /** "4 guests arriving Fri, Nov 28" or "No arrival booked yet". */
+  /** "4 guests arriving Fri, Nov 28" or "No same-day arrival". */
   arrival_label: string
   /** The viewer is an owner or admin and may close the job without the checklist; anyone else is refused `CHECKLIST_REQUIRED`. */
   close_without: boolean

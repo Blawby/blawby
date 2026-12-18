@@ -14,7 +14,7 @@ import { backfillChannexMessages, mirrorChannexMessageEvent, mirrorChannexThread
 import { sendGuestThreadReply, sendScheduledGuestReply } from '../../server/domain/guest-threads/operations.ts'
 import { conversationPageFor } from './support/conversation-page.ts'
 import { listConversations } from '../../server/domain/guest-threads/repository.ts'
-import { appendMessage, assertConversationAccess, type MessageRow } from '../../server/domain/conversations.ts'
+import { MEMBER_REPLY_EVENT, appendMessage, assertConversationAccess, type MessageRow } from '../../server/domain/conversations.ts'
 import { setListingAccess } from '../../server/domain/conversation-participants.ts'
 import { createDeliveryReceipt } from '../../server/domain/guest-threads/deliveries.ts'
 import { getGuestRequest } from '../../server/domain/requests.ts'
@@ -315,8 +315,11 @@ test('an Airbnb alteration to another listing keeps one confirmed stay and one c
     const stay = await applyChannelBooking(db, env, ORG, productId, booking('booking-cabin'))
     await mirrorChannexMessageEvent(db, env, { event: 'message_thread_booking_assigned', property_id: 'property', payload: { booking_id: 'booking-cabin', message_thread_id: 'thread-cabin' } })
     const conversation = stay.conversation_id
+    // The host answered through Blawby; Channex holds that reply under the id it returned.
+    await appendMessage(db, { conversationId: conversation, authorKind: 'member', authorUserId: OWNER, body: 'Sent through Blawby', channel: 'airbnb',
+      eventName: MEMBER_REPLY_EVENT, dedupeKey: 'blawby-reply', occurredAt: '2026-10-16T20:00:00.000Z' })
     const before = await recordedMessages(db, conversation)
-    assert.equal(before.length, 2)
+    assert.equal(before.length, 3)
 
     // Airbnb moves the reservation: Channex books it on Sky, then cancels the Cabin booking 200 ms later.
     const moved = await applyChannelBooking(db, env, ORG, sky.id, { ...booking('booking-sky'), revision_id: 'revision-sky', provider_updated_at: '2026-10-17T01:08:47.577271Z' })
@@ -330,7 +333,7 @@ test('an Airbnb alteration to another listing keeps one confirmed stay and one c
     provider.threadId = 'thread-sky'
     provider.propertyId = 'property-sky'
     provider.bookingId = 'booking-sky'
-    provider.messages = history()
+    provider.messages = [...history(), provider.message('thread-sky-3', 'property', 'Sent through Blawby', [], '2026-10-16T20:00:02.000000')]
     await mirrorChannexMessageEvent(db, env, { event: 'message_thread_booking_assigned', property_id: 'property-sky', payload: { booking_id: 'booking-sky', message_thread_id: 'thread-sky' } })
     assert.deepEqual(await db.prepare("SELECT id FROM conversations WHERE kind = 'booking'").all().then(rows => rows.results), [{ id: conversation }])
     assert.deepEqual(await db.prepare('SELECT external_thread_id, product_id, conversation_id, moved_from_thread_id FROM channel_threads').all().then(rows => rows.results),
@@ -338,6 +341,9 @@ test('an Airbnb alteration to another listing keeps one confirmed stay and one c
     assert.deepEqual((await recordedMessages(db, conversation)).map(message => message.id), before.map(message => message.id))
     const ids = (await hostConversation(db, env, conversation)).entries.map(entry => entry.id)
     assert.equal(new Set(ids).size, ids.length)
+    // The Cabin thread Channex closed stays listed on its property; mirroring it again opens nothing.
+    assert.deepEqual(await mirrorChannexThread(db, env, 'thread-cabin', 'property'), { status: 'moved', conversation_id: conversation })
+    assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM conversations WHERE kind = 'booking'").first('n'), 1)
   } finally { globalThis.fetch = realFetch; await runtime.dispose() }
 })
 

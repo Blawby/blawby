@@ -464,7 +464,7 @@ async function saveGuestReviews(organizationId: string, homeIds: string[]) {
   }
 }
 
-/** The roster's cleaner cleans every home: each home's open cleans that have not started go to them. */
+/** The roster's cleaner cleans every home: each home's open cleans nobody has accepted go to them. */
 async function saveCleaner(organizationId: string, homeIds: string[], q: string) {
   const { members } = (await call<{ members: Array<{ member_id: string; name: string; role: string }> }>('GET', `/api/dashboard/team/members?${q}`)).data
   const cleaner = members.find(member => member.role.split(',').includes('cleaner'))
@@ -476,18 +476,19 @@ async function saveCleaner(organizationId: string, homeIds: string[], q: string)
     const { team: saved } = (await call<{ team: { cleaner_ids: string[] } }>('GET', `/api/dashboard/stay-homes/${id}/cleaning?${q}`)).data
     if (!saved.cleaner_ids.includes(cleaner.member_id)) throw new StepError(`${cleaner.name} did not become a cleaner of home ${id}`)
   }
-  // A clean already under way stays with whoever holds it; the demo's open cleans are handed to the cleaner by hand.
+  // A clean someone accepted stays with whoever holds it: reassigning clears the acceptance.
+  const handed = (job: Job) => homeIds.includes(job.product_id!) && job.confirmation?.state !== 'confirmed'
   for (const job of await openCleans(organizationId)) {
-    if (!homeIds.includes(job.product_id!) || job.assignee?.id === cleaner.member_id) continue
+    if (!handed(job) || job.assignee?.id === cleaner.member_id) continue
     await call('PATCH', `/api/organizations/${organizationId}/tasks/${job.id}`, { version: job.version, assigned_member_id: cleaner.member_id })
   }
-  const left = (await openCleans(organizationId)).filter(job => homeIds.includes(job.product_id!) && job.assignee?.id !== cleaner.member_id)
-  if (left.length) throw new StepError(`${left.length} open clean(s) are not ${cleaner.name}'s`)
-  console.log(`Verified ${cleaner.name} cleans all ${homeIds.length} homes and holds every open clean on Today`)
+  const left = (await openCleans(organizationId)).filter(job => handed(job) && job.assignee?.id !== cleaner.member_id)
+  if (left.length) throw new StepError(`${left.length} unaccepted open clean(s) are not ${cleaner.name}'s`)
+  console.log(`Verified ${cleaner.name} cleans all ${homeIds.length} homes and holds every open clean nobody has accepted`)
   return cleaner
 }
 
-type Job = { id: string; version: number; path: string; product_id: string | null; status: string; assignee: { id: string } | null; checklist: { items: Array<{ photo_required: boolean }> } | null }
+type Job = { id: string; version: number; path: string; product_id: string | null; status: string; assignee: { id: string } | null; checklist: { items: Array<{ photo_required: boolean }> } | null; confirmation: { state: 'confirmed' | 'not_confirmed' | 'offered' } | null }
 
 /** Today's and upcoming open cleans, as Today and the job list read them. */
 async function openCleans(organizationId: string) {
@@ -533,22 +534,30 @@ async function saveEarningsHistory(home: Home, q: string) {
   console.log(`Verified ${BASE}/dashboard/${DEMO.slug}/earnings/transactions: the last 12 months run past one page`)
 }
 
-/** A restaurant set up through website setup like a new owner's, with its seeded location removed, so the first-menu flow starts from nothing. */
+/**
+ * A restaurant set up through website setup like a new owner's, with its seeded location removed, so the first-menu flow starts
+ * from nothing. Only the run that creates it empties it; later runs leave what a walk made.
+ */
 const FIRST_MENU = { name: 'Juniper Table', subdomain: 'juniper-table-demo' } as const
 
 async function saveFirstMenuWorkspace() {
   type Listed = { organizations: Array<{ id: string; slug: string }> }
   const find = async () => (await call<Listed>('GET', '/api/account/organizations?onboarding_status=active')).data.organizations.find(row => row.slug === FIRST_MENU.subdomain)
-  if (!await find()) {
-    const answers = { vertical: 'restaurant', name: FIRST_MENU.name, place_id: '', subdomain: FIRST_MENU.subdomain, country: 'US', street_address: '214 NW Juniper Street', address_line_2: '',
-      city: 'Portland', region: 'OR', postal_code: '97209', timezone: 'America/Los_Angeles', source_locale: 'en', currency: 'USD', confirmation_mode: '' }
-    let step = 'type'
-    for (let guard = 0; guard < 8; guard++) {
-      const { data } = await call<{ next?: string; to?: string }>('POST', '/api/dashboard/onboarding/step', { step, answers })
-      if (!data.next) break
-      step = data.next
-    }
+  const existing = await find()
+  if (existing) {
+    const q = `org=${encodeURIComponent(existing.slug)}`
+    const { locations } = (await call<{ locations: unknown[] }>('GET', `/api/dashboard/locations?${q}`)).data
+    const { products } = (await call<{ products: unknown[] }>('GET', `/api/editor/organizations/${existing.id}/products`)).data
+    console.log(`${FIRST_MENU.name} exists with ${locations.length} location(s) and ${products.length} product(s); left as it is`)
+    return
   }
+  const answers = { vertical: 'restaurant', name: FIRST_MENU.name, place_id: '', subdomain: FIRST_MENU.subdomain, country: 'US', street_address: '214 NW Juniper Street', address_line_2: '',
+    city: 'Portland', region: 'OR', postal_code: '97209', timezone: 'America/Los_Angeles', source_locale: 'en', currency: 'USD', confirmation_mode: '' }
+  let step: string | undefined = 'type'
+  for (let guard = 0; step && guard < 8; guard++) {
+    step = (await call<{ next?: string }>('POST', '/api/dashboard/onboarding/step', { step, answers })).data.next
+  }
+  if (step) throw new StepError(`Website setup for ${FIRST_MENU.name} stopped at step "${step}" after 8 steps without finishing`)
   const found = await find()
   if (!found) throw new StepError(`Website setup did not make ${FIRST_MENU.name} an active workspace`)
   const q = `org=${encodeURIComponent(found.slug)}`

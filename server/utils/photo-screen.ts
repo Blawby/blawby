@@ -169,8 +169,10 @@ async function photoScreen(event: H3Event, slug: string, productId: string, part
     const labels = stayAmenities(locale)
     const accessibility = stayRoomAccessibilityDefinitions(locale)
     const detail = (id: string, label: string, summary: string, placeholder?: boolean): CatalogRow => ({ id, label, summary, ...(placeholder ? { placeholder: true } : {}), to: `${roomBase}/${id}`, document: link(`photo/rooms/${room.id}/${id}`) })
-    return { title: roomName(room), presentation: dashboardPresentation, fields: [], back_to: index, row_style: 'grid', ...(mine.length ? {} : emptyPhotos), ...photoGrid(roomBase, mine, `photo/rooms/${room.id}/add`),
-      rows: [...photoRows(mine),
+    // The room leads with its photos, as Airbnb's; a room with none leads with the tile that adds them.
+    return { title: roomName(room), presentation: dashboardPresentation, fields: [], back_to: index, row_style: 'grid', ...photoGrid(roomBase, mine, `photo/rooms/${room.id}/add`),
+      rows: [...mine.length ? photoRows(mine) : manage ? [{ id: 'add-photos', label: t('photos_5e3147'), summary: t('add_photos'), image: roomTypes[room.type].artwork, image_fit: 'contain' as const,
+        to: `${roomBase}/add`, document: link(`photo/rooms/${room.id}/add`) }] : [],
         detail('beds', t('sleeping_arrangements'), room.sleeping_arrangements === null ? t('add_details') : room.sleeping_arrangements.map(bed => `${bed.count} ${stayBedTypes(locale)[bed.type].label}`).join(', ') || t('no_beds_in_this_room'), room.sleeping_arrangements === null),
         ...(room.type === 'bedroom' ? [detail('privacy', t('privacy_info'), room.private_attached_bathroom === null ? t('add_details') : room.private_attached_bathroom ? t('private_attached_bathroom') : t('no_private_attached_bathroom'), room.private_attached_bathroom === null)] : []),
         detail('amenities', t('amenities'), room.amenities.length ? room.amenities.map(code => labels[code].label).join(', ') : t('add_amenities'), room.amenities.length === 0),
@@ -178,7 +180,7 @@ async function photoScreen(event: H3Event, slug: string, productId: string, part
           ? room.accessibility.filter(feature => feature.available === true).map(feature => accessibility[feature.feature].label).join(', ')
           : room.accessibility.some(feature => feature.available === false) ? t('value_1_of_value_2_details_provided', { value_1: room.accessibility.filter(feature => feature.available !== null).length, value_2: room.accessibility.length }) : t('add_details'),
         room.accessibility.every(feature => feature.available === null))] : []),
-        ...(manage ? [{ id: 'delete', label: t('delete_room_or_space_be11f7'), value: t('delete_room_or_space_be11f7'), action: { kind: 'request' as const, label: t('delete_room_or_space_be11f7'),
+        ...(manage ? [{ id: 'delete', label: t('delete_room_or_space_be11f7'), icon: 'i-lucide-trash-2', action: { kind: 'request' as const, label: t('delete_room_or_space_be11f7'),
           requests: [{ path: `${homeApi}/rooms/${encodeURIComponent(room.id)}?org=${encodeURIComponent(slug)}`, method: 'DELETE' as const }],
           confirm: { title: t('delete_room_or_space'), detail: t('delete_value_1_its_photos_will_move_to_additional_photos_and_stay', { value_1: roomName(room) }), confirm_label: t('delete_room_or_space_be11f7'), cancel_label: t('cancel') }, return_to: index } }] : [])] }
   }

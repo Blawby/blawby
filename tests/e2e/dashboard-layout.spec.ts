@@ -352,9 +352,11 @@ test('the listing editor shows room arrangements, stay pricing and full gallery 
   await expect(page.getByTestId('catalog-save')).toBeDisabled()
   await picture('pin')
 
-  await open(page, `${listing}/availability/check-in-day/0`)
-  const minimum = page.getByRole('spinbutton', { name: 'Minimum nights when checking in on Monday' })
-  await expect(minimum).toHaveAttribute('placeholder', '1 night (Default)')
+  // A check-in day without its own minimum shows the minimum it inherits, quietly, as Airbnb's Customize by day.
+  await open(page, `${listing}/availability/check-in-day`)
+  const minimum = page.getByRole('spinbutton', { name: 'Monday', exact: true })
+  await expect(minimum).toHaveAttribute('placeholder', '1')
+  await expect(page.getByText('Not set', { exact: true })).toHaveCount(0)
   await expect(minimum).toBeVisible()
   const minimumFits = () => minimum.evaluate(element => {
     const input = element as HTMLInputElement

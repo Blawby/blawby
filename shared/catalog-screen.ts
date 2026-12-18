@@ -452,7 +452,9 @@ const catalogFieldSchema = z.object({
   entry: z.optional(z.object({ key: z.string(), first: z.record(z.string(), z.string()), rest: z.record(z.string(), z.string()), into: z.optional(z.string()) })),
   /** A pin's value is `{latitude, longitude}` JSON, sent under `target` (at the top of the body when `target` is empty). The reader moves the map under a fixed marker; `approximate_when` shows an area in place of the marker. */
   pin: z.optional(z.object({ address_keys: z.optional(z.array(z.string())), instruction: z.optional(z.string()), target: z.string(), interactive: z.boolean(), source: z.optional(z.string()), center_key: z.optional(z.string()), town: z.optional(z.object({ city: z.string(), region: z.string(), country: z.string() })), confirm_label: z.optional(z.string()), city_key: z.optional(z.string()), region_key: z.optional(z.string()), country_key: z.optional(z.string()),
-    approximate_when: z.optional(z.object({ field: z.string(), value: z.string() })), style_url: z.url(), move_label: z.string(), loading_label: z.string(), failed_label: z.string(), lookup_failed_label: z.string() })),
+    approximate_when: z.optional(z.object({ field: z.string(), value: z.string() })),
+    /** The area an approximate map shows guests, as the public listing projects it: drawn as a circle of this radius around this center, never the pin. */
+    area: z.optional(z.object({ latitude: z.number(), longitude: z.number(), radius_meters: z.number().check(z.positive()) })), style_url: z.url(), move_label: z.string(), loading_label: z.string(), failed_label: z.string(), lookup_failed_label: z.string() })),
   /** A place search fills the address fields it names from the place the reader chooses. */
   place: z.optional(z.object({ autocomplete_path: z.string().check(z.startsWith('/api/')), details_path: z.string().check(z.startsWith('/api/')), /** `address` searches street addresses; left out, the search finds businesses. */
     current_location: z.optional(z.object({ label: z.string(), denied: z.string(), selected: z.string(), failed: z.string(), pin_field: z.string() })),

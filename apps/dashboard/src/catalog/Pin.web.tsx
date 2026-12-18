@@ -4,7 +4,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { Pressable, View } from 'react-native'
 import { Text } from '../Typography'
 import { alpha, useMessage } from './ink'
-import { readPin, findTown, startingView, writePin, type PinProps } from './pinShared'
+import { AREA_RADIUS, readPin, findTown, startingView, writePin, type PinProps } from './pinShared'
 
 // MapLibre GL JS draws its canvas and controls with its own stylesheet, a Metro asset (apps/blawby/metro.config.js) the page links with the first map.
 let stylesheet: Promise<void> | undefined
@@ -39,7 +39,7 @@ export function PinControl({ field, value, setValue, draft, disabled, ink }: Pin
         const [{ default: maplibregl }] = await Promise.all([import('maplibre-gl'), linkStylesheet()])
         if (!live || !container.current) return
         const instance = new maplibregl.Map({ container: container.current, style: config.style_url, ...(start.pin && { center: [start.pin.longitude, start.pin.latitude] }),
-          zoom: start.pin ? start.approximate ? 12 : 16 : 2, interactive: config.interactive, scrollZoom: false, dragRotate: false, touchPitch: false, maxPitch: 0 })
+          zoom: start.pin ? start.zoom : 2, interactive: config.interactive, scrollZoom: false, dragRotate: false, touchPitch: false, maxPitch: 0 })
         map = instance
         instance.on('load', () => setReady(true))
         instance.on('error', () => { if (!instance.loaded()) setFailure(config.failed_label) })
@@ -66,14 +66,14 @@ export function PinControl({ field, value, setValue, draft, disabled, ink }: Pin
       } catch { if (live) setFailure(config.failed_label) }
     })()
     return () => { live = false; map?.remove() }
-  }, [attempt, selectedCenter])
+  }, [attempt, selectedCenter, start.approximate])
   return <View style={{ gap: 8 }}>
     {config.address_keys ? <Text style={{ color: ink.text }}>{config.address_keys.map(key => draft[key]).filter(Boolean).join(', ')}</Text> : null}
     {config.instruction ? <Text style={{ color: ink.secondary }}>{config.instruction}</Text> : null}<View accessibilityLabel={config.interactive ? config.move_label : field.label} style={{ borderRadius: 12, overflow: 'hidden', borderWidth: 1, borderColor: ink.border, position: 'relative' }}>
     <div ref={container} data-testid="stay-setup-map" data-pin-placed={Boolean(readPin(value))} style={{ width: '100%', height: config.interactive ? 400 : 240 }} />
     {ready && (value || suggestion) ? <View pointerEvents="none" style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, alignItems: 'center', justifyContent: 'center' }}>
-      {start.approximate ? <View style={{ width: 112, height: 112, borderRadius: 56, borderWidth: 1, borderColor: ink.accent, backgroundColor: alpha(ink.accent, 0.15) }} />
-        : <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: ink.shadow, alignItems: 'center', justifyContent: 'center' }}><Text style={{ color: ink.on_scrim }}>⌂</Text></View>}
+      {start.approximate ? <View testID="map-area" style={{ width: AREA_RADIUS * 2, height: AREA_RADIUS * 2, borderRadius: AREA_RADIUS, borderWidth: 1, borderColor: ink.accent, backgroundColor: alpha(ink.accent, 0.15) }} />
+        : <View testID="map-pin" style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: ink.shadow, alignItems: 'center', justifyContent: 'center' }}><Text style={{ color: ink.on_scrim }}>⌂</Text></View>}
     </View> : ready ? null : <Text style={{ position: 'absolute', top: '50%', left: 0, right: 0, textAlign: 'center', color: ink.secondary }}>{config.loading_label}</Text>}
     {failure ? <View style={{ position: 'absolute', left: 12, right: 12, top: 12, padding: 8, borderRadius: 8, backgroundColor: ink.background }}><ReadFailure message={failure} retry={() => setAttempt(count => count + 1)} color={ink.accent} /></View> : null}
   </View>

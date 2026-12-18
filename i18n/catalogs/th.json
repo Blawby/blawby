@@ -6336,5 +6336,11 @@
   "cms.adjustments": "รายการปรับปรุง",
   "cms.total_paid": "ยอดจ่ายแล้วทั้งหมด",
   "cms.display_future_earnings": "แสดงรายได้ในอนาคต",
-  "cms.tax_included_in_gross": "ภาษีที่รวมในยอดรวม"
+  "cms.tax_included_in_gross": "ภาษีที่รวมในยอดรวม",
+  "cms.first_at_value_1": "รายการแรกเวลา {value_1}",
+  "cms.other_times_are_open": "เวลาอื่นยังว่างอยู่",
+  "cms.this_date_is_open_in_your_calendar": "วันนี้ว่างในปฏิทินของคุณ",
+  "cms.you_blocked_this_date": "คุณบล็อกวันนี้แล้ว",
+  "cms.closed_in_your_regular_hours": "ปิดตามเวลาทำการปกติของคุณ",
+  "cms.this_location_is_not_active": "สถานที่นี้ไม่ได้เปิดใช้งาน"
 }

@@ -65,7 +65,7 @@ export function calendarFrame(value: unknown, url: URL) {
     <span class="cf-month"><span class="cf-compact">${esc(format.compactMonth.format(title))}</span><span class="cf-wide">${esc(format.month.format(title))}</span>${icon('chevron-down', 16)}</span>
     <div class="cf-wide">${arrowControls}</div></div><div class="cf-actions">
     ${showViews ? controls(icon('list', 23), true) : ''}
-    ${document.add_stay_to ? `<div class="cf-wide">${controls(icon('plus', 19), false, { to: document.add_stay_to, label: labels.add_stay })}</div>` : ''}
+    ${document.add_stay_to ? controls(icon('plus', 23), true, { to: document.add_stay_to, label: labels.add_stay }) : ''}
     ${document.settings_to ? controls(icon('settings', 23), true, { to: document.settings_to, label: p.settings_label }) : ''}
     ${controls(icon('sliders-horizontal', 23), true)}</div></div><div class="cf-compact">${arrowControls}</div></div>`
   const dates = columns.map(day => `<div data-calendar-day="${day.date}" class="cf-date${day.today ? ' cf-today' : ''}">${text(day.weekday, 'cf-weekday')}${text(day.day, 'cf-number')}</div>`).join('')
@@ -88,7 +88,7 @@ export function calendarFrame(value: unknown, url: URL) {
       const selectable = calendarNightSelects(night, Boolean(row.night_editor))
       const tag = covered ? 'div' : selectable ? 'button' : 'a'
       const action = covered ? '' : selectable ? ' type="button" data-calendar-select aria-pressed="false"' : ` href="${destination(row.to, day.date)}"`
-      return `<${tag}${action} data-calendar-night="${day.date}" class="cf-night${!covered && blocked ? ' cf-blocked' : day.date === homeToday ? ' cf-today' : ''}"${inset > 0 ? ` style="padding-left:${px(inset)};padding-right:1px"` : ''}>${
+      return `<${tag}${action} data-calendar-night="${day.date}" class="cf-night${!covered && blocked ? ` cf-blocked${day.date === homeToday ? ' cf-today-ring' : ''}` : day.date === homeToday ? ' cf-today' : ''}"${inset > 0 ? ` style="padding-left:${px(inset)};padding-right:1px"` : ''}>${
         covered ? '' : (minimum && !blocked ? text(minimum, 'cf-minimum') : '') + (blocked ? price ? text(price, 'cf-struck') : '' : text(value, 'cf-amount'))
           + (channel === 'pending' || channel === 'needs_review' ? `<span class="cf-channel cf-${channel}">${icon(channel === 'pending' ? 'arrow-up' : 'triangle-alert', 12)}</span>` : '')
       }</${tag}>`
@@ -149,6 +149,7 @@ ${root} .cf-weekday{${css(visual.weekday)};color:var(--ink-secondary)}
 ${root} .cf-number{font-size:${visual.dayNumber.fontSize}px;font-weight:${visual.dayNumber.fontWeight};font-variant-numeric:tabular-nums}
 ${root} .cf-today{background:var(--ink-today-fill)}
 ${root} .cf-blocked{background:var(--ink-closed-fill)}
+${root} .cf-today-ring{box-shadow:inset 0 0 0 2px var(--ink-accent)}
 ${root} .cf-home{width:var(--cf-home);display:flex;${css(visual.home)};${css(visual.compactHome)};flex:none}
 ${root} .cf-cover{display:flex;flex:none;background:var(--ink-border);${css(visual.cover)};${css(visual.compactCover)};${css(visual.coverInitial)}}
 ${root} .cf-cover img{width:100%;height:100%;object-fit:cover}

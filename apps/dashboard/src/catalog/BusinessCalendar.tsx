@@ -1,6 +1,6 @@
 import { ReadFailure } from '../ReadFailure'
 import React, { useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, Pressable, View } from 'react-native'
+import { Pressable, View } from 'react-native'
 import { Text } from '../Typography'
 import { nightSheetPreview } from '../calendar/data'
 import { formatCalendarRange } from '../../../../utils/timezone'
@@ -10,8 +10,10 @@ import type { DashboardHost } from '../host'
 import { useMessage, type CatalogInk } from './ink'
 import { useLink } from './link'
 import { Popover, SearchField, SelectField } from '../FormControls'
-import { ArrowLeft, ChevronRight, LayoutGrid } from '../Glyphs'
-import { Check, ChevronDown, ChevronLeft, MapPin, SlidersHorizontal } from '../ScreenGlyphs'
+import { ArrowLeft, ChevronRight, LayoutGrid, Search } from '../Glyphs'
+import { ChevronDown, ChevronLeft, MapPin, SlidersHorizontal } from '../ScreenGlyphs'
+import { AnchoredMenu } from '../MenuPopover'
+import { Button } from '../agreement/ui'
 import { Picture } from '../Picture'
 import { ActionButton, EmptyPanel, Steps, toolbarActions } from './Chrome'
 import { RowButton } from './Rows'
@@ -79,10 +81,10 @@ export function BusinessCalendarControls({ doc, host, ink, go, saved, selection,
 }) {
   const say = useMessage(undefined, host)
   const control = doc.business_calendar
-  const link = useLink()
   const compact = !useBreakpoints().md
   const [text, setText] = useState(control?.search?.value ?? '')
   const [picker, setPicker] = useState<'month' | 'view' | 'filters'>()
+  const [searching, setSearching] = useState(false)
   const [year, setYear] = useState(0)
   const monthAnchor = useRef<React.ComponentRef<typeof View>>(null)
   const viewAnchor = useRef<React.ComponentRef<typeof View>>(null)
@@ -147,6 +149,10 @@ export function BusinessCalendarControls({ doc, host, ink, go, saved, selection,
   const nightPicking = control.night_selection
   const header = control.header
   const searchCards: CatalogScreenDocument = { ...doc, row_style: 'cards' }
+  // A query keeps its field open with the query in it, as All Homes does.
+  const searchOpen = Boolean(control.search && (searching || text))
+  const searchField = control.search ? <SearchField label={control.search.label} value={text} setValue={type} ink={ink} autoFocus={searching}
+    close={text ? { label: header?.close_label ?? control.search.label, action: () => type('') } : undefined} /> : null
   const datePicker = control.date_picker
   const filterContents = <>
     {filters.map(filter => <View key={filter.label} style={{ gap: 4, minWidth: 160 }}>
@@ -155,7 +161,6 @@ export function BusinessCalendarControls({ doc, host, ink, go, saved, selection,
         setValue={value => { const choice = filter.choices.find(entry => entry.value === value); if (choice) { closePicker(); go(choice.to, true) } }} />
     </View>)}
     {control.home_picker ? button(control.home_picker.label, () => { closePicker(); go(control.home_picker!.to, true) }) : null}
-    {control.search ? <SearchField label={control.search.label} value={text} setValue={type} ink={ink} /> : null}
     {control.clear_filters ? button(control.clear_filters.label, () => { closePicker(); go(control.clear_filters!.to, true) }) : null}
   </>
   const steps = doc.toolbar?.filter(item => item.replace) ?? []
@@ -195,33 +200,32 @@ export function BusinessCalendarControls({ doc, host, ink, go, saved, selection,
           </View> : null}
         </View>
         {!compact && steps.length > 0 ? <Steps items={steps} ink={ink} go={go} /> : null}
+        {/* The calendar's actions are the same set in the same order in every view: view, add, settings, search, filters. */}
         {doc.filter_label && doc.filters?.length ? <View ref={viewAnchor}>
           <HeaderButton label={doc.filter_label} icon={LayoutGrid} ink={ink} expanded={picker === 'view'} onPress={() => setPicker('view')} />
-          <Popover anchor={viewAnchor} open={picker === 'view'} close={closePicker} width={172} ink={ink}>
-            {doc.filters.map(view => <Pressable key={view.value} accessibilityRole="button" accessibilityState={{ selected: view.value === doc.active_filter }}
-              onPress={() => { closePicker(); if (view.to && view.value !== doc.active_filter) go(view.to, true) }}
-              style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              {view.icon ? <Picture name={view.icon} size={16} color={ink.text} /> : null}
-              <Text style={{ flex: 1, color: ink.text }}>{view.label}</Text>
-              {view.value === doc.active_filter ? <Check size={14} color={ink.text} /> : null}
-            </Pressable>)}
-          </Popover>
-        </View> : null}
-        {filters.length || control.search || control.home_picker ? <View ref={filtersAnchor}>
-          <HeaderButton label={header.filters_label} icon={SlidersHorizontal} ink={ink} expanded={picker === 'filters'} onPress={() => setPicker('filters')} />
-          <Popover anchor={filtersAnchor} open={picker === 'filters'} close={closePicker} width={300} ink={ink}>{filterContents}</Popover>
+          <AnchoredMenu anchor={viewAnchor} open={picker === 'view'} close={closePicker} ink={ink} testID="calendar-view-menu"
+            choices={doc.filters.map(view => ({ id: view.value, label: view.label, icon: view.icon, to: view.value === doc.active_filter ? undefined : view.to }))}
+            choose={choice => { closePicker(); const view = doc.filters!.find(entry => entry.value === choice.id); if (view?.to && view.value !== doc.active_filter) go(view.to, true) }} />
         </View> : null}
         {toolbarActions(doc, true).map(item => scopedPhone && item.icon && item.to
           ? <HeaderButton key={item.id} testID={`catalog-${item.id}`} label={item.label} icon={item.icon} ink={ink} to={item.to} onPress={() => go(item.to!, item.replace)} />
           : <ActionButton key={item.id} item={item} ink={ink} go={go} compact={compact} />)}
+        {control.search ? <HeaderButton testID="calendar-search" label={control.search.label} icon={Search} ink={ink} expanded={searchOpen}
+          onPress={() => { if (searchOpen) type(''); setSearching(!searchOpen) }} /> : null}
+        {filters.length || control.home_picker ? <View ref={filtersAnchor}>
+          <HeaderButton label={header.filters_label} icon={SlidersHorizontal} ink={ink} expanded={picker === 'filters'} onPress={() => setPicker('filters')} />
+          <Popover anchor={filtersAnchor} open={picker === 'filters'} close={closePicker} width={300} ink={ink}>{filterContents}</Popover>
+        </View> : null}
         {!compact && (picking || nightPicking) && !selection.selecting ? button((picking ?? nightPicking)!.label, selection.start) : null}
       </View>
+      {searchOpen ? <View style={{ maxWidth: 320 }}>{searchField}</View> : null}
       {compact && (steps.length > 0 || picking || nightPicking) ? <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 4 }}>
         <Steps items={steps} ink={ink} go={go} />
         {(picking || nightPicking) && !selection.selecting ? button((picking ?? nightPicking)!.label, selection.start) : null}
       </View> : null}
     </> : <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>
       {filterContents}
+      {searchField}
       {toolbarActions(doc, headless).map(item => <ActionButton key={item.id} item={item} ink={ink} go={go} compact={compact} />)}
     </View>}
     {selection.selecting && nightPicking ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
@@ -234,11 +238,13 @@ export function BusinessCalendarControls({ doc, host, ink, go, saved, selection,
     {control.availability ? <View style={{ padding: 16, gap: 8, borderRadius: doc.presentation.corner_radius, backgroundColor: ink.card }}>
       <Text style={{ color: ink.secondary }}>{control.availability.title}</Text>
       <Text style={{ color: ink.text, fontSize: 18, fontWeight: '500' }}>{control.availability.detail}</Text>
-      {control.availability.action?.kind === 'route' ? <Pressable {...link((control.availability.action as { to: string }).to, () => go((control.availability!.action as { to: string }).to))}
-        style={{ alignSelf: 'flex-start', padding: 12, borderRadius: 8, backgroundColor: ink.background }}><Text style={{ color: ink.text }}>{control.availability.action.label}</Text></Pressable>
-        : control.availability.action?.kind === 'submit' ? <Pressable accessibilityRole="button" disabled={saving} onPress={() => save(control.availability!.action as Parameters<typeof save>[0])}
-          style={{ alignSelf: 'flex-start', padding: 12, borderRadius: 8, backgroundColor: ink.background }}>
-          {saving ? <ActivityIndicator /> : <Text style={{ color: ink.text }}>{control.availability.action.label}</Text>}</Pressable> : null}
+      {control.availability.action ? <View style={{ alignSelf: 'flex-start' }}>
+        <Button ink={ink} label={control.availability.action.label} busy={saving} onPress={() => {
+          const action = control.availability!.action!
+          if (action.kind === 'route') go((action as { to: string }).to)
+          else void save(action as Parameters<typeof save>[0])
+        }} />
+      </View> : null}
     </View> : null}
     {selection.selecting && picking ? <SelectionFooter picking={picking} selection={selection} ink={ink} button={button}
       write={(closed: boolean) => chosen && void save({ ...picking, body: { from: chosen.from, to: addLocalDays(chosen.to, 1), closed, updated_at: picking.updated_at } })} /> : null}

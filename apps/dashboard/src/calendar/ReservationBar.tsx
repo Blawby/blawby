@@ -5,6 +5,7 @@ import { TriangleAlert } from '../ScreenGlyphs'
 import type { ImageSourcePropType } from 'react-native'
 import { STAY_CHANNEL_COLORS, STAY_CHANNEL_LABELS } from '../../../../shared/stay-channels'
 import { allHomesVisual, reservationCorners, type VisibleStay, type BarPart } from '../../../../shared/all-homes-layout'
+import { useTextWidth } from '../catalog/DateGrid'
 import type { DashboardPresentation } from '../../../../shared/dashboard-presentation'
 
 const marks: Record<'airbnb' | 'vrbo' | 'direct', ImageSourcePropType> = {
@@ -34,6 +35,13 @@ export function ReservationBar({ bar, parts, offset, start, cellWidth, home, ove
   const inset = useMemo(() => travel > 0 ? offset.interpolate({
     inputRange: [from, from + travel], outputRange: [0, travel], extrapolate: 'clamp',
   }) : undefined, [offset, from, travel])
+  // The guest's first name shows whenever the stretch has room for it; a shorter stay shows the initial in a circle, never a clipped name.
+  const [probe, nameWidth] = useTextWidth(name, styles.name)
+  const marked = Boolean(stay.overbooked) || Boolean(channel)
+  const room = width - 2 * allHomesVisual.reservationCaption.paddingHorizontal
+  const fits = nameWidth === undefined || nameWidth <= room
+  const withMarks = nameWidth === undefined || nameWidth + (marked ? (12 + allHomesVisual.reservationCaption.gap) * (Number(Boolean(stay.overbooked)) + Number(Boolean(channel))) : 0) <= room
+  const initial = Array.from(name)[0]?.toLocaleUpperCase()
   return <>{parts.map((part, index) => {
     const { start: startRadius, end: endRadius } = reservationCorners(bar, part)
     // The stay is one control to a keyboard and a screen reader, its first stretch; every stretch opens it.
@@ -48,11 +56,14 @@ export function ReservationBar({ bar, parts, offset, start, cellWidth, home, ove
       style={[styles.bar, { left: part.left, width: part.right - part.left, top: part.top, height: part.height, backgroundColor: fill,
         borderTopLeftRadius: startRadius, borderBottomLeftRadius: startRadius,
         borderTopRightRadius: endRadius, borderBottomRightRadius: endRadius }]}>
-      {part === named ? <Animated.View pointerEvents="none" style={[styles.caption, { width }, inset && { transform: [{ translateX: inset }] }]}>
-        {stay.overbooked ? <View testID={`stay-overbooked-${stay.booking_id}`}><TriangleAlert size={12} color={foreground} /></View> : null}
-        {channel === 'booking_com' ? <Text style={[styles.initial, { color: foreground }]}>B.</Text>
+      {part === named ? <Animated.View pointerEvents="none" style={[styles.caption, { width }, !fits && styles.initialCaption, inset && { transform: [{ translateX: inset }] }]}>
+        {probe}
+        {withMarks && stay.overbooked ? <View testID={`stay-overbooked-${stay.booking_id}`}><TriangleAlert size={12} color={foreground} /></View> : null}
+        {!withMarks ? null : channel === 'booking_com' ? <Text style={[styles.initial, { color: foreground }]}>B.</Text>
           : channel ? <Image accessible={false} source={marks[channel]} resizeMode="contain" style={styles.logo} /> : null}
-        <Text testID="calendar-reservation-caption" aria-hidden numberOfLines={1} ellipsizeMode="tail" style={[styles.name, { color: foreground, flexShrink: 1, minWidth: 0 }]}><Text>{name}</Text>{labels.slice(1).map(label => <Text key={label}>{` · ${label}`}</Text>)}</Text>
+        {fits ? <Text testID="calendar-reservation-caption" aria-hidden numberOfLines={1} ellipsizeMode="tail" style={[styles.name, { color: foreground, flexShrink: 1, minWidth: 0 }]}><Text>{name}</Text>{labels.slice(1).map(label => <Text key={label}>{` · ${label}`}</Text>)}</Text>
+          : <View testID="calendar-reservation-initial" aria-hidden style={[styles.avatar, { backgroundColor: foreground }]}>
+            <Text style={[styles.avatarInitial, { color: fill }]}>{initial}</Text></View>}
       </Animated.View> : null}
       {!!stay.owed_minor && index === parts.length - 1 && <View pointerEvents="none" style={[styles.overdue, { backgroundColor: colors.accent, borderColor: foreground }]} />}
     </Pressable>
@@ -62,6 +73,9 @@ export function ReservationBar({ bar, parts, offset, start, cellWidth, home, ove
 const styles = StyleSheet.create({
   bar: { position: 'absolute', overflow: 'hidden', justifyContent: 'center' },
   caption: allHomesVisual.reservationCaption,
+  initialCaption: { justifyContent: 'center', paddingHorizontal: 0 },
+  avatar: { width: 20, height: 20, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  avatarInitial: { fontSize: 11, fontWeight: '700' },
   name: allHomesVisual.reservationName,
   logo: { width: 12, height: 12 },
   initial: allHomesVisual.reservationInitial,

@@ -6336,5 +6336,11 @@
   "cms.adjustments": "Ajustements",
   "cms.total_paid": "Total payé",
   "cms.display_future_earnings": "Afficher les revenus futurs",
-  "cms.tax_included_in_gross": "Taxes incluses dans le brut"
+  "cms.tax_included_in_gross": "Taxes incluses dans le brut",
+  "cms.first_at_value_1": "Premier à {value_1}",
+  "cms.other_times_are_open": "Les autres horaires sont libres",
+  "cms.this_date_is_open_in_your_calendar": "Cette date est libre dans votre calendrier.",
+  "cms.you_blocked_this_date": "Vous avez bloqué cette date.",
+  "cms.closed_in_your_regular_hours": "Fermé selon vos horaires habituels.",
+  "cms.this_location_is_not_active": "Cet établissement n’est pas actif."
 }

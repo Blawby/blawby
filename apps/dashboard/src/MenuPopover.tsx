@@ -1,5 +1,6 @@
-import React from 'react'
-import { Pressable, useWindowDimensions, View } from 'react-native'
+import React, { useLayoutEffect, useState } from 'react'
+import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native'
+import { Modal } from './Dialog'
 import { Text } from './Typography'
 import type { CatalogRow } from '../../../shared/catalog-screen'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
@@ -39,4 +40,25 @@ export function MenuPopover({ ink, choices, testID, top, choose, onLayout }: {
     })}
     </View>
   </View>
+}
+
+/** The menu hung from a button that is not its parent, as the header's + menu: below the button's end where it fits, else above it, closed by a press outside. */
+export function AnchoredMenu({ anchor, open, close, ink, choices, testID, choose }: {
+  anchor: React.RefObject<React.ComponentRef<typeof View> | null>; open: boolean; close(): void
+  ink: React.ComponentProps<typeof MenuPopover>['ink']; choices: MenuChoice[]; testID: string; choose(choice: MenuChoice): void
+}) {
+  const screen = useWindowDimensions()
+  const [at, setAt] = useState<{ x: number; y: number; width: number; height: number }>()
+  const [height, setHeight] = useState(0)
+  useLayoutEffect(() => {
+    if (!open) { setAt(undefined); setHeight(0); return }
+    anchor.current?.measureInWindow((x, y, width, height) => setAt({ x, y, width, height }))
+  }, [open, anchor, screen.width, screen.height])
+  return <Modal visible={Boolean(open && at)} transparent animationType="none" onRequestClose={close}>{open && at ? <>
+    <Pressable accessible={false} onPress={close} style={StyleSheet.absoluteFill} />
+    <View style={{ position: 'absolute', left: Math.max(8, Math.min(at.x + at.width - 240, screen.width - 248)), width: 240, opacity: height ? 1 : 0,
+      top: !height || at.y + at.height + 4 + height <= screen.height - 8 ? at.y + at.height + 4 : Math.max(8, at.y - 4 - height) }}>
+      <MenuPopover ink={ink} choices={choices} testID={testID} top={0} onLayout={event => setHeight(event.nativeEvent.layout.height)} choose={choose} />
+    </View>
+  </> : null}</Modal>
 }

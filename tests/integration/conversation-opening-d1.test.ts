@@ -124,8 +124,8 @@ test('a table booking opens with its own message and the guest note, written onc
     const page = (userId: string, limit = 40) => loadConversationPage(db, env, { conversationId: 'shared', userId }, { before: null, limit })
     const list = (q?: string) => listConversations(db, null, { userId: traveler.id, buyerAudience: true, q })
     const privateWords = 'Private card receipt'
-    const payment = await appendMessage(db, { conversationId: 'shared', authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: null, eventName: 'payment.payment_captured', body: privateWords })
-    const existingPayment = { conversationId: 'shared', authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: null, eventName: 'payment.payment_captured', body: privateWords, dedupeKey: 'historical-payment-replay' }
+    const payment = await appendMessage(db, { conversationId: 'shared', authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: null, eventName: 'payment.payment_captured', body: privateWords, payload: { amount: 4500, currency: 'USD' } })
+    const existingPayment = { conversationId: 'shared', authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: null, eventName: 'payment.payment_captured', body: privateWords, payload: { amount: 4500, currency: 'USD' }, dedupeKey: 'historical-payment-replay' }
     const historical = await appendMessage(db, existingPayment)
     assert.equal((await appendMessage(db, existingPayment)).id, historical.id)
     const privatePage = await page(traveler.id)
@@ -148,7 +148,7 @@ test('a table booking opens with its own message and the guest note, written onc
     assert.deepEqual(await markConversationRead(db, { organizationId: ORG, conversationId: 'shared', userId: traveler.id }), { read: true, last_read_message_id: publicMessage.id })
     assert.equal(await guestUnread(db, traveler.id), 0)
     const travelerMessage = await appendMessage(db, { conversationId: 'shared', authorKind: 'guest', authorUserId: traveler.id, channel: 'web', body: 'I will be there' })
-    const latestPayment = await appendMessage(db, { conversationId: 'shared', authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: null, eventName: 'payment.payment_captured', body: 'Another private payment' })
+    const latestPayment = await appendMessage(db, { conversationId: 'shared', authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: null, eventName: 'payment.payment_captured', body: 'Another private payment', payload: { amount: 4500, currency: 'USD' } })
     const first = await page(traveler.id, 1)
     const shown = first.entries.filter(entry => entry.type === 'message')
     assert.deepEqual(shown.map(entry => [entry.id, entry.author]), [[travelerMessage.id, 'You']])

@@ -657,7 +657,7 @@ test('Airbnb guest reviews claim a stay before sending and record only a confirm
     await mirror(soonReview)
     const agenda = await today()
     const layout = agenda.document?.screen.layout.body.children
-    assert.equal(layout?.find(node => node.id === 'today-follow-ups')?.text, 'Your follow-ups')
+    assert.ok(layout?.some(node => node.role === 'heading' && node.text === 'You have 2 follow-ups'))
     assert.equal(agenda.document?.screen.refresh_interval_seconds, 10)
     assert.deepEqual((await reviewCards()).map(card => [card.id, card.when, card.headline, card.line, card.to]), [
       [`guest-review:${soon.id}`, '1 day left', 'Leave Earlier Guest a review', 'Cabin', `/dashboard/org/bookings/${soon.id}/guest-review?back=%2Fdashboard%2Forg`],

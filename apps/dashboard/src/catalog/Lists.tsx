@@ -1,4 +1,4 @@
-import React, { useLayoutEffect, useRef, useState } from 'react'
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Image, Pressable, ScrollView, View } from 'react-native'
 import { Text, TextInput } from '../Typography'
 import { Modal } from '../Dialog'
@@ -192,20 +192,27 @@ export function EditableList({ doc, group, host, ink, go, saved, confirm }: {
 }
 
 /** Choosing the section a product joins or leaves from its own screen, then writing the membership. Each opening starts unchosen (Dialog.tsx). */
-export function TargetPicker({ action, host, ink, cancel, done }: { action: CatalogListEdit | undefined; host: DashboardHost; ink: CatalogInk; cancel(): void; done(): Promise<void> }) {
+export function TargetPicker({ action, host, ink, cancel, saved }: { action: CatalogListEdit | undefined; host: DashboardHost; ink: CatalogInk; cancel(): void; saved(): Promise<void> }) {
   // A write in flight keeps the picker open against the device's back.
   const busy = useRef(false)
   return <Modal visible={Boolean(action)} transparent animationType="fade" onRequestClose={() => { if (!busy.current) cancel() }}>
-    {() => action ? <TargetChoice action={action} host={host} ink={ink} cancel={cancel} done={done} writing={busy} /> : null}
+    {() => action ? <TargetChoice action={action} host={host} ink={ink} cancel={cancel} saved={saved} writing={busy} /> : null}
   </Modal>
 }
 
-function TargetChoice({ action, host, ink, cancel, done, writing }: { action: CatalogListEdit; host: DashboardHost; ink: CatalogInk; cancel(): void; done(): Promise<void>; writing: React.RefObject<boolean> }) {
+function TargetChoice({ action, host, ink, cancel, saved, writing }: { action: CatalogListEdit; host: DashboardHost; ink: CatalogInk; cancel(): void; saved(): Promise<void>; writing: React.RefObject<boolean> }) {
   const say = useMessage()
   const [target, setTarget] = useState('')
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState('')
   useLayoutEffect(() => { writing.current = busy }, [busy])
+  // An opening the picker has since replaced (its screen covered and shown again) does not close the one now showing.
+  const retired = useRef(false)
+  useEffect(() => { retired.current = false; return () => { retired.current = true } }, [])
+  async function done() {
+    if (!retired.current) cancel()
+    await saved()
+  }
   async function save() {
     const chosen = action.targets?.find(option => option.id === target)
     if (!action.selected_ids || !chosen || busy) return
@@ -214,7 +221,10 @@ function TargetChoice({ action, host, ink, cancel, done, writing }: { action: Ca
     const ids = action.mode === 'add' ? [...new Set([...expected, ...selected])] : expected.filter(id => !selected.includes(id))
     setBusy(true)
     setFailure('')
-    try { await writeListEdit(host, action, ids, expected, chosen); await done() } catch (cause) { setFailure(say(cause)) } finally { setBusy(false) }
+    try { await writeListEdit(host, action, ids, expected, chosen); await done() } catch (cause) {
+      if (retired.current) throw cause
+      setFailure(say(cause))
+    } finally { setBusy(false) }
   }
   return <>
     <View style={{ flex: 1, justifyContent: 'center', padding: 16, backgroundColor: ink.scrim }}>

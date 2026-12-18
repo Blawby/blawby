@@ -1,5 +1,5 @@
 import { ReadFailure } from './ReadFailure'
-import React, { startTransition, use, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import React, { Suspense, startTransition, use, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useMessage, Said } from './catalog/ink'
 import { ActivityIndicator, AppState, Platform, Pressable, ScrollView, useColorScheme, View } from 'react-native'
 import { Text } from './Typography'
@@ -288,6 +288,9 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     painted.current = true
     host.rendered?.().catch(cause => setActionError({ detail: say(cause) }))
   }
+  const formEndpoint = dialog?.document && dialog.document.kind !== 'layout' ? dialog.document.endpoint : undefined
+  const [formOpened, setFormOpened] = useState(false)
+  if (formEndpoint && !formOpened) setFormOpened(true)
   const showSheet = available && !dialog && sheet && device && !device.dismissed && !device.registered && sheet.states[device.status].show_in_offer
   const alertStyle = { color: ink?.text, padding: 16 }
   const deviceReadFailure = deviceError && sheet?.states.check_failed
@@ -316,7 +319,8 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
       {dialog?.document?.kind === 'layout' ? <Screen key={dialog.document.endpoint} host={host} screen="layout" documentPath={dialog.document.endpoint} colorScheme={colorScheme}
         dismiss={() => void act(() => closeDialog(dialog.return_to))} /> : null}
     </PageSheet>
-    <FormSheet host={host} colorScheme={colorScheme} endpoint={dialog?.document && dialog.document.kind !== 'layout' ? dialog.document.endpoint : undefined}
-      close={(returnTo, saved) => closeDialog(returnTo ?? dialog?.return_to, saved)} />
+    {/* The form's code is loaded the first time a form opens; from then the sheet stays mounted, so iOS reports its dismissal (Dialog.tsx). */}
+    {formOpened ? <Suspense fallback={<ActivityIndicator />}><FormSheet host={host} colorScheme={colorScheme} endpoint={formEndpoint} refresh={refresh}
+      close={(returnTo, saved) => closeDialog(returnTo ?? dialog?.return_to, saved)} /></Suspense> : null}
   </View></DeviceView.Provider>
 }

@@ -13,10 +13,11 @@ export const DialogsHidden = createContext(false)
 /**
  * iOS presents one modal at a time from the app's root and refuses another while one is up or still leaving: the refused one never shows and its
  * empty host takes every touch. So the dashboard's top-level modals take turns. Each modal that wants to show joins the line; only the first is
- * passed to iOS. It is marked shown when iOS reports it shown, and gives up its turn when iOS reports it dismissed, or at once if it stops wanting
- * to show before iOS ever showed it. A modal opened from inside another is presented by that one, so it does not wait.
+ * passed to iOS. From the commit that hands it to iOS (React Native starts the presentation then, before onShow) it holds its turn until iOS
+ * reports it dismissed; a turn that stops wanting to show while still waiting is given up at once. A modal opened from inside another is
+ * presented by that one, so it does not wait.
  */
-type Turn = { scope: object | undefined; shown: boolean }
+type Turn = { scope: object | undefined; handed: boolean }
 const line: Turn[] = []
 const watchers = new Set<() => void>()
 const changed = () => { for (const watcher of watchers) watcher() }
@@ -31,8 +32,8 @@ const takesTurns = Platform.OS === 'ios'
 const InModal = createContext(false)
 /** The screen a modal belongs to, so the screen can tell whether its own modal is still on screen or leaving. */
 export const ModalScope = createContext<object | undefined>(undefined)
-/** A modal of this screen is on screen or still leaving on iOS. */
-export const useScopeModalShown = (scope: object) => useSyncExternalStore(watch, () => line[0]?.scope === scope && line[0].shown)
+/** A modal of this screen has been handed to iOS and is not yet reported dismissed. */
+export const useScopeModalShown = (scope: object) => useSyncExternalStore(watch, () => line[0]?.scope === scope && line[0].handed)
 
 /** Children may be a function, so a closed modal builds nothing: it is called only while the modal wants to show. */
 export function Modal({ visible: requested = true, onDismiss, onShow, children, ...props }: Omit<ModalProps, 'children'> & { children?: ReactNode | (() => ReactNode) }) {
@@ -43,26 +44,32 @@ export function Modal({ visible: requested = true, onDismiss, onShow, children, 
   const wants = requested && !hidden
   const self = useRef({}).current
   const turn = useRef<Turn>(undefined)
-  // The turn iOS reported shown: it holds the slot until iOS reports that presentation dismissed.
-  const shown = useRef<Turn>(undefined)
+  // The turn handed to iOS: it holds the slot until iOS reports that presentation dismissed.
+  const handed = useRef<Turn>(undefined)
   const first = useSyncExternalStore(watch, () => line[0])
   const visible = wants && (!waits || (turn.current !== undefined && first === turn.current))
   useLayoutEffect(() => {
     if (!waits) return
     if (wants && !turn.current) {
-      turn.current = { scope, shown: false }
+      turn.current = { scope, handed: false }
       line.push(turn.current)
       changed()
     } else if (!wants && turn.current) {
       const stopped = turn.current
       turn.current = undefined
-      if (stopped !== shown.current) leave(stopped)
+      if (stopped !== handed.current) leave(stopped)
     }
   }, [wants, waits])
+  useLayoutEffect(() => {
+    if (!visible || !turn.current || turn.current.handed) return
+    turn.current.handed = true
+    handed.current = turn.current
+    changed()
+  }, [visible])
   useEffect(() => () => {
-    for (const held of [turn.current, shown.current]) if (held) leave(held)
+    for (const held of [turn.current, handed.current]) if (held) leave(held)
     turn.current = undefined
-    shown.current = undefined
+    handed.current = undefined
   }, [])
   // While it leaves, the modal keeps drawing what it held, so a dialog its owner has emptied still animates out with its content.
   // Each opening is a new instance of the content, so a modal opened again starts fresh. It is built only while the modal is on screen: one
@@ -122,14 +129,13 @@ export function Modal({ visible: requested = true, onDismiss, onShow, children, 
   // A modal taken off the screen while open never reports its dismissal.
   useEffect(() => () => { cancelRestore.current?.(); queueMicrotask(() => restore(false)) }, [])
   return <NativeModal visible={visible} {...props}
-    onShow={event => {
-      if (turn.current && line[0] === turn.current) { turn.current.shown = true; shown.current = turn.current; changed() }
-      onShow?.(event)
-    }}
+    onShow={onShow}
     onDismiss={() => {
-      const done = shown.current
-      shown.current = undefined
-      if (done && done !== turn.current) leave(done)
+      const done = handed.current
+      handed.current = undefined
+      // Dismissed while still wanted (a swipe): nothing of it is on screen, so its turn ends as soon as its owner closes it.
+      if (done && done === turn.current) done.handed = false
+      else if (done) leave(done)
       restore()
       onDismiss?.()
     }}>

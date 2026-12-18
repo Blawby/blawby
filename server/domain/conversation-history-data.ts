@@ -17,7 +17,8 @@ export function groupConversationEntries(entries: Exclude<ConversationEntry, { t
   for (const entry of entries) {
     const instant = new Date(entry.sent_at)
     const date = dates.date(instant)
-    if (date.key !== day) {
+    // Entries run in the order they arrived; one Airbnb stamped on an earlier day stays under the day above it, so each day heads once.
+    if (day === undefined || date.key > day) {
       rows.push({ type: 'day', id: `day:${date.key}`, label: dates.label(instant, date) })
       day = date.key
       previous = undefined

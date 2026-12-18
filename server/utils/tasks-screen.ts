@@ -54,13 +54,13 @@ export function tasksScreenPane(event: H3Event, slug: string, query: Record<stri
   if (leaf === 'index') {
     const list = parseTaskListQuery(query)
     const origin = historyBack(base, list, query.back)
-    const plan = prepareTaskList(list)
+    const plan = prepareTaskList(list, undefined, applicationLocale(event))
     return { slug, statements: plan.queries, read: async ({ env, organization, rows }) =>
       taskList(event, slug, list, await plan.read(rows, await taskViewer(memberAccessPrincipal(organization, { env, event }))), origin) }
   }
   if (!(LEAVES as readonly string[]).includes(leaf)) throw new HTTPError({ statusCode: 404, message: 'Task screen not found' })
   if (typeof query.task_id !== 'string' || !query.task_id) throw new HTTPError({ statusCode: 400, message: 'Choose a task' })
-  const plan = prepareTask(query.task_id, { includeOutcomeConversation: leaf === 'task' || leaf === 'complete' || leaf === 'skip' })
+  const plan = prepareTask(query.task_id, { includeOutcomeConversation: leaf === 'task' || leaf === 'complete' || leaf === 'skip', locale: applicationLocale(event) })
   const history = query.range === 'history' || query.back !== undefined ? parseTaskListQuery(query) : undefined
   const back = history && (historyBack(base, history, query.back) ?? history)
   const backTo = back ? historyPath(base, back) : base
@@ -92,7 +92,7 @@ function taskList(event: H3Event, slug: string, list: TaskListQuery, { sections,
       ? [t(taskStatusLabelKey(task)), formatTimestamp(task.outcome!.closed_at, locale, task.timezone, { dateStyle: 'medium', timeStyle: 'short' }), task.sheet.heading, task.place]
       : [task.when, task.place, task.status_line]
     return {
-      id: task.id, label: task.title, group: section.id, image: task.image_url,
+      id: task.id, label: task.title, group: section.id, image: task.image_url, ...(task.overdue ? { badge: { label: t('overdue'), tone: 'error' as const } } : {}),
       summary: [...new Set(summary.filter(Boolean))].join(' · '),
       to: `${base}/${encodeURIComponent(task.id)}${suffix}`, document: { kind: 'catalog_screen', endpoint: endpoint(slug, { leaf: 'task', task_id: task.id, ...context }) },
     }
@@ -163,21 +163,33 @@ async function readTask(event: H3Event, slug: string, task: Awaited<ReturnType<R
     return form(t('edit_task'), t('save'), fields, 'PATCH', api, { version: task.version })
   }
 
-  const items: CatalogRow[] = []
+  // Its state as the shared status chip: a closed task's outcome, or what an open one is waiting on.
+  const badge: CatalogRow['badge'] = task.status !== 'open' ? { label: t(taskStatusLabelKey(task)), tone: task.status === 'done' ? 'success' : 'neutral' }
+    : task.overdue ? { label: t('overdue'), tone: 'error' }
+      : task.error ? { label: t('failed'), tone: 'error' }
+        : task.confirmation?.state === 'confirmed' ? { label: t('confirmed'), tone: 'success' }
+          : task.confirmation?.state === 'offered' ? { label: platformText(locale, 'cms_metadata.today.available_to_accept'), tone: 'neutral' }
+            : task.confirmation ? { label: t('not_confirmed_yet'), tone: 'warning' } : { label: t('open'), tone: 'neutral' }
+  const items: CatalogRow[] = [{ id: 'summary', group: 'summary', heading: true, label: task.place ?? task.sheet.title,
+    summary: (task.overdue ? [task.when] : [...new Set([task.sheet.date, task.when])]).filter(Boolean).join(' · '),
+    ...(task.assignee ? { avatars: [{ label: task.assignee.name, image: null }] } : {}), badge }]
   const info = (id: string, label: string, extra: Partial<CatalogRow> = {}) => items.push({ id, label, group: 'details', ...extra })
   for (const side of [task.sheet.checkout, task.sheet.checkin]) if (side) info(side.label, [side.label, side.time, side.guest].filter(Boolean).join(' · '))
   const said = [...new Set([task.status_line, task.detail, task.notes, task.outcome?.note ?? task.note].filter((part): part is string => Boolean(part)))]
   said.forEach((line, index) => info(`line-${index}`, line))
   if (task.assignee) info('assignee', t('assigned_to_value_1', { value_1: task.assignee.name }))
-  if (task.error) info('error', task.error, { status: 'error' })
   if (task.confirmation) {
-    info('confirmation', task.confirmation.label)
+    // The chip says whether it is confirmed; the row names who confirmed it.
+    if (task.confirmation.state === 'confirmed') info('confirmation', task.confirmation.label)
     task.confirmation.declined.forEach((entry, index) => info(`declined-${index}`, t('value_1_declined', { value_1: entry.name }), entry.reason ? { summary: entry.reason } : {}))
   }
   if (task.outcome?.closed_by) info('closed-by', t('closed_by_value_1', { value_1: task.outcome.closed_by }))
 
   const link = (id: string, label: string, to: string) => items.push({ id, label, group: 'links', to })
-  if (task.path) link('record', task.action?.type === 'open' ? task.action.label : t('open'), task.path)
+  // Each link says what it opens.
+  const opens = task.kind === 'booking_review' || task.kind === 'booking_change' ? t('review') : task.kind === 'order_fulfillment' ? platformText(locale, 'cms_metadata.today.open_order')
+    : task.conversation_id && task.path === guestConversationPath(slug, task.conversation_id) ? t('open_conversation') : platformText(locale, 'cms_metadata.today.open_the_reservation')
+  if (task.path) link('record', opens, task.path)
   if (conversation && conversation !== task.path) link('conversation', t('open_conversation'), conversation)
 
   const act = (id: string, label: string, extra: Partial<CatalogRow>) => items.push({ id, label, group: 'actions', ...extra })
@@ -205,8 +217,7 @@ async function readTask(event: H3Event, slug: string, task: Awaited<ReturnType<R
     ...(task.outcome?.photos.length ? { gallery: { label: t('photos_5e3147'), urls: task.outcome.photos.map(photo => photo.url),
       ...(task.outcome.photos.some(photo => photo.preview_url) ? { preview_urls: task.outcome.photos.map(photo => photo.preview_url ?? null) } : {}),
       previous_label: t('previous_photo'), next_label: t('next_photo') } } : {}),
-    lead: [...new Set([task.sheet.heading, task.sheet.date, task.when].filter((part): part is string => Boolean(part)))].join(' · '),
-    groups: [{ id: 'details', label: t('details') }, { id: 'links', label: t('open') }, { id: 'actions', label: t('manage') }],
+    groups: [{ id: 'summary', label: '' }, { id: 'details', label: t('details') }, { id: 'links', label: t('open') }, { id: 'actions', label: t('manage') }],
     back_to: backTo,
   }
 }

@@ -5965,6 +5965,7 @@
   "vertical.restaurant.word": "예약",
   "vertical.service.assignee": "변호사",
   "vertical.service.assignee_noun": "변호사",
+  "vertical.service.team": "변호사 및 법무팀",
   "vertical.service.call": "전화: {phone}",
   "vertical.service.client": "의뢰인",
   "vertical.service.client_reviews": "의뢰인 리뷰 및 평점.",

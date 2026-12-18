@@ -5965,6 +5965,7 @@
   "vertical.restaurant.word": "réservation",
   "vertical.service.assignee": "Avocat",
   "vertical.service.assignee_noun": "avocat",
+  "vertical.service.team": "Avocats et équipe juridique",
   "vertical.service.call": "Téléphone : {phone}",
   "vertical.service.client": "client",
   "vertical.service.client_reviews": "Avis et notes de nos clients.",

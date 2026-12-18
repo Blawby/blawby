@@ -1008,6 +1008,7 @@ export default {
     "service": {
       "assignee": "Attorney",
       "assignee_noun": "attorney",
+      "team": "Attorneys & legal team",
       "contact_subtitle": "For a consultation or practice area inquiry, use the form below or choose a direct contact option.",
       "contact_subject": "Legal services",
       "page_kicker": "Consultations",

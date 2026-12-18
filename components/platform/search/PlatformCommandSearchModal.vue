@@ -200,8 +200,7 @@ const surfaceLabel = computed(() => {
   if (props.surface === 'tenant_blog') return t('site.footer.blog')
   if (props.surface === 'public') return t('cms.blawby')
   if (props.surface === 'docs') return t('cms.documentation')
-  if (props.surface === 'blog') return t('cms.blog')
-  return t('cms.dashboard')
+  return t('cms.blog')
 })
 
 // Blawby is a proper noun; the other surfaces read as ordinary nouns mid-sentence.
@@ -220,14 +219,12 @@ const noResultsLabel = computed(() => props.surface === 'tenant_blog'
   : t('cms.no_results_found'))
 
 const placeholder = computed(() => {
-  if (props.surface === 'dashboard') return 'Search dashboard, docs, blog, help...'
   if (props.surface === 'tenant_blog') return t('site.search.placeholder')
   return 'Search docs, blog, help, platform pages...'
 })
 
 const emptyStateHint = computed(() => {
   if (props.surface === 'tenant_blog') return t('site.search.hint')
-  if (props.surface === 'dashboard') return t('cms.search_docs_blog_posts_support_answers_and_dashboard_destinations')
   return t('cms.search_docs_blog_posts_support_answers_and_platform_pages')
 })
 
@@ -427,7 +424,7 @@ function onGlobalKeydown(event: KeyboardEvent) {
     return
   }
 
-  if (props.surface !== 'dashboard' && !isOpen.value && event.key === '/' && !isTypingField) {
+  if (!isOpen.value && event.key === '/' && !isTypingField) {
     event.preventDefault()
     open()
   }

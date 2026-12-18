@@ -2859,7 +2859,6 @@
   "cms.search_could_not_be_completed": "검색을 완료하지 못했습니다",
   "cms.search_dishes": "요리 검색",
   "cms.search_docs_blog_help": "문서, 블로그, 도움말 검색...",
-  "cms.search_docs_blog_posts_support_answers_and_dashboard_destinations": "문서, 블로그 글, 지원 답변 및 대시보드 메뉴를 검색하세요.",
   "cms.search_docs_blog_posts_support_answers_and_platform_pages": "문서, 블로그 글, 지원 답변 및 플랫폼 페이지를 검색하세요.",
   "cms.search_homes": "숙소 검색",
   "cms.search_items": "항목 검색",

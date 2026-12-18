@@ -15910,7 +15910,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"nanostores@npm:^1.3.0, nanostores@npm:^1.5.4":
+"nanostores@npm:^1.3.0":
   version: 1.5.4
   resolution: "nanostores@npm:1.5.4"
   checksum: 10c0/942ddb0c28611e366e94ede8baf4b1619dc5942b7e1062d294ca0b05899f2cb1134a20826c2c6c1360b6889fe693289b7cc6cb7689c152704eb846b8fa8ce1a8
@@ -16398,7 +16398,6 @@ __metadata:
     maplibre-gl: "npm:5.24.1"
     marked: "npm:^18.1.1"
     mp4box: "npm:2.4.1"
-    nanostores: "npm:^1.5.4"
     nuxt: "npm:nuxt-nightly@5.0.0-29778575.262cc544"
     nuxt-schema-org: "npm:^6.4.3"
     pdf-lib: "npm:1.17.1"

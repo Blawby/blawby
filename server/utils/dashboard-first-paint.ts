@@ -182,8 +182,13 @@ const paintedPanes = (event: H3Event) => (event.context[PAINTED_PANES] ??= new M
  * The panes of a dashboard URL whose statements the page's batch carries, and how each keeps its rows: first paint draws the pane from them
  * instead of reading it again.
  */
-export function prepareDashboardPanes(event: H3Event, slug: string, url: string) {
+export function prepareDashboardPanes(event: H3Event, slug: string, url: string, user: string | BatchQuery) {
   const desktop = desktopDashboardRequest(event)
+  // An account screen drawn over this workspace (its Menu's businesses) rides in the same batch, read for the page's reader.
+  const accounts = arrivalLevels(resolveDashboardLevels(url), desktop).flatMap(level => {
+    const pane = readsOnArrival(level) && !memberPaneOf(event, level) ? accountPaneOf(event, level) : undefined
+    return pane ? [{ path: level.documentPath, pane, plan: pane.prepare(user) }] : []
+  })
   const panesAt = (at: string) => {
     const levels = arrivalLevels(resolveDashboardLevels(at), desktop)
     const opened = levels.at(-1)
@@ -211,7 +216,13 @@ export function prepareDashboardPanes(event: H3Event, slug: string, url: string)
   return {
     list: listed?.pathname === '/api/dashboard/catalog' && !listed.searchParams.has('view') ? Object.fromEntries(listed.searchParams) : undefined,
     statements: [...panes.map(({ pane }) => pane), ...chosen].flatMap(pane => pane.statements),
-    keep(resources: Omit<MemberResources, 'rows'>, rows: D1Result[]) {
+    accountStatements: accounts.flatMap(({ plan }) => plan.queries),
+    keep(resources: Omit<MemberResources, 'rows'>, rows: D1Result[], accountRows: D1Result[]) {
+      let kept = 0
+      for (const { path, pane, plan } of accounts) {
+        const own = accountRows.slice(kept, kept += plan.queries.length)
+        paintedPanes(event).set(path, () => resources.session.user.isAnonymous && !pane.anonymous ? Promise.reject(pane.refuse()) : plan.read(resources.session, own))
+      }
       let at = 0
       const read = (pane: MemberPane) => {
         const own = rows.slice(at, at += pane.statements.length)

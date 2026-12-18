@@ -5613,7 +5613,6 @@ export default {
     "search_value_1": "Search {value_1}",
     "searching_value_1": "Searching {value_1}...",
     "no_results_found": "No results found",
-    "search_docs_blog_posts_support_answers_and_dashboard_destinations": "Search docs, blog posts, support answers, and dashboard destinations.",
     "search_docs_blog_posts_support_answers_and_platform_pages": "Search docs, blog posts, support answers, and platform pages.",
     "try_a_more_specific_task_page_or_support_question": "Try a more specific task, page, or support question.",
     "result": "Result",

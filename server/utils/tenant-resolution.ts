@@ -349,7 +349,7 @@ async function resolveDashboardTenant(event: H3Event, slug: string, panel: strin
   if (!db) return null
   const { prepareDashboardPanes } = await import('~/server/utils/dashboard-first-paint')
   // The panes are planned with the rest of the page's batch, once there is a session to read it for.
-  const panes = () => prepareDashboardPanes(event, slug, `/dashboard/${slug}${panel}${event.url.search}`)
+  const panes = (user: string | BatchQuery) => prepareDashboardPanes(event, slug, `/dashboard/${slug}${panel}${event.url.search}`, user)
   // Better Auth plans the batch inside its own session read once its cookie cache has lapsed, and answers an error thrown there with its own
   // 500. A request the batch cannot be planned for (an unsupported language, an invalid filter, a malformed path) is that reader's error once
   // they are signed in; signed out, they are sent to sign in first.
@@ -358,7 +358,7 @@ async function resolveDashboardTenant(event: H3Event, slug: string, panel: strin
   const read: DashboardAuthRead = {
     queries(token) {
       try {
-        plan = prepareDashboardTenant(event, db, env, membershipBySlugQuery(slug, dashboardSessionUserQuery(token)), slug, panel, panes())
+        plan = prepareDashboardTenant(event, db, env, membershipBySlugQuery(slug, dashboardSessionUserQuery(token)), slug, panel, panes(dashboardSessionUserQuery(token)))
         return plan.queries
       } catch (error) {
         refused = { error }
@@ -369,7 +369,7 @@ async function resolveDashboardTenant(event: H3Event, slug: string, panel: strin
   const session = await getDashboardSession(event, env, read)
   if (!session?.user.id) return null
   if (refused) throw refused.error
-  plan ??= prepareDashboardTenant(event, db, env, membershipBySlugQuery(slug, session.user.id), slug, panel, panes())
+  plan ??= prepareDashboardTenant(event, db, env, membershipBySlugQuery(slug, session.user.id), slug, panel, panes(session.user.id))
   const results = read.results ?? await executeBatch(db, plan.queries, { operation: 'Read the dashboard document' })
   return plan.present(results, session)
 }
@@ -438,6 +438,7 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
     ...(today?.queries.slice(1) ?? []),
     ...(catalog?.queries.map(query => withViewer(membership, query)) ?? []),
     ...panes.statements.map(query => withViewer(membership, query)),
+    ...panes.accountStatements,
   ]
   // A read two parts of the page make (the workspace's calendar and a calendar pane's, its features and the inbox's) is sent once.
   const queries: BatchQuery[] = []
@@ -471,7 +472,8 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
       })
     }
     if (catalog) prepareCatalogDocumentContext(event, slug, catalog.read(panelRows.slice(0, catalog.queries.length), organization.id))
-    panes.keep({ env, db, session, organization, userId }, panelRows.slice((today ? today.queries.length - 1 : 0) + (catalog?.queries.length ?? 0)))
+    const paneRows = panelRows.slice((today ? today.queries.length - 1 : 0) + (catalog?.queries.length ?? 0))
+    panes.keep({ env, db, session, organization, userId }, paneRows.slice(0, panes.statements.length), paneRows.slice(panes.statements.length))
     setResponseHeader(event, 'cache-control', 'private, no-store')
     await setDashboardSocketScope(event, env, { slug, organizationId: organization.id, sessionId: session.session.id, userId })
     return tenant

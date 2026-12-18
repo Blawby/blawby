@@ -499,19 +499,21 @@ export async function unreadBadge(db: DbClient, userId: string): Promise<number>
 /** The account and every current membership use the same unread scope, with no per-workspace requests. */
 export function prepareUnreadMailboxes(now = new Date()) {
   const userId = { sql: 'badge_viewer.user_id' }
-  const account = hasUnreadQuery(null, userId, now)
+  const guest = currentUnreadScope(null, userId, now)
   const workspace = currentUnreadScope(undefined, userId, now)
-  const badge = unreadBadgeQuery(userId, now)
-  return { queries: [{ ...account, query: `${account.query} FROM viewer badge_viewer` }, {
+  // A member's unread conversations are always in a workspace they belong to, so the badge is the guest count plus every row's count.
+  return { queries: [{ query: `SELECT (SELECT COUNT(*) FROM ${guest.from} WHERE ${guest.where}) AS count FROM viewer badge_viewer`, params: guest.params }, {
     query: `WITH unread_workspaces AS MATERIALIZED (
-        SELECT gt.organization_id FROM viewer badge_viewer CROSS JOIN ${workspace.from} WHERE ${workspace.where} GROUP BY gt.organization_id
-      ) SELECT mailbox_member.organizationId AS organization_id, unread_workspaces.organization_id IS NOT NULL AS has_unread
+        SELECT gt.organization_id, COUNT(*) AS unread_count FROM viewer badge_viewer CROSS JOIN ${workspace.from} WHERE ${workspace.where} GROUP BY gt.organization_id
+      ) SELECT mailbox_member.organizationId AS organization_id, COALESCE(unread_workspaces.unread_count, 0) AS unread_count
       FROM member mailbox_member CROSS JOIN viewer badge_viewer LEFT JOIN unread_workspaces ON unread_workspaces.organization_id=mailbox_member.organizationId
       WHERE mailbox_member.userId=${userId.sql} ORDER BY mailbox_member.organizationId`, params: workspace.params,
-  }, { ...badge, query: `${badge.query} FROM viewer badge_viewer` }], read([accountRows, organizationRows, badgeRows]: D1Result[]) {
-    return { account_has_unread: presentHasUnread(accountRows),
-      organizations: (organizationRows!.results as { organization_id: string; has_unread: number }[]).map(row => ({ organization_id: row.organization_id, has_unread: row.has_unread === 1 })),
-      badge_count: unreadBadgeFrom(badgeRows),
+  }], read([guestRows, organizationRows]: D1Result[]) {
+    const guestCount = unreadBadgeFrom(guestRows)
+    const organizations = organizationRows!.results as { organization_id: string; unread_count: number }[]
+    return { account_has_unread: guestCount > 0,
+      organizations: organizations.map(row => ({ organization_id: row.organization_id, has_unread: row.unread_count > 0 })),
+      badge_count: organizations.reduce((sum, row) => sum + row.unread_count, guestCount),
     }
   } }
 }

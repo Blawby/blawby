@@ -1,7 +1,7 @@
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
-import { ACCOUNT_NOTIFICATIONS_PATH, accountAvailabilityPath } from '../../shared/account-screen'
+import { ACCOUNT_NOTIFICATIONS_PATH, ACCOUNT_WORKSPACE_PICKER, accountAvailabilityPath } from '../../shared/account-screen'
 import { NOTIFICATION_CATEGORIES } from '../../shared/notification-categories'
-import { loginAs } from './helpers/auth'
+import { authRequestHeaders, loginAs } from './helpers/auth'
 import { acquireTenantMutationLock } from './helpers/tenant-mutation-lock'
 import { seededTenant } from './seed/manifest'
 import { resolveDashboardLevels } from '../../shared/dashboard-route'
@@ -324,6 +324,19 @@ test('the agreement opens with its held text and refreshes behind the editor', a
     await expect(page).toHaveURL(new RegExp(`/dashboard/${other.slug}(?:[/?]|$)`))
     await expect(editor).toBeHidden()
     await expect(page.getByText(draft, { exact: true })).toHaveCount(0)
+    // In Personal, its row carries the check the open business gets, and opens nothing.
+    expect((await page.request.post('/api/auth/organization/set-active', { headers: authRequestHeaders(baseURL!), data: { organizationId: null } })).status()).toBe(200)
+    const picker = await page.request.get(`/api/account/screen?${new URLSearchParams({ path: ACCOUNT_WORKSPACE_PICKER.to })}`)
+    expect(picker.status(), await picker.text()).toBe(200)
+    const personal = (await picker.json() as { rows: Array<{ id: string; icon?: string; symbol?: string; to?: string; action?: unknown }> }).rows.find(row => row.id === 'personal')
+    expect(personal).toMatchObject({ icon: 'i-lucide-check', symbol: 'checkmark' })
+    expect(personal?.to).toBeUndefined()
+    expect(personal?.action).toBeUndefined()
+    await page.goto(ACCOUNT_WORKSPACE_PICKER.to)
+    await expect(visibleRow(page, 'personal')).toBeDisabled()
+    await picture(page, info, 'workspace-picker-personal')
+    expect((await page.request.post('/api/auth/organization/set-active', { headers: authRequestHeaders(baseURL!), data: { organizationId: other.organizationId } })).status()).toBe(200)
+    await page.goto(`/dashboard/${other.slug}`)
     await menu().click()
     await visibleRow(page, 'log-out').click()
     await page.getByRole('dialog').getByRole('button', { name: 'Log out', exact: true }).click()

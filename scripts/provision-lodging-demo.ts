@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Creates or refreshes Saltleaf Stays through the dashboard and guest APIs.
-// Cloudflare account credentials are used only to find existing review invites.
+// Cloudflare account credentials find existing review invites and rename the
+// buyers earlier staging walks left under placeholder names.
 //
 //   node --env-file=.env --experimental-strip-types scripts/provision-lodging-demo.ts --staging
 //   node --env-file=.env --experimental-strip-types scripts/provision-lodging-demo.ts --production
@@ -376,7 +377,7 @@ async function saveTeamConversation(organizationId: string, memberId: string, q:
   if (!members.some(member => member.member_id === memberId)) throw new StepError('The demo owner is missing from the team roster')
   if (members.length < 2) throw new StepError('Shared team conversation requires a second existing lodging member')
   const owner = members.find(member => member.member_id === memberId)!
-  const [created] = await readDemoRows<{ id: string }>(
+  const [created] = await queryDemo<{ id: string }>(
     "SELECT json_extract(payload_json, '$.entityId') AS id FROM activity_entries WHERE organization_id = ? AND dedupe_key = ?",
     [organizationId, `team-group-create:${organizationId}:${owner.id}:lodging-demo:shared-team`],
   )
@@ -389,7 +390,7 @@ async function saveTeamConversation(organizationId: string, memberId: string, q:
   console.log(`Verified ${BASE}/dashboard/${DEMO.slug}/messages/${id}: shared demo team conversation`)
 }
 
-async function readDemoRows<T>(sql: string, params: unknown[]): Promise<T[]> {
+async function queryDemo<T>(sql: string, params: unknown[]): Promise<T[]> {
   const account = process.env.CLOUDFLARE_ACCOUNT_ID || process.env.CF_ACCOUNT_ID
   const token = process.env.CLOUDFLARE_API_TOKEN
   const { name } = readWranglerConfig({ config: 'wrangler.toml', env: values.staging ? 'staging' : undefined }, { hideWarnings: true })
@@ -412,9 +413,29 @@ async function readDemoRows<T>(sql: string, params: unknown[]): Promise<T[]> {
   return rows.results
 }
 
+/** Invented buyers for the contacts earlier walks left named for their test, as "Owner Walk" or "Studio Checkout Verification". */
+const WALK_BUYERS = ['Maple Tumbleworth', 'Juniper Hollyhock', 'Fennel Ashgrove', 'Clover Pennywhistle', 'Hazel Brightwater', 'Rowan Fiddlestone',
+  'Saffron Meadowlark', 'Linden Oakhurst', 'Poppy Wrenfield', 'Basil Thornbury', 'Marigold Featherstone', 'Sorrel Larkspur', 'Thistle Copperfield',
+  'Briar Wainwright', 'Laurel Puddingstone', 'Teasel Morrow'] as const
+const WALK_NAME = `(json_extract(c.payload_json, '$.guest.name') LIKE '%Walk%' OR json_extract(c.payload_json, '$.guest.name') LIKE '%Test%'
+  OR json_extract(c.payload_json, '$.guest.name') LIKE '%Verification%')`
+
+/** Renames those buyers on their conversations, which every order, booking and transaction names them from; a renamed buyer no longer matches, so a re-run adds nothing. */
+async function renameWalkBuyers(organizationId: string) {
+  const walked = await queryDemo<{ id: string }>(`SELECT c.id FROM conversations c JOIN organization o ON o.id = c.organization_id
+    WHERE o.id = ? AND o.slug = ? AND ${WALK_NAME} ORDER BY c.created_at, c.id`, [organizationId, DEMO.slug])
+  if (walked.length > WALK_BUYERS.length) throw new StepError(`${walked.length} walk buyers need names; only ${WALK_BUYERS.length} are written`)
+  for (const [index, { id }] of walked.entries()) {
+    await queryDemo(`UPDATE conversations SET payload_json = json_set(payload_json, '$.guest.name', ?) WHERE organization_id = ? AND id = ?`, [WALK_BUYERS[index], organizationId, id])
+  }
+  const [left] = await queryDemo<{ count: number }>(`SELECT COUNT(*) AS count FROM conversations c WHERE c.organization_id = ? AND ${WALK_NAME}`, [organizationId])
+  if (left?.count) throw new StepError(`${left.count} walk buyers kept their placeholder names`)
+  console.log(`Verified ${walked.length} walk buyers renamed; none left under a placeholder name`)
+}
+
 async function readReviewInvitations(organizationId: string, homeIds: string[]) {
   const now = new Date().toISOString()
-  return readDemoRows<{ booking_id: string; token: string | null }>(`SELECT rr.booking_id, CASE WHEN rr.submitted_at IS NULL AND rr.revoked_at IS NULL AND rr.expires_at > ?
+  return queryDemo<{ booking_id: string; token: string | null }>(`SELECT rr.booking_id, CASE WHEN rr.submitted_at IS NULL AND rr.revoked_at IS NULL AND rr.expires_at > ?
                    AND rv.id IS NULL THEN rr.token END AS token
             FROM review_requests rr
             JOIN bookings b ON b.organization_id = rr.organization_id AND b.id = rr.booking_id
@@ -719,6 +740,7 @@ async function main() {
     await saveRequiredPhotoChecklist(home, org.id, cleaner, q)
     await saveEarningsHistory(home, q)
     await saveFirstMenuWorkspace()
+    await renameWalkBuyers(org.id)
   }
   await saveGuestReviews(org.id, HOMES.map(spec => homes.get(spec.name)!.product_id))
   console.log(`Site: ${TARGET.site}`)

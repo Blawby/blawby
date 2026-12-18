@@ -156,10 +156,18 @@ export function conversationEventText(message: Pick<MessageRow, 'event_name' | '
       ? airbnb ? platformText(locale, 'cms_metadata.messages.your_change_was_withdrawn_on_airbnb') : platformText(locale, 'cms_metadata.messages.your_change_was_withdrawn')
       : airbnb ? platformText(locale, 'cms_metadata.messages.guest_s_change_was_withdrawn_on_airbnb', { guest: guestName }) : platformText(locale, 'cms_metadata.messages.guest_s_change_was_withdrawn', { guest: guestName })
   }
-  if (name === 'payment.payment_captured') return buyer ? platformText(locale, 'cms_metadata.messages.payment_received') : platformText(locale, 'cms_metadata.messages.congratulations_business', { business: actor })
+  // A payment or refund says how much moved, in the payment's own currency, as Airbnb's thread does.
+  const moved = (key: string) => {
+    const payload = parseMessagePayload(message)
+    if (typeof payload.amount !== 'number' || typeof payload.currency !== 'string' || !isCurrencyCode(payload.currency.toUpperCase())) {
+      throw new HTTPError({ statusCode: 500, message: 'A payment activity has no amount', data: { code: 'INVALID_CONVERSATION_EVENT', entry_id: message.id } })
+    }
+    return platformText(locale, key, { amount: formatMinorAmount(payload.amount, payload.currency.toUpperCase(), locale) })
+  }
+  if (name === 'payment.payment_captured') return moved('cms_metadata.messages.payment_of_amount_received')
   if (name === 'payment.payment_failed') return platformText(locale, 'cms_metadata.registry.payment_failed_17aadc')
   if (name === 'payment.refund_pending') return platformText(locale, 'cms_metadata.messages.refund_pending')
-  if (name === 'payment.refund_succeeded') return platformText(locale, 'cms_metadata.messages.refund_processed')
+  if (name === 'payment.refund_succeeded') return moved('cms_metadata.messages.refund_of_amount_processed')
   if (name === 'payment.refund_failed') return platformText(locale, 'cms_metadata.messages.refund_failed')
   if (name === 'payment.refund_canceled') return platformText(locale, 'cms_metadata.messages.refund_canceled')
   if (name === 'payment.dispute_needs_response') return platformText(locale, 'cms_metadata.messages.a_dispute_needs_your_response')
@@ -203,8 +211,13 @@ export function conversationEventText(message: Pick<MessageRow, 'event_name' | '
     if (orderNumber === null) throw new HTTPError({ statusCode: 500, message: 'An order activity has no order number', data: { code: 'INVALID_CONVERSATION_EVENT', entry_id: message.id } })
     return platformText(locale, 'cms_metadata.messages.order_cancelled', { number: orderNumber })
   }
-  if (action === 'guest_cancelled') return productKind === 'service' ? platformText(locale, 'cms_metadata.messages.actor_canceled_the_consultation', { actor }) : reservation ? platformText(locale, 'cms_metadata.messages.actor_canceled_the_reservation', { actor: buyer ? platformText(locale, 'cms.you_08b041') : guestName }) : platformText(locale, 'cms_metadata.messages.actor_canceled_the_booking', { actor: buyer ? platformText(locale, 'cms.you_08b041') : guestName })
-  if (action === 'cancel' || action === 'cancelled') return productKind === 'service' ? platformText(locale, 'cms_metadata.messages.actor_canceled_the_consultation', { actor }) : reservation ? platformText(locale, 'cms_metadata.messages.actor_canceled_the_reservation', { actor: actor }) : platformText(locale, 'cms_metadata.messages.actor_canceled_the_booking', { actor: actor })
+  // A cancellation says who cancelled: the guest, the business, or the reader themselves.
+  if (action === 'guest_cancelled' || action === 'host_cancelled' || action === 'cancel' || action === 'cancelled') {
+    const who = action === 'guest_cancelled' ? buyer ? null : firstName(guestName) : actor
+    if (productKind === 'service') return platformText(locale, 'cms_metadata.messages.actor_canceled_the_consultation', { actor: who ?? platformText(locale, 'cms.you_08b041') })
+    return who === null || who === platformText(locale, 'cms.you_08b041') ? platformText(locale, 'cms_metadata.messages.you_cancelled_this_reservation')
+      : platformText(locale, 'cms_metadata.messages.actor_cancelled_this_reservation', { actor: who })
+  }
   if (action === 'confirm' || action === 'confirmed') return productKind === 'service' ? platformText(locale, 'cms_metadata.messages.actor_confirmed_the_consultation', { actor }) : reservation ? platformText(locale, 'cms_metadata.messages.actor_confirmed_the_reservation', { actor: actor }) : platformText(locale, 'cms_metadata.messages.actor_confirmed_the_booking', { actor: actor })
   if (action === 'reject') return productKind === 'service' ? platformText(locale, 'cms_metadata.messages.actor_declined_the_consultation', { actor }) : reservation ? platformText(locale, 'cms_metadata.messages.actor_declined_the_reservation', { actor: actor }) : platformText(locale, 'cms_metadata.messages.actor_declined_the_booking', { actor: actor })
   if (action === 'no_show') return productKind === 'service' ? platformText(locale, 'cms_metadata.messages.actor_marked_the_consultation_as_a_no_show', { actor }) : reservation ? platformText(locale, 'cms_metadata.messages.actor_marked_the_reservation_as_a_no_show', { actor }) : platformText(locale, 'cms_metadata.messages.actor_marked_the_booking_as_a_no_show', { actor })

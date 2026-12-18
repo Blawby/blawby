@@ -290,13 +290,13 @@ export async function reconcilePaymentIntent(db:DbClient,stripe:Stripe,payment:P
   if (!matchesCapture(recorded)) throw new Error('Stored capture does not match Stripe')
   const keepPaymentOnly = hold && !hold.organization_exists && (hold.session_id === null || (hold.retained_for_servicing && bookingId))
   if (payment.subject_type === 'order' && orderStatus !== 'paid' && recorded.refunded_amount < recorded.captured_amount) {
-    // Paid for stock that sold out first: Stripe returns the money.
-    await executeRefund(db, stripe, recorded, null, `unfulfillable:${intent.id}`, 'requested_by_customer', null, env)
+    // Paid for stock that sold out first: the business returns the money, so Stripe gets no customer reason.
+    await executeRefund(db, stripe, recorded, null, `unfulfillable:${intent.id}`, null, null, env)
   }
   if (payment.subject_type === 'booking' && !keepPaymentOnly && !bookingId) {
     if (hold?.status !== 'released' || !hold.organization_exists) throw new Error('Captured payment has no saved booking')
     if (recorded.refunded_amount < recorded.captured_amount) {
-      await executeRefund(db, stripe, recorded, null, `unfulfillable:${intent.id}`, 'requested_by_customer', null, env)
+      await executeRefund(db, stripe, recorded, null, `unfulfillable:${intent.id}`, null, null, env)
     }
   }
   const notice = { kind: 'payment_captured' as const, nativeId: intent.id, status: intent.status, amount: intent.amount_received, email: charge.billing_details.email ?? null }

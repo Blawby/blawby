@@ -1,3 +1,4 @@
+import { firstMenuSectionSetupPath } from '~/server/utils/dashboard-links'
 import { matchesSearch } from '~/shared/search'
 import { uploadLimit, MAX_IMAGE_BYTES } from '~/server/utils/media-mime'
 import { applicationLocale, translationControl } from '~/server/utils/localization'
@@ -504,7 +505,14 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
   if (!isMenu) {
     document.card_layout = { image_ratio: 20 / 19, missing_image_label: t('add_a_photo') }
     const images: Record<string, string> = { stay: 'homes', service: 'practice-areas', menu: 'menu', dish: 'menu', table: 'menu', experience: 'calendar', class: 'calendar', membership: 'memberships' }
-    document.empty_title = t(listings ? 'no_listings_yet' : kinds.find(entry => entry.value === kind)?.empty ?? 'no_offerings_yet')
+    // An empty catalog is named for what the business offers, as its filter is, and its one action goes where Add does; a restaurant
+    // with no menu is led to create one, since a dish is saved into a menu.
+    const named = kind === 'all' ? offered.includes('dish') ? 'menu' : offered[0] : kind
+    const menuFirst = offered.includes('dish') && (kind === 'all' || kind === 'menu') && !offers('menu')
+    document.empty_title = t(listings ? 'no_listings_yet' : kinds.find(entry => entry.value === named)?.empty ?? 'no_offerings_yet')
+    if (menuFirst) document.empty_detail = t('add_your_menu_to_start_taking_orders')
+    if (can_create && (menuFirst || offered.length)) document.empty_action = menuFirst
+      ? { label: t('create_menu'), to: location ? firstMenuSectionSetupPath(slug, location.id) : `${base}/first-menu` } : { label: add.label, to: add.to }
     document.empty_illustration = `/images/empty-states/${images[listings ? 'stay' : kind] ?? 'collections'}.webp`
     document.empty_image_size = 112
     // A home's tile is Airbnb's: its status over the cover and its place under its name.

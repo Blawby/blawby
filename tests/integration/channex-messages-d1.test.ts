@@ -294,6 +294,53 @@ test('a guest who wrote before booking keeps one conversation: the reservation\'
   } finally { globalThis.fetch = realFetch; await runtime.dispose() }
 })
 
+test('an Airbnb alteration to another listing keeps one confirmed stay and one conversation: the old booking\'s cancellation and replayed history change nothing', async () => {
+  const { runtime, db, env, productId } = await boot()
+  const provider = new Provider(), realFetch = globalThis.fetch
+  globalThis.fetch = provider.fetch as typeof fetch
+  try {
+    const sky = await createProduct(db, { env, organizationId: ORG, actor: { actorId: OWNER }, product: {
+      kind: 'stay', name: 'Sky', variants: [{ name: 'Sky', prices: [{ unit_amount: 15_000, currency: 'USD' }] }],
+      stay: { location_id: 'location', check_in_time: '16:00', check_out_time: '10:00', max_guests: 4, min_nights: 1, assigned_member_id: 'owner-member' },
+    } })
+    await db.prepare(`INSERT INTO product_channel_mappings (organization_id, product_id, provider, property_id, room_type_id, rate_plan_id, import_stage, enabled)
+      VALUES (?, ?, 'channex', 'property-sky', 'room-sky', 'rate-sky', 'complete', 1)`).bind(ORG, sky.id).run()
+    await db.prepare(`INSERT INTO product_airbnb_listings (organization_id, product_id, listing_id, channel_id, import_stage, enabled)
+      VALUES (?, ?, 'listing-sky', 'channel', 'complete', 1)`).bind(ORG, sky.id).run()
+    const history = () => [provider.message(`${provider.threadId}-1`, 'guest', 'Can we switch homes?', [], '2026-10-15T17:36:13.000000'),
+      provider.message(`${provider.threadId}-2`, 'property', 'Yes, I sent the change', [], '2026-10-16T19:48:34.000000')]
+    provider.threadId = 'thread-cabin'
+    provider.bookingId = 'booking-cabin'
+    provider.messages = history()
+    const stay = await applyChannelBooking(db, env, ORG, productId, booking('booking-cabin'))
+    await mirrorChannexMessageEvent(db, env, { event: 'message_thread_booking_assigned', property_id: 'property', payload: { booking_id: 'booking-cabin', message_thread_id: 'thread-cabin' } })
+    const conversation = stay.conversation_id
+    const before = await recordedMessages(db, conversation)
+    assert.equal(before.length, 2)
+
+    // Airbnb moves the reservation: Channex books it on Sky, then cancels the Cabin booking 200 ms later.
+    const moved = await applyChannelBooking(db, env, ORG, sky.id, { ...booking('booking-sky'), revision_id: 'revision-sky', provider_updated_at: '2026-10-17T01:08:47.577271Z' })
+    assert.deepEqual([moved.id, moved.product_id, moved.status], [stay.id, sky.id, 'confirmed'])
+    const cancelled = await applyChannelBooking(db, env, ORG, productId, { ...booking('booking-cabin'), revision_id: 'revision-cabin-cancel', provider_updated_at: '2026-10-17T01:08:47.777520Z', cancelled: true })
+    assert.equal(cancelled.applied, false)
+    assert.deepEqual(await db.prepare('SELECT product_id, status, external_booking_id FROM bookings WHERE id = ?').bind(stay.id).first(),
+      { product_id: sky.id, status: 'confirmed', external_booking_id: 'booking-sky' })
+
+    // Channex opens the same Airbnb conversation again on Sky, its history under new message ids.
+    provider.threadId = 'thread-sky'
+    provider.propertyId = 'property-sky'
+    provider.bookingId = 'booking-sky'
+    provider.messages = history()
+    await mirrorChannexMessageEvent(db, env, { event: 'message_thread_booking_assigned', property_id: 'property-sky', payload: { booking_id: 'booking-sky', message_thread_id: 'thread-sky' } })
+    assert.deepEqual(await db.prepare("SELECT id FROM conversations WHERE kind = 'booking'").all().then(rows => rows.results), [{ id: conversation }])
+    assert.deepEqual(await db.prepare('SELECT external_thread_id, product_id, conversation_id, moved_from_thread_id FROM channel_threads').all().then(rows => rows.results),
+      [{ external_thread_id: 'thread-sky', product_id: sky.id, conversation_id: conversation, moved_from_thread_id: 'thread-cabin' }])
+    assert.deepEqual((await recordedMessages(db, conversation)).map(message => message.id), before.map(message => message.id))
+    const ids = (await hostConversation(db, env, conversation)).entries.map(entry => entry.id)
+    assert.equal(new Set(ids).size, ids.length)
+  } finally { globalThis.fetch = realFetch; await runtime.dispose() }
+})
+
 test('an Airbnb reservation moved to another home keeps its listing: both stay closed, and its conversation and reservation still find each other', async () => {
   const { runtime, db, env, productId } = await boot()
   const provider = new Provider(), realFetch = globalThis.fetch

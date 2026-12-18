@@ -4593,7 +4593,14 @@ export async function applyChannelBooking(db: DbClient, env: GuestInboxPublicati
   const bookedProductId = landing === productId ? null : productId
   if (existing?.external_booking_id === null && existing.product_id !== landing) fail(409, 'CHANNEL_MIGRATION_HOME_CONFLICT', 'This reservation was imported into a different occupied home. Resolve its property assignment before accepting the channel revision.', 'product_id')
   const reimported = existing && existing.external_booking_id !== booking.external_booking_id ? existing.external_booking_id : null
-  const conversation = await queryFirst<{ organization_id: string; product_id: string; conversation_id: string }>(db,
+  // An Airbnb alteration to another listing books the reservation on the new home's Channex booking and then
+  // cancels the old one. A stay that already moved off this booking keeps the booking it moved to.
+  if (existing && reimported !== null && booking.cancelled) {
+    const revisions = `channel-revision:${JSON.stringify([organizationId, booking.provider, booking.external_booking_id]).slice(0, -1)},`
+    if (await queryFirst(db, `SELECT 1 FROM activity_entries WHERE dedupe_key >= ? AND dedupe_key < ? AND organization_id = ? AND json_extract(payload_json, '$.entityId') = ?`,
+      [revisions, `${revisions.slice(0, -1)}-`, organizationId, existing.id])) return { ...await storedStay(db, organizationId, existing.id), applied: false, change: null }
+  }
+  const conversation =await queryFirst<{ organization_id: string; product_id: string; conversation_id: string }>(db,
     'SELECT organization_id, product_id, conversation_id AS conversation_id FROM channel_threads WHERE provider = ? AND external_booking_id = ?', [booking.provider, booking.external_booking_id])
   if (conversation && (conversation.organization_id !== organizationId || conversation.product_id !== productId)) {
     throw new HTTPError({ statusCode: 409, message: 'The provider booking and conversation belong to different homes', data: { code: 'CHANNEL_THREAD_ASSOCIATION_CONFLICT', field: 'external_booking_id' } })

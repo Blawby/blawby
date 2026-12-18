@@ -17,7 +17,7 @@ import { stayHomeAccessibilityDefinitions, stayRoomAccessibilityDefinitions } fr
 import { MAX_ORDERED_MEDIA_ASSETS } from '~/shared/media-placement-contract'
 import { memberAccessPrincipal } from '~/server/utils/member-access'
 import { organizationEventContext } from '~/server/utils/organization-events'
-import { createStayPhotoRoom, deleteSessionPayment, deleteStayPayment, moveStay, moveStayPhotos, recordSessionPayment, readHomeCalendar, recordStayPayment, removeStayPhotoRoom, setStayNights, stayAccessFor, updateStayHomeAccessibility, updateStayPhotoRoom, STAY_STATUSES, STAY_TURNOVER_FIELDS, type StayHome, type StayDetail } from '~/server/domain/stays'
+import { createStayPhotoRoom, deleteSessionPayment, deleteStayPayment, moveStay, moveStayPhotos, recordSessionPayment, readHomeCalendar, recordStayPayment, removeStayPhotoRoom, setStayNights, stayAccessFor, updateStayHomeAccessibility, updateStayPhotoRoom, STAY_STATUSES, STAY_TURNOVER_FIELDS, type StayHome, type StayDetail, type StayExtension } from '~/server/domain/stays'
 import { MAX_STAY_NIGHTS, STAY_PRICING_RULE_TYPES, STAY_BOOKING_LEAD_TIMES, STAY_AVAILABILITY_WINDOWS, STAY_TURNOVER_DAYS, STAY_STANDARD_FEE_TYPES, STAY_EXTRA_PERSON_PRICE, STAY_GAP_NIGHTS, STAY_LAST_MINUTE, STAY_WEEKEND_ADJUSTMENT_MIN, STAY_WEEKEND_ADJUSTMENT_MAX, STAY_CHANNELS, STAY_PAYMENT_METHODS } from '~/shared/bookings'
 
 const text = { type: 'string', minLength: 1 }
@@ -212,7 +212,11 @@ const calendar = { type: 'object', properties: { home: calendarHome, nights: { t
     } },
   } }, required: ['home', 'nights', 'stays', 'segments'] }
 const nightReceiptProperties = { booking_id: text, unit: { const: 'nights' }, product_id: text, conversation_id: text, status: stayProperties.status, version: stayProperties.version, updated_at: text, check_in_date: day, check_out_date: day }
-export const nightBookingReceipt = { type: 'object', properties: nightReceiptProperties, required: Object.keys(nightReceiptProperties) }
+const extensionProperties = { from: { ...day, description: 'The first night added: the check-out before the change.' }, nights: { type: 'integer', minimum: 1, description: 'How many nights were added.' },
+  amount_minor: { type: 'integer', description: 'What the added nights are worth, in whole minor units of the stay currency: at a monthly rate, what they added to the total; for a stay priced by its total, those nights at the home\'s nightly prices and length-of-stay discounts, which the total does not include until it is updated.' } }
+export const nightBookingReceipt = { type: 'object', properties: { ...nightReceiptProperties,
+  extension: { type: 'object', properties: extensionProperties, required: Object.keys(extensionProperties), additionalProperties: false,
+    description: 'Present when the change moved check-out later with check-in kept, for a caller who reads payments.' } }, required: Object.keys(nightReceiptProperties) }
 const paymentBalanceProperties = { booking_id: text, currency: text, paid_minor: { type: 'integer' }, payment_status: stayDetail.properties.payment_status }
 const paymentReceiptProperties = { id: text, booking_id: text, amount_minor: { type: 'integer' }, currency: text, method: payment.properties.method, paid_on: day, reference: nullableText, note: nullableText, period_start: nullableText, created_at: text }
 const roomResult = { type: 'object', properties: { product_id: text, room: roomIdentity }, required: ['product_id', 'room'], additionalProperties: false }
@@ -233,9 +237,9 @@ function roomIdentityResult(room: StayHome['photo_rooms'][number]) {
   return { id: room.id, type: room.type, photo_ids: room.photo_ids, details_version: room.details_version }
 }
 
-export function nightBookingMutation(stay: StayDetail) {
+export function nightBookingMutation(stay: StayDetail, extension?: StayExtension) {
   return { booking_id: stay.id, unit: 'nights', product_id: stay.product_id, conversation_id: stay.conversation_id, status: stay.status, version: stay.version,
-    updated_at: stay.updated_at, check_in_date: stay.check_in_date, check_out_date: stay.check_out_date }
+    updated_at: stay.updated_at, check_in_date: stay.check_in_date, check_out_date: stay.check_out_date, ...extension && { extension } }
 }
 
 const calendarConnection = { type: 'object', properties: {

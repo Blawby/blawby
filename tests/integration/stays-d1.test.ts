@@ -529,6 +529,8 @@ test('a long stay switches between its total and a monthly rate, and a rate keep
     assert.deepEqual([rated.monthly_rate_minor, rated.total_minor], [300_000, 145_161 + 300_000 + 87_097])
     const moved = await updateStay(db, env, manager, stay.id, { version: rated.version, check_out_date: '2027-03-17' }, 'en')
     assert.deepEqual([moved.monthly_rate_minor, moved.total_minor], [300_000, 145_161 + 300_000 + 154_839])
+    // Its write says what the later check-out added: the seven March nights' share of the rate.
+    assert.deepEqual(moved.extension, { from: '2027-03-10', nights: 7, amount_minor: 154_839 - 87_097 })
     await assert.rejects(updateStay(db, env, manager, stay.id, { version: moved.version, monthly_rate_minor: 300_000, total_minor: 1 }, 'en'), code('INVALID_STAY_FIELD'))
     // A rate whose part month rounds to nothing is refused on the rate, and nothing is stored.
     const field = (name: string) => (error: unknown) => { assert.deepEqual([(error as { statusCode: number }).statusCode, (error as { data: { code: string; field: string } }).data], [422, { code: 'INVALID_STAY_FIELD', field: name }]); return true }
@@ -537,8 +539,11 @@ test('a long stay switches between its total and a monthly rate, and a rate keep
     // A free stay, or one for a small total, is one amount due and no monthly plan: it saves, edits and reads.
     const free = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'free', check_in_date: '2027-10-01', check_out_date: '2027-11-10', ...guest, total_minor: 0 })
     const small = await updateStay(db, env, manager, free.id, { version: free.version, total_minor: 30 }, 'en')
+    // A night added to a stay priced by its total leaves the total as sent and is worth that night's own price.
+    await setStayNights(db, env, manager, { product_id: cabin.id, from: '2027-11-10', to: '2027-11-11', price_minor: 20_000 })
     const longer = await updateStay(db, env, manager, free.id, { version: small.version, total_minor: 0, check_out_date: '2027-11-11' }, 'en')
     assert.deepEqual([free.total_minor, small.total_minor, longer.total_minor, longer.check_out_date], [0, 30, 0, '2027-11-11'])
+    assert.deepEqual(longer.extension, { from: '2027-11-10', nights: 1, amount_minor: 20_000 })
     const readFree = await getStay(db, manager, free.id)
     assert.deepEqual([readFree.total_minor, readFree.check_out_date], [0, '2027-11-11'])
     // The small total was one balance to pay, never a month; free again, nothing is left to pay.

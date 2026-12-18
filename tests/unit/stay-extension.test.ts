@@ -1,0 +1,34 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { stayExtension } from '~/server/domain/stays'
+import { addLocalDays } from '~/utils/timezone'
+
+// A home at 120.00 a night, 10% off stays of a week or more and 20% off stays of 28 nights or more.
+const home = { timezone: 'America/New_York', cancellation_policy: 'moderate' as const, long_term_cancellation_policy: null,
+  calendar_rules: { pricing_rules: [{ rule_type: 'STAYED_AT_LEAST_X_DAYS' as const, threshold_one: 7, price_change: 10 }, { rule_type: 'STAYED_AT_LEAST_X_DAYS' as const, threshold_one: 28, price_change: 20 }] } }
+const nights = (from: string, count: number, price = (_date: string) => 12_000) =>
+  Array.from({ length: count }, (_, index) => addLocalDays(from, index)).map(date => ({ date, price_minor: price(date), cancellation_policy: null }))
+const totalPriced = { check_in_date: '2027-03-01', check_out_date: '2027-03-05' }
+
+test('one night added to a stay priced by its total is that night at the home’s price', () => {
+  assert.deepEqual(stayExtension(totalPriced, { ...totalPriced, check_out_date: '2027-03-06', monthly_rate_minor: null }, { home, nights: nights('2027-03-05', 1) }, 'en'),
+    { from: '2027-03-05', nights: 1, amount_minor: 12_000 })
+})
+
+test('a month added to a stay priced by its total takes the discount its added nights reach, on each night’s own price', () => {
+  const added = nights('2027-03-05', 28, date => date === '2027-03-13' ? 15_000 : 12_000)
+  assert.deepEqual(stayExtension(totalPriced, { ...totalPriced, check_out_date: '2027-04-02', monthly_rate_minor: null }, { home, nights: added }, 'en'),
+    { from: '2027-03-05', nights: 28, amount_minor: 27 * 9_600 + 12_000 })
+})
+
+test('a month added to a stay at a monthly rate is what that month adds to its total', () => {
+  const lease = { check_in_date: '2027-01-17', check_out_date: '2027-03-01' }
+  assert.deepEqual(stayExtension(lease, { ...lease, check_out_date: '2027-04-01', monthly_rate_minor: 150_000 }, null, 'en'), { from: '2027-03-01', nights: 31, amount_minor: 150_000 })
+})
+
+test('no extension when no night was added at the end', () => {
+  const after = (dates: { check_in_date: string; check_out_date: string }) => stayExtension(totalPriced, { ...dates, monthly_rate_minor: null }, null, 'en')
+  assert.equal(after({ ...totalPriced, check_out_date: '2027-03-04' }), null)
+  assert.equal(after({ ...totalPriced, check_in_date: '2027-02-28' }), null)
+  assert.equal(after({ check_in_date: '2027-03-02', check_out_date: '2027-03-07' }), null)
+})

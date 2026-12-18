@@ -29,6 +29,8 @@ export function ChoiceCards({ field, value, disabled, problem, choose, ink, orig
     <View style={tiles || compact ? { flexDirection: 'row', flexWrap: 'wrap', gap: 10 } : { gap: 10 }}>
       {choices.map((choice, index) => {
         const checked = value === choice.value
+        // A tile that is a photo is the photo itself, filling the tile; its label is what is read aloud, not printed.
+        const photo = tiles && !choice.icon && !choice.price ? choice.image : undefined
         // A choice that cannot be taken is read with its reason, in the palette's disabled colours, and skipped by the arrow keys.
         const off = disabled || Boolean(choice.disabled)
         const press = () => choose(choice.value)
@@ -57,12 +59,14 @@ export function ChoiceCards({ field, value, disabled, problem, choose, ink, orig
             choose(choices[next]!.value)
             ;(cards.current.get(next) as unknown as HTMLElement | undefined)?.focus()
           } } : {})}
-          style={({ hovered, focused }: { pressed: boolean; hovered?: boolean; focused?: boolean }) => ({ flexDirection: tiles ? 'column' : 'row', alignItems: 'flex-start', gap: 12, padding: compact ? 8 : 14,
+          style={({ hovered, focused }: { pressed: boolean; hovered?: boolean; focused?: boolean }) => ({ flexDirection: tiles ? 'column' : 'row', alignItems: 'flex-start', gap: 12, padding: photo ? 0 : compact ? 8 : 14,
             ...(compact ? { minHeight: 44, minWidth: 44, alignItems: 'center', justifyContent: 'center' } : {}),
             ...(tiles ? { flexBasis: '29%', flexGrow: 1, maxWidth: '32%', minHeight: 92 } : {}),
+            ...(photo ? { aspectRatio: 1, overflow: 'hidden' as const } : {}),
             borderRadius: 12, borderWidth: 2, borderColor: checked || focused ? ink.text : problem ? ink.accent : hovered && !off ? ink.secondary : ink.border,
             backgroundColor: checked ? ink.muted : ink.background, opacity: disabled ? 0.65 : 1 })}>
-          {choice.icon || (choice.image && !choice.price) ? <View aria-hidden style={{ width: 28, height: 28 }}>
+          {photo ? <Image aria-hidden source={{ uri: new URL(photo, origin).href }} resizeMode="cover" style={{ width: '100%', height: '100%' }} />
+            : <>{choice.icon || (choice.image && !choice.price) ? <View aria-hidden style={{ width: 28, height: 28 }}>
             {choice.image && !choice.price ? <Image source={{ uri: new URL(choice.image, origin).href }} resizeMode="contain" style={{ width: 28, height: 28 }} />
               : <Picture name={choice.icon} size={26} color={ink.text} />}
           </View> : null}
@@ -78,7 +82,7 @@ export function ChoiceCards({ field, value, disabled, problem, choose, ink, orig
               </View>)}</View>
               {choice.image ? <Image aria-hidden source={{ uri: new URL(choice.image, origin).href }} resizeMode="contain" style={{ width: 72, height: 72 }} /> : null}
             </View> : null}
-          </View>
+          </View></>}
           {!tiles && !compact && checked ? <View aria-hidden><Check size={18} color={ink.text} /></View> : null}
         </Pressable>
         {consequence?.note || choiceLink ? <View style={{ width: '100%', gap: 4 }}>

@@ -236,16 +236,17 @@ const HomeRow = memo(function HomeRow({ row, columns, stays, bars, left, homeWid
     })}</View>
     <Animated.View style={[styles.pinned, pinnedTransform, { width: homeWidth, height: rowHeight, borderBottomColor: colors.border,
       borderBottomWidth: StyleSheet.hairlineWidth, backgroundColor: colors.background }]}>
-      <Pressable testID={`calendar-home-${home.product_id}`} style={[styles.home, compactStatus && styles.compactHome]} accessibilityRole="button" accessibilityLabel={home.internal_name}
+      <Pressable testID={`calendar-home-${home.product_id}`} style={styles.home} accessibilityRole="button" accessibilityLabel={home.internal_name}
         accessibilityHint={[row.status_label, homeMinimum].filter(Boolean).join(', ')} accessibilityState={{ selected: picked }} onPress={() => press(home.product_id)}>
-        <View style={[styles.cover, compactStatus && styles.compactCover, { backgroundColor: colors.border }]}>
+        <View style={[styles.cover, { backgroundColor: colors.border }]}>
           {home.photos[0] ? <Image source={{ uri: home.photos[0].url }} resizeMethod="resize" accessible={false} style={styles.coverImage} />
             : <Text style={[styles.coverInitial, { color: colors.text }]}>{home.internal_name.slice(0, 1).toUpperCase()}</Text>}
         </View>
         <View style={styles.homeText}>
-          <Text numberOfLines={compactStatus ? 1 : row.status_label ? 2 : 3} style={[styles.homeName, { color: picked ? colors.accent : colors.text }]}>{home.internal_name}</Text>
+          {/* Every title wraps to the same two lines; on a phone a status takes the minimum's line, which stays in the hint. */}
+          <Text numberOfLines={2} style={[styles.homeName, { color: picked ? colors.accent : colors.text }]}>{home.internal_name}</Text>
           {row.status_label ? <Text numberOfLines={compactStatus ? 2 : 1} style={[styles.homeMinimum, { color: colors.secondary }]}>{row.status_label}</Text> : null}
-          <Text numberOfLines={1} style={[styles.homeMinimum, { color: colors.secondary }]}>{homeMinimum}</Text>
+          {compactStatus ? null : <Text numberOfLines={1} style={[styles.homeMinimum, { color: colors.secondary }]}>{homeMinimum}</Text>}
         </View>
       </Pressable>
     </Animated.View>
@@ -1006,8 +1007,6 @@ const styles = StyleSheet.create({
   cells: { position: 'absolute', top: 0, bottom: 0, flexDirection: 'row', alignItems: 'center' },
   pinned: { position: 'absolute', zIndex: 1, top: 0, bottom: 0, left: 0 },
   home: allHomesVisual.home,
-  compactHome: allHomesVisual.compactHome,
-  compactCover: allHomesVisual.compactCover,
   cover: allHomesVisual.cover,
   coverInitial: allHomesVisual.coverInitial,
   coverImage: { width: '100%', height: '100%' },

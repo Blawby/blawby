@@ -334,7 +334,9 @@ test('the agreement opens with its held text and refreshes behind the editor', a
     expect(personal?.action).toBeUndefined()
     await page.goto(ACCOUNT_WORKSPACE_PICKER.to)
     // The account screen behind the sheet has its own "personal" row (Personal information); the sheet's Personal is a disabled button.
-    await expect(page.getByRole('button', { name: 'Personal', exact: true })).toBeDisabled()
+    const personalRow = page.getByRole('button', { name: 'Personal', exact: true })
+    await expect(personalRow).toBeDisabled()
+    await personalRow.scrollIntoViewIfNeeded()
     await picture(page, info, 'workspace-picker-personal')
     expect((await page.request.post('/api/auth/organization/set-active', { headers: authRequestHeaders(baseURL!), data: { organizationId: other.organizationId } })).status()).toBe(200)
     await page.goto(`/dashboard/${other.slug}`)

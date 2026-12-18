@@ -12,13 +12,19 @@ export const SurfaceBack = createContext<React.ReactNode>(null)
 /** A sheet as tall as its content: the styles its screen's column and scroll take, where the pane is that sheet. */
 export const SurfaceFit = createContext<{ column: ViewStyle; scroll: ViewStyle } | undefined>(undefined)
 
-/** A form's footer: its text steps (Cancel, Back) at the start and its one filled step at the end, kept in view at the foot of the page while the form scrolls. */
+/**
+ * A form's footer: its text steps (Cancel, Back) at the start and its one filled step at the end, kept in view at the foot of the page while the form scrolls.
+ * With no text step, as Airbnb's sheet that closes with its X, the filled step spans the footer.
+ */
 export function SaveBar({ ink, sticky, children, save }: { ink: Ink; sticky?: boolean; children?: React.ReactNode; save: React.ReactNode }) {
   const inset = useContext(SurfaceInset)
+  const alone = React.Children.toArray(children).length === 0
   return <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 16, marginTop: 'auto', marginHorizontal: typeof inset === 'number' ? -inset : `calc(-1 * (${inset}))` as DimensionValue, paddingHorizontal: inset, paddingVertical: 12, borderTopWidth: 1, borderTopColor: ink.border, backgroundColor: ink.background,
     ...(sticky && Platform.OS === 'web' ? { position: 'sticky' as never, bottom: 0, zIndex: 1 } : {}) }}>
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', flexShrink: 1, alignItems: 'center', columnGap: 16 }}>{children}</View>
-    {save}
+    {alone ? <View style={{ flex: 1 }}>{save}</View> : <>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', flexShrink: 1, alignItems: 'center', columnGap: 16 }}>{children}</View>
+      {save}
+    </>}
   </View>
 }
 

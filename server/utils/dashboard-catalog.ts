@@ -479,6 +479,19 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
     if ((kind !== 'stay' || !listing_context?.manage) && (kind !== 'all' || offered.length)) document.toolbar!.push(add)
   }
   if (settings && !isMenu) document.toolbar!.push({ ...settings, id: 'settings', icon: 'i-lucide-settings', symbol: 'gearshape', native: 'shipping-pickup' })
+  // A draft that cannot be published yet names its first missing step, as Airbnb's listings say Action required: the nightly price, then a host profile guests can see.
+  const requirement = (home: NonNullable<typeof listing_context>['homes'][number]) => {
+    if (stayHomeStatus(home) !== 'draft') return null
+    const listing = `${base}/${encodeURIComponent(home.product_id)}`
+    if (home.base_price_minor === null) return { label: t('add_a_nightly_price'), icon: 'i-lucide-tag', to: `${listing}/price/nightly` }
+    if (!home.host_profile_published) return { label: t('publish_your_host_profile'), icon: 'i-lucide-user-round',
+      to: home.assigned_member_id ? `${dashboard}/team/${encodeURIComponent(home.assigned_member_id)}/profile` : `${listing}/team` }
+    return null
+  }
+  const required = location || page?.search ? [] : (listing_context?.homes ?? []).flatMap(home => {
+    const step = requirement(home)
+    return step ? [{ id: `required-${home.product_id}`, label: step.label, summary: `${t('required_to_publish')} · ${home.internal_name}`, icon: step.icon, to: step.to }] : []
+  })
   const setup = location || page?.search ? undefined : listing_context?.first_home_setup
   if (listings && setup) {
     document.intro = { title: setup.title, rows: [
@@ -488,8 +501,8 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
     ] }
   } else if (!location && listings?.resume_home_setup) {
     const resume = listings.resume_home_setup
-    document.intro = { rows: [{ ...addHome, label: resume.label, summary: resume.detail, to: resume.to }] }
-  }
+    document.intro = { rows: [...required.slice(0, 1), { ...addHome, label: resume.label, summary: resume.detail, to: resume.to }] }
+  } else if (required.length) document.intro = { rows: required.slice(0, 1) }
   if (!isMenu) {
     document.card_layout = { image_ratio: 20 / 19, missing_image_label: t('add_a_photo') }
     const images: Record<string, string> = { stay: 'homes', service: 'practice-areas', menu: 'menu', dish: 'menu', table: 'menu', experience: 'calendar', class: 'calendar', membership: 'memberships' }
@@ -508,9 +521,12 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
       const label = home.internal_name
       const place = [home.address?.city, home.address?.country].filter(Boolean).join(', ')
       const status = stayHomeStatus(home)
+      const blocked = Boolean(requirement(home))
       return { id: home.product_id, label, summary: place || t('address_not_set'), search_text: [label, home.name, home.address?.address, place].filter(Boolean).join(' '),
-        image: home.photos[0]?.url ?? null, image_fit: 'cover', to: `${base}/${encodeURIComponent(home.product_id)}?kind=stay`, native: 'stay', query: { product_id: home.product_id },
-        badge: { label: t(status), tone: status === 'listed' ? 'success' : 'neutral' } }
+        image: home.photos[0]?.url ?? null, image_fit: 'cover', native: 'stay', query: { product_id: home.product_id },
+        // A draft that needs action opens its steps to publish, each a link to the step.
+        to: `${base}/${encodeURIComponent(home.product_id)}${blocked ? '/publication' : ''}?kind=stay`,
+        badge: blocked ? { label: t('action_required'), tone: 'error' } : { label: t(status), tone: status === 'listed' ? 'success' : 'neutral' } }
     }
     const homes = new Map(listing_context?.homes.map(home => [home.product_id, home]))
     document.cards = screen.rows.filter(row => row.to).map(row => {
@@ -607,10 +623,12 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
         const all = collections.filter(section => section.location_id === scope)
         const sections = menu.filter(section => section.location_id === scope)
         const canEdit = wide && scope === (location?.id ?? null)
+        // A section is recognised by its photo, or until it has one by the first of its items that has one, as Airbnb's inventory leads with pictures.
+        const thumbnail = (section: typeof sections[number]) => mediaStillUrl(section.image)
+          ?? sectionList(section.id).map(item => mediaStillUrl(catalogOffered.get(item)?.image)).find(Boolean) ?? null
         const rows = sections.map(section => ({
-          id: section.id, label: section.name, native: 'section', group: id, image: mediaStillUrl(section.image), image_fit: 'cover' as const,
-          summary: [sectionList(section.id).length === 1 ? t('1_item') : t('value_1_items', { value_1: sectionList(section.id).length }),
-            section.image ? null : t('no_section_photo_eee59b'), section.description].filter(Boolean).join(' · '),
+          id: section.id, label: section.name, native: 'section', group: id, image: thumbnail(section), image_fit: 'cover' as const,
+          summary: [sectionList(section.id).length === 1 ? t('1_item') : t('value_1_items', { value_1: sectionList(section.id).length }), section.description].filter(Boolean).join(' · '),
           query: { section_id: section.id, ...(scope ? { location_id: scope } : {}) },
           ...catalogMenuLink(slug, location?.id ?? scope, section.id), ...(canEdit ? { remove_action: sectionDelete(section) } : {}),
         }))

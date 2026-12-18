@@ -1438,9 +1438,8 @@ for (const vertical of ['restaurant', 'service'] as const) test(`listing parity 
   await expect(picture).toBeVisible()
   expect((await picture.boundingBox())!.width).toBeGreaterThan(280)
   await page.screenshot({ path: info.outputPath(`listing-editor-row-04-${vertical}-media-375.png`) })
+  // Its one price opens as the amount itself, at the one location that offers it.
   await page.goto(`${base}/price`)
-  await page.getByTestId(new RegExp(`^catalog-.+:${location.id}$`)).click()
-  await expect(page).toHaveURL(url => url.pathname.startsWith(`${base}/price/amounts/`) && url.searchParams.get('location_id') === location.id)
   const price = page.url()
   await page.getByRole('textbox', { name: 'Amount (USD)', exact: true }).fill('35')
   await commitListingLeaf(page)

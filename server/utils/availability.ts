@@ -1,7 +1,7 @@
 import { changedTaskIds, publishChangedJobs } from '~/server/events'
 import { createHash } from 'node:crypto'
 import { assertResponsibleMember, assertRoleAllows } from '~/server/utils/member-access'
-import { jobAssigneeSql, sessionPrepTaskQueries } from '~/server/domain/tasks'
+import { jobAssigneeSql } from '~/server/domain/tasks'
 import { publishAccessInvalidation, publishBusinessInvalidation, publishStayInvalidation } from '~/server/cloudflare/guest-inbox-events'
 import { completeChannelPush, pendingConnectedChannelCalendarQuery, requireChannelPush } from '~/server/integrations/channex/ari'
 import { assertPublishedHost } from '~/server/utils/public-provider'
@@ -405,17 +405,14 @@ export async function prepareProductBookingConfig(db: DbClient, input: {
   // its sessions and publication. An INSERT ... SELECT that selects no row
   // would instead let those other writes commit.
   return { config, calendar, queries: [
-    // A new assignee takes over the home's open cleanings and the offering's open
-    // follow-ups held by its previous assignee or left unassigned. A follow-up
-    // already given to someone else stays with that person.
+    // A new assignee takes over the home's open cleanings held by its previous assignee.
     ...(reassigned ? [{
       query: `UPDATE tasks SET assigned_member_id = ${jobAssigneeSql('tasks.organization_id', '?')}, version = version + 1, updated_at = ?
         WHERE organization_id = ? AND product_id = ? AND status = 'open'
           -- A clean the host held moves with the host; one with the home's cleaner, or already under way, stays.
-          AND ((kind = 'turnover' AND assigned_member_id IS ${jobAssigneeSql('tasks.organization_id', '?')} AND (starts_at IS NULL OR starts_at > ?)) OR (kind = 'consultation_follow_up'
-            AND (assigned_member_id IS NULL OR assigned_member_id IS ${jobAssigneeSql('tasks.organization_id', '?')})))
+          AND kind = 'turnover' AND assigned_member_id IS ${jobAssigneeSql('tasks.organization_id', '?')} AND (starts_at IS NULL OR starts_at > ?)
           AND EXISTS (SELECT 1 FROM product_booking_configs c WHERE c.organization_id = ? AND c.product_id = ? AND c.assigned_member_id IS ?) RETURNING id AS changed_task_id`,
-      params: [config.assigned_member_id, now, input.organizationId, input.productId, current!.assigned_member_id, now, current!.assigned_member_id,
+      params: [config.assigned_member_id, now, input.organizationId, input.productId, current!.assigned_member_id, now,
         input.organizationId, input.productId, current!.assigned_member_id],
     }] : []), {
     query: `INSERT INTO product_booking_configs (product_id, organization_id, unit, ${fields.join(', ')}, questions, created_at, updated_at, created_by, updated_by)
@@ -430,11 +427,7 @@ export async function prepareProductBookingConfig(db: DbClient, input: {
     params: [input.productId, input.organizationId, unit, ...fields.map(field => stored(config, field)), JSON.stringify(questions), now,
       ...unchanged.params!, config.duration_minutes, input.productId, input.organizationId, config.scheduling_mode, config.assigned_member_id, input.organizationId,
       now, input.actorId, input.actorId],
-  }, ...(calendar ? [pendingConnectedChannelCalendarQuery(input.organizationId, input.productId, current!.timezone!, now, false)] : []),
-  ...(unit === 'slot' && reassigned ? sessionPrepTaskQueries({
-    query: 'SELECT id FROM product_sessions WHERE organization_id = ? AND product_id = ?',
-    params: [input.organizationId, input.productId],
-  }, now) : [])] }
+  }, ...(calendar ? [pendingConnectedChannelCalendarQuery(input.organizationId, input.productId, current!.timezone!, now, false)] : [])] }
 }
 
 export function bookingConfigurationWriteError(error: unknown): unknown {

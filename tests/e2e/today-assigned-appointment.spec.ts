@@ -7,7 +7,7 @@ import { seededSiteHeaders } from './test-env'
 import { seededTenant } from './seed/manifest'
 import type { Product } from '../../server/types/products'
 import type { BusinessToday } from '../../shared/dashboard-today'
-import type { TaskSection, TaskView } from '../../server/domain/tasks'
+import type { TaskView } from '../../server/domain/tasks'
 import type { ConversationPage } from '../../shared/messages-contract'
 import type { DashboardBookingDetails } from '../../server/utils/dashboard-booking-details'
 import { catalogScreenDocumentSchema } from '../../shared/catalog-screen'
@@ -39,9 +39,7 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
   const failures: unknown[] = []
   try {
   const ownerId = 'user-e2e-ncls-owner'
-  const signedIn = await loginAs(page.request, baseURL!, ownerId)
-  const token = signedIn.headers()['set-auth-token']
-  expect(token, 'Better Auth issues the bearer token used by native Today').toBeTruthy()
+  await loginAs(page.request, baseURL!, ownerId)
   await loginAs(memberContext.request, baseURL!, ACTOR)
   const members = await body<{ members: Array<{ id: string; userId: string; role: string }> }>(
     await page.request.get('/api/dashboard/members', { params: { org: SLUG } }), 200)
@@ -330,24 +328,12 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     await expect(memberPage.getByRole('heading', { name: 'Page not found', exact: true })).toBeVisible()
     await expect(change).toHaveCount(0)
 
-    // Upcoming in Today shows the same open follow-up under the responsible attorney.
-    const followUps = async (assignee: string) => (await body<{ tasks: TaskSection[] }>(
-      await request.get('/api/dashboard/today', {
-        headers: { Authorization: `Bearer ${token}` },
-        params: { org: SLUG, range: 'upcoming', kind: 'consultation_follow_up', assignee },
-      }), 200)).tasks.flatMap(section => section.tasks).filter(task => task.booking_id === bookingId)
-    await expect.poll(async () => (await followUps(actor.id)).map(task => task.assignee?.id)).toEqual([actor.id])
-    const [followUp] = await followUps(actor.id)
     await body(await page.request.put(`${EDITOR}/products/${product.id}/booking`, { data: { assigned_member_id: owner.id } }), 200)
     responsibleMemberId = owner.id
     const reassigned = await body<{ booking: DashboardBookingDetails }>(
       await page.request.get(`/api/dashboard/bookings/${bookingId}`, { params: { org: SLUG } }), 200)
     expect(reassigned.booking.assigned_member_id).toBe(owner.id)
     expect(await body(await memberContext.request.get(changeDocumentPath), 404)).not.toHaveProperty('fields')
-    expect(await followUps(actor.id), 'The previous attorney’s filter no longer includes the follow-up').toEqual([])
-    expect(await followUps(owner.id)).toMatchObject([{
-      id: followUp!.id, status: 'open', version: followUp!.version + 1, due_at: followUp!.due_at, assignee: { id: owner.id },
-    }])
 
     // A client writes to the office that its door sticks. The owner makes a maintenance job of that message, prefilled with the office,
     // for this member, who now does maintenance; their Today has the job, and Done with a note closes it in the job's conversation.

@@ -150,6 +150,8 @@ export const GUEST_VISIBLE_EVENTS = [
 export const OPENING_EVENT = 'thread.opening'
 export const SCHEDULED_MESSAGE_EVENT = 'thread.scheduled_message'
 export const MEMBER_REPLY_EVENT = 'thread.member_reply'
+/** The record of the review invitation the business emailed its guest. */
+export const REVIEW_REQUESTED_EVENT = 'review.requested'
 export const MIRRORED_EVENT = 'channel.message_mirrored'
 /** A contact form's own words: the guest's first message. */
 export const SUBMISSION_EVENT = 'thread.submission'
@@ -212,14 +214,23 @@ export function unreadSql(conversation: string, viewer: string | { sql: string }
       WHERE unread_message.conversation_id = ${conversation}.id
         AND unread_message.author_user_id IS NOT ${user}
         AND ${viewerMessageVisibility('unread_message', conversation, user)}
+        AND ${newsToViewerSql('unread_message', conversation, user)}
         AND unread_message.sequence > ${sequence.sql})`,
-    params: [...parameters, ...parameters, ...sequence.params],
+    params: [...parameters, ...parameters, ...parameters, ...sequence.params],
   }
 }
 
-/** The newest message from someone else the viewer can see, and the one before it, for marking unread. */
-/** A message `m` of conversation `c` written by someone other than the viewer and visible to them: the one Mark as unread marks. Takes the viewer twice. */
-export const fromSomeoneElseSql = (message: string, conversation: string) => `${message}.author_user_id IS NOT ? AND ${viewerMessageVisibility(message, conversation)}`
+/**
+ * What the business sent its guest (an automatic message, a review invitation)
+ * is never unread to its members, like their own reply. A guest's unread is
+ * still what they can see of it. `user` is used once.
+ */
+const newsToViewerSql = (message: string, conversation: string, user = '?') => `(${message}.event_name IS NULL
+  OR ${message}.event_name NOT IN ('${SCHEDULED_MESSAGE_EVENT}', '${REVIEW_REQUESTED_EVENT}')
+  OR EXISTS (SELECT 1 FROM (SELECT ${user} AS user_id) audience WHERE ${guestSeatSql(conversation, 'audience.user_id')}))`
+
+/** A message `m` of conversation `c` from someone other than the viewer that is news to them: the one Mark as unread marks. Takes the viewer three times. */
+export const fromSomeoneElseSql = (message: string, conversation: string) => `${message}.author_user_id IS NOT ? AND ${viewerMessageVisibility(message, conversation)} AND ${newsToViewerSql(message, conversation)}`
 
 async function newestFromSomeoneElse(db: DbClient, conversationId: string, userId: string): Promise<{ id: string; previous_id: string | null } | null> {
   return await queryFirst<{ id: string; previous_id: string | null }>(db, `
@@ -227,7 +238,7 @@ async function newestFromSomeoneElse(db: DbClient, conversationId: string, userI
       AND before.sequence < m.sequence AND ${viewerMessageVisibility('before', 'c')} ORDER BY before.sequence DESC LIMIT 1) AS previous_id
       FROM messages m JOIN conversations c ON c.id = m.conversation_id
      WHERE m.conversation_id = ? AND ${fromSomeoneElseSql('m', 'c')}
-     ORDER BY m.sequence DESC LIMIT 1`, [userId, conversationId, userId, userId])
+     ORDER BY m.sequence DESC LIMIT 1`, [userId, conversationId, userId, userId, userId])
 }
 
 export interface ConversationRow {

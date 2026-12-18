@@ -155,8 +155,8 @@ async function readTask(event: H3Event, slug: string, task: Awaited<ReturnType<R
     if (task.can.edit) fields.push({ key: 'notes', label: t('instructions'), kind: 'textarea', value: task.notes ?? '', trim: true, optional: true, empty_as_null: true, max_length: isJobTask(task) ? JOB_NOTES_MAX : TASK_NOTES_MAX })
     if (task.can.assign) {
       const people = task.kind === 'maintenance' ? maintenanceAssignees(members, userId, locale) : taskAssignees(members, userId, locale)
-      // A job or a consultation's preparation is always someone's.
-      const required = isJobTask(task) || task.kind === 'consultation_prep'
+      // A job is always someone's.
+      const required = isJobTask(task)
       fields.push({ key: 'assigned_member_id', label: t('assigned'), kind: 'select', value: task.assignee?.id ?? '', empty_as_null: true,
         choices: [...required ? [] : [{ value: '', label: t('unassigned') }], ...people.map(person => ({ value: person.id, label: person.name }))] })
     }

@@ -483,11 +483,11 @@ test('a guest-cancelled stay alerts owners with the whole stay and the member lo
     await notifyStayCancelled(env, db, access.organizationId, stay.id, 'guest', 12345)
 
     const to = (address: string) => emails.filter(email => email.to.includes(address))
+    // One alert per person: the owner has no app and is emailed; the cleaner's app is told, so no email follows.
     assert.equal(to('owner@provider-proof.com').length, 1)
-    assert.equal(to('cleaner@provider-proof.com').length, 1)
+    assert.equal(to('cleaner@provider-proof.com').length, 0)
     assert.equal(to('unassigned@provider-proof.com').length, 0)
     const [ownerEmail] = to('owner@provider-proof.com')
-    const [memberEmail] = to('cleaner@provider-proof.com')
     const subjectDay = formatCalendarDate(checkIn, 'en-US', { month: 'short', day: 'numeric' })
     const dateLabel = (date: string) => formatCalendarDate(date, 'en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })
     const checkInLabel = `${dateLabel(checkIn)} · 4:00 PM`
@@ -495,11 +495,6 @@ test('a guest-cancelled stay alerts owners with the whole stay and the member lo
     const memberSubject = `Reservation canceled - Ana, ${subjectDay}`
     assert.equal(ownerEmail!.subject, `Reservation canceled - Ana Silva, ${subjectDay}`)
     for (const fact of ['guest@provider-proof.com', '$123.45', '3:30 PM']) assert(ownerEmail!.text.includes(fact), `the owner's alert states ${fact}`)
-    assert.equal(memberEmail!.subject, memberSubject)
-    for (const fact of ['Place to stay\nTurnover Cabin', 'Guest\nAna\n', `Check-in\n${checkInLabel}`, `Check-out\n${checkOutLabel}`, 'Arriving\n3:30 PM', 'Guests\n3\n', `https://proof.example/dashboard/turnover/messages/${stay.conversation_id}`]) assert(memberEmail!.text.includes(fact), `the member's alert states ${fact}`)
-    for (const secret of ['Silva', 'guest@provider-proof.com', '$123.45', 'Door code']) {
-      assert(!memberEmail!.text.includes(secret) && !memberEmail!.html.includes(secret), `the member's alert leaves out ${secret}`)
-    }
     const androidMessage = {
       fid,
       data: { organization_id: access.organizationId, user_id: 'cleaner-turnover', kind: 'guest', conversation_id: stay.conversation_id,
@@ -522,6 +517,9 @@ test('a guest-cancelled stay alerts owners with the whole stay and the member lo
       organization_id: access.organizationId, user_id: 'cleaner-turnover', kind: 'guest', conversation_id: stay.conversation_id,
       path: `/dashboard/turnover/messages/${stay.conversation_id}`,
     })
+    for (const secret of ['Silva', 'guest@provider-proof.com', '$123.45', 'Door code']) {
+      assert(!JSON.stringify([pushes, fcm]).includes(secret), `the member's alert leaves out ${secret}`)
+    }
   } finally {
     await runtime.dispose()
   }

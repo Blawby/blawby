@@ -55,7 +55,7 @@ export async function getConversationDetails(db: DbClient, env: MediaLinkEnv, co
         LEFT JOIN conversation_participants seat ON seat.conversation_id = c.id AND seat.organization_id = c.organization_id AND seat.user_id = ?
         LEFT JOIN bookings b ON b.id = c.booking_id AND b.organization_id = c.organization_id
         LEFT JOIN product_sessions s ON c.kind = 'session' AND s.id = c.product_session_id AND s.organization_id = c.organization_id
-        WHERE c.id = ? AND c.organization_id = ? AND ${guard.sql}`, params: [userId, userId, userId, id, organizationId, ...guard.params] },
+        WHERE c.id = ? AND c.organization_id = ? AND ${guard.sql}`, params: [userId, userId, userId, userId, id, organizationId, ...guard.params] },
     { query: messagePhotoRowsSql(
       `mp.owner_type = 'message' AND m.conversation_id = ? AND mp.organization_id = ? AND ${guard.sql}
         ${role === 'guest' ? `AND ${guestVisibleSql('m', 'c.user_id = ?')}` : ''}`,

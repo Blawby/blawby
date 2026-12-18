@@ -27,6 +27,8 @@ import { planIncluding } from '~/server/utils/dashboard-connections'
 import type { NewSalePlanId } from '~/shared/billing-model'
 import { BATCH_VIEWER, assertOrganizationWideAccess, memberAccessPrincipal, roleAllows } from '~/server/utils/member-access'
 import { prepareOrganizationPlan } from '~/server/utils/billing-access'
+import { mediaPlacementsQuery } from '~/server/utils/media-asset-manager'
+import { ownerPicturesFromRows } from '~/server/notifications/hero'
 import { catalogFilterLink, googleMapsScreenEndpoint, type CatalogRow, type CatalogRowsFrom, type CatalogScreenDocument } from '~/shared/catalog-screen'
 
 const GOOGLE = { access_type: 'offline', prompt: 'consent select_account' }
@@ -246,14 +248,22 @@ export async function readIntegrationRows(event: H3Event, slug: string, key: Int
 export function googleMapsScreenPane(event: H3Event, slug: string, locationSlug: string | null, search: boolean): MemberPane<CatalogScreenDocument> {
   const plan = prepareOrganizationPlan({ sql: BATCH_VIEWER.organization })
   const summary = prepareConnectionSummary({ sql: BATCH_VIEWER.organization })
-  return { slug, statements: [plan.query, ...summary.queries], read: async resources => {
+  // A home's address is a location with no photo of its own: its row shows the home's photo, as the Vue list did.
+  const homes = `SELECT pl.location_id, pl.product_id FROM product_locations pl JOIN products p ON p.organization_id = pl.organization_id AND p.id = pl.product_id
+    WHERE pl.organization_id = ${BATCH_VIEWER.organization} AND pl.active = 1 AND p.kind = 'stay' AND p.active = 1`
+  const statements = [plan.query, ...summary.queries, { query: `${homes} ORDER BY pl.location_id, p.created_at, p.id`, params: [] },
+    mediaPlacementsQuery({ organizationId: { sql: BATCH_VIEWER.organization }, ownerType: 'product', owners: { sql: `SELECT product_id FROM (${homes})` }, slot: ['image', 'gallery'], includeOrganizationFallback: false })]
+  return { slug, statements, read: async resources => {
     await assertWorkspaceWide(event, resources)
     const { organization, rows } = resources
     const locale = applicationLocale(event)
     const t = (name: string, values: Record<string, string | number> = {}) => platformText(locale, `cms.${name}`, values)
     const definition = integrationDefinition('google-maps', locale)
     const locked = Boolean(definition.entitlement && getPlanEntitlements(plan.read(rows[0]!, organization.id))[definition.entitlement] !== true)
-    const locations = summary.read(rows.slice(1)).google_maps
+    const [links, media] = rows.slice(1 + summary.queries.length) as [D1Result<{ location_id: string; product_id: string }>, D1Result]
+    const pictures = ownerPicturesFromRows(organization.id, 'product', [...new Set(links.results.map(link => link.product_id))], media.results, false)
+    const homePhoto = (locationId: string) => links.results.filter(link => link.location_id === locationId).map(link => pictures.get(link.product_id)?.imageUrl).find(Boolean) ?? null
+    const locations = summary.read(rows.slice(1, 1 + summary.queries.length)).google_maps.map(place => ({ ...place, image: place.image ?? homePhoto(place.id) }))
     const base = `/dashboard/${encodeURIComponent(slug)}/integrations/google-maps`
     const shell = { presentation: dashboardPresentation, fields: [] as CatalogScreenDocument['fields'], image_size: 48 }
     const facts = (place: typeof locations[number]) => [
@@ -347,7 +357,7 @@ export async function readVrboRows(event: H3Event, slug: string): Promise<Catalo
 }
 
 const AIRBNB_LABELS = {
-  connect: 'cms.continue_with_airbnb', connect_another: 'cms.connect_another_airbnb_account', account: 'cms.account', accounts: 'cms.accounts', linked: 'cms.value_1_linked', select_all: 'cms.select_all',
+  connect_another: 'cms.connect_another_airbnb_account', account: 'cms.account', accounts: 'cms.accounts', linked: 'cms.value_1_linked', select_all: 'cms.select_all',
   select_none: 'cms.select_none', status_syncing: 'cms.syncing', status_not_syncing: 'cms.not_syncing', status_waiting: 'cms.waiting_to_sync', status_attention: 'cms.needs_attention', backup: 'cms.looks_like_a_backup_listing', selected_count: 'cms.value_1_of_value_2_selected', disconnect: 'cms.disconnect', retry_disconnecting: 'cms.retry_disconnecting', airbnb: 'cms.airbnb', missing_title: 'cms.missing_from_airbnb',
   missing_detail: 'cms.airbnb_no_longer_lists_these_homes_on_this_account_stopping_airbnb_sync', stop_sync: 'cms.stop_airbnb_sync', checked_lead: 'cms.checked_listings_keep_their_calendar_prices_and_guest_messages_in_sync_with',
   empty: 'cms.airbnb_returned_no_listings_for_this_account_check_that_you_connected_your', add_details: 'cms.add_details', sync_full_calendar: 'cms_semantics.sync_full_calendar', draft: 'cms.draft', done: 'cms.done',
@@ -363,19 +373,22 @@ const AIRBNB_LABELS = {
 export function airbnbScreenPane(event: H3Event, slug: string): MemberPane<CatalogScreenDocument> {
   const plan = prepareOrganizationPlan({ sql: BATCH_VIEWER.organization })
   const business = organizationFeaturesQuery({ sql: BATCH_VIEWER.organization })
-  return { slug, statements: [plan.query, business], read: async resources => {
+  const summary = prepareConnectionSummary({ sql: BATCH_VIEWER.organization })
+  return { slug, statements: [plan.query, business, ...summary.queries], read: async resources => {
     await assertWorkspaceWide(event, resources)
     const { organization, rows: batch } = resources
     const locale = applicationLocale(event)
     const definition = integrationDefinition('airbnb', locale)
     const effective_plan = plan.read(batch[0]!, organization.id)
     const features = organizationFeaturesFromRow(batch[1]!.results[0] as Parameters<typeof organizationFeaturesFromRow>[0])
+    const connected = summary.read(batch.slice(2)).airbnb?.status === 'connected'
     // Counts and names reach the client as markers it replaces, since they change while the screen is open.
     const labels = Object.fromEntries(Object.entries(AIRBNB_LABELS).map(([name, key]) => [name, platformText(locale, key, { value_1: '§1§', value_2: '§2§', items: '§1§' })]))
     const canManage = await roleAllows({ ...organization, permissions: { integrations: ['update'] } })
     const canBill = await roleAllows({ ...organization, permissions: { billing: ['update'] } })
     const entitled = getPlanEntitlements(effective_plan).channel_sync === true
     Object.assign(labels, {
+      connect: platformText(locale, 'cms.connect_value_1', { value_1: definition.provider_name }),
       airbnb_declined: platformText(locale, 'cms.could_not_start_the_airbnb_connection'), billing: offerActionLabel(offer('airbnb_sync', locale), locale),
       locked: platformText(locale, 'cms.an_owner_of_value_1_can_turn_this_on_from_plan_and', { value_1: organization.name }),
       stopping: platformText(locale, 'cms.stopping_sync'), preparing: platformText(locale, 'cms.preparing_your_home'), unfinished: platformText(locale, 'cms.setup_didn_t_finish_it_finishes_when_you_apply'),
@@ -385,7 +398,10 @@ export function airbnbScreenPane(event: H3Event, slug: string): MemberPane<Catal
       { id: 'homes', label: platformText(locale, 'cms.manage_value_1', { value_1: platformText(locale, 'cms.homes_cd6688') }), icon: 'i-lucide-house', ...catalogFilterLink(slug, 'stay') },
       ...migrates ? [{ id: 'hostaway-migration', label: platformText(locale, 'cms.migrate_from_hostaway'), icon: 'i-lucide-arrow-right-left', to: `/dashboard/${encodeURIComponent(slug)}/integrations/hostaway-migration` }] : [],
     ]
-    return { title: platformText(locale, 'cms.airbnb_sync'), lead: definition.purpose, presentation: dashboardPresentation, fields: [], rows,
+    // Airbnb sync opens like every other connection: its mark and purpose, and what it gets the business until it is connected.
+    return { title: definition.name, presentation: dashboardPresentation, fields: [], rows,
+      intro: { icon: definition.logo, title: definition.purpose, ...connected ? {} : { heading: platformText(locale, 'cms.what_you_get') },
+        rows: connected ? [] : definition.gains.map((gain, index) => ({ id: `gain:${index}`, label: gain.title, summary: gain.text, icon: gain.icon })) },
       airbnb_sync: { api_path: `/api/organizations/${encodeURIComponent(organization.id)}/integrations/airbnb`, entitled, can_manage: canManage,
         products_to: `/dashboard/${encodeURIComponent(slug)}/products`, ...canBill ? { billing_to: offerDestination(offer('airbnb_sync', locale), `/dashboard/${encodeURIComponent(slug)}`), quote_path: `/api/organizations/${encodeURIComponent(organization.id)}/billing/homes` } : {},
         noun: definition.items?.noun ?? '', plural: definition.items?.plural ?? '', labels } }

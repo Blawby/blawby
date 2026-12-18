@@ -581,6 +581,8 @@ const catalogScreenSchema = z.object({
     /** Today where the member's schedule is, by the server's clock: time off's calendar opens on it. Present once the schedule has a time zone. */
     today: z.optional(z.string()),
     weekday: z.optional(z.int().check(z.gte(0)).check(z.lte(6))), max_length: z.optional(z.number().check(z.positive())),
+    /** The account's name: a profile's name field shows it until a public name is saved, as the profile card does. */
+    account_name: z.optional(z.string()),
     options: z.optional(z.array(z.object({ value: z.string(), label: z.string() }))),
   })), /** A preview in a full-screen frame: a signed website, or rows of private content or choices from its document. */
   preview: z.optional(z.object({ url: z.nullable(z.string()), title: z.string(), share: z.optional(z.object({ url: z.url(), label: z.string(), copied: z.string() })), error: z.optional(z.string()), rows: z.optional(z.array(catalogRowSchema)),
@@ -872,9 +874,9 @@ export function googleMapsScreenEndpoint(slug: string, location?: string | null,
   return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'integration', provider: 'google-maps', ...location ? { location } : {}, ...search ? { search: 'true' } : {} })
 }
 
-/** The Connections list, filtered to one plan (`all` shows every row). */
-export function integrationsListEndpoint(slug: string, plan = 'all') {
-  return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'integrations', plan })
+/** The Connections list, filtered to one category (`all` shows every row). */
+export function integrationsListEndpoint(slug: string, category = 'all') {
+  return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'integrations', category })
 }
 
 export function paymentsScreenEndpoint(slug: string, leaf: 'index' | 'payout-method' | 'surcharge' | 'unpaid') {

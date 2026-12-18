@@ -131,7 +131,8 @@ function Weekly({ control, record, ink, save, put, begin }: Part & { record: Mem
 
 function Text_({ control, record, ink, save, put, begin }: Part) {
   const key = control.kind === 'name' ? 'public_name' : 'public_bio'
-  const [value, setValue] = useState(record?.[key] ?? '')
+  const saved = record?.[key] ?? (control.kind === 'name' ? control.account_name : undefined) ?? ''
+  const [value, setValue] = useState(saved)
   const limit = control.max_length ?? 2000
   const problem = control.kind === 'bio' && value.length > limit ? { id: 'profile-introduction-error', message: label(control, 'too_long') } : undefined
   const counter = <Text style={{ color: ink.secondary }}>{label(control, 'characters_available').replace('{value_1}', String(limit - value.length))}</Text>
@@ -140,7 +141,7 @@ function Text_({ control, record, ink, save, put, begin }: Part) {
     <TextField accessibilityLabel={label(control, 'input')} multiline={control.kind === 'bio'} rows={6} scrollEnabled problem={problem} maxLength={control.kind === 'name' ? limit : undefined} value={value} onChangeText={value => { begin(); setValue(value) }} ink={ink} />
     {control.kind === 'bio' ? <Text style={{ color: ink.secondary }}>{value.length} / {limit}</Text> : null}
     {problem ? <View accessibilityRole="alert"><FieldError problem={problem} ink={ink} /></View> : null}
-    {save(control.save_label, () => void put({ [key]: (control.kind === 'name' ? value.trim() : value) || null }), !problem && value !== (record?.[key] ?? ''))}
+    {save(control.save_label, () => void put({ [key]: (control.kind === 'name' ? value.trim() : value) || null }), !problem && value !== saved)}
   </View>
 }
 
@@ -162,12 +163,14 @@ function Photo({ control, record, host, ink, doc, save, put, begin }: Part) {
 }
 
 function Profile({ control, context, record, host, ink, save, put, begin }: Part) {
-  const [name, setName] = useState(record?.public_name ?? '')
+  // The name the profile card shows: the public name once saved, the account's name until then.
+  const shownName = record?.public_name ?? control.account_name ?? ''
+  const [name, setName] = useState(shownName)
   const [bio, setBio] = useState(record?.public_bio ?? '')
   const [photo, setPhoto] = useState(record?.public_photo_url ?? null)
   const [published, setPublished] = useState(Boolean(record?.public_approved))
   const changePhoto = (value: string | null) => { begin(); setPhoto(value) }
-  const changed = name !== (record?.public_name ?? '') || bio !== (record?.public_bio ?? '') || photo !== (record?.public_photo_url ?? null) || published !== Boolean(record?.public_approved)
+  const changed = name !== shownName || bio !== (record?.public_bio ?? '') || photo !== (record?.public_photo_url ?? null) || published !== Boolean(record?.public_approved)
   return <View style={{ gap: 20 }}>
     {photo ? <Image accessibilityLabel={label(control, 'photo')} source={{ uri: photo }} style={{ width: 120, height: 120, borderRadius: 60, alignSelf: 'center' }} /> : null}
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
@@ -177,7 +180,10 @@ function Profile({ control, context, record, host, ink, save, put, begin }: Part
       {photo ? <OutlineButton label={label(control, 'remove')} ink={ink} onPress={() => changePhoto(null)} /> : null}
     </View>
     <TextField accessibilityLabel={label(control, 'name')} placeholder={label(control, 'name')} maxLength={100} value={name} onChangeText={value => { begin(); setName(value) }} ink={ink} />
-    <TextField accessibilityLabel={label(control, 'bio')} placeholder={label(control, 'bio')} multiline grow frame="plain" maxLength={2000} value={bio} onChangeText={value => { begin(); setBio(value) }} ink={ink} />
+    <View style={{ gap: 8 }}>
+      <TextField accessibilityLabel={label(control, 'bio')} placeholder={label(control, 'bio')} multiline grow frame="plain" maxLength={2000} value={bio} onChangeText={value => { begin(); setBio(value) }} ink={ink} />
+      <Text style={{ color: ink.secondary }}>{bio.length} / 2000</Text>
+    </View>
     {context.can_manage ? <ToggleRow label={label(control, 'published')} value={published} setValue={value => { begin(); setPublished(value) }} last ink={ink} /> : null}
     {save(control.save_label, () => void put({ public_name: name.trim() || null, public_bio: bio || null, public_photo_url: photo,
       ...(context.can_manage ? { public_approved: published } : {}) }), changed)}

@@ -18,7 +18,15 @@ const plans = [STARTER_PLAN_ID, GROWTH_PLAN_ID, BUSINESS_PLAN_ID] as const
 export const planIncluding = (entitlement: string) => plans.find(plan => getPlanEntitlements(plan)[entitlement] === true) ?? BUSINESS_PLAN_ID
 export const connectionGroups = [{ id: 'sync', label: 'Sync' }, { id: 'connection', label: 'Connections' }]
 const PLAN_NAMES: Record<'all' | typeof plans[number], string> = { all: 'cms.all', [STARTER_PLAN_ID]: 'cms.free_price', [GROWTH_PLAN_ID]: 'cms.growth_plan_name', [BUSINESS_PLAN_ID]: 'cms.business_plan_name' }
-/** The plan tabs over the Connections list, in the viewer's language; the released Android app filters its own list with them. */
+/** What each connection is for: the Connections list filters by it. */
+const CATEGORIES = { channels: 'cms.channels', calendars: 'cms.calendars', marketing: 'cms.marketing', social: 'cms.social' } as const
+type Category = keyof typeof CATEGORIES
+const CATEGORY: Record<IntegrationKey | 'hostaway-migration', Category> = {
+  'airbnb': 'channels', 'vrbo': 'channels', 'hostaway-migration': 'channels', 'google-calendar': 'calendars',
+  'google-maps': 'marketing', 'google-analytics': 'marketing', 'google-search-console': 'marketing', 'google-ads': 'marketing', 'meta-ads': 'marketing',
+  'facebook': 'social', 'instagram': 'social', 'youtube': 'social', 'discord': 'social',
+}
+/** The plan tabs the released Android app filters its own list with, in the viewer's language. */
 const planFilters = (locale: string) => Object.entries(PLAN_NAMES).map(([value, name]) => ({ value, label: platformText(locale, name) }))
 
 type Summary = ReturnType<ReturnType<typeof prepareConnectionSummary>['read']>
@@ -61,8 +69,7 @@ export async function connectionRows(
         : item.key === 'vrbo' ? t('cms_metadata.integrations.listings')
           : state?.state === 'error' ? [state.name, t('cms.needs_attention')].filter(Boolean).join(' · ')
             : state?.state === 'needs_review' ? t('cms.needs_review')
-              : state?.state === 'authorizing' ? t('cms.continue')
-                : state && status === 'success' ? state.name ?? t('cms.connected') : t('cms.not_connected')
+              : state && status === 'success' ? state.name ?? t('cms.connected') : t('cms.not_connected')
     return {
       id: item.key, label: item.name, ...(status ? { note: { label: description, status: status === 'error' ? 'warning' : status } } : { summary: description }),
       selected_marker: true, group: item.group, plan, icon: item.logo,
@@ -98,25 +105,27 @@ function prepareDashboardConnections(locale: string) {
     } }
 }
 
-/** What the business is connected to, as one list document: the syncs, then the linked accounts, filtered by the plan that includes them. */
-export function integrationsListPane(event: H3Event, slug: string, plan: string): MemberPane<CatalogScreenDocument> {
+/** What the business is connected to, as one list document: the syncs, then the linked accounts, filtered by what they are for. */
+export function integrationsListPane(event: H3Event, slug: string, category: string): MemberPane<CatalogScreenDocument> {
   const connectionsPlan = prepareDashboardConnections(applicationLocale(event))
-  return { slug, statements: connectionsPlan.queries, read: async resources => integrationsList(event, slug, plan, (await connectionsPlan.read(resources)).connections) }
+  return { slug, statements: connectionsPlan.queries, read: async resources => integrationsList(event, slug, category, (await connectionsPlan.read(resources)).connections) }
 }
 
-function integrationsList(event: H3Event, slug: string, plan: string, connections: ConnectionRow[]): CatalogScreenDocument {
-  if (!Object.hasOwn(PLAN_NAMES, plan)) throw new HTTPError({ statusCode: 400, message: `Unknown plan: ${plan}`, data: { code: 'INVALID_PLAN', field: 'plan' } })
+function integrationsList(event: H3Event, slug: string, category: string, connections: ConnectionRow[]): CatalogScreenDocument {
+  if (category !== 'all' && !Object.hasOwn(CATEGORIES, category)) throw new HTTPError({ statusCode: 400, message: `Unknown category: ${category}`, data: { code: 'INVALID_CATEGORY', field: 'category' } })
   const locale = applicationLocale(event)
   const base = `/dashboard/${encodeURIComponent(slug)}/integrations`
-  // A connection opened from a plan's tab keeps the tab: the list beside it reads the plan from the open page's query.
-  const rows = connections.filter(row => row.plan === null || plan === 'all' || row.plan === plan)
-    .map(({ plan: _plan, ...row }) => plan === 'all' || !row.to ? row : { ...row, to: `${row.to}${row.to.includes('?') ? '&' : '?'}${new URLSearchParams({ plan })}` })
+  // Only the categories this business has a connection in are offered.
+  const present = (Object.keys(CATEGORIES) as Category[]).filter(id => connections.some(row => CATEGORY[row.id as keyof typeof CATEGORY] === id))
+  // A connection opened from a category's tab keeps the tab: the list beside it reads the category from the open page's query.
+  const rows = connections.filter(row => category === 'all' || CATEGORY[row.id as keyof typeof CATEGORY] === category)
+    .map(({ plan: _plan, ...row }) => category === 'all' || !row.to ? row : { ...row, to: `${row.to}${row.to.includes('?') ? '&' : '?'}${new URLSearchParams({ category })}` })
   return {
     title: platformText(locale, 'cms.connections'), presentation: dashboardPresentation, fields: [], image_size: 48,
     intro: { rows: [{ id: 'about', label: platformText(locale, 'cms.connect_the_accounts_you_already_use_a_sync_keeps_both_sides_in') }] },
     groups: [{ id: 'sync', label: platformText(locale, 'cms.syncing') }, { id: 'connection', label: platformText(locale, 'cms.connections') }], rows, auto_open: rows[0]?.to,
-    filter_label: platformText(locale, 'cms.plans'), active_filter: plan,
-    filters: planFilters(locale).map(({ value, label }) => ({ value, label, to: value === 'all' ? base : `${base}?${new URLSearchParams({ plan: value })}`,
-      document: { kind: 'catalog_screen' as const, endpoint: integrationsListEndpoint(slug, value) } })),
+    filter_label: platformText(locale, 'cms.categories'), active_filter: category,
+    filters: [{ value: 'all', label: platformText(locale, 'cms.all') }, ...present.map(id => ({ value: id, label: platformText(locale, CATEGORIES[id]) }))].map(({ value, label }) => ({ value, label,
+      to: value === 'all' ? base : `${base}?${new URLSearchParams({ category: value })}`, document: { kind: 'catalog_screen' as const, endpoint: integrationsListEndpoint(slug, value) } })),
   }
 }

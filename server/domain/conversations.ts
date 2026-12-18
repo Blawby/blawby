@@ -142,9 +142,10 @@ export function messageHasContentSql(message: string): string {
 
 /** Blawby's events a guest sees in their own conversation. Staff diagnostics and disputes are the business's. */
 export const GUEST_VISIBLE_EVENTS = [
-  'booking.confirm', 'booking.reject', 'booking.cancel', 'booking.guest_cancelled', 'stay.guest_cancelled', 'stay.host_cancelled', 'channel_stay.cancelled', 'order.cancelled',
+  'booking.confirm', 'booking.reject', 'booking.cancel', 'booking.guest_cancelled', 'channel_stay.cancelled', 'order.cancelled',
   'booking_change.requested', 'booking_change.accepted', 'booking_change.declined', 'booking_change.withdrawn', 'booking_change.moved',
   'payment.payment_captured', 'payment.payment_failed', 'payment.refund_pending', 'payment.refund_succeeded', 'payment.refund_failed', 'payment.refund_canceled',
+  'stay.guest_cancelled', 'stay.host_cancelled',
 ] as const
 export const OPENING_EVENT = 'thread.opening'
 export const SCHEDULED_MESSAGE_EVENT = 'thread.scheduled_message'

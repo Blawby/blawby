@@ -395,6 +395,7 @@
   "cms.add_payout_method": "정산 수단 추가",
   "cms.add_people": "사람 추가",
   "cms.add_period": "시간대 추가",
+  "cms.period_value_1": "시간대 {value_1}",
   "cms.add_photo": "사진 추가",
   "cms.add_photos": "사진 추가",
   "cms.add_photos_room_or_space": "사진, 객실 또는 공간 추가",

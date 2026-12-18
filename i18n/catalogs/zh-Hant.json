@@ -395,6 +395,7 @@
   "cms.add_payout_method": "新增收款方式",
   "cms.add_people": "新增人員",
   "cms.add_period": "新增時段",
+  "cms.period_value_1": "時段 {value_1}",
   "cms.add_photo": "新增相片",
   "cms.add_photos": "新增相片",
   "cms.add_photos_room_or_space": "新增相片、房間或空間",

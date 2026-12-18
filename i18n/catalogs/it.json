@@ -395,6 +395,7 @@
   "cms.add_payout_method": "Aggiungi metodo di accredito",
   "cms.add_people": "Aggiungi persone",
   "cms.add_period": "Aggiungi intervallo",
+  "cms.period_value_1": "Intervallo {value_1}",
   "cms.add_photo": "Aggiungi foto",
   "cms.add_photos": "Aggiungi foto",
   "cms.add_photos_room_or_space": "Aggiungi foto, stanza o spazio",

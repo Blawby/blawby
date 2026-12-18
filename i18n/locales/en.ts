@@ -5120,6 +5120,7 @@ export default {
     "remove_period": "Remove period",
     "closes_next_day": "Closes next day",
     "add_period": "Add period",
+    "period_value_1": "Period {value_1}",
     "guest_message": "Guest message",
     "regular_opening_hours": "Regular opening hours",
     "choose_a_city": "Choose a city",

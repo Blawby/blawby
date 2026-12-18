@@ -395,6 +395,7 @@
   "cms.add_payout_method": "Auszahlungsmethode hinzufügen",
   "cms.add_people": "Personen hinzufügen",
   "cms.add_period": "Zeitraum hinzufügen",
+  "cms.period_value_1": "Zeitraum {value_1}",
   "cms.add_photo": "Foto hinzufügen",
   "cms.add_photos": "Fotos hinzufügen",
   "cms.add_photos_room_or_space": "Fotos, Zimmer oder Bereich hinzufügen",

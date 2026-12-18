@@ -395,6 +395,7 @@
   "cms.add_payout_method": "Ajouter un moyen de virement",
   "cms.add_people": "Ajouter des personnes",
   "cms.add_period": "Ajouter une période",
+  "cms.period_value_1": "Période {value_1}",
   "cms.add_photo": "Ajouter une photo",
   "cms.add_photos": "Ajouter des photos",
   "cms.add_photos_room_or_space": "Ajouter des photos, une pièce ou un espace",

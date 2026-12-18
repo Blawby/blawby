@@ -207,7 +207,7 @@ function prepareBusinessCalendar(event: H3Event, path: unknown, requestedOrg: un
     fromInstant: addLocalDays(first, -1) + 'T00:00:00.000Z', toInstant: addLocalDays(last, 2) + 'T00:00:00.000Z',
   } : null
   const slotStatements = slots ? slotReadQueries(slots) : []
-  const locationPictures = mediaPlacementsJsonSql({ organizationId: { sql: member.organization }, ownerType: { sql: "'business_location'" },
+  const locationPictures = mediaPlacementsJsonSql({ organizationId: { sql: member.organization }, ownerType: 'business_location',
     owners: { sql: 'SELECT l.id' }, includeOrganizationFallback: true })
   const page: BatchQuery[] = [
     calendar.query,

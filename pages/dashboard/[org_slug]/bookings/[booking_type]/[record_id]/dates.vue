@@ -116,7 +116,8 @@ watch(() => [draft.value?.check_in_date, draft.value?.check_out_date], () => { o
 const money = (minor: number) => formatMinorAmount(minor, currency.value!, locale.value)
 // What a later check-out added, asked once its dates are saved: a stay priced by its total is offered its total with the added nights' worth,
 // or, when the home has no price for one of them, its total as it is; at a monthly rate the total already followed, which is stated.
-const asked = ref<{ kind: 'total' | 'monthly'; title: string; lead: string; total: number; amount: number | null } | null>(null)
+// It names the version the dates save made: a save by someone else since then is refused, not overwritten.
+const asked = ref<{ kind: 'total' | 'monthly'; title: string; lead: string; version: number; total: number; amount: number | null } | null>(null)
 const askedTotal = ref('')
 const askedAmount = computed<{ minor: number } | { error: string } | null>(() => {
   if (!asked.value || asked.value.kind !== 'total' || !currency.value) return null
@@ -131,13 +132,13 @@ function ask(extension: { nights: number; amount_minor: number | null }) {
   const count = extension.nights
   if (stay.monthly_rate_minor !== null) {
     const amount = money(extension.amount_minor!)
-    asked.value = { kind: 'monthly', title: t('cms.this_extension_adds_value_1', { value_1: amount }), total: stay.total_minor, amount: extension.amount_minor,
+    asked.value = { kind: 'monthly', title: t('cms.this_extension_adds_value_1', { value_1: amount }), version: stay.version, total: stay.total_minor, amount: extension.amount_minor,
       lead: t('cms.extension_monthly_total_now', { rate: money(stay.monthly_rate_minor), total: money(stay.total_minor), amount, count }, count) }
     return
   }
   asked.value = extension.amount_minor === null
-    ? { kind: 'total', title: t('cms.add_an_amount_for_this_extension'), lead: t('cms.extension_nights_unpriced', { count }, count), total: stay.total_minor, amount: null }
-    : { kind: 'total', title: t('cms.add_value_1_for_this_extension', { value_1: money(extension.amount_minor) }), total: stay.total_minor, amount: extension.amount_minor,
+    ? { kind: 'total', title: t('cms.add_an_amount_for_this_extension'), version: stay.version, lead: t('cms.extension_nights_unpriced', { count }, count), total: stay.total_minor, amount: null }
+    : { kind: 'total', title: t('cms.add_value_1_for_this_extension', { value_1: money(extension.amount_minor) }), version: stay.version, total: stay.total_minor, amount: extension.amount_minor,
         lead: t('cms.extension_total_before', { total: money(stay.total_minor), count }, count) }
   askedTotal.value = minorAmountToMajor(stay.total_minor + (extension.amount_minor ?? 0), currency.value)
 }
@@ -150,7 +151,7 @@ async function answer() {
   saving.value = true
   failure.value = ''
   try {
-    await b.stayChange.save({ version: stay.version, check_in_date: stay.check_in_date, check_out_date: stay.check_out_date, adults: stay.adults, children: stay.children, total_minor: askedMinor.value })
+    await b.stayChange.save({ version: asked.value.version, check_in_date: stay.check_in_date, check_out_date: stay.check_out_date, adults: stay.adults, children: stay.children, total_minor: askedMinor.value })
     await leave()
   } catch (cause) {
     failure.value = getErrorMessage(cause, t('cms.the_reservation_could_not_be_changed'))

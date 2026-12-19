@@ -170,7 +170,7 @@ export const BOOKINGS_TOOLS: McpToolDefinition[] = [
   }),
   organizationTool({ name: 'update_product_booking', outputSchema: { type: 'object', anyOf: [nightBookingReceipt,
     { type: 'object', properties: { booking_id: text, unit: { const: 'slot' }, version, private_notes: nullableText }, required: ['booking_id', 'unit', 'version', 'private_notes'] }] }, domain: 'bookings', minimumRole: 'member',
-    description: 'Edit the team’s private notes, or update the dates, party, guest details, total or monthly rate of a host-entered stay; a stay at a monthly rate keeps its rate when its dates change and its total follows. Use the latest booking version. Use request_product_booking_change for timed inventory changes.',
+    description: 'Edit the team’s private notes, or update the dates, party, guest details, total or monthly rate of a host-entered stay; a stay at a monthly rate keeps its rate when its dates change and its total follows. A stay priced by its total keeps that total when its dates change: when check-out moves later and this call leaves the price as it was, the receipt carries extension with the saved total_minor and monthly_rate_minor. For a stay priced by its total, extension.amount_minor is what the added nights cost at the home’s prices: ask the user whether to add it, then send total_minor as the saved total plus the agreed amount with the returned version; null means the home has no price for those nights, so ask the user for the amount. At a monthly rate the saved total already includes it; send nothing. A call that sets a total or rate with the new dates gets no extension. Use the latest booking version. Use request_product_booking_change for timed inventory changes.',
     inputSchema: { booking_id: bookingId, version, ...nightBookingFields, overbooking: { type: 'boolean', description: 'Owners and admins: true saves a stay on nights another stay holds, as overbooked. Send it only after the first call was refused with STAY_OVERLAP and the user chose to add the stay anyway.' }, anyOf: Object.keys(nightBookingFields).map(field => ({ required: [field] })) },
     required: ['booking_id', 'version'],
   }),
@@ -330,9 +330,12 @@ export async function handleBookingsTools(ctx: McpExecutorContext): Promise<unkn
     WHERE b.id=? AND b.organization_id=?`, [id, organizationId])
   if (!row) throw new HTTPError({ statusCode: 404, message: 'Booking not found in this organization' })
   const access = row.unit === 'nights' ? await stayAccessFor(principal) : undefined
+  // A stay whose check-out moved later reports what the added nights are worth to whoever reads payments.
+  const stayReceipt = async ({ extension, ...stay }: Awaited<ReturnType<typeof updateStay>>) =>
+    nightBookingMutation(stay, extension && await roleAllows({ ...principal, permissions: { payments: ['read'] } }) ? extension : undefined)
   if (toolName === 'update_product_booking') {
     const { booking_id: _bookingId, ...patch } = args
-    if (access) return nightBookingMutation(await updateStay(db, env, access, id, { ...patch, version: args.version }, await callerLocale()))
+    if (access) return stayReceipt(await updateStay(db, env, access, id, { ...patch, version: args.version }, await callerLocale()))
     if (Object.keys(patch).some(field => field !== 'version' && field !== 'private_notes')) throw new HTTPError({ statusCode: 422, message: 'Use request_product_booking_change to update a timed booking' })
     const booking = await setBookingNote(db, { organizationId, bookingId: id }, { ...patch, private_notes: patch.private_notes ?? '' })
     await publishConversationEvent(env, db, { conversationId: row.conversation_id, type: 'MESSAGE_UPDATE' })
@@ -383,7 +386,7 @@ export async function handleBookingsTools(ctx: McpExecutorContext): Promise<unkn
     const proposal = await changeBooking(db, env, {
       organizationId, bookingId: id, actorUserId: organization.userId, body: args, apply: args.apply === true, idempotencyKey: key, stayAccess: access,
     }, await callerLocale())
-    if (proposal.kind === 'stay') return nightBookingMutation(proposal.stay)
+    if (proposal.kind === 'stay') return stayReceipt(proposal.stay)
     operationalRecord = await getThreadOperationalRecord(db, proposal.conversationId)
     if (!operationalRecord || operationalRecord.id !== id || operationalRecord.organization_id !== organizationId) throw new HTTPError({ statusCode: 404, message: 'Operational booking record not found in this organization' })
     return { success: true, conversation_id: proposal.conversationId, change_status: proposal.changeStatus, record: mcpBookingRecord(operationalRecord) }

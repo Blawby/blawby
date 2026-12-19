@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:3f6eb49a618351f3157ca94d579e0901d38b4e9d6cbd59b63735b6edb91dbae9",
-  "documentationFingerprint": "sha256:e20a05fd7d1dfcc656a28b8baf664170d97b580391023942c43e00e3a3467797",
+  "fingerprint": "sha256:7bf4edc751f8b1abe1ecc0618f2320efd43c81727a5e635e442aad420da6be0c",
+  "documentationFingerprint": "sha256:e4fc5efe3a4941fe751ee07d40450c7b764928f311c6ba90e2745e4017cd479e",
   "tools": [
     {
       "name": "add_connected_calendar",
@@ -34093,6 +34093,42 @@
                 "minLength": 1,
                 "type": "string"
               },
+              "extension": {
+                "additionalProperties": false,
+                "description": "Present, for a caller who reads payments, when the change moved check-out later with check-in kept and left the price as it was: a change that also set a total, a rate or another way of pricing returns none. At a monthly rate the saved total already includes amount_minor and nothing is to be sent. For a stay priced by its total, ask the host, then send total_minor as the saved total_minor plus the amount they agree, with the returned version.",
+                "properties": {
+                  "amount_minor": {
+                    "description": "Null when the home has no price for one of those nights: ask the host for the amount. Otherwise what the added nights are worth, in whole minor units of the stay currency: at a monthly rate, what they added to the total; for a stay priced by its total, those nights at the home's nightly prices and length-of-stay discounts, which the total does not include until it is updated.",
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "from": {
+                    "description": "The first night added: the check-out before the change.",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                    "type": "string"
+                  },
+                  "nights": {
+                    "description": "How many nights were added.",
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "from",
+                  "nights",
+                  "amount_minor"
+                ],
+                "type": "object"
+              },
+              "monthly_rate_minor": {
+                "description": "The saved monthly rate, or null for a stay priced by its total; present with extension.",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
               "product_id": {
                 "minLength": 1,
                 "type": "string"
@@ -34107,6 +34143,10 @@
               },
               "success": {
                 "const": true
+              },
+              "total_minor": {
+                "description": "The saved total, in whole minor units; present with extension.",
+                "type": "integer"
               },
               "unit": {
                 "const": "nights"
@@ -86784,6 +86824,42 @@
             "minLength": 1,
             "type": "string"
           },
+          "extension": {
+            "additionalProperties": false,
+            "description": "Present, for a caller who reads payments, when the change moved check-out later with check-in kept and left the price as it was: a change that also set a total, a rate or another way of pricing returns none. At a monthly rate the saved total already includes amount_minor and nothing is to be sent. For a stay priced by its total, ask the host, then send total_minor as the saved total_minor plus the amount they agree, with the returned version.",
+            "properties": {
+              "amount_minor": {
+                "description": "Null when the home has no price for one of those nights: ask the host for the amount. Otherwise what the added nights are worth, in whole minor units of the stay currency: at a monthly rate, what they added to the total; for a stay priced by its total, those nights at the home's nightly prices and length-of-stay discounts, which the total does not include until it is updated.",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "from": {
+                "description": "The first night added: the check-out before the change.",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                "type": "string"
+              },
+              "nights": {
+                "description": "How many nights were added.",
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "from",
+              "nights",
+              "amount_minor"
+            ],
+            "type": "object"
+          },
+          "monthly_rate_minor": {
+            "description": "The saved monthly rate, or null for a stay priced by its total; present with extension.",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "product_id": {
             "minLength": 1,
             "type": "string"
@@ -86795,6 +86871,10 @@
               "cancelled"
             ],
             "type": "string"
+          },
+          "total_minor": {
+            "description": "The saved total, in whole minor units; present with extension.",
+            "type": "integer"
           },
           "unit": {
             "const": "nights"
@@ -115413,6 +115493,42 @@
                 "minLength": 1,
                 "type": "string"
               },
+              "extension": {
+                "additionalProperties": false,
+                "description": "Present, for a caller who reads payments, when the change moved check-out later with check-in kept and left the price as it was: a change that also set a total, a rate or another way of pricing returns none. At a monthly rate the saved total already includes amount_minor and nothing is to be sent. For a stay priced by its total, ask the host, then send total_minor as the saved total_minor plus the amount they agree, with the returned version.",
+                "properties": {
+                  "amount_minor": {
+                    "description": "Null when the home has no price for one of those nights: ask the host for the amount. Otherwise what the added nights are worth, in whole minor units of the stay currency: at a monthly rate, what they added to the total; for a stay priced by its total, those nights at the home's nightly prices and length-of-stay discounts, which the total does not include until it is updated.",
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "from": {
+                    "description": "The first night added: the check-out before the change.",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                    "type": "string"
+                  },
+                  "nights": {
+                    "description": "How many nights were added.",
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "from",
+                  "nights",
+                  "amount_minor"
+                ],
+                "type": "object"
+              },
+              "monthly_rate_minor": {
+                "description": "The saved monthly rate, or null for a stay priced by its total; present with extension.",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
               "product_id": {
                 "minLength": 1,
                 "type": "string"
@@ -115424,6 +115540,10 @@
                   "cancelled"
                 ],
                 "type": "string"
+              },
+              "total_minor": {
+                "description": "The saved total, in whole minor units; present with extension.",
+                "type": "integer"
               },
               "unit": {
                 "const": "nights"
@@ -142480,7 +142600,7 @@
     {
       "name": "update_product_booking",
       "title": "Update product booking",
-      "description": "Edit the team’s private notes, or update the dates, party, guest details, total or monthly rate of a host-entered stay; a stay at a monthly rate keeps its rate when its dates change and its total follows. Use the latest booking version. Use request_product_booking_change for timed inventory changes.",
+      "description": "Edit the team’s private notes, or update the dates, party, guest details, total or monthly rate of a host-entered stay; a stay at a monthly rate keeps its rate when its dates change and its total follows. A stay priced by its total keeps that total when its dates change: when check-out moves later and this call leaves the price as it was, the receipt carries extension with the saved total_minor and monthly_rate_minor. For a stay priced by its total, extension.amount_minor is what the added nights cost at the home’s prices: ask the user whether to add it, then send total_minor as the saved total plus the agreed amount with the returned version; null means the home has no price for those nights, so ask the user for the amount. At a monthly rate the saved total already includes it; send nothing. A call that sets a total or rate with the new dates gets no extension. Use the latest booking version. Use request_product_booking_change for timed inventory changes.",
       "inputSchema": {
         "additionalProperties": false,
         "anyOf": [
@@ -142665,6 +142785,42 @@
                 "minLength": 1,
                 "type": "string"
               },
+              "extension": {
+                "additionalProperties": false,
+                "description": "Present, for a caller who reads payments, when the change moved check-out later with check-in kept and left the price as it was: a change that also set a total, a rate or another way of pricing returns none. At a monthly rate the saved total already includes amount_minor and nothing is to be sent. For a stay priced by its total, ask the host, then send total_minor as the saved total_minor plus the amount they agree, with the returned version.",
+                "properties": {
+                  "amount_minor": {
+                    "description": "Null when the home has no price for one of those nights: ask the host for the amount. Otherwise what the added nights are worth, in whole minor units of the stay currency: at a monthly rate, what they added to the total; for a stay priced by its total, those nights at the home's nightly prices and length-of-stay discounts, which the total does not include until it is updated.",
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "from": {
+                    "description": "The first night added: the check-out before the change.",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                    "type": "string"
+                  },
+                  "nights": {
+                    "description": "How many nights were added.",
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "from",
+                  "nights",
+                  "amount_minor"
+                ],
+                "type": "object"
+              },
+              "monthly_rate_minor": {
+                "description": "The saved monthly rate, or null for a stay priced by its total; present with extension.",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
               "product_id": {
                 "minLength": 1,
                 "type": "string"
@@ -142676,6 +142832,10 @@
                   "cancelled"
                 ],
                 "type": "string"
+              },
+              "total_minor": {
+                "description": "The saved total, in whole minor units; present with extension.",
+                "type": "integer"
               },
               "unit": {
                 "const": "nights"
@@ -152528,7 +152688,7 @@
         "mark_conversation_read": "sha256:4284ca380f9c4245e346ef2952bbb3d0e49719491d6a3ada129bf55a681672a4",
         "mark_conversation_unread": "sha256:93abd5acbb4e271d1a1bf843bc1c9a3ef04a44e20b3252461c089d612ab69161",
         "reject_product_booking": "sha256:e32106c950ae05df69644bff5533cee3a4bd1fbdf5b6fffdaaebe361c0cad461",
-        "request_product_booking_change": "sha256:859d8118e495dbd1f0e323ce041f529dc15c395fddf46a5e94260208af80fe59",
+        "request_product_booking_change": "sha256:0442efa9ebae717d9ba4e04cf297b2222b6e44f0ba38abff3fe6ae3ea376634d",
         "send_message": "sha256:85dc785dc198b1691b30e562b7a0e596da7a387a23ca51a439010a15f42e589b",
         "start_conversation": "sha256:a39d46341c069673d967628f78638bb7ddbcf94a8689796860962531e8d2192d",
         "update_conversation_group": "sha256:9e592077c678b7f3e11eb78535391b0d8ae3cff57f58e5ba78923e20710142c5"

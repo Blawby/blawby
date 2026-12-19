@@ -2205,7 +2205,7 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
   const shipCard = await getTask(db, ownerView, shipTask!.id)
   await db.prepare("DELETE FROM member WHERE id = 'card-owner'").run()
   assert.deepEqual([shipCard.title, shipCard.detail, shipCard.face, shipCard.image_url, shipCard.status_line],
-   ['Ship order #1001 to Somchai', 'Chess set (Ruby reds) × 1, Chess set (Celadon) × 1', 'photo', null, 'Ship to LA · Studio'])
+   ['Ship order #1001 to Somchai', 'Chess set (Ruby reds) × 1, Chess set (Celadon) × 1', 'photo', null, 'Ship to LA'])
   // Settled as quoted (Ruby reds from stock, Celadon made to order): the quoted date, and the task due at the end of that day.
   assert.equal(paid?.ship_by, quote.ship_by)
   assert.equal(await db.prepare("SELECT due_at FROM tasks WHERE subject_id = ?").bind(paid!.id).first('due_at'), new Date(`${quote.ship_by}T23:59:00+07:00`).toISOString())

@@ -653,7 +653,7 @@ test('a month\'s Transactions link lists a payment made just after midnight on i
     const last = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0)).toISOString().slice(0, 10)
     await expect(page).toHaveURL(new RegExp(`/earnings/transactions\\?from=${month}-01&through=${last}$`))
     const day = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${month}-01T00:00:00Z`))
-    await expect(visibleRow(page, fixture)).toContainText(`Paid ${day}`)
+    await expect(visibleRow(page, fixture)).toContainText(`Paid · ${day}`)
     await picture(page, info, 'row-07-transactions-local-day')
   } finally {
     try { sql(`DELETE FROM payments WHERE id = '${fixture}'`) } finally { await release() }

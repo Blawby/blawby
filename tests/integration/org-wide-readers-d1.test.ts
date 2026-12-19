@@ -31,7 +31,7 @@ const ANSWERED: Record<string, [owner: number, member: number]> = {
   [catalog('view=integration&provider=google-maps')]: [200, 404],
   [catalog('view=integration&provider=airbnb')]: [200, 404],
   [catalog('view=integration&provider=vrbo')]: [200, 404],
-  [catalog('view=integrations&plan=all')]: [200, 404],
+  [catalog('view=integrations&category=channels')]: [200, 404],
   '/api/dashboard/integrations/rows?org=org-a&provider=facebook': [200, 404],
   '/api/dashboard/integrations/rows?org=org-a&provider=vrbo': [200, 404],
   [catalog('view=earnings&leaf=index')]: [200, 403],
@@ -58,7 +58,7 @@ const SHOWN: Record<string, [title: string, line?: string]> = {
   [catalog('view=integration&provider=google-maps')]: ['Google Maps sync', 'Add a location first, then connect it to its Google Maps place.'],
   [catalog('view=integration&provider=airbnb')]: ['Airbnb sync', 'Manage homes'],
   [catalog('view=integration&provider=vrbo')]: ['Vrbo sync', 'Upgrade to Business'],
-  [catalog('view=integrations&plan=all')]: ['Connections', 'Airbnb sync'],
+  [catalog('view=integrations&category=channels')]: ['Connections', 'Airbnb sync'],
   [catalog('view=earnings&leaf=index')]: ['Earnings', 'Confirmed booking value'],
   // Its rows are checked by id below.
   [catalog('view=earnings&leaf=refunds')]: ['Refunds and disputes'],

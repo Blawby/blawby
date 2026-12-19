@@ -6073,5 +6073,11 @@
   "cms.change_dates_guests_and_price": "Modifier les dates, les voyageurs et le prix",
   "cms.priced_by": "Prix par",
   "cms.monthly_rate": "Tarif mensuel",
-  "cms.monthly_rate_due_on_the_1st": "Pour les séjours de 28 nuits ou plus. Le premier mois incomplet est dû à l’arrivée, puis le loyer est dû le 1er de chaque mois ; les premier et dernier mois incomplets sont calculés au prorata des jours."
+  "cms.monthly_rate_due_on_the_1st": "Pour les séjours de 28 nuits ou plus. Le premier mois incomplet est dû à l’arrivée, puis le loyer est dû le 1er de chaque mois ; les premier et dernier mois incomplets sont calculés au prorata des jours.",
+  "cms.add_value_1_for_this_extension": "Ajouter {value_1} pour cette prolongation ?",
+  "cms.extension_total_before": "Le total était de {total} avant l’ajout de {count} nuit. | Le total était de {total} avant l’ajout de {count} nuits.",
+  "cms.extension_monthly_total_now": "À {rate} par mois, le total est maintenant de {total} : {amount} de plus pour {count} nuit ajoutée. | À {rate} par mois, le total est maintenant de {total} : {amount} de plus pour {count} nuits ajoutées.",
+  "cms.extension_nights_unpriced": "La nuit ajoutée n’a pas de prix défini pour ce logement. | Certaines des {count} nuits ajoutées n’ont pas de prix défini pour ce logement.",
+  "cms.add_an_amount_for_this_extension": "Ajouter un montant pour cette prolongation ?",
+  "cms.this_extension_adds_value_1": "Cette prolongation ajoute {value_1}"
 }

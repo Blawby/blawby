@@ -1,6 +1,26 @@
 <template>
   <!-- Airbnb's Change reservation: the dates, who is coming and the price, saved once. -->
+  <!-- Once a later check-out is saved, the host is asked what the added nights add to the total: suggested, theirs to change. -->
   <DashboardLeafPanel
+    v-if="asked"
+    id="booking-extension"
+    :title="asked.title"
+    :lead="asked.lead"
+    :saving="saving"
+    :disabled="asked.kind === 'total' && (askedMinor === null || (asked.amount === null && askedMinor === asked.total))"
+    :save-label="asked.kind === 'monthly' ? $t('cms.done') : askedMinor !== null && askedMinor !== asked.total ? $t('cms.add_value_1', { value_1: money(askedMinor - asked.total) }) : $t('cms.save')"
+    :cancel-label="asked.kind === 'monthly' ? undefined : $t('cms.not_now')"
+    :desktop-cancel="asked.kind !== 'monthly'"
+    :error="failure"
+    data-testid="stay-extension"
+    @save="answer()"
+  >
+    <UFormField v-if="asked.kind === 'total'" :label="$t('cms.stay_total_value_1', { value_1: currency })" :error="askedAmount && 'error' in askedAmount ? askedAmount.error : undefined" required>
+      <UInput v-model="askedTotal" inputmode="decimal" class="w-full" data-testid="stay-extension-total" />
+    </UFormField>
+  </DashboardLeafPanel>
+  <DashboardLeafPanel
+    v-else
     id="booking-dates"
     :title="$t('cms.change_dates_guests_and_price')"
     :saving="saving"
@@ -47,7 +67,7 @@
 import { bookingEditorKey } from '~/components/dashboard/BookingDetails.vue'
 import { getErrorMessage } from '~/utils/errors'
 import { isCurrencyCode } from '~/shared/currencies'
-import { majorAmountToMinor, minorAmountToMajor } from '~/shared/prices'
+import { formatMinorAmount, majorAmountToMinor, minorAmountToMajor } from '~/shared/prices'
 const { t, locale } = useI18n()
 
 
@@ -93,14 +113,62 @@ watch(overlap, async (held) => {
 // The refusal named the stays on the nights it was sent with: other nights withdraw it and Save anyway.
 watch(() => [draft.value?.check_in_date, draft.value?.check_out_date], () => { overlap.value = null })
 
+const money = (minor: number) => formatMinorAmount(minor, currency.value!, locale.value)
+// What a later check-out added, asked once its dates are saved: a stay priced by its total is offered its total with the added nights' worth,
+// or, when the home has no price for one of them, its total as it is; at a monthly rate the total already followed, which is stated.
+// It names the version the dates save made: a save by someone else since then is refused, not overwritten.
+const asked = ref<{ kind: 'total' | 'monthly'; title: string; lead: string; version: number; total: number; amount: number | null } | null>(null)
+const askedTotal = ref('')
+const askedAmount = computed<{ minor: number } | { error: string } | null>(() => {
+  if (!asked.value || asked.value.kind !== 'total' || !currency.value) return null
+  try { return { minor: majorAmountToMinor(askedTotal.value.trim(), currency.value) } } catch (cause) { return { error: getErrorMessage(cause, t('cms.enter_a_valid_stay_total')) } }
+})
+const askedMinor = computed(() => askedAmount.value && 'minor' in askedAmount.value ? askedAmount.value.minor : null)
+const leave = () => navigateTo(level.to.value ?? level.path.value)
+
+function ask(extension: { nights: number; amount_minor: number | null }) {
+  const stay = b.stayChange.stay.value
+  if (!stay || !currency.value) throw new Error(t('cms.the_stay_is_not_loaded'))
+  const count = extension.nights
+  if (stay.monthly_rate_minor !== null) {
+    const amount = money(extension.amount_minor!)
+    asked.value = { kind: 'monthly', title: t('cms.this_extension_adds_value_1', { value_1: amount }), version: stay.version, total: stay.total_minor, amount: extension.amount_minor,
+      lead: t('cms.extension_monthly_total_now', { rate: money(stay.monthly_rate_minor), total: money(stay.total_minor), amount, count }, count) }
+    return
+  }
+  asked.value = extension.amount_minor === null
+    ? { kind: 'total', title: t('cms.add_an_amount_for_this_extension'), version: stay.version, lead: t('cms.extension_nights_unpriced', { count }, count), total: stay.total_minor, amount: null }
+    : { kind: 'total', title: t('cms.add_value_1_for_this_extension', { value_1: money(extension.amount_minor) }), version: stay.version, total: stay.total_minor, amount: extension.amount_minor,
+        lead: t('cms.extension_total_before', { total: money(stay.total_minor), count }, count) }
+  askedTotal.value = minorAmountToMajor(stay.total_minor + (extension.amount_minor ?? 0), currency.value)
+}
+
+async function answer() {
+  const stay = b.stayChange.stay.value
+  if (saving.value || !asked.value || !stay) return
+  if (asked.value.kind === 'monthly' || askedMinor.value === asked.value.total) return leave()
+  if (askedMinor.value === null) return
+  saving.value = true
+  failure.value = ''
+  try {
+    await b.stayChange.save({ version: asked.value.version, check_in_date: stay.check_in_date, check_out_date: stay.check_out_date, adults: stay.adults, children: stay.children, total_minor: askedMinor.value })
+    await leave()
+  } catch (cause) {
+    failure.value = getErrorMessage(cause, t('cms.the_reservation_could_not_be_changed'))
+  } finally {
+    saving.value = false
+  }
+}
+
 async function save(overbooking = false) {
   if (saving.value || !edited.value) return
   saving.value = true
   failure.value = ''
   overlap.value = null
   try {
-    await b.stayChange.save({ ...edited.value, ...(overbooking ? { overbooking: true as const } : {}) })
-    await navigateTo(level.to.value ?? level.path.value)
+    const extension = await b.stayChange.save({ ...edited.value, ...(overbooking ? { overbooking: true as const } : {}) })
+    if (extension && extension.amount_minor !== 0) ask(extension)
+    else await leave()
   } catch (cause) {
     overlap.value = stayOverlap(cause, locale.value)
     if (!overlap.value) failure.value = getErrorMessage(cause, t('cms.the_reservation_could_not_be_changed'))

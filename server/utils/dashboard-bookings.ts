@@ -21,7 +21,7 @@ import { bookedRecordsInRange, type BookedRecordInRange } from '~/server/domain/
 import { BOOKING_RECORDS_SQL, bookingDay, guestRequestMappingQuery, guestRequestQuery, requestActions, threadOperationalRecordFromRow, threadOperationalRecordQuery, validateGuestRequest, type BookedRecord } from '~/server/domain/requests'
 import { guestReplyAccountQuery, guestReplyDestination, type GuestReplyAccount } from '~/server/domain/guest-threads/operations'
 import { pendingStayChangesFromRows, pendingStayChangesQuery } from '~/server/domain/guest-threads/stay-change-requests'
-import { calendarStays, canReleaseStayNights, dashboardStayEditQueries, prepareStayReservationHome, prepareStayHomesDocument, prepareStayCalendar, stayAccessFor, stayCalendarHomeIds, stayDetailFrom, stayDetailQuery, stayDetailSelection, type StayHome, type StayNight, type StayReservationHome } from '~/server/domain/stays'
+import { calendarStays, canReleaseStayNights, dashboardStayEditQueries, prepareStayReservationHome, prepareStayHomesDocument, prepareStayCalendar, stayAccessFor, stayCalendarHomeIds, stayDetailFrom, stayDetailQuery, stayDetailSelection, type StayDetail, type StayExtension, type StayHome, type StayNight, type StayReservationHome } from '~/server/domain/stays'
 import { guestThreadChannelQuery, parseGuestThreadChannel, type GuestThreadChannelRow } from '~/server/domain/guest-threads/channel-messages'
 import { calendarLocationAccessSql, placesCalendarOf, placesCalendarQueries, placesWindow } from '~/server/domain/places'
 import { prepareStaffBookingDetails } from '~/server/utils/dashboard-booking-details'
@@ -43,6 +43,11 @@ export function nightBooking<T extends { id: string }>({ id, ...record }: T) {
   return { ...record, booking_id: id, unit: 'nights' as const }
 }
 
+/** A stay a dashboard write saved, with the nights a later check-out added and their worth for whoever reads payments. */
+export function savedStayResponse({ extension, ...stay }: StayDetail & { extension?: StayExtension }, canReadPayments: boolean) {
+  return { booking: nightBooking(stay), ...canReadPayments && extension && { extension } }
+}
+
 /** Released native decoders require both keys. No checkout or linked calendar owns nights now. */
 export function dashboardCalendarNight(night: StayNight) {
   return { ...night, held_until: null, calendar: null }
@@ -61,15 +66,15 @@ export async function dashboardBookingContext(event: H3Event, action: 'read' | '
   ) : null
   const patchBody = patch && 'body' in patch ? patch.body : undefined
   const changesStay = patchBody ? bookingPatchChangesStay(patchBody) : false
-  const stayQueries = changesStay ? dashboardStayEditQueries({ query: BATCH_VIEWER.organization }, bookingId, patchBody?.check_in_date) : []
-  const [memberResult, bookingResult, stayResult, homeResult] = preloaded ?? await executeBatch(db, [
+  const stayQueries = changesStay ? dashboardStayEditQueries({ query: BATCH_VIEWER.organization, params: [] }, bookingId, patchBody!) : []
+  const [memberResult, bookingResult, stayResult, homeResult, ...nightResults] = preloaded ?? await executeBatch(db, [
     membership, withViewer(membership, bookingAccessQuery(bookingId)), ...stayQueries.map(query => withViewer(membership, query)),
   ], { operation: 'Read dashboard booking access' })
   const organization = organizationFrom(memberResult?.results[0])
   const principal = memberAccessPrincipal(organization, { env, event })
   const workspace = await stayAccessFor(principal)
   const booking = bookingResult?.results[0] as Pick<BookedRecord, 'unit' | 'status' | 'respond_by' | 'product_id' | 'location_id' | 'product_kind'>
-    & { conversation_id: string; conversation_location_id: string | null; assigned: number; granted: number; operates: number } | undefined
+    & { conversation_id: string; conversation_location_id: string | null; assigned: number; granted: number; operates: number; can_read_payments: number } | undefined
   const hasReadAccess = booking?.granted || booking?.assigned || workspace.manage
   const hasUpdateAccess = booking?.operates || booking?.assigned || workspace.manage
   if (!booking || (action === 'read' ? !hasReadAccess : !hasUpdateAccess || (readPatch && !changesStay && !hasReadAccess))) {
@@ -79,7 +84,7 @@ export async function dashboardBookingContext(event: H3Event, action: 'read' | '
     ? { ...workspace, manage: true as const, listingId: booking.product_id, operationalOnly: true }
     : workspace
   if (patch && 'error' in patch) throw patch.error
-  const stayEdit = changesStay ? { current: stayResult?.results[0], home: homeResult?.results[0] } : undefined
+  const stayEdit = changesStay ? { current: stayResult?.results[0], home: homeResult?.results[0], nights: nightResults } : undefined
   return { db, env, session, userId, organization, principal, access, bookingId, booking, patchBody, stayEdit }
 }
 

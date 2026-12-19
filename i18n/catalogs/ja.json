@@ -6073,5 +6073,11 @@
   "cms.change_dates_guests_and_price": "日程・ゲスト・料金を変更",
   "cms.priced_by": "料金の決め方",
   "cms.monthly_rate": "月額料金",
-  "cms.monthly_rate_due_on_the_1st": "28泊以上の滞在向け。最初の端数月はチェックイン時、その後の家賃は毎月1日が支払期日です。最初と最後の端数月は日割りで計算されます。"
+  "cms.monthly_rate_due_on_the_1st": "28泊以上の滞在向け。最初の端数月はチェックイン時、その後の家賃は毎月1日が支払期日です。最初と最後の端数月は日割りで計算されます。",
+  "cms.add_value_1_for_this_extension": "この延長分として{value_1}を追加しますか？",
+  "cms.extension_total_before": "{count}泊を追加する前の合計は{total}でした。 | {count}泊を追加する前の合計は{total}でした。",
+  "cms.extension_monthly_total_now": "月額{rate}で、合計は{total}になりました。追加した{count}泊分で{amount}増えています。 | 月額{rate}で、合計は{total}になりました。追加した{count}泊分で{amount}増えています。",
+  "cms.extension_nights_unpriced": "追加した泊にはこの物件の料金が設定されていません。 | 追加した{count}泊の一部にはこの物件の料金が設定されていません。",
+  "cms.add_an_amount_for_this_extension": "この延長分の金額を追加しますか？",
+  "cms.this_extension_adds_value_1": "この延長で{value_1}が加算されます"
 }

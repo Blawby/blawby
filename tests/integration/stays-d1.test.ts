@@ -2074,6 +2074,7 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
     dashboard.get('/api/dashboard/bookings/calendar', dashboardCalendarRoute)
     dashboard.get('/api/dashboard/catalog', dashboardCatalogRoute)
     dashboard.patch('/api/dashboard/stay-homes/:product_id', stayHomePatchRoute)
+    dashboard.patch('/api/editor/organizations/:organization_id/products/:product_id', productPatchRoute)
     dashboard.get('/api/dashboard/stay-homes/nights', stayNightsRoute)
     dashboard.post('/api/dashboard/stay-homes/nights', saveStayNightsRoute)
     dashboard.post('/api/dashboard/stay-homes/nights/dates', selectStayNightDatesRoute)
@@ -2204,12 +2205,14 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
     }
     const homePath = `/api/dashboard/stay-homes/${cabin.id}`
     const emptyDiscounts = await readStaySettings('', 'discounts')
-    assert.deepEqual(emptyDiscounts.rows.map(row => [row.id, row.summary, row.badge?.label]), [
-      ['last-minute', 'For guests who book close to arrival', 'Add'],
-      ['early-bird', 'For guests who book well ahead of arrival', 'Add'],
-      ['discounts', 'For guests who book longer stays', 'Add'],
+    assert.deepEqual(emptyDiscounts.rows.map(row => [row.id, row.summary, row.value]), [
+      ['weekly', 'For 7 nights or more', undefined],
+      ['monthly', 'For 28 nights or more', undefined],
+      ['last-minute', 'For guests who book close to arrival', undefined],
+      ['early-bird', 'For guests who book well ahead of arrival', undefined],
+      ['trip-length', 'For guests who book longer stays', undefined],
     ])
-    for (const card of emptyDiscounts.rows.slice(0, 2)) {
+    for (const card of emptyDiscounts.rows.filter(row => row.id === 'last-minute' || row.id === 'early-bird')) {
       const empty = await readStaySettings('/' + card.id, 'discounts')
       assert.equal(empty.lead, card.summary)
       assert.deepEqual(empty.rows.map(row => row.label), ['Add discount'])
@@ -2226,10 +2229,13 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
     const configured = await hostRequest('PATCH', homePath, { timezone: 'UTC', calendar_rules: { pricing_rules } })
     assert.equal(configured.status, 200, await configured.clone().text())
     const discounts = await readStaySettings('', 'discounts')
-    assert.deepEqual(discounts.rows.map(row => row.lines), [
-      ['10% · For bookings made 3 days or less before arrival', '15% · For bookings made 7 days or less before arrival'],
-      ['12% · For bookings made at least 3 months before arrival'],
-      ['20% · For stays of 7 nights or more', '25% · For stays of 28 nights or more', '18% · For stays of 4 nights or more'],
+    // Weekly and monthly read as their editors do, the stay's total at the discounted rate; trip length lists the other lengths.
+    assert.deepEqual(discounts.rows.map(row => [row.id, row.value, row.value_detail, row.lines]), [
+      ['weekly', '20%', '$840 for 7 nights before fees', undefined],
+      ['monthly', '25%', '$3,150 for 28 nights before fees', undefined],
+      ['last-minute', undefined, undefined, ['10% · For bookings made 3 days or less before arrival', '15% · For bookings made 7 days or less before arrival']],
+      ['early-bird', undefined, undefined, ['12% · For bookings made at least 3 months before arrival']],
+      ['trip-length', undefined, undefined, ['18% · For stays of 4 nights or more']],
     ])
     const lastMinute = await readStaySettings('/last-minute', 'discounts')
     assert.deepEqual(lastMinute.rows.map(row => row.label), ['10% off', '15% off', 'Add another'])
@@ -2277,12 +2283,11 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
       assert.equal(listingPrice.status, 200, await listingPrice.clone().text())
       assert.equal(catalogScreenDocumentSchema.parse(await listingPrice.json()).rows.find(row => row.id === 'weekend')?.summary, summary)
 
-      const maximum = await readStaySettings('/maximum', 'availability')
+      const maximum = await readStaySettings('/maximum-nights', 'availability')
       assert.equal(maximum.commit?.kind, 'submit_request')
       if (maximum.commit?.kind !== 'submit_request') throw new Error('Missing maximum nights form')
-      const savedMaximum = await hostRequest('PATCH', homePath, {
-        ...maximum.commit.base, calendar_rules: { ...maximum.commit.base?.calendar_rules as object, default_max_nights },
-      })
+      const savedMaximum = await hostRequest(maximum.commit.method as 'PATCH', maximum.commit.path,
+        catalogRequestBody(maximum.commit.base, maximum.fields, [{ key: maximum.fields[0]!.key, value: default_max_nights }], {}))
       assert.equal(savedMaximum.status, 200, await savedMaximum.clone().text())
       assert.deepEqual((await getProduct(db, ORG, cabin.id)).stay?.calendar_rules, { pricing_rules, default_max_nights, weekend_adjustment_percent: stored })
     }

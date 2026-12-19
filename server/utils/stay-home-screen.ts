@@ -186,8 +186,8 @@ const DISCOUNT_WINDOWS = {
 
 /** Airbnb's weekly and monthly discounts: a length-of-stay rule at exactly 7 or 28 nights. */
 export const DURATION_DISCOUNTS = [
-  { id: 'weekly', nights: 7, title: 'stay_setup_weekly_discount', average: 'weekly_average_is_value_1' },
-  { id: 'monthly', nights: 28, title: 'stay_setup_monthly_discount', average: 'monthly_average_is_value_1' },
+  { id: 'weekly', nights: 7, title: 'stay_setup_weekly_discount' },
+  { id: 'monthly', nights: 28, title: 'stay_setup_monthly_discount' },
 ] as const
 
 /** The calendar's settings, where a home's editor opened from them returns: `back`, and the path of each of its screens under them. */
@@ -351,7 +351,7 @@ export function stayPriceScreen(event: H3Event, slug: string, productId: string,
         consequence: { label: duration ? t('stay_setup_discount_estimate', { value_1: '{amount}', value_2: duration.nights }) : nightly, ...(duration ? { unit_label: nightly } : {}), locale, currency, base_price_minor: price.base_price_minor, nights: duration?.nights ?? 1, discount: true },
       } }
     return form(title, list, duration ? [amount] : [thresholdField, amount], {
-      back_to: list, allow_unchanged: false, require_valid_save: true, ...(calendar && { cancel_label: undefined }),
+      back_to: list, allow_unchanged: false, require_valid_save: true, ...(calendar && { cancel_label: undefined, save_full_width: true }),
       rows: [help, ...(existing && access.manage ? [{ id: 'remove', label: t('remove'), action: remove(at) }] : [])],
     }, { ...write, calendar_rules: { ...rules, pricing_rules: adding
       ? [...discounts, { rule_type: type, ...(duration ? { threshold_one: duration.nights } : {}) }] : discounts } })

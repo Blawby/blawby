@@ -10,7 +10,7 @@ import { formatMinorAmount } from '~/shared/prices'
 import { calendarExportUrl, prepareConnectedCalendars } from '~/server/domain/stay-connected-calendars'
 import { prepareStayHomeCore, prepareStayHomeCores, stayAccessFor } from '~/server/domain/stays'
 import { finishCatalogDocument } from './dashboard-catalog'
-import { DURATION_DISCOUNTS, stayDiscountRows, stayHomeForm, stayPriceScreen, type CalendarSettingsContext } from './stay-home-screen'
+import { DURATION_DISCOUNTS, stayDiscountRows, stayHomeForm, stayPriceScreen, stayWeekendSummary, type CalendarSettingsContext } from './stay-home-screen'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { INTEGRATION_SCOPES } from '~/shared/organization-settings'
 import { integrationDefinition } from '~/shared/integrations'
@@ -24,9 +24,9 @@ import { prepareOrganizationPlan } from './billing-access'
 import { getPlanEntitlements } from './billing-entitlements'
 import { applicationLocale } from './localization'
 import { readMemberPane, type MemberPane } from './dashboard-context'
-import { prepareDashboardLocationOverview, prepareDashboardProductRead } from './dashboard-editor-resources'
+import { assertProductEditorRole, prepareDashboardLocationOverview } from './dashboard-editor-resources'
 import { locationHoursScreens } from './location-hours-screen'
-import { productLeafScreen, stayAvailabilitySettings, stayCancellationRows } from './listing-screen'
+import { stayAvailabilitySettings, stayCancellationRows, stayRulesLeaf } from './listing-screen'
 import { calendarCoverageQuery } from '~/server/domain/member-scheduling'
 import { calendarConnectionQuery, calendarSettingsFromRows } from './google-calendar'
 import { BATCH_VIEWER, isOrganizationWideRole, memberAccessPrincipal, roleAllows } from './member-access'
@@ -98,11 +98,11 @@ export function calendarSettingsPane(event: H3Event, path: string, requestedOrg?
         // With no homes, Settings opens Availability beside it, its one row.
         if (!homes.length) return { ...screen(text('settings'), [workspace]), auto_open: availability.to, back_to, back_label: text('done') }
         return { ...screen(text('settings'), [
-          ...homes.map(home => ({ id: home.product_id, label: home.internal_name, icon: 'i-lucide-house', symbol: 'house', group: 'homes',
+          ...homes.map(home => ({ id: home.product_id, label: home.internal_name, icon: 'i-lucide-house', symbol: 'house',
             ...home.name !== home.internal_name ? { summary: home.name } : {},
-            ...calendarSettingsLink(slug, { ...scope, product_id: home.product_id, view: undefined }, '/stay') })),
-          { ...workspace, group: 'workspace' },
-        ]), groups: [{ id: 'homes', label: text('homes') }, { id: 'workspace', label: '' }], back_to, back_label: text('done') }
+            ...calendarSettingsLink(slug, { ...scope, product_id: home.product_id }, '/stay') })),
+          workspace,
+        ]), back_to, back_label: text('done') }
       },
       '/availability': () => ({ ...screen(text('availability'), [
         ...(loc ? [{ id: 'hours', label: text('hours'), icon: 'i-lucide-clock', symbol: 'clock', summary: hoursSummary(hours, locale), ...link('/availability/hours') }] : []),
@@ -214,17 +214,6 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
   }
   // The calendar's settings open the listing's own editors in place: they return here, and every screen under them keeps the Calendar tab.
   const inCalendar: CalendarSettingsContext = { back: index.to, link: path => calendarSettingsLink(slug, scope, `/stay/${path}`) }
-  const listing = LISTING_LEAVES.test(field) ? productLeafScreen(event, slug, product, field.startsWith('cancellation-') ? field.replace('-', '/') : `availability/${field}`, inCalendar) : null
-  if (listing) {
-    const read = prepareDashboardProductRead(product)
-    const own = read.queries.length
-    return { slug, statements: [...read.queries, ...listing.statements], read: async resources => {
-      const access = await stayAccessFor(memberAccessPrincipal(resources.organization, { env: resources.env, event }))
-      if (!access.manage || access.operationalOnly) throw new HTTPError({ statusCode: 403, message: 'You cannot change this home’s settings' })
-      const productRead = await read.read(resources.rows.slice(0, own), { ...resources, locale }, null)
-      return finishCatalogDocument(event, await listing.read(productRead, { ...resources, rows: resources.rows.slice(own) }))
-    } }
-  }
   const plan = prepareStayHomeCore(product)
   const calendar = businessCalendarLink(slug, scope).to
   return { slug, statements: plan.queries, read: async ({ rows, env, organization }) => {
@@ -233,6 +222,12 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
     const home = plan.read(rows)
     const rules = home.calendar_rules ?? {}
     const mapped = home.airbnb_listings.length > 0
+    // The listing's availability and cancellation editors, opened here from the home's own row and returning here.
+    if (LISTING_LEAVES.test(field)) {
+      await assertProductEditorRole(organization)
+      return finishCatalogDocument(event, stayRulesLeaf({ slug, productId: product, organizationId: organization.id, updatedAt: home.updated_at, stay: home, mapped, locale,
+        screen: field.startsWith('cancellation-') ? field.replace('-', '/') : `availability/${field}`, calendar: inCalendar }))
+    }
     const amount = (minor: number) => formatMinorAmount(minor, home.currency, locale, 'omit_whole_fraction')
     const number = new Intl.NumberFormat(locale)
     // Airbnb's Fees: the cleaning, pet and extra-guest fees, then its additional fees, each a card opening its own editor saved with the home's rules.
@@ -285,7 +280,7 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
       const document = stayPriceScreen(event, slug, product, `price/${field}`, home, access)
       const commit = document.commit
       if (commit?.kind !== 'submit_request') throw new Error('The calendar price editor cannot save')
-      return finishCatalogDocument(event, { ...document, back_to: index.to, cancel_label: undefined, commit: { ...commit, return_to: index.to } })
+      return finishCatalogDocument(event, { ...document, back_to: index.to, cancel_label: undefined, save_full_width: true, commit: { ...commit, return_to: index.to } })
     }
     // The listing's own discount editors, opened here and returning here.
     if (/^(weekly|monthly|(early-bird|last-minute|trip-length)(?:\/.*)?)$/.test(field)) {
@@ -309,7 +304,7 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
         submit: { key, format: 'integer_list' },
       }))
       const document = stayHomeForm(slug, product, access, text)(restrictionsTitle, index.to, fields, {
-        back_to: index.to, allow_unchanged: false, cancel_label: undefined,
+        back_to: index.to, allow_unchanged: false, cancel_label: undefined, save_full_width: true,
         commit: { kind: 'submit_request', method: 'PUT', return_to: index.to,
           path: `/api/editor/organizations/${encodeURIComponent(organization.id)}/products/${encodeURIComponent(product)}/booking` },
       })
@@ -320,11 +315,13 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
     const card = (id: string, label: string, extra: Partial<CatalogRow> = {}): CatalogRow => ({ id, label, outlined: true, ...inCalendar.link(id), ...extra })
     const percent = new Intl.NumberFormat(locale, { style: 'percent' })
     const pricingRules = rules.pricing_rules ?? []
-    const duration = DURATION_DISCOUNTS.map(({ id, nights, title, average }) => {
+    // A weekly or monthly discount reads as its editor does: the stay's total at the discounted nightly price.
+    const duration = DURATION_DISCOUNTS.map(({ id, nights, title }) => {
       const rule = pricingRules.find(entry => entry.rule_type === 'STAYED_AT_LEAST_X_DAYS' && entry.threshold_one === nights)
+      const base = home.base_price_minor
       return card(id, text(title), { summary: text('for_value_1_nights_or_more', { value_1: number.format(nights) }), ...rule ? {
         value: percent.format(rule.price_change / 100),
-        ...home.base_price_minor !== null ? { value_detail: text(average, { value_1: amount(changeNightPrice(home.base_price_minor, -rule.price_change) * nights) }) } : {},
+        ...base !== null && base > 0 ? { value_detail: text('stay_setup_discount_estimate', { value_1: amount(changeNightPrice(base, -rule.price_change) * nights), value_2: nights }) } : {},
       } : {} })
     })
     const discountCard = (id: string, type: StayPricingRuleType): CatalogRow => {
@@ -340,7 +337,8 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
     const fields = {
       pricing: () => [
         card('nightly', text('per_night'), home.base_price_minor === null ? { summary: text('not_set') } : { value: amount(home.base_price_minor), value_align: 'end' as const }),
-        card('weekend', text('stay_setup_weekend_adjustment'), { value: new Intl.NumberFormat(locale, { style: 'percent', signDisplay: 'always' }).format((rules.weekend_adjustment_percent ?? 0) / 100), value_align: 'end' as const }),
+        card('weekend', text('stay_setup_weekend_adjustment'), { summary: stayWeekendSummary(home, locale, text),
+          ...rules.weekend_adjustment_percent !== undefined && { summary_style: 'title' as const } }),
         card('fees', text('fees'), { summary: text('fees_summary') }),
       ],
       discounts: () => [
@@ -360,7 +358,9 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
       cancellations: () => stayCancellationRows(slug, home.product_id, locale, home, inCalendar).map(row => ({ ...row, outlined: true as const })),
     }
     return {
-      title: text('settings'), lead: home.internal_name, presentation: dashboardPresentation, fields: [], row_style: 'cards', rows: fields[category as keyof typeof fields](), back_to: calendar, back_label: text('done'),
+      title: text('settings'), lead: home.internal_name, presentation: dashboardPresentation, fields: [], row_style: 'cards', rows: fields[category as keyof typeof fields](),
+      // From All Homes, back is Settings' list of homes, its parent; from the home's own calendar, Done is that calendar.
+      ...scope.view === 'homes' ? { back_to: calendarSettingsLink(slug, { ...scope, product_id: undefined, category: undefined }).to } : { back_to: calendar, back_label: text('done') },
       filter_label: text('settings'), active_filter: category,
       filters: Object.entries(STAY_CATEGORIES).map(([value, label]) => ({ value, label: text(label), ...calendarSettingsLink(slug, { ...scope, category: value }, '/stay') })),
     }

@@ -2363,8 +2363,6 @@
   "cms.open_listing": "Ouvrir l'annonce",
   "cms.calendar_settings_notice_help": "De combien de temps avez-vous besoin entre la réservation et l’arrivée ?",
   "cms.for_value_1_nights_or_more": "Pour {value_1} nuits ou plus",
-  "cms.weekly_average_is_value_1": "Moyenne hebdomadaire : {value_1}",
-  "cms.monthly_average_is_value_1": "Moyenne mensuelle : {value_1}",
   "cms.same_day_advance_notice": "Préavis le jour même",
   "cms.up_until_check_in": "Jusqu’à l’arrivée",
   "cms.value_1_before_check_in": "{value_1} avant l’arrivée",

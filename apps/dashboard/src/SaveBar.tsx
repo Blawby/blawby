@@ -14,14 +14,13 @@ export const SurfaceFit = createContext<{ column: ViewStyle; scroll: ViewStyle }
 
 /**
  * A form's footer: its text steps (Cancel, Back) at the start and its one filled step at the end, kept in view at the foot of the page while the form scrolls.
- * With no text step, as Airbnb's sheet that closes with its X, the filled step spans the footer.
+ * `fullWidth`, where the form's document asks for it, gives the filled step the whole footer.
  */
-export function SaveBar({ ink, sticky, children, save }: { ink: Ink; sticky?: boolean; children?: React.ReactNode; save: React.ReactNode }) {
+export function SaveBar({ ink, sticky, children, save, fullWidth }: { ink: Ink; sticky?: boolean; children?: React.ReactNode; save: React.ReactNode; fullWidth?: boolean }) {
   const inset = useContext(SurfaceInset)
-  const alone = React.Children.toArray(children).length === 0
   return <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 16, marginTop: 'auto', marginHorizontal: typeof inset === 'number' ? -inset : `calc(-1 * (${inset}))` as DimensionValue, paddingHorizontal: inset, paddingVertical: 12, borderTopWidth: 1, borderTopColor: ink.border, backgroundColor: ink.background,
     ...(sticky && Platform.OS === 'web' ? { position: 'sticky' as never, bottom: 0, zIndex: 1 } : {}) }}>
-    {alone ? <View style={{ flex: 1 }}>{save}</View> : <>
+    {fullWidth ? <View style={{ flex: 1 }}>{save}</View> : <>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', flexShrink: 1, alignItems: 'center', columnGap: 16 }}>{children}</View>
       {save}
     </>}

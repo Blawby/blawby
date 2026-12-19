@@ -396,7 +396,7 @@ test('the listing editor shows room arrangements, stay pricing and full gallery 
   const scope = `?product_id=${home.id}`
   for (const [path, name] of [
     [`${listing}/availability/preparation-time`, 'listing-preparation'],
-    [`${calendar}/turnover_days${scope}&category=availability`, 'calendar-preparation'],
+    [`${calendar}/preparation-time${scope}&category=availability`, 'calendar-preparation'],
   ] as const) {
     await open(page, path)
     await expect(page.getByText('These nights are blocked before and after each reservation, for all bookings.', { exact: true })).toBeVisible()
@@ -787,7 +787,7 @@ test('All Homes and selected-night pricing render from the calendar at phone and
   await page.setViewportSize(desktop)
   await shot('selected-price-1280')
 
-  const windowPath = `${root}/calendar/settings/stay/max_days_notice?product_id=${home.id}&category=availability`
+  const windowPath = `${root}/calendar/settings/stay/availability-window?product_id=${home.id}&category=availability`
   await open(page, windowPath)
   const twoYears = page.getByRole('radio', { name: '24 months', exact: true })
   await twoYears.scrollIntoViewIfNeeded()
@@ -3522,7 +3522,7 @@ test.describe('dashboard pane hierarchy', () => {
     const tenant = seededTenant('lodging')
     const home = tenant.products['cabin-64']!
     const api = `/api/dashboard/stay-homes/${home.id}?org=${tenant.slug}`
-    const path = `/dashboard/${tenant.slug}/calendar/settings/stay/max_days_notice?product_id=${home.id}&category=availability`
+    const path = `/dashboard/${tenant.slug}/calendar/settings/stay/availability-window?product_id=${home.id}&category=availability`
     const release = await acquireTenantMutationLock(testInfo, tenant.organizationId)
     const before = await page.request.get(api)
     expect(before.status()).toBe(200)

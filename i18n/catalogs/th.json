@@ -2394,8 +2394,6 @@
   "cms.open_listing": "เปิดประกาศ",
   "cms.calendar_settings_notice_help": "คุณต้องการเวลาเท่าไรระหว่างการจองกับการเช็คอิน",
   "cms.for_value_1_nights_or_more": "สำหรับ {value_1} คืนขึ้นไป",
-  "cms.weekly_average_is_value_1": "ค่าเฉลี่ยรายสัปดาห์ {value_1}",
-  "cms.monthly_average_is_value_1": "ค่าเฉลี่ยรายเดือน {value_1}",
   "cms.same_day_advance_notice": "การแจ้งล่วงหน้าในวันเดียวกัน",
   "cms.up_until_check_in": "จนถึงเวลาเช็คอิน",
   "cms.value_1_before_check_in": "{value_1} ก่อนเช็คอิน",

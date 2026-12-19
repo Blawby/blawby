@@ -115,7 +115,8 @@ export interface LevelFlags {
   tab?: string
 }
 
-type SpecialFlags = (LevelFlags | Omit<LevelFlags, 'id'>) & { under?: string }
+/** `under` may depend on the URL's query: the parent a screen was opened from. */
+type SpecialFlags = (LevelFlags | Omit<LevelFlags, 'id'>) & { under?: string | ((query: RouteContext['query']) => string | undefined) }
 type Entry = { screen: DashboardScreen; special?: undefined } | { special: Special; flags: SpecialFlags; screen?: undefined }
 const tables = {
   account: DASHBOARD_SCREENS.filter(screen => screen.scope === 'account').map(screen => matcher<Entry>(screen.path, { screen })),
@@ -149,7 +150,8 @@ const SPECIAL_FLAGS: Readonly<Record<string, SpecialFlags>> = {
   'calendar/dates': { id: 'place-dates', index: false, frame: true },
   'calendar/sessions/:product_session_id': { id: 'calendar-session', index: false },
   'calendar/settings': { id: 'calendar-settings', index: true, frame: true },
-  'calendar/settings/stay': { id: 'calendar-stay-settings', index: true, frame: true, under: 'calendar' },
+  // A home's settings open beside its calendar, or, from All Homes, under Settings' list of homes.
+  'calendar/settings/stay': { id: 'calendar-stay-settings', index: true, frame: true, under: query => query.view === 'homes' ? undefined : 'calendar' },
   'calendar/settings/stay/:field': { id: 'calendar-stay-setting', index: false },
   'calendar/settings/stay/early-bird': { id: 'calendar-early-bird', index: true },
   'calendar/settings/stay/last-minute': { id: 'calendar-last-minute', index: true },
@@ -365,7 +367,8 @@ function resolveScreen(url: string, open?: string): Resolved | undefined {
   if (found.entry.special) {
     const route = found.entry.special(here, slug)
     const { collection_id: section, field } = found.params
-    const { under, ...flags } = found.entry.flags
+    const { under: parent, ...flags } = found.entry.flags
+    const under = typeof parent === 'function' ? parent(here.query) : parent
     const id = 'id' in flags ? flags.id : field ? field === 'name' ? 'location-product-category-name' : `menu-section-${field}` : section === 'new' ? 'menu-section-new' : 'menu-section'
     return route && { route, flags: { ...flags, id }, ...under !== undefined && { under } }
   }

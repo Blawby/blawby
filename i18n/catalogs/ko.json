@@ -2363,8 +2363,6 @@
   "cms.open_listing": "숙소 열기",
   "cms.calendar_settings_notice_help": "예약부터 체크인까지 얼마의 시간이 필요한가요?",
   "cms.for_value_1_nights_or_more": "{value_1}박 이상",
-  "cms.weekly_average_is_value_1": "주간 평균 {value_1}",
-  "cms.monthly_average_is_value_1": "월간 평균 {value_1}",
   "cms.same_day_advance_notice": "당일 예약 사전 통지",
   "cms.up_until_check_in": "체크인 전까지",
   "cms.value_1_before_check_in": "체크인 {value_1} 전까지",

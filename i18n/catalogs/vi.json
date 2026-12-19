@@ -2394,8 +2394,6 @@
   "cms.open_listing": "Mở tin đăng",
   "cms.calendar_settings_notice_help": "Bạn cần bao nhiêu thời gian từ lúc đặt đến lúc nhận phòng?",
   "cms.for_value_1_nights_or_more": "Cho {value_1} đêm trở lên",
-  "cms.weekly_average_is_value_1": "Trung bình mỗi tuần là {value_1}",
-  "cms.monthly_average_is_value_1": "Trung bình mỗi tháng là {value_1}",
   "cms.same_day_advance_notice": "Báo trước trong ngày",
   "cms.up_until_check_in": "Đến giờ nhận phòng",
   "cms.value_1_before_check_in": "{value_1} trước giờ nhận phòng",

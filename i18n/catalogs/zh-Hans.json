@@ -2363,8 +2363,6 @@
   "cms.open_listing": "打开房源",
   "cms.calendar_settings_notice_help": "从预订到入住，你需要多少准备时间？",
   "cms.for_value_1_nights_or_more": "入住 {value_1} 晚或以上",
-  "cms.weekly_average_is_value_1": "每周平均价格为 {value_1}",
-  "cms.monthly_average_is_value_1": "每月平均价格为 {value_1}",
   "cms.same_day_advance_notice": "当天预订的提前通知",
   "cms.up_until_check_in": "入住前均可",
   "cms.value_1_before_check_in": "入住前 {value_1}",

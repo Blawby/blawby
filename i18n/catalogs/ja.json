@@ -2394,8 +2394,6 @@
   "cms.open_listing": "リスティングを開く",
   "cms.calendar_settings_notice_help": "予約からチェックインまで、どのくらいの時間が必要ですか？",
   "cms.for_value_1_nights_or_more": "{value_1}泊以上",
-  "cms.weekly_average_is_value_1": "週の平均は{value_1}",
-  "cms.monthly_average_is_value_1": "月の平均は{value_1}",
   "cms.same_day_advance_notice": "当日予約の締め切り",
   "cms.up_until_check_in": "チェックインまで",
   "cms.value_1_before_check_in": "チェックインの{value_1}前まで",

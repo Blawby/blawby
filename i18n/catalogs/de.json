@@ -2363,8 +2363,6 @@
   "cms.open_listing": "Inserat öffnen",
   "cms.calendar_settings_notice_help": "Wie viel Vorlauf brauchst du zwischen Buchung und Check-in?",
   "cms.for_value_1_nights_or_more": "Für {value_1} Nächte oder mehr",
-  "cms.weekly_average_is_value_1": "Wochendurchschnitt: {value_1}",
-  "cms.monthly_average_is_value_1": "Monatsdurchschnitt: {value_1}",
   "cms.same_day_advance_notice": "Vorlauf am selben Tag",
   "cms.up_until_check_in": "Bis zum Check-in",
   "cms.value_1_before_check_in": "{value_1} vor dem Check-in",

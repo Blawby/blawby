@@ -4549,8 +4549,6 @@ export default {
     "public_profile": "Public profile",
     "calendar_settings_notice_help": "How much notice do you need between booking and check-in?",
     "for_value_1_nights_or_more": "For {value_1} nights or more",
-    "weekly_average_is_value_1": "Weekly average is {value_1}",
-    "monthly_average_is_value_1": "Monthly average is {value_1}",
     "same_day_advance_notice": "Same-day advance notice",
     "up_until_check_in": "Up until check-in",
     "value_1_before_check_in": "{value_1} before check-in",

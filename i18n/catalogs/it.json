@@ -2363,8 +2363,6 @@
   "cms.open_listing": "Apri annuncio",
   "cms.calendar_settings_notice_help": "Quanto preavviso ti serve tra la prenotazione e il check-in?",
   "cms.for_value_1_nights_or_more": "Per {value_1} notti o più",
-  "cms.weekly_average_is_value_1": "Media settimanale: {value_1}",
-  "cms.monthly_average_is_value_1": "Media mensile: {value_1}",
   "cms.same_day_advance_notice": "Preavviso in giornata",
   "cms.up_until_check_in": "Fino al check-in",
   "cms.value_1_before_check_in": "{value_1} prima del check-in",

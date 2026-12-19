@@ -706,6 +706,8 @@ export function prepareStayHomeCards(page?: { size: number; after?: [string, str
   ])
   return { queries: [selection.query], read: (rows: D1Result[]) => homesWithPhotosFrom(selection.read(rows[0]!), (home, row) => ({
     ...home, ...stayHomeCardState(row),
+    // What a draft still needs before it can be published, which its tile names: a host whose profile guests can see.
+    assigned_member_id: row.assigned_member_id === null ? null : String(row.assigned_member_id), host_profile_published: Number(row.host_profile_published) === 1,
   }), priceAt) }
 }
 
@@ -816,7 +818,9 @@ function stayHomeQueries(
               FROM (SELECT l.listing_id, l.channel_id, l.enabled, l.import_stage FROM product_airbnb_listings l
                 WHERE l.organization_id = p.organization_id AND l.product_id = p.id
                 ORDER BY l.listing_id)) AS airbnb_listings ` : `${card ? `${cardStatus}, EXISTS(SELECT 1 FROM product_airbnb_listings a
-                  WHERE a.organization_id = c.organization_id AND a.product_id = c.product_id AND a.import_stage <> 'complete') AS channel_importing` : calendarStatus}
+                  WHERE a.organization_id = c.organization_id AND a.product_id = c.product_id AND a.import_stage <> 'complete') AS channel_importing,
+                  b.assigned_member_id, EXISTS(SELECT 1 FROM member_scheduling ms WHERE ms.organization_id = c.organization_id
+                    AND ms.member_id = b.assigned_member_id AND ${PUBLISHED_PROFILE_SQL}) AS host_profile_published` : calendarStatus}
                 ${card ? '' : `, ${listingGrantSql('c.organization_id', 'c.product_id', viewer.member, 'update', viewer.role)} AS can_edit_nights`}`}
       FROM ${selected ? `(${selected.query}) selected CROSS JOIN product_stay_configs c ON c.product_id = selected.product_id` : 'product_stay_configs c'}
       JOIN products p ON p.organization_id = c.organization_id AND p.id = c.product_id

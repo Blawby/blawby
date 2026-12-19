@@ -61,7 +61,7 @@ test('transactions are the money of the business\'s own days, as its months coun
       assert.equal(response.status, 200, `${path}: ${await response.clone().text()}`)
       return response
     }
-    type Document = { rows: Array<{ id: string; label: string; group?: string; value?: string; summary?: string; to?: string }>; groups: Array<{ id: string; label: string }> }
+    type Document = { rows: Array<{ id: string; label: string; group?: string; value?: string; value_detail?: string; summary?: string; lines?: string[]; to?: string }>; groups: Array<{ id: string; label: string }> }
     const screen = async (query: string) => await (await get(`/api/dashboard/catalog?org=org-a&document=true&view=earnings&${query}`)).json() as Document
     const thb = (value: string | undefined) => value?.replace(/\s/g, ' ')
 
@@ -71,7 +71,8 @@ test('transactions are the money of the business\'s own days, as its months coun
     const performance = await (await get('/api/dashboard/payments?org=org-a&view=performance&year=2026&month=2026-03')).json() as { months: Array<{ month: string; total: number }> }
     assert.equal(performance.months.find(month => month.month === '2026-03')?.total, 151000)
     const landing = await screen('leaf=index&month=2026-03')
-    assert.equal(landing.rows.find(row => row.id === 'pay-march')?.summary, 'Paid · Mar 1')
+    const paidMarch = landing.rows.find(row => row.id === 'pay-march')
+    assert.deepEqual([paidMarch?.summary, paidMarch?.value_detail], ['Mar 1', 'Paid'])
     const ledger = await (await get('/api/dashboard/payments?org=org-a&view=transactions&from=2026-03-01&through=2026-03-31')).json() as { payments: Array<{ id: string; day: string }> }
     assert.equal(ledger.payments.find(row => row.id === 'pay-march')?.day, '2026-03-01')
 
@@ -79,12 +80,12 @@ test('transactions are the money of the business\'s own days, as its months coun
     // its own heading, is the Performance month's and the sum of its lines. Export CSV is a row of its own.
     const transactions = async (from: string, through: string) => {
       const page = await screen(`leaf=transactions&from=${from}&through=${through}`)
-      return { rows: page.rows.filter(row => row.group === 'transactions').map(row => [row.id, row.label, thb(row.value)]), total: thb(page.rows.find(row => row.id === 'total-THB')?.value),
+      return { rows: page.rows.filter(row => row.group === 'transactions').map(row => [row.id, row.lines?.[0], thb(row.value)]), total: thb(page.rows.find(row => row.id === 'total-THB')?.value),
         heading: page.groups.find(group => group.id === page.rows.find(row => row.id === 'total-THB')?.group)?.label, exported: page.rows.find(row => row.id === 'export')?.group }
     }
     assert.deepEqual(await transactions('2026-03-01', '2026-03-31'), {
-      rows: [['a-before', 'Paid Mar 31', 'THB 10.00'], ['cash-march', 'Cash Mar 15', 'THB 300.00'], ['pay-march', 'Paid Mar 1', 'THB 1,200.00']], total: 'THB 1,510.00', heading: 'Total', exported: 'export' })
-    assert.deepEqual((await transactions('2026-02-01', '2026-02-28')).rows, [['pay-february', 'Paid Feb 28', 'THB 450.00']])
+      rows: [['a-before', 'Paid · Mar 31', 'THB 10.00'], ['cash-march', 'Cash · Mar 15', 'THB 300.00'], ['pay-march', 'Paid · Mar 1', 'THB 1,200.00']], total: 'THB 1,510.00', heading: 'Total', exported: 'export' })
+    assert.deepEqual((await transactions('2026-02-01', '2026-02-28')).rows, [['pay-february', 'Paid · Feb 28', 'THB 450.00']])
 
     // The export dates each line by the business's day.
     const csv = await (await get('/api/dashboard/payments?org=org-a&view=transactions_export&from=2026-03-01&through=2026-03-31')).text()

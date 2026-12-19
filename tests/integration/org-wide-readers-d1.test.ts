@@ -60,8 +60,8 @@ const SHOWN: Record<string, [title: string, line?: string]> = {
   [catalog('view=integration&provider=vrbo')]: ['Vrbo sync', 'Upgrade to Business'],
   [catalog('view=integrations&plan=all')]: ['Connections', 'Airbnb sync'],
   [catalog('view=earnings&leaf=index')]: ['Earnings', 'Confirmed booking value'],
-  // The canceled, creating and failed refunds of the payment below.
-  [catalog('view=earnings&leaf=refunds')]: ['Refunds and disputes', '$5.00'],
+  // Each refund of the payment below is named by what it paid for.
+  [catalog('view=earnings&leaf=refunds')]: ['Refunds and disputes', 'Stay'],
   [catalog('view=earnings&leaf=transactions')]: ['Transactions', 'No transactions in this period.'],
   [catalog('view=earnings&leaf=refund-approval&id=auth-1')]: ['Approve refund'],
   [catalog('view=billing&leaf=index')]: ['Plan and billing'],

@@ -24,7 +24,7 @@ import { bookedRecordsInRange, type BookedRecordInRange } from '~/server/domain/
 import { BOOKING_RECORDS_SQL, bookingDay, guestRequestMappingQuery, guestRequestQuery, requestActions, threadOperationalRecordFromRow, threadOperationalRecordQuery, validateGuestRequest, type BookedRecord } from '~/server/domain/requests'
 import { guestReplyAccountQuery, guestReplyDestination, type GuestReplyAccount } from '~/server/domain/guest-threads/operations'
 import { pendingStayChangesFromRows, pendingStayChangesQuery } from '~/server/domain/guest-threads/stay-change-requests'
-import { calendarStays, canReleaseStayNights, dashboardStayEditQueries, prepareStayReservationHome, prepareStayHomesDocument, prepareStayCalendar, stayAccessFor, stayCalendarHomeIds, stayDetailFrom, stayDetailSelection, type Stay, type StayDetail, type StayHome, type StayNight, type StayReservationHome } from '~/server/domain/stays'
+import { calendarStays, canReleaseStayNights, dashboardStayEditQueries, prepareStayReservationHome, prepareStayHomesDocument, prepareStayCalendar, stayAccessFor, stayCalendarHomeIds, stayDetailFrom, stayDetailSelection, type Stay, type StayDetail, type StayExtension, type StayHome, type StayNight, type StayReservationHome } from '~/server/domain/stays'
 import { guestThreadChannelQuery, parseGuestThreadChannel, type GuestThreadChannelRow } from '~/server/domain/guest-threads/channel-messages'
 import { calendarLocationAccessSql, placesCalendarOf, placesCalendarQueries, placesWindow } from '~/server/domain/places'
 import { bookedResourcePhotosQuery, prepareStaffBookingChangeDetails, prepareStaffBookingDetails } from '~/server/utils/dashboard-booking-details'
@@ -55,6 +55,11 @@ function operationalStayDetail({
   return stay
 }
 
+/** A stay a dashboard write saved, as its reader reads it: its money only for whoever reads payments, with the nights a later check-out added and their worth. */
+export function savedStayResponse({ extension, ...stay }: StayDetail & { extension?: StayExtension }, canReadPayments: boolean) {
+  return canReadPayments ? { booking: nightBooking(stay), ...extension && { extension } } : { booking: nightBooking(operationalStayDetail(stay)) }
+}
+
 type StaffStayPrivateField = Exclude<keyof StayDetail, keyof ReturnType<typeof operationalStayDetail>>
 export type StaffStayDetail = Omit<StayDetail, StaffStayPrivateField> & Partial<Pick<StayDetail, StaffStayPrivateField>>
 
@@ -82,14 +87,14 @@ export async function dashboardBookingContext(event: H3Event, action: 'read' | '
   ) : null
   const patchBody = patch && 'body' in patch ? patch.body : undefined
   const changesStay = patchBody ? bookingPatchChangesStay(patchBody) : false
-  const stayQueries = changesStay ? dashboardStayEditQueries({ query: BATCH_VIEWER.organization }, bookingId, patchBody?.check_in_date) : []
-  const [memberResult, bookingResult, stayResult, homeResult] = await executeBatch(db, [
+  const stayQueries = changesStay ? dashboardStayEditQueries({ query: BATCH_VIEWER.organization, params: [] }, bookingId, patchBody!) : []
+  const [memberResult, bookingResult, stayResult, homeResult, ...nightResults] = await executeBatch(db, [
     membership, withViewer(membership, bookingAccessQuery(bookingId)), ...stayQueries.map(query => withViewer(membership, query)),
   ], { operation: 'Read dashboard booking access' })
   const organization = organizationFrom(memberResult?.results[0])
   const { principal, access, booking } = await bookingAccessFrom(event, env, organization, bookingResult, action, readPatch && !changesStay)
   if (patch && 'error' in patch) throw patch.error
-  const stayEdit = changesStay ? { current: stayResult?.results[0], home: homeResult?.results[0] } : undefined
+  const stayEdit = changesStay ? { current: stayResult?.results[0], home: homeResult?.results[0], nights: nightResults } : undefined
   return { db, env, session, userId, organization, principal, access, bookingId, booking, patchBody, stayEdit }
 }
 

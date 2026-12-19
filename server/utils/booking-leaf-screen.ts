@@ -3,7 +3,7 @@ import { getQuery } from 'nitro/h3'
 import { bookingEditorPath } from '~/shared/messages-contract'
 import { applicationLocale } from '~/server/utils/localization'
 import { bookingChangeSessionsFrom, bookingChangeSlotRead, type BookingChangeFacts, type BookingChangeSlots } from '~/server/utils/dashboard-booking-details'
-import { prepareStayHomeCores, stayAccessFor, stayMoveDate, stayMoveOptionsFrom, stayMoveOptionsQuery, stayMoveRefusal, type StayHomeCore, type StayMoveOption } from '~/server/domain/stays'
+import { prepareStayHomeCores, stayAccessFor, stayExtension, stayExtensionNightsFrom, stayExtensionNightsQueries, stayMoveDate, stayMoveOptionsFrom, stayMoveOptionsQuery, stayMoveRefusal, type StayHomeCore, type StayMoveOption } from '~/server/domain/stays'
 import { listingGrantSql } from '~/server/domain/listing-access'
 import { phoneFieldWords, platformText } from '~/shared/platform-locales'
 import { isValidCalendarDate } from '~/shared/calendar-date'
@@ -12,7 +12,7 @@ import { prepareDashboardBookingChangeRead, prepareDashboardBookingDatesRead } f
 import { bookingGuestReviewPane } from '~/server/utils/guest-review-screen'
 import { bookingPane, bookingScreenBase, type BookingDraw } from '~/server/utils/booking-detail-screen'
 import type { MemberPane } from '~/server/utils/dashboard-context'
-import { BOOKING_HORIZON_DAYS, STAY_PAYMENT_METHODS, isChannelManagedStay, stayGuestFirstName, stayPaymentMethodLabels } from '~/shared/bookings'
+import { BOOKING_HORIZON_DAYS, MAX_STAY_NIGHTS, STAY_PAYMENT_METHODS, isChannelManagedStay, stayGuestFirstName, stayPaymentMethodLabels } from '~/shared/bookings'
 import { isCurrencyCode, currencyFractionDigits, type CurrencyCode } from '~/shared/currencies'
 import { formatMinorAmount, minorAmountToMajor } from '~/shared/prices'
 import { resolveBookingPresentation } from '~/utils/booking-presentation'
@@ -62,8 +62,19 @@ export function bookingLeafPane(event: H3Event, slug: string, bookingId: string,
   // The homes a stay can move to are read beside it: whoever changes stays, or holds a listing grant to change the home.
   const homes = leaf === 'home' ? stayMoveOptionsQuery({ query: BATCH_VIEWER.organization, params: [] }, bookingId, {
     sql: `(${roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ operations: ['update'] }))} OR ${listingGrantSql('c.organization_id', 'c.product_id', BATCH_VIEWER.member, 'update', BATCH_VIEWER.role!)})`, params: [] }) : null
-  return bookingPane(event, slug, bookingId, ({ read, query, rows }) => bookingLeafDocument(event, slug, bookingId, leaf, read, query, change ? change.read(rows[0]!) : null, homes ? stayMoveOptionsFrom(rows[0]!.results) : null),
-    change ? [change.query] : homes ? [homes] : [], Boolean(change))
+  // What a later check-out added is read beside the stay: its home and the nights the address names, [from, to).
+  const added = leaf === 'extension' ? extensionRange(getQuery(event)) : null
+  const nights = added ? stayExtensionNightsQueries({ query: BATCH_VIEWER.organization, params: [] }, bookingId, added.from, added.to) : null
+  return bookingPane(event, slug, bookingId, ({ read, query, rows }) => bookingLeafDocument(event, slug, bookingId, leaf, read, query, change ? change.read(rows[0]!) : null, homes ? stayMoveOptionsFrom(rows[0]!.results) : null,
+    added && { ...added, rows }),
+  change ? [change.query] : homes ? [homes] : nights ?? [], Boolean(change))
+}
+
+/** The nights an extension added, [from, to), and the version the dates save made, as that save names them; anything else asks nothing. */
+function extensionRange({ from, to, version }: Record<string, unknown>) {
+  const saved = typeof version === 'string' && /^[1-9]\d{0,9}$/.test(version) ? Number(version) : null
+  if (saved === null || !isValidCalendarDate(from) || !isValidCalendarDate(to) || to <= from || to > addLocalDays(from, MAX_STAY_NIGHTS)) return null
+  return { from, to, version: saved }
 }
 
 /** A later window's first day, from the change form's address, as an instant at UTC midnight: a day within the booking horizon, or refused. */
@@ -76,7 +87,8 @@ function changeWindowStart(from: unknown) {
 
 const refuseWindow = () => new HTTPError({ statusCode: 400, message: `Choose a day within ${BOOKING_HORIZON_DAYS} days of today`, data: { code: 'CHANGE_WINDOW_OUT_OF_RANGE', field: 'from' } })
 
-function bookingLeafDocument(event: H3Event, slug: string, bookingId: string, leaf: string, read: BookingDraw['read'] | BookingDatesFacts | { booking: BookingChangeFacts | null }, query: URLSearchParams, change: { parts: D1Result[]; slots: BookingChangeSlots } | null, homes: StayMoveOption[] | null = null): CatalogScreenDocument {
+function bookingLeafDocument(event: H3Event, slug: string, bookingId: string, leaf: string, read: BookingDraw['read'] | BookingDatesFacts | { booking: BookingChangeFacts | null }, query: URLSearchParams, change: { parts: D1Result[]; slots: BookingChangeSlots } | null, homes: StayMoveOption[] | null = null,
+  added: { from: string; to: string; version: number; rows: D1Result[] } | null = null): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t: Text = (key, values) => platformText(locale, `cms.${key}`, values)
   const org = encodeURIComponent(slug)
@@ -135,10 +147,8 @@ function bookingLeafDocument(event: H3Event, slug: string, bookingId: string, le
     const currency = night.currency
     if (!isCurrencyCode(currency)) throw new Error(t('unsupported_stay_currency_value_1', { value_1: currency }))
     const recordedArrival = isBookingDay(night.starts_at) ? '' : dateTimeFormat('en-GB', { timeZone: night.timezone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(night.starts_at))
-    const minor = { kind: 'money' as const, suffix: currency, minor_digits: currencyFractionDigits(currency) }
-    const pricing = { field: 'pricing', values: ['monthly'] }
     const total = 'total_minor' in night ? night.total_minor : undefined
-    const rate = 'monthly_rate_minor' in night ? night.monthly_rate_minor : undefined
+    const rate = 'monthly_rate_minor' in night ? night.monthly_rate_minor ?? null : null
     return form(t(total === undefined ? 'what_do_you_want_to_change' : 'change_dates_guests_and_price'), [
       { key: 'check_in_date', label: t('check_in'), kind: 'date', value: night.check_in_date, today: localDateAt(new Date(), night.timezone) },
       { key: 'check_out_date', label: t('checkout'), kind: 'date', value: night.check_out_date, not_before: { field: 'check_in_date', days: 1 }, today: localDateAt(new Date(), night.timezone) },
@@ -148,12 +158,9 @@ function bookingLeafDocument(event: H3Event, slug: string, bookingId: string, le
       // The arrival a host recorded, blank while the guest arrives at the home's check-in time.
       { key: 'arrival_time', label: t('arrival_time'), kind: 'time', value: recordedArrival === (read.home?.check_in_time ?? null) ? '' : recordedArrival, optional: true, empty_as_null: true,
         placeholder: read.home?.check_in_time ? t('at_check_in_value_1', { value_1: clockLabel(locale, read.home.check_in_time) }) : t('at_check_in') },
-      ...(total === undefined ? [] : [
-        ...stayPricing(t, rate == null ? 'total' : 'monthly'),
-        { key: 'total_minor', label: t('stay_total'), ...minor, value: minorAmountToMajor(total, currency), visible_when: [{ field: 'pricing', values: ['total'] }] },
-        { key: 'monthly_rate_minor', label: t('monthly_rate'), ...minor, value: rate == null ? '' : minorAmountToMajor(rate, currency), hint: t('monthly_rate_due_on_the_1st'), visible_when: [pricing] },
-      ]),
-    ], { kind: 'submit_request', path: `${path}/move?org=${org}`, method: 'POST', base: { version: night.version }, return_to: back,
+      ...(total === undefined ? [] : stayPrice(t, currency, total, rate)),
+    // A reader who prices the stay is asked next what a later check-out adds to it: the save names that screen, or the stay's page.
+    ], { kind: 'submit_request', path: `${path}/move?${new URLSearchParams({ org: slug, back })}`, method: 'POST', base: { version: night.version }, ...(total === undefined ? { return_to: back } : { return_key: 'to' }),
       override: overlapOverride(t, read.may_overbook === true && t('save_anyway')) }, { allow_unchanged: false })
   }
 
@@ -272,6 +279,38 @@ function bookingLeafDocument(event: H3Event, slug: string, bookingId: string, le
     rows.push({ id: 'download', group: 'actions', label: agreement.signed_url ? t('download_signed_pdf') : t('download'), icon: 'i-lucide-download', external_url: download.href })
     return { title: agreement.label, lead: agreementStatusLine(agreement, locale), presentation: dashboardPresentation, fields: [], rows, back_to: back,
       groups: [{ id: 'file', label: '' }, { id: 'signers', label: t('signers') }, { id: 'actions', label: '' }] }
+  }
+
+  // What a later check-out added, asked once the dates are saved: the dates form's price, the total suggested with the added nights' worth.
+  if (leaf === 'extension') {
+    const stay = night?.total_minor !== undefined && night.available_actions.includes('edit') && !isChannelManagedStay(night) ? night : null
+    // The question is asked once, of the stay as the dates save left it: answered, changed again, or never asked, the page it came from opens.
+    const leave: CatalogScreenDocument = { title: '', presentation: dashboardPresentation, rows: [], fields: [], redirect_to: back }
+    if (!stay || !added || stay.version !== added.version || stay.check_out_date !== added.to || added.from <= stay.check_in_date) return leave
+    const currency = stay.currency
+    if (!isCurrencyCode(currency)) throw new Error(t('unsupported_stay_currency_value_1', { value_1: currency }))
+    const rate = stay.monthly_rate_minor ?? null
+    const extension = stayExtension({ ...stay, check_out_date: added.from }, { ...stay, monthly_rate_minor: rate }, stayExtensionNightsFrom(added.rows, added.from, added.to))!
+    const money = (minor: number) => formatMinorAmount(minor, currency, locale)
+    const commit = { kind: 'submit_request' as const, path: `${path}?org=${org}`, method: 'PATCH' as const, base: { version: stay.version }, return_to: back }
+    const desktop_cancel = true as const
+    if (extension.amount_minor === 0) return leave
+    // A night with no price on the home leaves the amount to the host: the total as it is, saved once they change it.
+    if (extension.amount_minor === null) {
+      return form(t('add_an_amount_for_this_extension'), stayPrice(t, currency, stay.total_minor!, rate), commit,
+        { cancel_label: t('not_now'), desktop_cancel, save_label: t('save'), allow_unchanged: false, lead: t('extension_nights_unpriced', { count: extension.nights }) })
+    }
+    const amount = money(extension.amount_minor)
+    // At a monthly rate the total already followed the dates, which the screen states; the host may still change the rate or price by a total.
+    if (rate !== null) {
+      return form(t('this_extension_adds_value_1', { value_1: amount }), stayPrice(t, currency, stay.total_minor!, rate), commit,
+        { cancel_label: t('done'), desktop_cancel, save_label: t('save'), allow_unchanged: false,
+          lead: t('extension_monthly_total_now', { rate: money(rate), total: money(stay.total_minor!), amount, count: extension.nights }) })
+    }
+    // A total is suggested with what the added nights cost.
+    return form(t('add_value_1_for_this_extension', { value_1: amount }), stayPrice(t, currency, stay.total_minor! + extension.amount_minor, rate), commit,
+      { cancel_label: t('not_now'), desktop_cancel, save_label: t('add_value_1', { value_1: amount }), allow_unchanged: true,
+        lead: t('extension_total_before', { total: money(stay.total_minor!), count: extension.nights }) })
   }
 
   // A deposit: what the business asks for and what it holds, then one form for each thing it can record.
@@ -393,6 +432,14 @@ const clockLabel = (locale: string, time: string) => dateTimeFormat(locale, { ho
 function stayPricing(t: Text, value: 'total' | 'monthly'): CatalogField[] {
   return [{ key: 'pricing', label: t('priced_by'), kind: 'radio', value, display_only: true, choice_layout: 'tiles',
     choices: [{ value: 'total', label: t('stay_total') }, { value: 'monthly', label: t('monthly_rate') }] }]
+}
+
+/** A saved stay's price as its host changes it: how it is priced, then its total or its monthly rate. */
+function stayPrice(t: Text, currency: CurrencyCode, total: number, rate: number | null): CatalogField[] {
+  const minor = { kind: 'money' as const, suffix: currency, minor_digits: currencyFractionDigits(currency) }
+  return [...stayPricing(t, rate === null ? 'total' : 'monthly'),
+    { key: 'total_minor', label: t('stay_total'), ...minor, value: minorAmountToMajor(total, currency), visible_when: [{ field: 'pricing', values: ['total'] }] },
+    { key: 'monthly_rate_minor', label: t('monthly_rate'), ...minor, value: rate === null ? '' : minorAmountToMajor(rate, currency), hint: t('monthly_rate_due_on_the_1st'), visible_when: [{ field: 'pricing', values: ['monthly'] }] }]
 }
 
 function stayNewDocument(locale: string, t: Text, slug: string, query: Record<string, unknown>, homes: StayHomeCore[], mayOverbook: boolean): CatalogScreenDocument {

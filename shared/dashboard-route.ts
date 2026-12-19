@@ -290,7 +290,7 @@ function product(context: RouteContext, slug: string, productId: string, rest: s
 }
 
 // A small form returns to the page that opened it: the booking's own page, or the conversation's reservation pane. The rest return to the booking's page.
-const RETURNING_LEAVES = new Set(['dates', 'guest', 'guest-review', 'home', 'manage', 'private-note', 'payment', 'refund', 'change', 'cancel'])
+const RETURNING_LEAVES = new Set(['dates', 'extension', 'guest', 'guest-review', 'home', 'manage', 'private-note', 'payment', 'refund', 'change', 'cancel'])
 
 /** One routed table screen of the business or the account: the document its entry names, or a component the renderer draws. */
 function table(entry: DashboardScreen, context: RouteContext, slug: string | null, params: Record<string, string | undefined>): Resolved | undefined {

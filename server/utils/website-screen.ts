@@ -164,9 +164,8 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
     }
     if (screen === 'preferences') {
       const display = websiteSettingsDisplay(settings, locale)
-      // A preference's row is a destination; only the row whose screen is open is shown as chosen, never one tinted by its value.
       return { title: t('preferences'), presentation: dashboardPresentation, fields: [], back_to: website,
-        rows: websitePreferencesRows(slug, { ...settings, display }, locale).filter(row => row.to).map(({ native: _native, status: _status, ...row }) => row) }
+        rows: websitePreferencesRows(slug, { ...settings, display }, locale).filter(row => row.to).map(({ native: _native, ...row }) => row) }
     }
     if (screen === 'brand/announcement') {
       const button = [announcement.cta_label, announcement.cta_url].filter(Boolean).join(' · ')

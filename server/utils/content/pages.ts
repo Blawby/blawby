@@ -29,10 +29,9 @@ import { assertExactCanonicalLocale, getPersistedSourceLocale, sourceLocaleFromR
 import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
 import { prepareSlugRenameRedirects, type SlugRenamePair } from '~/server/utils/content/redirects'
 import { buildSingleMediaPlacementQueries, groupMediaPlacements, insertInitialMediaPlacements, hydrateMediaAssetRefs, mediaPlacementsQuery } from '~/server/utils/media-asset-manager'
-import { isSingleMediaPlacement } from '~/shared/media-placement-contract'
+import { isSingleMediaPlacement, mediaStillUrl, resolveOwnerPicture } from '~/shared/media-placement-contract'
 import { getMediaPlacements } from '~/server/utils/media-placement'
 import { assertLocationGridSupported, loadOrganizationSite } from '~/server/utils/content/publishing'
-import { resolveSocialImageFromMedia } from '~/utils/social-metadata'
 import { siteAllowsPageDocumentAt, sitePageDocumentPaths } from '~/shared/tenant-page-paths'
 import { hasPublicLocationPages, isPublicLocationPath, resolvePublicSite, type PublicSiteDefinition } from '~/utils/site-routing'
 import { CLAIMED_PUBLIC_ROUTES } from '#claimed-public-routes'
@@ -431,9 +430,10 @@ export function prepareTenantPages(organizationId: string | { sql: string }, req
       sort_order: row.sort_order,
       updated_at: row.updated_at,
       section_count: row.section_count ?? 0,
-      image_url: (row.path === '/'
-        ? resolveSocialImageFromMedia('organization', orgMedia, orgMedia)
-        : resolveSocialImageFromMedia('content_document', media.get(row.id) ?? [], orgMedia))?.url ?? null,
+      // The page's own photo: the home page's is the site's sharing photo, any other page's its cover. Never the generated social card.
+      image_url: mediaStillUrl(row.path === '/'
+        ? orgMedia.find(item => item.slot === 'social_share' && mediaStillUrl(item)) ?? null
+        : resolveOwnerPicture('content_document', media.get(row.id) ?? [], [])),
       product_id: row.product_id,
       removable: !fixedPaths.includes(normalizeTenantPagePath(row.path)),
     })) }

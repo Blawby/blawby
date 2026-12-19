@@ -4056,7 +4056,6 @@ export default {
     "verification_code": "Verification code",
     "add_video": "Add video",
     "no_video_upload": "Video upload is unavailable.",
-    "publishing_details": "Publishing details",
     "article_body": "Article body",
     "discount_rules": "Discounts",
     "discount_rule_number": "Discount {value_1}",

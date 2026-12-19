@@ -18,7 +18,6 @@ import { reorderTenantPageRecords, tenantPageBlockLabel, tenantPageRecordNouns, 
 import { createTenantPageEditorData } from '~/utils/tenant-page-editor'
 import { markdownToPlainText } from '~/utils/markdown'
 import { formatTimestamp } from '~/utils/timezone'
-import { resolveOwnerPicture, mediaStillUrl } from '~/shared/media-placement-contract'
 import type { CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
 import { catalogPreview } from '~/server/utils/dashboard-editor-resources'
 
@@ -64,8 +63,7 @@ function pagesScreenPane(event: H3Event, slug: string, tasksOnly: boolean): Memb
   const plan = prepareTenantPages({ sql: BATCH_VIEWER.organization })
   return { slug, statements: plan.queries, read: async ({ organization, rows }) => {
     if (!isOrganizationWideRole(organization.role)) throw new HTTPError({ statusCode: 404, message: 'Not found or access denied' })
-    const list = plan.read(rows, organization.id)
-    const pages = list.pages.slice().sort((left, right) => Number(right.path === '/') - Number(left.path === '/'))
+    const pages = plan.read(rows, organization.id).pages.slice().sort((left, right) => Number(right.path === '/') - Number(left.path === '/'))
     const base = `/dashboard/${encodeURIComponent(slug)}/website/pages`
     const tasks = pageTasks(pages, slug, locale)
     const edited = (iso: string) => t('edited_value_1', { value_1: formatTimestamp(iso, locale, organization.timezone, { month: 'short', day: 'numeric', year: 'numeric' }) })
@@ -83,29 +81,16 @@ function pagesScreenPane(event: H3Event, slug: string, tasksOnly: boolean): Memb
       empty_action: { label: t('add_a_page'), to: `${base}/new` },
       header_actions: [{ id: 'add', label: t('add_a_page'), icon: 'i-lucide-plus', to: `${base}/new` }],
       card_layout: { image_ratio: 3 / 4, missing_image_label: '' },
-      cards: pages.map((page): CatalogRow => {
-        const photo = pagePhoto(page, list.media)
-        return { id: page.id, label: page.path === '/' ? t('home') : page.title, summary: `${sectionCount(page.section_count, locale)} · ${edited(page.updated_at)}`,
+      cards: pages.map((page): CatalogRow => ({ id: page.id, label: page.path === '/' ? t('home') : page.title, summary: `${sectionCount(page.section_count, locale)} · ${edited(page.updated_at)}`,
           badge: live ? { label: t('live'), tone: 'success' as const } : { label: t('draft'), tone: 'neutral' as const },
-          ...(photo ? { image: photo, image_fit: 'cover' as const } : {}), to: `${base}/${encodeURIComponent(page.id)}` }
-      }) }
+          ...(page.image_url ? { image: page.image_url, image_fit: 'cover' as const } : {}), to: `${base}/${encodeURIComponent(page.id)}` })) }
   } }
 }
 
-type PageList = ReturnType<ReturnType<typeof prepareTenantPages>['read']>
-type ListedPage = PageList['pages'][number]
+type ListedPage = ReturnType<ReturnType<typeof prepareTenantPages>['read']>['pages'][number]
 
 /** How many sections a page has, as its card and the website's index say it. */
 export const sectionCount = (count: number, locale: string) => platformText(locale, count === 0 ? 'cms.no_sections_yet' : count === 1 ? 'cms.1_section' : 'cms.value_1_sections', { value_1: count })
-
-/**
- * The photo a page's card shows: a page's own cover. The home page's is the site's sharing photo, which the list reads as its image; the generated
- * social card is never a page's photo.
- */
-function pagePhoto(page: ListedPage, media: PageList['media']): string | null {
-  if (page.path === '/') return page.image_url
-  return mediaStillUrl(resolveOwnerPicture('content_document', media.get(page.id) ?? [], []))
-}
 
 /** What the site's pages still need, each opening its page: an empty page needs sections, and a main page without a photo needs one. */
 export function pageTasks(pages: ListedPage[], slug: string, locale: string): CatalogRow[] {

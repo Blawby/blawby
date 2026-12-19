@@ -32,6 +32,11 @@ const NEW_BLOCKS: Record<string, EditorBlock> = {
   transcript: { type: 'transcript', data: { label: null, markdown: '' } },
 }
 
+/** An article's settings, each opened from the article's settings menu as its own screen, in the menu's order. */
+const ARTICLE_SETTINGS = ['category', 'seo_keywords', 'visibility'] as const
+type ArticleSetting = typeof ARTICLE_SETTINGS[number]
+const SETTING_PATHS: Record<ArticleSetting, string> = { category: 'category', seo_keywords: 'seo-keywords', visibility: 'visibility' }
+
 type Post = Awaited<ReturnType<ReturnType<typeof prepareBlogPost>['read']>> & Record<string, unknown>
 type ListedPost = { id: string; title: string; status: 'draft' | 'published'; visibility: 'listed' | 'unlisted'; collection?: string | null; published_at: string | null; updated_at: string
   category?: { name: string } | null; author_name?: string | null; cover?: Parameters<typeof mediaStillUrl>[0] }
@@ -78,6 +83,11 @@ export function blogScreenPane(event: H3Event, slug: string, leaf: 'blog' | 'art
     const savedCount = (post?.content_document?.blocks ?? []).length
     if (at !== null && (!Number.isInteger(at) || at < -1 || at >= savedCount)) throw new HTTPError({ statusCode: 400, message: platformText(applicationLocale(event), 'cms.no_block_at_place') })
     const authors = rows.at(-1)!.results as Array<{ id: string; name: string }>
+    const setting = one('article_field')
+    if (setting) {
+      if (!post || !ARTICLE_SETTINGS.includes(setting as ArticleSetting)) throw new HTTPError({ statusCode: 404, message: 'Article setting not found' })
+      return articleSettingDocument(event, slug, organization, post, collectionParam, setting as ArticleSetting, trees, collection)
+    }
     return articleDocument(event, slug, organization, postId, collectionParam, (one('add') ?? '').split(',').filter(type => type in NEW_BLOCKS), at, post, trees, collection, order, env, authors)
   } }
 }
@@ -136,9 +146,6 @@ function articleDocument(event: H3Event, slug: string, organization: DashboardOr
   const blocks = at === null ? [...saved_blocks, ...adding] : [...saved_blocks.slice(0, at + 1), ...adding, ...saved_blocks.slice(at + 1)]
   const placed = (saved: number) => at !== null && saved > at ? saved + adding.length : saved
   const registry = tenantPageBlockRegistry(locale)
-  const tree = Object.values(trees).flat()
-  const byId = new Map(tree.map(category => [category.id, category]))
-  const trail = (id: string | null): string[] => { const category = id ? byId.get(id) : undefined; return category ? [...trail(category.parent_id), category.name] : [] }
   const here = `${base}/${encodeURIComponent(postId)}`
   const link = (to: string, extra: Record<string, string>) => ({ to, document: { kind: 'catalog_screen' as const, endpoint: contentScreenEndpoint(slug, 'article', { post_id: postId, ...collectionParam ? { collection: collectionParam } : {}, ...extra }) } })
   const tail = (extra: Record<string, string>, path = here) => {
@@ -164,16 +171,8 @@ function articleDocument(event: H3Event, slug: string, organization: DashboardOr
         return [{ ...field, ...(field.key === `${prefix}.data.markdown` ? { canvas: 'body', label: t('article_body') } : { canvas: 'heading' }) }]
       })
     }),
-    { key: 'collection', label: t('collection'), section_heading: t('publishing_details'), kind: 'select', value: collection, clears: ['category_id'],
-      choices: Object.keys(trees).map(value => ({ value, label: t(value === 'blog' ? 'blog' : 'documentation') })) },
-    { key: 'category_id', label: t('category'),
-      choices_by_field: { field: 'collection', values: Object.fromEntries(Object.entries(trees).map(([value, categories]) => [value, categories.map(category => category.id)])) }, hint: t('choose_a_category_before_publishing'), kind: 'select', value: post?.category?.id ?? '', optional: true, omit_empty: true,
-      choices: [{ value: '', label: t('no_category') }, ...tree.map(category => ({ value: category.id, label: trail(category.id).join(' › ') }))] },
-    { key: 'status', label: t('status'), kind: 'text', value: t(post?.status === 'published' ? 'published' : 'draft'), display_only: true, optional: true },
-    { key: 'published_at', label: t('date'), kind: 'text', value: typeof post?.published_at === 'string' ? formatTimestamp(post.published_at, locale, organization.timezone, { dateStyle: 'medium' }) : t('not_set'), display_only: true, optional: true },
-    { key: 'seo_keywords', label: t('seo_keywords'), kind: 'text', value: post?.seo_keywords ?? '', optional: true, trim: true, max_length: 500 },
-    { key: 'visibility', label: t('visibility'), kind: 'select', value: String(post?.visibility ?? 'listed'),
-      choices: [{ value: 'listed', label: t('listed') }, { value: 'unlisted', label: t('unlisted') }] },
+    // A saved article opens its settings from the header; a new one, with no screens of its own yet, is filed in its form so it can be published at once.
+    ...post ? [] : ARTICLE_SETTINGS.flatMap(setting => settingFields(locale, organization, null, setting, trees, collection)),
   ]
 
   // A block change reloads the form from its saved article.
@@ -215,7 +214,12 @@ function articleDocument(event: H3Event, slug: string, organization: DashboardOr
     return [{ id: direction < 0 ? 'earlier' : 'later', group: 'publish', label: t(direction < 0 ? 'move_up' : 'move_down'),
       action: { kind: 'request', label: t(direction < 0 ? 'move_up' : 'move_down'), requests: [{ path: `${api}/order`, method: 'PUT', body: { collection, post_ids: next } }] } }]
   }
+  const publishable = Boolean(post && post.status !== 'published' && post.category)
+  const settingRoute = (setting: ArticleSetting) => ({ to: tail({}, `${here}/${SETTING_PATHS[setting]}`), document: { kind: 'catalog_screen' as const,
+    endpoint: contentScreenEndpoint(slug, 'article', { post_id: postId, ...collectionParam ? { collection: collectionParam } : {}, article_field: setting }) } })
   const publishRows: CatalogRow[] = post ? [
+    // A draft is published once it has a category; until then the place to choose one is where Publish would be.
+    ...post.status !== 'published' && !post.category ? [{ id: 'choose-category', group: 'publish', label: t('choose_a_category_before_publishing'), icon: 'i-lucide-folder', ...settingRoute('category') }] : [],
     ...publicUrl ? [{ id: 'view', group: 'publish', label: t('view'), external_url: publicUrl }] : [],
     ...reorder(-1), ...reorder(1),
     { id: 'delete', group: 'publish', label: t('delete_article'), status: 'error' as const,
@@ -231,13 +235,16 @@ function articleDocument(event: H3Event, slug: string, organization: DashboardOr
       ...publishRows],
     save_in_header: true, require_valid_save: true, save_label: post ? t('save') : t('save_draft'),
     unsaved_label: t('draft_not_saved'),
-    // Publishing saves the article and makes it public in one press, for a new article and a saved draft alike; a published article only saves.
-    ...post?.status === 'published' ? {} : { publish: { label: t('publish'), path: `${api}/{id}/publish`, id_key: post ? 'post.id' : 'id', revision_key: 'post.updated_at', required_field: 'category_id' } },
+    // Publishing saves the article and makes it public in one press: a new one once its category is chosen, a saved draft once it is filed. A published article only saves.
+    ...!post ? { publish: { label: t('publish'), path: `${api}/{id}/publish`, id_key: 'id', revision_key: 'post.updated_at', required_field: 'category_id' } }
+      : publishable ? { publish: { label: t('publish'), path: `${api}/{id}/publish`, id_key: 'post.id', revision_key: 'post.updated_at' } } : {},
     // A saved article with nothing changed says Saved in the header and waits; blocks being added are a change to save.
     ...post ? added.length || at !== null ? { allow_unchanged: true } : { saved_label: t('saved') } : {},
     // The header previews the article and, while it has none, adds a cover: the image the article opens with.
     header_actions: [
       ...view ? [{ id: 'preview', label: t('preview'), icon: 'i-lucide-eye', to: tail({ editMode: 'preview', previewViewport: 'desktop' }) }] : [],
+      // Where the article is filed and who can find it, each its own screen, as the Vue editor's settings menu.
+      ...post ? [{ id: 'settings', label: t('settings'), icon: 'i-lucide-ellipsis', menu: ARTICLE_SETTINGS.map(setting => ({ id: `setting-${setting}`, label: t(setting), ...settingRoute(setting) })) }] : [],
       ...saved_blocks[0]?.type === 'image' || added.length ? [] : [{ id: 'cover', label: t('authoring_choose_a_cover_photo'), icon: 'i-lucide-image-plus',
         ...link(tail({ add: 'image', at: '-1' }), { add: 'image', at: '-1' }) }]],
     commit: post
@@ -247,4 +254,41 @@ function articleDocument(event: H3Event, slug: string, organization: DashboardOr
       localization: { ...translationControl(locale, slug), organization_id: organization.id, resource_type: 'content_document' as const, resource_id: post.id, resource_label: post.title || t('article'),
         settings_path: `/dashboard/${encodeURIComponent(slug)}/website/preferences/localization`,
         fields: [{ key: 'title', label: t('title'), source: post.title }, { key: 'summary', label: t('excerpt'), source: post.excerpt ?? null, multiline: true, rows: 4 }] } } : {} }
+}
+
+/** One of an article's settings: its collection and category, its search keywords, or who can find it and when it was published. */
+function articleSettingDocument(event: H3Event, slug: string, organization: DashboardOrganizationRow, post: Post, collectionParam: ArticleCollection | null, setting: ArticleSetting,
+  trees: Record<string, ReturnType<typeof readArticleCategories>>, collection: ArticleCollection): CatalogScreenDocument {
+  const locale = applicationLocale(event)
+  const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
+  const article = `/dashboard/${encodeURIComponent(slug)}/website/blog/${encodeURIComponent(post.id)}${collectionParam ? `?${new URLSearchParams({ collection: collectionParam })}` : ''}`
+  const fields = settingFields(locale, organization, post, setting, trees, collection)
+  return { title: t(setting), presentation: dashboardPresentation, back_to: article, fields, rows: [],
+    save_label: t('save'), cancel_label: t('cancel'), allow_unchanged: false, desktop_cancel: true,
+    commit: { kind: 'submit_request', path: `/api/editor/organizations/${encodeURIComponent(organization.id)}/blog/${encodeURIComponent(post.id)}`, method: 'PATCH',
+      base: { updated_at: post.updated_at }, return_to: article } }
+}
+
+/** The fields of an article's setting, as its own screen edits them and as a new article, which has no screens of its own yet, carries them in its form. */
+function settingFields(locale: string, organization: DashboardOrganizationRow, post: Post | null, setting: ArticleSetting,
+  trees: Record<string, ReturnType<typeof readArticleCategories>>, collection: ArticleCollection): CatalogField[] {
+  const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
+  const tree = Object.values(trees).flat()
+  const byId = new Map(tree.map(category => [category.id, category]))
+  const trail = (id: string | null): string[] => { const category = id ? byId.get(id) : undefined; return category ? [...trail(category.parent_id), category.name] : [] }
+  if (setting === 'category') return [
+    { key: 'collection', label: t('collection'), kind: 'select', value: collection, clears: ['category_id'],
+      choices: Object.keys(trees).map(value => ({ value, label: t(value === 'blog' ? 'blog' : 'documentation') })) },
+    { key: 'category_id', label: t('category'), hint: t('choose_a_category_before_publishing'), kind: 'select', value: post?.category?.id ?? '', optional: true, omit_empty: true,
+      choices_by_field: { field: 'collection', values: Object.fromEntries(Object.entries(trees).map(([value, categories]) => [value, categories.map(category => category.id)])) },
+      choices: [{ value: '', label: t('no_category') }, ...tree.map(category => ({ value: category.id, label: trail(category.id).join(' › ') }))] },
+  ]
+  if (setting === 'seo_keywords') return [{ key: 'seo_keywords', label: t('seo_keywords'), kind: 'text', value: post?.seo_keywords ?? '', optional: true, trim: true, max_length: 500 }]
+  return [
+    ...post ? [
+      { key: 'status', label: t('status'), kind: 'text' as const, value: t(post.status === 'published' ? 'published' : 'draft'), display_only: true as const, optional: true },
+      { key: 'published_at', label: t('date'), kind: 'text' as const, value: typeof post.published_at === 'string' ? formatTimestamp(post.published_at, locale, organization.timezone, { dateStyle: 'medium' }) : t('not_set'), display_only: true as const, optional: true },
+    ] : [],
+    { key: 'visibility', label: t('visibility'), kind: 'select', value: String(post?.visibility ?? 'listed'), choices: [{ value: 'listed', label: t('listed') }, { value: 'unlisted', label: t('unlisted') }] },
+  ]
 }

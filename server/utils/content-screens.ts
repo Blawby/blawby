@@ -148,6 +148,8 @@ function reviewsPane(event: H3Event, slug: string, leaf: ContentLeaf, query: Rec
     const tail = locationId ? `?${new URLSearchParams({ location_id: locationId })}` : ''
     const statusLabel = (status: ReviewRow['status']) => t(status === 'approved' ? 'published' : status === 'rejected' ? 'draft' : status)
     const tone = (status: ReviewRow['status']) => status === 'approved' ? 'success' as const : status === 'pending' ? 'warning' as const : 'neutral' as const
+    // A review with no name is from a guest where people stay, eat or book experiences; an agency or a law practice has no guests.
+    const unnamed = t(organization.vertical === 'agency' || organization.vertical === 'service' ? 'anonymous_reviewer' : 'guest')
     const stars = (row: ReviewRow) => t('value_1_stars', { value_1: row.rating })
 
     if (leaf === 'reviews') {
@@ -160,7 +162,7 @@ function reviewsPane(event: H3Event, slug: string, leaf: ContentLeaf, query: Rec
         // Under the Airbnb switch the empty list says so in its place; with nothing above it, the whole screen is the empty state.
         groups: [{ id: 'main', label: '', ...airbnb ? { empty_label: t('no_reviews_yet'), empty_illustration: '/images/empty-states/reviews.webp' } : {} }],
         empty_title: t('no_reviews_yet'), empty_detail: t('reviews_empty_detail'), empty_illustration: '/images/empty-states/reviews.webp',
-        rows: reviews.map((row): CatalogRow => ({ id: row.id, group: 'main', label: row.author_name?.trim() || t('anonymous_reviewer'),
+        rows: reviews.map((row): CatalogRow => ({ id: row.id, group: 'main', label: row.author_name?.trim() || unnamed,
           summary: [row.title, row.content ?? (row.private_feedback ? t('private_feedback') : t('rating_only'))].filter(Boolean).join(' · '),
           badge: { label: statusLabel(row.status), tone: tone(row.status) },
           lines: [[stars(row), row.collection_method && row.collection_method !== 'migration' ? t(row.collection_method) : ''].filter(Boolean).join(' · ')],
@@ -179,7 +181,7 @@ function reviewsPane(event: H3Event, slug: string, leaf: ContentLeaf, query: Rec
     })
     const group = (row: CatalogRow): CatalogRow => ({ ...row, group: 'main' })
     const publishable = review.status !== 'private'
-    return { title: t('review_from_value_1', { value_1: review.author_name?.trim() || t('anonymous_reviewer') }), presentation: dashboardPresentation, back_to: `${base}${tail}`,
+    return { title: t('review_from_value_1', { value_1: review.author_name?.trim() || unnamed }), presentation: dashboardPresentation, back_to: `${base}${tail}`,
       lead: `${stars(review)} · ${formatTimestamp(review.created_at, locale, organization.timezone, { dateStyle: 'medium' })}`, groups: [{ id: 'main', label: '' }],
       fields: publishable ? [{ key: 'status', label: t('status'), hint: t('a_published_review_appears_on_your_site_a_draft_review_is_hidden'), kind: 'radio', value: review.status === 'pending' ? '' : review.status,
         choices: [...(review.source !== 'airbnb' || showAirbnb ? [{ value: 'approved', label: t('published'), description: t('shown_on_your_site') }] : []),

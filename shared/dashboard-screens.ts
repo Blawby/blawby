@@ -57,7 +57,7 @@ const member = (path: string, section: string, extra: Partial<DashboardScreen> =
 const BOOKING_LEAVES: ReadonlyArray<[path: string, leaf: string, extra?: Partial<DashboardScreen>]> = [
   ['agreement', 'agreement', { index: true }], ['agreement/prepare', 'prepare', { component: 'agreement' }], ['agreement/sign', 'sign', { component: 'agreement' }],
   ['cancel', 'cancel'], ['change', 'change'], ['dates', 'dates'], ['deposit', 'deposit', { index: true }],
-  ['deposit/:kind', 'deposit-entry-:kind', { validate: { param: 'kind', values: ['received', 'returned', 'withheld'] } }], ['deposit/required', 'deposit-required'],
+  ['deposit/:kind', 'deposit-entry-:kind', { validate: { param: 'kind', values: ['received', 'returned', 'withheld'] } }], ['deposit/required', 'deposit-required'], ['extension', 'extension'],
   ['fulfil', 'fulfil'], ['guest', 'guest'], ['home', 'home'], ['manage', 'manage'], ['payment', 'payment'], ['private-note', 'private-note'], ['refund', 'refund'], ['guest-review', 'guest-review'],
 ]
 /** A reservation is the same screen under every root it opens at, so its panes carry the same ids. */

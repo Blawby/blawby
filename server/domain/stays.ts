@@ -786,7 +786,7 @@ function stayHomeQueries(
   paged = false,
   priceAt?: string,
   viewer = BATCH_VIEWER,
-  includeRemovedWithStays = false,
+  includeRemovedWithStays: boolean | 'booked' = false,
 ): [BatchQuery, BatchQuery] {
   const target = typeof product === 'string' ? { query: '?', params: [product] } : product
   const full = projection === 'full'
@@ -801,7 +801,7 @@ function stayHomeQueries(
   return [{
     query: `
     SELECT p.id AS product_id, (SELECT json_group_array(v.id) FROM product_variants v WHERE v.organization_id = c.organization_id AND v.product_id = c.product_id) AS variant_ids,
-           p.name, ${includeRemovedWithStays ? `p.removed_at, CASE WHEN p.removed_at IS NULL THEN '[]' ELSE ${unitHomeStaysSql('c')} END AS unit_stays, ${unitManageSql('c', viewer.member, viewer.role!)} AS can_manage_unit,` : ''} c.unit_id, ${homeDisplayNameSql} AS internal_name, c.location_id, l.timezone, l.address, o.default_currency,
+           p.name, ${includeRemovedWithStays === true ? `p.removed_at, CASE WHEN p.removed_at IS NULL THEN '[]' ELSE ${unitHomeStaysSql('c')} END AS unit_stays, ${unitManageSql('c', viewer.member, viewer.role!)} AS can_manage_unit,` : ''} c.unit_id, ${homeDisplayNameSql} AS internal_name, c.location_id, l.timezone, l.address, o.default_currency,
            b.min_nights, b.confirmation_mode, b.calendar_rules, b.weekend_adjustment_percent, b.restricted_checkin_weekdays, b.restricted_checkout_weekdays, b.cancellation_policy, b.long_term_cancellation_policy, b.non_refundable_option
            ${full ? `, p.updated_at, p.description, p.details_json, l.latitude, l.longitude, l.stay_map_sharing,
            b.check_in_time, b.check_in_end_time, b.check_out_time, b.default_capacity AS max_guests,
@@ -827,7 +827,7 @@ function stayHomeQueries(
       LEFT JOIN user assigned_user ON assigned_user.id = assigned_member.userId` : ''}
       ${projection === 'calendar' ? 'LEFT JOIN product_publications pp ON pp.organization_id = c.organization_id AND pp.product_id = c.product_id' : ''}
       ${projection === 'calendar' && paged ? '' : "LEFT JOIN product_channel_mappings m ON m.organization_id = c.organization_id AND m.product_id = c.product_id AND m.provider = 'channex'"}
-     WHERE c.organization_id = ${organization.query} AND ${includeRemovedWithStays ? unitHomePresentSql('c', 'p') : presentProductSql('p')} ${selected ? '' : target ? `AND c.product_id IN (${target.query})` : 'AND p.active = 1'} AND ${scope.sql}
+     WHERE c.organization_id = ${organization.query} AND ${includeRemovedWithStays === 'booked' ? '1' : includeRemovedWithStays ? unitHomePresentSql('c', 'p') : presentProductSql('p')} ${selected ? '' : target ? `AND c.product_id IN (${target.query})` : 'AND p.active = 1'} AND ${scope.sql}
      ORDER BY ${homeDisplayNameSql}, p.id`,
     params: selected ? [...selected.params ?? [], ...organization.params!, ...scope.params] : [...organization.params!, ...target?.params ?? [], ...scope.params],
   }, {
@@ -3100,19 +3100,33 @@ function versionChanged(results: unknown): boolean {
   return (results as Array<{ meta?: { changes?: number } }>)[0]?.meta?.changes === 1
 }
 
-/** Dashboard edits load these tenant-scoped rows with booking access in one read batch. */
-export function dashboardStayEditQueries(organization: BatchQuery, stayId: string, checkIn: unknown): BatchQuery[] {
+/** Dashboard edits load these tenant-scoped rows with booking access in one read batch, with the nights a later check-out may add. */
+export function dashboardStayEditQueries(organization: BatchQuery, stayId: string, input: Record<string, unknown>): BatchQuery[] {
+  const nights = stayEditNightsRange(input)
   return [
     stayDetailSelection(organization, stayId, true),
-    stayTurnoverHomeQuery(organization, stayId, typeof checkIn === 'string' ? checkIn : null),
+    stayTurnoverHomeQuery(organization, stayId, typeof input.check_in_date === 'string' ? input.check_in_date : null),
+    ...nights ? stayExtensionNightsQueries(organization, stayId, nights.from, nights.to) : [],
   ]
 }
 
-export async function updateStay(db: DbClient, env: StayMutationEnv, inputAccess: StayAccess, stayId: string, input: Record<string, unknown> & { version: unknown }, locale: string, prepared?: { current: unknown; home: unknown }): Promise<StayDetail> {
+/**
+ * The nights an edit reads in its first batch, before the stay is known, so an extension is priced without another round trip: the new
+ * stay's, from the check-in sent (an extension keeps it) or as far back as a stay reaches, to the check-out sent. None without a check-out.
+ */
+function stayEditNightsRange(input: Record<string, unknown>): { from: string; to: string } | null {
+  const to = input.check_out_date
+  if (!isStayDate(to)) return null
+  return { from: isStayDate(input.check_in_date) && input.check_in_date < to ? input.check_in_date : addLocalDays(to, -MAX_STAY_NIGHTS), to }
+}
+
+export async function updateStay(db: DbClient, env: StayMutationEnv, inputAccess: StayAccess, stayId: string, input: Record<string, unknown> & { version: unknown }, locale: string, prepared?: { current: unknown; home: unknown; nights: D1Result[] }): Promise<StayDetail & { extension?: StayExtension }> {
   const access = await stayOperationAccess(db, inputAccess, { bookingId: stayId })
-  const [currentResult, homeResult] = prepared ? [] : await executeBatch(db, [
+  const nightsRange = stayEditNightsRange(input)
+  const [currentResult, homeResult, ...nightResults] = prepared ? [] : await executeBatch(db, [
     stayDetailQuery(access, stayId),
     stayTurnoverHomeQuery({ query: '?', params: [access.organizationId] }, stayId, typeof input.check_in_date === 'string' ? input.check_in_date : null),
+    ...nightsRange ? stayExtensionNightsQueries({ query: '?', params: [access.organizationId] }, stayId, nightsRange.from, nightsRange.to) : [],
   ], { operation: 'Read stay for edit' })
   const currentRow = (prepared ? prepared.current : currentResult?.results[0]) as (Record<string, unknown> & StayMoneyRow) | undefined
   const current = stayDetailFrom(access, currentRow)
@@ -3146,6 +3160,15 @@ export async function updateStay(db: DbClient, env: StayMutationEnv, inputAccess
     }
   }
   if (!Object.entries(fields).some(([field, value]) => value !== before[field as keyof StayFields])) fail(422, 'INVALID_STAY_FIELD', 'Provide at least one changed stay field', 'stay')
+  // A later check-out adds nights, whose worth the caller is asked about, unless this same change already set the price: a new total, a new
+  // rate or another way of pricing is the host's answer. A stay priced by its total has them priced from the nights its first read took.
+  const priceKept = before.monthly_rate_minor === null ? fields.monthly_rate_minor === null && fields.total_minor === before.total_minor : fields.monthly_rate_minor === before.monthly_rate_minor
+  const extending = priceKept && fields.check_in_date === before.check_in_date && fields.check_out_date > before.check_out_date
+  const nightRows = prepared ? prepared.nights : nightResults
+  if (extending && fields.monthly_rate_minor === null && (!nightsRange || !nightRows.length)) throw new Error('A stay extended at its total was edited without reading its nights')
+  const read = extending && fields.monthly_rate_minor === null ? stayExtensionNightsFrom(nightRows, nightsRange!.from, nightsRange!.to) : null
+  const extension = extending ? stayExtension({ ...before, created_at: current.created_at, timezone: current.timezone }, fields,
+    read && { home: read.home, nights: read.nights.filter(night => night.date >= before.check_out_date) }) : null
   const window = stayWindow(fields, home)
   const next = current.version + 1
   const now = new Date().toISOString()
@@ -3202,7 +3225,7 @@ export async function updateStay(db: DbClient, env: StayMutationEnv, inputAccess
     }
     throw publicationError
   }
-  return stay
+  return extension ? { ...stay, extension } : stay
 }
 
 /**
@@ -5091,19 +5114,68 @@ export function stayQuoteNightQueries(organizationId: string, productId: string,
 }
 
 /** The booking discounts apply to the nightly prices before any payment terms. */
-function stayNightPrices(home: Pick<StayHomeCore, 'calendar_rules'>, stayed: readonly (Pick<StayNight, 'date'> & { price_minor: number })[], rate: StayRate, today: string) {
-  const discount = stayPricingDiscount(home.calendar_rules?.pricing_rules, stayed.length, days(today, stayed[0]!.date))
+function stayNightPrices(home: Pick<StayHomeCore, 'calendar_rules'>, stayed: readonly (Pick<StayNight, 'date'> & { price_minor: number })[], rate: StayRate, today: string,
+  stay: { nights: number; booked_on: string; check_in_date: string } = { nights: stayed.length, booked_on: today, check_in_date: stayed[0]!.date }) {
+  const discount = stayPricingDiscount(home.calendar_rules?.pricing_rules, stay.nights, days(stay.booked_on, stay.check_in_date))
   return stayed.map(({ date, price_minor }) => {
     const standard = discount ? changeNightPrice(price_minor, -discount) : price_minor
     return { date, price_minor: rate === 'non_refundable' ? nonRefundableNightPrice(standard) : standard }
   })
 }
 
-/** The saved guest price for a consecutive range, independent of whether the guest can book it. */
-export function stayNightPriceTotal(home: StayCalendarHome, nights: readonly Pick<StayNight, 'date' | 'price_minor' | 'cancellation_policy'>[]): number | null {
+/**
+ * The saved guest price for a consecutive range, independent of whether the guest can book it: a stay of those nights booked
+ * today, or those nights as part of `stay`, whose length and lead time (from the day it was booked to its check-in) set
+ * their discounts, and whose length sets their cancellation tier.
+ */
+export function stayNightPriceTotal(home: StayPricedHome, nights: readonly Pick<StayNight, 'date' | 'price_minor' | 'cancellation_policy'>[], stay?: { nights: number; booked_on: string; check_in_date: string }): number | null {
   if (!nights.length || nights.some(night => night.price_minor === null)) return null
-  const rate = bookedPolicyFor(nights.length, home, nights[0]!.cancellation_policy) === 'non_refundable' ? 'non_refundable' : 'refundable'
-  return stayNightPrices(home, nights.map(night => ({ date: night.date, price_minor: night.price_minor! })), rate, homeToday(home.timezone)).reduce((total, night) => total + night.price_minor, 0)
+  // Part of a longer stay, the range has no arrival night of its own: the home's policy for the stay's length applies.
+  const rate = bookedPolicyFor(stay?.nights ?? nights.length, home, stay ? null : nights[0]!.cancellation_policy) === 'non_refundable' ? 'non_refundable' : 'refundable'
+  return stayNightPrices(home, nights.map(night => ({ date: night.date, price_minor: night.price_minor! })), rate, homeToday(home.timezone), stay).reduce((total, night) => total + night.price_minor, 0)
+}
+
+/** What of a home prices a run of its nights. */
+export type StayPricedHome = Pick<StayCalendarHome, 'timezone' | 'calendar_rules' | 'cancellation_policy' | 'long_term_cancellation_policy'>
+
+/** The nights a stay gained past its old check-out: the first of them, how many, and what they are worth in the stay's currency, null when the home has no price for one of them. */
+export interface StayExtension { from: string; nights: number; amount_minor: number | null }
+
+/**
+ * What moving a stay's check-out later added: the nights of [old check-out, new check-out), at a monthly rate
+ * the months they add to its total, otherwise those nights at the home's nightly prices, with the discounts and
+ * cancellation tier of the whole new stay as booked (its length, and its lead time from the day it was booked to check-in), or no amount when one of those nights has no price. Null when no night was added or check-in moved. `added` is the home and those nights, read by
+ * `stayExtensionNightsQueries`; a stay at a monthly rate needs none.
+ */
+export function stayExtension(before: Pick<Stay, 'check_in_date' | 'check_out_date' | 'created_at' | 'timezone'>, after: Pick<Stay, 'check_in_date' | 'check_out_date' | 'monthly_rate_minor'>,
+  added: { home: StayPricedHome; nights: readonly Pick<StayNight, 'date' | 'price_minor' | 'cancellation_policy'>[] } | null): StayExtension | null {
+  if (after.check_in_date !== before.check_in_date || after.check_out_date <= before.check_out_date) return null
+  const from = before.check_out_date
+  const nights = days(from, after.check_out_date)
+  const rate = after.monthly_rate_minor
+  if (rate !== null) {
+    return { from, nights, amount_minor: monthlyRateTotal({ ...after, monthly_rate_minor: rate }) - monthlyRateTotal({ check_in_date: before.check_in_date, check_out_date: before.check_out_date, monthly_rate_minor: rate }) }
+  }
+  const dates = nightDates([[from, after.check_out_date]])
+  if (!added || added.nights.length !== dates.length || added.nights.some((night, index) => night.date !== dates[index])) {
+    throw new Error(`The nights read for the extension of ${from} to ${after.check_out_date} are not those nights`)
+  }
+  return { from, nights, amount_minor: stayNightPriceTotal(added.home, added.nights,
+    { nights: days(after.check_in_date, after.check_out_date), booked_on: localDateAt(new Date(before.created_at), before.timezone), check_in_date: after.check_in_date }) }
+}
+
+/** The home a stay is at and its nights of [from, to) with their prices, as statements of a caller's batch; `organization` is SQL naming the organization. */
+export function stayExtensionNightsQueries(organization: BatchQuery, stayId: string, from: string, to: string): BatchQuery[] {
+  const home: BatchQuery = { query: `SELECT product_id FROM bookings WHERE organization_id = ${organization.query} AND id = ? AND product_session_id IS NULL`, params: [...organization.params ?? [], stayId] }
+  // The home the booking is at, a removed one too: a past stay there still has its dates corrected.
+  return [...stayHomeQueries(organization, home, { sql: '1', params: [] }, 'card', false, undefined, BATCH_VIEWER, 'booked'), ...homeNightsQueries(organization, home, from, to, { checkInventory: false })]
+}
+
+/** The rows of `stayExtensionNightsQueries`. */
+export function stayExtensionNightsFrom([homes, prices, nights]: D1Result[], from: string, to: string) {
+  const [home] = stayHomesFrom(homes!, prices!, selected => selected)
+  if (!home) throw new Error('The stay’s home was not read with its nights')
+  return { home, nights: homeNightsFrom([home], [nights!], from, to)[0]! }
 }
 
 export function quoteStayAvailability(home: StayHomeCore, input: StayQuoteInput, nights: D1Result[], { checkInventory = true } = {}): StayQuote {

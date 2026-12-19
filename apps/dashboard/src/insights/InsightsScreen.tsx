@@ -11,7 +11,7 @@ import { Modal } from '../Dialog'
 import { OutlineButton, SelectField } from '../FormControls'
 import { Chip, ChipRow } from '../Chips'
 import { DocumentSheet } from '../DocumentSheet'
-import { EmptyPanel, Segmented } from '../catalog/Chrome'
+import { EmptyPanel } from '../catalog/Chrome'
 import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { INSIGHTS_LISTING_FILTERS, INSIGHTS_QUERY_KEYS, insightsOverviewSchema, insightsPage, supportsInsightsListingFilters, insightsPageSchema, type InsightsIndex, type InsightsOverview, type InsightsPage } from '../../../../shared/insights-contract'
 import { inkOf } from '../ink'
@@ -239,7 +239,7 @@ function Overview({ data, days, setDays, open, pageLink, colors }: { data: Insig
       {underline(data.labels.all_insights, () => setDialog('pages'), dialog === 'pages')}
     </View>
     {/* Show all, Recent issues and All insights open in the shared sheet: its title, its Close, and what it lists, or the catalog's empty state. */}
-    <DocumentSheet visible={Boolean(dialog)} sheet={drawn ? { id: `insights-${drawn}`, accessibility_label: titles[drawn], close_label: data.labels.close, compact_below: 768, max_width: 480, corner_radius: 20 } : undefined}
+    <DocumentSheet visible={Boolean(dialog)} sheet={drawn ? { id: `insights-${drawn}`, accessibility_label: titles[drawn], close_label: data.close_label, compact_below: 768, max_width: 480, corner_radius: 20 } : undefined}
       colors={{ background: ink.background, foreground: ink.text, scrim: ink.scrim }} busy={false} dismiss={closeDialog}>
       {() => drawn ? <View style={{ width: '100%', padding: 24, gap: 12 }}>
         <Text accessibilityRole="header" style={{ color: ink.text, paddingRight: 36, fontSize: 20, ...strongText }}>{titles[drawn]}</Text>
@@ -308,11 +308,16 @@ function PageView({ data, numbers, url, base, route, open, pageLink, colors, bac
   return <View style={[styles.row, { alignItems: 'flex-start' }]} testID={`insights-${url.pathname.split('/').slice(-2).join('-')}`}>
     {wide && data.index ? <View style={styles.aside}><PageList index={data.index} current={current} colors={colors} open={open} pageLink={pageLink} /></View> : null}
     <View style={[styles.column, { flex: 1, minWidth: 0 }]}>
-      {/* On a phone Performance and Insights pages share the segmented control on one line. The host is on an Insights page, so it is the chosen one and
-        opens or closes their list; Performance takes them back to the overview. Wider, the list is beside the page. */}
-      {!wide && data.index ? <Segmented label={data.labels.pages} active="pages" ink={colors} choices={[
-        { value: 'performance', label: data.labels.performance, onPress: () => void back() },
-        { value: 'pages', label: data.labels.pages, expanded: listOpen, onPress: () => setListOpen(!listOpen) }]} />
+      {/* On a phone Performance and Insights pages share one line drawn as a segmented control. Performance is a link back to the overview; Insights pages,
+        drawn as the chosen one because the host is on one, is a button that opens or closes their list. Wider, the list is beside the page. */}
+      {!wide && data.index ? <View style={{ flexDirection: 'row', gap: 8, padding: 4, borderRadius: 999, backgroundColor: colors.muted }}>
+        <Pressable accessibilityRole="link" onPress={() => void back()} style={{ flex: 1, height: 40, borderRadius: 999, alignItems: 'center', justifyContent: 'center' }}>
+          <Text numberOfLines={1} style={{ color: colors.secondary, fontSize: 14, lineHeight: 20, fontWeight: '600' }}>{data.labels.performance}</Text></Pressable>
+        <Pressable accessibilityRole="button" aria-expanded={listOpen} accessibilityState={{ expanded: listOpen }} onPress={() => setListOpen(!listOpen)}
+          style={{ flex: 1, height: 40, borderRadius: 999, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.card,
+            shadowColor: colors.shadow, shadowOpacity: 0.06, shadowRadius: 3, shadowOffset: { width: 0, height: 1 }, elevation: 1 }}>
+          <Text numberOfLines={1} style={{ color: colors.text, fontSize: 14, lineHeight: 20, fontWeight: '600' }}>{data.labels.pages}</Text></Pressable>
+      </View>
         : <View style={styles.row}><Link colors={colors} label={data.labels.performance} onPress={() => void back()} /></View>}
       {listOpen && data.index ? <PageList index={data.index} current={current} colors={colors} open={open} pageLink={pageLink} /> : null}
       {wide ? <Text accessibilityRole="header" style={[styles.title, { color: colors.text }]}>{data.title}</Text> : null}

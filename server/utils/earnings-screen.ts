@@ -11,7 +11,8 @@ import { earningsScreenEndpoint, type CatalogRow, type CatalogScreenDocument, ty
 import { channelReservationLabelKey, earningsParts, shownEarnings, transactionStateLabel, type BookingValueReport, type EarningsOverview, type EarningsMonth, type EarningsPerformance, type TransactionsScreen } from '~/shared/earnings-display'
 import { paymentMoney, paymentStateLabel, paymentTransactionPath } from '~/shared/payment-display'
 import { platformText } from '~/shared/platform-locales'
-import { addLocalDays, formatCalendarDate, formatTimestamp, isValidCalendarDate } from '~/utils/timezone'
+import { addLocalDays, formatCalendarDate, formatCalendarRange, isValidCalendarDate } from '~/utils/timezone'
+import { bookingDay } from '~/server/domain/requests'
 import { unpaidBookings, unpaidQuery, type UnpaidRow } from '~/server/domain/unpaid'
 import { businessMonth } from '~/server/domain/payments/earnings'
 import type { StayChannel } from '~/shared/stay-channels'
@@ -117,12 +118,11 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
   /** As Stripe's Payments list: a payment's figure is what the buyer paid, and its state says Refunded, or Partially refunded and by how much. */
   const paymentState = (row: { captured_amount: number; refunded_amount: number; currency: string }, otherwise: string) => row.captured_amount > 0 && row.refunded_amount >= row.captured_amount ? t('cms.refunded')
     : row.refunded_amount > 0 ? t('cms.partially_refunded_value_1', { value_1: money(row.refunded_amount, row.currency) }) : otherwise
-  /** What was paid for and, for a booking, its dates in the booking's own clock. */
+  /** What was paid for and, for a booking, its days in the booking's own clock: a boundary is a calendar date or an instant, as the booking stores it. */
   const when = (row: { title: string; starts_at: string | null; ends_at: string | null; timezone: string | null }) => {
     if (!row.starts_at || !row.timezone) return row.title
-    const format = (value: string) => formatTimestamp(value, locale, row.timezone!, { month: 'short', day: 'numeric' })
-    const first = format(row.starts_at), last = row.ends_at ? format(row.ends_at) : first
-    return `${row.title} · ${first === last ? first : `${first}–${last}`}`
+    const first = bookingDay(row.starts_at, row.timezone), last = row.ends_at ? bookingDay(row.ends_at, row.timezone) : first
+    return `${row.title} · ${formatCalendarRange(first, last, locale)}`
   }
 
   if (leaf === 'index') {
@@ -315,8 +315,9 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
       // The buyer first, then what was paid for with its dates, then the state and the day it was paid; the figure is what the buyer paid.
       ...data.payments.map(row => ({ id: row.id, group: 'transactions', image: row.image_url, image_size: 48, icon: 'i-lucide-receipt', value_align: 'end' as const,
         label: row.buyer_name ?? when(row), ...(row.buyer_name ? { summary: when(row) } : {}),
-        lines: [`${paymentState(row, transactionStateLabel(row, locale))} · ${shortDate(row.day)}`],
-        value: money(row.captured_amount, row.currency), value_detail: row.currency, to: row.to })),
+        // A recorded entry is what the host recorded, signed; a card payment is what the buyer paid, with what went back as its state.
+        lines: [`${row.kind === 'offline' ? transactionStateLabel(row, locale) : paymentState(row, transactionStateLabel(row, locale))} · ${shortDate(row.day)}`],
+        value: money(row.kind === 'offline' ? row.captured_amount - row.refunded_amount : row.captured_amount, row.currency), value_detail: row.currency, to: row.to })),
       // The next page is appended under these rows in place; the totals and the export are the whole period's.
       ...(data.next_cursor ? [{ id: 'more', group: 'more', label: t('cms.show_more'), append: true as const, append_group: 'transactions', ...route('transactions', { ...filters, after: data.next_cursor }) }] : []),
       // How the rows become the total, per currency: what was paid, what went back, and the net between them.

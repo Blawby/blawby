@@ -95,7 +95,7 @@ export type InsightsIndex = z.infer<typeof insightsIndexSchema>
 
 /** The words around a screen's numbers, in the reader's language; every screen draws these and writes none of its own. */
 export const insightsLabelsSchema = z.object({
-  performance: text, pages: text, apply: text, cancel: text, close: text, reset: text, start_date: text, end_date: text, private_feedback: text, recent_issues: text, opportunities: text,
+  performance: text, pages: text, apply: text, cancel: text, reset: text, start_date: text, end_date: text, private_feedback: text, recent_issues: text, opportunities: text,
   last_7_days: text, last_30_days: text, last_365_days: text,
   show_all: text, performance_date_range: text, overview: text, ratings: text, view_recent_issues: text, no_recent_issues_in_this_period: text, all_insights: text,
 })
@@ -105,6 +105,8 @@ export type InsightsLabels = z.infer<typeof insightsLabelsSchema>
 export const insightsOverviewSchema = z.object({
   index: insightsIndexSchema,
   labels: insightsLabelsSchema,
+  /** The Close of the overview's sheet. */
+  close_label: text,
   presentation: dashboardPresentationSchema,
   range: z.object({ start_date: date, end_date: date, label: text }),
   summary: z.array(overviewMetric),

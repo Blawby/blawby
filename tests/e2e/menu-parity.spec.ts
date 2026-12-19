@@ -244,13 +244,14 @@ test('the agreement opens with its held text and refreshes behind the editor', a
           await expect(editor).toHaveText(keepDraft ? refreshed : held)
           if (keepDraft) await editor.fill(draft)
           else await editor.focus()
-          // The editor grows with its text, so what scrolls is the sheet around it: it keeps its place while the refresh is held.
+          // The editor shows the whole agreement, so the reader scrolls the sheet that holds it, not the field.
+          await expect.poll(() => editor.evaluate(node => node.scrollHeight <= node.clientHeight)).toBe(true)
           const before = await editor.evaluate(node => {
-            let box = node.parentElement
-            while (box && !(box.scrollHeight > box.clientHeight && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement
-            if (!box) throw new Error('The editor has no scrolling sheet around it')
-            box.scrollTop = box.scrollHeight
-            return box.scrollTop
+            let pane = node.parentElement
+            while (pane && !(/auto|scroll/.test(getComputedStyle(pane).overflowY) && pane.scrollHeight > pane.clientHeight)) pane = pane.parentElement
+            if (!pane) throw new Error('The agreement sheet does not scroll')
+            pane.scrollTop = pane.scrollHeight
+            return pane.scrollTop
           })
           expect(before).toBeGreaterThan(0)
           if (keepDraft) {
@@ -268,11 +269,7 @@ test('the agreement opens with its held text and refreshes behind the editor', a
             gate.resolve(undefined)
             expect((await finished).status()).toBe(200)
             await expect(editor).toHaveText(held)
-            expect(await editor.evaluate(node => {
-              let box = node.parentElement
-              while (box && !(box.scrollHeight > box.clientHeight && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement
-              return box?.scrollTop
-            })).toBe(before)
+            expect(await editor.evaluate(node => { let pane = node.parentElement; while (pane && !(/auto|scroll/.test(getComputedStyle(pane).overflowY) && pane.scrollHeight > pane.clientHeight)) pane = pane.parentElement; if (!pane) throw new Error('The agreement sheet does not scroll'); return pane.scrollTop })).toBe(before)
             await editor.blur()
             await expect(editor).toHaveText(refreshed)
             await closeTemplate()

@@ -191,7 +191,8 @@ function bookingLeafDocument(event: H3Event, slug: string, bookingId: string, le
       return form(t('guest'), [
         text('guest_name', t('name'), night.guest_name ?? '', { max_length: 200 }),
         { key: 'guest_email', label: t('email'), kind: 'text', value: night.guest_email ?? '', trim: true, optional: true, empty_as_null: true, max_length: 254, ...(night.guest_email ? {} : { hint: t('optional') }) },
-        ...('guest_phone' in night ? [{ key: 'guest_phone', label: t('phone'), kind: 'phone', phone: phoneFieldWords(locale), value: night.guest_phone ?? '', trim: true, optional: true, empty_as_null: true, max_length: 40, hint: t('optional') } satisfies CatalogField] : []),
+        // The number is dialled from the home's country until the host picks another.
+        ...('guest_phone' in night ? [{ key: 'guest_phone', label: t('phone'), kind: 'phone', phone: phoneFieldWords(locale, 'home' in read && read.manage ? read.home.location?.address?.regionCode : null), value: night.guest_phone ?? '', trim: true, optional: true, empty_as_null: true, max_length: 40, hint: t('optional') } satisfies CatalogField] : []),
       ], { kind: 'submit_request', path: `${path}?org=${org}`, method: 'PATCH', base: { version: night.version }, return_to: back },
       { ...(night.guest_email ? {} : { lead: t('add_the_guest_s_email_to_message_them_from_blawby') }) })
     }
@@ -249,6 +250,7 @@ function bookingLeafDocument(event: H3Event, slug: string, bookingId: string, le
     const paymentId = query.get('payment')
     const payment = !timed || typeof paymentId !== 'string' ? null : timed.payments?.find(entry => entry.payment.id === paymentId)?.payment
     if (!payment) throw notFound(t('payment_not_found_on_this_booking'))
+    // A booking's payment is the guest's own, made when they booked.
     return refundScreen(locale, slug, back, payment, timed!.guest_name)
   }
 
@@ -475,7 +477,7 @@ function stayNewDocument(locale: string, t: Text, slug: string, query: Record<st
       { key: 'check_in_date', label: t('check_in'), kind: 'date', value: date('check_in_date'), section_heading: t('dates'), ...homeDay },
       { key: 'check_out_date', label: t('checkout'), kind: 'date', value: date('check_out_date'), not_before: { field: 'check_in_date', days: 1 }, ...homeDay },
       { key: 'arrival_time', label: t('arrival_time'), kind: 'time', value: '', optional: true, empty_as_null: true, placeholder: t('at_check_in') },
-      supplied ? { key: 'product_id', label: t('home'), kind: 'text', value: supplied, display_only: true, disabled: true, display_value: `${chosen.internal_name} · ${chosen.timezone}` }
+      supplied ? { key: 'product_id', label: t('home'), kind: 'text', value: supplied, display_only: true, disabled: true, display_value: chosen.internal_name }
         : { key: 'product_id', label: t('home'), kind: 'select', value: chosen.product_id, choices: homes.map(home => ({ value: home.product_id, label: home.internal_name })) },
       { key: 'guest_name', label: t('name'), kind: 'text', value: '', trim: true, max_length: 200, section_heading: t('guest') },
       { key: 'guest_email', label: t('email'), kind: 'text', value: '', trim: true, optional: true, empty_as_null: true, max_length: 254, hint: t('optional') },
@@ -499,8 +501,8 @@ function stayNewDocument(locale: string, t: Text, slug: string, query: Record<st
   }
 }
 
-/** The form that prepares a refund of one payment; the owner approves it on the next screen. */
-export function refundScreen(locale: string, slug: string, back: string, payment: { id: string; currency: string; captured_amount: number; refunded_amount: number }, guestName: string | null): CatalogScreenDocument {
+/** The form that prepares a refund of one payment; the owner approves it on the next screen. The reason goes to `payer`, who made the payment. */
+export function refundScreen(locale: string, slug: string, back: string, payment: { id: string; currency: string; captured_amount: number; refunded_amount: number }, payer: string | null): CatalogScreenDocument {
   const t: Text = (key, values) => platformText(locale, `cms.${key}`, values)
   if (!isCurrencyCode(payment.currency)) throw notFound(t('payment_not_found_on_this_booking'))
   const org = encodeURIComponent(slug)
@@ -508,7 +510,7 @@ export function refundScreen(locale: string, slug: string, back: string, payment
     lead: t('up_to_value_1_can_be_refunded_it_comes_from_your_stripe', { value_1: paymentMoney(payment.captured_amount - payment.refunded_amount, payment.currency, locale) }),
     fields: [
       { key: 'amount', label: t('amount'), kind: 'money', suffix: payment.currency, value: '', minor_digits: currencyFractionDigits(payment.currency as CurrencyCode) },
-      { key: 'note', label: t('reason'), kind: 'textarea', value: '', max_length: 500, trim: true, placeholder: t('tell_them_why_you_re_sending_this_refund'), hint: (guestFirst => guestFirst ? t('value_1_will_see_this', { value_1: guestFirst }) : t('they_will_see_this'))(stayGuestFirstName(guestName)) },
+      { key: 'note', label: t('reason'), kind: 'textarea', value: '', max_length: 500, trim: true, placeholder: t('tell_them_why_you_re_sending_this_refund'), hint: payer?.trim() ? t('value_1_paid_this_and_will_see_this', { value_1: payer.trim() }) : t('the_person_who_paid_will_see_this') },
     ],
     commit: { kind: 'submit_request', path: `/api/dashboard/payments/refund?org=${org}`, method: 'POST', base: { action: 'prepare', payment_id: payment.id }, id_key: 'authorization_id',
       return_to: `/dashboard/${org}/earnings/refunds/approve?id={id}` } }

@@ -105,7 +105,7 @@ export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
   { path: 'calendar/stays/new', id: 'new-stay', view: 'stay_new', with: { from: 'calendar' }, take: ['?product_id', '?check_in_date', '?check_out_date'] },
   { path: 'bookings/new', id: 'new-booking', view: 'booking_new', take: ['?product_id'], meta: { tab: 'calendar' } },
 
-  { path: 'integrations', id: 'organization-integrations', view: 'integrations', take: ['?plan'], index: true, name: 'cms.connections', blank: true, meta: { tab: 'menu', back: 'menu' } },
+  { path: 'integrations', id: 'organization-integrations', view: 'integrations', take: ['?category'], index: true, name: 'cms.connections', blank: true, meta: { tab: 'menu', back: 'menu' } },
   { path: 'integrations/airbnb', id: 'integration-airbnb', view: 'integration', with: { provider: 'airbnb' } },
   { path: 'integrations/google-calendar', id: 'google-calendar', endpoint: '/api/dashboard/bookings/calendar', with: { view: 'settings' }, take: ['path=@path'] },
   { path: 'integrations/hostaway-migration', id: 'integration-hostaway-migration', view: 'hostaway-migration' },

@@ -19,7 +19,7 @@ import { isChannelManagedStay, STAY_CHANNEL_LABELS } from '~/shared/bookings'
 import { currencyFractionDigits, type CurrencyCode } from '~/shared/currencies'
 import { bookingDues, PAYMENT_TASK_KIND, unpaidQuery, type UnpaidRow } from '~/server/domain/unpaid'
 import { formatMinorAmount } from '~/shared/prices'
-import { addLocalDays, formatCalendarDate, formatCalendarRange, formatTimestamp, localDateAt } from '~/utils/timezone'
+import { addLocalDays, formatCalendarDate, formatCalendarRange, formatTimestamp, localDateAt, localDateTimeToInstant, localPartsAt } from '~/utils/timezone'
 import { viewerTimeZone } from '~/server/utils/request-scope'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { tenantOrganizationOrigin } from '~/utils/tenant-organization-origin'
@@ -58,13 +58,12 @@ const NOUNS = {
   task: { today: 'cms_metadata.today.count_task_count_tasks', upcoming: 'cms_metadata.today.count_upcoming_task_count_upcoming_tasks' },
   payment: { today: 'cms_metadata.today.count_payment_to_collect_count_payments_to_collect', upcoming: 'cms_metadata.today.count_upcoming_payment_to_collect_count_upcoming_payments_to_collect' },
   setup: { today: '', upcoming: '' },
-  move: { today: '', upcoming: '' },
 } as const
 
 type Noun = keyof typeof NOUNS
 
 /** A card as it is built: what it counts as, where it sorts, the bookings it stands for and the local day it is on. */
-interface Card extends TodayItem { noun: Noun; order: [number, string]; bookings: string[]; day: string }
+interface Card extends TodayItem { noun: Noun; order: [number, string]; bookings: string[]; day: string; late?: boolean }
 
 type TodayReadInput = { slug: string; range: Range; now: Date; locale?: string; staffAccessWrites?: boolean;
   presentation?: { env: CloudflareEnv; event: H3Event; notificationOffers?: boolean }; document?: boolean;
@@ -97,7 +96,9 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
         UNION SELECT product_id FROM stay_nights WHERE organization_id = ${org} AND date >= ? AND date <= ?`, params: [wideTo, wideFrom, addLocalDays(from, -1), to] } })),
     withViewer(membership, mediaPlacementsQuery({ organizationId: { sql: org }, ownerType: 'business_location', slot: OWNER_PICTURE_SLOT.business_location, owners: {
       sql: `SELECT location_id FROM bookings WHERE organization_id = ${org} AND location_id IS NOT NULL AND status <> 'cancelled' AND ${window}
-        UNION SELECT location_id FROM tasks WHERE organization_id = ${org} AND status = 'open' AND kind = 'maintenance' AND product_id IS NULL`, params: [wideTo, wideFrom] } })),
+        UNION SELECT location_id FROM tasks WHERE organization_id = ${org} AND status = 'open' AND kind = 'maintenance' AND product_id IS NULL
+        UNION SELECT b.location_id FROM tasks t JOIN bookings b ON b.organization_id = t.organization_id AND b.id = t.subject_id
+          WHERE t.organization_id = ${org} AND t.kind = '${PAYMENT_TASK_KIND}' AND t.status = 'open' AND b.location_id IS NOT NULL`, params: [wideTo, wideFrom] } })),
     withViewer(membership, bookingWelcomesQuery(managed, { now })),
     // Only arrivals need readiness, and only departures need their following clean. The wide UTC window includes every home's local day.
     withViewer(membership, { query: `SELECT b.id, CASE WHEN b.starts_at >= ? THEN ${stayTurnoverSql('b', 'before')} END AS before,
@@ -149,12 +150,15 @@ async function presentToday(
   const viewerZone = event ? viewerTimeZone(event) : null
   const today = (timezone: string) => localDateAt(now, timezone)
   const shows = (day: string, timezone: string) => range === 'today' ? day === today(timezone) : day > today(timezone) && day <= addLocalDays(today(timezone), UPCOMING_RESERVATION_DAYS)
-  // A time reads on the home's clock. Its zone is named, as people say it, only to a viewer whose own clock reads differently.
+  // An API read that does not say the viewer's zone (the released iOS app sends none) names the home's zone. The HTML page, which
+  // cannot carry it, does not, and a direct read with no request has no viewer.
+  const unknownViewerNamesZone = Boolean(event?.url.pathname.startsWith('/api/'))
+  // A time reads on the home's clock. Its zone is named, as people say it, to a viewer whose own clock reads differently.
   const time = (instant: string, timezone: string) => {
     const home = formatTimestamp(instant, locale, timezone, { hour: 'numeric', minute: '2-digit' })
     const at = new Date(instant)
-    if (!viewerZone || (formatTimestamp(instant, locale, viewerZone, { hour: 'numeric', minute: '2-digit' }) === home && localDateAt(at, viewerZone) === localDateAt(at, timezone))) return home
-    return formatTimestamp(instant, locale, timezone, { hour: 'numeric', minute: '2-digit', timeZoneName: 'shortGeneric' })
+    const sameClock = viewerZone ? formatTimestamp(instant, locale, viewerZone, { hour: 'numeric', minute: '2-digit' }) === home && localDateAt(at, viewerZone) === localDateAt(at, timezone) : !unknownViewerNamesZone
+    return sameClock ? home : formatTimestamp(instant, locale, timezone, { hour: 'numeric', minute: '2-digit', timeZoneName: 'shortGeneric' })
   }
   const dayTime = (instant: string, timezone: string) => `${formatTimestamp(instant, locale, timezone, { weekday: 'short', month: 'short', day: 'numeric' })} · ${time(instant, timezone)}`
   const nights = (record: Pick<BookedRecordInRange, 'starts_at' | 'ends_at' | 'timezone'>) => formatCalendarRange(bookingDay(record.starts_at, record.timezone), bookingDay(record.ends_at, record.timezone), locale)
@@ -211,8 +215,8 @@ async function presentToday(
       const readiness = stored ? turnoverReadiness(JSON.parse(stored) as StoredTurnover, record.starts_at, now, locale) : null
       const homeLine = (home: string | null, showReadiness: boolean) => [home, showReadiness ? readiness?.label : null].filter(Boolean).join(' · ') || null
       const arriving = readiness && phase === 'before' ? { ...base, line: [homeLine(place, true), administration ? money(record, locale) : null].filter(Boolean).join(' · ') } : base
-      // The arrival time is said once: on a card that shows it, the strip says only that the guests arrive today.
-      const ready = (timeShown: boolean) => phase === 'before' && readiness?.urgent ? { title: platformText(locale, 'cms_metadata.today.not_cleaned_yet'), detail: !timeShown && record.starts_at.length > 10 ? platformText(locale, 'cms_metadata.today.guests_arrive_at_time', { time: time(record.starts_at, zone) }) : platformText(locale, 'cms_metadata.today.guests_arrive_today') } : action
+      // The arrival time is said once, on the card: the strip says only that the guests arrive today.
+      const ready = phase === 'before' && readiness?.urgent ? { title: platformText(locale, 'cms_metadata.today.not_cleaned_yet'), detail: platformText(locale, 'cms_metadata.today.guests_arrive_today') } : action
       // A stay unnamed by its channel is "a group of 2 from Airbnb"; one added by hand without a name, "a group of 2 you added".
       const who = guest ? group : record.owner === 'channel' ? platformText(locale, 'cms_metadata.today.group_from_channel', { group, channel: STAY_CHANNEL_LABELS[record.channel] }) : platformText(locale, 'cms_metadata.today.group_you_added', { group })
       const Who = who.charAt(0).toUpperCase() + who.slice(1)
@@ -225,18 +229,16 @@ async function presentToday(
       const day = today(zone)
       const checkout = record.actual_check_out_date ?? record.ends_at
       const currentHome = segments.find(part => part.from <= day && day < part.to)
-      // A mid-stay move adds work at two homes. The reservation itself is counted once.
-      segments.slice(0, -1).forEach((left, index) => {
-        if (left.to !== day) return
-        const next = segments[index + 1]!
-        add({ ...base, image_url: picture('product', left.product_id), line: left.name, day, id: `moves-out:${record.id}:${index}`,
-          noun: 'move', order: [0, record.starts_at], bookings: [], when: null,
-          headline: platformText(locale, 'cms_metadata.today.group_moves_to_home', { group: Who, home: next.name }), action })
-        add({ ...base, image_url: picture('product', next.product_id), line: next.name, day, id: `moves-in:${record.id}:${index}`,
-          noun: 'move', order: [0, record.starts_at], bookings: [], when: null,
-          headline: platformText(locale, 'cms_metadata.today.group_moves_in_from_home', { group: Who, home: left.name }), action: ready(false) })
-      })
-      if (end === day) {
+      // A stay that moves homes today is one card, at the stay's checkout time on the move day, with the home it moves to.
+      const moving = segments.slice(0, -1).findIndex(left => left.to === day)
+      if (moving >= 0) {
+        const left = segments[moving]!, next = segments[moving + 1]!
+        const clock = record.ends_at.length > 10 ? localPartsAt(new Date(record.ends_at), zone) : null
+        const at = clock ? localDateTimeToInstant(day, `${String(clock.hour).padStart(2, '0')}:${String(clock.minute).padStart(2, '0')}`, zone, 'compatible').toISOString() : null
+        add({ ...base, day, draft: null, image_url: picture('product', next.product_id), line: next.name, id: `move:${record.id}`, noun: 'reservation',
+          order: at ? [0, at] : [1, ''], when: at ? time(at, zone) : platformText(locale, 'stay.all_day'),
+          headline: platformText(locale, 'cms_metadata.today.group_moves_from_home_to_home', { group: Who, from: left.name, to: next.name }), action })
+      } else if (end === day) {
         const after = turnovers.get(record.id)?.after
         const job = after ? JSON.parse(after) as Pick<StoredTurnover, 'status' | 'cleaner'> : null
         const clean = job?.status === 'done' ? platformText(locale, 'cms_metadata.today.clean_done')
@@ -250,7 +252,7 @@ async function presentToday(
         const firstHome = segments[0]
         add({ ...arriving, image_url: firstHome ? picture('product', firstHome.product_id) : image, line: homeLine(firstHome?.name ?? place, phase === 'before'),
           id: `arrival:${record.id}`, noun: 'reservation', order: [0, record.starts_at], when: timed(record.starts_at),
-          headline: platformText(locale, 'cms_metadata.today.group_checks_in', { group: Who }), action: ready(true) })
+          headline: platformText(locale, 'cms_metadata.today.group_checks_in', { group: Who }), action: ready })
       } else if (start <= day && day < end && phase === null) {
         const count = calendarDayOffset(day, end)
         add({ ...base, day, draft: null, image_url: currentHome ? picture('product', currentHome.product_id) : image, line: currentHome?.name ?? place,
@@ -281,7 +283,7 @@ async function presentToday(
     const service = record.product_kind === 'service'
     add({ ...base, id: `booking:${record.id}`, noun: service ? 'consultation' : 'reservation', order: [0, record.starts_at], when: visitWhen(record.starts_at, zone),
       // One sentence with who and how many: "Ana has a consultation", "Eva’s group of 4 arrives".
-      headline: service ? guest ? platformText(locale, 'cms_metadata.today.group_has_a_consultation', { group: Group }) : platformText(locale, 'cms_metadata.today.a_consultation') : platformText(locale, 'cms_metadata.today.group_arrives', { group: Group }),
+      headline: service ? guest ? platformText(locale, 'cms_metadata.today.group_has_a_consultation', { group: Group }) : platformText(locale, 'cms_metadata.today.a_consultation_for_count_clients', { count: record.party_size }) : platformText(locale, 'cms_metadata.today.group_arrives', { group: Group }),
       action })
   }
   for (const [, held] of byClass) {
@@ -315,7 +317,7 @@ async function presentToday(
       if (day === null ? range !== 'today' : range === 'today' ? day > today(work.timezone) : !shows(day, work.timezone)) continue
       if (!work.title) throw new Error(`Task ${work.id} has no title`)
       const late = range === 'today' && day !== null && day < today(work.timezone)
-      add({ id: `task:${work.id}`, noun: 'task', order: [1, at ?? ''], bookings: [], day: day ?? today(work.timezone),
+      add({ id: `task:${work.id}`, noun: 'task', order: [1, at ?? ''], bookings: [], day: day ?? today(work.timezone), late,
         when: late ? platformText(locale, 'cms_metadata.today.overdue_since_date', { date: formatCalendarDate(day, locale, { month: 'short', day: 'numeric' }) }) : at ? visitWhen(at, work.timezone) : null,
         image_url: picture('product', work.product_id), icon: 'i-lucide-list-checks', headline: work.title,
         line: available ? work.product_name : work.created_by_viewer ? platformText(locale, 'cms_metadata.today.added_by_you') : work.creator_name ? platformText(locale, 'cms_metadata.today.added_by_name', { name: first(work.creator_name)! }) : null,
@@ -332,7 +334,7 @@ async function presentToday(
       const dueDay = work.due_at ? localDateAt(new Date(work.due_at), work.timezone) : null
       const shipBy = dueDay === null ? null : dueDay < today(work.timezone) ? platformText(locale, 'cms_metadata.today.overdue_since_date', { date: formatCalendarDate(dueDay, locale, { weekday: 'short', month: 'short', day: 'numeric' }) }) : platformText(locale, 'cms_metadata.today.ship_by_date', { date: formatCalendarDate(dueDay, locale, { weekday: 'short', month: 'short', day: 'numeric' }) })
       const pickup = work.order_delivery_method === 'pickup'
-      add({ id: `task:${work.id}`, noun: 'task', order: [1, work.due_at ?? ''], bookings: [], day: today(work.timezone),
+      add({ id: `task:${work.id}`, noun: 'task', order: [1, work.due_at ?? ''], bookings: [], day: today(work.timezone), late: dueDay !== null && dueDay < today(work.timezone),
         when: pickup ? platformText(locale, 'cms.pickup') : shipBy, image_url: null, icon: 'i-lucide-list-checks',
         // The place is said only where it matters: where a pickup is collected.
         headline: pickup ? platformText(locale, 'cms_metadata.today.order_number_for_pickup_by_buyer', { number: work.order_number, buyer }) : platformText(locale, 'cms_metadata.today.ship_order_number_to_buyer', { number: work.order_number, buyer }), line: pickup ? work.location_title : null,
@@ -350,7 +352,7 @@ async function presentToday(
       const dueDay = work.due_at ? localDateAt(new Date(work.due_at), work.timezone) : null
       const due = dueDay === null ? null : dueDay === today(work.timezone) ? platformText(locale, 'cms_metadata.today.due_today') : dueDay < today(work.timezone) ? platformText(locale, 'cms_metadata.today.overdue_since_date', { date: formatCalendarDay(dueDay) }) : platformText(locale, 'cms_metadata.today.due_date', { date: formatCalendarDay(dueDay) })
       const team = work.team_conversation_id
-      add({ id: `task:${work.id}`, noun: 'task', order: [1, at ?? ''], bookings: [], day: day ?? today(work.timezone),
+      add({ id: `task:${work.id}`, noun: 'task', order: [1, at ?? ''], bookings: [], day: day ?? today(work.timezone), late: dueDay !== null && dueDay < today(work.timezone),
         when: [platformText(locale, 'cms_metadata.registry.maintenance_17ccfa'), due].filter(Boolean).join(' · '),
         image_url: work.product_id ? picture('product', work.product_id) : picture('business_location', work.location_id),
         icon: work.product_kind ? todayIcon(work.product_kind) : 'i-lucide-list-checks', headline: work.title, line: work.product_name ?? work.location_title,
@@ -396,13 +398,13 @@ async function presentToday(
       assignment.homes.push({ id: work.id, label: work.product_name })
       cleaningAssignments.set(key, assignment)
     }
-    // A clean left from an earlier day is still today's work, labelled overdue and listed after today's.
+    // A clean left from an earlier day is still today's work, labelled overdue and listed with the other overdue work.
     const lateClean = range === 'today' && day < today(work.timezone)
-    const cleanOrder: Card['order'] = [lateClean ? 3 : 0, at ?? untimed ?? '']
+    const cleanOrder: Card['order'] = [0, at ?? untimed ?? '']
     const cleanWhen = lateClean ? platformText(locale, 'cms_metadata.today.overdue_since_date', { date: formatCalendarDate(day, locale, { month: 'short', day: 'numeric' }) })
       : at ? visitWhen(at, work.timezone) : range === 'today' ? platformText(locale, 'cms.today') : formatTimestamp(`${day}T12:00:00.000Z`, locale, 'UTC', { weekday: 'short', month: 'short', day: 'numeric' })
     if (offered && work.can_claim) {
-      add({ id: `task:${work.id}`, noun: 'clean', order: cleanOrder, bookings: [], day, when: cleanWhen,
+      add({ id: `task:${work.id}`, noun: 'clean', order: cleanOrder, bookings: [], day, when: cleanWhen, late: lateClean,
         image_url: picture('product', work.product_id), icon: todayIcon(work.product_kind), headline: platformText(locale, 'cms_metadata.today.clean_up_after_group', { group }), line: work.product_name,
         action: { title: platformText(locale, 'cms_metadata.today.available_to_accept'), detail: platformText(locale, 'cms_metadata.today.the_first_cleaner_to_accept_has_it') }, to: null, draft: null,
         claim: { path: taskUpdatePath(viewer.organization_id, work.id), version: work.version, label: platformText(locale, 'cms.accept') } })
@@ -417,7 +419,7 @@ async function presentToday(
     const headline = platformText(locale, 'cms_metadata.today.clean_up_after_group', { group })
     const team = work.team_conversation_id
     add({
-      id: `task:${work.id}`, noun: 'clean', order: cleanOrder, bookings: [], day, when: cleanWhen,
+      id: `task:${work.id}`, noun: 'clean', order: cleanOrder, bookings: [], day, when: cleanWhen, late: lateClean,
       image_url: picture('product', work.product_id), icon: todayIcon(work.product_kind), headline: headline.charAt(0).toUpperCase() + headline.slice(1),
       line: work.booking_unit === 'nights' ? work.product_name : work.location_id === null ? platformText(locale, 'cms.online') : work.location_title,
       // The host's own job has nobody to message: it opens the job, where its Done is.
@@ -461,7 +463,7 @@ async function presentToday(
     const amount = formatMinorAmount(total, row.currency as CurrencyCode, locale, total % (10 ** currencyFractionDigits(row.currency)) === 0 ? 0 : undefined)
     const place = [row.product_name, row.unit === 'nights' ? null : row.location_id === null ? platformText(locale, 'cms.online') : row.location_title].filter(Boolean).join(' · ')
     const opens = Boolean(work.guest_conversation_id && work.viewer_seated)
-    add({ id: `unpaid:${bookingId}`, noun: 'payment', order: [1, oldest.due_at], bookings: [], day: today(zone),
+    add({ id: `unpaid:${bookingId}`, noun: 'payment', order: [1, oldest.due_at], bookings: [], day: today(zone), late,
       when: late ? platformText(locale, 'cms_metadata.today.overdue_since_date', { date: formatCalendarDate(oldest.due_on, locale, { month: 'short', day: 'numeric' }) }) : platformText(locale, 'cms_metadata.today.due_today'),
       image_url: row.product_kind === 'table' ? picture('business_location', row.location_id) : picture('product', row.product_id), icon: 'i-lucide-credit-card', headline,
       line: [place, amount].filter(Boolean).join(' · '),
@@ -568,28 +570,33 @@ async function presentToday(
 /** The order of Today's sections. The first two that name today's bookings, requests or cleans head the screen together. */
 const SECTIONS: Noun[] = ['reservation', 'consultation', 'class', 'request', 'clean', 'message', 'change', 'task', 'payment', 'follow_up', 'setup']
 const HEADLINE = new Set<Noun>(['reservation', 'consultation', 'class', 'request', 'clean'])
+const OVERDUE = 'overdue'
 
 /**
- * Sorts the cards into sections, each headed in Airbnb's form: "You have 2
- * reservations and 1 request" over today's arrivals, departures and jobs in
- * time order, then "You have 3 messages that didn’t send", "You have 2
- * payments to collect" and so on, each over its own cards. Setup is not
+ * Sorts the cards into sections. "You have 2 reservations and 1 request" heads
+ * today's arrivals, departures and jobs in time order, then requests; overdue
+ * cleans, tasks and payments follow together under "Overdue", oldest first;
+ * then "You have 3 messages that didn’t send" and so on, each over its own
+ * cards. A guest merely staying is listed but not counted, and setup is not
  * counted: a business with only setup left reads "Finish setting up to take
  * bookings".
  */
 function todaySections(cards: Card[], range: Range, locale: string) {
-  const section = (card: Card): Noun => card.noun === 'move' ? 'reservation' : card.noun
-  const count = (noun: Noun) => NOUNS[noun][range] ? cards.filter(card => card.noun === noun).length : 0
+  const section = (card: Card): string => card.late ? OVERDUE : card.noun
+  const count = (noun: Noun) => NOUNS[noun][range] ? cards.filter(card => !card.late && card.noun === noun && !card.id.startsWith('staying:')).length : 0
   const present = SECTIONS.filter(noun => cards.some(card => section(card) === noun))
-  const lead = present.filter(noun => HEADLINE.has(noun) && count(noun)).slice(0, 2)
-  const groups = [...(lead.length ? [lead] : []), ...present.filter(noun => !lead.includes(noun)).map(noun => [noun])]
-  const place = (card: Card) => groups.findIndex(nouns => nouns.includes(section(card)))
-  cards.sort((a, b) => place(a) - place(b) || a.order[0] - b.order[0] || a.order[1].localeCompare(b.order[1]) || a.id.localeCompare(b.id))
-  const titled = groups.map((nouns) => {
-    const parts = nouns.flatMap(noun => count(noun) ? [platformText(locale, NOUNS[noun][range], { count: count(noun) })] : [])
+  const lead: string[] = present.filter(noun => HEADLINE.has(noun) && count(noun)).slice(0, 2)
+  const groups: string[][] = [...(lead.length ? [lead] : []), ...(cards.some(card => card.late) ? [[OVERDUE]] : []),
+    ...present.filter(noun => !lead.includes(noun)).map(noun => [noun])]
+  const place = (card: Card) => groups.findIndex(keys => keys.includes(section(card)))
+  cards.sort((a, b) => place(a) - place(b) || (a.late ? 0 : a.order[0] - b.order[0]) || a.order[1].localeCompare(b.order[1]) || a.id.localeCompare(b.id))
+  const titled = groups.map((keys) => {
+    const parts = keys.flatMap(key => key !== OVERDUE && count(key as Noun) ? [platformText(locale, NOUNS[key as Noun][range], { count: count(key as Noun) })] : [])
     return {
-      title: parts.length ? platformText(locale, 'cms_metadata.today.you_have_items', { items: new Intl.ListFormat(locale, { style: 'long', type: 'conjunction' }).format(parts) }) : null,
-      id: nouns[0]!, count: cards.filter(card => nouns.includes(section(card))).length,
+      id: keys[0]!,
+      title: keys[0] === OVERDUE ? platformText(locale, 'cms.overdue')
+        : parts.length ? platformText(locale, 'cms_metadata.today.you_have_items', { items: new Intl.ListFormat(locale, { style: 'long', type: 'conjunction' }).format(parts) }) : null,
+      count: cards.filter(card => keys.includes(section(card))).length,
     }
   })
   const title = titled[0]?.title ?? (cards.some(card => /^(product.create|product.readiness):/.test(card.id))

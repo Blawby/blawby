@@ -75,14 +75,19 @@ function billingScreen(event: H3Event, slug: string, leaf: BillingLeaf, document
   const additionRows = (group: string): CatalogRow[] => BUSINESS_ADDITIONS.map(row => ({ id: row.id, group, label: t(ADDITIONS[row.id]![0]), summary: ADDITIONS[row.id]![1] ? t(ADDITIONS[row.id]![1]!) : row.summary,
     image: offers(locale).find(item => item.id === row.id.replace('-', '_'))?.illustration, image_fit: 'contain' as const }))
   const stripeNote = t('cms.stripe_shows_the_total_before_you_pay')
+  // A plan card: its name, price, picture and what it includes.
+  const planChoice = (id: typeof GROWTH_PLAN_ID | typeof BUSINESS_PLAN_ID) => ({ value: id, label: nameOf(id), price: monthly(PAID_PLAN_PRICES[id].monthly), image: `/images/offers/${id}-plan.webp`,
+    features: id === GROWTH_PLAN_ID ? [offer('custom_domain', locale).name, t('cms.social_publishing'), t('cms.whatsapp_booking_alerts')]
+      : [t('cms.everything_in_value_1', { value_1: nameOf(GROWTH_PLAN_ID) }), ...BUSINESS_ADDITIONS.map(row => row.id === 'payments' ? t('cms.payments_and_direct_stays') : t(ADDITIONS[row.id]![0]))] })
 
   if (leaf === 'change') {
     if (!actions.changes.some(change => change.plan === GROWTH_PLAN_ID && change.timing === 'period_end')) throw new HTTPError({ statusCode: 404, message: t('cms.there_is_no_plan_change_for_this_plan') })
-    return { title: t('cms.change_plan'), presentation: dashboardPresentation, fields: [], back_to: base,
+    // Plan cards side by side: the plan the business is on is marked and cannot be chosen again.
+    return { title: t('cms.change_plan'), presentation: dashboardPresentation, back_to: base,
       lead: billing.periodEnd ? t('cms.value_1_continues_until_value_2_then_value_3_at_value_4_without_what_is_listed_here', { value_1: nameOf(BUSINESS_PLAN_ID), value_2: date(billing.periodEnd), value_3: nameOf(GROWTH_PLAN_ID), value_4: monthly(PAID_PLAN_PRICES[GROWTH_PLAN_ID].monthly) }) : undefined,
-      groups: [{ id: 'plan', label: nameOf(GROWTH_PLAN_ID) }, { id: 'additions', label: nameOf(BUSINESS_PLAN_ID) }],
-      rows: [{ id: 'growth', group: 'plan', label: nameOf(GROWTH_PLAN_ID), value: monthly(PAID_PLAN_PRICES[GROWTH_PLAN_ID].monthly) }, ...additionRows('additions'),
-        ...(canUpdate ? [{ id: 'change', group: 'plan', label: t('cms.change_to_value_1', { value_1: nameOf(GROWTH_PLAN_ID) }), action: checkout(GROWTH_PLAN_ID, t('cms.change_to_value_1', { value_1: nameOf(GROWTH_PLAN_ID) })) }] : owners)] }
+      fields: [{ key: 'plan', label: t('cms.plans'), kind: 'radio', value: GROWTH_PLAN_ID, disabled: !canUpdate,
+        choices: [planChoice(GROWTH_PLAN_ID), { ...planChoice(BUSINESS_PLAN_ID), description: t('cms.current_plan'), disabled: true as const }] }],
+      rows: owners, ...(canUpdate ? { save_label: t('cms.change_to_value_1', { value_1: nameOf(GROWTH_PLAN_ID) }), commit: { kind: 'start_checkout' as const } } : {}) }
   }
 
   if (leaf === 'upgrade') {
@@ -90,12 +95,9 @@ function billingScreen(event: H3Event, slug: string, leaf: BillingLeaf, document
     const notice = canUpdate ? [] : [{ id: 'owners', group: 'notice', label: t('cms.owners_change_the_plan') }]
     if (!actions.changes.some(change => change.timing === 'immediate')) throw new HTTPError({ statusCode: 404, message: t('cms.there_is_no_upgrade_for_this_plan') })
     if (onStarter && service !== 'managed-ads') {
-      const features = (id: string) => id === GROWTH_PLAN_ID ? [offer('custom_domain', locale).name, t('cms.social_publishing'), t('cms.whatsapp_booking_alerts')]
-        : [t('cms.everything_in_value_1', { value_1: nameOf(GROWTH_PLAN_ID) }), ...BUSINESS_ADDITIONS.map(row => row.id === 'payments' ? t('cms.payments_and_direct_stays') : t(ADDITIONS[row.id]![0]))]
-      const plans = [GROWTH_PLAN_ID, BUSINESS_PLAN_ID]
       return { title: t('cms.choose_a_plan'), lead: stripeNote, presentation: dashboardPresentation, ...(service ? { back_to: `${base}/${service}` } : {}),
         fields: [{ key: 'plan', label: t('cms.plans'), kind: 'radio', value: query.plan === BUSINESS_PLAN_ID ? BUSINESS_PLAN_ID : GROWTH_PLAN_ID, disabled: !canUpdate,
-          choices: plans.map(id => ({ value: id, label: nameOf(id), price: monthly(PAID_PLAN_PRICES[id].monthly), features: features(id), image: `/images/offers/${id}-plan.webp` })) }],
+          choices: [planChoice(GROWTH_PLAN_ID), planChoice(BUSINESS_PLAN_ID)] }],
         rows: notice, ...(canUpdate ? { save_label: t('cms.continue_to_stripe'), commit: { kind: 'start_checkout' as const, ...(service ? { service } : {}) } } : {}) }
     }
     return { title: t('cms.upgrade_to_business'), presentation: dashboardPresentation, fields: [], ...(service ? { back_to: `${base}/${service}` } : {}),
@@ -121,17 +123,22 @@ function billingScreen(event: H3Event, slug: string, leaf: BillingLeaf, document
     const toggle: CatalogScreenAction = { kind: 'request', label: on ? t('cms.turn_off') : t('cms.agree_and_turn_on'),
       success_label: t(leaf === 'strategy' ? on ? 'cms.the_strategy_service_is_off' : 'cms.the_strategy_service_is_on_julia_will_be_in_touch_to_set_up_your_weekly_meeting' : on ? 'cms.managed_ads_is_off' : 'cms.managed_ads_is_on_chris_will_be_in_touch_to_set_up_your_weekly_meeting'),
       requests: [{ path: `/api/dashboard/services?${new URLSearchParams({ org: slug })}`, method: 'POST', body: { service: key, action: on ? 'end' : 'agree', ...(leaf === 'strategy' ? { attempt: crypto.randomUUID() } : {}) } }] }
+    // Each requirement shows whether it is met; the agreement is the small print over its primary action.
     return { title: registry.name, presentation: dashboardPresentation, fields: [],
-      groups: [{ id: 'about', label: registry.name }, { id: 'requirements', label: t('cms.service_requirements') }, { id: 'state', label: t('cms.on') }],
+      // Off, the next step and the agreement follow the requirements under their heading; on, they sit under On.
+      groups: [{ id: 'about', label: registry.name }, { id: 'requirements', label: t('cms.service_requirements') }, ...on ? [{ id: 'state', label: t('cms.on') }] : []],
       rows: [
         { id: 'offer', group: 'about', label: shown.headline, summary: shown.line, image: shown.illustration, image_fit: 'contain', value: price },
         ...(!state.can_update ? [{ id: 'owners', group: 'about', label: t('cms.owners_turn_services_on_and_off') }] : []),
-        ...state.screen.requirements.map(row => ({ id: row.id, group: 'requirements', label: REQUIREMENTS[row.id] ? t(REQUIREMENTS[row.id]!) : row.label, status: row.met ? 'success' as const : 'neutral' as const })),
+        ...state.screen.requirements.map(row => ({ id: row.id, group: 'requirements', label: REQUIREMENTS[row.id] ? t(REQUIREMENTS[row.id]!) : row.label,
+          icon: row.met ? 'i-lucide-circle-check' : 'i-lucide-circle', status: row.met ? 'success' as const : 'neutral' as const })),
         ...(on && since ? [{ id: 'since', group: 'state', label: t('cms.on_since_value_1', { value_1: date(since) }), summary: registry.ending }] : []),
-        ...(!on && state.can_update && next ? [{ id: next.id, group: 'state', label: NEXT[next.id] ? t(NEXT[next.id]![0]) : next.label, summary: NEXT[next.id] ? t(NEXT[next.id]![1]) : next.detail,
+        ...(!on && state.can_update && next ? [{ id: next.id, group: 'requirements', label: NEXT[next.id] ? t(NEXT[next.id]![0]) : next.label, summary: NEXT[next.id] ? t(NEXT[next.id]![1]) : next.detail,
           ...(next.to ? { to: next.to } : { action: { kind: 'open_stripe_billing_portal' as const, label: NEXT[next.id] ? t(NEXT[next.id]![0]) : next.label } }) }] : []),
-        ...(!on && state.can_update && !next && state.screen.can_agree ? [{ id: 'consent', group: 'state', label: registry.consent }] : []),
-        ...(state.screen.can_end || state.screen.can_agree ? [{ id: 'toggle', group: 'state', label: toggle.label, action: toggle }] : []),
+        // The agreement and its button are there before the requirements are met, the button off until they are.
+        ...(!on && state.can_update ? [{ id: 'consent', group: 'requirements', label: registry.consent, footnote: true as const },
+          { id: 'toggle', group: 'requirements', label: toggle.label, button: 'primary' as const, ...state.screen.can_agree ? { action: toggle } : { disabled: true as const } }] : []),
+        ...(state.screen.can_end ? [{ id: 'toggle', group: 'state', label: toggle.label, action: toggle }] : []),
       ] }
   }
 

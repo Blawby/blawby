@@ -6330,5 +6330,10 @@
   "cms.tax_included_in_gross": "Thuế đã bao gồm trong tổng",
   "cms.current_status": "Hiện tại",
   "cms.minimum_nights_by_check_in_day_lead": "Đặt số đêm tối thiểu cho từng ngày nhận phòng. Ngày để trống sẽ dùng mức tối thiểu của chỗ ở là {value_1}.",
-  "cms.location_sharing_lead": "Khách nhận được địa chỉ của bạn khi đặt phòng được xác nhận. Trước đó, đây là những gì họ thấy trên bản đồ của chỗ ở."
+  "cms.location_sharing_lead": "Khách nhận được địa chỉ của bạn khi đặt phòng được xác nhận. Trước đó, đây là những gì họ thấy trên bản đồ của chỗ ở.",
+  "cms.about_the_host": "Giới thiệu về chủ nhà",
+  "cms.value_1_weekly_discount": "Giảm giá theo tuần {value_1}",
+  "cms.value_1_monthly_discount": "Giảm giá theo tháng {value_1}",
+  "cms.this_address_and_location_sharing_apply_to_all_value_1_homes_at_value_2": "Địa chỉ và cách chia sẻ vị trí này áp dụng cho cả {value_1} chỗ ở tại {value_2}.",
+  "stay.map_could_not_load": "Không thể tải bản đồ."
 }

@@ -2,7 +2,7 @@ import { stayAvailabilityWindowLabel, stayRequestExceptionField, type LodgingCon
 import { HTTPError, type H3Event } from 'nitro'
 import type { MemberResources } from '~/server/utils/dashboard-context'
 import { applicationLocale } from '~/server/utils/localization'
-import { mapPin } from '~/utils/location-map'
+import { MAP_STYLE, mapPin } from '~/utils/location-map'
 import { projectPublicLocation } from '~/shared/location-sharing'
 import { formatPostalAddress } from '~/utils/postal-address'
 import { isStayAmenity, type StayAmenity, parseStayMapSharing, stayAdditionalCancellationOptions, stayCancellationPolicies, stayListingTypes, stayLongTermCancellationPolicies, stayPropertySizeUnits, stayPropertyTypeGroups, stayPropertyTypes, stayAmenities, stayAmenityGroups, STAY_ALARM_AMENITIES, STAY_ALARM_DETAIL_KEYS, stayAmenityAvailability } from '~/shared/stay-listing'
@@ -18,11 +18,10 @@ import { stayHomeAccessibilityDefinitions, isStayHomeAccessibilityFeature, stayR
 import { MAX_STAY_BEDS_PER_TYPE, stayBedTypes, stayPhotoRoomName, stayPhotoRoomTypes } from '~/shared/stay-photos'
 import { uniqueMediaAssets, mediaStillUrl } from '~/shared/media-placement-contract'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
-import { MAP_STYLE } from '~/server/utils/stay-setup-screen'
 import { platformText } from '~/shared/platform-locales'
 import { listingScreenEndpoint, locationsScreenEndpoint, type CatalogField, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
 
-import { stayPriceHelp, type CalendarSettingsContext } from '~/server/utils/stay-home-screen'
+import { homesAtLocationQuery, sharedLocationLine, stayPriceHelp, type CalendarSettingsContext } from '~/server/utils/stay-home-screen'
 import { BATCH_VIEWER } from '~/server/utils/member-access'
 import { airbnbCalendarMappingsQuery, type AirbnbCalendarMapping } from '~/server/integrations/channex/ari'
 
@@ -57,6 +56,16 @@ const NOTICE_DAYS = [24, 48, 72, 168]
  * A home's availability rules, as its listing's Availability and the calendar's settings show and edit them: each its field, the value it reads as,
  * the fields that follow it on its editor and the field its request exception belongs to.
  */
+/** A home's map as guests see it: with the general location, the public listing's own area (its center and radius, projected as the public page projects them) and no pin; with the specific location, the pin. No pin, no map. */
+export function stayLocationMap(place: Parameters<typeof projectPublicLocation>[0] & Parameters<typeof mapPin>[0] & { stay_map_sharing: unknown }, locale: string): CatalogRow['map'] {
+  const pin = mapPin(place)
+  if (!pin) return undefined
+  const t = (key: string) => platformText(locale, `cms.${key}`)
+  const area = parseStayMapSharing(place.stay_map_sharing) === 'general' ? projectPublicLocation(place, { is_stay_location: 1, stay_map_sharing: 'general' }).public_area : null
+  return { pin, ...area?.center && area.radius_meters ? { area: { ...area.center, radius_meters: area.radius_meters } } : {},
+    style_url: MAP_STYLE, adjust_label: t('adjust'), loading_label: t('loading_map'), failed_label: t('the_map_could_not_load') }
+}
+
 export function stayAvailabilitySettings(stay: { min_nights: number; calendar_rules: StayCalendarRules | null; confirmation_mode: LodgingConfirmationMode }, locale: string, mapped: boolean) {
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const rules = stay.calendar_rules
@@ -130,16 +139,17 @@ export function productLeafScreen(event: H3Event, slug: string, productId: strin
   const availability = screen === 'availability' || screen.startsWith('availability/')
   const mappings = screen === 'cancellation/additional' ? airbnbCalendarMappingsQuery('', [productId]) : null
   // Resolve the mapping query's organization argument from the viewer in the same screen batch.
-  return { statements: availability ? [{ query: `SELECT 1 FROM product_airbnb_listings WHERE organization_id = ${BATCH_VIEWER.organization} AND product_id = ? LIMIT 1`, params: [productId] }]
+  return { statements: screen === 'location' ? [homesAtLocationQuery(productId)] : availability ? [{ query: `SELECT 1 FROM product_airbnb_listings WHERE organization_id = ${BATCH_VIEWER.organization} AND product_id = ? LIMIT 1`, params: [productId] }]
     : mappings ? [{ query: mappings.query.replace('l.organization_id = ?', `l.organization_id = ${BATCH_VIEWER.organization}`), params: mappings.params!.slice(1) }] : [],
     read: ({ product, locations, custom_link_url }, { organization, rows }) => {
       const mapped = mappings ? (rows.at(-1)!.results as AirbnbCalendarMapping[]).some(mapping => mapping.active === 1)
         : availability && rows.at(-1)!.results.length > 0
-      return productLeaf(event, slug, productId, screen, section, safety, product, locations, organization, mapped, custom_link_url, calendar)
+      const homes = screen === 'location' ? Number((rows.at(-1)!.results[0] as { homes: number }).homes) : 0
+      return productLeaf(event, slug, productId, screen, section, safety, product, locations, organization, mapped, custom_link_url, homes, calendar)
     } }
 }
 
-function productLeaf(event: H3Event, slug: string, productId: string, screen: string, section: string | null, safety: boolean, product: DashboardProductRead['product'], locations: DashboardProductRead['locations'], organization: MemberResources['organization'], mapped: boolean, publicUrl: string | null, calendar?: CalendarSettingsContext): CatalogScreenDocument {
+function productLeaf(event: H3Event, slug: string, productId: string, screen: string, section: string | null, safety: boolean, product: DashboardProductRead['product'], locations: DashboardProductRead['locations'], organization: MemberResources['organization'], mapped: boolean, publicUrl: string | null, homesAtLocation: number, calendar?: CalendarSettingsContext): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const stay = product.stay
@@ -313,14 +323,13 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
       const names = (group: keyof ReturnType<typeof stayAmenityGroups>) => stay.amenities.filter(code => (stayAmenityGroups(locale)[group].amenities as readonly string[]).includes(code)).map(code => stayAmenities(locale)[code].label).join(', ')
       const sharing = parseStayMapSharing(place.stay_map_sharing)
       const pin = mapPin(place)
-      // With the general location, the map is the area guests see, centered where the public listing centers it.
-      const shown = sharing === 'general' ? projectPublicLocation(place, { is_stay_location: 1, stay_map_sharing: sharing }).public_area?.center ?? pin : pin
-      return { title: t('location'), presentation: dashboardPresentation, fields: [], back_to: base, rows: [
+      const map = stayLocationMap(place, locale)
+      const shared = sharedLocationLine(homesAtLocation, place.title, locale)
+      return { title: t('location'), presentation: dashboardPresentation, fields: [], back_to: base, ...shared ? { lead: shared } : {}, rows: [
         // The map leads, as Airbnb's: the pin or the area guests are shown, and Adjust to move the pin.
         // Without a pin there is no map, as Airbnb shows one only once there is a location: the row says so and opens the pin editor.
         { ...link('pin', t('saved_location_pin'), pin ? `${pin.latitude}, ${pin.longitude}` : t('no_map_pin_set'), `${base}/location/pin`),
-          ...pin && shown ? { map: { pin: shown, approximate: sharing === 'general',
-            style_url: MAP_STYLE, adjust_label: t('adjust'), loading_label: t('loading_map'), failed_label: t('the_map_could_not_load') } } : {} },
+          ...map ? { map } : {} },
         // The address is the location's, edited in the location's one address editor with every line it keeps.
         { id: 'address', label: t('address'), summary: formatPostalAddress(place.address) || t('add_address'),
           to: `/dashboard/${encodeURIComponent(slug)}/locations/${encodeURIComponent(place.slug)}/address`,

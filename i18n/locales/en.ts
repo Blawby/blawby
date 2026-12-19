@@ -450,7 +450,8 @@ export default {
     "error_preparation_time": "The host needs these nights to prepare between stays.",
     "error_no_check_in": "Check-in isn't available on that day.",
     "error_no_check_out": "Checkout isn't available on that day.",
-    "non_refundable_no_longer_offered": "The non-refundable rate is no longer offered for this stay. The price shown is now the standard rate."
+    "non_refundable_no_longer_offered": "The non-refundable rate is no longer offered for this stay. The price shown is now the standard rate.",
+    "map_could_not_load": "The map could not load."
   },
   "dates": {
     "date_unavailable": "Date unavailable"
@@ -6475,7 +6476,11 @@ export default {
     "value_1_was_moved_here_and_arrives_value_2": "{value_1} was moved here and arrives {value_2}.",
     "current_status": "Current",
     "minimum_nights_by_check_in_day_lead": "Set a minimum stay for each check-in day. A day left empty uses the listing’s minimum of {value_1}.",
-    "location_sharing_lead": "Guests get your address once their reservation is confirmed. Until then, this is what they see on your listing’s map."
+    "location_sharing_lead": "Guests get your address once their reservation is confirmed. Until then, this is what they see on your listing’s map.",
+    "about_the_host": "About the host",
+    "value_1_weekly_discount": "{value_1} weekly discount",
+    "value_1_monthly_discount": "{value_1} monthly discount",
+    "this_address_and_location_sharing_apply_to_all_value_1_homes_at_value_2": "This address and location sharing apply to all {value_1} homes at {value_2}."
   },
   "cms_semantics": {
     "open_page": "Open",

@@ -6330,5 +6330,10 @@
   "cms.tax_included_in_gross": "总额中包含的税费",
   "cms.current_status": "当前",
   "cms.minimum_nights_by_check_in_day_lead": "为每个入住日设置最短入住天数。留空的日子使用房源的最短入住天数：{value_1}。",
-  "cms.location_sharing_lead": "预订确认后，房客才会收到你的地址。在此之前，他们在房源地图上看到的是这样。"
+  "cms.location_sharing_lead": "预订确认后，房客才会收到你的地址。在此之前，他们在房源地图上看到的是这样。",
+  "cms.about_the_host": "关于房东",
+  "cms.value_1_weekly_discount": "周租折扣 {value_1}",
+  "cms.value_1_monthly_discount": "月租折扣 {value_1}",
+  "cms.this_address_and_location_sharing_apply_to_all_value_1_homes_at_value_2": "此地址和位置共享设置适用于{value_2}的全部{value_1}个房源。",
+  "stay.map_could_not_load": "无法加载地图。"
 }

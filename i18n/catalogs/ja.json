@@ -6330,5 +6330,10 @@
   "cms.tax_included_in_gross": "総額に含まれる税金",
   "cms.current_status": "現在",
   "cms.minimum_nights_by_check_in_day_lead": "チェックイン曜日ごとに最短宿泊日数を設定します。空欄の曜日には、リスティングの最短宿泊日数（{value_1}）が適用されます。",
-  "cms.location_sharing_lead": "ゲストには予約が確定した時点で住所が伝わります。それまでは、リスティングの地図にこの表示が出ます。"
+  "cms.location_sharing_lead": "ゲストには予約が確定した時点で住所が伝わります。それまでは、リスティングの地図にこの表示が出ます。",
+  "cms.about_the_host": "ホストについて",
+  "cms.value_1_weekly_discount": "週単位の割引 {value_1}",
+  "cms.value_1_monthly_discount": "月単位の割引 {value_1}",
+  "cms.this_address_and_location_sharing_apply_to_all_value_1_homes_at_value_2": "この住所と所在地の表示設定は、{value_2}の{value_1}件すべての施設に適用されます。",
+  "stay.map_could_not_load": "地図を読み込めませんでした。"
 }

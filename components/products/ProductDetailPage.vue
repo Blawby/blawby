@@ -247,7 +247,7 @@
                 <div class="min-w-0">
                   <p class="font-semibold text-default">{{ locationName }}</p>
                   <p v-if="addressLine" class="mt-1 text-sm text-muted">{{ addressLine }}</p>
-                  <p v-if="isStay && location?.stay_map_sharing && mapEmbedUrl" class="mt-2 text-sm leading-6 text-muted">{{ t(location.public_area?.approximate ? 'stay.general_location_notice' : 'stay.specific_location_notice') }}</p>
+                  <p v-if="isStay && location?.stay_map_sharing && (publicArea || mapEmbedUrl)" class="mt-2 text-sm leading-6 text-muted">{{ t(location.public_area?.approximate ? 'stay.general_location_notice' : 'stay.specific_location_notice') }}</p>
                   <p v-if="location?.phone" class="mt-1 text-sm text-muted">{{ formatPhone(location.phone) }}</p>
                   <p v-if="meetingPoint" class="mt-3 whitespace-pre-line text-sm leading-6 text-default">{{ meetingPoint }}</p>
                   <a
@@ -262,8 +262,15 @@
                   </a>
                 </div>
               </div>
+              <!-- A home shared at its general location shows its approximate area, the circle the host previewed, and never a pin. -->
+              <StayAreaMap
+                v-if="publicArea"
+                :center="publicArea.center"
+                :radius-meters="publicArea.radius_meters"
+                :title="locationName"
+              />
               <iframe
-                v-if="mapEmbedUrl"
+                v-else-if="mapEmbedUrl"
                 :src="mapEmbedUrl"
                 :title="locationName"
                 class="h-56 w-full border-t border-default"
@@ -542,6 +549,7 @@ import type { PublicTenantPage } from '~/server/utils/public-tenant-pages'
 import { fetchSessionAvailability, useSessionBooking } from '~/composables/useSessionBooking'
 import MediaGallery from '~/components/MediaGallery.vue'
 import StayFeatureList from '~/components/products/StayFeatureList.vue'
+import StayAreaMap from '~/components/products/StayAreaMap.vue'
 import ProductVariantPrices from '~/components/products/ProductVariantPrices.vue'
 import MembershipJoinPanel from '~/components/products/MembershipJoinPanel.vue'
 import { isMembershipProduct } from '~/shared/memberships'
@@ -999,6 +1007,11 @@ const stayPlaceName = computed(() => props.location?.public_area?.locality || pr
 const locationName = computed(() => props.location?.public_area?.label || props.location?.title || props.organizationName)
 // A map from the coordinates the branch already has; no key, no second source.
 const mapEmbedUrl = computed(() => props.location?.map_embed_url ?? null)
+// The approximate area a home shared at its general location is drawn as: the public center and radius, the same the dashboard's preview draws.
+const publicArea = computed(() => {
+  const area = props.location?.public_area
+  return area?.approximate && area.center && area.radius_meters ? { center: area.center, radius_meters: area.radius_meters } : null
+})
 
 
 function recordExternalOrderClick() {

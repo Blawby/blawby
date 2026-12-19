@@ -6330,5 +6330,10 @@
   "cms.tax_included_in_gross": "ภาษีที่รวมในยอดรวม",
   "cms.current_status": "ปัจจุบัน",
   "cms.minimum_nights_by_check_in_day_lead": "กำหนดจำนวนคืนขั้นต่ำสำหรับแต่ละวันเช็คอิน วันที่เว้นว่างไว้จะใช้ขั้นต่ำของที่พัก คือ {value_1}",
-  "cms.location_sharing_lead": "แขกจะได้รับที่อยู่ของคุณเมื่อการจองได้รับการยืนยัน ก่อนหน้านั้นแขกจะเห็นสิ่งนี้บนแผนที่ของที่พัก"
+  "cms.location_sharing_lead": "แขกจะได้รับที่อยู่ของคุณเมื่อการจองได้รับการยืนยัน ก่อนหน้านั้นแขกจะเห็นสิ่งนี้บนแผนที่ของที่พัก",
+  "cms.about_the_host": "เกี่ยวกับเจ้าของที่พัก",
+  "cms.value_1_weekly_discount": "ส่วนลดรายสัปดาห์ {value_1}",
+  "cms.value_1_monthly_discount": "ส่วนลดรายเดือน {value_1}",
+  "cms.this_address_and_location_sharing_apply_to_all_value_1_homes_at_value_2": "ที่อยู่และการแชร์ตำแหน่งนี้ใช้กับที่พักทั้ง {value_1} แห่งที่ {value_2}",
+  "stay.map_could_not_load": "โหลดแผนที่ไม่ได้"
 }

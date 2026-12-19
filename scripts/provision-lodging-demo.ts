@@ -280,7 +280,9 @@ async function saveMapPin(home: Home, q: string, pin = STUDIO_PIN) {
     if (saved.latitude !== pin.latitude || saved.longitude !== pin.longitude) throw new StepError(`${home.name} did not save its map pin`)
   }
   const sharing = (await call<CatalogScreenDocument>('GET', listingScreenEndpoint(DEMO.slug, home.product_id, 'location/sharing'))).data
-  if (values.staging && !sharing.fields.some(field => field.map_preview?.previews.specific?.embed_url)) throw new StepError(`${home.name}'s location sharing screen did not expose its saved pin`)
+  // The preview draws the saved pin for the specific location and the public listing's area for the general one.
+  const preview = sharing.fields.find(field => field.key === 'preview' && field.kind === 'pin')
+  if (values.staging && !(preview?.value && preview.pin?.area)) throw new StepError(`${home.name}'s location sharing screen did not expose its saved pin and public area`)
   if (sharing.title !== 'Location sharing') throw new StepError(`${home.name}'s location sharing screen did not open`)
   console.log(`Verified ${BASE}/dashboard/${DEMO.slug}/products/${home.product_id}/location/sharing with a saved pin`)
 }

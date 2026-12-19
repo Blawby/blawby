@@ -6330,5 +6330,10 @@
   "cms.tax_included_in_gross": "Impuestos incluidos en el bruto",
   "cms.current_status": "Actual",
   "cms.minimum_nights_by_check_in_day_lead": "Define una estancia mínima para cada día de llegada. Un día vacío usa el mínimo del anuncio de {value_1}.",
-  "cms.location_sharing_lead": "Los huéspedes reciben tu dirección cuando se confirma su reserva. Hasta entonces, esto es lo que ven en el mapa de tu anuncio."
+  "cms.location_sharing_lead": "Los huéspedes reciben tu dirección cuando se confirma su reserva. Hasta entonces, esto es lo que ven en el mapa de tu anuncio.",
+  "cms.about_the_host": "Sobre el anfitrión",
+  "cms.value_1_weekly_discount": "{value_1} de descuento semanal",
+  "cms.value_1_monthly_discount": "{value_1} de descuento mensual",
+  "cms.this_address_and_location_sharing_apply_to_all_value_1_homes_at_value_2": "Esta dirección y la forma de compartir la ubicación se aplican a los {value_1} alojamientos de {value_2}.",
+  "stay.map_could_not_load": "No se pudo cargar el mapa."
 }

@@ -7,6 +7,7 @@ import { acceptOrganizationInvitation, authRequestHeaders, loginAs } from './hel
 import { mcpRequest, publishOwnHostProfile } from './helpers/mcp'
 import { localSql, readLocalTenant } from './test-env'
 import type { Product } from '../../server/types/products'
+import { listingScreenEndpoint, type CatalogScreenDocument } from '../../shared/catalog-screen'
 import type { PublicStayCalendar, StayQuote } from '../../server/domain/stays'
 
 // A host's place to stay, end to end through the surfaces that own it: the
@@ -727,11 +728,23 @@ test('a home with or without a check-in method saves and shows its instructions'
   const unset = await request.get(`/api/dashboard/stay-homes/${productId}?org=${slug}&view=editor`)
   await expectStatus(unset, 200)
   expect((await unset.json()).home).toMatchObject({ check_in_method: null, check_in_instructions: 'Ring the bell at the gate.' })
-  // The method and the instructions are separate sheets: choosing a method keeps the saved instructions.
+  // The check-in photos as the instructions sheet reads them, a different path from the save.
+  const photoIds = async () => {
+    const read = await request.get(listingScreenEndpoint(slug, productId, 'check-in-method/instructions'))
+    await expectStatus(read, 200)
+    return ((await read.json()) as CatalogScreenDocument).fields.find(field => field.key === 'check_in_photo_ids')!.values
+  }
+  const photosBefore = await photoIds()
+  // The method and the instructions are separate sheets: choosing a method keeps the saved instructions and photos.
   await page.goto(`${checkIn}/method`)
   await page.getByRole('radio', { name: 'Lockbox', exact: true }).click()
   await commitListingLeaf(page)
   await expect(page).toHaveURL(url => url.pathname === checkIn)
+  const methodSaved = await request.get(`/api/dashboard/stay-homes/${productId}?org=${slug}&view=editor`)
+  await expectStatus(methodSaved, 200)
+  expect((await methodSaved.json()).home).toMatchObject({ check_in_method: 'lockbox', check_in_instructions: 'Ring the bell at the gate.' })
+  expect(await photoIds()).toEqual(photosBefore)
+  // Saving the instructions keeps the chosen method.
   await page.goto(`${checkIn}/instructions`)
   await page.getByRole('textbox', { name: 'Check-in instructions', exact: true }).fill('Collect the key beside the entrance.')
   await commitListingLeaf(page)
@@ -1057,15 +1070,18 @@ test('homes that share availability close each other\'s nights in both calendars
   await page.setViewportSize({ width: 375, height: 812 })
   const editor = `/dashboard/${slug}/products/${b}`
   await page.goto(editor)
-  await page.getByRole('link', { name: /Shared availability/ }).scrollIntoViewIfNeeded()
-  await expect(page.getByTestId('catalog-unit')).toContainText('A night taken on a home that shares availability with this one is closed here too.')
+  // A home that shares availability with none has no card for it, as Airbnb has none: the host adds it from Add detail.
+  await expect(page.getByTestId('catalog-unit')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Add detail', exact: true }).click()
+  await page.getByRole('menuitem', { name: /Shared availability/ }).scrollIntoViewIfNeeded()
   await page.screenshot({ path: testInfo.outputPath('listing-editor-unit-row-375.png') })
-  await page.getByRole('link', { name: /Shared availability/ }).click()
+  await page.getByRole('menuitem', { name: /Shared availability/ }).click()
   await expect(page.getByText('Choose the homes that share availability with this one. A night taken on any of them is closed on the others. Prices, minimum stays and content stay separate for each home.')).toBeVisible()
   await page.screenshot({ path: testInfo.outputPath('listing-editor-unit-picker-375.png') })
   await page.getByTestId(`catalog-${a}`).click()
   await expect(page).toHaveURL(editor)
   await expect(page.getByTestId('catalog-unit')).toContainText('Home A')
+  await expect(page.getByTestId('catalog-unit')).toContainText('A night taken on a home that shares availability with this one is closed here too.')
   const reservation = await call<{ booking_id: string; version: number }>('create_product_booking', { product_id: a, idempotency_key: `${slug}-unit-stay`, check_in_date: localDay(2), check_out_date: localDay(4), adults: 1, guest_name: 'Guest', total_minor: 20000 })
   expect(reservation.error).toBeNull()
   const calendar = await call<{ nights: Array<{ available: boolean; sibling_closure: { booking_id: string; code: string } | null }> }>('get_stay_calendar', { product_id: b, from: localDay(2), to: localDay(4) })
@@ -1109,7 +1125,7 @@ test('homes that share availability close each other\'s nights in both calendars
   await page.goto(`${editor}/unit`)
   await page.getByRole('button', { name: 'Remove', exact: true }).click()
   await expect(page).toHaveURL(editor)
-  await expect(page.getByTestId('catalog-unit')).not.toContainText('Home A')
+  await expect(page.getByTestId('catalog-unit')).toHaveCount(0)
   const reopened = await call<{ nights: Array<{ available: boolean }> }>('get_stay_calendar', { product_id: b, from: localDay(2), to: localDay(4) })
   expect(reopened.error).toBeNull()
   expect(reopened.data!.nights.every(night => night.available)).toBe(true)

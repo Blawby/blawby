@@ -6330,5 +6330,10 @@
   "cms.tax_included_in_gross": "Im Brutto enthaltene Steuern",
   "cms.current_status": "Aktuell",
   "cms.minimum_nights_by_check_in_day_lead": "Lege für jeden Anreisetag einen Mindestaufenthalt fest. Ein leerer Tag übernimmt das Minimum des Inserats von {value_1}.",
-  "cms.location_sharing_lead": "Gäste erhalten deine Adresse, sobald ihre Buchung bestätigt ist. Bis dahin sehen sie das hier auf der Karte deines Inserats."
+  "cms.location_sharing_lead": "Gäste erhalten deine Adresse, sobald ihre Buchung bestätigt ist. Bis dahin sehen sie das hier auf der Karte deines Inserats.",
+  "cms.about_the_host": "Über den Gastgeber",
+  "cms.value_1_weekly_discount": "{value_1} Wochenrabatt",
+  "cms.value_1_monthly_discount": "{value_1} Monatsrabatt",
+  "cms.this_address_and_location_sharing_apply_to_all_value_1_homes_at_value_2": "Diese Adresse und die Standortfreigabe gelten für alle {value_1} Unterkünfte in {value_2}.",
+  "stay.map_could_not_load": "Die Karte konnte nicht geladen werden."
 }

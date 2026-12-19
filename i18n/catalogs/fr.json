@@ -6330,5 +6330,10 @@
   "cms.tax_included_in_gross": "Taxes incluses dans le brut",
   "cms.current_status": "Actuel",
   "cms.minimum_nights_by_check_in_day_lead": "Définissez une durée minimale pour chaque jour d’arrivée. Un jour laissé vide reprend le minimum de l’annonce, soit {value_1}.",
-  "cms.location_sharing_lead": "Les voyageurs reçoivent votre adresse une fois leur réservation confirmée. D’ici là, voici ce qu’ils voient sur la carte de votre annonce."
+  "cms.location_sharing_lead": "Les voyageurs reçoivent votre adresse une fois leur réservation confirmée. D’ici là, voici ce qu’ils voient sur la carte de votre annonce.",
+  "cms.about_the_host": "À propos de l’hôte",
+  "cms.value_1_weekly_discount": "{value_1} de réduction à la semaine",
+  "cms.value_1_monthly_discount": "{value_1} de réduction au mois",
+  "cms.this_address_and_location_sharing_apply_to_all_value_1_homes_at_value_2": "Cette adresse et le partage de la localisation s’appliquent aux {value_1} logements de {value_2}.",
+  "stay.map_could_not_load": "La carte n’a pas pu se charger."
 }

@@ -48,7 +48,7 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
       </DocumentSheet>
     </>
   }
-  if (row.map) return <MapCard row={{ ...row, map: row.map }} ink={ink} press={press} />
+  if (row.map) return <MapCard row={{ ...row, map: row.map }} ink={ink} press={press} card={card} />
   // A heading row is the record's bold title, with the line under it that names who it belongs to.
   if (row.heading) return <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingVertical: 8 }}>
     <View style={{ flex: 1 }}>

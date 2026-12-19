@@ -28,6 +28,10 @@ export function PinControl({ field, value, setValue, draft, disabled, ink }: Pin
   const selectedCenter = draft[config.center_key ?? '']
   const latest = useRef({ setValue, disabled })
   latest.current = { setValue, disabled }
+  // The one map for this field: switching between the area and the pin moves it, and never builds another.
+  const view = useRef(start)
+  view.current = start
+  const shown = useRef<{ jumpTo(view: { center: [number, number]; zoom: number }): void } | undefined>(undefined)
   useEffect(() => {
     let map: { remove(): void } | undefined
     let live = true
@@ -41,7 +45,8 @@ export function PinControl({ field, value, setValue, draft, disabled, ink }: Pin
         const instance = new maplibregl.Map({ container: container.current, style: config.style_url, ...(start.pin && { center: [start.pin.longitude, start.pin.latitude] }),
           zoom: start.pin ? start.zoom : 2, interactive: config.interactive, scrollZoom: false, dragRotate: false, touchPitch: false, maxPitch: 0 })
         map = instance
-        instance.on('load', () => setReady(true))
+        // A choice made while the map loaded is where it opens.
+        instance.on('load', () => { const now = view.current; if (now.pin && now.approximate !== start.approximate) instance.jumpTo({ center: [now.pin.longitude, now.pin.latitude], zoom: now.zoom }); shown.current = instance; setReady(true) })
         instance.on('error', () => { if (!instance.loaded()) setFailure(config.failed_label) })
         if (config.interactive) {
           instance.addControl(new maplibregl.NavigationControl({ showCompass: false }))
@@ -65,8 +70,15 @@ export function PinControl({ field, value, setValue, draft, disabled, ink }: Pin
         }
       } catch { if (live) setFailure(config.failed_label) }
     })()
-    return () => { live = false; map?.remove() }
-  }, [attempt, selectedCenter, start.approximate])
+    return () => { live = false; shown.current = undefined; map?.remove() }
+  }, [attempt, selectedCenter])
+  // Choosing the general or the specific location moves the loaded map to the area or the pin; the overlay follows it.
+  const switched = useRef(start.approximate)
+  useEffect(() => {
+    if (switched.current === start.approximate) return
+    switched.current = start.approximate
+    if (start.pin) shown.current?.jumpTo({ center: [start.pin.longitude, start.pin.latitude], zoom: start.zoom })
+  }, [start.approximate])
   return <View style={{ gap: 8 }}>
     {config.address_keys ? <Text style={{ color: ink.text }}>{config.address_keys.map(key => draft[key]).filter(Boolean).join(', ')}</Text> : null}
     {config.instruction ? <Text style={{ color: ink.secondary }}>{config.instruction}</Text> : null}<View accessibilityLabel={config.interactive ? config.move_label : field.label} style={{ borderRadius: 12, overflow: 'hidden', borderWidth: 1, borderColor: ink.border, position: 'relative' }}>

@@ -12,6 +12,7 @@ import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import type { CatalogField, CatalogScreenDocument } from '~/shared/catalog-screen'
 import { STAY_SETUP_DESCRIPTION_LIMIT } from '~/shared/stay-home-setup'
 import { listPhoneCountries } from '~/utils/phone'
+import { MAP_STYLE } from '~/utils/location-map'
 import { TIMEZONE_OPTIONS, timezoneLabel } from '~/utils/timezone'
 
 /** The home setup guide as the server reads it: its steps, the saved draft and the address the workspace started with. */
@@ -23,7 +24,6 @@ export async function readStayHomeSetupFlow(event: H3Event) {
   return { flow: plan.read(rows), organization }
 }
 
-export const MAP_STYLE = 'https://tiles.openfreemap.org/styles/bright'
 
 /** The home setup guide as one form in steps: the answers go under `answers`, each step is checked by the server before the next opens. */
 export async function readStayHomeSetupScreen(event: H3Event): Promise<CatalogScreenDocument> {

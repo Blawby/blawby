@@ -6330,5 +6330,10 @@
   "cms.tax_included_in_gross": "총액에 포함된 세금",
   "cms.current_status": "현재",
   "cms.minimum_nights_by_check_in_day_lead": "체크인 요일마다 최소 숙박일수를 설정하세요. 비워 둔 요일에는 숙소의 최소 숙박일수({value_1})가 적용됩니다.",
-  "cms.location_sharing_lead": "게스트는 예약이 확정되면 주소를 받습니다. 그전까지는 숙소 지도에 이렇게 표시됩니다."
+  "cms.location_sharing_lead": "게스트는 예약이 확정되면 주소를 받습니다. 그전까지는 숙소 지도에 이렇게 표시됩니다.",
+  "cms.about_the_host": "호스트 소개",
+  "cms.value_1_weekly_discount": "주간 할인 {value_1}",
+  "cms.value_1_monthly_discount": "월간 할인 {value_1}",
+  "cms.this_address_and_location_sharing_apply_to_all_value_1_homes_at_value_2": "이 주소와 위치 공유 설정은 {value_2}의 숙소 {value_1}곳 모두에 적용됩니다.",
+  "stay.map_could_not_load": "지도를 불러올 수 없습니다."
 }

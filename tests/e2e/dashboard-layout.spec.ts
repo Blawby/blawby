@@ -372,6 +372,22 @@ test('the listing editor shows room arrangements, stay pricing and full gallery 
   await expect.poll(minimumFits).toBe(true)
   await page.screenshot({ path: testInfo.outputPath('listing-editor-weekday-1280.png') })
   await page.setViewportSize({ width: 375, height: 844 })
+  // Saving one day's minimum sets that day alone; the other six keep using the listing's minimum (-1).
+  const weekdayApi = `${homeApi}?org=${tenant.slug}`
+  const release = await acquireTenantMutationLock(testInfo, tenant.organizationId)
+  const { home: { calendar_rules: savedRules } } = await (await page.request.get(weekdayApi)).json()
+  try {
+    await page.getByRole('spinbutton', { name: 'Wednesday', exact: true }).fill('3')
+    await page.getByTestId('catalog-save').click()
+    await expect(page).toHaveURL(url => url.pathname === `${listing}/availability/minimum-nights`)
+    const read = await page.request.get(weekdayApi)
+    expect(read.status()).toBe(200)
+    expect((await read.json()).home.calendar_rules.day_of_week_min_nights).toEqual([-1, -1, 3, -1, -1, -1, -1])
+  } finally {
+    try {
+      expect((await page.request.patch(weekdayApi, { data: { calendar_rules: savedRules } })).status()).toBe(200)
+    } finally { await release() }
+  }
 
   await open(page, `${listing}/price/weekly`)
   const discount = page.getByRole('textbox', { name: 'Discount (%)' })

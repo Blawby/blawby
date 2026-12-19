@@ -165,7 +165,7 @@ const AIRBNB_SERVICE_ANIMALS_HELP = 'https://www.airbnb.com/help/article/4239'
 const STAY_CATEGORIES = { pricing: 'pricing', discounts: 'discount_rules', availability: 'availability', cancellations: 'cancellations' } as const
 
 /** The listing's availability and cancellation editors, which the calendar's settings open in place. */
-const LISTING_LEAVES = /^(minimum-nights|maximum-nights|advance-notice|preparation-time|availability-window|check-in-day(\/[0-6])?|cancellation-(standard|long-term|additional))$/
+const LISTING_LEAVES = /^(minimum-nights|maximum-nights|advance-notice|preparation-time|availability-window|check-in-day|cancellation-(standard|long-term|additional))$/
 
 function staySettingsPane(event: H3Event, slug: string, scope: Record<string, string>, field: string): MemberPane<CatalogScreenDocument> {
   const product = scope.product_id
@@ -357,7 +357,7 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
           : []).join(' · ') || text('none') }),
         card('connected-calendars', text('connect_calendars')),
       ],
-      cancellations: () => stayCancellationRows(slug, home.product_id, locale, home, inCalendar).map(row => ({ ...row, outlined: true as const })),
+      cancellations: () => stayCancellationRows(slug, home.product_id, locale, home, inCalendar),
     }
     return {
       title: text('settings'), lead: home.internal_name, presentation: dashboardPresentation, fields: [], row_style: 'cards', rows: fields[category as keyof typeof fields](), back_to: calendar, back_label: text('done'),

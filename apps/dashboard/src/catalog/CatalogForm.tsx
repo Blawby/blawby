@@ -173,8 +173,10 @@ function ChoicePicker({ field, values, setValues, disabled, ink }: { field: Cata
             <Text style={{ color: disabled ? ink.disabled : ink.text, fontSize: 16 }}>{choice.label}</Text>
             {choice.description ? <Text style={{ color: disabled ? ink.disabled : ink.secondary, fontSize: 14 }}>{choice.description}</Text> : null}
           </View>
-          <View style={{ width: person ? 20 : 32, height: person ? 20 : 32, borderRadius: person ? 4 : 16, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: disabled ? ink.disabled_fill : on ? ink.text : ink.border, backgroundColor: on ? disabled ? ink.disabled_fill : ink.text : undefined }}>
-            {on ? <Check size={16} color={disabled ? ink.disabled : ink.background} /> : person ? null : <Plus size={16} color={disabled ? ink.disabled : ink.text} />}</View>
+          {/* Several can be chosen, so each is the checkbox the other multi-select lists draw: an 18 px box, filled with a check when chosen. */}
+          <View style={{ width: 18, height: 18, borderRadius: 4, alignItems: 'center', justifyContent: 'center', borderWidth: on ? 0 : 1, borderColor: disabled ? ink.disabled : ink.field_border,
+            backgroundColor: on ? disabled ? ink.disabled : ink.text : ink.background }}>
+            {on ? <Check size={14} color={ink.background} /> : null}</View>
         </Pressable>
       })}
     </View>)}
@@ -1009,7 +1011,8 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
           </View> : null}
         </View>
           : field.kind === 'date' || field.kind === 'time' || field.kind === 'datetime' ? <DateTimeField {...dateKind(field.kind, following(field)?.today ?? field.today)} label={field.label} value={draft[field.key] ?? ''} setValue={next => change(field, next)}
-            placeholder={field.placeholder} disabled={busy || Boolean(field.disabled)} clearable={Boolean(field.suggested_end) || field.optional} problem={problem} dateFrom={field.date_from ? draft[field.date_from] : undefined} min={earliest(field)} ink={ink} />
+            placeholder={field.placeholder} disabled={busy || Boolean(field.disabled)} clearable={Boolean(field.suggested_end) || field.optional} problem={problem} dateFrom={field.date_from ? draft[field.date_from] : undefined} min={earliest(field)}
+            times={field.kind === 'time' ? field.choices?.map(choice => choice.value) : undefined} ink={ink} />
           : field.kind === 'number' ? <View style={{ gap: 12 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
               {field.icon ? <Picture name={field.icon} size={24} color={ink.text} /> : null}

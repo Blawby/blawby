@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, Image, Platform, Pressable, View, useWindowDimensions } from 'react-native'
+import { ActivityIndicator, Image, Pressable, View, useWindowDimensions } from 'react-native'
 import { Text } from '../Typography'
 import type { CatalogField } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
@@ -12,6 +12,7 @@ import { Backdrop } from '../Backdrop'
 import { Modal } from '../Dialog'
 import { EmptyPanel } from './Chrome'
 import { mediaStillUrl } from '../../../../shared/media-placement-contract'
+import { useFinePointer } from '../shell/breakpoints'
 
 /** Photos chosen on the device and posted one at a time: the field holds their asset ids in order, the first being the cover. */
 export function PhotosControl({ field, values, setValues, host, disabled, ink }: { field: CatalogField; values: string[]; setValues(next: string[]): void; host: DashboardHost; disabled: boolean; ink: CatalogInk }) {
@@ -62,10 +63,11 @@ export function PhotosControl({ field, values, setValues, host, disabled, ink }:
       append(asset.asset_id, mediaStillUrl(asset) ?? asset.thumbnail_url ?? asset.url, category, asset.kind)
     } catch (cause) { setFailure(say(cause)) } finally { setBusy(false) }
   }
-  // Where the device drops files, photos dropped on the add area are posted one by one, as chosen ones are. A touch screen drags no files, so
-  // there the area is tapped and reads as its choose label, without the drop and click words.
+  // Where the device drops files, photos dropped on the add area are posted one by one, as chosen ones are. Only a mouse or trackpad drags a file
+  // there, so with touch alone the area is tapped and reads as its choose label, without the drop and click words.
   const carried = host.photos?.carried
-  const dropping = Boolean(carried && upload.drop_label && upload.unreadable_label && !gallery && Platform.OS === 'web' && window.matchMedia('(pointer: fine)').matches)
+  const finePointer = useFinePointer()
+  const dropping = Boolean(carried && upload.drop_label && upload.unreadable_label && !gallery && finePointer)
   const area = useRef<React.ComponentRef<typeof View>>(null)
   const [over, setOver] = useState(false)
   const latest = useRef({ values, disabled, busy })

@@ -1,6 +1,7 @@
 import React from 'react'
 import { ActivityIndicator, Pressable, View } from 'react-native'
 import { Text } from '../Typography'
+import { useLink } from '../catalog/link'
 import { dashboardButton, dashboardPresentation } from '../../../../shared/dashboard-presentation'
 
 export type Ink = (typeof dashboardPresentation)['light']
@@ -8,13 +9,16 @@ export type Ink = (typeof dashboardPresentation)['light']
 export const paper = dashboardPresentation.light
 
 /** A button: filled for the step that moves forward, outlined for the rest. A form's commit bar Save is Vue's xl button: 24 px either side of a 16/24 label, no border. A disabled button is drawn at Vue's 50%. */
-export function Button({ ink, label, onPress, disabled, busy, primary, danger, commit, testID }: { ink: Ink; label: string; onPress(): void; disabled?: boolean; busy?: boolean; primary?: boolean
+export function Button({ ink, label, onPress, disabled, busy, primary, danger, commit, testID, to }: { ink: Ink; label: string; onPress(): void; disabled?: boolean; busy?: boolean; primary?: boolean
   /** Filled in the accent colour: a step that deletes, as Vue's error button. */
-  danger?: boolean; commit?: boolean; testID?: string }) {
+  danger?: boolean; commit?: boolean; testID?: string
+  /** Where it goes: a link with its address on the web, `onPress` opening it. */
+  to?: string }) {
+  const link = useLink()
   // A filled button that can't be pressed yet takes the disabled fill and words, never a fade.
   const fill = (danger || primary) && disabled ? ink.disabled_fill : danger ? ink.accent : primary ? ink.text : undefined
   const words = disabled ? ink.disabled : danger ? ink.on_accent : fill ? ink.background : ink.text
-  return <Pressable testID={testID} accessibilityRole="button" accessibilityState={{ disabled: Boolean(disabled) || Boolean(busy) }} disabled={disabled || busy} onPress={onPress}
+  return <Pressable testID={testID} {...(to && !disabled && !busy ? link(to, onPress) : { accessibilityRole: 'button' as const, onPress })} accessibilityState={{ disabled: Boolean(disabled) || Boolean(busy) }} disabled={disabled || busy}
     style={{ minHeight: dashboardButton.min_height, borderRadius: dashboardButton.corner_radius, paddingHorizontal: commit ? 24 : dashboardButton.horizontal_padding, alignItems: 'center', justifyContent: 'center',
       backgroundColor: fill ?? 'transparent', borderWidth: commit ? 0 : 1, borderColor: fill ?? ink.border }}>
     {busy ? <ActivityIndicator color={words} /> : <Text style={{ color: words, fontSize: commit ? 16 : dashboardButton.label_size, ...commit && { lineHeight: 24 }, fontWeight: '500' as const }}>{label}</Text>}

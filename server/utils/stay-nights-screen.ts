@@ -279,7 +279,8 @@ async function stayNightsDocument(event: H3Event, chosenNights: ReturnType<typeo
     ] } satisfies CatalogScreenDocument)
   }
 
-  // The summary: whether the nights are open, what they cost and their minimum, then the screens for the rest.
+  // The summary holds only what acts on the selected nights: whether they are open, their price, their custom settings and a stay on them.
+  // The home's default price and name are the listing's (Calendar settings · Pricing, the listing editor), and its calendar is the one beside this sheet.
   const closed = same(night => night.closed)
   const availability = !free.length ? [{ id: 'availability', label: chosen.some(entry => siblingBooked(entry.night) || entry.night.connected_calendar) ? t('unavailable') : chosen.length ? platformText(locale, 'cms_metadata.stay.count_booked_night_is_left_out_count_booked_nights_are_left_out', { count: chosen.length })
     : t('no_selected_value_1_falls_on_the_chosen_weekdays', { value_1: t('night') }) }]
@@ -317,9 +318,6 @@ async function stayNightsDocument(event: H3Event, chosenNights: ReturnType<typeo
       ...[...new Set(chosen.flatMap(entry => entry.night.booking_id ? [entry.night.booking_id] : []))].map(id => ({ id: `stay:${id}`, label: t('view_stay'), to: calendarReservationPath(slug, id) })),
       ...(editable ? [{ id: 'custom', label: t('custom_settings'), value: policyLabel, to: screen('custom') }] : []),
       ...(one && editable && ranges.length === 1 ? [{ id: 'add-stay', label: t('add_stay'), icon: 'i-lucide-plus', to: `/dashboard/${encodeURIComponent(slug)}/calendar/stays/new?${new URLSearchParams({ product_id: one.product_id, check_in_date: from, check_out_date: to })}` }] : []),
-      ...(editor && prices ? [{ id: 'price', label: t('edit_default_price'), summary: basePrice, to: `${editor}/price` }] : []),
-      ...(one ? [{ id: 'calendar', label: t('open_calendar'), to: businessCalendarLink(slug, { product_id: one.product_id, month: from.slice(0, 7), date: from }).to }] : []),
-      ...(editor ? [{ id: 'internal-name', label: t('edit_internal_name'), to: `${editor}/internal-name` }] : []),
       ...(access.manage ? [] : [{ id: 'managers', label: t('only_owners_and_admins_can_change_these_value_1', { value_1: nouns }) }]),
     ],
   } satisfies CatalogScreenDocument)

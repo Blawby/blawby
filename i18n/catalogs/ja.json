@@ -6342,5 +6342,11 @@
   "cms.adjustments": "調整額",
   "cms.total_paid": "支払い済み合計",
   "cms.display_future_earnings": "今後の収益を表示",
-  "cms.tax_included_in_gross": "総額に含まれる税金"
+  "cms.tax_included_in_gross": "総額に含まれる税金",
+  "cms.first_at_value_1": "最初は{value_1}",
+  "cms.other_times_are_open": "ほかの時間は空いています",
+  "cms.this_date_is_open_in_your_calendar": "この日はカレンダーで空いています。",
+  "cms.you_blocked_this_date": "この日をブロックしました。",
+  "cms.closed_in_your_regular_hours": "通常の営業時間外のため休業です。",
+  "cms.this_location_is_not_active": "この拠点は有効ではありません。"
 }

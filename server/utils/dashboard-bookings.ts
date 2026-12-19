@@ -30,7 +30,8 @@ import { calendarLocationAccessSql, placesCalendarOf, placesCalendarQueries, pla
 import { bookedResourcePhotosQuery, prepareStaffBookingChangeDetails, prepareStaffBookingDetails } from '~/server/utils/dashboard-booking-details'
 import { isChannelManagedStay, STAY_CALENDAR_DAYS, stayGuestFirstName } from '~/shared/bookings'
 import { messageListPage } from '~/server/domain/guest-message-schedule'
-import { groupMediaPlacements } from '~/server/utils/media-asset-manager'
+import { groupMediaPlacements, mediaPlacementsJsonSql, productCoverPlacementIdSql } from '~/server/utils/media-asset-manager'
+import { ownerPicturesFromRows } from '~/server/notifications/hero'
 import { mediaStillUrl } from '~/shared/media-placement-contract'
 import { productPhotosFromPlacements } from '~/server/utils/media-placement'
 import { addLocalDays, isValidCalendarDate, isValidTimezone, localDateAt } from '~/utils/timezone'
@@ -395,11 +396,17 @@ export function prepareDashboardBookingSearch(query: { q?: unknown; limit?: unkn
   const offset = query.offset === undefined ? 0 : Number(query.offset)
   if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw new HTTPError({ statusCode: 422, message: 'limit must be 1 to 50', data: { code: 'INVALID_LIMIT', field: 'limit' } })
   if (!Number.isInteger(offset) || offset < 0) throw new HTTPError({ statusCode: 422, message: 'offset must be 0 or more', data: { code: 'INVALID_OFFSET', field: 'offset' } })
-  const statement = bookedRecordsInRange(BATCH_VIEWER, { search: { q, limit: limit + 1, offset }, cancelled: true, includeAssignedStays: true })
-  return { query: statement, read(result: D1Result, input: { manage: boolean; slug: string; locale: string }) {
-    const { items, pagination } = messageListPage(result.results as BookedRecordInRange[], { limit, offset })
+  const found = bookedRecordsInRange(BATCH_VIEWER, { search: { q, limit: limit + 1, offset }, cancelled: true, includeAssignedStays: true })
+  // Each result carries the cover photo of what was booked, so its card shows the home; never the business's logo in its place.
+  const pictures = mediaPlacementsJsonSql({ organizationId: { sql: BATCH_VIEWER.organization }, ownerType: 'product',
+    owners: { placementIds: `SELECT ${productCoverPlacementIdSql(BATCH_VIEWER.organization, 'searched.product_id')}` } })
+  const statement = { query: `SELECT searched.*, ${pictures.query} AS product_pictures FROM (${found.query}) searched ORDER BY searched.starts_at DESC, searched.id`,
+    params: [...pictures.params ?? [], ...found.params ?? []] }
+  return { query: statement, read(result: D1Result, input: { manage: boolean; slug: string; locale: string; organizationId: string }) {
+    const { items, pagination } = messageListPage(result.results as Array<BookedRecordInRange & { product_pictures: string }>, { limit, offset })
     return {
-      bookings: items.map(record => ({
+      bookings: items.map(({ product_pictures, ...record }) => ({
+        image_url: ownerPicturesFromRows(input.organizationId, 'product', [record.product_id], JSON.parse(product_pictures) as unknown[], false).get(record.product_id)?.imageUrl ?? null,
         booking_id: record.id, unit: record.unit, status: record.status, product_id: record.product_id, product_kind: record.product_kind, product_name: record.product_name,
         status_label: record.status === 'confirmed' ? null : platformText(input.locale, record.status === 'pending' ? 'cms_metadata.registry.pending_331551' : 'cms.cancelled'),
         to: calendarReservationPath(input.slug, record.id),
@@ -422,7 +429,7 @@ export async function dashboardBookingSearch(event: H3Event, query: { q?: unknow
   if (!slug) throw dashboardOrganizationRequired()
   const { env, organization, rows: [records] } = await readDashboardMemberResources(event, { slug }, [plan.query])
   const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
-  return plan.read(records!, { manage: access.manage, slug: organization.slug, locale: applicationLocale(event) })
+  return plan.read(records!, { manage: access.manage, slug: organization.slug, locale: applicationLocale(event), organizationId: organization.id })
 }
 
 /**
@@ -639,8 +646,12 @@ export function prepareCalendarPlacePresence(event: H3Event, query: CalendarScop
       }
       return [row.timezone, localDateAt(now, row.timezone)] as const
     }).sort(([aZone, a], [bZone, b]) => a.localeCompare(b) || aZone.localeCompare(bZone))
-    const timezone = zones[0]?.[0] ?? organization.timezone
+    // Each home's row marks its own date. Where one column serves homes in different zones, the header's today is the business's date, as the
+    // workspace Month's is; homes in one zone share theirs.
+    const timezone = zones.length === 1 ? zones[0]![0] : organization.timezone
     if (!isValidTimezone(timezone)) throw new HTTPError({ statusCode: 409, message: 'The workspace calendar requires a valid timezone' })
+    // The first window opens a day before the earliest date among the homes and the business, so every row's today and the anchor are in it.
+    const earliest = [...zones, [timezone, localDateAt(now, timezone)] as const].reduce((first, zone) => zone[1] < first[1] ? zone : first)[0]
     const filters = {
       ...(productId ? { product_id: productId } : {}),
       ...(locationId ? { location_id: locationId } : {}),
@@ -690,7 +701,7 @@ export function prepareCalendarPlacePresence(event: H3Event, query: CalendarScop
       ...(calendar.can_create_stay ? { add_stay_to: `${route}/stays/new${productId ? '?' + new URLSearchParams({ product_id: productId }) : ''}` } : {}),
     } satisfies HomeCalendarViewport
     const window = await first.read(all.slice(scopeQueries.length), { env, organization, userId },
-      { ...(from ? read : allHomesFirstWindow(now, timezone, firstDays)), anchor: all_homes.viewport.anchor })
+      { ...(from ? read : allHomesFirstWindow(now, earliest, firstDays)), anchor: all_homes.viewport.anchor })
     if (!('price_labels' in window)) throw new Error('The first All Homes window is not a nights window')
     for (const { home } of window.homes) homeCalendarToday(all_homes.today_by_timezone, home.timezone)
     return { ...base, all_homes, all_homes_window: window, session_id: session.session.id }

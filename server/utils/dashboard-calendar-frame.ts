@@ -102,13 +102,13 @@ export function calendarFrame(value: unknown, url: URL) {
       const channel = stay.channel
       const name = stay.label
       const image = channel === 'booking_com' ? '<b>B.</b>' : channel ? `<img alt="" width="12" height="12" src="${channelImages[channel]}">` : ''
-      // The same rule as the live grid's: the initial under two days, the first name from two, the channel's mark from three.
+      // The same rule as the live grid's: the initial under two days, the first name from two, the channel's mark from three; an overbooked stay is marked at every span.
       const caption = (days: number) => {
         const shown = stayCaption(days)
         const fill = channel && channel !== 'direct' ? STAY_CHANNEL_COLORS[channel] : channel ? 'var(--ink-text)' : 'var(--ink-secondary)'
         const foreground = channel && channel !== 'direct' ? 'var(--ink-on-scrim)' : 'var(--ink-background)'
         return shown.name ? `<div class="cf-caption">${stay.overbooked ? icon('triangle-alert', 12) : ''}${shown.mark ? image : ''}${text([name, stay.overbooked && labels.overbooked, stay.total_label, stay.status_label].filter(Boolean).join(' · '), 'cf-guest')}</div>`
-          : `<div class="cf-caption cf-initial-caption"><span class="cf-avatar" style="background:${foreground};color:${fill}">${esc(Array.from(name)[0]?.toLocaleUpperCase() ?? '')}</span></div>`
+          : `<div class="cf-caption cf-initial-caption">${stay.overbooked ? icon('triangle-alert', 12) : ''}<span class="cf-avatar" style="background:${foreground};color:${fill}">${esc(Array.from(name)[0]?.toLocaleUpperCase() ?? '')}</span></div>`
       }
       return sections.map((part, index) => {
         const width = part.right - part.left

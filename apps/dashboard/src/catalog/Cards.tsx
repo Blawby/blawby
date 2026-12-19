@@ -115,14 +115,20 @@ export function Tiles({ doc, ink, query, go, route }: { doc: CatalogScreenDocume
       : -1
   })
   const selected = Math.max(...destinations)
+  const pill = { position: 'absolute', top: 12, left: 12, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999,
+    backgroundColor: ink.card, boxShadow: [{ offsetX: 0, offsetY: 1, blurRadius: 4, spreadDistance: 0, color: alpha(ink.shadow, 0.18) }] } as const
+  const pillContent = (badge: NonNullable<typeof cards[number]['badge']>) => <>
+    <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: tones(ink)[badge.tone] }} />
+    <Text style={{ color: ink.text, fontSize: 13, lineHeight: 18, fontWeight: '500' as const }}>{badge.label}</Text>
+  </>
   const columns = steps!.findLast(([from]) => width >= from)![1]
   const size = (width - 24 * (columns - 1)) / columns
   return <View testID="catalog-grid" {...web?.grid} onLayout={web ? undefined : event => setWidth(event.nativeEvent.layout.width)} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 24 }}>
     {web || width ? cards.map((card, index) => {
       const active = selected >= 0 && destinations[index] === selected
       const badge = card.badge
-      // The status sits over the cover, as Airbnb's listings: a white pill led by a dot in its tone. A status that names a step to take opens that
-      // step itself, so it is drawn beside the tile's own link rather than inside it, and the tile still opens the listing.
+      // The status sits over the cover, as Airbnb's listings: a white pill led by a dot in its tone, read as part of the tile. A status that names a
+      // step to take opens that step itself, so it is drawn beside the tile's own link rather than inside it, and the tile still opens the listing.
       return <View key={card.id} {...web?.cell} style={{ width: web ? undefined : size }}>
       <Pressable testID={`selector-item-${card.id}`} accessibilityLabel={[card.label, card.summary].filter(Boolean).join(' ')} aria-current={active ? 'page' : undefined}
         {...link(card.to!, () => go(card.to!))} style={{ gap: 8, ...active ? { backgroundColor: ink.muted, borderRadius: 16, borderLeftWidth: 3, borderLeftColor: ink.accent, paddingBottom: 8 } : {} }}>
@@ -134,17 +140,13 @@ export function Tiles({ doc, ink, query, go, route }: { doc: CatalogScreenDocume
               <ImagePlus size={28} color={ink.secondary} />
               {layout.missing_image_label ? <Text style={{ color: ink.secondary, fontSize: 13 }}>{layout.missing_image_label}</Text> : null}
             </View>}
+          {badge && !badge.to ? <View style={pill}>{pillContent(badge)}</View> : null}
         </View>
         {card.eyebrow ? <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{card.eyebrow}</Text> : null}
         <Text numberOfLines={2} style={{ color: ink.text, fontWeight: '600', fontSize: doc.presentation.title_size }}>{card.label}</Text>
         {card.summary ? <Text numberOfLines={2} style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{card.summary}</Text> : null}
       </Pressable>
-      {badge ? <Pressable testID={`selector-badge-${card.id}`} disabled={!badge.to} {...badge.to ? link(badge.to, () => go(badge.to!)) : {}}
-        style={{ position: 'absolute', top: 12, left: 12 + (active ? 3 : 0), flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999,
-          pointerEvents: badge.to ? 'auto' : 'none', backgroundColor: ink.card, boxShadow: [{ offsetX: 0, offsetY: 1, blurRadius: 4, spreadDistance: 0, color: alpha(ink.shadow, 0.18) }] }}>
-        <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: tones(ink)[badge.tone] }} />
-        <Text style={{ color: ink.text, fontSize: 13, lineHeight: 18, fontWeight: '500' as const }}>{badge.label}</Text>
-      </Pressable> : null}
+      {badge?.to ? <Pressable testID={`selector-badge-${card.id}`} {...link(badge.to, () => go(badge.to!))} style={{ ...pill, left: 12 + (active ? 3 : 0) }}>{pillContent(badge)}</Pressable> : null}
       </View>
     }) : null}
   </View>

@@ -1526,4 +1526,3 @@ test('a villa location-sharing preview shows the general area without its pin at
   await expect(page.getByTestId('map-area')).toHaveCount(0)
   await page.screenshot({ path: info.outputPath('listing-location-sharing-specific-375.png') })
 })
-})

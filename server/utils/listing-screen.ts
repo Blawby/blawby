@@ -404,7 +404,7 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
       // The minimum is per stay, and opens the check-in days that depart from it.
       const minimum = id === 'minimum-nights'
       return form(field.label, settings, fields, field.key.startsWith('stay.calendar_rules.') ? { stay: { calendar_rules: { ...rules } } } : {}, {
-        allow_unchanged: false, back_to: settings, ...(!field.figure && field.hint ? { lead: field.hint } : minimum && !calendar ? { lead: t('per_stay') } : {}),
+        allow_unchanged: false, ...(!field.figure && field.hint ? { lead: field.hint } : minimum && !calendar ? { lead: t('per_stay') } : {}),
         rows: minimum ? [{ ...open('check-in-day', t('customize_by_check_in_day'), days.filter(day => day.summary).map(day => `${day.weekday} · ${day.summary}`).join('\n'), 'check-in-day') }] : rows,
         ...inCalendar, back_to: settings,
       })

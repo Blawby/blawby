@@ -134,7 +134,7 @@ function stayHomeScreen(event: H3Event, slug: string, productId: string, screen:
       const pin = mapPin(place)
       const area = projectPublicLocation(place, { is_stay_location: 1, stay_map_sharing: 'general' }).public_area
       return form(t('location_sharing'), `${base}/location`, [
-        ...pin && area?.center && area.radius_meters ? [{ key: 'preview', label: t('location'), hide_label: true as const, kind: 'pin' as const, value: JSON.stringify(pin), display_only: true, pin: { target: '', interactive: false, style_url: MAP_STYLE,
+        ...pin && area?.center && area.radius_meters ? [{ key: 'preview', label: t('location'), hide_label: true as const, kind: 'pin' as const, value: JSON.stringify(pin), display_only: true as const, pin: { target: '', interactive: false, style_url: MAP_STYLE,
           approximate_when: { field: 'stay_map_sharing', value: 'general' }, area: { ...area.center, radius_meters: area.radius_meters },
           move_label: t('location'), loading_label: t('loading_map'), failed_label: t('the_map_could_not_load'), lookup_failed_label: t('the_map_could_not_load') } }] : [],
         { key: 'stay_map_sharing', label: t('location_sharing'), hide_label: true, kind: 'radio', value: home.stay_map_sharing,

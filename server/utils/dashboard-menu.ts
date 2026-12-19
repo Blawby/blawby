@@ -6,7 +6,6 @@ import { mediaPlacementsQuery } from '~/server/utils/media-asset-manager'
 import { ownerPicturesFromRows } from '~/server/notifications/hero'
 import { MENU_INSTALL_PROMPT } from '~/shared/dashboard-menu'
 import type { CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
-import { earningsChart } from '~/server/utils/earnings-chart'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import type { BatchQuery } from '~/server/db'
 import { locationIndexTitle } from '~/utils/workspace-description'
@@ -15,7 +14,7 @@ import { readMemberPane, type DashboardOrganizationRow, type MemberPane, type Me
 import { applicationLocale } from '~/server/utils/localization'
 import { prepareInsightsIndex, insightsReader, insightsReviewEligibility } from '~/server/domain/insights'
 import { businessMonth, businessMonthCandidates, earningsYear, earningsYearQueries } from '~/server/domain/payments/earnings'
-import { arrivedEarnings, earningsParts } from '~/shared/earnings-display'
+import { arrivedEarnings } from '~/shared/earnings-display'
 import { BATCH_VIEWER, roleAllows } from '~/server/utils/member-access'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { paymentMoney } from '~/shared/payment-display'
@@ -148,24 +147,20 @@ export function prepareDashboardMenu(native = false, locale = 'en', now = new Da
   const primary_action = features.includes('stays') && await roleAllows({ ...principal, permissions: { products: ['create'] } })
     ? { ...destination('add-listing', text('create_listing'), 'i-lucide-plus', 'plus', 'create-stay', `${base}/products/new?kind=stay&setup=guided`), detail: text('host_home') } : null
   const cards = [
-    ...(totals.length ? [{ id: 'earnings', photos: [], title: text('earnings'), value: totals.map(total => `${single ? '' : `${total.currency} `}${paymentMoney(total.amount, total.currency, locale)}`).join(' · '), detail: text('total_for', { month: new Intl.DateTimeFormat(locale, { month: 'long', timeZone: 'UTC' }).format(new Date(`${month}-01T00:00:00Z`)) }), symbol: 'chart.bar.fill', bars: single ? monthly[0]!.months.map(arrivedEarnings) : [], months: single ? monthly[0]!.months : [], month, currency: single?.currency ?? null, amount: single?.amount ?? null, totals }] : []),
+    ...(totals.length ? [{ id: 'earnings', photos: [], title: text('earnings'), value: totals.map(total => `${single ? '' : `${total.currency} `}${paymentMoney(total.amount, total.currency, locale)}`).join(' · '), detail: new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${month}-01T00:00:00Z`)), symbol: 'chart.bar.fill', bars: single ? monthly[0]!.months.map(arrivedEarnings) : [], months: single ? monthly[0]!.months : [], month, currency: single?.currency ?? null, amount: single?.amount ?? null, totals }] : []),
     ...(index ? [{ id: 'insights', photos, title: text('insights'), value: reviews.rating === null ? text('no_ratings') : `★ ${new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(reviews.rating)}`, detail: text('review_count', { count: reviews.count }), symbol: 'star.bubble.fill', bars: [], months: [] }] : []),
   ]
   const profileTo = `${ACCOUNT_SETTINGS_DESTINATION.to}/personal`
   const screen: CatalogScreenDocument = {
     title: text('menu'), presentation: dashboardPresentation, fields: [], card_image_size: 48, insights: index, permissions,
     rows: [...groups, workspaces, personal, help, ...(payments ? [payments] : []), ...(support ? [support] : []), accountSignOutRow(locale)],
-    // Earnings and Insights share a row on a phone, as Airbnb's Menu, so Create a listing and the settings stay in reach.
+    // Earnings and Insights share a row on a phone, as Airbnb's Menu: Earnings names its month over the month's figure,
+    // Insights puts its rating and review count on one line over the listings' photos.
     cards: [
-      ...cards.map((card): CatalogRow => {
-        // The month's one bar split by where its money came from, as the Earnings card draws it; a month with nothing earned draws none.
-        const shown = card.months.find(row => row.month === month)
-        return { id: card.id, label: card.title, value: card.value, summary: card.detail, symbol: card.symbol,
-          to: `${base}/${card.id}`, native: card.id, photos: card.photos,
-          ...(shown && earningsParts(shown).length ? { chart: earningsChart([shown]) } : {}) }
-      }),
+      ...cards.map((card): CatalogRow => ({ id: card.id, label: card.title, symbol: card.symbol, to: `${base}/${card.id}`, native: card.id, photos: card.photos,
+        ...(card.id === 'insights' ? { summary: reviews.count ? `${card.value} · ${card.detail}` : card.value } : { value: card.value, value_style: 'figure' as const, summary: card.detail }) })),
       ...(primary_action ? [{
-        ...primary_action, summary: primary_action.detail, card_style: 'banner' as const, image: '/images/offers/create-listing.webp',
+        ...primary_action, summary: primary_action.detail, card_style: 'banner' as const, filled: true as const, image: '/images/offers/create-listing.webp',
         image_fit: 'contain' as const, image_size: 64,
       }] : []),
       ...(promo && offered ? [offerRow(offered, locale, promo.to)] : []),

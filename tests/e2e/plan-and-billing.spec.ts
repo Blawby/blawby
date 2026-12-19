@@ -277,7 +277,7 @@ test.describe('Plan and billing', () => {
         await expect(index.getByTestId('catalog-portal')).toContainText('Card, invoices and receipts, cancel')
         await expect(index.getByTestId('catalog-cancel')).toHaveCount(0)
         await expect(index.getByTestId('dashboard-menu-managed-ads')).toContainText('Get more from this budget')
-        await expect(index.getByTestId('dashboard-menu-strategy')).toContainText('Rank for what your clients search')
+        await expect(index.getByTestId('dashboard-menu-strategy')).toContainText('Rank for what people search')
       }
 
       // Better Auth creates a real test-mode portal session for the seeded subscription.

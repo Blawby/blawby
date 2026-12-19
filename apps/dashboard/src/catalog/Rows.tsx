@@ -105,10 +105,7 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
     <Text style={{ color: ink.text, fontWeight: '500' as const }}>{row.label}</Text>
   </Pressable>
   if (row.button === 'primary' && !editing) return <View style={{ gap: 8, marginVertical: 8 }}>
-    <Pressable testID={`catalog-${row.id}`} accessibilityRole="button" disabled={busy || waiting} {...nav}
-      style={{ minHeight: 44, justifyContent: 'center', alignItems: 'center', borderRadius: 8, padding: 12, backgroundColor: busy || waiting ? ink.disabled_fill : ink.text }}>
-      <Text style={{ color: busy || waiting ? ink.disabled : ink.background, fontWeight: '600' as const }}>{row.label}</Text>
-    </Pressable>
+    <PrimaryButton testID={`catalog-${row.id}`} label={row.label} disabled={busy || waiting || Boolean(row.disabled)} ink={ink} pressable={nav} />
     {shown ? <Text style={bodyText}>{shown}</Text> : null}
   </View>
   if (row.paragraph) return <View testID={`catalog-${row.id}`} style={{ gap: 12, paddingVertical: 20 }}>
@@ -187,6 +184,16 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
 }
 
 /** A status as Vue's soft badge: its tone's words on a pill tinted with the same tone. */
+/** The full-width primary button: a document's primary row, and a control's one committing action. */
+export function PrimaryButton({ label, disabled, ink, testID, pressable }: {
+  label: string; disabled: boolean; ink: CatalogInk; testID?: string; pressable: Partial<React.ComponentProps<typeof Pressable>>
+}) {
+  return <Pressable testID={testID} accessibilityRole="button" aria-disabled={disabled} disabled={disabled} {...pressable}
+    style={{ minHeight: 44, justifyContent: 'center', alignItems: 'center', borderRadius: 8, padding: 12, backgroundColor: disabled ? ink.disabled_fill : ink.text }}>
+    <Text style={{ color: disabled ? ink.disabled : ink.background, fontWeight: '600' as const }}>{label}</Text>
+  </Pressable>
+}
+
 export function Badge({ badge, ink }: { badge: NonNullable<CatalogRow['badge']>; ink: CatalogInk }) {
   const tone = tones(ink)[badge.tone]
   return <View style={{ alignSelf: 'center', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 6, backgroundColor: alpha(tone, 0.1) }}>

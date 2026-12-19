@@ -279,7 +279,7 @@ export function Cards({ doc, ink, go, action, busy, showTable, toggleTable }: { 
         boxShadow: [{ offsetX: 0, offsetY: p.shadow_offset_y, blurRadius: p.shadow_radius, color: alpha(ink.shadow, p.shadow_opacity) }] }
       if ((card.card_style === 'banner' || card.card_style === 'offer') && !card.eyebrow && (card.to || card.action || card.dialog)) return <Pressable key={card.id}
         testID={card.dialog ? `offer-${card.id}` : `dashboard-menu-${card.id}`} accessibilityLabel={card.label} disabled={unavailable} {...nav}
-        style={{ width: '100%', flexDirection: 'row', alignItems: 'center', gap: p.gap, padding: 20, borderRadius: 16, backgroundColor: ink.card }}>
+        style={{ width: '100%', flexDirection: 'row', alignItems: 'center', gap: p.gap, padding: 20, borderRadius: 16, backgroundColor: card.filled ? ink.muted : ink.card }}>
         {card.image ? <Image accessibilityIgnoresInvertColors source={image(card.image)} resizeMode="contain" style={{ width: card.image_size, height: card.image_size }} />
           : card.icon ? <Picture name={card.icon} size={24} color={ink.text} /> : null}
         <View style={{ flex: 1 }}>
@@ -337,7 +337,7 @@ export function Cards({ doc, ink, go, action, busy, showTable, toggleTable }: { 
         {card.summary ? <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{card.summary}</Text> : null}
         <View>
           {/* A card's total sits under its summary and over its chart, as Vue's did; without a total its photos, chart, picture or icon follow the summary. */}
-          {card.value ? <Text style={{ color: ink.text, fontWeight: '600', fontSize: doc.presentation.value_size }}>{card.value}</Text> : null}
+          {card.value && card.value_style !== 'figure' ? <Text style={{ color: ink.text, fontWeight: '600', fontSize: doc.presentation.value_size }}>{card.value}</Text> : null}
           {card.chart ? <View style={{ marginTop: card.value ? 16 : 0 }}>
             {report?.id === card.id && card.chart.table ? <Pressable accessibilityRole="button" accessibilityState={{ selected: showTable }}
               onPress={toggleTable} style={{ alignSelf: 'flex-start', paddingBottom: 12 }}>
@@ -357,6 +357,8 @@ export function Cards({ doc, ink, go, action, busy, showTable, toggleTable }: { 
                   : card.icon && !card.leading_icon ? <Picture name={card.icon} size={28} color={ink.secondary} /> : null}
         </View>
         {!card.chart ? legend(12) : null}
+        {/* A figure card ends in its value in large type, as Airbnb's Menu Earnings. */}
+        {card.value && card.value_style === 'figure' ? <Text style={{ marginTop: 'auto', color: ink.text, fontSize: 32, lineHeight: 40, fontWeight: '700' as const }}>{card.value}</Text> : null}
         {card.details ? <CardDetails details={card.details} ink={ink} dark={dark} /> : null}
         {card.switch_link ? <ToggleRow label={card.switch_link.label} value={card.switch_link.value} setValue={() => go(card.switch_link!.to)} ink={ink} last /> : null}
       </>

@@ -136,18 +136,19 @@ export function accountAvailabilityScreen(
   }
   if (section === 'profile') {
     const lead = t('account_profile_approval_after_edit')
+    const accountName = organization.profile?.label ? { account_name: organization.profile.label } : {}
     if (concern === 'edit') return control(t('public_profile'), 'profile', {
       name: profileLabels.name, bio: profileLabels.bio, photo: profileLabels.photo, published: profileLabels.published,
       use_account: t('use_your_account_photo'), add: t('add_a_photo'), remove: t('remove_photo'),
       unavailable: t('this_device_cannot_choose_a_file_here'), failed: t('the_photo_could_not_be_uploaded'), not_ready: t('this_photo_is_not_ready_yet'),
-    }, { lead: t('profile_introduction_guidance'), account_photo: organization.own ? true : undefined, media_upload: {
+    }, { ...accountName, lead: t('profile_introduction_guidance'), account_photo: organization.own ? true : undefined, media_upload: {
       path: `/api/editor/organizations/${encodeURIComponent(context.organization_id)}/media/upload`, ...uploadLimit(locale, MAX_IMAGE_BYTES),
     } })
     if (concern === 'name' || concern === 'bio') return control(profileLabels[concern], concern, {
       input: profileLabels[concern],
       characters_available: platformText(locale, 'cms.value_1_characters_available', { value_1: '{value_1}' }),
       too_long: platformText(locale, 'cms.text_is_too_long'),
-    }, { lead: concern === 'bio' ? t('profile_introduction_guidance') : lead, max_length: concern === 'name' ? 100 : 2000 })
+    }, { ...concern === 'name' ? accountName : {}, lead: concern === 'bio' ? t('profile_introduction_guidance') : lead, max_length: concern === 'name' ? 100 : 2000 })
     if (concern === 'photo') return { ...control(profileLabels.photo, 'photo', {
       use_account: t('use_your_account_photo'), choose: t('select_profile_photo'), change: t('change_photo'), add: t('add_a_photo'), remove: t('remove_photo'),
       unavailable: platformText(locale, 'cms.this_device_cannot_choose_a_file_here'),

@@ -6,7 +6,7 @@ import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { DETAIL_FIELD_TITLES, importStageTitle, isInterruptedStage, type DetailField, type ImportStage } from '../../../../shared/airbnb-import'
 import type { DashboardHost } from '../host'
 import { useMessage, Said, type CatalogInk } from './ink'
-import { Badge } from './Rows'
+import { Badge, PrimaryButton } from './Rows'
 import { SectionHeading } from '../FormControls'
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -269,14 +269,15 @@ export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: Cat
   }
 
   return <View style={{ gap: 16 }}>
-    <View style={{ gap: 8 }}>{heading(accounts.length > 1 ? text('accounts') : text('account'))}
+    <View style={{ gap: 8 }}>{accounts.length ? heading(accounts.length > 1 ? text('accounts') : text('account')) : null}
       {accounts.map(account => <View key={account.channel_id} style={{ gap: 2 }}>
         <Text style={{ color: ink.text, fontWeight: '600' }}>{listings.find(listing => listing.channel_id === account.channel_id)?.title ?? text('airbnb')}</Text>
         <Text style={{ color: ink.secondary }}>{text('linked', account.listing_count)}</Text>
         {account.disconnect_error ? <Text accessibilityRole="alert" style={{ color: ink.accent }}>{text('status_attention')}</Text> : null}
         {control.can_manage ? button(`${account.disconnect_error ? text('retry_disconnecting') : text('disconnect')} ${accounts.length > 1 ? listings.find(listing => listing.channel_id === account.channel_id)?.title ?? '' : text('airbnb')}`.trim(), () => void disconnect(account), false, pending || account.status === 'disconnecting') : null}
       </View>)}
-      {control.can_manage && control.entitled ? button(connected ? text('connect_another') : text('connect'), () => void connect(), !connected) : null}
+      {control.can_manage && control.entitled ? connected ? button(text('connect_another'), () => void connect())
+        : <PrimaryButton label={text('connect')} disabled={busy} ink={ink} pressable={{ onPress: () => void connect() }} /> : null}
     </View>
     {connected ? <View style={{ gap: 8 }}>
       <Text style={{ color: ink.secondary }}>{text('checked_lead')}</Text>

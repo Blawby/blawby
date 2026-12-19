@@ -39,7 +39,8 @@ async function photoScreen(event: H3Event, slug: string, productId: string, part
   const index = `${base}/photo`
   const link = (to: string): CatalogRow['document'] => ({ kind: 'catalog_screen', endpoint: listingScreenEndpoint(slug, productId, to) })
   const form = (title: string, fields: CatalogField[], path: string, method: 'POST' | 'PUT' | 'PATCH', baseBody: Record<string, unknown>, returnTo: string, extra: Partial<CatalogScreenDocument> = {}): CatalogScreenDocument => ({
-    title, presentation: dashboardPresentation, rows: [], fields: fields.map(field => ({ ...field, disabled: !manage || field.disabled })), save_label: t('save'), cancel_label: t('cancel'), desktop_cancel: true, ...extra,
+    // Every form here saves a change: Add photos with nothing chosen has nothing to save.
+    title, presentation: dashboardPresentation, rows: [], fields: fields.map(field => ({ ...field, disabled: !manage || field.disabled })), save_label: t('save'), cancel_label: t('cancel'), desktop_cancel: true, allow_unchanged: false, ...extra,
     ...(manage ? { commit: { kind: 'submit_request' as const, path, method, return_to: returnTo, base: baseBody } } : {}),
   })
   /**

@@ -26,7 +26,7 @@ export function TextLeafEditor({ field, value, change, disabled, problem, ink, p
       {web && !multiline && value ? <Text aria-hidden onLayout={event => setHeight(event.nativeEvent.layout.height)}
         style={{ position: 'absolute', left: 0, right: 0, opacity: 0, pointerEvents: 'none', ...type }}>{value}</Text> : null}
       <TextField ink={ink} accessibilityLabel={label} accessibilityHint={field.hint} aria-required={!field.optional}
-        value={value} editable={!disabled} multiline rows={multiline ? 5 : 1} submitBehavior={multiline ? 'newline' : 'blurAndSubmit'} scrollEnabled={multiline}
+        value={value} editable={!disabled} multiline rows={multiline ? 5 : 1} submitBehavior={multiline ? 'newline' : 'blurAndSubmit'}
         onContentSizeChange={web ? undefined : event => setHeight(event.nativeEvent.contentSize.height)} maxLength={field.max_length} placeholder={field.placeholder}
         onChangeText={next => change(multiline ? next : next.replace(/[\r\n]+/g, ' '))} problem={problem} frame="plain"
         style={{ paddingHorizontal: 0, paddingVertical: 8, minHeight: multiline ? 160 : Math.max(52, (value ? height : 0) + 16), ...type }} />

@@ -47,9 +47,10 @@ export const problemProps = (problem?: Problem, hint?: string) => ({
 
 /**
  * A text box, Vue's `UInput` and `UTextarea` at `lg`: the field frame, the focus ring while it is being typed in, and a box of several lines that
- * is three lines high (84 px) unless it asks for more, its text starting at the top. A problem is the frame in the accent colour.
+ * starts three lines high (84 px) unless it asks for more, its text starting at the top, and grows with its text so all of it is read without an
+ * inner scroll. A problem is the frame in the accent colour.
  */
-export function TextField({ ink, style, multiline, grow, rows = 3, problem, suffix, display, frame: variant, onFocus, onBlur, ...props }: React.ComponentProps<typeof TextInput> & { ink: Ink; grow?: boolean; rows?: number; problem?: Problem; frame?: 'plain'; display?: { value?: string; style: TextStyle }
+export function TextField({ ink, style, multiline, rows = 3, problem, suffix, display, frame: variant, onFocus, onBlur, ...props }: React.ComponentProps<typeof TextInput> & { ink: Ink; rows?: number; problem?: Problem; frame?: 'plain'; display?: { value?: string; style: TextStyle }
   /** The unit after the value, inside the frame in the secondary colour, as Vue's trailing slot: a currency, kg or %. It is part of the field's name, so a reader hears "Per night (THB)". */
   suffix?: string }) {
   const [focused, setFocused] = useState(false)
@@ -58,13 +59,29 @@ export function TextField({ ink, style, multiline, grow, rows = 3, problem, suff
   const borderHeight = variant === 'plain' ? focused || problem ? 2 : 0 : 2 * fieldFrame(ink).borderWidth
   const formatted = !focused && display?.value
   const frame = [problem && { borderColor: ink.accent }, focused && focusRing(ink), props.editable === false && { borderColor: ink.disabled_fill, color: ink.disabled }]
-  const input = <TextInput {...props} {...problemProps(problem, props.accessibilityHint)} multiline={multiline} scrollEnabled={grow ? false : props.scrollEnabled} onContentSizeChange={event => { if (grow) setContentHeight(event.nativeEvent.contentSize.height); props.onContentSizeChange?.(event) }} placeholderTextColor={props.placeholderTextColor ?? ink.secondary}
+  const grow = Boolean(multiline)
+  const plain = variant === 'plain' && {
+    borderWidth: 0, borderBottomWidth: focused || problem ? 2 : 0,
+    ...(Platform.OS === 'web' && { boxShadow: undefined, outlineColor: 'transparent' }),
+  }
+  const minimum = rows * 20 + 24
+  // A browser's text area reports a scroll height that never falls below its own height, so on the web the box is measured from a hidden copy
+  // of its text, laid out at the same width, font and padding; it grows and shrinks with the words. The device's text views report both ways.
+  const mirrored = grow && Platform.OS === 'web'
+  const box = StyleSheet.flatten([inputStyle(ink), plain, style]) as TextStyle
+  const side = variant === 'plain' ? 0 : fieldFrame(ink).borderWidth
+  const pad = (edge: 'Top' | 'Bottom' | 'Left' | 'Right') => Number(box[`padding${edge}`] ?? box[edge === 'Top' || edge === 'Bottom' ? 'paddingVertical' : 'paddingHorizontal'] ?? box.padding ?? 0)
+  const shown = String(props.value ?? '')
+  const mirror = mirrored ? <Text aria-hidden onLayout={event => setContentHeight(event.nativeEvent.layout.height + pad('Top') + pad('Bottom'))}
+    style={{ position: 'absolute', top: 0, left: 0, right: 0, opacity: 0, pointerEvents: 'none', paddingLeft: pad('Left') + side, paddingRight: pad('Right') + side,
+      fontSize: box.fontSize, lineHeight: box.lineHeight, fontFamily: box.fontFamily, fontWeight: box.fontWeight, letterSpacing: box.letterSpacing }}>
+    {(shown || props.placeholder || ' ') + (shown.endsWith('\n') ? ' ' : '')}</Text> : null
+  const input = <TextInput {...props} {...problemProps(problem, props.accessibilityHint)} multiline={multiline} scrollEnabled={grow ? false : props.scrollEnabled}
+    onContentSizeChange={event => { if (grow && !mirrored) setContentHeight(event.nativeEvent.contentSize.height); props.onContentSizeChange?.(event) }} placeholderTextColor={props.placeholderTextColor ?? ink.secondary}
     onFocus={event => { setFocused(true); trackFocus?.(true); onFocus?.(event) }} onBlur={event => { setFocused(false); trackFocus?.(false); onBlur?.(event) }}
     style={suffix ? [inputStyle(ink), { flex: 1, minWidth: 0, borderWidth: 0, paddingRight: 0, minHeight: 42 }, Platform.OS === 'web' && { outlineColor: 'transparent' }, props.editable === false && { color: ink.disabled }, style]
-      : [inputStyle(ink), multiline && { minHeight: rows * 20 + 24, textAlignVertical: 'top' }, ...(grow ? [{ height: Math.max(rows * 20 + 24, contentHeight + borderHeight), overflow: 'hidden' as const }] : []), ...frame, variant === 'plain' && {
-        borderWidth: 0, borderBottomWidth: focused || problem ? 2 : 0,
-        ...(Platform.OS === 'web' && { boxShadow: undefined, outlineColor: 'transparent' }),
-      }, style, formatted && { color: 'transparent' }]} />
+      : [inputStyle(ink), grow && { minHeight: minimum, textAlignVertical: 'top', overflow: 'hidden' }, ...frame, plain,
+        style, grow && contentHeight ? { height: Math.max(Number(box.minHeight ?? minimum), contentHeight + borderHeight) } : null, formatted && { color: 'transparent' }]} />
   return suffix ? <View style={[{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingRight: 12 }, fieldFrame(ink), ...frame]}>
     {input}<Text style={{ color: props.editable === false ? ink.disabled : ink.secondary, fontSize: 14, lineHeight: 20 }}>{suffix}</Text></View>
     : display ? <View style={{ flexShrink: 1, maxWidth: '100%' }}>
@@ -72,7 +89,7 @@ export function TextField({ ink, style, multiline, grow, rows = 3, problem, suff
       {formatted ? <View aria-hidden pointerEvents="none" style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }]}>
         <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.66} style={[display.style, { color: props.editable === false ? ink.disabled : ink.text }]}>{formatted}</Text>
       </View> : null}
-    </View> : input
+    </View> : mirror ? <View>{mirror}{input}</View> : input
 }
 
 /** What a field says under it when its value cannot be saved, in the accent colour, under the id its control names: Vue's `UFormField` error. */

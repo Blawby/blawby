@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, Image, Pressable, View, useWindowDimensions } from 'react-native'
+import { ActivityIndicator, Image, Platform, Pressable, View, useWindowDimensions } from 'react-native'
 import { Text } from '../Typography'
 import type { CatalogField } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
@@ -62,9 +62,10 @@ export function PhotosControl({ field, values, setValues, host, disabled, ink }:
       append(asset.asset_id, mediaStillUrl(asset) ?? asset.thumbnail_url ?? asset.url, category, asset.kind)
     } catch (cause) { setFailure(say(cause)) } finally { setBusy(false) }
   }
-  // Where the device drops files, photos dropped on the add area are posted one by one, as chosen ones are.
+  // Where the device drops files, photos dropped on the add area are posted one by one, as chosen ones are. A touch screen drags no files, so
+  // there the area is tapped and reads as its choose label, without the drop and click words.
   const carried = host.photos?.carried
-  const dropping = Boolean(carried && upload.drop_label && upload.unreadable_label && !gallery)
+  const dropping = Boolean(carried && upload.drop_label && upload.unreadable_label && !gallery && Platform.OS === 'web' && window.matchMedia('(pointer: fine)').matches)
   const area = useRef<React.ComponentRef<typeof View>>(null)
   const [over, setOver] = useState(false)
   const latest = useRef({ values, disabled, busy })

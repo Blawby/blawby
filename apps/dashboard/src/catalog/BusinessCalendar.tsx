@@ -239,7 +239,7 @@ export function BusinessCalendarControls({ doc, host, ink, go, saved, selection,
       <Text style={{ color: ink.secondary }}>{control.availability.title}</Text>
       <Text style={{ color: ink.text, fontSize: 18, fontWeight: '500' }}>{control.availability.detail}</Text>
       {control.availability.action ? <View style={{ alignSelf: 'flex-start' }}>
-        <Button ink={ink} label={control.availability.action.label} busy={saving} onPress={() => {
+        <Button ink={ink} label={control.availability.action.label} busy={saving} to={control.availability.action.kind === 'route' ? (control.availability.action as { to: string }).to : undefined} onPress={() => {
           const action = control.availability!.action!
           if (action.kind === 'route') go((action as { to: string }).to)
           else void save(action as Parameters<typeof save>[0])

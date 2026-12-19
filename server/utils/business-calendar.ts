@@ -624,12 +624,14 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
     const summary = stay ? item.name : [item.subtitle, item.location_title].filter(Boolean).join(' · ')
     const booking = item.booking_id && item.to && (!day || item.to === bookingEditorPath(slug, item.booking_id))
     const facts = [schedule, current ? undefined : time, stay && item.party_size != null ? party(item.party_size) : undefined, state].filter(Boolean).join(' · ')
-    // A booking is its client's: their picture or initial, never the business's logo. A stay without a guest picture shows its home.
-    const person = item.kind === 'booking' && Boolean(item.booking_id) || Boolean(item.guest_image_url)
+    // A booking the viewer reads is its client's: their picture or initial, or the person icon where the client gave no name; never the business's
+    // logo. A booking the viewer cannot read, and a stay without a guest picture, keep the resource's own picture.
+    const client = item.kind === 'booking' && Boolean(item.booking_id && item.to)
+    const picture = client && item.title.trim() || stay && item.guest_image_url ? { image: item.guest_image_url, avatar: true as const }
+      : client ? { image: null, icon: 'i-lucide-user' }
+      : { image: item.resource_image_url, image_fit: 'cover' as const, icon: stay ? 'i-lucide-house' : item.kind === 'post' ? 'i-lucide-newspaper' : 'i-lucide-ticket' }
     return { id: item.id, group: item.day_key, label: item.title, summary: summary ?? undefined, lines: [facts],
-      to: (booking && item.booking_id ? reservation(item.booking_id) : item.to) ?? undefined,
-      ...(person ? { image: item.guest_image_url, avatar: true as const } : { image: item.resource_image_url, image_fit: 'cover' as const,
-        icon: stay ? 'i-lucide-house' : item.kind === 'post' ? 'i-lucide-newspaper' : 'i-lucide-ticket' }),
+      to: (booking && item.booking_id ? reservation(item.booking_id) : item.to) ?? undefined, ...picture,
     }
   }
   if ((payload || sessions) && !operation && !day && window.grids.length) {

@@ -4,8 +4,7 @@ import { Text } from '../Typography'
 import { TriangleAlert } from '../ScreenGlyphs'
 import type { ImageSourcePropType } from 'react-native'
 import { STAY_CHANNEL_COLORS, STAY_CHANNEL_LABELS } from '../../../../shared/stay-channels'
-import { allHomesVisual, reservationCorners, type VisibleStay, type BarPart } from '../../../../shared/all-homes-layout'
-import { useTextWidth } from '../catalog/DateGrid'
+import { allHomesVisual, reservationCorners, stayCaption, type VisibleStay, type BarPart } from '../../../../shared/all-homes-layout'
 import type { DashboardPresentation } from '../../../../shared/dashboard-presentation'
 
 const marks: Record<'airbnb' | 'vrbo' | 'direct', ImageSourcePropType> = {
@@ -35,12 +34,8 @@ export function ReservationBar({ bar, parts, offset, start, cellWidth, home, ove
   const inset = useMemo(() => travel > 0 ? offset.interpolate({
     inputRange: [from, from + travel], outputRange: [0, travel], extrapolate: 'clamp',
   }) : undefined, [offset, from, travel])
-  // The guest's first name shows whenever the stretch has room for it; a shorter stay shows the initial in a circle, never a clipped name.
-  const [probe, nameWidth] = useTextWidth(name, styles.name)
-  const marked = Boolean(stay.overbooked) || Boolean(channel)
-  const room = width - 2 * allHomesVisual.reservationCaption.paddingHorizontal
-  const fits = nameWidth === undefined || nameWidth <= room
-  const withMarks = nameWidth === undefined || nameWidth + (marked ? (12 + allHomesVisual.reservationCaption.gap) * (Number(Boolean(stay.overbooked)) + Number(Boolean(channel))) : 0) <= room
+  // A short stretch shows the guest's initial in a circle, never a clipped name.
+  const { name: fits, mark: withMarks } = stayCaption(width / cellWidth)
   const initial = Array.from(name)[0]?.toLocaleUpperCase()
   return <>{parts.map((part, index) => {
     const { start: startRadius, end: endRadius } = reservationCorners(bar, part)
@@ -57,8 +52,7 @@ export function ReservationBar({ bar, parts, offset, start, cellWidth, home, ove
         borderTopLeftRadius: startRadius, borderBottomLeftRadius: startRadius,
         borderTopRightRadius: endRadius, borderBottomRightRadius: endRadius }]}>
       {part === named ? <Animated.View pointerEvents="none" style={[styles.caption, { width }, !fits && styles.initialCaption, inset && { transform: [{ translateX: inset }] }]}>
-        {probe}
-        {withMarks && stay.overbooked ? <View testID={`stay-overbooked-${stay.booking_id}`}><TriangleAlert size={12} color={foreground} /></View> : null}
+        {fits && stay.overbooked ? <View testID={`stay-overbooked-${stay.booking_id}`}><TriangleAlert size={12} color={foreground} /></View> : null}
         {!withMarks ? null : channel === 'booking_com' ? <Text style={[styles.initial, { color: foreground }]}>B.</Text>
           : channel ? <Image accessible={false} source={marks[channel]} resizeMode="contain" style={styles.logo} /> : null}
         {fits ? <Text testID="calendar-reservation-caption" aria-hidden numberOfLines={1} ellipsizeMode="tail" style={[styles.name, { color: foreground, flexShrink: 1, minWidth: 0 }]}><Text>{name}</Text>{labels.slice(1).map(label => <Text key={label}>{` · ${label}`}</Text>)}</Text>

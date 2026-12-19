@@ -30,7 +30,7 @@ import { calendarLocationAccessSql, placesCalendarOf, placesCalendarQueries, pla
 import { bookedResourcePhotosQuery, prepareStaffBookingChangeDetails, prepareStaffBookingDetails } from '~/server/utils/dashboard-booking-details'
 import { isChannelManagedStay, STAY_CALENDAR_DAYS, stayGuestFirstName } from '~/shared/bookings'
 import { messageListPage } from '~/server/domain/guest-message-schedule'
-import { groupMediaPlacements, mediaPlacementsJsonSql } from '~/server/utils/media-asset-manager'
+import { groupMediaPlacements, mediaPlacementsJsonSql, productCoverPlacementIdSql } from '~/server/utils/media-asset-manager'
 import { ownerPicturesFromRows } from '~/server/notifications/hero'
 import { mediaStillUrl } from '~/shared/media-placement-contract'
 import { productPhotosFromPlacements } from '~/server/utils/media-placement'
@@ -392,8 +392,9 @@ export function prepareDashboardBookingSearch(query: { q?: unknown; limit?: unkn
   if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw new HTTPError({ statusCode: 422, message: 'limit must be 1 to 50', data: { code: 'INVALID_LIMIT', field: 'limit' } })
   if (!Number.isInteger(offset) || offset < 0) throw new HTTPError({ statusCode: 422, message: 'offset must be 0 or more', data: { code: 'INVALID_OFFSET', field: 'offset' } })
   const found = bookedRecordsInRange(BATCH_VIEWER, { search: { q, limit: limit + 1, offset }, cancelled: true, includeAssignedStays: true })
-  // Each result carries what was booked's own pictures, so its card shows the home; never the business's logo in its place.
-  const pictures = mediaPlacementsJsonSql({ organizationId: { sql: BATCH_VIEWER.organization }, ownerType: 'product', owners: { sql: 'SELECT searched.product_id' }, includeOrganizationFallback: false })
+  // Each result carries the cover photo of what was booked, so its card shows the home; never the business's logo in its place.
+  const pictures = mediaPlacementsJsonSql({ organizationId: { sql: BATCH_VIEWER.organization }, ownerType: 'product',
+    owners: { placementIds: `SELECT ${productCoverPlacementIdSql(BATCH_VIEWER.organization, 'searched.product_id')}` } })
   const statement = { query: `SELECT searched.*, ${pictures.query} AS product_pictures FROM (${found.query}) searched ORDER BY searched.starts_at DESC, searched.id`,
     params: [...pictures.params ?? [], ...found.params ?? []] }
   return { query: statement, read(result: D1Result, input: { manage: boolean; slug: string; locale: string; organizationId: string }) {

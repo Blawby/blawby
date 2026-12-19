@@ -1,6 +1,6 @@
 import { ReadFailure } from '../ReadFailure'
 import React, { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useContext } from 'react'
-import { ActivityIndicator, Pressable, ScrollView, useColorScheme, useWindowDimensions, View } from 'react-native'
+import { ActivityIndicator, Dimensions, Pressable, ScrollView, useColorScheme, useWindowDimensions, View } from 'react-native'
 import { Text } from '../Typography'
 import { catalogScreenDocumentSchema, type ActivationReview, type CatalogListEdit, type CatalogRow, type CatalogScreenAction, type CatalogScreenDocument, type DeleteCatalogSection } from '../../../../shared/catalog-screen'
 import { approvalRoute, type DashboardHost } from '../host'
@@ -139,12 +139,22 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   // The scroll and the groups a shortcut row jumps to.
   const scroller = useRef<React.ComponentRef<typeof ScrollView>>(null)
   /** Scrolls the screen to one of its own views: a section a shortcut names, or a refusal that appeared under what the reader was looking at. */
-  const reveal = (target: React.ComponentRef<typeof View>) => {
+  const reveal = useCallback((target: React.ComponentRef<typeof View>) => {
     const into = scrolled.current, scroll = scroller.current
     // A screen with no scroller has nothing to scroll: what to show is already on it.
     if (!into || !scroll) return
     target.measureLayout(into, (_x, y) => scroll.scrollTo({ y, animated: true }))
-  }
+  }, [])
+  /** Scrolls a range of the screen into the space above the sheet over it: centred there when it fits, its first part at the top when it does not. */
+  const revealAbove = useCallback((first: React.ComponentRef<typeof View>, last: React.ComponentRef<typeof View>, cover: number) => {
+    const into = scrolled.current, scroll = scroller.current
+    if (!into || !scroll) return
+    scroll.measureInWindow((_x, top, _width, height) => first.measureLayout(into, (_firstX, start) => last.measureLayout(into, (_lastX, end, _w, lastHeight) => {
+      const space = Math.min(height, Dimensions.get('window').height - cover - top)
+      const span = end + lastHeight - start
+      scroll.scrollTo({ y: Math.max(0, span > space ? start : start - (space - span) / 2), animated: true })
+    })))
+  }, [])
 
   const scrolled = useRef<React.ComponentRef<typeof View>>(null)
   const anchors = useRef(new Map<string, React.ComponentRef<typeof View>>())
@@ -393,7 +403,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
       {cardPage && term && activeCards && !activeCards.cards.length && doc.search ? <Text style={{ color: ink.secondary }}>{doc.search.empty_label}</Text> : null}
       <Cards doc={doc.cards?.some(card => !offered(card.action)) ? { ...doc, cards: doc.cards.map(card => offered(card.action) ? card : { ...card, action: undefined, open_label: undefined }) } : doc} ink={ink} go={go} busy={busy} action={press} showTable={showChartTable} toggleTable={() => setShowChartTable(current => !current)} />
       <InstallPrompt doc={doc} host={host} ink={ink} />
-      {doc.date_grid && <DateGrid grid={doc.date_grid} ink={ink} go={go} activeDay={doc.business_calendar?.day} selection={selection.selecting || selection.range ? selection : undefined} selectedNights={selectedNights} reveal={reveal} hideTitle={Boolean(doc.business_calendar?.header)}
+      {doc.date_grid && <DateGrid grid={doc.date_grid} ink={ink} go={go} activeDay={doc.business_calendar?.day} selection={selection.selecting || selection.range ? selection : undefined} selectedNights={selectedNights} reveal={revealAbove} hideTitle={Boolean(doc.business_calendar?.header)}
         aside={doc.intro?.layout === 'aside' ? <Intro doc={doc} ink={ink} go={go} /> : undefined} />}
       {(!cardPage || !term && !readingCards && !failedCards) && <EmptyState doc={doc} ink={ink} go={go} />}
       {doc.notification_control && <DeviceNotifications control={doc.notification_control} host={host} ink={ink} />}

@@ -18,9 +18,11 @@ type Move = 'archive' | 'unarchive' | 'report' | 'block' | 'unblock'
 type Group = { action: 'rename'; name: string | null } | { action: 'add'; member_user_ids: string[] } | { action: 'remove'; user_id: string } | { action: 'leave' }
 
 /** "In this conversation": who is in it, what the reader can do to it, support and its photos. Each change is the messages or team API's own request, read back from the thread. */
-export function ThreadSheet({ manageFirst, data, page, host, ink, L, close, changed, left, reservationTo, view }: { manageFirst: boolean; data: ThreadScreen; page: ConversationPage; host: DashboardHost; ink: CatalogInk; L: ThreadWords
+export function ThreadSheet({ visible, manageFirst, data, page, host, ink, L, close, changed, left, reservationTo, view }: { manageFirst: boolean; data: ThreadScreen; page: ConversationPage; host: DashboardHost; ink: CatalogInk; L: ThreadWords
   /** Opens the gallery's photos in the thread's own viewer, as Vue's, at the one pressed. */
   view(photos: string[], at: number): void
+  /** The sheet stays mounted while closed, so iOS reports it dismissed before another modal presents (Dialog.tsx). */
+  visible: boolean
   close(): void; changed(): Promise<void>; left(): void; reservationTo: string | null }) {
   const say = useMessage(undefined, host)
   const conversation = page.conversation
@@ -50,7 +52,14 @@ export function ThreadSheet({ manageFirst, data, page, host, ink, L, close, chan
   const currentRead = useRef({ host, L })
   currentRead.current = { host, L }
 
+  // Each opening starts as the sheet was first drawn: what was being managed, picked or reported when it closed is not kept.
   useEffect(() => {
+    if (!visible) return
+    setManage(manageFirst); setRemoving(null); setLeaving(false); setPicking(null); setSelected([]); setInviting(false); setEmail(''); setReporting(null); setReason('')
+    setAllPhotos(false); setError(''); setName(conversation.name ?? '')
+  }, [visible])
+  useEffect(() => {
+    if (!visible) return
     let current = true
     const reader = currentRead.current
     setReadError('')
@@ -60,7 +69,7 @@ export function ThreadSheet({ manageFirst, data, page, host, ink, L, close, chan
       setDetails(answer as unknown as ConversationDetails)
     }).catch(cause => { if (current) setReadError(say(cause, 'read', reader.L('cms.conversation_details_request_failed'))) })
     return () => { current = false }
-  }, [data.api_path, attempt, say])
+  }, [visible, data.api_path, attempt, say])
 
   const run = async (work: () => Promise<void>) => {
     if (busy) return
@@ -155,7 +164,7 @@ export function ThreadSheet({ manageFirst, data, page, host, ink, L, close, chan
 
   // The shared sheet, as Airbnb's: a bottom sheet on a phone and a centred dialog on a wider screen, closed by its ✕, its title centred over the list.
   // A photo opens in the thread's viewer once the sheet has closed.
-  return <DocumentSheet visible sheet={{ id: 'conversation-sheet', accessibility_label: L('cms.in_this_conversation'), close_label: L('cms.close'), compact_below: 768, max_width: 560, corner_radius: 20 }}
+  return <DocumentSheet visible={visible} sheet={{ id: 'conversation-sheet', accessibility_label: L('cms.in_this_conversation'), close_label: L('cms.close'), compact_below: 768, max_width: 560, corner_radius: 20 }}
     colors={{ background: ink.background, foreground: ink.text, scrim: ink.scrim }} busy={busy} dismiss={close}
     footer={reporting ? () => <View accessibilityRole="alert" style={{ padding: 16, gap: 12, borderTopWidth: 1, borderColor: ink.border }}>
       <Text style={{ ...text, fontSize: 18, fontWeight: '600' }}>{reporting.block ? L('cms.block_this_guest') : L('cms.report_this_conversation')}</Text>

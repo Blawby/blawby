@@ -6,7 +6,7 @@ import type { InboxRow } from '../../server/domain/guest-threads/types.ts'
 
 const row = (id: string, kind: InboxRow['kind'], title: string): InboxRow => ({
   id, kind, title, avatar_initial: title[0]!, image_url: null, channel: 'direct', home: 'Harbour Loft', when: 'Oct 16 – 23',
-  preview: 'See you soon', preview_from: 'Ana', time: '2:33 PM', unread: false,
+  preview: 'See you soon', preview_from: 'Ana', preview_notice: false, time: '2:33 PM', unread: false,
 })
 
 function find(node: DashboardLayoutNode, id: string): DashboardLayoutNode | undefined {
@@ -32,12 +32,15 @@ function lines(body: DashboardLayoutNode, id: string) {
     .map(node => 'children' in node && node.children ? node.children.flatMap(texts) : texts(node))
 }
 
-test('every conversation kind shows its title and recency, preview, then home and dates', () => {
-  const page = { threads: [row('g', 'guest', 'Ana Silva'), row('t', 'team', 'Turnover'), row('s', 'support', 'Airbnb Support')], pagination: { limit: 40, offset: 0, has_more: false, next_offset: null }, has_unread: false }
+// Airbnb's order: the home and dates with the time, the title, then the preview. Blawby's own notice is not headed by its sender.
+test('every conversation kind shows its home, dates and recency, then its title, then the preview', () => {
+  const notice = { ...row('n', 'team', 'Turnover'), preview: 'Cancelled', preview_from: 'Blawby', preview_notice: true }
+  const page = { threads: [row('g', 'guest', 'Ana Silva'), row('t', 'team', 'Turnover'), row('s', 'support', 'Airbnb Support'), notice], pagination: { limit: 40, offset: 0, has_more: false, next_offset: null }, has_unread: false }
   const body = inboxScreen({ slug: 'fixture', vertical: 'lodging', hosts_stays: true }, {}, page, 'en').layout.body
-  assert.deepEqual(lines(body, 'g'), [['Ana Silva', '2:33 PM'], ['Ana: See you soon'], ['Harbour Loft · Oct 16 – 23']])
-  assert.deepEqual(lines(body, 't'), [['Turnover', '2:33 PM'], ['Ana: See you soon'], ['Harbour Loft · Oct 16 – 23']])
-  assert.deepEqual(lines(body, 's'), [['Airbnb Support', '2:33 PM'], ['Ana: See you soon'], ['Harbour Loft · Oct 16 – 23']])
+  assert.deepEqual(lines(body, 'g'), [['Harbour Loft · Oct 16 – 23', '2:33 PM'], ['Ana Silva'], ['Ana: See you soon']])
+  assert.deepEqual(lines(body, 't'), [['Harbour Loft · Oct 16 – 23', '2:33 PM'], ['Turnover'], ['Ana: See you soon']])
+  assert.deepEqual(lines(body, 's'), [['Harbour Loft · Oct 16 – 23', '2:33 PM'], ['Airbnb Support'], ['Ana: See you soon']])
+  assert.deepEqual(lines(body, 'n'), [['Harbour Loft · Oct 16 – 23', '2:33 PM'], ['Turnover'], ['Cancelled']])
   assert.equal(find(body, 'inbox-initial-text:s')?.text, 'A')
 })
 

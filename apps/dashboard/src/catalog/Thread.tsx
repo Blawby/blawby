@@ -593,7 +593,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
       </View> : null}
     </View>
     <FormSheet host={host} endpoint={opened ?? undefined} refresh={refresh} close={async (_path, saved) => { setOpened(current => current === opened ? null : current); if (saved) await refresh() }} />
-    {sheet ? <ThreadSheet manageFirst={manageIntent} data={data} page={page} host={host} ink={ink} L={L} close={() => setSheet(false)} changed={() => refresh(true)} left={left} reservationTo={reservationTo} view={(photos, at) => setViewer({ photos, at })} /> : null}
+    <ThreadSheet visible={sheet} manageFirst={manageIntent} data={data} page={page} host={host} ink={ink} L={L} close={() => setSheet(false)} changed={() => refresh(true)} left={left} reservationTo={reservationTo} view={(photos, at) => setViewer({ photos, at })} />
     {checklist ? <ChecklistSheet photoUpload={data.photo_upload} checklist={checklist.checklist} path={checklist.path} locale={data.locale} host={host} ink={ink} L={L} view={(photo: ChecklistPhoto) => setViewer({ photos: [photo.url], at: 0 })} close={() => setChecklist(null)} done={() => { setChecklist(null); void refresh(true) }} /> : null}
     {viewer ? <PhotoViewer photos={viewer.photos} at={viewer.at} L={L} ink={ink} close={() => setViewer(null)} /> : null}
     {reporting ? <View accessibilityRole="alert" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, padding: 16, gap: 12, backgroundColor: ink.background, borderTopWidth: 1, borderColor: ink.border }}>

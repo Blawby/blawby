@@ -39,7 +39,7 @@ import { SaveBar, TextStep } from '../SaveBar'
 import { DocumentSheet } from '../DocumentSheet'
 import { SheetFooter } from './SheetFooter'
 import { SetupStepHeading, SetupStepProgress } from './SetupStepShell'
-import { InsertionText, FieldError, FieldFocus, FieldLabel, IconButton, NumberStepper, OutlineButton, SectionHeading, type Problem, SelectField, TextField, ToggleRow, fieldFrame, focusRing, problemProps, spacePresses } from '../FormControls'
+import { FieldError, FieldFocus, FieldLabel, IconButton, NumberStepper, OutlineButton, SectionHeading, type Problem, SelectField, TextField, ToggleRow, fieldFrame, focusRing, problemProps, spacePresses } from '../FormControls'
 import { Button } from '../agreement/ui'
 import { Avatar, RowButton } from './Rows'
 import { useImage, useLink } from './link'
@@ -47,6 +47,7 @@ import { isEmailAddress } from '../../../../shared/email-address'
 
 // TipTap is its own chunk: only a screen with a rich text field loads it.
 const RichText = lazy(() => import('./RichText'))
+const TokenText = lazy(() => import('./TokenText'))
 const PhoneControl = lazy(() => import('./Phone'))
 
 /** A rich text field whose editor could not load: the field says so in its place. */
@@ -114,68 +115,6 @@ function Tags({ field, values, setValues, disabled, ink }: { field: CatalogField
       onChangeText={next => next.endsWith(',') ? commit(next) : setText(next)} onSubmitEditing={() => commit(text)} onFocus={() => setFocused(true)} onBlur={() => { setFocused(false); commit(text) }}
       style={{ flexGrow: 1, flexBasis: 80, minWidth: 80, color: ink.text, fontSize: 16, lineHeight: 20, paddingVertical: 3, ...Platform.OS === 'web' && { outlineColor: 'transparent' } }} />
   </View>
-}
-
-type Insertion = { value: string; label: string }
-type Piece = { text: string; insertion?: Insertion }
-/** A message with variables, as the host reads it: each variable the field offers is one piece shown by its label; the rest is the host's own text. */
-function insertionPieces(value: string, insertions: readonly Insertion[]): Piece[] {
-  const pieces: Piece[] = []
-  let text = ''
-  for (let at = 0; at < value.length;) {
-    const insertion = insertions.find(item => value.startsWith(item.value, at))
-    if (!insertion) { text += value[at]; at++; continue }
-    if (text) pieces.push({ text })
-    text = ''
-    pieces.push({ text: insertion.label, insertion })
-    at += insertion.value.length
-  }
-  if (text) pieces.push({ text })
-  return pieces
-}
-const piecesShown = (pieces: readonly Piece[]) => pieces.map(piece => piece.text).join('')
-/**
- * Puts `put` in place of the shown range [start, end). A variable the range touches is removed whole, so no part of a label is left as text;
- * answers the value stored, with every variable as its token, the text shown and where the caret goes.
- */
-function replaceShown(pieces: readonly Piece[], start: number, end: number, put: Piece[]) {
-  const before: Piece[] = [], after: Piece[] = []
-  let at = 0
-  for (const piece of pieces) {
-    const from = at
-    at += piece.text.length
-    if (at <= start) before.push(piece)
-    else if (from >= end) after.push(piece)
-    else if (!piece.insertion) {
-      if (start > from) before.push({ text: piece.text.slice(0, start - from) })
-      if (end < at) after.push({ text: piece.text.slice(end - from) })
-    }
-  }
-  const joined = [...before, ...put, ...after].reduce<Piece[]>((all, piece) => {
-    const last = all.at(-1)
-    if (last && !last.insertion && !piece.insertion) all[all.length - 1] = { text: last.text + piece.text }
-    else if (piece.text) all.push(piece)
-    return all
-  }, [])
-  return { stored: joined.map(piece => piece.insertion?.value ?? piece.text).join(''), shown: piecesShown(joined), caret: piecesShown(before).length + piecesShown(put).length }
-}
-/**
- * Which range of `previous` a change replaced to make `next`. The caret last reported, before or after the change as each platform sends it, says where
- * the change was; where it does not fit, the longest unchanged start and end do.
- */
-function shownChange(previous: string, next: string, caret?: { start: number; end: number }) {
-  const grown = next.length - previous.length
-  const fits = ([start, end]: [number, number]) => start >= 0 && end >= start && end <= previous.length && next.length - (previous.length - end) >= start
-    && next.startsWith(previous.slice(0, start)) && next.endsWith(previous.slice(end))
-  let prefix = 0
-  while (prefix < Math.min(previous.length, next.length) && previous[prefix] === next[prefix]) prefix++
-  let suffix = 0
-  while (suffix < Math.min(previous.length, next.length) - prefix && previous[previous.length - 1 - suffix] === next[next.length - 1 - suffix]) suffix++
-  const candidates: [number, number][] = caret ? [[caret.start, caret.end],
-    ...caret.start === caret.end ? grown < 0 ? [[caret.start + grown, caret.start], [caret.start, caret.start - grown]] as [number, number][]
-      : [[caret.end - grown, caret.end - grown]] as [number, number][] : []] : []
-  const [start, end] = candidates.find(fits) ?? [prefix, previous.length - suffix]
-  return { start, end, put: next.slice(start, next.length - (previous.length - end)) }
 }
 
 /** A tags field that names its choices is picked from them: a searchable list in its groups, each choice with its picture and a round add or chosen mark. */
@@ -487,8 +426,6 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
   const [checked, setChecked] = useState<ReadonlySet<string>>(new Set())
   const check = (...keys: string[]) => setChecked(current => keys.every(key => current.has(key)) ? current : new Set([...current, ...keys]))
   const formId = useId()
-  const [inserted, setInserted] = useState<{ key: string; start: number; end: number }>()
-  const [selections, setSelections] = useState<Record<string, { start: number; end: number }>>({})
   const [unfinishedRefresh, setUnfinishedRefresh] = useState('')
   const dirty = Object.keys(fileNames).length > 0 || pendingPhotos.length > 0 || doc.fields.some(field => touched.current.has(field.key) && (field.kind === 'tags' || field.kind === 'photos'
     ? JSON.stringify(lists[field.key] ?? []) !== JSON.stringify(field.values ?? [])
@@ -592,7 +529,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
     // A set of options says what is wrong inside itself.
     if (field.kind === 'options') return undefined
     // The editor that could not start says why.
-    if (field.key in broken) return field.rich_text?.labels.unavailable
+    if (field.key in broken) return field.rich_text?.labels.unavailable ?? field.insertions?.unavailable
     const refusal = refused[field.key]
     if (refusal && refusal.sent === submission()) return refusal.message
     if (fieldValid(field)) return undefined
@@ -970,23 +907,6 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
       {/* A counter's label stands beside it on one line, as Airbnb's. */}
       {field.hide_label || field.kind === 'number' || field.pair || field.canvas || field.joined || field.text_editor || field.figure || singleField && (field.kind === 'radio' || field.choice_layout) && field.label === doc.title || stepShell && field.label === step.title ? null : <FieldLabel label={field.label} required={!field.optional} hint={field.hint} ink={ink} />}
       {!field.text_editor && field.remaining_label !== undefined && Number.isFinite(limit) ? <Text style={{ color: ink.secondary, fontWeight: '600' }}>{limit - length}/{limit} {field.remaining_label}</Text> : null}
-      {field.insertions?.length ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingTop: 4 }}>
-        {field.insertions.map(insertion => {
-          const pieces = insertionPieces(draft[field.key] ?? '', field.insertions!)
-          const shown = piecesShown(pieces).length
-          const { start, end } = selections[field.key] ?? { start: shown, end: shown }
-          const next = replaceShown(pieces, start, end, [{ text: insertion.label, insertion }])
-          const disabled = busy || field.disabled || field.max_length !== undefined && next.stored.length > field.max_length
-          return <Pressable key={insertion.value} accessibilityRole="button" disabled={disabled} accessibilityState={{ disabled }}
-            onPress={() => {
-              setSelections(current => ({ ...current, [field.key]: { start: next.caret, end: next.caret } }))
-              setInserted({ key: field.key, start: next.caret, end: next.caret })
-              change(field, next.stored)
-            }} style={{ minHeight: 36, paddingHorizontal: 12, justifyContent: 'center', borderWidth: 1, borderColor: ink.border, borderRadius: 18 }}>
-            <Text style={{ color: disabled ? ink.disabled : ink.text, fontSize: 14 }}><InsertionText text={insertion.value} insertions={[insertion]} ink={ink} /></Text>
-          </Pressable>
-        })}
-      </View> : null}
       {grouped(field, problem, (field.text_editor || field.canvas === 'heading') ? <TextLeafEditor previewed={Boolean(field.display_url && doc.gallery?.urls.includes(field.display_url))} field={field} value={draft[field.key] ?? ''} change={next => change(field, next)}
         disabled={busy || Boolean(field.disabled)} problem={problem} ink={ink} />
         : field.figure ? <HeroValueEditor field={field} value={draft[field.key] ?? ''} draft={draft} change={next => change(field, next)}
@@ -1009,6 +929,15 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
             onSource={async () => setSource(current => new Set(current).add(field.key))} onFailure={async cause => editorFailed(field.key, errorFromTelemetry(cause))}
             dom={{ matchContents: true, scrollEnabled: false }} />
         </Suspense></EditorBoundary>
+        // Variables are chips inside the text, stored as their tokens (as Airbnb's quick reply editor); the limit is the stored text's, checked with the form.
+        : field.insertions ? field.key in broken ? null : <EditorBoundary failed={cause => editorFailed(field.key, cause)}>
+          <Suspense fallback={<ActivityIndicator style={{ minHeight: 170 }} />}>
+            <TokenText onFocusChange={async active => trackFocus(field.key, active)} label={field.label} invalid={Boolean(problem)} required={!field.optional} describedBy={problem?.id} value={draft[field.key] ?? ''}
+              placeholder={field.placeholder ?? ''} editable={!busy && !field.disabled} variables={field.insertions.choices} maxLength={field.max_length}
+              ink={{ text: ink.text, secondary: ink.secondary, border: ink.field_border, accent: ink.accent, muted: ink.muted, card: ink.card, disabled: ink.disabled }}
+              onChange={async next => change(field, next)} onFailure={async cause => editorFailed(field.key, errorFromTelemetry(cause))}
+              dom={{ matchContents: true, scrollEnabled: false }} />
+          </Suspense></EditorBoundary>
         : field.kind === 'navigation' && field.navigation ? <NavigationControl field={field} value={draft[field.key] ?? field.value} setValue={next => change(field, next)} disabled={busy || Boolean(field.disabled)} ink={ink} />
         : field.kind === 'palette' && field.palette ? <PaletteControl field={field} value={draft[field.key] ?? field.value} setValue={next => change(field, next)} disabled={busy || Boolean(field.disabled)} ink={ink} reset={commit.kind === 'save_organization_settings' ? () => void resetPalette() : undefined} />
         : field.kind === 'records' && field.records ? <RecordsControl field={field} value={draft[field.key] ?? field.value} setValue={next => change(field, next)} disabled={busy || Boolean(field.disabled)} ink={ink} />
@@ -1083,31 +1012,10 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
           : field.kind === 'phone' && field.phone ? <Suspense fallback={<ActivityIndicator />}><PhoneControl field={{ ...field, phone: field.phone }} value={draft[field.key] ?? ''} setValue={next => change(field, next)}
             disabled={busy || Boolean(field.disabled)} problem={problem} ink={ink} /></Suspense>
           : field.kind === 'text' && field.display_only && doc.save_in_header ? <Text style={{ color: ink.secondary }}>{field.display_value ?? field.value}</Text>
-          // A field with variables shows each by its label and stores its token; the field's limit is the stored message's, checked with the form.
-          // A field of several lines grows with what it holds, so all of it shows.
-          : <TextField secureTextEntry={field.secret} accessibilityLabel={field.accessible_label ?? field.label} editable={!busy && !field.disabled} multiline={field.kind === 'textarea' || field.kind === 'rich_text'} grow={field.kind === 'textarea' || field.kind === 'rich_text'} rows={field.rows} maxLength={field.slug_preview || field.insertions ? undefined : field.max_length} placeholder={field.placeholder}
+          : <TextField secureTextEntry={field.secret} accessibilityLabel={field.accessible_label ?? field.label} editable={!busy && !field.disabled} multiline={field.kind === 'textarea' || field.kind === 'rich_text'} rows={field.rows} maxLength={field.slug_preview ? undefined : field.max_length} placeholder={field.placeholder}
             inputMode={field.kind === 'url' || field.kind === 'email' ? field.kind : field.kind === 'phone' ? 'tel' : field.kind === 'money' ? 'decimal' : 'text'} autoComplete={field.kind === 'email' ? 'email' : undefined} autoCapitalize={field.kind === 'url' || field.kind === 'email' ? 'none' : undefined}
-            value={field.display_only && field.display_value ? field.display_value : field.insertions ? piecesShown(insertionPieces(draft[field.key] ?? '', field.insertions)) : draft[field.key] ?? ''}
-            selection={inserted?.key === field.key ? inserted : undefined}
-            onSelectionChange={field.insertions ? ({ nativeEvent }) => {
-              const { selection } = nativeEvent
-              setSelections(current => ({ ...current, [field.key]: selection }))
-              setInserted(undefined)
-            } : undefined}
-            onChangeText={next => {
-              if (!field.insertions) { change(field, next); return }
-              const pieces = insertionPieces(draft[field.key] ?? '', field.insertions)
-              const shown = piecesShown(pieces)
-              if (next === shown) return
-              const edit = shownChange(shown, next, selections[field.key])
-              const result = replaceShown(pieces, edit.start, edit.end, edit.put ? [{ text: edit.put }] : [])
-              // An edit that took part of a label took the whole variable: the caret goes where the edit ended.
-              if (result.shown !== next) {
-                setSelections(current => ({ ...current, [field.key]: { start: result.caret, end: result.caret } }))
-                setInserted({ key: field.key, start: result.caret, end: result.caret })
-              }
-              change(field, result.stored)
-            }} suffix={field.suffix} problem={problem} ink={ink} frame={field.joined ? 'plain' : undefined}
+            value={field.display_only && field.display_value ? field.display_value : draft[field.key] ?? ''}
+            onChangeText={next => change(field, next)} suffix={field.suffix} problem={problem} ink={ink} frame={field.joined ? 'plain' : undefined}
             style={field.joined ? { minHeight: 36, paddingHorizontal: 0, paddingVertical: 6 }
               : field.canvas ? { borderWidth: 0, paddingHorizontal: 0, ...(field.canvas === 'lead' ? { fontSize: 18, lineHeight: 26, color: ink.secondary } : {}) } : undefined} />)}
       {/* The address the link makes, once; it says nothing changed only when what was typed still makes the saved link. */}

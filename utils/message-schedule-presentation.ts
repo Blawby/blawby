@@ -7,7 +7,7 @@ type Words = 'stay' | 'consultation' | 'reservation' | 'booking'
  * Which words a business's schedules use: a place to stay checks in and out in its home's time zone; anything else is its booking's own noun
  * (a legal practice's consultation, a restaurant's reservation, a booking) starting and ending.
  */
-function scheduleWords(vertical: string | null): Words {
+export function scheduleWords(vertical: string | null): Words {
   return vertical === 'lodging' ? 'stay' : vertical === 'service' ? 'consultation' : vertical === 'restaurant' ? 'reservation' : 'booking'
 }
 

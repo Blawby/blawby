@@ -123,6 +123,18 @@ export function shortTimeZone(value: string | Date, timeZone: string): string {
     .find(part => part.type === 'timeZoneName')!.value
 }
 
+/**
+ * A time with its zone named as people say it: "2:00 PM Thailand Time", "2:00 PM ET", "2:00 PM UTC". The generic name comes first;
+ * where a locale has none it would print an offset ("GMT+0"), so the zone's own short and then long name are used instead.
+ */
+export function formatTimestampWithZone(value: string | Date, locale: string, timeZone: string, options: Intl.DateTimeFormatOptions): string {
+  if (!isValidTimezone(timeZone)) throw new Error('A valid explicit timezone is required')
+  const names = ['shortGeneric', 'short', 'long'] as const
+  const format = (timeZoneName: typeof names[number]) => dateTimeFormat(locale, { ...options, calendar: 'gregory', timeZone, timeZoneName })
+  const named = names.find(timeZoneName => !/^(GMT|UTC)\s?[+\u2212-]\d/.test(format(timeZoneName).formatToParts(instantDate(value)).find(part => part.type === 'timeZoneName')?.value ?? ''))
+  return format(named ?? 'long').format(instantDate(value))
+}
+
 export function formatTimestamp(value: string | Date, locale: string, timeZone: string, options: Intl.DateTimeFormatOptions = { dateStyle: 'medium', timeStyle: 'short' }): string {
   if (!isValidTimezone(timeZone)) throw new Error('A valid explicit timezone is required')
   return dateTimeFormat(locale, { ...options, calendar: 'gregory', timeZone }).format(instantDate(value))

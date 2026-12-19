@@ -3959,7 +3959,8 @@ test.describe('dashboard pane hierarchy', () => {
     const title = 'Review the guest arrival message ' + testInfo.retry
     await task.getByLabel(/^What needs doing/).fill(title)
     await task.getByTestId('catalog-save').click()
-    const item = page.getByTestId('today-list:task').getByRole('listitem').filter({ hasText: title })
+    // The undated task is today's work in Today's task section: its own grid under "You have … tasks", or the first grid when nothing else heads the day.
+    const item = page.locator('[data-testid^="today-item:task:"]').filter({ hasText: title })
     await page.setViewportSize(WIDE)
     for (const colorScheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme })

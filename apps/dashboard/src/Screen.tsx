@@ -1,7 +1,7 @@
 import { ReadFailure } from './ReadFailure'
 import React, { Suspense, startTransition, use, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useMessage, Said } from './catalog/ink'
-import { ActivityIndicator, AppState, Platform, Pressable, ScrollView, useColorScheme, View } from 'react-native'
+import { ActivityIndicator, AppState, Platform, ScrollView, useColorScheme, View } from 'react-native'
 import { Text } from './Typography'
 import { resolveDashboardLevels } from '../../../shared/dashboard-route'
 import type { TodayScreenResponse } from '../../../shared/today-screen'
@@ -12,7 +12,6 @@ import { DeviceView, Layout, type ItemFailure } from './Layout'
 import { DocumentSheet } from './DocumentSheet'
 // A form's code is the catalog's, which the browser downloads when a form first opens.
 import { FormSheet } from './screens'
-import { PageSheet } from './FormControls'
 import { SurfaceBack } from './SaveBar'
 import { inkOf } from './ink'
 
@@ -40,7 +39,7 @@ function findDialog(node: DashboardLayoutNode, route: string, origin: string): R
   }
 }
 /** One server layout document: Today, the Inbox and the screens they open, with its dialogs, actions and paging. */
-export function Screen({ host, screen: kind, documentPath, route, initialDocument, served, revalidate, colorScheme, dismiss }: DashboardProps & { dismiss?(): void }) {
+export function Screen({ host, screen: kind, documentPath, route, initialDocument, served, revalidate, colorScheme }: DashboardProps) {
   const say = useMessage(undefined, host)
   const paneDismiss = useContext(SurfaceBack)
   const [path, setPath] = useState(documentPath)
@@ -301,8 +300,6 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
   </>
   return <DeviceView.Provider value={deviceView}><View style={{ flex: 1, backgroundColor: ink?.background, minHeight: 0 }}>
     {!showSheet && alerts}
-    {screen?.dismiss_label && dismiss && <Pressable accessibilityRole="button" onPress={dismiss} style={{ alignSelf: 'flex-end', padding: 16 }}>
-      <Text style={{ color: ink?.text }}>{screen.dismiss_label}</Text></Pressable>}
     {screen && ink ? <ScrollView ref={scroll} onScroll={event => { offset.current = event.nativeEvent.contentOffset.y }} scrollEventThrottle={16} style={{ flex: 1 }} contentContainerStyle={{ alignItems: 'center' }} keyboardShouldPersistTaps="handled" onContentSizeChange={onPaint}>
       {head && (screen.header_dismiss ? <View style={{ width: '100%', paddingLeft: 16, alignItems: 'center', flexDirection: 'row' }}>
         {paneDismiss}
@@ -315,10 +312,6 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
       dismiss={() => { if (sheet) void perform(sheet.dismiss_action) }}>
       {() => <>{sheet ? renderNode(sheet.content) : null}{alerts}</>}
     </DocumentSheet>
-    <PageSheet visible={dialog?.document?.kind === 'layout'} background={ink?.background} close={() => { if (dialog) void act(() => closeDialog(dialog.return_to)) }}>
-      {dialog?.document?.kind === 'layout' ? <Screen key={dialog.document.endpoint} host={host} screen="layout" documentPath={dialog.document.endpoint} colorScheme={colorScheme}
-        dismiss={() => void act(() => closeDialog(dialog.return_to))} /> : null}
-    </PageSheet>
     {/* The form's code is loaded the first time a form opens; from then the sheet stays mounted, so iOS reports its dismissal (Dialog.tsx). */}
     {formOpened ? <Suspense fallback={<ActivityIndicator />}><FormSheet host={host} colorScheme={colorScheme} endpoint={formEndpoint} refresh={refresh}
       close={(returnTo, saved) => closeDialog(returnTo ?? dialog?.return_to, saved)} /></Suspense> : null}

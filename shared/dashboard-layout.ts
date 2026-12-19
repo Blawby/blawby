@@ -78,7 +78,7 @@ export const dashboardLayoutSchema = z.strictObject({
 })
 export type DashboardLayout = z.infer<typeof dashboardLayoutSchema>
 
-export const layoutScreenSchema = z.object({ title: z.string(), read_ahead: dashboardReadAheadSchema, auto_open: z.optional(z.string().check(z.startsWith('/dashboard/'))), dismiss_label: z.optional(z.string()), header_dismiss: z.optional(z.literal(true)),
+export const layoutScreenSchema = z.object({ title: z.string(), read_ahead: dashboardReadAheadSchema, auto_open: z.optional(z.string().check(z.startsWith('/dashboard/'))), header_dismiss: z.optional(z.literal(true)),
   /** Where the header's Back goes when it is not the level above, as a list opened from a sheet returns to that sheet: a path in the same workspace's dashboard (`dashboardBackTo`). */
   back_to: z.optional(z.string().check(z.refine(isDashboardPath))), presentation: dashboardPresentationSchema, layout: dashboardLayoutSchema, refresh_control: z.optional(dashboardLayoutNodeSchema), refresh_interval_seconds: z.optional(z.int().check(z.positive())) })
 export type LayoutScreen = z.infer<typeof layoutScreenSchema>

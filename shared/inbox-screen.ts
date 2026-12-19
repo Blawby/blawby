@@ -58,11 +58,16 @@ export function automaticMessagesLink(slug: string, productId?: string, offset =
   return { to, document: automaticMessagesReference(to) }
 }
 
-export function quickRepliesLink(slug: string, conversationId?: string, offset = 0): DashboardDocumentLink {
+/**
+ * Quick replies: the business's list, or, under a conversation, the ones to send in it (`manage`: the list, opened from there). Each returns by its
+ * route to where it was opened: under a conversation to it, with `settings` to Messaging settings.
+ */
+export function quickRepliesLink(slug: string, { conversationId, manage, settings, offset = 0 }: { conversationId?: string; manage?: true; settings?: true; offset?: number } = {}): DashboardDocumentLink {
   const query = new URLSearchParams()
-  if (conversationId) query.set('conversation_id', conversationId)
+  if (settings) query.set('settings', '1')
+  if (manage) query.set('manage', '1')
   if (offset) query.set('offset', String(offset))
-  const to = mailboxPath(slug) + '/quick-replies' + (query.size ? '?' + query : '')
+  const to = mailboxPath(slug) + (conversationId ? '/' + encodeURIComponent(conversationId) : '') + '/quick-replies' + (query.size ? '?' + query : '')
   return { to, document: automaticMessagesReference(to) }
 }
 

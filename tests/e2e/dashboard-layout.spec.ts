@@ -3608,7 +3608,7 @@ test.describe('dashboard pane hierarchy', () => {
     // Manage quick replies, opened from Messaging settings on a phone, has a back arrow that returns to them.
     await open(page, `/dashboard/${tenant.slug}/messages?settings=1`)
     await page.getByText('Quick replies', { exact: true }).click()
-    await expect(page).toHaveURL(new RegExp(`${path}$`))
+    await expect(page).toHaveURL(new RegExp(`${path}\\?settings=1$`))
     const back = page.getByTestId('dashboard-navbar-back')
     await expect(back).toBeVisible()
     await page.screenshot({ path: testInfo.outputPath('calendar-row-01-manage-quick-replies-back-375.png') })
@@ -3796,7 +3796,7 @@ test.describe('dashboard pane hierarchy', () => {
       await form.getByRole('textbox', { name: 'Name', exact: true }).fill(title)
       await form.getByRole('textbox', { name: 'Message', exact: true }).fill('Hey ')
       await form.getByRole('button', { name: 'First name', exact: true }).click()
-      await expect(form.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue('Hey {{guest_first_name}}')
+      await expect(form.getByRole('textbox', { name: 'Message', exact: true })).toHaveText('Hey First name')
       await form.getByRole('checkbox', { name: 'Direct', exact: true }).click()
       await form.getByRole('combobox', { name: 'Timing', exact: true }).click()
       await page.getByRole('option', { name: '10 days after', exact: true }).click()

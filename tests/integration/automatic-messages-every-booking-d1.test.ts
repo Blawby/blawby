@@ -1,5 +1,6 @@
 import { handleGuestMessagingTools } from '../../server/utils/mcp-tools/guest-messaging.ts'
 import { PLATFORM_MESSAGE_AUTHOR_KIND } from '../../shared/messages-contract.ts'
+import { quickRepliesLink } from '../../shared/inbox-screen.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Miniflare } from 'miniflare'
@@ -152,7 +153,7 @@ test('consultations, classes and table bookings are sent their automatic message
     const quickKind = lawQuery + '&kind=quick_reply'
     const createQuickReply = (title: string, body: string) => request(templatesPath + quickKind, 'POST', 201, { title, body, schedule: null }).then(result => result.template)
     const pickerRow = async (conversationId: string, templateId: string) => {
-      const path = '/dashboard/' + law.organizationId + '/messages/quick-replies?' + new URLSearchParams({ conversation_id: conversationId })
+      const path = quickRepliesLink(law.organizationId, { conversationId }).to
       const result: { screen: LayoutScreen } = await read('?' + new URLSearchParams({ path }))
       const row = result.screen.layout.body.children?.[0]?.children?.find(node => node.id === 'automatic-message:' + templateId)
       assert.ok(row)

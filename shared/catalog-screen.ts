@@ -183,6 +183,12 @@ const catalogRowSchema = z.object({
   local_timestamp: z.optional(z.object({ at: z.iso.datetime(), locale: z.string() })),
   search_text: z.optional(z.string()), lines: z.optional(z.array(z.string())), value: z.optional(z.string()), value_detail: z.optional(z.string()), value_align: z.optional(z.literal('end')),
   button: z.optional(z.literal('primary')),
+  /** A primary row drawn but not yet pressable, as an agreement whose requirements are not all met. */
+  disabled: z.optional(z.literal(true)),
+  /** A card's `value` is its large figure at the foot, under its label and summary, as Airbnb's Menu Earnings. */
+  value_style: z.optional(z.literal('figure')),
+  /** A banner on the muted tint rather than the card colour, as Airbnb's Menu "Create a new listing". */
+  filled: z.optional(z.literal(true)),
   pill_action: z.optional(z.literal(true)),
   wide_only: z.optional(z.literal(true)),
   selected_marker: z.optional(z.literal(true)),

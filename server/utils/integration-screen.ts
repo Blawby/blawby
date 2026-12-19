@@ -27,8 +27,7 @@ import { planIncluding } from '~/server/utils/dashboard-connections'
 import type { NewSalePlanId } from '~/shared/billing-model'
 import { BATCH_VIEWER, assertOrganizationWideAccess, memberAccessPrincipal, roleAllows } from '~/server/utils/member-access'
 import { prepareOrganizationPlan } from '~/server/utils/billing-access'
-import { mediaPlacementsQuery } from '~/server/utils/media-asset-manager'
-import { ownerPicturesFromRows } from '~/server/notifications/hero'
+import { mediaStillUrl } from '~/shared/media-placement-contract'
 import { catalogFilterLink, googleMapsScreenEndpoint, type CatalogRow, type CatalogRowsFrom, type CatalogScreenDocument } from '~/shared/catalog-screen'
 
 const GOOGLE = { access_type: 'offline', prompt: 'consent select_account' }
@@ -248,11 +247,13 @@ export async function readIntegrationRows(event: H3Event, slug: string, key: Int
 export function googleMapsScreenPane(event: H3Event, slug: string, locationSlug: string | null, search: boolean): MemberPane<CatalogScreenDocument> {
   const plan = prepareOrganizationPlan({ sql: BATCH_VIEWER.organization })
   const summary = prepareConnectionSummary({ sql: BATCH_VIEWER.organization })
-  // A home's address is a location with no photo of its own: its row shows the home's photo, as the Vue list did.
-  const homes = `SELECT pl.location_id, pl.product_id FROM product_locations pl JOIN products p ON p.organization_id = pl.organization_id AND p.id = pl.product_id
-    WHERE pl.organization_id = ${BATCH_VIEWER.organization} AND pl.active = 1 AND p.kind = 'stay' AND p.active = 1`
-  const statements = [plan.query, ...summary.queries, { query: `${homes} ORDER BY pl.location_id, p.created_at, p.id`, params: [] },
-    mediaPlacementsQuery({ organizationId: { sql: BATCH_VIEWER.organization }, ownerType: 'product', owners: { sql: `SELECT product_id FROM (${homes})` }, slot: ['image', 'gallery'], includeOrganizationFallback: false })]
+  // A home's address is a location with no photo of its own: its row shows the home's cover photo, as the Vue list did.
+  const covers = { query: `SELECT pl.location_id, ma.kind, ma.public_url, ma.thumbnail_url FROM product_locations pl
+      JOIN products p ON p.organization_id = pl.organization_id AND p.id = pl.product_id AND p.kind = 'stay' AND p.active = 1
+      JOIN media_placements mp ON mp.organization_id = p.organization_id AND mp.owner_type = 'product' AND mp.owner_id = p.id AND mp.slot = 'image' AND mp.sort_order = 0 AND mp.status = 'active'
+      JOIN media_assets ma ON ma.organization_id = mp.organization_id AND ma.id = mp.asset_id AND ma.status = 'active'
+     WHERE pl.organization_id = ${BATCH_VIEWER.organization} AND pl.active = 1 ORDER BY pl.location_id, p.created_at, p.id`, params: [] }
+  const statements = [plan.query, ...summary.queries, covers]
   return { slug, statements, read: async resources => {
     await assertWorkspaceWide(event, resources)
     const { organization, rows } = resources
@@ -260,10 +261,9 @@ export function googleMapsScreenPane(event: H3Event, slug: string, locationSlug:
     const t = (name: string, values: Record<string, string | number> = {}) => platformText(locale, `cms.${name}`, values)
     const definition = integrationDefinition('google-maps', locale)
     const locked = Boolean(definition.entitlement && getPlanEntitlements(plan.read(rows[0]!, organization.id))[definition.entitlement] !== true)
-    const [links, media] = rows.slice(1 + summary.queries.length) as [D1Result<{ location_id: string; product_id: string }>, D1Result]
-    const pictures = ownerPicturesFromRows(organization.id, 'product', [...new Set(links.results.map(link => link.product_id))], media.results, false)
-    const homePhoto = (locationId: string) => links.results.filter(link => link.location_id === locationId).map(link => pictures.get(link.product_id)?.imageUrl).find(Boolean) ?? null
-    const locations = summary.read(rows.slice(1, 1 + summary.queries.length)).google_maps.map(place => ({ ...place, image: place.image ?? homePhoto(place.id) }))
+    const cover = (locationId: string) => (rows.at(-1)!.results as Array<{ location_id: string; kind: string; public_url: string | null; thumbnail_url: string | null }>)
+      .filter(row => row.location_id === locationId).map(row => mediaStillUrl(row)).find(Boolean) ?? null
+    const locations = summary.read(rows.slice(1, 1 + summary.queries.length)).google_maps.map(place => ({ ...place, image: place.image ?? cover(place.id) }))
     const base = `/dashboard/${encodeURIComponent(slug)}/integrations/google-maps`
     const shell = { presentation: dashboardPresentation, fields: [] as CatalogScreenDocument['fields'], image_size: 48 }
     const facts = (place: typeof locations[number]) => [
@@ -373,15 +373,15 @@ const AIRBNB_LABELS = {
 export function airbnbScreenPane(event: H3Event, slug: string): MemberPane<CatalogScreenDocument> {
   const plan = prepareOrganizationPlan({ sql: BATCH_VIEWER.organization })
   const business = organizationFeaturesQuery({ sql: BATCH_VIEWER.organization })
-  const summary = prepareConnectionSummary({ sql: BATCH_VIEWER.organization })
-  return { slug, statements: [plan.query, business, ...summary.queries], read: async resources => {
+  const channel = { query: `SELECT status FROM channex_connections WHERE organization_id = ${BATCH_VIEWER.organization} ORDER BY status = 'connected' DESC, connected_at, id LIMIT 1`, params: [] }
+  return { slug, statements: [plan.query, business, channel], read: async resources => {
     await assertWorkspaceWide(event, resources)
     const { organization, rows: batch } = resources
     const locale = applicationLocale(event)
     const definition = integrationDefinition('airbnb', locale)
     const effective_plan = plan.read(batch[0]!, organization.id)
     const features = organizationFeaturesFromRow(batch[1]!.results[0] as Parameters<typeof organizationFeaturesFromRow>[0])
-    const connected = summary.read(batch.slice(2)).airbnb?.status === 'connected'
+    const connected = (batch[2]!.results[0] as { status: string } | undefined)?.status === 'connected'
     // Counts and names reach the client as markers it replaces, since they change while the screen is open.
     const labels = Object.fromEntries(Object.entries(AIRBNB_LABELS).map(([name, key]) => [name, platformText(locale, key, { value_1: '§1§', value_2: '§2§', items: '§1§' })]))
     const canManage = await roleAllows({ ...organization, permissions: { integrations: ['update'] } })

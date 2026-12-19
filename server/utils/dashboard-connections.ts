@@ -111,12 +111,13 @@ export function integrationsListPane(event: H3Event, slug: string, category: str
   return { slug, statements: connectionsPlan.queries, read: async resources => integrationsList(event, slug, category, (await connectionsPlan.read(resources)).connections) }
 }
 
-function integrationsList(event: H3Event, slug: string, category: string, connections: ConnectionRow[]): CatalogScreenDocument {
-  if (category !== 'all' && !Object.hasOwn(CATEGORIES, category)) throw new HTTPError({ statusCode: 400, message: `Unknown category: ${category}`, data: { code: 'INVALID_CATEGORY', field: 'category' } })
+function integrationsList(event: H3Event, slug: string, requested: string, connections: ConnectionRow[]): CatalogScreenDocument {
+  if (requested !== 'all' && !Object.hasOwn(CATEGORIES, requested)) throw new HTTPError({ statusCode: 400, message: `Unknown category: ${requested}`, data: { code: 'INVALID_CATEGORY', field: 'category' } })
   const locale = applicationLocale(event)
   const base = `/dashboard/${encodeURIComponent(slug)}/integrations`
-  // Only the categories this business has a connection in are offered.
+  // Only the categories this business has a connection in are offered; one it has none in shows every connection under All.
   const present = (Object.keys(CATEGORIES) as Category[]).filter(id => connections.some(row => CATEGORY[row.id as keyof typeof CATEGORY] === id))
+  const category = present.includes(requested as Category) ? requested : 'all'
   // A connection opened from a category's tab keeps the tab: the list beside it reads the category from the open page's query.
   const rows = connections.filter(row => category === 'all' || CATEGORY[row.id as keyof typeof CATEGORY] === category)
     .map(({ plan: _plan, ...row }) => category === 'all' || !row.to ? row : { ...row, to: `${row.to}${row.to.includes('?') ? '&' : '?'}${new URLSearchParams({ category })}` })

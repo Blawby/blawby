@@ -158,9 +158,9 @@ export function prepareDashboardMenu(native = false, locale = 'en', now = new Da
     // Insights puts its rating and review count on one line over the listings' photos.
     cards: [
       ...cards.map((card): CatalogRow => ({ id: card.id, label: card.title, symbol: card.symbol, to: `${base}/${card.id}`, native: card.id, photos: card.photos,
-        ...(card.id === 'insights' ? { summary: reviews.count ? `${card.value} · ${card.detail}` : card.value } : { value: card.value, summary: card.detail }) })),
+        ...(card.id === 'insights' ? { summary: reviews.count ? `${card.value} · ${card.detail}` : card.value } : { value: card.value, value_style: 'figure' as const, summary: card.detail }) })),
       ...(primary_action ? [{
-        ...primary_action, summary: primary_action.detail, card_style: 'banner' as const, image: '/images/offers/create-listing.webp',
+        ...primary_action, summary: primary_action.detail, card_style: 'banner' as const, filled: true as const, image: '/images/offers/create-listing.webp',
         image_fit: 'contain' as const, image_size: 64,
       }] : []),
       ...(promo && offered ? [offerRow(offered, locale, promo.to)] : []),

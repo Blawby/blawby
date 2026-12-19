@@ -185,7 +185,8 @@ function Profile({ control, context, record, host, ink, save, put, begin }: Part
       <Text style={{ color: ink.secondary }}>{bio.length} / 2000</Text>
     </View>
     {context.can_manage ? <ToggleRow label={label(control, 'published')} value={published} setValue={value => { begin(); setPublished(value) }} last ink={ink} /> : null}
-    {save(control.save_label, () => void put({ public_name: name.trim() || null, public_bio: bio || null, public_photo_url: photo,
+    {/* The account's name shown in the field is not stored: the profile keeps following the account until the member changes the name. */}
+    {save(control.save_label, () => void put({ ...name !== shownName ? { public_name: name.trim() || null } : {}, public_bio: bio || null, public_photo_url: photo,
       ...(context.can_manage ? { public_approved: published } : {}) }), changed)}
   </View>
 }

@@ -123,19 +123,21 @@ function billingScreen(event: H3Event, slug: string, leaf: BillingLeaf, document
     const toggle: CatalogScreenAction = { kind: 'request', label: on ? t('cms.turn_off') : t('cms.agree_and_turn_on'),
       success_label: t(leaf === 'strategy' ? on ? 'cms.the_strategy_service_is_off' : 'cms.the_strategy_service_is_on_julia_will_be_in_touch_to_set_up_your_weekly_meeting' : on ? 'cms.managed_ads_is_off' : 'cms.managed_ads_is_on_chris_will_be_in_touch_to_set_up_your_weekly_meeting'),
       requests: [{ path: `/api/dashboard/services?${new URLSearchParams({ org: slug })}`, method: 'POST', body: { service: key, action: on ? 'end' : 'agree', ...(leaf === 'strategy' ? { attempt: crypto.randomUUID() } : {}) } }] }
-    // Each requirement shows whether it is met; the agreement is the small print over its primary action, which appears once every requirement is met.
+    // Each requirement shows whether it is met; the agreement is the small print over its primary action.
     return { title: registry.name, presentation: dashboardPresentation, fields: [],
-      groups: [{ id: 'about', label: registry.name }, { id: 'requirements', label: t('cms.service_requirements') }, { id: 'state', label: on ? t('cms.on') : '' }],
+      // Off, the next step and the agreement follow the requirements under their heading; on, they sit under On.
+      groups: [{ id: 'about', label: registry.name }, { id: 'requirements', label: t('cms.service_requirements') }, ...on ? [{ id: 'state', label: t('cms.on') }] : []],
       rows: [
         { id: 'offer', group: 'about', label: shown.headline, summary: shown.line, image: shown.illustration, image_fit: 'contain', value: price },
         ...(!state.can_update ? [{ id: 'owners', group: 'about', label: t('cms.owners_turn_services_on_and_off') }] : []),
         ...state.screen.requirements.map(row => ({ id: row.id, group: 'requirements', label: REQUIREMENTS[row.id] ? t(REQUIREMENTS[row.id]!) : row.label,
           icon: row.met ? 'i-lucide-circle-check' : 'i-lucide-circle', status: row.met ? 'success' as const : 'neutral' as const })),
         ...(on && since ? [{ id: 'since', group: 'state', label: t('cms.on_since_value_1', { value_1: date(since) }), summary: registry.ending }] : []),
-        ...(!on && state.can_update && next ? [{ id: next.id, group: 'state', label: NEXT[next.id] ? t(NEXT[next.id]![0]) : next.label, summary: NEXT[next.id] ? t(NEXT[next.id]![1]) : next.detail,
+        ...(!on && state.can_update && next ? [{ id: next.id, group: 'requirements', label: NEXT[next.id] ? t(NEXT[next.id]![0]) : next.label, summary: NEXT[next.id] ? t(NEXT[next.id]![1]) : next.detail,
           ...(next.to ? { to: next.to } : { action: { kind: 'open_stripe_billing_portal' as const, label: NEXT[next.id] ? t(NEXT[next.id]![0]) : next.label } }) }] : []),
-        ...(state.screen.can_agree ? [{ id: 'consent', group: 'state', label: registry.consent, footnote: true as const },
-          { id: 'toggle', group: 'state', label: toggle.label, action: toggle, button: 'primary' as const }] : []),
+        // The agreement and its button are there before the requirements are met, the button off until they are.
+        ...(!on && state.can_update ? [{ id: 'consent', group: 'requirements', label: registry.consent, footnote: true as const },
+          { id: 'toggle', group: 'requirements', label: toggle.label, button: 'primary' as const, ...state.screen.can_agree ? { action: toggle } : { disabled: true as const } }] : []),
         ...(state.screen.can_end ? [{ id: 'toggle', group: 'state', label: toggle.label, action: toggle }] : []),
       ] }
   }

@@ -1,7 +1,7 @@
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useMessage } from '../catalog/ink'
 import { ActivityIndicator, Animated, FlatList, Image, Platform, Pressable, ScrollView, StyleSheet, View, useColorScheme, useWindowDimensions } from 'react-native'
-import { Figure, Text } from '../Typography'
+import { Text } from '../Typography'
 import { Modal, dialogOpen } from '../Dialog'
 import type { ListRenderItem, NativeScrollEvent, NativeSyntheticEvent } from 'react-native'
 import type { DashboardHost, DashboardProps, HostRoute } from '../host'
@@ -16,7 +16,7 @@ import { NIGHTS_SELECTION } from '../../../../shared/dashboard-route'
 import { BookingSearch } from './BookingSearch'
 import { nightSheetPreview, stayCoversNight, useHomeCalendar } from './data'
 import { ReservationBar } from './ReservationBar'
-import { allHomesColumns, allHomesDateLabels, allHomesGeometry, allHomesVisual, barParts, calendarNightSelects, calendarOpensReservation, nightWords, staysInView, type VisibleStay } from '../../../../shared/all-homes-layout'
+import { allHomesColumns, allHomesDateLabels, allHomesGeometry, allHomesVisual, barParts, calendarNightSelects, calendarOpensReservation, nightAmountFontSize, nightWords, staysInView, type VisibleStay } from '../../../../shared/all-homes-layout'
 import { markedToday } from '../../../../shared/year-calendar'
 import { calendarFramePressEnd, dashboardFrameId, finishDashboardFrame, takeCalendarFrameNight } from '../../../../shared/dashboard-frame'
 import type { CalendarRow, CalendarStay } from './data'
@@ -165,9 +165,10 @@ type NightProps = Pick<RowProps, 'nightsStyle' | 'colors' | 'labels' | 'press' |
   date: string; label: string; today: boolean; active: boolean
   /** Where the departing stay's bar ends within this cell. */
   checkoutInset: number
+  cellWidth: number
 }
 // A date entering the viewport mounts its own cells; the other dates' cells keep their props and skip rendering.
-const NightCell = memo(function NightCell({ homeId, homeName, minNights, night, covered, date, label, today, active, checkoutInset, nightsStyle, colors, labels, press, drag, keyDown }: NightProps) {
+const NightCell = memo(function NightCell({ homeId, homeName, minNights, night, covered, date, label, today, active, checkoutInset, cellWidth, nightsStyle, colors, labels, press, drag, keyDown }: NightProps) {
   if (covered) {
     return <View style={[styles.night, nightsStyle.size]}>
       {today && <View style={[StyleSheet.absoluteFill, nightsStyle.today]} />}
@@ -175,6 +176,7 @@ const NightCell = memo(function NightCell({ homeId, homeName, minNights, night, 
   }
   const price = night?.priceLabel
   const { blocked, minimum, blockedLabel, value } = nightWords(night, price?.visible, minNights, labels)
+  const shown = blocked ? price?.visible : value
   // A night the channel has not confirmed carries its mark in the corner.
   const channel = night?.channel?.state === 'pending' || night?.channel?.state === 'needs_review' ? night.channel : undefined
   return <Pressable nativeID={nightId(homeId, date)} testID={nightId(homeId, date)}
@@ -200,8 +202,9 @@ const NightCell = memo(function NightCell({ homeId, homeName, minNights, night, 
       style={[styles.nightAmount, styles.nightMinimum, active ? nightsStyle.activeText : nightsStyle.minimum]}>{minimum}</Text> : null}
     {night?.sibling_closure ? <Text numberOfLines={3} style={[{ fontSize: 11, padding: 3 }, active ? nightsStyle.activeText : nightsStyle.amount]}>{night.sibling_closure.reason}</Text> : null}
     {/* A long price ("THB 12,500") is whole and smaller in its cell, never cut. */}
-    {!night?.sibling_closure && (!blocked || price) && <Figure minimumScale={0.6}
-      style={[styles.nightAmount, active ? nightsStyle.activeText : nightsStyle.amount, blocked && styles.struckPrice]}>{blocked ? price?.visible : value}</Figure>}
+    {!night?.sibling_closure && (!blocked || price) && <Text numberOfLines={1}
+      style={[styles.nightAmount, { fontSize: nightAmountFontSize(shown ?? '', cellWidth - Math.max(0, checkoutInset - 1)) },
+        active ? nightsStyle.activeText : nightsStyle.amount, blocked && styles.struckPrice]}>{shown}</Text>}
     {channel ? <View pointerEvents="none" testID={`stay-homes-channel-${channel.state}`} style={styles.channelMark}>
       {channel.state === 'pending' ? <ArrowUp size={12} color={active ? colors.background : colors.secondary} /> : <TriangleAlert size={12} color={active ? colors.background : colors.accent} />}
     </View> : null}
@@ -219,7 +222,7 @@ const HomeRow = memo(function HomeRow({ row, columns, stays, bars, left, homeWid
     return <NightCell key={column.date} homeId={home.product_id} homeName={home.internal_name} minNights={home.min_nights}
       night={night} covered={Boolean(night?.booking_id && stayAt(stays, night.booking_id, home.product_id, column.date))}
       date={column.date} label={column.label} today={column.date === today} active={selected !== null && picks(selected, column.date)}
-      checkoutInset={departing ? departing.right - index * cellWidth : 0}
+      checkoutInset={departing ? departing.right - index * cellWidth : 0} cellWidth={cellWidth}
       nightsStyle={nightsStyle} colors={colors} labels={labels} press={press} drag={drag} keyDown={keyDown} />
   })
   const shared = useMemo(() => bars && barParts(bars, rowHeight), [bars, rowHeight])

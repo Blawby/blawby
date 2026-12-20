@@ -239,14 +239,13 @@ export function prepareAgendaDays(query: { from: string; to: string; locationId?
         UNION SELECT 'post' AS kind, substr(p.published_at, 1, 16) AS at, s.timezone AS timezone ${posts.sql}${postMatch ? ` AND ${postMatch.sql}` : ''}` : ''})
       SELECT (SELECT json_group_array(json_array(kind, at, timezone)) FROM agenda_days) AS days, offered.booking, offered.stay
       FROM (${offered.query}) offered`, params: [...booked.params ?? [], ...posts?.params ?? [], ...postMatch?.params ?? [], ...offered.params ?? []] } satisfies BatchQuery,
-    /** Nights held, and days with a timed booking or post; posts only for a reader who is not staff, as the agenda shows them. */
+    /** Nights held, and days with a timed booking or post. Posts reach only a reader who is not staff: the agenda's own `wide` test gates their scan in SQL. */
     read(result: D1Result, isStaff: boolean) {
       const row = result.results[0] as { days: string; booking: number; stay: number } | undefined
       if (!row) throw new Error('The calendar year was read without its booked days')
       const held = new Set<string>(), scheduled = new Set<string>()
       for (const [kind, at, timezone] of JSON.parse(row.days) as Array<['night' | 'slot' | 'post', string, string | null]>) {
         if (kind === 'night') { held.add(at); continue }
-        if (kind === 'post' && isStaff) continue
         if (!timezone || !isValidTimezone(timezone)) throw new Error(`A calendar ${kind} has no valid timezone`)
         const day = localDateAt(instantDate(at + ':00Z'), timezone)
         if (day >= query.from && day <= query.to) scheduled.add(day)

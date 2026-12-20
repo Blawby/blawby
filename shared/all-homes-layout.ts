@@ -164,6 +164,18 @@ export const allHomesVisual = {
 } as const
 
 /**
+ * A night's price type size, from its characters against the cell's width: whole on one line,
+ * smaller when long, never below 0.6 of the size. Calculated, so a grid of cells reads no layout.
+ */
+export function nightAmountFontSize(text: string, width: number): number {
+  const { fontSize } = allHomesVisual.nightAmount
+  // Em widths in the system face, rounded up: separators and spaces, tabular digits and signs, and letters.
+  const ems = [...text].reduce((sum, char) => sum + (/[\s.,'’]/.test(char) ? 0.3 : /\p{L}/u.test(char) ? 0.7 : 0.6), 0)
+  const room = width - allHomesVisual.nightValue.paddingHorizontal * 2
+  return ems ? Math.max(fontSize * 0.6, Math.min(fontSize, room / ems)) : fontSize
+}
+
+/**
  * What a stay's labelled stretch says by the day columns it spans, the same in the first paint, All Homes and the Month: fewer than two shows the
  * guest's initial in a circle, two or more the first name (the text control ellipsizes a long one), and three or more the channel's mark beside it.
  */

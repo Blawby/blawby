@@ -509,15 +509,15 @@ function prepareHomesCalendar(event: H3Event, window: HomesWindow, slug: string,
         : stay.status === 'pending' ? 'cms_metadata.registry.pending_331551' : hosting ? 'stay.currently_hosting' : 'cms.confirmed')
       const { total_minor, dues: unpaid, ...shown } = stay
       let total_label: string | undefined
-      let dues: Array<Omit<StayCalendarDue, 'amount_minor'> & { label: string }> | undefined
+      let dues: Array<Omit<StayCalendarDue, 'amount_minor' | 'due_on'> & { label: string }> | undefined
       if (total_minor !== undefined) {
         const currency = record.currency
         if (!isCurrencyCode(currency)) throw new Error(`Reservation ${stay.booking_id} has no currency`)
         total_label = formatMinorAmount(total_minor, currency, locale)
         // What is owed now reads "$2,912 due"; a part not yet due names its day, "$2,912 due Feb 15".
-        dues = unpaid?.map(({ amount_minor, ...due }) => ({ ...due, label: due.owed
+        dues = unpaid?.map(({ amount_minor, due_on, ...due }) => ({ ...due, label: due.owed
           ? platformText(locale, 'stay.value_due', { value: formatMinorAmount(amount_minor, currency, locale, 'compact') })
-          : platformText(locale, 'stay.value_due_on_date', { value: formatMinorAmount(amount_minor, currency, locale, 'compact'), date: formatCalendarDate(due.from, locale, { month: 'short', day: 'numeric' }) }) }))
+          : platformText(locale, 'stay.value_due_on_date', { value: formatMinorAmount(amount_minor, currency, locale, 'compact'), date: formatCalendarDate(due_on, locale, { month: 'short', day: 'numeric' }) }) }))
       }
       return { ...shown, ...(total_minor !== undefined ? { total_minor } : {}), accessibility_label: readable.has(stay.booking_id) && stay.guest_name || platformText(locale, 'cms.reserved'), label: readable.has(stay.booking_id) && stayGuestFirstName(stay.guest_name) || platformText(locale, 'cms.reserved'), guest_count_label: platformText(locale, 'cms_metadata.stay.value_guest_value_guests', { count, value: count }),
         ...(readable.has(stay.booking_id) ? { status_label, total_label, ...(dues?.length ? { dues } : {}), to: calendarReservationPath(slug, stay.booking_id) } : {}) }

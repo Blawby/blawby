@@ -70,13 +70,14 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
       <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size, textDecorationLine: 'underline', fontWeight: '500' as const }}>{row.value}</Text></Pressable> : null}
   </View>
   // Labelled values side by side on a muted card, as check-in beside checkout: the last column sits against the right edge.
-  if (row.columns?.length && !card) return <View accessible accessibilityLabel={row.label} style={{ flexDirection: 'row', padding: 16, marginVertical: 8, borderRadius: 12, backgroundColor: ink.muted }}>
+  // A card with somewhere to go opens it, as the stay's dates open their editor.
+  if (row.columns?.length && !card) return <Pressable accessible accessibilityLabel={row.label} testID={`catalog-${row.id}`} disabled={!row.to} {...(row.to ? link(row.to, () => press(row)) : {})} style={{ flexDirection: 'row', padding: 16, marginVertical: 8, borderRadius: 12, backgroundColor: ink.muted }}>
     {row.columns.map((column, index) => { const last = index === row.columns!.length - 1 && index > 0
       return <View key={column.label} style={{ flex: 1, alignItems: last ? 'flex-end' : 'flex-start', ...(index < row.columns!.length - 1 ? { borderRightWidth: 1, borderRightColor: ink.border, paddingRight: 16, marginRight: 16 } : {}) }}>
         <Text style={{ color: ink.text, fontSize: doc.presentation.title_size, fontWeight: '600' as const }}>{column.label}</Text>
         <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size, lineHeight: doc.presentation.body_size * 1.5, textAlign: last ? 'right' : 'left', marginTop: 4 }}>{column.value}</Text>
       </View> })}
-  </View>
+  </Pressable>
   if (row.checked !== undefined) return <ToggleRow compact={doc.compact_sheet} label={row.label} value={row.checked} setValue={() => press(row)} disabled={busy} ink={ink} />
   const to = editing ? row.remove?.to : row.to
   const opens = Boolean(to && !row.action || !editing && row.external_url)

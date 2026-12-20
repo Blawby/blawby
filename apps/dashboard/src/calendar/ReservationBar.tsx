@@ -42,7 +42,7 @@ export function ReservationBar({ bar, parts, offset, start, cellWidth, home, ove
     // Each unpaid stretch is striped where it crosses this part: grey while not yet due, the accent once owed.
     const dues = (bar.dues ?? []).flatMap((due, at) => {
       const from = Math.max(due.left, part.left), to = Math.min(due.right, part.right)
-      return to > from ? [{ due, from, to, id: `due-${barKey}-${index}-${at}`, place: dueLabelPlace(bar, due, part, cellWidth) }] : []
+      return to > from ? [{ due, from, to, id: `due-${barKey}-${index}-${at}`, place: dueLabelPlace(bar, due, parts, part, cellWidth) }] : []
     })
     // The stay is one control to a keyboard and a screen reader, its first stretch; every stretch opens it.
     // A visible column entering or leaving changes the relative offset of an existing stay.

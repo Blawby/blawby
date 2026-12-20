@@ -107,7 +107,7 @@ export function calendarFrame(value: unknown, url: URL) {
         const image = channel === 'booking_com' ? '<b>B.</b>' : channel ? `<img alt="" width="${mark}" height="${mark}" style="border-radius:${mark / 2}px" src="${channelImages[channel]}">` : ''
         const dues = (bar.dues ?? []).flatMap(due => {
           const from = Math.max(due.left, part.left), to = Math.min(due.right, part.right)
-          return to > from ? [{ due, from, to, place: dueLabelPlace(bar, due, part, cellWidth) }] : []
+          return to > from ? [{ due, from, to, place: dueLabelPlace(bar, due, sections, part, cellWidth) }] : []
         })
         const stripes = dues.map(({ due, from, to }) => `<span class="cf-due-stripes${due.owed ? ' cf-owed' : ''}" style="left:${px(from - part.left)};width:${px(to - from)}"></span>`).join('')
         const amount = (due: BarDue) => text(due.label, 'cf-due-label' + (due.owed ? ' cf-owed' : ''))

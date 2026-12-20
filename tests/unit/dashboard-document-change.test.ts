@@ -87,28 +87,65 @@ test('opening a destination keeps its in-flight read when the source leaves', as
   await ahead
 })
 
-test('the last waiter aborts the shared fetch and a later caller starts a new one', async () => {
-  const path = '/api/dashboard/today?org=fixture'
+test('a read its callers left finishes, a caller that comes back joins it, and its answer is held', async () => {
+  const path = '/api/editor/organizations/fixture/products/home/agreement-template'
   const reads: AbortSignal[] = []
-  const answer = Promise.withResolvers<string>()
+  const answer = Promise.withResolvers<{ text: string }>()
   const store = createDocuments(() => (_path, _method, _body, signal) => {
     reads.push(signal!)
-    return answer.promise
+    return reads.length === 1 ? answer.promise : Promise.resolve({ text: 'revalidated' })
   })
-  const first = new AbortController()
-  const second = new AbortController()
-  const ahead = assert.rejects(store.prefetch(path, first.signal), { name: 'AbortError' })
-  const open = assert.rejects(store.read(path, second.signal), { name: 'AbortError' })
-  first.abort()
-  await ahead
+  const closing = new AbortController()
+  const left = assert.rejects(store.read(path, closing.signal), { name: 'AbortError' })
+  closing.abort()
+  await left
   assert.equal(reads[0]?.aborted, false)
-  second.abort()
-  await open
-  assert.equal(reads[0]?.aborted, true)
-  const later = store.read(path)
-  answer.resolve('Today')
-  assert.equal(await later, 'Today')
+  const back = store.read(path, new AbortController().signal)
+  answer.resolve({ text: 'saved' })
+  assert.deepEqual(await back, { text: 'saved' })
+  assert.equal(reads.length, 1)
+  assert.deepEqual(store.held(path), { text: 'saved' })
+  assert.deepEqual(await store.prefetch(path), { text: 'saved' })
+  assert.equal(reads.length, 1)
+  assert.deepEqual(await store.read(path), { text: 'revalidated' })
   assert.equal(reads.length, 2)
+})
+
+test('an invalidation still discards the read on the wire', async () => {
+  const path = '/api/dashboard/today?org=fixture'
+  const reads: AbortSignal[] = []
+  const stale = Promise.withResolvers<string>()
+  const store = createDocuments(() => (_path, _method, _body, signal) => {
+    reads.push(signal!)
+    return reads.length === 1 ? stale.promise : Promise.resolve('fresh')
+  })
+  const closing = new AbortController()
+  const left = assert.rejects(store.read(path, closing.signal), { name: 'AbortError' })
+  closing.abort()
+  await left
+  store.invalidate({ documents: [path] })
+  assert.equal(reads[0]?.aborted, true)
+  stale.resolve('stale')
+  assert.equal(store.held(path), undefined)
+  assert.equal(await store.read(path), 'fresh')
+  assert.equal(reads.length, 2)
+})
+
+test('a read its callers left that fails is not kept', async () => {
+  const path = '/api/dashboard/today?org=fixture'
+  const failed = Promise.withResolvers<string>()
+  let reads = 0
+  const store = createDocuments(() => () => ++reads === 1 ? failed.promise : Promise.resolve('Today'))
+  const closing = new AbortController()
+  const left = assert.rejects(store.prefetch(path, closing.signal), { name: 'AbortError' })
+  closing.abort()
+  await left
+  failed.reject(new Error('Read failed'))
+  await new Promise<void>(resolve => setImmediate(resolve))
+  assert.equal(store.held(path), undefined)
+  assert.equal(store.arriving(path), undefined)
+  assert.equal(await store.read(path), 'Today')
+  assert.equal(reads, 2)
 })
 
 test('read-ahead and refresh never make an opened document more recent', async () => {

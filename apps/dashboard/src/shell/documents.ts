@@ -4,7 +4,7 @@ import { affectedDocument, type DocumentChange } from '../../../../shared/dashbo
 import { responseStatus } from '../../../../shared/error-telemetry'
 
 interface Held { value: unknown; opened: number; presented: boolean }
-interface Reading { promise: Promise<unknown>; controller: AbortController; discard(): void; callers: number; foreground: number; replacement?: Reading }
+interface Reading { promise: Promise<unknown>; controller: AbortController; discard(): void; foreground: number; replacement?: Reading }
 const changes = new Set<(scope: DocumentChange) => void>()
 export function changeDocuments(scope: DocumentChange) { for (const listener of changes) listener(scope) }
 export function subscribeChanges(listener: (scope: DocumentChange) => void) { changes.add(listener); return () => { changes.delete(listener) } }
@@ -54,7 +54,7 @@ export function createDocuments(request: () => DashboardHost['request']) {
     let discard!: () => void
     const discardedRead = new Promise<typeof discarded>(resolve => { discard = () => resolve(discarded) })
     const flight: Reading = {
-      controller, callers: 0, foreground: 0, discard: () => { discard(); controller.abort() },
+      controller, foreground: 0, discard: () => { discard(); controller.abort() },
       promise: Promise.race([
         request()(path, undefined, undefined, controller.signal, low || held.has(path) ? 'low' : undefined),
         discardedRead,
@@ -73,8 +73,9 @@ export function createDocuments(request: () => DashboardHost['request']) {
     return flight
   }
 
+  /** A request on the wire is finished when its callers leave: its answer is held as if they were still there, so a screen that closes or
+   * re-subscribes does not cost the next reader a second request. Only an invalidation discards it. */
   async function join(path: string, signal: AbortSignal | undefined, low: boolean, flight: Reading) {
-    flight.callers++
     if (!low) flight.foreground++
     let abort: (() => void) | undefined
     const waiting = signal ? new Promise<unknown>((resolve, reject) => {
@@ -94,11 +95,6 @@ export function createDocuments(request: () => DashboardHost['request']) {
     } finally {
       if (!low) flight.foreground--
       if (abort) signal?.removeEventListener('abort', abort)
-      if (!--flight.callers && reading.get(path) === flight) {
-        reading.delete(path)
-        flight.discard()
-        trimGeneration(path)
-      }
     }
   }
 

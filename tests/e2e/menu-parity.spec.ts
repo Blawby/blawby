@@ -206,7 +206,9 @@ test('the agreement opens with its held text and refreshes behind the editor', a
         await write(keepDraft ? held : refreshed)
         const gate = Promise.withResolvers<undefined>()
         const requested = Promise.withResolvers<undefined>()
+        let opening: import('@playwright/test').Request | undefined
         const wait = async (route: import('@playwright/test').Route) => {
+          opening = route.request()
           const response = await route.fetch()
           requested.resolve(undefined)
           await gate.promise
@@ -228,6 +230,8 @@ test('the agreement opens with its held text and refreshes behind the editor', a
           if (keepDraft) {
             await picture(page, info, 'agreement-held-refresh')
             const writeSent = page.waitForResponse(response => response.request().method() === 'PUT' && matchText(new URL(response.url())))
+            // The save refreshes the stored text behind the closing editor; the forced failure below is installed only once that read has answered.
+            const refreshedAfterSave = page.waitForResponse(response => matchRead(response) && response.request() !== opening)
             await page.getByRole('button', { name: 'Save', exact: true }).click()
             expect((await writeSent).status()).toBe(200)
             const stored = await page.request.get(template)
@@ -235,6 +239,7 @@ test('the agreement opens with its held text and refreshes behind the editor', a
             expect(await stored.json()).toEqual({ text: draft })
             gate.resolve(undefined)
             await expect(page).toHaveURL(index)
+            expect((await refreshedAfterSave).status()).toBe(200)
           } else {
             const finished = page.waitForResponse(matchRead)
             gate.resolve(undefined)

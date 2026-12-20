@@ -104,10 +104,10 @@ export function NumberStepper({ label, value, setValue, min, max, excluded, opti
     setValue(String(Math.min(max ?? Infinity, Math.max(min ?? -Infinity, next))))
   }
   const button = (by: number, off: boolean) => <Pressable accessibilityRole="button" accessibilityLabel={`${label} ${by > 0 ? '+' : '−'}`} disabled={disabled || off} onPress={() => step(by)}
-    style={{ width: figure ? 44 : 32, height: figure ? 44 : 32, borderRadius: figure ? 22 : 16, borderWidth: 1, borderColor: ink.border, alignItems: 'center', justifyContent: 'center' }}>
+    style={{ width: figure ? 44 : 32, height: figure ? 44 : 32, flexShrink: 0, borderRadius: figure ? 22 : 16, borderWidth: 1, borderColor: ink.border, alignItems: 'center', justifyContent: 'center' }}>
     {by > 0 ? <Plus size={16} color={disabled || off ? ink.disabled : ink.text} /> : <Picture name="i-lucide-minus" required size={16} color={disabled || off ? ink.disabled : ink.text} />}</Pressable>
-  // A figure's row stays inside the screen: its number gives way before the round buttons do.
-  return <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, ...figure ? { maxWidth: '100%' as const } : {} }}>
+  // A figure stepper takes its container's width and its number gives way, so both circles stay whole on a phone.
+  return <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, ...(figure ? { alignSelf: 'stretch' as const, justifyContent: 'center' as const, maxWidth: '100%' as const } : {}) }}>
     {button(-1, !known || atMinimum && !optional)}
     <TextField ink={ink} frame="plain" accessibilityLabel={label} role="spinbutton" inputMode="decimal" editable={!disabled} value={value} placeholder={placeholder} onChangeText={setValue}
       onBlur={onBlur} problem={problem} display={display} aria-valuetext={display?.value} accessibilityValue={display?.value ? { text: display.value } : undefined}

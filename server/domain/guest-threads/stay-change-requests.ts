@@ -207,7 +207,7 @@ export async function runAlterationRequestFeed(db: DbClient, env: CloudflareEnv,
   const accounts = propertyId ? [channexAccount(env, propertyId)] : production ? [env, production.env] : [env]
   for (const account of accounts) for (const request of await listAlterationRequests(account, propertyId)) {
     try {
-      if ((propertyId && propertyId !== request.propertyId) || (production && production.property_ids.includes(request.propertyId) !== (account !== env))) throw new Error('Change request is outside its property or account')
+      if ((propertyId && propertyId !== request.propertyId) || (production && production.transfers.some(transfer => transfer.property_ids.includes(request.propertyId)) !== (account !== env))) throw new Error('Change request is outside its property or account')
       const outcome = await takeAlterationRequest(db, env, request)
       if (outcome === 'recorded') recorded += 1
       if (outcome === 'reconciled') reconciled += 1

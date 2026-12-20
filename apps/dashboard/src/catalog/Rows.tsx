@@ -49,17 +49,18 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
     </>
   }
   if (row.map) return <MapCard row={{ ...row, map: row.map }} ink={ink} press={press} />
-  // A heading row is the record's bold title, with the line under it that names who it belongs to.
+  // A heading row is the record's bold title, with the line under it that names who it belongs to, and their faces at the size the document sets.
+  const face = row.image_size ?? 36
   if (row.heading) return <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingVertical: 8 }}>
     <View style={{ flex: 1 }}>
       <Text accessibilityRole="header" aria-level={2} style={{ color: ink.text, fontSize: doc.presentation.title_size + 6, lineHeight: (doc.presentation.title_size + 6) * 1.3, fontWeight: '600' as const }}>{row.label}</Text>
       {row.summary ? <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{row.summary}</Text> : null}
       {row.avatars?.length ? <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 16 }}>
-        {row.avatars.map((person, index) => <View key={person.label + index} accessibilityLabel={person.label} style={{ width: 40, height: 40, borderRadius: 20, marginLeft: index ? -8 : 0, borderWidth: 2, borderColor: ink.background,
+        {row.avatars.map((person, index) => <View key={person.label + index} accessibilityLabel={person.label} style={{ width: face + 4, height: face + 4, borderRadius: face / 2 + 2, marginLeft: index ? -8 : 0, borderWidth: 2, borderColor: ink.background,
           alignItems: 'center', justifyContent: 'center', overflow: 'hidden', backgroundColor: ink.muted }}>
-          <Avatar image={person.image} label={person.label} size={36} ink={ink} />
+          <Avatar image={person.image} label={person.label} size={face} ink={ink} />
         </View>)}
-        {row.avatars_more ? <View accessibilityLabel={row.avatars_more.spoken} style={{ width: 32, height: 32, borderRadius: 16, marginLeft: -8, borderWidth: 2, borderColor: ink.background, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.muted }}>
+        {row.avatars_more ? <View accessibilityLabel={row.avatars_more.spoken} style={{ width: face - 4, height: face - 4, borderRadius: face / 2 - 2, marginLeft: -8, borderWidth: 2, borderColor: ink.background, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.muted }}>
           <Text style={{ color: ink.text, fontSize: 12, fontWeight: '600' as const }}>{row.avatars_more.label}</Text></View> : null}
       </View> : null}
     </View>

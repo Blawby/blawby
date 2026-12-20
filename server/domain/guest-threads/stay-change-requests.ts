@@ -5,7 +5,7 @@ import { z } from 'zod'
 import { queryAll, queryFirst, type DbClient } from '~/server/db'
 import { bookingDay } from '~/server/domain/requests'
 import type { CloudflareEnv } from '~/server/utils/auth'
-import { channexAccount, stagingAccount, type ChannexEnv } from '~/server/integrations/channex/client'
+import { channexAccount, productionAccount, type ChannexEnv } from '~/server/integrations/channex/client'
 import { notifyBookingChangeOwner, stayParty } from '~/server/utils/notifications'
 import { stayChangeDifferences } from '~/server/notifications/events'
 import { getPersistedSourceLocale } from '~/server/utils/localization'
@@ -120,7 +120,7 @@ export async function takeAlterationRequest(db: DbClient, env: CloudflareEnv, re
   const mapping = await queryFirst<{ organization_id: string; product_id: string; enabled: number }>(db,
     CHANNEX_PROPERTY_HOME, [request.propertyId])
   if (!mapping || mapping.enabled !== 1) {
-    if (!request.outcome && env.CHANNEX_STAGING_ROUTE !== undefined) throw new Error('The pending change request property is awaiting account transfer')
+    if (!request.outcome && env.CHANNEX_PRODUCTION_ROUTE !== undefined) throw new Error('The pending change request property is awaiting account transfer')
     return 'ignored'
   }
   const dedupeKey = `${PREFIX}${request.id}`
@@ -203,11 +203,11 @@ export async function runAlterationRequestFeed(db: DbClient, env: CloudflareEnv,
   let recorded = 0
   let reconciled = 0
   const failures: string[] = []
-  const stage = stagingAccount(env)
-  const accounts = propertyId ? [channexAccount(env, propertyId)] : stage ? [env, stage.env] : [env]
+  const production = productionAccount(env)
+  const accounts = propertyId ? [channexAccount(env, propertyId)] : production ? [env, production.env] : [env]
   for (const account of accounts) for (const request of await listAlterationRequests(account, propertyId)) {
     try {
-      if ((propertyId && propertyId !== request.propertyId) || (stage && stage.property_ids.includes(request.propertyId) !== (account !== env))) throw new Error('Change request is outside its property or account')
+      if ((propertyId && propertyId !== request.propertyId) || (production && production.property_ids.includes(request.propertyId) !== (account !== env))) throw new Error('Change request is outside its property or account')
       const outcome = await takeAlterationRequest(db, env, request)
       if (outcome === 'recorded') recorded += 1
       if (outcome === 'reconciled') reconciled += 1

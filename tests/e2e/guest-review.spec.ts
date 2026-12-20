@@ -28,7 +28,7 @@ test('an Airbnb reservation opens its guest review and displays a submitted revi
         const response = await page.request.get('/api/dashboard/today', { params: { org: tenant.slug, document: 'true' } })
         expect(response.status()).toBe(200)
         const { screen } = todayScreenResponseSchema.parse(await response.json())
-        const cards = screen.layout.body.children?.find(node => node.id === 'today-list')?.children ?? []
+        const cards = screen.layout.body.children?.find(node => node.id === 'today-list:follow_up')?.children ?? []
         expect(cards.filter(card => card.id.startsWith('today-item:guest-review:')).map(card => card.id)).toEqual(expected)
         const headers = response.headers()
         expect(headers['x-d1-batch-count']).toBe('1')
@@ -80,7 +80,7 @@ test('an Airbnb reservation opens its guest review and displays a submitted revi
     for (const width of [375, 1280]) {
       await page.setViewportSize({ width, height: 1440 })
       await page.goto(todayPath)
-      await expect(page.getByTestId('today-follow-ups')).toHaveText('Your follow-ups')
+      await expect(page.getByTestId('today-section:follow_up')).toHaveText('You have 1 follow-up')
       const followUp = page.getByTestId(todayCard)
       await expect(followUp).toContainText(/days left/)
       await expect(followUp).toContainText(`Leave ${names[0]} a review`)

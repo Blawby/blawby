@@ -5,6 +5,7 @@ import { Slot } from 'expo-router/build/views/Navigator'
 import { usePathname } from 'expo-router/build/hooks/usePathname'
 import { createDocuments, DashboardDocuments } from '@blawby/dashboard/native'
 import { api } from '../src/api'
+import { reportExpoError } from '../src/error-report'
 import { finishDashboardFrame } from '../../../shared/dashboard-frame'
 import { buildLoginUrl } from '../../../shared/auth/return-target'
 import { authClient } from '../src/auth'
@@ -52,7 +53,7 @@ export default function Layout() {
 
 function NativeStack({ signedIn, dark, sessionId, userId }: { signedIn: boolean; dark: boolean; sessionId?: string; userId?: string }) {
   const scope = usePathname().split('/')[2]
-  const documents = useMemo(() => createDocuments(() => api), [scope, sessionId, userId])
+  const documents = useMemo(() => createDocuments(() => api, () => reportExpoError), [scope, sessionId, userId])
   // Android draws the app under a transparent status bar whose icons are white unless asked otherwise; a sheet copies the app's choice.
   return <DashboardDocuments.Provider value={documents}><StatusBar barStyle={dark ? 'light-content' : 'dark-content'} /><Stack screenOptions={{ headerShown: false }}>
     <Stack.Protected guard={signedIn}>

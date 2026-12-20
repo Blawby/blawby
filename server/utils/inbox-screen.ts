@@ -4,7 +4,7 @@ import { DASHBOARD_READ_AHEAD_LIMIT, dashboardPresentation } from '~/shared/dash
 import type { CatalogField, CatalogScreenDocument } from '~/shared/catalog-screen'
 import { platformText } from '~/shared/platform-locales'
 import { applicationLocale, sourceLocaleFromRows, sourceLocaleQuery } from '~/server/utils/localization'
-import { automaticMessageReader, automaticMessagesLink, conversationPath, scheduledMessagesLink, quickRepliesLink, inboxScreenFilters, inboxScreenLink, messagingSettingsLink, CONVERSATION_MAILBOXES, type ConversationMailbox, type InboxScreenQuery } from '~/shared/inbox-screen'
+import { automaticMessageReader, automaticMessagesLink, conversationPath, scheduledMessagesLink, quickRepliesLink, inboxScreenFilters, inboxScreenLink, messagingSettingsLink, type ConversationMailbox, type InboxScreenQuery } from '~/shared/inbox-screen'
 import type { InboxListPage } from '~/server/domain/guest-threads/types'
 import { messageTemplate, messageTemplateQuery, messageOfferingsQuery, prepareMessageTemplates, readMessageOfferings, requireMessageTemplate, type MessageTemplateRow, type MessageOfferingRow, type MessageTemplateKind } from '~/server/domain/guest-messaging'
 import { conversationMessageVariablesQuery, GUEST_MESSAGE_VARIABLES, hasGuestMessageVariables, guestMessageInsertions, renderQuickReply, type ConversationMessageVariablesRow } from '~/server/domain/guest-message-variables'

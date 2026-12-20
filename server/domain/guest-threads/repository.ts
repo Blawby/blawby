@@ -384,7 +384,8 @@ function previewFrom(message: LatestMessage, context: { guestName: string; viewe
   }
   if (isPlatformMessageAuthor(message.authorKind) && message.eventName === MIRRORED_EVENT) return 'Airbnb Support'
   if (context.buyer) return context.business
-  if (message.authorKind === 'member' && message.actorUserId === context.viewerId) return platformText(context.locale, 'cms.you_08b041')
+  // The reader's own words are theirs whoever delivered them, a scheduled send included, as the conversation heads them.
+  if (message.actorUserId === context.viewerId) return platformText(context.locale, 'cms.you_08b041')
   if (message.authorKind === 'member' && message.actorUserId) {
     if (!message.actorName) throw new Error('A team reply has no author name')
     return firstName(message.actorName)

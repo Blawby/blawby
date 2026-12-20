@@ -278,7 +278,7 @@ export const platform: Platform = {
     }, [section, business])
     // An inbox reads again when a conversation of its mailbox changes; the conversation the reader has just left closes for its list.
     useEffect(() => realtime.subscribe((signal) => {
-      if (signal.kind !== 'event' || levels.at(-1)?.tab !== 'messages') return
+      if (signal.kind !== 'event' || !levels.some(level => level.tab === 'messages')) return
       const event = signal.event
       const slug = dashboardOrganizationSlug(pathname)
       if (slug && event.organization_id !== business) return

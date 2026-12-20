@@ -193,6 +193,7 @@ export interface CloudflareEnv extends ChannexEnv {
   APPLE_TEAM_ID?: string
   APPLE_KEY_ID?: string
   APPLE_PRIVATE_KEY?: string
+  CHANNEX_RECONCILE_ORGANIZATION_ID?: string
   CHANNEX_VRBO_ENABLED?: string
   CHANNEX_WEBHOOK_SECRET?: string
   CF_ACCOUNT_ID?: string

@@ -54,6 +54,8 @@ function byNight(values: readonly Value[]): Map<string, Record<string, unknown>>
 
 class FakeChannex {
   airbnbUnavailable = new Set<string>()
+  airbnbCalendar = new Map<string, { daily_price?: number; min_nights?: number; max_nights?: number; availability_type?: string; availability_sub_type?: string }>()
+  calendarReads: string[] = []
   calendarFailure = false
   sent: Array<{ path: string; values: Value[] }> = []
   inventory = new Map<string, Record<string, unknown>>()
@@ -84,11 +86,12 @@ class FakeChannex {
     const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url)
     const path = url.pathname.replace('/api/v1', '') as '/restrictions' | '/availability'
     if ((init.method ?? 'GET') === 'GET' && String(path) === '/channels/chan-1/action/get_listing_calendar') {
+      this.calendarReads.push(url.searchParams.get('listing_id')!)
       if (this.calendarFailure) return Response.json({ errors: { detail: 'Calendar unavailable' } }, { status: 502 })
       const from = url.searchParams.get('date_from')!
       return Response.json({ data: { calendar: { listing_id: url.searchParams.get('listing_id'), start_date: from, end_date: url.searchParams.get('date_to'), days: Array.from({ length: 500 }, (_, offset) => {
         const date = new Date(Date.parse(`${from}T00:00:00Z`) + offset * 86_400_000).toISOString().slice(0, 10)
-        return { date, availability: this.airbnbUnavailable.has(date) ? 'unavailable' : 'available', daily_price: 150, min_nights: 2, max_nights: 700, closed_to_arrival: false, closed_to_departure: false }
+        return { date, availability: this.airbnbUnavailable.has(date) ? 'unavailable' : 'available', daily_price: 150, min_nights: 2, max_nights: 700, closed_to_arrival: false, closed_to_departure: false, ...this.airbnbCalendar.get(date) }
       }) } } })
     }
     if ((init.method ?? 'GET') === 'GET' && (path as string) === '/channels/chan-1') {
@@ -228,6 +231,89 @@ async function boot(airbnbConnected = true) {
     throw error
   }
 }
+
+test('daily Channex pull imports corroborated night changes once and preserves host closures', async () => {
+  const { runtime, db, env, connected, unpriced } = await boot()
+  const provider = new FakeChannex()
+  const realFetch = globalThis.fetch
+  globalThis.fetch = provider.fetch as typeof fetch
+  try {
+    const [changed, closed, unconfirmed, to] = [day(10), day(11), day(12), day(13)]
+    const tomorrow = day(1)
+    const calendar = async () => (await readHomeCalendar(db, manager, { productId: connected, from: changed, to })).nights
+      .map(({ price_minor, min_stay_arrival, closed, available, channel }) => [price_minor, min_stay_arrival, closed, available, channel?.state])
+    const inbound = async () => (await db.prepare(
+      "SELECT kind, status FROM channel_sync_log WHERE organization_id = ? AND product_id = ? AND direction = 'inbound' ORDER BY rowid",
+    ).bind(ORG, connected).all()).results
+    await db.prepare("UPDATE product_airbnb_listings SET enabled = 0 WHERE organization_id = ? AND product_id = ?").bind(ORG, unpriced).run()
+
+    // The two open nights have a confirmed prior push and no local overrides.
+    const sent = { availability: 1, rate: '150.00', min_stay_arrival: 2, max_stay: 0, closed_to_arrival: false, closed_to_departure: false, stop_sell: false }
+    const sentAt = new Date(NOW - 60_000).toISOString()
+    await db.prepare("UPDATE channel_night_pushes SET sent_json = ?, updated_at = ? WHERE organization_id = ? AND product_id = ? AND date IN (?, ?)")
+      .bind(JSON.stringify(sent), sentAt, ORG, connected, changed, unconfirmed).run()
+    const { availability, stop_sell, ...restrictions } = sent
+    const dates = Array.from({ length: 501 }, (_, offset) => day(offset))
+    provider.inventory.set('room-1', Object.fromEntries(dates.map(date => [date, availability])))
+    provider.inventory.set('rate-1', Object.fromEntries(dates.map(date => [
+      date, { ...restrictions, max_stay: [changed, closed, unconfirmed].includes(date) ? 0 : 700, stop_sell_manual: stop_sell },
+    ])))
+    await setStayNights(db, env, manager, { product_id: connected, from: closed, to: unconfirmed, closed: true })
+    provider.take()
+    for (const date of [changed, closed, unconfirmed]) provider.airbnbCalendar.set(date, { max_nights: 0 })
+    provider.airbnbUnavailable.add(closed)
+    provider.airbnbCalendar.set(closed, { max_nights: 0, availability_type: 'busy', availability_sub_type: 'host_busy' })
+    const before = [[150_00, 2, false, true, 'pushed'], [150_00, 2, true, false, 'pushed'], [150_00, 2, false, true, 'pushed']]
+    assert.deepEqual(await calendar(), before)
+
+    await deliverPendingChannelNights({ ...env, CHANNEX_RECONCILE_ORGANIZATION_ID: 'another-org' }, ORG, Date.now())
+    assert.deepEqual(provider.calendarReads, [])
+    assert.deepEqual(await inbound(), [])
+
+    const optedIn = { ...env, CHANNEX_RECONCILE_ORGANIZATION_ID: ORG }
+    await deliverPendingChannelNights(optedIn, ORG, Date.now())
+    assert.deepEqual(provider.calendarReads, ['listing-1'])
+    assert.deepEqual(await inbound(), [{ kind: 'restrictions', status: 'applied' }])
+    assert.deepEqual(await calendar(), before)
+
+    provider.airbnbUnavailable.delete(closed)
+    provider.airbnbCalendar.set(closed, { max_nights: 0 })
+    provider.airbnbUnavailable.add(changed)
+    provider.airbnbCalendar.set(changed, { daily_price: 187.5, min_nights: 4, max_nights: 0, availability_type: 'busy', availability_sub_type: 'host_busy' })
+    provider.airbnbCalendar.set(unconfirmed, { daily_price: 210, min_nights: 5, max_nights: 0 })
+    const providerRates = provider.inventory.get('rate-1')!
+    providerRates[changed] = { ...restrictions, rate: '187.50', min_stay_arrival: 4, stop_sell_manual: true }
+    providerRates[closed] = { ...restrictions, stop_sell_manual: false }
+
+    mock.timers.setTime(localDateTimeToInstant(tomorrow, '02:29', TZ, 'compatible').getTime())
+    await deliverPendingChannelNights(optedIn, ORG, Date.now())
+    assert.deepEqual(provider.calendarReads, ['listing-1'])
+    assert.deepEqual(await calendar(), before)
+
+    mock.timers.setTime(localDateTimeToInstant(tomorrow, '02:30', TZ, 'compatible').getTime())
+    await deliverPendingChannelNights(optedIn, ORG, Date.now())
+    const after = [[187_50, 4, true, false, 'pushed'], before[1], before[2]]
+    assert.deepEqual(await calendar(), after)
+    assert.deepEqual(provider.calendarReads, ['listing-1', 'listing-1'])
+    assert.deepEqual(provider.take(), [])
+
+    const confirmed = await db.prepare("SELECT sent_json FROM channel_night_pushes WHERE organization_id = ? AND product_id = ? AND date = ?")
+      .bind(ORG, connected, changed).first<{ sent_json: string }>()
+    assert.ok(confirmed)
+    assert.deepEqual(JSON.parse(confirmed.sent_json), { ...sent, rate: '187.50', min_stay_arrival: 4, stop_sell: true })
+
+    const applied = await inbound()
+    await deliverPendingChannelNights(optedIn, ORG, Date.now())
+    assert.deepEqual(await inbound(), applied)
+    assert.deepEqual(await calendar(), after)
+    assert.deepEqual(provider.calendarReads, ['listing-1', 'listing-1'])
+    assert.deepEqual(provider.take(), [])
+  } finally {
+    mock.timers.setTime(NOW)
+    globalThis.fetch = realFetch
+    await runtime.dispose()
+  }
+})
 
 test('night changes on a connected home reach Channex, and what it took is on each night', async () => {
   const { runtime, db, env, queue, connected, unpriced, local } = await boot()

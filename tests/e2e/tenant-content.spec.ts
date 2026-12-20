@@ -555,7 +555,8 @@ for (const collection of ['blog', 'docs'] as const) {
       await more.click()
       await page.getByRole('menuitem', { name: 'SEO keywords', exact: true }).click()
       await expect(page).toHaveURL(`${root}/${id}/seo-keywords`)
-      await expect(keywords).toHaveValue('')
+      // On a phone the keywords screen is a sheet named as its field is, so the field is found as the text box it is.
+      await expect(page.getByRole('textbox', { name: 'SEO keywords', exact: true })).toHaveValue('')
     } finally {
       if (id) {
         const removed = await page.request.delete(`/api/editor/organizations/${tenant.organizationId}/blog/${id}`)

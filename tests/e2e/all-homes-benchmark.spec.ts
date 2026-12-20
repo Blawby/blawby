@@ -11,7 +11,6 @@ import { authRequestHeaders, loginAs } from './helpers/auth'
 import { readLocalTenant } from './test-env'
 import { mcpRequest, publishOwnHostProfile } from './helpers/mcp'
 import { addLocalDays } from '../../utils/timezone'
-import { VIEWER_TIMEZONE_COOKIE } from '../../shared/calendar-date'
 import { seededTenant } from './seed/manifest'
 
 async function timeTap(page: Page, button: Locator, pane: string, content: string, text?: string) {
@@ -52,6 +51,9 @@ async function timeTap(page: Page, button: Locator, pane: string, content: strin
 
 // The browser's zone, behind the UTC date on the runner's early-morning clock, so the grid's reader's today is not the business's.
 const READER_TIMEZONE = 'America/Los_Angeles'
+// The benchmark workflow copies this spec into staging's checkout, so it imports only what both arms have: the reader's zone cookie is
+// named here as shared/calendar-date.ts names it, and a baseline that does not read it ignores it.
+const VIEWER_TIMEZONE_COOKIE = 'blawby_timezone'
 const arm = process.env.ALL_HOMES_BENCHMARK_ARM
 const turns = process.env.ALL_HOMES_BENCHMARK_TURNS
 test.skip(!arm, 'Run the All Homes benchmark on its dedicated CI runner')

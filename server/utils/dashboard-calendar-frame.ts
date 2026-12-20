@@ -105,7 +105,7 @@ export function calendarFrame(value: unknown, url: URL) {
       const channel = stay.channel
       const name = stay.label
       const image = channel === 'booking_com' ? '<b>B.</b>' : channel ? `<img alt="" width="12" height="12" src="${channelImages[channel]}">` : ''
-      // The live grid's rule (the caption staysInView decides): the initial under two nights, the first name from two, the channel's mark from three; an overbooked stay is marked at every span.
+      // The live grid's rule (the caption staysInView decides from the days drawn): the initial under two, the first name from two, the channel's mark from three; an overbooked stay is marked at every span.
       const shown = bar.caption
       const caption = () => {
         const fill = channel && channel !== 'direct' ? STAY_CHANNEL_COLORS[channel] : channel ? 'var(--ink-text)' : 'var(--ink-secondary)'
@@ -148,7 +148,7 @@ ${root} .cf-month{display:flex;align-items:center;${css(visual.monthButton)};${c
 ${root} .cf-header>.cf-compact{${css(visual.compactDates)}}
 ${root} .cf-date-controls{justify-content:center}
 ${root} .cf-control{display:flex;justify-content:center;align-items:center;min-height:var(--cf-control);min-width:var(--cf-control);${css(visual.control)};${css(visual.controlLabel)}}
-${root} .cf-control.cf-round{background:var(--ink-border);border-radius:50%;padding:0;width:${visual.headerButton.size}px;height:${visual.headerButton.size}px;min-width:0;min-height:0}
+${roundButtonRule}
 ${root} .cf-control svg,${root} .cf-month svg,${root} .cf-channel svg{fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:2}
 ${root} .cf-row,${root} .cf-dates{display:flex;overflow:hidden;border-bottom:1px solid var(--ink-border)}
 ${root} .cf-row{height:var(--cf-row);content-visibility:auto;contain-intrinsic-height:${rowHeight - 1}px}
@@ -213,12 +213,15 @@ ${root} .cf-crowd{justify-content:center;border-radius:5px;background:var(--ink-
  * A year's first frame, drawn from the document the page carries: its header and twelve mini-months, three to a row on a phone and four on a
  * desktop window, with the live screen's sizes (yearVisual). It marks the document's today and none when the request named no zone.
  */
+/** The header's round button, one rule for every calendar frame, as the live header's one RoundButton. */
+const roundButtonRule = `${root} .cf-control.cf-round{display:flex;align-items:center;justify-content:center;background:var(--ink-border);border-radius:50%;padding:0;width:${visual.headerButton.size}px;height:${visual.headerButton.size}px;min-width:0;min-height:0}`
+
 export function calendarYearFrame(value: unknown) {
   const doc = value as CatalogScreenDocument | null
   const year = doc?.year_grid
   const control = doc?.business_calendar
   if (!year || !control?.header) return undefined
-  const button = (name: string) => `<span class="cy-round">${icon(name.replace(/^i-lucide-/, ''), visual.headerButton.icon)}</span>`
+  const button = (name: string) => `<span class="cf-control cf-round">${icon(name.replace(/^i-lucide-/, ''), visual.headerButton.icon)}</span>`
   const filters = [control.location_filter, control.kind_filter, control.assignee_filter].filter(filter => filter && filter.choices.length > 1)
   const actions = [
     doc.filters?.length ? button('layout-grid') : '',
@@ -229,33 +232,36 @@ export function calendarYearFrame(value: unknown) {
   const header = `<div class="cy-header"><span class="cy-title"><span class="cy-phone">${esc(control.header.short_period)}</span><span class="cy-wide">${esc(control.header.period)}</span>${icon('chevron-down', 18)}</span>
     <div class="cy-actions">${actions}</div></div>`
   const weekdays = year.weekdays.map(day => `<span>${esc(day)}</span>`).join('')
-  const months = year.months.map(month => `<section class="cy-month"><a class="cy-label" href="${esc(month.to)}">${esc(month.label)}</a><div class="cy-weekdays">${weekdays}</div><div class="cy-days">${
+  const months = year.months.map(month => `<section class="cy-month"><a class="cy-label" href="${esc(month.to)}">${esc(month.label)}</a><div class="cy-weekdays" aria-hidden="true">${weekdays}</div><div class="cy-days">${
     yearMonthDays(month).map(day => {
-      const classes = ['cy-day', !day.in_month && 'cy-out', day.unavailable && 'cy-blocked', day.in_month && day.date === year.today && 'cy-today'].filter(Boolean).join(' ')
-      return `<a class="${classes}" href="${esc(yearDayAddress(year.day_to, day.date))}" aria-label="${esc(yearDayLabel(day.date, year.locale, day, year.labels))}"><span>${day.number}</span>${day.booked ? '<i></i>' : ''}</a>`
+      const today = day.in_month && day.date === year.today
+      const classes = ['cy-day', !day.in_month && 'cy-out', day.unavailable && 'cy-blocked', today && 'cy-today'].filter(Boolean).join(' ')
+      return `<a class="${classes}" href="${esc(yearDayAddress(year.day_to, day.date))}" aria-label="${esc(yearDayLabel(day.date, year.locale, day, year.labels))}"${today ? ' aria-current="date"' : ''}><span>${day.number}</span>${
+        day.booked ? '<i></i>' : day.scheduled ? '<b></b>' : ''}</a>`
     }).join('')}</div></section>`).join('')
-  const { day, booked, weekday, monthLabel } = yearVisual
+  const { day, booked, scheduled, weekday, monthLabel } = yearVisual
   const rules = `
 ${root} .cy-year{align-self:stretch;flex:1;min-height:0;overflow:hidden;padding:var(--ds-gutter);display:flex;flex-direction:column;gap:${yearVisual.monthGap}px;font-family:Poppins,sans-serif}
 ${root} .cy-year a{color:inherit;text-decoration:none}
 ${root} .cy-header{display:flex;align-items:center;gap:${visual.headerActions.gap}px}
 ${root} .cy-title{flex:1;min-width:0;display:flex;align-items:center;gap:5px;${css(visual.month)}}
-${root} .cy-title svg,${root} .cy-round svg{fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:2}
+${root} .cy-title svg,${root} .cf-round svg{fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:2}
 ${root} .cy-actions{display:flex;gap:${visual.headerActions.gap}px}
-${root} .cy-round{display:flex;align-items:center;justify-content:center;width:${visual.headerButton.size}px;height:${visual.headerButton.size}px;border-radius:50%;background:var(--ink-border)}
+${roundButtonRule}
 ${root} .cy-wide{display:none}
 ${root} .cy-months{display:grid;grid-template-columns:repeat(${yearVisual.columns.phone},minmax(0,1fr));column-gap:${yearVisual.monthGutter * 2}px;row-gap:${yearVisual.monthGap}px}
-${root} .cy-month{display:flex;flex-direction:column;gap:3px;min-width:0}
+${root} .cy-month{display:flex;flex-direction:column;gap:${yearVisual.monthRowGap}px;min-width:0}
 ${root} .cy-label{min-height:${monthLabel.minHeight}px;display:flex;align-items:center;font-size:${monthLabel.fontSize}px;font-weight:${monthLabel.fontWeight}}
 ${root} .cy-weekdays,${root} .cy-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr))}
 ${root} .cy-weekdays span{text-align:center;color:var(--ink-secondary);font-size:${weekday.fontSize}px;line-height:${weekday.lineHeight}px;padding-block:${weekday.paddingVertical}px}
-${root} .cy-day{position:relative;height:${day.height}px;display:flex;justify-content:center;border-radius:${day.radius - 4}px}
+${root} .cy-day{position:relative;height:${day.height}px;display:flex;justify-content:center;border-radius:${day.cellRadius}px}
 ${root} .cy-day span{width:${day.number}px;height:${day.number}px;border-radius:${day.radius}px;display:flex;align-items:center;justify-content:center;font-size:${day.fontSize}px}
 ${root} .cy-out{color:var(--ink-secondary)}
 ${root} .cy-blocked{background:var(--ink-closed-fill)}
 ${root} .cy-blocked span{text-decoration:line-through}
 ${root} .cy-today span{background:var(--ink-accent);color:var(--ink-on-scrim);font-weight:600}
 ${root} .cy-day i{position:absolute;left:0;right:0;top:${booked.top}px;height:${booked.height}px;background:var(--ink-accent)}
+${root} .cy-day b{position:absolute;top:${scheduled.top}px;width:${scheduled.size}px;height:${scheduled.size}px;border-radius:50%;background:var(--ink-accent)}
 @media ${dashboardWidthQueries.md}{${root} .cy-phone{display:none}${root} .cy-wide{display:inline}}
 @media (min-width:${yearVisual.desktopWidth}px){${root} .cy-months{grid-template-columns:repeat(${yearVisual.columns.desktop},minmax(0,1fr))}}
 `

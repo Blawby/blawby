@@ -187,11 +187,11 @@ function prepareBusinessCalendar(event: H3Event, path: unknown, requestedOrg: un
   const gridOnly = !day && requestedView === 'homes' && !params.product_id
   // A workspace's year marks which days hold a booking: the days are aggregated by the agenda's records in SQL, not read as rows.
   const yearView = !params.product_id && !day && requestedView === 'year'
-  const yearDays = yearView ? prepareAgendaDays({ from: first, to: last, locationId: params.location_id, assignedMemberId: params.assigned_member_id, kinds }) : null
+  const yearDays = yearView ? prepareAgendaDays({ from: first, to: last, locationId: params.location_id, assignedMemberId: params.assigned_member_id, kinds, q: params.q }) : null
   const agenda = !yearView && !params.product_id && !gridOnly && (day || params.location_id || !['availability', 'homes', 'places'].includes(requestedView ?? '')) ? prepareAgenda({ organizationId: organizationScope }, {
     from: day ?? params.week ?? first, to: day ?? (params.week ? addLocalDays(params.week, 6) : last),
     organizationSlug: slug, locationId: params.location_id, assignedMemberId: params.assigned_member_id, kinds, spanningStays: Boolean(params.week),
-  }, null, { calendarStays: requestedView === 'month' || requestedView === 'year' || requestedView === undefined }) : null
+  }, null, { calendarStays: requestedView === 'month' || requestedView === undefined }) : null
   const operations = !day && requestedView === 'availability' && !params.product_id ? prepareEditorCatalog({
     organizationId: organizationScope, assignedUserId: { user: member.user, unrestricted: roleMatchesSql(member.role!, rolesAllowing({ products: ['read'] })) },
     locationId: params.location_id,
@@ -276,7 +276,7 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
   }
   const agendaRows = agenda ? take(agenda.queries.length) : []
   const payload = agenda && view !== 'homes' ? await agenda.read(agendaRows, Boolean(staff)) : null
-  const occupancy = yearDays ? yearDays.read(rows[cursor++]!) : null
+  const occupancy = yearDays ? yearDays.read(rows[cursor++]!, Boolean(staff)) : null
   const offeredKinds = payload?.available_kinds ?? occupancy?.available_kinds
   const sessions = product && product.kind !== 'stay' ? offeringSessions(product.id) : null
   const team = people ? people.read(take(people.queries.length)).members : []
@@ -385,16 +385,19 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
     ...(mayOpen ? { to: reservation(id) } : {}) }
   }
   const agendaFilters = !product && !day && standardViews.includes(view)
-  // A year carries, for each month, the days of it that are booked and unavailable; every day's date, label and address follow from its month.
-  const yearGrid = (booked: (date: string) => boolean, unavailable: (date: string) => boolean, marked: string | undefined): NonNullable<CatalogScreenDocument['year_grid']> => ({
+  // A year carries, for each month, the days of it with a night held, with a timed booking or post, and unavailable; every day's date, label
+  // and address follow from its month.
+  type YearMarks = { held: (date: string) => boolean; scheduled: (date: string) => boolean; unavailable: (date: string) => boolean }
+  const yearGrid = ({ held, scheduled, unavailable }: YearMarks, marked: string | undefined): NonNullable<CatalogScreenDocument['year_grid']> => ({
     title: periodTitle, locale, weekdays: shortWeekdays(locale, 'narrow'), ...(marked ? { today: marked } : {}),
     day_to: root({ view: 'month', month: 'YYYY-MM', date: 'YYYY-MM-DD', from: undefined }).to,
-    labels: { booked: platformText(locale, 'cms_metadata.stay.booked'), blocked: text('blocked') },
+    labels: { booked: platformText(locale, 'cms_metadata.stay.booked'), scheduled: text('scheduled'), blocked: text('blocked') },
     months: window.grids.map(({ date, cells }) => {
       const key = date.toString().slice(0, 7)
       const days = cells.filter(cell => cell.inMonth)
       return { key, label: formatCalendarDate(date.toString(), locale, { month: 'long' }), ...root({ view: 'month', month: key, date: undefined, from: undefined }),
-        booked: days.filter(cell => booked(cell.key)).map(cell => cell.number), unavailable: days.filter(cell => unavailable(cell.key)).map(cell => cell.number) }
+        booked: days.filter(cell => held(cell.key)).map(cell => cell.number), scheduled: days.filter(cell => scheduled(cell.key)).map(cell => cell.number),
+        unavailable: days.filter(cell => unavailable(cell.key)).map(cell => cell.number) }
     }),
   })
   const control: BusinessCalendarScreen = {
@@ -539,8 +542,8 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
         if (!found) throw new Error('The home calendar is missing a night in its date window')
         return found
       }
-      screen.year_grid = yearGrid(date => Boolean(night(date).booking_id && staysById.has(night(date).booking_id!)),
-        date => !night(date).booking_id && !night(date).available, homeToday)
+      screen.year_grid = yearGrid({ held: date => Boolean(night(date).booking_id && staysById.has(night(date).booking_id!)), scheduled: () => false,
+        unavailable: date => !night(date).booking_id && !night(date).available }, homeToday)
       return screen
     }
     const bars = stays.filter(stay => stay.product_id === home.product_id).map(stay => stayBar(stay.booking_id, stay.guest_name, home.internal_name, stay.check_in_date, stay.check_out_date,
@@ -666,10 +669,10 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
     }
   }
   if (view === 'year' && (occupancy || sessions) && !operation && !day) {
-    // An offering's day is booked when one of its times there holds a booking.
-    const claimed = new Set((sessions ?? []).filter(session => session.claimed > 0).map(session => session.id))
-    const timed = new Set(sessionItems.filter(item => claimed.has(item.id)).map(item => item.day_key))
-    screen.year_grid = yearGrid(date => occupancy ? occupancy.booked.has(date) : timed.has(date), isClosed, markedToday)
+    // An offering's year marks the days of its scheduled times, as its month lists them.
+    const times = new Set(items.filter(item => item.status !== 'cancelled').map(item => item.day_key))
+    screen.year_grid = yearGrid(occupancy ? { held: date => occupancy.held.has(date), scheduled: date => occupancy.scheduled.has(date), unavailable: isClosed }
+      : { held: () => false, scheduled: date => times.has(date), unavailable: isClosed }, markedToday)
   } else if ((payload || sessions) && !operation && !day && window.grids.length) {
     const stays = payload?.stays?.filter(stay => !params.q || matchesSearch(params.q, [stay.guest_name, stay.product_name]))
       .map(stay => stayBar(stay.id, stay.guest_name, stay.product_name, stay.check_in_date, stay.check_out_date, stay.guest_image_url, stay.viewer_can_read_details,

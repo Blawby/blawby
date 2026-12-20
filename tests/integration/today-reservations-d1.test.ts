@@ -9,7 +9,10 @@ import { createProduct } from '../../server/utils/product-management.ts'
 import { createSession, listBookableSessions, setProductBookingConfig } from '../../server/utils/availability.ts'
 import { createProductBooking } from '../../server/domain/product-bookings.ts'
 import { createTables } from './support/table-product.ts'
-import { createStay, updateStayHome, type StayAccess } from '../../server/domain/stays.ts'
+import { cancelStay, createStay, updateStayHome, type StayAccess } from '../../server/domain/stays.ts'
+import { setListingAccess } from '../../server/domain/conversation-participants.ts'
+import { createPost } from '../../server/utils/post-management.ts'
+import { publishPost } from '../../server/utils/social-publication.ts'
 import { sendGuestThreadReply } from '../../server/domain/guest-threads/operations.ts'
 import { resolveOrganizationMembership } from '../../server/utils/member-access.ts'
 import { handleTaskTools } from '../../server/utils/mcp-tools/tasks.ts'
@@ -224,22 +227,6 @@ test('Today shows every booking type as one card for its own business, with the 
       assert.deepEqual(result.bookings.map(booking => booking.booking_id), expected)
     }
 
-    // A year marks the stay's nights and the table's evening as booked, read in one batch, its days aggregated in SQL rather than read as records.
-    for (const [org, expected] of [['inn', [inTwoDays, addLocalDays(inTwoDays, 1), addLocalDays(inTwoDays, 2)]], ['bistro', [inTwoDays]]] as const) {
-      const path = `/dashboard/${org}/calendar?${new URLSearchParams({ view: 'year', month: inTwoDays.slice(0, 7) })}`
-      const response = await app.request(Object.assign(new Request('https://proof.example/api/dashboard/bookings/calendar?' + new URLSearchParams({ view: 'screen', path }), {
-        headers: { authorization: `Bearer ${token}`, 'x-blawby-timezone': ZONE },
-      }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
-      assert.equal(response.status, 200, await response.clone().text())
-      assert.deepEqual([metrics().batchRoundTrips, metrics().singleStatementRoundTrips], [1, 0])
-      const year = catalogScreenDocumentSchema.parse(await response.json()).year_grid
-      assert.ok(year, 'the year view draws a year grid')
-      const booked = year.months.flatMap(month => month.booked.map(day => `${month.key}-${String(day).padStart(2, '0')}`))
-      assert.deepEqual(booked, expected.filter(day => day.startsWith(inTwoDays.slice(0, 4))))
-      assert.equal(year.today, localToday)
-      assert.equal(year.day_to, `/dashboard/${org}/calendar?view=month&month=YYYY-MM&date=YYYY-MM-DD`)
-    }
-
     const law = await today('law', 'upcoming'), studio = await today('studio', 'upcoming'), inn = await today('inn', 'upcoming'), bistro = await today('bistro', 'upcoming')
     const shape = (card: TodayItem) => ({ id: card.id, headline: card.headline, line: card.line, action: card.action, to: card.to })
     const visit = (instant: string) => `${new Intl.DateTimeFormat('en', { timeZone: ZONE, weekday: 'short', month: 'short', day: 'numeric' }).format(new Date(instant))} · ${new Intl.DateTimeFormat('en', { timeZone: ZONE, hour: 'numeric', minute: '2-digit' }).format(new Date(instant))}`
@@ -372,6 +359,72 @@ test('Today shows every booking type as one card for its own business, with the 
     assert.deepEqual(await welcomes(), [])
     // The sent message is the conversation's, read back from the ledger.
     assert.equal(await db.prepare("SELECT body FROM messages WHERE conversation_id = ? AND author_kind = 'member'").bind(evaConsultation).first('body'), consultationMessage)
+
+    // A year marks each night a stay holds and the day of each timed booking and post, read in one batch, its days aggregated in SQL
+    // rather than read as records, with access, `q` and cancellation applied as the agenda applies them.
+    const yearOf = async (org: Org, year: string, bearer: string, q?: string) => {
+      const path = `/dashboard/${org}/calendar?${new URLSearchParams({ view: 'year', month: `${year}-01`, ...q ? { q } : {} })}`
+      const response = await app.request(Object.assign(new Request('https://proof.example/api/dashboard/bookings/calendar?' + new URLSearchParams({ view: 'screen', path }), {
+        headers: { authorization: `Bearer ${bearer}`, 'x-blawby-timezone': ZONE },
+      }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+      assert.equal(response.status, 200, await response.clone().text())
+      assert.deepEqual([metrics().batchRoundTrips, metrics().singleStatementRoundTrips], [1, 0])
+      const grid = catalogScreenDocumentSchema.parse(await response.json()).year_grid
+      assert.ok(grid, 'the year view draws a year grid')
+      assert.equal(grid.today, localToday)
+      assert.equal(grid.day_to, `/dashboard/${org}/calendar?view=month&month=YYYY-MM&date=YYYY-MM-DD`)
+      const dates = (pick: 'booked' | 'scheduled') => grid.months.flatMap(month => month[pick].map(day => `${month.key}-${String(day).padStart(2, '0')}`))
+      return { booked: dates('booked'), scheduled: dates('scheduled') }
+    }
+    const inYear = (year: string, days: string[]) => days.filter(day => day.startsWith(year))
+    const dianaNights = [inTwoDays, addLocalDays(inTwoDays, 1), addLocalDays(inTwoDays, 2)]
+    const stayYear = inTwoDays.slice(0, 4)
+
+    // A stay across New Year marks its nights in each year, and its checkout day in neither: Airbnb's night held.
+    const boundary = `${Number(inThreeDays.slice(0, 4)) + 1}-01-01`
+    const loft = await createProduct(db, { env, organizationId: 'inn', actor: { actorId: OWNER }, product: {
+      kind: 'stay', name: 'Harbor Loft', variants: [{ name: 'Night', prices: [{ unit_amount: 12_000, currency: 'USD' }] }],
+      stay: { location_id: 'inn-site', check_in_time: '16:00', check_out_time: '10:00', max_guests: 2, min_nights: 1, assigned_member_id: 'inn-owner' },
+    } })
+    await createStay(db, env, manager, { product_id: loft.id, idempotency_key: 'omar-stay', check_in_date: addLocalDays(boundary, -1), check_out_date: addLocalDays(boundary, 1),
+      adults: 1, children: 0, guest_name: 'Omar Hale', guest_email: 'omar@proof.example', guest_phone: '+12025550102', total_minor: 24_000 })
+    // A cancelled stay marks nothing.
+    const cancelled = await createStay(db, env, manager, { product_id: home.id, idempotency_key: 'cleo-stay', check_in_date: addLocalDays(inTwoDays, 10), check_out_date: addLocalDays(inTwoDays, 12),
+      adults: 1, children: 0, guest_name: 'Cleo Grant', guest_email: 'cleo@proof.example', guest_phone: '+12025550103', total_minor: 30_000 })
+    await cancelStay(db, env, manager, cancelled.id, { version: cancelled.version, actorRole: 'owner' })
+    const omarNights = [addLocalDays(boundary, -1), boundary]
+    for (const year of new Set([stayYear, boundary.slice(0, 4), addLocalDays(boundary, -1).slice(0, 4)])) {
+      assert.deepEqual(await yearOf('inn', year, token), { booked: inYear(year, [...dianaNights, ...omarNights].sort()), scheduled: [] })
+      // `q` keeps the guest or home it names.
+      assert.deepEqual((await yearOf('inn', year, token, 'diana')).booked, inYear(year, dianaNights))
+      assert.deepEqual((await yearOf('inn', year, token, 'harbor')).booked, inYear(year, omarNights))
+    }
+
+    // A member who may read only Harbor Loft's calendar sees its nights and none of Seaview Cottage's, and no posts.
+    await db.prepare("INSERT INTO user (id, name, email, emailVerified, createdAt, updatedAt) VALUES ('today-member', 'Mia', 'member@proof.example', 1, 0, 0)").run()
+    await db.prepare("INSERT INTO account (id, accountId, providerId, userId, password, createdAt, updatedAt) VALUES ('member-account', 'today-member', 'credential', 'today-member', ?, 0, 0)").bind(await hashPassword(PASSWORD)).run()
+    await db.prepare("INSERT INTO member (id, organizationId, userId, role, createdAt) VALUES ('inn-member', 'inn', 'today-member', 'member', 0)").run()
+    const innOwner = await resolveOrganizationMembership(env, { organizationId: 'inn', userId: OWNER })
+    assert.ok(innOwner)
+    await setListingAccess(db, env, { ...innOwner, env }, { listingId: loft.id, memberId: 'inn-member', access: 'calendar' })
+    const memberSigned = await createAuth(env).api.signInEmail({ body: { email: 'member@proof.example', password: PASSWORD }, asResponse: true })
+    assert.equal(memberSigned.status, 200)
+    const memberToken = memberSigned.headers.get('set-auth-token')
+    assert.ok(memberToken)
+    for (const year of new Set([stayYear, boundary.slice(0, 4), addLocalDays(boundary, -1).slice(0, 4)])) {
+      assert.deepEqual(await yearOf('inn', year, memberToken), { booked: inYear(year, omarNights), scheduled: [] })
+    }
+
+    // The table's evening and a published post are days with something scheduled, not nights held; `q` keeps the post by its title.
+    const post = await createPost(db, env, 'bistro', { post: { title: 'Harvest dinner', body: 'Five courses from the farm.' }, idempotencyKey: 'harvest-post' }, OWNER)
+    const published = await publishPost(env, 'bistro', post.post.id, { expectedUpdatedAt: post.post.updated_at, targets: [{ channel: 'organization' }] }, OWNER)
+    assert.deepEqual(published.outcomes.map(outcome => outcome.status), ['published'])
+    const postDay = localDateAt(new Date(String(await db.prepare('SELECT published_at FROM content_documents WHERE id = ?').bind(post.post.id).first('published_at'))), ZONE)
+    for (const year of new Set([stayYear, postDay.slice(0, 4)])) {
+      assert.deepEqual(await yearOf('bistro', year, token), { booked: [], scheduled: inYear(year, [...new Set([inTwoDays, postDay])].sort()) })
+      assert.deepEqual((await yearOf('bistro', year, token, 'harvest')).scheduled, inYear(year, [postDay]))
+      assert.deepEqual((await yearOf('bistro', year, token, 'nora')).scheduled, inYear(year, [inTwoDays]))
+    }
   } finally {
     await runtime.dispose()
   }

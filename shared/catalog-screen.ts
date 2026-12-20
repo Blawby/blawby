@@ -491,15 +491,19 @@ const dateGridSchema = z.object({
       detail: z.optional(z.string()), booking_count: z.optional(z.object({ value: z.string(), noun: z.string() })), note: z.optional(z.string()) })),
   })),
 })
-/** A year as twelve mini-months: each lists the days of its month that are booked or unavailable, and a day opens at `day_to`'s address. */
+/**
+ * A year as twelve mini-months: each lists the days of its month with a night held (`booked`, by `heldNights`), with a timed booking or post
+ * (`scheduled`), and unavailable, and a day opens at `day_to`'s address.
+ */
+const monthDay = z.int().check(z.gte(1)).check(z.lte(31))
 const yearGridSchema = z.object({
   title: z.string(), locale: z.string(), weekdays: z.array(z.string()).check(z.length(7)),
   /** As the date grid's: absent, the screen marks the reader's device date and the first frame marks none. */
   today: z.optional(calendarDate),
   /** Each day's address, with YYYY-MM-DD for the day and YYYY-MM for its month. */
-  day_to: z.string(), labels: z.object({ booked: z.string(), blocked: z.string() }),
+  day_to: z.string(), labels: z.object({ booked: z.string(), scheduled: z.string(), blocked: z.string() }),
   months: z.array(z.object({ ...calendarLink, key: z.string(), label: z.string(),
-    booked: z.array(z.int().check(z.gte(1)).check(z.lte(31))), unavailable: z.array(z.int().check(z.gte(1)).check(z.lte(31))) })).check(z.length(12)),
+    booked: z.array(monthDay), scheduled: z.array(monthDay), unavailable: z.array(monthDay) })).check(z.length(12)),
 })
 const calendarFilterSchema = z.object({
   label: z.string(), value: z.string(),

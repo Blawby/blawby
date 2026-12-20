@@ -31,29 +31,31 @@ function YearMonths({ year, ink, go, activeDay }: { year: Year; ink: CatalogInk;
   const link = useLink()
   const columns = yearColumns(useWindowDimensions().width)
   const today = markedToday(year.today)
-  const { day: cell, booked: line } = yearVisual
+  const { day: cell, booked: line, scheduled: dot } = yearVisual
   return <View style={{ flexDirection: 'row', flexWrap: 'wrap', rowGap: yearVisual.monthGap, marginHorizontal: -yearVisual.monthGutter }}>
-    {year.months.map(month => <View key={month.key} testID={`month-${month.key}`} style={{ width: `${100 / columns}%`, paddingHorizontal: yearVisual.monthGutter, gap: 3 }}>
+    {year.months.map(month => <View key={month.key} testID={`month-${month.key}`} style={{ width: `${100 / columns}%`, paddingHorizontal: yearVisual.monthGutter, gap: yearVisual.monthRowGap }}>
       <Pressable {...link(month.to, () => go(month.to))} style={{ minHeight: yearVisual.monthLabel.minHeight, justifyContent: 'center' }}>
         <Text style={{ color: ink.text, fontSize: yearVisual.monthLabel.fontSize, fontWeight: yearVisual.monthLabel.fontWeight }}>{month.label}</Text>
       </Pressable>
       <View style={{ flexDirection: 'row' }}>
-        {year.weekdays.map((day, index) => <Text key={index} style={{ flex: 1, minWidth: 0, textAlign: 'center', color: ink.secondary, ...yearVisual.weekday }}>{day}</Text>)}
+        {year.weekdays.map((day, index) => <Text key={index} aria-hidden style={{ flex: 1, minWidth: 0, textAlign: 'center', color: ink.secondary, ...yearVisual.weekday }}>{day}</Text>)}
       </View>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
         {yearMonthDays(month).map(day => {
           const to = yearDayAddress(year.day_to, day.date)
           const marked = day.in_month && day.date === today
           const picked = day.in_month && day.date === activeDay
-          return <Pressable key={day.date} testID={`day-${day.date}`} accessibilityLabel={yearDayLabel(day.date, year.locale, day, year.labels)} aria-selected={marked || picked}
+          return <Pressable key={day.date} testID={`day-${day.date}`} accessibilityLabel={yearDayLabel(day.date, year.locale, day, year.labels)}
+            aria-current={picked ? 'page' : marked ? 'date' : undefined}
             {...link(to, () => go(to))}
-            style={({ hovered }: { hovered?: boolean }) => ({ width: `${100 / 7}%`, height: cell.height, alignItems: 'center', borderRadius: cell.radius - 4,
+            style={({ hovered }: { hovered?: boolean }) => ({ width: `${100 / 7}%`, height: cell.height, alignItems: 'center', borderRadius: cell.cellRadius,
               borderWidth: picked ? 1 : 0, borderColor: ink.accent, backgroundColor: picked ? ink.today_fill : day.unavailable ? ink.closed_fill : hovered ? ink.muted : undefined })}>
             <View style={{ width: cell.number, height: cell.number, borderRadius: cell.radius, alignItems: 'center', justifyContent: 'center', backgroundColor: marked ? ink.accent : undefined }}>
               <Text style={{ color: marked ? ink.on_scrim : day.in_month ? ink.text : ink.secondary, fontSize: cell.fontSize, fontWeight: marked ? '600' as const : '400' as const,
                 textDecorationLine: day.unavailable ? 'line-through' : 'none' }}>{day.number}</Text>
             </View>
-            {day.booked ? <View aria-hidden style={{ position: 'absolute', left: 0, right: 0, top: line.top, height: line.height, backgroundColor: ink.accent }} /> : null}
+            {day.booked ? <View aria-hidden style={{ position: 'absolute', left: 0, right: 0, top: line.top, height: line.height, backgroundColor: ink.accent }} />
+              : day.scheduled ? <View aria-hidden style={{ position: 'absolute', top: dot.top, width: dot.size, height: dot.size, borderRadius: dot.size / 2, backgroundColor: ink.accent }} /> : null}
           </Pressable>
         })}
       </View>
@@ -108,7 +110,7 @@ export const DateGrid = memo(function DateGrid({ grid, year, ink, go, activeDay,
       {grid ? <View style={{ gap: 16 }}>
         {months.map(month => <View key={month.key} testID={`month-${month.key}`} style={{ gap: 3 }}>
           <View style={{ flexDirection: 'row' }}>
-            {grid.weekdays.map((day, index) => <Text key={index} style={{ flex: 1, minWidth: 0, paddingVertical: 4, textAlign: 'center',
+            {grid.weekdays.map((day, index) => <Text key={index} aria-hidden style={{ flex: 1, minWidth: 0, paddingVertical: 4, textAlign: 'center',
               color: ink.secondary, fontSize: 11, lineHeight: 16 }}>{day}</Text>)}
           </View>
           {Array.from({ length: Math.ceil(month.days.length / 7) }, (_, week) => {
@@ -134,7 +136,8 @@ export const DateGrid = memo(function DateGrid({ grid, year, ink, go, activeDay,
                   const open = day.to ? link(day.to, () => go(day.to!)) : {}
                   const marked = day.in_month && day.date === today
                   return <View key={day.date} testID={`day-${day.date}`} style={{ width: `${100 / 7}%`, paddingHorizontal: 2 }}>
-                    <Pressable accessibilityLabel={day.accessibility_label} aria-selected={marked || picked}
+                    <Pressable accessibilityLabel={day.accessibility_label}
+                      {...(selection?.selecting ? { 'aria-pressed': picked } : { 'aria-current': activeDay === day.date ? 'page' as const : marked ? 'date' as const : undefined })}
                       disabled={selection?.selecting ? !selectable : !day.to}
                       {...(selection?.selecting ? { accessibilityRole: 'button' as const, onPress: () => selection.choose(day.date) } : open)}
                       style={({ hovered }: { hovered?: boolean }) => ({ flex: 1, minHeight: height, minWidth: 0, overflow: 'hidden', alignItems: 'center',

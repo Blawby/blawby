@@ -31,7 +31,7 @@ if (session) authClient.hydrateSession(session as Parameters<typeof authClient.h
 
 const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
 // A page navigation sends no header: the cookie names the reader's zone to the next page the server draws (server/utils/request-scope.ts).
-document.cookie = `${VIEWER_TIMEZONE_COOKIE}=${encodeURIComponent(timeZone)}; path=/; max-age=31536000; samesite=lax; secure`
+document.cookie = `${VIEWER_TIMEZONE_COOKIE}=${encodeURIComponent(timeZone)}; path=/; max-age=31536000; samesite=lax${location.protocol === 'https:' ? '; secure' : ''}`
 
 /** The browser sends the session cookie and its languages itself; the server reads the day in the reader's own timezone. */
 export async function requestInit(): Promise<{ credentials: RequestCredentials; headers: Record<string, string> }> {

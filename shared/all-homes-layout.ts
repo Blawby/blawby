@@ -19,8 +19,8 @@ export type VisibleStay = {
   day: { date: string; label: string }
   left: number; right: number; startsHere: boolean; endsHere: boolean
   /**
-   * The bar's caption, decided once when the window places the stay: by the nights the stay holds, not by the columns a window happens to draw,
-   * so the first paint, which draws every opening day, and the live grid, which draws only the days in view, say the same. A stay that owes is
+   * The bar's caption, decided once when the window places the stay, by the days of it the window draws (`stayCaption`): a stay with one
+   * column showing reads as its initial, not a clipped name. The first paint and the live grid each pass the columns they draw. A stay that owes is
    * overdue on its last part only, the home it ends at, not on the part at a home the guest moved from; its mark sits on that checkout end.
    */
   caption: { name: boolean; mark: boolean; overdue: boolean }
@@ -38,8 +38,10 @@ export function staysInView(bookings: Iterable<CalendarBarStay>, columns: Visibl
     const end = indices.get(stay.check_out_date)
     // A part that goes on at another home has a straight edge there, not a check-in or checkout end.
     const endsHere = end !== undefined && !stay.continues_to
+    // The caption fits the part drawn: the days of the bar inside the window, so a long stay at the window's edge reads as its initial.
+    const drawn = (end === undefined ? columns.length : end + 1 / 3) - (start === undefined ? 0 : start + 1 / 3)
     const bar = { stay, key: stay.segment_key ?? stay.booking_id, day: columns[start ?? 0]!, startsHere: start !== undefined && !stay.continues_from, endsHere,
-      caption: { ...stayCaption(calendarDayOffset(stay.check_in_date, stay.check_out_date)), overdue: Boolean(stay.owed_minor) && !stay.continues_to },
+      caption: { ...stayCaption(drawn), overdue: Boolean(stay.owed_minor) && !stay.continues_to },
       left: start === undefined ? 0 : (start + 1 / 3) * dayWidth + 2,
       right: end === undefined ? columns.length * dayWidth : (end + 1 / 3) * dayWidth - 2 }
     const existing = rows.get(stay.product_id)

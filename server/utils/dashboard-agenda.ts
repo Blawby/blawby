@@ -17,6 +17,7 @@ import { staySegmentsFrom, type Stay } from '~/server/domain/stays'
 import { STAY_CHANNEL_LABELS, stayGuestFirstName } from '~/shared/bookings'
 import { getVerticalCopy } from '~/utils/vertical-copy'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
+import { searchFieldsMatchSql } from '~/server/domain/search'
 
 export const AGENDA_KINDS = ['booking', 'post', 'stay'] as const
 export type AgendaKind = typeof AGENDA_KINDS[number]
@@ -199,25 +200,59 @@ export function offeredAgendaKinds(organizations: BatchQuery): BatchQuery {
  * The days a host's calendar year marks booked, from the agenda's own records and access, aggregated in SQL: each stay night once, and each
  * timed start once by its minute, whose day is its own zone's. One statement, with which of bookings and stays the business takes.
  */
-export function prepareAgendaDays(query: { from: string; to: string; locationId?: string; assignedMemberId?: string; kinds?: readonly AgendaKind[] }) {
+/** A business's published posts over the agenda's days: the agenda draws them, and a calendar year marks their days. */
+function publishedPostsFrom(org: string, orgParams: unknown[], wide: string | null, query: { from: string; to: string; organizationId?: string; locationId?: string }) {
+  return {
+    sql: `FROM content_documents p
+      JOIN organization s ON s.id = p.organization_id
+      LEFT JOIN business_locations l ON l.id = p.location_id AND l.organization_id = p.organization_id
+     WHERE p.kind = 'social_post' AND p.row_role = 'root' AND p.organization_id = ${org}
+       ${wide ? `AND (${wide})` : ''}
+       ${query.organizationId ? 'AND p.organization_id = ?' : ''} ${query.locationId ? 'AND p.location_id = ?' : ''}
+       AND p.status = 'published' AND p.published_at BETWEEN ? AND ?`,
+    params: [...orgParams, ...(query.organizationId ? [query.organizationId] : []), ...(query.locationId ? [query.locationId] : []),
+      `${addLocalDays(query.from, -2)}T00:00:00.000Z`, `${addLocalDays(query.to, 2)}T23:59:59.999Z`],
+  }
+}
+
+/**
+ * The days a host's calendar year marks, from the agenda's own records, posts and access, aggregated in SQL in one statement: each night
+ * held once, at the home it was held at; each timed start and published post once by its minute, whose day is its own zone's. `q` keeps
+ * what matches by the one search rule: a booking by its guest or home, a post by its title. With which kinds the business offers.
+ */
+export function prepareAgendaDays(query: { from: string; to: string; locationId?: string; assignedMemberId?: string; kinds?: readonly AgendaKind[]; q?: string }) {
   assertCalendarDate(query.from)
   assertCalendarDate(query.to)
   const wants = (kind: AgendaKind) => !query.kinds?.length || query.kinds.includes(kind)
-  const days = bookedRecordsInRange({ ...BATCH_VIEWER, organizationWide: roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ operations: ['read'] })) }, {
+  const wide = roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ operations: ['read'] }))
+  const booked = bookedRecordsInRange({ ...BATCH_VIEWER, organizationWide: wide }, {
     from: query.from, to: query.to, includeAssignedStays: true, includeCalendarGrants: true, sessionConversations: false,
     timedLocationId: query.locationId, assignedMemberId: query.assignedMemberId,
-    days: { slots: wants('booking'), nights: wants('stay') && !query.assignedMemberId, locationId: query.locationId },
+    days: { slots: wants('booking'), nights: wants('stay') && !query.assignedMemberId, locationId: query.locationId, search: query.q },
   })
+  // As the agenda's: posts are the business's, so a filter by the member they are assigned to leaves them out.
+  const posts = wants('post') && !query.assignedMemberId ? publishedPostsFrom(BATCH_VIEWER.organization, [], wide, query) : null
+  const postMatch = posts && query.q ? searchFieldsMatchSql(query.q, ["COALESCE(NULLIF(TRIM(p.title), ''), NULLIF(TRIM(p.summary), ''), '')"]) : null
   const offered = offeredAgendaKinds({ query: `SELECT ${BATCH_VIEWER.organization}`, params: [] })
   return {
-    query: { query: `WITH agenda_days AS (${days.query}) SELECT (SELECT json_group_array(json_array(at, timezone)) FROM agenda_days) AS days, offered.booking, offered.stay
-      FROM (${offered.query}) offered`, params: [...days.params ?? [], ...offered.params ?? []] } satisfies BatchQuery,
-    read(result: D1Result) {
+    query: { query: `WITH agenda_days AS (${booked.query}${posts ? `
+        UNION SELECT 'post' AS kind, substr(p.published_at, 1, 16) AS at, s.timezone AS timezone ${posts.sql}${postMatch ? ` AND ${postMatch.sql}` : ''}` : ''})
+      SELECT (SELECT json_group_array(json_array(kind, at, timezone)) FROM agenda_days) AS days, offered.booking, offered.stay
+      FROM (${offered.query}) offered`, params: [...booked.params ?? [], ...posts?.params ?? [], ...postMatch?.params ?? [], ...offered.params ?? []] } satisfies BatchQuery,
+    /** Nights held, and days with a timed booking or post; posts only for a reader who is not staff, as the agenda shows them. */
+    read(result: D1Result, isStaff: boolean) {
       const row = result.results[0] as { days: string; booking: number; stay: number } | undefined
       if (!row) throw new Error('The calendar year was read without its booked days')
-      const booked = new Set((JSON.parse(row.days) as Array<[string, string | null]>).map(([at, timezone]) => timezone ? localDateAt(instantDate(at + ':00Z'), timezone) : at)
-        .filter(day => day >= query.from && day <= query.to))
-      return { booked, available_kinds: (['booking', 'stay'] as const).filter(kind => kind === 'booking' ? row.booking : row.stay) }
+      const held = new Set<string>(), scheduled = new Set<string>()
+      for (const [kind, at, timezone] of JSON.parse(row.days) as Array<['night' | 'slot' | 'post', string, string | null]>) {
+        if (kind === 'night') { held.add(at); continue }
+        if (kind === 'post' && isStaff) continue
+        if (!timezone || !isValidTimezone(timezone)) throw new Error(`A calendar ${kind} has no valid timezone`)
+        const day = localDateAt(instantDate(at + ':00Z'), timezone)
+        if (day >= query.from && day <= query.to) scheduled.add(day)
+      }
+      const offers = { booking: Boolean(row.booking), stay: Boolean(row.stay), post: !isStaff }
+      return { held, scheduled, available_kinds: AGENDA_KINDS.filter(kind => offers[kind]) }
     },
   }
 }
@@ -268,6 +303,7 @@ export function prepareAgenda(
   })
   const bookingIndex = readBookings ? sets.push({ name: 'agenda_bookings', order: 'starts_at, id', ...(document ? booked : withViewer(viewer, booked)) }) - 1 : -1
   const showPosts = Boolean(scope.organizationId && (!staff || document))
+  const postsFrom = publishedPostsFrom(org, orgParams, wide, query)
   const postIndex = showPosts && wants('post') && !query.assignedMemberId ? sets.push({
     name: 'agenda_posts',
     query: `
@@ -276,15 +312,8 @@ export function prepareAgenda(
            p.organization_id, s.name AS organization_name, s.vertical, p.location_id, l.title AS location_title, s.timezone, NULL AS guest_image_url,
            'content_document' AS picture_owner_type, p.id AS picture_owner_id, COALESCE(l.title, s.name, s.subdomain, s.id) AS resource_title,
            0 AS viewer_seated, 0 AS viewer_can_read_details
-      FROM content_documents p
-      JOIN organization s ON s.id = p.organization_id
-      LEFT JOIN business_locations l ON l.id = p.location_id AND l.organization_id = p.organization_id
-     WHERE p.kind = 'social_post' AND p.row_role = 'root' AND p.organization_id = ${org}
-       ${wide ? `AND (${wide})` : ''}
-       ${query.organizationId ? 'AND p.organization_id = ?' : ''} ${query.locationId ? 'AND p.location_id = ?' : ''}
-       AND p.status = 'published' AND p.published_at BETWEEN ? AND ?`,
-    params: [...orgParams, ...(query.organizationId ? [query.organizationId] : []), ...(query.locationId ? [query.locationId] : []),
-      `${addLocalDays(query.from, -2)}T00:00:00.000Z`, `${addLocalDays(query.to, 2)}T23:59:59.999Z`],
+      ${postsFrom.sql}`,
+    params: postsFrom.params,
   }) - 1 : -1
   const mediaIndex = sets.length
   const field = (name: string) => `json_extract(owner.value, '$.${name}')`

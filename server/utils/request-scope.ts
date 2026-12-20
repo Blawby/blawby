@@ -49,6 +49,6 @@ export function requestNow(event: H3Event | HTTPEvent): Date {
 
 /** The reader's own time zone: the app's `x-blawby-timezone` header on its reads, or on a page navigation the cookie the web dashboard wrote. */
 export function viewerTimeZone(event: H3Event): string | null {
-  const timezone = event.req.headers.get('x-blawby-timezone') ?? getCookie(event, VIEWER_TIMEZONE_COOKIE) ?? null
-  return isValidTimezone(timezone) ? timezone : null
+  // Each is checked on its own, so an invalid header does not hide a valid cookie.
+  return [event.req.headers.get('x-blawby-timezone'), getCookie(event, VIEWER_TIMEZONE_COOKIE)].find(isValidTimezone) ?? null
 }

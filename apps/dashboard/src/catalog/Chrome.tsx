@@ -61,8 +61,11 @@ export function ViewBar({ doc, ink, go, headless }: { doc: CatalogScreenDocument
   // A month grid's view bar keeps Vue's 24 px from the toolbar above it and the month heading below it.
   return <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: doc.presentation.gap, ...doc.date_grid && { marginVertical: 24 - doc.presentation.gap } }}>
     {filters ?? <View />}
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
-      {actions.map(item => <ActionButton key={item.id} item={item} ink={ink} go={go} />)}
+    {/* The first action, the screen's own (Add), and the period steps stay in view; the other actions between them are one row that scrolls
+        sideways on a narrow screen, as the filter pills do, so none is cut off. */}
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1, minWidth: 0, maxWidth: '100%' }}>
+      {actions[0] ? <ActionButton item={actions[0]} ink={ink} go={go} /> : null}
+      {actions.length > 1 ? <ChipRow>{actions.slice(1).map(item => <ActionButton key={item.id} item={item} ink={ink} go={go} />)}</ChipRow> : null}
       {steps.length ? <Steps items={steps} ink={ink} go={go} /> : null}
     </View>
   </View>
@@ -79,23 +82,18 @@ export function Filters({ doc, ink, go }: { doc: CatalogScreenDocument; ink: Cat
     </View>)}
   </View>
   if (!doc.filter_label || !linked.length) return null
-  // Segmented: the choices share one muted track and the chosen one is raised in it. Pills are a calendar's small ones. Otherwise each is the shared chip, in one row that scrolls.
-  const segmented = doc.filter_style === 'segmented'
-  const pills = doc.filter_style === 'pills'
-  if (!segmented && !pills) return <ChipRow accessibilityRole="tablist" accessibilityLabel={doc.filter_label}>
+  // Segmented: the choices share one muted track and the chosen one is raised in it. Otherwise each is the shared chip, in one row that scrolls.
+  if (doc.filter_style !== 'segmented') return <ChipRow accessibilityRole="tablist" accessibilityLabel={doc.filter_label}>
     {linked.map(filter => <Chip key={filter.value} accessibilityRole="tab" aria-selected={doc.active_filter === filter.value} label={filter.label}
       selected={doc.active_filter === filter.value} ink={ink} onPress={() => go(filter.to!)} />)}
   </ChipRow>
-  return <View accessibilityRole="tablist" accessibilityLabel={doc.filter_label} style={segmented
-    ? { flexDirection: 'row', gap: 8, padding: 4, borderRadius: 999, backgroundColor: ink.muted, marginBottom: 28 } : { flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}>
+  return <View accessibilityRole="tablist" accessibilityLabel={doc.filter_label} style={{ flexDirection: 'row', gap: 8, padding: 4, borderRadius: 999, backgroundColor: ink.muted, marginBottom: 28 }}>
     {linked.map(filter => {
       const active = doc.active_filter === filter.value
       return <Pressable key={filter.value} accessibilityRole="tab" aria-selected={active} onPress={() => go(filter.to!)}
-        style={segmented ? { flex: 1, height: 40, borderRadius: 999, alignItems: 'center', justifyContent: 'center',
-          ...(active ? { backgroundColor: ink.card, shadowColor: ink.shadow, shadowOpacity: 0.06, shadowRadius: 3, shadowOffset: { width: 0, height: 1 }, elevation: 1 } : {}) }
-          : { height: 40, paddingHorizontal: 9, borderRadius: 20, justifyContent: 'center', backgroundColor: active ? ink.text : ink.muted }}>
-        <Text style={segmented ? { color: active ? ink.text : ink.secondary, fontSize: 14, lineHeight: 20, fontWeight: '600' as const }
-          : { color: active ? ink.background : ink.text, fontSize: 13, lineHeight: 24, fontWeight: '500' as const }}>{filter.label}</Text></Pressable>
+        style={{ flex: 1, height: 40, borderRadius: 999, alignItems: 'center', justifyContent: 'center',
+          ...(active ? { backgroundColor: ink.card, shadowColor: ink.shadow, shadowOpacity: 0.06, shadowRadius: 3, shadowOffset: { width: 0, height: 1 }, elevation: 1 } : {}) }}>
+        <Text style={{ color: active ? ink.text : ink.secondary, fontSize: 14, lineHeight: 20, fontWeight: '600' as const }}>{filter.label}</Text></Pressable>
     })}
   </View>
 }

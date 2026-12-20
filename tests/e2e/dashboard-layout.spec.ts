@@ -396,7 +396,7 @@ test('the listing editor shows room arrangements, stay pricing and full gallery 
   const scope = `?product_id=${home.id}`
   for (const [path, name] of [
     [`${listing}/availability/preparation-time`, 'listing-preparation'],
-    [`${calendar}/turnover_days${scope}&category=availability`, 'calendar-preparation'],
+    [`${calendar}/preparation-time${scope}&category=availability`, 'calendar-preparation'],
   ] as const) {
     await open(page, path)
     await expect(page.getByText('These nights are blocked before and after each reservation, for all bookings.', { exact: true })).toBeVisible()
@@ -787,7 +787,7 @@ test('All Homes and selected-night pricing render from the calendar at phone and
   await page.setViewportSize(desktop)
   await shot('selected-price-1280')
 
-  const windowPath = `${root}/calendar/settings/stay/max_days_notice?product_id=${home.id}&category=availability`
+  const windowPath = `${root}/calendar/settings/stay/availability-window?product_id=${home.id}&category=availability`
   await open(page, windowPath)
   const twoYears = page.getByRole('radio', { name: '24 months', exact: true })
   await twoYears.scrollIntoViewIfNeeded()
@@ -978,10 +978,6 @@ test('Today and Messages show accurate reservation details at phone and desktop 
 test('Today shows a mid-stay reservation and the host and guest see their own sections', async ({ page, browser, baseURL }, testInfo) => {
   test.setTimeout(60_000)
   let printedItinerary = ''
-  await page.exposeFunction('captureItinerary', (body: string) => { printedItinerary = body })
-  await page.addInitScript(() => {
-    window.print = () => { void (window as unknown as { captureItinerary(body: string): Promise<void> }).captureItinerary(document.body.innerText) }
-  })
 
   const tenant = seededTenant('lodging')
   const root = `/dashboard/${tenant.slug}`
@@ -997,13 +993,12 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
     const response = await page.goto(root)
     expect(response?.status()).toBe(200)
     const html = await response!.text()
-    const prefix = [...html.matchAll(/data-first-card="([^"]+)"|data-first-part="(today-follow-ups)"/g)].map(match => match[1] ?? match[2])
+    const prefix = [...html.matchAll(/data-first-card="([^"]+)"|data-first-part="(today-section:[^"]+)"/g)].map(match => match[1] ?? match[2])
     expect(prefix[0]).toMatch(/^today-item:arrival:/)
-    expect(prefix).toContain('today-follow-ups')
     const staying = page.locator('[data-testid^="today-item:staying:"]').filter({ has: page.getByText('Cabin 05', { exact: true }) })
     await expect(staying).toContainText('All day')
     await expect(staying).toContainText('stays for 2 more days')
-    const live = await page.locator('#root :is([data-testid^="today-item:"], [data-testid="today-follow-ups"])')
+    const live = await page.locator('#root :is([data-testid^="today-item:"], [data-testid^="today-section:"])')
       .evaluateAll(nodes => nodes.map(node => node.getAttribute('data-testid')))
     expect(live.filter(id => prefix.includes(id ?? ''))).toEqual(prefix)
     await expectDashboardFont(staying.getByText('All day', { exact: true }))
@@ -1034,7 +1029,13 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
       const threadResponse = await page.request.get(threadURL)
       expect(threadResponse.status()).toBe(200)
       expect(catalogScreenDocumentSchema.parse(await threadResponse.json()).read_ahead).toEqual(declared)
-      const ahead = declared.map(to => resolveDashboardRoute(to)!.documentPath)
+      // The reservation names the screens it reads ahead (Manage reservation and the dates) in its own document.
+      const reservationResponse = await page.request.get(resolveDashboardRoute(declared[0]!)!.documentPath)
+      expect(reservationResponse.status()).toBe(200)
+      const reservationAhead = catalogScreenDocumentSchema.parse(await reservationResponse.json()).read_ahead ?? []
+      expect(reservationAhead.map(to => to.split('?')[0]!.slice(declared[0]!.length)).sort()).toEqual(['/dates', '/manage'])
+      // On a wide screen the reservation already sits beside the thread, so the screens it declares are background reads too.
+      const ahead = [...declared, ...width === 375 ? [] : reservationAhead].map(to => resolveDashboardRoute(to)!.documentPath)
       // Complete the visible panes' background reads before counting the requests caused by this tap.
       await page.waitForFunction(paths => {
         const completed = new Set((performance.getEntriesByType('resource') as PerformanceResourceTiming[]).filter(entry => entry.responseEnd > 0).map(entry => {
@@ -1053,13 +1054,12 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
       reservationPath = new URL(page.url()).pathname
       await expect(page.locator('#dashboard-panel-booking-details').getByText('Currently hosting · 2 days left', { exact: true })).toBeVisible()
       const reservation = resolveDashboardRoute(reservationPath)!.documentPath
-      const dates = resolveDashboardRoute(reservationPath + '/dates')!.documentPath
       // The third pane on wide screens has already read the reservation beside the thread.
-      const expected = width === 375 ? ['/api/analytics/interactions', reservation, dates] : []
+      const expected = width === 375 ? ['/api/analytics/interactions', reservation, ...reservationAhead.map(to => resolveDashboardRoute(to)!.documentPath)] : []
       await expect.poll(() => reservationReads.slice().sort()).toEqual(expected.sort())
       page.off('request', countReservationRead)
       await writeFile(testInfo.outputPath(`stay-host-parity-reservation-requests-${width}.json`), JSON.stringify(reservationReads, null, 2))
-      expect(reservationReads.filter(path => path.startsWith('/api/dashboard/catalog?'))).toHaveLength(width === 375 ? 2 : 0)
+      expect(reservationReads.filter(path => path.startsWith('/api/dashboard/catalog?'))).toHaveLength(width === 375 ? 3 : 0)
     }
     const record = page.locator('#dashboard-panel-booking-details')
     await expect(record.getByText('Currently hosting · 2 days left', { exact: true })).toBeVisible()
@@ -1073,69 +1073,65 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
 
     await expect(record.getByText('Currently hosting · 2 days left', { exact: true })).toBeVisible()
     await expect(record.getByTestId(width === 375 ? 'catalog-message' : 'dashboard-action-message')).toBeVisible()
-    for (const section of ['Getting there', 'How to get inside', 'House rules', 'Checkout details', 'Visit the Help Center', 'Get a PDF for visa purposes']) {
-      await expect(record.getByText(section, { exact: true }).first()).toBeVisible()
+    // The host's record is Airbnb's host reservation: the guest's itinerary is one Arrival guide row, and the changes are one Manage reservation.
+    for (const section of ['Getting there', 'How to get inside', 'House rules', 'Checkout details', 'Visit the Help Center', 'Get a PDF for visa purposes', 'Record a payment']) {
+      await expect(record.getByText(section, { exact: true })).toHaveCount(0)
     }
-    await expect(record.getByText('The lockbox code is 4821.', { exact: false })).toBeVisible()
-    await expect(record.getByText('Manage reservation', { exact: true })).toHaveCount(0)
-    for (const [id, leaf] of [['dates', 'dates'], ['cancel', 'cancel'], ['home', 'home']] as const) {
-      const action = record.getByTestId(`catalog-${id}`)
-      await action.scrollIntoViewIfNeeded()
-      await action.click()
+    await expect(record.getByTestId('catalog-itinerary')).toHaveCount(0)
+    await expect(record.getByText('Arrival guide', { exact: true })).toBeVisible()
+    for (const [id, leaf] of [['record_payment', 'payment'], ['dates', 'dates'], ['cancel', 'cancel'], ['home', 'home']] as const) {
+      const manage = record.getByTestId('catalog-manage')
+      await manage.scrollIntoViewIfNeeded()
+      await expect(manage).toContainText('Manage reservation')
+      await manage.click()
+      await expect(page).toHaveURL(new RegExp(`${reservationPath}/manage$`))
+      await page.locator('#dashboard-panel-booking-manage').getByTestId(`catalog-${id}`).click()
       await expect(page).toHaveURL(new RegExp(`${reservationPath}/${leaf}$`))
       await page.goto(reservationPath)
     }
+    // A leaf of the reservation opened from All Homes closes back to that reservation over All Homes, the calendar's view and month kept and the
+    // leaf's own query left behind.
+    const overAllHomes = `${root}/calendar/reservation/${reservationPath.split('/').at(-1)}`
+    const month = localDateAt(new Date(), tenant.timezone).slice(0, 7)
+    const calendarKept = (url: URL, path: string) => url.pathname === path && url.searchParams.get('view') === 'homes' && url.searchParams.get('month') === month
+    await open(page, `${overAllHomes}?${new URLSearchParams({ view: 'homes', month })}`)
+    await page.locator('#dashboard-panel-booking-details').getByTestId('catalog-manage').click()
+    await expect(page).toHaveURL(url => calendarKept(url, `${overAllHomes}/manage`))
+    await page.locator('#dashboard-panel-booking-manage').getByTestId('catalog-dates').click()
+    await expect(page).toHaveURL(url => calendarKept(url, `${overAllHomes}/dates`))
+    await page.locator('#dashboard-panel-booking-dates').getByRole('button', { name: 'Cancel', exact: true }).click()
+    await expect(page).toHaveURL(url => calendarKept(url, overAllHomes) && [...url.searchParams.keys()].every(key => key === 'view' || key === 'month'))
+    await expect(page.locator('#dashboard-panel-booking-details')).toBeVisible()
+    await page.goto(reservationPath)
     if (width === 375) {
       await record.getByText('Currently hosting · 2 days left', { exact: true }).scrollIntoViewIfNeeded()
       await page.screenshot({ path: testInfo.outputPath('stay-host-parity-reservation-top-375.png') })
-      await record.getByTestId('catalog-getting-there').scrollIntoViewIfNeeded()
-      await page.mouse.wheel(0, 160)
-      await expect(record.getByTestId('catalog-inside')).toBeInViewport()
-      await page.screenshot({ path: testInfo.outputPath('stay-host-parity-reservation-arrival-375.png') })
-      await record.getByTestId('catalog-dates').scrollIntoViewIfNeeded()
+      await record.getByTestId('catalog-manage').scrollIntoViewIfNeeded()
       await page.screenshot({ path: testInfo.outputPath('stay-host-parity-reservation-actions-375.png') })
     }
-    for (const [id, leaf] of [['getting-there', 'directions'], ['inside', 'check-in-method'], ['rules', 'house-rules'], ['checkout', 'checkout-instructions'], ['safety', 'guest-safety']] as const) {
-      await record.getByTestId(`catalog-${id}`).click()
-      await expect(page).toHaveURL(new RegExp(`/products/[^/]+/${leaf}$`))
-      await page.goto(reservationPath)
-    }
-    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
-    const address = record.getByTestId('catalog-address')
-    const addressText = await address.innerText()
-    await address.click()
-    const copied = await page.evaluate(() => navigator.clipboard.readText())
-    expect(copied.length).toBeGreaterThan(0)
-    expect(addressText).toContain(copied)
-    await expect(record.getByTestId('catalog-listing')).toBeVisible()
-    for (const id of ['directions', 'listing', 'help']) {
-      const row = record.getByTestId(`catalog-${id}`)
-      const href = await row.getAttribute('href')
-      expect(href).toBeTruthy()
-      const popup = page.context().waitForEvent('page')
-      const expectedDestination = new URL(href!, page.url()).href
-      const requested = page.context().waitForEvent('request', { predicate: request => request.url() === expectedDestination })
-      await row.click(id === 'listing' ? { button: 'middle' } : {})
-      const navigation = await requested
-      expect(navigation.url()).toBe(expectedDestination)
-      if (id !== 'directions') expect((await navigation.response())?.status()).toBe(200)
-      const destination = await popup
-      await destination.bringToFront()
-      await destination.waitForURL(id === 'directions' ? /^https:\/\/www\.google\.com\/maps\?/ : expectedDestination, { waitUntil: 'domcontentloaded' })
-      if (id === 'directions') {
-        const maps = new URL(destination.url())
-        expect(maps.origin).toBe('https://www.google.com')
-        expect(maps.pathname).toBe('/maps')
-        expect([...maps.searchParams]).toEqual([...new URL(expectedDestination).searchParams])
-      } else expect(destination.url()).toBe(expectedDestination)
-      if (id === 'listing') await expect(destination.getByRole('heading', { level: 1, name: 'Cove Cabin 05', exact: true })).toBeVisible()
-      await destination.close()
-      await page.bringToFront()
-    }
-    printedItinerary = ''
-    await record.getByTestId('catalog-itinerary').click()
-    await expect.poll(() => printedItinerary).toContain('Travel itinerary')
-    expect(printedItinerary).toContain('Cabin 05')
+    // The Arrival guide opens the guide as the guest reads it, check-in instructions included.
+    await record.getByTestId('catalog-arrival-guide').click()
+    await expect(page).toHaveURL(url => /\/products\/[^/]+$/.test(url.pathname) && url.searchParams.get('guide') === 'arrival' && url.searchParams.get('editMode') === 'preview')
+    await expect(page.getByText('The lockbox code is 4821.', { exact: false }).first()).toBeVisible()
+    await page.goto(reservationPath)
+    // The home's row carries its photo and opens its public listing.
+    const listing = record.getByTestId('catalog-stay-home')
+    await expect(listing).toContainText('Cabin 05')
+    const href = await listing.getAttribute('href')
+    expect(href).toBeTruthy()
+    const popup = page.context().waitForEvent('page')
+    const expectedDestination = new URL(href!, page.url()).href
+    const requested = page.context().waitForEvent('request', { predicate: request => request.url() === expectedDestination })
+    await listing.click({ button: 'middle' })
+    const navigation = await requested
+    expect(navigation.url()).toBe(expectedDestination)
+    expect((await navigation.response())?.status()).toBe(200)
+    const destination = await popup
+    await destination.bringToFront()
+    await destination.waitForURL(expectedDestination, { waitUntil: 'domcontentloaded' })
+    await expect(destination.getByRole('heading', { level: 1, name: 'Cove Cabin 05', exact: true })).toBeVisible()
+    await destination.close()
+    await page.bringToFront()
     await expectDashboardFont(record.getByText('Currently hosting · 2 days left', { exact: true }))
     await page.screenshot({ path: testInfo.outputPath(`stay-host-parity-host-pane-${width}.png`) })
   }
@@ -1143,12 +1139,39 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
   const guest = await browser.newContext({ viewport: { width: 375, height: 812 } })
   try {
     const trip = await guest.newPage()
+    await trip.exposeFunction('captureItinerary', (body: string) => { printedItinerary = body })
+    await trip.addInitScript(() => {
+      window.print = () => { void (window as unknown as { captureItinerary(body: string): Promise<void> }).captureItinerary(document.body.innerText) }
+    })
     await dismissPreviewToolbar(trip)
     await loginAs(trip.request, baseURL!, 'user-e2e-lodging-invitee')
     await open(trip, `/dashboard/account/activity/stay/${conversation}`)
     await expect(trip.getByRole('heading', { name: 'Getting there', exact: true })).toBeVisible()
     await expect(trip.getByText('Directions from your host', { exact: true })).toBeVisible()
     await expect(trip.getByText('House manual', { exact: true })).toBeVisible()
+    // The address and directions are the guest's: the address copies, and Get directions opens the home's Google Maps search.
+    await guest.grantPermissions(['clipboard-read', 'clipboard-write'])
+    const address = trip.getByTestId('catalog-address')
+    const addressText = await address.innerText()
+    await address.click()
+    const copied = await trip.evaluate(() => navigator.clipboard.readText())
+    expect(copied.length).toBeGreaterThan(0)
+    expect(addressText).toContain(copied)
+    const directions = trip.getByTestId('catalog-directions_link')
+    const directionsHref = new URL((await directions.getAttribute('href'))!, trip.url())
+    const maps = guest.waitForEvent('page')
+    await directions.click()
+    const destination = await maps
+    await destination.waitForURL(/^https:\/\/www\.google\.com\/maps\?/, { waitUntil: 'domcontentloaded' })
+    const opened = new URL(destination.url())
+    expect(opened.origin + opened.pathname).toBe('https://www.google.com/maps')
+    expect([...opened.searchParams]).toEqual([...directionsHref.searchParams])
+    await destination.close()
+    await trip.bringToFront()
+    // The guest's own trip keeps its travel itinerary.
+    await trip.getByTestId('catalog-itinerary').click()
+    await expect.poll(() => printedItinerary).toContain('Travel itinerary')
+    expect(printedItinerary).toContain('Cabin 05')
     await trip.screenshot({ path: testInfo.outputPath('stay-host-parity-guest-trip-375.png') })
   } finally { await guest.close() }
 })
@@ -1741,7 +1764,7 @@ test('Today draws its title and agenda while dashboard fonts are still downloadi
   try {
     await page.goto(`/dashboard/${tenant.slug}`, { waitUntil: 'domcontentloaded' })
     await expect(page.getByTestId('today-title')).toBeVisible()
-    await expect(page.getByTestId('today-list').or(page.getByTestId('today-website')).or(page.getByTestId('today-empty')).first()).toBeVisible()
+    await expect(page.getByTestId('today-schedule').or(page.getByTestId('today-website')).or(page.getByTestId('today-empty')).first()).toBeVisible()
     await expect.poll(() => requestedFont).toBe(true)
     expect(await page.evaluate(() => document.fonts.status)).toBe('loading')
   } finally {
@@ -2685,10 +2708,13 @@ test('A host moves a guest to another free home from the reservation, and All Ho
     page.on('request', observeCold)
     await open(page, `${path}/reservation/${added}?date=${checkIn}`)
     const details = page.locator('#dashboard-panel-booking-details')
-    await expect(details.getByRole('link', { name: /^Change home/ })).toBeVisible()
+    await expect(details.getByRole('link', { name: 'Manage reservation', exact: true })).toBeVisible()
     page.off('request', observeCold)
     await writeFile(testInfo.outputPath('stay-host-parity-reservation-cold-requests.json'), JSON.stringify(coldRequests, null, 2))
-    await details.getByRole('link', { name: /^Change home/ }).click()
+    // Changing the home is one of the changes Manage reservation holds.
+    await details.getByRole('link', { name: 'Manage reservation', exact: true }).click()
+    await expect(page).toHaveURL(url => url.pathname === `${path}/reservation/${added}/manage`)
+    await page.locator('#dashboard-panel-booking-manage').getByRole('link', { name: /^Change home/ }).click()
     await expect(page).toHaveURL(url => url.pathname === `${path}/reservation/${added}/home`)
     await page.getByRole('radio', { name: /^Cabin 04\b/ }).click()
     const moved = page.waitForResponse(response => new URL(response.url()).pathname === `/api/dashboard/bookings/${added}/home` && response.request().method() === 'POST')
@@ -3529,7 +3555,7 @@ test.describe('dashboard pane hierarchy', () => {
     const tenant = seededTenant('lodging')
     const home = tenant.products['cabin-64']!
     const api = `/api/dashboard/stay-homes/${home.id}?org=${tenant.slug}`
-    const path = `/dashboard/${tenant.slug}/calendar/settings/stay/max_days_notice?product_id=${home.id}&category=availability`
+    const path = `/dashboard/${tenant.slug}/calendar/settings/stay/availability-window?product_id=${home.id}&category=availability`
     const release = await acquireTenantMutationLock(testInfo, tenant.organizationId)
     const before = await page.request.get(api)
     expect(before.status()).toBe(200)
@@ -4008,7 +4034,8 @@ test.describe('dashboard pane hierarchy', () => {
     const title = 'Review the guest arrival message ' + testInfo.retry
     await task.getByLabel(/^What needs doing/).fill(title)
     await task.getByTestId('catalog-save').click()
-    const item = page.getByTestId('today-list').getByRole('listitem').filter({ hasText: title })
+    // The undated task is today's work in Today's task section: its own grid under "You have … tasks", or the first grid when nothing else heads the day.
+    const item = page.locator('[data-testid^="today-item:task:"]').filter({ hasText: title })
     await page.setViewportSize(WIDE)
     for (const colorScheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme })

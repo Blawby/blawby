@@ -17,6 +17,7 @@ import publicMembershipRoute from '../../server/api/public/memberships/index.pos
 import { paymentPayoutExport, payoutFilters, preparePaymentPerformance, readStripePayouts, paymentTransactionDestination  } from '../../server/domain/payments/earnings.ts'
 import { projectStripeConnectedAccount, reserveStripeConnectedAccount, getStripeConnectedAccount } from '../../server/utils/stripe-connect.ts'
 import { H3Event } from 'h3'
+import { prepareAccountBookingScreen } from '../../server/utils/account-booking-screen.ts'
 import { readInsightsPage } from '../../server/domain/insights.ts'
 import { monthsChart } from '../../server/utils/earnings-chart.ts'
 import { earningsParts } from '../../shared/earnings-display.ts'
@@ -56,6 +57,8 @@ import fulfillOrderRoute from '../../server/api/dashboard/orders/[order_id]/fulf
 import orderReadyRoute from '../../server/api/dashboard/orders/[order_id]/ready.post.ts'
 import publicOrderReceiptRoute from '../../server/api/public/orders/[activity_id].get.ts'
 import accountScreenRoute from '../../server/api/account/screen.get.ts'
+import catalogRoute from '../../server/api/dashboard/catalog.get.ts'
+import { purchaseScreenEndpoint } from '../../shared/catalog-routes.ts'
 import buyerPurchaseRoute from '../../server/api/account/bookings/[booking_type]/[record_id].get.ts'
 import readConversationRoute from '../../server/api/messages/[conversation_id].get.ts'
 import { executeMcpToolCall } from '../../server/utils/mcp-tools/index.ts'
@@ -601,7 +604,7 @@ test('Checkout proof attaches ownership without exposing merchant financial data
   assert.equal(owned.name,'Consultation')
   assert.equal(owned.conversation_id,null)
   // The receipt is the stored row: Stripe's refund events move refunded_amount, not this read.
-  assert.deepEqual(owned.payments,[{payment:{id:'claim',currency:'USD',captured_amount:10000,refunded_amount:0,surcharge_amount:0,receipt_url:'https://example.com/receipt'},refunds:[{id:'refund:claim',amount:1000,status:'pending',note:null}]}])
+  assert.deepEqual(owned.payments,[{payer_name:'verified',payment:{id:'claim',currency:'USD',amount:10000,captured_amount:10000,refunded_amount:0,surcharge_amount:0,receipt_url:'https://example.com/receipt'},refunds:[{id:'refund:claim',amount:1000,status:'pending',note:null}]}])
   for(const field of ['stripe_account_id','stripe_payment_intent_id','stripe_charge_id','livemode','buyer_user_id','price_snapshot_json'])assert.equal(Object.hasOwn(owned.payments![0]!.payment,field),false)
   for(const field of ['idempotency_key','stripe_refund_id','reason','error','attempted_at','created_by'])assert.equal(Object.hasOwn(owned.payments![0]!.refunds[0]!,field),false)
   assert.deepEqual(await db.prepare("SELECT stripe_account_id,stripe_payment_intent_id,stripe_charge_id,buyer_user_id FROM payments WHERE id='claim'").first(),{stripe_account_id:'acct_seller',stripe_payment_intent_id:'pi:claim',stripe_charge_id:'ch:claim',buyer_user_id:'verified'})
@@ -675,6 +678,12 @@ test('buyer Activity groups exact owned visits and immutable orders without manu
   assert.equal(detail.private_notes,null)
   assert.doesNotMatch(JSON.stringify(detail),/Team-only note/u)
   assert.equal(detail.assigned_member_name,null)
+  // The buyer's own trip offers a confirmed visit's itinerary to print; no host record does.
+  await db.prepare("UPDATE bookings SET status='confirmed' WHERE id=?").bind(booking.bookingId).run()
+  const tripEvent=new H3Event(Object.assign(new Request('https://account.proof.example/api/account/screen'),{runtime:{cloudflare:{env}}}))
+  const trip=prepareAccountBookingScreen(tripEvent,'verified',opening.id)
+  const tripScreen=await trip.read({id:'verified',email:'verified@example.com',emailVerified:true},await executeBatch(db,trip.queries))
+  assert.equal(tripScreen.rows.find(row=>row.id==='itinerary')?.action?.kind,'print_itinerary')
   await assert.rejects(()=>loadBuyerBookingDetails(db, env,{userId:'verified',verifiedEmail:null},'booking',booking.bookingId),error=>error instanceof HTTPError&&error.statusCode===404)
   await assert.rejects(()=>loadBuyerBookingDetails(db, env,{userId:'other',verifiedEmail:null},'booking',opening.id),error=>error instanceof HTTPError&&error.statusCode===404)
   await db.batch([
@@ -2319,6 +2328,7 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
   app.post('/api/public/payments/:payment_id/return', paymentReturnRoute)
   app.get('/api/account/bookings/:booking_type/:record_id', buyerPurchaseRoute)
   app.get('/api/account/screen', accountScreenRoute)
+  app.get('/api/dashboard/catalog', catalogRoute)
   app.get('/api/messages/:conversation_id', readConversationRoute)
   const workerRequest = (path: string, cookie: string, body?: Record<string, unknown>) => Object.assign(
    new Request(origin + path, { method: body ? 'POST' : 'GET', headers: { cookie, origin, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }),
@@ -2485,6 +2495,28 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
   await readPickup(firstReady.ready_at, collected.fulfilled_at, false)
   assert.equal((await pickupMessages()).entries.filter(entry => entry.type === 'message' && entry.body === `Order #${firstReady.number} was collected.`).length, 1)
   await assert.rejects(() => readyAction(pickupId), orderError(409, 'ORDER_FULFILLED'))
+
+  // The business's record of the purchase is named by what it costs and who paid; paid, never captured or refunded is the line beneath, with its day.
+  await db.prepare("UPDATE member SET role='owner' WHERE id='host-member'").run()
+  const purchaseFacts = await db.prepare("SELECT p.amount, p.created_at, json_extract(c.payload_json, '$.guest.name') AS payer FROM payments p JOIN conversations c ON c.id = ? WHERE p.id = ?")
+    .bind(pickup.conversation_id, pickupCheckout.payment_id).first<{ amount: number; created_at: string; payer: string }>()
+  assert.equal(purchaseFacts?.amount, 3000)
+  assert.ok(purchaseFacts.payer)
+  const purchasedOn = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(purchaseFacts.created_at))
+  const hostPurchase = async () => {
+    const response = await request(purchaseScreenEndpoint('payments', pickupCheckout.payment_id, 'detail'), hostCookie)
+    assert.equal(response.status, 200, await response.clone().text())
+    const record = await response.json() as { title: string; rows: Array<{ id: string; summary?: string }> }
+    return { title: record.title, summary: record.rows.find(row => row.id === 'summary')?.summary }
+  }
+  const title = `$30.00 from ${purchaseFacts.payer}`
+  assert.deepEqual(await hostPurchase(), { title, summary: `Paid · ${purchasedOn}` })
+  for (const [captured, refunded, state] of [[0, 0, 'Not paid'], [3000, 3000, 'Refunded']] as const) {
+    await db.prepare('UPDATE payments SET captured_amount = ?, refunded_amount = ? WHERE id = ?').bind(captured, refunded, pickupCheckout.payment_id).run()
+    assert.deepEqual(await hostPurchase(), { title, summary: `${state} · ${purchasedOn}` }, state)
+  }
+  await db.prepare('UPDATE payments SET captured_amount = 3000, refunded_amount = 0 WHERE id = ?').bind(pickupCheckout.payment_id).run()
+  await db.prepare("UPDATE member SET role='restaurant_manager' WHERE id='host-member'").run()
 
   // Installed clients can still call the existing collection API on a paid pickup.
   const legacyCheckout = await startPickup('legacy-client-pickup')

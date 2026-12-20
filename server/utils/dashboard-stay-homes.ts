@@ -74,22 +74,10 @@ function stayHomeSetup<T>(organization: DashboardOrganizationRow, homes: T[], ma
   draft: ReturnType<ReturnType<typeof prepareStayHomeSetupDraft>['read']>, canConnect: boolean) {
   const needsFirstHome = manage && organization.vertical === 'lodging' && organization.onboarding_status === 'active' && homes.length === 0
   const manualSetupTo = `${productEditorPath(organization.slug, 'new')}?kind=stay&setup=guided`
-  const resume_home_setup = draft ? { label: 'Continue your listing', detail: [draft.answers.address, draft.answers.city].filter(value => typeof value === 'string' && value.trim()).join(' · ') || 'Pick up where you left off.', to: manualSetupTo } : null
+  // Where the setup goes and what it has so far; the screen that shows it names it in the reader's language.
+  const resume_home_setup = draft ? { place: [draft.answers.address, draft.answers.city].filter(value => typeof value === 'string' && value.trim()).join(' · '), to: manualSetupTo } : null
   const first_home_setup = needsFirstHome
-    ? {
-        title: 'How would you like to add a home?',
-        manual: resume_home_setup ?? {
-          label: 'Add your first home',
-          detail: 'Start with the location and listing details.',
-          to: manualSetupTo,
-        },
-        airbnb: {
-          label: 'Import from Airbnb',
-          detail: canConnect ? 'Choose the listings to bring over.' : 'Choose the listings to bring over. Airbnb sync requires Business.',
-          to: `/dashboard/${encodeURIComponent(organization.slug)}/integrations/airbnb`,
-          can_connect: canConnect,
-        },
-      }
+    ? { manual_to: manualSetupTo, airbnb_to: `/dashboard/${encodeURIComponent(organization.slug)}/integrations/airbnb`, can_connect: canConnect }
     : null
   return { homes, manage, first_home_setup, resume_home_setup }
 }

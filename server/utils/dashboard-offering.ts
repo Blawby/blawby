@@ -269,10 +269,14 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
         || text(detail('pricing_note')) || noPrice
       return product.variants.length === 1 ? amount : `${variant.name}: ${amount}`
     }).join('\n') || noPrice
-    // The offering's pictures lead its editor at a size it is recognised by, as a listing's photo tour does.
+    // The offering's pictures lead its editor at a size it is recognised by, as a listing's photo tour does; a practice area needs none, so one
+    // without pictures offers them under Add detail.
     const pictures = uniqueMediaAssets([...(product.image ? [product.image] : []), ...product.gallery])
-    const photo: CatalogRow = { ...leaf('photo', t('media'), pictures.length ? `${pictures.length} ${pictures.length === 1 ? t('photo_55c64d') : t('photos')}` : t('add_media'), { readonly: !wide }),
-      placeholder: !pictures.length, photos: pictures.slice(0, 3).map(mediaStillUrl).filter((url): url is string => Boolean(url)) }
+    const photo: CatalogRow = { ...leaf('photo', t('media'), pictures.length ? `${pictures.length} ${pictures.length === 1 ? t('photo_55c64d') : t('photos')}` : t('add_your_first_photo'), { readonly: !wide }),
+      placeholder: !pictures.length, photos: pictures.slice(0, 3).map(mediaStillUrl).filter((url): url is string => Boolean(url)), ...(service && !pictures.length ? { optional_detail: true } : {}) }
+    // A detail shows its value once the business has given one; until then it waits under Add detail, so a dish is never shown a blank card for a fact it has not been given.
+    const detailSummary = (definition: (typeof definitions)[number]) => definition.key === 'featured'
+      ? detail('featured') === true ? definition.description : t('not_featured') : text(detail(definition.key))
     const localizable = productDetailFields(product.kind, locale).filter(definition => definition.localizable).map(definition => {
       const value = product.details[definition.key]
       return { key: `detail:${definition.key}`, label: definition.name, source: Array.isArray(value) ? value : typeof value === 'string' ? value : null,
@@ -283,7 +287,7 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
         fields: [{ key: 'name', label: t('name'), source: product.name }, { key: 'description', label: t('description'), source: product.description, multiline: true, rows: 4 }, ...localizable],
         settings_path: `/dashboard/${organization.slug}/website/preferences/localization` } } : {}),
       ...(product.kind === 'table' ? {} : { row_style: 'cards' }), rows: [
-      ...(wide && !service ? [photo] : []),
+      ...(wide ? [photo] : []),
       leaf('name', t('name'), product.name),
       leaf('description', description, product.description || t('nothing_written_yet')),
       ...(service ? [{ id: 'page', label: t('page_content'), summary: product.page?.title ?? t('no_page'), ...(wide ? {
@@ -308,8 +312,11 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
       ] : []),
       ...(service && !booking && manages ? [{ ...leaf('booking', t('set_up_consultations'), t('no_booking_calendar')), optional_detail: true }] : []),
       ...(service && !booking && !product.locations.length && wide ? [{ ...leaf('locations', placeLabel), optional_detail: true }] : []),
-      ...definitions.map(definition => leaf(definition.key, definition.name, text(detail(definition.key)) || undefined, { view: 'attribute', web: `attributes/${definition.id}`, query: { field: definition.key, value_type: definition.value_type } })),
-      ...(wide && service ? [photo] : []),
+      ...definitions.map(definition => {
+        const summary = detailSummary(definition)
+        return { ...leaf(definition.key, definition.name, summary || undefined, { view: 'attribute', web: `attributes/${definition.id}`, query: { field: definition.key, value_type: definition.value_type } }),
+          ...(summary ? {} : { optional_detail: true }) }
+      }),
       ...(wide ? [{ ...leaf('collections', t(dish ? 'menu_sections' : 'collections'), collections.filter(section => product.collections.some(row => row.collection_id === section.id)).map(section => section.name).join(', ')),
         optional_detail: !dish && !product.collections.length }] : []),
       ...(!service || booking || product.locations.length ? [leaf('locations', placeLabel, [...locationsUsed.map(entry => entry.title), ...(booking?.held_online ? [t('online')] : [])].join(', '))] : []),
@@ -317,7 +324,7 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
       leaf('order-url', orderUrlLabel, product.order_url ?? undefined),
       ...(manages ? [leaf('kind', t('type'), productKindLabels(locale)[product.kind])] : []),
       ...(['table', 'service', 'experience'].includes(product.kind) && organization.role.split(',').some(role => role.trim() === 'owner')
-        ? [leaf('team', t('listing_access'))] : []),
+        ? [leaf('team', t('team'))] : []),
     ] }
     return { locations, collections, offering, field_documents, assigned_member_name: assigned, pricing, kind_options: manages ? editableProductKinds(product.kind).map(value => ({ value, label: productKindLabels(locale)[value] })) : [] }
   } }

@@ -2,6 +2,7 @@ import { defineHandler } from 'nitro'
 import { jsonResponse, readRequiredBody } from '~/server/utils/api-response'
 import { dashboardBookingContext, dashboardBookingDetails, savedStayResponse } from '~/server/utils/dashboard-bookings'
 import { bookingScreenBase } from '~/server/utils/booking-detail-screen'
+import { childAddress } from '~/shared/dashboard-route'
 import { changeBooking } from '~/server/domain/guest-threads/booking-changes'
 import { applicationLocale } from '~/server/utils/localization'
 
@@ -18,7 +19,7 @@ export default defineHandler(async event => {
     // added nights add to its total. It names the version this save made, so it is answered once: a later save, its own included, retires it.
     const back = bookingScreenBase(event, organization.slug, bookingId)
     const to = 'extension' in saved && saved.extension && saved.extension.amount_minor !== 0
-      ? `${back}/extension?${new URLSearchParams({ from: saved.extension.from, to: saved.booking.check_out_date, version: String(saved.booking.version) })}` : back
+      ? childAddress(back, 'extension', { from: saved.extension.from, to: saved.booking.check_out_date, version: String(saved.booking.version) }) : back
     return jsonResponse({ ...saved, to })
   }
   return jsonResponse({ ...await dashboardBookingDetails(event), change_status: result.changeStatus })

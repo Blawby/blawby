@@ -2,7 +2,7 @@ import { INSIGHTS_QUERY_KEYS } from './insights-contract'
 import { accountActivityPath } from './account-activity'
 import { DASHBOARD_SCREENS, PRODUCT_SCREENS, type DashboardScreen } from './dashboard-screens'
 import type { DashboardPaneKind } from './dashboard-presentation'
-import { businessCalendarLink } from './business-calendar'
+import { BUSINESS_CALENDAR_QUERY, businessCalendarLink } from './business-calendar'
 import { calendarSettingsLink } from './calendar-settings'
 import {
   agreementScreenEndpoint, bookingScreenEndpoint, catalogFilterLink, catalogMenuLink, contentScreenEndpoint, listingScreenEndpoint,
@@ -94,8 +94,10 @@ export interface LevelFlags {
   /** The level takes the whole frame: the level above it steps aside. */
   frame?: true
   /** The level is a panel of fixed width beside the screen that opened it, which keeps its place and what is chosen in it: the selected nights beside
-   * the calendar grid, as Airbnb's. Below the pane width it is a sheet over that screen. Its value is the query the panel owns, left behind when it closes. */
-  aside?: readonly string[]
+   * the calendar grid, as Airbnb's. Below the pane width it is a sheet over that screen. */
+  aside?: true
+  /** The query the level's own address carries: a screen it opens returns with these keys alone, and leaving the level leaves them behind. */
+  query?: readonly string[]
   /** The level is the third pane beside its conversation and list, where the screen is wide enough for three. */
   thirdPane?: true
   /** The kind of screen the level is, which sets its share of a pair (`dashboardPaneSplit`); a pair is halved otherwise. */
@@ -115,7 +117,8 @@ export interface LevelFlags {
   tab?: string
 }
 
-type SpecialFlags = (LevelFlags | Omit<LevelFlags, 'id'>) & { under?: string }
+/** `under` may depend on the URL's query: the parent a screen was opened from. */
+type SpecialFlags = (LevelFlags | Omit<LevelFlags, 'id'>) & { under?: string | ((query: RouteContext['query']) => string | undefined) }
 type Entry = { screen: DashboardScreen; special?: undefined } | { special: Special; flags: SpecialFlags; screen?: undefined }
 const tables = {
   account: DASHBOARD_SCREENS.filter(screen => screen.scope === 'account').map(screen => matcher<Entry>(screen.path, { screen })),
@@ -144,25 +147,28 @@ const SPECIAL_FLAGS: Readonly<Record<string, SpecialFlags>> = {
   'messages/past/:conversation_id': { id: 'messages-past-thread', index: true, autoOpenOnce: true },
   'messages/blocked': { id: 'messages-blocked', index: true, frame: true },
   'messages/blocked/:conversation_id': { id: 'messages-blocked-thread', index: true, autoOpenOnce: true },
-  'messages/:conversation_id/quick-replies': { id: 'conversation-quick-replies', index: false, aside: [] },
+  'messages/:conversation_id/quick-replies': { id: 'conversation-quick-replies', index: false, aside: true },
   'messages/:conversation_id/quick-replies/manage': { id: 'conversation-quick-replies-manage', index: true, frame: true },
   'messages/:conversation_id/quick-replies/manage/:template_id': { id: 'conversation-quick-reply', index: false },
-  'messages/scheduled': { id: 'scheduled-guest-messages', index: false, aside: ['conversation_id', 'product_id', 'offset'] },
-  'messages/:conversation_id/scheduled': { id: 'conversation-outbox', index: false, aside: ['offset'] },
+  'messages/scheduled': { id: 'scheduled-guest-messages', index: false, aside: true, query: ['conversation_id', 'product_id', 'offset'] },
+  'messages/:conversation_id/scheduled': { id: 'conversation-outbox', index: false, aside: true, query: ['offset'] },
   'messages/automatic/:template_id': { id: 'automatic-message-detail', index: false },
   'messages/:conversation_id': { id: 'organization-messages-thread', index: true, tab: 'messages', autoOpenOnce: true },
-  calendar: { id: 'org-calendar', index: true, tab: 'calendar' },
+  calendar: { id: 'org-calendar', index: true, tab: 'calendar', query: BUSINESS_CALENDAR_QUERY },
   'calendar/:day': { id: 'calendar-day', index: true, column: 'leaf' },
-  'calendar/nights': { id: 'stay-nights', index: false, aside: NIGHTS_SELECTION },
+  'calendar/nights': { id: 'stay-nights', index: false, aside: true, query: NIGHTS_SELECTION },
   // A setting of the selection replaces its summary in the panel beside the grid.
-  'calendar/nights/:concern': { id: 'stay-night-setting', index: false, aside: NIGHTS_SELECTION, under: 'calendar' },
+  'calendar/nights/:concern': { id: 'stay-night-setting', index: false, aside: true, query: NIGHTS_SELECTION, under: 'calendar' },
   'calendar/dates': { id: 'place-dates', index: false, frame: true },
   'calendar/sessions/:product_session_id': { id: 'calendar-session', index: false },
   'calendar/settings': { id: 'calendar-settings', index: true, frame: true },
-  'calendar/settings/stay': { id: 'calendar-stay-settings', index: true, frame: true, under: 'calendar' },
+  // A home's settings open beside its calendar, or, from All Homes, under Settings' list of homes.
+  'calendar/settings/stay': { id: 'calendar-stay-settings', index: true, frame: true, under: query => query.view === 'homes' ? undefined : 'calendar' },
   'calendar/settings/stay/:field': { id: 'calendar-stay-setting', index: false },
   'calendar/settings/stay/early-bird': { id: 'calendar-early-bird', index: true },
   'calendar/settings/stay/last-minute': { id: 'calendar-last-minute', index: true },
+  'calendar/settings/stay/trip-length': { id: 'calendar-trip-length', index: true },
+  'calendar/settings/stay/check-in-day': { id: 'calendar-check-in-days', index: true },
   'calendar/settings/stay/:field/:rule': { id: 'calendar-discount-rule', index: false },
   'calendar/settings/stay/fees': { id: 'calendar-stay-fees', index: true },
   'calendar/settings/stay/fees/:fee': { id: 'calendar-stay-fee', index: false },
@@ -223,6 +229,8 @@ const SPECIAL = ([
   ['calendar/settings/stay/:field', (context, slug) => catalog(calendarSettingsLink(slug, context.query, '/stay/' + encodeURIComponent(context.params.field!)).document.endpoint, slug)],
   ['calendar/settings/stay/early-bird', (context, slug) => catalog(calendarSettingsLink(slug, context.query, '/stay/early-bird').document.endpoint, slug)],
   ['calendar/settings/stay/last-minute', (context, slug) => catalog(calendarSettingsLink(slug, context.query, '/stay/last-minute').document.endpoint, slug)],
+  ['calendar/settings/stay/trip-length', (context, slug) => catalog(calendarSettingsLink(slug, context.query, '/stay/trip-length').document.endpoint, slug)],
+  ['calendar/settings/stay/check-in-day', (context, slug) => catalog(calendarSettingsLink(slug, context.query, '/stay/check-in-day').document.endpoint, slug)],
   ['calendar/settings/stay/:field/:rule', (context, slug) => catalog(calendarSettingsLink(slug, context.query, `/stay/${encodeURIComponent(context.params.field!)}/${encodeURIComponent(context.params.rule!)}`).document.endpoint, slug)],
   ['calendar/settings/stay/fees', (context, slug) => catalog(calendarSettingsLink(slug, context.query, '/stay/fees').document.endpoint, slug)],
   ['calendar/settings/stay/fees/:fee', (context, slug) => catalog(calendarSettingsLink(slug, context.query, '/stay/fees/' + encodeURIComponent(context.params.fee!)).document.endpoint, slug)],
@@ -313,7 +321,7 @@ function table(entry: DashboardScreen, context: RouteContext, slug: string | nul
   const route = tableRoute(entry, context, slug, params)
   if (!route) return undefined
   const { tab, back, dashboardFrame, thirdPane, tabs } = entry.meta ?? {}
-  return { route: tab ? { ...route, tab } : route, flags: { id: named(entry.id, params), index: entry.index ?? false, ...entry.preview && { preview: true as const }, ...entry.column && { column: entry.column }, ...dashboardFrame && { frame: true as const }, ...tabs === false && { tabs: false as const }, ...thirdPane && { thirdPane: true as const }, ...entry.name && { name: entry.name }, ...entry.checkoutReturn && { checkoutReturn: true as const }, ...back !== undefined && { back } }, ...entry.under !== undefined && { under: entry.under } }
+  return { route: tab ? { ...route, tab } : route, flags: { id: named(entry.id, params), index: entry.index ?? false, ...entry.preview && { preview: true as const }, ...entry.column && { column: entry.column }, ...dashboardFrame && { frame: true as const }, ...tabs === false && { tabs: false as const }, ...thirdPane && { thirdPane: true as const }, ...entry.name && { name: entry.name }, ...entry.checkoutReturn && { checkoutReturn: true as const }, ...entry.query && { query: entry.query }, ...back !== undefined && { back } }, ...entry.under !== undefined && { under: entry.under } }
 }
 
 function tableRoute(entry: DashboardScreen, context: RouteContext, slug: string | null, params: Record<string, string | undefined>): DashboardRoute | undefined {
@@ -331,10 +339,11 @@ function tableRoute(entry: DashboardScreen, context: RouteContext, slug: string 
   if (entry.component === 'booking') {
     const leaf = named(entry.leaf!, params)
     const bookingId = params.record_id!
-    const back = leaf === 'guest-review' && context.query.back ? context.query.back : context.path.replace(/\/[^/]+$/, '')
+    const query = new URLSearchParams(context.query as Record<string, string>)
+    const back = leaf === 'guest-review' && context.query.back ? context.query.back : screenAddress(context.path.replace(/\/[^/]+$/, ''), query, entry.query)
     const documentPath = params.booking_type === 'payment'
       ? purchaseScreenEndpoint(slug!, bookingId, leaf, context.query.payment ? { payment: context.query.payment } : {})
-      : bookingScreenEndpoint(slug!, bookingId, leaf, leaf === 'detail' ? { ...context.query, back: context.path } : !RETURNING_LEAVES.has(leaf) ? context.query : { ...context.query, back })
+      : bookingScreenEndpoint(slug!, bookingId, leaf, leaf === 'detail' ? { ...context.query, back: screenAddress(context.path, query) } : !RETURNING_LEAVES.has(leaf) ? context.query : { ...context.query, back })
     return catalog(documentPath, slug!)
   }
   const documentPath = screenEndpoint(entry, slug, here)
@@ -379,11 +388,33 @@ function resolveScreen(url: string, open?: string): Resolved | undefined {
   if (found.entry.special) {
     const route = found.entry.special(here, slug)
     const { collection_id: section, field } = found.params
-    const { under, ...flags } = found.entry.flags
+    const { under: parent, ...flags } = found.entry.flags
+    const under = typeof parent === 'function' ? parent(here.query) : parent
     const id = 'id' in flags ? flags.id : field ? field === 'name' ? 'location-product-category-name' : `menu-section-${field}` : section === 'new' ? 'menu-section-new' : 'menu-section'
     return route && { route, flags: { ...flags, id }, ...under !== undefined && { under } }
   }
   return table(found.entry.screen, context, slug, found.params)
+}
+
+/**
+ * The address of the dashboard screen at `path` reached from an address whose query is `query`: the keys that screen declares as its own (all of
+ * them, for one that declares none), never the `left` keys of the level being left. Back, a closed leaf and a saved form all return through it.
+ */
+export function screenAddress(path: string, query: URLSearchParams, left: readonly string[] = []): string {
+  const [, scope, ...segments] = path.split('?')[0]!.replace(/\/+$/, '').split('/').slice(1)
+  const rest = '/' + segments.join('/')
+  const found = scope === 'account' ? match(tables.account, rest) : scope ? match(organization, rest) : undefined
+  const declared = found?.entry.special ? found.entry.flags.query : found?.entry.screen?.query
+  const kept = new URLSearchParams([...query].filter(([key]) => !left.includes(key) && (!declared || declared.includes(key))))
+  return path + (kept.size ? `?${kept}` : '')
+}
+
+/** The address of a screen below `address`: its path with `segment` added, keeping the query of `address`, with `query` set over it. */
+export function childAddress(address: string, segment: string, query: Readonly<Record<string, string>> = {}): string {
+  const [path, search = ''] = address.split('?') as [string, string?]
+  const kept = new URLSearchParams(search)
+  for (const [key, value] of Object.entries(query)) kept.set(key, value)
+  return `${path}/${segment}` + (kept.size ? `?${kept}` : '')
 }
 
 /** A pane of the chain: the screen it draws, the document it reads and how it sits among the others. */

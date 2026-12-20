@@ -225,8 +225,9 @@ export async function readIntegrationRows(event: H3Event, slug: string, key: Int
         .then(account => metaInboxSubscribed(env, key as 'instagram' | 'facebook', { account_id: target.account_id, target_id: target.target_id!, target_name: target.target_name! }, account?.scope ?? null))
         .then(subscribed => subscribed ? null : t('comments_and_messages_do_not_reach_messages_yet'))
       : null
-    // Signing in again from that row offers the connected account or Page again, and choosing it subscribes it.
-    const signedIn = accountId && (!connection || inbox) ? accountId : null
+    // Signing in again offers the connected account or Page again: choosing it stores the new sign-in's selection
+    // and, for Instagram and Facebook, subscribes it, which Meta lets no one read back for an Instagram account.
+    const signedIn = accountId ?? null
     const reading = signedIn ?? (connection && spec.changeable(managed) ? connection.account_id ?? null : null)
     const choices = reading ? await spec.read({ env, db, userId, organizationId: business.id, currentAccountId: connection?.account_id ?? null, event }, reading, managed, locale) : []
     return { inbox, signedIn, reading, choices }

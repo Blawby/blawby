@@ -29,12 +29,14 @@ function duesInView(stay: CalendarStay, bar: { left: number; right: number }, in
   })
 }
 
-/** Where a due's amount is written on a part of its bar, if it is: once, in the first part where at least two of its dates show, where its stripes begin there, or after the caption when they begin under it, in the widest part. */
+/** Where a due's amount is written on a part of its bar, if it is: once, in the first part where at least two of its dates show, where its stripes begin there, or after the caption when they begin under it, in the widest part, on a bar of four dates or more. */
 function dueLabelPlace(due: BarDue, parts: readonly BarPart[], named: BarPart, part: BarPart, cellWidth: number): { left: number } | { right: number } | undefined {
   const fits = (at: BarPart) => Math.min(due.right, at.right) - Math.max(due.left, at.left) >= 2 * cellWidth
   if (parts.find(fits) !== part) return undefined
   const from = Math.max(due.left, part.left)
-  return part === named && from === part.left ? { right: Math.min(due.right, part.right) } : { left: from }
+  if (part !== named || from !== part.left) return { left: from }
+  // After the caption it stands in for the guest count, and only where the guest's name still reads beside it.
+  return part.right - part.left >= 4 * cellWidth ? { right: Math.min(due.right, part.right) } : undefined
 }
 
 // Arrivals and departures meet one third of the way through the turnover day.
@@ -109,6 +111,7 @@ export function ReservationBar({ bar, parts, offset, start, cellWidth, home, res
   const foreground = channel ? '#FFFFFF' : neutralText
   // The name is written once, on the bar's widest stretch.
   const named = parts.reduce((widest, part) => part.right - part.left > widest.right - widest.left ? part : widest)
+  const inline = (bar.dues ?? []).some(due => { const place = dueLabelPlace(due, parts, named, named, cellWidth); return place && 'right' in place })
   // The caption follows the pinned home edge on the UI thread until one date before its stretch ends.
   const travel = Math.max(0, named.right - named.left - cellWidth)
   const from = start + named.left - left
@@ -139,7 +142,7 @@ export function ReservationBar({ bar, parts, offset, start, cellWidth, home, res
       {part === named && part.right - part.left >= cellWidth / 2 ? <Animated.View pointerEvents="none" style={[styles.caption, { maxWidth: part.right - part.left }, inset && { transform: [{ translateX: inset }] }]}>
         {channel === 'booking_com' ? <Text style={styles.initial}>B.</Text>
           : channel ? <Image accessible={false} source={marks[channel]} resizeMode="contain" style={{ width: mark, height: mark, borderRadius: mark / 2 }} /> : null}
-        <Text numberOfLines={1} style={[styles.name, { color: foreground }]}>{name} · {stay.guest_count_label}</Text>
+        <Text numberOfLines={1} style={[styles.name, { color: foreground }]}>{inline ? name : `${name} · ${stay.guest_count_label}`}</Text>
         {/* A due from the first night is written after the caption, and moves with it, so the guest's name is shortened rather than covered. */}
         {dues.map(({ due, id, place }) => place && 'right' in place ? <Text key={id} testID={`stay-due-${stay.booking_id}`} numberOfLines={1}
           style={[styles.dueLabel, styles.dueInline, due.owed ? styles.dueOwed : styles.dueUpcoming]}>{due.label}</Text> : null)}

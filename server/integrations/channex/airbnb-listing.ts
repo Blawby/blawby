@@ -5,7 +5,7 @@ import tzLookup from '@photostructure/tz-lookup'
 import { isValidTimezone, addLocalDays } from '~/utils/timezone'
 import { DETAIL_FIELDS, type DetailField } from '~/shared/airbnb-import'
 import { AIRBNB_CANCELLATION_CATEGORIES, AIRBNB_LONG_TERM_CANCELLATION_IDS, type StayCancellationPolicy, type StayLongTermCancellationPolicy } from '~/shared/stay-listing'
-import { channexRequest, type ChannexEnv } from './client'
+import { channexAccount, channexRequest, type ChannexEnv } from './client'
 import { ChannexDataError, integer, object, received, string, type JsonRecord } from './data'
 
 /**
@@ -134,7 +134,7 @@ function coordinateTimezone(lat: unknown, lng: unknown): string | null {
 
 /** Channex's `listing_details` action: the listing record as Airbnb reports it, or a ChannexDataError. */
 async function readListingRecord(env: ChannexEnv, channelId: string, listingId: string): Promise<JsonRecord> {
-  const raw = await channexRequest(env, `/channels/${encodeURIComponent(channelId)}/action/listing_details?${new URLSearchParams({ listing_id: listingId })}`)
+  const raw = await channexRequest(channexAccount(env, channelId), `/channels/${encodeURIComponent(channelId)}/action/listing_details?${new URLSearchParams({ listing_id: listingId })}`)
   const record = object(object(raw.data, 'Listing details').listing, 'Airbnb listing')
   if (record.id !== listingId) throw new ChannexDataError('Airbnb returned a different listing')
   return record
@@ -473,7 +473,7 @@ function localToday(timezone: string): string {
 export async function listingCalendar(env: ChannexEnv, channelId: string, listingId: string, timezone: string): Promise<ListingNight[]> {
   const from = localToday(timezone)
   const to = addLocalDays(from, STAY_CALENDAR_DAYS - 1)
-  const raw = await channexRequest(env, `/channels/${encodeURIComponent(channelId)}/action/get_listing_calendar?${new URLSearchParams({ listing_id: listingId, date_from: from, date_to: to })}`)
+  const raw = await channexRequest(channexAccount(env, channelId), `/channels/${encodeURIComponent(channelId)}/action/get_listing_calendar?${new URLSearchParams({ listing_id: listingId, date_from: from, date_to: to })}`)
   return provided(() => {
     const calendar = object(object(raw.data, 'Calendar response').calendar, 'Listing calendar')
     if (calendar.listing_id !== listingId || calendar.start_date !== from || calendar.end_date !== to || !Array.isArray(calendar.days) || calendar.days.length !== STAY_CALENDAR_DAYS) {

@@ -68,12 +68,14 @@ export function DateTimeField(props: {
   /** The first and last days that can be chosen. */
   min?: string; max?: string
   /** The day a date-and-time takes when only its time is picked: the form's own date. */
-  dateFrom?: string; ink: Ink
+  dateFrom?: string
+  /** The only times that can be picked, as HH:MM, where the value is held to them (Airbnb's whole hours); the list offers them and nothing can be typed. */
+  times?: readonly string[]; ink: Ink
 } & (
   /** Today where the field's dates are, from the server: the month the calendar opens on and the day it rings. A time alone has none. */
   { kind: 'date' | 'datetime'; today: string } | { kind: 'time'; today?: undefined }
 )) {
-  const { kind, label, value, setValue, placeholder, disabled, optional, clearable = optional, problem, min, max, dateFrom, ink } = props
+  const { kind, label, value, setValue, placeholder, disabled, optional, clearable = optional, problem, min, max, dateFrom, times, ink } = props
   const emptyDate = useContext(EmptyDateLabel)
   const trackFocus = useContext(FieldFocus)
   if (kind !== 'time' && !emptyDate) throw new Error('A date field is drawn inside a workspace that names its empty date')
@@ -118,7 +120,7 @@ export function DateTimeField(props: {
       <View style={{ flexDirection: side ? 'row' : 'column', gap: 16 }}>
         {props.kind !== 'time' ? <Month value={chosenDay} today={props.today} choose={pickDay} min={min} max={max} ink={ink} /> : null}
         {kind !== 'date' ? <View style={{ width: both && side ? TIMES_WIDTH : undefined }}>
-          <Times label={label} value={isTime(valueTime) ? valueTime : ''} choose={pickTime} ink={ink} />
+          <Times label={label} value={isTime(valueTime) ? valueTime : ''} only={times} choose={pickTime} ink={ink} />
         </View> : null}
       </View>
     </Popover>
@@ -168,24 +170,24 @@ function Month({ value, today, choose, min, max, ink }: { value: string; today: 
   </View>
 }
 
-/** The quarter hours to pick from, and above them a field to type any minute. */
-function Times({ label, value, choose, ink }: { label: string; value: string; choose(next: string, done?: boolean): void; ink: Ink }) {
+/** The quarter hours to pick from, and above them a field to type any minute; or only the times the field takes. A saved time off the list is listed too. */
+function Times({ label, value, only, choose, ink }: { label: string; value: string; only?: readonly string[]; choose(next: string, done?: boolean): void; ink: Ink }) {
   const [typed, setTyped] = useState('')
   // What was typed becomes the value as it stands: a time it cannot read is kept, shown in error and refused when the form is saved, never swapped for the last one.
   const enter = (done: boolean) => { if (typed.trim()) choose(typedTime(typed) ?? typed.trim(), done) }
   const times = useMemo(() => {
-    const steps = Array.from({ length: 24 * 60 / STEP_MINUTES }, (_, index) => `${pad(Math.floor(index * STEP_MINUTES / 60))}:${pad(index * STEP_MINUTES % 60)}`)
+    const steps = only ? [...only] : Array.from({ length: 24 * 60 / STEP_MINUTES }, (_, index) => `${pad(Math.floor(index * STEP_MINUTES / 60))}:${pad(index * STEP_MINUTES % 60)}`)
     return value && !steps.includes(value) ? [...steps, value].sort() : steps
-  }, [value])
+  }, [value, only])
   // Opens on the chosen time, or on the morning when nothing is chosen yet, and stays put after: a time typed and entered as the box loses focus to a press on the list must not move that list under the press.
   const [at] = useState(() => Math.max(0, times.indexOf(value || '09:00') - 2))
   // The browser's scroll view takes no starting offset, so the list scrolls there once it is drawn.
   const list = useRef<React.ComponentRef<typeof ScrollView>>(null)
   useLayoutEffect(() => { list.current?.scrollTo({ y: at * ROW, animated: false }) }, [at])
   return <View style={{ gap: 8 }}>
-    <TextInput accessibilityLabel={label} placeholder={emptyTime()} placeholderTextColor={ink.secondary} value={typed} returnKeyType="done"
+    {only ? null : <TextInput accessibilityLabel={label} placeholder={emptyTime()} placeholderTextColor={ink.secondary} value={typed} returnKeyType="done"
       onChangeText={setTyped} onSubmitEditing={() => enter(true)} onBlur={() => enter(false)}
-      style={{ ...fieldFrame(ink), minHeight: ROW, paddingHorizontal: 12, fontSize: 15, color: ink.text }} />
+      style={{ ...fieldFrame(ink), minHeight: ROW, paddingHorizontal: 12, fontSize: 15, color: ink.text }} />}
     <ScrollView ref={list} accessibilityRole="list" style={{ maxHeight: ROW * 6 }} nestedScrollEnabled keyboardShouldPersistTaps="handled">
       {times.map(time => {
         const chosen = time === value

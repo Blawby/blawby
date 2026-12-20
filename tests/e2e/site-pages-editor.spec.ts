@@ -32,11 +32,13 @@ test('the Pages screens add a page, a section and a record, and each is read bac
     await expect(page).toHaveURL(/\/website\/pages\/[0-9a-f-]{36}$/)
     pageId = new URL(page.url()).pathname.split('/').at(-1)!
 
-    await page.getByRole('button', { name: 'Add a section', exact: true }).click()
-    await expect(page.getByRole('menuitem', { name: 'Video', exact: true })).toHaveCount(1)
-    await expect(page.getByRole('menuitem', { name: 'Video with highlights', exact: true })).toBeVisible()
+    await page.getByRole('link', { name: 'Add a section', exact: true }).click()
+    // Adding a section is a picker of cards, each a type's name and what it is for.
+    await expect(page.getByRole('heading', { name: 'Add a section', level: 1 })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Video', exact: true })).toHaveCount(1)
+    await expect(page.getByRole('link', { name: 'Video with highlights', exact: true })).toBeVisible()
     await page.screenshot({ path: testInfo.outputPath('website-add-section-375.png') })
-    await page.getByRole('menuitem', { name: 'Video', exact: true }).click()
+    await page.getByRole('link', { name: 'Video', exact: true }).click()
     const sectionForm = page.locator('#dashboard-panel-organization-page-section')
     const videoUrl = sectionForm.getByRole('textbox', { name: 'YouTube URL', exact: true })
     await expect(videoUrl).toHaveValue('')
@@ -50,8 +52,8 @@ test('the Pages screens add a page, a section and a record, and each is read bac
     await expect(sectionForm.getByText('This field is required', { exact: true })).toHaveCount(0)
 
     await page.goto(`/dashboard/${tenant.slug}/website/pages/${pageId}`)
-    await page.getByRole('button', { name: 'Add a section', exact: true }).click()
-    await page.getByRole('menuitem', { name: 'Questions & answers', exact: true }).click()
+    await page.getByRole('link', { name: 'Add a section', exact: true }).click()
+    await page.getByRole('link', { name: 'Questions & answers', exact: true }).click()
     await expect(page.getByRole('heading', { name: 'Questions & answers', level: 1 })).toBeVisible()
     await sectionForm.getByLabel('Title', { exact: true }).fill('E2E questions')
     await page.getByRole('button', { name: 'Add', exact: true }).click()
@@ -76,8 +78,8 @@ test('the Pages screens add a page, a section and a record, and each is read bac
     await expect(page).toHaveURL(new RegExp(`/website/pages/${pageId}$`))
     expect(mcpData<{ page: SavedPage }>(await call('get_site_page', { variant_id: pageId })).page.blocks).toEqual([])
 
-    await page.getByRole('button', { name: 'Add a section', exact: true }).click()
-    await page.getByRole('menuitem', { name: 'Text', exact: true }).click()
+    await page.getByRole('link', { name: 'Add a section', exact: true }).click()
+    await page.getByRole('link', { name: 'Text', exact: true }).click()
     const newText = page.getByRole('textbox', { name: 'Text', exact: true })
     await expect(newText).toHaveAttribute('contenteditable', 'true')
     await expect(newText).toHaveCSS('font-family', 'Poppins')
@@ -148,7 +150,7 @@ test('the Pages screens add a page, a section and a record, and each is read bac
     await expect(removePhoto).toBeVisible()
     await browse.first().scrollIntoViewIfNeeded()
     await shot('hero-media')
-    const subheading = page.getByRole('textbox', { name: 'Subheading', exact: true })
+    const subheading = page.getByRole('textbox', { name: 'Supporting line', exact: true })
     await subheading.fill('Plan your visit with our team.')
     await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeEnabled()
     const [heroSaved] = await Promise.all([

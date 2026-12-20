@@ -17,10 +17,12 @@ export const authClient = createAuthClient({
   plugins: [expoClient({ scheme: 'blawby', storagePrefix: 'blawby', storage: SecureStore }), organizationClient(), adminClient(), stripeClient({ subscription: true })],
 })
 
-/** The app sends Better Auth's cookie itself, the device's languages, most preferred first, from which the server picks the app language, and the
- * device's time zone, in which the server reads the reader's own today. */
+/**
+ * The app sends Better Auth's cookie itself, the device's languages, most preferred first, from which the server picks the app language,
+ * and, as the browser does, the device's timezone, in which the server reads the viewer's day and names a home's zone only when it differs.
+ */
 export async function requestInit(): Promise<{ credentials: RequestCredentials; headers: Record<string, string> }> {
   const timeZone = getCalendars()[0]?.timeZone
-  if (!timeZone) throw new Error('The device did not report its time zone')
-  return { credentials: 'omit', headers: { 'accept-language': getLocales().map(locale => locale.languageTag).join(', '), cookie: await authClient.getCookie(), 'x-blawby-timezone': timeZone } }
+  return { credentials: 'omit', headers: { 'accept-language': getLocales().map(locale => locale.languageTag).join(', '), cookie: await authClient.getCookie(),
+    ...(timeZone ? { 'x-blawby-timezone': timeZone } : {}) } }
 }

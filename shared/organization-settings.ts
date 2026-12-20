@@ -142,7 +142,7 @@ export function websitePreferencesRows(slug: string, settings: {
       : currency === 'JPY' || currency === 'CNY' ? 'i-lucide-japanese-yen' : 'i-lucide-dollar-sign'
   return [
     { ...row('status', 'website-status', platformText(locale, 'cms.status'), 'i-lucide-eye', settings.display.status_label),
-      ...(settings.status === 'suspended' ? { native: undefined } : {}), status: settings.status === 'active' ? 'success' : 'neutral' },
+      ...(settings.status === 'suspended' ? { native: undefined } : {}) },
     row('localization', 'languages', platformText(locale, 'cms.languages'), 'i-lucide-languages', platformText(locale, 'cms_metadata.registry.languages_the_site_is_published_in_fe8fbc')),
     row('domains', 'website-domains', platformText(locale, 'cms.domains'), 'i-lucide-globe-2', settings.public_url ?? platformText(locale, 'cms_metadata.registry.not_connected_0303e1')),
     { id: 'redirects', label: platformText(locale, 'cms.redirects'), icon: 'i-lucide-signpost', summary: platformText(locale, 'cms_metadata.registry.send_old_addresses_to_new_pages_3f52dc'), to: `${website}/preferences/redirects` },

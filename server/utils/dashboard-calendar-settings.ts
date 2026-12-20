@@ -4,14 +4,13 @@ import { accountAvailabilityPath, accountScreenReference } from '~/shared/accoun
 import { calendarSettingsLink, calendarSettingsQuery, CALENDAR_SETTINGS_LEAVES } from '~/shared/calendar-settings'
 import type { CatalogField, CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
 import { businessCalendarLink } from '~/shared/business-calendar'
-import { MAX_STAY_NIGHTS, STAY_AVAILABILITY_WINDOW_24_MONTHS, STAY_BOOKING_LEAD_TIMES, STAY_EXTRA_PERSON_PRICE, STAY_PRICING_RULE_TYPES, STAY_RESTRICTED_WEEKDAY_FIELDS, STAY_STANDARD_FEE_TYPES, STAY_TURNOVER_DAYS, type StayPricingRuleType, type StayStandardFeeType } from '~/shared/bookings'
+import { changeNightPrice, STAY_EXTRA_PERSON_PRICE, STAY_PRICING_RULE_TYPES, STAY_RESTRICTED_WEEKDAY_FIELDS, STAY_STANDARD_FEE_TYPES, type StayPricingRuleType, type StayStandardFeeType } from '~/shared/bookings'
 import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
 import { formatMinorAmount } from '~/shared/prices'
-import { stayAvailabilityWindowLabel, stayRequestExceptionField } from '~/shared/lodging-booking'
 import { calendarExportUrl, prepareConnectedCalendars } from '~/server/domain/stay-connected-calendars'
-import { prepareStayHomeCore, stayAccessFor } from '~/server/domain/stays'
+import { prepareStayHomeCore, prepareStayHomeCores, stayAccessFor } from '~/server/domain/stays'
 import { finishCatalogDocument } from './dashboard-catalog'
-import { stayDiscountRows, stayHomeForm, stayPriceScreen, stayWeekendSummary } from './stay-home-screen'
+import { DURATION_DISCOUNTS, stayDiscountRows, stayHomeForm, stayPriceScreen, stayWeekendSummary, type CalendarSettingsContext } from './stay-home-screen'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { INTEGRATION_SCOPES } from '~/shared/organization-settings'
 import { integrationDefinition } from '~/shared/integrations'
@@ -25,9 +24,9 @@ import { prepareOrganizationPlan } from './billing-access'
 import { getPlanEntitlements } from './billing-entitlements'
 import { applicationLocale } from './localization'
 import { readMemberPane, type MemberPane } from './dashboard-context'
-import { prepareDashboardLocationOverview } from './dashboard-editor-resources'
+import { assertProductEditorRole, prepareDashboardLocationOverview } from './dashboard-editor-resources'
 import { locationHoursScreens } from './location-hours-screen'
-import { stayCancellationRows } from './listing-screen'
+import { stayAvailabilitySettings, stayCancellationRows, stayRulesLeaf } from './listing-screen'
 import { calendarCoverageQuery } from '~/server/domain/member-scheduling'
 import { calendarConnectionQuery, calendarSettingsFromRows } from './google-calendar'
 import { BATCH_VIEWER, isOrganizationWideRole, memberAccessPrincipal, roleAllows } from './member-access'
@@ -63,13 +62,17 @@ export function calendarSettingsPane(event: H3Event, path: string, requestedOrg?
     const managedOrg = { sql: `CASE WHEN ${BATCH_VIEWER.organizationWide} = 1 THEN ${BATCH_VIEWER.organization} END` }
     const plan = prepareOrganizationPlan(managedOrg)
     const locationQueries = locationPlan?.queries ?? []
+    // From All Homes, Settings lists the homes whose calendar settings it opens, then the workspace's availability. Elsewhere it opens
+    // Availability beside it, read in its batch.
+    const homesPlan = section === '' && scope.view === 'homes' ? prepareStayHomeCores() : null
     const statements = [
       ...locationQueries, plan.query, calendarConnectionQuery(managedOrg),
       calendarCoverageQuery({ organization: managedOrg.sql, user: BATCH_VIEWER.user,
         admin: roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ members: ['read'] })) }),
+      ...homesPlan?.queries ?? [],
     ]
-    // Settings opens Availability beside it, its one row.
-    return { slug, statements, ...section === '' ? { opens: calendarSettingsLink(slug, scope, '/availability').to } : {}, read: async ({ rows, organization }) => {
+    const own = statements.length - (homesPlan?.queries.length ?? 0)
+    return { slug, statements, ...section === '' && !homesPlan ? { opens: calendarSettingsLink(slug, scope, '/availability').to } : {}, read: async ({ rows, organization, env }) => {
     const location = locationPlan?.read(rows.slice(0, locationQueries.length), organization)
     const loc = location?.location.location
     const wide = isOrganizationWideRole(organization.role)
@@ -88,8 +91,19 @@ export function calendarSettingsPane(event: H3Event, path: string, requestedOrg?
     const profile = accountAvailabilityPath(organization.id)
     // Each section is built only when it is the one opened.
     const docs: Record<string, () => CatalogScreenDocument | Promise<CatalogScreenDocument>> = {
-      '': () => ({ ...screen(text('settings'), [{ id: 'availability', label: text('availability'), icon: 'i-lucide-calendar-clock', symbol: 'calendar.badge.clock', ...availability }]),
-        auto_open: availability.to, back_to, back_label: text('done') }),
+      '': async () => {
+        const access = homesPlan ? await stayAccessFor(memberAccessPrincipal(organization, { env, event })) : null
+        const homes = homesPlan && access?.manage && !access.operationalOnly ? homesPlan.read(rows.slice(own)) : []
+        const workspace: CatalogRow = { id: 'availability', label: text('availability'), icon: 'i-lucide-calendar-clock', symbol: 'calendar.badge.clock', ...availability }
+        // With no homes, Settings opens Availability beside it, its one row.
+        if (!homes.length) return { ...screen(text('settings'), [workspace]), auto_open: availability.to, back_to, back_label: text('done') }
+        return { ...screen(text('settings'), [
+          ...homes.map(home => ({ id: home.product_id, label: home.internal_name, icon: 'i-lucide-house', symbol: 'house',
+            ...home.name !== home.internal_name ? { summary: home.name } : {},
+            ...calendarSettingsLink(slug, { ...scope, product_id: home.product_id }, '/stay') })),
+          workspace,
+        ]), back_to, back_label: text('done') }
+      },
       '/availability': () => ({ ...screen(text('availability'), [
         ...(loc ? [{ id: 'hours', label: text('hours'), icon: 'i-lucide-clock', symbol: 'clock', summary: hoursSummary(hours, locale), ...link('/availability/hours') }] : []),
         ...(personal ? [{ id: 'your-availability', label: 'Profile & availability', icon: 'i-lucide-calendar-clock', symbol: 'calendar.badge.clock',
@@ -150,6 +164,9 @@ const AIRBNB_SERVICE_ANIMALS_HELP = 'https://www.airbnb.com/help/article/4239'
 
 const STAY_CATEGORIES = { pricing: 'pricing', discounts: 'discount_rules', availability: 'availability', cancellations: 'cancellations' } as const
 
+/** The listing's availability and cancellation editors, which the calendar's settings open in place. */
+const LISTING_LEAVES = /^(minimum-nights|maximum-nights|advance-notice|preparation-time|availability-window|check-in-day(\/[0-6])?|cancellation-(standard|long-term|additional))$/
+
 function staySettingsPane(event: H3Event, slug: string, scope: Record<string, string>, field: string): MemberPane<CatalogScreenDocument> {
   const product = scope.product_id
   if (!product) throw new HTTPError({ statusCode: 404, message: 'Choose a home to open its calendar settings' })
@@ -195,36 +212,24 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
       })
     } }
   }
+  // The calendar's settings open the listing's own editors in place: they return here, and every screen under them keeps the Calendar tab.
+  const inCalendar: CalendarSettingsContext = { back: index.to, link: path => calendarSettingsLink(slug, scope, `/stay/${path}`) }
   const plan = prepareStayHomeCore(product)
   const calendar = businessCalendarLink(slug, scope).to
-  const listing = `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(product)}`
   return { slug, statements: plan.queries, read: async ({ rows, env, organization }) => {
     const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
     if (!access.manage || access.operationalOnly) throw new HTTPError({ statusCode: 403, message: 'You cannot change this home’s settings' })
     const home = plan.read(rows)
     const rules = home.calendar_rules ?? {}
     const mapped = home.airbnb_listings.length > 0
-    const amount = (minor: number) => formatMinorAmount(minor, home.currency, locale, 'omit_whole_fraction')
-    const units = (value: number, unit: 'hour' | 'day' | 'month') => new Intl.NumberFormat(locale, { style: 'unit', unit, unitDisplay: 'long' }).format(value)
-    const nights = (value: number) => value === 1 ? text('1_night') : text('calendar_settings_nights', { value_1: new Intl.NumberFormat(locale).format(value) })
-    const choice = (key: 'booking_lead_time' | 'max_days_notice' | 'turnover_days', label: string, hint: string, offered: readonly number[], format: (value: number) => string) => {
-      const stored = rules[key]
-      const selected = stored === undefined ? { value: 'unset', label: text('not_set'), body: {} }
-        : { value: String(stored), label: format(stored), body: { [key]: stored } }
-      const input: CatalogField = { key: `calendar_rules.${key}`, label: text(label), kind: 'radio', value: selected.value, hint: text(hint), choices: [
-        ...offered.map(value => ({ value: String(value), label: format(value), body: { [key]: value } })),
-        ...(stored === undefined || !offered.includes(stored) ? [selected] : []),
-      ] }
-      return { key, input, summary: selected.label }
+    // The listing's availability and cancellation editors, opened here from the home's own row and returning here.
+    if (LISTING_LEAVES.test(field)) {
+      await assertProductEditorRole(organization)
+      return finishCatalogDocument(event, stayRulesLeaf({ slug, productId: product, organizationId: organization.id, updatedAt: home.updated_at, stay: home, mapped, locale,
+        screen: field.startsWith('cancellation-') ? field.replace('-', '/') : `availability/${field}`, calendar: inCalendar }))
     }
-    const choices = [
-      choice('booking_lead_time', 'advance_notice', 'calendar_settings_notice_help', STAY_BOOKING_LEAD_TIMES,
-        hours => hours === 0 ? text('calendar_settings_same_day') : hours % 24 ? units(hours, 'hour') : units(hours / 24, 'day')),
-      choice('turnover_days', 'calendar_settings_preparation', 'calendar_settings_preparation_help', STAY_TURNOVER_DAYS,
-        value => value === 0 ? text('stay_no_nights_blocked') : text('stay_blocked_nights_before_and_after', { value_1: nights(value) })),
-      choice('max_days_notice', 'calendar_settings_window', 'calendar_settings_window_help', [...mapped ? [] : [STAY_AVAILABILITY_WINDOW_24_MONTHS], 365, 270, 180, 90, -1, 0],
-        value => stayAvailabilityWindowLabel(value, locale)),
-    ]
+    const amount = (minor: number) => formatMinorAmount(minor, home.currency, locale, 'omit_whole_fraction')
+    const number = new Intl.NumberFormat(locale)
     // Airbnb's Fees: the cleaning, pet and extra-guest fees, then its additional fees, each a card opening its own editor saved with the home's rules.
     const feeScreen = (fee: string) => {
       const currency = home.currency
@@ -244,7 +249,7 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
       })
       const heading = (id: string, label: string): CatalogRow => ({ id, label, heading: true })
       const guests = rules.guests_included
-      const extraGuests = !rules.price_per_extra_person || guests == null ? text('per_night') : guests === 1 ? text('after_1_guest_per_night') : text('after_value_1_guests_per_night', { value_1: new Intl.NumberFormat(locale).format(guests) })
+      const extraGuests = !rules.price_per_extra_person || guests == null ? text('per_night') : guests === 1 ? text('after_1_guest_per_night') : text('after_value_1_guests_per_night', { value_1: number.format(guests) })
       const additional = (Object.keys(STAY_STANDARD_FEE_TYPES) as StayStandardFeeType[]).filter(type => !['PASS_THROUGH_CLEANING_FEE', 'PASS_THROUGH_SHORT_TERM_CLEANING_FEE', 'PASS_THROUGH_PET_FEE'].includes(type))
       const form = stayHomeForm(slug, product, access, text)
       const save = (title: string, inputs: CatalogField[]) => finishCatalogDocument(event, form(title, feesIndex.to, inputs, { back_to: feesIndex.to, allow_unchanged: false, require_valid_save: true }, { updated_at: home.updated_at, calendar_rules: rules }))
@@ -275,24 +280,11 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
       const document = stayPriceScreen(event, slug, product, `price/${field}`, home, access)
       const commit = document.commit
       if (commit?.kind !== 'submit_request') throw new Error('The calendar price editor cannot save')
-      return finishCatalogDocument(event, { ...document, back_to: index.to, commit: { ...commit, return_to: index.to } })
+      return finishCatalogDocument(event, { ...document, back_to: index.to, cancel_label: undefined, save_full_width: true, commit: { ...commit, return_to: index.to } })
     }
-    if (/^(early-bird|last-minute)(?:\/.*)?$/.test(field)) {
-      return finishCatalogDocument(event, stayPriceScreen(event, slug, product, `price/${field}`, home, access, {
-        back: index.to, link: path => calendarSettingsLink(slug, scope, `/stay/${path}`),
-      }))
-    }
-    const minimum: CatalogField = { key: 'min_nights', label: text('minimum_nights'), kind: 'number', min: 1, max: MAX_STAY_NIGHTS, value: String(home.min_nights) }
-    const maximum: CatalogField = { key: 'calendar_rules.default_max_nights', label: text('maximum_nights'), kind: 'number', min: 1, max: MAX_STAY_NIGHTS,
-      value: rules.default_max_nights === undefined ? '' : String(rules.default_max_nights), optional: true, omit_empty: true, placeholder: text('not_set') }
-    const editor = (key: string, input: CatalogField) => {
-      const setting = input.key.split('.').at(-1)! as keyof typeof rules
-      const { [setting]: _changed, ...remaining } = rules
-      const base = input.key.startsWith('calendar_rules.') ? { calendar_rules: remaining } : undefined
-      const form = stayHomeForm(slug, product, access, text)(input.label, index.to, [input, ...stayRequestExceptionField(home, input, locale)], {
-        back_to: index.to, allow_unchanged: false, ...(key === 'turnover_days' && { lead: input.hint }),
-      }, base)
-      return [key, form] as const
+    // The listing's own discount editors, opened here and returning here.
+    if (/^(weekly|monthly|(early-bird|last-minute|trip-length)(?:\/.*)?)$/.test(field)) {
+      return finishCatalogDocument(event, stayPriceScreen(event, slug, product, `price/${field}`, home, access, inCalendar))
     }
     const restrictionsTitle = text('restricted_checkin_and_checkout')
     const restrictionsId = 'restricted-check-in-checkout'
@@ -312,57 +304,64 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
         submit: { key, format: 'integer_list' },
       }))
       const document = stayHomeForm(slug, product, access, text)(restrictionsTitle, index.to, fields, {
-        back_to: index.to, allow_unchanged: false,
+        back_to: index.to, allow_unchanged: false, cancel_label: undefined, save_full_width: true,
         commit: { kind: 'submit_request', method: 'PUT', return_to: index.to,
           path: `/api/editor/organizations/${encodeURIComponent(organization.id)}/products/${encodeURIComponent(product)}/booking` },
       })
       return finishCatalogDocument(event, document)
     }
-    const byId = new Map([
-      ...choices.map(({ key, input }) => editor(key, input)),
-      editor('minimum', minimum), editor('maximum', maximum),
-    ])
-    if (field) {
-      const document = byId.get(field)
-      if (!document) throw new HTTPError({ statusCode: 404, message: 'Calendar setting not found' })
-      return finishCatalogDocument(event, document)
-    }
-    const row = (id: string, label: string, value: string, to?: string): CatalogRow => ({
-      id, label, summary: value || undefined, ...(to ? { to } : calendarSettingsLink(slug, scope, '/stay/' + id)),
+    if (field) throw new HTTPError({ statusCode: 404, message: 'Calendar setting not found' })
+    // Each setting is an outlined card with its value large, as Airbnb's calendar settings.
+    const card = (id: string, label: string, extra: Partial<CatalogRow> = {}): CatalogRow => ({ id, label, outlined: true, ...inCalendar.link(id), ...extra })
+    const percent = new Intl.NumberFormat(locale, { style: 'percent' })
+    const pricingRules = rules.pricing_rules ?? []
+    // A weekly or monthly discount reads as its editor does: the stay's total at the discounted nightly price.
+    const duration = DURATION_DISCOUNTS.map(({ id, nights, title }) => {
+      const rule = pricingRules.find(entry => entry.rule_type === 'STAYED_AT_LEAST_X_DAYS' && entry.threshold_one === nights)
+      const base = home.base_price_minor
+      return card(id, text(title), { summary: text('for_value_1_nights_or_more', { value_1: number.format(nights) }), ...rule ? {
+        value: percent.format(rule.price_change / 100),
+        ...base !== null && base > 0 ? { value_detail: text('stay_setup_discount_estimate', { value_1: amount(changeNightPrice(base, -rule.price_change) * nights), value_2: nights }) } : {},
+      } : {} })
     })
-    const discountCard = (id: string, type: StayPricingRuleType, to?: string): CatalogRow => {
-      const { lead, entries } = stayDiscountRows(type, rules.pricing_rules ?? [], locale, text)
-      return {
-        ...row(id, platformText(locale, STAY_PRICING_RULE_TYPES[type].message), entries.length ? '' : lead, to),
-        ...(entries.length ? { lines: entries.map(entry => `${entry.percent} · ${entry.window}`), summary_lines: 3 }
-          : { badge: { tone: 'neutral', label: text('add') } }),
-      }
+    const discountCard = (id: string, type: StayPricingRuleType): CatalogRow => {
+      const { lead, entries } = stayDiscountRows(type, pricingRules, locale, text, type === 'STAYED_AT_LEAST_X_DAYS')
+      return card(id, platformText(locale, STAY_PRICING_RULE_TYPES[type].message), { summary: lead,
+        ...entries.length ? { lines: entries.map(entry => `${entry.percent} · ${entry.window}`), summary_lines: 3 } : {} })
+    }
+    const availability = stayAvailabilitySettings(home, locale, mapped).entries
+    const setting = (id: string, large = false) => {
+      const entry = availability.find(candidate => candidate.id === id)!
+      return card(id, entry.field.label, { summary: entry.summary, ...large && entry.field.value !== '' && { summary: number.format(Number(entry.field.value)), summary_style: 'title' as const } })
     }
     const fields = {
       pricing: () => [
-        row('nightly', text('per_night'), home.base_price_minor === null ? text('not_set') : amount(home.base_price_minor)),
-        row('weekend', text('weekend_price'), stayWeekendSummary(home, locale, text)),
-        row('fees', text('fees'), text('fees_summary')),
+        card('nightly', text('per_night'), home.base_price_minor === null ? { summary: text('not_set') } : { value: amount(home.base_price_minor), value_align: 'end' as const }),
+        card('weekend', text('stay_setup_weekend_adjustment'), { summary: stayWeekendSummary(home, locale, text),
+          ...rules.weekend_adjustment_percent !== undefined && { summary_style: 'title' as const } }),
+        card('fees', text('fees'), { summary: text('fees_summary') }),
       ],
       discounts: () => [
+        ...duration,
         discountCard('last-minute', 'BOOKED_WITHIN_AT_MOST_X_DAYS'),
         discountCard('early-bird', 'BOOKED_BEYOND_AT_LEAST_X_DAYS'),
-        discountCard('discounts', 'STAYED_AT_LEAST_X_DAYS', `${listing}/price`),
+        discountCard('trip-length', 'STAYED_AT_LEAST_X_DAYS'),
       ],
       availability: () => [
-        row('minimum', minimum.label, nights(home.min_nights)),
-        row('maximum', maximum.label, rules.default_max_nights === undefined ? text('not_set') : nights(rules.default_max_nights)),
-        ...choices.map(({ key, input, summary }) => row(key, input.label, summary)),
-        row(restrictionsId, restrictionsTitle, restrictedGroups.flatMap(({ key, summary }) => home[key].length
+        setting('minimum-nights', true), setting('maximum-nights', true),
+        setting('advance-notice'), setting('preparation-time'), setting('availability-window'),
+        card(restrictionsId, restrictionsTitle, { summary: restrictedGroups.flatMap(({ key, summary }) => home[key].length
           ? [text(summary, { value_1: new Intl.ListFormat(locale).format(weekdays.filter(day => home[key].includes(day)).map(day => weekday(day, 'short'))) })]
-          : []).join(' · ') || text('none')),
-        row('connected-calendars', text('connect_calendars'), ''),
+          : []).join(' · ') || text('none') }),
+        card('connected-calendars', text('connect_calendars')),
       ],
-      cancellations: () => stayCancellationRows(slug, home.product_id, locale, home),
+      cancellations: () => stayCancellationRows(slug, home.product_id, locale, home, inCalendar).map(row => ({ ...row, outlined: true as const })),
     }
     return {
-      title: text('settings'), lead: home.internal_name, presentation: dashboardPresentation, fields: [], ...(category === 'discounts' ? { row_style: 'cards' as const } : {}), rows: fields[category as keyof typeof fields](), back_to: calendar, back_label: text('done'),
-      filter_label: text('settings'), filter_style: 'pills', active_filter: category,
+      title: text('settings'), lead: home.internal_name, presentation: dashboardPresentation, fields: [], row_style: 'cards', rows: fields[category as keyof typeof fields](),
+      // From All Homes, back is Settings' list of homes, its parent; from the home's own calendar, Done is that calendar.
+      ...scope.view === 'homes' ? { back_to: calendarSettingsLink(slug, { ...scope, product_id: undefined, category: undefined }).to } : { back_to: calendar, back_label: text('done') },
+      filter_label: text('settings'), active_filter: category,
       filters: Object.entries(STAY_CATEGORIES).map(([value, label]) => ({ value, label: text(label), ...calendarSettingsLink(slug, { ...scope, category: value }, '/stay') })),
     }
   } }

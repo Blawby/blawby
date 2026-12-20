@@ -1198,7 +1198,7 @@ test('arrival-day readiness uses the checkout on the same local day in a +07 hom
   await expect(checkout.getByTestId(`line:departure:${prior.data!.booking_id}`)).toHaveText(`Cliff Cabin · Clean scheduled with ${name}`)
   await page.setExtraHTTPHeaders({ 'x-blawby-timezone': 'Asia/Taipei' })
   await page.reload()
-  await expect(checkout.getByTestId(`when:departure:${prior.data!.booking_id}`)).toHaveText('11:00 AM (12:00 PM, GMT+8)')
+  await expect(checkout.getByTestId(`when:departure:${prior.data!.booking_id}`)).toHaveText('11:00 AM Thailand Time')
   await checkout.scrollIntoViewIfNeeded()
   await page.screenshot({ path: info.outputPath('today-turnover-375.png') })
 

@@ -12,7 +12,7 @@ test('listMetaAdAccounts and getMetaAdAccount map accounts and detect inactive s
   const originalFetch = globalThis.fetch
   globalThis.fetch = async (input) => {
     const url = String(input)
-    if (url.includes('/me/adaccounts')) {
+    if (url.includes('/me/assigned_ad_accounts')) {
       return new Response(JSON.stringify({
         data: [
           { id: 'act_101', account_id: '101', name: 'Active Account', currency: 'USD', timezone_name: 'America/New_York', account_status: 1 },

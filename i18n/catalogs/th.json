@@ -5781,6 +5781,8 @@
   "social_posts.view_on_instagram": "ดูบน Instagram",
   "social_posts.view_update": "อ่านอัปเดต",
   "stay.about_this_place": "เกี่ยวกับที่พักนี้",
+  "stay.value_due": "ค้างชำระ {value}",
+  "stay.value_due_on_date": "ครบกำหนด {value} วันที่ {date}",
   "stay.accessibility_features.step_free_access.description": "ห้องนอนอยู่ชั้นล่าง หรือเข้าถึงได้ด้วยลิฟต์หรือทางลาด เส้นทางจากทางเข้าสำหรับผู้เข้าพักไปยังห้องนอนไม่มีขั้นบันไดหรือธรณีประตูที่สูงเกิน 5 ซม. (2 นิ้ว)",
   "stay.accessibility_features.step_free_access.label": "ทางเข้าที่ไม่มีขั้นบันได",
   "stay.accessibility_features.wide_doorway.description": "ทางเข้าห้องนอนกว้างอย่างน้อย 32 นิ้วเมื่อเปิดประตู",

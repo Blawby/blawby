@@ -5781,6 +5781,8 @@
   "social_posts.view_on_instagram": "Auf Instagram ansehen",
   "social_posts.view_update": "Aktualisierung lesen",
   "stay.about_this_place": "Über diesen Ort",
+  "stay.value_due": "{value} fällig",
+  "stay.value_due_on_date": "{value} fällig am {date}",
   "stay.accessibility_features.step_free_access.description": "Das Schlafzimmer befindet sich im Erdgeschoss oder ist über einen Aufzug oder eine Rampe erreichbar. Der Weg vom Eingang für Gäste zum Schlafzimmer hat keine Stufen oder Schwellen höher als 5 cm (2 Zoll).",
   "stay.accessibility_features.step_free_access.label": "Stufenfreier Zugang",
   "stay.accessibility_features.wide_doorway.description": "Der Eingang zum Schlafzimmer ist mindestens 81 cm breit, wenn die Tür geöffnet ist.",

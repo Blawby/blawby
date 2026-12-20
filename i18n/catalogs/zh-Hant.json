@@ -5781,6 +5781,8 @@
   "social_posts.view_on_instagram": "在 Instagram 上查看",
   "social_posts.view_update": "閱讀更新",
   "stay.about_this_place": "關於此地",
+  "stay.value_due": "應付 {value}",
+  "stay.value_due_on_date": "{date} 應付 {value}",
   "stay.accessibility_features.step_free_access.description": "臥室位於一樓或可通過電梯或坡道到達。從客人入口到臥室的路徑上沒有階梯或門檻高於 5 公分（2 英寸）。",
   "stay.accessibility_features.step_free_access.label": "無障礙通道",
   "stay.accessibility_features.wide_doorway.description": "臥室入口在門開啟時至少 32 英寸寬。",

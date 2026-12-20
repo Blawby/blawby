@@ -5781,6 +5781,8 @@
   "social_posts.view_on_instagram": "在Instagram上查看",
   "social_posts.view_update": "阅读更新",
   "stay.about_this_place": "关于此地点",
+  "stay.value_due": "应付 {value}",
+  "stay.value_due_on_date": "{date} 应付 {value}",
   "stay.accessibility_features.step_free_access.description": "卧室位于一楼或可以通过电梯或坡道到达。从客人入口到卧室的路线上没有台阶或门槛高于5厘米（2英寸）。",
   "stay.accessibility_features.step_free_access.label": "无障碍通道",
   "stay.accessibility_features.wide_doorway.description": "卧室门口打开时宽度至少为32英寸。",

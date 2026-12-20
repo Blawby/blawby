@@ -224,6 +224,8 @@ export default {
   },
   "stay": {
     "awaiting_approval": "Waiting for host approval",
+    "value_due": "{value} due",
+    "value_due_on_date": "{value} due {date}",
     "approve_request": "Approve request",
     "decline_request": "Decline request",
     "awaiting_payment": "Approved · Payment due",

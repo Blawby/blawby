@@ -5781,6 +5781,8 @@
   "social_posts.view_on_instagram": "인스타그램에서 보기",
   "social_posts.view_update": "업데이트 읽기",
   "stay.about_this_place": "이 장소에 대해",
+  "stay.value_due": "{value} 미납",
+  "stay.value_due_on_date": "{date} {value} 납부 예정",
   "stay.accessibility_features.step_free_access.description": "침실은 지하층에 있거나 엘리베이터 또는 램프를 통해 도달할 수 있습니다. 게스트 입구에서 침실까지의 경로에는 5cm(2인치) 이상의 단계나 문턱이 없습니다.",
   "stay.accessibility_features.step_free_access.label": "계단 없는 접근",
   "stay.accessibility_features.wide_doorway.description": "침실 입구는 문이 열렸을 때 최소 32인치 너비입니다.",

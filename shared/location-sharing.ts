@@ -2,7 +2,7 @@ import { parseStayMapSharing, type StayMapSharing } from '~/shared/stay-listing'
 import type { PublicLocationDisclosure, PublicLocationArea } from '~/types/public-location'
 import { calculateMapEmbedUrl, coordinatesFailure, mapPin } from '~/utils/location-map'
 import { getPhoneCountry } from '~/utils/phone'
-import { publicArea } from '~/shared/public-area'
+import { publicArea as areaAround } from '~/shared/public-area'
 import type { PostalAddress } from '~/utils/postal-address'
 
 export interface PublicLocationPrivacySource {
@@ -59,7 +59,7 @@ export function projectPublicLocation<T extends LocationInput>(location: T, sour
   if (regionCode && !country) throw new TypeError('Public location country is invalid')
   const label = [...new Set([locality, administrativeArea, country].filter((part): part is string => Boolean(part)))].join(', ') || null
   const approximate = privacy.mode === 'general' || pin === null
-  const area = pin && approximate ? publicArea(pin) : null
+  const area = pin && approximate ? areaAround(pin) : null
   const center = area ? { latitude: area.latitude, longitude: area.longitude } : pin
   const publicArea: PublicLocationArea = {
     label,

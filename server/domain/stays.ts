@@ -50,7 +50,7 @@ import type { CloudflareEnv } from '~/server/utils/auth'
 import { currencyFractionDigits, isCurrencyCode, type CurrencyCode } from '~/shared/currencies'
 import { selectPrice, type Price, type PriceTaxBehavior } from '~/shared/prices'
 import type { ChannexEnv } from '~/server/integrations/channex/client'
-import { activeAirbnbMappings, airbnbCalendarMappingsQuery, completeChannelPush, deliverStayNights, pendingConnectedChannelNightsQuery, pushAirbnbBookingSettings, pushAirbnbListingRules, pushStayCalendar, pushStayNights, requireChannelPush, readAirbnbListingStatuses, type AirbnbCalendarMapping, type ChannelPushCompletion, type ChannexMapping, type NightQueue } from '~/server/integrations/channex/ari'
+import { activeAirbnbMappings, airbnbCalendarMappingsQuery, completeChannelPush, deliverStayNights, pendingConnectedChannelNightsQuery, pushAirbnbBookingSettings, pushAirbnbListingRules, pushStayCalendar, pushStayNights, requireChannelPush, readAirbnbInventory, readAirbnbListingStatuses, type AirbnbCalendarMapping, type ChannelPushCompletion, type ChannexMapping, type NightQueue } from '~/server/integrations/channex/ari'
 import type { ChannelPush, SuccessfulChannelPush } from '~/shared/channel-push'
 import { bookingContactQuery, bookingConversationQueries, bookingDay, isBookingDay, nightsBoundary, noStayRequestPaymentInFlightSql, requestInsertQueries, stayRequestPayBySql, bookingConfirmedAtSql, stayRequestProgress, stayRequestRespondBySql, threadPayloadForGuest, validateGuestRequest } from '~/server/domain/requests'
 import { bookingPolicy, parseBookingPolicy, type BookingPolicy } from '~/server/utils/booking-policy-summary'
@@ -59,7 +59,7 @@ import { GUEST_NOTE_EVENT, openingMessageQueries, openingSentence } from '~/serv
 import { conversationTaskQueries } from '~/server/domain/guest-threads/repository'
 import { BusinessWakeFailure, publishAccessInvalidation, publishBusinessInvalidation, publishConversationEvent, publishStayInvalidation, scheduleBusinessWake, type GuestInboxPublicationEnv } from '~/server/cloudflare/guest-inbox-events'
 import { planHomeMessages, planSourceMessages } from '~/server/domain/scheduled-guest-messages'
-import { listingCalendar, lockedListingAttributes } from '~/server/integrations/channex/airbnb-listing'
+import { listingCalendar, minorUnits, lockedListingAttributes } from '~/server/integrations/channex/airbnb-listing'
 import { joinBookingConversationQueries } from '~/server/domain/guest-threads/channel-messages'
 import { toE164 } from '~/utils/phone'
 import { arrangeProductPhotos, productPhotosFromPlacements, readProductPhotos, prepareStayHomeAccessibility, prepareStayPhotoRooms, type MediaPlacementItem } from '~/server/utils/media-placement'
@@ -2552,6 +2552,140 @@ export async function verifyStayCalendarsOccupancy(db: DbClient, env: ChannexEnv
   return results
 }
 
+type CalendarReadback = ChannexMapping & {
+  product_id: string; channel_id: string; listing_id: string; timezone: string; previous: string | null; status: string | null; detail: string | null
+}
+
+const connectedInventory = `FROM product_channel_mappings m
+  JOIN product_airbnb_listings l ON l.organization_id = m.organization_id AND l.product_id = m.product_id
+  JOIN channex_connections c ON c.organization_id = l.organization_id AND c.channel_id = l.channel_id AND c.status = 'connected'
+  JOIN product_stay_configs s ON s.organization_id = m.organization_id AND s.product_id = m.product_id
+  JOIN business_locations b ON b.organization_id = s.organization_id AND b.id = s.location_id
+`
+const connectedWhere = `WHERE m.organization_id = ? AND m.provider = 'channex' AND m.enabled = 1 AND m.import_stage = 'complete'
+    AND l.enabled = 1 AND l.import_stage = 'complete'`
+
+/** One home per existing ARI alarm. An inbound log is a completed read of this exact mapping. */
+async function reconcileNextCalendar(env: CloudflareEnv, organizationId: string, now: number, failures: unknown[]): Promise<number | null> {
+  const rows = await queryAll<CalendarReadback>(env.DB, `SELECT m.product_id, m.property_id, m.room_type_id, m.rate_plan_id, l.listing_id, l.channel_id, b.timezone,
+    log.created_at AS previous, log.status, log.detail
+    ${connectedInventory} LEFT JOIN channel_sync_log log ON log.id = (
+      SELECT history.id FROM channel_sync_log history WHERE history.organization_id = m.organization_id AND history.product_id = m.product_id
+      AND history.provider = 'channex' AND history.direction = 'inbound' AND history.kind = 'restrictions'
+      AND history.external_id = json_array(l.channel_id,l.listing_id,m.property_id,m.room_type_id,m.rate_plan_id)
+      ORDER BY history.created_at DESC LIMIT 1)
+      ${connectedWhere} ORDER BY previous, m.product_id`, [organizationId])
+  let next = Infinity
+  let due: CalendarReadback | undefined
+  for (const row of rows) {
+    const today = localDateAt(new Date(now), row.timezone)
+    const at = localDateTimeToInstant(today, '02:30', row.timezone, 'compatible').getTime()
+    if (at > now) next = Math.min(next, at)
+    else if (!row.previous || Date.parse(row.previous) < at) {
+      if (!due) due = row
+      else next = Math.min(next, now + 5000)
+    }
+  }
+  if (due) {
+    const { channel_id, listing_id, property_id, room_type_id, rate_plan_id } = due
+    const identity = [channel_id, listing_id, property_id, room_type_id, rate_plan_id]
+    const log = (status: 'applied' | 'failed', detail: string): BatchQuery => ({
+      query: `INSERT INTO channel_sync_log (id,organization_id,product_id,provider,direction,kind,external_id,status,detail,created_at)
+        VALUES (?, ?, ?, 'channex', 'inbound', 'restrictions', ?, ?, ?, ?)`,
+      params: [crypto.randomUUID(), organizationId, due.product_id, JSON.stringify(identity), status, detail, new Date(now).toISOString()],
+    })
+    try {
+      if (rows.filter(row => row.product_id === due.product_id).length !== 1) throw new Error('Ambiguous Airbnb listing for calendar readback')
+      await reconcileCalendar(env, organizationId, due, now, identity, detail => log('applied', detail))
+    } catch (error) {
+      failures.push(error)
+      await executeBatch(env.DB, [log('failed', error instanceof Error ? error.message : String(error))], { operation: 'Record failed calendar readback' })
+    }
+  }
+  return Number.isFinite(next) ? next : null
+}
+
+async function reconcileCalendar(env: CloudflareEnv, organizationId: string, mapping: CalendarReadback, now: number, identity: string[], record: (detail: string) => BatchQuery) {
+  const db = env.DB
+  const { product_id: productId, timezone } = mapping
+  const previous = mapping.status === 'applied' ? mapping.previous : null
+  const unresolved = new Set<string>(previous && mapping.detail ? JSON.parse(mapping.detail).review : [])
+  const access = { organizationId, actorId: 'system', manage: true } as const
+  const from = localDateAt(new Date(now), timezone)
+  const to = addLocalDays(from, STAY_CALENDAR_DAYS)
+  const home = await readStayHome(db, access, productId)
+  const [inventory, local, delivered] = await Promise.all([
+    readAirbnbInventory(env, mapping, timezone, from, addLocalDays(to, -1)),
+    homeNights(db, organizationId, home, from, to),
+    queryAll<{ date: string; sent_json: string; updated_at: string; price_minor: number | null; min_stay_arrival: number | null }>(db,
+      `SELECT p.date, p.sent_json, p.updated_at, pr.unit_amount AS price_minor, n.min_stay_arrival
+       FROM channel_night_pushes p LEFT JOIN product_nights n ON n.organization_id = p.organization_id AND n.product_id = p.product_id AND n.date = p.date
+       LEFT JOIN prices pr ON pr.organization_id = p.organization_id AND pr.product_variant_id = ? AND pr.stay_date = p.date
+       WHERE p.organization_id = ? AND p.product_id = ? AND p.provider = 'channex' AND p.state = 'pushed' AND p.sent_json IS NOT NULL
+       AND p.date >= ? AND p.date < ? AND (pr.source IS NULL OR pr.source IN ('host','import'))`,
+      [home.variant_id, organizationId, productId, from, to]),
+  ])
+  const sent = new Map(delivered.map(row => [row.date, row]))
+  const changes: Array<ImportedNight & { updated_at: string; sent_json: string; confirmed: string }> = []
+  const review: string[] = []
+  const priceDates = new Set<string>()
+  for (const [index, { day, rooms, rate, minimum, stopped }] of inventory.entries()) {
+    const night = local[index]!
+    if (night.date !== day.date) throw new Error('The local and Airbnb calendar ranges differ')
+    if (!night.available || night.booking_id || day.reservation || rooms !== 1) continue
+    const price = minorUnits(rate, home.currency)
+    const window = home.calendar_rules?.max_days_notice
+    const block = stopped && day.manualBlock && (window === undefined || window === -1 || day.date < addLocalDays(from, window))
+    const reprice = price !== night.price_minor && price === minorUnits(day.rate, home.currency)
+    const changeMinimum = minimum !== night.min_stay_arrival && minimum === day.minStay
+    if (!block && !reprice && !changeMinimum) continue
+    const prior = sent.get(night.date)
+    const before = prior && JSON.parse(prior.sent_json)
+    if (!prior || !previous || unresolved.has(day.date) || prior.updated_at > previous || home.unit_id
+      || before.availability !== 1 || before.stop_sell !== false || before.min_stay_arrival !== night.min_stay_arrival
+      || !before.rate || minorUnits(before.rate, home.currency) !== night.price_minor
+      || (changeMinimum && (minimum > MAX_STAY_NIGHTS || (night.max_stay !== null && minimum > night.max_stay)))) {
+      review.push(day.date)
+      continue
+    }
+    if (reprice) priceDates.add(day.date)
+    changes.push({
+      date: day.date, available: !block, closed_for_reservation: false,
+      price_minor: reprice ? price : prior.price_minor, min_stay_arrival: changeMinimum ? minimum : prior.min_stay_arrival,
+      max_stay: night.max_stay, closed_to_arrival: night.closed_to_arrival, closed_to_departure: night.closed_to_departure,
+      updated_at: prior.updated_at, sent_json: prior.sent_json,
+      confirmed: JSON.stringify({ ...before, ...(block && { stop_sell: true }), ...(reprice && { rate }), ...(changeMinimum && { min_stay_arrival: minimum }) }),
+    })
+  }
+  const log = record(JSON.stringify({ checked: inventory.length, imported: changes.length, review, baseline: !previous }))
+  if (!changes.length) {
+    await executeBatch(db, [log], { operation: 'Record Airbnb calendar readback' })
+    return
+  }
+  // Recheck the mapping, occupancy and exact delivery in the same transaction as the import.
+  const input = JSON.stringify(changes)
+  const guard: BatchQuery = {
+    query: `SELECT CASE WHEN (SELECT COUNT(*) ${connectedInventory} ${connectedWhere} AND m.product_id = ? AND s.unit_id IS NULL
+        AND l.channel_id = ? AND l.listing_id = ? AND m.property_id = ? AND m.room_type_id = ? AND m.rate_plan_id = ?) = 1
+      AND (SELECT COUNT(*) FROM json_each(?) d JOIN channel_night_pushes p ON p.date = d.value ->> '$.date'
+        WHERE p.organization_id = ? AND p.product_id = ? AND p.provider = 'channex' AND p.state = 'pushed'
+        AND p.updated_at = d.value ->> '$.updated_at' AND p.sent_json = d.value ->> '$.sent_json'
+        AND NOT EXISTS (SELECT 1 FROM occupied_stay_nights o WHERE o.organization_id = p.organization_id AND o.product_id = p.product_id AND o.date = p.date)
+        AND NOT EXISTS (SELECT 1 FROM product_nights n WHERE n.organization_id = p.organization_id AND n.product_id = p.product_id AND n.date = p.date
+          AND (n.closed = 1 OR n.updated_at > ?))
+        AND NOT EXISTS (SELECT 1 FROM prices pr WHERE pr.organization_id = p.organization_id AND pr.product_variant_id = ? AND pr.stay_date = p.date
+          AND (pr.source NOT IN ('host','import') OR pr.updated_at > ?))) = ?
+      THEN 1 ELSE json('Calendar changed during Airbnb readback') END`,
+    params: [organizationId, productId, ...identity, input, organizationId, productId, previous, home.variant_id, previous, changes.length],
+  }
+  const confirm: BatchQuery = {
+    query: `UPDATE channel_night_pushes SET sent_json = d.value ->> '$.confirmed', updated_at = ?
+      FROM json_each(?) d WHERE organization_id = ? AND product_id = ? AND provider = 'channex' AND date = d.value ->> '$.date'`,
+    params: [new Date(now).toISOString(), input, organizationId, productId],
+  }
+  await importStayNights(db, env, access, productId, changes, undefined, { guard, confirm, log, priceDates })
+}
+
 /** Deliver pending and missing nights. Check listing status when the calendar advances. */
 export async function deliverPendingChannelNights(env: CloudflareEnv, organizationId: string, now: number): Promise<number | null> {
   const db = env.DB
@@ -2600,7 +2734,11 @@ export async function deliverPendingChannelNights(env: CloudflareEnv, organizati
     if (retryAt !== null) next = Math.min(next, retryAt)
     await publishStayInvalidation(env, { type: 'nights.changed', organization_id: organizationId, location_id: home.location_id, product_id: home.product_id, booking_id: null }, { updated_at: new Date().toISOString() })
   }
-  if (syncFailures.length) throw new BusinessWakeFailure(syncFailures, 'Could not read an Airbnb listing’s status', Number.isFinite(next) ? next : null)
+  if (env.CHANNEX_RECONCILE_ORGANIZATION_ID === organizationId) {
+    const upcoming = await reconcileNextCalendar(env, organizationId, now, syncFailures)
+    if (upcoming !== null) next = Math.min(next, upcoming)
+  }
+  if (syncFailures.length) throw new BusinessWakeFailure(syncFailures, 'Could not read an Airbnb listing’s status or calendar', Number.isFinite(next) ? next : null)
   return Number.isFinite(next) ? next : null
 }
 
@@ -4176,7 +4314,7 @@ function nightAudit(home: StayHome, access: StayAccess, dates: readonly string[]
     params: [JSON.stringify({ currency: home.currency, base_price_minor: home.base_price_minor, min_nights: home.min_nights, cancellation_policy: home.cancellation_policy, calendar_rules: home.calendar_rules }), JSON.stringify([...dates].sort()), access.organizationId, home.product_id],
   } satisfies BatchQuery
   return {
-    before: organizationEventQuery({ id, organizationId: access.organizationId, locationId: home.location_id, actorId: access.actorId,
+    before: organizationEventQuery({ id, organizationId: access.organizationId, locationId: home.location_id, actorId: access.actorId === 'system' ? undefined : access.actorId,
       eventType, entityType: 'product', entityId: home.product_id, context: access.audit, metadata,
       beforeStateQuery: receivedNights ? { query: `SELECT json_set((${snapshot.query}), '$.received_nights', json(?))`, params: [...snapshot.params, JSON.stringify(receivedNights)] } : snapshot }),
     after: { query: `UPDATE activity_entries SET payload_json = json_set(payload_json, '$.afterState', json((${snapshot.query}))) WHERE id = ?`, params: [...snapshot.params, id] },
@@ -4472,7 +4610,7 @@ interface ConnectedNightImport {
   connectionWrite: BatchQuery
 }
 
-export async function importStayNights(db: DbClient, env: GuestInboxPublicationEnv, access: StayAccess, productId: string, nights: readonly ImportedNight[], feed?: ConnectedNightImport): Promise<void> {
+export async function importStayNights(db: DbClient, env: GuestInboxPublicationEnv, access: StayAccess, productId: string, nights: readonly ImportedNight[], feed?: ConnectedNightImport, readback?: { guard: BatchQuery; confirm: BatchQuery; log: BatchQuery; priceDates: Set<string> }): Promise<void> {
   requireManager(access)
   if (access.listingId && productId !== access.listingId) fail(404, 'PRODUCT_NOT_FOUND', 'This home was not found.')
   const home = feed ? null : await readStayHome(db, access, productId)
@@ -4483,12 +4621,12 @@ export async function importStayNights(db: DbClient, env: GuestInboxPublicationE
     from: nights[0]!.date, to: nights.at(-1)!.date, nights: nights.length, provider: 'channex',
   }, nights)
   const incoming = JSON.stringify(nights.map(night => ({
-    id: crypto.randomUUID(), date: night.date, closed: feed || night.available ? 0 : 1, closed_for_reservation: !night.available && night.closed_for_reservation ? 1 : 0, price_minor: night.price_minor,
+    id: crypto.randomUUID(), date: night.date, write_price: readback?.priceDates.has(night.date), closed: feed || night.available ? 0 : 1, closed_for_reservation: !night.available && night.closed_for_reservation ? 1 : 0, price_minor: night.price_minor,
     min_stay_arrival: night.min_stay_arrival, max_stay: night.max_stay,
     closed_to_arrival: night.closed_to_arrival ? 1 : 0, closed_to_departure: night.closed_to_departure ? 1 : 0,
   })))
   const importedDates = `FROM json_each(?) d JOIN product_nights n ON n.organization_id = ? AND n.product_id = ? AND n.date = json_extract(d.value, '$.date')
-    WHERE n.source = 'import'`
+    WHERE ${readback ? "json_extract(d.value, '$.write_price') = 1" : "n.source = 'import'"}`
   const dateParams = [incoming, access.organizationId, productId]
   const feedPath = feed ? '$."' + feed.id + '"' : null
   // The comparison is inside the batch, against the same snapshot from which the rows are written.
@@ -4512,6 +4650,7 @@ export async function importStayNights(db: DbClient, env: GuestInboxPublicationE
     params: [...dateParams, ...removedParams, feedPath, ...feed?.mode === 'remove' ? [feed.from] : []],
   }
   const results = await executeBatch(db, [
+    ...readback ? [readback.guard] : [],
     ...feed && feed.mode === 'add' ? [feed.connectionWrite] : [],
     ...feed ? [
       pendingConnectedChannelNightsQuery(access.organizationId, productId, changedNights, now, null, 'unit', guard),
@@ -4538,7 +4677,7 @@ export async function importStayNights(db: DbClient, env: GuestInboxPublicationE
                 WHERE json_type(product_nights.connected_calendar_ids, ?) IS NULL` : `closed = excluded.closed, closed_for_reservation = excluded.closed_for_reservation, min_stay_arrival = excluded.min_stay_arrival,
                 max_stay = excluded.max_stay, closed_to_arrival = excluded.closed_to_arrival, closed_to_departure = excluded.closed_to_departure,
                 updated_at = excluded.updated_at, updated_by = excluded.updated_by
-              WHERE product_nights.source = 'import'`}`,
+              WHERE ${readback ? "product_nights.organization_id = excluded.organization_id" : "product_nights.source = 'import'"}`}`,
       params: [access.organizationId, productId, now, access.actorId, feed ? JSON.stringify({ [feed.id]: 1 }) : null, incoming, ...guard.params, ...feed ? [feedPath] : []],
     },
     ...home ? [{
@@ -4555,6 +4694,7 @@ export async function importStayNights(db: DbClient, env: GuestInboxPublicationE
     },
     audit!.after,
     ] : feed!.mode !== 'add' ? [feed!.connectionWrite] : [],
+    ...readback ? [readback.confirm, readback.log] : [],
   ], { operation: 'Import stay nights' })
   if ((feed ? results.slice(feed.mode === 'add' ? 1 : 0, feed.mode === 'add' ? undefined : -1) : results).some(result => result.meta.changes > 0)) {
     await publishStayInvalidation(env, { type: 'nights.changed', organization_id: access.organizationId, location_id: feed?.location_id ?? home!.location_id, product_id: productId, booking_id: null }, { updated_at: now })

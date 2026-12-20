@@ -84,6 +84,7 @@ export interface ListingNight {
    * lifts that itself as the window moves, so it is not a block.
    */
   blocked: boolean
+  manualBlock: boolean
   /** Closed because the listing's own reservation holds it (availability_type 'reservation', read live 2026-11-24); 'busy' is any other block. */
   reservation: boolean
 }
@@ -500,6 +501,8 @@ export async function listingCalendar(env: ChannexEnv, channelId: string, listin
           date, availability: day.availability === 'available' ? 1 : 0, rate: amount(day.daily_price, 'Nightly price'),
           minStay: integer(day.min_nights, 'Minimum nights', 1), maxStay: integer(day.max_nights, 'Maximum nights'),
           closedToArrival: day.closed_to_arrival, closedToDeparture: day.closed_to_departure,
+          manualBlock: day.availability === 'unavailable' && day.availability_type === 'busy'
+            && (day.availability_sub_type === 'host_busy' || day.availability_sub_type === 'external_calendar'),
           blocked: day.availability === 'unavailable' && day.availability_type !== 'rule',
           reservation: day.availability === 'unavailable' && day.availability_type === 'reservation',
         }

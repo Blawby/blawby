@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { alpha, useMessage, useInkScheme } from '../catalog/ink'
 import { CatalogReadPlaceholder } from '../catalog/CatalogReadPlaceholder'
 import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, View, useColorScheme, useWindowDimensions } from 'react-native'
-import { Text } from '../Typography'
+import { Figure, Text } from '../Typography'
 import type { DashboardHost, DashboardProps } from '../host'
 import { DateTimeField, dateTimeValid } from '../DateTimeField'
 import { ReadFailure } from '../ReadFailure'
@@ -197,7 +197,7 @@ function Overview({ data, days, setDays, open, pageLink, colors }: { data: Insig
   </Pressable>
   const metricLink = (metric: InsightsOverview['summary'][number], size: number) => <Pressable key={`${metric.page}:${metric.key}`} accessibilityRole="link"
     onPress={() => void open(pageLink(metric.page))} style={{ flex: 1, minWidth: 0, gap: 4 }}>
-    <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.65} style={{ color: ink.text, fontSize: Math.min(size, metric.display.length > 11 ? 14 : size), ...strongText }}>{metric.display}</Text>
+    <Figure style={{ color: ink.text, fontSize: size, ...strongText }}>{metric.display}</Figure>
     <Text style={{ color: ink.secondary, fontSize: 12 }}>{metric.label}</Text>
   </Pressable>
   const pairs = <T,>(items: T[]) => items.reduce<T[][]>((rows, item, index) => { if (index % 2) rows[rows.length - 1]!.push(item); else rows.push([item]); return rows }, [])

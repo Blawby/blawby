@@ -5760,6 +5760,8 @@
   "stay.phase_past": "숙박 종료",
   "stay.phase_arrival": "오늘 도착",
   "stay.currently_hosting": "숙박 중",
+  "stay.value_due": "{value} 미납",
+  "stay.value_due_on_date": "{date} {value} 납부 예정",
   "stay.phase_hosting": "숙박 중 · {count}일 남음 | 숙박 중 · {count}일 남음",
   "stay.your_notes": "내 메모",
   "stay.add_private_note": "나만 볼 수 있는 메모 추가",

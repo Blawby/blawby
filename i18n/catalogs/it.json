@@ -5760,6 +5760,8 @@
   "stay.phase_past": "Soggiorno terminato",
   "stay.phase_arrival": "Arriva oggi",
   "stay.currently_hosting": "Soggiorno in corso",
+  "stay.value_due": "{value} da pagare",
+  "stay.value_due_on_date": "{value} da pagare il {date}",
   "stay.phase_hosting": "Soggiorno in corso · Manca {count} giorno | Soggiorno in corso · Mancano {count} giorni",
   "stay.your_notes": "Le tue note",
   "stay.add_private_note": "Aggiungi una nota personale",

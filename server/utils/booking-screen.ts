@@ -172,9 +172,10 @@ export function bookingScreenPane(event: H3Event, slug: string, productId: strin
         rows: unpublished ? [{ id: 'profile', label: t('edit_value_1_s_profile', { value_1: unpublished.name }), icon: 'i-lucide-user-round', to: `${dashboard}/team/${encodeURIComponent(unpublished.id)}/profile` }] : [],
       }, legal ? { scheduling_mode: 'provider' } : undefined)
     }
-    if (concern === 'party') return form(t('party_size'), [
+    // How many clients one consultation request may name: the booking operation refuses a request outside it, so a practice area keeps it in a law office's words.
+    if (concern === 'party') return form(t(legal ? 'clients_per_request' : 'party_size'), [
       number('party_size_min', t('fewest_value_1', { value_1: guests }), config!.party_size_min, 1, { optional: true }),
-      number('party_size_max', t('most_value_1', { value_1: guests }), config!.party_size_max, 1, { optional: true })], { lead: t('the_smallest_and_largest_party_one_booking_takes_larger_parties_are_asked') })
+      number('party_size_max', t('most_value_1', { value_1: guests }), config!.party_size_max, 1, { optional: true })], { lead: t(legal ? 'the_fewest_and_most_clients_one_consultation_request_covers' : 'the_smallest_and_largest_party_one_booking_takes_larger_parties_are_asked') })
     if (concern === 'guest-terms') return form(legal ? t('client_requirements') : t('guest_requirements'), [
       number('minimum_guest_age', t('minimum_age'), config!.minimum_guest_age, 0, { optional: true, hint: t('leave_empty_for_all_ages') }),
       toggle('accessibility_contact_required', t('ask_value_1_who_need_access_support_to_contact_you_first', { value_1: guests }), config!.accessibility_contact_required),
@@ -238,7 +239,7 @@ export function bookingScreenPane(event: H3Event, slug: string, productId: strin
         row('capacity', legal ? t('client_limit') : t('guest_limit'), config.default_capacity === null ? t('no_value_1_limit', { value_1: copy.guestLabel })
           : config.default_capacity === 1 ? t('one_value_1_per_value_2', { value_1: copy.guestLabel, value_2: occurrence })
             : config.default_capacity === 0 ? t('closed_to_new_value_1', { value_1: guests }) : t('up_to_value_1_value_2_per_value_3', { value_1: config.default_capacity, value_2: guests, value_3: occurrence })),
-        row('party', t('party_size'), config.party_size_min === null && config.party_size_max === null ? t('any_party_the_times_have_room_for')
+        row('party', t(legal ? 'clients_per_request' : 'party_size'), config.party_size_min === null && config.party_size_max === null ? t(legal ? 'any_number_of_clients_the_times_have_room_for' : 'any_party_the_times_have_room_for')
           : config.party_size_max === null ? t('value_1_or_more', { value_1: config.party_size_min! }) : t('value_1_to_value_2', { value_1: config.party_size_min ?? 1, value_2: config.party_size_max })),
         row('guest-terms', legal ? t('client_requirements') : t('guest_requirements'), [
           config.minimum_guest_age ? t('ages_value_1', { value_1: config.minimum_guest_age }) : null,

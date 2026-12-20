@@ -15,7 +15,7 @@ import { platformText } from '~/shared/platform-locales'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { pickupOrderStatus, shippingAddressLines } from '~/shared/goods'
 import { formatMinorAmount } from '~/shared/prices'
-import { paymentRows, paymentStateLabel } from '~/shared/payment-display'
+import { paymentMoney, paymentRows, paymentStateLabel } from '~/shared/payment-display'
 import { purchaseScreenEndpoint, type CatalogField, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
 import { workspaceOperationsReadPermission, workspaceOperationsUpdatePermission } from '~/utils/organization-access'
 import { formatCalendarDate, formatTimestamp } from '~/utils/timezone'
@@ -77,9 +77,9 @@ function purchaseDocument(event: H3Event, slug: string, paymentId: string, leaf:
   const capabilities = orderActionCapabilities(order, canUpdate)
 
   if (leaf === 'refund') {
-    const payment = purchase.payments?.find(entry => entry.payment.id === (query.get('payment') ?? paymentId))?.payment
-    if (!payment) throw new HTTPError({ statusCode: 404, message: t('payment_not_found_on_this_booking') })
-    return refundScreen(locale, slug, base, payment, purchase.guest_name)
+    const paid = purchase.payments?.find(entry => entry.payment.id === (query.get('payment') ?? paymentId))
+    if (!paid) throw new HTTPError({ statusCode: 404, message: t('payment_not_found_on_this_booking') })
+    return refundScreen(locale, slug, base, paid.payment, paid.payer_name)
   }
   if (leaf === 'fulfil') {
     if (!order || !capabilities.can_fulfill_order || order.delivery_method !== 'shipping') throw new HTTPError({ statusCode: 404, message: t('this_order_could_not_be_found') })
@@ -95,7 +95,8 @@ function purchaseDocument(event: H3Event, slug: string, paymentId: string, leaf:
   const rows: CatalogRow[] = []
   const add = (row: CatalogRow) => { rows.push(row) }
   const day = (at: string, options: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric', year: 'numeric' }) => formatCalendarDate(at.slice(0, 10), locale, options)
-  add({ id: 'summary', group: 'summary', label: purchase.name, summary: `Paid ${formatTimestamp(purchase.created_at, locale, 'UTC', { dateStyle: 'medium' })}` })
+  const paid = purchase.payments?.[0]
+  add({ id: 'summary', group: 'summary', label: purchase.name, summary: [paid ? paymentStateLabel(paid.payment, locale) : null, formatTimestamp(purchase.created_at, locale, 'UTC', { dateStyle: 'medium' })].filter(Boolean).join(' · ') })
   // A booking's payment is one part of the booking: its record is the booking.
   if (destination && destination.to !== `/dashboard/${org}/bookings/payment/${encodeURIComponent(paymentId)}`) add({ id: 'booking', group: 'summary', label: tx('cms_metadata.today.open_booking'), icon: 'i-lucide-calendar', to: destination.to })
   if (purchase.guest_name) {
@@ -163,8 +164,10 @@ function purchaseDocument(event: H3Event, slug: string, paymentId: string, leaf:
       dispute.evidence_due_at && dispute.status.endsWith('needs_response') ? t('due_value_1', { value_1: day(dispute.evidence_due_at) }) : null].filter(Boolean).join(' · '),
     ...(dispute.status.endsWith('needs_response') ? { status: 'error' as const } : {}) })
 
-  const paid = purchase.payments?.[0]
   const labels: Record<string, string> = { summary: '', buyer: t('buyer'), membership: sectionTitle, membership_actions: '', order: sectionTitle, order_actions: '', payments: t('payment_info'), disputes: t('disputes') }
-  return { title: paid ? paymentStateLabel(paid.payment, locale) : '', presentation: dashboardPresentation, fields: [], rows,
+  // The record is named by what the purchase costs and who paid it; whether it was paid, refunded or never captured is its summary's.
+  if (!paid) throw new Error(`Purchase ${paymentId} has no payment`)
+  const amount = paymentMoney(paid.payment.amount, paid.payment.currency, locale)
+  return { title: paid.payer_name ? t('value_1_from_value_2', { value_1: amount, value_2: paid.payer_name }) : amount, presentation: dashboardPresentation, fields: [], rows,
     groups: Object.entries(labels).map(([id, label]) => ({ id, label })), back_to: `/dashboard/${org}` }
 }

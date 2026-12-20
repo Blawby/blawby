@@ -6370,5 +6370,11 @@
   "cms.start_writing": "Empieza a escribir…",
   "cms.second_button": "Segundo botón",
   "cms.edited_value_1": "Editada el {value_1}",
-  "cms.reviews_empty_detail": "Cuando alguien reseñe tu negocio, la reseña aparecerá aquí. Publícala para mostrarla en tu sitio web."
+  "cms.reviews_empty_detail": "Cuando alguien reseñe tu negocio, la reseña aparecerá aquí. Publícala para mostrarla en tu sitio web.",
+  "cms.first_at_value_1": "Primera a las {value_1}",
+  "cms.other_times_are_open": "Las demás horas están libres",
+  "cms.this_date_is_open_in_your_calendar": "Esta fecha está libre en tu calendario.",
+  "cms.you_blocked_this_date": "Bloqueaste esta fecha.",
+  "cms.closed_in_your_regular_hours": "Cerrado según tu horario habitual.",
+  "cms.this_location_is_not_active": "Esta ubicación no está activa."
 }

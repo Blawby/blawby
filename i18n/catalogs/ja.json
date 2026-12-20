@@ -6370,5 +6370,11 @@
   "cms.start_writing": "書き始める…",
   "cms.second_button": "2つ目のボタン",
   "cms.edited_value_1": "{value_1}に編集",
-  "cms.reviews_empty_detail": "あなたのビジネスにレビューが届くと、ここに表示されます。公開するとウェブサイトに表示されます。"
+  "cms.reviews_empty_detail": "あなたのビジネスにレビューが届くと、ここに表示されます。公開するとウェブサイトに表示されます。",
+  "cms.first_at_value_1": "最初は{value_1}",
+  "cms.other_times_are_open": "ほかの時間は空いています",
+  "cms.this_date_is_open_in_your_calendar": "この日はカレンダーで空いています。",
+  "cms.you_blocked_this_date": "この日をブロックしました。",
+  "cms.closed_in_your_regular_hours": "通常の営業時間外のため休業です。",
+  "cms.this_location_is_not_active": "この拠点は有効ではありません。"
 }

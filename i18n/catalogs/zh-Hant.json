@@ -6370,5 +6370,11 @@
   "cms.start_writing": "開始寫作…",
   "cms.second_button": "第二個按鈕",
   "cms.edited_value_1": "編輯於 {value_1}",
-  "cms.reviews_empty_detail": "有人評價你的商家後，評價會顯示在這裡。發佈後即可在網站上展示。"
+  "cms.reviews_empty_detail": "有人評價你的商家後，評價會顯示在這裡。發佈後即可在網站上展示。",
+  "cms.first_at_value_1": "第一個在 {value_1}",
+  "cms.other_times_are_open": "其他時間可預訂",
+  "cms.this_date_is_open_in_your_calendar": "此日期在你的日曆中可預訂。",
+  "cms.you_blocked_this_date": "你已封鎖此日期。",
+  "cms.closed_in_your_regular_hours": "依你的一般營業時間休息。",
+  "cms.this_location_is_not_active": "此地點未啟用。"
 }

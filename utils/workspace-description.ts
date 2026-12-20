@@ -21,7 +21,7 @@ const navigationSchema = z.object({
  */
 /** What the shell around every screen says and links: its wordmark, Back, Close and Search, the account link, the impersonation bar, what a pane says when its document could not be read, and what a failure line says when a request never reached the server. `{name}` is the reader in the account and impersonation labels and the screen in `load_failure_label`; `screen_names` names the screens that carry a name; `account_menu` is the account's Menu document, which search reads from an account screen. */
 const chromeSchema = z.object({
-  wordmark: z.string().min(1), home_label: z.string().min(1), back_label: z.string().min(1), close_label: z.string().min(1), search_label: z.string().min(1),
+  wordmark: z.string().min(1), home_label: z.string().min(1), back_label: z.string().min(1), close_label: z.string().min(1), more_label: z.string().min(1), search_label: z.string().min(1),
   account_label: z.string().includes('{name}'), account_to: z.string().startsWith('/dashboard/'), account_menu: z.string().startsWith('/api/'), mark: z.string().startsWith('/'), retry_label: z.string().min(1), impersonating_label: z.string().includes('{name}'), stop_impersonating_label: z.string().min(1),
   load_failure_label: z.string().includes('{name}'), page_failure_label: z.string().min(1), unreachable_label: z.string().min(1), write_failure_label: z.string().min(1), empty_date_label: z.string().min(1), load_failure_image: z.string().startsWith('/'), offline: z.object({ status: z.string().min(1), title: z.string().min(1), detail: z.string().min(1), image: z.string().startsWith('/') }), screen_names: z.record(z.string(), z.string().min(1)),
 })

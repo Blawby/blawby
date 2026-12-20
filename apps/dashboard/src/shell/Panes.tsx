@@ -15,7 +15,7 @@ import { ArrowLeft, Languages, Search, X } from '../Glyphs'
 import { Picture } from '../Picture'
 import { Avatar } from '../catalog/Rows'
 import { LinkOrigin, useLink } from '../catalog/link'
-import { MenuPopover } from '../MenuPopover'
+import { MenuPopover, type MenuChoice } from '../MenuPopover'
 import { data, useAt, useSheet, useShown, widthNow } from './breakpoints'
 import { Backdrop } from '../Backdrop'
 import { FailureCard } from '../FailureCard'
@@ -24,7 +24,7 @@ import { Button } from '../agreement/ui'
 import { dashboardTabTitle } from '../../../../shared/dashboard-first-paint'
 
 export type Ink = DashboardPresentation['light']
-export type PaneLabels = Pick<ShellWorkspace['chrome'], 'back_label' | 'close_label' | 'search_label' | 'retry_label' | 'load_failure_label' | 'page_failure_label' | 'load_failure_image' | 'screen_names'>
+export type PaneLabels = Pick<ShellWorkspace['chrome'], 'back_label' | 'close_label' | 'more_label' | 'search_label' | 'retry_label' | 'load_failure_label' | 'page_failure_label' | 'load_failure_image' | 'screen_names'>
 type Head = CatalogHead & { documentPath: string; generation: number; /** Read before a change made elsewhere: not a head to open a row from. */ stale?: boolean }
 type Mode = 'index' | 'pair' | 'yield'
 
@@ -82,11 +82,11 @@ function Label({ ink, label, testID, to, disabled, onPress }: { ink: Ink; label:
 }
 
 /** An action that opens its choices below it, as Vue's + offers adding photos or a room. */
-function ActionMenu({ ink, action, open, children }: { ink: Ink; action: CatalogRow; open(to: string): void; children: ReactNode }) {
+function ActionMenu({ ink, action, choices = action.menu!, open, children }: { ink: Ink; action: CatalogRow; choices?: MenuChoice[]; open(to: string): void; children: ReactNode }) {
   const [shown, setShown] = useState(false)
   return <View style={{ zIndex: 2 }}>
     <Round ink={ink} label={action.label} testID={`dashboard-action-${action.id}`} expanded={shown} onPress={() => setShown(!shown)}>{children}</Round>
-    {shown ? <MenuPopover ink={ink} choices={action.menu!} testID={`dashboard-action-${action.id}`} top={44} choose={choice => { setShown(false); if (choice.to) open(choice.to) }} /> : null}
+    {shown ? <MenuPopover ink={ink} choices={choices} testID={`dashboard-action-${action.id}`} top={44} choose={choice => { setShown(false); if (choice.to) open(choice.to) }} /> : null}
   </View>
 }
 
@@ -281,9 +281,29 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
   const opened = (to?: string) => Boolean(to) && to!.split('?')[0] === here && to!.split('?')[0] !== level.path
   // Translate opens this level's own translations: a deeper level open beside it is closed, so only this level's sheet opens.
   const translateTo = head?.translate ? (() => { const [path, query] = url.split('?') as [string, string | undefined]; const next = new URLSearchParams(path === level.path ? query : ''); next.delete('locale'); next.set('editMode', 'translations'); return `${level.path}?${next}` })() : undefined
-  const translate = translateTo ? <Round ink={ink} label={head!.translate!} testID="dashboard-translate" to={translateTo} onPress={() => open(translateTo)}><Languages size={20} color={ink.text} /></Round> : null
+  // Below md a compact header keeps one of the screen's actions beside its title and puts the others under More, decided by how many there are:
+  // two fit, so two never make a More, and Translate, the level's own, stays beside them; once there is a More, Translate is its first choice.
+  // From md every action shows, as before.
+  // The account's avatar is not one of them: it always draws, and is neither counted nor kept. With three or more, the one kept is the first
+  // drawn as its picture, so a label's width does not take the title's line.
+  const shownBelowMd = (head?.header_actions ?? []).filter(action => !action.wide_only && !action.avatar && (action.menu || action.to))
+  const kept = shownBelowMd.find(action => action.icon) ?? shownBelowMd[0]
+  const moved = shownBelowMd.length > 2 ? shownBelowMd.filter(action => action !== kept) : []
+  const movedIds = new Set([...moved.length && translateTo ? ['translate'] : [], ...moved.map(action => action.id)])
+  // A moved menu is a group under its own name, its choices with their own pictures; a moved action is one choice with its own.
+  const moreChoices = [...moved.length && translateTo ? [{ id: 'translate', label: head!.translate!, icon: 'i-lucide-languages', to: translateTo, testID: 'dashboard-action-more-translate' }] : [],
+    ...moved.flatMap((action): MenuChoice[] => action.menu
+    ? action.menu.map(choice => ({ ...choice, id: `${action.id}-${choice.id}`, group: action.label, testID: `dashboard-action-${action.id}-${choice.id}` }))
+    : [{ id: action.id, label: action.label, icon: action.icon, to: action.to, disabled: opened(action.to) || undefined, testID: `dashboard-action-more-${action.id}` }])]
+  const more = (compact: boolean) => compact && moved.length && labels ? <View key="more" style={{ display: at('md', 'flex', 'none') }}>
+    <ActionMenu ink={ink} action={{ id: 'more', label: labels.more_label }} choices={moreChoices} open={open}><Picture name="i-lucide-ellipsis" size={20} color={ink.text} /></ActionMenu></View> : null
+  // An action that moved under More below md is drawn where it was from md.
+  const placed = (compact: boolean, id: string, element: ReactNode) => compact && movedIds.has(id) ? <View key={id} style={{ display: at('md', 'none', 'flex') }}>{element}</View> : element
+  const translateButton = translateTo ? <Round ink={ink} label={head!.translate!} testID="dashboard-translate" to={translateTo} onPress={() => open(translateTo)}><Languages size={20} color={ink.text} /></Round> : null
+  const translate = (compact: boolean) => translateButton && placed(compact, 'translate', translateButton)
   // Beside a large title an action is a filled pill with its label; in a compact header it is its round picture, or its label where it has none.
-  const headerActions = (pill: boolean) => (head?.header_actions ?? []).map(action => {
+  const headerActions = (pill: boolean) => [...(head?.header_actions ?? []).map(action => placed(!pill, action.id, headerAction(pill, action))), more(!pill)]
+  const headerAction = (pill: boolean, action: CatalogRow) => {
     const target = action.to ?? action.external_url
     const off = opened(action.to)
     if (action.menu) return <ActionMenu key={action.id} ink={ink} action={action} open={open}>{action.icon ? <Picture name={action.icon} size={20} color={ink.text} /> : null}</ActionMenu>
@@ -305,14 +325,18 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
       {action.icon ? <Picture name={action.icon} size={20} color={off ? ink.disabled : ink.background} /> : null}</Pill>
     if (action.icon) return <Round key={action.id} ink={ink} label={action.label} testID={`dashboard-action-${action.id}`} to={action.to} disabled={off} onPress={() => open(action.to!)}><Picture name={action.icon} size={20} color={off ? ink.disabled : ink.text} /></Round>
     return <Label key={action.id} ink={ink} label={action.label} testID={`dashboard-action-${action.id}`} to={action.to} disabled={off} onPress={() => open(action.to!)} />
-  })
+  }
   const actions = (pill: boolean) => <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 8, minWidth: 40 }}>
     {head?.palette && labels ? <Round ink={ink} label={head.palette.title} testID="dashboard-search" onPress={openSearch}><Search size={20} color={ink.text} /></Round> : null}
-    {translate}
+    {translate(!pill)}
     {headerActions(pill)}
     {formCommit ? <Button testID="catalog-save" ink={ink} primary label={formCommit.label} disabled={formCommit.disabled} busy={formCommit.busy} onPress={formCommit.run} /> : null}
   </View>
   const titleProps = { ref: title, role: 'heading' as const, 'aria-level': 1, tabIndex: -1 as const }
+  // Below md a compact title keeps to one line and ends in an ellipsis where it is longer; from md it is drawn as before.
+  const oneLine = Platform.OS === 'web'
+    ? { style: { whiteSpace: at('md', 'nowrap', 'pre-wrap'), overflow: at('md', 'hidden', 'visible'), textOverflow: at('md', 'ellipsis', 'clip') } as object }
+    : { numberOfLines: at<number | undefined>('md', 1, undefined), style: {} }
   const backControl = (to: string) => labels ? <Round ink={ink} label={labels.back_label} testID="dashboard-navbar-back" to={to}
     onPress={() => void host.openRoute({ to, presentation: 'page' }).catch(report)}><ArrowLeft size={20} color={ink.text} /></Round> : null
   const back = backTo ? backShown === 'flex' ? backControl(backTo) : <View style={{ display: backShown }}>{backControl(backTo)}</View> : null
@@ -330,20 +354,20 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
     : leaf ? <View style={[{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: gutter, ...(head?.compact_sheet
       ? { gap: 8, paddingTop: 4, paddingBottom: 4 } : { gap: 12, paddingTop: gutter, paddingBottom: 8 }) }, columnTitle]}>
       {stepBack ?? close}
-      <Text {...titleProps} style={[heading, { flex: 1, textAlign: 'center', fontSize: 16 }]}>{head?.title ?? ''}</Text>
+      <Text {...titleProps} numberOfLines={oneLine.numberOfLines} style={[heading, { flex: 1, minWidth: 0, textAlign: 'center', fontSize: 16 }, oneLine.style]}>{head?.title ?? ''}</Text>
       {head?.compact_sheet && head.date_chip ? <View style={{ maxWidth: '38%', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5, backgroundColor: ink.muted }}>
         <Text style={{ color: ink.text, fontSize: 13 }}>{head.date_chip}</Text>
       </View> : head?.header_actions?.length
         // A sheet's or panel's own actions sit at its header's end, as a page's do, beside Close where Back took its place.
-        ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>{translate}{headerActions(false)}{stepBack ? close : null}</View>
-        : translate ?? (stepBack ? close : close ? <View style={{ width: 40, display: closeShown }} /> : null)}
+        ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>{translate(true)}{headerActions(false)}{stepBack ? close : null}</View>
+        : translateButton ?? (stepBack ? close : close ? <View style={{ width: 40, display: closeShown }} /> : null)}
     </View>
       // A pushed level centres its compact title between Back and its actions on one row; a record beside its parent starts the row with its title. A header stacks over
       // the content under it, so an action's menu opens over the page.
       : record || backTo && head?.back_style !== 'button' ? <View style={{ zIndex: 1, flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 64, paddingVertical: 12, paddingHorizontal: gutter, ...record && { borderBottomWidth: 1, borderBottomColor: ink.border } }}>
         {record ? null : <View style={{ minWidth: 40 }}>{back}</View>}
         <View style={{ flex: 1, minWidth: 0 }}>
-          <Text {...titleProps} style={[heading, { fontSize: record ? 20 : 16, textAlign: record ? 'left' : 'center' }]}>{head?.title ?? ''}</Text>
+          <Text {...titleProps} numberOfLines={oneLine.numberOfLines} style={[heading, { fontSize: record ? 20 : 16, textAlign: record ? 'left' : 'center' }, oneLine.style]}>{head?.title ?? ''}</Text>
         </View>
         {actions(false)}
         {/* A record closes back to the list it was opened from, as Vue's record panes did. */}
@@ -353,7 +377,7 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
         // A tab root opens on its large title with its actions on the same row.
         : <View style={[{ zIndex: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, rowGap: 16, paddingHorizontal: gutter, paddingTop: gutter, paddingBottom: 8 }, columnTitle]}>
           <View style={{ flex: 1, minWidth: 0 }}>
-            <Text {...titleProps} style={[heading, { fontSize: large, lineHeight: at('lg', 32, 40) }]}>{head?.title ?? ''}</Text>
+            <Text {...titleProps} numberOfLines={oneLine.numberOfLines} style={[heading, { fontSize: large, lineHeight: at('lg', 32, 40) }, oneLine.style]}>{head?.title ?? ''}</Text>
           </View>
           {actions(true)}
         </View>

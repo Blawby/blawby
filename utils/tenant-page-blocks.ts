@@ -243,11 +243,11 @@ const ctaFields = memoize((locale: string = 'en') => ({
 
 // What lets a page describe its video to search engines.
 const videoUploadDateField = (section: string, locale = 'en'): TenantPageField => ({
-  kind: 'text', label: platformText(locale, 'cms_metadata.registry.upload_date_yyyy_mm_dd_bf7a98'), translatable: false, section,
+  kind: 'text', label: platformText(locale, 'cms.authoring_upload_date'), translatable: false, section,
   description: platformText(locale, 'cms_metadata.registry.required_for_the_video_to_appear_in_search_structured_data_yyyy_mm_3aa39e'),
 })
 const videoDurationField = (section: string, locale = 'en'): TenantPageField => ({
-  kind: 'text', label: platformText(locale, 'cms_metadata.registry.duration_e_g_12_30_or_pt12m30s_63b5d7'), translatable: false, section,
+  kind: 'text', label: platformText(locale, 'cms.video_length'), translatable: false, section,
   description: platformText(locale, 'cms_metadata.registry.the_video_s_length_h_mm_ss_mm_ss_or_iso_8601_505bc7'),
 })
 
@@ -303,7 +303,7 @@ export const tenantPageBlockRegistry = memoize((locale: string = 'en'): Record<T
   // A YouTube video, embedded. Its url may be any address YouTube gives out;
   // the upload date is what lets the page describe it to search engines.
   video: blockDefinitionWithMetadata('video', platformText(locale, 'cms_metadata.registry.video_d534be'), 'i-lucide-video', platformText(locale, 'cms_metadata.registry.a_youtube_video_bfd36c'), ALL_RECIPES, {
-    url: link(platformText(locale, 'cms_metadata.registry.youtube_url_60d148'), { required: true, section: 'content' }),
+    url: link(platformText(locale, 'cms.authoring_youtube_link'), { required: true, section: 'content' }),
     title: text(platformText(locale, 'cms_metadata.registry.video_title_ff9a99'), { required: true, section: 'content' }),
     caption: text(platformText(locale, 'cms.caption'), { section: 'content' }),
     playback: videoPlaybackField('content', locale),
@@ -563,7 +563,7 @@ export const tenantPageBlockRegistry = memoize((locale: string = 'en'): Record<T
     title: text(platformText(locale, 'cms_metadata.registry.section_title_13666c'), { section: 'settings' }),
     description: prose(platformText(locale, 'cms.description'), { section: 'settings' }),
     video_title: text(platformText(locale, 'cms_metadata.registry.video_title_ff9a99'), { section: 'video' }),
-    video_url: link(platformText(locale, 'cms_metadata.registry.youtube_url_60d148'), { section: 'video' }),
+    video_url: link(platformText(locale, 'cms.authoring_youtube_link'), { section: 'video' }),
     upload_date: videoUploadDateField('video', locale),
     duration: videoDurationField('video', locale),
     items: {

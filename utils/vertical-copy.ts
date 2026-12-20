@@ -65,6 +65,10 @@ export type VerticalCopy = {
   locationLabel: string
   thankYouLabel: (name: string) => string
   callUsLabel: (phone: string) => string
+  /** Why a page wants its photo, in the words for the people who visit it. */
+  pagePhotosReason: string
+  /** What an empty page is for, in the same words. */
+  pageEmptyReason: string
 }
 
 type Route = "ctaRoute" | "reservationExploreRoute"
@@ -114,6 +118,8 @@ const experience: VerticalKeys = {
   locationGroupLine: "vertical.experience.location_group",
   otherLocationsHeading: "vertical.experience.other_locations",
   seoReservationDescription: "vertical.experience.seo_description",
+  pagePhotosReason: "vertical.experience.page_photos",
+  pageEmptyReason: "vertical.experience.page_empty",
   visitLocationCta: "vertical.experience.visit_location",
   locationLabel: "vertical.experience.location",
 }
@@ -131,6 +137,8 @@ const KEYS: Record<OrganizationVertical, VerticalKeys> = {
     locationGroupLine: "vertical.restaurant.location_group",
     otherLocationsHeading: "vertical.restaurant.other_locations",
     seoReservationDescription: "vertical.restaurant.seo_description",
+    pagePhotosReason: "vertical.restaurant.page_photos",
+    pageEmptyReason: "vertical.restaurant.page_empty",
     visitLocationCta: "vertical.restaurant.visit_location",
     locationLabel: "vertical.restaurant.location",
   },
@@ -147,6 +155,8 @@ const KEYS: Record<OrganizationVertical, VerticalKeys> = {
     reservationWord: "vertical.lodging.word",
     reservationExploreLabel: "vertical.lodging.explore",
     seoReservationDescription: "vertical.lodging.seo_description",
+    pagePhotosReason: "vertical.lodging.page_photos",
+    pageEmptyReason: "vertical.lodging.page_empty",
   },
   // A legal practice books consultations from its practice areas; it has no
   // table or class to reserve, so it has no reserve action.
@@ -165,6 +175,8 @@ const KEYS: Record<OrganizationVertical, VerticalKeys> = {
     locationGroupLine: "vertical.service.location_group",
     otherLocationsHeading: "vertical.service.other_locations",
     seoReservationDescription: "vertical.service.seo_description",
+    pagePhotosReason: "vertical.service.page_photos",
+    pageEmptyReason: "vertical.service.page_empty",
     findUsKicker: "site.header.contact",
     visitLocationCta: "vertical.service.visit_location",
     guestReviewsLabel: "vertical.service.client_reviews",
@@ -196,6 +208,8 @@ const KEYS: Record<OrganizationVertical, VerticalKeys> = {
     locationGroupLine: "vertical.agency.location_group",
     otherLocationsHeading: "vertical.agency.other_locations",
     seoReservationDescription: "vertical.agency.seo_description",
+    pagePhotosReason: "vertical.agency.page_photos",
+    pageEmptyReason: "vertical.agency.page_empty",
     findUsKicker: "site.header.contact",
     visitLocationCta: "vertical.agency.visit_location",
     guestReviewsLabel: "vertical.agency.client_reviews",
@@ -283,6 +297,8 @@ export function getVerticalCopy(vertical: string | null | undefined, locale: str
     locationLabel: text(keys.locationLabel),
     thankYouLabel: (name: string) => t(keys.thankYouLabel, { name }),
     callUsLabel: (phone: string) => t(keys.callUsLabel, { phone }),
+    pagePhotosReason: text(keys.pagePhotosReason),
+    pageEmptyReason: text(keys.pageEmptyReason),
   }
 }
 
@@ -298,13 +314,13 @@ export function getBusinessSchemaTypes(vertical: string | null | undefined): str
   return ["LocalBusiness"]
 }
 
-/** Google Review Snippets reject Organization as a parent node; LocalBusiness subtypes are valid. */
 /** What a review with no name is signed as, on the dashboard and the public site alike: a guest where people stay, eat or book, and anonymous for an agency or a law practice, which have no guests. */
 export function unnamedReviewerKey(vertical: string | null | undefined): "site.reviews.anonymous" | "site.qa.guest" {
   const normalized = normalizeVertical(vertical)
   return normalized === "agency" || normalized === "service" ? "site.reviews.anonymous" : "site.qa.guest"
 }
 
+/** Google Review Snippets reject Organization as a parent node; LocalBusiness subtypes are valid. */
 export function supportsReviewSnippetParent(vertical: string | null | undefined): boolean {
   return normalizeVertical(vertical) !== "agency"
 }

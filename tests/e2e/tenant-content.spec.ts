@@ -513,7 +513,10 @@ for (const collection of ['blog', 'docs'] as const) {
       id = new URL(page.url()).pathname.split('/').at(-1)!
       expect(await call('get_blog_post', { post_id: id })).toMatchObject({ id, collection, seo_keywords: 'Consultation requests, school law' })
 
-      await page.reload()
+      // A saved article's keywords are one of its settings, opened from the header's settings menu.
+      await page.getByRole('button', { name: 'Settings', exact: true }).click()
+      await page.getByRole('menuitem', { name: 'SEO keywords', exact: true }).click()
+      await expect(page).toHaveURL(`${root}/${id}/seo-keywords`)
       const keywords = page.getByLabel('SEO keywords', { exact: true })
       await expect(keywords).toHaveValue('Consultation requests, school law')
       await keywords.fill('Editor saved keywords')
@@ -521,12 +524,12 @@ for (const collection of ['blog', 'docs'] as const) {
       await expect.poll(async () => (await call('get_blog_post', { post_id: id! })).seo_keywords).toBe('Editor saved keywords')
 
       expect((await call('update_blog_post', { post_id: id, seo_keywords: 'MCP saved keywords' })).seo_keywords).toBe('MCP saved keywords')
-      expect((await page.goto(`${root}/${id}`))?.status()).toBe(200)
+      expect((await page.goto(`${root}/${id}/seo-keywords`))?.status()).toBe(200)
       await expect(keywords).toHaveValue('MCP saved keywords')
       await keywords.fill('')
       await page.getByRole('button', { name: 'Save', exact: true }).click()
       await expect.poll(async () => (await call('get_blog_post', { post_id: id! })).seo_keywords).toBeNull()
-      expect((await page.goto(`${root}/${id}`))?.status()).toBe(200)
+      expect((await page.goto(`${root}/${id}/seo-keywords`))?.status()).toBe(200)
       await expect(keywords).toHaveValue('')
     } finally {
       if (id) {

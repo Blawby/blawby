@@ -3,7 +3,6 @@ import { HTTPError, type H3Event } from 'nitro'
 import type { MemberResources } from '~/server/utils/dashboard-context'
 import { applicationLocale } from '~/server/utils/localization'
 import { MAP_STYLE, mapPin } from '~/utils/location-map'
-import { projectPublicLocation } from '~/shared/location-sharing'
 import { formatPostalAddress } from '~/utils/postal-address'
 import { isStayAmenity, type StayAmenity, parseStayMapSharing, stayAdditionalCancellationOptions, stayCancellationPolicies, stayListingTypes, stayLongTermCancellationPolicies, stayPropertySizeUnits, stayPropertyTypeGroups, stayPropertyTypes, stayAmenities, stayAmenityGroups, STAY_ALARM_AMENITIES, STAY_ALARM_DETAIL_KEYS, stayAmenityAvailability } from '~/shared/stay-listing'
 import { formatTime, timezoneLabel } from '~/utils/timezone'
@@ -56,13 +55,12 @@ const NOTICE_DAYS = [24, 48, 72, 168]
  * A home's availability rules, as its listing's Availability and the calendar's settings show and edit them: each its field, the value it reads as,
  * the fields that follow it on its editor and the field its request exception belongs to.
  */
-/** A home's map as guests see it: with the general location, the public listing's own area (its center and radius, projected as the public page projects them) and no pin; with the specific location, the pin. No pin, no map. */
-export function stayLocationMap(place: Parameters<typeof projectPublicLocation>[0] & Parameters<typeof mapPin>[0] & { stay_map_sharing: unknown }, locale: string): CatalogRow['map'] {
+/** A home's map as guests see it: with the general location, the public area around its pin and no pin; with the specific location, the pin. No pin, no map. */
+export function stayLocationMap(place: Parameters<typeof mapPin>[0] & { stay_map_sharing: unknown }, locale: string): CatalogRow['map'] {
   const pin = mapPin(place)
   if (!pin) return undefined
   const t = (key: string) => platformText(locale, `cms.${key}`)
-  const area = parseStayMapSharing(place.stay_map_sharing) === 'general' ? projectPublicLocation(place, { is_stay_location: 1, stay_map_sharing: 'general' }).public_area : null
-  return { pin, ...area?.center && area.radius_meters ? { area: { ...area.center, radius_meters: area.radius_meters } } : {},
+  return { pin, approximate: parseStayMapSharing(place.stay_map_sharing) === 'general',
     style_url: MAP_STYLE, adjust_label: t('adjust'), loading_label: t('loading_map'), failed_label: t('the_map_could_not_load') }
 }
 

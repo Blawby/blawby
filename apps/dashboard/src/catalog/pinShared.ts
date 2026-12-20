@@ -1,5 +1,6 @@
 import type { CatalogField } from '../../../../shared/catalog-screen'
 import type { CatalogInk } from './ink'
+import { publicArea } from '../../../../shared/public-area'
 
 export interface PinProps { field: CatalogField; value: string; setValue(next: string): void; draft: Record<string, string>; disabled: boolean; ink: CatalogInk }
 export type Coordinates = { latitude: number; longitude: number }
@@ -38,8 +39,10 @@ export const AREA_RADIUS = 56
 export function startingView(field: CatalogField, value: string, draft: Record<string, string>) {
   const config = field.pin!
   const approximate = Boolean(config.approximate_when && draft[config.approximate_when.field] === config.approximate_when.value)
-  const area = approximate ? config.area : undefined
-  const pin = area ? { latitude: area.latitude, longitude: area.longitude } : readPin(value) ?? readPin(draft[config.center_key ?? ''] ?? '')
-  const zoom = area ? Math.log2(AREA_RADIUS * 40_075_016.686 * Math.cos(area.latitude * Math.PI / 180) / (512 * area.radius_meters)) : approximate ? 12 : 16
+  const saved = readPin(value) ?? readPin(draft[config.center_key ?? ''] ?? '')
+  // The area guests are shown is the one the public listing projects from the pin: its center and its radius.
+  const area = approximate && saved ? publicArea(saved) : null
+  const pin = area ? { latitude: area.latitude, longitude: area.longitude } : saved
+  const zoom = area ? Math.log2(AREA_RADIUS * 40_075_016.686 * Math.cos(area.latitude * Math.PI / 180) / (512 * area.radius_meters)) : 16
   return { pin, approximate, zoom, town: config.town ?? { city: draft[config.city_key ?? ''] ?? '', region: draft[config.region_key ?? ''] ?? '', country: draft[config.country_key ?? ''] ?? '' } }
 }

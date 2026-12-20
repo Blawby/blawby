@@ -16,7 +16,6 @@ import { calendarSettingsLink } from '~/shared/calendar-settings'
 import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
 import { formatMinorAmount, minorAmountToMajor } from '~/shared/prices'
 import { MAP_STYLE, mapPin } from '~/utils/location-map'
-import { projectPublicLocation } from '~/shared/location-sharing'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
 import { listingScreenEndpoint, type CatalogField, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
@@ -150,10 +149,9 @@ function stayHomeScreen(event: H3Event, slug: string, productId: string, screen:
       // The map guests see, as Airbnb's: the general choice draws the public listing's own approximate area (its center and radius, projected
       // the way the public page projects it) and no pin; the specific choice draws the pin.
       const pin = mapPin(place)
-      const area = projectPublicLocation(place, { is_stay_location: 1, stay_map_sharing: 'general' }).public_area
       return form(t('location_sharing'), `${base}/location`, [
-        ...pin && area?.center && area.radius_meters ? [{ key: 'preview', label: t('location'), hide_label: true as const, kind: 'pin' as const, value: JSON.stringify(pin), display_only: true as const, pin: { target: '', interactive: false, style_url: MAP_STYLE,
-          approximate_when: { field: 'stay_map_sharing', value: 'general' }, area: { ...area.center, radius_meters: area.radius_meters },
+        ...pin ? [{ key: 'preview', label: t('location'), hide_label: true as const, kind: 'pin' as const, value: JSON.stringify(pin), display_only: true as const, pin: { target: '', interactive: false, style_url: MAP_STYLE,
+          approximate_when: { field: 'stay_map_sharing', value: 'general' },
           move_label: t('location'), loading_label: t('loading_map'), failed_label: t('the_map_could_not_load'), lookup_failed_label: t('the_map_could_not_load') } }] : [],
         { key: 'stay_map_sharing', label: t('location_sharing'), hide_label: true, kind: 'radio', value: home.stay_map_sharing,
           ...pin ? {} : { note: t('add_an_address_or_map_pin_to_preview_the_location_guests_will') }, choices: [

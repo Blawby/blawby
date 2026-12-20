@@ -678,7 +678,8 @@ test('All Homes draws a guest moved partway through a stay ending on the home th
   const grid = page.getByTestId('all-homes-grid')
   // The stay's part on the cabin ends on the move date, and its part on the lake goes on from it; each names its home.
   await expect(grid.getByTestId(`stay-${booked.data!.booking_id}:0`)).toHaveAccessibleName(/^Cliff Cabin, .*Mira Moved$/)
-  await expect(grid.getByTestId(`stay-${booked.data!.booking_id}:1`)).toHaveAccessibleName(/^Lake House, .*Mira Moved$/)
+  // The unpaid stay is overdue where it finally ends, the lake, and not on the part at the cabin the guest left.
+  await expect(grid.getByTestId(`stay-${booked.data!.booking_id}:1`)).toHaveAccessibleName(/^Lake House, .*Mira Moved, Overdue$/)
   await expect(grid.getByTestId(`stay-${booked.data!.booking_id}`)).toHaveCount(0)
   const arrival = await call<{ booking_id: string }>('create_product_booking', { product_id: productId, idempotency_key: `${slug}-after-move`,
     check_in_date: localDay(0), check_out_date: localDay(2), adults: 1, guest_name: 'Next Guest', total_minor: 400_00 })

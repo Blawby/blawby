@@ -224,6 +224,22 @@ test('Today shows every booking type as one card for its own business, with the 
       assert.deepEqual(result.bookings.map(booking => booking.booking_id), expected)
     }
 
+    // A year marks the stay's nights and the table's evening as booked, read in one batch, its days aggregated in SQL rather than read as records.
+    for (const [org, expected] of [['inn', [inTwoDays, addLocalDays(inTwoDays, 1), addLocalDays(inTwoDays, 2)]], ['bistro', [inTwoDays]]] as const) {
+      const path = `/dashboard/${org}/calendar?${new URLSearchParams({ view: 'year', month: inTwoDays.slice(0, 7) })}`
+      const response = await app.request(Object.assign(new Request('https://proof.example/api/dashboard/bookings/calendar?' + new URLSearchParams({ view: 'screen', path }), {
+        headers: { authorization: `Bearer ${token}`, 'x-blawby-timezone': ZONE },
+      }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+      assert.equal(response.status, 200, await response.clone().text())
+      assert.deepEqual([metrics().batchRoundTrips, metrics().singleStatementRoundTrips], [1, 0])
+      const year = catalogScreenDocumentSchema.parse(await response.json()).year_grid
+      assert.ok(year, 'the year view draws a year grid')
+      const booked = year.months.flatMap(month => month.booked.map(day => `${month.key}-${String(day).padStart(2, '0')}`))
+      assert.deepEqual(booked, expected.filter(day => day.startsWith(inTwoDays.slice(0, 4))))
+      assert.equal(year.today, localToday)
+      assert.equal(year.day_to, `/dashboard/${org}/calendar?view=month&month=YYYY-MM&date=YYYY-MM-DD`)
+    }
+
     const law = await today('law', 'upcoming'), studio = await today('studio', 'upcoming'), inn = await today('inn', 'upcoming'), bistro = await today('bistro', 'upcoming')
     const shape = (card: TodayItem) => ({ id: card.id, headline: card.headline, line: card.line, action: card.action, to: card.to })
     const visit = (instant: string) => `${new Intl.DateTimeFormat('en', { timeZone: ZONE, weekday: 'short', month: 'short', day: 'numeric' }).format(new Date(instant))} · ${new Intl.DateTimeFormat('en', { timeZone: ZONE, hour: 'numeric', minute: '2-digit' }).format(new Date(instant))}`

@@ -17,6 +17,7 @@ import { BookingSearch } from './BookingSearch'
 import { nightSheetPreview, stayCoversNight, useHomeCalendar } from './data'
 import { ReservationBar } from './ReservationBar'
 import { allHomesColumns, allHomesDateLabels, allHomesGeometry, allHomesVisual, barParts, calendarNightSelects, calendarOpensReservation, nightWords, staysInView, type VisibleStay } from '../../../../shared/all-homes-layout'
+import { markedToday } from '../../../../shared/year-calendar'
 import { calendarFramePressEnd, dashboardFrameId, finishDashboardFrame, takeCalendarFrameNight } from '../../../../shared/dashboard-frame'
 import type { CalendarRow, CalendarStay } from './data'
 import { Backdrop } from '../Backdrop'
@@ -290,7 +291,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
   const observedSearch = useRef({ route: webRoute, query: routeSearch })
   const [picker, setPicker] = useState<'month' | 'view'>()
   const viewAnchor = useRef<React.ComponentRef<typeof View>>(null)
-  const [pickerYear, setPickerYear] = useState(() => Number(document.today.slice(0, 4)))
+  const [pickerYear, setPickerYear] = useState(() => Number(markedToday(document.today).slice(0, 4)))
   // The nights the panel beside the grid edits are its address's: a link or a reload draws them, and closing the panel leaves them drawn as they were before it opened.
   const address = route === undefined ? undefined : new URL(route, host.apiBaseUrl)
   const editing = address?.pathname.includes('/calendar/nights') === true
@@ -446,7 +447,9 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
     const count = length === 1 ? labels.one_night : labels.nights?.replace('{value_1}', String(length))
     return [(ranges ?? [[start, end]]).map(([first, last]) => first === last ? day(first) : `${day(first)} – ${day(last)}`).join(', '), scope, count].filter(Boolean).join(' · ')
   }
-  const columns = useMemo(() => allHomesColumns(firstDay, count, format, document.today), [firstDay, count, format, document.today])
+  // The header marks the document's today, or the reader's device date when the page was read without their zone.
+  const today = useMemo(() => markedToday(document.today), [document.today])
+  const columns = useMemo(() => allHomesColumns(firstDay, count, format, today), [firstDay, count, format, today])
   const left = homeWidth + first * cellWidth
   // A stay moved partway through is drawn as its parts on each home it was at; every other stay as itself.
   // Each part carries its own reservation, so a part draws and opens whether or not the home the guest is at now is loaded.
@@ -809,7 +812,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
   const monthPickerStart = String(pickerYear).padStart(4, '0')
   const dateControls = <View style={styles.dateControls}>
     <Control label={labels.previous} icon={ChevronLeft} colors={colors} size={controlSize} action={() => pickDate(addLocalDays(firstDay, -dayCount))} />
-    <Control label={labels.today} colors={colors} size={controlSize} action={() => pickDate(document.today)} />
+    <Control label={labels.today} colors={colors} size={controlSize} action={() => pickDate(today)} />
     <Control label={labels.next} icon={ChevronRight} colors={colors} size={controlSize} action={() => pickDate(addLocalDays(firstDay, dayCount))} />
   </View>
   function editNights(to: string, nights: Selected) {

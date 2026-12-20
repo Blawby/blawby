@@ -187,6 +187,41 @@ export function accountAgendaPane(query: AgendaQuery): AccountPane<AgendaPayload
 
 type AgendaPlanScope = AgendaScope | { organizationId: { sql: string }; buyerUserId?: undefined } | { buyerUserId: BatchQuery; organizationId?: undefined }
 
+/** Whether the businesses take timed bookings and stays: one row of `booking` and `stay`, each 0 or 1. */
+export function offeredAgendaKinds(organizations: BatchQuery): BatchQuery {
+  return { query: `WITH agenda_organizations(organization_id) AS MATERIALIZED (${organizations.query}) SELECT
+      EXISTS (SELECT 1 FROM product_booking_configs WHERE organization_id IN agenda_organizations)
+        OR EXISTS (SELECT 1 FROM bookings WHERE organization_id IN agenda_organizations) AS booking,
+      EXISTS (SELECT 1 FROM product_stay_configs WHERE organization_id IN agenda_organizations) AS stay`, params: organizations.params ?? [] }
+}
+
+/**
+ * The days a host's calendar year marks booked, from the agenda's own records and access, aggregated in SQL: each stay night once, and each
+ * timed start once by its minute, whose day is its own zone's. One statement, with which of bookings and stays the business takes.
+ */
+export function prepareAgendaDays(query: { from: string; to: string; locationId?: string; assignedMemberId?: string; kinds?: readonly AgendaKind[] }) {
+  assertCalendarDate(query.from)
+  assertCalendarDate(query.to)
+  const wants = (kind: AgendaKind) => !query.kinds?.length || query.kinds.includes(kind)
+  const days = bookedRecordsInRange({ ...BATCH_VIEWER, organizationWide: roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ operations: ['read'] })) }, {
+    from: query.from, to: query.to, includeAssignedStays: true, includeCalendarGrants: true, sessionConversations: false,
+    timedLocationId: query.locationId, assignedMemberId: query.assignedMemberId,
+    days: { slots: wants('booking'), nights: wants('stay') && !query.assignedMemberId, locationId: query.locationId },
+  })
+  const offered = offeredAgendaKinds({ query: `SELECT ${BATCH_VIEWER.organization}`, params: [] })
+  return {
+    query: { query: `WITH agenda_days AS (${days.query}) SELECT (SELECT json_group_array(json_array(at, timezone)) FROM agenda_days) AS days, offered.booking, offered.stay
+      FROM (${offered.query}) offered`, params: [...days.params ?? [], ...offered.params ?? []] } satisfies BatchQuery,
+    read(result: D1Result) {
+      const row = result.results[0] as { days: string; booking: number; stay: number } | undefined
+      if (!row) throw new Error('The calendar year was read without its booked days')
+      const booked = new Set((JSON.parse(row.days) as Array<[string, string | null]>).map(([at, timezone]) => timezone ? localDateAt(instantDate(at + ':00Z'), timezone) : at)
+        .filter(day => day >= query.from && day <= query.to))
+      return { booked, available_kinds: (['booking', 'stay'] as const).filter(kind => kind === 'booking' ? row.booking : row.stay) }
+    },
+  }
+}
+
 export function prepareAgenda(
   scope: AgendaPlanScope,
   query: AgendaQuery,
@@ -207,13 +242,9 @@ export function prepareAgenda(
 
   const wants = (kind: AgendaKind) => !query.kinds?.length || query.kinds.includes(kind)
   // Which kinds the reader's businesses offer, read as the merged statement's last part.
-  const availability: BatchQuery = { query: `WITH agenda_organizations(organization_id) AS MATERIALIZED (
-        ${scope.buyerUserId ? `SELECT DISTINCT r.organization_id FROM conversations r WHERE r.user_id = ${buyer.query} AND ${CURRENT_GUEST_SQL('r')}` : `SELECT ${org}`}
-      ) SELECT
-        EXISTS (SELECT 1 FROM product_booking_configs WHERE organization_id IN agenda_organizations)
-          OR EXISTS (SELECT 1 FROM bookings WHERE organization_id IN agenda_organizations) AS booking,
-        EXISTS (SELECT 1 FROM product_stay_configs WHERE organization_id IN agenda_organizations) AS stay`,
-      params: scope.buyerUserId ? buyer.params : orgParams }
+  const availability = offeredAgendaKinds(scope.buyerUserId
+    ? { query: `SELECT DISTINCT r.organization_id FROM conversations r WHERE r.user_id = ${buyer.query} AND ${CURRENT_GUEST_SQL('r')}`, params: buyer.params }
+    : { query: `SELECT ${org}`, params: orgParams })
   // Bookings, posts and locations are each read once, and their pictures are found from those rows in the same statement.
   const sets: Array<BatchQuery & { name: string; order?: string }> = []
   const locationIndex = scope.organizationId ? sets.push({

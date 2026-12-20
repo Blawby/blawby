@@ -86,13 +86,21 @@ function calendarDocument(agenda: AgendaPayload, locale: string, { selectedDay, 
     screen.active_filter = mode
     screen.filters = modes.map(value => ({ value, label: t(value), ...period(value, month) }))
   }
-  if (grids.length) {
-    screen.date_grid = { title, weekdays: grids[0]!.cells.slice(0, 7).map(cell => formatCalendarDate(cell.key, locale, { weekday: 'short' })), months: grids.map(({ date, cells }) => ({
+  const weekdays = (weekday: 'short' | 'narrow') => grids[0]!.cells.slice(0, 7).map(cell => formatCalendarDate(cell.key, locale, { weekday }))
+  if (grids.length && mode === 'year') {
+    // A year marks the days a visit or stay falls on; each day opens by its address.
+    screen.year_grid = { title, locale, weekdays: weekdays('narrow'), today, labels: { booked: platformText(locale, 'cms_metadata.stay.booked'), blocked: t('blocked') },
+      day_to: dayLink('YYYY-MM-DD').to, months: grids.map(({ date, cells }) => ({
+        key: date.toString().slice(0, 7), label: formatCalendarDate(date.toString(), locale, { month: 'long' }), ...period('month', date.toString().slice(0, 7)),
+        booked: cells.filter(cell => cell.inMonth && byDay.has(cell.key)).map(cell => cell.number), unavailable: [],
+      })) }
+  } else if (grids.length) {
+    screen.date_grid = { title, today, weekdays: weekdays('short'), months: grids.map(({ date, cells }) => ({
       key: date.toString().slice(0, 7), label: formatCalendarDate(date.toString(), locale, { month: 'long' }), ...period('month', date.toString().slice(0, 7)),
       days: cells.map(cell => {
         const entries = (byDay.get(cell.key) ?? []).map(item => item.title)
         return { date: cell.key, label: String(cell.number), accessibility_label: [fullDay(cell.key), ...entries].join(', '),
-          in_month: cell.inMonth, today: cell.key === today, entries, ...dayLink(cell.key) }
+          in_month: cell.inMonth, entries, ...dayLink(cell.key) }
       }),
     })) }
   } else {

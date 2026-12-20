@@ -4,7 +4,7 @@ import { Text } from '../Typography'
 import { TriangleAlert } from '../ScreenGlyphs'
 import type { ImageSourcePropType } from 'react-native'
 import { STAY_CHANNEL_COLORS, STAY_CHANNEL_LABELS } from '../../../../shared/stay-channels'
-import { allHomesVisual, barCaption, reservationCorners, type VisibleStay, type BarPart } from '../../../../shared/all-homes-layout'
+import { allHomesVisual, reservationCorners, type VisibleStay, type BarPart } from '../../../../shared/all-homes-layout'
 import type { DashboardPresentation } from '../../../../shared/dashboard-presentation'
 
 const marks: Record<'airbnb' | 'vrbo' | 'direct', ImageSourcePropType> = {
@@ -35,7 +35,7 @@ export function ReservationBar({ bar, parts, offset, start, cellWidth, home, ove
     inputRange: [from, from + travel], outputRange: [0, travel], extrapolate: 'clamp',
   }) : undefined, [offset, from, travel])
   // A short stretch shows the guest's initial in a circle, never a clipped name; an overbooked stay is marked at every span.
-  const { name: fits, mark: withMarks, overdue: owes } = barCaption(bar)
+  const { name: fits, mark: withMarks, overdue: owes } = bar.caption
   const initial = Array.from(name)[0]?.toLocaleUpperCase()
   return <>{parts.map((part, index) => {
     const { start: startRadius, end: endRadius } = reservationCorners(bar, part)
@@ -44,7 +44,7 @@ export function ReservationBar({ bar, parts, offset, start, cellWidth, home, ove
     // Use its track position so React keeps the DOM and its caption.
     return <Pressable key={Math.round(start + part.left - left)} testID={index ? `stay-${barKey}-${index}` : 'stay-' + barKey}
       {...(index ? { accessible: false, focusable: false, importantForAccessibility: 'no' as const } : { nativeID: 'stay-' + barKey, accessibilityRole: 'button' as const,
-        accessibilityLabel: [home, day.label, stay.accessibility_label, stay.overbooked && overbooked, Boolean(stay.owed_minor) && overdue].filter(Boolean).join(', '),
+        accessibilityLabel: [home, day.label, stay.accessibility_label, stay.overbooked && overbooked, owes && overdue].filter(Boolean).join(', '),
         accessibilityHint: [stay.overbooked && overbooked, channel && STAY_CHANNEL_LABELS[channel], stay.total_label, stay.status_label].filter(Boolean).join(', '),
         ...(Platform.OS === 'web' ? { onKeyDown, onBlur } : {}) })}
       onPress={open}
@@ -59,7 +59,7 @@ export function ReservationBar({ bar, parts, offset, start, cellWidth, home, ove
           : <View testID="calendar-reservation-initial" aria-hidden style={[styles.avatar, { backgroundColor: foreground }]}>
             <Text style={[styles.avatarInitial, { color: fill }]}>{initial}</Text></View>}
       </Animated.View> : null}
-      {owes && index === parts.length - 1 && <View pointerEvents="none" style={[styles.overdue, { backgroundColor: colors.accent, borderColor: foreground }]} />}
+      {owes && bar.endsHere && index === parts.length - 1 && <View pointerEvents="none" style={[styles.overdue, { backgroundColor: colors.accent, borderColor: foreground }]} />}
     </Pressable>
   })}</>
 }

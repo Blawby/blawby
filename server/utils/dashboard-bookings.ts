@@ -648,7 +648,9 @@ export function prepareCalendarPlacePresence(event: H3Event, query: CalendarScop
     }).sort(([aZone, a], [bZone, b]) => a.localeCompare(b) || aZone.localeCompare(bZone))
     // Each home's row marks its own date. One home's calendar is that home's; the workspace's header marks the reader's own today, as the
     // workspace Month does (viewerTimeZone), and a caller that names no zone reads the business's.
-    const timezone = productId && zones.length === 1 ? zones[0]![0] : viewerTimeZone(event) ?? organization.timezone
+    const ownHome = Boolean(productId && zones.length === 1)
+    const readerZone = viewerTimeZone(event)
+    const timezone = ownHome ? zones[0]![0] : readerZone ?? organization.timezone
     if (!isValidTimezone(timezone)) throw new HTTPError({ statusCode: 409, message: 'The workspace calendar requires a valid timezone' })
     // The first window opens a day before the earliest date among the homes and the business, so every row's today and the anchor are in it.
     const earliest = [...zones, [timezone, localDateAt(now, timezone)] as const].reduce((first, zone) => zone[1] < first[1] ? zone : first)[0]
@@ -664,7 +666,8 @@ export function prepareCalendarPlacePresence(event: H3Event, query: CalendarScop
     const today = localDateAt(now, timezone)
     const all_homes = {
       organization_id: organization.id,
-      timezone, locale, today,
+      // The header marks a today only when it knows whose: the home's, or the reader's named zone. Without one the first frame marks none and the screen marks the device's.
+      timezone, locale, ...(ownHome || readerZone ? { today } : {}),
       today_by_timezone: Object.fromEntries(zones),
       ...(search ? { search } : {}),
       booking_search: {

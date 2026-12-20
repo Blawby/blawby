@@ -1,4 +1,5 @@
 import { networkFetch } from './network'
+import { VIEWER_TIMEZONE_COOKIE } from '../../../shared/calendar-date'
 import { createAuthClient } from 'better-auth/react'
 import { adminClient } from 'better-auth/client/plugins/admin'
 import { organizationClient } from 'better-auth/client/plugins/organization'
@@ -30,7 +31,7 @@ if (session) authClient.hydrateSession(session as Parameters<typeof authClient.h
 
 const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
 // A page navigation sends no header: the cookie names the reader's zone to the next page the server draws (server/utils/request-scope.ts).
-document.cookie = `blawby_timezone=${encodeURIComponent(timeZone)}; path=/; max-age=31536000; samesite=lax; secure`
+document.cookie = `${VIEWER_TIMEZONE_COOKIE}=${encodeURIComponent(timeZone)}; path=/; max-age=31536000; samesite=lax; secure`
 
 /** The browser sends the session cookie and its languages itself; the server reads the day in the reader's own timezone. */
 export async function requestInit(): Promise<{ credentials: RequestCredentials; headers: Record<string, string> }> {

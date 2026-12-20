@@ -75,7 +75,7 @@ export function ViewBar({ doc, ink, go, headless }: { doc: CatalogScreenDocument
   const filters = <Filters doc={doc} ink={ink} go={go} />
   if (!steps.length && !actions.length) return filters
   // A month grid's view bar keeps Vue's 24 px from the toolbar above it and the month heading below it.
-  return <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: doc.presentation.gap, ...doc.date_grid && { marginVertical: 24 - doc.presentation.gap } }}>
+  return <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: doc.presentation.gap, ...(doc.date_grid || doc.year_grid) && { marginVertical: 24 - doc.presentation.gap } }}>
     {filters ?? <View />}
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
       {actions.map(item => <ActionButton key={item.id} item={item} ink={ink} go={go} />)}
@@ -117,7 +117,7 @@ export function Filters({ doc, ink, go }: { doc: CatalogScreenDocument; ink: Cat
 }
 
 export function EmptyState({ doc, ink, go }: { doc: CatalogScreenDocument; ink: CatalogInk; go: Go }) {
-  const empty = doc.empty_title && !doc.fields.length && !doc.issues?.length && !doc.date_grid
+  const empty = doc.empty_title && !doc.fields.length && !doc.issues?.length && !doc.date_grid && !doc.year_grid
     && !doc.intro && !doc.cards?.length && !doc.rows.some(row => !doc.empty_group || row.group === doc.empty_group)
   if (!empty) return null
   return <EmptyPanel title={doc.empty_title!} detail={doc.empty_detail} action={doc.empty_action && { ...doc.empty_action, go }} illustration={doc.empty_illustration} size={doc.empty_image_size} ink={ink} />

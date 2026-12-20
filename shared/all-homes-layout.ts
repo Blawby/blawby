@@ -18,6 +18,12 @@ export type VisibleStay = {
   key: string
   day: { date: string; label: string }
   left: number; right: number; startsHere: boolean; endsHere: boolean
+  /**
+   * The bar's caption, decided once when the window places the stay: by the nights the stay holds, not by the columns a window happens to draw,
+   * so the first paint, which draws every opening day, and the live grid, which draws only the days in view, say the same. A stay that owes is
+   * overdue on its last part only, the home it ends at, not on the part at a home the guest moved from; its mark sits on that checkout end.
+   */
+  caption: { name: boolean; mark: boolean; overdue: boolean }
 }
 
 // Arrivals and departures meet one third of the way through the turnover day.
@@ -31,7 +37,9 @@ export function staysInView(bookings: Iterable<CalendarBarStay>, columns: Visibl
     const start = indices.get(stay.check_in_date)
     const end = indices.get(stay.check_out_date)
     // A part that goes on at another home has a straight edge there, not a check-in or checkout end.
-    const bar = { stay, key: stay.segment_key ?? stay.booking_id, day: columns[start ?? 0]!, startsHere: start !== undefined && !stay.continues_from, endsHere: end !== undefined && !stay.continues_to,
+    const endsHere = end !== undefined && !stay.continues_to
+    const bar = { stay, key: stay.segment_key ?? stay.booking_id, day: columns[start ?? 0]!, startsHere: start !== undefined && !stay.continues_from, endsHere,
+      caption: { ...stayCaption(calendarDayOffset(stay.check_in_date, stay.check_out_date)), overdue: Boolean(stay.owed_minor) && !stay.continues_to },
       left: start === undefined ? 0 : (start + 1 / 3) * dayWidth + 2,
       right: end === undefined ? columns.length * dayWidth : (end + 1 / 3) * dayWidth - 2 }
     const existing = rows.get(stay.product_id)
@@ -135,14 +143,6 @@ export function stayCaption(days: number) {
   return { name: span >= 2, mark: span >= 3 }
 }
 
-/**
- * A grid row's stay bar: its caption by the nights the stay holds there, not by the columns a window happens to draw, so the first paint, which draws
- * every opening day, and the live grid, which draws only the days in view, say the same. Its overdue mark sits on its checkout end only.
- */
-export function barCaption(bar: VisibleStay) {
-  return { ...stayCaption(calendarDayOffset(bar.stay.check_in_date, bar.stay.check_out_date)), overdue: Boolean(bar.stay.owed_minor) && bar.endsHere }
-}
-
 export function reservationCorners(bar: VisibleStay, part: BarPart) {
   const radius = Math.min(16, part.height / 2)
   return {
@@ -162,7 +162,7 @@ export function allHomesDateLabels(locale: string) {
   }
 }
 
-export function allHomesColumns(firstDay: string, count: number, format: ReturnType<typeof allHomesDateLabels>, today: string) {
+export function allHomesColumns(firstDay: string, count: number, format: ReturnType<typeof allHomesDateLabels>, today: string | undefined) {
   return Array.from({ length: count }, (_, index) => {
     const date = addLocalDays(firstDay, index)
     const instant = new Date(date + 'T00:00:00Z')

@@ -3,7 +3,9 @@ import { errorChainForTelemetry, type ErrorTelemetryEntry } from '../../../../sh
 import { dashboardFontFamily } from '../../../../shared/dashboard-presentation'
 import React, { useEffect, useRef, useState } from 'react'
 import type { DOMProps } from 'expo/dom'
-import { Editor, Node, mergeAttributes, type JSONContent } from '@tiptap/core'
+import { Editor, Extension, Node, mergeAttributes, nodeInputRule, type JSONContent } from '@tiptap/core'
+import { Plugin } from '@tiptap/pm/state'
+import { Fragment, Slice, type Node as ProseMirrorNode } from '@tiptap/pm/model'
 import StarterKit from '@tiptap/starter-kit'
 import Placeholder from '@tiptap/extension-placeholder'
 
@@ -21,6 +23,8 @@ const VariableNode = Node.create({
   atom: true,
   selectable: false,
   addAttributes: () => ({ value: { default: '' }, label: { default: '' } }),
+  // A chip copied inside the editor pastes back as the same variable, not as its label.
+  parseHTML: () => [{ tag: 'span[data-variable]', getAttrs: element => ({ value: element.getAttribute('data-variable'), label: element.textContent }) }],
   renderHTML: ({ node }) => ['span', mergeAttributes({ 'data-variable': node.attrs.value, contenteditable: 'false', class: 'variable' }), node.attrs.label],
   renderText: ({ node }) => node.attrs.value,
   addKeyboardShortcuts() {
@@ -54,14 +58,16 @@ function documentOf(value: string, variables: readonly Variable[]): JSONContent 
   }) }
 }
 
-/** The document as text again: its lines joined, each variable its token. Text opened and left untouched is the text it was. */
-function textOf(editor: Editor): string {
+/** A run of the document as text: its lines joined, each variable its token. Text opened and left untouched is the text it was. */
+function textOf(content: Fragment): string {
   const lines: string[] = []
-  editor.state.doc.forEach(paragraph => {
-    let line = ''
-    paragraph.forEach(child => { line += child.type.name === 'variable' ? String(child.attrs.value) : child.text ?? '' })
-    lines.push(line)
+  let line: string | null = null
+  const inline = (child: ProseMirrorNode) => child.type.name === 'variable' ? String(child.attrs.value) : child.text ?? ''
+  content.forEach(child => {
+    if (child.isBlock) { if (line !== null) lines.push(line); line = null; let text = ''; child.forEach(part => { text += inline(part) }); lines.push(text) }
+    else line = (line ?? '') + inline(child)
   })
+  if (line !== null) lines.push(line)
   return lines.join('\n')
 }
 
@@ -89,12 +95,40 @@ export default function TokenText({ label, invalid, required, describedBy, value
 }) {
   const element = useRef<HTMLDivElement>(null)
   const [editor, setEditor] = useState<Editor | null>(null)
-  // The text this editor reported that has not yet come back as the value: its own echo is not set again over the writer's caret.
-  const reported = useRef<string[]>([value])
-  const latest = useRef({ onChange, onFocusChange })
-  latest.current = { onChange, onFocusChange }
-  const attributes = () => ({ role: 'textbox', 'aria-multiline': 'true', 'aria-label': label, 'aria-invalid': String(invalid), 'aria-required': String(required),
-    ...describedBy ? { 'aria-describedby': describedBy } : {} })
+  const latest = useRef({ onChange, onFocusChange, maxLength })
+  latest.current = { onChange, onFocusChange, maxLength }
+  // The texts this editor reported whose echo has not come back as the value yet. Echoes arrive in order, so one that comes back drops it and those
+  // before it; a value that is none of them (Cancel's reset, a refresh) is set in the editor.
+  const pending = useRef<string[]>([])
+  const attributes = { role: 'textbox', 'aria-multiline': 'true', 'aria-label': label, 'aria-invalid': String(invalid), 'aria-required': String(required), ...describedBy ? { 'aria-describedby': describedBy } : {} }
+  const shownAttributes = useRef(attributes)
+  const editorProps = () => ({
+    // Pasted text is read as this field reads its value: a paragraph a line, blank lines kept, and each token it offers a variable.
+    clipboardTextParser: (text: string, _context: unknown, _plain: boolean, view: { state: { schema: Editor['schema'] } }) =>
+      new Slice(view.state.schema.nodeFromJSON(documentOf(text.replace(/\r\n?/g, '\n'), variables)).content, 1, 1),
+    clipboardTextSerializer: (slice: Slice) => textOf(slice.content),
+  })
+  // The field's attributes, read at each update; a change between updates is written to the element directly, as setting the editor's options again would
+  // write its selection back over a caret moved by keys it has not read yet.
+  const Attributes = Extension.create({ name: 'fieldAttributes', addProseMirrorPlugins: () => [new Plugin({ props: { attributes: () => shownAttributes.current } })] })
+  // The limit holds for every change, typed, pasted or inserted: one that would pass it is not made. A text already past it can still be shortened.
+  const Limit = Extension.create({
+    name: 'limit',
+    addProseMirrorPlugins: () => [new Plugin({ filterTransaction: (transaction, state) => {
+      const limit = latest.current.maxLength
+      if (!transaction.docChanged || limit === undefined || transaction.getMeta('stored')) return true
+      const length = textOf(transaction.doc.content).length
+      return length <= limit || length <= textOf(state.doc.content).length
+    } })],
+  })
+  // A token typed out whole becomes its variable as its last brace is typed; the text stored is the same.
+  const Typed = Extension.create({
+    name: 'typedVariables',
+    addInputRules() {
+      return variables.map(variable => nodeInputRule({ find: new RegExp(variable.value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$'),
+        type: this.editor.schema.nodes.variable!, getAttributes: () => ({ value: variable.value, label: variable.label }) }))
+    },
+  })
 
   useEffect(() => {
     let created: Editor
@@ -102,18 +136,21 @@ export default function TokenText({ label, invalid, required, describedBy, value
       element: element.current!,
       content: documentOf(value, variables),
       editable,
-      editorProps: { attributes: attributes() },
+      editorProps: editorProps(),
       extensions: [
         StarterKit.configure({ blockquote: false, bold: false, bulletList: false, code: false, codeBlock: false, dropcursor: false, gapcursor: false, hardBreak: false, heading: false,
           horizontalRule: false, italic: false, link: false, listItem: false, listKeymap: false, orderedList: false, strike: false, underline: false, trailingNode: false }),
         VariableNode,
+        Attributes,
+        Limit,
+        Typed,
         Placeholder.configure({ placeholder, showOnlyWhenEditable: false }),
       ],
       // Only an edit of the text is reported: TipTap also updates when the editor turns editable, which is no change of the text.
       onUpdate: ({ editor: current, transaction, appendedTransactions }) => {
         if (!transaction.docChanged && !appendedTransactions.some(appended => appended.docChanged)) return
-        const text = textOf(current)
-        reported.current.push(text)
+        const text = textOf(current.state.doc.content)
+        pending.current.push(text)
         void latest.current.onChange(text)
       },
       onFocus: () => { void latest.current.onFocusChange?.(true) },
@@ -123,23 +160,33 @@ export default function TokenText({ label, invalid, required, describedBy, value
       return
     }
     // A text this editor cannot give back unchanged is not opened in it.
-    if (textOf(created) !== value) { created.destroy(); void onFailure(errorChainForTelemetry(new Error('The message did not read back as it was stored'), 'expo')); return }
+    if (textOf(created.state.doc.content) !== value) { created.destroy(); void onFailure(errorChainForTelemetry(new Error('The message did not read back as it was stored'), 'expo')); return }
     setEditor(created)
     return () => created.destroy()
   }, [])
 
   useEffect(() => {
     if (!editor) return
-    const echoed = reported.current.lastIndexOf(value)
-    if (echoed >= 0) { reported.current = reported.current.slice(echoed); return }
-    editor.commands.setContent(documentOf(value, variables), { emitUpdate: false })
-    reported.current = [value]
+    const echoed = pending.current.indexOf(value)
+    if (echoed >= 0) { pending.current = pending.current.slice(echoed + 1); return }
+    if (value === textOf(editor.state.doc.content)) return
+    pending.current = []
+    editor.chain().setMeta('stored', true).setContent(documentOf(value, variables), { emitUpdate: false }).run()
   }, [editor, value])
   useEffect(() => { editor?.setEditable(editable, false) }, [editor, editable])
-  useEffect(() => { editor?.setOptions({ editorProps: { attributes: attributes() } }) }, [editor, label, invalid, required, describedBy])
+  useEffect(() => {
+    shownAttributes.current = attributes
+    if (!editor) return
+    const dom = editor.view.dom
+    for (const name of ['aria-label', 'aria-invalid', 'aria-required', 'aria-describedby']) {
+      const next = (attributes as Record<string, string | undefined>)[name]
+      if (next === undefined) dom.removeAttribute(name)
+      else dom.setAttribute(name, next)
+    }
+  }, [editor, label, invalid, required, describedBy])
 
   const insert = (variable: Variable) => editor?.chain().focus().insertContent({ type: 'variable', attrs: { value: variable.value, label: variable.label } }).run()
-  const length = editor ? textOf(editor).length : value.length
+  const length = editor ? textOf(editor.state.doc.content).length : value.length
 
   return <div style={{ display: 'flex', flexDirection: 'column', gap: 8, color: ink.text, fontFamily: dashboardFontFamily }}>
     <style>{`${fontCss ?? ''}

@@ -287,7 +287,7 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     painted.current = true
     host.rendered?.().catch(cause => setActionError({ detail: say(cause) }))
   }
-  const formEndpoint = dialog?.document && dialog.document.kind !== 'layout' ? dialog.document.endpoint : undefined
+  const formEndpoint = dialog?.document?.endpoint
   const [formOpened, setFormOpened] = useState(false)
   if (formEndpoint && !formOpened) setFormOpened(true)
   const showSheet = available && !dialog && sheet && device && !device.dismissed && !device.registered && sheet.states[device.status].show_in_offer

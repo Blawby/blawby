@@ -121,9 +121,21 @@ test('agreement chips insert at the selection and update the character count', a
   const template = `/api/editor/organizations/${tenant.organizationId}/products/${home.id}/agreement-template`
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
   const release = await acquireTenantMutationLock(info, tenant.organizationId)
-  const initial = await page.request.get(template)
-  expect(initial.status()).toBe(200)
-  const original = await initial.json() as { text: string | null }
+  try {
+    const initial = await page.request.get(template)
+    expect(initial.status()).toBe(200)
+    const original = await initial.json() as { text: string | null }
+    // Saving a template replaces an uploaded PDF (a listing has one agreement), so this writes only to a home that holds none.
+    const pdf = await page.request.get(resolveDashboardLevels(`${index}/pdf`).at(-1)!.documentPath)
+    expect(pdf.status()).toBe(200)
+    expect((await pdf.json()).fields.find((field: { key: string }) => field.key === 'asset_id')?.value ?? null).toBeNull()
+    await writeTemplate(page, info, index, template, original)
+  } finally {
+    await release()
+  }
+})
+
+async function writeTemplate(page: Page, info: TestInfo, index: string, template: string, original: { text: string | null }) {
   try {
     await page.goto(`${index}/template`)
     const editor = page.getByRole('textbox', { name: 'Write your template', exact: true })
@@ -159,9 +171,9 @@ test('agreement chips insert at the selection and update the character count', a
   } finally {
     const restored = await page.request.put(template, { data: { text: original.text } })
     expect(restored.status(), await restored.text()).toBe(200)
-    await release()
+    expect(await restored.json()).toEqual(original)
   }
-})
+}
 
 test('the agreement opens with its held text and refreshes behind the editor', async ({ page, baseURL }, info) => {
   const tenant = seededTenant('lodging')

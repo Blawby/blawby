@@ -323,7 +323,8 @@ function presentConversationList(rows: ListRow[], opts: ListGuestThreadsOptions,
       ? stayWhen(bookingDay(row.record_starts_at, row.record_timezone), bookingDay(row.record_stored_ends_at, row.record_timezone), now, row.time_zone, locale)
       : row.record_starts_at ? `${calendarDate(localDateKey(row.record_starts_at, row.time_zone), locale)}, ${clockTime(row.record_starts_at, row.time_zone, locale)}` : null
     const time = listTime(message ? message.sentAt : row.created_at, row.time_zone, now, locale)
-    const notice = Boolean(message && isPlatformMessageAuthor(message.authorKind) && message.eventName !== MIRRORED_EVENT)
+    // Blawby's own notice: an event it recorded, or a team post it wrote with no event (a job). An opening, a scheduled message or a mirrored one is someone's words.
+    const notice = Boolean(message && (isEventMessage({ author_kind: message.authorKind, event_name: message.eventName }) || isPlatformMessageAuthor(message.authorKind) && message.eventName === null))
     if (row.kind === 'team') {
       if (row.team_people === null) throw new Error(`The members of team conversation ${row.id} could not be read`)
       const others = (JSON.parse(row.team_people) as { user_id: string; name: string }[]).filter(person => person.user_id !== opts.userId).map(person => person.name)

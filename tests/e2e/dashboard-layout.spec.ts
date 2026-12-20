@@ -3609,19 +3609,27 @@ test.describe('dashboard pane hierarchy', () => {
   test('quick reply presets save and reload their canonical schedule', async ({ page }, testInfo) => {
     const tenant = seededTenant('lodging')
     const home = tenant.products['cabin-64']!
-    const path = `/dashboard/${tenant.slug}/messages/quick-replies`
+    const messages = `/dashboard/${tenant.slug}/messages`
+    const settings = `${messages}/settings`
+    const path = `${settings}/quick-replies`
     const api = `/api/dashboard/message-templates?org=${tenant.slug}&limit=100&offset=0`
     await page.setViewportSize(EVIDENCE_PHONE)
-    // Manage quick replies, opened from Messaging settings on a phone, has a back arrow that returns to them.
-    await open(page, `/dashboard/${tenant.slug}/messages?settings=1`)
-    await page.getByText('Quick replies', { exact: true }).click()
-    await expect(page).toHaveURL(new RegExp(`${path}\\?settings=1$`))
-    // Messaging settings is the level the list opened from, drawn beside it on a wide screen; on a phone only the list's Back shows.
+    // Past conversations is a page under Messages: its Back returns to the inbox.
+    await open(page, messages)
+    await page.getByText('Past conversations', { exact: true }).click()
+    await expect(page).toHaveURL(`${messages}/past`)
+    // Pages opened one from another are each drawn once visited; only the page on show has a Back the host can press.
     const back = page.getByTestId('dashboard-navbar-back').filter({ visible: true })
+    await back.click()
+    await expect(page).toHaveURL(messages)
+    // Manage quick replies, opened from Messaging settings on a phone, has a back arrow that returns to them.
+    await open(page, settings)
+    await page.getByText('Quick replies', { exact: true }).click()
+    await expect(page).toHaveURL(path)
     await expect(back).toBeVisible()
     await page.screenshot({ path: testInfo.outputPath('calendar-row-01-manage-quick-replies-back-375.png') })
     await back.click()
-    await expect(page).toHaveURL(/\/messages\?settings=1$/)
+    await expect(page).toHaveURL(settings)
     await expect(page.getByText('Messaging settings', { exact: true }).first()).toBeVisible()
     await open(page, path + '/new')
     // The variables a message can carry read as labels, each capitalised.
@@ -3711,13 +3719,45 @@ test.describe('dashboard pane hierarchy', () => {
       await page.screenshot({ path: testInfo.outputPath('calendar-cancel-scheduled-sends-375.png') })
       await page.getByRole('button', { name: 'Apply', exact: true }).click()
       await page.getByTestId('catalog-save').click()
+      // Saved from Messaging settings' list, the editor returns to that list, whose Back is Messaging settings.
       await expect(page).toHaveURL(path)
+      await back.click()
+      await expect(page).toHaveURL(settings)
       const unscheduled = await page.request.get(api + '&kind=quick_reply')
       expect(unscheduled.status()).toBe(200)
       const stored = (await unscheduled.json()).templates.find((entry: { id: string }) => entry.id === created.id)
       expect(stored).toMatchObject({ kind: 'quick_reply', schedule: null, version: created.version + 1 })
       await writeFile(testInfo.outputPath('calendar-saved-message-unscheduled.json'), JSON.stringify(stored))
       created.version = stored.version
+      // From a conversation: its quick replies, Manage, an edit and Save return to that conversation's Manage list; Back steps to the quick replies,
+      // then to the conversation.
+      const today = localDateAt(new Date(), tenant.timezone)
+      const inventory = await page.request.get('/api/dashboard/bookings/calendar', { params: {
+        org: tenant.slug, view: 'all_homes', unit: 'nights', product_ids: JSON.stringify([tenant.products['cabin-01']!.id]), from: today, to: addLocalDays(today, 30),
+      } })
+      expect(inventory.status()).toBe(200)
+      const stay = homeCalendarWindowSchema.parse(await inventory.json()).bookings.find(booking => booking.conversation_id)
+      if (!stay?.conversation_id) throw new Error('The lodging fixture requires a booked conversation')
+      const conversation = `${messages}/${stay.conversation_id}`
+      await open(page, conversation)
+      await page.getByRole('button', { name: 'Attach', exact: true }).click()
+      await page.getByRole('button', { name: 'Quick replies', exact: true }).click()
+      await expect(page).toHaveURL(`${conversation}/quick-replies`)
+      await page.getByText('Manage quick replies', { exact: true }).click()
+      await expect(page).toHaveURL(`${conversation}/quick-replies/manage`)
+      await page.getByText(title, { exact: true }).click()
+      await expect(page).toHaveURL(`${conversation}/quick-replies/manage/${created.id}`)
+      const renamed = `${title} at the door`
+      await page.getByRole('textbox', { name: 'Name', exact: true }).fill(renamed)
+      await page.getByTestId('catalog-save').click()
+      await expect(page).toHaveURL(`${conversation}/quick-replies/manage`)
+      await expect(page.getByText(renamed, { exact: true })).toBeVisible()
+      created.version += 1
+      await back.click()
+      await expect(page).toHaveURL(`${conversation}/quick-replies`)
+      // On a phone the quick replies are a sheet over the conversation: its Close is the step back.
+      await page.getByTestId('dashboard-navbar-close').filter({ visible: true }).click()
+      await expect(page).toHaveURL(conversation)
     } finally {
       expect((await page.request.delete(`/api/dashboard/message-templates/${created.id}?org=${tenant.slug}&kind=quick_reply`, { data: { version: created.version } })).status()).toBe(200)
     }

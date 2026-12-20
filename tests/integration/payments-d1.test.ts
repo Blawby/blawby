@@ -723,7 +723,7 @@ test('buyer conversations hide merchant facts and preserve public unread receipt
   const inbox=await listConversations(db,null,{userId:'verified',buyerAudience:true})
   // The newest messages are the internal note and the dispute; the buyer's row previews the newest message they can read
   // (Blawby's payment message, from the business), unread.
-  assert.deepEqual(inbox.map(row=>[row.id,row.preview,row.preview_from,row.title,row.unread]),[['buyer-conversation','Payment received · $100.00','Payments','Payments',true]])
+  assert.deepEqual(inbox.map(row=>[row.id,row.preview,row.preview_from,row.preview_notice,row.title,row.unread]),[['buyer-conversation','Payment received · $100.00','Payments',true,'Payments',true]])
   const thaiInbox=await listConversations(db,null,{userId:'verified',buyerAudience:true,locale:'th'})
   assert.deepEqual(thaiInbox.map(row=>[row.id,row.preview,row.preview_from,row.title,row.unread]),[['buyer-conversation','ได้รับการชำระเงินแล้ว · US$100.00','Payments','Payments',true]])
   assert.deepEqual(await listConversations(db,null,{userId:'other',buyerAudience:true}),[])

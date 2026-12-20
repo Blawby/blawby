@@ -338,7 +338,7 @@ async function saveQuickReplies(home: Home, q: string) {
     if (saved.has(reply.title)) continue
     await call('POST', `/api/dashboard/message-templates?${q}`, { title: reply.title, body: reply.body, schedule: reply.schedule && { ...reply.schedule, product_ids: [home.product_id] } }, [201])
   }
-  const path = `/dashboard/${DEMO.slug}/messages/quick-replies`
+  const path = `/dashboard/${DEMO.slug}/messages/settings/quick-replies`
   const page = JSON.stringify((await call('GET', `/api/dashboard/message-templates?${new URLSearchParams({ path })}`)).data)
   if (!QUICK_REPLIES.every(reply => page.includes(reply.title)) || !page.includes('Scheduled for 1 day before check-in at 10:00 AM')) {
     throw new StepError('Manage quick replies did not list both quick replies with the scheduled one\'s time')

@@ -56,7 +56,7 @@ export function ThreadSheet({ visible, manageFirst, data, page, host, ink, L, cl
   useEffect(() => {
     if (!visible) return
     setManage(manageFirst); setRemoving(null); setLeaving(false); setPicking(null); setSelected([]); setInviting(false); setEmail(''); setReporting(null); setReason('')
-    setAllPhotos(false); setError(''); setName(conversation.name ?? '')
+    setAllPhotos(false); setError(''); setName(conversation.name ?? ''); setDetails(null); setMemberFailure(''); setReadError(''); setUrl(''); setCopied(false); setBusy(false)
   }, [visible])
   useEffect(() => {
     if (!visible) return

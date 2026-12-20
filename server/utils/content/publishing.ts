@@ -880,7 +880,7 @@ export async function updateBlogLifecycle(
   }
   // A published article is always in a category: its index, sidebar and breadcrumb are built from them.
   const categorized = await queryFirst<{ category_id: string }>(db, 'SELECT category_id FROM article_category_articles WHERE article_id = ?', [source.id])
-  if (!categorized) badRequest('Choose a category before publishing (category_id)')
+  if (!categorized) badRequest('Choose a category before publishing.')
   const committedAt = new Date(Math.max(Date.now(), Date.parse(source.updated_at) + 1)).toISOString()
   const [result] = await executeBatch(db, [{ query: `UPDATE content_documents SET
     published_at = COALESCE(published_at, ?), first_published_at = COALESCE(first_published_at, ?),
@@ -923,7 +923,7 @@ export async function updateBlogPost(
   // Its category belongs to its collection, so moving an article to the other
   // collection names the category it goes into there.
   if (effectiveCollection !== articleCollectionOf(current.collection) && input.category_id === undefined) {
-    badRequest(`Moving an article to ${effectiveCollection} needs a category_id from ${effectiveCollection}`)
+    badRequest(`Choose a category in ${ARTICLE_COLLECTIONS[effectiveCollection].label} before moving this article there.`)
   }
   const categoryMembership = input.category_id === undefined || input.category_id === current.category_id ? [] : [await articleCategoryMembershipQuery(db, { organizationId, articleId: postId, collection: effectiveCollection, categoryId: input.category_id })]
   const placementScope = { organizationId }

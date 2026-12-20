@@ -92,7 +92,7 @@ type ListedPage = ReturnType<ReturnType<typeof prepareTenantPages>['read']>['pag
 /** How many sections a page has, as its card and the website's index say it. */
 export const sectionCount = (count: number, locale: string) => platformText(locale, count === 0 ? 'cms.no_sections_yet' : count === 1 ? 'cms.1_section' : 'cms.value_1_sections', { value_1: count })
 
-/** What the site's pages still need, each opening its page: an empty page needs sections, and a main page without a photo needs one. */
+/** What the site's pages still need, each opening its page: an empty page needs sections, the home page a sharing photo, and a main page whose cover the site draws a cover. */
 export function pageTasks(pages: ListedPage[], slug: string, locale: string): CatalogRow[] {
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const base = `/dashboard/${encodeURIComponent(slug)}/website/pages`
@@ -101,7 +101,7 @@ export function pageTasks(pages: ListedPage[], slug: string, locale: string): Ca
     const title = page.path === '/' ? t('home') : page.title
     if (page.section_count === 0) return [{ id: `task-empty-${page.id}`, group: 'tasks', label: t('add_content_value_1', { value_1: title }), summary: t('this_page_is_empty_add_sections_so_visitors_learn_about_your_practice_and_offerings'),
       value_detail: t('add_sections'), ...(page.image_url ? { image: page.image_url } : {}), to: `${base}/${encodeURIComponent(page.id)}` }]
-    if (!page.image_url && !page.product_id && ['/', '/about', '/services', '/contact'].includes(page.path)) return [{ id: `task-photo-${page.id}`, group: 'tasks', label: t('add_photo_value_1', { value_1: title }),
+    if (!page.image_url && !page.product_id && (page.path === '/' || page.draws_cover && ['/about', '/services', '/contact'].includes(page.path))) return [{ id: `task-photo-${page.id}`, group: 'tasks', label: t('add_photo_value_1', { value_1: title }),
       summary: t('pages_with_photos_build_client_trust_and_appear_in_search_result_previews'), value_detail: t('add_photo'), to: page.path === '/'
         ? `/dashboard/${encodeURIComponent(slug)}/website/brand/sharing-image` : `${base}/${encodeURIComponent(page.id)}/photo` }]
     return []

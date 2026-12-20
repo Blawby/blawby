@@ -5628,6 +5628,7 @@
   "site.reservation_cancel.toast_refund_failed": "デポジットの返金を再試行できませんでした。もう一度お試しください。",
   "site.reviews.empty_desc": "最初のレビューをお寄せください。",
   "site.reviews.empty_title": "まだレビューはありません。",
+  "site.reviews.anonymous": "匿名",
   "site.reviews.rating_summary": "{count}件のレビューで {average} / 5.0",
   "site.reviews.stars_aria": "5つ星中{rating}",
   "site.reviews.subtitle": "お客様の声",
@@ -6345,6 +6346,5 @@
   "cms.start_writing": "書き始める…",
   "cms.second_button": "2つ目のボタン",
   "cms.edited_value_1": "{value_1}に編集",
-  "cms.reviews_empty_detail": "あなたのビジネスにレビューが届くと、ここに表示されます。公開するとウェブサイトに表示されます。",
-  "cms.anonymous_reviewer": "匿名"
+  "cms.reviews_empty_detail": "あなたのビジネスにレビューが届くと、ここに表示されます。公開するとウェブサイトに表示されます。"
 }

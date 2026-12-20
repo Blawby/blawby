@@ -5628,6 +5628,7 @@
   "site.reservation_cancel.toast_refund_failed": "Non è stato possibile riprovare il rimborso del deposito. Si prega di riprovare.",
   "site.reviews.empty_desc": "Sii il primo a condividere la tua esperienza con noi.",
   "site.reviews.empty_title": "Nessuna recensione ancora.",
+  "site.reviews.anonymous": "Anonimo",
   "site.reviews.rating_summary": "{average} / 5.0 su {count} recensioni",
   "site.reviews.stars_aria": "{rating} su 5 stelle",
   "site.reviews.subtitle": "Cosa dicono i nostri ospiti",
@@ -6345,6 +6346,5 @@
   "cms.start_writing": "Inizia a scrivere…",
   "cms.second_button": "Secondo pulsante",
   "cms.edited_value_1": "Modificata il {value_1}",
-  "cms.reviews_empty_detail": "Quando qualcuno recensisce la tua attività, la recensione appare qui. Pubblicala per mostrarla sul tuo sito.",
-  "cms.anonymous_reviewer": "Anonimo"
+  "cms.reviews_empty_detail": "Quando qualcuno recensisce la tua attività, la recensione appare qui. Pubblicala per mostrarla sul tuo sito."
 }

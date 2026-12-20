@@ -5628,6 +5628,7 @@
   "site.reservation_cancel.toast_refund_failed": "예약금 환불 재시도에 실패했습니다. 다시 시도해주세요.",
   "site.reviews.empty_desc": "첫 리뷰를 남겨주세요.",
   "site.reviews.empty_title": "리뷰가 없습니다.",
+  "site.reviews.anonymous": "익명",
   "site.reviews.rating_summary": "{average} / 5.0 ({count}개 리뷰)",
   "site.reviews.stars_aria": "{rating} 개의 별 중 5개",
   "site.reviews.subtitle": "고객들의 평가",
@@ -6345,6 +6346,5 @@
   "cms.start_writing": "글쓰기 시작…",
   "cms.second_button": "두 번째 버튼",
   "cms.edited_value_1": "{value_1}에 수정됨",
-  "cms.reviews_empty_detail": "누군가 비즈니스에 후기를 남기면 여기에 표시됩니다. 게시하면 웹사이트에 표시됩니다.",
-  "cms.anonymous_reviewer": "익명"
+  "cms.reviews_empty_detail": "누군가 비즈니스에 후기를 남기면 여기에 표시됩니다. 게시하면 웹사이트에 표시됩니다."
 }

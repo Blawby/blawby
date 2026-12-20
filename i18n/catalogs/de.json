@@ -5628,6 +5628,7 @@
   "site.reservation_cancel.toast_refund_failed": "Es konnte keine Einzahlungsrückerstattung erneut versucht werden. Bitte versuchen Sie es erneut.",
   "site.reviews.empty_desc": "Seien Sie der Erste, der seine Erfahrung mit uns teilt.",
   "site.reviews.empty_title": "Noch keine Bewertungen",
+  "site.reviews.anonymous": "Anonym",
   "site.reviews.rating_summary": "{average} / 5,0 von {count} Bewertungen",
   "site.reviews.stars_aria": "{rating} von 5 Sternen",
   "site.reviews.subtitle": "Was unsere Gäste sagen",
@@ -6345,6 +6346,5 @@
   "cms.start_writing": "Mit dem Schreiben beginnen…",
   "cms.second_button": "Zweite Schaltfläche",
   "cms.edited_value_1": "Bearbeitet am {value_1}",
-  "cms.reviews_empty_detail": "Wenn jemand Ihr Unternehmen bewertet, erscheint die Bewertung hier. Veröffentlichen Sie sie, um sie auf Ihrer Website zu zeigen.",
-  "cms.anonymous_reviewer": "Anonym"
+  "cms.reviews_empty_detail": "Wenn jemand Ihr Unternehmen bewertet, erscheint die Bewertung hier. Veröffentlichen Sie sie, um sie auf Ihrer Website zu zeigen."
 }

@@ -264,7 +264,7 @@ function articleSettingDocument(event: H3Event, slug: string, organization: Dash
   const article = `/dashboard/${encodeURIComponent(slug)}/website/blog/${encodeURIComponent(post.id)}${collectionParam ? `?${new URLSearchParams({ collection: collectionParam })}` : ''}`
   const fields = settingFields(locale, organization, post, setting, trees, collection)
   return { title: t(setting), presentation: dashboardPresentation, back_to: article, fields, rows: [],
-    save_label: t('save'), cancel_label: t('cancel'), allow_unchanged: false, desktop_cancel: true,
+    save_label: t('save'), cancel_label: t('cancel'), allow_unchanged: false, desktop_cancel: true, require_valid_save: true, required_label: t('this_field_is_required'),
     commit: { kind: 'submit_request', path: `/api/editor/organizations/${encodeURIComponent(organization.id)}/blog/${encodeURIComponent(post.id)}`, method: 'PATCH',
       base: { updated_at: post.updated_at }, return_to: article } }
 }
@@ -279,9 +279,12 @@ function settingFields(locale: string, organization: DashboardOrganizationRow, p
   if (setting === 'category') return [
     { key: 'collection', label: t('collection'), kind: 'select', value: collection, clears: ['category_id'],
       choices: Object.keys(trees).map(value => ({ value, label: t(value === 'blog' ? 'blog' : 'documentation') })) },
-    { key: 'category_id', label: t('category'), hint: t('choose_a_category_before_publishing'), kind: 'select', value: post?.category?.id ?? '', optional: true, omit_empty: true,
+    // A new article may be saved unfiled. A saved article's category can be changed but not removed, and moving it to the other collection means choosing one there,
+    // so on its own screen the category is required and a collection change clears it until one is chosen.
+    { key: 'category_id', label: t('category'), hint: t('choose_a_category_before_publishing'), kind: 'select', value: post?.category?.id ?? '',
+      ...post ? {} : { optional: true, omit_empty: true },
       choices_by_field: { field: 'collection', values: Object.fromEntries(Object.entries(trees).map(([value, categories]) => [value, categories.map(category => category.id)])) },
-      choices: [{ value: '', label: t('no_category') }, ...tree.map(category => ({ value: category.id, label: trail(category.id).join(' › ') }))] },
+      choices: [...post ? [] : [{ value: '', label: t('no_category') }], ...tree.map(category => ({ value: category.id, label: trail(category.id).join(' › ') }))] },
   ]
   if (setting === 'seo_keywords') return [{ key: 'seo_keywords', label: t('seo_keywords'), kind: 'text', value: post?.seo_keywords ?? '', optional: true, trim: true, max_length: 500 }]
   return [

@@ -23,6 +23,7 @@ import { ARTICLE_COLLECTIONS, ARTICLE_COLLECTION_SLUGS, isArticleCollection, typ
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { reviewCategories, REVIEW_SUBJECTS } from '~/shared/review-questions'
 import { platformText } from '~/shared/platform-locales'
+import { unnamedReviewerKey } from '~/utils/vertical-copy'
 import { formatTimestamp } from '~/utils/timezone'
 import type { QaRow } from '~/utils/organization-qa'
 import type { OwnerReviewCollectionMethod } from '~/shared/organization-reviews'
@@ -148,8 +149,7 @@ function reviewsPane(event: H3Event, slug: string, leaf: ContentLeaf, query: Rec
     const tail = locationId ? `?${new URLSearchParams({ location_id: locationId })}` : ''
     const statusLabel = (status: ReviewRow['status']) => t(status === 'approved' ? 'published' : status === 'rejected' ? 'draft' : status)
     const tone = (status: ReviewRow['status']) => status === 'approved' ? 'success' as const : status === 'pending' ? 'warning' as const : 'neutral' as const
-    // A review with no name is from a guest where people stay, eat or book experiences; an agency or a law practice has no guests.
-    const unnamed = t(organization.vertical === 'agency' || organization.vertical === 'service' ? 'anonymous_reviewer' : 'guest')
+    const unnamed = platformText(locale, unnamedReviewerKey(organization.vertical))
     const stars = (row: ReviewRow) => t('value_1_stars', { value_1: row.rating })
 
     if (leaf === 'reviews') {

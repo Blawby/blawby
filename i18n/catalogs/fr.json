@@ -5628,6 +5628,7 @@
   "site.reservation_cancel.toast_refund_failed": "Impossible de réessayer le remboursement de votre dépôt. Veuillez réessayer.",
   "site.reviews.empty_desc": "Soyez le premier à partager votre expérience avec nous.",
   "site.reviews.empty_title": "Aucun avis pour le moment.",
+  "site.reviews.anonymous": "Anonyme",
   "site.reviews.rating_summary": "{average} / 5,0 sur {count} avis",
   "site.reviews.stars_aria": "{rating} sur 5 étoiles",
   "site.reviews.subtitle": "Ce que disent nos invités",
@@ -6345,6 +6346,5 @@
   "cms.start_writing": "Commencez à écrire…",
   "cms.second_button": "Deuxième bouton",
   "cms.edited_value_1": "Modifiée le {value_1}",
-  "cms.reviews_empty_detail": "Quand quelqu’un laisse un avis sur votre entreprise, il apparaît ici. Publiez-le pour l’afficher sur votre site.",
-  "cms.anonymous_reviewer": "Anonyme"
+  "cms.reviews_empty_detail": "Quand quelqu’un laisse un avis sur votre entreprise, il apparaît ici. Publiez-le pour l’afficher sur votre site."
 }

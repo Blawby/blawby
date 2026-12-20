@@ -33,7 +33,7 @@ import { isSingleMediaPlacement, mediaStillUrl, resolveOwnerPicture } from '~/sh
 import { getMediaPlacements } from '~/server/utils/media-placement'
 import { assertLocationGridSupported, loadOrganizationSite } from '~/server/utils/content/publishing'
 import { siteAllowsPageDocumentAt, sitePageDocumentPaths } from '~/shared/tenant-page-paths'
-import { hasPublicLocationPages, isPublicLocationPath, resolvePublicSite, type PublicSiteDefinition } from '~/utils/site-routing'
+import { hasPublicLocationPages, isPlatformSite, isPublicLocationPath, resolvePublicSite, type PublicSiteDefinition } from '~/utils/site-routing'
 import { CLAIMED_PUBLIC_ROUTES } from '#claimed-public-routes'
 import { formatTenantLocalePath, localePath } from '~/utils/tenant-locale-path'
 import { creationRequestHash, organizationEventQuery } from '~/server/utils/organization-events'
@@ -393,7 +393,12 @@ export function prepareTenantPages(organizationId: string | { sql: string }, req
     'SELECT v.id, COALESCE(v.root_id, v.id) AS page_id, v.organization_id, v.locale, p.path,',
     '       v.title, v.summary, p.product_id,',
     `       json_extract(p.metadata_json, '$.page_type') AS page_type, json_extract(p.metadata_json, '$.recipe') AS recipe, p.sort_order, v.updated_at,`,
-    '       (SELECT COUNT(*) FROM content_blocks cb WHERE cb.document_id = v.id) AS section_count',
+    '       (SELECT COUNT(*) FROM content_blocks cb WHERE cb.document_id = v.id) AS section_count,',
+    // A customer site draws a page's cover in the page's own hero when the hero has no picture of its own, and on the cards of a pages grid that links to it.
+    "       (EXISTS (SELECT 1 FROM content_blocks hb WHERE hb.document_id = v.id AND hb.type = 'hero'",
+    "          AND NOT EXISTS (SELECT 1 FROM media_placements hm WHERE hm.owner_type = 'content_block' AND hm.owner_id = hb.id AND hm.slot = 'media'))",
+    "        OR EXISTS (SELECT 1 FROM content_documents gd JOIN content_blocks gb ON gb.document_id = gd.id AND gb.type = 'page_grid'",
+    "          CROSS JOIN json_each(gb.data_json, '$.page_ids') pick WHERE gd.organization_id = p.organization_id AND pick.value = p.id)) AS draws_cover",
     `  FROM content_documents v JOIN content_documents p ON p.id = COALESCE(v.root_id, v.id) AND p.row_role = 'root' AND p.kind = 'page'`,
     ` WHERE v.id IN (SELECT id FROM content_documents WHERE ${representations}) ORDER BY p.sort_order ASC, v.title ASC`,
   ].join('\n')
@@ -415,7 +420,9 @@ export function prepareTenantPages(organizationId: string | { sql: string }, req
     const siteRow = organization!.results[0] as { theme_id: string } | undefined
     if (!siteRow) notFound('Organization not found')
     const fixedPaths = sitePageDocumentPaths(resolvePublicSite({ themeId: siteRow.theme_id }))
-    const rows = documents!.results as (PageRepresentationRow & { section_count: number })[]
+    const rows = documents!.results as (PageRepresentationRow & { section_count: number; draws_cover: number })[]
+    // Blawby's own site draws no page covers: its marketing heroes carry their own art and it has no pages grid.
+    const platform = isPlatformSite({ themeId: siteRow.theme_id })
     const media = groupMediaPlacements(placements!.results)
     const orgMedia = groupMediaPlacements(organizationPlacements!.results).get(id) ?? []
 
@@ -434,6 +441,8 @@ export function prepareTenantPages(organizationId: string | { sql: string }, req
       image_url: mediaStillUrl(row.path === '/'
         ? orgMedia.find(item => item.slot === 'social_share' && mediaStillUrl(item)) ?? null
         : resolveOwnerPicture('content_document', media.get(row.id) ?? [], [])),
+      /** Whether visitors see the page's cover anywhere on the site, so a missing one is worth adding. */
+      draws_cover: !platform && row.draws_cover === 1,
       product_id: row.product_id,
       removable: !fixedPaths.includes(normalizeTenantPagePath(row.path)),
     })) }

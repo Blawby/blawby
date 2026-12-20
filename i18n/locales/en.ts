@@ -791,6 +791,7 @@ export default {
       "subtitle": "What Our Guests Say",
       "stars_aria": "{rating} out of 5 stars",
       "rating_summary": "{average} / 5.0 from {count} reviews",
+      "anonymous": "Anonymous",
       "empty_title": "No reviews yet.",
       "empty_desc": "Be the first to share your experience with us."
     },
@@ -5918,7 +5919,6 @@ export default {
     "second_button": "Second button",
     "edited_value_1": "Edited {value_1}",
     "reviews_empty_detail": "When someone reviews your business, the review appears here. Publish it to show it on your website.",
-    "anonymous_reviewer": "Anonymous",
     "default_continue_with_google": "Continue with Google",
     "default_continue_with_apple": "Continue with Apple",
     "default_send_message": "Send message",

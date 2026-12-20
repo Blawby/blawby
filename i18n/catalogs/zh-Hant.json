@@ -5628,6 +5628,7 @@
   "site.reservation_cancel.toast_refund_failed": "無法重試您的押金退款。請再試一次。",
   "site.reviews.empty_desc": "成為第一個與我們分享您體驗的人。",
   "site.reviews.empty_title": "尚無評價",
+  "site.reviews.anonymous": "匿名",
   "site.reviews.rating_summary": "{average} / 5.0，共 {count} 個評價",
   "site.reviews.stars_aria": "{rating} 顆星，滿分 5 顆",
   "site.reviews.subtitle": "客人的評價",
@@ -6345,6 +6346,5 @@
   "cms.start_writing": "開始寫作…",
   "cms.second_button": "第二個按鈕",
   "cms.edited_value_1": "編輯於 {value_1}",
-  "cms.reviews_empty_detail": "有人評價你的商家後，評價會顯示在這裡。發佈後即可在網站上展示。",
-  "cms.anonymous_reviewer": "匿名"
+  "cms.reviews_empty_detail": "有人評價你的商家後，評價會顯示在這裡。發佈後即可在網站上展示。"
 }

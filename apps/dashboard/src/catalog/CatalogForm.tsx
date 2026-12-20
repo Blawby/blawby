@@ -518,7 +518,8 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
     formFields.every(field => { const count = countField(field); return !count.invalid && count.length <= count.limit })
   const headerSave = doc.save_in_header ? host.formCommit : undefined
   // The number of each variable editor's last change, drawn back with the value it set, so the editor tells its own text from a value set elsewhere.
-  const echoes = useRef<Record<string, number>>({})
+  // It is state set with the draft, so a render never pairs a value with the number of a later change.
+  const [echoes, setEchoes] = useState<Record<string, number>>({})
   const submit = useRef(() => {})
   submit.current = () => { void save() }
   const publishNow = useRef(() => {})
@@ -942,7 +943,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
             <TokenText onFocusChange={async active => trackFocus(field.key, active)} label={field.label} invalid={Boolean(problem)} required={!field.optional} describedBy={problem?.id} value={draft[field.key] ?? ''}
               placeholder={field.placeholder ?? ''} editable={!busy && !field.disabled} variables={field.insertions.choices} maxLength={field.max_length}
               ink={{ text: ink.text, secondary: ink.secondary, border: ink.field_border, accent: ink.accent, muted: ink.muted, card: ink.card, disabled: ink.disabled }}
-              echo={echoes.current[field.key]} onChange={async (next, number) => { echoes.current[field.key] = number; change(field, next) }} onFailure={async cause => editorFailed(field.key, errorFromTelemetry(cause))}
+              echo={echoes[field.key]} onChange={async (next, number) => { setEchoes(current => ({ ...current, [field.key]: number })); change(field, next) }} onFailure={async cause => editorFailed(field.key, errorFromTelemetry(cause))}
               dom={{ matchContents: true, scrollEnabled: false }} />
           </Suspense></EditorBoundary>
         : field.kind === 'navigation' && field.navigation ? <NavigationControl field={field} value={draft[field.key] ?? field.value} setValue={next => change(field, next)} disabled={busy || Boolean(field.disabled)} ink={ink} />

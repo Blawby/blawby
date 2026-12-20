@@ -3653,16 +3653,17 @@ test.describe('dashboard pane hierarchy', () => {
     await open(page, messages)
     await page.getByText('Past conversations', { exact: true }).click()
     await expect(page).toHaveURL(`${messages}/past`)
-    const back = page.getByTestId('dashboard-navbar-back')
-    await back.click()
+    // A covered pane stays mounted under the one drawn over it, so each Back is the one of the pane in front.
+    const back = (pane: string) => page.locator(`#dashboard-panel-${pane}`).getByTestId('dashboard-navbar-back')
+    await back('messages-past').click()
     await expect(page).toHaveURL(messages)
     // Manage quick replies, opened from Messaging settings on a phone, has a back arrow that returns to them.
     await open(page, settings)
     await page.getByText('Quick replies', { exact: true }).click()
     await expect(page).toHaveURL(path)
-    await expect(back).toBeVisible()
+    await expect(back('quick-replies')).toBeVisible()
     await page.screenshot({ path: testInfo.outputPath('calendar-row-01-manage-quick-replies-back-375.png') })
-    await back.click()
+    await back('quick-replies').click()
     await expect(page).toHaveURL(settings)
     await expect(page.getByText('Messaging settings', { exact: true }).first()).toBeVisible()
     await open(page, path + '/new')
@@ -3755,7 +3756,7 @@ test.describe('dashboard pane hierarchy', () => {
       await page.getByTestId('catalog-save').click()
       // Saved from Messaging settings' list, the editor returns to that list, whose Back is Messaging settings.
       await expect(page).toHaveURL(path)
-      await back.click()
+      await back('quick-replies').click()
       await expect(page).toHaveURL(settings)
       const unscheduled = await page.request.get(api + '&kind=quick_reply')
       expect(unscheduled.status()).toBe(200)
@@ -3787,10 +3788,10 @@ test.describe('dashboard pane hierarchy', () => {
       await expect(page).toHaveURL(`${conversation}/quick-replies/manage`)
       await expect(page.getByText(renamed, { exact: true })).toBeVisible()
       created.version += 1
-      await back.click()
+      await back('conversation-quick-replies-manage').click()
       await expect(page).toHaveURL(`${conversation}/quick-replies`)
       // On a phone the quick replies are a sheet over the conversation: its Close is the step back.
-      await page.getByTestId('dashboard-navbar-close').click()
+      await page.locator('#dashboard-panel-conversation-quick-replies').getByTestId('dashboard-navbar-close').click()
       await expect(page).toHaveURL(conversation)
       // Opened from Past, the conversation keeps the Past list beside it and opens its reservation under it; Blocked is a list of its own.
       const lock = await acquireTenantMutationLock(testInfo, tenant.organizationId)

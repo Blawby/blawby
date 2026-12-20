@@ -517,11 +517,14 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
   const headerSave = doc.save_in_header ? host.formCommit : undefined
   const submit = useRef(() => {})
   submit.current = () => { void save() }
+  const publishNow = useRef(() => {})
+  publishNow.current = () => { void save(false, undefined, false, true) }
   useEffect(() => {
     if (!commit || !headerSave || !saveLabel) return
-    headerSave({ label: saveLabel, disabled: saveDisabled, busy, run: () => submit.current() })
+    headerSave({ label: saveLabel, disabled: saveDisabled, busy, run: () => submit.current(),
+      ...publish && { publish: { label: publish.label, disabled: !canPublish, run: () => publishNow.current() } } })
     return () => headerSave(undefined)
-  }, [headerSave, Boolean(commit), saveLabel, saveDisabled, busy])
+  }, [headerSave, Boolean(commit), saveLabel, saveDisabled, busy, publish?.label, canPublish])
   if (!commit) return render()
   /** Show invalid saved input immediately and validate new input after interaction. */
   const fieldMessage = (field: CatalogField) => {
@@ -1043,7 +1046,6 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
     ...(focusedFigure ? { justifyContent: 'center', paddingBottom: 40 } : {}),
     ...(stepShell ? { alignSelf: 'center', width: '100%', maxWidth: 576 } : {}) }}>
     {doc.unsaved_label && (dirty || !doc.saved_label) ? <Text style={{ color: ink.secondary }}>{doc.unsaved_label}</Text> : null}
-    {publish && headerSave ? <View style={{ alignSelf: 'flex-start' }}><Button ink={ink} primary label={publish.label} disabled={!canPublish} onPress={() => void save(false, undefined, false, true)} /></View> : null}
     {introduction ? <View style={{ gap: 24 }}><Image testID="setup-introduction-art" source={image(introduction.image)} resizeMode="contain" style={{ width: '100%', height: 280 }} /><View>{introduction.progress ? <Text style={{ color: ink.text, fontSize: 16, fontWeight: '600' }}>{introduction.progress.label}</Text> : null}<SetupStepHeading title={introduction.title} detail={introduction.detail} ink={ink} /></View></View> : stepShell ? <SetupStepHeading title={step.title} detail={step.detail} ink={ink} /> : step ? <View style={{ gap: 10 }}>
       {step.progress || step.detail ? <Text style={{ color: ink.secondary }}>{[step.progress, step.detail].filter(Boolean).join(' · ')}</Text> : null}
       {step.instructions?.map(instruction => <Text key={instruction} style={{ color: ink.text, lineHeight: 22 }}>{instruction}</Text>)}

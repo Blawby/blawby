@@ -310,7 +310,8 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
     {head?.palette && labels ? <Round ink={ink} label={head.palette.title} testID="dashboard-search" onPress={openSearch}><Search size={20} color={ink.text} /></Round> : null}
     {translate}
     {headerActions(pill)}
-    {formCommit ? <Button testID="catalog-save" ink={ink} primary label={formCommit.label} disabled={formCommit.disabled} busy={formCommit.busy} onPress={formCommit.run} /> : null}
+    {formCommit ? <Button testID="catalog-save" ink={ink} primary={!formCommit.publish} label={formCommit.label} disabled={formCommit.disabled} busy={formCommit.busy} onPress={formCommit.run} /> : null}
+    {formCommit?.publish ? <Button testID="catalog-publish" ink={ink} primary label={formCommit.publish.label} disabled={formCommit.publish.disabled || formCommit.busy} onPress={formCommit.publish.run} /> : null}
   </View>
   const titleProps = { ref: title, role: 'heading' as const, 'aria-level': 1, tabIndex: -1 as const }
   const backControl = (to: string) => labels ? <Round ink={ink} label={labels.back_label} testID="dashboard-navbar-back" to={to}

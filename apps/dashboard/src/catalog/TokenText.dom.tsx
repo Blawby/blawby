@@ -5,7 +5,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import type { DOMProps } from 'expo/dom'
 import { Editor, Extension, Node, mergeAttributes, nodeInputRule, type JSONContent } from '@tiptap/core'
 import { Plugin } from '@tiptap/pm/state'
-import { Fragment, Slice, type Node as ProseMirrorNode } from '@tiptap/pm/model'
+import { Slice, type Fragment, type Node as ProseMirrorNode } from '@tiptap/pm/model'
 import StarterKit from '@tiptap/starter-kit'
 import Placeholder from '@tiptap/extension-placeholder'
 

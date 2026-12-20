@@ -1,5 +1,5 @@
 import { HTTPError, type H3Event } from 'nitro'
-import { type DashboardLayout, type DashboardLayoutNode as Node, type DashboardLayoutAction as Action, type LayoutScreen } from '~/shared/dashboard-layout'
+import type { DashboardLayout, DashboardLayoutNode as Node, DashboardLayoutAction as Action, LayoutScreen } from '~/shared/dashboard-layout'
 import { DASHBOARD_READ_AHEAD_LIMIT, dashboardPresentation } from '~/shared/dashboard-presentation'
 import type { CatalogField, CatalogScreenDocument } from '~/shared/catalog-screen'
 import { platformText } from '~/shared/platform-locales'

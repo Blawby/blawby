@@ -67,9 +67,10 @@ async function adAccountsById(ids: string[], init: RequestInit): Promise<Array<R
  */
 export async function listMetaAdAccounts(env: CloudflareEnv, accessToken: string): Promise<MetaAdAccount[]> {
   if (!env.FACEBOOK_APP_ID || !env.FACEBOOK_APP_SECRET) throw new Error('Missing FACEBOOK_APP_ID or FACEBOOK_APP_SECRET configuration')
-  const debug = await metaGraphRequest<{ data?: { granular_scopes?: Array<{ scope?: string; target_ids?: Array<string | number> }> } }>(
+  const { data: token } = await metaGraphRequest<{ data?: { is_valid?: boolean; error?: { message?: string }; granular_scopes?: Array<{ scope?: string; target_ids?: Array<string | number> }> } }>(
     `${GRAPH_BASE}/debug_token?input_token=${encodeURIComponent(accessToken)}`, { headers: { authorization: `Bearer ${env.FACEBOOK_APP_ID}|${env.FACEBOOK_APP_SECRET}` } })
-  const grants = (debug.data?.granular_scopes ?? []).filter(grant => grant.scope === 'ads_read' || grant.scope === 'ads_management')
+  if (!token?.is_valid || !Array.isArray(token.granular_scopes)) throw new HTTPError({ statusCode: 502, message: `Facebook did not accept this Meta Ads sign-in: ${token?.error?.message ?? 'it returned no permissions'}`, data: { code: 'META_ADS_SIGN_IN_INVALID' } })
+  const grants = token.granular_scopes.filter(grant => grant.scope === 'ads_read' || grant.scope === 'ads_management')
   if (!grants.length) return []
   const authorized = { headers: { authorization: `Bearer ${accessToken}` } }
   const items = grants.some(grant => !grant.target_ids)

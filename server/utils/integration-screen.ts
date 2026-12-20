@@ -93,7 +93,7 @@ const PROVIDERS: Partial<Record<IntegrationKey, {
     }),
     select: (choice, managed) => ({ customer_id: choice.id, customer_name: choice.title, ...managed ? { service: 'managed-ads' } : {} }) },
   'meta-ads': { provider: 'facebook', changeable: () => false,
-    read: async (reader, accountId, _managed, locale) => (await listMetaAdAccounts(await linkedToken(reader, accountId, 'facebook', INTEGRATION_SCOPES['meta-ads']))).map(account => {
+    read: async (reader, accountId, _managed, locale) => (await listMetaAdAccounts(reader.env, await linkedToken(reader, accountId, 'facebook', INTEGRATION_SCOPES['meta-ads']))).map(account => {
       if (account.error) throw new Error(account.error)
       return { id: account.id, title: account.name, subtitle: `${account.account_id} · ${account.currency}`, unavailable: account.not_enabled ? platformText(locale, 'cms.not_active_yet') : null }
     }),
@@ -215,7 +215,7 @@ export async function readIntegrationRows(event: H3Event, slug: string, key: Int
   const leaf = prepareIntegrationLeaf(key)
   const resources = await readDashboardMemberResources(event, { slug }, leaf.statements)
   await assertWorkspaceWide(event, resources)
-  const { spec, locale, t, definition, locked, connection, api, row, connect, business } = leaf.read(event, slug, resources)
+  const { spec, locale, t, definition, locked, connection, api, row, connect, business, here } = leaf.read(event, slug, resources)
   if (locked) return { rows: [] }
   const { env, db, userId } = resources
   const target = connection && 'target_id' in connection && connection.target_id && connection.target_name ? connection : null
@@ -250,7 +250,9 @@ export async function readIntegrationRows(event: H3Event, slug: string, key: Int
     rows.push({ id: `choice:${choice.id}`, label: choice.title, summary: choice.unavailable ?? choice.subtitle ?? undefined, image: choice.image, group: 'choices',
       ...choice.unavailable ? {} : { action: { kind: 'request', requests: [{ path: `${api}/${spec.selectPath ?? 'select'}`, method: 'POST', body: {
         account_id: reading!, ...spec.select(choice, managed), ...spec.revisioned && revision ? { revision } : {}, ...managed && revision ? { revision } : {},
-      } }], label: managed ? t('use_this_account') : t('connect_this_value_1', { value_1: definition.items?.noun ?? '' }) } } })
+      } }], label: managed ? t('use_this_account') : t('connect_this_value_1', { value_1: definition.items?.noun ?? '' }),
+      // A choice made after signing in returns to the connection itself, which no longer asks.
+      ...signedIn && !managed ? { return_to: here } : {} } } })
   }
   // An account with nothing it can choose signs in with another.
   if (signedIn && !connection && !choices.some(choice => !choice.unavailable)) rows.push(row('another-account', t('use_another_account'), { group: 'choices', ...connect(t('use_another_account')) }))

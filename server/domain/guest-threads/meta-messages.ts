@@ -226,7 +226,8 @@ export function readMetaWebhook(body: unknown): { items: MetaInboundItem[]; refu
         const personId = required(from?.id, 'value.from.id')
         if (personId === accountId) return null
         return { provider, accountId, personId, personName: text(from?.name), kind: 'comment',
-          id: required(value.comment_id, 'value.comment_id'), text: text(value.message), at: instant(value.created_time, 's', 'value.created_time'), fromBusiness: false, attachments: [],
+          // The Page's feed webhook leaves out what a person wrote; it is read from the comment (pages_read_user_content).
+          id: required(value.comment_id, 'value.comment_id'), text: null, at: instant(value.created_time, 's', 'value.created_time'), fromBusiness: false, attachments: [],
           comment: { post_id: required(value.post_id, 'value.post_id') } }
       })
     }
@@ -253,6 +254,10 @@ async function personTitle(provider: MetaProvider, token: string, item: MetaInbo
   const title = provider === 'instagram' && person.username ? `@${person.username}` : person.name
   if (!title?.trim()) throw new Error(`${provider === 'instagram' ? 'Instagram' : 'Facebook'} did not return the name of ${item.personId}`)
   return title
+}
+
+async function commentText(token: string, commentId: string): Promise<string | null> {
+  return text((await graph<{ message?: string }>('facebook', `${commentId}?fields=message`, token)).message)
 }
 
 async function postPermalink(provider: MetaProvider, token: string, postId: string): Promise<string | null> {
@@ -334,7 +339,7 @@ async function receiveMetaItem(env: MetaEnv, item: MetaInboundItem): Promise<boo
   const name = item.fromBusiness ? connected.target_name : item.personName
   const entry = await recordedEntry() ?? await appendMessage(db, {
     conversationId: thread.conversation_id, authorKind: item.fromBusiness ? 'member' : 'guest', authorUserId: null,
-    channel: item.provider, body: item.text, eventName: MIRRORED_EVENT, dedupeKey, occurredAt: item.at,
+    channel: item.provider, body: item.provider === 'facebook' && item.kind === 'comment' ? await commentText(token, item.id) : item.text, eventName: MIRRORED_EVENT, dedupeKey, occurredAt: item.at,
     guard: { sql: "c.organization_id = ? AND NOT EXISTS (SELECT 1 FROM guest_thread_deliveries WHERE provider = 'meta' AND provider_message_id = ?)", params: [connected.organization_id, item.id] },
     payload: { provider_message_id: item.id, attachments: item.attachments, ...(name ? { meta: { name } } : {}),
       ...(item.comment ? { comment: { id: item.id, post_id: item.comment.post_id, permalink: await postPermalink(item.provider, token, item.comment.post_id) } } : {}) },

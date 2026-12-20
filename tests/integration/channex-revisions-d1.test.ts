@@ -281,8 +281,10 @@ test('a split account fetches and acknowledges on the same host and leaves an un
   const source = new FakeChannex()
   const destination = new FakeChannex()
   const sourceId = crypto.randomUUID()
-  const route = { group_id: crypto.randomUUID(), primary_group_id: crypto.randomUUID(), property_ids: [sourceId], channel_ids: [crypto.randomUUID()], api_key: 'source', webhook_secret: 'source-events' }
-  const split = { ...env, CHANNEX_BASE_URL: 'https://app.channex.io/api/v1', CHANNEX_API_KEY: 'destination', CHANNEX_STAGING_ROUTE: JSON.stringify(route) }
+  const destinationId = crypto.randomUUID()
+  await db.prepare("UPDATE product_channel_mappings SET property_id = ? WHERE property_id = 'prop-1'").bind(destinationId).run()
+  const route = { group_id: crypto.randomUUID(), primary_group_id: crypto.randomUUID(), property_ids: [destinationId, crypto.randomUUID()], inquiries: [], source_channel_id: crypto.randomUUID(), channel_id: crypto.randomUUID(), api_key: 'destination', webhook_secret: 'destination-events' }
+  const split = { ...env, CHANNEX_BASE_URL: 'https://staging.channex.io/api/v1', CHANNEX_API_KEY: 'source', CHANNEX_PRODUCTION_ROUTE: JSON.stringify(route) }
   const realFetch = globalThis.fetch
   globalThis.fetch = async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : input)
@@ -296,10 +298,10 @@ test('a split account fetches and acknowledges on the same host and leaves an un
     source.revise('before', booking, '2026-10-15T01:00:00Z')
     await assert.rejects(applyBookingRevision(db, split, 'before', sourceId), /property is not ready/)
     assert.deepEqual(source.acked, [])
-    destination.revise('after', { ...booking, property_id: 'prop-1' }, '2026-10-15T01:01:00Z')
-    await assert.rejects(applyBookingRevision(db, split, 'after', 'other-property'), /does not match/)
+    destination.revise('after', { ...booking, property_id: destinationId }, '2026-10-15T01:01:00Z')
+    await assert.rejects(applyBookingRevision(db, split, 'after', route.property_ids[1]!), /does not match/)
     assert.deepEqual(destination.acked, [])
-    const result = await applyBookingRevision(db, split, 'after', 'prop-1')
+    const result = await applyBookingRevision(db, split, 'after', destinationId)
     assert.equal(result.status, 'acknowledged')
     assert.deepEqual(destination.acked, ['after'])
     assert.deepEqual(source.acked, [])

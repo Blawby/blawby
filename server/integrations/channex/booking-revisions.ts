@@ -95,7 +95,7 @@ function importedRevision(revision: Resource): boolean {
 export async function applyBookingRevision(db: DbClient, env: ChannexEnv & GuestInboxPublicationEnv & CloudflareEnv, revisionId: string, expectedPropertyId?: string): Promise<RevisionOutcome> {
   let revision: Resource
   try {
-    if (env.CHANNEX_STAGING_ROUTE !== undefined && !expectedPropertyId) throw new ChannexDataError('Missing webhook property ID')
+    if (env.CHANNEX_PRODUCTION_ROUTE !== undefined && !expectedPropertyId) throw new ChannexDataError('Missing webhook property ID')
     revision = await channexGet(expectedPropertyId ? channexAccount(env, expectedPropertyId) : env, `/booking_revisions/${encodeURIComponent(revisionId)}`, 'booking_revision')
     if (revision.id !== revisionId || (expectedPropertyId && revision.attributes.property_id !== expectedPropertyId)) throw new ChannexDataError('Booking revision does not match the webhook')
   } catch (error) {
@@ -134,7 +134,7 @@ export async function landBookingRevision(db: DbClient, env: ChannexEnv & GuestI
       if (await connection.finishHostedProperty(mapping.product_id, VRBO_CHANNEL)) mapping.enabled = 1
     }
     if (!mapping || mapping.enabled !== 1) {
-      if (env.CHANNEX_STAGING_ROUTE !== undefined) throw new ChannexDataError('Booking property is not ready during account transition')
+      if (env.CHANNEX_PRODUCTION_ROUTE !== undefined) throw new ChannexDataError('Booking property is not ready during account transition')
       // D-G: a home nobody connected, or one disconnected, takes nothing; the revision is logged and acknowledged.
       await log(db, { organizationId: mapping?.organization_id ?? null, productId: mapping?.product_id ?? null, revisionId, status: 'ignored_disconnected', detail: `property ${propertyId}` })
       await channexRequest(channexAccount(env, propertyId), `/booking_revisions/${encodeURIComponent(revisionId)}/ack`, 'POST', {})

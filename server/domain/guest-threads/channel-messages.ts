@@ -4,7 +4,7 @@ import { initialConversationParticipants, initialListingParticipants, reconcileG
 import { HTTPError } from 'nitro'
 import { execute, executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { publishConversationEvent, publishStayInvalidation, type GuestInboxPublicationEnv } from '~/server/cloudflare/guest-inbox-events'
-import { channexAccount, channexList, ChannexError, productionAccount, type ChannexEnv } from '~/server/integrations/channex/client'
+import { channexAccount, channexList, ChannexError, productionTransfer, type ChannexEnv } from '~/server/integrations/channex/client'
 import { landBookingRevision, pendingBookingRevisions } from '~/server/integrations/channex/booking-revisions'
 import { getChannexThread, listChannexMessages, listChannexThreads, sendChannexMessage, type ChannexMessage, type ChannexMessageThread } from '~/server/integrations/channex/messages'
 import { MEMBER_REPLY_EVENT, MIRRORED_EVENT, MessageDedupeConflictError, SCHEDULED_MESSAGE_EVENT, appendMessage, assertMessageWriteAccess, findMessageByDedupeKey, getMessage, parseMessagePayload, type ConversationGuard, type MessageRow } from '~/server/domain/conversations'
@@ -147,7 +147,7 @@ export async function joinBookingConversationQueries(db: DbClient, input: { orga
 }
 
 async function migratedInquiry(db: DbClient, env: ChannexEnv, home: HomeMapping, thread: ChannexMessageThread, mapped: ChannelThreadMapping | null) {
-  const route = productionAccount(env)
+  const route = productionTransfer(env, home.property_id)
   if (!route?.channel_id || !route.property_ids.includes(home.property_id)) return null
   const inquiries = route.inquiries.filter(inquiry => inquiry.property_id === home.property_id)
   if (!mapped && !thread.otaThreadId && inquiries.length && await queryFirst(db, `SELECT 1 FROM channel_threads ct

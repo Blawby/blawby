@@ -37,6 +37,10 @@ class FakeChannex {
   /** Channex's revision reads (by id and the feed) answer 503. */
   failRevisions = false
   availability: Array<{ date_from: string; date_to: string; availability: number }> = []
+  inventory = {
+    '/availability': new Map<string, Record<string, Record<string, unknown>>>(),
+    '/restrictions': new Map<string, Record<string, Record<string, unknown>>>(),
+  }
   /** Runs once inside the next ARI call, while its delivery is under way. */
   during: (() => Promise<void>) | null = null
 
@@ -46,9 +50,31 @@ class FakeChannex {
     const path = url.pathname.replace('/api/v1', '')
     const json = (data: unknown) => new Response(JSON.stringify(data), { status: 200 })
     if (method === 'POST' && (path === '/restrictions' || path === '/availability')) {
-      if (path === '/availability') this.availability.push(...JSON.parse(String(init.body)).values)
+      const { values } = JSON.parse(String(init.body)) as {
+        values: Array<{ property_id: string; room_type_id?: string; rate_plan_id?: string; date_from: string; date_to: string; availability?: number; stop_sell?: boolean } & Record<string, unknown>>
+      }
+      for (const { property_id, room_type_id, rate_plan_id, date_from, date_to, stop_sell, ...fields } of values) {
+        const resourceId = path === '/availability' ? room_type_id : rate_plan_id
+        assert.ok(resourceId)
+        const inventory = this.inventory[path].get(property_id) ?? {}
+        const dates = inventory[resourceId] ?? {}
+        for (let day = date_from; day <= date_to; day = addLocalDays(day, 1)) {
+          dates[day] = path === '/availability' ? fields.availability : {
+            ...dates[day] as object, ...fields, ...(stop_sell === undefined ? {} : { stop_sell_manual: stop_sell }),
+          }
+        }
+        inventory[resourceId] = dates
+        this.inventory[path].set(property_id, inventory)
+        if (path === '/availability') {
+          assert.equal(typeof fields.availability, 'number')
+          this.availability.push({ date_from, date_to, availability: fields.availability! })
+        }
+      }
       if (this.during) { const run = this.during; this.during = null; await run() }
       return json({ data: [{ id: crypto.randomUUID(), type: 'task' }], meta: { message: 'Success', warnings: [] } })
+    }
+    if (method === 'GET' && (path === '/availability' || path === '/restrictions')) {
+      return json({ data: this.inventory[path].get(url.searchParams.get('filter[property_id]') ?? '') ?? {} })
     }
     let match = path.match(/^\/booking_revisions\/([^/]+)\/ack$/)
     if (method === 'POST' && match) {

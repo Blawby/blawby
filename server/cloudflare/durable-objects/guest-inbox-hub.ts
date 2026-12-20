@@ -7,7 +7,7 @@ import { assertConversationAccess, conversationGuestUsersQuery, guestVisibleSql 
 import { loadConversationPage } from '~/server/domain/conversation-history'
 import type { ConversationEntriesPage } from '~/shared/messages-contract'
 import { createAuth, type CloudflareEnv } from '~/server/utils/auth'
-import { BUSINESS_WAKE_KINDS, guestInboxTarget, SCHEDULED_AUTHOR_HEADER, type BusinessWakeKind } from '~/server/cloudflare/guest-inbox-events'
+import { BUSINESS_WAKE_KINDS, BusinessWakeFailure, guestInboxTarget, SCHEDULED_AUTHOR_HEADER, type BusinessWakeKind } from '~/server/cloudflare/guest-inbox-events'
 import { sendDueOutbox } from '~/server/domain/scheduled-guest-messages'
 import { isRecord } from '~/server/utils/type-guards'
 
@@ -239,16 +239,20 @@ export class GuestInboxHubObject extends DurableObject<GuestInboxHubEnv> {
           next = await this.runWake(organizationId, wake.kind, now)
         } catch (cause) {
           failures.push(new Error(`Business wake ${wake.kind} failed for ${organizationId}`, { cause }))
-          failedRevisions.set(wake.kind, wake.revision)
-          await this.ctx.storage.transaction(async (storage) => {
-            const pending = await storage.get<BusinessWakes>(BUSINESS_WAKES) ?? wakes
-            const current = pending[wake.kind]
-            if (!current || wake.at < current.at) {
-              pending[wake.kind] = { at: wake.at, revision: wake.revision }
-              await storage.put(BUSINESS_WAKES, pending)
-            }
-          })
-          continue
+          // The rest of a partly failed wake keeps its own deadline, so a part that keeps failing does not unschedule the others.
+          if (cause instanceof BusinessWakeFailure) next = cause.next
+          else {
+            failedRevisions.set(wake.kind, wake.revision)
+            await this.ctx.storage.transaction(async (storage) => {
+              const pending = await storage.get<BusinessWakes>(BUSINESS_WAKES) ?? wakes
+              const current = pending[wake.kind]
+              if (!current || wake.at < current.at) {
+                pending[wake.kind] = { at: wake.at, revision: wake.revision }
+                await storage.put(BUSINESS_WAKES, pending)
+              }
+            })
+            continue
+          }
         }
         await this.ctx.storage.transaction(async (storage) => {
           const pending = await storage.get<BusinessWakes>(BUSINESS_WAKES) ?? wakes

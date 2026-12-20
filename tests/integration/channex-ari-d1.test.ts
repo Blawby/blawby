@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import test from 'node:test'
+import test, { mock } from 'node:test'
 import { Miniflare } from 'miniflare'
 import { bindDatabaseEvents } from '../../server/db/index.ts'
 import { createProduct, getProduct, reconcileProducts, updateProduct } from '../../server/utils/product-management.ts'
@@ -23,6 +23,9 @@ import { applySchema } from './support/schema.ts'
 const ORG = 'org'
 const OWNER = 'owner-user'
 const TZ = 'America/Denver'
+// Start after the property rollover. The edge test advances through the next one.
+const NOW = Date.parse('2026-12-10T19:00:00.000Z')
+mock.timers.enable({ apis: ['Date'], now: NOW })
 const AIRBNB_AVAILABILITY = { booking_lead_time: 24, max_days_notice: 90, allow_rtb_beyond_max_days_notice: false, default_max_nights: 700, allow_rtb_above_max_nights: false, turnover_days: 1, day_of_week_check_in: [true, true, true, true, true, false, false], day_of_week_check_out: [false, true, true, true, true, true, true] }
 const channexEnv = { CHANNEX_BASE_URL: 'https://channex.test/api/v1', CHANNEX_API_KEY: 'k', BETTER_AUTH_SECRET: 'stay-billing-proof-secret-long-enough-for-auth', BETTER_AUTH_URL: 'https://proof.example', STRIPE_SECRET_KEY: 'sk_test_no_provider_requests' }
 const manager: StayAccess = { organizationId: ORG, actorId: OWNER, manage: true }
@@ -53,6 +56,9 @@ class FakeChannex {
   airbnbUnavailable = new Set<string>()
   calendarFailure = false
   sent: Array<{ path: string; values: Value[] }> = []
+  inventory = new Map<string, Record<string, unknown>>()
+  deferInventory = false
+  pendingInventory: Array<() => void> = []
   minimums = new Map(['1', '2', '3'].map(id => [`listing-${id}`, 2]))
   channelSettings: Record<string, unknown> = { min_stay_type: 'Arrival' }
   missingMapping: string | null = null
@@ -130,12 +136,36 @@ class FakeChannex {
       this.fullSyncs.push(listing)
       return Response.json({ meta: { message: 'Success' } })
     }
+    if ((init.method ?? 'GET') === 'GET' && (path === '/availability' || path === '/restrictions')) {
+      const property = url.searchParams.get('filter[property_id]')!
+      const inventoryId = property.replace('prop-', path === '/availability' ? 'room-' : 'rate-')
+      return Response.json({ data: { [inventoryId]: this.inventory.get(inventoryId) ?? {} } })
+    }
     assert.equal(init.method, 'POST')
     assert.ok(path === '/restrictions' || path === '/availability', `unexpected ${path}`)
-    this.sent.push({ path, values: (JSON.parse(init.body as string) as { values: Value[] }).values })
+    const { values } = JSON.parse(init.body as string) as { values: Value[] }
+    this.sent.push({ path, values })
     await this.during?.()
     const answer = this.answer[path]
-    return answer ? answer() : new Response(JSON.stringify({ data: [{ id: `task-${this.sent.length}`, type: 'task' }], meta: { message: 'Success', warnings: [] } }), { status: 200 })
+    if (answer) return answer()
+    const apply = () => {
+      for (const value of values) {
+        const id = String(value.room_type_id ?? value.rate_plan_id)
+        const inventory = this.inventory.get(id) ?? {}
+        for (const [date, fields] of byNight([value])) {
+          if (path === '/availability') inventory[date] = fields.availability
+          else {
+            const { stop_sell, ...rest } = fields
+            inventory[date] = { ...inventory[date] as object, ...rest, ...(stop_sell === undefined ? {} : { stop_sell_manual: stop_sell }) }
+          }
+        }
+        this.inventory.set(id, inventory)
+      }
+    }
+    if (this.deferInventory) this.pendingInventory.push(apply)
+    else apply()
+    return Response.json({ data: [{ id: `task-${this.sent.length}`, type: 'task' }], meta: { message: 'Success', warnings: [] } })
+
   }
 
   take() {
@@ -206,7 +236,7 @@ async function boot(airbnbConnected = true) {
   }
 }
 
-test('night changes on a connected home reach Channex, and what it took is on each night', async (t) => {
+test('night changes on a connected home reach Channex, and what it took is on each night', async () => {
   const { runtime, db, env, queue, connected, unpriced, local } = await boot()
   const channex = new FakeChannex()
   const realFetch = globalThis.fetch
@@ -219,11 +249,11 @@ test('night changes on a connected home reach Channex, and what it took is on ea
       const due = await deliver()
       assert(due !== null && due > Date.now())
       assert.deepEqual(channex.take(), [], 'an early wake respects the provider retry deadline')
-      t.mock.timers.enable({ apis: ['Date'], now: due })
+      mock.timers.setTime(due)
       try {
         assert.equal(await deliver(), nextRoll())
       } finally {
-        t.mock.timers.reset()
+        mock.timers.setTime(NOW)
       }
       // The following scenarios start in a separate provider rate window.
       await db.prepare("UPDATE channel_sync_log SET created_at = '2000-01-01T00:00:00.000Z' WHERE direction = 'outbound'").run()
@@ -430,16 +460,60 @@ test('night changes on a connected home reach Channex, and what it took is on ea
     channex.fullSyncs.length = 0
     // Channex no longer maps the second listing: its full sync is refused, and that home's nights say why.
     channex.missingMapping = '2'
-    t.mock.timers.enable({ apis: ['Date'], now: localDateTimeToInstant(day(2), '12:00', TZ, 'compatible').getTime() })
+    mock.timers.setTime(localDateTimeToInstant(day(2), '12:00', TZ, 'compatible').getTime())
     try {
       await assert.rejects(deliver(), /Airbnb rejected a listing’s calendar sync/)
     } finally {
-      t.mock.timers.reset()
+      mock.timers.setTime(NOW)
     }
     assert.deepEqual(channex.take().map(request => [request.path, request.values.filter(value => value.property_id === 'prop-1').map(value => [value.date_from, value.date_to])]).filter(([, nights]) => nights!.length),
       [['/restrictions', [[day(495), day(501)]]], ['/availability', [[day(495), day(501)]]]])
     assert.deepEqual(channex.fullSyncs, ['listing-1'])
     assert.deepEqual((await states(unpriced, day(5), day(6)))[0], { state: 'needs_review', detail: 'Channex has no Airbnb mapping for this connected home' })
+
+    channex.missingMapping = null
+    const sentRate = async (date: string) => db.prepare("SELECT json_extract(sent_json, '$.rate') AS rate FROM channel_night_pushes WHERE product_id = ? AND date = ? AND provider = 'channex'").bind(connected, date).first('rate')
+    // A successful submission at the provider's calendar edge is not proof the rate landed.
+    await db.prepare("UPDATE channel_sync_log SET created_at = '2000-01-01T00:00:00.000Z' WHERE direction = 'outbound'").run()
+    const edgeDate = day(493)
+    channex.deferInventory = true
+    const saved = await setStayNights(db, env, manager, { product_id: connected, from: edgeDate, to: day(494), price_minor: 166_00 })
+    assert.equal(saved.channel_push?.state, 'pending')
+    assert.equal(await sentRate(edgeDate), '160.00')
+    assert.equal(channex.take().length, 1)
+    channex.deferInventory = false
+    const retryAt = await deliver()
+    assert.equal(retryAt, NOW + 60_000)
+    assert.deepEqual(channex.take(), [], 'a provider that has not applied the first write is given time to finish it')
+    for (const apply of channex.pendingInventory.splice(0)) apply()
+    mock.timers.setTime(retryAt!)
+    try {
+      await deliver()
+      assert.equal(await sentRate(edgeDate), '166.00')
+      assert.deepEqual(await states(connected, edgeDate, day(494)), [{ state: 'pushed', detail: null }])
+      assert.deepEqual(channex.take(), [], 'provider read-back confirms the first write without resubmitting it')
+    } finally {
+      mock.timers.setTime(NOW)
+    }
+
+    // Even an early read-back can be stale: Channex may reset the new inventory day after its date changes.
+    const tomorrow = day(1), newest = day(500), end = day(501)
+    mock.timers.setTime(localDateTimeToInstant(tomorrow, '01:59', TZ, 'compatible').getTime())
+    try {
+      const change = await setStayNights(db, env, manager, { product_id: connected, from: newest, to: end, price_minor: 177_00 })
+      assert.equal(change.channel_push?.state, 'pending')
+      assert.equal(channex.inventory.get('rate-1')?.[newest] && (channex.inventory.get('rate-1')![newest] as { rate: string }).rate, '177.00')
+      const afterRollover = localDateTimeToInstant(tomorrow, '02:02', TZ, 'compatible').getTime()
+      mock.timers.setTime(localDateTimeToInstant(tomorrow, '02:01', TZ, 'compatible').getTime())
+      assert.equal(await deliver(), afterRollover)
+      assert.equal((await states(connected, newest, end))[0]?.state, 'pending')
+      mock.timers.setTime(afterRollover)
+      await deliver()
+      assert.deepEqual(await states(connected, newest, end), [{ state: 'pushed', detail: null }])
+      assert.equal(await sentRate(newest), '177.00')
+    } finally {
+      mock.timers.setTime(NOW)
+    }
   } finally {
     globalThis.fetch = realFetch
     await runtime.dispose()
@@ -455,6 +529,7 @@ test('a home whose Airbnb listing is unlisted is one task on Today until it is l
     const owner = await taskViewer(memberAccessPrincipal({ userId: OWNER, role: 'owner', memberId: 'm-owner', organizationId: ORG } as never, { env }))
     // The day's sync runs when the home's calendar has a night Channex was never sent.
     const sync = async () => {
+      mock.timers.tick(60_000)
       await db.prepare("DELETE FROM channel_night_pushes WHERE organization_id = ? AND product_id = ? AND date = ?").bind(ORG, connected, day(499)).run()
       channex.fullSyncs.length = 0
       await deliverPendingChannelNights(env, ORG, Date.now())
@@ -479,6 +554,7 @@ test('a home whose Airbnb listing is unlisted is one task on Today until it is l
     channex.unlisted.clear()
     assert.deepEqual((await sync()).map(task => task.status), ['done', 'done'])
   } finally {
+    mock.timers.setTime(NOW)
     globalThis.fetch = realFetch
     await runtime.dispose()
   }

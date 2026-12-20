@@ -325,7 +325,8 @@ export function prepareConversationPage({ conversationId, userId, organizationId
       ] : []
     // A submitted checklist's reference photos are linked for this reader as the page is read.
     const references = await submittedReferencePhotos(env, (messageRows!.results as HistoryRow[]).map(row => row.reference_assets))
-    const createsTasks = role === 'member' && membership && (conversation.kind === 'contact' || conversation.kind === 'booking')
+    // A guest or a contact reports a fault in a place; an Instagram or Facebook conversation has no place to fix.
+    const createsTasks = role === 'member' && membership && !context.social && (conversation.kind === 'contact' || conversation.kind === 'booking')
       && await roleAllows({ ...membership, permissions: { task: ['create'] } })
     const result = {
       entries: presentEntries({ conversation, userId, role }, history, { ...context, guestName, contactAnswers, references, sessionGuestName }, now, locale)

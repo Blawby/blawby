@@ -44,7 +44,6 @@ export function calendarFrame(value: unknown, url: URL) {
   const days = calendarDayOffset(viewport.anchor, inventory.to)
   if (days < 1 || viewport.anchor < inventory.from) throw new Error('Opening calendar inventory does not include its anchor')
   const format = allHomesDateLabels(locale)
-  // Without the reader's zone the frame marks no today in the header; the live grid marks the device's once it mounts.
   const columns = allHomesColumns(viewport.anchor, days, format, today)
   const { cellWidth, rowHeight, dayHeaderHeight } = allHomesGeometry(allHomesBreakpoints.wide, 1, p)
   const segments = inventory.segments ?? []

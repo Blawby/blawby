@@ -672,9 +672,10 @@ export function prepareCalendarPlacePresence(event: H3Event, query: CalendarScop
     const today = localDateAt(now, timezone)
     const all_homes = {
       organization_id: organization.id,
-      // The header marks a today only when it knows whose: the home's, or the reader's named zone. Without one the first frame marks none and the screen marks the device's.
-      timezone, locale, ...(ownHome || readerZone ? { today } : {}),
-      today_by_timezone: Object.fromEntries(zones),
+      // The header's today is the home's, the reader's named zone's, or else the business's. The released iOS 1.9.6 (74) dashboard reads
+      // `today` and the header zone's date from `today_by_timezone`, so both are always sent.
+      timezone, locale, today,
+      today_by_timezone: Object.fromEntries([...zones, [timezone, today]]),
       ...(search ? { search } : {}),
       booking_search: {
         endpoint: '/api/dashboard/bookings/search?' + new URLSearchParams({ org: slug }),

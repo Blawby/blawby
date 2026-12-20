@@ -23,8 +23,8 @@ export const homeCalendarViewportSchema = z.object({
   organization_id: z.string().check(z.minLength(1)),
   timezone: z.string().check(z.minLength(1)),
   locale: z.string().check(z.minLength(1)),
-  /** The date the header marks as today: one home's own, or the reader's when the server knows their zone. Absent, the screen marks the reader's device date and the first frame marks none. */
-  today: z.optional(calendarDate),
+  /** The date the header marks as today: one home's own, the reader's when the server knows their zone, else the business's. */
+  today: calendarDate,
   today_by_timezone: z.record(z.string(), calendarDate),
   search: z.optional(z.string()),
   booking_search: z.object({

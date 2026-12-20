@@ -492,12 +492,13 @@ test('All Homes marks the reader’s today in its header and each home’s civil
     // The reader is in New York, where it is still the 15th; the Bangkok home's row is on the 16th.
     assert.equal(east.all_homes.today, '2026-12-15')
     assert.equal(east.all_homes.viewport.anchor, '2026-12-15')
-    assert.deepEqual(east.all_homes.today_by_timezone, { 'Asia/Bangkok': '2026-12-16' })
+    // The header's own zone is in the map too, as the released iOS 1.9.6 (74) dashboard reads it.
+    assert.deepEqual(east.all_homes.today_by_timezone, { 'Asia/Bangkok': '2026-12-16', 'America/New_York': '2026-12-15' })
     assert.equal(east.all_homes_window.homes[0]?.home.timezone, 'Asia/Bangkok')
     await create('inn-site', 'Western home')
     const mixed = await read()
     assert.equal(mixed.all_homes.viewport.anchor, '2026-12-15')
-    assert.deepEqual(mixed.all_homes.today_by_timezone, { 'America/Los_Angeles': '2026-12-15', 'Asia/Bangkok': '2026-12-16' })
+    assert.deepEqual(mixed.all_homes.today_by_timezone, { 'America/Los_Angeles': '2026-12-15', 'Asia/Bangkok': '2026-12-16', 'America/New_York': '2026-12-15' })
     assert.deepEqual(mixed.all_homes_window.homes.map(row => row.home.timezone), ['Asia/Bangkok', 'America/Los_Angeles'])
     await db.prepare("UPDATE business_locations SET timezone = 'Unknown/Missing' WHERE id = 'inn-east'").run()
     const invalid = await request()

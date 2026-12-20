@@ -1,3 +1,5 @@
+import { inflateRawSync } from 'node:zlib'
+import { Buffer } from 'node:buffer'
 import { z } from 'zod'
 import { HTTPError } from 'nitro'
 import { ChannexDataError, object, resource, string, type JsonRecord, type Resource } from './data'
@@ -28,7 +30,10 @@ const productionRoute = transferRoute.extend({
   primary_group_id: z.uuid(),
   api_key: z.string().trim().min(1),
   webhook_secret: z.string().trim().min(1),
-  transfers: z.array(transferRoute).optional(),
+  // The second host's property and inquiry IDs exceed a Worker binding's 5 KB limit.
+  transfers: z.string().min(1).transform(value => JSON.parse(
+    inflateRawSync(Buffer.from(value, 'base64'), { maxOutputLength: 65536 }).toString('utf8'),
+  ) as unknown).pipe(z.array(transferRoute).min(1)).optional(),
 })
 
 export function productionAccount(env: ChannexEnv) {

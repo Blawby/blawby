@@ -92,7 +92,7 @@ function checkInPhotosQuery(productId: string, count = false) {
 function stayHomeScreen(event: H3Event, slug: string, productId: string, screen: string, home: StayHomeRead, access: StayAccess, sharing: ListingRead | undefined,
   privatePhotos: { organizationId: string; photos: Array<{ id: string; url: string }>; count: number }, sharedHomes: number): CatalogScreenDocument {
   const locale = applicationLocale(event)
-  const t = (key: string) => platformText(locale, `cms.${key}`)
+  const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const base = `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}`
   const form = stayHomeForm(slug, productId, access, t)
   const text = (key: keyof typeof STAY_ARRIVAL_TEXT_LIMITS, label: string, kind: 'text' | 'textarea', extra: Partial<CatalogField> = {}) =>

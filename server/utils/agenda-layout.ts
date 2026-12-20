@@ -49,8 +49,8 @@ function agendaFilters(items: ReturnType<typeof personalAgendaFilters>, range: '
 export function businessTodayScreen(
   organizationId: string, slug: string, range: 'today' | 'upcoming', data: BusinessToday,
   notification: { platforms: NotificationSheet['platforms']; detail: string } | null, locale: string,
-  cleaningAssignments: ReadonlyArray<{ label: string; homes: Array<{ id: string; label: string }> }> = [],
-  scheduleCount = 0,
+  cleaningAssignments: ReadonlyArray<{ label: string; homes: Array<{ id: string; label: string }> }>,
+  sections: ReadonlyArray<{ id: string; title: string | null; count: number }>,
   refreshSeconds = TODAY_REFRESH_INTERVAL_SECONDS,
 ): AgendaScreen {
   const base = `/dashboard/${encodeURIComponent(slug)}`
@@ -71,16 +71,13 @@ export function businessTodayScreen(
   const site = range === 'today' && !data.cards.length ? data.website : null
   const title: Node = { ...text('today-title', data.title, 'heading'), role: 'heading' }
   const content: Node[] = []
-  const followUps: Node[] = []
-  if (cleaningAssignments.length) {
-    followUps.push(group('column', 'cleaning-assignments', 'site', [
-      { ...text('cleaning-assignments-title', platformText(locale, 'cms.cleaning'), 'action_title'), role: 'heading' },
-      ...cleaningAssignments.map(({ label, homes }) => group('column', `cleaning-group-${homes[0]!.id}`, 'labels', [
-        text(`cleaning-assignee-${homes[0]!.id}`, label, 'action_title'),
-        ...homes.map(home => text(`cleaning-home-${home.id}`, home.label, 'detail')),
-      ])),
-    ]))
-  }
+  const cleaning: Node[] = cleaningAssignments.length ? [group('column', 'cleaning-assignments', 'site', [
+    { ...text('cleaning-assignments-title', platformText(locale, 'cms.cleaning'), 'action_title'), role: 'heading' },
+    ...cleaningAssignments.map(({ label, homes }) => group('column', `cleaning-group-${homes[0]!.id}`, 'labels', [
+      text(`cleaning-assignee-${homes[0]!.id}`, label, 'action_title'),
+      ...homes.map(home => text(`cleaning-home-${home.id}`, home.label, 'detail')),
+    ])),
+  ])] : []
   if (site) {
     content.push(title, group('column', 'today-website', 'site', [
       { id: 'site-preview', kind: 'preview', url: site.preview_url, accessibility_label: site.preview_label, style: 'preview',
@@ -90,23 +87,24 @@ export function businessTodayScreen(
         ? { ...route(site.action.to, 'website_publish'), context: { website_address: site.address } }
         : { kind: 'route', to: site.action.to, presentation: 'external' } },
     ]))
-  } else if (data.cards.length) {
-    const list = (id: string, cards: TodayItem[]): Node => ({
-      ...group('grid', id, 'grid', cards.map(card => agendaCard(card, locale, range === 'upcoming' && card.id.startsWith('booking:')))), role: 'list',
-    })
+  } else if (data.cards.length || cleaning.length) {
+    // The headline's section first, then each other section under its own "You have …" heading, every card in the one shape.
+    const list = (id: string, cards: TodayItem[]): Node => ({ ...group('grid', id, 'grid', cards.map(card => agendaCard(card, locale))), role: 'list' })
     content.push(title)
-    if (scheduleCount) content.push(list('today-schedule', data.cards.slice(0, scheduleCount)))
-    const remaining = data.cards.slice(scheduleCount)
-    if (remaining.length) followUps.push(list('today-list', remaining))
-  } else if (!followUps.length) {
+    let offset = 0
+    sections.forEach((section, index) => {
+      const cards = data.cards.slice(offset, offset += section.count)
+      if (index === 0) {
+        content.push(list(range === 'today' ? 'today-schedule' : 'today-list', cards), ...cleaning)
+        return
+      }
+      if (section.title) content.push({ ...text('today-section:' + section.id, section.title, 'heading'), role: 'heading' })
+      content.push(list('today-list:' + section.id, cards))
+    })
+    if (!sections.length) content.push(...cleaning)
+  } else {
     styles.empty_image = { width: 112, height: 112, image_fit: 'contain' }
     content.push(group('column', 'today-empty', 'empty', [{ id: 'today-empty-image', kind: 'image', url: '/images/empty-states/tasks.webp', style: 'empty_image' }, title]))
-  }
-  if (followUps.length) {
-    if (range === 'today' && (scheduleCount || data.cards.some(card => card.id.startsWith('guest-review:')))) {
-      content.push({ ...text('today-follow-ups', platformText(locale, 'stay.your_follow_ups'), 'heading'), role: 'heading' })
-    }
-    content.push(...followUps)
   }
   const sheet = notification ? notificationSheet(notification.platforms, notification.detail, styles, locale) : undefined
   return agendaScreenSchema.parse({
@@ -179,7 +177,7 @@ function agendaStyles(): DashboardLayout['styles'] {
   return styles
 }
 
-function agendaCard(card: TodayItem, locale: string, partyFirst: boolean): DashboardLayoutNode {
+function agendaCard(card: TodayItem, locale: string): DashboardLayoutNode {
   const failure = { title: platformText(locale, 'cms.the_task_could_not_be_updated'), unconfirmed: platformText(locale, 'cms.the_request_failed'), dismiss: platformText(locale, 'cms.dismiss') }
   const children: Node[] = []
   const navigate: Route | undefined = card.to ? { ...route(card.to, card.destination?.native
@@ -205,9 +203,8 @@ function agendaCard(card: TodayItem, locale: string, partyFirst: boolean): Dashb
   // A photo is requested at twice the widest 4:3 column, not as its stored original.
   const image: Node = { id: 'image:' + card.id, kind: 'image',
     url: cfImageVariant(card.image_url, { width: 760, height: 570, fit: 'cover' }) ?? todayIllustration[card.icon], style: card.image_url ? 'graphic' : 'art' }
-  if (!partyFirst) children.push(image)
-  children.push(text('title:' + card.id, card.headline, 'title'))
-  if (!partyFirst && card.line) children.push(text('line:' + card.id, card.line, 'caption'))
+  children.push(image, text('title:' + card.id, card.headline, 'title'))
+  if (card.line) children.push(text('line:' + card.id, card.line, 'caption'))
   if (navigate && update) children.splice(0, children.length, {
     ...group('column', 'open:' + card.id, 'card_lead', [...children]), action: navigate, accessibility_label: card.headline,
   })
@@ -220,13 +217,8 @@ function agendaCard(card: TodayItem, locale: string, partyFirst: boolean): Dashb
       glyph('action-icon:' + card.id, update ? 'i-lucide-circle-check' : 'i-lucide-chevron-right', update ? 'checkmark.circle' : 'chevron.right')])
     children.push(update ? { ...row, action: update, accessibility_label: card.claim?.label ?? card.action.title } : row)
   }
-  if (partyFirst) {
-    children.push(image)
-    if (card.line) children.push(text('line:' + card.id, card.line, 'caption'))
-  }
   return { ...group('column', 'today-item:' + card.id, 'card', children), role: 'listitem',
-    ...(!update && navigate ? { action: navigate, accessibility_label: partyFirst
-      ? [card.when, card.headline, card.action.title, card.action.detail, card.line].filter(Boolean).join(' · ') : card.headline } : {}) }
+    ...(!update && navigate ? { action: navigate, accessibility_label: card.headline } : {}) }
 }
 
 /** Upcoming and Today use the same controls as the workspace, with personal visit cards. */

@@ -126,7 +126,8 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     const when = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en', { timeZone: session.timezone, ...options }).format(new Date(session.starts_at))
     const today = await body<BusinessToday>(await memberContext.request.get('/api/dashboard/today', { params: { org: SLUG } }), 200)
     expect([today.title, today.cards]).toEqual(['You have 1 request', [{
-      id: `booking:${bookingId}`, when: `${when({ weekday: 'short', month: 'short', day: 'numeric' })} · ${when({ hour: 'numeric', minute: '2-digit' })}`, image_url: null, icon: 'i-lucide-scale', done: null,
+      id: `booking:${bookingId}`, // This read sends no viewer zone, as the released iOS app does not, so the time names the practice's zone (UTC here).
+      when: `${when({ weekday: 'short', month: 'short', day: 'numeric' })} · ${when({ hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })}`, image_url: null, icon: 'i-lucide-scale', done: null,
       headline: `${guestFirstName} wants to book`, line: `${product.name} · Online`, action: { title: 'Review the request', detail: 'Accept or decline' }, to: conversationPath, destination: null, draft: null,
     }]])
     // The consultation is the Calendar's: it is on its day there.
@@ -140,10 +141,9 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     const requestFrame = await requestToday.goto(DASHBOARD)
     expect(requestFrame?.status()).toBe(200)
     const frame = await requestFrame!.text()
-    expect(frame).toContain('data-first-part="today-list"')
-    expect(frame).not.toContain('data-first-part="today-follow-ups"')
+    expect(frame).toContain('data-first-part="today-schedule"')
     await expect(requestToday.getByTestId('today-title')).toHaveText('You have 1 request')
-    await expect(requestToday.getByTestId('today-follow-ups')).toHaveCount(0)
+    await expect(requestToday.locator('[data-testid^="today-section:"]')).toHaveCount(0)
     for (const size of [{ width: 375, height: 812 }, { width: 1280, height: 900 }]) {
       await requestToday.setViewportSize(size)
       await requestToday.screenshot({ path: testInfo.outputPath(`stay-host-parity-legal-today-${size.width}.png`) })
@@ -298,7 +298,7 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     expect([after.title, after.cards]).toEqual(['Nothing needs you today', []])
     const upcoming = await body<BusinessToday>(await memberContext.request.get('/api/dashboard/today', { params: { org: SLUG, range: 'upcoming' } }), 200)
     expect([upcoming.title, upcoming.cards.map(card => [card.id, card.headline, card.action.title, card.to])]).toEqual(['You have 1 upcoming consultation',
-      [[`booking:${bookingId}`, `${guestFirstName}’s consultation`, 'Say hello to your client', conversationPath]]])
+      [[`booking:${bookingId}`, `${guestFirstName} has a consultation`, 'Say hello to your client', conversationPath]]])
     await memberPage.setViewportSize({ width: 1440, height: 900 })
     // Watch a fresh page so the pending-request capture cannot refresh during the cold read.
     const coldToday = await memberContext.newPage()

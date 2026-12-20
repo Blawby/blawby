@@ -271,7 +271,7 @@ test('a new owner builds a draft and creates a site through the routed flow', as
   await expect(website).toBeVisible()
   await expect(website.getByRole('link', { name: 'Website preview', exact: true })).toBeVisible()
   await expect(website.getByTestId('site-action')).toContainText(/publish/i)
-  await expect(page.getByTestId('today-list')).toHaveCount(0)
+  await expect(page.getByTestId('today-schedule')).toHaveCount(0)
   const stillPrivate = await readLocalTenant(request, subdomain, '/')
   expect(stillPrivate.status()).toBe(404)
   expect(await stillPrivate.text()).not.toContain(name)

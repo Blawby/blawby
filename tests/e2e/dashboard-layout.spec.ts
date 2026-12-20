@@ -399,7 +399,7 @@ test('the listing editor shows room arrangements, stay pricing and full gallery 
     expect(await weekdays()).toEqual([-1, -1, -1, -1, -1, -1, -1])
     // Back from the sheet returns to the minimum it customizes, without saving.
     await open(page, `${listing}/availability/check-in-day`)
-    await page.locator('[data-testid="dashboard-navbar-back"], [data-testid="dashboard-navbar-close"]').filter({ visible: true }).first().click()
+    await weekdaySheet.getByTestId('dashboard-navbar-back').click()
     await expect(page).toHaveURL(url => url.pathname === `${listing}/availability/minimum-nights`)
   } finally {
     try {
@@ -499,7 +499,8 @@ test('the listing editor shows room arrangements, stay pricing and full gallery 
     // The same editor opened while creating a home returns to the creation screen.
     await open(page, `${dashboard}/products/new/address/${place.slug}?kind=stay`)
     await expect(page.getByRole('textbox', { name: 'Street address', exact: true })).toHaveValue(`${streetAddress} East`)
-    await page.locator('[data-testid="dashboard-navbar-back"], [data-testid="dashboard-navbar-close"]').filter({ visible: true }).first().click()
+    // The sheet's header holds one way out: Back to the screen it names, or Close when that is the screen under it.
+    await page.locator('#dashboard-panel-new-product-location-address').locator('[data-testid="dashboard-navbar-back"], [data-testid="dashboard-navbar-close"]').click()
     await expect(page).toHaveURL(url => url.pathname === `${dashboard}/products/new` && url.searchParams.get('kind') === 'stay')
     const moved = await page.request.get(homeApi, { params })
     expect(moved.status()).toBe(200)

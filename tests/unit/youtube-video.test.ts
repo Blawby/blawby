@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { videoDuration, videoObjectNodes, videoObjectSchema } from '../../shared/youtube-video.ts'
+import { videoClock, videoDuration, videoObjectNodes, videoObjectSchema } from '../../shared/youtube-video.ts'
 
 const page = 'https://example.com/blog/walkthrough'
 const video = (data: Record<string, unknown>) => ({ type: 'video', data: { url: 'https://youtu.be/abc123DEF45', title: 'Walkthrough', ...data } })
@@ -28,6 +28,14 @@ test('a duration is stored and emitted as ISO 8601, and anything else is refused
   assert.equal(videoDuration('P1DT2M'), 'PT24H2M')
   for (const value of ['', 'P', 'PT', 'P1DT', '12', '12:3', '1:60:00', '12:60', 'twelve minutes', '0:00', 'P0D', 750, `PT${'9'.repeat(400)}H`]) assert.equal(videoDuration(value), null)
   assert.equal(videoObjectNodes([video({ upload_date: '2026-11-01', duration: '1:02:03' })], page)[0]?.duration, 'PT1H2M3S')
+})
+
+test('a stored length reads as a clock, no length as empty, and anything unread as written', () => {
+  assert.equal(videoClock('PT45S'), '0:45')
+  assert.equal(videoClock('PT12M30S'), '12:30')
+  assert.equal(videoClock('PT1H2M3S'), '1:02:03')
+  assert.equal(videoClock('PT0S'), '')
+  assert.equal(videoClock('twelve minutes'), 'twelve minutes')
 })
 
 test('the first VideoObject carries the transcript', () => {

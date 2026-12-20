@@ -41,6 +41,7 @@ export function catalogRequestBody(base: Record<string, unknown> | undefined, fi
   for (const field of sent) {
     // An options field is the product save itself: its parts sit at the body's top level.
     const kind = fields.find(entry => entry.key === field.key)
+    if (kind?.keep_stored && draft[field.key] === kind.value) continue
     if (kind?.kind === 'options') Object.assign(body, field.value)
     else if (kind?.kind === 'pin') { for (const [axis, degrees] of Object.entries(field.value as Record<string, unknown>)) setPath(body, kind.pin!.target ? `${kind.pin!.target}.${axis}` : axis, degrees) }
     else if (kind?.entry?.into) { const into = getPath(body, kind.entry.into); setPath(body, kind.entry.into, [...Array.isArray(into) ? into : [], ...field.value as unknown[]]) }

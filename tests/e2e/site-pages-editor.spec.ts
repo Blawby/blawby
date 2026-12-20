@@ -40,7 +40,7 @@ test('the Pages screens add a page, a section and a record, and each is read bac
     await page.screenshot({ path: testInfo.outputPath('website-add-section-375.png') })
     await page.getByRole('link', { name: 'Video', exact: true }).click()
     const sectionForm = page.locator('#dashboard-panel-organization-page-section')
-    const videoUrl = sectionForm.getByRole('textbox', { name: 'YouTube URL', exact: true })
+    const videoUrl = sectionForm.getByRole('textbox', { name: 'YouTube link', exact: true })
     await expect(videoUrl).toHaveValue('')
     await expect(sectionForm.getByRole('textbox', { name: 'Video title', exact: true })).toHaveValue('')
     await expect(sectionForm.getByText('This field is required', { exact: true })).toHaveCount(0)

@@ -40,8 +40,10 @@ export interface GuestMessageBooking extends Pick<BookedRecord, 'id' | 'starts_a
   party_size?: number | null
 }
 
-const variableContextSql = `l.address, br.party_size, attorney.name AS attorney_name,
-      json_extract(c.payload_json, '$.guest.name') AS guest_name, json_extract(c.payload_json, '$.guest.locale') AS guest_locale`
+const variableColumns = { address: 'l.address', party_size: 'br.party_size', attorney_name: 'attorney.name',
+  guest_name: "json_extract(c.payload_json, '$.guest.name')", guest_locale: "json_extract(c.payload_json, '$.guest.locale')" }
+const variableContextSql = Object.entries(variableColumns).map(([key, column]) => `${column} AS ${key}`).join(', ')
+const bookingColumns = { id: 'br.id', starts_at: 'br.starts_at', ends_at: 'br.ends_at', timezone: 'br.timezone', unit: 'br.unit', ...variableColumns }
 const variableJoinsSql = (location: string) => `LEFT JOIN business_locations l ON l.id = ${location} AND l.organization_id = c.organization_id
       LEFT JOIN member assigned ON assigned.id = br.assigned_member_id AND assigned.organizationId = br.organization_id AND br.product_kind = 'service'
       LEFT JOIN user attorney ON attorney.id = assigned.userId`
@@ -63,11 +65,17 @@ export type ConversationMessageVariablesRow = Omit<GuestMessageBooking, 'id'> & 
   kind: string
 }
 
+const bookingVariablesSql = `${BOOKING_RECORDS_SQL} br JOIN conversations c ON c.id = br.conversation_id AND c.organization_id = br.organization_id
+      ${variableJoinsSql('br.location_id')}`
+
+/** A scheduled message's booking, as the JSON of what its automatic message is filled from when it is sent; null without one. */
+export function guestMessageBookingJsonSql(bookingId: string): string {
+  return `(SELECT json_object(${Object.entries(bookingColumns).map(([key, column]) => `'${key}', ${column}`).join(', ')}) FROM ${bookingVariablesSql} WHERE br.id = ${bookingId})`
+}
+
 export async function readGuestMessageBooking(db: DbClient, organizationId: string, selection: BatchQuery) {
   const [bookings, sourceLocale] = await executeBatch(db, [{
-    query: `SELECT br.id, br.starts_at, br.ends_at, br.timezone, br.unit, ${variableContextSql} FROM ${BOOKING_RECORDS_SQL} br
-      JOIN conversations c ON c.id = br.conversation_id AND c.organization_id = br.organization_id
-      ${variableJoinsSql('br.location_id')}
+    query: `SELECT ${Object.entries(bookingColumns).map(([key, column]) => `${column} AS ${key}`).join(', ')} FROM ${bookingVariablesSql}
       WHERE br.organization_id = ? AND ${selection.query}`,
     params: [organizationId, ...(selection.params ?? [])],
   }, sourceLocaleQuery(organizationId)], { operation: 'Read automatic message variables' })
@@ -114,8 +122,17 @@ export function renderGuestMessage(body: string, booking: GuestMessageBooking, l
   return result.body
 }
 
-export function renderQuickReply(body: string, conversation: ConversationMessageVariablesRow, sourceLocale: string) {
-  const result = fillGuestMessage(body, conversation.guest_name,
-    conversation.id === null ? null : { ...conversation, id: conversation.id }, conversation.guest_locale ?? sourceLocale)
+/** The text a guest would receive from this body and booking, as the send fills it; null when a value it needs is missing, which fails the send. */
+export function previewGuestMessage(body: string, booking: Omit<GuestMessageBooking, 'id'> & { id: string | null }, sourceLocale: string) {
+  const result = fillGuestMessage(body, booking.guest_name, booking.id === null ? null : { ...booking, id: booking.id }, booking.guest_locale ?? sourceLocale)
   return 'body' in result ? result.body : null
+}
+
+/**
+ * A scheduled message as its guest receives it: an automatic message is filled from its booking (guestMessageBookingJsonSql) as the send fills it,
+ * and a reply is sent as written. Null when the send could not fill it either.
+ */
+export function scheduledGuestMessageText(message: { body: string; template_id: string | null; booking: GuestMessageBooking | null }, sourceLocale: string): string | null {
+  if (message.template_id === null || !hasGuestMessageVariables(message.body)) return message.body
+  return message.booking === null ? null : previewGuestMessage(message.body, message.booking, sourceLocale)
 }

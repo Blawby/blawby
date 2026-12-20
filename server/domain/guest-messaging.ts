@@ -1,4 +1,4 @@
-import { guestMessageVariables, readGuestMessageBooking, renderGuestMessage } from './guest-message-variables'
+import { guestMessageBookingJsonSql, guestMessageVariables, type GuestMessageBooking, readGuestMessageBooking, renderGuestMessage } from './guest-message-variables'
 import { HTTPError } from 'nitro'
 import { executeBatch, queryAll, queryAllPages, queryFirst, type DbClient } from '~/server/db'
 import { d1JsonStringSet } from '~/server/db/d1-limits'
@@ -390,7 +390,8 @@ export async function listScheduledGuestMessages(db: DbClient, principal: Member
 export function prepareScheduledGuestMessages(query: MessageListQuery, conversationId: string | null, productId: string | null) {
   const manages = roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ operations: ['update'] }))
   return {
-    statement: { query: `SELECT scheduled.*, ${scheduledTemplateChangedSql('scheduled')} AS template_changed, COALESCE(scheduled.timezone, b.timezone, ps.timezone, l.timezone, o.timezone) AS display_timezone
+    statement: { query: `SELECT scheduled.*, ${scheduledTemplateChangedSql('scheduled')} AS template_changed, COALESCE(scheduled.timezone, b.timezone, ps.timezone, l.timezone, o.timezone) AS display_timezone,
+      ${guestMessageBookingJsonSql('scheduled.booking_id')} AS booking
     FROM (${SCHEDULED_MESSAGE_VIEW_SQL}
     WHERE m.organization_id = ${BATCH_VIEWER.organization} AND m.task_id IS NULL AND ((m.author_user_id IS NULL AND ${manages}) OR m.author_user_id = ${BATCH_VIEWER.user})
       ${conversationId === null ? '' : `AND ${SCHEDULED_MESSAGE_CONVERSATION_SQL} = ?`} ${productId === null ? '' : 'AND m.product_id = ?'}
@@ -402,11 +403,11 @@ export function prepareScheduledGuestMessages(query: MessageListQuery, conversat
     LEFT JOIN organization o ON o.id = scheduled.organization_id
     ORDER BY scheduled.created_at DESC, scheduled.id DESC`, params: [...(conversationId === null ? [] : [conversationId]), ...(productId === null ? [] : [productId]), query.limit + 1, query.offset] },
     read(result: D1Result) {
-      const rows = result.results as unknown as (ScheduledGuestMessageRow & { display_timezone: string | null; template_changed: 0 | 1 })[]
+      const rows = result.results as unknown as (ScheduledGuestMessageRow & { display_timezone: string | null; template_changed: 0 | 1; booking: string | null })[]
       const page = messageListPage(rows.map(row => {
         if (row.display_timezone === null) messagingError(500, 'INVALID_SCHEDULED_MESSAGE', 'The scheduled message has no time zone', 'timezone')
-        const { template_changed, ...message } = row
-        return { ...scheduledGuestMessage(message), display_timezone: row.display_timezone, template_changed: template_changed === 1 }
+        const { template_changed, booking, ...message } = row
+        return { ...scheduledGuestMessage(message), display_timezone: row.display_timezone, template_changed: template_changed === 1, booking: booking === null ? null : JSON.parse(booking) as GuestMessageBooking }
       }), query)
       return { messages: page.items, pagination: page.pagination }
     },

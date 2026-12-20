@@ -1014,13 +1014,6 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
               } catch (cause) { setFailure(say(cause)) } finally { setBusy(false) }
             }} />
           </View> : <OutlineButton ink={ink} label={field.add_choice.label} disabled={busy} onPress={() => { setChoiceName(''); setAddingChoice(field.key) }} /> : null}
-          {field.map_preview ? <View style={{ gap: 8 }}>
-            {field.map_preview.previews[draft[field.key] ?? '']?.embed_url
-              ? <View accessibilityLabel={field.map_preview.previews[draft[field.key]!]!.title} style={{ height: 288, borderRadius: 12, overflow: 'hidden', borderWidth: 1, borderColor: ink.border }}>
-                <WebsitePreview url={field.map_preview.previews[draft[field.key]!]!.embed_url!} embeddingOrigin={field.map_preview.previews[draft[field.key]!]!.embed_url!} label={field.map_preview.previews[draft[field.key]!]!.title} /></View>
-              : <Text style={{ color: ink.secondary }}>{field.map_preview.empty}</Text>}
-            {field.map_preview.previews[draft[field.key] ?? ''] ? <Text style={{ color: ink.secondary }}>{field.map_preview.previews[draft[field.key]!]!.caption}</Text> : null}
-          </View> : null}
         </View>
           : field.kind === 'date' || field.kind === 'time' || field.kind === 'datetime' ? <DateTimeField {...dateKind(field.kind, following(field)?.today ?? field.today)} label={field.label} value={draft[field.key] ?? ''} setValue={next => change(field, next)}
             placeholder={field.placeholder} disabled={busy || Boolean(field.disabled)} clearable={Boolean(field.suggested_end) || field.optional} problem={problem} dateFrom={field.date_from ? draft[field.date_from] : undefined} min={earliest(field)}

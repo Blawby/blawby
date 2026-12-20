@@ -161,7 +161,8 @@ test('the business outbox sends due messages, leaves future ones pending and rec
     // A failed message shows in its conversation with what its cause offers: Resend for a failed provider call, the booking for a guest who
     // cannot be reached, and its automatic message once that changed since it was planned.
     const failedSends = async (conversationId: string) => (await conversationPageFor(db, env, OWNER, conversationId) as ConversationPage)
-    assert.deepEqual((await failedSends(eve.conversation_id)).failed_sends?.map(send => [send.id, send.remedy, send.fix]), [[providerFailed.id, 'resend', undefined]])
+    // The unsent message reads as its guest would have received it, filled as Ana's was.
+    assert.deepEqual((await failedSends(eve.conversation_id)).failed_sends?.map(send => [send.id, send.remedy, send.fix, send.body]), [[providerFailed.id, 'resend', undefined, 'Hey Eve, thanks for booking.']])
     assert.deepEqual((await failedSends(dee.conversation_id)).failed_sends?.map(send => [send.id, send.remedy, send.fix]),
       [[failed.id, 'fix', { label: 'Open booking', to: bookingEditorPath('org', dee.id) }]])
     await db.prepare('UPDATE message_templates SET version = version + 1 WHERE id = ?').bind(welcome.id).run()

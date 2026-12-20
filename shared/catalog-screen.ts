@@ -372,8 +372,6 @@ const catalogFieldSchema = z.object({
     timezone: z.optional(z.string()), link: z.optional(z.object({ label: z.string(), to: z.string().check(z.startsWith('/dashboard/')) })),
   })) })),
   display_value: z.optional(z.string()), empty_label: z.optional(z.string()), badge: z.optional(catalogBadgeSchema),
-  /** A choice field's map: what each choice would show guests, so the owner sees the pin or area before saving. */
-  map_preview: z.optional(z.object({ previews: z.record(z.string(), z.object({ embed_url: z.nullable(z.url()), title: z.string(), caption: z.string() })), empty: z.string() })),
   /** The example each choice stands for, with an optional picture to draw while none is selected. */
   choice_preview: z.optional(z.object({
     previews: z.record(z.string(), z.union([z.object({ image: z.string(), caption: z.string() }), z.object({ document: z.string().check(z.startsWith('/api/')), caption: z.string() })])),

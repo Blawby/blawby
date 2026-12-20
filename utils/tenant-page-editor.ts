@@ -1,7 +1,5 @@
-import { platformText } from '~/shared/platform-locales'
 import {
   tenantPageBlockRegistry,
-  type TenantPageBlock,
   type TenantPageBlockType,
 } from './tenant-page-blocks'
 
@@ -29,16 +27,4 @@ export function createTenantPageEditorData(type: TenantPageBlockType): EditorDat
     else data[key] = ''
   }
   return data
-}
-
-function text(value: unknown): string {
-  return typeof value === 'string' ? value.trim() : ''
-}
-
-export function tenantPageBlockSummary(block: TenantPageBlock, locale = 'en'): string {
-  const data = block.data
-  const summary = [data.title, data.text, data.eyebrow, data.markdown, data.description]
-    .find(value => text(value))
-  if (summary) return text(summary).slice(0, 120)
-  return tenantPageBlockRegistry(locale)[block.type]?.label ?? platformText(locale, 'cms.block')
 }

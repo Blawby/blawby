@@ -68,6 +68,9 @@ class FakeChannex {
   airbnbUnavailable = new Set<string>()
   calendarFailure = false
   sent: Array<{ path: string; values: Value[] }> = []
+  inventory = new Map<string, Record<string, unknown>>()
+  deferInventory = false
+  pendingInventory: Array<() => void> = []
   minimums = new Map(['1', '2', '3'].map(id => [`listing-${id}`, 2]))
   channelSettings: Record<string, unknown> = { min_stay_type: 'Arrival' }
   missingMapping: string | null = null
@@ -148,12 +151,36 @@ class FakeChannex {
       this.fullSyncs.push(listing)
       return Response.json({ meta: { message: 'Success' } })
     }
+    if ((init.method ?? 'GET') === 'GET' && (path === '/availability' || path === '/restrictions')) {
+      const property = url.searchParams.get('filter[property_id]')!
+      const inventoryId = property.replace('prop-', path === '/availability' ? 'room-' : 'rate-')
+      return Response.json({ data: { [inventoryId]: this.inventory.get(inventoryId) ?? {} } })
+    }
     assert.equal(init.method, 'POST')
     assert.ok(path === '/restrictions' || path === '/availability', `unexpected ${path}`)
-    this.sent.push({ path, values: (JSON.parse(init.body as string) as { values: Value[] }).values })
+    const { values } = JSON.parse(init.body as string) as { values: Value[] }
+    this.sent.push({ path, values })
     await this.during?.()
     const answer = this.answer[path]
-    return answer ? answer() : new Response(JSON.stringify({ data: [{ id: `task-${this.sent.length}`, type: 'task' }], meta: { message: 'Success', warnings: [] } }), { status: 200 })
+    if (answer) return answer()
+    const apply = () => {
+      for (const value of values) {
+        const id = String(value.room_type_id ?? value.rate_plan_id)
+        const inventory = this.inventory.get(id) ?? {}
+        for (const [date, fields] of byNight([value])) {
+          if (path === '/availability') inventory[date] = fields.availability
+          else {
+            const { stop_sell, ...rest } = fields
+            inventory[date] = { ...inventory[date] as object, ...rest, ...(stop_sell === undefined ? {} : { stop_sell_manual: stop_sell }) }
+          }
+        }
+        this.inventory.set(id, inventory)
+      }
+    }
+    if (this.deferInventory) this.pendingInventory.push(apply)
+    else apply()
+    return Response.json({ data: [{ id: `task-${this.sent.length}`, type: 'task' }], meta: { message: 'Success', warnings: [] } })
+
   }
 
   take() {
@@ -515,6 +542,50 @@ test('night changes on a connected home reach Channex, and what it took is on ea
     assert.equal(clearedWeekdays.has(thursday), false, 'the nightly closure survives clearing its weekday')
     assert.deepEqual(clearedWeekdays.get(sunday), { closed_to_arrival: false })
     assert.deepEqual(clearedWeekdays.get(saturday), { closed_to_departure: false })
+
+    // A successful submission at the provider's calendar edge is not proof the rate landed.
+    await db.prepare("UPDATE channel_sync_log SET created_at = '2000-01-01T00:00:00.000Z' WHERE direction = 'outbound'").run()
+    const edgeDate = day(493)
+    channex.deferInventory = true
+    const saved = await setStayNights(db, env, manager, { product_id: connected, from: edgeDate, to: day(494), price_minor: 166_00 })
+    assert.equal(saved.channel_push?.state, 'pending')
+    assert.equal((await sentToChannex(db, connected, edgeDate)).rate, '160.00')
+    assert.equal(channex.take().length, 1)
+    channex.deferInventory = false
+    const retryAt = await deliver()
+    assert.equal(retryAt, NOW + 60_000)
+    assert.deepEqual(channex.take(), [], 'a provider that has not applied the first write is given time to finish it')
+    for (const apply of channex.pendingInventory.splice(0)) apply()
+    mock.timers.setTime(retryAt!)
+    try {
+      await deliver()
+      assert.equal((await sentToChannex(db, connected, edgeDate)).rate, '166.00')
+      assert.deepEqual(await states(connected, edgeDate, day(494)), [{ state: 'pushed', detail: null }])
+      assert.deepEqual(channex.take(), [], 'provider read-back confirms the first write without resubmitting it')
+    } finally {
+      mock.timers.setTime(NOW)
+    }
+
+
+    // Even an early read-back can be stale: Channex may reset the new inventory day after its date changes.
+    const tomorrow = day(1), newest = day(500), end = day(501)
+    mock.timers.setTime(localDateTimeToInstant(tomorrow, '01:59', TZ, 'compatible').getTime())
+    try {
+      const change = await setStayNights(db, env, manager, { product_id: connected, from: newest, to: end, price_minor: 177_00 })
+      assert.equal(change.channel_push?.state, 'pending')
+      assert.equal(channex.inventory.get('rate-1')?.[newest] && (channex.inventory.get('rate-1')![newest] as { rate: string }).rate, '177.00')
+      const afterRollover = localDateTimeToInstant(tomorrow, '02:02', TZ, 'compatible').getTime()
+      mock.timers.setTime(localDateTimeToInstant(tomorrow, '02:01', TZ, 'compatible').getTime())
+      assert.equal(await deliver(), afterRollover)
+      assert.equal((await states(connected, newest, end))[0]?.state, 'pending')
+      mock.timers.setTime(afterRollover)
+      await deliver()
+      assert.deepEqual(await states(connected, newest, end), [{ state: 'pushed', detail: null }])
+      assert.equal((await sentToChannex(db, connected, newest)).rate, '177.00')
+    } finally {
+      mock.timers.setTime(NOW)
+    }
+
   } finally {
     globalThis.fetch = realFetch
     await runtime.dispose()

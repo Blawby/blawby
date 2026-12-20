@@ -1,3 +1,4 @@
+import type { ChannexEnv } from '~/server/integrations/channex/client'
 import { ACCOUNT_PHONE_OTP_LENGTH } from '~/shared/account-screen'
 import { platformText } from '~/shared/platform-locales'
 import { AsyncLocalStorage } from 'node:async_hooks'
@@ -172,7 +173,7 @@ function organizationDeletionCleanupPlugin(env: CloudflareEnv): BetterAuthPlugin
 // app's concrete plugin/options shape (each plugin narrows it further), so
 // derive the type actually produced by this file's own createAuth() instead.
 
-export interface CloudflareEnv {
+export interface CloudflareEnv extends ChannexEnv {
   /** The request's waitUntil: events a request publishes are sent after its response (server/events.ts). */
   waitUntil?: (_promise: Promise<unknown>) => void
   /** The events the request announced (server/cloudflare/guest-inbox-events.ts). */
@@ -207,8 +208,6 @@ export interface CloudflareEnv {
   APPLE_KEY_ID?: string
   APPLE_PRIVATE_KEY?: string
   CHANNEX_VRBO_ENABLED?: string
-  CHANNEX_BASE_URL?: string
-  CHANNEX_API_KEY?: string
   CHANNEX_WEBHOOK_SECRET?: string
   CF_ACCOUNT_ID?: string
   CLOUDFLARE_API_TOKEN?: string

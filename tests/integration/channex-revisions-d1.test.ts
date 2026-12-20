@@ -37,6 +37,10 @@ class FakeChannex {
   /** Channex's revision reads (by id and the feed) answer 503. */
   failRevisions = false
   availability: Array<{ date_from: string; date_to: string; availability: number }> = []
+  inventory = {
+    '/availability': new Map<string, Record<string, Record<string, unknown>>>(),
+    '/restrictions': new Map<string, Record<string, Record<string, unknown>>>(),
+  }
   /** Runs once inside the next ARI call, while its delivery is under way. */
   during: (() => Promise<void>) | null = null
 
@@ -46,9 +50,31 @@ class FakeChannex {
     const path = url.pathname.replace('/api/v1', '')
     const json = (data: unknown) => new Response(JSON.stringify(data), { status: 200 })
     if (method === 'POST' && (path === '/restrictions' || path === '/availability')) {
-      if (path === '/availability') this.availability.push(...JSON.parse(String(init.body)).values)
+      const { values } = JSON.parse(String(init.body)) as {
+        values: Array<{ property_id: string; room_type_id?: string; rate_plan_id?: string; date_from: string; date_to: string; availability?: number; stop_sell?: boolean } & Record<string, unknown>>
+      }
+      for (const { property_id, room_type_id, rate_plan_id, date_from, date_to, stop_sell, ...fields } of values) {
+        const resourceId = path === '/availability' ? room_type_id : rate_plan_id
+        assert.ok(resourceId)
+        const inventory = this.inventory[path].get(property_id) ?? {}
+        const dates = inventory[resourceId] ?? {}
+        for (let day = date_from; day <= date_to; day = addLocalDays(day, 1)) {
+          dates[day] = path === '/availability' ? fields.availability : {
+            ...dates[day] as object, ...fields, ...(stop_sell === undefined ? {} : { stop_sell_manual: stop_sell }),
+          }
+        }
+        inventory[resourceId] = dates
+        this.inventory[path].set(property_id, inventory)
+        if (path === '/availability') {
+          assert.equal(typeof fields.availability, 'number')
+          this.availability.push({ date_from, date_to, availability: fields.availability! })
+        }
+      }
       if (this.during) { const run = this.during; this.during = null; await run() }
       return json({ data: [{ id: crypto.randomUUID(), type: 'task' }], meta: { message: 'Success', warnings: [] } })
+    }
+    if (method === 'GET' && (path === '/availability' || path === '/restrictions')) {
+      return json({ data: this.inventory[path].get(url.searchParams.get('filter[property_id]') ?? '') ?? {} })
     }
     let match = path.match(/^\/booking_revisions\/([^/]+)\/ack$/)
     if (method === 'POST' && match) {
@@ -244,6 +270,40 @@ test('a channel booking lands, repeats and stale deliveries change nothing, an o
     await cancelStay(db, env, manager, host.id, { version: updatedHost.version, actorRole: 'owner' })
     await queue.drain(env, 'stay.changed')
     assert.deepEqual(channex.availability.map(entry => [entry.date_from, entry.date_to, entry.availability]), [['2027-02-01', '2027-02-01', 1]])
+  } finally {
+    globalThis.fetch = realFetch
+    await runtime.dispose()
+  }
+})
+
+test('a split account fetches and acknowledges on the same host and leaves an unmapped revision in the feed', async () => {
+  const { runtime, db, env } = await boot()
+  const source = new FakeChannex()
+  const destination = new FakeChannex()
+  const sourceId = crypto.randomUUID()
+  const route = { group_id: crypto.randomUUID(), primary_group_id: crypto.randomUUID(), property_ids: [sourceId], channel_ids: [crypto.randomUUID()], api_key: 'source', webhook_secret: 'source-events' }
+  const split = { ...env, CHANNEX_BASE_URL: 'https://app.channex.io/api/v1', CHANNEX_API_KEY: 'destination', CHANNEX_STAGING_ROUTE: JSON.stringify(route) }
+  const realFetch = globalThis.fetch
+  globalThis.fetch = async (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : input)
+    const staged = url.hostname === 'staging.channex.io'
+    assert.equal(new Headers(init?.headers).get('user-api-key'), staged ? 'source' : 'destination')
+    if (!staged) assert.equal(url.hostname, 'app.channex.io')
+    return (staged ? source : destination).fetch(input, init)
+  }
+  try {
+    const booking: Booking = { id: 'split', property_id: sourceId, status: 'new', arrival: '2027-01-10', departure: '2027-01-13', amount: '450.50', revision: '' }
+    source.revise('before', booking, '2026-10-15T01:00:00Z')
+    await assert.rejects(applyBookingRevision(db, split, 'before', sourceId), /property is not ready/)
+    assert.deepEqual(source.acked, [])
+    destination.revise('after', { ...booking, property_id: 'prop-1' }, '2026-10-15T01:01:00Z')
+    await assert.rejects(applyBookingRevision(db, split, 'after', 'other-property'), /does not match/)
+    assert.deepEqual(destination.acked, [])
+    const result = await applyBookingRevision(db, split, 'after', 'prop-1')
+    assert.equal(result.status, 'acknowledged')
+    assert.deepEqual(destination.acked, ['after'])
+    assert.deepEqual(source.acked, [])
+    assert.equal(await db.prepare("SELECT COUNT(*) FROM bookings WHERE external_booking_id = 'split'").first('COUNT(*)'), 1)
   } finally {
     globalThis.fetch = realFetch
     await runtime.dispose()

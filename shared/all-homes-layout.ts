@@ -56,9 +56,9 @@ function duesInView(stay: CalendarBarStay, bar: { left: number; right: number },
   })
 }
 
-/** Where a due's amount is written on a part of its bar, if it is: once, where its stripes begin, or at their end when they begin under the bar's caption; never on under two dates, where it would cover the guest's name. */
+/** Where a due's amount is written on a part of its bar, if it is: once, where its stripes begin, or at their end when they begin under the bar's caption; never on under two dates of the part it begins in, where it would cover the guest's name or be clipped. */
 export function dueLabelPlace(bar: VisibleStay, due: BarDue, part: BarPart, cellWidth: number): { left: number } | { right: number } | undefined {
-  if (due.right - due.left < 2 * cellWidth || due.left < part.left || due.left >= part.right) return undefined
+  if (due.left < part.left || due.left >= part.right || Math.min(due.right, part.right) - due.left < 2 * cellWidth) return undefined
   return due.left === bar.left ? { right: Math.min(due.right, part.right) } : { left: due.left }
 }
 

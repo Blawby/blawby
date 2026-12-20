@@ -115,7 +115,8 @@ export interface LevelFlags {
   tab?: string
 }
 
-type SpecialFlags = (LevelFlags | Omit<LevelFlags, 'id'>) & { under?: string }
+/** `under` may depend on the URL's query: the parent a screen was opened from. */
+type SpecialFlags = (LevelFlags | Omit<LevelFlags, 'id'>) & { under?: string | ((query: RouteContext['query']) => string | undefined) }
 type Entry = { screen: DashboardScreen; special?: undefined } | { special: Special; flags: SpecialFlags; screen?: undefined }
 const tables = {
   account: DASHBOARD_SCREENS.filter(screen => screen.scope === 'account').map(screen => matcher<Entry>(screen.path, { screen })),
@@ -149,12 +150,12 @@ const SPECIAL_FLAGS: Readonly<Record<string, SpecialFlags>> = {
   'calendar/dates': { id: 'place-dates', index: false, frame: true },
   'calendar/sessions/:product_session_id': { id: 'calendar-session', index: false },
   'calendar/settings': { id: 'calendar-settings', index: true, frame: true },
-  'calendar/settings/stay': { id: 'calendar-stay-settings', index: true, frame: true, under: 'calendar' },
+  // A home's settings open beside its calendar, or, from All Homes, under Settings' list of homes.
+  'calendar/settings/stay': { id: 'calendar-stay-settings', index: true, frame: true, under: query => query.view === 'homes' ? undefined : 'calendar' },
   'calendar/settings/stay/:field': { id: 'calendar-stay-setting', index: false },
   'calendar/settings/stay/early-bird': { id: 'calendar-early-bird', index: true },
   'calendar/settings/stay/last-minute': { id: 'calendar-last-minute', index: true },
   'calendar/settings/stay/trip-length': { id: 'calendar-trip-length', index: true },
-  'calendar/settings/stay/check-in-day': { id: 'calendar-check-in-days', index: true },
   'calendar/settings/stay/:field/:rule': { id: 'calendar-discount-rule', index: false },
   'calendar/settings/stay/fees': { id: 'calendar-stay-fees', index: true },
   'calendar/settings/stay/fees/:fee': { id: 'calendar-stay-fee', index: false },
@@ -208,7 +209,6 @@ const SPECIAL = ([
   ['calendar/settings/stay/early-bird', (context, slug) => catalog(calendarSettingsLink(slug, context.query, '/stay/early-bird').document.endpoint, slug)],
   ['calendar/settings/stay/last-minute', (context, slug) => catalog(calendarSettingsLink(slug, context.query, '/stay/last-minute').document.endpoint, slug)],
   ['calendar/settings/stay/trip-length', (context, slug) => catalog(calendarSettingsLink(slug, context.query, '/stay/trip-length').document.endpoint, slug)],
-  ['calendar/settings/stay/check-in-day', (context, slug) => catalog(calendarSettingsLink(slug, context.query, '/stay/check-in-day').document.endpoint, slug)],
   ['calendar/settings/stay/:field/:rule', (context, slug) => catalog(calendarSettingsLink(slug, context.query, `/stay/${encodeURIComponent(context.params.field!)}/${encodeURIComponent(context.params.rule!)}`).document.endpoint, slug)],
   ['calendar/settings/stay/fees', (context, slug) => catalog(calendarSettingsLink(slug, context.query, '/stay/fees').document.endpoint, slug)],
   ['calendar/settings/stay/fees/:fee', (context, slug) => catalog(calendarSettingsLink(slug, context.query, '/stay/fees/' + encodeURIComponent(context.params.fee!)).document.endpoint, slug)],
@@ -292,7 +292,7 @@ function product(context: RouteContext, slug: string, productId: string, rest: s
 }
 
 // A small form returns to the page that opened it: the booking's own page, or the conversation's reservation pane. The rest return to the booking's page.
-const RETURNING_LEAVES = new Set(['dates', 'guest', 'guest-review', 'home', 'manage', 'private-note', 'payment', 'refund', 'change', 'cancel'])
+const RETURNING_LEAVES = new Set(['dates', 'extension', 'guest', 'guest-review', 'home', 'manage', 'private-note', 'payment', 'refund', 'change', 'cancel'])
 
 /** One routed table screen of the business or the account: the document its entry names, or a component the renderer draws. */
 function table(entry: DashboardScreen, context: RouteContext, slug: string | null, params: Record<string, string | undefined>): Resolved | undefined {
@@ -365,7 +365,8 @@ function resolveScreen(url: string, open?: string): Resolved | undefined {
   if (found.entry.special) {
     const route = found.entry.special(here, slug)
     const { collection_id: section, field } = found.params
-    const { under, ...flags } = found.entry.flags
+    const { under: parent, ...flags } = found.entry.flags
+    const under = typeof parent === 'function' ? parent(here.query) : parent
     const id = 'id' in flags ? flags.id : field ? field === 'name' ? 'location-product-category-name' : `menu-section-${field}` : section === 'new' ? 'menu-section-new' : 'menu-section'
     return route && { route, flags: { ...flags, id }, ...under !== undefined && { under } }
   }

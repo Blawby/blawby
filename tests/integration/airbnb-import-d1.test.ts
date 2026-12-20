@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import type Stripe from 'stripe'
 import test from 'node:test'
+import { localDateAt, localDateTimeToInstant } from '../../utils/timezone.ts'
 import { generateSQLiteDrizzleJson, generateSQLiteMigration } from 'drizzle-kit/api'
 import { Miniflare } from 'miniflare'
 import { H3 } from 'nitro/h3'
@@ -24,6 +25,18 @@ import syncGetRoute from '../../server/api/organizations/[organization_id]/integ
 import listingsRoute from '../../server/api/organizations/[organization_id]/integrations/airbnb/listings.get.ts'
 import { captureEvents } from './support/events.ts'
 import type { AirbnbSyncMessage } from '../../server/events.ts'
+
+// Channex rolls its date at 02:00 in the home's timezone, and readback waits for 02:02 there. A run
+// that starts between midnight and 02:02 in Denver, the homes' timezone, runs its clock from 02:02.
+// The clock keeps running, so homes created one after another keep distinct created_at times.
+const rollover = localDateTimeToInstant(localDateAt(new Date(), 'America/Denver'), '02:02', 'America/Denver', 'compatible').getTime() - Date.now()
+if (rollover > 0) {
+  const RealDate = Date
+  globalThis.Date = class extends RealDate {
+    constructor(...value: ConstructorParameters<DateConstructor> | []) { super(...(value.length ? value : [RealDate.now() + rollover]) as ConstructorParameters<DateConstructor>) }
+    static override now() { return RealDate.now() + rollover }
+  } as DateConstructor
+}
 
 // An Airbnb listing imported as a home, through every stage, against a fake
 // Channex: the location, the stay product and its price, the imported nights,
@@ -368,7 +381,9 @@ async function advanceTo(connection: ChannexConnection, db: D1Database, channex:
   throw new Error(`The import did not reach ${until}`)
 }
 
-test('a listing imports through every stage into a home Channex and Blawby agree on', { timeout: 120_000 }, async () => {
+test('a listing imports through every stage into a home Channex and Blawby agree on', { timeout: 120_000 }, async (t) => {
+  // This journey expects the full inventory to be readable after the Denver rollover.
+  t.mock.timers.enable({ apis: ['Date'], now: new Date().setUTCHours(19, 0, 0, 0) })
   const { runtime, db, env, syncs } = await boot()
   const channex = new FakeChannex()
   const realFetch = globalThis.fetch
@@ -776,7 +791,9 @@ test('a listing priced in another currency stops before anything is created', { 
   }
 })
 
-test('a sync request is checked against the plan once, then Blawby imports, activates and stops listings in the background', { timeout: 120_000 }, async () => {
+test('a sync request is checked against the plan once, then Blawby imports, activates and stops listings in the background', { timeout: 120_000 }, async (t) => {
+  // This journey expects the full inventory to be readable after the Denver rollover.
+  t.mock.timers.enable({ apis: ['Date'], now: new Date().setUTCHours(19, 0, 0, 0) })
   const { runtime, db, env, queue, syncs } = await boot()
   const channex = new FakeChannex()
   channex.nightlyRate = 150
@@ -792,6 +809,7 @@ test('a sync request is checked against the plan once, then Blawby imports, acti
       const made = await createStayHome(env, db, manager, stayHomeInput({ name, timezone: TZ, address: `1 ${name} Rd`, city: 'Moab', country: 'US', check_in_time: '15:00', check_out_time: '11:00', max_guests: 2, min_nights: 1, base_price_minor: 100_00, assigned_member_id: 'm-owner' }), name)
       assert.equal((await updateStayHome(env, db, manager, made.product_id, { published: true })).home.live, true)
     }
+    t.mock.timers.tick(1000) // The import must be newer than both manually published homes.
 
     const app = new H3()
     app.post('/api/organizations/:organization_id/integrations/airbnb/sync', syncPostRoute)
@@ -995,7 +1013,9 @@ test('a sync request is checked against the plan once, then Blawby imports, acti
   }
 })
 
-test('the import asks only for required contact details and preserves provider booking settings', { timeout: 120_000 }, async () => {
+test('the import asks only for required contact details and preserves provider booking settings', { timeout: 120_000 }, async (t) => {
+  // This journey expects the full inventory to be readable after the Denver rollover.
+  t.mock.timers.enable({ apis: ['Date'], now: new Date().setUTCHours(19, 0, 0, 0) })
   const { runtime, db, env } = await boot()
   const channex = new FakeChannex()
   const realFetch = globalThis.fetch

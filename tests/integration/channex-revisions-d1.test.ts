@@ -13,12 +13,12 @@ import { getTask, taskViewer } from '../../server/domain/tasks.ts'
 import { memberAccessPrincipal } from '../../server/utils/member-access.ts'
 import { checklistRevision } from '../../shared/turnover-checklist.ts'
 import { captureEvents } from './support/events.ts'
-import { addLocalDays, localDateAt, localDateTimeToInstant } from '../../utils/timezone.ts'
+import { addLocalDays, localDateAt } from '../../utils/timezone.ts'
 import { applySchema } from './support/schema.ts'
 
 // Channex rolls its date at 02:00 in the home's timezone, and readback waits for 02:02 there;
-// the calendar is read at midday in Denver, the homes' timezone, so the run does not depend on the hour.
-mock.timers.enable({ apis: ['Date'], now: localDateTimeToInstant(localDateAt(new Date(), 'America/Denver'), '12:00', 'America/Denver', 'compatible').getTime() })
+// the tests run at midday in Denver, the homes' timezone, on a fixed day before the bookings they record.
+mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-10T19:00:00.000Z') })
 
 // Airbnb bookings landing as channel stays: acknowledged only after they
 // land, idempotent across repeated and out-of-order deliveries, overbooked

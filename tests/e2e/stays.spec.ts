@@ -8,6 +8,7 @@ import { mcpRequest, publishOwnHostProfile } from './helpers/mcp'
 import { localSql, readLocalTenant } from './test-env'
 import type { Product } from '../../server/types/products'
 import { listingScreenEndpoint, type CatalogScreenDocument } from '../../shared/catalog-screen'
+import { publicArea } from '../../shared/public-area'
 import type { PublicStayCalendar, StayQuote } from '../../server/domain/stays'
 
 // A host's place to stay, end to end through the surfaces that own it: the
@@ -471,6 +472,8 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
       const removed = await readLocalTenant(anonymousListing.request, slug, path)
       await expectStatus(removed, 404)
     }
+    // The home's pin, shared as the general location (the default): guests see its area, never the pin.
+    await expectStatus(await request.patch(`/api/dashboard/stay-homes/${productId}?org=${slug}`, { headers, data: { latitude: 8.0326, longitude: 98.8225 } }), 200)
     const homesIndex = await guest.goto(new URL('/stays', previewURL).href)
     expect(homesIndex!.status()).toBe(200)
     const homeCard = guest.locator(`main article a[href="/stays/${pricedProduct.data!.product.slug}"]`)
@@ -480,6 +483,19 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
     await expect(guest.locator('header a[href^="/locations"], footer a[href^="/locations"]')).toHaveCount(0)
     await homeCard.click()
     await expect(guest.getByRole('button', { name: 'Check availability', exact: true }).last()).toBeVisible()
+    // The page and its JSON carry the area around the pin and never the pin itself; the area is the one the host's sharing preview draws.
+    expect(await guest.content()).not.toMatch(/8\.0326|98\.8225/)
+    const stayRead = await readLocalTenant(anonymousListing.request, slug, `/api/public/stays/${pricedProduct.data!.product.slug}`)
+    await expectStatus(stayRead, 200)
+    const stayText = await stayRead.text()
+    expect(stayText).not.toMatch(/8\.0326|98\.8225/)
+    const [stayLocation] = (JSON.parse(stayText) as { locations: Array<{ id: string; latitude: number | null; longitude: number | null; public_area: unknown }> }).locations.filter(entry => entry.id === location.id)
+    expect(stayLocation).toBeDefined()
+    const sharing = await request.get(listingScreenEndpoint(slug, productId, 'location/sharing'))
+    await expectStatus(sharing, 200)
+    const previewPin = JSON.parse(((await sharing.json()) as CatalogScreenDocument).fields.find(field => field.key === 'preview')!.value) as { latitude: number; longitude: number }
+    const area = publicArea(previewPin)
+    expect(stayLocation).toMatchObject({ latitude: null, longitude: null, public_area: { approximate: true, center: { latitude: area.latitude, longitude: area.longitude }, radius_meters: area.radius_meters } })
     const sitemap = await readLocalTenant(anonymousListing.request, slug, '/sitemap.xml')
     await expectStatus(sitemap, 200)
     expect(await sitemap.text()).not.toContain('/locations')

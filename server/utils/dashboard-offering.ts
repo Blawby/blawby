@@ -77,14 +77,13 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
     const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
     const description = t(service ? 'short_description' : experience ? 'what_you_ll_do' : 'description')
     const placeLabel = t(service ? 'offices' : experience ? 'venues' : 'locations')
-    // The sections the offering is in. Sections at more than one location each name theirs, since one section name can exist at every location.
+    // The sections the offering is in. Sections at more than one location each name theirs, since one section name can exist at every location;
+    // a section of every location says so beside them.
     const sectionsSummary = () => {
       const chosen = collections.filter(section => product.collections.some(row => row.collection_id === section.id))
-      const named = new Set(chosen.map(section => section.location_id)).size > 1
-      return chosen.map(section => {
-        const place = named && section.location_id ? locations.find(location => location.id === section.location_id) ?? missing('Collection location not found') : null
-        return place ? `${section.name} · ${place.title}` : section.name
-      }).join(', ')
+      if (new Set(chosen.map(section => section.location_id)).size < 2) return chosen.map(section => section.name).join(', ')
+      return chosen.map(section => t('value_1_dot_value_2', { value_1: section.name, value_2: section.location_id
+        ? (locations.find(location => location.id === section.location_id) ?? missing('Collection location not found')).title : t('shared_by_every_location') })).join(', ')
     }
     const bookingLabel = t(service ? 'consultations_8963a0' : experience ? 'bookings_4e5f81' : 'scheduling')
     const priceLabel = location ? t('price_at_value_1', { value_1: location.title }) : t(service ? 'consultation_pricing' : 'price')

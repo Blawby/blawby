@@ -869,7 +869,8 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
       const groupedChoices = !field.choices?.length || field.choices.some(choice => choice.group)
       const cards = (field.kind === 'radio' || field.kind === 'select') && !field.pair && !plainSelect && !groupedChoices
       const cardConsequence = cards && field.per_choice?.field === field.key
-      const choiceNote = (cardConsequence ? undefined : following(field)?.note) ?? field.note
+      const cleared = field.clears_note && touched.current.has(field.key) && field.clears!.every(key => !draft[key]) ? field.clears_note : undefined
+      const choiceNote = (cardConsequence ? undefined : following(field)?.note) ?? field.note ?? cleared
       const choiceLink = cardConsequence ? undefined : following(field)?.link
       if (field.kind === 'toggle' && field.selection_group) {
         const on = draft[field.key] === 'true'

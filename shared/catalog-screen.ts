@@ -452,6 +452,8 @@ const catalogFieldSchema = z.object({
   omit_empty: z.optional(z.literal(true)),
   /** Keys that change to empty when this field's text changes by the reader: an edited address no longer places its pin. */
   clears: z.optional(z.array(z.string())),
+  /** Said under the field once the reader's change has emptied `clears`: what saving without them does, and how to set them again. */
+  clears_note: z.optional(z.string()),
   /** A photos field's value is its asset ids in order, up to `max_items`, each posted through `upload`; `display_urls` shows the saved ones. */
   display_urls: z.optional(z.record(z.string(), z.string())),
   /** A photos field that sends each asset as an object: `key` holds the asset id, `first` merges beside the first photo and `rest` beside the others (a post's cover, then its gallery). */

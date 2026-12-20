@@ -1,7 +1,7 @@
 <template>
   <div class="relative border-t border-default">
     <div ref="container" data-testid="stay-area-map" role="img" :aria-label="title" class="h-56 w-full text-primary" />
-    <p v-if="failed" class="absolute inset-x-0 top-1/2 text-center text-sm text-muted">{{ t('stay.map_could_not_load') }}</p>
+    <p v-if="failed" class="absolute inset-x-0 top-1/2 text-center text-sm text-muted">{{ t('cms.the_map_could_not_load') }}</p>
   </div>
 </template>
 

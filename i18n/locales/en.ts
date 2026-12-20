@@ -449,8 +449,7 @@ export default {
     "error_preparation_time": "The host needs these nights to prepare between stays.",
     "error_no_check_in": "Check-in isn't available on that day.",
     "error_no_check_out": "Checkout isn't available on that day.",
-    "non_refundable_no_longer_offered": "The non-refundable rate is no longer offered for this stay. The price shown is now the standard rate.",
-    "map_could_not_load": "The map could not load."
+    "non_refundable_no_longer_offered": "The non-refundable rate is no longer offered for this stay. The price shown is now the standard rate."
   },
   "dates": {
     "date_unavailable": "Date unavailable"
@@ -4369,10 +4368,8 @@ export default {
     "search_dishes": "Search dishes",
     "search_items": "Search items",
     "dishes": "dishes",
-    "items_5f3c4f": "items",
     "no_value_1_match_your_search": "No {value_1} match your search.",
     "dish": "dish",
-    "item_4a33ea": "item",
     "every_existing_value_1_is_already_in_this_value_2": "Every existing {value_1} is already in this {value_2}.",
     "the_items_could_not_be_removed_from_this_section": "The items could not be removed from this section",
     "the_items_could_not_be_added": "The items could not be added",
@@ -5394,7 +5391,6 @@ export default {
     "linked_accounts_could_not_be_loaded": "Linked accounts could not be loaded",
     "manage_value_1": "Manage {value_1}",
     "manage_reservation": "Manage reservation",
-    "guest_84983c": "guest",
     "guests_21d1f8": "guests",
     "not_sent": "Not sent",
     "more_messages_were_not_sent": "More messages weren’t sent. See them all in Sent and upcoming.",
@@ -5453,8 +5449,6 @@ export default {
     "nothing_written_yet": "Nothing written yet",
     "choose_property_type": "Choose property type",
     "which_is_most_like_your_place": "Which is most like your place?",
-    "amenity": "amenity",
-    "amenities_514362": "amenities",
     "no_amenities_selected": "No amenities selected",
     "no_policy_set": "No policy set",
     "your_template": "Your template",
@@ -6526,7 +6520,19 @@ export default {
     "about_the_host": "About the host",
     "value_1_weekly_discount": "{value_1} weekly discount",
     "value_1_monthly_discount": "{value_1} monthly discount",
-    "this_address_and_location_sharing_apply_to_all_value_1_homes_at_value_2": "This address and location sharing apply to all {value_1} homes at {value_2}."
+    "this_address_and_location_sharing_apply_to_all_value_1_homes_at_value_2": "This address and location sharing apply to all {value_1} homes at {value_2}.",
+    "check_in_value_1": "Check-in: {value_1}",
+    "checkout_value_1": "Checkout: {value_1}",
+    "value_1_dot_value_2": "{value_1} · {value_2}",
+    "value_1_photos": "{value_1} photos",
+    "value_1_guest": "{value_1} guest",
+    "value_1_guests": "{value_1} guests",
+    "value_1_amenity": "{value_1} amenity",
+    "value_1_amenities": "{value_1} amenities",
+    "value_1_item": "{value_1} item",
+    "value_1_not_available": "{value_1}: Not available",
+    "host_figure_value_1_value_2": "{value_1} {value_2}",
+    "address_change_removes_map_pin": "Saving this change removes the map pin, so guests no longer see this place on a map. Search for the address below to place it again."
   },
   "cms_semantics": {
     "open_page": "Open",

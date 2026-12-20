@@ -374,19 +374,34 @@ test('the listing editor shows room arrangements, stay pricing and full gallery 
   await page.setViewportSize({ width: 375, height: 844 })
   // Saving one day's minimum sets that day alone; the other six keep using the listing's minimum (-1).
   const weekdayApi = `${homeApi}?org=${tenant.slug}`
-  const release = await acquireTenantMutationLock(testInfo, tenant.organizationId)
+  const weekdays = async () => {
+    const read = await page.request.get(weekdayApi)
+    expect(read.status()).toBe(200)
+    return (await read.json()).home.calendar_rules.day_of_week_min_nights
+  }
+  const releaseWeekdays = await acquireTenantMutationLock(testInfo, tenant.organizationId)
   const { home: { calendar_rules: savedRules } } = await (await page.request.get(weekdayApi)).json()
   try {
     await page.getByRole('spinbutton', { name: 'Wednesday', exact: true }).fill('3')
     await page.getByTestId('catalog-save').click()
     await expect(page).toHaveURL(url => url.pathname === `${listing}/availability/minimum-nights`)
-    const read = await page.request.get(weekdayApi)
-    expect(read.status()).toBe(200)
-    expect((await read.json()).home.calendar_rules.day_of_week_min_nights).toEqual([-1, -1, 3, -1, -1, -1, -1])
+    expect(await weekdays()).toEqual([-1, -1, 3, -1, -1, -1, -1])
+    // Emptying the day gives it back the listing's minimum (-1).
+    await open(page, `${listing}/availability/check-in-day`)
+    const wednesday = page.getByRole('spinbutton', { name: 'Wednesday', exact: true })
+    await expect(wednesday).toHaveValue('3')
+    await wednesday.fill('')
+    await page.getByTestId('catalog-save').click()
+    await expect(page).toHaveURL(url => url.pathname === `${listing}/availability/minimum-nights`)
+    expect(await weekdays()).toEqual([-1, -1, -1, -1, -1, -1, -1])
+    // Back from the sheet returns to the minimum it customizes, without saving.
+    await open(page, `${listing}/availability/check-in-day`)
+    await page.locator('[data-testid="dashboard-navbar-back"], [data-testid="dashboard-navbar-close"]').filter({ visible: true }).first().click()
+    await expect(page).toHaveURL(url => url.pathname === `${listing}/availability/minimum-nights`)
   } finally {
     try {
       expect((await page.request.patch(weekdayApi, { data: { calendar_rules: savedRules } })).status()).toBe(200)
-    } finally { await release() }
+    } finally { await releaseWeekdays() }
   }
 
   await open(page, `${listing}/price/weekly`)
@@ -455,15 +470,34 @@ test('the listing editor shows room arrangements, stay pricing and full gallery 
     originalLocation = { address, latitude, longitude }
     const setPin = await page.request.patch(homeApi, { params, data: { latitude: 8.052, longitude: 98.898 } })
     expect(setPin.status()).toBe(200)
-    await open(page, `${dashboard}/locations/${place.slug}/address`)
+    // The address opens inside the listing. The unit line keeps the pin; the street line says, as it changes, that saving removes it.
+    await open(page, `${listing}/location`)
+    await page.getByTestId('catalog-address').click()
+    await expect(page).toHaveURL(url => url.pathname === `${listing}/location/address/${place.slug}`)
+    const pinNote = page.getByText('Saving this change removes the map pin, so guests no longer see this place on a map. Search for the address below to place it again.', { exact: true })
+    const unit = page.getByRole('textbox', { name: 'Apt, suite, unit', exact: true })
+    await unit.fill(`${await unit.inputValue()} 2`)
+    await expect(pinNote).toHaveCount(0)
+    await unit.fill(await unit.inputValue().then(value => value.slice(0, -2)))
     const street = page.getByRole('textbox', { name: 'Street address', exact: true })
     const streetAddress = await street.inputValue()
     expect(streetAddress).toBeTruthy()
     await street.fill(`${streetAddress} East`)
+    await expect(pinNote).toBeVisible()
+    await expect(page.getByRole('textbox', { name: 'Search for an address' })).toBeVisible()
     await picture('manual-address')
     const addressSaved = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === locationApi)
     await page.getByTestId('catalog-save').click()
     expect((await addressSaved).status()).toBe(200)
+    await expect(page).toHaveURL(url => url.pathname === `${listing}/location`)
+    const savedLocation = await page.request.get(locationApi, { params })
+    expect(savedLocation.status()).toBe(200)
+    expect((await savedLocation.json()).location).toMatchObject({ latitude: null, longitude: null })
+    // The same editor opened while creating a home returns to the creation screen.
+    await open(page, `${dashboard}/products/new/address/${place.slug}?kind=stay`)
+    await expect(page.getByRole('textbox', { name: 'Street address', exact: true })).toHaveValue(`${streetAddress} East`)
+    await page.locator('[data-testid="dashboard-navbar-back"], [data-testid="dashboard-navbar-close"]').filter({ visible: true }).first().click()
+    await expect(page).toHaveURL(url => url.pathname === `${dashboard}/products/new` && url.searchParams.get('kind') === 'stay')
     const moved = await page.request.get(homeApi, { params })
     expect(moved.status()).toBe(200)
     expect((await moved.json()).home).toMatchObject({ address: { address: `${streetAddress} East` }, latitude: null, longitude: null })

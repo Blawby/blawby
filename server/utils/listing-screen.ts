@@ -20,7 +20,8 @@ import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
 import { listingScreenEndpoint, locationsScreenEndpoint, type CatalogField, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
 
-import { homesAtLocationQuery, sharedLocationLine, stayPriceHelp, type CalendarSettingsContext } from '~/server/utils/stay-home-screen'
+import { homesAtLocationQuery, stayPriceHelp, type CalendarSettingsContext } from '~/server/utils/stay-home-screen'
+import { sharedLocationLine } from '~/server/utils/locations-screen'
 import { BATCH_VIEWER } from '~/server/utils/member-access'
 import { airbnbCalendarMappingsQuery, type AirbnbCalendarMapping } from '~/server/integrations/channex/ari'
 
@@ -190,7 +191,7 @@ if (screen === 'availability' || screen.startsWith('availability/')) {
     const minimum = id === 'minimum-nights'
     return form(field.label, settings, fields, field.key.startsWith('stay.calendar_rules.') ? { stay: { calendar_rules: { ...rules } } } : {}, {
       allow_unchanged: false, ...(!field.figure && field.hint ? { lead: field.hint } : minimum && !calendar ? { lead: t('per_stay') } : {}),
-      rows: minimum ? [{ ...open('check-in-day', t('customize_by_check_in_day'), days.filter(day => day.summary).map(day => `${day.weekday} · ${day.summary}`).join('\n'), 'check-in-day') }] : rows,
+      rows: minimum ? [{ ...open('check-in-day', t('customize_by_check_in_day'), days.filter(day => day.summary).map(day => t('value_1_dot_value_2', { value_1: day.weekday, value_2: day.summary })).join('\n'), 'check-in-day') }] : rows,
       ...inCalendar, back_to: settings,
     })
 }
@@ -226,12 +227,12 @@ export function productLeafScreen(event: H3Event, slug: string, productId: strin
     read: ({ product, locations, custom_link_url }, { organization, rows }) => {
       const mapped = mappings ? (rows.at(-1)!.results as AirbnbCalendarMapping[]).some(mapping => mapping.active === 1)
         : availability && rows.at(-1)!.results.length > 0
-      const homes = screen === 'location' ? Number((rows.at(-1)!.results[0] as { homes: number }).homes) : 0
-      return productLeaf(event, slug, productId, screen, section, safety, product, locations, organization, mapped, custom_link_url, homes)
+      const atLocation = screen === 'location' ? rows.at(-1)!.results[0] as { homes: number; opens: number } : { homes: 0, opens: 0 }
+      return productLeaf(event, slug, productId, screen, section, safety, product, locations, organization, mapped, custom_link_url, { homes: Number(atLocation.homes), opens: atLocation.opens === 1 })
     } }
 }
 
-function productLeaf(event: H3Event, slug: string, productId: string, screen: string, section: string | null, safety: boolean, product: DashboardProductRead['product'], locations: DashboardProductRead['locations'], organization: MemberResources['organization'], mapped: boolean, publicUrl: string | null, homesAtLocation: number): CatalogScreenDocument {
+function productLeaf(event: H3Event, slug: string, productId: string, screen: string, section: string | null, safety: boolean, product: DashboardProductRead['product'], locations: DashboardProductRead['locations'], organization: MemberResources['organization'], mapped: boolean, publicUrl: string | null, atLocation: { homes: number; opens: boolean }): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const stay = product.stay
@@ -403,21 +404,22 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
       const sharing = parseStayMapSharing(place.stay_map_sharing)
       const pin = mapPin(place)
       const map = stayLocationMap(place, locale)
-      const shared = sharedLocationLine(homesAtLocation, place.title, locale)
+      const shared = sharedLocationLine(atLocation.homes, place.title, locale)
       return { title: t('location'), presentation: dashboardPresentation, fields: [], back_to: base, ...shared ? { lead: shared } : {}, rows: [
         // The map leads, as Airbnb's: the pin or the area guests are shown, and Adjust to move the pin.
         // Without a pin there is no map, as Airbnb shows one only once there is a location: the row says so and opens the pin editor.
         { ...link('pin', t('saved_location_pin'), pin ? `${pin.latitude}, ${pin.longitude}` : t('no_map_pin_set'), `${base}/location/pin`),
           ...map ? { map } : {} },
         // The address is the location's, edited in the location's one address editor with every line it keeps, opened inside the listing as Airbnb's.
+        // A viewer who cannot open the location reads it without a link, as the time zone below.
         { id: 'address', label: t('address'), summary: formatPostalAddress(place.address) || t('add_address'),
-          to: `${base}/location/address/${encodeURIComponent(place.slug)}`,
-          document: { kind: 'catalog_screen', endpoint: locationsScreenEndpoint(slug, 'address', { location_slug: place.slug, product_id: productId }) } },
+          ...atLocation.opens ? { to: `${base}/location/address/${encodeURIComponent(place.slug)}`,
+            document: { kind: 'catalog_screen' as const, endpoint: locationsScreenEndpoint(slug, 'address', { location_slug: place.slug, product_id: productId }) } } : {} },
         link('sharing', t('location_sharing'), sharing === 'specific' ? t('show_specific_location') : t('show_general_location'), `${base}/location/sharing`),
         // The home's time zone is its location's, edited where the location keeps it.
         { id: 'timezone', label: t('timezone'), summary: place.timezone ? timezoneLabel(place.timezone) : t('select_time_zone'),
-          to: `/dashboard/${encodeURIComponent(slug)}/locations/${encodeURIComponent(place.slug)}/hours/timezone`,
-          document: { kind: 'catalog_screen', endpoint: locationsScreenEndpoint(slug, 'hours/timezone', { location_slug: place.slug }) } },
+          ...atLocation.opens ? { to: `/dashboard/${encodeURIComponent(slug)}/locations/${encodeURIComponent(place.slug)}/hours/timezone`,
+            document: { kind: 'catalog_screen' as const, endpoint: locationsScreenEndpoint(slug, 'hours/timezone', { location_slug: place.slug }) } } : {} },
         link('features', t('location_features'), names('location') || t('add_details'), `${base}/amenities/add`, 'location'),
         ...productDetailFields('stay', locale).filter(field => STAY_LOCATION_DETAIL_KEYS.some(key => key === field.key)).map(field => {
           const saved = product.details[field.key]

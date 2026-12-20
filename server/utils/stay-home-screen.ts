@@ -1,13 +1,13 @@
 import { HTTPError, type H3Event } from 'nitro'
 import type { MemberPane } from '~/server/utils/dashboard-context'
-import { BATCH_VIEWER, memberAccessPrincipal } from '~/server/utils/member-access'
+import { BATCH_VIEWER, locationAccessSql, memberAccessPrincipal } from '~/server/utils/member-access'
 import { presentProductSql, type BatchQuery } from '~/server/db'
 import { mediaLinks, type LinkedMediaAsset } from '~/server/utils/private-media'
 import { photoUpload } from '~/server/utils/media-mime'
 import { MAX_ORDERED_MEDIA_ASSETS } from '~/shared/media-placement-contract'
 import { applicationLocale } from '~/server/utils/localization'
 import { prepareDashboardProductRead } from '~/server/utils/dashboard-editor-resources'
-import { addressSearch } from '~/server/utils/locations-screen'
+import { addressSearch, sharedLocationLine } from '~/server/utils/locations-screen'
 import { AIRBNB_DISCOUNT_WINDOWS, prepareStayHomeCore, prepareStayHomeCores, stayAccessFor, type StayAccess } from '~/server/domain/stays'
 import { stayCheckoutTasks, stayCheckInMethods, type StayCheckoutTask } from '~/shared/stay-listing'
 import { STAY_CHECKOUT_DETAILS_LIMIT, isStayCheckoutTask, STAY_ARRIVAL_TEXT_LIMITS } from '~/shared/stay-arrival'
@@ -72,14 +72,12 @@ export function stayHomeScreenPane(event: H3Event, slug: string, productId: stri
 
 /** How many homes share this home's location, and so its address and location sharing, read in the screen's batch. */
 export function homesAtLocationQuery(productId: string): BatchQuery {
-  return { query: `SELECT COUNT(*) AS homes FROM product_stay_configs c JOIN products p ON p.organization_id = c.organization_id AND p.id = c.product_id
-    WHERE c.organization_id = ${BATCH_VIEWER.organization} AND ${presentProductSql('p')}
-      AND c.location_id = (SELECT location_id FROM product_stay_configs WHERE organization_id = ${BATCH_VIEWER.organization} AND product_id = ?)`, params: [productId] }
-}
-
-/** A line saying the location's address and sharing are every one of its homes', when it holds more than this one. */
-export function sharedLocationLine(homes: number, place: string, locale: string) {
-  return homes > 1 ? platformText(locale, 'cms.this_address_and_location_sharing_apply_to_all_value_1_homes_at_value_2', { value_1: homes, value_2: place }) : undefined
+  const location = `(SELECT location_id FROM product_stay_configs WHERE organization_id = ${BATCH_VIEWER.organization} AND product_id = ?)`
+  // `opens`: whether the viewer can open the location itself, where its address and time zone are edited.
+  return { query: `SELECT (SELECT COUNT(*) FROM product_stay_configs c JOIN products p ON p.organization_id = c.organization_id AND p.id = c.product_id
+      WHERE c.organization_id = ${BATCH_VIEWER.organization} AND ${presentProductSql('p')} AND c.location_id = ${location}) AS homes,
+    EXISTS (SELECT 1 FROM business_locations bl WHERE bl.organization_id = ${BATCH_VIEWER.organization} AND bl.id = ${location} AND ${locationAccessSql(BATCH_VIEWER, 'bl')}) AS opens`,
+  params: [productId, productId] }
 }
 
 /** A home's check-in photos in order, as what their links are made from. */
@@ -188,7 +186,7 @@ function stayHomeScreen(event: H3Event, slug: string, productId: string, screen:
         { id: 'check-in-method-choice', label: method?.label ?? t('how_will_guests_get_inside'), outlined: true, image: null, image_size: 56, icon: method?.icon ?? 'i-lucide-key-round',
           ...method ? { summary: method.description } : access.manage ? { badge: { tone: 'neutral' as const, label: t('add') } } : {}, ...open('method') },
         { id: 'check-in-instructions', label: t('check_in_instructions'), outlined: true, summary: instructions ?? t('add_the_details_guests_need_to_get_inside'),
-          ...count ? { lines: [`${count} ${count === 1 ? t('photo_55c64d') : t('photos')}`] } : {},
+          ...count ? { lines: [t(count === 1 ? 'value_1_photo' : 'value_1_photos', { value_1: count })] } : {},
           ...instructions || count || !access.manage ? {} : { badge: { tone: 'neutral' as const, label: t('add') } }, ...open('instructions') },
       ] }
     }

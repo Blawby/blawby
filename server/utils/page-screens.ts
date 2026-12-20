@@ -18,7 +18,7 @@ import { reorderTenantPageRecords, tenantPageBlockLabel, tenantPageRecordNouns, 
 import { createTenantPageEditorData } from '~/utils/tenant-page-editor'
 import { markdownToPlainText } from '~/utils/markdown'
 import { getVerticalCopy } from '~/utils/vertical-copy'
-import { formatTimestamp } from '~/utils/timezone'
+import { formatTimestamp, localDateAt } from '~/utils/timezone'
 import type { CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
 import { catalogPreview } from '~/server/utils/dashboard-editor-resources'
 
@@ -303,7 +303,7 @@ function sectionDocument(event: H3Event, slug: string, editor: Editor, blockId: 
   const sent = [...blocks.slice(0, index), requestBlock(block, slot => own.has(slot)) as PageBlock, ...blocks.slice(creating ? index : index + 1)]
   const body = (next: PageBlock[]) => pageBody(page, next)
   const patch = (next: PageBlock[]) => ({ path: api, method: 'PATCH' as const, body: body(next) })
-  const fields = blockFields(locale, block, prefix, upload(editor.organization.id, locale), platform, { references: editor.references, recordScreens: true, grouped: true,
+  const fields = blockFields(locale, block, prefix, upload(editor.organization.id, locale), platform, { today: localDateAt(new Date(), editor.organization.timezone), references: editor.references, recordScreens: true, grouped: true,
     sectionChoices: creating ? undefined : type => `${base}/sections/new?${new URLSearchParams({ type, after: block.id, insert: '1' })}` })
 
   const lists = Object.entries(definition.fields).flatMap(([name, field]) => field.kind === 'list' && field.of

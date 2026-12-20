@@ -532,15 +532,23 @@ for (const collection of ['blog', 'docs'] as const) {
       expect((await page.goto(`${root}/${id}/seo-keywords`))?.status()).toBe(200)
       await expect(keywords).toHaveValue('')
 
-      // On a phone the article's header keeps its title on one line: the actions that do not fit beside it are under More, and each still opens what it opened.
+      // On a phone the article's header keeps its title, whole or ending in an ellipsis, on one visible line; the actions past the first are under More,
+      // the settings as their own named group, and each still opens what it opened.
       await page.setViewportSize({ width: 375, height: 844 })
       expect((await page.goto(`${root}/${id}`))?.status()).toBe(200)
       const heading = page.getByRole('heading', { name: 'Article', level: 1, exact: true })
       await expect(heading).toBeVisible()
-      expect((await heading.boundingBox())!.height).toBeLessThan(32)
+      const drawn = await heading.evaluate(element => {
+        const style = getComputedStyle(element)
+        return { opacity: style.opacity, whiteSpace: style.whiteSpace, width: element.getBoundingClientRect().width }
+      })
+      expect(drawn.opacity).toBe('1')
+      expect(drawn.whiteSpace).toBe('nowrap')
+      expect(drawn.width).toBeGreaterThan(0)
       const more = page.getByTestId('dashboard-action-more')
       await more.click()
-      await expect(page.getByRole('menuitem', { name: 'SEO keywords', exact: true })).toBeVisible()
+      const settings = page.getByRole('group', { name: 'Settings', exact: true })
+      for (const name of ['Category', 'SEO keywords', 'Visibility']) await expect(settings.getByRole('menuitem', { name, exact: true })).toBeVisible()
       await page.getByRole('menuitem', { name: 'Choose a cover photo', exact: true }).click()
       await expect(page).toHaveURL(`${root}/${id}?add=image&at=-1`)
       expect((await page.goto(`${root}/${id}`))?.status()).toBe(200)

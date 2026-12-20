@@ -247,7 +247,7 @@ const videoUploadDateField = (section: string, locale = 'en'): TenantPageField =
   description: platformText(locale, 'cms_metadata.registry.required_for_the_video_to_appear_in_search_structured_data_yyyy_mm_3aa39e'),
 })
 const videoDurationField = (section: string, locale = 'en'): TenantPageField => ({
-  kind: 'text', label: platformText(locale, 'cms.length'), translatable: false, section,
+  kind: 'text', label: platformText(locale, 'cms.video_length'), translatable: false, section,
   description: platformText(locale, 'cms_metadata.registry.the_video_s_length_h_mm_ss_mm_ss_or_iso_8601_505bc7'),
 })
 

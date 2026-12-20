@@ -10,6 +10,8 @@ import { videoClock } from '~/shared/youtube-video'
 export type BlockReferences = Record<'page' | 'product' | 'collection' | 'location', Array<{ value: string; label: string }>>
 
 export interface BlockFieldOptions {
+  /** The business's today, YYYY-MM-DD in its timezone: where a video's upload date picker opens. */
+  today: string
   references?: BlockReferences
   /** A list of records is edited a record at a time on its own screen, so it is not a field here. */
   recordScreens?: boolean
@@ -62,7 +64,7 @@ export function blockMediaSlots(locale: string, type: string): Set<string> {
   return new Set(Object.values(definition?.fields ?? {}).flatMap(field => field.kind === 'media' && field.slot ? [field.slot] : []))
 }
 
-export function blockFields(locale: string, block: EditorBlock, prefix: string, upload: NonNullable<CatalogField['upload']>, platform: boolean, options: BlockFieldOptions = {}): CatalogField[] {
+export function blockFields(locale: string, block: EditorBlock, prefix: string, upload: NonNullable<CatalogField['upload']>, platform: boolean, options: BlockFieldOptions): CatalogField[] {
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const definition = tenantPageBlockRegistry(locale)[block.type as keyof ReturnType<typeof tenantPageBlockRegistry>]
   if (!definition) throw new Error(`Block type ${block.type} is not registered.`)
@@ -91,7 +93,9 @@ export function blockFields(locale: string, block: EditorBlock, prefix: string, 
         entry: { key: 'asset_id', first: { slot: field.slot! }, rest: { slot: field.slot! }, into: `${prefix}.media` },
         display_urls: Object.fromEntries(media.flatMap(item => { const url = item.thumbnail_url ?? item.public_url; return url ? [[item.asset_id, url]] : [] })), ...(hint ? { hint } : {}) }]
     }
-    if (field.store === 'level') return [{ key: `${prefix}.level`, label: field.label, kind: 'number', value: String(block.level ?? field.default ?? ''), min: 1, max: 6 }]
+    // A heading's level is its size, chosen from the sizes a page draws.
+    if (field.store === 'level') return [{ key: `${prefix}.level`, label: t('heading_size'), kind: 'select', numeric: true, value: String(block.level ?? field.default ?? ''),
+      choices: (field.options ?? []).map(option => ({ value: option.value, label: t('heading_value_1', { value_1: option.value }) })) }]
     // Text is written formatted. How it was last edited is the editor's own record, not something the writer chooses.
     if (block.type === 'markdown' && name === 'editor_mode') return []
     // The documentation's tool reference is a directive, not prose: it is kept as its source.
@@ -107,7 +111,7 @@ export function blockFields(locale: string, block: EditorBlock, prefix: string, 
     }
     // A video's date is a day on the calendar and its length is written as a clock, whatever form each was stored in. Their descriptions name the stored formats for assistants, not the host.
     if (name === 'upload_date') {
-      return [{ key: key(name), label: field.label, kind: 'date', value: String(block.data[name] ?? '').slice(0, 10), optional, today: new Date().toISOString().slice(0, 10), ...omitWhenUnset(block.data[name]), hint: t('authoring_add_the_upload_date_so_search_engines_can_show_this_video'), ...visible }]
+      return [{ key: key(name), label: field.label, kind: 'date', value: String(block.data[name] ?? '').slice(0, 10), optional, today: options.today, ...omitWhenUnset(block.data[name]), hint: t('authoring_add_the_upload_date_so_search_engines_can_show_this_video'), ...visible }]
     }
     if (name === 'duration') {
       return [{ key: key(name), label: field.label, kind: 'text', value: videoClock(block.data[name]), placeholder: '12:30', optional, trim: true, ...omitWhenUnset(block.data[name]), ...visible }]

@@ -237,6 +237,8 @@ const catalogRowSchema = z.object({
     action: z.optional(catalogScreenActionSchema), disabled: z.optional(z.literal(true)) }))),
   /** What the row's own ••• menu is called, for a tile whose menu floats over its picture. */
   menu_label: z.optional(z.string()),
+  /** The row's name as a screen reader says it, where its place among others is not drawn, as a block's moves among an article's blocks. */
+  accessible_label: z.optional(z.string()),
   outlined: z.optional(z.literal(true)), inline_action: z.optional(catalogScreenActionSchema),
   screen: z.optional(z.literal(true)), document: z.optional(dashboardDocumentReferenceSchema), action: z.optional(catalogScreenActionSchema),
   remove_action: z.optional(deleteCatalogSectionSchema),
@@ -313,6 +315,8 @@ const catalogFieldSchema = z.object({
   optional: z.optional(z.boolean()), disabled: z.optional(z.boolean()), zero_allowed: z.optional(z.literal(true)), min: z.optional(z.number()), max: z.optional(z.number()), minor_digits: z.optional(z.int().check(z.gte(0)).check(z.lte(4))), max_length: z.optional(z.int().check(z.positive())), trim: z.optional(z.literal(true)),
   whole_number: z.optional(z.literal(true)),
   excluded_numbers: z.optional(z.object({ values: z.array(z.number()), label: z.string() })),
+  /** A choice whose value is a number, as a heading's size, is sent as one. */
+  numeric: z.optional(z.literal(true)),
   empty_as_null: z.optional(z.literal(true)), section: z.optional(z.literal('details')), placeholder: z.optional(z.string()), remaining_label: z.optional(z.string()), display_url: z.optional(z.nullable(z.string())),
   playback_url: z.optional(z.nullable(z.string())), hint: z.optional(z.string()), timezone: z.optional(z.string()),
   /** A line under the control: the zone its times are in. */
@@ -331,6 +335,8 @@ const catalogFieldSchema = z.object({
   /** Part of a writing canvas, drawn without a frame or label: the heading, the lead paragraph under it, or the body. */
   canvas: z.optional(z.enum(['heading', 'lead', 'body'])),
   section_heading: z.optional(z.string()),
+  /** The section heading as a screen reader says it, with the section's place among the others that is not drawn. */
+  section_accessible_label: z.optional(z.string()),
   choices_by_field: z.optional(z.object({ field: z.string(), values: z.record(z.string(), z.array(z.string())) })),
   add_choice: z.optional(z.object({ path: z.string().check(z.startsWith('/api/')), label: z.string(), name_label: z.string(), response_key: z.string(), max_length: z.int() })),
   selected_limits: z.optional(z.object({ field: z.string(), choices: z.optional(z.array(z.string())), values: z.record(z.string(), z.number()), call_to_action: z.optional(z.object({ label: z.string(), url: z.string() })) })),

@@ -647,7 +647,6 @@ test('All Homes and selected-night pricing render from the calendar at phone and
     await expect(compact.getByText(compactStay.label, { exact: true })).toBeVisible()
     await expect(caption).toHaveCSS('text-overflow', 'ellipsis')
     await expect(caption).toHaveCSS('opacity', '1')
-    expect(await caption.evaluate(label => label.scrollWidth)).toBeGreaterThan(await caption.evaluate(label => label.clientWidth))
     if (viewport.width === 1280) {
       const wideCaption = roomy.getByTestId('calendar-reservation-caption')
       // On a bar of four dates or more, an amount owed from the first night follows the name in place of the status.

@@ -28,7 +28,8 @@ export default defineHandler(async (event) => {
     if (!secondary.ok) return jsonResponse({ error: secondary.error }, { status: secondary.status })
   }
   const body = await readBody<{ event?: unknown; property_id?: unknown; payload?: { revision_id?: unknown; booking_revision_id?: unknown } }>(event)
-  if (production && typeof body?.property_id === 'string' && production.property_ids.includes(body.property_id) === primary.ok) {
+  const propertyId = body?.property_id
+  if (production && typeof propertyId === 'string' && production.transfers.some(transfer => transfer.property_ids.includes(propertyId)) === primary.ok) {
     return jsonResponse({ error: 'Webhook property belongs to a different account' }, { status: 403 })
   }
   // The event and the identities it names, so a delivery can be traced to what

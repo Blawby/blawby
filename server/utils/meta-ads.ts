@@ -51,6 +51,13 @@ export function rawMetaAdAccountId(rawId: string): string {
 
 const AD_ACCOUNT_FIELDS = 'id,name,account_id,currency,timezone_name,account_status,amount_spent'
 
+/** Graph reads at most 50 ids in one request (https://developers.facebook.com/docs/graph-api/batch-requests/). */
+async function adAccountsById(ids: string[], init: RequestInit): Promise<Array<Record<string, unknown>>> {
+  const pages = await Promise.all(Array.from({ length: Math.ceil(ids.length / 50) }, (_, page) =>
+    metaGraphRequest<Record<string, Record<string, unknown>>>(`${GRAPH_BASE}/?ids=${ids.slice(page * 50, page * 50 + 50).join(',')}&fields=${AD_ACCOUNT_FIELDS}`, init)))
+  return pages.flatMap(page => Object.values(page))
+}
+
 /**
  * The ad accounts the person granted Blawby. Facebook Login for Business grants
  * named assets, which debug_token reports as each permission's target_ids; a
@@ -67,8 +74,7 @@ export async function listMetaAdAccounts(env: CloudflareEnv, accessToken: string
   const authorized = { headers: { authorization: `Bearer ${accessToken}` } }
   const items = grants.some(grant => !grant.target_ids)
     ? (await metaGraphRequest<{ data?: Array<Record<string, unknown>> }>(`${GRAPH_BASE}/me/adaccounts?fields=${AD_ACCOUNT_FIELDS}&limit=100`, authorized)).data ?? []
-    : Object.values(await metaGraphRequest<Record<string, Record<string, unknown>>>(`${GRAPH_BASE}/?ids=${
-      [...new Set(grants.flatMap(grant => grant.target_ids!.map(id => formatMetaAdAccountId(String(id)))))].join(',')}&fields=${AD_ACCOUNT_FIELDS}`, authorized))
+    : await adAccountsById([...new Set(grants.flatMap(grant => grant.target_ids!.map(id => formatMetaAdAccountId(String(id)))))], authorized)
   return items.map((item) => {
     const id = String(item.id ?? '')
     const account_id = String(item.account_id ?? rawMetaAdAccountId(id))

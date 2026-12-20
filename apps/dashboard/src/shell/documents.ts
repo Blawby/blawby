@@ -4,7 +4,7 @@ import { affectedDocument, type DocumentChange } from '../../../../shared/dashbo
 import { responseStatus } from '../../../../shared/error-telemetry'
 
 interface Held { value: unknown; opened: number; presented: boolean }
-interface Reading { promise: Promise<unknown>; controller: AbortController; discard(): void; foreground: number; replacement?: Reading }
+interface Reading { promise: Promise<unknown>; controller: AbortController; discard(): void; foreground: number; waiting: number; replacement?: Reading }
 const changes = new Set<(scope: DocumentChange) => void>()
 export function changeDocuments(scope: DocumentChange) { for (const listener of changes) listener(scope) }
 export function subscribeChanges(listener: (scope: DocumentChange) => void) { changes.add(listener); return () => { changes.delete(listener) } }
@@ -15,7 +15,7 @@ const aborted = (signal?: AbortSignal) => signal?.reason ?? Object.assign(new Er
 export const DashboardDocuments = createContext<ReturnType<typeof createDocuments> | undefined>(undefined)
 
 /** Retain foreground and read-ahead documents for the lifetime of this workspace. */
-export function createDocuments(request: () => DashboardHost['request']) {
+export function createDocuments(request: () => DashboardHost['request'], report: () => DashboardHost['reportError']) {
   const held = new Map<string, Held>()
   const reading = new Map<string, Reading>()
   const generations = new Map<string, number>()
@@ -54,7 +54,7 @@ export function createDocuments(request: () => DashboardHost['request']) {
     let discard!: () => void
     const discardedRead = new Promise<typeof discarded>(resolve => { discard = () => resolve(discarded) })
     const flight: Reading = {
-      controller, foreground: 0, discard: () => { discard(); controller.abort() },
+      controller, foreground: 0, waiting: 0, discard: () => { discard(); controller.abort() },
       promise: Promise.race([
         request()(path, undefined, undefined, controller.signal, low || held.has(path) ? 'low' : undefined),
         discardedRead,
@@ -63,7 +63,11 @@ export function createDocuments(request: () => DashboardHost['request']) {
         return remember(path, value)
       }, cause => {
         if (reading.get(path) === flight && [401, 403, 404].includes(responseStatus(cause) ?? 0)) forget(path)
-        throw cause
+        if (flight.waiting) throw cause
+        // Every screen that asked has left: nobody else hears this failure, so it is reported here and nothing is kept.
+        if (reading.get(path) === flight) reading.delete(path)
+        void report()(cause, 'Dashboard background refresh')
+        return discarded
       }).finally(() => {
         if (reading.get(path) === flight) reading.delete(path)
         trimGeneration(path)
@@ -74,9 +78,10 @@ export function createDocuments(request: () => DashboardHost['request']) {
   }
 
   /** A request on the wire is finished when its callers leave: its answer is held as if they were still there, so a screen that closes or
-   * re-subscribes does not cost the next reader a second request. Only an invalidation discards it. */
+   * re-subscribes does not cost the next reader a second request, and its failure is reported. Only an invalidation discards it. */
   async function join(path: string, signal: AbortSignal | undefined, low: boolean, flight: Reading) {
     if (!low) flight.foreground++
+    flight.waiting++
     let abort: (() => void) | undefined
     const waiting = signal ? new Promise<unknown>((resolve, reject) => {
       abort = () => reject(aborted(signal))
@@ -94,6 +99,7 @@ export function createDocuments(request: () => DashboardHost['request']) {
       return value
     } finally {
       if (!low) flight.foreground--
+      flight.waiting--
       if (abort) signal?.removeEventListener('abort', abort)
     }
   }

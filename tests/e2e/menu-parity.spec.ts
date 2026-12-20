@@ -202,6 +202,9 @@ test('the agreement opens with its held text and refreshes behind the editor', a
       }
       await closeTemplate()
       await expect(page).toHaveURL(index)
+      // The stored text read by the page after Save, until the forced failure below is installed: one read, not one per screen that asks.
+      const readsAfterSave: import('@playwright/test').Request[] = []
+      let countReadsAfterSave: ((request: import('@playwright/test').Request) => void) | undefined
       for (const keepDraft of [false, true]) {
         await write(keepDraft ? held : refreshed)
         const gate = Promise.withResolvers<undefined>()
@@ -232,6 +235,10 @@ test('the agreement opens with its held text and refreshes behind the editor', a
             const writeSent = page.waitForResponse(response => response.request().method() === 'PUT' && matchText(new URL(response.url())))
             // The save refreshes the stored text behind the closing editor; the forced failure below is installed only once that read has answered.
             const refreshedAfterSave = page.waitForResponse(response => matchRead(response) && response.request() !== opening)
+            countReadsAfterSave = request => {
+              if (request.method() === 'GET' && matchText(new URL(request.url())) && request !== opening) readsAfterSave.push(request)
+            }
+            page.on('request', countReadsAfterSave)
             await page.getByRole('button', { name: 'Save', exact: true }).click()
             expect((await writeSent).status()).toBe(200)
             const stored = await page.request.get(template)
@@ -273,6 +280,8 @@ test('the agreement opens with its held text and refreshes behind the editor', a
         if (route.request().method() !== 'GET') return route.fallback()
         await route.fulfill({ status: 500, json: {} })
       }
+      if (countReadsAfterSave) page.off('request', countReadsAfterSave)
+      expect(readsAfterSave).toHaveLength(1)
       await page.route(matchText, failedRead, { times: 1 })
       await page.route(matchText, refusedSave)
       try {

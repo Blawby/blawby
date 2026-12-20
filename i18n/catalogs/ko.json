@@ -395,6 +395,7 @@
   "cms.add_payout_method": "정산 수단 추가",
   "cms.add_people": "사람 추가",
   "cms.add_period": "시간대 추가",
+  "cms.period_value_1": "시간대 {value_1}",
   "cms.task_clean_home_after_guest_checks_out": "{guest}님 체크아웃 후 {home} 청소, {when}.",
   "cms.task_turnover": "청소",
   "cms.task_stay_request": "숙박 요청",

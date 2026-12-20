@@ -15,17 +15,21 @@ export interface ChannexEnv {
 
 // Only explicitly scoped inventory uses production. Other homes and new
 // account sign-ins keep the original account.
-const productionRoute = z.object({
-  group_id: z.uuid(),
-  primary_group_id: z.uuid(),
+const transferRoute = z.object({
   property_ids: z.array(z.uuid()).min(1),
   source_channel_id: z.uuid(),
   inquiries: z.array(z.object({ source_thread_id: z.uuid(), ota_thread_id: z.string().min(1), property_id: z.uuid() }).strict()),
   imports: z.array(z.object({ listing_id: z.string().trim().min(1), property_id: z.uuid() }).strict()).optional(),
   channel_id: z.uuid().nullable(),
+}).strict()
+
+const productionRoute = transferRoute.extend({
+  group_id: z.uuid(),
+  primary_group_id: z.uuid(),
   api_key: z.string().trim().min(1),
   webhook_secret: z.string().trim().min(1),
-}).strict()
+  transfers: z.array(transferRoute).optional(),
+})
 
 export function productionAccount(env: ChannexEnv) {
   if (env.CHANNEX_PRODUCTION_ROUTE === undefined) return null
@@ -35,29 +39,41 @@ export function productionAccount(env: ChannexEnv) {
   } catch {
     throw new ChannexError('Invalid Channex production route', 500)
   }
+  const { api_key, group_id, primary_group_id, webhook_secret, transfers: additional, ...first } = route
   if (env.CHANNEX_BASE_URL !== 'https://staging.channex.io/api/v1' || !env.CHANNEX_API_KEY?.trim()
-    || env.CHANNEX_API_KEY.trim() === route.api_key || route.group_id === route.primary_group_id
-    || route.source_channel_id === route.channel_id || route.property_ids.includes(route.source_channel_id)) {
+    || env.CHANNEX_API_KEY.trim() === api_key || group_id === primary_group_id) {
     throw new ChannexError('Channex account routing requires distinct production and staging credentials and groups', 500)
   }
-  const { inquiries, imports, property_ids } = route
-  if (inquiries.some(row => !property_ids.includes(row.property_id))
+  const transfers = [first, ...(additional ?? [])]
+  const ids = transfers.flatMap(transfer => [...transfer.property_ids, transfer.source_channel_id, ...(transfer.channel_id ? [transfer.channel_id] : [])])
+  if (new Set(ids).size !== ids.length) throw new ChannexError('Ambiguous Channex property or channel routing', 500)
+  const inquiries = transfers.flatMap(transfer => transfer.inquiries)
+  if (transfers.some(transfer => transfer.inquiries.some(row => !transfer.property_ids.includes(row.property_id)))
     || new Set(inquiries.map(row => row.source_thread_id)).size !== inquiries.length
     || new Set(inquiries.map(row => row.ota_thread_id)).size !== inquiries.length) {
     throw new ChannexError('Ambiguous Channex inquiry routing', 500)
   }
-  if (imports && (imports.some(row => !property_ids.includes(row.property_id))
+  const imports = transfers.flatMap(transfer => transfer.imports ?? [])
+  if (transfers.some(transfer => transfer.imports?.some(row => !transfer.property_ids.includes(row.property_id)))
     || new Set(imports.map(row => row.listing_id)).size !== imports.length
-    || new Set(imports.map(row => row.property_id)).size !== imports.length)) {
+    || new Set(imports.map(row => row.property_id)).size !== imports.length) {
     throw new ChannexError('Ambiguous Channex property import routing', 500)
   }
-  return { ...route, env: { CHANNEX_BASE_URL: 'https://app.channex.io/api/v1', CHANNEX_API_KEY: route.api_key } }
+  const transferFor = (resourceId: string | null | undefined) => resourceId
+    ? transfers.find(transfer => transfer.channel_id === resourceId
+      || transfer.source_channel_id === resourceId || transfer.property_ids.includes(resourceId)) ?? null
+    : null
+  return { group_id, primary_group_id, webhook_secret, transfers, transferFor, env: { CHANNEX_BASE_URL: 'https://app.channex.io/api/v1', CHANNEX_API_KEY: api_key } }
+}
+
+export function productionTransfer(env: ChannexEnv, resourceId: string | null | undefined) {
+  return productionAccount(env)?.transferFor(resourceId) ?? null
 }
 
 export function channexAccount(env: ChannexEnv, resourceId: string): ChannexEnv {
   const production = productionAccount(env)
-  if (production && (production.property_ids.includes(resourceId) || production.channel_id === resourceId)) return production.env
-  return env
+  const transfer = production?.transferFor(resourceId)
+  return production && transfer && transfer.source_channel_id !== resourceId ? production.env : env
 }
 
 /**

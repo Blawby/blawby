@@ -10,7 +10,7 @@ import { HTTPError } from 'nitro'
 import { stayWeekendPrice, AIRBNB_AVAILABILITY_WINDOWS, STAY_CALENDAR_DAYS, STAY_ENDPOINT_RULES, STAY_REQUEST_EXCEPTION_FIELDS, stayListingRules, stayWeekday, type StayCalendarRules, type StayRestrictedWeekdays } from '~/shared/bookings'
 import type { ChannelPush, SuccessfulChannelPush } from '~/shared/channel-push'
 import { scheduleBusinessWake, type GuestInboxPublicationEnv } from '~/server/cloudflare/guest-inbox-events'
-import { addLocalDays } from '~/utils/timezone'
+import { addLocalDays, localDateTimeToInstant } from '~/utils/timezone'
 
 /** A raw push failure is not a persisted review outcome. Its writer must complete it. */
 export type ChannelPushCompletion = ChannelPush | Error | null
@@ -77,6 +77,8 @@ const CALLS_PER_WINDOW = 10
 const CHANGED_DURING_DELIVERY = 'This change was saved while a delivery was under way; the next delivery sends it'
 const DEFAULTS_PENDING = 'Channex rate plan defaults are pending.'
 const MAPPING_MISSING = 'Channex has no Airbnb mapping for this connected home'
+const VERIFYING_EDGE = 'Channex has not applied the calendar update yet.'
+export const CHANNEL_EDGE_NIGHTS = 7
 
 export interface ChannexMapping { property_id: string; room_type_id: string; rate_plan_id: string }
 type Mapping = ChannexMapping
@@ -92,6 +94,18 @@ interface AriValues {
   stop_sell: boolean
 }
 type SentValues = Partial<AriValues>
+type AriKind = 'availability' | 'restrictions'
+
+/** Read the stored room inventory or rate restrictions, independently of a write receipt. */
+export async function readChannexInventory(env: ChannexEnv, mapping: ChannexMapping, kind: AriKind, from: string, to: string) {
+  const query = new URLSearchParams({ 'filter[property_id]': mapping.property_id, 'filter[date][gte]': from, 'filter[date][lte]': to })
+  const inventoryId = kind === 'availability' ? mapping.room_type_id : mapping.rate_plan_id
+  // Channex's computed stop_sell is true when no rooms remain. Read the manual restriction to verify the value we sent.
+  if (kind === 'restrictions') query.set('filter[restrictions]', 'rate,min_stay_arrival,max_stay,closed_to_arrival,closed_to_departure,stop_sell_manual')
+  const result = await channexRequest(env, `/${kind}?${query}`)
+  const inventory = object(result.data, kind)[inventoryId]
+  return inventory === undefined ? {} : object(inventory, `${kind} for ${inventoryId}`)
+}
 const RESTRICTION_FIELDS = ['rate', 'min_stay_arrival', 'max_stay', 'closed_to_arrival', 'closed_to_departure', 'stop_sell'] as const
 
 interface OutboxRow { date: string; state: 'pending' | 'pushed' | 'needs_review'; detail: string | null; sent_json: string | null; updated_at: string }
@@ -342,7 +356,7 @@ export async function pushStayNights(db: DbClient, env: ChannexEnv & GuestInboxP
  */
 export async function pushStayCalendar(db: DbClient, env: ChannexEnv & GuestInboxPublicationEnv, organizationId: string, home: AriHome, mapping: ChannexMapping, read: StayNightReader): Promise<ChannelPush> {
   const from = today(home.timezone)
-  const outcome = await queueAndDeliver(db, env, organizationId, home, mapping, calendarDates(from), read)
+  const outcome = await queueAndDeliver(db, env, organizationId, home, mapping, calendarDates(from), read, 'calendar')
   if (!outcome) throw new Error(`The calendar of ${home.product_id} has no night from ${from} to send`)
   return outcome
 }
@@ -403,12 +417,17 @@ export function pendingConnectedChannelCalendarQuery(organizationId: string, pro
   return pendingConnectedChannelNightsQuery(organizationId, productId, calendarDates(today(timezone, new Date(updatedAt))), updatedAt, defaults ? DEFAULTS_PENDING : null)
 }
 
-async function queueAndDeliver(db: DbClient, env: ChannexEnv & GuestInboxPublicationEnv, organizationId: string, home: AriHome, mapping: Mapping, dates: readonly string[], read: StayNightReader, queue: NightQueue = 'dates'): Promise<ChannelPush | null> {
+async function queueAndDeliver(db: DbClient, env: ChannexEnv & GuestInboxPublicationEnv, organizationId: string, home: AriHome, mapping: Mapping, dates: readonly string[], read: StayNightReader, queue: NightQueue | 'calendar' = 'dates'): Promise<ChannelPush | null> {
   const from = today(home.timezone)
   const queued = [...new Set(dates.filter(date => date >= from))].sort()
   if (!queued.length) return null
   if (queue !== 'saved') {
-    const pending = pendingChannelNightsQuery(organizationId, home.product_id, queued, new Date().toISOString(), undefined, queue === 'defaults' ? DEFAULTS_PENDING : null)
+    // A requested full sync can resume an existing delivery without restarting its verification deadline.
+    const guard = queue === 'calendar' ? {
+      query: "NOT EXISTS (SELECT 1 FROM channel_night_pushes pending WHERE pending.product_id = ? AND pending.provider = 'channex' AND pending.date = dates.date AND pending.state = 'pending')",
+      params: [home.product_id],
+    } : undefined
+    const pending = pendingChannelNightsQuery(organizationId, home.product_id, queued, new Date().toISOString(), guard, queue === 'defaults' ? DEFAULTS_PENDING : null)
     await execute(db, pending.query, pending.params)
   }
   const { next, failure } = await deliver(db, env, organizationId, home, mapping, read)
@@ -512,6 +531,14 @@ async function deliver(db: DbClient, env: ChannexEnv, organizationId: string, ho
   }
   const review = (date: string, detail: string) => { if (outcomes.get(date)?.state !== 'pending') outcomes.set(date, { state: 'needs_review', detail }) }
 
+  const edge = addLocalDays(from, STAY_CALENDAR_DAYS - CHANNEL_EDGE_NIGHTS)
+  const newest = addLocalDays(from, STAY_CALENDAR_DAYS - 1)
+  const awaitingReadback = (row: OutboxRow) => row.detail?.startsWith(VERIFYING_EDGE) === true
+  const verifyDate = (row: OutboxRow) => row.date >= edge || awaitingReadback(row)
+  const deferredVerification = new Set<string>()
+  // Channex changes its date at 02:00 property time. Its observed inventory resets continued past 02:01.
+  const inventoryRollover = localDateTimeToInstant(from, '02:02', home.timezone, 'compatible').getTime()
+  const verifyAt = (date: string, at: number) => Math.max(at + RATE_WINDOW_MS, date === newest ? inventoryRollover : 0)
   const requests = [
     ['restrictions', changes.filter(change => change.restrictions.length), (batch: typeof changes) => channexRequest(env, '/restrictions', 'POST', { values: [
       ...restrictionRanges(batch.map(change => ({
@@ -524,29 +551,67 @@ async function deliver(db: DbClient, env: ChannexEnv, organizationId: string, ho
     }))).map(range => ({ property_id: mapping.property_id, room_type_id: mapping.room_type_id, ...range })) }),
     (change: typeof changes[number]) => { confirmed.get(change.row.date)!.availability = change.values.availability }],
   ] as const
-  for (const [kind, batch, send, take] of requests) {
-    if (!batch.length || (defaultsFailure && kind === 'restrictions')) continue
-    const window = recent.find(entry => entry.kind === kind)
-    if (window) {
-      const rateLimit = window.calls >= CALLS_PER_WINDOW ? Date.parse(window.first) + RATE_WINDOW_MS : 0
-      const failedUntil = window.last_failed ? Date.parse(window.last_failed) + RATE_WINDOW_MS : 0
-      if (Math.max(rateLimit, failedUntil) > Date.now()) {
-        const at = Math.max(rateLimit, failedUntil)
-        wait(batch, at, at === rateLimit ? `Channex takes ${CALLS_PER_WINDOW} ${kind} updates a minute for this home; this one goes after ${clock(new Date(at).toISOString())}` : undefined)
-        continue
-      }
+  for (const [kind, changesOfKind, send, take] of requests) {
+    if (!changesOfKind.length || (defaultsFailure && kind === 'restrictions')) continue
+    const readBack = async (rows: typeof changes) => {
+      const eligible = Date.now() >= inventoryRollover ? rows : rows.filter(change => change.row.date !== newest)
+      if (!eligible.length) return []
+      const values = await readChannexInventory(env, mapping, kind, eligible[0]!.row.date, eligible.at(-1)!.row.date)
+      return eligible.filter((change) => {
+        const stored = values[change.row.date]
+        if (kind === 'availability') return stored === change.values.availability
+        if (stored === undefined) return false
+        const restrictions = object(stored, `restrictions on ${change.row.date}`)
+        return change.restrictions.every((field) => {
+          if (field === 'rate') {
+            const storedRate = restrictions.rate
+            return (typeof storedRate === 'number' || (typeof storedRate === 'string' && storedRate.trim() !== '')) && Number(storedRate) === Number(change.values.rate)
+          }
+          return restrictions[field === 'stop_sell' ? 'stop_sell_manual' : field] === change.values[field]
+        })
+      })
     }
-    const span = `${batch[0]!.row.date}..${batch.at(-1)!.row.date}`
+    let batch = changesOfKind
     try {
+      // A previous POST can have reached Channex after the first read. Check it before resubmitting.
+      const awaiting = batch.filter(change => awaitingReadback(change.row))
+      if (awaiting.length) {
+        const ready = new Set(await readBack(awaiting))
+        for (const change of ready) take(change)
+        batch = batch.filter(change => !ready.has(change))
+      }
+      batch = batch.filter((change) => {
+        if (!awaitingReadback(change.row)) return true
+        const due = verifyAt(change.row.date, Date.parse(change.row.updated_at))
+        if (due <= Date.now()) return true
+        deferredVerification.add(change.row.date)
+        wait([change], due, VERIFYING_EDGE)
+        return false
+      })
+      if (!batch.length) continue
+      const window = recent.find(entry => entry.kind === kind)
+      if (window) {
+        const rateLimit = window.calls >= CALLS_PER_WINDOW ? Date.parse(window.first) + RATE_WINDOW_MS : 0
+        const failedUntil = window.last_failed ? Date.parse(window.last_failed) + RATE_WINDOW_MS : 0
+        if (Math.max(rateLimit, failedUntil) > Date.now()) {
+          const at = Math.max(rateLimit, failedUntil)
+          wait(batch, at, at === rateLimit ? `Channex takes ${CALLS_PER_WINDOW} ${kind} updates a minute for this home; this one goes after ${clock(new Date(at).toISOString())}` : undefined)
+          continue
+        }
+      }
+      const span = `${batch[0]!.row.date}..${batch.at(-1)!.row.date}`
       const result = await send(batch)
       const refused = ariRefusals(result, kind, batch.map(change => change.row.date))
       const task = ariTask(result, refused.size > 0)
+      await log(kind, refused.size ? 'needs_review' : 'pushed', refused.size ? [...new Set(refused.values())].join(' ') : span, task)
+      const verify = batch.filter(change => verifyDate(change.row) && !refused.has(change.row.date))
+      const verified = new Set(verify.length ? await readBack(verify) : [])
       for (const change of batch) {
         const reason = refused.get(change.row.date)
         if (reason) review(change.row.date, reason)
-        else take(change)
+        else if (!verifyDate(change.row) || verified.has(change)) take(change)
+        else wait([change], verifyAt(change.row.date, Date.now()), VERIFYING_EDGE)
       }
-      await log(kind, refused.size ? 'needs_review' : 'pushed', refused.size ? [...new Set(refused.values())].join(' ') : span, task)
     } catch (error) {
       if (!(error instanceof ChannexDataError || error instanceof ChannexError)) throw error
       const unconfirmed = error instanceof ChannexDataError || error.providerStatus === 429 || error.providerStatus >= 500
@@ -555,7 +620,7 @@ async function deliver(db: DbClient, env: ChannexEnv, organizationId: string, ho
         for (const change of batch) review(change.row.date, `Channex refused the ${kind} update: ${error.message}`)
         continue
       }
-      const reason = `Channex did not confirm the ${kind} update for ${span}: ${error.message}`
+      const reason = `Channex did not confirm the ${kind} update for ${batch[0]!.row.date}..${batch.at(-1)!.row.date}: ${error.message}`
       await log(kind, 'failed', reason)
       wait(batch, Date.now() + RATE_WINDOW_MS, reason)
     }
@@ -582,12 +647,12 @@ async function deliver(db: DbClient, env: ChannexEnv, organizationId: string, ho
       state = CASE WHEN channel_night_pushes.updated_at = json_extract(value, '$.updated_at') THEN json_extract(value, '$.state') ELSE 'pending' END,
       detail = CASE WHEN channel_night_pushes.updated_at = json_extract(value, '$.updated_at') THEN json_extract(value, '$.detail')
         WHEN instr(channel_night_pushes.detail, ?) = 1 THEN channel_night_pushes.detail ELSE ? END,
-      updated_at = ?
+      updated_at = CASE WHEN channel_night_pushes.updated_at = json_extract(value, '$.updated_at') AND json_extract(value, '$.deferred') THEN channel_night_pushes.updated_at ELSE ? END
     FROM json_each(?) WHERE product_id = ? AND provider = 'channex' AND date = json_extract(value, '$.date')
     RETURNING date, state`,
   [DEFAULTS_PENDING, CHANGED_DURING_DELIVERY, new Date().toISOString(), JSON.stringify(due.map((row) => {
     const outcome = outcomes.get(row.date)
-    return { date: row.date, updated_at: row.updated_at, state: outcome?.state ?? 'pushed', detail: outcome?.detail ?? null }
+    return { date: row.date, updated_at: row.updated_at, state: outcome?.state ?? 'pushed', detail: outcome?.detail ?? null, deferred: deferredVerification.has(row.date) }
   })), home.product_id])
   if (finalized.some(row => row.state === 'pending' && outcomes.get(row.date)?.state !== 'pending')) next = Math.min(next, Date.now())
   return { next: Number.isFinite(next) ? next : null, ...(defaultsFailure ? { failure: defaultsFailure.error } : {}) }

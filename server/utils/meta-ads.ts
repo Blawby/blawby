@@ -49,18 +49,33 @@ export function rawMetaAdAccountId(rawId: string): string {
   return rawId.trim().replace(/^act_/, '')
 }
 
-/** The Meta Ad Accounts the connected Facebook/Meta account has access to. */
-export async function listMetaAdAccounts(accessToken: string): Promise<MetaAdAccount[]> {
-  // Facebook Login for Business signs in as the business's integration identity, which reads the ad accounts
-  // the person shared through assigned_ad_accounts, as it reads Pages through assigned_pages.
-  const url = `${GRAPH_BASE}/me/assigned_ad_accounts?fields=id,name,account_id,currency,timezone_name,account_status,amount_spent&limit=100`
-  const response = await metaGraphRequest<{ data?: Array<Record<string, unknown>> }>(url, {
-    headers: { authorization: `Bearer ${accessToken}` },
-  })
+const AD_ACCOUNT_FIELDS = 'id,name,account_id,currency,timezone_name,account_status,amount_spent'
 
-  if (!Array.isArray(response.data)) return []
+/** Graph reads at most 50 ids in one request (https://developers.facebook.com/docs/graph-api/batch-requests/). */
+async function adAccountsById(ids: string[], init: RequestInit): Promise<Array<Record<string, unknown>>> {
+  const pages = await Promise.all(Array.from({ length: Math.ceil(ids.length / 50) }, (_, page) =>
+    metaGraphRequest<Record<string, Record<string, unknown>>>(`${GRAPH_BASE}/?ids=${ids.slice(page * 50, page * 50 + 50).join(',')}&fields=${AD_ACCOUNT_FIELDS}`, init)))
+  return pages.flatMap(page => Object.values(page))
+}
 
-  return response.data.map((item) => {
+/**
+ * The ad accounts the person granted Blawby. Facebook Login for Business grants
+ * named assets, which debug_token reports as each permission's target_ids; a
+ * permission granted for every account has no targets, and those are the
+ * account's own ad accounts
+ * (https://developers.facebook.com/docs/graph-api/reference/debug_token/).
+ */
+export async function listMetaAdAccounts(env: CloudflareEnv, accessToken: string): Promise<MetaAdAccount[]> {
+  if (!env.FACEBOOK_APP_ID || !env.FACEBOOK_APP_SECRET) throw new Error('Missing FACEBOOK_APP_ID or FACEBOOK_APP_SECRET configuration')
+  const debug = await metaGraphRequest<{ data?: { granular_scopes?: Array<{ scope?: string; target_ids?: Array<string | number> }> } }>(
+    `${GRAPH_BASE}/debug_token?input_token=${encodeURIComponent(accessToken)}`, { headers: { authorization: `Bearer ${env.FACEBOOK_APP_ID}|${env.FACEBOOK_APP_SECRET}` } })
+  const grants = (debug.data?.granular_scopes ?? []).filter(grant => grant.scope === 'ads_read' || grant.scope === 'ads_management')
+  if (!grants.length) return []
+  const authorized = { headers: { authorization: `Bearer ${accessToken}` } }
+  const items = grants.some(grant => !grant.target_ids)
+    ? (await metaGraphRequest<{ data?: Array<Record<string, unknown>> }>(`${GRAPH_BASE}/me/adaccounts?fields=${AD_ACCOUNT_FIELDS}&limit=100`, authorized)).data ?? []
+    : await adAccountsById([...new Set(grants.flatMap(grant => grant.target_ids!.map(id => formatMetaAdAccountId(String(id)))))], authorized)
+  return items.map((item) => {
     const id = String(item.id ?? '')
     const account_id = String(item.account_id ?? rawMetaAdAccountId(id))
     const name = String(item.name ?? account_id)

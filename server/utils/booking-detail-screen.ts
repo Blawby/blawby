@@ -266,7 +266,9 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
       if (!time) return day(date)
       return `${day(date)}\n${formatTimestampWithZone(localDateTimeToInstant(date, time, stay.timezone, 'compatible'), locale, stay.timezone, { hour: 'numeric', minute: '2-digit' })}`
     }
-    add(bookingColumns({ id: 'stay-dates', group: 'when', columns: [
+    // The dates open their own editor, as the Manage row that changes them does.
+    const editsDates = Boolean(managed && !isChannelManagedStay(managed) && actions.includes('edit'))
+    add(bookingColumns({ id: 'stay-dates', group: 'when', ...(editsDates ? link('dates') : {}), columns: [
       { label: t('check_in'), value: when(stay.check_in_date, home?.check_in_time) },
       { label: t('checkout'), value: when(checkoutDay!, home?.check_out_time) },
     ] }))

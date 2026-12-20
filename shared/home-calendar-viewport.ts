@@ -90,7 +90,8 @@ const calendarStay = z.object({
   label: z.string(), accessibility_label: z.string(), status: z.string(), guest_name: z.nullable(z.string()), adults: amount, children: amount,
   check_in_date: calendarDate, check_out_date: calendarDate,
   conversation_id: z.optional(z.nullable(z.string())), total_minor: z.optional(amount), paid_minor: z.optional(z.int()),
-  guest_count_label: z.string(), total_label: z.optional(z.string()), status_label: z.optional(z.string()), channel: z.optional(z.enum(STAY_CHANNELS)), overbooked: z.optional(z.literal(true)), owed_minor: z.optional(amount), to: z.optional(path),
+  guest_count_label: z.string(), total_label: z.optional(z.string()), status_label: z.optional(z.string()), channel: z.optional(z.enum(STAY_CHANNELS)), overbooked: z.optional(z.literal(true)), owed_minor: z.optional(amount),
+  dues: z.optional(z.array(z.object({ from: calendarDate, to: calendarDate, owed: z.boolean(), label: z.string() }))), to: z.optional(path),
 })
 
 /** One home's part of a stay the host moved partway through: drawn on that home's row, with a continuation edge where the stay goes on at another home. */

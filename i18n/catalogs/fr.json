@@ -6393,7 +6393,7 @@
   "cms.value_1_item": "{value_1} élément",
   "cms.value_1_not_available": "{value_1} : Non disponible",
   "cms.host_figure_value_1_value_2": "{value_1} {value_2}",
-  "cms.address_change_removes_map_pin": "Enregistrer cette modification supprime le repère sur la carte : les voyageurs ne verront plus ce lieu sur une carte. Recherchez l’adresse ci-dessous pour le replacer.",
+  "cms.address_change_removes_map_pin": "Enregistrer cette modification retire le repère exact de la carte. Les voyageurs verront à la place une carte de la ville ou de la zone de cette adresse. Recherchez l’adresse ci-dessous pour replacer le repère.",
   "vertical.restaurant.page_photos": "Les pages avec photos inspirent confiance aux clients et apparaissent dans les aperçus des résultats de recherche.",
   "vertical.experience.page_photos": "Les pages avec photos inspirent confiance aux clients et apparaissent dans les aperçus des résultats de recherche.",
   "vertical.lodging.page_photos": "Les pages avec photos inspirent confiance aux voyageurs et apparaissent dans les aperçus des résultats de recherche.",

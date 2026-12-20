@@ -818,19 +818,17 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
         else if (next) pinned.current.add(field.key)
       }
       let values: Record<string, string> = { ...current, [field.key]: next, ...field.kind === 'date' && current[field.key] ? follow(field, current, next) : {}, ...field.choices?.find(choice => choice.value === next)?.sets }
-      // What a field clears is cleared while any field that clears it differs from its saved value; typing the saved value back keeps what was saved.
+      // What a field clears is cleared while any field that clears it differs from its saved value. Back at the saved values, a field it clears
+      // returns to its own saved value, whatever was chosen meanwhile; a key that is no field (a pin's coordinates) was never in the draft, so once
+      // cleared it leaves the draft again and is not sent, and one set meanwhile (a pin a search placed) stays.
       if (field.clears && current[field.key] !== next) {
         const moved = formFields.some(other => other.clears && (values[other.key] ?? '') !== initialValue(other))
-        // A cleared key that is no field of the form was never in the draft, so it leaves the draft again and is not sent.
         const unsent = new Set<string>()
         for (const key of field.clears) {
+          const own = formFields.find(other => other.key === key)
           if (moved) values[key] = ''
-          else if (values[key] === '') {
-            const own = formFields.find(other => other.key === key)
-            if (own) values[key] = initialValue(own)
-            else unsent.add(key)
-            touched.current.delete(key)
-          }
+          else if (own) { values[key] = initialValue(own); touched.current.delete(key) }
+          else if (values[key] === '') { unsent.add(key); touched.current.delete(key) }
         }
         if (unsent.size) values = Object.fromEntries(Object.entries(values).filter(([key]) => !unsent.has(key)))
       }

@@ -6393,7 +6393,7 @@
   "cms.value_1_item": "{value_1} mục",
   "cms.value_1_not_available": "{value_1}: Không có",
   "cms.host_figure_value_1_value_2": "{value_1} {value_2}",
-  "cms.address_change_removes_map_pin": "Lưu thay đổi này sẽ xóa ghim trên bản đồ, khách sẽ không còn thấy nơi này trên bản đồ. Hãy tìm địa chỉ bên dưới để đặt lại ghim.",
+  "cms.address_change_removes_map_pin": "Lưu thay đổi này sẽ xóa ghim chính xác trên bản đồ. Khi đó khách sẽ thấy bản đồ của thị trấn hoặc khu vực trong địa chỉ này. Tìm địa chỉ bên dưới để đặt lại ghim.",
   "vertical.restaurant.page_photos": "Các trang có ảnh tạo niềm tin cho khách hàng và xuất hiện trong bản xem trước kết quả tìm kiếm.",
   "vertical.experience.page_photos": "Các trang có ảnh tạo niềm tin cho khách hàng và xuất hiện trong bản xem trước kết quả tìm kiếm.",
   "vertical.lodging.page_photos": "Các trang có ảnh tạo niềm tin cho khách lưu trú và xuất hiện trong bản xem trước kết quả tìm kiếm.",

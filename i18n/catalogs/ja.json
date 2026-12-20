@@ -6393,7 +6393,7 @@
   "cms.value_1_item": "{value_1}項目",
   "cms.value_1_not_available": "{value_1}：なし",
   "cms.host_figure_value_1_value_2": "{value_2}：{value_1}",
-  "cms.address_change_removes_map_pin": "この変更を保存すると地図のピンが削除され、ゲストは地図でこの場所を見られなくなります。下で住所を検索して、もう一度ピンを置いてください。",
+  "cms.address_change_removes_map_pin": "この変更を保存すると、地図上の正確なピンが削除されます。ゲストには代わりに、この住所の市区町村や地域の地図が表示されます。下で住所を検索して、もう一度ピンを置いてください。",
   "vertical.restaurant.page_photos": "写真のあるページはお客様の信頼を高め、検索結果のプレビューにも表示されます。",
   "vertical.experience.page_photos": "写真のあるページはお客様の信頼を高め、検索結果のプレビューにも表示されます。",
   "vertical.lodging.page_photos": "写真のあるページはゲストの信頼を高め、検索結果のプレビューにも表示されます。",

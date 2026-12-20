@@ -22,7 +22,7 @@ export function MapCard({ row, ink, press, card }: { row: CatalogRow & { map: No
   if (card) return <Pressable testID={`catalog-${row.id}`} accessibilityLabel={[row.label, row.summary].filter(Boolean).join(' ')} {...row.to ? link(row.to, () => press(row)) : {}}
     style={{ gap: 12, padding: 20, marginBottom: 16, borderRadius: 12, backgroundColor: ink.card, shadowColor: ink.shadow, shadowOpacity: 0.08, shadowRadius: 24, shadowOffset: { width: 0, height: 8 }, elevation: 3 }}>
     <Text style={{ color: ink.text, fontSize: 14, lineHeight: 20, fontWeight: '600' as const }}>{row.label}</Text>
-    <View pointerEvents="none" style={{ borderRadius: 12, overflow: 'hidden' }}>{drawn}</View>
+    <View style={{ borderRadius: 12, overflow: 'hidden' }}>{drawn}</View>
     {row.summary ? <Text style={{ color: ink.secondary, fontSize: 16, lineHeight: 24 }}>{row.summary}</Text> : null}
   </Pressable>
   return <View testID={`catalog-${row.id}`} style={{ marginBottom: 16 }}>

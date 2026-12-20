@@ -6548,7 +6548,7 @@ export default {
     "value_1_item": "{value_1} item",
     "value_1_not_available": "{value_1}: Not available",
     "host_figure_value_1_value_2": "{value_1} {value_2}",
-    "address_change_removes_map_pin": "Saving this change removes the map pin, so guests no longer see this place on a map. Search for the address below to place it again."
+    "address_change_removes_map_pin": "Saving this change removes the exact map pin. Guests then see a map of the town or area in this address instead. Search for the address below to place the pin again."
   },
   "cms_semantics": {
     "open_page": "Open",

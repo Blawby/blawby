@@ -6393,7 +6393,7 @@
   "cms.value_1_item": "{value_1} Eintrag",
   "cms.value_1_not_available": "{value_1}: Nicht vorhanden",
   "cms.host_figure_value_1_value_2": "{value_1} {value_2}",
-  "cms.address_change_removes_map_pin": "Wenn du diese Änderung speicherst, wird die Kartenmarkierung entfernt und Gäste sehen diesen Ort nicht mehr auf einer Karte. Suche unten nach der Adresse, um sie erneut zu setzen.",
+  "cms.address_change_removes_map_pin": "Wenn du diese Änderung speicherst, wird die genaue Kartennadel entfernt. Gäste sehen dann stattdessen eine Karte des Ortes oder der Gegend aus dieser Adresse. Suche unten nach der Adresse, um die Nadel erneut zu setzen.",
   "vertical.restaurant.page_photos": "Seiten mit Fotos schaffen Vertrauen bei Kunden und erscheinen in Suchergebnis-Vorschauen.",
   "vertical.experience.page_photos": "Seiten mit Fotos schaffen Vertrauen bei Kunden und erscheinen in Suchergebnis-Vorschauen.",
   "vertical.lodging.page_photos": "Seiten mit Fotos schaffen Vertrauen bei Gästen und erscheinen in Suchergebnis-Vorschauen.",

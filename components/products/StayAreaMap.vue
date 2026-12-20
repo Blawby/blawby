@@ -38,7 +38,9 @@ async function draw() {
   const instance = new maplibregl.Map({ container: container.value, style: MAP_STYLE, bounds, fitBoundsOptions: { padding: 24 }, scrollZoom: false, dragRotate: false, touchPitch: false, maxPitch: 0 })
   map = instance
   instance.on('error', () => { if (!instance.loaded()) failed.value = true })
+  // A tile can fail while the rest load; the map that loads is drawn, and says nothing failed.
   instance.on('load', () => {
+    failed.value = false
     instance.addSource('area', { type: 'geojson', data: { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [ring] } } })
     instance.addLayer({ id: 'area-fill', type: 'fill', source: 'area', paint: { 'fill-color': color, 'fill-opacity': 0.15 } })
     instance.addLayer({ id: 'area-line', type: 'line', source: 'area', paint: { 'line-color': color, 'line-width': 2 } })

@@ -6393,7 +6393,7 @@
   "cms.value_1_item": "{value_1} 項",
   "cms.value_1_not_available": "{value_1}：無",
   "cms.host_figure_value_1_value_2": "{value_2}：{value_1}",
-  "cms.address_change_removes_map_pin": "儲存此變更會移除地圖圖釘，房客將無法再在地圖上看到此地點。請在下方搜尋地址以重新放置圖釘。",
+  "cms.address_change_removes_map_pin": "儲存此變更會移除地圖上的精確圖釘。房客看到的將是此地址所在城鎮或區域的地圖。在下方搜尋地址即可重新放置圖釘。",
   "vertical.restaurant.page_photos": "附照片的頁面能建立客戶信任，並顯示在搜尋結果預覽中。",
   "vertical.experience.page_photos": "附照片的頁面能建立客戶信任，並顯示在搜尋結果預覽中。",
   "vertical.lodging.page_photos": "附照片的頁面能建立房客信任，並顯示在搜尋結果預覽中。",

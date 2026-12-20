@@ -6393,7 +6393,7 @@
   "cms.value_1_item": "{value_1} elemento",
   "cms.value_1_not_available": "{value_1}: Non disponibile",
   "cms.host_figure_value_1_value_2": "{value_1} {value_2}",
-  "cms.address_change_removes_map_pin": "Salvando questa modifica il segnaposto viene rimosso e gli ospiti non vedranno più questo luogo su una mappa. Cerca l’indirizzo qui sotto per posizionarlo di nuovo.",
+  "cms.address_change_removes_map_pin": "Salvando questa modifica il segnaposto esatto viene rimosso dalla mappa. Gli ospiti vedranno invece una mappa della città o della zona di questo indirizzo. Cerca l’indirizzo qui sotto per posizionare di nuovo il segnaposto.",
   "vertical.restaurant.page_photos": "Le pagine con foto generano fiducia nei clienti e compaiono nelle anteprime dei risultati di ricerca.",
   "vertical.experience.page_photos": "Le pagine con foto generano fiducia nei clienti e compaiono nelle anteprime dei risultati di ricerca.",
   "vertical.lodging.page_photos": "Le pagine con foto generano fiducia negli ospiti e compaiono nelle anteprime dei risultati di ricerca.",

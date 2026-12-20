@@ -6393,7 +6393,7 @@
   "cms.value_1_item": "{value_1}개 항목",
   "cms.value_1_not_available": "{value_1}: 없음",
   "cms.host_figure_value_1_value_2": "{value_2} {value_1}",
-  "cms.address_change_removes_map_pin": "이 변경 사항을 저장하면 지도 핀이 삭제되어 게스트가 지도에서 이 장소를 볼 수 없게 됩니다. 아래에서 주소를 검색해 핀을 다시 놓으세요.",
+  "cms.address_change_removes_map_pin": "이 변경 사항을 저장하면 지도의 정확한 핀이 삭제됩니다. 게스트에게는 대신 이 주소의 도시나 지역 지도가 표시됩니다. 아래에서 주소를 검색해 핀을 다시 놓으세요.",
   "vertical.restaurant.page_photos": "사진이 있는 페이지는 고객의 신뢰를 높이고 검색 결과 미리보기에 표시됩니다.",
   "vertical.experience.page_photos": "사진이 있는 페이지는 고객의 신뢰를 높이고 검색 결과 미리보기에 표시됩니다.",
   "vertical.lodging.page_photos": "사진이 있는 페이지는 게스트의 신뢰를 높이고 검색 결과 미리보기에 표시됩니다.",

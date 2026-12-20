@@ -23,6 +23,7 @@ import { ARTICLE_COLLECTIONS, ARTICLE_COLLECTION_SLUGS, isArticleCollection, typ
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { reviewCategories, REVIEW_SUBJECTS } from '~/shared/review-questions'
 import { platformText } from '~/shared/platform-locales'
+import { unnamedReviewerKey } from '~/utils/vertical-copy'
 import { formatTimestamp } from '~/utils/timezone'
 import type { QaRow } from '~/utils/organization-qa'
 import type { OwnerReviewCollectionMethod } from '~/shared/organization-reviews'
@@ -148,16 +149,20 @@ function reviewsPane(event: H3Event, slug: string, leaf: ContentLeaf, query: Rec
     const tail = locationId ? `?${new URLSearchParams({ location_id: locationId })}` : ''
     const statusLabel = (status: ReviewRow['status']) => t(status === 'approved' ? 'published' : status === 'rejected' ? 'draft' : status)
     const tone = (status: ReviewRow['status']) => status === 'approved' ? 'success' as const : status === 'pending' ? 'warning' as const : 'neutral' as const
+    const unnamed = platformText(locale, unnamedReviewerKey(organization.vertical))
     const stars = (row: ReviewRow) => t('value_1_stars', { value_1: row.rating })
 
     if (leaf === 'reviews') {
+      // Only a business with homes can have Airbnb reviews, so only its list says whether to show them.
+      const airbnb = !locationId && organization.vertical === 'lodging'
       return { title: t('reviews'), presentation: dashboardPresentation,
-        fields: locationId ? [] : [{ key: 'show_airbnb_reviews', label: t('show_airbnb_reviews'), kind: 'toggle', value: String(showAirbnb), inline_toggle: true }],
-        ...(!locationId ? { save_label: t('save'), allow_unchanged: false, commit: { kind: 'submit_request' as const,
+        fields: airbnb ? [{ key: 'show_airbnb_reviews', label: t('show_airbnb_reviews'), kind: 'toggle', value: String(showAirbnb), inline_toggle: true }] : [],
+        ...(airbnb ? { save_label: t('save'), allow_unchanged: false, commit: { kind: 'submit_request' as const,
           path: `/api/editor/organizations/${encodeURIComponent(organization.id)}/reviews`, method: 'PATCH' as const } } : {}),
-        groups: [{ id: 'main', label: '' }],
-        empty_title: t('no_reviews_yet'), empty_illustration: '/images/empty-states/reviews.webp',
-        rows: reviews.map((row): CatalogRow => ({ id: row.id, group: 'main', label: row.author_name?.trim() || t('guest'),
+        // Under the Airbnb switch the empty list says so in its place; with nothing above it, the whole screen is the empty state.
+        groups: [{ id: 'main', label: '', ...airbnb ? { empty_label: t('no_reviews_yet'), empty_illustration: '/images/empty-states/reviews.webp' } : {} }],
+        empty_title: t('no_reviews_yet'), empty_detail: t('reviews_empty_detail'), empty_illustration: '/images/empty-states/reviews.webp',
+        rows: reviews.map((row): CatalogRow => ({ id: row.id, group: 'main', label: row.author_name?.trim() || unnamed,
           summary: [row.title, row.content ?? (row.private_feedback ? t('private_feedback') : t('rating_only'))].filter(Boolean).join(' · '),
           badge: { label: statusLabel(row.status), tone: tone(row.status) },
           lines: [[stars(row), row.collection_method && row.collection_method !== 'migration' ? t(row.collection_method) : ''].filter(Boolean).join(' · ')],
@@ -176,7 +181,7 @@ function reviewsPane(event: H3Event, slug: string, leaf: ContentLeaf, query: Rec
     })
     const group = (row: CatalogRow): CatalogRow => ({ ...row, group: 'main' })
     const publishable = review.status !== 'private'
-    return { title: t('review_from_value_1', { value_1: review.author_name?.trim() || t('guest') }), presentation: dashboardPresentation, back_to: `${base}${tail}`,
+    return { title: t('review_from_value_1', { value_1: review.author_name?.trim() || unnamed }), presentation: dashboardPresentation, back_to: `${base}${tail}`,
       lead: `${stars(review)} · ${formatTimestamp(review.created_at, locale, organization.timezone, { dateStyle: 'medium' })}`, groups: [{ id: 'main', label: '' }],
       fields: publishable ? [{ key: 'status', label: t('status'), hint: t('a_published_review_appears_on_your_site_a_draft_review_is_hidden'), kind: 'radio', value: review.status === 'pending' ? '' : review.status,
         choices: [...(review.source !== 'airbnb' || showAirbnb ? [{ value: 'approved', label: t('published'), description: t('shown_on_your_site') }] : []),

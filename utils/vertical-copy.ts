@@ -299,6 +299,12 @@ export function getBusinessSchemaTypes(vertical: string | null | undefined): str
 }
 
 /** Google Review Snippets reject Organization as a parent node; LocalBusiness subtypes are valid. */
+/** What a review with no name is signed as, on the dashboard and the public site alike: a guest where people stay, eat or book, and anonymous for an agency or a law practice, which have no guests. */
+export function unnamedReviewerKey(vertical: string | null | undefined): "site.reviews.anonymous" | "site.qa.guest" {
+  const normalized = normalizeVertical(vertical)
+  return normalized === "agency" || normalized === "service" ? "site.reviews.anonymous" : "site.qa.guest"
+}
+
 export function supportsReviewSnippetParent(vertical: string | null | undefined): boolean {
   return normalizeVertical(vertical) !== "agency"
 }

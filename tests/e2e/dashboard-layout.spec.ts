@@ -497,7 +497,9 @@ test('the listing editor shows room arrangements, stay pricing and full gallery 
     await expect(page).toHaveURL(url => url.pathname === `${listing}/location`)
     const keptPin = await page.request.get(locationApi, { params })
     expect(keptPin.status()).toBe(200)
-    expect((await keptPin.json()).location).toMatchObject({ latitude: 8.052, longitude: 98.898 })
+    const kept = (await keptPin.json()).location as { latitude: number | null; longitude: number | null; address: { addressLines: string[] } }
+    expect(kept).toMatchObject({ latitude: 8.052, longitude: 98.898, address: { addressLines: [streetAddress, expect.stringMatching(/\S/)] } })
+    const unitLine = kept.address.addressLines[1]!
     // The Location map still draws the place: its pin, or the area guests are shown around it.
     await expect(page.locator('#dashboard-panel-product-location').getByTestId('catalog-pin').locator('[data-testid="map-pin"], [data-testid="map-area"]')).toBeVisible()
     await page.getByTestId('catalog-address').click()
@@ -519,7 +521,8 @@ test('the listing editor shows room arrangements, stay pricing and full gallery 
     await expect(page).toHaveURL(url => url.pathname === `${dashboard}/products/new` && url.searchParams.get('kind') === 'stay')
     const moved = await page.request.get(homeApi, { params })
     expect(moved.status()).toBe(200)
-    expect((await moved.json()).home).toMatchObject({ address: { address: `${streetAddress} East` }, latitude: null, longitude: null })
+    // A home's address is its location's postal lines joined, the unit saved above included.
+    expect((await moved.json()).home).toMatchObject({ address: { address: `${streetAddress} East, ${unitLine}` }, latitude: null, longitude: null })
 
     originalBeds = previous.beds
     expect(previous.beds).toBeNull()

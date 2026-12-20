@@ -6193,6 +6193,7 @@
   "cms.commented_on_your_post": "Hat Ihren Beitrag kommentiert",
   "cms.view_post": "Beitrag ansehen",
   "cms.comments_and_messages_do_not_reach_messages_yet": "Kommentare und Nachrichten kommen noch nicht in Nachrichten an. Verbinde erneut.",
+  "cms.value_1_signed_blawby_out_connect_again": "{value_1} hat Blawby abgemeldet. Verbinde erneut.",
   "cms.blawby_could_not_check_comments_and_messages_value_1": "Blawby konnte nicht prüfen, ob Kommentare und Nachrichten in Nachrichten ankommen: {value_1}",
   "legal.consent_analytics": "Analysen und Werbung",
   "legal.consent_analytics_description": "Misst Besuche und welche Anzeigen Menschen zu uns bringen, mit Google Analytics und Google Ads.",

@@ -6193,6 +6193,7 @@
   "cms.commented_on_your_post": "评论了你的帖子",
   "cms.view_post": "查看帖子",
   "cms.comments_and_messages_do_not_reach_messages_yet": "评论和私信尚未进入消息。请重新连接。",
+  "cms.value_1_signed_blawby_out_connect_again": "{value_1} 已将 Blawby 退出登录。请重新连接。",
   "cms.blawby_could_not_check_comments_and_messages_value_1": "Blawby 无法检查评论和私信是否进入消息：{value_1}",
   "legal.consent_analytics": "分析和广告",
   "legal.consent_analytics_description": "通过 Google Analytics 和 Google Ads 衡量访问量以及哪些广告为我们带来了访客。",

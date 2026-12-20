@@ -6193,6 +6193,7 @@
   "cms.commented_on_your_post": "Comentó tu publicación",
   "cms.view_post": "Ver publicación",
   "cms.comments_and_messages_do_not_reach_messages_yet": "Los comentarios y mensajes aún no llegan a Mensajes. Vuelve a conectar.",
+  "cms.value_1_signed_blawby_out_connect_again": "{value_1} cerró la sesión de Blawby. Vuelve a conectar.",
   "cms.blawby_could_not_check_comments_and_messages_value_1": "Blawby no pudo comprobar si los comentarios y mensajes llegan a Mensajes: {value_1}",
   "legal.consent_analytics": "Análisis y publicidad",
   "legal.consent_analytics_description": "Mide las visitas y qué anuncios nos traen personas, con Google Analytics y Google Ads.",

@@ -6193,6 +6193,7 @@
   "cms.commented_on_your_post": "Đã bình luận về bài viết của bạn",
   "cms.view_post": "Xem bài viết",
   "cms.comments_and_messages_do_not_reach_messages_yet": "Bình luận và tin nhắn chưa đến Tin nhắn. Hãy kết nối lại.",
+  "cms.value_1_signed_blawby_out_connect_again": "{value_1} đã đăng xuất Blawby. Hãy kết nối lại.",
   "cms.blawby_could_not_check_comments_and_messages_value_1": "Blawby không thể kiểm tra bình luận và tin nhắn có đến Tin nhắn hay không: {value_1}",
   "legal.consent_analytics": "Phân tích và quảng cáo",
   "legal.consent_analytics_description": "Đo lượt truy cập và quảng cáo nào đưa mọi người đến với chúng tôi, bằng Google Analytics và Google Ads.",

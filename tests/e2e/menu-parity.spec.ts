@@ -140,7 +140,11 @@ async function writeTemplate(page: Page, info: TestInfo, index: string, template
     await page.goto(`${index}/template`)
     const editor = page.getByRole('textbox', { name: 'Write your template', exact: true })
     await expect(editor).toBeEditable()
-    await editor.fill('Hi there')
+    // The host clicks into the field, selects its text and types over it. Playwright's fill focuses from script and replaces a range spanning the editor's root,
+    // after which ProseMirror (TipTap with none of this app's code) no longer reads the keyboard's caret moves.
+    await editor.click()
+    await editor.press('ControlOrMeta+a')
+    await editor.pressSequentially('Hi there')
     await editor.press('Home')
     await editor.press('ArrowRight')
     await editor.press('ArrowRight')

@@ -1,6 +1,6 @@
 import { homeCalendarToday } from '~/shared/home-calendar-viewport'
 import { icons } from '@iconify-json/lucide'
-import { allHomesBreakpoints, allHomesColumns, allHomesDateLabels, allHomesGeometry, allHomesVisual as visual, barParts, calendarNightSelects, calendarOpensReservation, nightWords, reservationCorners, staysInView } from '~/shared/all-homes-layout'
+import { allHomesBreakpoints, allHomesColumns, allHomesDateLabels, allHomesGeometry, allHomesVisual as visual, barParts, dueLabelPlace, type BarDue, calendarNightSelects, calendarOpensReservation, nightWords, reservationCorners, staysInView } from '~/shared/all-homes-layout'
 import { calendarDayOffset } from '~/shared/calendar-date'
 import type { CatalogScreenDocument } from '~/shared/catalog-screen'
 import { dashboardFrameId } from '~/shared/dashboard-frame'
@@ -104,23 +104,32 @@ export function calendarFrame(value: unknown, url: URL) {
       const stay = bar.stay
       const channel = stay.channel
       const name = stay.label
-      const image = channel === 'booking_com' ? '<b>B.</b>' : channel ? `<img alt="" width="12" height="12" src="${channelImages[channel]}">` : ''
       // The live grid's rule (the caption staysInView decides from the days drawn): the initial under two, the first name from two, the channel's mark from three; an overbooked stay is marked at every span.
       const shown = bar.caption
-      const caption = () => {
+      const caption = (image: string, inline: string) => {
         const fill = channel && channel !== 'direct' ? STAY_CHANNEL_COLORS[channel] : channel ? 'var(--ink-text)' : 'var(--ink-secondary)'
         const foreground = channel && channel !== 'direct' ? 'var(--ink-on-scrim)' : 'var(--ink-background)'
-        return shown.name ? `<div class="cf-caption">${stay.overbooked ? icon('triangle-alert', 12) : ''}${shown.mark ? image : ''}${text([name, stay.overbooked && labels.overbooked, stay.total_label, stay.status_label].filter(Boolean).join(' · '), 'cf-guest')}</div>`
+        return shown.name ? `<div class="cf-caption">${stay.overbooked ? icon('triangle-alert', 12) : ''}${shown.mark ? image : ''}${text([name, stay.overbooked && labels.overbooked, !stay.dues?.length && stay.total_label, !inline && stay.status_label].filter(Boolean).join(' · '), 'cf-guest')}${inline}</div>`
           : `<div class="cf-caption cf-initial-caption">${stay.overbooked ? icon('triangle-alert', 12) : ''}<span class="cf-avatar" style="background:${foreground};color:${fill}">${esc(Array.from(name)[0]?.toLocaleUpperCase() ?? '')}</span></div>`
       }
       return sections.map((part, index) => {
         const width = part.right - part.left
         const { start, end } = reservationCorners(bar, part)
+        const mark = Math.max(12, part.height - 8)
+        const image = channel === 'booking_com' ? '<b>B.</b>' : channel ? `<img alt="" width="${mark}" height="${mark}" style="border-radius:${mark / 2}px" src="${channelImages[channel]}">` : ''
+        const dues = (bar.dues ?? []).flatMap(due => {
+          const from = Math.max(due.left, part.left), to = Math.min(due.right, part.right)
+          return to > from ? [{ due, from, to, place: dueLabelPlace(due, sections, named, part, cellWidth) }] : []
+        })
+        const stripes = dues.map(({ due, from, to }) => `<span class="cf-due-stripes${due.owed ? ' cf-owed' : ''}" style="left:${px(from - part.left)};width:${px(to - from)}"></span>`).join('')
+        const amount = (due: BarDue) => text(due.label, 'cf-due-label' + (due.owed ? ' cf-owed' : ''))
+        const amounts = dues.map(({ due, place }) => place && 'left' in place ? `<span class="cf-due" style="left:${px(place.left - part.left)}">${amount(due)}</span>` : '').join('')
+        const inline = dues.map(({ due, place }) => place && 'right' in place ? amount(due) : '').join('')
         const fill = channel && channel !== 'direct' ? STAY_CHANNEL_COLORS[channel] : channel ? 'var(--ink-text)' : 'var(--ink-secondary)'
         const foreground = channel && channel !== 'direct' ? 'var(--ink-on-scrim)' : 'var(--ink-background)'
-        return `<a class="cf-bar" href="${stay.to ? destination(stay.to) : destination(row.to, bar.day.date)}" aria-label="${esc([home.internal_name, bar.day.label, stay.accessibility_label, stay.overbooked && labels.overbooked, shown.overdue && labels.overdue].filter(Boolean).join(', '))}"${index ? ' tabindex="-1"' : ''} data-calendar-reservation="${esc(bar.key)}" style="left:${px(part.left)};top:${px(part.top)};width:${px(width)};height:${px(part.height)};border-radius:${start}px ${end}px ${end}px ${start}px;background:${fill};color:${foreground}">
-          ${part === named ? caption() : ''}
-          ${shown.overdue && bar.endsHere && index === sections.length - 1 ? '<span class="cf-overdue"></span>' : ''}
+        return `<a class="cf-bar" href="${stay.to ? destination(stay.to) : destination(row.to, bar.day.date)}" aria-label="${esc([home.internal_name, bar.day.label, stay.accessibility_label, stay.overbooked && labels.overbooked].filter(Boolean).join(', '))}"${index ? ' tabindex="-1"' : ''} data-calendar-reservation="${esc(bar.key)}" style="left:${px(part.left)};top:${px(part.top)};width:${px(width)};height:${px(part.height)};border-radius:${start}px ${end}px ${end}px ${start}px;background:${fill};color:${foreground}">
+          ${stripes}${part === named ? caption(image, inline) : ''}
+          ${amounts}
         </a>`
       }).join('')
     }).join('')
@@ -190,9 +199,13 @@ ${root} .cf-caption b{${css(visual.reservationInitial)}}
 ${root} .cf-caption img{object-fit:contain}
 ${root} .cf-caption span{white-space:nowrap}
 ${root} .cf-caption .cf-guest{min-width:0;flex-shrink:1;overflow:hidden;text-overflow:ellipsis}
+${root} .cf-due-stripes{position:absolute;top:0;bottom:0;opacity:${visual.dueStripe.upcoming};background:repeating-linear-gradient(-45deg,currentColor 0 ${visual.dueStripe.band}px,transparent ${visual.dueStripe.band}px ${visual.dueStripe.band + visual.dueStripe.gap}px)}
+${root} .cf-due-stripes.cf-owed{opacity:${visual.dueStripe.owed};color:var(--ink-accent)}
+${root} .cf-due{display:flex;${css(visual.reservationDue)}}
+${root} .cf-due-label{${css(visual.reservationDueLabel)};flex-shrink:0;white-space:nowrap;background:var(--ink-closed-fill);color:var(--ink-text)}
+${root} .cf-due-label.cf-owed{background:var(--ink-accent);color:var(--ink-on-accent)}
 ${root} .cf-initial-caption{justify-content:center;padding:0}
 ${root} .cf-avatar{width:20px;height:20px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700}
-${root} .cf-overdue{${css(visual.reservationOverdue)};border-style:solid;border-color:currentColor;background:var(--ink-accent)}
 ${root} .cf-crowd{justify-content:center;border-radius:5px;background:var(--ink-secondary);color:var(--ink-background);font-size:12px;font-weight:600}
 @media(min-width:${allHomesBreakpoints.compactFit}px){${root} .cf-calendar{--cf-home:min(${compact}px,calc(100dvw - ${allHomesBreakpoints.compactDays * cellWidth}px))}}
 @media(min-width:${allHomesBreakpoints.wide}px){

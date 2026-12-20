@@ -12,13 +12,15 @@ test('listMetaAdAccounts and getMetaAdAccount map accounts and detect inactive s
   const originalFetch = globalThis.fetch
   globalThis.fetch = async (input) => {
     const url = String(input)
-    if (url.includes('/me/assigned_ad_accounts')) {
-      return new Response(JSON.stringify({
-        data: [
-          { id: 'act_101', account_id: '101', name: 'Active Account', currency: 'USD', timezone_name: 'America/New_York', account_status: 1 },
-          { id: 'act_102', account_id: '102', name: 'Disabled Account', currency: 'EUR', timezone_name: 'Europe/Paris', account_status: 2 },
-        ],
-      }), { status: 200, headers: { 'content-type': 'application/json' } })
+    // The person granted two named ad accounts.
+    if (url.includes('/debug_token?input_token=test-token')) {
+      return Response.json({ data: { granular_scopes: [{ scope: 'ads_management', target_ids: ['101', '102'] }, { scope: 'ads_read', target_ids: ['101'] }, { scope: 'pages_show_list', target_ids: ['900'] }] } })
+    }
+    if (url.includes('/?ids=act_101,act_102&')) {
+      return Response.json({
+        act_101: { id: 'act_101', account_id: '101', name: 'Active Account', currency: 'USD', timezone_name: 'America/New_York', account_status: 1 },
+        act_102: { id: 'act_102', account_id: '102', name: 'Disabled Account', currency: 'EUR', timezone_name: 'Europe/Paris', account_status: 2 },
+      })
     }
     if (url.includes('/act_101')) {
       return new Response(JSON.stringify({
@@ -34,7 +36,7 @@ test('listMetaAdAccounts and getMetaAdAccount map accounts and detect inactive s
   }
 
   try {
-    const accounts = await listMetaAdAccounts('test-token')
+    const accounts = await listMetaAdAccounts({ FACEBOOK_APP_ID: 'app', FACEBOOK_APP_SECRET: 'secret' } as never, 'test-token')
     assert.equal(accounts.length, 2)
     assert.equal(accounts[0]!.account_id, '101')
     assert.equal(accounts[0]!.not_enabled, false)

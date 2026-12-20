@@ -5760,6 +5760,8 @@
   "stay.phase_past": "住宿已結束",
   "stay.phase_arrival": "今天抵達",
   "stay.currently_hosting": "正在入住",
+  "stay.value_due": "應付 {value}",
+  "stay.value_due_on_date": "{date} 應付 {value}",
   "stay.phase_hosting": "正在入住 · 還剩{count}天 | 正在入住 · 還剩{count}天",
   "stay.your_notes": "你的備註",
   "stay.add_private_note": "新增私人備註",

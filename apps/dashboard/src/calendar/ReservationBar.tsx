@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react'
 import { Animated, Image, Platform, Pressable, StyleSheet, Text, View } from 'react-native'
 import type { ImageSourcePropType } from 'react-native'
-import Svg, { Defs, Pattern, Rect } from 'react-native-svg'
+import { DueStripes } from './DueStripes'
 import { STAY_CHANNEL_COLORS, STAY_CHANNEL_LABELS } from '../../../../shared/stay-channels'
 import type { CalendarStay } from './data'
 
@@ -132,18 +132,17 @@ export function ReservationBar({ bar, parts, offset, start, cellWidth, home, res
       style={[styles.bar, { left: part.left, width: part.right - part.left, top: part.top, height: part.height, backgroundColor: channel ? STAY_CHANNEL_COLORS[channel] : neutral,
         borderTopLeftRadius: starts ? round : 0, borderBottomLeftRadius: starts ? round : 0,
         borderTopRightRadius: ends ? round : 0, borderBottomRightRadius: ends ? round : 0 }]}>
-      {dues.map(({ due, from, to, id }) => <Svg key={id} pointerEvents="none" style={[styles.stripes, { left: from - part.left, width: to - from }]} width={to - from} height={part.height}>
-        <Defs><Pattern id={id} patternUnits="userSpaceOnUse" width={STRIPE.band + STRIPE.gap} height={STRIPE.band + STRIPE.gap} patternTransform="rotate(45)">
-          <Rect width={STRIPE.band} height={STRIPE.band + STRIPE.gap} fill={due.owed ? OWED : foreground} fillOpacity={due.owed ? STRIPE.owed : STRIPE.upcoming} /></Pattern></Defs>
-        <Rect width="100%" height="100%" fill={`url(#${id})`} />
-      </Svg>)}
+      {dues.map(({ due, from, to, id }) => <DueStripes key={id} id={id} left={from - part.left} width={to - from} height={part.height} color={due.owed ? OWED : foreground} owed={due.owed} />)}
       {/* A stay that left on the first visible morning is only its last third of a day: too narrow for a name. */}
-      {part === named && part.right - part.left >= cellWidth / 2 ? <Animated.View pointerEvents="none" style={[styles.caption, inset && { transform: [{ translateX: inset }] }]}>
+      {part === named && part.right - part.left >= cellWidth / 2 ? <Animated.View pointerEvents="none" style={[styles.caption, { maxWidth: part.right - part.left }, inset && { transform: [{ translateX: inset }] }]}>
         {channel === 'booking_com' ? <Text style={styles.initial}>B.</Text>
           : channel ? <Image accessible={false} source={marks[channel]} resizeMode="contain" style={{ width: mark, height: mark, borderRadius: mark / 2 }} /> : null}
         <Text numberOfLines={1} style={[styles.name, { color: foreground }]}>{name} · {stay.guest_count_label}</Text>
+        {/* A due from the first night is written after the caption, and moves with it, so the guest's name is shortened rather than covered. */}
+        {dues.map(({ due, id, place }) => place && 'right' in place ? <Text key={id} testID={`stay-due-${stay.booking_id}`} numberOfLines={1}
+          style={[styles.dueLabel, styles.dueInline, due.owed ? styles.dueOwed : styles.dueUpcoming]}>{due.label}</Text> : null)}
       </Animated.View> : null}
-      {dues.map(({ due, id, place }) => place ? <View key={id} pointerEvents="none" testID={`stay-due-${stay.booking_id}`} style={[styles.due, 'left' in place ? { left: place.left - part.left } : { right: part.right - place.right }]}>
+      {dues.map(({ due, id, place }) => place && 'left' in place ? <View key={id} pointerEvents="none" testID={`stay-due-${stay.booking_id}`} style={[styles.due, { left: place.left - part.left }]}>
         <Text numberOfLines={1} style={[styles.dueLabel, due.owed ? styles.dueOwed : styles.dueUpcoming]}>{due.label}</Text>
       </View> : null)}
     </Pressable>
@@ -156,12 +155,10 @@ const styles = StyleSheet.create({
   name: { fontSize: 12, fontWeight: '600', flexShrink: 1 },
 
   initial: { color: '#FFFFFF', fontWeight: 'bold', fontSize: 13 },
-  stripes: { position: 'absolute', top: 0 },
   due: { position: 'absolute', top: 0, bottom: 0, justifyContent: 'center', paddingHorizontal: 4 },
   dueLabel: { fontSize: 12, fontWeight: '700', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999, overflow: 'hidden' },
+  dueInline: { flexShrink: 0 },
   dueOwed: { backgroundColor: '#D92533', color: '#FFFFFF' },
   dueUpcoming: { backgroundColor: '#E2E3E9', color: '#1F2547' },
 })
 const OWED = '#D92533'
-/** Stripes across an unpaid stretch: 6pt bands every 12pt at 45 degrees, the bar's words at 30% while not yet due, red once owed. */
-const STRIPE = { band: 6, gap: 6, upcoming: 0.3, owed: 0.85 }

@@ -1,4 +1,3 @@
-import { formatMinorAmount } from '~/shared/prices'
 import { isCurrencyCode } from '~/shared/currencies'
 import { currencyFractionDigits } from '../../shared/currencies.ts'
 import { parseCalendarEditorHomeIds, type HomeCalendarViewport, type HomeCalendarWindow } from '~/shared/home-calendar-viewport'
@@ -377,9 +376,12 @@ async function dashboardHomesCalendar(event: H3Event, window: BookingWindow & { 
     const currency = records.get(stay.booking_id)!.currency
     if (unpaid && !isCurrencyCode(currency)) throw new Error(`Reservation ${stay.booking_id} has no currency`)
     // What is owed now reads "$2,912 due"; a part not yet due names its day, "$2,912 due Feb 15".
-    const dues = unpaid && isCurrencyCode(currency) && unpaid.map(({ amount_minor, ...due }) => ({ ...due, label: due.owed
-      ? platformText(locale, 'stay.value_due', { value: formatMinorAmount(amount_minor, currency, locale) })
-      : platformText(locale, 'stay.value_due_on_date', { value: formatMinorAmount(amount_minor, currency, locale), date: formatCalendarDate(due.from, locale, { month: 'short', day: 'numeric' }) }) }))
+    // In the calendar's own price format: "฿9,200", as its nights read.
+    const money = unpaid && isCurrencyCode(currency) && ((minor: number) => new Intl.NumberFormat(locale, { style: 'currency', currency, currencyDisplay: 'narrowSymbol',
+      minimumFractionDigits: 0, maximumFractionDigits: currencyFractionDigits(currency) }).format(minor / 10 ** currencyFractionDigits(currency)))
+    const dues = money && unpaid.map(({ amount_minor, ...due }) => ({ ...due, label: due.owed
+      ? platformText(locale, 'stay.value_due', { value: money(amount_minor) })
+      : platformText(locale, 'stay.value_due_on_date', { value: money(amount_minor), date: formatCalendarDate(due.from, locale, { month: 'short', day: 'numeric' }) }) }))
     return { ...stay, ...(dues ? { dues } : {}), guest_count_label: platformText(locale, 'cms_metadata.stay.value_guest_value_guests', { count, value: count }),
       ...(readable.has(stay.booking_id) ? { to: bookingEditorPath(slug, stay.booking_id) } : {}) }
   })

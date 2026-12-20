@@ -101,7 +101,7 @@ export function calendarSettingsPane(event: H3Event, path: string, requestedOrg?
             ...home.name !== home.internal_name ? { summary: home.name } : {},
             ...calendarSettingsLink(slug, { ...scope, product_id: home.product_id }, '/stay') })),
           workspace,
-        ]), back_to, back_label: text('done') }
+        ]), image_size: 48, back_to, back_label: text('done') }
       },
       '/availability': () => ({ ...screen(text('availability'), [
         ...(loc ? [{ id: 'hours', label: text('hours'), icon: 'i-lucide-clock', symbol: 'clock', summary: hoursSummary(hours, locale), ...link('/availability/hours') }] : []),

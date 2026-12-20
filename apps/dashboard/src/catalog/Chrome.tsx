@@ -99,11 +99,11 @@ export function Filters({ doc, ink, go }: { doc: CatalogScreenDocument; ink: Cat
 }
 
 /** The segmented control: its choices share one muted track on one line and the chosen one, where the reader is, is raised in it. A choice that shows or hides something says whether it is open. */
-export function Segmented({ label, choices, active, ink, style }: { label?: string; choices: Array<{ value: string; label: string; onPress(): void; expanded?: boolean }>; active?: string; ink: CatalogInk; style?: ViewStyle }) {
+export function Segmented({ label, choices, active, ink, style }: { label?: string; choices: Array<{ value: string; label: string; onPress(): void }>; active?: string; ink: CatalogInk; style?: ViewStyle }) {
   return <View accessibilityRole="tablist" accessibilityLabel={label} style={[{ flexDirection: 'row', gap: 8, padding: 4, borderRadius: 999, backgroundColor: ink.muted }, style]}>
     {choices.map(choice => {
       const chosen = active === choice.value
-      return <Pressable key={choice.value} accessibilityRole="tab" aria-selected={chosen} aria-expanded={choice.expanded} accessibilityState={{ selected: chosen, expanded: choice.expanded }} onPress={choice.onPress}
+      return <Pressable key={choice.value} accessibilityRole="tab" aria-selected={chosen} accessibilityState={{ selected: chosen }} onPress={choice.onPress}
         style={{ flex: 1, height: 40, borderRadius: 999, alignItems: 'center', justifyContent: 'center',
           ...(chosen ? { backgroundColor: ink.card, shadowColor: ink.shadow, shadowOpacity: 0.06, shadowRadius: 3, shadowOffset: { width: 0, height: 1 }, elevation: 1 } : {}) }}>
         <Text numberOfLines={1} style={{ color: chosen ? ink.text : ink.secondary, fontSize: 14, lineHeight: 20, fontWeight: '600' as const }}>{choice.label}</Text></Pressable>

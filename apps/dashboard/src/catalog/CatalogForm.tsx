@@ -817,8 +817,23 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
         if (next.startsWith(`${current[field.date_from]}T`)) pinned.current.delete(field.key)
         else if (next) pinned.current.add(field.key)
       }
-      const values = { ...current, [field.key]: next, ...field.kind === 'date' && current[field.key] ? follow(field, current, next) : {}, ...field.choices?.find(choice => choice.value === next)?.sets,
-        ...(field.clears && current[field.key] !== next ? Object.fromEntries(field.clears.map(key => [key, ''])) : {}) }
+      let values: Record<string, string> = { ...current, [field.key]: next, ...field.kind === 'date' && current[field.key] ? follow(field, current, next) : {}, ...field.choices?.find(choice => choice.value === next)?.sets }
+      // What a field clears is cleared while any field that clears it differs from its saved value; typing the saved value back keeps what was saved.
+      if (field.clears && current[field.key] !== next) {
+        const moved = formFields.some(other => other.clears && (values[other.key] ?? '') !== initialValue(other))
+        // A cleared key that is no field of the form was never in the draft, so it leaves the draft again and is not sent.
+        const unsent = new Set<string>()
+        for (const key of field.clears) {
+          if (moved) values[key] = ''
+          else if (values[key] === '') {
+            const own = formFields.find(other => other.key === key)
+            if (own) values[key] = initialValue(own)
+            else unsent.add(key)
+            touched.current.delete(key)
+          }
+        }
+        if (unsent.size) values = Object.fromEntries(Object.entries(values).filter(([key]) => !unsent.has(key)))
+      }
       for (const other of fields) {
         if (!other.suggested_end || manualEnds.current.has(other.key) ||
           (field.key !== other.date_from && field.key !== other.suggested_end.start_time_field && field.key !== other.per_choice?.field)) continue
@@ -869,7 +884,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
       const groupedChoices = !field.choices?.length || field.choices.some(choice => choice.group)
       const cards = (field.kind === 'radio' || field.kind === 'select') && !field.pair && !plainSelect && !groupedChoices
       const cardConsequence = cards && field.per_choice?.field === field.key
-      const cleared = field.clears_note && touched.current.has(field.key) && field.clears!.every(key => !draft[key]) ? field.clears_note : undefined
+      const cleared = field.clears_note && (draft[field.key] ?? '') !== initialValue(field) && field.clears!.every(key => !draft[key]) ? field.clears_note : undefined
       const choiceNote = (cardConsequence ? undefined : following(field)?.note) ?? field.note ?? cleared
       const choiceLink = cardConsequence ? undefined : following(field)?.link
       if (field.kind === 'toggle' && field.selection_group) {

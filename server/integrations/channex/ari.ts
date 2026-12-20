@@ -4,7 +4,7 @@ import type { StayHome, StayNight } from '~/server/domain/stays'
 import { currencyFractionDigits, type CurrencyCode } from '~/shared/currencies'
 import { channexAccount, channexGet, channexRequest, ChannexError, type ChannexEnv } from './client'
 import { ChannexDataError, integer, object, string } from './data'
-import { AIRBNB_FEE_BASIS, keptBookingSettings } from './airbnb-listing'
+import { AIRBNB_FEE_BASIS, keptBookingSettings, listingCalendar } from './airbnb-listing'
 import { HTTPError } from 'nitro'
 import { STAY_CALENDAR_DAYS, stayListingRules, type StayCalendarRules } from '~/shared/bookings'
 import type { ChannelPush, SuccessfulChannelPush } from '~/shared/channel-push'
@@ -633,6 +633,27 @@ async function airbnbMapping(env: ChannexEnv, path: string, row: Awaited<ReturnT
   const channel = object((await channexRequest(env, path)).data, 'channel')
   const ratePlans = object(channel.attributes, 'channel.attributes').rate_plans
   return Array.isArray(ratePlans) ? ratePlans.map(entry => object(entry, 'Mapping')).find(entry => entry.rate_plan_id === row.rate_plan_id && object(entry.settings, 'Mapping settings').listing_id === row.listing_id) : undefined
+}
+
+/** Read the mapped listing and both layers of inventory without configuring or publishing anything. */
+export async function readAirbnbInventory(env: ChannexEnv, mapping: ChannexMapping & { channel_id: string; listing_id: string }, timezone: string, from: string, to: string) {
+  const account = channexAccount(env, mapping.channel_id)
+  if (account.CHANNEX_API_KEY !== channexAccount(env, mapping.property_id).CHANNEX_API_KEY) throw new ChannexDataError('The listing and property are on different accounts')
+  const listing = await airbnbMapping(account, `/channels/${encodeURIComponent(mapping.channel_id)}`, mapping)
+  if (!listing || typeof listing.id !== 'string') throw new ChannexDataError(MAPPING_MISSING)
+  const [calendar, rooms, restrictions] = await Promise.all([
+    listingCalendar(env, mapping.channel_id, mapping.listing_id, timezone),
+    readChannexInventory(env, mapping, 'availability', from, to),
+    readChannexInventory(env, mapping, 'restrictions', from, to),
+  ])
+  if (calendar[0]?.date !== from || calendar.at(-1)?.date !== to) throw new ChannexDataError('The calendar changed dates during readback')
+  return calendar.map(day => {
+    const rule = object(restrictions[day.date], `restrictions on ${day.date}`)
+    const rate = rule.rate
+    if ((typeof rate !== 'string' && typeof rate !== 'number') || !Number.isFinite(Number(rate)) || Number(rate) <= 0 || typeof rule.stop_sell_manual !== 'boolean')
+      throw new ChannexDataError(`Invalid rate or manual stop sell on ${day.date}`)
+    return { day, rooms: integer(rooms[day.date], 'availability'), rate: String(rate), minimum: integer(rule.min_stay_arrival, 'minimum stay', 1), stopped: rule.stop_sell_manual }
+  })
 }
 
 export async function readAirbnbListingStatuses(db: DbClient, env: ChannexEnv, organizationId: string, productId: string): Promise<Array<{ listing_id: string; listed: boolean }>> {

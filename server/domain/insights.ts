@@ -208,7 +208,7 @@ export function prepareInsightsOverview(db: DbClient, requestedDays: string | un
       const agency = current.vertical === 'agency'
       const quality = reads.find(result => result.definition.id === 'quality/overall-rating')!.read
       return insightsOverviewSchema.parse({
-        presentation: dashboardPresentation, labels: insightsLabels(reader.locale),
+        presentation: dashboardPresentation, labels: insightsLabels(reader.locale), close_label: platformText(reader.locale, 'cms.close'),
         index: insightsIndex(reader, current, rows[1 + setup.length]!),
         category_averages: agency ? undefined : quality.categoryAverages,
         range: { start_date: range.startDate, end_date: range.endDate, label: `${formatCalendarDate(range.startDate, reader.locale, { month: 'short', day: 'numeric', year: 'numeric' })} – ${formatCalendarDate(range.endDate, reader.locale, { month: 'short', day: 'numeric', year: 'numeric' })}` },

@@ -84,6 +84,8 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
   if (row.checked !== undefined) return <ToggleRow compact={doc.compact_sheet} label={row.label} value={row.checked} setValue={() => press(row)} disabled={busy} ink={ink} />
   const to = editing ? row.remove?.to : row.to
   const opens = Boolean(to && !row.action || !editing && row.external_url)
+  // A row that leaves Blawby, to a link of its own or one its request answers with (Stripe's dashboard), ends in the outbound arrow, not the chevron.
+  const leaves = !editing && Boolean(row.external_url && !to || row.action?.kind === 'request' && row.action.open_response_url)
   // A row with a value to copy copies it when it opens nothing else, on a device that has a clipboard.
   const copying = Boolean(copies && !editing && row.copy_value && !row.action && !to && !row.external_url)
   const waiting = Boolean(unsaved && row.needs_saved)
@@ -163,7 +165,8 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
     {named ? <Text style={{ color: ink.text, fontSize: doc.presentation.body_size, textDecorationLine: 'underline', fontWeight: '500' as const }}>{row.action!.label}</Text> : null}
     {row.badge ? <Badge badge={row.badge} ink={ink} /> : null}
     {row.avatar && row.icon ? <Picture name={row.icon} size={20} color={ink.text} /> : null}
-    {opens && (!card || row.status || valueCard && !row.value && row.summary_style !== 'title') && <ChevronRight size={20} color={ink.secondary} />}
+    {leaves && (!card || row.status) ? <Picture name="i-lucide-arrow-up-right" size={20} color={ink.secondary} />
+      : opens && (!card || row.status || valueCard && !row.value && row.summary_style !== 'title') && <ChevronRight size={20} color={ink.secondary} />}
   </Pressable>
   // Read more sits under the clamped words, outside the row's own control, and shows the rest in place.
   if (cut) return <View style={line}>{body}

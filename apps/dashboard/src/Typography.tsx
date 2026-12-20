@@ -47,3 +47,8 @@ export function Text({ style, children, ...props }: ComponentProps<typeof Native
 export function TextInput({ style, ...props }: ComponentProps<typeof NativeTextInput>) {
   return <NativeTextInput {...props} style={[style, platformTypeface(typeface(style, regular))]} />
 }
+
+/** A figure (an amount, a count) on one line, its type scaled down to fit its box rather than wrapped or cut, never below `minimumScale` of its size. */
+export function Figure({ minimumScale = 0.4, ...props }: ComponentProps<typeof NativeText> & { minimumScale?: number }) {
+  return <Text {...props} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={minimumScale} />
+}

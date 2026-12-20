@@ -2,14 +2,16 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { alpha, useMessage, useInkScheme } from '../catalog/ink'
 import { CatalogReadPlaceholder } from '../catalog/CatalogReadPlaceholder'
 import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, View, useColorScheme, useWindowDimensions } from 'react-native'
-import { Text } from '../Typography'
+import { Figure, Text } from '../Typography'
 import type { DashboardHost, DashboardProps } from '../host'
 import { DateTimeField, dateTimeValid } from '../DateTimeField'
 import { ReadFailure } from '../ReadFailure'
 import { Backdrop } from '../Backdrop'
 import { Modal } from '../Dialog'
 import { OutlineButton, SelectField } from '../FormControls'
-import { Chip } from '../Chips'
+import { Chip, ChipRow } from '../Chips'
+import { DocumentSheet } from '../DocumentSheet'
+import { EmptyPanel } from '../catalog/Chrome'
 import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { INSIGHTS_LISTING_FILTERS, INSIGHTS_QUERY_KEYS, insightsOverviewSchema, insightsPage, supportsInsightsListingFilters, insightsPageSchema, type InsightsIndex, type InsightsOverview, type InsightsPage } from '../../../../shared/insights-contract'
 import { inkOf } from '../ink'
@@ -166,6 +168,9 @@ function Overview({ data, days, setDays, open, pageLink, colors }: { data: Insig
   const wide = width >= 1024
   const titles = { opportunities: data.labels.opportunities, pages: data.labels.all_insights, issues: data.labels.recent_issues }
   const [dialog, setDialog] = useState<keyof typeof titles>()
+  // The sheet keeps the last one it drew through its closing animation, so it never empties as it slides away, also when a row inside it navigates.
+  const [drawn, setDrawn] = useState(dialog)
+  if (dialog && dialog !== drawn) setDrawn(dialog)
   const closeDialog = () => setDialog(undefined)
   const follow = (to: string) => { closeDialog(); return open(to) }
   const label = (range: number) => range === 7 ? data.labels.last_7_days : range === 30 ? data.labels.last_30_days : data.labels.last_365_days
@@ -192,7 +197,7 @@ function Overview({ data, days, setDays, open, pageLink, colors }: { data: Insig
   </Pressable>
   const metricLink = (metric: InsightsOverview['summary'][number], size: number) => <Pressable key={`${metric.page}:${metric.key}`} accessibilityRole="link"
     onPress={() => void open(pageLink(metric.page))} style={{ flex: 1, minWidth: 0, gap: 4 }}>
-    <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.65} style={{ color: ink.text, fontSize: Math.min(size, metric.display.length > 11 ? 14 : size), ...strongText }}>{metric.display}</Text>
+    <Figure style={{ color: ink.text, fontSize: size, ...strongText }}>{metric.display}</Figure>
     <Text style={{ color: ink.secondary, fontSize: 12 }}>{metric.label}</Text>
   </Pressable>
   const pairs = <T,>(items: T[]) => items.reduce<T[][]>((rows, item, index) => { if (index % 2) rows[rows.length - 1]!.push(item); else rows.push([item]); return rows }, [])
@@ -233,28 +238,23 @@ function Overview({ data, days, setDays, open, pageLink, colors }: { data: Insig
     <View style={{ alignItems: 'flex-start', gap: 16 }}>
       {underline(data.labels.all_insights, () => setDialog('pages'), dialog === 'pages')}
     </View>
-    <Modal visible={Boolean(dialog)} transparent animationType="fade" presentationStyle="overFullScreen" onRequestClose={closeDialog}>{dialog ? <>
-      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-        <Backdrop onPress={closeDialog} color={ink.scrim} />
-        <View role="dialog" accessibilityViewIsModal accessibilityLabel={titles[dialog]}
-          style={{ width: 480, maxWidth: '96%', maxHeight: '88%', borderRadius: 16, backgroundColor: ink.background, overflow: 'hidden' }}>
-          <ScrollView contentContainerStyle={{ padding: 20, gap: 12 }}>
-            <Text accessibilityRole="header" style={{ color: ink.text, ...strongText, fontSize: 20 }}>{titles[dialog]}</Text>
-            {dialog === 'opportunities' ? data.opportunities.map(item => opportunity(item, true))
-              : dialog === 'pages' ? <PageList index={data.index} colors={ink} open={follow} pageLink={pageLink} />
-              : data.recent_issues.length ? data.recent_issues.map(issue => <Pressable key={issue.id} accessibilityRole="link" onPress={() => {
-                const to = pageLink(issue.page)
-                void follow(`${to}${to.includes('?') ? '&' : '?'}review=${encodeURIComponent(issue.id)}`)
-              }} style={{ gap: 4, paddingVertical: 8 }}>
-              <Text style={{ color: ink.text, ...strongText }}>{issue.line}</Text>
-              <Text style={{ color: ink.secondary }}>{issue.author} · {'★'.repeat(issue.rating)}</Text>
-              {issue.content ? <Text style={{ color: ink.secondary }}>{issue.content}</Text> : null}
-            </Pressable>) : <Text style={{ color: ink.secondary, fontSize: 14 }}>{data.labels.no_recent_issues_in_this_period}</Text>}
-            <OutlineButton label={data.labels.cancel} onPress={closeDialog} ink={ink} />
-          </ScrollView>
-        </View>
-      </View>
-    </> : null}</Modal>
+    {/* Show all, Recent issues and All insights open in the shared sheet: its title, its Close, and what it lists, or the catalog's empty state. */}
+    <DocumentSheet visible={Boolean(dialog)} sheet={drawn ? { id: `insights-${drawn}`, accessibility_label: titles[drawn], close_label: data.close_label, compact_below: 768, max_width: 480, corner_radius: 20 } : undefined}
+      colors={{ background: ink.background, foreground: ink.text, scrim: ink.scrim }} busy={false} dismiss={closeDialog}>
+      {() => drawn ? <View style={{ width: '100%', padding: 24, gap: 12 }}>
+        <Text accessibilityRole="header" style={{ color: ink.text, paddingRight: 36, fontSize: 20, ...strongText }}>{titles[drawn]}</Text>
+        {drawn === 'opportunities' ? data.opportunities.map(item => opportunity(item, true))
+          : drawn === 'pages' ? <PageList index={data.index} colors={ink} open={follow} pageLink={pageLink} />
+          : data.recent_issues.length ? data.recent_issues.map(issue => <Pressable key={issue.id} accessibilityRole="link" onPress={() => {
+            const to = pageLink(issue.page)
+            void follow(`${to}${to.includes('?') ? '&' : '?'}review=${encodeURIComponent(issue.id)}`)
+          }} style={[styles.review, { borderColor: ink.border }]}>
+            <Text style={{ color: ink.text, ...strongText }}>{issue.line}</Text>
+            <Text style={{ color: ink.secondary }}>{issue.author} · {'★'.repeat(issue.rating)}</Text>
+            {issue.content ? <Text style={{ color: ink.secondary }}>{issue.content}</Text> : null}
+          </Pressable>) : <EmptyPanel title={data.labels.no_recent_issues_in_this_period} illustration="/images/empty-states/reviews.webp" ink={ink} />}
+      </View> : null}
+    </DocumentSheet>
   </View>
 }
 
@@ -308,20 +308,27 @@ function PageView({ data, numbers, url, base, route, open, pageLink, colors, bac
   return <View style={[styles.row, { alignItems: 'flex-start' }]} testID={`insights-${url.pathname.split('/').slice(-2).join('-')}`}>
     {wide && data.index ? <View style={styles.aside}><PageList index={data.index} current={current} colors={colors} open={open} pageLink={pageLink} /></View> : null}
     <View style={[styles.column, { flex: 1, minWidth: 0 }]}>
-      <View style={styles.row}>
-        <Link colors={colors} label={data.labels.performance} onPress={() => void back()} />
-        {!wide && data.index ? <Link colors={colors} label={data.labels.pages} onPress={() => setListOpen(!listOpen)} /> : null}
+      {/* On a phone Performance and Insights pages share one line drawn as a segmented control. Performance is a link back to the overview; Insights pages,
+        drawn as the chosen one because the host is on one, is a button that opens or closes their list. Wider, the list is beside the page. */}
+      {!wide && data.index ? <View style={{ flexDirection: 'row', gap: 8, padding: 4, borderRadius: 999, backgroundColor: colors.muted }}>
+        <Pressable accessibilityRole="link" onPress={() => void back()} style={{ flex: 1, height: 40, borderRadius: 999, alignItems: 'center', justifyContent: 'center' }}>
+          <Text numberOfLines={1} style={{ color: colors.secondary, fontSize: 14, lineHeight: 20, fontWeight: '600' }}>{data.labels.performance}</Text></Pressable>
+        <Pressable accessibilityRole="button" aria-expanded={listOpen} accessibilityState={{ expanded: listOpen }} onPress={() => setListOpen(!listOpen)}
+          style={{ flex: 1, height: 40, borderRadius: 999, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.card,
+            shadowColor: colors.shadow, shadowOpacity: 0.06, shadowRadius: 3, shadowOffset: { width: 0, height: 1 }, elevation: 1 }}>
+          <Text numberOfLines={1} style={{ color: colors.text, fontSize: 14, lineHeight: 20, fontWeight: '600' }}>{data.labels.pages}</Text></Pressable>
       </View>
+        : <View style={styles.row}><Link colors={colors} label={data.labels.performance} onPress={() => void back()} /></View>}
       {listOpen && data.index ? <PageList index={data.index} current={current} colors={colors} open={open} pageLink={pageLink} /> : null}
       {wide ? <Text accessibilityRole="header" style={[styles.title, { color: colors.text }]}>{data.title}</Text> : null}
       {data.subtitle ? <Text style={{ color: colors.secondary }}>{data.subtitle}</Text> : null}
-      <View style={styles.row}>
+      <ChipRow>
         {data.filters.offering ? <Link pill colors={colors} label={data.filters.offering.label} testID="insights-offering-pill" onPress={() => setOfferingOpen(!offeringOpen)} /> : null}
         <Link pill colors={colors} label={`${data.filters.range.start_label} → ${data.filters.range.end_label}`} testID="insights-date-range-pill" onPress={toggleRange} />
         {data.filters.listings?.map(choice => <Link pill key={choice.param} colors={colors}
           label={choice.selected.length ? `${choice.label} (${choice.selected.length})` : choice.label}
           selected={choice.selected.length > 0} onPress={() => setListingPicker({ choice, selected: choice.selected })} />)}
-      </View>
+      </ChipRow>
       <Modal visible={Boolean(listingPicker)} transparent animationType="fade" presentationStyle="overFullScreen" onRequestClose={() => setListingPicker(undefined)}>{listingPicker ? <>
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
           <Backdrop onPress={() => setListingPicker(undefined)} color={colors.scrim} />

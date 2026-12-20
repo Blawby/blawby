@@ -105,6 +105,8 @@ export type InsightsLabels = z.infer<typeof insightsLabelsSchema>
 export const insightsOverviewSchema = z.object({
   index: insightsIndexSchema,
   labels: insightsLabelsSchema,
+  /** The Close of the overview's sheet. */
+  close_label: text,
   presentation: dashboardPresentationSchema,
   range: z.object({ start_date: date, end_date: date, label: text }),
   summary: z.array(overviewMetric),

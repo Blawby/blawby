@@ -60,8 +60,8 @@ const SHOWN: Record<string, [title: string, line?: string]> = {
   [catalog('view=integration&provider=vrbo')]: ['Vrbo sync', 'Upgrade to Business'],
   [catalog('view=integrations&category=channels')]: ['Connections', 'Airbnb sync'],
   [catalog('view=earnings&leaf=index')]: ['Earnings', 'Confirmed booking value'],
-  // The canceled, creating and failed refunds of the payment below.
-  [catalog('view=earnings&leaf=refunds')]: ['Refunds and disputes', '$5.00'],
+  // Its rows are checked by id below.
+  [catalog('view=earnings&leaf=refunds')]: ['Refunds and disputes'],
   [catalog('view=earnings&leaf=transactions')]: ['Transactions', 'No transactions in this period.'],
   [catalog('view=earnings&leaf=refund-approval&id=auth-1')]: ['Approve refund'],
   [catalog('view=billing&leaf=index')]: ['Plan and billing'],
@@ -128,6 +128,9 @@ test('a member whose role reaches only their own work is refused the workspace-w
       if (asOwner.status === 200) shown[path] = asOwner.body
     }
     assert.deepEqual(answered, ANSWERED)
+    // Every refund of the payment is listed, the one still being asked of Stripe included; only money that is the buyer's again, or on its way, is negative.
+    assert.deepEqual((shown[catalog('view=earnings&leaf=refunds')]!.rows as Array<{ id: string; group?: string; value?: string }>).filter(row => row.group === 'refunds').map(row => [row.id, row.value]).sort(),
+      [['refund-1', '-$30.00'], ['refund-2', '-$20.00'], ['refund-3', '$10.00'], ['refund-4', '$5.00'], ['refund-5', '$7.00']])
 
     // With nothing owed, Earnings has no Payments to collect group at all.
     assert.equal((shown[catalog('view=earnings&leaf=index')]!.groups as Array<{ id: string }>).some(group => group.id === 'to-collect'), false)

@@ -7,7 +7,7 @@ import { PLATFORM_MESSAGE_AUTHOR_KINDS_SQL, isPlatformMessageAuthor, type Conver
 import { taskReportAction } from '~/server/utils/task-form'
 import { SCHEDULED_FAILURE_REASONS, isScheduledFailureCode, scheduledFailureFix, scheduledFailureRemedy, scheduledTemplateChangedSql } from './guest-message-schedule'
 import { SCHEDULED_MESSAGE_CONVERSATION_SQL } from './guest-messaging'
-import { guestMessageBookingJsonSql, scheduledGuestMessageText, type GuestMessageBooking } from './guest-message-variables'
+import { guestMessageBookingJoinsSql, guestMessageBookingJsonSql, scheduledGuestMessageText, type GuestMessageBooking } from './guest-message-variables'
 import { sourceLocaleFromRows, sourceLocaleQuery } from '~/server/utils/localization'
 import { scheduledMessagesLink } from '~/shared/inbox-screen'
 import { accountActivityPath } from '~/shared/account-activity'
@@ -287,9 +287,10 @@ export function prepareConversationPage({ conversationId, userId, organizationId
         -- The newest scheduled messages here that failed before reaching the thread, one more than shown so the rest link to the outbox: a manager's automatic ones, and the viewer's own send-later replies.
         ${head ? `CASE WHEN c.viewer_role = 'member' AND c.kind <> 'team' THEN (SELECT json_group_array(json_object('id', f.id, 'title', f.template_title, 'body', f.body, 'error_code', f.error_code,
             'started_at', f.started_at, 'conversation_id', f.conversation_id, 'template_changed', f.template_changed, 'template_id', f.template_id, 'product_id', f.product_id, 'booking_id', f.booking_id, 'at', f.at,
-            'booking', ${guestMessageBookingJsonSql('f.booking_id')}))
+            'booking', json(f.booking)))
           FROM (SELECT m.id, m.template_title, m.body, m.error_code, m.started_at, ${SCHEDULED_MESSAGE_CONVERSATION_SQL} AS conversation_id, ${scheduledTemplateChangedSql('m')} AS template_changed,
-              m.template_id, m.product_id, m.booking_id, COALESCE(m.due_at, m.created_at) AS at FROM scheduled_guest_messages m
+              m.template_id, m.product_id, m.booking_id, COALESCE(m.due_at, m.created_at) AS at, ${guestMessageBookingJsonSql('fb')} AS booking FROM scheduled_guest_messages m
+              LEFT JOIN bookings fb ON fb.organization_id = m.organization_id AND fb.id = m.booking_id ${guestMessageBookingJoinsSql('fb')}
             WHERE m.organization_id = c.organization_id AND m.status = 'failed' AND m.message_id IS NULL AND m.task_id IS NULL
               AND (m.conversation_id = c.id OR (m.conversation_id IS NULL AND c.kind = 'booking' AND m.booking_id = c.booking_id))
               AND ((m.author_user_id IS NULL AND ${roleMatchesSql('c.member_role', rolesAllowing({ operations: ['update'] }))}) OR m.author_user_id = ${user.query})
@@ -371,7 +372,7 @@ export function prepareConversationPage({ conversationId, userId, organizationId
       const remedy = scheduledFailureRemedy({ started_at: row.started_at, conversation_id: row.conversation_id, error_code: row.error_code, template_changed: row.template_changed === 1, ...target })
       const fix = scheduledFailureFix(locale, context.organization_slug, remedy, target)
       // The message as its guest would have received it; none when the send could not fill it, as its reason says.
-      const body = scheduledGuestMessageText({ body: row.body, template_id: row.template_id, booking: row.booking }, sourceLocale())
+      const body = scheduledGuestMessageText({ ...row, status: 'failed', sent_body: null }, sourceLocale())
       return { id: row.id, title: row.title ?? platformText(locale, 'cms.your_reply_sent_later'), ...(body === null ? {} : { body }), reason: platformText(locale, `cms.${SCHEDULED_FAILURE_REASONS[row.error_code]}`), sent_at: row.at,
         remedy: remedy === 'resend' ? 'resend' as const : 'fix' as const, ...(fix ? { fix } : {}) }
     })

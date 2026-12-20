@@ -1,4 +1,4 @@
-import { guestMessageBookingJsonSql, guestMessageVariables, type GuestMessageBooking, readGuestMessageBooking, renderGuestMessage } from './guest-message-variables'
+import { guestMessageBookingJoinsSql, guestMessageBookingJsonSql, guestMessageVariables, type GuestMessageBooking, readGuestMessageBooking, renderGuestMessage } from './guest-message-variables'
 import { HTTPError } from 'nitro'
 import { executeBatch, queryAll, queryAllPages, queryFirst, type DbClient } from '~/server/db'
 import { d1JsonStringSet } from '~/server/db/d1-limits'
@@ -158,7 +158,7 @@ export async function previewMessageTemplate(db: DbClient, access: StayAccess, p
   const body = messageText(value, 'body', 5000)
   guestMessageVariables(body)
   const context = await readGuestMessageBooking(db, access.organizationId, {
-    query: "br.product_id = ? AND br.unit = 'nights' AND br.status = 'confirmed' AND br.starts_at > ? ORDER BY br.starts_at, br.id LIMIT 1",
+    query: "br.product_id = ? AND br.product_session_id IS NULL AND br.status = 'confirmed' AND br.starts_at > ? ORDER BY br.starts_at, br.id LIMIT 1",
     params: [product, now],
   })
   return context ? renderGuestMessage(body, context.booking, context.locale) : null
@@ -391,7 +391,7 @@ export function prepareScheduledGuestMessages(query: MessageListQuery, conversat
   const manages = roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ operations: ['update'] }))
   return {
     statement: { query: `SELECT scheduled.*, ${scheduledTemplateChangedSql('scheduled')} AS template_changed, COALESCE(scheduled.timezone, b.timezone, ps.timezone, l.timezone, o.timezone) AS display_timezone,
-      ${guestMessageBookingJsonSql('scheduled.booking_id')} AS booking
+      CASE WHEN scheduled.booking_id IS NULL THEN NULL ELSE ${guestMessageBookingJsonSql('b')} END AS booking, sent.body AS sent_body
     FROM (${SCHEDULED_MESSAGE_VIEW_SQL}
     WHERE m.organization_id = ${BATCH_VIEWER.organization} AND m.task_id IS NULL AND ((m.author_user_id IS NULL AND ${manages}) OR m.author_user_id = ${BATCH_VIEWER.user})
       ${conversationId === null ? '' : `AND ${SCHEDULED_MESSAGE_CONVERSATION_SQL} = ?`} ${productId === null ? '' : 'AND m.product_id = ?'}
@@ -401,13 +401,15 @@ export function prepareScheduledGuestMessages(query: MessageListQuery, conversat
     LEFT JOIN product_sessions ps ON ps.organization_id = scheduled.organization_id AND ps.id = COALESCE(b.product_session_id, c.product_session_id)
     LEFT JOIN business_locations l ON l.organization_id = scheduled.organization_id AND l.id = COALESCE(b.location_id, ps.location_id, c.location_id)
     LEFT JOIN organization o ON o.id = scheduled.organization_id
+    ${guestMessageBookingJoinsSql('b')}
+    LEFT JOIN messages sent ON sent.organization_id = scheduled.organization_id AND sent.id = scheduled.message_id
     ORDER BY scheduled.created_at DESC, scheduled.id DESC`, params: [...(conversationId === null ? [] : [conversationId]), ...(productId === null ? [] : [productId]), query.limit + 1, query.offset] },
     read(result: D1Result) {
-      const rows = result.results as unknown as (ScheduledGuestMessageRow & { display_timezone: string | null; template_changed: 0 | 1; booking: string | null })[]
+      const rows = result.results as unknown as (ScheduledGuestMessageRow & { display_timezone: string | null; template_changed: 0 | 1; booking: string | null; sent_body: string | null })[]
       const page = messageListPage(rows.map(row => {
         if (row.display_timezone === null) messagingError(500, 'INVALID_SCHEDULED_MESSAGE', 'The scheduled message has no time zone', 'timezone')
-        const { template_changed, booking, ...message } = row
-        return { ...scheduledGuestMessage(message), display_timezone: row.display_timezone, template_changed: template_changed === 1, booking: booking === null ? null : JSON.parse(booking) as GuestMessageBooking }
+        const { template_changed, booking, sent_body, ...message } = row
+        return { ...scheduledGuestMessage(message), display_timezone: row.display_timezone, template_changed: template_changed === 1, booking: booking === null ? null : JSON.parse(booking) as GuestMessageBooking, sent_body }
       }), query)
       return { messages: page.items, pagination: page.pagination }
     },

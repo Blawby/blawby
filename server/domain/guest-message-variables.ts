@@ -4,8 +4,8 @@ import { stayGuestFirstName } from '~/shared/bookings'
 import { calendarDayOffset } from '~/shared/calendar-date'
 import { formatPostalAddress, parsePostalAddress } from '~/utils/postal-address'
 import { formatCalendarDate, formatTimestamp } from '~/utils/timezone'
-import { messagingError } from './guest-message-schedule'
-import { bookedRecordWindow, BOOKING_RECORDS_SQL, type BookedRecord } from './requests'
+import { isScheduledFailureCode, messagingError, scheduledFailureCause } from './guest-message-schedule'
+import { readBookedRecordWindow, type BookedRecord } from './requests'
 
 export const GUEST_MESSAGE_VARIABLES = [
   'guest_first_name', 'guest_name', 'address', 'nights',
@@ -40,22 +40,47 @@ export interface GuestMessageBooking extends Pick<BookedRecord, 'id' | 'starts_a
   party_size?: number | null
 }
 
-const variableColumns = { address: 'l.address', party_size: 'br.party_size', attorney_name: 'attorney.name',
-  guest_name: "json_extract(c.payload_json, '$.guest.name')", guest_locale: "json_extract(c.payload_json, '$.guest.locale')" }
-const variableContextSql = Object.entries(variableColumns).map(([key, column]) => `${column} AS ${key}`).join(', ')
-const bookingColumns = { id: 'br.id', starts_at: 'br.starts_at', ends_at: 'br.ends_at', timezone: 'br.timezone', unit: 'br.unit', ...variableColumns }
-const variableJoinsSql = (location: string) => `LEFT JOIN business_locations l ON l.id = ${location} AND l.organization_id = c.organization_id
-      LEFT JOIN member assigned ON assigned.id = br.assigned_member_id AND assigned.organizationId = br.organization_id AND br.product_kind = 'service'
-      LEFT JOIN user attorney ON attorney.id = assigned.userId`
+/** What a message's variables are read from, by the aliases of its booking, location, attorney and conversation. */
+const variableColumns = (at: { booking: string; location: string; attorney: string; conversation: string }) => ({
+  address: `${at.location}.address`, party_size: `${at.booking}.party_size`, attorney_name: `${at.attorney}.name`,
+  guest_name: `json_extract(${at.conversation}.payload_json, '$.guest.name')`, guest_locale: `json_extract(${at.conversation}.payload_json, '$.guest.locale')`,
+})
+const selectList = (columns: Record<string, string>) => Object.entries(columns).map(([key, column]) => `${column} AS ${key}`).join(', ')
+/** A booking's nights or its session slot, as BOOKING_RECORDS_SQL reads its unit. */
+const unitSql = (booking: string) => `CASE WHEN ${booking}.product_session_id IS NULL THEN 'nights' ELSE 'slot' END`
+/** The attorney assigned to a service booking's offering, as `attorney`. */
+const attorneyJoinsSql = (booking: string, attorney: string) => `LEFT JOIN product_booking_configs ${attorney}_config ON ${attorney}_config.product_id = ${booking}.product_id AND ${attorney}_config.organization_id = ${booking}.organization_id
+      LEFT JOIN products ${attorney}_product ON ${attorney}_product.id = ${booking}.product_id AND ${attorney}_product.organization_id = ${booking}.organization_id
+      LEFT JOIN member ${attorney}_member ON ${attorney}_member.id = ${attorney}_config.assigned_member_id AND ${attorney}_member.organizationId = ${booking}.organization_id AND ${attorney}_product.kind = 'service'
+      LEFT JOIN user ${attorney} ON ${attorney}.id = ${attorney}_member.userId`
+/** A bookings row's message variables: its columns, and the joins they read, each alias named after the booking's. */
+const bookingVariables = (booking: string) => ({
+  columns: { id: `${booking}.id`, starts_at: `${booking}.starts_at`, ends_at: `${booking}.ends_at`, timezone: `${booking}.timezone`, unit: unitSql(booking),
+    ...variableColumns({ booking, location: `${booking}_location`, attorney: `${booking}_attorney`, conversation: `${booking}_conversation` }) },
+  joins: `LEFT JOIN conversations ${booking}_conversation ON ${booking}_conversation.organization_id = ${booking}.organization_id AND ${booking}_conversation.booking_id = ${booking}.id AND ${booking}_conversation.kind = 'booking'
+      LEFT JOIN business_locations ${booking}_location ON ${booking}_location.id = ${booking}.location_id AND ${booking}_location.organization_id = ${booking}.organization_id
+      ${attorneyJoinsSql(booking, `${booking}_attorney`)}`,
+})
+
+/** The joins guestMessageBookingJsonSql reads, for a bookings row joined as `booking`. */
+export function guestMessageBookingJoinsSql(booking: string): string {
+  return bookingVariables(booking).joins
+}
+
+/** A scheduled message's booking, joined as `booking` with guestMessageBookingJoinsSql, as the JSON of what the send fills its message from; null without one. */
+export function guestMessageBookingJsonSql(booking: string): string {
+  return `CASE WHEN ${booking}.id IS NULL THEN NULL ELSE json_object(${Object.entries(bookingVariables(booking).columns).map(([key, column]) => `'${key}', ${column}`).join(', ')}) END`
+}
 
 export function conversationMessageVariablesQuery(access: BatchQuery): BatchQuery {
   return { query: `WITH authorized AS MATERIALIZED (${access.query})
     SELECT COALESCE(br.id, ps.id) AS id, COALESCE(br.starts_at, ps.starts_at) AS starts_at,
-      COALESCE(br.ends_at, ps.ends_at) AS ends_at, COALESCE(br.timezone, ps.timezone) AS timezone, COALESCE(br.unit, 'slot') AS unit,
-      ${variableContextSql}, c.organization_id, c.viewer_role, c.kind
-    FROM authorized c LEFT JOIN ${BOOKING_RECORDS_SQL} br ON br.id = c.booking_id AND br.organization_id = c.organization_id
+      COALESCE(br.ends_at, ps.ends_at) AS ends_at, COALESCE(br.timezone, ps.timezone) AS timezone, CASE WHEN br.id IS NULL THEN 'slot' ELSE ${unitSql('br')} END AS unit,
+      ${selectList(variableColumns({ booking: 'br', location: 'l', attorney: 'attorney', conversation: 'c' }))}, c.organization_id, c.viewer_role, c.kind
+    FROM authorized c LEFT JOIN bookings br ON br.id = c.booking_id AND br.organization_id = c.organization_id
     LEFT JOIN product_sessions ps ON c.kind = 'session' AND ps.id = c.product_session_id AND ps.organization_id = c.organization_id
-    ${variableJoinsSql('COALESCE(br.location_id, ps.location_id, c.location_id)')}`, params: access.params }
+    LEFT JOIN business_locations l ON l.id = COALESCE(br.location_id, ps.location_id, c.location_id) AND l.organization_id = c.organization_id
+    ${attorneyJoinsSql('br', 'attorney')}`, params: access.params }
 }
 
 export type ConversationMessageVariablesRow = Omit<GuestMessageBooking, 'id'> & {
@@ -65,27 +90,30 @@ export type ConversationMessageVariablesRow = Omit<GuestMessageBooking, 'id'> & 
   kind: string
 }
 
-const bookingVariablesSql = `${BOOKING_RECORDS_SQL} br JOIN conversations c ON c.id = br.conversation_id AND c.organization_id = br.organization_id
-      ${variableJoinsSql('br.location_id')}`
-
-/** A scheduled message's booking, as the JSON of what its automatic message is filled from when it is sent; null without one. */
-export function guestMessageBookingJsonSql(bookingId: string): string {
-  return `(SELECT json_object(${Object.entries(bookingColumns).map(([key, column]) => `'${key}', ${column}`).join(', ')}) FROM ${bookingVariablesSql} WHERE br.id = ${bookingId})`
-}
-
 export async function readGuestMessageBooking(db: DbClient, organizationId: string, selection: BatchQuery) {
   const [bookings, sourceLocale] = await executeBatch(db, [{
-    query: `SELECT ${Object.entries(bookingColumns).map(([key, column]) => `${column} AS ${key}`).join(', ')} FROM ${bookingVariablesSql}
-      WHERE br.organization_id = ? AND ${selection.query}`,
+    // A booking without its guest conversation has no one to fill a message for.
+    query: `SELECT ${selectList(bookingVariables('br').columns)} FROM bookings br ${bookingVariables('br').joins}
+      WHERE br.organization_id = ? AND br_conversation.id IS NOT NULL AND ${selection.query}`,
     params: [organizationId, ...(selection.params ?? [])],
   }, sourceLocaleQuery(organizationId)], { operation: 'Read automatic message variables' })
   const booking = bookings!.results[0] as GuestMessageBooking | undefined
   return booking ? { booking, locale: booking.guest_locale ?? sourceLocaleFromRows(organizationId, sourceLocale!.results).locale } : null
 }
 
-function fillGuestMessage(body: string, guestName: string | null, booking: GuestMessageBooking | null, locale: string): { body: string } | { missing: string } {
-  const variables = guestMessageVariables(body)
-  const window = () => booking && bookedRecordWindow(booking)
+type FillFailure = { statusCode: number; code: string; message: string; field: string }
+
+/** The body filled from its booking, or the failure the send raises for it: an unknown variable, a booking window it cannot read, or a value it has none for. */
+function fillGuestMessage(body: string, guestName: string | null, booking: GuestMessageBooking | null, locale: string): { body: string } | { failure: FillFailure } {
+  const tokens = Array.from(body.matchAll(tokenPattern))
+  const unknown = tokens.find(([, name]) => !GUEST_MESSAGE_VARIABLES.includes(name!.trim() as Variable))
+  if (unknown) return { failure: { statusCode: 422, code: 'UNKNOWN_MESSAGE_VARIABLE', message: `Unknown message variable ${unknown[0]}`, field: 'body' } }
+  const read = booking && readBookedRecordWindow(booking)
+  let unreadable: FillFailure | null = null
+  const window = () => {
+    if (read && 'failure' in read) { unreadable ??= read.failure; return null }
+    return read?.window ?? null
+  }
   const date = (point: 'start' | 'end') => {
     const at = window()?.[point]
     return at ? formatCalendarDate(at.date, locale) : null
@@ -109,30 +137,37 @@ function fillGuestMessage(body: string, guestName: string | null, booking: Guest
     attorney_name: () => booking?.attorney_name ?? null,
     party_size: () => booking?.party_size == null ? null : new Intl.NumberFormat(locale).format(booking.party_size),
   }
-  const replacements = variables.map(key => values[key]())
+  const replacements: (string | null)[] = []
+  for (const [, name] of tokens) {
+    replacements.push(values[name!.trim() as Variable]())
+    if (unreadable) return { failure: unreadable }
+  }
   const missing = replacements.findIndex(value => !value?.trim())
-  if (missing !== -1) return { missing: Array.from(body.matchAll(tokenPattern))[missing]![0] }
+  if (missing !== -1) return { failure: { statusCode: 422, code: 'MESSAGE_VARIABLE_VALUE_REQUIRED', message: `The booking has no value for ${tokens[missing]![0]}`, field: 'body' } }
   let index = 0
   return { body: body.replaceAll(tokenPattern, () => replacements[index++]!) }
 }
 
 export function renderGuestMessage(body: string, booking: GuestMessageBooking, locale: string): string {
   const result = fillGuestMessage(body, booking.guest_name, booking, locale)
-  if ('missing' in result) messagingError(422, 'MESSAGE_VARIABLE_VALUE_REQUIRED', `The booking has no value for ${result.missing}`, 'body')
+  if ('failure' in result) messagingError(result.failure.statusCode, result.failure.code, result.failure.message, result.failure.field)
   return result.body
 }
 
-/** The text a guest would receive from this body and booking, as the send fills it; null when a value it needs is missing, which fails the send. */
+/** The text a guest would receive from this body and booking, as the send fills it; null when the send could not fill it either. */
 export function previewGuestMessage(body: string, booking: Omit<GuestMessageBooking, 'id'> & { id: string | null }, sourceLocale: string) {
   const result = fillGuestMessage(body, booking.guest_name, booking.id === null ? null : { ...booking, id: booking.id }, booking.guest_locale ?? sourceLocale)
   return 'body' in result ? result.body : null
 }
 
 /**
- * A scheduled message as its guest receives it: an automatic message is filled from its booking (guestMessageBookingJsonSql) as the send fills it,
- * and a reply is sent as written. Null when the send could not fill it either.
+ * A scheduled message as its guest receives it: a sent one as it was delivered; one whose fill failed, none, as its reason says;
+ * otherwise an automatic message filled from its booking (guestMessageBookingJsonSql) as the send fills it, and a reply as written.
+ * Null when there is no text to show.
  */
-export function scheduledGuestMessageText(message: { body: string; template_id: string | null; booking: GuestMessageBooking | null }, sourceLocale: string): string | null {
+export function scheduledGuestMessageText(message: { body: string; template_id: string | null; status: string; error_code: string | null; booking: GuestMessageBooking | null; sent_body: string | null }, sourceLocale: string): string | null {
+  if (message.status === 'sent') return message.sent_body
+  if (message.status === 'failed' && isScheduledFailureCode(message.error_code) && scheduledFailureCause(message.error_code) === 'plan') return null
   if (message.template_id === null || !hasGuestMessageVariables(message.body)) return message.body
   return message.booking === null ? null : previewGuestMessage(message.body, message.booking, sourceLocale)
 }

@@ -679,8 +679,7 @@ test('a listing imports through every stage into a home Channex and Blawby agree
     assert.equal(calendarSync.channel_push.state, 'pushed')
     assert.equal(calendarSync.review_sync?.could_not_import, 1)
     assert.deepEqual(channex.reviewProperties, [mapping!.property_id])
-    assert.ok(channex.seen.findLastIndex(request => request.path === '/restrictions' && request.method === 'POST')
-      < channex.seen.findLastIndex(request => request.path === '/reviews'))
+    assert.equal(channex.restrictions[today()]!.rate, '999.00')
     channex.refuseReviews = false
     const perStay = { amount_type: 'flat', charge_period: 'PER_BOOKING', charge_type: 'PER_GROUP', offline: false }
     // A host who allows pets and adds a pet fee on Airbnb in one go gets both: what Airbnb already has is not refused as Airbnb would refuse it.

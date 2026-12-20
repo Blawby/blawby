@@ -4,7 +4,7 @@ import { initialConversationParticipants, initialListingParticipants, reconcileG
 import { HTTPError } from 'nitro'
 import { execute, executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { publishConversationEvent, publishStayInvalidation, type GuestInboxPublicationEnv } from '~/server/cloudflare/guest-inbox-events'
-import { channexAccount, channexList, ChannexError, type ChannexEnv } from '~/server/integrations/channex/client'
+import { channexAccount, channexList, ChannexError, productionAccount, type ChannexEnv } from '~/server/integrations/channex/client'
 import { landBookingRevision, pendingBookingRevisions } from '~/server/integrations/channex/booking-revisions'
 import { getChannexThread, listChannexMessages, listChannexThreads, sendChannexMessage, type ChannexMessage, type ChannexMessageThread } from '~/server/integrations/channex/messages'
 import { MEMBER_REPLY_EVENT, MIRRORED_EVENT, MessageDedupeConflictError, SCHEDULED_MESSAGE_EVENT, appendMessage, assertMessageWriteAccess, findMessageByDedupeKey, getMessage, parseMessagePayload, type ConversationGuard, type MessageRow } from '~/server/domain/conversations'
@@ -157,35 +157,72 @@ export async function joinBookingConversationQueries(db: DbClient, input: { orga
   ]
 }
 
-/**
- * An inquiry and a stay share one immutable timeline; conflicting existing timelines are never discarded.
- * A stay's conversation whose provider address belongs to its reservation's
- * earlier booking id (a retired Channex account) moves to the new thread.
- */
+async function migratedInquiry(db: DbClient, env: ChannexEnv, home: HomeMapping, thread: ChannexMessageThread, mapped: ChannelThreadMapping | null) {
+  const route = productionAccount(env)
+  if (!route?.channel_id || !route.property_ids.includes(home.property_id)) return null
+  const inquiries = route.inquiries.filter(inquiry => inquiry.property_id === home.property_id)
+  if (!mapped && !thread.otaThreadId && inquiries.length && await queryFirst(db, `SELECT 1 FROM channel_threads ct
+    JOIN conversations c ON c.id = ct.conversation_id AND c.organization_id = ct.organization_id AND c.kind = 'booking'
+    WHERE ct.provider = 'channex' AND ct.organization_id = ? AND ct.product_id = ?
+      AND ct.external_thread_id IN (SELECT value FROM json_each(?)) AND ct.external_booking_id IS NULL AND c.booking_id IS NULL`,
+  [home.organization_id, home.product_id, JSON.stringify(inquiries.map(inquiry => inquiry.source_thread_id))])) {
+    fail(502, 'INVALID_PROVIDER_RESPONSE', 'The Airbnb thread ID is required while this home has inquiries awaiting transfer', 'attributes.ota_message_thread_id')
+  }
+  const original = inquiries.find(inquiry => inquiry.ota_thread_id === thread.otaThreadId)
+  if (!original) return null
+  // Cutover records these source addresses after verifying the original channel and Airbnb thread.
+  if (thread.channelId !== route.channel_id) fail(502, 'INVALID_PROVIDER_RESPONSE', 'The migrated inquiry is outside its Airbnb channel', 'relationships.channel')
+  if (mapped?.moved_from_thread_id === original.source_thread_id) return null
+  if (mapped) fail(409, 'CHANNEL_THREAD_ASSOCIATION_CONFLICT', 'The migrated inquiry already has a separate destination conversation', 'conversation_id')
+  const source = await queryFirst<ChannelThreadMapping>(db, `SELECT ct.* FROM channel_threads ct
+    JOIN conversations c ON c.id = ct.conversation_id AND c.organization_id = ct.organization_id AND c.kind = 'booking'
+    WHERE ct.provider = 'channex' AND ct.external_thread_id = ? AND ct.organization_id = ? AND ct.product_id = ?
+      AND ct.external_booking_id IS NULL AND ct.moved_from_thread_id IS NULL AND c.booking_id IS NULL`,
+  [original.source_thread_id, home.organization_id, home.product_id])
+  if (!source) fail(409, 'CHANNEL_THREAD_ASSOCIATION_CONFLICT', 'The migrated inquiry has no unbooked source conversation on this home', 'conversation_id')
+  return source
+}
+
+/** An inquiry and a stay share one immutable timeline. */
 async function adoptThread(db: DbClient, env: ChannelEnv, home: HomeMapping, thread: ChannexMessageThread): Promise<ChannelThreadMapping> {
 
   const mapped = await queryFirst<ChannelThreadMapping>(db, "SELECT * FROM channel_threads WHERE provider = 'channex' AND external_thread_id = ?", [thread.id])
   if (mapped && (mapped.organization_id !== home.organization_id || mapped.product_id !== home.product_id)) fail(502, 'INVALID_PROVIDER_RESPONSE', 'The provider conversation belongs to another home', 'relationships.property')
   if (mapped?.external_booking_id && mapped.external_booking_id !== thread.bookingId) fail(409, 'CHANNEL_THREAD_ASSOCIATION_CONFLICT', 'The provider changed an existing conversation booking association; review its timeline', 'relationships.booking')
   if (thread.bookingId && await queryFirst(db, "SELECT conversation_id FROM channel_threads WHERE provider = 'channex' AND external_booking_id = ? AND external_thread_id <> ?", [thread.bookingId, thread.id])) fail(409, 'CHANNEL_THREAD_ASSOCIATION_CONFLICT', 'The booking is already associated with another provider conversation', 'relationships.booking')
+  const migrated = await migratedInquiry(db, env, home, thread, mapped)
+  const existing = mapped ?? migrated
   const stay = thread.bookingId === null ? null : await threadStay(db, env, home, thread.bookingId)
   if (stay && (stay.organization_id !== home.organization_id || stay.listing_id !== home.product_id)) fail(409, 'CHANNEL_THREAD_ASSOCIATION_CONFLICT', 'The provider booking belongs to another home', 'relationships.booking')
   // The conversation the reservation opened when it landed joins the inquiry's, while nobody has written in it.
   // Any other timeline of the stay is its own, and two are reconciled by a person, never merged here.
-  const joining = mapped && stay && mapped.conversation_id !== stay.conversation_id ? stay : null
+  const joining = existing && stay && existing.conversation_id !== stay.conversation_id ? stay : null
   // Nobody has written in it: no one's words, only what Blawby recorded about the booking.
   if (joining && !await queryFirst(db, `SELECT 1 FROM conversations opened WHERE opened.id = ? AND opened.booking_id = ?
       AND NOT EXISTS (SELECT 1 FROM messages written WHERE written.conversation_id = opened.id AND (written.author_kind NOT IN (${PLATFORM_MESSAGE_AUTHOR_KINDS_SQL}) OR written.event_name IN ('${MIRRORED_EVENT}', '${SCHEDULED_MESSAGE_EVENT}')))
       AND NOT EXISTS (SELECT 1 FROM channel_threads WHERE conversation_id = opened.id)`, [joining.conversation_id, joining.id])) {
     fail(409, 'CHANNEL_THREAD_ASSOCIATION_CONFLICT', 'The inquiry and stay already have separate conversations; reconcile them without discarding either timeline', 'conversation_id')
   }
-  const requestId = mapped?.conversation_id ?? stay?.conversation_id ?? crypto.randomUUID()
+  const requestId = existing?.conversation_id ?? stay?.conversation_id ?? crypto.randomUUID()
   const addressed = await queryFirst<ChannelThreadMapping>(db, "SELECT * FROM channel_threads WHERE conversation_id = ? AND external_thread_id <> ?", [requestId, thread.id])
   const retired = !mapped && stay?.conversation_id === requestId && addressed?.external_booking_id != null && addressed.external_booking_id !== thread.bookingId ? addressed : null
-  if (addressed && !retired) fail(409, 'CHANNEL_THREAD_ASSOCIATION_CONFLICT', 'The stay conversation already has another provider address', 'conversation_id')
+  if (addressed && !retired && addressed.external_thread_id !== migrated?.external_thread_id) fail(409, 'CHANNEL_THREAD_ASSOCIATION_CONFLICT', 'The stay conversation already has another provider address', 'conversation_id')
   const now = new Date().toISOString()
   const joined = joining ? await joinBookingConversationQueries(db, { organizationId: home.organization_id, bookingId: joining.id, from: joining.conversation_id, into: requestId, now }) : []
-  await executeBatch(db, [...joined, ...(retired ? [{
+  await executeBatch(db, [...(migrated ? [{
+    query: `UPDATE channel_threads SET external_thread_id = ?, moved_from_thread_id = external_thread_id, provider_updated_at = ?, updated_at = ?
+      WHERE provider = 'channex' AND external_thread_id = ? AND conversation_id = ? AND organization_id = ? AND product_id = ?
+        AND external_booking_id IS NULL AND moved_from_thread_id IS NULL
+        AND EXISTS (SELECT 1 FROM conversations c WHERE c.id = channel_threads.conversation_id AND c.booking_id IS NULL AND c.location_id = ?)
+        AND EXISTS (SELECT 1 FROM product_channel_mappings m JOIN product_airbnb_listings l ON l.organization_id = m.organization_id AND l.product_id = m.product_id
+          WHERE m.organization_id = channel_threads.organization_id AND m.product_id = channel_threads.product_id
+            AND m.provider = channel_threads.provider AND m.property_id = ? AND m.enabled = 1 AND l.channel_id = ? AND l.enabled = 1)`,
+    params: [thread.id, thread.updatedAt, now, migrated.external_thread_id, requestId, home.organization_id, home.product_id, home.location_id, home.property_id, thread.channelId],
+  }, {
+    query: `SELECT CASE WHEN EXISTS (SELECT 1 FROM channel_threads WHERE provider = 'channex' AND external_thread_id = ?
+      AND moved_from_thread_id = ? AND conversation_id = ? AND organization_id = ? AND product_id = ?) THEN NULL ELSE json('CHANNEL_CONVERSATION_CHANGED') END`,
+    params: [thread.id, migrated.external_thread_id, requestId, home.organization_id, home.product_id],
+  }] : []), ...joined, ...(retired ? [{
     // An Airbnb alteration to another listing moves the stay, and Channex opens the thread again on the new home.
     query: `UPDATE channel_threads SET external_thread_id = ?, external_booking_id = ?, product_id = ?, moved_from_thread_id = external_thread_id, provider_updated_at = ?, updated_at = ?
       WHERE provider = 'channex' AND external_thread_id = ? AND conversation_id = ? AND organization_id = ? AND product_id = ?
@@ -367,7 +404,7 @@ async function reimportedThread(db: DbClient, env: ChannexEnv, home: HomeMapping
 export async function mirrorChannexThread(db: DbClient, env: ChannelEnv, threadId: string, expectedPropertyId: string, assignedBookingId?: string, expectedMessageId?: string): Promise<{ status: 'mirrored'; conversation_id: string; messages: number } | { status: 'ignored_disconnected' } | { status: 'moved'; conversation_id: string }> {
   const home = await homeMapping(db, expectedPropertyId)
   if (!home || home.enabled !== 1) {
-    if (env.CHANNEX_STAGING_ROUTE !== undefined) fail(503, 'CHANNEL_PROPERTY_NOT_READY', 'The message property is awaiting account transfer', 'property_id')
+    if (env.CHANNEX_PRODUCTION_ROUTE !== undefined) fail(503, 'CHANNEL_PROPERTY_NOT_READY', 'The message property is awaiting account transfer', 'property_id')
     return { status: 'ignored_disconnected' }
   }
   // The thread its conversation left when Airbnb moved the reservation to another listing: the conversation goes on at its new address.

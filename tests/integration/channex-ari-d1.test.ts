@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test, { mock } from 'node:test'
 import { Miniflare } from 'miniflare'
-import { syncAirbnbListing } from '../../server/integrations/channex/ari.ts'
+import { readAirbnbListingStatuses } from '../../server/integrations/channex/ari.ts'
 import { bindDatabaseEvents } from '../../server/db/index.ts'
 import { setProductBookingConfig } from '../../server/utils/availability.ts'
 import { updateLocation } from '../../server/utils/location-management.ts'
@@ -88,7 +88,6 @@ class FakeChannex {
   listingSettings = new Map<string, Record<string, unknown>>()
   listingWrites: Array<{ path: string; body: Record<string, unknown> }> = []
   /** The listings whose whole calendar Channex was asked to send to Airbnb. */
-  fullSyncs: string[] = []
   /** The listings Airbnb reports as unlisted. */
   unlisted = new Set<string>()
   settingsAnswer?: () => Response
@@ -144,12 +143,6 @@ class FakeChannex {
         this.listingSettings.set(path, body[kind]!)
       }
       return Response.json({ data: { id: 'settings', type: kind, attributes: this.listingSettings.get(path) ?? current } })
-    }
-    if (init.method === 'POST' && (path as string) === '/meta/airbnb/chan-1/full_sync_listing') {
-      const listing = (JSON.parse(init.body as string) as { listing_id: string }).listing_id
-      if (listing === `listing-${this.missingMapping}`) return Response.json({ errors: { code: 'resource_not_found', title: 'Resource Not Found' } }, { status: 404 })
-      this.fullSyncs.push(listing)
-      return Response.json({ meta: { message: 'Success' } })
     }
     if ((init.method ?? 'GET') === 'GET' && (path === '/availability' || path === '/restrictions')) {
       const property = url.searchParams.get('filter[property_id]')!
@@ -490,23 +483,21 @@ test('night changes on a connected home reach Channex, and what it took is on ea
     const availability = channex.take().flatMap(call => call.path === '/availability' ? call.values : [])
     assert.deepEqual(availability.map(value => [value.date_from, value.date_to, value.availability]),
       [[day(50), day(51), 1], [day(53), day(54), 0]])
-    // Two days on, the calendar has gained a night Channex was never sent: the wake sends it with the rest of the
-    // calendar's last week, which Channex may not have kept when it was first sent, and has Channex
-    // send the listing's whole calendar to Airbnb, which is what puts back a night changed on Airbnb itself.
+    // Rollover sends only missing nights and reads listing status without rewriting host settings.
     await db.prepare("UPDATE channel_sync_log SET created_at = '2000-01-01T00:00:00.000Z' WHERE direction = 'outbound'").run()
     channex.take()
-    channex.fullSyncs.length = 0
-    // Channex no longer maps the second listing: its full sync is refused, and that home's nights say why.
+    channex.listingWrites = []
+    // Channex no longer maps the second listing: its listing read is refused, and that home's nights say why.
     channex.missingMapping = '2'
     mock.timers.setTime(localDateTimeToInstant(day(2), '12:00', TZ, 'compatible').getTime())
     try {
-      await assert.rejects(deliver(), /Airbnb rejected a listing’s calendar sync/)
+      await assert.rejects(deliver(), /Could not read an Airbnb listing’s status/)
     } finally {
       mock.timers.setTime(NOW)
     }
     assert.deepEqual(channex.take().map(request => [request.path, request.values.filter(value => value.property_id === 'prop-1').map(value => [value.date_from, value.date_to])]).filter(([, nights]) => nights!.length),
-      [['/restrictions', [[day(495), day(501)]]], ['/availability', [[day(495), day(501)]]]])
-    assert.deepEqual(channex.fullSyncs, ['listing-1'])
+      [['/restrictions', [[day(501), day(501)]]], ['/availability', [[day(501), day(501)]]]])
+    assert.deepEqual(channex.listingWrites, [])
     assert.deepEqual((await states(unpriced, day(5), day(6)))[0], { state: 'needs_review', detail: 'Channex has no Airbnb mapping for this connected home' })
 
     // Thursday’s nightly closure and Sunday’s standing rule both reach the same rate plan.
@@ -603,9 +594,9 @@ test('a home whose Airbnb listing is unlisted is one task on Today until it is l
     const sync = async () => {
       mock.timers.tick(60_000)
       await db.prepare("DELETE FROM channel_night_pushes WHERE organization_id = ? AND product_id = ? AND date = ?").bind(ORG, connected, day(499)).run()
-      channex.fullSyncs.length = 0
+      channex.listingWrites = []
       await deliverPendingChannelNights(env, ORG, Date.now())
-      assert.deepEqual(channex.fullSyncs, ['listing-1'])
+      assert.deepEqual(channex.listingWrites, [])
       return (await listTasks(db, owner, { range: 'today', assignee: 'all', kind: 'custom' })).sections.flatMap(section => section.tasks)
         .map(task => ({ id: task.id, title: task.title, status: task.status, product_id: task.product_id, mine: task.assignee?.you ?? false }))
     }
@@ -1019,8 +1010,8 @@ test("a home's discounts and Airbnb listing settings price direct stays and repl
       },
     }])
     channex.listingWrites = []
-    await syncAirbnbListing(db, env, ORG, connected, async () => ({ booking: {}, price: await readStayHome(db, manager, connected) }))
-    assert.deepEqual(channex.listingWrites.filter(write => write.path.endsWith('pricing_settings')).map(write => write.body.pricing_settings!.weekend_price), [199])
+    assert.deepEqual(await readAirbnbListingStatuses(db, env, ORG, connected), [{ listing_id: 'listing-1', listed: true }])
+    assert.deepEqual(channex.listingWrites, [])
   } finally {
     globalThis.fetch = realFetch
     await runtime.dispose()

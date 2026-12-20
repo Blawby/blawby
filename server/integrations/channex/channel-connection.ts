@@ -26,7 +26,7 @@ import { PHOTO_WIDTH, minorUnits, listingCalendar, listingContent, listingDetail
 import { DETAIL_FIELDS, IMPORT_STAGES, type DetailField, type ImportStage } from '~/shared/airbnb-import'
 export type { ImportStage } from '~/shared/airbnb-import'
 import { installChannexMessages, uninstallChannexMessages } from './messages'
-import { calendarMinimumDefaults, configureStayCalendar, forgetConfirmedNights, readChannexInventory, type ChannexMapping } from './ari'
+import { calendarMinimumDefaults, configureStayCalendar, readChannexInventory, type ChannexMapping } from './ari'
 import type { SuccessfulChannelPush } from '~/shared/channel-push'
 import { backfillChannexMessages } from '~/server/domain/guest-threads/channel-messages'
 import { syncChannexReviews, type ReviewSyncResult } from '~/server/utils/review-management'
@@ -1278,7 +1278,7 @@ export class ChannexConnection {
     if (!mapping) fail(404, 'IMPORT_NOT_FOUND', 'Listing import not found')
     if (mapping.import_stage !== 'complete' || mapping.enabled !== 1) fail(409, 'CHANNEL_PROPERTY_NOT_READY', 'Finish connecting this home before syncing its full calendar.')
     for (const field of ['property_id', 'room_type_id', 'rate_plan_id'] as const) string(mapping[field], field)
-    const pushed = await this.deliverCalendar(mapping, true)
+    const pushed = await this.deliverCalendar(mapping)
     return { product_id: productId, channel_push: pushed,
       ...(pushed.state === 'pending' ? {} : { review_sync: await this.syncHomeReviews(productId, string(mapping.property_id, 'property_id'), true) }) }
   }
@@ -1466,10 +1466,9 @@ export class ChannexConnection {
   }
 
   /** Send the configured home's calendar through the outbox: one restrictions call and one availability call. */
-  private async deliverCalendar(mapping: InventoryMapping, fullSync = false): Promise<SuccessfulChannelPush> {
+  private async deliverCalendar(mapping: InventoryMapping): Promise<SuccessfulChannelPush> {
     const target = { property_id: string(mapping.property_id, 'property_id'), room_type_id: string(mapping.room_type_id, 'room_type_id'), rate_plan_id: string(mapping.rate_plan_id, 'rate_plan_id') }
     await configureStayCalendar(this.db, this.env, this.organizationId, await readStayHome(this.db, this.manager(), mapping.product_id), target)
-    if (fullSync) await forgetConfirmedNights(this.db, mapping.product_id)
     const pushed = await syncStayCalendar(this.db, this.env, this.manager(), mapping.product_id, target)
     if (pushed.state === 'needs_review') fail(502, 'PROVIDER_VERIFICATION_FAILED', `Channex rejected part of the calendar: ${pushed.detail}`)
     return pushed

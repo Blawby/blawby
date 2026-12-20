@@ -18,6 +18,8 @@ export type VisibleStay = {
   key: string
   day: { date: string; label: string }
   left: number; right: number; startsHere: boolean; endsHere: boolean
+  /** Its unpaid stretches, striped: grey while not yet due, the accent once owed. Each is labelled with its amount where it begins. */
+  dues?: BarDue[]
 }
 
 // Arrivals and departures meet one third of the way through the turnover day.
@@ -34,11 +36,30 @@ export function staysInView(bookings: Iterable<CalendarBarStay>, columns: Visibl
     const bar = { stay, key: stay.segment_key ?? stay.booking_id, day: columns[start ?? 0]!, startsHere: start !== undefined && !stay.continues_from, endsHere: end !== undefined && !stay.continues_to,
       left: start === undefined ? 0 : (start + 1 / 3) * dayWidth + 2,
       right: end === undefined ? columns.length * dayWidth : (end + 1 / 3) * dayWidth - 2 }
+    const dues = duesInView(stay, bar, indices, first, columns.length, dayWidth)
+    if (dues.length) Object.assign(bar, { dues })
     const existing = rows.get(stay.product_id)
     if (existing) existing.push(bar)
     else rows.set(stay.product_id, [bar])
   }
   return rows
+}
+
+export type BarDue = { left: number; right: number; owed: boolean; label: string }
+
+function duesInView(stay: CalendarBarStay, bar: { left: number; right: number }, indices: Map<string, number>, first: string, count: number, dayWidth: number): BarDue[] {
+  const at = (date: string) => { const index = indices.get(date); return index === undefined ? date < first ? 0 : count * dayWidth : (index + 1 / 3) * dayWidth }
+  return (stay.dues ?? []).flatMap(due => {
+    const left = due.from <= stay.check_in_date ? bar.left : Math.max(bar.left, at(due.from))
+    const right = due.to >= stay.check_out_date ? bar.right : Math.min(bar.right, at(due.to))
+    return left < right ? [{ left, right, owed: due.owed, label: due.label }] : []
+  })
+}
+
+/** Where a due's amount is written on a part of its bar, if it is: once, where its stripes begin, or at their end when they begin under the bar's caption; never on under two dates, where it would cover the guest's name. */
+export function dueLabelPlace(bar: VisibleStay, due: BarDue, part: BarPart, cellWidth: number): { left: number } | { right: number } | undefined {
+  if (due.right - due.left < 2 * cellWidth || due.left < part.left || due.left >= part.right) return undefined
+  return due.left === bar.left ? { right: Math.min(due.right, part.right) } : { left: due.left }
 }
 
 /** A stretch of a stay's bar: where two stays hold the same nights of a home they share its row's height, the holder above. */
@@ -65,10 +86,10 @@ export function barParts(bars: readonly VisibleStay[], height: number) {
     if (!here.length) continue
     const fits = here.length === 1 || (height - 4 - 2 * (here.length - 1)) / here.length >= SHARE_MINIMUM
     const drawn = fits ? here : here.slice(0, 2)
-    const share = drawn.length === 1 ? height - 8 : (height - 4 - 2 * (drawn.length - 1)) / drawn.length
+    const share = drawn.length === 1 ? height - 4 : (height - 4 - 2 * (drawn.length - 1)) / drawn.length
     const counted = fits ? 0 : Math.min(CROWD_WIDTH, (right - left) / 2)
     drawn.forEach((bar, slot) => {
-      const part = { left, right: slot === drawn.length - 1 ? right - counted : right, top: drawn.length === 1 ? 4 : 2 + slot * (share + 2), height: share }
+      const part = { left, right: slot === drawn.length - 1 ? right - counted : right, top: 2 + slot * (share + 2), height: share }
       const own = parts.get(bar.key)
       const before = own?.[own.length - 1]
       if (before && before.right === part.left && before.top === part.top && before.height === part.height) before.right = part.right
@@ -118,14 +139,17 @@ export const allHomesVisual = {
   nightValue: { paddingHorizontal: 2, minWidth: 0, overflow: 'hidden' },
   nightAmount: { textAlign: 'center', fontSize: 12, fontVariant: ['tabular-nums'] as 'tabular-nums'[] },
   nightMinimum: { fontSize: 11, fontWeight: '600' },
-  reservationCaption: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 8 },
+  reservationCaption: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 4, paddingRight: 8 },
   reservationName: { fontSize: 12, fontWeight: '600', flexShrink: 0 },
   reservationInitial: { fontWeight: 'bold', fontSize: 13 },
-  reservationOverdue: { position: 'absolute', top: 2, right: 3, width: 9, height: 9, borderRadius: 5, borderWidth: 1 },
+  reservationDue: { position: 'absolute', top: 0, bottom: 0, justifyContent: 'center', paddingHorizontal: 4 },
+  reservationDueLabel: { fontSize: 12, fontWeight: '700', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999, overflow: 'hidden' },
+  /** Stripes across an unpaid stretch: 6pt bands every 12pt at 45 degrees, the bar's words at 30% while not yet due, the accent once owed. */
+  dueStripe: { band: 6, gap: 6, upcoming: 0.3, owed: 0.85 },
 } as const
 
 export function reservationCorners(bar: VisibleStay, part: BarPart) {
-  const radius = Math.min(16, part.height / 2)
+  const radius = part.height / 2
   return {
     start: bar.startsHere && part.left === bar.left ? radius : 0,
     end: bar.endsHere && part.right === bar.right ? radius : 0,

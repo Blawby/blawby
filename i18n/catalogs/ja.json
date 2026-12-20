@@ -5731,6 +5731,8 @@
   "stay.phase_past": "滞在終了",
   "stay.phase_arrival": "本日到着",
   "stay.currently_hosting": "滞在中",
+  "stay.value_due": "{value} 未払い",
+  "stay.value_due_on_date": "{date} に {value} 支払期限",
   "stay.phase_hosting": "滞在中・残り{count}日 | 滞在中・残り{count}日",
   "stay.your_notes": "自分用のメモ",
   "stay.add_private_note": "自分用のメモを追加",

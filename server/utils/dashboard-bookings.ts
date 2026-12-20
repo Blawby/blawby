@@ -24,7 +24,7 @@ import { bookedRecordsInRange, type BookedRecordInRange } from '~/server/domain/
 import { BOOKING_RECORDS_SQL, bookingDay, guestRequestMappingQuery, guestRequestQuery, requestActions, threadOperationalRecordFromRow, threadOperationalRecordQuery, validateGuestRequest, type BookedRecord } from '~/server/domain/requests'
 import { guestReplyAccountQuery, guestReplyDestination, type GuestReplyAccount } from '~/server/domain/guest-threads/operations'
 import { pendingStayChangesFromRows, pendingStayChangesQuery } from '~/server/domain/guest-threads/stay-change-requests'
-import { calendarStays, canReleaseStayNights, dashboardStayEditQueries, prepareStayReservationHome, prepareStayHomesDocument, prepareStayCalendar, stayAccessFor, stayCalendarHomeIds, stayDetailFrom, stayDetailSelection, type Stay, type StayDetail, type StayExtension, type StayHome, type StayNight, type StayReservationHome } from '~/server/domain/stays'
+import { calendarStays, canReleaseStayNights, dashboardStayEditQueries, prepareStayReservationHome, prepareStayHomesDocument, prepareStayCalendar, stayAccessFor, stayCalendarHomeIds, stayDetailFrom, stayDetailSelection, type Stay, type StayCalendarDue, type StayDetail, type StayExtension, type StayHome, type StayNight, type StayReservationHome } from '~/server/domain/stays'
 import { guestThreadChannelQuery, parseGuestThreadChannel, type GuestThreadChannelRow } from '~/server/domain/guest-threads/channel-messages'
 import { calendarLocationAccessSql, placesCalendarOf, placesCalendarQueries, placesWindow } from '~/server/domain/places'
 import { bookedResourcePhotosQuery, prepareStaffBookingChangeDetails, prepareStaffBookingDetails } from '~/server/utils/dashboard-booking-details'
@@ -33,7 +33,7 @@ import { messageListPage } from '~/server/domain/guest-message-schedule'
 import { groupMediaPlacements } from '~/server/utils/media-asset-manager'
 import { mediaStillUrl } from '~/shared/media-placement-contract'
 import { productPhotosFromPlacements } from '~/server/utils/media-placement'
-import { addLocalDays, isValidCalendarDate, isValidTimezone, localDateAt } from '~/utils/timezone'
+import { addLocalDays, isValidCalendarDate, isValidTimezone, localDateAt, formatCalendarDate } from '~/utils/timezone'
 import { matchesSearch } from '~/shared/search'
 
 const BUSINESS_CALENDAR_ENDPOINT = '/api/dashboard/bookings/calendar'
@@ -507,14 +507,20 @@ function prepareHomesCalendar(event: H3Event, window: HomesWindow, slug: string,
         && (record.starts_at.length === 10 || record.starts_at <= now.toISOString())
       const status_label = platformText(locale, record.request_status ? `stay.${record.request_status}`
         : stay.status === 'pending' ? 'cms_metadata.registry.pending_331551' : hosting ? 'stay.currently_hosting' : 'cms.confirmed')
-      const { total_minor } = stay
+      const { total_minor, dues: unpaid, ...shown } = stay
       let total_label: string | undefined
+      let dues: Array<Omit<StayCalendarDue, 'amount_minor'> & { label: string }> | undefined
       if (total_minor !== undefined) {
-        if (!isCurrencyCode(record.currency)) throw new Error(`Reservation ${stay.booking_id} has no currency`)
-        total_label = formatMinorAmount(total_minor, record.currency, locale)
+        const currency = record.currency
+        if (!isCurrencyCode(currency)) throw new Error(`Reservation ${stay.booking_id} has no currency`)
+        total_label = formatMinorAmount(total_minor, currency, locale)
+        // What is owed now reads "$2,912 due"; a part not yet due names its day, "$2,912 due Feb 15".
+        dues = unpaid?.map(({ amount_minor, ...due }) => ({ ...due, label: due.owed
+          ? platformText(locale, 'stay.value_due', { value: formatMinorAmount(amount_minor, currency, locale) })
+          : platformText(locale, 'stay.value_due_on_date', { value: formatMinorAmount(amount_minor, currency, locale), date: formatCalendarDate(due.from, locale, { month: 'short', day: 'numeric' }) }) }))
       }
-      return { ...stay, accessibility_label: readable.has(stay.booking_id) && stay.guest_name || platformText(locale, 'cms.reserved'), label: readable.has(stay.booking_id) && stayGuestFirstName(stay.guest_name) || platformText(locale, 'cms.reserved'), guest_count_label: platformText(locale, 'cms_metadata.stay.value_guest_value_guests', { count, value: count }),
-        ...(readable.has(stay.booking_id) ? { status_label, total_label, to: calendarReservationPath(slug, stay.booking_id) } : {}) }
+      return { ...shown, ...(total_minor !== undefined ? { total_minor } : {}), accessibility_label: readable.has(stay.booking_id) && stay.guest_name || platformText(locale, 'cms.reserved'), label: readable.has(stay.booking_id) && stayGuestFirstName(stay.guest_name) || platformText(locale, 'cms.reserved'), guest_count_label: platformText(locale, 'cms_metadata.stay.value_guest_value_guests', { count, value: count }),
+        ...(readable.has(stay.booking_id) ? { status_label, total_label, ...(dues?.length ? { dues } : {}), to: calendarReservationPath(slug, stay.booking_id) } : {}) }
     }
     const inWindow = (stay: { check_in_date: string; check_out_date: string }) => stay.check_in_date < shown.to && stay.check_out_date > shown.from
     const stays = calendar.stays.filter(inWindow).map(labelled)

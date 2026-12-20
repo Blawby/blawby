@@ -34,7 +34,7 @@ import { calculateMapUrl, coordinatesFailure } from '~/utils/location-map'
 import { visitRefundPaymentQuery, visitRefundQueries } from '~/server/domain/payments/visit-refund'
 import { cancelStayInstallments, settleInstallmentOutside } from '~/server/domain/payments/installments'
 import { enteredStayInstallments, monthlyRatePeriods, monthlyRateTotal } from '~/shared/stay-installments'
-import { bookingDues, closedBookingPaymentTasksQuery, readStayMoney, type StayMoney, receiptsAre, stayMoneyTaskQueries, receiptsChanged, depositTaskQuery, stayMoney, stayMoneyColumns, stayPaymentTaskQueries, type StayMoneyRow } from '~/server/domain/unpaid'
+import { bookingDues, type Due, closedBookingPaymentTasksQuery, readStayMoney, type StayMoney, receiptsAre, stayMoneyTaskQueries, receiptsChanged, depositTaskQuery, stayMoney, stayMoneyColumns, stayPaymentTaskQueries, type StayMoneyRow } from '~/server/domain/unpaid'
 import { bookedPolicyFor, STAY_NIGHT_CANCELLATION_POLICIES, type StayNightCancellationPolicy, LONG_TERM_STAY_NIGHTS, NON_REFUNDABLE_PRICE_FACTOR, nonRefundableNightPrice, nonRefundableOffered, stayCancellationRefund, type StayBookedPolicy, type StayCancellationInput } from '~/shared/stay-cancellation'
 import { executeRefund, requirePayment, type Payment } from '~/server/domain/payments'
 import { paymentsStripe } from '~/server/utils/stripe-connect'
@@ -2020,6 +2020,8 @@ export interface StayCalendarStay {
   total_minor?: number
   paid_minor?: number
   owed_minor?: number
+  /** Each unpaid part of it and the nights it pays for, oldest first: a month's own nights, or the whole stay for a balance or a deposit. `owed` once it has fallen due. */
+  dues?: StayCalendarDue[]
 }
 
 /** The exact homes the authorized workspace calendar may read. */
@@ -2146,7 +2148,25 @@ export function calendarStaySegments(records: CalendarBookedRecord[], manage: bo
 }
 
 /** What the people who manage the business read of a stay's money on the calendar: its total, what was paid and what it owes now. */
-function stayMoneyOnCalendar(record: CalendarBookedRecord, now: Date): Pick<StayCalendarStay, 'total_minor' | 'paid_minor' | 'owed_minor'> {
+export interface StayCalendarDue { from: string; to: string; amount_minor: number; owed: boolean }
+type CalendarMoney = Pick<StayCalendarStay, 'total_minor' | 'paid_minor' | 'owed_minor' | 'dues'>
+
+/** What a stay owes now, and every unpaid part of it on the nights it pays for: each month's own, the whole stay for a balance or a deposit, joined where they cover the same nights. */
+function duesOnCalendar(record: CalendarBookedRecord, dues: Due[]): Pick<CalendarMoney, 'owed_minor' | 'dues'> {
+  const checkIn = bookingDay(record.starts_at, record.timezone)
+  const checkOut = record.actual_check_out_date ?? bookingDay(record.ends_at, record.timezone)
+  const joined = new Map<string, StayCalendarDue>()
+  for (const due of dues) {
+    const from = due.period_start && due.period_start > checkIn ? due.period_start : checkIn
+    const to = due.period_end && due.period_end < checkOut ? due.period_end : checkOut
+    const same = joined.get(from + to)
+    if (same) Object.assign(same, { amount_minor: same.amount_minor + due.owed_minor, owed: same.owed || due.owed })
+    else joined.set(from + to, { from, to, amount_minor: due.owed_minor, owed: due.owed })
+  }
+  return { owed_minor: dues.reduce((sum, due) => sum + (due.owed ? due.owed_minor : 0), 0), ...(joined.size ? { dues: [...joined.values()].sort((x, y) => x.from.localeCompare(y.from)) } : {}) }
+}
+
+function stayMoneyOnCalendar(record: CalendarBookedRecord, now: Date): CalendarMoney {
   if (record.viewer_manages_money !== undefined) {
     if (!record.viewer_manages_money || record.total_minor === null) return {}
     if (record.calendar_money === null) throw new Error('A priced calendar booking is missing its payment totals')
@@ -2165,13 +2185,13 @@ function stayMoneyOnCalendar(record: CalendarBookedRecord, now: Date): Pick<Stay
     const paid = aggregate.offline_payments_json.reduce((sum, payment) => sum + payment.amount_minor, 0)
       + aggregate.online_payments_json.reduce((sum, payment) => sum + payment.captured_minor - payment.refunded_minor, 0)
     const owed = bookingDues({ ...record, created_at: record.created_at!, deposit_minor: record.deposit_minor ?? null, deposit_received_minor }, money, now)
-    return { total_minor: record.total_minor, paid_minor: paid, owed_minor: owed.reduce((sum, due) => sum + (due.owed ? due.owed_minor : 0), 0) }
+    return { total_minor: record.total_minor, paid_minor: paid, ...duesOnCalendar(record, owed) }
   }
   const { offline_payments_json: offline, online_payments_json: online, installments_json: plan, created_at: createdAt, deposit_minor: deposit, deposit_received_minor: received } = record
   if (offline === undefined || offline === null || online === undefined || online === null || createdAt === undefined || record.total_minor === null) return {}
   const owed = bookingDues({ ...record, created_at: createdAt, deposit_minor: deposit ?? null, deposit_received_minor: received ?? 0 },
-    { offline_payments_json: offline, online_payments_json: online, installments_json: plan ?? null }, now).filter(due => due.owed)
-  return { total_minor: record.total_minor, paid_minor: record.paid_minor, owed_minor: owed.reduce((sum, due) => sum + due.owed_minor, 0) }
+    { offline_payments_json: offline, online_payments_json: online, installments_json: plan ?? null }, now)
+  return { total_minor: record.total_minor, paid_minor: record.paid_minor, ...duesOnCalendar(record, owed) }
 }
 
 function homesWithPhotosFrom<T extends StayHomeSelection>(

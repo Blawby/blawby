@@ -981,7 +981,9 @@ export default {
       "other_locations": "Sister rooms",
       "seo_description": "Reserve a table at {name}.",
       "visit_location": "Visit this location →",
-      "location": "Location"
+      "location": "Location",
+      "page_photos": "Pages with photos build customer trust and appear in search result previews.",
+      "page_empty": "This page is empty. Add sections so customers learn about your business and what you offer."
     },
     "experience": {
       "contact_subtitle": "For booking a class or checking availability, head to your nearest studio, for press, partnerships, workshops or anything else, use the form below.",
@@ -995,7 +997,9 @@ export default {
       "other_locations": "Other spaces",
       "seo_description": "Book a class at {name}.",
       "visit_location": "Visit this studio →",
-      "location": "Studio"
+      "location": "Studio",
+      "page_photos": "Pages with photos build customer trust and appear in search result previews.",
+      "page_empty": "This page is empty. Add sections so customers learn about your business and what you offer."
     },
     "lodging": {
       "contact_subtitle": "For availability, bookings, long stays, groups, partnerships or anything else, use the form below.",
@@ -1004,7 +1008,9 @@ export default {
       "request": "Request Stay",
       "word": "stay",
       "explore": "View Properties",
-      "seo_description": "Request a stay at {name}."
+      "seo_description": "Request a stay at {name}.",
+      "page_photos": "Pages with photos build guest trust and appear in search result previews.",
+      "page_empty": "This page is empty. Add sections so guests learn about your homes."
     },
     "service": {
       "assignee": "Attorney",
@@ -1031,7 +1037,9 @@ export default {
       "client": "client",
       "clients": "clients",
       "location": "Office",
-      "call": "Call: {phone}"
+      "call": "Call: {phone}",
+      "page_photos": "Pages with photos build client trust and appear in search result previews.",
+      "page_empty": "This page is empty. Add sections so visitors learn about your practice and offerings."
     },
     "agency": {
       "assignee": "Team member",
@@ -1057,7 +1065,9 @@ export default {
       "project_details": "Tell us about your project",
       "person": "person",
       "people_plural": "people",
-      "location": "Office"
+      "location": "Office",
+      "page_photos": "Pages with photos build customer trust and appear in search result previews.",
+      "page_empty": "This page is empty. Add sections so customers learn about your business and what you offer."
     }
   },
   "cms_metadata": {
@@ -4881,8 +4891,6 @@ export default {
     "adjust": "Adjust",
     "add_content_value_1": "Add content: {value_1}",
     "add_photo_value_1": "Add photo: {value_1}",
-    "pages_with_photos_build_client_trust_and_appear_in_search_result_previews": "Pages with photos build client trust and appear in search result previews.",
-    "this_page_is_empty_add_sections_so_visitors_learn_about_your_practice_and_offerings": "This page is empty. Add sections so visitors learn about your practice and offerings.",
     "add_a_block": "Add a block",
     "delete_article": "Delete article",
     "removed_from_the_channel": "Removed from the channel",

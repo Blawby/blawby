@@ -1815,8 +1815,6 @@
   "cms.adjust": "Điều chỉnh",
   "cms.add_content_value_1": "Thêm nội dung: {value_1}",
   "cms.add_photo_value_1": "Thêm ảnh: {value_1}",
-  "cms.pages_with_photos_build_client_trust_and_appear_in_search_result_previews": "Các trang có ảnh tạo niềm tin cho khách hàng và xuất hiện trong bản xem trước kết quả tìm kiếm.",
-  "cms.this_page_is_empty_add_sections_so_visitors_learn_about_your_practice_and_offerings": "Trang này đang trống. Hãy thêm các phần để khách truy cập tìm hiểu về văn phòng và dịch vụ của bạn.",
   "cms.add_a_block": "Thêm một khối",
   "cms.delete_article": "Xóa bài viết",
   "cms.removed_from_the_channel": "Đã gỡ khỏi kênh",
@@ -6377,5 +6375,15 @@
   "cms.this_date_is_open_in_your_calendar": "Ngày này còn trống trong lịch của bạn.",
   "cms.you_blocked_this_date": "Bạn đã chặn ngày này.",
   "cms.closed_in_your_regular_hours": "Đóng cửa theo giờ làm việc thường lệ của bạn.",
-  "cms.this_location_is_not_active": "Địa điểm này không hoạt động."
+  "cms.this_location_is_not_active": "Địa điểm này không hoạt động.",
+  "vertical.restaurant.page_photos": "Các trang có ảnh tạo niềm tin cho khách hàng và xuất hiện trong bản xem trước kết quả tìm kiếm.",
+  "vertical.experience.page_photos": "Các trang có ảnh tạo niềm tin cho khách hàng và xuất hiện trong bản xem trước kết quả tìm kiếm.",
+  "vertical.lodging.page_photos": "Các trang có ảnh tạo niềm tin cho khách lưu trú và xuất hiện trong bản xem trước kết quả tìm kiếm.",
+  "vertical.service.page_photos": "Các trang có ảnh tạo niềm tin cho thân chủ và xuất hiện trong bản xem trước kết quả tìm kiếm.",
+  "vertical.agency.page_photos": "Các trang có ảnh tạo niềm tin cho khách hàng và xuất hiện trong bản xem trước kết quả tìm kiếm.",
+  "vertical.restaurant.page_empty": "Trang này đang trống. Hãy thêm các phần để khách hàng tìm hiểu về doanh nghiệp và những gì bạn cung cấp.",
+  "vertical.experience.page_empty": "Trang này đang trống. Hãy thêm các phần để khách hàng tìm hiểu về doanh nghiệp và những gì bạn cung cấp.",
+  "vertical.lodging.page_empty": "Trang này đang trống. Hãy thêm các phần để khách lưu trú tìm hiểu về chỗ ở của bạn.",
+  "vertical.service.page_empty": "Trang này đang trống. Hãy thêm các phần để khách truy cập tìm hiểu về văn phòng và dịch vụ của bạn.",
+  "vertical.agency.page_empty": "Trang này đang trống. Hãy thêm các phần để khách hàng tìm hiểu về doanh nghiệp và những gì bạn cung cấp."
 }

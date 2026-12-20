@@ -17,6 +17,7 @@ import { createTenantPageBlock, isTenantPageBlockAllowed, tenantPageBlockRegistr
 import { reorderTenantPageRecords, tenantPageBlockLabel, tenantPageRecordNouns, tenantPageRecordTitle, type TenantPageBlockCollection } from '~/utils/tenant-page-block-sections'
 import { createTenantPageEditorData } from '~/utils/tenant-page-editor'
 import { markdownToPlainText } from '~/utils/markdown'
+import { getVerticalCopy } from '~/utils/vertical-copy'
 import { formatTimestamp } from '~/utils/timezone'
 import type { CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
 import { catalogPreview } from '~/server/utils/dashboard-editor-resources'
@@ -65,7 +66,7 @@ function pagesScreenPane(event: H3Event, slug: string, tasksOnly: boolean): Memb
     if (!isOrganizationWideRole(organization.role)) throw new HTTPError({ statusCode: 404, message: 'Not found or access denied' })
     const pages = plan.read(rows, organization.id).pages.slice().sort((left, right) => Number(right.path === '/') - Number(left.path === '/'))
     const base = `/dashboard/${encodeURIComponent(slug)}/website/pages`
-    const tasks = pageTasks(pages, slug, locale)
+    const tasks = pageTasks(pages, slug, locale, organization.vertical)
     const edited = (iso: string) => t('edited_value_1', { value_1: formatTimestamp(iso, locale, organization.timezone, { month: 'short', day: 'numeric', year: 'numeric' }) })
     // Every page is shown to visitors while the site is published, and none before.
     const live = organization.status === 'active'
@@ -93,16 +94,17 @@ type ListedPage = ReturnType<ReturnType<typeof prepareTenantPages>['read']>['pag
 export const sectionCount = (count: number, locale: string) => platformText(locale, count === 0 ? 'cms.no_sections_yet' : count === 1 ? 'cms.1_section' : 'cms.value_1_sections', { value_1: count })
 
 /** What the site's pages still need, each opening its page: an empty page needs sections, the home page a sharing photo, and a main page whose cover the site draws a cover. */
-export function pageTasks(pages: ListedPage[], slug: string, locale: string): CatalogRow[] {
+export function pageTasks(pages: ListedPage[], slug: string, locale: string, vertical: string | null): CatalogRow[] {
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
+  const copy = getVerticalCopy(vertical, locale)
   const base = `/dashboard/${encodeURIComponent(slug)}/website/pages`
   return pages.flatMap((page): CatalogRow[] => {
     // A task names its page as the page's card does, so the home page is Home.
     const title = page.path === '/' ? t('home') : page.title
-    if (page.section_count === 0) return [{ id: `task-empty-${page.id}`, group: 'tasks', label: t('add_content_value_1', { value_1: title }), summary: t('this_page_is_empty_add_sections_so_visitors_learn_about_your_practice_and_offerings'),
+    if (page.section_count === 0) return [{ id: `task-empty-${page.id}`, group: 'tasks', label: t('add_content_value_1', { value_1: title }), summary: copy.pageEmptyReason,
       value_detail: t('add_sections'), ...(page.image_url ? { image: page.image_url } : {}), to: `${base}/${encodeURIComponent(page.id)}` }]
     if (!page.image_url && !page.product_id && (page.path === '/' || page.draws_cover && ['/about', '/services', '/contact'].includes(page.path))) return [{ id: `task-photo-${page.id}`, group: 'tasks', label: t('add_photo_value_1', { value_1: title }),
-      summary: t('pages_with_photos_build_client_trust_and_appear_in_search_result_previews'), value_detail: t('add_photo'), to: page.path === '/'
+      summary: copy.pagePhotosReason, value_detail: t('add_photo'), to: page.path === '/'
         ? `/dashboard/${encodeURIComponent(slug)}/website/brand/sharing-image` : `${base}/${encodeURIComponent(page.id)}/photo` }]
     return []
   })
@@ -248,7 +250,7 @@ function pageDocument(event: H3Event, slug: string, editor: Editor, field?: 'tit
 }
 
 /** A section's heading as the host wrote it, and a plain line of what it says, for its row in the page's index. */
-function sectionText(data: Record<string, unknown>): { heading: string; excerpt: string } {
+export function sectionText(data: Record<string, unknown>): { heading: string; excerpt: string } {
   const text = (value: unknown) => typeof value === 'string' ? value.trim() : ''
   const markdown = text(data.markdown) || text(data.body)
   const opening = markdown.match(/^#{1,6}\s+(.+?)\s*#*\s*(?:\n|$)/)
@@ -301,7 +303,7 @@ function sectionDocument(event: H3Event, slug: string, editor: Editor, blockId: 
   const sent = [...blocks.slice(0, index), requestBlock(block, slot => own.has(slot)) as PageBlock, ...blocks.slice(creating ? index : index + 1)]
   const body = (next: PageBlock[]) => pageBody(page, next)
   const patch = (next: PageBlock[]) => ({ path: api, method: 'PATCH' as const, body: body(next) })
-  const fields = blockFields(locale, block, prefix, null, upload(editor.organization.id, locale), platform, { references: editor.references, recordScreens: true, grouped: true,
+  const fields = blockFields(locale, block, prefix, upload(editor.organization.id, locale), platform, { references: editor.references, recordScreens: true, grouped: true,
     sectionChoices: creating ? undefined : type => `${base}/sections/new?${new URLSearchParams({ type, after: block.id, insert: '1' })}` })
 
   const lists = Object.entries(definition.fields).flatMap(([name, field]) => field.kind === 'list' && field.of

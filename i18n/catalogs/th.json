@@ -1815,8 +1815,6 @@
   "cms.adjust": "ปรับ",
   "cms.add_content_value_1": "เพิ่มเนื้อหา: {value_1}",
   "cms.add_photo_value_1": "เพิ่มรูปภาพ: {value_1}",
-  "cms.pages_with_photos_build_client_trust_and_appear_in_search_result_previews": "หน้าที่มีรูปภาพสร้างความไว้วางใจให้ลูกความและแสดงในตัวอย่างผลการค้นหา",
-  "cms.this_page_is_empty_add_sections_so_visitors_learn_about_your_practice_and_offerings": "หน้านี้ว่างเปล่า เพิ่มส่วนต่างๆ เพื่อให้ผู้เยี่ยมชมรู้จักสำนักงานและบริการของคุณ",
   "cms.add_a_block": "เพิ่มบล็อก",
   "cms.delete_article": "ลบบทความ",
   "cms.removed_from_the_channel": "ลบออกจากช่องแล้ว",
@@ -6377,5 +6375,15 @@
   "cms.this_date_is_open_in_your_calendar": "วันนี้ว่างในปฏิทินของคุณ",
   "cms.you_blocked_this_date": "คุณบล็อกวันนี้แล้ว",
   "cms.closed_in_your_regular_hours": "ปิดตามเวลาทำการปกติของคุณ",
-  "cms.this_location_is_not_active": "สถานที่นี้ไม่ได้เปิดใช้งาน"
+  "cms.this_location_is_not_active": "สถานที่นี้ไม่ได้เปิดใช้งาน",
+  "vertical.restaurant.page_photos": "หน้าที่มีรูปภาพสร้างความไว้วางใจให้ลูกค้าและแสดงในตัวอย่างผลการค้นหา",
+  "vertical.experience.page_photos": "หน้าที่มีรูปภาพสร้างความไว้วางใจให้ลูกค้าและแสดงในตัวอย่างผลการค้นหา",
+  "vertical.lodging.page_photos": "หน้าที่มีรูปภาพสร้างความไว้วางใจให้แขกและแสดงในตัวอย่างผลการค้นหา",
+  "vertical.service.page_photos": "หน้าที่มีรูปภาพสร้างความไว้วางใจให้ลูกความและแสดงในตัวอย่างผลการค้นหา",
+  "vertical.agency.page_photos": "หน้าที่มีรูปภาพสร้างความไว้วางใจให้ลูกค้าและแสดงในตัวอย่างผลการค้นหา",
+  "vertical.restaurant.page_empty": "หน้านี้ว่างเปล่า เพิ่มส่วนต่างๆ เพื่อให้ลูกค้ารู้จักธุรกิจและสิ่งที่คุณนำเสนอ",
+  "vertical.experience.page_empty": "หน้านี้ว่างเปล่า เพิ่มส่วนต่างๆ เพื่อให้ลูกค้ารู้จักธุรกิจและสิ่งที่คุณนำเสนอ",
+  "vertical.lodging.page_empty": "หน้านี้ว่างเปล่า เพิ่มส่วนต่างๆ เพื่อให้แขกรู้จักที่พักของคุณ",
+  "vertical.service.page_empty": "หน้านี้ว่างเปล่า เพิ่มส่วนต่างๆ เพื่อให้ผู้เยี่ยมชมรู้จักสำนักงานและบริการของคุณ",
+  "vertical.agency.page_empty": "หน้านี้ว่างเปล่า เพิ่มส่วนต่างๆ เพื่อให้ลูกค้ารู้จักธุรกิจและสิ่งที่คุณนำเสนอ"
 }

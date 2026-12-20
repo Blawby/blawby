@@ -1784,8 +1784,6 @@
   "cms.adjust": "Ajuster",
   "cms.add_content_value_1": "Ajouter du contenu : {value_1}",
   "cms.add_photo_value_1": "Ajouter une photo : {value_1}",
-  "cms.pages_with_photos_build_client_trust_and_appear_in_search_result_previews": "Les pages avec photos inspirent confiance aux clients et apparaissent dans les aperçus des résultats de recherche.",
-  "cms.this_page_is_empty_add_sections_so_visitors_learn_about_your_practice_and_offerings": "Cette page est vide. Ajoutez des sections pour que les visiteurs découvrent votre cabinet et vos services.",
   "cms.add_a_block": "Ajouter un bloc",
   "cms.delete_article": "Supprimer l’article",
   "cms.removed_from_the_channel": "Supprimée du canal",
@@ -6377,5 +6375,15 @@
   "cms.this_date_is_open_in_your_calendar": "Cette date est libre dans votre calendrier.",
   "cms.you_blocked_this_date": "Vous avez bloqué cette date.",
   "cms.closed_in_your_regular_hours": "Fermé selon vos horaires habituels.",
-  "cms.this_location_is_not_active": "Cet établissement n’est pas actif."
+  "cms.this_location_is_not_active": "Cet établissement n’est pas actif.",
+  "vertical.restaurant.page_photos": "Les pages avec photos inspirent confiance aux clients et apparaissent dans les aperçus des résultats de recherche.",
+  "vertical.experience.page_photos": "Les pages avec photos inspirent confiance aux clients et apparaissent dans les aperçus des résultats de recherche.",
+  "vertical.lodging.page_photos": "Les pages avec photos inspirent confiance aux voyageurs et apparaissent dans les aperçus des résultats de recherche.",
+  "vertical.service.page_photos": "Les pages avec photos inspirent confiance aux clients et apparaissent dans les aperçus des résultats de recherche.",
+  "vertical.agency.page_photos": "Les pages avec photos inspirent confiance aux clients et apparaissent dans les aperçus des résultats de recherche.",
+  "vertical.restaurant.page_empty": "Cette page est vide. Ajoutez des sections pour que les clients découvrent votre entreprise et votre offre.",
+  "vertical.experience.page_empty": "Cette page est vide. Ajoutez des sections pour que les clients découvrent votre entreprise et votre offre.",
+  "vertical.lodging.page_empty": "Cette page est vide. Ajoutez des sections pour que les voyageurs découvrent vos logements.",
+  "vertical.service.page_empty": "Cette page est vide. Ajoutez des sections pour que les visiteurs découvrent votre cabinet et vos services.",
+  "vertical.agency.page_empty": "Cette page est vide. Ajoutez des sections pour que les clients découvrent votre entreprise et votre offre."
 }

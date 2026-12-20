@@ -3,6 +3,7 @@ import { HTTPError, type H3Event } from 'nitro'
 import { articleCategoriesQuery, readArticleCategories } from '~/server/utils/content/article-categories'
 import { prepareBlogList, prepareBlogPost, siteAuthorsQuery } from '~/server/utils/content/publishing'
 import { blockFields, blockMediaSlots, requestBlock, type EditorBlock } from '~/server/utils/block-fields'
+import { sectionText } from '~/server/utils/page-screens'
 import type { DashboardOrganizationRow, MemberPane } from '~/server/utils/dashboard-context'
 import { catalogPreview } from '~/server/utils/dashboard-editor-resources'
 import { applicationLocale, translationControl } from '~/server/utils/localization'
@@ -18,10 +19,9 @@ import { tenantPageBlockRegistry } from '~/utils/tenant-page-blocks'
 import { formatTimestamp } from '~/utils/timezone'
 import { tenantOrganizationOrigin } from '~/utils/tenant-organization-origin'
 
-/** What each block type starts as, and the order the Add rows list them in. */
+/** What each block type starts as, and the order the Add rows list them in. A heading is written in the text, with its H2 and H3. */
 const NEW_BLOCKS: Record<string, EditorBlock> = {
   markdown: { type: 'markdown', data: { markdown: '', editor_mode: 'rich' } },
-  heading: { type: 'heading', level: 2, data: { text: '' } },
   image: { type: 'image', data: { caption: '' }, media: [] },
   video: { type: 'video', data: { url: '', title: '', caption: '' } },
   faq: { type: 'faq', data: { source: 'page_qa' } },
@@ -144,7 +144,6 @@ function articleDocument(event: H3Event, slug: string, organization: DashboardOr
   // Blocks being added go after the saved block at `at` (-1 before the first, as a cover), where a block was put at the cursor, or at the end.
   const adding = added.map(type => structuredClone(NEW_BLOCKS[type]!))
   const blocks = at === null ? [...saved_blocks, ...adding] : [...saved_blocks.slice(0, at + 1), ...adding, ...saved_blocks.slice(at + 1)]
-  const placed = (saved: number) => at !== null && saved > at ? saved + adding.length : saved
   const registry = tenantPageBlockRegistry(locale)
   const here = `${base}/${encodeURIComponent(postId)}`
   const link = (to: string, extra: Record<string, string>) => ({ to, document: { kind: 'catalog_screen' as const, endpoint: contentScreenEndpoint(slug, 'article', { post_id: postId, ...collectionParam ? { collection: collectionParam } : {}, ...extra }) } })
@@ -163,9 +162,11 @@ function articleDocument(event: H3Event, slug: string, organization: DashboardOr
     ...blocks.flatMap((block, index) => {
       const prefix = `content_blocks.${index}`
       const text = block.type === 'markdown'
-      const controls = blockFields(locale, block, prefix, text ? null : index + 1, upload, platform, { split: { list: 'content_blocks', index,
+      const controls = blockFields(locale, block, prefix, upload, platform, { split: { list: 'content_blocks', index,
         rest: structuredClone(NEW_BLOCKS.markdown!) as unknown as Record<string, unknown>, to: type => tail({ add: type, at: String(index) }, creating ? createdPath : here) } })
-      if (!text) return controls
+      // A heading reads as one on the page, at the level it was written; any other block is its own part of the article, under its name.
+      if (block.type === 'heading') return controls.flatMap((field): CatalogField[] => field.key === `${prefix}.level` ? [] : [{ ...field, label: registry.heading.label, canvas: 'heading' }])
+      if (!text) return controls.map((field, at) => at === 0 ? { ...field, section_heading: registry[block.type as keyof typeof registry]?.label ?? block.type } : field)
       return controls.flatMap((field): CatalogField[] => {
         if (field.key === `${prefix}.data.title` && !field.value) return []
         return [{ ...field, ...(field.key === `${prefix}.data.markdown` ? { canvas: 'body', label: t('article_body') } : { canvas: 'heading' }) }]
@@ -178,6 +179,13 @@ function articleDocument(event: H3Event, slug: string, organization: DashboardOr
   // A block change reloads the form from its saved article.
   const needsSaved = t('save_changes')
   const requests = (body: Record<string, unknown>) => [{ path: `${api}/${encodeURIComponent(postId)}`, method: 'PATCH' as const, body: { updated_at: post!.updated_at, ...body } }]
+  // A block is named by its own words, its heading or how it opens, else by its kind.
+  const named = (index: number) => {
+    const block = saved_blocks[index]!
+    const { heading, excerpt } = sectionText(block.data)
+    const words = heading || excerpt
+    return words ? words.length > 48 ? `${words.slice(0, 47).trimEnd()}…` : words : registry[block.type as keyof typeof registry]?.label ?? block.type
+  }
   const blockRows = (index: number): CatalogRow[] => {
     if (!post) return []
     const move = (direction: -1 | 1): CatalogRow[] => {
@@ -185,12 +193,11 @@ function articleDocument(event: H3Event, slug: string, organization: DashboardOr
       if (target < 0 || target >= saved_blocks.length) return []
       const next = [...saved_blocks]
       ;[next[index], next[target]] = [next[target]!, next[index]!]
-      return [{ id: `block-${index}-${direction < 0 ? 'up' : 'down'}`, group: 'blocks', label: `${registry[saved_blocks[index]!.type as keyof typeof registry]?.label ?? saved_blocks[index]!.type} ${placed(index) + 1}: ${t(direction < 0 ? 'move_up' : 'move_down')}`, needs_saved: needsSaved,
+      return [{ id: `block-${index}-${direction < 0 ? 'up' : 'down'}`, group: 'blocks', label: `${named(index)}: ${t(direction < 0 ? 'move_up' : 'move_down')}`, needs_saved: needsSaved,
         action: { kind: 'request', label: t(direction < 0 ? 'move_up' : 'move_down'), requests: requests({ content_blocks: next }) } }]
     }
     const remaining = saved_blocks.filter((_, at) => at !== index)
-    const name = registry[saved_blocks[index]!.type as keyof typeof registry]?.label ?? saved_blocks[index]!.type
-    return [...move(-1), ...move(1), { id: `block-${index}-remove`, group: 'blocks', label: `${name} ${placed(index) + 1}: ${t('remove')}`, needs_saved: needsSaved,
+    return [...move(-1), ...move(1), { id: `block-${index}-remove`, group: 'blocks', label: `${named(index)}: ${t('remove')}`, needs_saved: needsSaved,
       action: { kind: 'request', label: t('remove'), requests: requests({ content_blocks: remaining }) } }]
   }
   const addRows: CatalogRow[] = Object.keys(NEW_BLOCKS).map(type => ({ id: `add-${type}`, group: 'add', label: t('add_value_1', { value_1: registry[type as keyof typeof registry].label }), needs_saved: needsSaved,

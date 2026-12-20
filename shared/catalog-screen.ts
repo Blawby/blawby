@@ -183,6 +183,12 @@ const catalogRowSchema = z.object({
   local_timestamp: z.optional(z.object({ at: z.iso.datetime(), locale: z.string() })),
   search_text: z.optional(z.string()), lines: z.optional(z.array(z.string())), value: z.optional(z.string()), value_detail: z.optional(z.string()), value_align: z.optional(z.literal('end')),
   button: z.optional(z.literal('primary')),
+  /** A primary row drawn but not yet pressable, as an agreement whose requirements are not all met. */
+  disabled: z.optional(z.literal(true)),
+  /** A card's `value` is its large figure at the foot, under its label and summary, as Airbnb's Menu Earnings. */
+  value_style: z.optional(z.literal('figure')),
+  /** A banner on the muted tint rather than the card colour, as Airbnb's Menu "Create a new listing". */
+  filled: z.optional(z.literal(true)),
   pill_action: z.optional(z.literal(true)),
   wide_only: z.optional(z.literal(true)),
   selected_marker: z.optional(z.literal(true)),
@@ -582,6 +588,8 @@ const catalogScreenSchema = z.object({
     /** Today where the member's schedule is, by the server's clock: time off's calendar opens on it. Present once the schedule has a time zone. */
     today: z.optional(z.string()),
     weekday: z.optional(z.int().check(z.gte(0)).check(z.lte(6))), max_length: z.optional(z.number().check(z.positive())),
+    /** The account's name: a profile's name field shows it until a public name is saved, as the profile card does. */
+    account_name: z.optional(z.string()),
     options: z.optional(z.array(z.object({ value: z.string(), label: z.string() }))),
   })), /** A preview in a full-screen frame: a signed website, or rows of private content or choices from its document. */
   preview: z.optional(z.object({ url: z.nullable(z.string()), title: z.string(), share: z.optional(z.object({ url: z.url(), label: z.string(), copied: z.string() })), error: z.optional(z.string()), rows: z.optional(z.array(catalogRowSchema)),
@@ -873,9 +881,9 @@ export function googleMapsScreenEndpoint(slug: string, location?: string | null,
   return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'integration', provider: 'google-maps', ...location ? { location } : {}, ...search ? { search: 'true' } : {} })
 }
 
-/** The Connections list, filtered to one plan (`all` shows every row). */
-export function integrationsListEndpoint(slug: string, plan = 'all') {
-  return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'integrations', plan })
+/** The Connections list, filtered to one category (`all` shows every row). */
+export function integrationsListEndpoint(slug: string, category = 'all') {
+  return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'integrations', category })
 }
 
 export function paymentsScreenEndpoint(slug: string, leaf: 'index' | 'payout-method' | 'surcharge' | 'unpaid') {

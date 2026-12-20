@@ -167,7 +167,7 @@ export function catalogDocumentPane(event: H3Event, slug: string, query: Record<
     : query.view === 'integration' && typeof query.provider === 'string' && integrationProvider(query.provider)
       ? integrationScreenPane(event, slug, query.provider, typeof query.account_id === 'string' ? query.account_id : null, query.service === 'managed-ads')
     : query.view === 'hostaway-migration' ? hostawayScreenPane(event, slug)
-    : query.view === 'integrations' ? integrationsListPane(event, slug, typeof query.plan === 'string' ? query.plan : 'all')
+    : query.view === 'integrations' ? integrationsListPane(event, slug, typeof query.category === 'string' ? query.category : 'all')
     : query.view === 'billing' && BILLING_LEAVES.some(leaf => leaf === query.leaf) ? billingScreenPane(event, slug, query.leaf as BillingLeaf)
     : query.view === 'listing' && typeof query.product_id === 'string' && typeof query.screen === 'string' ? productScreenPane(event, slug, query.product_id, query.screen, listingLocation(query)) : undefined
   if (!pane) return undefined

@@ -669,7 +669,7 @@ const GUEST_DISCONNECTED_MESSAGE = 'This home is disconnected from Airbnb, so it
 
 /** Where a member's reply to the guest goes, or why it cannot go anywhere. */
 export type GuestReplyDestination =
-  | { channel: 'airbnb'; mapping: ChannelThreadMapping }
+  | { channel: 'airbnb'; mapping: ChannelThreadMapping & { property_id: string | null } }
   | { channel: MetaProvider; address: MetaThreadAddress }
   | { channel: 'email'; email: string }
   | { channel: 'account'; email: string | null }

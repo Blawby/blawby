@@ -125,7 +125,7 @@ useSchemaOrg(computed(() => {
     } : {}),
     review: allReviews.value.map(r => ({
       '@type': 'Review',
-      author: { '@type': 'Person', name: r.author_name || t('site.qa.guest') },
+      author: { '@type': 'Person', name: r.author_name || t(unnamedReviewerKey(organization.vertical)) },
       datePublished: r.source === 'google_places' ? r.original_review_date : r.created_at,
       reviewBody: r.content ?? '',
       reviewRating: { '@type': 'Rating', ratingValue: r.rating, bestRating: 5 }

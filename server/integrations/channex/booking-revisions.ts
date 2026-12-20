@@ -3,7 +3,7 @@ import { execute, queryFirst, type DbClient } from '~/server/db'
 import { applyChannelBooking, type ChannelBooking } from '~/server/domain/stays'
 import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
 import { describeErrorForTelemetry } from '~/shared/error-telemetry'
-import { channexGet, channexList, channexRequest, VRBO_CHANNEL, type ChannexEnv } from './client'
+import { channexAccount, channexGet, channexList, channexRequest, VRBO_CHANNEL, type ChannexEnv } from './client'
 import { ChannexDataError, integer, nullableString, object, string, type Resource } from './data'
 
 import type { GuestInboxPublicationEnv } from '~/server/cloudflare/guest-inbox-events'
@@ -92,10 +92,12 @@ function importedRevision(revision: Resource): boolean {
 }
 
 /** One revision: read, land, acknowledge. Throws on anything short of the acknowledgement. */
-export async function applyBookingRevision(db: DbClient, env: ChannexEnv & GuestInboxPublicationEnv & CloudflareEnv, revisionId: string): Promise<RevisionOutcome> {
+export async function applyBookingRevision(db: DbClient, env: ChannexEnv & GuestInboxPublicationEnv & CloudflareEnv, revisionId: string, expectedPropertyId?: string): Promise<RevisionOutcome> {
   let revision: Resource
   try {
-    revision = await channexGet(env, `/booking_revisions/${encodeURIComponent(revisionId)}`, 'booking_revision')
+    if (env.CHANNEX_STAGING_ROUTE !== undefined && !expectedPropertyId) throw new ChannexDataError('Missing webhook property ID')
+    revision = await channexGet(expectedPropertyId ? channexAccount(env, expectedPropertyId) : env, `/booking_revisions/${encodeURIComponent(revisionId)}`, 'booking_revision')
+    if (revision.id !== revisionId || (expectedPropertyId && revision.attributes.property_id !== expectedPropertyId)) throw new ChannexDataError('Booking revision does not match the webhook')
   } catch (error) {
     await log(db, { organizationId: null, productId: null, revisionId, status: 'failed', detail: describeErrorForTelemetry(error) })
     throw error
@@ -109,10 +111,11 @@ export async function applyBookingRevision(db: DbClient, env: ChannexEnv & Guest
  * thread naming it) is landed before anything is built on it.
  */
 export async function pendingBookingRevisions(env: ChannexEnv, propertyId: string, bookingId: string): Promise<Resource[]> {
-  const revisions = await channexList(env, '/booking_revisions/feed', 'booking_revision', {
+  const revisions = await channexList(channexAccount(env, propertyId), '/booking_revisions/feed', 'booking_revision', {
     'filter[property_id]': propertyId,
     'order[inserted_at]': 'asc',
   })
+  if (revisions.some(row => row.attributes.property_id !== propertyId)) throw new ChannexDataError('Booking feed contains another property')
   return revisions.filter(revision => revision.attributes.booking_id === bookingId)
 }
 
@@ -131,9 +134,10 @@ export async function landBookingRevision(db: DbClient, env: ChannexEnv & GuestI
       if (await connection.finishHostedProperty(mapping.product_id, VRBO_CHANNEL)) mapping.enabled = 1
     }
     if (!mapping || mapping.enabled !== 1) {
+      if (env.CHANNEX_STAGING_ROUTE !== undefined) throw new ChannexDataError('Booking property is not ready during account transition')
       // D-G: a home nobody connected, or one disconnected, takes nothing; the revision is logged and acknowledged.
       await log(db, { organizationId: mapping?.organization_id ?? null, productId: mapping?.product_id ?? null, revisionId, status: 'ignored_disconnected', detail: `property ${propertyId}` })
-      await channexRequest(env, `/booking_revisions/${encodeURIComponent(revisionId)}/ack`, 'POST', {})
+      await channexRequest(channexAccount(env, propertyId), `/booking_revisions/${encodeURIComponent(revisionId)}/ack`, 'POST', {})
       return { status: 'ignored_disconnected' }
     }
     const booking = revisedBooking(revision, propertyId)
@@ -148,7 +152,7 @@ export async function landBookingRevision(db: DbClient, env: ChannexEnv & GuestI
     // revision from its feed it cannot be recovered from there. The row reads
     // `applied` until the acknowledgement is confirmed.
     const entry = await log(db, { organizationId: mapping.organization_id, productId: mapping.product_id, revisionId, status: 'applied', detail: stay.overbooked ? 'overbooked' : undefined })
-    await channexRequest(env, `/booking_revisions/${encodeURIComponent(revisionId)}/ack`, 'POST', {})
+    await channexRequest(channexAccount(env, propertyId), `/booking_revisions/${encodeURIComponent(revisionId)}/ack`, 'POST', {})
     await execute(db, "UPDATE channel_sync_log SET status = 'acknowledged' WHERE id = ?", [entry])
     return { status: 'acknowledged', booking_id: stay.id, overbooked: stay.overbooked }
   } catch (error) {

@@ -535,8 +535,8 @@ for (const collection of ['blog', 'docs'] as const) {
       // While an edit is unsaved a block's move row waits for it, and its name says the block, the move, where the block is and why it waits.
       const saved = await call('get_blog_post', { post_id: id }) as Post & { updated_at: string }
       await call('update_blog_post', { post_id: id, updated_at: saved.updated_at, content_blocks: [
-        { type: 'markdown', data: { markdown: 'Article keyword editing evidence.' } },
-        { type: 'markdown', data: { markdown: '## Documents to bring\n\nThe letters and forms about the case.' } },
+        { type: 'markdown', data: { markdown: 'Article keyword editing evidence.', editor_mode: 'rich' } },
+        { type: 'markdown', data: { markdown: '## Documents to bring\n\nThe letters and forms about the case.', editor_mode: 'rich' } },
       ] })
       expect((await page.goto(`${root}/${id}`))?.status()).toBe(200)
       await page.getByLabel('Title', { exact: true }).fill(`${title} edited`)

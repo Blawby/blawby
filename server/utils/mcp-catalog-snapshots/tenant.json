@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:8e391ca0ab663e11f85f66da7d7067fced2c41954bfff607f233209e24fb127d",
-  "documentationFingerprint": "sha256:91317b058aad75d63d261222f0b4c1f7f6f865d2f87113e0850fe0871ac91c5e",
+  "fingerprint": "sha256:a6544d638a5ef4c50ccb070f86e3349297db803c3f8fcd63ac6fcdcc2cb8cc81",
+  "documentationFingerprint": "sha256:ad962df4acfd832d3cae1e5c83ebdbc16701b619c77f1401c5f869469fc52788",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -13202,6 +13202,12 @@
                       "minimum": 1,
                       "type": [
                         "integer",
+                        "null"
+                      ]
+                    },
+                    "unit_id": {
+                      "type": [
+                        "string",
                         "null"
                       ]
                     },
@@ -32601,6 +32607,12 @@
                     "minimum": 1,
                     "type": [
                       "integer",
+                      "null"
+                    ]
+                  },
+                  "unit_id": {
+                    "type": [
+                      "string",
                       "null"
                     ]
                   },
@@ -62105,6 +62117,12 @@
                       "null"
                     ]
                   },
+                  "unit_id": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "year_built": {
                     "description": "Year the property was built; null when not said.",
                     "maximum": 9007199254740991,
@@ -73985,7 +74003,7 @@
     {
       "name": "get_stay_calendar",
       "title": "Get stay calendar",
-      "description": "Read every night of a date range at one home: availability, nightly price, booking restrictions, the stays holding those nights and any stay checking out on its first day. Returns scheduling details; each stay is its dates, status, guest and party; members read the guest’s first name and no channel. Owners and admins use get_product_booking for one booking’s contact and payment details, or get_product for the home’s photos and room groups.",
+      "description": "Read every night of a date range at one home: availability, nightly price, booking restrictions, the stays holding those nights and any stay checking out on its first day. Returns scheduling details; each stay is its dates, status, guest and party; members read the guest’s first name and no channel. Owners and admins use get_product_booking for one booking’s contact and payment details, or get_product for the home’s photos and room groups. Also returns home.unit_id and each unavailable night’s sibling_closure code (booked or blocked), with source home and reservation fields only when the caller may read them.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -74482,9 +74500,16 @@
               "timezone": {
                 "minLength": 1,
                 "type": "string"
+              },
+              "unit_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
+              "unit_id",
               "product_id",
               "name",
               "internal_name",
@@ -74541,6 +74566,9 @@
                 "closed": {
                   "type": "boolean"
                 },
+                "closed_on_home": {
+                  "type": "boolean"
+                },
                 "closed_to_arrival": {
                   "type": "boolean"
                 },
@@ -74563,6 +74591,45 @@
                 "price_minor": {
                   "type": [
                     "integer",
+                    "null"
+                  ]
+                },
+                "sibling_closure": {
+                  "properties": {
+                    "booking_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "code": {
+                      "enum": [
+                        "booked",
+                        "blocked"
+                      ],
+                      "type": "string"
+                    },
+                    "internal_name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "product_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "product_id",
+                    "internal_name",
+                    "booking_id",
+                    "code"
+                  ],
+                  "type": [
+                    "object",
                     "null"
                   ]
                 },
@@ -78567,6 +78634,12 @@
                 "slug": {
                   "type": "string"
                 },
+                "unit_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "variant_count": {
                   "type": "integer"
                 }
@@ -82199,6 +82272,12 @@
                 },
                 "slug": {
                   "type": "string"
+                },
+                "unit_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "variant_count": {
                   "type": "integer"
@@ -101812,6 +101891,12 @@
                         "null"
                       ]
                     },
+                    "unit_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
                     "year_built": {
                       "description": "Year the property was built; null when not said.",
                       "maximum": 9007199254740991,
@@ -115551,6 +115636,12 @@
                 "slug": {
                   "type": "string"
                 },
+                "unit_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "variant_count": {
                   "type": "integer"
                 }
@@ -118938,9 +119029,16 @@
               "timezone": {
                 "minLength": 1,
                 "type": "string"
+              },
+              "unit_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
+              "unit_id",
               "product_id",
               "name",
               "internal_name",
@@ -118997,6 +119095,9 @@
                 "closed": {
                   "type": "boolean"
                 },
+                "closed_on_home": {
+                  "type": "boolean"
+                },
                 "closed_to_arrival": {
                   "type": "boolean"
                 },
@@ -119019,6 +119120,45 @@
                 "price_minor": {
                   "type": [
                     "integer",
+                    "null"
+                  ]
+                },
+                "sibling_closure": {
+                  "properties": {
+                    "booking_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "code": {
+                      "enum": [
+                        "booked",
+                        "blocked"
+                      ],
+                      "type": "string"
+                    },
+                    "internal_name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "product_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "product_id",
+                    "internal_name",
+                    "booking_id",
+                    "code"
+                  ],
+                  "type": [
+                    "object",
                     "null"
                   ]
                 },
@@ -135383,6 +135523,13 @@
                   "null"
                 ]
               },
+              "unit_with_product_id": {
+                "description": "Save separately: the product_id of another home of this business puts this home in that home’s physical unit; null takes this home out of its unit. The unit read back is stay.unit_id. A night booked or blocked on one home of a unit is unavailable on the others, and opening a blocked night opens it on all of them; prices, minimum stays and content stay separate for each home. Refused while both homes have reservations on the same nights.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "year_built": {
                 "description": "Year the property was built; null when not said.",
                 "maximum": 9007199254740991,
@@ -138215,6 +138362,12 @@
                     "minimum": 1,
                     "type": [
                       "integer",
+                      "null"
+                    ]
+                  },
+                  "unit_id": {
+                    "type": [
+                      "string",
                       "null"
                     ]
                   },
@@ -148531,18 +148684,18 @@
         "text": "Update the catalog from: <items_description> Use get_workspace_context, list_organizations and list_locations to resolve the business and explicit location. Read every relevant list_location_products and list_collections page before matching existing IDs. For a restaurant menu, use update_menu with a stable idempotency_key, the stated sections and prices. Match existing product, variant, price and collection IDs. Omitted items and order remain; use set_collection_products or reorder_collections only when the user requests a complete new order. For other products, use create_product for new entries or update_product for partial edits. Use reconcile_products only when the user requests complete replacement of the supplied entries. Ask for missing prices or booking facts. Use get_product and list_location_products to read back the result, then open the returned public URL before reporting completion."
       },
       "toolContracts": {
-        "create_product": "sha256:cc94078fffe2dec79d52802600c81af92b4d77e34e3379a4a225692e3ea9dc11",
-        "get_product": "sha256:485f2cf7ee291e14fa732fd8c8cd611791493da2642ef1288fa2dbf4fb645c7e",
+        "create_product": "sha256:0226dd387502aed0c9f8a0afa14d978e788af2e4172ba2f67c830a2a732b3da4",
+        "get_product": "sha256:d7919bdfc9c8aeb1079cd0da2e03e8e1d23ff0fb249b76b9cec98ddb00894e61",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_collections": "sha256:7eb8f62291a619df46fa146bc6142f898aac1de8bda513b7a0bf92182faff563",
-        "list_location_products": "sha256:1daa691e9f5ee49957b2c73141c5fc3bced3d5a4fbba3322d2112befef4ccc53",
+        "list_location_products": "sha256:480875776c104f109d2db16f6152aaa788d06187ea6a75ab61592710c1886097",
         "list_locations": "sha256:7dd88e7fc4bd7ec81ea85799fc2bfd56d6e492a30ddab39669e4286937b9efdd",
         "list_organizations": "sha256:dc1b45423396a800e47e6ca24661305ab670a033738f7ceecc6e8e021ddd3ca9",
-        "reconcile_products": "sha256:531a668fe779775c30c4e4d02dc9867bafde401efd07c86df33f9db3841cf342",
+        "reconcile_products": "sha256:af3bb28f2f1b919e7faa8424fad305fbc518526e9ee253320f8ac24ff3c89c89",
         "reorder_collections": "sha256:c8ad3c90e1fe802222fc5c184e33daa7f2f71b24f6161eddc408f1b1e485a59b",
-        "set_collection_products": "sha256:547c0dcabda1318de7e48e14d32ddbd51dcf806cec9ed415f14fad81de321aef",
+        "set_collection_products": "sha256:8d8b4635380666c1e463edd4f7c73fb821b62984d062071ba0632088664bc32f",
         "update_menu": "sha256:45c36d8a872dd3bc66796ef5f0369f8274eab00f02dbd280a7eabdf1f05d45ad",
-        "update_product": "sha256:ebfdebea9a764d38379ecf1ccf4f722dbd94d4f19ca0e4d857ca1745f965655c"
+        "update_product": "sha256:210993aaf27cf74172273c0486e48a4f45d232441359c26835b5fd54142de711"
       }
     },
     {
@@ -148586,12 +148739,12 @@
       },
       "toolContracts": {
         "attach_media": "sha256:ef28a06aa640019e8e9a25cb0b44cd7b0b40284dec24c251cc8d7d622cd894ea",
-        "create_product": "sha256:cc94078fffe2dec79d52802600c81af92b4d77e34e3379a4a225692e3ea9dc11",
-        "get_product": "sha256:485f2cf7ee291e14fa732fd8c8cd611791493da2642ef1288fa2dbf4fb645c7e",
+        "create_product": "sha256:0226dd387502aed0c9f8a0afa14d978e788af2e4172ba2f67c830a2a732b3da4",
+        "get_product": "sha256:d7919bdfc9c8aeb1079cd0da2e03e8e1d23ff0fb249b76b9cec98ddb00894e61",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_locations": "sha256:7dd88e7fc4bd7ec81ea85799fc2bfd56d6e492a30ddab39669e4286937b9efdd",
         "list_product_booking_sessions": "sha256:3649a6bc69afde8d124ed5c8452177c30a70dad2c9301cc7d3f10c9522536376",
-        "list_products": "sha256:76e112cfe8092528c778c4d066d079837db14504dab1eec99eefd21b499e7970",
+        "list_products": "sha256:accee6e93602f9ff06a65aa8762710a23976d6c9a25118e671e64248d7ef86b9",
         "save_media_attachment": "sha256:9e94cbbd35ad3be197175c7b9474fd203d482dbf7e8ba77f724c270c536e1a97"
       }
     },
@@ -148654,7 +148807,7 @@
         "attach_media": "sha256:ef28a06aa640019e8e9a25cb0b44cd7b0b40284dec24c251cc8d7d622cd894ea",
         "get_location": "sha256:eeb473e44df629a24ceb82a2db6873a6b1f108dd852c2fa923f605a637439f34",
         "get_post": "sha256:fd95e9d97a5f0624dda58886752832eee80a1fef08c9c7a64d8c2af4ff3481d1",
-        "get_product": "sha256:485f2cf7ee291e14fa732fd8c8cd611791493da2642ef1288fa2dbf4fb645c7e",
+        "get_product": "sha256:d7919bdfc9c8aeb1079cd0da2e03e8e1d23ff0fb249b76b9cec98ddb00894e61",
         "get_site_page": "sha256:d8c324f540cb1a95378e24dc7e6a303b1e35d6eb0096788861962f242bf7ea5c",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "save_media_attachment": "sha256:9e94cbbd35ad3be197175c7b9474fd203d482dbf7e8ba77f724c270c536e1a97",
@@ -148670,14 +148823,14 @@
         "text": "Use get_workspace_context and list_organizations to resolve the business. For an unfinished website use get_website_draft, save_website_draft and publish_website with the returned draft_id and updated_at. For an existing website use get_organization, list_locations, list_site_pages, get_site_page and list_products to identify the missing facts. Check for missing brand assets like logo, favicon, social card, palette colors, hero media, and about page story. Ask for those facts, use update_organization_settings, update_site_page, update_menu or create_product for the requested setup, and read back its public result."
       },
       "toolContracts": {
-        "create_product": "sha256:cc94078fffe2dec79d52802600c81af92b4d77e34e3379a4a225692e3ea9dc11",
+        "create_product": "sha256:0226dd387502aed0c9f8a0afa14d978e788af2e4172ba2f67c830a2a732b3da4",
         "get_organization": "sha256:be4891efa8ad393a88869138bf2dacb5a66a3af6005298cfbd261f378cb6c1aa",
         "get_site_page": "sha256:d8c324f540cb1a95378e24dc7e6a303b1e35d6eb0096788861962f242bf7ea5c",
         "get_website_draft": "sha256:554f9864f2ddc0d2e95c76d6fb84236893dddba9dcfc978b0ae11f8db403911e",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_locations": "sha256:7dd88e7fc4bd7ec81ea85799fc2bfd56d6e492a30ddab39669e4286937b9efdd",
         "list_organizations": "sha256:dc1b45423396a800e47e6ca24661305ab670a033738f7ceecc6e8e021ddd3ca9",
-        "list_products": "sha256:76e112cfe8092528c778c4d066d079837db14504dab1eec99eefd21b499e7970",
+        "list_products": "sha256:accee6e93602f9ff06a65aa8762710a23976d6c9a25118e671e64248d7ef86b9",
         "list_site_pages": "sha256:5a49aa342807192ee45d329880f2f459d1914154e9a04a43562c0ea3587879cc",
         "publish_website": "sha256:e6856cc57434225006a35c794253cbd35a838569f2dd13bdf7698da06dc73507",
         "save_website_draft": "sha256:99eca6e87c35fc558ea59ef670eded72d9b5c7c7d40ac4dd07ac3d6cfb024b13",
@@ -148696,14 +148849,14 @@
       },
       "toolContracts": {
         "get_location": "sha256:eeb473e44df629a24ceb82a2db6873a6b1f108dd852c2fa923f605a637439f34",
-        "get_product": "sha256:485f2cf7ee291e14fa732fd8c8cd611791493da2642ef1288fa2dbf4fb645c7e",
+        "get_product": "sha256:d7919bdfc9c8aeb1079cd0da2e03e8e1d23ff0fb249b76b9cec98ddb00894e61",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_locations": "sha256:7dd88e7fc4bd7ec81ea85799fc2bfd56d6e492a30ddab39669e4286937b9efdd",
         "list_product_booking_sessions": "sha256:3649a6bc69afde8d124ed5c8452177c30a70dad2c9301cc7d3f10c9522536376",
-        "list_products": "sha256:76e112cfe8092528c778c4d066d079837db14504dab1eec99eefd21b499e7970",
+        "list_products": "sha256:accee6e93602f9ff06a65aa8762710a23976d6c9a25118e671e64248d7ef86b9",
         "replace_product_weekly_schedule": "sha256:114e8115176adaa1707ba8ca9cae7026ffd2ab4803fa566c727b7bd7c2c83e9b",
         "set_product_booking_config": "sha256:4e62e20e1df99062c81b1fee74b2d0c9c8fa6aa9451a48702bf19e059374b5b3",
-        "update_product": "sha256:ebfdebea9a764d38379ecf1ccf4f722dbd94d4f19ca0e4d857ca1745f965655c"
+        "update_product": "sha256:210993aaf27cf74172273c0486e48a4f45d232441359c26835b5fd54142de711"
       }
     },
     {
@@ -148719,10 +148872,10 @@
         "get_site_page": "sha256:d8c324f540cb1a95378e24dc7e6a303b1e35d6eb0096788861962f242bf7ea5c",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_media_assets": "sha256:d65b8fcf9714e2530392479cf8800e539dae7a156e83432e541e3be45ae5f98d",
-        "list_products": "sha256:76e112cfe8092528c778c4d066d079837db14504dab1eec99eefd21b499e7970",
+        "list_products": "sha256:accee6e93602f9ff06a65aa8762710a23976d6c9a25118e671e64248d7ef86b9",
         "list_site_pages": "sha256:5a49aa342807192ee45d329880f2f459d1914154e9a04a43562c0ea3587879cc",
         "set_media": "sha256:fddcc4c277b0d824166065874367f1af5b32b7ac8cfb8577c0f6ad4414245aee",
-        "update_product": "sha256:ebfdebea9a764d38379ecf1ccf4f722dbd94d4f19ca0e4d857ca1745f965655c",
+        "update_product": "sha256:210993aaf27cf74172273c0486e48a4f45d232441359c26835b5fd54142de711",
         "update_site_page": "sha256:28a2b846455317d87fedb0c39469714529bf778212f6995fd8519669cd66ea8c"
       }
     },
@@ -148738,14 +148891,14 @@
         "create_post": "sha256:a2a95f5e752b47a10f2d42dfaaca0caca19afd2a4110adc3fd97dad2eb8a763a",
         "get_conversation": "sha256:b0da81e73c18e216396459dc2ca6aff858c7924d5b18c7544dda4e1d4ac90cfd",
         "get_organization_analytics": "sha256:8d705d1cdd0500a52acd22156d48437aaf6db7d17b2cccc7933fb793b1b2980d",
-        "get_product": "sha256:485f2cf7ee291e14fa732fd8c8cd611791493da2642ef1288fa2dbf4fb645c7e",
+        "get_product": "sha256:d7919bdfc9c8aeb1079cd0da2e03e8e1d23ff0fb249b76b9cec98ddb00894e61",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_conversations": "sha256:548aedc73057f872da670c08cbbba07d83eebb5544ef04dc6b5f0efc81749918",
         "list_product_booking_sessions": "sha256:3649a6bc69afde8d124ed5c8452177c30a70dad2c9301cc7d3f10c9522536376",
-        "list_products": "sha256:76e112cfe8092528c778c4d066d079837db14504dab1eec99eefd21b499e7970",
+        "list_products": "sha256:accee6e93602f9ff06a65aa8762710a23976d6c9a25118e671e64248d7ef86b9",
         "publish_post": "sha256:752fb1e9c0267e6ba03088081fa8a0e5c5f8034640f03df3c52078a8df8f95d4",
         "send_message": "sha256:85dc785dc198b1691b30e562b7a0e596da7a387a23ca51a439010a15f42e589b",
-        "update_product": "sha256:ebfdebea9a764d38379ecf1ccf4f722dbd94d4f19ca0e4d857ca1745f965655c"
+        "update_product": "sha256:210993aaf27cf74172273c0486e48a4f45d232441359c26835b5fd54142de711"
       }
     }
   ]

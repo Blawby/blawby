@@ -4,7 +4,7 @@ import type { CloudflareEnv } from '../../server/utils/auth.ts'
 import { Miniflare } from 'miniflare'
 import { bindDatabaseEvents } from '../../server/db/index.ts'
 import { createProduct } from '../../server/utils/product-management.ts'
-import { applyChannelBooking, cancelStay, createStay, getStay, releaseStayNights, setStayNights, updateStay } from '../../server/domain/stays.ts'
+import { applyChannelBooking, cancelStay, createStay, getStay, readStayHome, releaseStayNights, setStayNights, setStayUnit, updateStay } from '../../server/domain/stays.ts'
 import { applyBookingRevision } from '../../server/integrations/channex/booking-revisions.ts'
 import { ChannexConnection } from '../../server/integrations/channex/channel-connection.ts'
 import { startVrboSetup, vrboHomes } from '../../server/integrations/channex/hosted-channel.ts'
@@ -198,7 +198,7 @@ test('a channel booking lands, repeats and stale deliveries change nothing, an o
     assert.deepEqual(channex.availability, [])
     await queue.drain(env, 'stay.changed')
     // The channel booking's nights are sent too: its first three, the fourth its modification added, then the host stay's.
-    assert.deepEqual(channex.availability.map(entry => [entry.date_from, entry.date_to, entry.availability]), [['2027-01-10', '2027-01-12', 0], ['2027-01-13', '2027-01-13', 0], ['2027-02-01', '2027-02-02', 0]])
+    assert.deepEqual(channex.availability.map(entry => [entry.date_from, entry.date_to, entry.availability]).sort(), [['2027-01-10', '2027-01-12', 0], ['2027-01-13', '2027-01-13', 0], ['2027-02-01', '2027-02-02', 0]])
     channex.revise('rev-2', { ...booking, id: 'bk-2', arrival: '2027-02-02', departure: '2027-02-04' }, '2026-10-15T02:00:00Z')
     channex.beforeAck = async revisionId => {
       if (revisionId !== 'rev-2') return
@@ -223,7 +223,7 @@ test('a channel booking lands, repeats and stale deliveries change nothing, an o
     // Channex does not reopen a cancelled booking's nights itself: the cancellation sends them open.
     channex.availability = []
     await queue.drain(env, 'stay.changed')
-    assert.deepEqual(channex.availability.map(entry => [entry.date_from, entry.date_to, entry.availability]), [['2027-02-02', '2027-02-03', 0], ['2027-01-10', '2027-01-13', 1]])
+    assert.deepEqual(channex.availability.map(entry => [entry.date_from, entry.date_to, entry.availability]).sort(), [['2027-01-10', '2027-01-13', 1], ['2027-02-02', '2027-02-03', 0]])
     // A booking cancelled before either revision's nights were sent: Channex closed them and holds them closed,
     // while the last value it confirmed to us is open. They are still sent open.
     const brief: Booking = { ...booking, id: 'bk-brief', arrival: '2027-01-10', departure: '2027-01-12' }
@@ -514,6 +514,74 @@ test('early Airbnb checkout releases room availability and keeps the provider st
     const { checklist } = await getTask(db, viewer, turnover)
     assert.deepEqual(checklist?.arrival, { guests: 3, check_in_date: today })
     assert.equal(checklist?.items[0]?.required, 3)
+  } finally {
+    globalThis.fetch = realFetch
+    await runtime.dispose()
+  }
+})
+
+test('shared homes route revisions and inventory through their own Channex accounts and refuse a conflicting rejoin', async () => {
+  const { runtime, db, env, queue, productId: a } = await boot()
+  const source = new FakeChannex()
+  const destination = new FakeChannex()
+  const sourceId = 'prop-1'
+  const destinationId = crypto.randomUUID()
+  const route = { group_id: crypto.randomUUID(), primary_group_id: crypto.randomUUID(), property_ids: [destinationId], inquiries: [], source_channel_id: crypto.randomUUID(), channel_id: crypto.randomUUID(), api_key: 'destination', webhook_secret: 'destination-events' }
+  const split = { ...env, CHANNEX_BASE_URL: 'https://staging.channex.io/api/v1', CHANNEX_API_KEY: 'source', CHANNEX_PRODUCTION_ROUTE: JSON.stringify(route) }
+  const manager = { organizationId: ORG, actorId: OWNER, manage: true } as const
+  const realFetch = globalThis.fetch
+  globalThis.fetch = async (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : input)
+    const staged = url.hostname === 'staging.channex.io'
+    assert.equal(new Headers(init?.headers).get('user-api-key'), staged ? 'source' : 'destination')
+    if (!staged) assert.equal(url.hostname, 'app.channex.io')
+    const property = staged ? sourceId : destinationId
+    if (/\/(availability|restrictions)$/.test(url.pathname)) {
+      if (init?.method === 'POST') {
+        assert((JSON.parse(String(init.body)).values as Array<{ property_id: string }>).every(value => value.property_id === property))
+      } else assert.equal(url.searchParams.get('filter[property_id]'), property)
+    }
+    return (staged ? source : destination).fetch(input, init)
+  }
+  try {
+    const b = (await createProduct(db, { env: split, organizationId: ORG, actor: { actorId: OWNER }, product: {
+      kind: 'stay', name: 'Other home', variants: [{ name: 'Night', prices: [{ unit_amount: 12000, currency: 'USD' }] }],
+      stay: { location_id: 'cabin-site', check_in_time: '16:00', check_out_time: '10:00', max_guests: 4, min_nights: 1, assigned_member_id: 'm-owner' },
+    } })).id
+    await db.prepare("INSERT INTO product_channel_mappings (organization_id, product_id, provider, property_id, room_type_id, rate_plan_id, import_stage, enabled) VALUES (?, ?, 'channex', ?, 'room-2', 'rate-2', 'complete', 1)").bind(ORG, b, destinationId).run()
+    await setStayUnit(db, split, manager, b, a)
+    const today = localDateAt(new Date(), 'America/Denver')
+    const [arrival, middle, departure] = [10, 11, 12].map(offset => addLocalDays(today, offset)) as [string, string, string]
+    const booking: Booking = { id: 'unit-first', property_id: sourceId, status: 'new', arrival, departure, amount: '300.00', revision: 'unit-revision-first', customer: { name: 'First guest' } }
+    const at = Date.now()
+    source.revise('unit-revision-first', booking, new Date(at).toISOString())
+    destination.revise('unit-revision-later', { ...booking, id: 'unit-later', property_id: destinationId, revision: 'unit-revision-later', customer: { name: 'Later guest' } }, new Date(at + 1000).toISOString())
+
+    const first = await applyBookingRevision(db, split, 'unit-revision-first', sourceId)
+    await queue.drain(split, 'stay.changed')
+    assert.equal(source.inventory['/availability'].get(sourceId)?.['room-1']?.[arrival], 0)
+    assert.equal(destination.inventory['/availability'].get(destinationId)?.['room-2']?.[arrival], 0)
+    assert.equal(destination.inventory['/restrictions'].get(destinationId)?.['rate-2']?.[arrival]?.stop_sell_manual, false)
+    const later = await applyBookingRevision(db, split, 'unit-revision-later', destinationId)
+    await queue.drain(split, 'stay.changed')
+    assert.equal(first.status, 'acknowledged')
+    assert.equal(later.status, 'acknowledged')
+    assert.deepEqual(source.acked, ['unit-revision-first'])
+    assert.deepEqual(destination.acked, ['unit-revision-later'])
+    assert('booking_id' in first && 'booking_id' in later)
+    assert.equal((await getStay(db, manager, first.booking_id)).overbooked, false)
+    assert.equal((await getStay(db, manager, later.booking_id)).overbooked, true)
+    assert.deepEqual(await nights(db, first.booking_id), [arrival, middle])
+    assert.deepEqual(await nights(db, later.booking_id), [arrival, middle])
+    assert.deepEqual((await db.prepare("SELECT d.status FROM guest_thread_deliveries d JOIN activity_entries a ON a.id = d.activity_entry_id WHERE a.organization_id = ? AND a.dedupe_key LIKE '%:unit-revision-later' AND json_extract(a.payload_json, '$.metadata.template') = 'channel_stay.overlap' AND d.channel = 'email'").bind(ORG).all()).results, [{ status: 'sent' }])
+
+    await setStayUnit(db, split, manager, b, null)
+    const outbox = () => db.prepare('SELECT * FROM channel_night_pushes ORDER BY product_id, date').all().then(result => result.results)
+    const before = await outbox()
+    await assert.rejects(setStayUnit(db, split, manager, b, a), (error: { status?: number; data?: { code?: string } }) => error.status === 409 && error.data?.code === 'STAY_UNIT_OVERLAP')
+    assert.deepEqual(await outbox(), before)
+    assert.equal((await readStayHome(db, manager, a)).unit_id, null)
+    assert.equal((await readStayHome(db, manager, b)).unit_id, null)
   } finally {
     globalThis.fetch = realFetch
     await runtime.dispose()

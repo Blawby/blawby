@@ -256,14 +256,14 @@ const stayRules = {
   assigned_member_id: { type: 'string', description: 'Host membership ID from list_organization_members → members[].id or get_member_scheduling → members[].id, not userId. Every home has one: it handles the home\'s stays and turnovers and shows their approved public profile to guests. Publication requires an approved profile with a nonblank public_name; read get_member_public_profile.' },
   ...STAY_LISTING_SCHEMA,
 }
-const stayObject = { type: ['object', 'null'], description: 'Non-null exactly for a place to stay: its one location and stay settings (arrival, departure, guests, minimum nights, who looks after it, what it is and offers, its cancellation policies). Guest-facing house rules are the house_rules detail. Authored photo_rooms and listing accessibility are read-only here and use their stay operations.', properties: { location_id: { type: 'string' }, ...stayRules,
+const stayObject = { type: ['object', 'null'], description: 'Non-null exactly for a place to stay: its one location and stay settings (arrival, departure, guests, minimum nights, who looks after it, what it is and offers, its cancellation policies). Guest-facing house rules are the house_rules detail. Authored photo_rooms and listing accessibility are read-only here and use their stay operations.', properties: { unit_id: { type: ['string', 'null'] }, location_id: { type: 'string' }, ...stayRules,
   assigned_member_id: { type: ['string', 'null'], description: 'Better Auth organization membership ID of the home’s assigned host; null only after that member left the business.' },
   photo_rooms: { type: 'array', items: STAY_PHOTO_ROOM_SCHEMA }, accessibility: STAY_HOME_ACCESSIBILITY_SCHEMA,
   questions: { ...questionsRead, description: 'The host\'s own questions asked with each direct stay booking.' }, questions_revision: questionsRevisionRead },
   required: ['internal_name', 'location_id', 'check_in_time', 'check_in_end_time', 'check_out_time', 'max_guests', 'min_nights', 'calendar_rules', 'assigned_member_id', 'photo_rooms', 'accessibility', 'questions', 'questions_revision', ...Object.keys(STAY_LISTING_SCHEMA)] }
 const staySetup = { type: 'object', description: 'Required for kind stay and refused for every other kind: the location the home is at (fixed once created) and its stay settings. Guest-facing house rules go in details.house_rules. Base nightly rate is the variant price.',
   properties: { location_id: { type: 'string' }, ...stayRules, ...STAY_LISTING_WRITE_SCHEMA }, required: ['location_id', 'check_in_time', 'check_out_time', 'max_guests', 'min_nights', 'assigned_member_id'], additionalProperties: false }
-const stayPatch = { type: 'object', description: 'Stay settings to change on a place to stay. Its location is fixed.', properties: { ...stayRules, ...STAY_LISTING_WRITE_SCHEMA,
+const stayPatch = { type: 'object', description: 'Stay settings to change on a place to stay. Its location is fixed.', properties: { unit_with_product_id: { type: ['string', 'null'], description: 'Save separately: the product_id of another home of this business puts this home in that home’s physical unit; null takes this home out of its unit. The unit read back is stay.unit_id. A night booked or blocked on one home of a unit is unavailable on the others, and opening a blocked night opens it on all of them; prices, minimum stays and content stay separate for each home. Refused while both homes have reservations on the same nights.' }, ...stayRules, ...STAY_LISTING_WRITE_SCHEMA,
   questions: { ...questionsWrite.questions, description: 'Replace the questions asked with each direct stay booking. Read get_product first and keep existing question IDs.' }, expected_questions_revision: { ...questionsWrite.expected_questions_revision, description: 'stay.questions_revision from get_product; required with questions.' } }, additionalProperties: false }
 
 const productObject = {
@@ -312,6 +312,7 @@ const productListItemObject = {
       type: { type: 'string', enum: [...PRICE_TYPES] },
       recurring_interval: { type: 'string', enum: [...PRICE_RECURRING_INTERVALS] }, recurring_interval_count: { type: 'integer', minimum: 1 },
     }, required: ['variant_id', 'location_id', 'currency', 'unit_amount', 'type'] } },
+    unit_id: { type: ['string', 'null'] },
     pricing_note: { type: 'string' },
   },
   required: ['id', 'kind', 'name', 'slug', 'active', 'featured', 'variant_count', 'collections', 'publications', 'locations', 'prices'],
@@ -517,6 +518,7 @@ function productListItem(product: Product, locationId?: string, at = new Date().
     slug: product.slug,
     active: product.active,
     featured: product.details.featured === true,
+    ...(product.stay ? { unit_id: product.stay.unit_id ?? null } : {}),
     variant_count: product.variants.length,
     collections: product.collections,
     publications: product.publications,

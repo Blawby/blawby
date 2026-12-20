@@ -4,7 +4,7 @@ import { Miniflare } from 'miniflare'
 import { bindDatabaseEvents } from '../../server/db/index.ts'
 import { createProduct, getProduct, reconcileProducts, updateProduct } from '../../server/utils/product-management.ts'
 import { localDateAt, localDateTimeToInstant } from '../../utils/timezone.ts'
-import { cancelStay, createStay, deliverPendingChannelNights, quoteStay, readHomeCalendar, readStayHome, setStayNights, updateStay, updateStayHome, verifyStayCalendarOccupancy, type StayAccess } from '../../server/domain/stays.ts'
+import { cancelStay, createStay, deliverPendingChannelNights, quoteStay, readHomeCalendar, readStayHome, setStayNights, setStayUnit, updateStay, updateStayHome, verifyStayCalendarOccupancy, type StayAccess } from '../../server/domain/stays.ts'
 import type { CloudflareEnv } from '../../server/utils/auth.ts'
 import { memberAccessPrincipal } from '../../server/utils/member-access.ts'
 import { closeTask, listTasks, taskViewer } from '../../server/domain/tasks.ts'
@@ -922,6 +922,54 @@ test('arrivals within the last-minute window take its shorter minimum, here and 
     await updateStayHome(env, db, manager, connected, { calendar_rules: { last_minute_days: 3, last_minute_min_nights: 1 } })
     const widened = await sentMinimums()
     assert.deepEqual([2, 3, 4].map(offset => widened.get(day(offset))), [1, 1, undefined], "the newly covered nights are sent; an unchanged one is not")
+  } finally {
+    globalThis.fetch = realFetch
+    await runtime.dispose()
+  }
+})
+
+test('a shared unit pushes sibling blocks and releases moved and cancelled stays', async () => {
+  const { runtime, db, env, queue, connected: cabin, local: barn } = await boot()
+  const provider = new FakeChannex()
+  const realFetch = globalThis.fetch
+  globalThis.fetch = provider.fetch as typeof fetch
+  try {
+    await db.prepare('UPDATE product_channel_mappings SET enabled = 1 WHERE product_id = ?').bind(barn).run()
+    const calendar = () => readHomeCalendar(db, manager, { productId: barn, from: day(10), to: day(14) })
+    const availability = () => [10, 11, 12, 13].map(offset => provider.inventory.get('room-3')?.[day(offset)])
+    const nextWindow = () => db.prepare("UPDATE channel_sync_log SET created_at = '2000-01-01T00:00:00.000Z'").run()
+    await setStayUnit(db, env, manager, barn, cabin)
+    assert.equal((await calendar()).home.unit_id, (await readStayHome(db, manager, cabin)).unit_id)
+    assert.deepEqual(availability(), [1, 1, 1, 1])
+
+    await setStayNights(db, env, manager, { product_id: cabin, from: day(10), to: day(12), closed: true })
+    assert.deepEqual(availability(), [0, 0, 1, 1])
+    assert.deepEqual((await calendar()).nights[0]!.sibling_closure, { product_id: cabin, internal_name: 'Cabin', booking_id: null, code: 'blocked' })
+    assert.equal((provider.inventory.get('rate-1')?.[day(10)] as Record<string, unknown>).stop_sell_manual, true)
+    assert.equal((provider.inventory.get('rate-3')?.[day(10)] as Record<string, unknown>).stop_sell_manual, false)
+    assert.equal((provider.inventory.get('rate-3')?.[day(10)] as Record<string, unknown>).rate, '90.00')
+
+    await setStayNights(db, env, manager, { product_id: barn, from: day(10), to: day(12), closed: false })
+    assert.deepEqual(availability(), [1, 1, 1, 1])
+    await nextWindow()
+
+    const stay = await createStay(db, env, manager, { product_id: cabin, idempotency_key: 'unit-stay', check_in_date: day(10), check_out_date: day(12), adults: 1, guest_name: 'Guest', total_minor: 30000 })
+    const pending = () => db.prepare("SELECT date FROM channel_night_pushes WHERE product_id = ? AND state = 'pending' ORDER BY date").bind(barn).all<{ date: string }>().then(read => read.results.map(row => row.date))
+    assert.deepEqual(await pending(), [day(10), day(11)])
+    await queue.drain(env, 'stay.changed')
+    assert.deepEqual(availability(), [0, 0, 1, 1])
+    assert.equal((await calendar()).nights[0]!.sibling_closure?.booking_id, stay.id)
+    assert.equal((await calendar()).nights[0]!.booking_id, null)
+
+    const moved = await updateStay(db, env, manager, stay.id, { version: stay.version, check_in_date: day(12), check_out_date: day(14) })
+    assert.deepEqual(await pending(), [day(10), day(11), day(12), day(13)])
+    await queue.drain(env, 'stay.changed')
+    assert.deepEqual(availability(), [1, 1, 0, 0])
+
+    await cancelStay(db, env, manager, stay.id, { version: moved.version, actorRole: 'owner' })
+    await queue.drain(env, 'stay.changed')
+    assert.deepEqual(availability(), [1, 1, 1, 1])
+    assert((await calendar()).nights.every(night => night.available && !night.sibling_closure))
   } finally {
     globalThis.fetch = realFetch
     await runtime.dispose()

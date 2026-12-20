@@ -591,18 +591,18 @@ const PAGE_READS: Record<InsightsStoredPageId, (context: PageContext) => PageRea
     const homeParams = locationId ? [locationId] : []
     const queries: BatchQuery[] = [
       {
-        query: `SELECT p.id, p.name, p.created_at FROM products p JOIN product_stay_configs c ON c.organization_id = p.organization_id AND c.product_id = p.id
-          WHERE p.organization_id = ${context.organization.sql} AND p.kind = 'stay' AND p.active = 1 ${locationId ? 'AND c.location_id = ?' : ''}`,
+        query: `SELECT COALESCE(c.unit_id, p.id) AS id, MIN(p.name) AS name, MIN(p.created_at) AS created_at FROM products p JOIN product_stay_configs c ON c.organization_id = p.organization_id AND c.product_id = p.id
+          WHERE p.organization_id = ${context.organization.sql} AND p.kind = 'stay' AND p.active = 1 ${locationId ? 'AND c.location_id = ?' : ''} GROUP BY COALESCE(c.unit_id, p.id)`,
         params: [...context.organization.params, ...homeParams]
       },
       // stay_nights holds each reservation's nights once, on the home it is on; a merged home's reservations moved there with it.
       {
-        query: `SELECT n.product_id, n.date FROM stay_nights n ${home}
+        query: `SELECT DISTINCT COALESCE(c.unit_id, n.product_id) AS product_id, n.date FROM stay_nights n ${home}
           WHERE n.organization_id = ${context.organization.sql} AND n.date BETWEEN ? AND ?`,
         params: [...homeParams, ...context.organization.params, context.range.startDate, context.range.endDate]
       },
       {
-        query: `SELECT n.product_id, n.date FROM product_nights n ${home} WHERE n.organization_id = ${context.organization.sql} AND n.date BETWEEN ? AND ? AND n.closed = 1`,
+        query: `SELECT DISTINCT COALESCE(c.unit_id, n.product_id) AS product_id, n.date FROM product_nights n ${home} WHERE n.organization_id = ${context.organization.sql} AND n.date BETWEEN ? AND ? AND n.closed = 1 AND (c.unit_id IS NULL OR n.source = 'host' OR n.closed_for_reservation = 0)`,
         params: [...homeParams, ...context.organization.params, context.range.startDate, context.range.endDate]
       },
     ]

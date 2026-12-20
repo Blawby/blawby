@@ -670,6 +670,15 @@ export async function updateLocation(
       })));
       statements.push(...prepareSlugRenameRedirects({ organizationId, pairs, now }));
     }
+    if (normalizedTimezone !== undefined && normalizedTimezone !== existing.timezone) {
+      statements.push({
+        query: `SELECT CASE WHEN EXISTS (SELECT 1 FROM product_stay_configs home
+      JOIN product_stay_configs peer ON peer.organization_id = home.organization_id AND peer.unit_id = home.unit_id AND peer.location_id <> home.location_id
+      JOIN business_locations place ON place.organization_id = peer.organization_id AND place.id = peer.location_id
+      WHERE home.organization_id = ? AND home.location_id = ? AND place.timezone <> ?) THEN json_extract('{}', 'UNIT_TIMEZONE_CONFLICT') END`,
+        params: [organizationId, existing.id, normalizedTimezone],
+      })
+    }
     // An inactive location takes its homes off the live count. Making it
     // active again is guarded by the same home-activation boundary.
     const results = await (input.status === undefined
@@ -695,6 +704,7 @@ export async function updateLocation(
     location = await runUpdate(params);
     if (!location) return stale;
   } catch (error) {
+    if (error instanceof Error && /UNIT_TIMEZONE_CONFLICT/.test(error.message)) return { status: 422, data: { error: 'Homes sharing a unit must use the same time zone.', code: 'INVALID_LOCATION_FIELD', field: 'timezone' } }
     const refusal = capacityRefusalOf(error);
     if (refusal) return refusal;
     throw error;

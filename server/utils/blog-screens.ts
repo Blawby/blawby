@@ -187,8 +187,10 @@ function articleDocument(event: H3Event, slug: string, organization: DashboardOr
     const words = heading || excerpt
     return words ? words.length > 48 ? `${words.slice(0, 47).trimEnd()}…` : words : registry[block.type as keyof typeof registry]?.label ?? block.type
   }
-  // A row's label with where its block is among the saved blocks, as a screen reader says it: "Getting started: Move up, 2 of 4".
-  const placed = (label: string, index: number) => t('value_1_value_2_of_value_3', { value_1: label, value_2: index + 1, value_3: saved_blocks.length })
+  // A row's label with where its block is drawn among the article's blocks, those being added included, as a screen reader says it and as each
+  // block's heading does: "Getting started: Move up, 2 of 4". Its requests keep the saved index.
+  const drawnAt = (saved: number) => at !== null && saved > at ? saved + adding.length : saved
+  const placed = (label: string, index: number) => t('value_1_value_2_of_value_3', { value_1: label, value_2: drawnAt(index) + 1, value_3: blocks.length })
   const blockRows = (index: number): CatalogRow[] => {
     if (!post) return []
     const move = (direction: -1 | 1): CatalogRow[] => {

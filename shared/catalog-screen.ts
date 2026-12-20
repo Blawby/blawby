@@ -316,6 +316,8 @@ const catalogFieldSchema = z.object({
   optional: z.optional(z.boolean()), disabled: z.optional(z.boolean()), zero_allowed: z.optional(z.literal(true)), min: z.optional(z.number()), max: z.optional(z.number()), minor_digits: z.optional(z.int().check(z.gte(0)).check(z.lte(4))), max_length: z.optional(z.int().check(z.positive())), trim: z.optional(z.literal(true)),
   whole_number: z.optional(z.literal(true)),
   excluded_numbers: z.optional(z.object({ values: z.array(z.number()), label: z.string() })),
+  /** Sent only once changed; until then the request keeps the stored value its base carries, as a timestamp its picker shows as a day. */
+  keep_stored: z.optional(z.literal(true)),
   /** A choice whose value is a number, as a heading's size, is sent as one. */
   numeric: z.optional(z.literal(true)),
   empty_as_null: z.optional(z.literal(true)), section: z.optional(z.literal('details')), placeholder: z.optional(z.string()), remaining_label: z.optional(z.string()), display_url: z.optional(z.nullable(z.string())),

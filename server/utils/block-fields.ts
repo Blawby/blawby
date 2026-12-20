@@ -111,7 +111,7 @@ export function blockFields(locale: string, block: EditorBlock, prefix: string, 
     }
     // A video's date is a day on the calendar and its length is written as a clock, whatever form each was stored in. Their descriptions name the stored formats for assistants, not the host.
     if (name === 'upload_date') {
-      return [{ key: key(name), label: field.label, kind: 'date', value: String(block.data[name] ?? '').slice(0, 10), optional, today: options.today, ...omitWhenUnset(block.data[name]), hint: t('authoring_add_the_upload_date_so_search_engines_can_show_this_video'), ...visible }]
+      return [{ key: key(name), label: field.label, kind: 'date', value: String(block.data[name] ?? '').slice(0, 10), keep_stored: true, optional, today: options.today, ...omitWhenUnset(block.data[name]), hint: t('authoring_add_the_upload_date_so_search_engines_can_show_this_video'), ...visible }]
     }
     if (name === 'duration') {
       return [{ key: key(name), label: field.label, kind: 'text', value: videoClock(block.data[name]), placeholder: '12:30', optional, trim: true, ...omitWhenUnset(block.data[name]), ...visible }]

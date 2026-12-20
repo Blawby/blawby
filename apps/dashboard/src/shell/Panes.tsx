@@ -377,7 +377,7 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
         // A tab root opens on its large title with its actions on the same row.
         : <View style={[{ zIndex: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, rowGap: 16, paddingHorizontal: gutter, paddingTop: gutter, paddingBottom: 8 }, columnTitle]}>
           <View style={{ flex: 1, minWidth: 0 }}>
-            <Text {...titleProps} style={[heading, { fontSize: large, lineHeight: at('lg', 32, 40) }]}>{head?.title ?? ''}</Text>
+            <Text {...titleProps} numberOfLines={oneLine.numberOfLines} style={[heading, { fontSize: large, lineHeight: at('lg', 32, 40) }, oneLine.style]}>{head?.title ?? ''}</Text>
           </View>
           {actions(true)}
         </View>

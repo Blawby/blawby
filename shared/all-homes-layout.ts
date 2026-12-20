@@ -152,7 +152,7 @@ export const allHomesVisual = {
   homeName: { fontSize: 13, lineHeight: 16, fontWeight: '600' },
   homeMinimum: { fontSize: 10, lineHeight: 13 },
   nightValue: { paddingHorizontal: 2, minWidth: 0, overflow: 'hidden' },
-  nightAmount: { textAlign: 'center', fontSize: 12, fontVariant: ['tabular-nums'] as 'tabular-nums'[] },
+  nightAmount: { textAlign: 'center', fontSize: 12, maxWidth: '100%', fontVariant: ['tabular-nums'] as 'tabular-nums'[] },
   nightMinimum: { fontSize: 11, fontWeight: '600' },
   reservationCaption: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 4, paddingRight: 8 },
   reservationName: { fontSize: 12, fontWeight: '600', flexShrink: 0 },

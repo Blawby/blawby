@@ -3,7 +3,7 @@ import { Image, Pressable, useWindowDimensions, View } from 'react-native'
 import { SheetCover } from '../SaveBar'
 import { stayCaption } from '../../../../shared/all-homes-layout'
 import { markedToday, yearColumns, yearDayAddress, yearDayLabel, yearMonthDays, yearVisual } from '../../../../shared/year-calendar'
-import { Text } from '../Typography'
+import { Figure, Text } from '../Typography'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { CatalogInk } from './ink'
 import { useLink } from './link'
@@ -148,9 +148,10 @@ export const DateGrid = memo(function DateGrid({ grid, year, ink, go, activeDay,
                         <Text style={{ color: marked ? ink.on_scrim : tint, fontSize: 14, fontWeight: marked ? '600' as const : '400' as const,
                           textDecorationLine: day.unavailable ? 'line-through' : 'none' }}>{day.label}</Text>
                       </View>
-                      {day.detail ? <Text numberOfLines={day.detail.includes('\n') ? 2 : 1} adjustsFontSizeToFit minimumFontScale={0.8}
+                      {/* Each line of a day's figures is whole and smaller when long, never cut. */}
+                      {day.detail ? day.detail.split('\n').map((line, index) => <Figure key={index} minimumScale={0.6}
                         style={{ color: ink.secondary, fontSize: 11, lineHeight: 17, maxWidth: '100%', fontVariant: ['tabular-nums'],
-                          textDecorationLine: day.unavailable ? 'line-through' : 'none' }}>{day.detail}</Text> : null}
+                          textDecorationLine: day.unavailable ? 'line-through' : 'none' }}>{line}</Figure>) : null}
                       {day.note ? <Text numberOfLines={3} style={{ color: ink.secondary, fontSize: narrow ? 9 : 11, lineHeight: narrow ? 12 : 14, maxWidth: '100%', textAlign: 'center' }}>{day.note}</Text> : null}
                       {day.booking_count ? <View aria-hidden style={{ alignItems: 'center', maxWidth: '100%' }}>
                         <Text style={{ color: ink.secondary, fontSize: 11, lineHeight: 14, fontVariant: ['tabular-nums'] }}>{day.booking_count.value}</Text>

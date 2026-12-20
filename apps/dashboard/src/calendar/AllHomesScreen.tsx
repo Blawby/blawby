@@ -1,7 +1,7 @@
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useMessage } from '../catalog/ink'
 import { ActivityIndicator, Animated, FlatList, Image, Platform, Pressable, ScrollView, StyleSheet, View, useColorScheme, useWindowDimensions } from 'react-native'
-import { Text } from '../Typography'
+import { Figure, Text } from '../Typography'
 import { Modal, dialogOpen } from '../Dialog'
 import type { ListRenderItem, NativeScrollEvent, NativeSyntheticEvent } from 'react-native'
 import type { DashboardHost, DashboardProps, HostRoute } from '../host'
@@ -199,8 +199,9 @@ const NightCell = memo(function NightCell({ homeId, homeName, minNights, night, 
     {!blocked && minimum ? <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}
       style={[styles.nightAmount, styles.nightMinimum, active ? nightsStyle.activeText : nightsStyle.minimum]}>{minimum}</Text> : null}
     {night?.sibling_closure ? <Text numberOfLines={3} style={[{ fontSize: 11, padding: 3 }, active ? nightsStyle.activeText : nightsStyle.amount]}>{night.sibling_closure.reason}</Text> : null}
-    {!night?.sibling_closure && (!blocked || price) && <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}
-      style={[styles.nightAmount, active ? nightsStyle.activeText : nightsStyle.amount, blocked && styles.struckPrice]}>{blocked ? price?.visible : value}</Text>}
+    {/* A long price ("THB 12,500") is whole and smaller in its cell, never cut. */}
+    {!night?.sibling_closure && (!blocked || price) && <Figure minimumScale={0.6}
+      style={[styles.nightAmount, active ? nightsStyle.activeText : nightsStyle.amount, blocked && styles.struckPrice]}>{blocked ? price?.visible : value}</Figure>}
     {channel ? <View pointerEvents="none" testID={`stay-homes-channel-${channel.state}`} style={styles.channelMark}>
       {channel.state === 'pending' ? <ArrowUp size={12} color={active ? colors.background : colors.secondary} /> : <TriangleAlert size={12} color={active ? colors.background : colors.accent} />}
     </View> : null}

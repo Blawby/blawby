@@ -585,7 +585,7 @@ test('All Homes and selected-night pricing render from the calendar at phone and
   const calendar = homeCalendarWindowSchema.parse(await response.json())
   const night = calendar.homes[0]?.nights.find(entry => entry.date > today && entry.available && entry.price_minor !== null)
   if (!night) throw new Error('The lodging fixture needs a priced open night')
-  const stayBar = async (cabin: '02' | '05' | '11') => {
+  const stayBar = async (cabin: '02' | '05' | '13') => {
     const inventory = await page.request.get('/api/dashboard/bookings/calendar', { params: {
       org: tenant.slug, view: 'all_homes', unit: 'nights', product_id: tenant.products[`cabin-${cabin}`]!.id,
       from: today, to: addLocalDays(today, 30),
@@ -595,7 +595,7 @@ test('All Homes and selected-night pricing render from the calendar at phone and
     expect(stay).toBeDefined()
     return { bar: page.getByTestId(`stay-${stay!.booking_id}`), stay: stay! }
   }
-  const [{ bar: compact, stay: compactStay }, { bar: hosting }, { bar: roomy }] = await Promise.all([stayBar('02'), stayBar('05'), stayBar('11')])
+  const [{ bar: compact, stay: compactStay }, { bar: hosting }, { bar: roomy, stay: roomyStay }] = await Promise.all([stayBar('02'), stayBar('05'), stayBar('13')])
 
   const shot = (name: string) => page.screenshot({ path: testInfo.outputPath(`stay-host-parity-${name}.png`) })
   const phone = { width: 375, height: 812 }
@@ -696,14 +696,20 @@ test('All Homes and selected-night pricing render from the calendar at phone and
     await expect(grid.getByText('Complete steps to publish', { exact: true }).first()).toBeVisible()
     await page.evaluate(() => document.fonts.ready.then(() => true))
     const caption = compact.getByTestId('calendar-reservation-caption')
-    await expect(caption).toHaveText([compactStay.label, compactStay.total_label, compactStay.status_label].filter(Boolean).join(' · '))
+    // A stay with money still to pay writes it on its bubble, not in the caption.
+    expect(compactStay.dues?.length).toBeTruthy()
+    await expect(caption).toHaveText([compactStay.label, compactStay.status_label].filter(Boolean).join(' · '))
     await expect(compact.getByText(compactStay.label, { exact: true })).toBeVisible()
     await expect(caption).toHaveCSS('text-overflow', 'ellipsis')
     await expect(caption).toHaveCSS('opacity', '1')
-    expect(await caption.evaluate(label => label.scrollWidth)).toBeGreaterThan(await caption.evaluate(label => label.clientWidth))
     if (viewport.width === 1280) {
       const wideCaption = roomy.getByTestId('calendar-reservation-caption')
-      await expect(wideCaption).toContainText('Confirmed')
+      // On a bar of four dates or more, an amount owed from the first night follows the name in place of the status.
+      const owing = roomyStay.dues?.find(due => due.from === roomyStay.check_in_date)
+      if (owing) {
+        await expect(wideCaption).toHaveText(roomyStay.label)
+        await expect(roomy.getByTestId(`stay-due-${roomyStay.booking_id}`).first()).toHaveText(owing.label)
+      } else await expect(wideCaption).toContainText('Confirmed')
       expect(await wideCaption.evaluate(label => label.scrollWidth)).toBeLessThanOrEqual(await wideCaption.evaluate(label => label.clientWidth))
     }
     await expectDashboardFont(grid.getByText('Complete steps to publish', { exact: true }).first())

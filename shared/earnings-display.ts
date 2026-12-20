@@ -38,7 +38,7 @@ export interface EarningsPerformance {
  currency:string
  payouts_connected?:boolean|null
  channel_reservations:ChannelReservation[]
- recent_payments: Array<Pick<TransactionRow, 'id' | 'title' | 'image_url' | 'currency' | 'captured_amount' | 'refunded_amount'> & { created_at: string; day: string; booking_id: string | null }>
+ recent_payments: Array<Pick<TransactionRow, 'id' | 'title' | 'image_url' | 'currency' | 'captured_amount' | 'refunded_amount' | 'buyer_name'> & { created_at: string; day: string; booking_id: string | null }>
  months:EarningsMonth[]
  /** The selected month's tax included in its payments. */
  tax:number
@@ -65,7 +65,7 @@ export function transactionStateLabel(row: Pick<TransactionRow, 'kind' | 'method
   return stayPaymentMethodLabels(locale)[method]
 }
 
-export type TransactionsScreen = { payments: TransactionRow[]; next_cursor: string | null; totals: Array<{ currency: string; net: number }>; timezone: string; from: string; through: string; locations: Array<{ id: string; title: string; image_url: string | null }> }
+export type TransactionsScreen = { payments: TransactionRow[]; next_cursor: string | null; totals: Array<{ currency: string; paid: number; refunded: number; net: number }>; timezone: string; from: string; through: string; locations: Array<{ id: string; title: string; image_url: string | null }> }
 
 /** Agreed booking values by the visit's local month, distinct from collections and payouts. */
 export interface BookingValueReport {

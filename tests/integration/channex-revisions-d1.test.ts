@@ -1,5 +1,6 @@
+import { deflateRawSync } from 'node:zlib'
 import assert from 'node:assert/strict'
-import test from 'node:test'
+import test, { mock } from 'node:test'
 import type { CloudflareEnv } from '../../server/utils/auth.ts'
 import { Miniflare } from 'miniflare'
 import { bindDatabaseEvents } from '../../server/db/index.ts'
@@ -15,6 +16,10 @@ import { checklistRevision } from '../../shared/turnover-checklist.ts'
 import { captureEvents } from './support/events.ts'
 import { addLocalDays, localDateAt } from '../../utils/timezone.ts'
 import { applySchema } from './support/schema.ts'
+
+// Channex rolls its date at 02:00 in the home's timezone, and readback waits for 02:02 there;
+// the tests run at midday in Denver, the homes' timezone, on a fixed day before the bookings they record.
+mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-10T19:00:00.000Z') })
 
 // Airbnb bookings landing as channel stays: acknowledged only after they
 // land, idempotent across repeated and out-of-order deliveries, overbooked
@@ -276,14 +281,15 @@ test('a channel booking lands, repeats and stale deliveries change nothing, an o
   }
 })
 
-test('a split account fetches and acknowledges on the same host and leaves an unmapped revision in the feed', async () => {
+test('two transferred Airbnb channels acknowledge on production and leave unmapped revisions on the source', async () => {
   const { runtime, db, env } = await boot()
   const source = new FakeChannex()
   const destination = new FakeChannex()
   const sourceId = crypto.randomUUID()
   const destinationId = crypto.randomUUID()
   await db.prepare("UPDATE product_channel_mappings SET property_id = ? WHERE property_id = 'prop-1'").bind(destinationId).run()
-  const route = { group_id: crypto.randomUUID(), primary_group_id: crypto.randomUUID(), property_ids: [destinationId, crypto.randomUUID()], inquiries: [], source_channel_id: crypto.randomUUID(), channel_id: crypto.randomUUID(), api_key: 'destination', webhook_secret: 'destination-events' }
+  const route = { group_id: crypto.randomUUID(), primary_group_id: crypto.randomUUID(), property_ids: [crypto.randomUUID()], inquiries: [], source_channel_id: crypto.randomUUID(), channel_id: crypto.randomUUID(),
+    transfers: deflateRawSync(JSON.stringify([{ property_ids: [destinationId], source_channel_id: crypto.randomUUID(), channel_id: crypto.randomUUID(), inquiries: [] }])).toString('base64'), api_key: 'destination', webhook_secret: 'destination-events' }
   const split = { ...env, CHANNEX_BASE_URL: 'https://staging.channex.io/api/v1', CHANNEX_API_KEY: 'source', CHANNEX_PRODUCTION_ROUTE: JSON.stringify(route) }
   const realFetch = globalThis.fetch
   globalThis.fetch = async (input, init) => {
@@ -295,11 +301,13 @@ test('a split account fetches and acknowledges on the same host and leaves an un
   }
   try {
     const booking: Booking = { id: 'split', property_id: sourceId, status: 'new', arrival: '2027-01-10', departure: '2027-01-13', amount: '450.50', revision: '' }
+    const ambiguous = { ...split, CHANNEX_PRODUCTION_ROUTE: JSON.stringify({ ...route, property_ids: [destinationId] }) }
+    await assert.rejects(applyBookingRevision(db, ambiguous, 'after', destinationId), /Ambiguous Channex property or channel routing/)
     source.revise('before', booking, '2026-10-15T01:00:00Z')
     await assert.rejects(applyBookingRevision(db, split, 'before', sourceId), /property is not ready/)
     assert.deepEqual(source.acked, [])
     destination.revise('after', { ...booking, property_id: destinationId }, '2026-10-15T01:01:00Z')
-    await assert.rejects(applyBookingRevision(db, split, 'after', route.property_ids[1]!), /does not match/)
+    await assert.rejects(applyBookingRevision(db, split, 'after', route.property_ids[0]!), /does not match/)
     assert.deepEqual(destination.acked, [])
     const result = await applyBookingRevision(db, split, 'after', destinationId)
     assert.equal(result.status, 'acknowledged')

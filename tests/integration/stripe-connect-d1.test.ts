@@ -116,13 +116,15 @@ test('Today suggests Stripe setup until the account is ready, and a price for ea
     const principal = memberAccessPrincipal(membership, { env })
     // What Today suggests the owner, by id: before Stripe, the payment setup.
     const suggested = async () => (await listOpportunities(db, principal)).opportunities.map(item => item.id)
-    assert.deepEqual(await suggested(), ['payments.connect:org', `product.photo:${free.id}`, `product.photo:${paid.id}`])
+    // Each experience asks for its photos and its description, one card each.
+    const details = (...ids: string[]) => ids.flatMap(id => [`product.photo:${id}`, `product.description:${id}`])
+    assert.deepEqual(await suggested(), ['payments.connect:org', ...details(free.id, paid.id)])
     // An experience with no price cannot be booked until it has one; one booked on another site needs none.
     const unpriced = await createProduct(db, { organizationId: 'org', actor: { actorId: 'owner' }, env, product: { kind: 'experience', name: 'Unpriced Walk' } })
     const partner = await createProduct(db, { organizationId: 'org', actor: { actorId: 'owner' }, env, product: { kind: 'experience', name: 'Partner Tour', order_url: 'https://partner.example/tour' } })
-    assert.deepEqual(await suggested(), ['payments.connect:org', `product.readiness:${unpriced.id}`, `product.photo:${free.id}`, `product.photo:${partner.id}`, `product.photo:${unpriced.id}`, `product.photo:${paid.id}`])
+    assert.deepEqual(await suggested(), ['payments.connect:org', `product.readiness:${unpriced.id}`, ...details(free.id, partner.id, unpriced.id, paid.id)])
     await updateProduct(db, { organizationId: 'org', actor: { actorId: 'owner' }, env, productId: unpriced.id, patch: { active: false, updated_at: unpriced.updated_at } })
-    const photos = [`product.photo:${free.id}`, `product.photo:${partner.id}`, `product.photo:${paid.id}`]
+    const photos = details(free.id, partner.id, paid.id)
     assert.deepEqual(await suggested(), ['payments.connect:org', ...photos], 'an inactive experience needs neither a price nor photos')
     const app = new H3()
     app.post('/api/dashboard/connect', connectStartRoute)

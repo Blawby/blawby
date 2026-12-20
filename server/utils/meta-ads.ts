@@ -49,18 +49,46 @@ export function rawMetaAdAccountId(rawId: string): string {
   return rawId.trim().replace(/^act_/, '')
 }
 
-/** The Meta Ad Accounts the connected Facebook/Meta account has access to. */
-export async function listMetaAdAccounts(accessToken: string): Promise<MetaAdAccount[]> {
-  // Facebook Login for Business signs in as the business's integration identity, which reads the ad accounts
-  // the person shared through assigned_ad_accounts, as it reads Pages through assigned_pages.
-  const url = `${GRAPH_BASE}/me/assigned_ad_accounts?fields=id,name,account_id,currency,timezone_name,account_status,amount_spent&limit=100`
-  const response = await metaGraphRequest<{ data?: Array<Record<string, unknown>> }>(url, {
-    headers: { authorization: `Bearer ${accessToken}` },
-  })
+const AD_ACCOUNT_FIELDS = 'id,name,account_id,currency,timezone_name,account_status,amount_spent'
 
-  if (!Array.isArray(response.data)) return []
+/** The ad accounts a granted business owns or manages for a client. */
+async function businessAdAccounts(businesses: Array<string | number>, init: RequestInit): Promise<Array<Record<string, unknown>>> {
+  const pages = await Promise.all(businesses.flatMap(business => ['owned_ad_accounts', 'client_ad_accounts'].map(edge =>
+    metaGraphRequest<{ data?: Array<Record<string, unknown>> }>(`${GRAPH_BASE}/${String(business)}/${edge}?fields=${AD_ACCOUNT_FIELDS}&limit=100`, init))))
+  const accounts = pages.flatMap(page => page.data ?? []).filter((item, index, all) => all.findIndex(other => other.id === item.id) === index)
+  if (!accounts.length) throw new HTTPError({ statusCode: 409, message: 'Facebook shows no ad accounts in the business you chose. Add an ad account to it in Meta Business Suite, or use another account.', data: { code: 'META_ADS_NONE_IN_BUSINESS' } })
+  return accounts
+}
 
-  return response.data.map((item) => {
+/** Graph reads at most 50 ids in one request (https://developers.facebook.com/docs/graph-api/batch-requests/). */
+async function adAccountsById(ids: string[], init: RequestInit): Promise<Array<Record<string, unknown>>> {
+  const pages = await Promise.all(Array.from({ length: Math.ceil(ids.length / 50) }, (_, page) =>
+    metaGraphRequest<Record<string, Record<string, unknown>>>(`${GRAPH_BASE}/?ids=${ids.slice(page * 50, page * 50 + 50).join(',')}&fields=${AD_ACCOUNT_FIELDS}`, init)))
+  return pages.flatMap(page => Object.values(page))
+}
+
+/**
+ * The ad accounts the person granted Blawby. Facebook Login for Business grants
+ * named assets, which debug_token reports as each permission's target_ids; a
+ * permission granted for every account has no targets, and covers the ad
+ * accounts of the granted businesses
+ * (https://developers.facebook.com/docs/graph-api/reference/debug_token/).
+ */
+export async function listMetaAdAccounts(env: CloudflareEnv, accessToken: string): Promise<MetaAdAccount[]> {
+  if (!env.FACEBOOK_APP_ID || !env.FACEBOOK_APP_SECRET) throw new Error('Missing FACEBOOK_APP_ID or FACEBOOK_APP_SECRET configuration')
+  const { data: token } = await metaGraphRequest<{ data?: { is_valid?: boolean; error?: { message?: string }; granular_scopes?: Array<{ scope?: string; target_ids?: Array<string | number> }> } }>(
+    `${GRAPH_BASE}/debug_token?input_token=${encodeURIComponent(accessToken)}`, { headers: { authorization: `Bearer ${env.FACEBOOK_APP_ID}|${env.FACEBOOK_APP_SECRET}` } })
+  if (!token?.is_valid || !Array.isArray(token.granular_scopes)) throw new HTTPError({ statusCode: 502, message: `Facebook did not accept this Meta Ads sign-in: ${token?.error?.message ?? 'it returned no permissions'}`, data: { code: 'META_ADS_SIGN_IN_INVALID' } })
+  const grants = token.granular_scopes.filter(grant => grant.scope === 'ads_read' || grant.scope === 'ads_management')
+  if (!grants.length) throw new HTTPError({ statusCode: 409, message: 'Facebook did not give Blawby your ad accounts. Use another account and choose an ad account.', data: { code: 'META_ADS_NOT_GRANTED' } })
+  const authorized = { headers: { authorization: `Bearer ${accessToken}` } }
+  // A grant with no named accounts covers the ad accounts of the businesses the person granted.
+  const businesses = token.granular_scopes.find(grant => grant.scope === 'business_management')?.target_ids ?? []
+  if (grants.some(grant => !grant.target_ids) && !businesses.length) throw new HTTPError({ statusCode: 502, message: 'Facebook granted Blawby ad accounts without a business to read them from. Sign in again and choose your business.', data: { code: 'META_ADS_SIGN_IN_INVALID' } })
+  const items = grants.some(grant => !grant.target_ids)
+    ? await businessAdAccounts(businesses, authorized)
+    : await adAccountsById([...new Set(grants.flatMap(grant => grant.target_ids!.map(id => formatMetaAdAccountId(String(id)))))], authorized)
+  return items.map((item) => {
     const id = String(item.id ?? '')
     const account_id = String(item.account_id ?? rawMetaAdAccountId(id))
     const name = String(item.name ?? account_id)

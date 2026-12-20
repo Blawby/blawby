@@ -784,6 +784,7 @@ test('a sync request is checked against the plan once, then Blawby imports, acti
       const made = await createStayHome(env, db, manager, stayHomeInput({ name, timezone: TZ, address: `1 ${name} Rd`, city: 'Moab', country: 'US', check_in_time: '15:00', check_out_time: '11:00', max_guests: 2, min_nights: 1, base_price_minor: 100_00, assigned_member_id: 'm-owner' }), name)
       assert.equal((await updateStayHome(env, db, manager, made.product_id, { published: true })).home.live, true)
     }
+    t.mock.timers.tick(1000) // The import must be newer than both manually published homes.
 
     const app = new H3()
     app.post('/api/organizations/:organization_id/integrations/airbnb/sync', syncPostRoute)

@@ -1649,7 +1649,7 @@ export function calendarStays(records: BookedRecordInRange[], manage: boolean, w
   }).sort((a, b) => a.check_in_date.localeCompare(b.check_in_date) || a.booking_id.localeCompare(b.booking_id))
 }
 
-export interface StayCalendarDue { from: string; to: string; amount_minor: number; owed: boolean }
+export interface StayCalendarDue { from: string; to: string; due_on: string; amount_minor: number; owed: boolean }
 
 /** What the people who manage the business read of a stay's money on the calendar: its total, what was paid, what it owes now, and every unpaid
  * part of it on the nights it pays for: each month's own, the whole stay for a balance or a deposit, joined where they cover the same nights. */
@@ -1664,12 +1664,14 @@ function stayMoneyOnCalendar(record: BookedRecordInRange, now: Date): Pick<StayC
   for (const due of dues) {
     const from = due.period_start && due.period_start > checkIn ? due.period_start : checkIn
     const to = due.period_end && due.period_end < checkOut ? due.period_end : checkOut
-    const same = joined.get(from + to)
-    if (same) Object.assign(same, { amount_minor: same.amount_minor + due.owed_minor, owed: same.owed || due.owed })
-    else joined.set(from + to, { from, to, amount_minor: due.owed_minor, owed: due.owed })
+    // A deposit owed now and a balance due later cover the same nights but stay apart: each says when it is due.
+    const key = `${from}${to}${due.owed}${due.due_on}`
+    const same = joined.get(key)
+    if (same) same.amount_minor += due.owed_minor
+    else joined.set(key, { from, to, due_on: due.due_on, amount_minor: due.owed_minor, owed: due.owed })
   }
   return { total_minor: record.total_minor, paid_minor: record.paid_minor, owed_minor: dues.reduce((sum, due) => sum + (due.owed ? due.owed_minor : 0), 0),
-    ...(joined.size ? { dues: [...joined.values()].sort((x, y) => x.from.localeCompare(y.from)) } : {}) }
+    ...(joined.size ? { dues: [...joined.values()].sort((x, y) => x.from.localeCompare(y.from) || x.due_on.localeCompare(y.due_on)) } : {}) }
 }
 
 function homesWithPhotosFrom<T extends StayHomeSelection>(

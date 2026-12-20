@@ -29,10 +29,12 @@ function duesInView(stay: CalendarStay, bar: { left: number; right: number }, in
   })
 }
 
-/** Where a due's amount is written on a part of its bar, if it is: once, where its stripes begin, or at their end when they begin under the bar's caption; never on under two dates of the part it begins in, where it would cover the guest's name or be clipped. */
-function dueLabelPlace(bar: VisibleStay, due: BarDue, part: BarPart, cellWidth: number): { left: number } | { right: number } | undefined {
-  if (due.left < part.left || due.left >= part.right || Math.min(due.right, part.right) - due.left < 2 * cellWidth) return undefined
-  return due.left === bar.left ? { right: Math.min(due.right, part.right) } : { left: due.left }
+/** Where a due's amount is written on a part of its bar, if it is: once, in the first part where at least two of its dates show, where its stripes begin there, or at their end when they begin under the bar's caption. */
+function dueLabelPlace(bar: VisibleStay, due: BarDue, parts: readonly BarPart[], part: BarPart, cellWidth: number): { left: number } | { right: number } | undefined {
+  const fits = (at: BarPart) => Math.min(due.right, at.right) - Math.max(due.left, at.left) >= 2 * cellWidth
+  if (parts.find(fits) !== part) return undefined
+  const from = Math.max(due.left, part.left)
+  return from === bar.left ? { right: Math.min(due.right, part.right) } : { left: from }
 }
 
 // Arrivals and departures meet one third of the way through the turnover day.
@@ -119,7 +121,7 @@ export function ReservationBar({ bar, parts, offset, start, cellWidth, home, res
     // Each unpaid stretch is striped where it crosses this part: grey while not yet due, red once owed.
     const dues = (bar.dues ?? []).flatMap((due, at) => {
       const from = Math.max(due.left, part.left), to = Math.min(due.right, part.right)
-      return to > from ? [{ due, from, to, id: `due-${stay.booking_id}-${index}-${at}`, place: dueLabelPlace(bar, due, part, cellWidth) }] : []
+      return to > from ? [{ due, from, to, id: `due-${stay.booking_id}-${index}-${at}`, place: dueLabelPlace(bar, due, parts, part, cellWidth) }] : []
     })
     const starts = startsHere && part.left === left, ends = endsHere && part.right === right
     // The stay is one control to a keyboard and a screen reader, its first stretch; every stretch opens it.

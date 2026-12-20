@@ -559,6 +559,8 @@ for (const collection of ['blog', 'docs'] as const) {
       await more.click()
       const settings = page.getByRole('group', { name: 'Settings', exact: true })
       for (const name of ['Category', 'SEO keywords', 'Visibility']) await expect(settings.getByRole('menuitem', { name, exact: true })).toBeVisible()
+      // Translate is under More with the rest, so the title keeps its width.
+      await expect(page.getByRole('menuitem', { name: 'Translations', exact: true })).toBeVisible()
       await page.getByRole('menuitem', { name: 'Choose a cover photo', exact: true }).click()
       await expect(page).toHaveURL(`${root}/${id}?add=image&at=-1`)
       expect((await page.goto(`${root}/${id}`))?.status()).toBe(200)

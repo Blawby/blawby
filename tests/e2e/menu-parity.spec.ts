@@ -621,11 +621,31 @@ test('public profile edits all authored fields together and reloads the saved pr
   const introduction = page.getByRole('textbox', { name: 'About you', exact: true })
   await expect(introduction).toHaveValue(biography)
   await expect(page.getByText('Share a little about yourself so people can get to know you.', { exact: true })).toBeVisible()
-  const boundedHeight = await introduction.evaluate(element => element.clientHeight)
-  await introduction.fill('An introduction with enough text to scroll. '.repeat(40))
-  await expect.poll(() => introduction.evaluate(element => element.clientHeight)).toBe(boundedHeight)
-  await expect.poll(() => introduction.evaluate(element => element.scrollHeight > element.clientHeight)).toBe(true)
+  // The introduction is shown whole: the box grows with a long one, with nothing hidden behind an inner scroll, and returns to its height after.
+  const savedHeight = await introduction.evaluate(element => element.clientHeight)
+  await introduction.fill('An introduction long enough to need many more lines. '.repeat(40))
+  await expect.poll(() => introduction.evaluate(element => element.clientHeight)).toBeGreaterThan(savedHeight)
+  await expect.poll(() => introduction.evaluate(element => element.scrollHeight <= element.clientHeight)).toBe(true)
+  // Typing at the end of the long introduction, scrolled to the foot of what holds it, keeps the reader's place: the box is measured without the
+  // scroll moving.
+  const scrolled = () => introduction.evaluate(element => {
+    let pane = element.parentElement
+    while (pane && !(/auto|scroll/.test(getComputedStyle(pane).overflowY) && pane.scrollHeight > pane.clientHeight)) pane = pane.parentElement
+    return (pane ?? document.scrollingElement!).scrollTop
+  })
+  await introduction.press('End')
+  await introduction.evaluate(element => {
+    let pane = element.parentElement
+    while (pane && !(/auto|scroll/.test(getComputedStyle(pane).overflowY) && pane.scrollHeight > pane.clientHeight)) pane = pane.parentElement
+    const scroller = pane ?? document.scrollingElement!
+    scroller.scrollTop = scroller.scrollHeight
+  })
+  const foot = await scrolled()
+  expect(foot).toBeGreaterThan(0)
+  await introduction.pressSequentially('more')
+  expect(await scrolled()).toBeGreaterThanOrEqual(foot)
   await introduction.fill(biography)
+  await expect.poll(() => introduction.evaluate(element => element.clientHeight)).toBe(savedHeight)
   await page.screenshot({ path: info.outputPath('account-setup-introduction-375.png'), fullPage: true })
 })
 

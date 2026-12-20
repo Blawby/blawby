@@ -138,7 +138,7 @@ function Text_({ control, record, ink, save, put, begin }: Part) {
   const counter = <Text style={{ color: ink.secondary }}>{label(control, 'characters_available').replace('{value_1}', String(limit - value.length))}</Text>
   return <View style={{ gap: 8 }}>
     {control.kind === 'name' ? counter : null}
-    <TextField accessibilityLabel={label(control, 'input')} multiline={control.kind === 'bio'} rows={6} scrollEnabled problem={problem} maxLength={control.kind === 'name' ? limit : undefined} value={value} onChangeText={value => { begin(); setValue(value) }} ink={ink} />
+    <TextField accessibilityLabel={label(control, 'input')} multiline={control.kind === 'bio'} rows={6} problem={problem} maxLength={control.kind === 'name' ? limit : undefined} value={value} onChangeText={value => { begin(); setValue(value) }} ink={ink} />
     {control.kind === 'bio' ? <Text style={{ color: ink.secondary }}>{value.length} / {limit}</Text> : null}
     {problem ? <View accessibilityRole="alert"><FieldError problem={problem} ink={ink} /></View> : null}
     {save(control.save_label, () => void put({ [key]: (control.kind === 'name' ? value.trim() : value) || null }), !problem && value !== saved)}
@@ -181,7 +181,7 @@ function Profile({ control, context, record, host, ink, save, put, begin }: Part
     </View>
     <TextField accessibilityLabel={label(control, 'name')} placeholder={label(control, 'name')} maxLength={100} value={name} onChangeText={value => { begin(); setName(value) }} ink={ink} />
     <View style={{ gap: 8 }}>
-      <TextField accessibilityLabel={label(control, 'bio')} placeholder={label(control, 'bio')} multiline grow frame="plain" maxLength={2000} value={bio} onChangeText={value => { begin(); setBio(value) }} ink={ink} />
+      <TextField accessibilityLabel={label(control, 'bio')} placeholder={label(control, 'bio')} multiline frame="plain" maxLength={2000} value={bio} onChangeText={value => { begin(); setBio(value) }} ink={ink} />
       <Text style={{ color: ink.secondary }}>{bio.length} / 2000</Text>
     </View>
     {context.can_manage ? <ToggleRow label={label(control, 'published')} value={published} setValue={value => { begin(); setPublished(value) }} last ink={ink} /> : null}

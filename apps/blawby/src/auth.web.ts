@@ -28,7 +28,11 @@ export const authClient = createAuthClient({
 const session = readDashboardPage()?.paint?.session
 if (session) authClient.hydrateSession(session as Parameters<typeof authClient.hydrateSession>[0])
 
+const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
+// A page navigation sends no header: the cookie names the reader's zone to the next page the server draws (server/utils/request-scope.ts).
+document.cookie = `blawby_timezone=${encodeURIComponent(timeZone)}; path=/; max-age=31536000; samesite=lax; secure`
+
 /** The browser sends the session cookie and its languages itself; the server reads the day in the reader's own timezone. */
 export async function requestInit(): Promise<{ credentials: RequestCredentials; headers: Record<string, string> }> {
-  return { credentials: 'same-origin', headers: { 'x-blawby-timezone': Intl.DateTimeFormat().resolvedOptions().timeZone } }
+  return { credentials: 'same-origin', headers: { 'x-blawby-timezone': timeZone } }
 }

@@ -1,6 +1,6 @@
 import { isValidTimezone } from '~/utils/timezone'
 import type { H3Event } from 'nitro'
-import { getEventContext, type HTTPEvent } from 'nitro/h3'
+import { getCookie, getEventContext, type HTTPEvent } from 'nitro/h3'
 
 const STORE_KEY = '__requestScopedReads'
 
@@ -46,7 +46,11 @@ export function requestNow(event: H3Event | HTTPEvent): Date {
   return (context.__requestNow ??= new Date()) as Date
 }
 
+/** The cookie the web dashboard writes from the browser's own zone on load, so a page navigation, which sends no header, names the zone too. */
+export const VIEWER_TIMEZONE_COOKIE = 'blawby_timezone'
+
+/** The reader's own time zone: the app's `x-blawby-timezone` header on its reads, or on a page navigation the cookie the web dashboard wrote. */
 export function viewerTimeZone(event: H3Event): string | null {
-  const timezone = event.req.headers.get('x-blawby-timezone')
+  const timezone = event.req.headers.get('x-blawby-timezone') ?? getCookie(event, VIEWER_TIMEZONE_COOKIE) ?? null
   return isValidTimezone(timezone) ? timezone : null
 }

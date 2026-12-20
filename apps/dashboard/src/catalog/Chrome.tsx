@@ -8,6 +8,7 @@ import { SelectField } from '../FormControls'
 import { Chip, ChipRow } from '../Chips'
 import { useImage, useLink } from './link'
 import type { CatalogInk } from './ink'
+import { allHomesVisual } from '../../../../shared/all-homes-layout'
 
 type Go = (to: string, replace?: boolean) => void
 
@@ -26,6 +27,21 @@ export function ActionButton({ item, ink, go, compact = false }: { item: Catalog
       borderRadius: 8, borderWidth: 1, borderColor: ink.border, backgroundColor: hovered ? ink.muted : ink.background })}>
     {item.icon ? <Picture name={item.icon} size={bare ? 20 : 18} color={ink.text} /> : null}
     {bare ? null : <Text style={{ color: ink.text, fontSize: 16, lineHeight: 24, fontWeight: '500' as const }}>{item.label}</Text>}</Pressable>
+}
+
+/** A calendar header action: a filled circle with its picture, the same in every calendar view and in the first paint (dashboard-calendar-frame.ts). */
+export function RoundButton({ label, icon: Icon, ink, onPress, to, selected, disabled, testID }: {
+  label: string; icon: string | React.ComponentType<{ size?: number; color?: string }>; ink: Pick<CatalogInk, 'border' | 'text' | 'secondary'>
+  onPress(): void; to?: string; selected?: boolean; disabled?: boolean; testID?: string
+}) {
+  const link = useLink()
+  const { size, icon } = allHomesVisual.headerButton
+  const color = disabled ? ink.secondary : ink.text
+  return <Pressable testID={testID} accessibilityLabel={label} disabled={disabled} accessibilityState={selected === undefined ? undefined : { selected, expanded: selected }}
+    {...(to && !disabled ? link(to, onPress) : { accessibilityRole: 'button' as const, onPress })}
+    style={{ width: size, height: size, borderRadius: size / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.border }}>
+    {typeof Icon === 'string' ? <Picture name={Icon} size={icon} color={color} /> : <Icon size={icon} color={color} />}
+  </Pressable>
 }
 
 /** The document's action pill, as the listing editor's View: centred in the pane's footer, below the content, which scrolls clear of it, and clear of the home indicator. */

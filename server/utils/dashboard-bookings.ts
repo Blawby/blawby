@@ -18,7 +18,7 @@ import { d1JsonStringSet } from '~/server/db/d1-limits'
 import { agreementQueries, bookingAgreementFromRows } from '~/server/domain/agreements'
 import { dashboardMemberQuery, dashboardOrganizationRequired, dashboardOrgQueryParam, desktopDashboardRequest, readDashboardMemberResources, prepareOrganizationLocations, type DashboardOrganizationRow, type MemberResources } from '~/server/utils/dashboard-context'
 import { readRequiredBody } from '~/server/utils/api-response'
-import { requestNow } from '~/server/utils/request-scope'
+import { requestNow, viewerTimeZone } from '~/server/utils/request-scope'
 import { assignedMemberSql, BATCH_VIEWER, memberAccessPrincipal, roleAllows, withViewer } from '~/server/utils/member-access'
 import { bookedRecordsInRange, type BookedRecordInRange } from '~/server/domain/product-bookings'
 import { BOOKING_RECORDS_SQL, bookingDay, guestRequestMappingQuery, guestRequestQuery, requestActions, threadOperationalRecordFromRow, threadOperationalRecordQuery, validateGuestRequest, type BookedRecord } from '~/server/domain/requests'
@@ -646,9 +646,9 @@ export function prepareCalendarPlacePresence(event: H3Event, query: CalendarScop
       }
       return [row.timezone, localDateAt(now, row.timezone)] as const
     }).sort(([aZone, a], [bZone, b]) => a.localeCompare(b) || aZone.localeCompare(bZone))
-    // Each home's row marks its own date. Where one column serves homes in different zones, the header's today is the business's date, as the
-    // workspace Month's is; homes in one zone share theirs.
-    const timezone = zones.length === 1 ? zones[0]![0] : organization.timezone
+    // Each home's row marks its own date. One home's calendar is that home's; the workspace's header marks the reader's own today, as the
+    // workspace Month does (viewerTimeZone), and a caller that names no zone reads the business's.
+    const timezone = productId && zones.length === 1 ? zones[0]![0] : viewerTimeZone(event) ?? organization.timezone
     if (!isValidTimezone(timezone)) throw new HTTPError({ statusCode: 409, message: 'The workspace calendar requires a valid timezone' })
     // The first window opens a day before the earliest date among the homes and the business, so every row's today and the anchor are in it.
     const earliest = [...zones, [timezone, localDateAt(now, timezone)] as const].reduce((first, zone) => zone[1] < first[1] ? zone : first)[0]
@@ -684,7 +684,7 @@ export function prepareCalendarPlacePresence(event: H3Event, query: CalendarScop
       labels: {
         night_sheet: nightSheetWords(text),
         previous: text('previous_day'), next: text('next_day'), today: text('today'), retry: text('try_again'),
-        available: text('available'), blocked: text('blocked'), held: text('reserved'), overbooked: text('overbooked'), edit_selection: text('edit_selected_nights'), select_nights_by_dates: text('select_nights_by_dates'),
+        available: text('available'), blocked: text('blocked'), held: text('reserved'), overbooked: text('overbooked'), overdue: text('overdue'), edit_selection: text('edit_selected_nights'), select_nights_by_dates: text('select_nights_by_dates'),
         cancel: text('cancel'), loading: text('loading_calendar'), load_error: text('the_calendar_could_not_be_loaded'),
         empty: text('no_homes_yet'), no_price: text('no_price'), select_nights: text('select_nights'),
         search_homes: text('search_homes'), add_stay: text('add_stay'), close: text('close'),

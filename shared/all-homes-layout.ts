@@ -1,4 +1,4 @@
-import { addLocalDays } from './calendar-date'
+import { addLocalDays, calendarDayOffset } from './calendar-date'
 import type { CalendarNight, CalendarPresentation, CalendarStay, HomeCalendarViewport } from './home-calendar-viewport'
 
 export function calendarNightSelects(night: CalendarNight, editable: boolean) {
@@ -97,12 +97,14 @@ export const allHomesVisual = {
   header: { paddingHorizontal: 16, paddingVertical: 8 },
   compactDates: { flexDirection: 'row', marginTop: 4 },
   period: { flexDirection: 'row', flexGrow: 1, flexShrink: 1, minWidth: 0, alignItems: 'center', gap: 8 },
-  headerActions: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', flexShrink: 0 },
-  compactActions: { gap: 8 },
+  headerActions: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', flexShrink: 0, gap: 4 },
+  /** Every calendar view's header actions (view, add, settings, search, filters): filled circles, five beside a whole short month label at 375. */
+  headerButton: { size: 40, icon: 20 },
   control: { paddingHorizontal: 8, alignItems: 'center', justifyContent: 'center' },
   controlLabel: { fontSize: 14, fontWeight: '500' },
-  monthButton: { flexShrink: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 6 },
-  month: { flexShrink: 1, minWidth: 0, fontWeight: '600', fontSize: 17 },
+  monthButton: { flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  /** A month label is never cut: the header's buttons are sized so the short form fits beside them. */
+  month: { flexShrink: 0, fontWeight: '600', fontSize: 17 },
   day: { alignItems: 'center', justifyContent: 'center', paddingHorizontal: 2, borderLeftWidth: 1 },
   weekday: { fontSize: 11 },
   dayNumber: { fontSize: 14, fontWeight: '600', fontVariant: ['tabular-nums'] as 'tabular-nums'[] },
@@ -131,6 +133,14 @@ export const allHomesVisual = {
 export function stayCaption(days: number) {
   const span = Math.round(days * 100) / 100
   return { name: span >= 2, mark: span >= 3 }
+}
+
+/**
+ * A grid row's stay bar: its caption by the nights the stay holds there, not by the columns a window happens to draw, so the first paint, which draws
+ * every opening day, and the live grid, which draws only the days in view, say the same. Its overdue mark sits on its checkout end only.
+ */
+export function barCaption(bar: VisibleStay) {
+  return { ...stayCaption(calendarDayOffset(bar.stay.check_in_date, bar.stay.check_out_date)), overdue: Boolean(bar.stay.owed_minor) && bar.endsHere }
 }
 
 export function reservationCorners(bar: VisibleStay, part: BarPart) {

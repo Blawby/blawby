@@ -385,7 +385,7 @@ test('Today retains the preceding clean on a same-day arrival before and after i
   } finally { await runtime.dispose() }
 })
 
-test('All Homes uses the business homes’ civil dates in one calendar batch', { timeout: 180_000 }, async () => {
+test('All Homes marks the reader’s today in its header and each home’s civil date in its row, in one calendar batch', { timeout: 180_000 }, async () => {
   const { runtime, db, env, app, token, metrics } = await boot(new Date('2026-12-15T19:35:00Z'))
   try {
     await db.prepare(`INSERT INTO business_locations (id, organization_id, slug, title, status, timezone, opening_hours, created_at, updated_at)
@@ -412,8 +412,9 @@ test('All Homes uses the business homes’ civil dates in one calendar batch', {
       return operation.scope
     }
     const east = await read()
-    assert.equal(east.all_homes.today, '2026-12-16')
-    assert.equal(east.all_homes.viewport.anchor, '2026-12-16')
+    // The reader is in New York, where it is still the 15th; the Bangkok home's row is on the 16th.
+    assert.equal(east.all_homes.today, '2026-12-15')
+    assert.equal(east.all_homes.viewport.anchor, '2026-12-15')
     assert.deepEqual(east.all_homes.today_by_timezone, { 'Asia/Bangkok': '2026-12-16' })
     assert.equal(east.all_homes_window.homes[0]?.home.timezone, 'Asia/Bangkok')
     await create('inn-site', 'Western home')

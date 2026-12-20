@@ -483,7 +483,7 @@ const dateGridSchema = z.object({
       from: z.string(), bars: z.array(z.object({ id: z.string(), begins: z.boolean(), ends: z.boolean(), left: z.number(), right: z.number(), lane: z.int() })),
       overflow: z.optional(z.object({ ...calendarLink, label: z.string(), accessibility_label: z.string() })),
     }))),
-    days: z.array(z.object({ to: z.optional(z.string()), document: z.optional(dashboardDocumentReferenceSchema), date: z.string(), label: z.string(), accessibility_label: z.string(),
+    days: z.array(z.object({ to: z.optional(z.string()), date: z.string(), label: z.string(), accessibility_label: z.string(),
       in_month: z.boolean(), today: z.boolean(), entries: z.array(z.string()), cancelled_entry_indexes: z.optional(z.array(z.int().check(z.nonnegative()))),
       unavailable: z.optional(z.boolean()), selectable: z.optional(z.boolean()), entry_rows: z.optional(z.array(catalogRowSchema)), overflow_label: z.optional(z.string()),
       detail: z.optional(z.string()), booking_count: z.optional(z.object({ value: z.string(), noun: z.string() })), note: z.optional(z.string()) })),
@@ -497,7 +497,7 @@ const calendarDateChange = { path: z.string().check(z.startsWith('/api/dashboard
 const businessCalendarSchema = z.object({
   view: z.enum(['list', 'month', 'year', 'homes', 'places', 'availability']), month: z.string(), date: z.string(), timezone: z.string(), day: z.optional(z.string()),
   organization_id: z.string(), header: z.optional(z.object({
-    period: z.string(), locale: z.string(), filters_label: z.string(), close_label: z.string(),
+    period: z.string(), short_period: z.string(), locale: z.string(), filters_label: z.string(), close_label: z.string(),
     previous_year: z.string(), next_year: z.string(),
   })), home_picker: z.optional(z.object({ ...calendarLink, label: z.string() })),
   night_selection: z.optional(z.object({ label: z.string(), edit_label: z.string(), cancel_label: z.string(), to: z.string(), sheet: z.optional(nightSheetWordsSchema) })),

@@ -1,6 +1,6 @@
 import { homeCalendarToday } from '~/shared/home-calendar-viewport'
 import { icons } from '@iconify-json/lucide'
-import { allHomesBreakpoints, allHomesColumns, allHomesDateLabels, allHomesGeometry, allHomesVisual as visual, barParts, calendarNightSelects, calendarOpensReservation, nightWords, reservationCorners, stayCaption, staysInView } from '~/shared/all-homes-layout'
+import { allHomesBreakpoints, allHomesColumns, allHomesDateLabels, allHomesGeometry, allHomesVisual as visual, barParts, calendarNightSelects, calendarOpensReservation, nightWords, reservationCorners, barCaption, staysInView } from '~/shared/all-homes-layout'
 import { calendarDayOffset } from '~/shared/calendar-date'
 import type { CatalogScreenDocument } from '~/shared/catalog-screen'
 import { dashboardFrameId } from '~/shared/dashboard-frame'
@@ -64,11 +64,11 @@ export function calendarFrame(value: unknown, url: URL) {
   const header = `<div class="cf-header"><div class="cf-header-line"><div class="cf-period">
     <span class="cf-month"><span class="cf-compact">${esc(format.compactMonth.format(title))}</span><span class="cf-wide">${esc(format.month.format(title))}</span>${icon('chevron-down', 16)}</span>
     <div class="cf-wide">${arrowControls}</div></div><div class="cf-actions">
-    ${showViews ? controls(icon('list', 23), true) : ''}
-    ${document.add_stay_to ? controls(icon('plus', 23), true, { to: document.add_stay_to, label: labels.add_stay }) : ''}
-    ${document.settings_to ? controls(icon('settings', 23), true, { to: document.settings_to, label: p.settings_label }) : ''}
-    ${controls(icon('search', 23), true)}
-    ${((value as CatalogScreenDocument).business_calendar?.location_filter?.choices.length ?? 0) > 1 ? controls(icon('sliders-horizontal', 23), true) : ''}</div></div><div class="cf-compact">${arrowControls}</div></div>`
+    ${showViews ? controls(icon('list', visual.headerButton.icon), true) : ''}
+    ${document.add_stay_to ? controls(icon('plus', visual.headerButton.icon), true, { to: document.add_stay_to, label: labels.add_stay }) : ''}
+    ${document.settings_to ? controls(icon('settings', visual.headerButton.icon), true, { to: document.settings_to, label: p.settings_label }) : ''}
+    ${controls(icon('search', visual.headerButton.icon), true)}
+    ${((value as CatalogScreenDocument).business_calendar?.location_filter?.choices.length ?? 0) > 1 ? controls(icon('sliders-horizontal', visual.headerButton.icon), true) : ''}</div></div><div class="cf-compact">${arrowControls}</div></div>`
   const dates = columns.map(day => `<div data-calendar-day="${day.date}" class="cf-date${day.today ? ' cf-today' : ''}">${text(day.weekday, 'cf-weekday')}${text(day.day, 'cf-number')}</div>`).join('')
   const rows = inventory.homes.map(row => {
     const { home } = row
@@ -102,9 +102,9 @@ export function calendarFrame(value: unknown, url: URL) {
       const channel = stay.channel
       const name = stay.label
       const image = channel === 'booking_com' ? '<b>B.</b>' : channel ? `<img alt="" width="12" height="12" src="${channelImages[channel]}">` : ''
-      // The same rule as the live grid's: the initial under two days, the first name from two, the channel's mark from three; an overbooked stay is marked at every span.
-      const caption = (days: number) => {
-        const shown = stayCaption(days)
+      // The live grid's rule (barCaption): the initial under two nights, the first name from two, the channel's mark from three; an overbooked stay is marked at every span.
+      const shown = barCaption(bar)
+      const caption = () => {
         const fill = channel && channel !== 'direct' ? STAY_CHANNEL_COLORS[channel] : channel ? 'var(--ink-text)' : 'var(--ink-secondary)'
         const foreground = channel && channel !== 'direct' ? 'var(--ink-on-scrim)' : 'var(--ink-background)'
         return shown.name ? `<div class="cf-caption">${stay.overbooked ? icon('triangle-alert', 12) : ''}${shown.mark ? image : ''}${text([name, stay.overbooked && labels.overbooked, stay.total_label, stay.status_label].filter(Boolean).join(' · '), 'cf-guest')}</div>`
@@ -115,9 +115,9 @@ export function calendarFrame(value: unknown, url: URL) {
         const { start, end } = reservationCorners(bar, part)
         const fill = channel && channel !== 'direct' ? STAY_CHANNEL_COLORS[channel] : channel ? 'var(--ink-text)' : 'var(--ink-secondary)'
         const foreground = channel && channel !== 'direct' ? 'var(--ink-on-scrim)' : 'var(--ink-background)'
-        return `<a class="cf-bar" href="${stay.to ? destination(stay.to) : destination(row.to, bar.day.date)}" aria-label="${esc([home.internal_name, bar.day.label, stay.accessibility_label, stay.overbooked && labels.overbooked].filter(Boolean).join(', '))}"${index ? ' tabindex="-1"' : ''} data-calendar-reservation="${esc(bar.key)}" style="left:${px(part.left)};top:${px(part.top)};width:${px(width)};height:${px(part.height)};border-radius:${start}px ${end}px ${end}px ${start}px;background:${fill};color:${foreground}">
-          ${part === named ? caption(width / cellWidth) : ''}
-          ${stay.owed_minor && index === sections.length - 1 ? '<span class="cf-overdue"></span>' : ''}
+        return `<a class="cf-bar" href="${stay.to ? destination(stay.to) : destination(row.to, bar.day.date)}" aria-label="${esc([home.internal_name, bar.day.label, stay.accessibility_label, stay.overbooked && labels.overbooked, Boolean(stay.owed_minor) && labels.overdue].filter(Boolean).join(', '))}"${index ? ' tabindex="-1"' : ''} data-calendar-reservation="${esc(bar.key)}" style="left:${px(part.left)};top:${px(part.top)};width:${px(width)};height:${px(part.height)};border-radius:${start}px ${end}px ${end}px ${start}px;background:${fill};color:${foreground}">
+          ${part === named ? caption() : ''}
+          ${shown.overdue && index === sections.length - 1 ? '<span class="cf-overdue"></span>' : ''}
         </a>`
       }).join('')
     }).join('')
@@ -140,12 +140,12 @@ ${root} .cf-header{${css(visual.header)}}
 ${root} .cf-header-line,${root} .cf-period,${root} .cf-actions,${root} .cf-date-controls{display:flex;flex-direction:row;align-items:center}
 ${root} .cf-header-line{gap:4px;justify-content:space-between}
 ${root} .cf-period{${css(visual.period)}}
-${root} .cf-actions{${css(visual.headerActions)};${css(visual.compactActions)}}
+${root} .cf-actions{${css(visual.headerActions)}}
 ${root} .cf-month{display:flex;align-items:center;${css(visual.monthButton)};${css(visual.month)};height:var(--cf-control)}
 ${root} .cf-header>.cf-compact{${css(visual.compactDates)}}
 ${root} .cf-date-controls{justify-content:center}
 ${root} .cf-control{display:flex;justify-content:center;align-items:center;min-height:var(--cf-control);min-width:var(--cf-control);${css(visual.control)};${css(visual.controlLabel)}}
-${root} .cf-round{background:var(--ink-border);border-radius:50%}
+${root} .cf-control.cf-round{background:var(--ink-border);border-radius:50%;padding:0;width:${visual.headerButton.size}px;height:${visual.headerButton.size}px;min-width:0;min-height:0}
 ${root} .cf-control svg,${root} .cf-month svg,${root} .cf-channel svg{fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:2}
 ${root} .cf-row,${root} .cf-dates{display:flex;overflow:hidden;border-bottom:1px solid var(--ink-border)}
 ${root} .cf-row{height:var(--cf-row);content-visibility:auto;contain-intrinsic-height:${rowHeight - 1}px}
@@ -196,7 +196,6 @@ ${root} .cf-crowd{justify-content:center;border-radius:5px;background:var(--ink-
   ${root} .cf-calendar{--cf-home:min(${p.home_column_width}px,round(down,${allHomesBreakpoints.wideHomeRatio * 100}dvw,1px))}
   ${root} .cf-wide{display:block}
   ${root} .cf-compact{display:none}
-  ${root} .cf-actions{gap:0}
   ${root} .cf-dates{border-top:1px solid var(--ink-border)}
   ${root} .cf-home{${css(visual.home)};flex:none}
   ${root} .cf-cover{width:${visual.cover.width}px;height:${visual.cover.height}px}

@@ -22,7 +22,7 @@ import type { CalendarRow, CalendarStay } from './data'
 import { Backdrop } from '../Backdrop'
 import { SearchField, SelectField } from '../FormControls'
 import { AnchoredMenu } from '../MenuPopover'
-import { EmptyPanel } from '../catalog/Chrome'
+import { EmptyPanel, RoundButton } from '../catalog/Chrome'
 import { FailureCard } from '../FailureCard'
 import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { inkOf } from '../ink'
@@ -110,18 +110,18 @@ function ReadAllHomes({ host, documentPath, initialDocument, colorScheme, route,
     refreshing={document.revision !== attempt && !error} scopeError={error} retryScope={retry} colorScheme={colorScheme} webRoute={webRoute} route={route} />
 }
 
-function Control({ label, icon: Icon, action, colors, size = 44, round = false, selected, disabled = false }: {
+function Control({ label, icon: Icon, action, colors, size = 44, selected, disabled = false }: {
   label: string; icon?: typeof ChevronLeft; action: () => void; colors: Colors; size?: number;
-  round?: boolean; selected?: boolean; disabled?: boolean
+  selected?: boolean; disabled?: boolean
 }) {
   const color = disabled ? colors.secondary : colors.text
   return <Pressable accessibilityRole="button" accessibilityLabel={label}
     accessibilityState={selected === undefined ? undefined : { selected }} disabled={disabled}
     style={({ pressed }) => [styles.control, Icon && styles.iconControl, {
       minHeight: size, minWidth: size, borderRadius: size / 2,
-      backgroundColor: pressed || round || selected ? colors.border : undefined,
+      backgroundColor: pressed || selected ? colors.border : undefined,
     }]} onPress={action}>
-    {Icon ? <Icon size={round ? 23 : 19} color={color} /> : <Text style={[styles.controlLabel, { color }]}>{label}</Text>}
+    {Icon ? <Icon size={19} color={color} /> : <Text style={[styles.controlLabel, { color }]}>{label}</Text>}
   </Pressable>
 }
 
@@ -226,7 +226,7 @@ const HomeRow = memo(function HomeRow({ row, columns, stays, bars, left, homeWid
       const parts = shared!.parts.get(bar.key)
       return parts ? <ReservationBar key={bar.key}
         bar={bar} parts={parts} offset={offset} start={left - homeWidth + bar.left} cellWidth={cellWidth}
-        home={home.internal_name} overbooked={labels.overbooked} colors={colors}
+        home={home.internal_name} overbooked={labels.overbooked} overdue={labels.overdue} colors={colors}
         open={() => press(home.product_id, bar.day.date, bar.stay)} onKeyDown={event => keyDown(event, home.product_id, bar.day.date, bar.stay)}
         onBlur={() => blurStay(bar.stay.booking_id)} /> : null
     })}{shared?.crowds.map((crowd) => {
@@ -828,7 +828,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
     <View style={styles.header}>
       <View style={styles.headerLine}>
           <View style={styles.period}>
-            {document.back_to && labels.back ? <Control round label={labels.back} icon={ArrowLeft} colors={colors} size={controlSize} action={() => { void open(document.back_to!) }} /> : null}
+            {document.back_to && labels.back ? <RoundButton label={labels.back} icon={ArrowLeft} ink={colors} onPress={() => { void open(document.back_to!) }} /> : null}
             {document.back_to && data.rows.length === 1 ? <Text accessibilityRole="header" numberOfLines={1} style={[styles.month, { color: colors.text, flexShrink: 1 }]}>{data.rows[0]!.home.internal_name}</Text> : null}
             <Pressable accessibilityRole="button" accessibilityLabel={format.month.format(monthDate)}
               accessibilityState={{ expanded: picker === 'month' }} style={[styles.monthButton, { minHeight: controlSize }]}
@@ -840,17 +840,17 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
             </Pressable>
             {wide && dateControls}
           </View>
-          <View style={[styles.headerActions, !wide && styles.compactActions]}>
+          <View style={styles.headerActions}>
             {/* The calendar's actions are the same set in the same order in every view: view, add, settings, search, filters. */}
-            {hasViewPicker && <View ref={viewAnchor}><Control round label={labels.view} icon={List} colors={colors} size={controlSize}
-              disabled={refreshing} selected={picker === 'view'} action={() => setPicker('view')} /></View>}
-            {addStay && <Control round label={labels.add_stay} icon={Plus} colors={colors} size={controlSize} action={() => { void open(addStay) }} />}
-            {!refreshing && document.settings_to && <Control round label={p.settings_label} icon={Settings} colors={colors} size={controlSize} action={() => { void open(document.settings_to!) }} />}
-            <Control round label={bookingSearch.label} icon={Search} colors={colors} size={controlSize} selected={searchOpen} action={() => {
+            {hasViewPicker && <View ref={viewAnchor}><RoundButton label={labels.view} icon={List} ink={colors}
+              disabled={refreshing} selected={picker === 'view'} onPress={() => setPicker('view')} /></View>}
+            {addStay && <RoundButton label={labels.add_stay} icon={Plus} ink={colors} onPress={() => { void open(addStay) }} />}
+            {!refreshing && document.settings_to && <RoundButton label={p.settings_label} icon={Settings} ink={colors} onPress={() => { void open(document.settings_to!) }} />}
+            <RoundButton label={bookingSearch.label} icon={Search} ink={colors} selected={searchOpen} onPress={() => {
               if (searchOpen) updateSearch('')
               setShowSearch(!searchOpen)
             }} />
-            {location && location.choices.length > 1 && <Control round label={filters!.label} icon={SlidersHorizontal} colors={colors} size={controlSize} selected={showFilters} action={() => setShowFilters(value => !value)} />}
+            {location && location.choices.length > 1 && <RoundButton label={filters!.label} icon={SlidersHorizontal} ink={colors} selected={showFilters} onPress={() => setShowFilters(value => !value)} />}
           </View>
       </View>
       {!wide && <View style={styles.compactDates}>{dateControls}</View>}
@@ -993,7 +993,6 @@ const styles = StyleSheet.create({
   headerLine: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   period: allHomesVisual.period,
   headerActions: allHomesVisual.headerActions,
-  compactActions: allHomesVisual.compactActions,
   dateControls: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
   compactDates: allHomesVisual.compactDates,
   control: allHomesVisual.control,

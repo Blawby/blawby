@@ -14,7 +14,7 @@ test('listMetaAdAccounts and getMetaAdAccount map accounts and detect inactive s
     const url = String(input)
     // The person granted two named ad accounts.
     if (url.includes('/debug_token?input_token=test-token')) {
-      return Response.json({ data: { granular_scopes: [{ scope: 'ads_management', target_ids: ['101', '102'] }, { scope: 'ads_read', target_ids: ['101'] }, { scope: 'pages_show_list', target_ids: ['900'] }] } })
+      return Response.json({ data: { is_valid: true, granular_scopes: [{ scope: 'ads_management', target_ids: ['101', '102'] }, { scope: 'ads_read', target_ids: ['101'] }, { scope: 'pages_show_list', target_ids: ['900'] }] } })
     }
     if (url.includes('/?ids=act_101,act_102&')) {
       return Response.json({

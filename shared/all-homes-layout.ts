@@ -56,12 +56,14 @@ function duesInView(stay: CalendarBarStay, bar: { left: number; right: number },
   })
 }
 
-/** Where a due's amount is written on a part of its bar, if it is: once, in the first part where at least two of its dates show, where its stripes begin there, or after the caption when they begin under it, in the widest part. */
+/** Where a due's amount is written on a part of its bar, if it is: once, in the first part where at least two of its dates show, where its stripes begin there, or after the caption when they begin under it, in the widest part, on a bar of four dates or more. */
 export function dueLabelPlace(due: BarDue, parts: readonly BarPart[], named: BarPart, part: BarPart, cellWidth: number): { left: number } | { right: number } | undefined {
   const fits = (at: BarPart) => Math.min(due.right, at.right) - Math.max(due.left, at.left) >= 2 * cellWidth
   if (parts.find(fits) !== part) return undefined
   const from = Math.max(due.left, part.left)
-  return part === named && from === part.left ? { right: Math.min(due.right, part.right) } : { left: from }
+  if (part !== named || from !== part.left) return { left: from }
+  // After the caption it stands in for the stay's status, and only where the guest's name still reads beside it.
+  return part.right - part.left >= 4 * cellWidth ? { right: Math.min(due.right, part.right) } : undefined
 }
 
 /** A stretch of a stay's bar: where two stays hold the same nights of a home they share its row's height, the holder above. */

@@ -540,7 +540,7 @@ test('All Homes and selected-night pricing render from the calendar at phone and
     expect(stay).toBeDefined()
     return { bar: page.getByTestId(`stay-${stay!.booking_id}`), stay: stay! }
   }
-  const [{ bar: compact, stay: compactStay }, { bar: hosting }, { bar: roomy }] = await Promise.all([stayBar('02'), stayBar('05'), stayBar('13')])
+  const [{ bar: compact, stay: compactStay }, { bar: hosting }, { bar: roomy, stay: roomyStay }] = await Promise.all([stayBar('02'), stayBar('05'), stayBar('13')])
 
   const shot = (name: string) => page.screenshot({ path: testInfo.outputPath(`stay-host-parity-${name}.png`) })
   const phone = { width: 375, height: 812 }
@@ -650,7 +650,12 @@ test('All Homes and selected-night pricing render from the calendar at phone and
     expect(await caption.evaluate(label => label.scrollWidth)).toBeGreaterThan(await caption.evaluate(label => label.clientWidth))
     if (viewport.width === 1280) {
       const wideCaption = roomy.getByTestId('calendar-reservation-caption')
-      await expect(wideCaption).toContainText('Confirmed')
+      // On a bar of four dates or more, an amount owed from the first night follows the name in place of the status.
+      const owing = roomyStay.dues?.find(due => due.from === roomyStay.check_in_date)
+      if (owing) {
+        await expect(wideCaption).toHaveText(roomyStay.label)
+        await expect(roomy.getByTestId(`stay-due-${roomyStay.booking_id}`).first()).toHaveText(owing.label)
+      } else await expect(wideCaption).toContainText('Confirmed')
       expect(await wideCaption.evaluate(label => label.scrollWidth)).toBeLessThanOrEqual(await wideCaption.evaluate(label => label.clientWidth))
     }
     await expectDashboardFont(grid.getByText('Complete steps to publish', { exact: true }).first())

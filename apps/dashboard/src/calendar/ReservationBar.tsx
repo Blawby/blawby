@@ -23,12 +23,14 @@ export function ReservationBar({ bar, parts, offset, start, cellWidth, home, ove
   const channel = stay.channel
   const name = stay.label
   // Money still to pay is written on the bar's bubbles, so the caption leaves out the total then.
-  const labels = [name, ...(stay.overbooked && overbooked ? [overbooked] : []), ...(stay.total_label && !stay.dues?.length ? [stay.total_label] : []), ...(stay.status_label ? [stay.status_label] : [])]
   // A channel's bar is its own colour with white words; a direct stay is the palette's text colour, and a held night its secondary, each with the background's words on it.
   const fill = channel && channel !== 'direct' ? STAY_CHANNEL_COLORS[channel] : channel ? colors.text : colors.secondary
   const foreground = channel && channel !== 'direct' ? colors.on_scrim : colors.background
   // The name is written once, on the bar's widest stretch.
   const named = parts.reduce((widest, part) => part.right - part.left > widest.right - widest.left ? part : widest)
+  // An amount written after the caption stands in for the stay's total and status there.
+  const inline = (bar.dues ?? []).some(due => { const place = dueLabelPlace(due, parts, named, named, cellWidth); return place && 'right' in place })
+  const labels = [name, ...(stay.overbooked && overbooked ? [overbooked] : []), ...(stay.total_label && !stay.dues?.length ? [stay.total_label] : []), ...(stay.status_label && !inline ? [stay.status_label] : [])]
   // The caption follows the pinned home edge on the UI thread until one date before its stretch ends.
   const width = named.right - named.left
   const travel = Math.max(0, width - cellWidth)

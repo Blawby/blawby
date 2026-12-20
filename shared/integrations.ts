@@ -145,7 +145,6 @@ export const INTEGRATIONS = memoize((locale: string = 'en'): readonly Integratio
     purpose: platformText(locale, 'cms_metadata.integrations.publish_posts_to_your_facebook_page_and_answer_its_comments_and_messages_in_blawby'),
     gains: [
       { icon: 'i-lucide-send', title: platformText(locale, 'cms_metadata.integrations.write_once_post_twice'), text: platformText(locale, 'cms_metadata.integrations.publish_a_post_on_your_site_and_send_it_to_your_page_in_the_same_step') },
-      { icon: 'i-lucide-sparkle', title: platformText(locale, 'cms_metadata.integrations.or_just_ask'), text: platformText(locale, 'cms_metadata.integrations.have_your_assistant_draft_the_post_and_publish_it_when_you_say_so') },
       { icon: 'i-lucide-messages-square', title: platformText(locale, 'cms_metadata.integrations.comments_and_messages_in_one_inbox'), text: platformText(locale, 'cms_metadata.integrations.answer_comments_publicly_or_privately_and_reply_to_messages_from_blawby_messages') },
       { icon: 'i-lucide-shield', title: platformText(locale, 'cms_metadata.integrations.only_the_page_you_choose'), text: platformText(locale, 'cms_metadata.integrations.blawby_posts_to_one_page_and_nowhere_else') },
     ],
@@ -156,7 +155,6 @@ export const INTEGRATIONS = memoize((locale: string = 'en'): readonly Integratio
     purpose: platformText(locale, 'cms_metadata.integrations.publish_photo_posts_to_your_instagram_professional_account_and_answer_its_comments_and_messages_in_blawby'),
     gains: [
       { icon: 'i-lucide-send', title: platformText(locale, 'cms_metadata.integrations.photo_posts_from_your_site'), text: platformText(locale, 'cms_metadata.integrations.publish_a_photo_post_on_your_site_and_send_it_to_instagram_in_the_same_step') },
-      { icon: 'i-lucide-sparkle', title: platformText(locale, 'cms_metadata.integrations.or_just_ask'), text: platformText(locale, 'cms_metadata.integrations.have_your_assistant_write_the_caption_and_publish_when_you_say_so') },
       { icon: 'i-lucide-messages-square', title: platformText(locale, 'cms_metadata.integrations.comments_and_messages_in_one_inbox'), text: platformText(locale, 'cms_metadata.integrations.answer_comments_publicly_or_privately_and_reply_to_messages_from_blawby_messages') },
       { icon: 'i-lucide-shield', title: platformText(locale, 'cms_metadata.integrations.a_professional_account'), text: platformText(locale, 'cms_metadata.integrations.instagram_only_allows_publishing_to_business_and_creator_accounts') },
     ],

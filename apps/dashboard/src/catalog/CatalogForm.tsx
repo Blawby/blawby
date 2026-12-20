@@ -1118,7 +1118,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, retitl
       <Pressable accessibilityRole="button" disabled={busy} onPress={() => { setBusy(true); setFailure(''); finishSocialCards(commit.social_cards!.path, unfinishedRefresh).then(() => { setUnfinishedRefresh(''); return saved() }).catch(cause => setFailure(say(cause))).finally(() => setBusy(false)) }}
         style={{ alignSelf: 'flex-start', padding: 12, borderRadius: 8, borderWidth: 1, borderColor: ink.border }}><Text style={{ color: ink.text }}>{commit.social_cards.retry_label}</Text></Pressable>
     </View> : null}
-  </View>, saveLabel && !headerSave ? <SheetFooter ink={ink} progress={stepShell ? <SetupStepProgress label={doc.setup_progress_label!}
+  </View>, saveLabel && !headerSave ? <SheetFooter ink={ink} fullWidth={doc.save_full_width} progress={stepShell ? <SetupStepProgress label={doc.setup_progress_label!}
     text={introduction?.progress?.label ?? step.progress} step={introduction?.progress?.position ?? doc.setup_step?.position ?? stepIndex + 1} total={introduction?.progress?.total ?? doc.setup_step?.total ?? steps!.length} segmented={introduction?.progress?.segmented} ink={ink} /> : undefined}
     save={<Button testID="catalog-save" ink={ink} primary danger={doc.save_destructive} commit disabled={!introduction && saveDisabled} busy={busy} onPress={() => introduction && step ? setIntroduced(current => [...current, step.id]) : void save()}
       label={saveLabel} />}>

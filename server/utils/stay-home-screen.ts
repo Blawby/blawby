@@ -184,10 +184,14 @@ const DISCOUNT_WINDOWS = {
   STAYED_AT_LEAST_X_DAYS: { window: 'stay_setup_discount_nights', lead: 'discount_length_of_stay_lead' },
 } satisfies Record<StayPricingRuleType, { window: string; lead: string }>
 
-const DURATION_DISCOUNTS = [
+/** Airbnb's weekly and monthly discounts: a length-of-stay rule at exactly 7 or 28 nights. */
+export const DURATION_DISCOUNTS = [
   { id: 'weekly', nights: 7, title: 'stay_setup_weekly_discount' },
   { id: 'monthly', nights: 28, title: 'stay_setup_monthly_discount' },
 ] as const
+
+/** The calendar's settings, where a home's editor opened from them returns: `back`, and the path of each of its screens under them. */
+export type CalendarSettingsContext = { back: string; link(path: string): Pick<CatalogRow, 'to' | 'document'> }
 const DURATION_DISCOUNT_NIGHTS: readonly number[] = DURATION_DISCOUNTS.map(({ nights }) => nights)
 
 type PriceText = (key: string, values?: Record<string, string | number>) => string
@@ -224,7 +228,7 @@ export function stayWeekendSummary(price: { base_price_minor: number | null; cal
 /** The price index and its individual editors share the home's one price and rules. */
 export function stayPriceScreen(event: H3Event, slug: string, productId: string, screen: string, price: {
   currency: string; base_price_minor: number | null; calendar_rules: StayHomeRead['calendar_rules']; updated_at: string
-}, access: StayAccess, calendar?: { back: string; link(path: string): Pick<CatalogRow, 'to' | 'document'> }): CatalogScreenDocument {
+}, access: StayAccess, calendar?: CalendarSettingsContext): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const base = `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}`
@@ -301,7 +305,7 @@ export function stayPriceScreen(event: H3Event, slug: string, productId: string,
     const title = section
       ? calendar ? platformText(locale, config.message) : section.title
       : t(duration!.title)
-    const list = section ? row(section.id, title, '', false).to! : index
+    const list = section ? row(section.id, title, '', false).to! : calendar?.back ?? index
     const help = stayPriceHelp(t, title, section?.id ?? 'duration')
     const write = { updated_at: price.updated_at, calendar_rules: { ...rules, pricing_rules: discounts } }
     const remove = (at: number): NonNullable<CatalogRow['action']> => ({ kind: 'request', label: t('remove'), requests: [{
@@ -347,7 +351,7 @@ export function stayPriceScreen(event: H3Event, slug: string, productId: string,
         consequence: { label: duration ? t('stay_setup_discount_estimate', { value_1: '{amount}', value_2: duration.nights }) : nightly, ...(duration ? { unit_label: nightly } : {}), locale, currency, base_price_minor: price.base_price_minor, nights: duration?.nights ?? 1, discount: true },
       } }
     return form(title, list, duration ? [amount] : [thresholdField, amount], {
-      back_to: list, allow_unchanged: false, require_valid_save: true,
+      back_to: list, allow_unchanged: false, require_valid_save: true, ...(calendar && { cancel_label: undefined, save_full_width: true }),
       rows: [help, ...(existing && access.manage ? [{ id: 'remove', label: t('remove'), action: remove(at) }] : [])],
     }, { ...write, calendar_rules: { ...rules, pricing_rules: adding
       ? [...discounts, { rule_type: type, ...(duration ? { threshold_one: duration.nights } : {}) }] : discounts } })

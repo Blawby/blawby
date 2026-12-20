@@ -11,7 +11,7 @@ import { alpha, tones, useInkScheme, type CatalogInk } from './ink'
 import { useImage, useLink } from './link'
 import { Picture } from '../Picture'
 import { EmptyPanel } from './Chrome'
-import { CardSummary, TileGrid } from './OverviewCards'
+import { CardSummary, TileGrid, ValueCardSummary, valueCardFigure } from './OverviewCards'
 import { MapCard } from './MapCard'
 import { formatTimestamp } from '../../../../utils/timezone'
 
@@ -28,6 +28,8 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
   const [clipped, setClipped] = useState(false)
   const [expanded, setExpanded] = useState(false)
   const card = doc.row_style === 'cards'
+  // An outlined card is a setting with its value in large type, as Airbnb's calendar settings: ringed, never raised.
+  const valueCard = card && Boolean(row.outlined)
   const bodyText = { color: ink.secondary, fontSize: doc.presentation.body_size }
   const inlineLink = { color: ink.text, fontSize: doc.presentation.body_size, textDecorationLine: 'underline' as const, fontWeight: '500' as const }
   if (row.explanation) {
@@ -112,10 +114,12 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
     <Clamped text={row.label} lines={row.clamp?.lines ?? 4} open={expanded} measured={setClipped} style={bodyText} />
     {row.clamp && clipped && !expanded ? <Pressable accessibilityRole="button" onPress={() => setExpanded(true)}><Text style={{ color: ink.text, textDecorationLine: 'underline', fontWeight: '600' }}>{row.clamp.more}</Text></Pressable> : null}
   </View>
-  const body = <Pressable testID={testID ?? `catalog-${row.id}`} accessibilityLabel={row.action?.kind === 'request' && row.action.label === row.label ? row.label : [row.label, shown, row.photo_summary, ...(row.lines ?? []), row.note?.label, endValue, row.value_detail, row.badge?.label, named && row.action!.label].filter(Boolean).join(' ')}
+  const body = <Pressable testID={testID ?? `catalog-${row.id}`} accessibilityLabel={row.action?.kind === 'request' && row.action.label === row.label ? row.label : [row.label, valueCard ? row.summary : shown, row.photo_summary, ...(row.lines ?? []), row.note?.label, valueCard ? row.value : endValue, row.value_detail, row.badge?.label, named && row.action!.label].filter(Boolean).join(' ')}
     accessibilityHint={row.action?.kind === 'request' && row.action.label === row.label ? [shown, ...(row.lines ?? [])].filter(Boolean).join(' ') || undefined : undefined} aria-disabled={busy || waiting} aria-selected={active}
     disabled={busy || waiting || !((!editing && row.action) || to || (!editing && row.external_url) || copying || row.jump)} {...nav} {...(menu ? { role: 'menuitem' as const } : {})}
-    style={row.hero ? { minHeight: 400, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 12 } : card
+    style={row.hero ? { minHeight: 400, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 12 } : valueCard
+      ? { flexDirection: 'row', alignItems: 'center', gap: 16, padding: 24, marginBottom: 16, borderRadius: 16, borderWidth: 1, borderColor: active ? ink.text : ink.border, backgroundColor: ink.background }
+      : card
       // An editor card: a status sits flat on the muted ground, every other card is raised, and the open one is ringed.
       ? { flexDirection: 'row', alignItems: 'center', gap: 16, padding: 20, marginBottom: 16, borderRadius: 12, borderWidth: 2, borderColor: active ? ink.secondary : 'transparent',
         backgroundColor: row.status ? ink.muted : ink.card, ...(row.status ? {} : { shadowColor: ink.shadow, shadowOpacity: 0.08, shadowRadius: 24, shadowOffset: { width: 0, height: 8 }, elevation: 3 }) }
@@ -130,7 +134,7 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
     {row.hero ? <View style={{ alignItems: 'center', gap: 12, width: '100%' }}>
       <Text style={{ color: ink.text, fontSize: 44, lineHeight: 56, fontWeight: '600', textAlign: 'center' }}>{shown}</Text>
       <Text style={{ color: ink.secondary, fontSize: 16, lineHeight: 24, textAlign: 'center' }}>{row.label}</Text>
-    </View> : card ? <CardSummary row={row} ink={ink} shown={shown} /> : <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+    </View> : valueCard ? <ValueCardSummary row={row} ink={ink} /> : card ? <CardSummary row={row} ink={ink} shown={shown} /> : <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
         {row.swatch ? <View testID={`swatch-${row.id}`} style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: scheme === 'dark' ? row.swatch.dark : row.swatch.light }} /> : null}
         <Text numberOfLines={row.label_lines} ellipsizeMode="tail" style={{ flexShrink: 1, color: row.action?.kind === 'delete_account' || row.action?.kind === 'delete_workspace' ? ink.accent : tone ?? ink.text, fontSize: doc.presentation.title_size, fontWeight: '500' as const }}>{row.label}</Text>
@@ -149,21 +153,21 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
       {row.share !== undefined ? <View testID={`share-${row.id}`} style={{ height: 4, marginTop: 6, borderRadius: 2, backgroundColor: ink.muted, overflow: 'hidden' }}>
         <View style={{ width: `${row.share}%`, height: 4, borderRadius: 2, backgroundColor: ink.accent }} /></View> : null}
     </View>}
-    {endValue !== undefined || row.value_detail ? <View style={{ alignItems: 'flex-end', flexShrink: 0 }}>
-      {endValue !== undefined ? <Text style={{ color: ink.text, fontSize: doc.presentation.title_size, fontVariant: ['tabular-nums'], fontWeight: '600' as const }}>{endValue}</Text> : null}
+    {endValue !== undefined || row.value_detail && !valueCard ? <View style={{ alignItems: 'flex-end', flexShrink: 0 }}>
+      {endValue !== undefined ? <Text style={valueCard ? { ...valueCardFigure, color: ink.text } : { color: ink.text, fontSize: doc.presentation.title_size, fontVariant: ['tabular-nums'], fontWeight: '600' as const }}>{endValue}</Text> : null}
       {row.value_detail ? <Text style={bodyText}>{row.value_detail}</Text> : null}
     </View> : null}
     {/* A row's own action names itself at its end, as Airbnb's Connect or Log out this device, when its label says something the row does not. */}
     {named ? <Text style={{ color: ink.text, fontSize: doc.presentation.body_size, textDecorationLine: 'underline', fontWeight: '500' as const }}>{row.action!.label}</Text> : null}
     {row.badge ? <Badge badge={row.badge} ink={ink} /> : null}
     {row.avatar && row.icon ? <Picture name={row.icon} size={20} color={ink.text} /> : null}
-    {opens && (!card || row.status) && <ChevronRight size={20} color={ink.secondary} />}
+    {opens && (!card || row.status || valueCard && !row.value && row.summary_style !== 'title') && <ChevronRight size={20} color={ink.secondary} />}
   </Pressable>
   // Read more sits under the clamped words, outside the row's own control, and shows the rest in place.
   if (cut) return <View style={line}>{body}
     <Pressable accessibilityRole="button" accessibilityHint={row.label} onPress={() => setExpanded(true)} style={{ alignSelf: 'flex-start', paddingBottom: 12 }}>
       <Text style={{ color: ink.text, fontSize: doc.presentation.body_size, textDecorationLine: 'underline', fontWeight: '500' as const }}>{row.clamp!.more}</Text></Pressable></View>
-  if (row.outlined) return <View style={{ borderWidth: 1, borderColor: ink.border, borderRadius: 12, marginBottom: 12, paddingHorizontal: 12 }}>
+  if (row.outlined && !card) return <View style={{ borderWidth: 1, borderColor: ink.border, borderRadius: 12, marginBottom: 12, paddingHorizontal: 12 }}>
     {body}
     {row.inline_action ? <Pressable accessibilityRole="button" accessibilityHint={row.label} disabled={busy}
       onPress={() => press({ ...row, action: row.inline_action })} style={{ minHeight: 44, alignSelf: 'flex-start', justifyContent: 'center' }}>

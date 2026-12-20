@@ -6195,6 +6195,7 @@
   "cms.commented_on_your_post": "投稿にコメントしました",
   "cms.view_post": "投稿を見る",
   "cms.comments_and_messages_do_not_reach_messages_yet": "コメントとメッセージはまだメッセージに届いていません。もう一度接続してください。",
+  "cms.value_1_signed_blawby_out_connect_again": "{value_1}がBlawbyをログアウトしました。もう一度接続してください。",
   "cms.blawby_could_not_check_comments_and_messages_value_1": "コメントとメッセージがメッセージに届くか確認できませんでした: {value_1}",
   "legal.consent_analytics": "分析と広告",
   "legal.consent_analytics_description": "Google AnalyticsとGoogle Adsで、訪問数とどの広告から来訪があったかを測定します。",

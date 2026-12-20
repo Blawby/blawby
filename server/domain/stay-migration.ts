@@ -254,15 +254,16 @@ export async function previewStayMigration(db: DbClient, access: StayAccess, val
     const duplicates = rows.filter(row => row.source_id === id)
     if (duplicates.length > 1) for (const row of duplicates) { row.state = 'needs_attention'; row.issues.push('The Hostaway reservation ID occurs more than once in this file') }
   }
+  const inventoryByHome = new Map(homes.map(home => [home.product_id, home.unit_id ? `unit:${home.unit_id}` : `home:${home.product_id}`]))
   const sourceClaims = new Map<string, MigrationRow>()
   let totalNights = 0
   for (const row of rows.filter(row => row.state === 'ready' && row.stay)) {
     for (const day of days(row.stay!.check_in_date, row.stay!.check_out_date)) {
       if (++totalNights > 100_000) fail(422, 'MIGRATION_TOO_MANY_NIGHTS', 'Split this export into smaller batches of at most 100,000 occupied nights')
-      const key = `${row.product_id}:${day}`
+      const key = `${inventoryByHome.get(row.stay!.product_id)}:${day}`
       const other = sourceClaims.get(key)
       if (other) {
-        for (const conflict of [other, row]) { conflict.state = 'needs_attention'; if (!conflict.issues.includes('Two source reservations occupy the same home and nights')) conflict.issues.push('Two source reservations occupy the same home and nights') }
+        for (const conflict of [other, row]) { conflict.state = 'needs_attention'; if (!conflict.issues.includes('Two source reservations occupy the same home or unit on these nights')) conflict.issues.push('Two source reservations occupy the same home or unit on these nights') }
       } else sourceClaims.set(key, row)
     }
   }
@@ -270,7 +271,7 @@ export async function previewStayMigration(db: DbClient, access: StayAccess, val
   const claims = ready.length ? await queryAll<{ product_id: string; date: string; booking_id: string }>(db, `SELECT n.product_id, n.date, n.booking_id FROM occupied_stay_nights n
     WHERE n.organization_id = ? AND n.product_id IN (SELECT value FROM json_each(?)) AND n.date >= ? AND n.date < ?`, [access.organizationId, JSON.stringify([...new Set(ready.map(row => row.product_id))]), ready.map(row => row.stay!.check_in_date).sort()[0], ready.map(row => row.stay!.check_out_date).sort().at(-1)]) : []
   for (const claim of claims) {
-    const row = sourceClaims.get(`${claim.product_id}:${claim.date}`)
+    const row = sourceClaims.get(`${inventoryByHome.get(claim.product_id)}:${claim.date}`)
     if (row && row.state !== 'existing') {
       row.state = 'needs_attention'
       const message = `Overlaps existing stay ${claim.booking_id}`

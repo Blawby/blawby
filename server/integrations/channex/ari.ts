@@ -48,9 +48,8 @@ export async function completeChannelPush<T extends object>(outcome: ChannelPush
  * what Channex last confirmed for each (sent_json), contiguous nights with
  * the same change as one date range: at most one restrictions call and one
  * availability call per home. Availability is 0 when a booking takes the
- * night, else 1. Closing a night sets stop_sell on the rate plan, and opening
- * it clears stop_sell. Neither touches availability (docs.channex.io ARI
- * and its certification: a stop sell is one restrictions update). Airbnb's
+ * night or another home in its unit closes it. Closing the night on this
+ * home sets stop_sell on its rate plan. Airbnb's
  * minimum is a rule of the arrival date. The saved home minimum applies
  * when that date has no weekday or nightly override.
  *
@@ -131,13 +130,13 @@ function clock(instant: string): string {
 
 function ariValues(night: StayNight, home: AriHome): AriValues {
   return {
-    availability: night.booking_id === null ? 1 : 0,
+    availability: night.booking_id === null && !night.sibling_closure ? 1 : 0,
     rate: night.price_minor === null ? null : rate(night.price_minor, home.currency),
     min_stay_arrival: night.min_stay_arrival,
     max_stay: night.max_stay ?? 0,
     closed_to_arrival: night.closed_to_arrival,
     closed_to_departure: night.closed_to_departure,
-    stop_sell: night.closed,
+    stop_sell: night.sibling_closure ? night.closed_on_home === true : night.closed,
   }
 }
 
@@ -339,28 +338,47 @@ function calendarDates(from: string): string[] {
   return Array.from({ length: STAY_CALENDAR_DAYS }, (_, offset) => addLocalDays(from, offset))
 }
 
-export function pendingChannelNightsQuery(
-  organizationId: string, productId: string, dates: readonly string[] | BatchQuery, updatedAt: string, guard?: BatchQuery, detail: string | null = null,
-): BatchQuery {
-  const source = 'query' in dates ? dates : { query: 'SELECT value AS date FROM json_each(?)', params: [JSON.stringify(dates)] }
+function upsertPendingChannelNights(targets: BatchQuery, updatedAt: string, detail: string | null): BatchQuery {
   // Move the revision even if the night is pending, so an older delivery cannot clear it.
   return {
     query: `INSERT INTO channel_night_pushes (organization_id, product_id, provider, date, state, detail, updated_at)
-      SELECT ?, ?, 'channex', dates.date, 'pending', ?, ? FROM (${source.query}) dates WHERE ${guard?.query ?? 'true'}
+      SELECT organization_id, product_id, 'channex', date, 'pending', ?, ? FROM (${targets.query}) WHERE true
       ON CONFLICT (product_id, provider, date) DO UPDATE SET state = 'pending',
         updated_at = CASE WHEN excluded.updated_at > channel_night_pushes.updated_at THEN excluded.updated_at
           ELSE strftime('%Y-%m-%dT%H:%M:%fZ', channel_night_pushes.updated_at, '+0.001 seconds') END,
         detail = COALESCE(excluded.detail, CASE WHEN channel_night_pushes.state = 'pending' THEN channel_night_pushes.detail END)`,
-    params: [organizationId, productId, detail, updatedAt, ...(source.params ?? []), ...(guard?.params ?? [])],
+    params: [detail, updatedAt, ...(targets.params ?? [])],
   }
 }
 
-/** Put the delivery in the save's own batch and schedule recovery if immediate delivery did not finish. */
-export function pendingConnectedChannelNightsQuery(organizationId: string, productId: string, dates: readonly string[] | BatchQuery, updatedAt: string, detail: string | null = null): BatchQuery {
-  const pending = pendingChannelNightsQuery(organizationId, productId, dates, updatedAt, {
-    query: "EXISTS (SELECT 1 FROM product_channel_mappings WHERE organization_id = ? AND product_id = ? AND provider = 'channex' AND enabled = 1)",
-    params: [organizationId, productId],
-  }, detail)
+export function pendingChannelNightsQuery(
+  organizationId: string, productId: string, dates: readonly string[] | BatchQuery, updatedAt: string, guard?: BatchQuery, detail: string | null = null,
+): BatchQuery {
+  const source = 'query' in dates ? dates : { query: 'SELECT value AS date FROM json_each(?)', params: [JSON.stringify(dates)] }
+  return upsertPendingChannelNights({
+    query: `SELECT ? AS organization_id, ? AS product_id, dates.date FROM (${source.query}) dates WHERE ${guard?.query ?? 'true'}`,
+    params: [organizationId, productId, ...(source.params ?? []), ...(guard?.params ?? [])],
+  }, updatedAt, detail)
+}
+
+/** Queue the home's, its unit's, or its siblings' delivery in the save's own batch. */
+export function pendingConnectedChannelNightsQuery(
+  organizationId: string, productId: string, dates: readonly string[] | BatchQuery, updatedAt: string, detail: string | null = null,
+  homes: 'home' | 'unit' | 'siblings' = 'home', guard?: BatchQuery,
+): BatchQuery {
+  const source = 'query' in dates ? dates : { query: 'SELECT value AS date FROM json_each(?)', params: [JSON.stringify(dates)] }
+  const sameHome = 'target.product_id = source.product_id'
+  const sameUnit = 'target.unit_id = source.unit_id'
+  const scope = homes === 'home' ? sameHome : homes === 'unit' ? `(${sameHome} OR ${sameUnit})` : `${sameUnit} AND target.product_id <> source.product_id`
+  const pending = upsertPendingChannelNights({
+    query: `SELECT mapping.organization_id, mapping.product_id, dates.date
+      FROM product_stay_configs source
+      JOIN product_stay_configs target ON target.organization_id = source.organization_id AND ${scope}
+      JOIN product_channel_mappings mapping ON mapping.organization_id = target.organization_id AND mapping.product_id = target.product_id AND mapping.provider = 'channex' AND mapping.enabled = 1
+      CROSS JOIN (${source.query}) dates
+      WHERE source.organization_id = ? AND source.product_id = ? AND (${guard?.query ?? 'true'})`,
+    params: [...(source.params ?? []), organizationId, productId, ...(guard?.params ?? [])],
+  }, updatedAt, detail)
   return { ...pending, event: { type: 'business.wake', organization_id: organizationId, kind: 'channex_ari', due_at: Date.parse(updatedAt) + RATE_WINDOW_MS } }
 }
 

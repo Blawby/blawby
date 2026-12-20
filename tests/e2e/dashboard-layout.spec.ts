@@ -1030,7 +1030,8 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
       const threadResponse = await page.request.get(threadURL)
       expect(threadResponse.status()).toBe(200)
       expect(catalogScreenDocumentSchema.parse(await threadResponse.json()).read_ahead).toEqual(declared)
-      const ahead = declared.map(to => resolveDashboardRoute(to)!.documentPath)
+      // On a wide screen the reservation already sits beside the thread, so the screens it reads ahead (Manage reservation and the dates) are background reads too.
+      const ahead = [...declared, ...width === 375 ? [] : [`${declared[0]}/manage`, `${declared[0]}/dates`]].map(to => resolveDashboardRoute(to)!.documentPath)
       // Complete the visible panes' background reads before counting the requests caused by this tap.
       await page.waitForFunction(paths => {
         const completed = new Set((performance.getEntriesByType('resource') as PerformanceResourceTiming[]).filter(entry => entry.responseEnd > 0).map(entry => {

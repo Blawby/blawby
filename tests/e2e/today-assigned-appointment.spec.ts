@@ -320,7 +320,8 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     await memberPage.goto(bookingPath)
     await memberPage.clock.setFixedTime(new Date(`${day}T13:00:00.000Z`))
     await memberPage.reload()
-    await expect(detail.getByText(when({ weekday: 'short', month: 'short', day: 'numeric' }), { exact: true })).toBeVisible()
+    // The record's line under the client names the consultation's own day, then its times.
+    await expect(detail.getByText(new RegExp(`^${when({ weekday: 'short', month: 'short', day: 'numeric' })} · `))).toBeVisible()
     const missingId = crypto.randomUUID()
     const missingRead = await memberContext.request.get(`/api/dashboard/bookings/${missingId}`, { params: { org: SLUG } })
     expect(await body(missingRead, 404)).not.toHaveProperty('booking')

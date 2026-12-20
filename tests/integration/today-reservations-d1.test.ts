@@ -271,8 +271,11 @@ test('Today shows every booking type as one card for its own business, with the 
 
     const reservation = catalogScreenDocumentSchema.parse(await readDocument(bookingScreenEndpoint('inn', stay.id, 'detail', { back: `/dashboard/inn/calendar/reservation/${stay.id}` })))
     assert.deepEqual([metrics().batchRoundTrips, metrics().singleStatementRoundTrips], [1, 0])
-    assert.equal(new URL(reservation.rows.find(row => row.id === 'directions')!.external_url!).searchParams.get('q'), '8.052,98.898')
-    assert.deepEqual(reservation.rows.slice(0, 3).map(row => row.id), ['summary', 'message', 'call'])
+    // The host reads the guest's arrival details through one Arrival guide row, the guide as the guest sees it, not the itinerary rows themselves.
+    assert.equal(reservation.rows.some(row => row.id === 'directions'), false)
+    const guide = new URL(reservation.rows.find(row => row.id === 'arrival-guide')!.to!, 'https://proof.example')
+    assert.deepEqual([guide.pathname, guide.searchParams.get('guide'), guide.searchParams.get('editMode')], [`/dashboard/inn/products/${home.id}`, 'arrival', 'preview'])
+    assert.deepEqual(reservation.rows.slice(0, 4).map(row => row.id), ['summary', 'stay-home', 'message', 'call'])
     assert.deepEqual(reservation.rows.filter(row => row.id === 'message' || row.id === 'call').map(row => [row.group, row.pill_action, row.label]),
       [['contact', true, 'Message'], ['contact', true, 'Call']])
     assert.equal(reservation.groups?.find(group => group.id === 'contact')?.phone_footer, true)
@@ -288,7 +291,10 @@ test('Today shows every booking type as one card for its own business, with the 
       }
       const pane = catalogScreenDocumentSchema.parse(await readDocument(bookingScreenEndpoint('inn', stay.id, 'detail')))
       assert.equal(pane.rows.some(row => row.id === 'call' || row.id === 'total'), false)
-      assert.equal(pane.rows.find(row => row.id === 'dates')?.document?.endpoint, bookingScreenEndpoint('inn', stay.id, 'dates'))
+      // The dates change opens from the record's one Manage reservation.
+      assert.equal(pane.rows.find(row => row.id === 'manage')?.document?.endpoint, bookingScreenEndpoint('inn', stay.id, 'manage'))
+      const manage = catalogScreenDocumentSchema.parse(await readDocument(bookingScreenEndpoint('inn', stay.id, 'manage')))
+      assert.equal(manage.rows.find(row => row.id === 'dates')?.document?.endpoint, bookingScreenEndpoint('inn', stay.id, 'dates'))
       const dates = catalogScreenDocumentSchema.parse(await readDocument(bookingScreenEndpoint('inn', stay.id, 'dates')))
       assert.ok(dates.fields.some(field => field.key === 'check_in_date'))
       assert.equal(dates.fields.some(field => field.key === 'total_minor' || field.key === 'monthly_rate_minor'), false)

@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:34cfb85aebcffe828f0db01428b941b22cfc48b48a19dec173fb4de4e9865656",
-  "documentationFingerprint": "sha256:4f688f0c309dbf1e5b9b5a398306e00565e4f6131cadfdfa0dd594f87fe9cf5d",
+  "fingerprint": "sha256:53fef970e159378450972dce951a80131f87c9da8aae53074bd718189dd2f8e6",
+  "documentationFingerprint": "sha256:3b119789c8e0488531e91150971580059e4501c56732968cc74c675cbff26ce1",
   "tools": [
     {
       "name": "add_connected_calendar",
@@ -76444,12 +76444,57 @@
                     "null"
                   ]
                 },
+                "dues": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "amount_minor": {
+                        "type": "integer"
+                      },
+                      "due_on": {
+                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                        "type": "string"
+                      },
+                      "from": {
+                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                        "type": "string"
+                      },
+                      "owed": {
+                        "type": "boolean"
+                      },
+                      "to": {
+                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "from",
+                      "to",
+                      "due_on",
+                      "amount_minor",
+                      "owed"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
                 "guest_name": {
                   "description": "The guest as their conversation names them; a member reads the first name.",
                   "type": [
                     "string",
                     "null"
                   ]
+                },
+                "overbooked": {
+                  "const": true,
+                  "description": "True while a stay created before this one holds one of its nights.",
+                  "type": "boolean"
+                },
+                "owed_minor": {
+                  "type": "integer"
+                },
+                "paid_minor": {
+                  "type": "integer"
                 },
                 "product_id": {
                   "description": "The home the guest slept at for this part.",
@@ -76467,6 +76512,9 @@
                     "cancelled"
                   ],
                   "type": "string"
+                },
+                "total_minor": {
+                  "type": "integer"
                 },
                 "unit": {
                   "const": "nights"
@@ -76531,12 +76579,57 @@
                     "null"
                   ]
                 },
+                "dues": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "amount_minor": {
+                        "type": "integer"
+                      },
+                      "due_on": {
+                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                        "type": "string"
+                      },
+                      "from": {
+                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                        "type": "string"
+                      },
+                      "owed": {
+                        "type": "boolean"
+                      },
+                      "to": {
+                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "from",
+                      "to",
+                      "due_on",
+                      "amount_minor",
+                      "owed"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
                 "guest_name": {
                   "description": "The guest as their conversation names them; a member reads the first name.",
                   "type": [
                     "string",
                     "null"
                   ]
+                },
+                "overbooked": {
+                  "const": true,
+                  "description": "True while a stay created before this one holds one of its nights.",
+                  "type": "boolean"
+                },
+                "owed_minor": {
+                  "type": "integer"
+                },
+                "paid_minor": {
+                  "type": "integer"
                 },
                 "product_id": {
                   "minLength": 1,
@@ -76549,6 +76642,9 @@
                     "cancelled"
                   ],
                   "type": "string"
+                },
+                "total_minor": {
+                  "type": "integer"
                 },
                 "unit": {
                   "const": "nights"
@@ -122335,12 +122431,57 @@
                     "null"
                   ]
                 },
+                "dues": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "amount_minor": {
+                        "type": "integer"
+                      },
+                      "due_on": {
+                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                        "type": "string"
+                      },
+                      "from": {
+                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                        "type": "string"
+                      },
+                      "owed": {
+                        "type": "boolean"
+                      },
+                      "to": {
+                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "from",
+                      "to",
+                      "due_on",
+                      "amount_minor",
+                      "owed"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
                 "guest_name": {
                   "description": "The guest as their conversation names them; a member reads the first name.",
                   "type": [
                     "string",
                     "null"
                   ]
+                },
+                "overbooked": {
+                  "const": true,
+                  "description": "True while a stay created before this one holds one of its nights.",
+                  "type": "boolean"
+                },
+                "owed_minor": {
+                  "type": "integer"
+                },
+                "paid_minor": {
+                  "type": "integer"
                 },
                 "product_id": {
                   "description": "The home the guest slept at for this part.",
@@ -122358,6 +122499,9 @@
                     "cancelled"
                   ],
                   "type": "string"
+                },
+                "total_minor": {
+                  "type": "integer"
                 },
                 "unit": {
                   "const": "nights"
@@ -122422,12 +122566,57 @@
                     "null"
                   ]
                 },
+                "dues": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "amount_minor": {
+                        "type": "integer"
+                      },
+                      "due_on": {
+                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                        "type": "string"
+                      },
+                      "from": {
+                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                        "type": "string"
+                      },
+                      "owed": {
+                        "type": "boolean"
+                      },
+                      "to": {
+                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "from",
+                      "to",
+                      "due_on",
+                      "amount_minor",
+                      "owed"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
                 "guest_name": {
                   "description": "The guest as their conversation names them; a member reads the first name.",
                   "type": [
                     "string",
                     "null"
                   ]
+                },
+                "overbooked": {
+                  "const": true,
+                  "description": "True while a stay created before this one holds one of its nights.",
+                  "type": "boolean"
+                },
+                "owed_minor": {
+                  "type": "integer"
+                },
+                "paid_minor": {
+                  "type": "integer"
                 },
                 "product_id": {
                   "minLength": 1,
@@ -122440,6 +122629,9 @@
                     "cancelled"
                   ],
                   "type": "string"
+                },
+                "total_minor": {
+                  "type": "integer"
                 },
                 "unit": {
                   "const": "nights"

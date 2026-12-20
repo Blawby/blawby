@@ -6371,5 +6371,11 @@
   "cms.adjustments": "Anpassungen",
   "cms.total_paid": "Insgesamt bezahlt",
   "cms.display_future_earnings": "Zukünftige Einnahmen anzeigen",
-  "cms.tax_included_in_gross": "Im Brutto enthaltene Steuern"
+  "cms.tax_included_in_gross": "Im Brutto enthaltene Steuern",
+  "cms.first_at_value_1": "Erster Termin um {value_1}",
+  "cms.other_times_are_open": "Andere Zeiten sind frei",
+  "cms.this_date_is_open_in_your_calendar": "Dieses Datum ist in deinem Kalender frei.",
+  "cms.you_blocked_this_date": "Du hast dieses Datum gesperrt.",
+  "cms.closed_in_your_regular_hours": "Laut deinen regulären Öffnungszeiten geschlossen.",
+  "cms.this_location_is_not_active": "Dieser Standort ist nicht aktiv."
 }

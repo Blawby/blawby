@@ -6371,5 +6371,11 @@
   "cms.adjustments": "Điều chỉnh",
   "cms.total_paid": "Tổng đã thanh toán",
   "cms.display_future_earnings": "Hiển thị thu nhập tương lai",
-  "cms.tax_included_in_gross": "Thuế đã bao gồm trong tổng"
+  "cms.tax_included_in_gross": "Thuế đã bao gồm trong tổng",
+  "cms.first_at_value_1": "Lịch đầu tiên lúc {value_1}",
+  "cms.other_times_are_open": "Các giờ khác còn trống",
+  "cms.this_date_is_open_in_your_calendar": "Ngày này còn trống trong lịch của bạn.",
+  "cms.you_blocked_this_date": "Bạn đã chặn ngày này.",
+  "cms.closed_in_your_regular_hours": "Đóng cửa theo giờ làm việc thường lệ của bạn.",
+  "cms.this_location_is_not_active": "Địa điểm này không hoạt động."
 }

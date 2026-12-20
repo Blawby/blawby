@@ -189,6 +189,7 @@ test('the agreement opens with its held text and refreshes behind the editor', a
     const matchDocument = (url: URL) => url.pathname + url.search === document
     const matchText = (url: URL) => url.pathname === template
     const matchRead = (response: import('@playwright/test').Response) => response.request().method() === 'GET' && matchText(new URL(response.url()))
+    // Each line of the agreement is one paragraph of the editor, so its lines are compared one by one.
     const editor = page.getByRole('textbox', { name: 'Write your template', exact: true })
     const openTemplate = () => visibleRow(page, 'template').click()
     const closeTemplate = () => page.getByRole('button', { name: 'Cancel', exact: true }).click()
@@ -219,7 +220,7 @@ test('the agreement opens with its held text and refreshes behind the editor', a
       try {
         await openTemplate()
         await expect(editor).toBeEditable()
-        await expect(editor).toHaveText(held)
+        await expect(editor.locator('p')).toHaveText(held.split('\n'))
         await firstRefresh.promise
       } finally {
         finishFirstRefresh.resolve(undefined)
@@ -241,7 +242,7 @@ test('the agreement opens with its held text and refreshes behind the editor', a
           await openTemplate()
           await requested.promise
           await expect(editor).toBeEditable()
-          await expect(editor).toHaveText(keepDraft ? refreshed : held)
+          await expect(editor.locator('p')).toHaveText((keepDraft ? refreshed : held).split('\n'))
           if (keepDraft) await editor.fill(draft)
           else await editor.focus()
           // The editor shows the whole agreement, so the reader scrolls the sheet that holds it, not the field.
@@ -268,10 +269,10 @@ test('the agreement opens with its held text and refreshes behind the editor', a
             const finished = page.waitForResponse(matchRead)
             gate.resolve(undefined)
             expect((await finished).status()).toBe(200)
-            await expect(editor).toHaveText(held)
+            await expect(editor.locator('p')).toHaveText(held.split('\n'))
             expect(await editor.evaluate(node => { let pane = node.parentElement; while (pane && !(/auto|scroll/.test(getComputedStyle(pane).overflowY) && pane.scrollHeight > pane.clientHeight)) pane = pane.parentElement; if (!pane) throw new Error('The agreement sheet does not scroll'); return pane.scrollTop })).toBe(before)
             await editor.blur()
-            await expect(editor).toHaveText(refreshed)
+            await expect(editor.locator('p')).toHaveText(refreshed.split('\n'))
             await closeTemplate()
             await expect(page).toHaveURL(index)
           }
@@ -305,7 +306,7 @@ test('the agreement opens with its held text and refreshes behind the editor', a
         await failed
         await expect(page.getByRole('button', { name: 'Try again', exact: true })).toBeVisible()
         await expect(editor).toBeEditable()
-        await expect(editor).toHaveText(draft)
+        await expect(editor.locator('p')).toHaveText(draft.split('\n'))
         await editor.fill(refreshed)
         await page.getByRole('button', { name: 'Save', exact: true }).click()
         await writing.promise
@@ -314,7 +315,7 @@ test('the agreement opens with its held text and refreshes behind the editor', a
         reject.resolve(undefined)
         await expect(page.getByRole('alert').filter({ hasText: 'The template could not be saved.' })).toBeVisible()
         await expect(page).toHaveURL(leaf)
-        await expect(editor).toHaveText(refreshed)
+        await expect(editor.locator('p')).toHaveText(refreshed.split('\n'))
       } finally {
         reject.resolve(undefined)
         await page.unroute(matchText, refusedSave)

@@ -109,7 +109,9 @@ export default function TokenText({ label, invalid, required, describedBy, value
         VariableNode,
         Placeholder.configure({ placeholder, showOnlyWhenEditable: false }),
       ],
-      onUpdate: ({ editor: current }) => {
+      // Only an edit of the text is reported: TipTap also updates when the editor turns editable, which is no change of the text.
+      onUpdate: ({ editor: current, transaction, appendedTransactions }) => {
+        if (!transaction.docChanged && !appendedTransactions.some(appended => appended.docChanged)) return
         const text = textOf(current)
         reported.current.push(text)
         void latest.current.onChange(text)
@@ -133,7 +135,7 @@ export default function TokenText({ label, invalid, required, describedBy, value
     editor.commands.setContent(documentOf(value, variables), { emitUpdate: false })
     reported.current = [value]
   }, [editor, value])
-  useEffect(() => { editor?.setEditable(editable) }, [editor, editable])
+  useEffect(() => { editor?.setEditable(editable, false) }, [editor, editable])
   useEffect(() => { editor?.setOptions({ editorProps: { attributes: attributes() } }) }, [editor, label, invalid, required, describedBy])
 
   const insert = (variable: Variable) => editor?.chain().focus().insertContent({ type: 'variable', attrs: { value: variable.value, label: variable.label } }).run()

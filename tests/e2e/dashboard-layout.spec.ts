@@ -3609,7 +3609,8 @@ test.describe('dashboard pane hierarchy', () => {
     await open(page, `/dashboard/${tenant.slug}/messages?settings=1`)
     await page.getByText('Quick replies', { exact: true }).click()
     await expect(page).toHaveURL(new RegExp(`${path}\\?settings=1$`))
-    const back = page.getByTestId('dashboard-navbar-back')
+    // Messaging settings is the level the list opened from, drawn beside it on a wide screen; on a phone only the list's Back shows.
+    const back = page.getByTestId('dashboard-navbar-back').filter({ visible: true })
     await expect(back).toBeVisible()
     await page.screenshot({ path: testInfo.outputPath('calendar-row-01-manage-quick-replies-back-375.png') })
     await back.click()

@@ -55,9 +55,12 @@ export function offeringScreenPane(event: H3Event, slug: string, productId: stri
           ? placed.flatMap(place => product.variants.map(variant => row(`${variant.id}:${place.id}`, product.variants.length > 1 ? `${variant.name} · ${place.title}` : t('price_at_value_1', { value_1: place.title }),
             [summary(variant, place.id), place.status === 'active' ? null : t('location_inactive_de72b0')].filter(Boolean).join(' · '), `${base}/price/amounts/${encodeURIComponent(variant.id)}?location_id=${encodeURIComponent(place.id)}`, `price/amounts/${variant.id}/${place.id}`)))
           : product.variants.map(variant => row(variant.id, product.variants.length > 1 ? variant.name : t('price'), summary(variant, null), `${base}/price/amounts/${encodeURIComponent(variant.id)}`, `price/amounts/${variant.id}`))
-        return { title: t('price'), presentation: dashboardPresentation, fields: [], back_to: base, row_style: 'cards', rows: rows.length === 1 ? [{ ...rows[0]!, hero: true }] : rows }
+        if (rows.length !== 1) return { title: t('price'), presentation: dashboardPresentation, fields: [], back_to: base, row_style: 'cards', rows }
       }
-      const [variantId, locationId = null] = screen.slice('price/amounts/'.length).split('/')
+      // One price is edited where it opens, as Airbnb's per-night sheet: the amount itself, not a card that leads to it.
+      const single = screen === 'price'
+      const [variantId, locationId = null] = single ? [product.variants[0]!.id, placed[0]?.id ?? null] : screen.slice('price/amounts/'.length).split('/')
+      const returnTo = single ? base : `${base}/price`
       const variant = product.variants.find(entry => entry.id === variantId)
       const place = locationId === null ? null : placed.find(entry => entry.id === locationId)
       if (!variant || (locationId !== null && !place)) throw new HTTPError({ statusCode: 404, message: 'Price not found' })
@@ -89,7 +92,7 @@ export function offeringScreenPane(event: H3Event, slug: string, productId: stri
       return {
         title: place ? t('price_at_value_1', { value_1: place.title }) : product.variants.length === 1 ? t('price') : variant.name, presentation: dashboardPresentation, rows: [],
         lead: place ? t('set_the_price_at_value_1', { value_1: place.title }) : wording ? t('set_an_amount_or_use_price_wording_such_as_value_1_leave', { value_1: example }) : undefined,
-        save_label: t('save'), cancel_label: t('cancel'), allow_unchanged: false, desktop_cancel: true, back_to: `${base}/price`,
+        save_label: t('save'), cancel_label: t('cancel'), allow_unchanged: false, desktop_cancel: true, back_to: returnTo,
         fields: [
           ...(choices.length > 1 ? [
             { key: 'billing', label: t('charged'), kind: 'radio', value: currentBilling, hint: current?.type === 'recurring' ? t('bought_as_a_membership_on_your_website_with_no_date_to_book') : undefined,
@@ -105,7 +108,7 @@ export function offeringScreenPane(event: H3Event, slug: string, productId: stri
           ...(wording ? [{ key: `details.${PRICING_NOTE_HANDLE}`, label: t(locationId ? 'price_wording_all_locations' : 'price_wording'), kind: 'text', value: String(product.details[PRICING_NOTE_HANDLE] ?? ''),
             optional: true, empty_as_null: true, hint: t('optional'), placeholder: example } satisfies CatalogField] : []),
         ],
-        commit: { kind: 'submit_request', path: `/api/editor/organizations/${encodeURIComponent(product.organization_id)}/products/${encodeURIComponent(productId)}`, method: 'PATCH', return_to: `${base}/price`,
+        commit: { kind: 'submit_request', path: `/api/editor/organizations/${encodeURIComponent(product.organization_id)}/products/${encodeURIComponent(productId)}`, method: 'PATCH', return_to: returnTo,
           base: { updated_at: product.updated_at, variants: [{ id: variant.id, prices: [own ? { id: own.id } : scoped] }], ...(wording ? { details_mode: 'merge' } : {}) } },
       }
     } }

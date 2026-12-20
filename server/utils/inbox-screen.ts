@@ -26,7 +26,7 @@ import { organizationFeaturesFromRow, organizationFeaturesQuery } from '~/server
 import { guestConversationPath } from '~/shared/messages-contract'
 import { getVerticalCopy } from '~/utils/vertical-copy'
 import { threadScreenPane } from '~/server/utils/thread-screen'
-import { dateTimeFormat } from '~/utils/timezone'
+import { dateTimeFormat, formatTimestampWithZone } from '~/utils/timezone'
 import { requestNow } from '~/server/utils/request-scope'
 
 const bad = (reason: string) => new HTTPError({ statusCode: 400, statusMessage: reason })
@@ -398,9 +398,7 @@ export async function readScheduledMessagesScreen(event: H3Event, path: unknown)
   const scope = new URLSearchParams()
   if (conversationId) scope.set('conversation_id', conversationId)
   if (productId) scope.set('product_id', productId)
-  const at = (value: string, timezone: string) => dateTimeFormat(locale, {
-    timeZone: timezone, year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'shortGeneric',
-  }).format(new Date(value))
+  const at = (value: string, timezone: string) => formatTimestampWithZone(value, locale, timezone, { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
   const items = messages.map(message => {
     const id = message.id
     const failing = message.status === 'failed' || message.status === 'needs_review'

@@ -1,3 +1,4 @@
+import { BUSINESS_CALENDAR_QUERY } from './business-calendar'
 import { NOTIFICATION_CATEGORIES } from './notification-categories'
 
 /**
@@ -24,6 +25,8 @@ export interface DashboardScreen {
   /** Stripe sends the owner back with the outcome in the address: it is read once, tracked, and the address cleaned. */
   checkoutReturn?: true
   column?: 'reading' | 'record' | 'leaf'
+  /** The query the screen's own address carries (`LevelFlags.query`). */
+  query?: readonly string[]
   /** The i18n key of the name a screen's panel carries, and of its document title. */
   name?: string
   /** A default child with nothing in it, as a directory's `index.vue` is: the screen is named by it and shows its own list when nothing is open. */
@@ -57,7 +60,7 @@ const member = (path: string, section: string, extra: Partial<DashboardScreen> =
 const BOOKING_LEAVES: ReadonlyArray<[path: string, leaf: string, extra?: Partial<DashboardScreen>]> = [
   ['agreement', 'agreement', { index: true }], ['agreement/prepare', 'prepare', { component: 'agreement' }], ['agreement/sign', 'sign', { component: 'agreement' }],
   ['cancel', 'cancel'], ['change', 'change'], ['dates', 'dates'], ['deposit', 'deposit', { index: true }],
-  ['deposit/:kind', 'deposit-entry-:kind', { validate: { param: 'kind', values: ['received', 'returned', 'withheld'] } }], ['deposit/required', 'deposit-required'], ['extension', 'extension'],
+  ['deposit/:kind', 'deposit-entry-:kind', { validate: { param: 'kind', values: ['received', 'returned', 'withheld'] } }], ['deposit/required', 'deposit-required'], ['extension', 'extension', { query: ['from', 'to', 'version'] }],
   ['fulfil', 'fulfil'], ['guest', 'guest'], ['home', 'home'], ['manage', 'manage'], ['payment', 'payment'], ['private-note', 'private-note'], ['refund', 'refund'], ['guest-review', 'guest-review'],
 ]
 /** A reservation is the same screen under every root it opens at, so its panes carry the same ids. */
@@ -73,7 +76,7 @@ const BOOKING_SCREENS: readonly DashboardScreen[] = [
   ...bookingScreens('bookings/:booking_type/:record_id', { validate: { param: 'booking_type', values: ['order', 'payment'] }, meta: { tab: 'today', back: '' } }),
   ...bookingScreens('bookings/:record_id', { validate: { param: 'record_id', values: ['order', 'payment', 'stay'], not: true }, meta: { tab: 'today', back: '' } }),
   ...bookingScreens('messages/:conversation_id/reservation/:record_id', { meta: { thirdPane: true } }),
-  ...bookingScreens('calendar/reservation/:record_id', {}),
+  ...bookingScreens('calendar/reservation/:record_id', { query: BUSINESS_CALENDAR_QUERY }),
 ]
 
 /** The reader's organizations, opened from a Menu: the account's own list (`ACCOUNT_WORKSPACE_PICKER`), over the Menu it was chosen in. */

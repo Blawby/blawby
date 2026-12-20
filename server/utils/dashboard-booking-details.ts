@@ -21,7 +21,7 @@ import { formatPostalAddress, parsePostalAddress } from '~/utils/postal-address'
 import { calculateMapUrl, coordinatesFailure } from '~/utils/location-map'
 import { pendingBookingChangeFrom, pendingBookingChangeQueries } from '~/server/domain/guest-threads/booking-changes'
 import { isBookingComplete, type BookingStatus, type StayChannel } from '~/shared/bookings'
-import { paymentReceiptsFromRows, paymentReceiptsQuery } from '~/server/domain/payments'
+import { PAYER_NAME_SQL, paymentReceiptsFromRows, paymentReceiptsQuery } from '~/server/domain/payments'
 import { formAnswerSnapshotsSchema, type FormAnswerSnapshot } from '~/shared/form-questions'
 import { canRetryGuestVisitRefund } from '~/server/domain/payments/visit-refund'
 import { historicalNoShowAtSql } from '~/server/utils/review-requests'
@@ -156,7 +156,7 @@ export interface DashboardBookingDetails {
   /** A change the business proposed that the guest has not answered; Airbnb's "Change requested". */
   pending_change: { message_id: string; before: BookingChangeTerms; after: BookingChangeTerms } | null
   locations: Array<{ id: string; title: string; image_url: string | null }>
-  payments: Array<{payment:PaymentDisplay;refunds:PaymentRefundDisplay[]}> | null
+  payments: Array<{payment:PaymentDisplay;refunds:PaymentRefundDisplay[];payer_name:string|null}> | null
   /** The guest's own self-service cancellation is still open. */
   guest_can_cancel: boolean
   /** An interrupted deposit refund can resume the already-recorded guest cancellation. */
@@ -631,7 +631,7 @@ export function preparePurchaseDetails(env: CloudflareEnv, scope: PurchaseScope,
     SELECT p.id AS payment_id, p.organization_id, p.location_id, p.created_at, p.updated_at, p.price_snapshot_json, s.name AS organization_name, s.vertical, p.subject_type, p.subject_id,
            o.status AS order_status, o.delivery_method, o.ready_at, o.fulfilled_at,
            CASE WHEN p.location_id IS NULL THEN s.contact_phone WHEN l.status = 'active' THEN l.phone END AS contact_phone,
-           COALESCE(json_extract(c.payload_json, '$.guest.name'), json_extract(p.price_snapshot_json, '$.membership.member_name'), u.name) AS buyer_name, COALESCE(json_extract(c.payload_json, '$.guest.email'), u.email) AS buyer_email,
+           ${PAYER_NAME_SQL} AS buyer_name, COALESCE(json_extract(c.payload_json, '$.guest.email'), u.email) AS buyer_email,
            u.image AS buyer_image, l.slug AS location_slug, l.title AS location_title, c.id AS conversation_id
     FROM payments p
     JOIN organization s ON s.id = p.organization_id

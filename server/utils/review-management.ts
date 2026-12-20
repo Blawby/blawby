@@ -348,7 +348,7 @@ export async function mirrorChannexGuestReview(db: DbClient, env: ChannexEnv, _e
   }
   const home = await queryFirst<ReviewHome & { enabled: number }>(db, CHANNEX_PROPERTY_HOME, [propertyId])
   if (!home?.enabled) {
-    if (env.CHANNEX_STAGING_ROUTE !== undefined) throw reviewError(503, 'CHANNEL_PROPERTY_NOT_READY', 'The review property is awaiting account transfer', 'property_id')
+    if (env.CHANNEX_PRODUCTION_ROUTE !== undefined) throw reviewError(503, 'CHANNEL_PROPERTY_NOT_READY', 'The review property is awaiting account transfer', 'property_id')
     return { status: 'ignored_disconnected' }
   }
   const result = emptyReviewSync()

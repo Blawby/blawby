@@ -1217,7 +1217,7 @@ test('arrival-day readiness uses the checkout on the same local day in a +07 hom
   await expect(checkout.getByTestId(`line:departure:${prior.data!.booking_id}`)).toHaveText(`Cliff Cabin · Clean scheduled with ${name}`)
   await page.setExtraHTTPHeaders({ 'x-blawby-timezone': 'Asia/Taipei' })
   await page.reload()
-  await expect(checkout.getByTestId(`when:departure:${prior.data!.booking_id}`)).toHaveText('11:00 AM (12:00 PM, GMT+8)')
+  await expect(checkout.getByTestId(`when:departure:${prior.data!.booking_id}`)).toHaveText('11:00 AM Thailand Time')
   await checkout.scrollIntoViewIfNeeded()
   await page.screenshot({ path: info.outputPath('today-turnover-375.png') })
 
@@ -1458,12 +1458,13 @@ for (const vertical of ['restaurant', 'service'] as const) test(`listing parity 
   await expect(picture).toBeVisible()
   expect((await picture.boundingBox())!.width).toBeGreaterThan(280)
   await page.screenshot({ path: info.outputPath(`listing-editor-row-04-${vertical}-media-375.png`) })
+  // Its one price opens as the amount itself, at the one location that offers it.
   await page.goto(`${base}/price`)
-  await page.getByTestId(new RegExp(`^catalog-.+:${location.id}$`)).click()
-  await expect(page).toHaveURL(url => url.pathname.startsWith(`${base}/price/amounts/`) && url.searchParams.get('location_id') === location.id)
   const price = page.url()
   await page.getByRole('textbox', { name: 'Amount (USD)', exact: true }).fill('35')
   await commitListingLeaf(page)
+  // Saving returns to the editor the price opened from.
+  await expect(page).toHaveURL(url => url.pathname === base)
   const priced = await call<{ product: Product }>('get_product', { product_id: product.id })
   expect(priced.error).toBeNull()
   expect(priced.data!.product.variants[0]!.prices).toContainEqual(expect.objectContaining({ unit_amount: 3500, location_id: location.id }))

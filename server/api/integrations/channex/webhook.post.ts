@@ -3,7 +3,7 @@ import { readBody } from 'nitro/h3'
 import { cloudflareEnv, jsonResponse } from '~/server/utils/api-response'
 import { CHANNEX_WEBHOOK_CALLER, validateInternalRequest } from '~/server/utils/internal-secret'
 import { applyBookingRevision } from '~/server/integrations/channex/booking-revisions'
-import { stagingAccount } from '~/server/integrations/channex/client'
+import { productionAccount } from '~/server/integrations/channex/client'
 import { CHANNEX_WEBHOOK_EVENTS } from '~/server/integrations/channex/webhooks'
 import { mirrorChannexMessageEvent } from '~/server/domain/guest-threads/channel-messages'
 import { requestNow } from '~/server/utils/request-scope'
@@ -19,16 +19,16 @@ import { runAlterationRequestFeed } from '~/server/domain/guest-threads/stay-cha
  */
 export default defineHandler(async (event) => {
   const env = cloudflareEnv(event)
-  const stage = stagingAccount(env)
+  const production = productionAccount(env)
   const primary = await validateInternalRequest(event, env, CHANNEX_WEBHOOK_CALLER)
-  if (!primary.ok && !stage) return jsonResponse({ error: primary.error }, { status: primary.status })
-  if (stage && (!env.CHANNEX_WEBHOOK_SECRET?.trim() || stage.webhook_secret === env.CHANNEX_WEBHOOK_SECRET.trim())) throw new Error('Channex webhook secrets must be distinct')
-  if (!primary.ok && stage) {
-    const secondary = await validateInternalRequest(event, { CHANNEX_WEBHOOK_SECRET: stage.webhook_secret }, CHANNEX_WEBHOOK_CALLER)
+  if (!primary.ok && !production) return jsonResponse({ error: primary.error }, { status: primary.status })
+  if (production && (!env.CHANNEX_WEBHOOK_SECRET?.trim() || production.webhook_secret === env.CHANNEX_WEBHOOK_SECRET.trim())) throw new Error('Channex webhook secrets must be distinct')
+  if (!primary.ok && production) {
+    const secondary = await validateInternalRequest(event, { CHANNEX_WEBHOOK_SECRET: production.webhook_secret }, CHANNEX_WEBHOOK_CALLER)
     if (!secondary.ok) return jsonResponse({ error: secondary.error }, { status: secondary.status })
   }
   const body = await readBody<{ event?: unknown; property_id?: unknown; payload?: { revision_id?: unknown; booking_revision_id?: unknown } }>(event)
-  if (stage && typeof body?.property_id === 'string' && stage.property_ids.includes(body.property_id) === primary.ok) {
+  if (production && typeof body?.property_id === 'string' && production.property_ids.includes(body.property_id) === primary.ok) {
     return jsonResponse({ error: 'Webhook property belongs to a different account' }, { status: 403 })
   }
   // The event and the identities it names, so a delivery can be traced to what

@@ -6,7 +6,7 @@ import { localDateAt } from '../utils/timezone.ts'
 import { calendarPresentationSchema } from './dashboard-presentation-contract.ts'
 import { calendarCapabilitiesSchema } from './calendar-capabilities.ts'
 
-const calendarDate = z.string().check(z.refine(isValidCalendarDate))
+export const calendarDate = z.string().check(z.refine(isValidCalendarDate))
 const path = z.string().check(z.regex(/^\/(?!\/)/))
 const positive = z.int().check(z.positive())
 const amount = z.int().check(z.nonnegative())
@@ -23,6 +23,7 @@ export const homeCalendarViewportSchema = z.object({
   organization_id: z.string().check(z.minLength(1)),
   timezone: z.string().check(z.minLength(1)),
   locale: z.string().check(z.minLength(1)),
+  /** The date the header marks as today: one home's own, the reader's when the server knows their zone, else the business's. */
   today: calendarDate,
   today_by_timezone: z.record(z.string(), calendarDate),
   search: z.optional(z.string()),

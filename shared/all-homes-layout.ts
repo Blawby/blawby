@@ -18,6 +18,11 @@ export type VisibleStay = {
   key: string
   day: { date: string; label: string }
   left: number; right: number; startsHere: boolean; endsHere: boolean
+  /**
+   * The bar's caption, decided once when the window places the stay, by the days of it the window draws (`stayCaption`): a stay with one
+   * column showing reads as its initial, not a clipped name. The first paint and the live grid each pass the columns they draw.
+   */
+  caption: { name: boolean; mark: boolean }
   /** Its unpaid stretches, striped: grey while not yet due, the accent once owed. Each is labelled with its amount where it begins. */
   dues?: BarDue[]
 }
@@ -33,7 +38,11 @@ export function staysInView(bookings: Iterable<CalendarBarStay>, columns: Visibl
     const start = indices.get(stay.check_in_date)
     const end = indices.get(stay.check_out_date)
     // A part that goes on at another home has a straight edge there, not a check-in or checkout end.
-    const bar = { stay, key: stay.segment_key ?? stay.booking_id, day: columns[start ?? 0]!, startsHere: start !== undefined && !stay.continues_from, endsHere: end !== undefined && !stay.continues_to,
+    const endsHere = end !== undefined && !stay.continues_to
+    // The caption fits the part drawn: the days of the bar inside the window, so a long stay at the window's edge reads as its initial.
+    const drawn = (end === undefined ? columns.length : end + 1 / 3) - (start === undefined ? 0 : start + 1 / 3)
+    const bar = { stay, key: stay.segment_key ?? stay.booking_id, day: columns[start ?? 0]!, startsHere: start !== undefined && !stay.continues_from, endsHere,
+      caption: stayCaption(drawn),
       left: start === undefined ? 0 : (start + 1 / 3) * dayWidth + 2,
       right: end === undefined ? columns.length * dayWidth : (end + 1 / 3) * dayWidth - 2 }
     const dues = duesInView(stay, bar, indices, first, columns.length, dayWidth)
@@ -122,12 +131,12 @@ export const allHomesVisual = {
   header: { paddingHorizontal: 16, paddingVertical: 8 },
   compactDates: { flexDirection: 'row', marginTop: 4 },
   period: { flexDirection: 'row', flexGrow: 1, flexShrink: 1, minWidth: 0, alignItems: 'center', gap: 8 },
-  headerActions: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', flexShrink: 0 },
-  compactActions: { gap: 8 },
+  headerActions: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', flexShrink: 0, gap: 4 },
   control: { paddingHorizontal: 8, alignItems: 'center', justifyContent: 'center' },
   controlLabel: { fontSize: 14, fontWeight: '500' },
-  monthButton: { flexShrink: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 6 },
-  month: { flexShrink: 1, minWidth: 0, fontWeight: '600', fontSize: 17 },
+  monthButton: { flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  /** A month label is never cut: the header's buttons are sized so the short form fits beside them. */
+  month: { flexShrink: 0, fontWeight: '600', fontSize: 17 },
   day: { alignItems: 'center', justifyContent: 'center', paddingHorizontal: 2, borderLeftWidth: 1 },
   weekday: { fontSize: 11 },
   dayNumber: { fontSize: 14, fontWeight: '600', fontVariant: ['tabular-nums'] as 'tabular-nums'[] },
@@ -151,6 +160,21 @@ export const allHomesVisual = {
   /** Stripes across an unpaid stretch: 6pt bands every 12pt at 45 degrees, the bar's words at 30% while not yet due, the accent once owed. */
   dueStripe: { band: 6, gap: 6, upcoming: 0.3, owed: 0.85 },
 } as const
+
+/**
+ * A night's price type size, from its characters against the cell's width: whole on one line,
+ * smaller when long, never below 0.6 of the size. Calculated, so a grid of cells reads no layout.
+ */
+export function nightAmountFontSize(text: string, width: number): number {
+  const { fontSize } = allHomesVisual.nightAmount
+  const room = width - allHomesVisual.nightValue.paddingHorizontal * 2
+  // Most prices fit at the full size even if every character were a letter: no per-character count.
+  if (text.length * 0.7 * fontSize <= room) return fontSize
+  // Em widths in the system face, rounded up: separators and spaces, tabular digits and signs, and letters.
+  const ems = [...text].reduce((sum, char) => sum + (/[\s.,'’]/.test(char) ? 0.3 : /\p{L}/u.test(char) ? 0.7 : 0.6), 0)
+  // Half pixels, rounded down: a cell draws one of a few sizes.
+  return Math.max(fontSize * 0.6, Math.min(fontSize, Math.floor(room / ems * 2) / 2))
+}
 
 /**
  * What a stay's labelled stretch says by the day columns it spans, the same in the first paint, All Homes and the Month: fewer than two shows the
@@ -180,7 +204,7 @@ export function allHomesDateLabels(locale: string) {
   }
 }
 
-export function allHomesColumns(firstDay: string, count: number, format: ReturnType<typeof allHomesDateLabels>, today: string) {
+export function allHomesColumns(firstDay: string, count: number, format: ReturnType<typeof allHomesDateLabels>, today: string | undefined) {
   return Array.from({ length: count }, (_, index) => {
     const date = addLocalDays(firstDay, index)
     const instant = new Date(date + 'T00:00:00Z')

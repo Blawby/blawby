@@ -5,7 +5,7 @@ import { TriangleAlert } from '../ScreenGlyphs'
 import type { ImageSourcePropType } from 'react-native'
 import Svg, { Defs, Pattern, Rect } from 'react-native-svg'
 import { STAY_CHANNEL_COLORS, STAY_CHANNEL_LABELS } from '../../../../shared/stay-channels'
-import { allHomesVisual, dueLabelPlace, reservationCorners, stayCaption, type VisibleStay, type BarPart } from '../../../../shared/all-homes-layout'
+import { allHomesVisual, dueLabelPlace, reservationCorners, type VisibleStay, type BarPart } from '../../../../shared/all-homes-layout'
 import type { DashboardPresentation } from '../../../../shared/dashboard-presentation'
 
 const marks: Record<'airbnb' | 'vrbo' | 'direct', ImageSourcePropType> = {
@@ -39,7 +39,7 @@ export function ReservationBar({ bar, parts, offset, start, cellWidth, home, ove
     inputRange: [from, from + travel], outputRange: [0, travel], extrapolate: 'clamp',
   }) : undefined, [offset, from, travel])
   // A short stretch shows the guest's initial in a circle, never a clipped name; an overbooked stay is marked at every span.
-  const { name: fits, mark: withMarks } = stayCaption(width / cellWidth)
+  const { name: fits, mark: withMarks } = bar.caption
   const initial = Array.from(name)[0]?.toLocaleUpperCase()
   return <>{parts.map((part, index) => {
     const { start: startRadius, end: endRadius } = reservationCorners(bar, part)

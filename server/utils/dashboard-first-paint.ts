@@ -35,6 +35,7 @@ import { bookingAccessPane } from '~/server/utils/dashboard-bookings'
 import { prepareAccountWorkspaces } from '~/server/utils/account-workspaces'
 import { withViewer } from '~/server/utils/member-access'
 import { prepareUnreadMailboxes } from '~/server/domain/guest-threads/repository'
+import { viewerTimeZone } from '~/server/utils/request-scope'
 
 type DashboardContext = Awaited<ReturnType<typeof loadDashboardContext>>
 
@@ -254,8 +255,8 @@ function accountPaneOf(event: H3Event, level: DashboardLevel): AccountPane | und
     const view = query.path === undefined ? undefined : accountScreenView(query.path)
     return view ? accountScreenPane(event, view, true, target.searchParams) : undefined
   }
-  // The browser's document request includes its time zone. A direct navigation has no such header.
-  if (target.pathname === '/api/account/agenda' && query.path !== undefined && event.req.headers.has('x-blawby-timezone')) return accountCalendarPane(event, query.path)
+  // The agenda is the reader's own days: it is drawn on arrival once the request names their zone (viewerTimeZone).
+  if (target.pathname === '/api/account/agenda' && query.path !== undefined && viewerTimeZone(event)) return accountCalendarPane(event, query.path)
   if (target.pathname === '/api/account/today') return accountTodayPane(applicationLocale(event), query.range === 'upcoming' ? 'upcoming' : 'today', query.document === 'true')
   return undefined
 }

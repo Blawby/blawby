@@ -8,6 +8,7 @@ import { SelectField } from '../FormControls'
 import { Chip, ChipRow } from '../Chips'
 import { useImage, useLink } from './link'
 import type { CatalogInk } from './ink'
+import { dashboardHeaderButton } from '../../../../shared/dashboard-presentation'
 
 type Go = (to: string, replace?: boolean) => void
 
@@ -26,6 +27,21 @@ export function ActionButton({ item, ink, go, compact = false }: { item: Catalog
       borderRadius: 8, borderWidth: 1, borderColor: ink.border, backgroundColor: hovered ? ink.muted : ink.background })}>
     {item.icon ? <Picture name={item.icon} size={bare ? 20 : 18} color={ink.text} /> : null}
     {bare ? null : <Text style={{ color: ink.text, fontSize: 16, lineHeight: 24, fontWeight: '500' as const }}>{item.label}</Text>}</Pressable>
+}
+
+/** A calendar header action: a filled circle with its picture, the same in every calendar view and in the first paint (dashboard-calendar-frame.ts). */
+export function RoundButton({ label, icon: Icon, ink, onPress, to, selected, disabled, testID }: {
+  label: string; icon: string | React.ComponentType<{ size?: number; color?: string }>; ink: Pick<CatalogInk, 'border' | 'text' | 'secondary'>
+  onPress(): void; to?: string; selected?: boolean; disabled?: boolean; testID?: string
+}) {
+  const link = useLink()
+  const { size, icon } = dashboardHeaderButton
+  const color = disabled ? ink.secondary : ink.text
+  return <Pressable testID={testID} accessibilityLabel={label} disabled={disabled} accessibilityState={selected === undefined ? undefined : { selected, expanded: selected }}
+    {...(to && !disabled ? link(to, onPress) : { accessibilityRole: 'button' as const, onPress })}
+    style={{ width: size, height: size, borderRadius: size / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.border }}>
+    {typeof Icon === 'string' ? <Picture name={Icon} size={icon} color={color} /> : <Icon size={icon} color={color} />}
+  </Pressable>
 }
 
 /** The document's action pill, as the listing editor's View: centred in the pane's footer, below the content, which scrolls clear of it, and clear of the home indicator. */
@@ -59,7 +75,7 @@ export function ViewBar({ doc, ink, go, headless }: { doc: CatalogScreenDocument
   const filters = <Filters doc={doc} ink={ink} go={go} />
   if (!steps.length && !actions.length) return filters
   // A month grid's view bar keeps Vue's 24 px from the toolbar above it and the month heading below it.
-  return <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: doc.presentation.gap, ...doc.date_grid && { marginVertical: 24 - doc.presentation.gap } }}>
+  return <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: doc.presentation.gap, ...(doc.date_grid || doc.year_grid) && { marginVertical: 24 - doc.presentation.gap } }}>
     {filters ?? <View />}
     {/* The first action, the screen's own (Add), and the period steps stay in view; the other actions between them are one row that scrolls
         sideways on a narrow screen, as the filter pills do, so none is cut off. */}
@@ -99,7 +115,7 @@ export function Filters({ doc, ink, go }: { doc: CatalogScreenDocument; ink: Cat
 }
 
 export function EmptyState({ doc, ink, go }: { doc: CatalogScreenDocument; ink: CatalogInk; go: Go }) {
-  const empty = doc.empty_title && !doc.fields.length && !doc.issues?.length && !doc.date_grid
+  const empty = doc.empty_title && !doc.fields.length && !doc.issues?.length && !doc.date_grid && !doc.year_grid
     && !doc.intro && !doc.cards?.length && !doc.rows.some(row => !doc.empty_group || row.group === doc.empty_group)
   if (!empty) return null
   return <EmptyPanel title={doc.empty_title!} detail={doc.empty_detail} action={doc.empty_action && { ...doc.empty_action, go }} illustration={doc.empty_illustration} size={doc.empty_image_size} ink={ink} />

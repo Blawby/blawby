@@ -49,6 +49,11 @@ async function timeTap(page: Page, button: Locator, pane: string, content: strin
   return page.evaluate(() => Reflect.get(window, 'calendarArrival') as { visible: number; placeholder: boolean })
 }
 
+// The browser's zone, behind the UTC date on the runner's early-morning clock, so the grid's reader's today is not the business's.
+const READER_TIMEZONE = 'America/Los_Angeles'
+// The benchmark workflow copies this spec into staging's checkout, so it imports only what both arms have: the reader's zone cookie is
+// named here as shared/calendar-date.ts names it, and a baseline that does not read it ignores it.
+const VIEWER_TIMEZONE_COOKIE = 'blawby_timezone'
 const arm = process.env.ALL_HOMES_BENCHMARK_ARM
 const turns = process.env.ALL_HOMES_BENCHMARK_TURNS
 test.skip(!arm, 'Run the All Homes benchmark on its dedicated CI runner')
@@ -82,7 +87,9 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
   const publicHome = published.find(home => fixture.some(item => item.id === home.id))
   expect(publicHome, `the 64-home fixture has an existing published home: ${JSON.stringify(published)}`).toBeDefined()
   const path = `/dashboard/${tenant.slug}/calendar`
-  const read = await request.get('/api/dashboard/bookings/calendar', { params: { view: 'screen', path, pagination: 'grid' } })
+  // The grid opens on its reader's today: the documents are read in the browser's zone, and its pages carry the zone the dashboard stores for a returning reader.
+  const readerZone = { 'x-blawby-timezone': READER_TIMEZONE }
+  const read = await request.get('/api/dashboard/bookings/calendar', { params: { view: 'screen', path, pagination: 'grid' }, headers: readerZone })
   expect(read.status()).toBe(200)
   const operation = catalogScreenDocumentSchema.parse(await read.json()).business_calendar?.operation
   if (operation?.kind !== 'inventory' || !operation.scope) throw new Error('The fixture requires a calendar inventory document')
@@ -143,7 +150,7 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
     expect(sample.round_trips).toBe(1)
   }
   await writeFile(info.outputPath(`api-${arm}.json`), JSON.stringify({ arm, pair, traced, samples }))
-  const refreshed = await request.get('/api/dashboard/bookings/calendar', { params: { view: 'screen', path, pagination: 'grid' } })
+  const refreshed = await request.get('/api/dashboard/bookings/calendar', { params: { view: 'screen', path, pagination: 'grid' }, headers: readerZone })
   expect(refreshed.status()).toBe(200)
   const currentOperation = catalogScreenDocumentSchema.parse(await refreshed.json()).business_calendar?.operation
   if (currentOperation?.kind !== 'inventory' || !currentOperation.scope) throw new Error('The current fixture calendar is missing')
@@ -157,13 +164,14 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
   const reservePane = resolveDashboardLevels(stay.to).at(-1)!.id
   const storageState = await request.storageState()
   storageState.origins.push({ origin: baseURL!, localStorage: [{ name: `blawby.notification-offer.${E2E_ADMIN_ID}`, value: 'true' }] })
+  storageState.cookies.push({ name: VIEWER_TIMEZONE_COOKIE, value: encodeURIComponent(READER_TIMEZONE), domain: new URL(baseURL!).hostname, path: '/', expires: -1, httpOnly: false, secure: false, sameSite: 'Lax' })
 
   for (const width of [375, 1280]) for (const cpu of (pair % 2 ? [4, 1] : [1, 4])) {
     const options = {
       ...(width === 375 && devices['Pixel 7']),
       baseURL, storageState, viewport: { width, height: width === 375 ? 812 : 900 },
       isMobile: width === 375, hasTouch: width === 375, deviceScaleFactor: 1,
-      serviceWorkers: 'block' as const, timezoneId: 'America/Los_Angeles',
+      serviceWorkers: 'block' as const, timezoneId: READER_TIMEZONE,
     }
     const context = await browser.newContext(options)
     try {

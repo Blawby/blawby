@@ -9,7 +9,7 @@ import type { DashboardPage } from '~/shared/dashboard-first-paint'
 import type { DashboardLayout, DashboardLayoutNode, DashboardLayoutStyle } from '~/shared/dashboard-layout'
 import { dashboardCssFont, dashboardCssNumber, dashboardNavIcons, dashboardNavMarkup, dashboardTabs, escapeDashboardHtml } from '~/shared/dashboard-web-nav'
 
-import { calendarFrame } from './dashboard-calendar-frame'
+import { calendarFrame, calendarYearFrame } from './dashboard-calendar-frame'
 
 const esc = escapeDashboardHtml
 const symbols = '<svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden"><defs>'
@@ -146,7 +146,7 @@ export function writeDashboardStaticFrame(html: string, workspace: ShellWorkspac
   if (calendar) {
     html = html.replace(`<script src="${entry}" defer fetchpriority="high"></script>`, `<link rel="preload" as="script" href="${entry}">`)
   }
-  const preview = calendar ?? (level?.screen === 'today' ? todayFrame(document) : undefined)
+  const preview = calendar ?? (level?.screen === 'today' ? todayFrame(document) : level?.screen === 'business_calendar' ? calendarYearFrame(document) : undefined)
   const failure = `<template><div class="ds-failure" role="alert"><h1>${esc(words.failed)}</h1><p>${esc(words.detail)}</p><button type="button">${esc(words.retry)}</button></div></template>`
   const frame = `<div id="${id}"${calendar ? ' data-calendar-frame data-calendar-fonts' : ''}>${dashboardNavMarkup(workspace, dashboardTabs(workspace, levels), level?.tab, unread, account, false)}<div class="ds-content">${preview?.content ?? ''}</div>${failure}</div>`
   // Fetch the editors after the opening calendar paints. Metro still evaluates them through its existing import.

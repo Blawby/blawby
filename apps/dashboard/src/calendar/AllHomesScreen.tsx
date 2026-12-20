@@ -16,13 +16,14 @@ import { NIGHTS_SELECTION } from '../../../../shared/dashboard-route'
 import { BookingSearch } from './BookingSearch'
 import { nightSheetPreview, stayCoversNight, useHomeCalendar } from './data'
 import { ReservationBar } from './ReservationBar'
-import { allHomesColumns, allHomesDateLabels, allHomesGeometry, allHomesVisual, barParts, calendarNightSelects, calendarOpensReservation, nightWords, staysInView, type VisibleStay } from '../../../../shared/all-homes-layout'
+import { allHomesColumns, allHomesDateLabels, allHomesGeometry, allHomesVisual, barParts, calendarNightSelects, calendarOpensReservation, nightAmountFontSize, nightWords, staysInView, type VisibleStay } from '../../../../shared/all-homes-layout'
+import { markedToday } from '../../../../shared/year-calendar'
 import { calendarFramePressEnd, dashboardFrameId, finishDashboardFrame, takeCalendarFrameNight } from '../../../../shared/dashboard-frame'
 import type { CalendarRow, CalendarStay } from './data'
 import { Backdrop } from '../Backdrop'
 import { SearchField, SelectField } from '../FormControls'
 import { AnchoredMenu } from '../MenuPopover'
-import { EmptyPanel } from '../catalog/Chrome'
+import { EmptyPanel, RoundButton } from '../catalog/Chrome'
 import { FailureCard } from '../FailureCard'
 import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { inkOf } from '../ink'
@@ -110,18 +111,18 @@ function ReadAllHomes({ host, documentPath, initialDocument, colorScheme, route,
     refreshing={document.revision !== attempt && !error} scopeError={error} retryScope={retry} colorScheme={colorScheme} webRoute={webRoute} route={route} />
 }
 
-function Control({ label, icon: Icon, action, colors, size = 44, round = false, selected, disabled = false }: {
+function Control({ label, icon: Icon, action, colors, size = 44, selected, disabled = false }: {
   label: string; icon?: typeof ChevronLeft; action: () => void; colors: Colors; size?: number;
-  round?: boolean; selected?: boolean; disabled?: boolean
+  selected?: boolean; disabled?: boolean
 }) {
   const color = disabled ? colors.secondary : colors.text
   return <Pressable accessibilityRole="button" accessibilityLabel={label}
     accessibilityState={selected === undefined ? undefined : { selected }} disabled={disabled}
     style={({ pressed }) => [styles.control, Icon && styles.iconControl, {
       minHeight: size, minWidth: size, borderRadius: size / 2,
-      backgroundColor: pressed || round || selected ? colors.border : undefined,
+      backgroundColor: pressed || selected ? colors.border : undefined,
     }]} onPress={action}>
-    {Icon ? <Icon size={round ? 23 : 19} color={color} /> : <Text style={[styles.controlLabel, { color }]}>{label}</Text>}
+    {Icon ? <Icon size={19} color={color} /> : <Text style={[styles.controlLabel, { color }]}>{label}</Text>}
   </Pressable>
 }
 
@@ -164,9 +165,18 @@ type NightProps = Pick<RowProps, 'nightsStyle' | 'colors' | 'labels' | 'press' |
   date: string; label: string; today: boolean; active: boolean
   /** Where the departing stay's bar ends within this cell. */
   checkoutInset: number
+  cellWidth: number
+}
+// One style object per smaller price size, shared by every cell that draws it; the full size adds none.
+const amountSizes = new Map<number, { fontSize: number }>()
+function amountSize(fontSize: number) {
+  if (fontSize === allHomesVisual.nightAmount.fontSize) return null
+  let style = amountSizes.get(fontSize)
+  if (!style) amountSizes.set(fontSize, style = { fontSize })
+  return style
 }
 // A date entering the viewport mounts its own cells; the other dates' cells keep their props and skip rendering.
-const NightCell = memo(function NightCell({ homeId, homeName, minNights, night, covered, date, label, today, active, checkoutInset, nightsStyle, colors, labels, press, drag, keyDown }: NightProps) {
+const NightCell = memo(function NightCell({ homeId, homeName, minNights, night, covered, date, label, today, active, checkoutInset, cellWidth, nightsStyle, colors, labels, press, drag, keyDown }: NightProps) {
   if (covered) {
     return <View style={[styles.night, nightsStyle.size]}>
       {today && <View style={[StyleSheet.absoluteFill, nightsStyle.today]} />}
@@ -174,6 +184,7 @@ const NightCell = memo(function NightCell({ homeId, homeName, minNights, night, 
   }
   const price = night?.priceLabel
   const { blocked, minimum, blockedLabel, value } = nightWords(night, price?.visible, minNights, labels)
+  const shown = blocked ? price?.visible : value
   // A night the channel has not confirmed carries its mark in the corner.
   const channel = night?.channel?.state === 'pending' || night?.channel?.state === 'needs_review' ? night.channel : undefined
   return <Pressable nativeID={nightId(homeId, date)} testID={nightId(homeId, date)}
@@ -198,8 +209,10 @@ const NightCell = memo(function NightCell({ homeId, homeName, minNights, night, 
     {!blocked && minimum ? <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}
       style={[styles.nightAmount, styles.nightMinimum, active ? nightsStyle.activeText : nightsStyle.minimum]}>{minimum}</Text> : null}
     {night?.sibling_closure ? <Text numberOfLines={3} style={[{ fontSize: 11, padding: 3 }, active ? nightsStyle.activeText : nightsStyle.amount]}>{night.sibling_closure.reason}</Text> : null}
-    {!night?.sibling_closure && (!blocked || price) && <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}
-      style={[styles.nightAmount, active ? nightsStyle.activeText : nightsStyle.amount, blocked && styles.struckPrice]}>{blocked ? price?.visible : value}</Text>}
+    {/* A long price ("THB 12,500") is whole and smaller in its cell, never cut. */}
+    {!night?.sibling_closure && (!blocked || price) && <Text numberOfLines={1}
+      style={[styles.nightAmount, amountSize(nightAmountFontSize(shown ?? '', cellWidth - Math.max(0, checkoutInset - 1))),
+        active ? nightsStyle.activeText : nightsStyle.amount, blocked && styles.struckPrice]}>{shown}</Text>}
     {channel ? <View pointerEvents="none" testID={`stay-homes-channel-${channel.state}`} style={styles.channelMark}>
       {channel.state === 'pending' ? <ArrowUp size={12} color={active ? colors.background : colors.secondary} /> : <TriangleAlert size={12} color={active ? colors.background : colors.accent} />}
     </View> : null}
@@ -217,7 +230,7 @@ const HomeRow = memo(function HomeRow({ row, columns, stays, bars, left, homeWid
     return <NightCell key={column.date} homeId={home.product_id} homeName={home.internal_name} minNights={home.min_nights}
       night={night} covered={Boolean(night?.booking_id && stayAt(stays, night.booking_id, home.product_id, column.date))}
       date={column.date} label={column.label} today={column.date === today} active={selected !== null && picks(selected, column.date)}
-      checkoutInset={departing ? departing.right - index * cellWidth : 0}
+      checkoutInset={departing ? departing.right - index * cellWidth : 0} cellWidth={cellWidth}
       nightsStyle={nightsStyle} colors={colors} labels={labels} press={press} drag={drag} keyDown={keyDown} />
   })
   const shared = useMemo(() => bars && barParts(bars, rowHeight), [bars, rowHeight])
@@ -290,7 +303,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
   const observedSearch = useRef({ route: webRoute, query: routeSearch })
   const [picker, setPicker] = useState<'month' | 'view'>()
   const viewAnchor = useRef<React.ComponentRef<typeof View>>(null)
-  const [pickerYear, setPickerYear] = useState(() => Number(document.today.slice(0, 4)))
+  const [pickerYear, setPickerYear] = useState(() => Number(markedToday(document.today).slice(0, 4)))
   // The nights the panel beside the grid edits are its address's: a link or a reload draws them, and closing the panel leaves them drawn as they were before it opened.
   const address = route === undefined ? undefined : new URL(route, host.apiBaseUrl)
   const editing = address?.pathname.includes('/calendar/nights') === true
@@ -446,7 +459,9 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
     const count = length === 1 ? labels.one_night : labels.nights?.replace('{value_1}', String(length))
     return [(ranges ?? [[start, end]]).map(([first, last]) => first === last ? day(first) : `${day(first)} – ${day(last)}`).join(', '), scope, count].filter(Boolean).join(' · ')
   }
-  const columns = useMemo(() => allHomesColumns(firstDay, count, format, document.today), [firstDay, count, format, document.today])
+  // The header marks the document's today, or the reader's device date when the page was read without their zone.
+  const today = useMemo(() => markedToday(document.today), [document.today])
+  const columns = useMemo(() => allHomesColumns(firstDay, count, format, today), [firstDay, count, format, today])
   const left = homeWidth + first * cellWidth
   // A stay moved partway through is drawn as its parts on each home it was at; every other stay as itself.
   // Each part carries its own reservation, so a part draws and opens whether or not the home the guest is at now is loaded.
@@ -809,7 +824,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
   const monthPickerStart = String(pickerYear).padStart(4, '0')
   const dateControls = <View style={styles.dateControls}>
     <Control label={labels.previous} icon={ChevronLeft} colors={colors} size={controlSize} action={() => pickDate(addLocalDays(firstDay, -dayCount))} />
-    <Control label={labels.today} colors={colors} size={controlSize} action={() => pickDate(document.today)} />
+    <Control label={labels.today} colors={colors} size={controlSize} action={() => pickDate(today)} />
     <Control label={labels.next} icon={ChevronRight} colors={colors} size={controlSize} action={() => pickDate(addLocalDays(firstDay, dayCount))} />
   </View>
   function editNights(to: string, nights: Selected) {
@@ -828,7 +843,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
     <View style={styles.header}>
       <View style={styles.headerLine}>
           <View style={styles.period}>
-            {document.back_to && labels.back ? <Control round label={labels.back} icon={ArrowLeft} colors={colors} size={controlSize} action={() => { void open(document.back_to!) }} /> : null}
+            {document.back_to && labels.back ? <RoundButton label={labels.back} icon={ArrowLeft} ink={colors} onPress={() => { void open(document.back_to!) }} /> : null}
             {document.back_to && data.rows.length === 1 ? <Text accessibilityRole="header" numberOfLines={1} style={[styles.month, { color: colors.text, flexShrink: 1 }]}>{data.rows[0]!.home.internal_name}</Text> : null}
             <Pressable accessibilityRole="button" accessibilityLabel={format.month.format(monthDate)}
               accessibilityState={{ expanded: picker === 'month' }} style={[styles.monthButton, { minHeight: controlSize }]}
@@ -840,17 +855,17 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
             </Pressable>
             {wide && dateControls}
           </View>
-          <View style={[styles.headerActions, !wide && styles.compactActions]}>
+          <View style={styles.headerActions}>
             {/* The calendar's actions are the same set in the same order in every view: view, add, settings, search, filters. */}
-            {hasViewPicker && <View ref={viewAnchor}><Control round label={labels.view} icon={List} colors={colors} size={controlSize}
-              disabled={refreshing} selected={picker === 'view'} action={() => setPicker('view')} /></View>}
-            {addStay && <Control round label={labels.add_stay} icon={Plus} colors={colors} size={controlSize} action={() => { void open(addStay) }} />}
-            {!refreshing && document.settings_to && <Control round label={p.settings_label} icon={Settings} colors={colors} size={controlSize} action={() => { void open(document.settings_to!) }} />}
-            <Control round label={bookingSearch.label} icon={Search} colors={colors} size={controlSize} selected={searchOpen} action={() => {
+            {hasViewPicker && <View ref={viewAnchor}><RoundButton label={labels.view} icon={List} ink={colors}
+              disabled={refreshing} selected={picker === 'view'} onPress={() => setPicker('view')} /></View>}
+            {addStay && <RoundButton label={labels.add_stay} icon={Plus} ink={colors} onPress={() => { void open(addStay) }} />}
+            {!refreshing && document.settings_to && <RoundButton label={p.settings_label} icon={Settings} ink={colors} onPress={() => { void open(document.settings_to!) }} />}
+            <RoundButton label={bookingSearch.label} icon={Search} ink={colors} selected={searchOpen} onPress={() => {
               if (searchOpen) updateSearch('')
               setShowSearch(!searchOpen)
             }} />
-            {location && location.choices.length > 1 && <Control round label={filters!.label} icon={SlidersHorizontal} colors={colors} size={controlSize} selected={showFilters} action={() => setShowFilters(value => !value)} />}
+            {location && location.choices.length > 1 && <RoundButton label={filters!.label} icon={SlidersHorizontal} ink={colors} selected={showFilters} onPress={() => setShowFilters(value => !value)} />}
           </View>
       </View>
       {!wide && <View style={styles.compactDates}>{dateControls}</View>}
@@ -993,7 +1008,6 @@ const styles = StyleSheet.create({
   headerLine: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   period: allHomesVisual.period,
   headerActions: allHomesVisual.headerActions,
-  compactActions: allHomesVisual.compactActions,
   dateControls: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
   compactDates: allHomesVisual.compactDates,
   control: allHomesVisual.control,

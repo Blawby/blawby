@@ -24,3 +24,6 @@ export function calendarDayOffset(from: string, to: string): number {
   assertCalendarDate(to)
   return (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000
 }
+
+/** The cookie the web dashboard keeps its reader's time zone in, so a page the server draws marks the reader's today before any script runs. */
+export const VIEWER_TIMEZONE_COOKIE = 'blawby_timezone'

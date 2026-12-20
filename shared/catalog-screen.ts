@@ -1,6 +1,6 @@
 import { z } from 'zod/mini'
 import './zod'
-import { homeCalendarScopeSchema, nightSheetWordsSchema } from './home-calendar-viewport'
+import { calendarDate, homeCalendarScopeSchema, nightSheetWordsSchema } from './home-calendar-viewport'
 import { calendarPresentationSchema, dashboardDocumentReferenceSchema, dashboardPresentationSchema, dashboardReadAheadSchema } from './dashboard-presentation-contract'
 import type { DashboardDocumentLink } from './dashboard-presentation'
 import { notificationControlSchema } from './device-notifications'
@@ -490,17 +490,33 @@ const calendarStayBarSchema = z.object({
 })
 const dateGridSchema = z.object({
   title: z.string(), weekdays: z.array(z.string()).check(z.length(7)),
+  /** The date the grid marks as today: a home's own, or the reader's when the server knows their zone. Absent, the screen marks the reader's device date and the first frame marks none. */
+  today: z.optional(calendarDate),
   stays: z.optional(z.array(calendarStayBarSchema)),
   months: z.array(z.object({ ...calendarLink, key: z.string(), label: z.string(),
     weeks: z.optional(z.array(z.object({
       from: z.string(), bars: z.array(z.object({ id: z.string(), begins: z.boolean(), ends: z.boolean(), left: z.number(), right: z.number(), lane: z.int() })),
       overflow: z.optional(z.object({ ...calendarLink, label: z.string(), accessibility_label: z.string() })),
     }))),
-    days: z.array(z.object({ to: z.optional(z.string()), document: z.optional(dashboardDocumentReferenceSchema), date: z.string(), label: z.string(), accessibility_label: z.string(),
-      in_month: z.boolean(), today: z.boolean(), entries: z.array(z.string()), cancelled_entry_indexes: z.optional(z.array(z.int().check(z.nonnegative()))),
+    days: z.array(z.object({ to: z.optional(z.string()), date: z.string(), label: z.string(), accessibility_label: z.string(),
+      in_month: z.boolean(), entries: z.array(z.string()), cancelled_entry_indexes: z.optional(z.array(z.int().check(z.nonnegative()))),
       unavailable: z.optional(z.boolean()), selectable: z.optional(z.boolean()), entry_rows: z.optional(z.array(catalogRowSchema)), overflow_label: z.optional(z.string()),
       detail: z.optional(z.string()), booking_count: z.optional(z.object({ value: z.string(), noun: z.string() })), note: z.optional(z.string()) })),
   })),
+})
+/**
+ * A year as twelve mini-months: each lists the days of its month with a night held (`booked`, by `heldNights`), with a timed booking or post
+ * (`scheduled`), and unavailable, and a day opens at `day_to`'s address.
+ */
+const monthDay = z.int().check(z.gte(1)).check(z.lte(31))
+const yearGridSchema = z.object({
+  title: z.string(), locale: z.string(), weekdays: z.array(z.string()).check(z.length(7)),
+  /** As the date grid's: absent, the screen marks the reader's device date and the first frame marks none. */
+  today: z.optional(calendarDate),
+  /** Each day's address, with YYYY-MM-DD for the day and YYYY-MM for its month. */
+  day_to: z.string(), labels: z.object({ booked: z.string(), scheduled: z.string(), blocked: z.string() }),
+  months: z.array(z.object({ ...calendarLink, key: z.string(), label: z.string(),
+    booked: z.array(monthDay), scheduled: z.array(monthDay), unavailable: z.array(monthDay) })).check(z.length(12)),
 })
 const calendarFilterSchema = z.object({
   label: z.string(), value: z.string(),
@@ -510,7 +526,7 @@ const calendarDateChange = { path: z.string().check(z.startsWith('/api/dashboard
 const businessCalendarSchema = z.object({
   view: z.enum(['list', 'month', 'year', 'homes', 'places', 'availability']), month: z.string(), date: z.string(), timezone: z.string(), day: z.optional(z.string()),
   organization_id: z.string(), header: z.optional(z.object({
-    period: z.string(), locale: z.string(), filters_label: z.string(), close_label: z.string(),
+    period: z.string(), short_period: z.string(), locale: z.string(), filters_label: z.string(), close_label: z.string(),
     previous_year: z.string(), next_year: z.string(),
   })), home_picker: z.optional(z.object({ ...calendarLink, label: z.string() })),
   night_selection: z.optional(z.object({ label: z.string(), edit_label: z.string(), cancel_label: z.string(), to: z.string(), sheet: z.optional(nightSheetWordsSchema) })),
@@ -583,7 +599,7 @@ const catalogScreenSchema = z.object({
   compact_sheet: z.optional(z.literal(true)),
   /** Below the pane width the sheet is as tall as what it holds, up to most of the screen, as Airbnb's sheet for one short decision. */
   fit_sheet: z.optional(z.literal(true)), date_chip: z.optional(z.string()),
-  date_grid: z.optional(dateGridSchema), business_calendar: z.optional(businessCalendarSchema), thread: z.optional(threadSchema),
+  date_grid: z.optional(dateGridSchema), year_grid: z.optional(yearGridSchema), business_calendar: z.optional(businessCalendarSchema), thread: z.optional(threadSchema),
   title: z.string(), availability_context: z.optional(z.object({
     organization_id: z.string(), member_id: z.string(), can_manage: z.boolean(), calendar_sync: z.boolean(),
     scheduling: z.nullable(memberSchedulingSettingsSchema),

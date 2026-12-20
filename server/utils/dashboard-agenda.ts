@@ -17,6 +17,7 @@ import { staySegmentsFrom, type Stay } from '~/server/domain/stays'
 import { STAY_CHANNEL_LABELS, stayGuestFirstName } from '~/shared/bookings'
 import { getVerticalCopy } from '~/utils/vertical-copy'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
+import { searchFieldsMatchSql } from '~/server/domain/search'
 
 export const AGENDA_KINDS = ['booking', 'post', 'stay'] as const
 export type AgendaKind = typeof AGENDA_KINDS[number]
@@ -187,6 +188,74 @@ export function accountAgendaPane(query: AgendaQuery): AccountPane<AgendaPayload
 
 type AgendaPlanScope = AgendaScope | { organizationId: { sql: string }; buyerUserId?: undefined } | { buyerUserId: BatchQuery; organizationId?: undefined }
 
+/** Whether the businesses take timed bookings and stays: one row of `booking` and `stay`, each 0 or 1. */
+export function offeredAgendaKinds(organizations: BatchQuery): BatchQuery {
+  return { query: `WITH agenda_organizations(organization_id) AS MATERIALIZED (${organizations.query}) SELECT
+      EXISTS (SELECT 1 FROM product_booking_configs WHERE organization_id IN agenda_organizations)
+        OR EXISTS (SELECT 1 FROM bookings WHERE organization_id IN agenda_organizations) AS booking,
+      EXISTS (SELECT 1 FROM product_stay_configs WHERE organization_id IN agenda_organizations) AS stay`, params: organizations.params ?? [] }
+}
+
+/**
+ * The days a host's calendar year marks booked, from the agenda's own records and access, aggregated in SQL: each stay night once, and each
+ * timed start once by its minute, whose day is its own zone's. One statement, with which of bookings and stays the business takes.
+ */
+/** A business's published posts over the agenda's days: the agenda draws them, and a calendar year marks their days. */
+function publishedPostsFrom(org: string, orgParams: unknown[], wide: string | null, query: { from: string; to: string; organizationId?: string; locationId?: string }) {
+  return {
+    sql: `FROM content_documents p
+      JOIN organization s ON s.id = p.organization_id
+      LEFT JOIN business_locations l ON l.id = p.location_id AND l.organization_id = p.organization_id
+     WHERE p.kind = 'social_post' AND p.row_role = 'root' AND p.organization_id = ${org}
+       ${wide ? `AND (${wide})` : ''}
+       ${query.organizationId ? 'AND p.organization_id = ?' : ''} ${query.locationId ? 'AND p.location_id = ?' : ''}
+       AND p.status = 'published' AND p.published_at BETWEEN ? AND ?`,
+    params: [...orgParams, ...(query.organizationId ? [query.organizationId] : []), ...(query.locationId ? [query.locationId] : []),
+      `${addLocalDays(query.from, -2)}T00:00:00.000Z`, `${addLocalDays(query.to, 2)}T23:59:59.999Z`],
+  }
+}
+
+/**
+ * The days a host's calendar year marks, from the agenda's own records, posts and access, aggregated in SQL in one statement: each night
+ * held once, at the home it was held at; each timed start and published post once by its minute, whose day is its own zone's. `q` keeps
+ * what matches by the one search rule: a booking by its guest or home, a post by its title. With which kinds the business offers.
+ */
+export function prepareAgendaDays(query: { from: string; to: string; locationId?: string; assignedMemberId?: string; kinds?: readonly AgendaKind[]; q?: string }) {
+  assertCalendarDate(query.from)
+  assertCalendarDate(query.to)
+  const wants = (kind: AgendaKind) => !query.kinds?.length || query.kinds.includes(kind)
+  const wide = roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ operations: ['read'] }))
+  const booked = bookedRecordsInRange({ ...BATCH_VIEWER, organizationWide: wide }, {
+    from: query.from, to: query.to, includeAssignedStays: true, includeCalendarGrants: true, sessionConversations: false,
+    timedLocationId: query.locationId, assignedMemberId: query.assignedMemberId,
+    days: { slots: wants('booking'), nights: wants('stay') && !query.assignedMemberId, locationId: query.locationId, search: query.q },
+  })
+  // As the agenda's: posts are the business's, so a filter by the member they are assigned to leaves them out.
+  const posts = wants('post') && !query.assignedMemberId ? publishedPostsFrom(BATCH_VIEWER.organization, [], wide, query) : null
+  const postMatch = posts && query.q ? searchFieldsMatchSql(query.q, ["COALESCE(NULLIF(TRIM(p.title), ''), NULLIF(TRIM(p.summary), ''), '')"]) : null
+  const offered = offeredAgendaKinds({ query: `SELECT ${BATCH_VIEWER.organization}`, params: [] })
+  return {
+    query: { query: `WITH agenda_days AS (${booked.query}${posts ? `
+        UNION SELECT 'post' AS kind, substr(p.published_at, 1, 16) AS at, s.timezone AS timezone ${posts.sql}${postMatch ? ` AND ${postMatch.sql}` : ''}` : ''})
+      SELECT (SELECT json_group_array(json_array(kind, at, timezone)) FROM agenda_days) AS days, offered.booking, offered.stay
+      FROM (${offered.query}) offered`, params: [...booked.params ?? [], ...posts?.params ?? [], ...postMatch?.params ?? [], ...offered.params ?? []] } satisfies BatchQuery,
+    /** Nights held, and days with a timed booking or post. Posts reach only a reader who is not staff: the agenda's own `wide` test gates their scan in SQL. */
+    read(result: D1Result, isStaff: boolean) {
+      const row = result.results[0] as { days: string; booking: number; stay: number } | undefined
+      if (!row) throw new Error('The calendar year was read without its booked days')
+      const held = new Set<string>(), scheduled = new Set<string>()
+      for (const [kind, at, timezone] of JSON.parse(row.days) as Array<['night' | 'slot' | 'post', string, string | null]>) {
+        if (kind === 'night') { held.add(at); continue }
+        if (!timezone || !isValidTimezone(timezone)) throw new Error(`A calendar ${kind} has no valid timezone`)
+        const day = localDateAt(instantDate(at + ':00Z'), timezone)
+        if (day >= query.from && day <= query.to) scheduled.add(day)
+      }
+      const offers = { booking: Boolean(row.booking), stay: Boolean(row.stay), post: !isStaff }
+      return { held, scheduled, available_kinds: AGENDA_KINDS.filter(kind => offers[kind]) }
+    },
+  }
+}
+
 export function prepareAgenda(
   scope: AgendaPlanScope,
   query: AgendaQuery,
@@ -207,13 +276,9 @@ export function prepareAgenda(
 
   const wants = (kind: AgendaKind) => !query.kinds?.length || query.kinds.includes(kind)
   // Which kinds the reader's businesses offer, read as the merged statement's last part.
-  const availability: BatchQuery = { query: `WITH agenda_organizations(organization_id) AS MATERIALIZED (
-        ${scope.buyerUserId ? `SELECT DISTINCT r.organization_id FROM conversations r WHERE r.user_id = ${buyer.query} AND ${CURRENT_GUEST_SQL('r')}` : `SELECT ${org}`}
-      ) SELECT
-        EXISTS (SELECT 1 FROM product_booking_configs WHERE organization_id IN agenda_organizations)
-          OR EXISTS (SELECT 1 FROM bookings WHERE organization_id IN agenda_organizations) AS booking,
-        EXISTS (SELECT 1 FROM product_stay_configs WHERE organization_id IN agenda_organizations) AS stay`,
-      params: scope.buyerUserId ? buyer.params : orgParams }
+  const availability = offeredAgendaKinds(scope.buyerUserId
+    ? { query: `SELECT DISTINCT r.organization_id FROM conversations r WHERE r.user_id = ${buyer.query} AND ${CURRENT_GUEST_SQL('r')}`, params: buyer.params }
+    : { query: `SELECT ${org}`, params: orgParams })
   // Bookings, posts and locations are each read once, and their pictures are found from those rows in the same statement.
   const sets: Array<BatchQuery & { name: string; order?: string }> = []
   const locationIndex = scope.organizationId ? sets.push({
@@ -237,6 +302,7 @@ export function prepareAgenda(
   })
   const bookingIndex = readBookings ? sets.push({ name: 'agenda_bookings', order: 'starts_at, id', ...(document ? booked : withViewer(viewer, booked)) }) - 1 : -1
   const showPosts = Boolean(scope.organizationId && (!staff || document))
+  const postsFrom = publishedPostsFrom(org, orgParams, wide, query)
   const postIndex = showPosts && wants('post') && !query.assignedMemberId ? sets.push({
     name: 'agenda_posts',
     query: `
@@ -245,15 +311,8 @@ export function prepareAgenda(
            p.organization_id, s.name AS organization_name, s.vertical, p.location_id, l.title AS location_title, s.timezone, NULL AS guest_image_url,
            'content_document' AS picture_owner_type, p.id AS picture_owner_id, COALESCE(l.title, s.name, s.subdomain, s.id) AS resource_title,
            0 AS viewer_seated, 0 AS viewer_can_read_details
-      FROM content_documents p
-      JOIN organization s ON s.id = p.organization_id
-      LEFT JOIN business_locations l ON l.id = p.location_id AND l.organization_id = p.organization_id
-     WHERE p.kind = 'social_post' AND p.row_role = 'root' AND p.organization_id = ${org}
-       ${wide ? `AND (${wide})` : ''}
-       ${query.organizationId ? 'AND p.organization_id = ?' : ''} ${query.locationId ? 'AND p.location_id = ?' : ''}
-       AND p.status = 'published' AND p.published_at BETWEEN ? AND ?`,
-    params: [...orgParams, ...(query.organizationId ? [query.organizationId] : []), ...(query.locationId ? [query.locationId] : []),
-      `${addLocalDays(query.from, -2)}T00:00:00.000Z`, `${addLocalDays(query.to, 2)}T23:59:59.999Z`],
+      ${postsFrom.sql}`,
+    params: postsFrom.params,
   }) - 1 : -1
   const mediaIndex = sets.length
   const field = (name: string) => `json_extract(owner.value, '$.${name}')`

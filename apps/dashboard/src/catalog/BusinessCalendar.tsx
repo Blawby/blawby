@@ -15,7 +15,8 @@ import { ChevronDown, ChevronLeft, MapPin, SlidersHorizontal } from '../ScreenGl
 import { AnchoredMenu } from '../MenuPopover'
 import { Button } from '../agreement/ui'
 import { Picture } from '../Picture'
-import { ActionButton, EmptyPanel, Steps, toolbarActions } from './Chrome'
+import { ActionButton, EmptyPanel, RoundButton, Steps, toolbarActions } from './Chrome'
+import { allHomesVisual } from '../../../../shared/all-homes-layout'
 import { RowButton } from './Rows'
 import { useBreakpoints } from '../shell/breakpoints'
 
@@ -67,9 +68,9 @@ function HeaderButton({ label, icon: Icon, ink, onPress, expanded, showLabel, te
   const link = useLink()
   return <Pressable testID={testID} accessibilityLabel={label} accessibilityState={{ expanded }}
     {...(to ? link(to, onPress) : { accessibilityRole: 'button' as const, onPress })}
-    style={({ hovered }: { hovered?: boolean }) => ({ minHeight: title ? 36 : 44, minWidth: 40, paddingHorizontal: title ? 0 : 8, flexDirection: 'row', flexShrink: 1, gap: 5,
+    style={({ hovered }: { hovered?: boolean }) => ({ minHeight: title ? 36 : 44, minWidth: 40, paddingHorizontal: title ? 0 : 8, flexDirection: 'row', flexShrink: showLabel ? 0 : 1, gap: 5,
       alignItems: 'center', justifyContent: 'center', borderRadius: 8, backgroundColor: expanded || hovered ? ink.muted : undefined })}>
-    {showLabel ? <Text numberOfLines={1} style={{ flexShrink: 1, color: ink.text, fontSize: title ? 18 : 15, fontWeight: '600' as const }}>{label}</Text> : null}
+    {showLabel ? <Text numberOfLines={1} style={{ color: ink.text, fontSize: title ? 18 : allHomesVisual.month.fontSize, fontWeight: allHomesVisual.month.fontWeight }}>{label}</Text> : null}
     {typeof Icon === 'string' ? <Picture name={Icon} size={18} color={ink.text} /> : <Icon size={18} color={ink.text} />}
   </Pressable>
 }
@@ -172,13 +173,14 @@ export function BusinessCalendarControls({ doc, host, ink, go, saved, selection,
     {appendError && <ReadFailure message={appendError} retry={() => void loadMore()} color={ink.accent} />}
     {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
     {header ? <>
-      <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: scopedPhone ? 'nowrap' : 'wrap', columnGap: 4, rowGap: 2 }}>
+      {/* One row at every width: the period keeps its whole label and the header's round buttons sit beside it, as All Homes'. */}
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: allHomesVisual.headerActions.gap }}>
         {scopeTitle ? <HeaderButton testID="calendar-back" label={doc.back_label!} icon={ArrowLeft} ink={ink} to={scopeTitle} onPress={() => go(scopeTitle)} /> : null}
-        <View style={{ flexGrow: 1, flexShrink: 1, minWidth: scopedPhone ? 0 : 110 }}>
+        <View style={{ flexGrow: 1, flexShrink: 1, minWidth: 0 }}>
           {(scopeTitle || !datePicker) ? <Text accessibilityRole="header" accessibilityLabel={doc.title} numberOfLines={scopedPhone ? 1 : 2}
             style={{ color: scopedPhone ? ink.secondary : ink.text, fontSize: scopedPhone ? 12 : 17, fontWeight: '600' as const }}>{doc.title}</Text> : null}
           {datePicker ? <View ref={monthAnchor} style={{ alignSelf: 'flex-start', maxWidth: '100%' }}>
-            <HeaderButton label={header.period} icon={ChevronDown} ink={ink} showLabel title={scopedPhone} expanded={picker === 'month'} testID="calendar-month-picker"
+            <HeaderButton label={compact ? header.short_period : header.period} icon={ChevronDown} ink={ink} showLabel title={scopedPhone} expanded={picker === 'month'} testID="calendar-month-picker"
               onPress={() => { setYear(Number(control.month.slice(0, 4))); setPicker('month') }} />
             <Popover anchor={monthAnchor} open={picker === 'month'} close={closePicker} width={304} ink={ink}>
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -202,18 +204,18 @@ export function BusinessCalendarControls({ doc, host, ink, go, saved, selection,
         {!compact && steps.length > 0 ? <Steps items={steps} ink={ink} go={go} /> : null}
         {/* The calendar's actions are the same set in the same order in every view: view, add, settings, search, filters. */}
         {doc.filter_label && doc.filters?.length ? <View ref={viewAnchor}>
-          <HeaderButton label={doc.filter_label} icon={LayoutGrid} ink={ink} expanded={picker === 'view'} onPress={() => setPicker('view')} />
+          <RoundButton label={doc.filter_label} icon={LayoutGrid} ink={ink} selected={picker === 'view'} onPress={() => setPicker('view')} />
           <AnchoredMenu anchor={viewAnchor} open={picker === 'view'} close={closePicker} ink={ink} testID="calendar-view-menu"
             choices={doc.filters.map(view => ({ id: view.value, label: view.label, icon: view.icon, to: view.value === doc.active_filter ? undefined : view.to }))}
             choose={choice => { closePicker(); const view = doc.filters!.find(entry => entry.value === choice.id); if (view?.to && view.value !== doc.active_filter) go(view.to, true) }} />
         </View> : null}
-        {toolbarActions(doc, true).map(item => scopedPhone && item.icon && item.to
-          ? <HeaderButton key={item.id} testID={`catalog-${item.id}`} label={item.label} icon={item.icon} ink={ink} to={item.to} onPress={() => go(item.to!, item.replace)} />
+        {toolbarActions(doc, true).map(item => item.icon && item.to
+          ? <RoundButton key={item.id} testID={`catalog-${item.id}`} label={item.label} icon={item.icon} ink={ink} to={item.to} onPress={() => go(item.to!, item.replace)} />
           : <ActionButton key={item.id} item={item} ink={ink} go={go} compact={compact} />)}
-        {control.search ? <HeaderButton testID="calendar-search" label={control.search.label} icon={Search} ink={ink} expanded={searchOpen}
+        {control.search ? <RoundButton testID="calendar-search" label={control.search.label} icon={Search} ink={ink} selected={searchOpen}
           onPress={() => { if (searchOpen) type(''); setSearching(!searchOpen) }} /> : null}
         {filters.length || control.home_picker ? <View ref={filtersAnchor}>
-          <HeaderButton label={header.filters_label} icon={SlidersHorizontal} ink={ink} expanded={picker === 'filters'} onPress={() => setPicker('filters')} />
+          <RoundButton label={header.filters_label} icon={SlidersHorizontal} ink={ink} selected={picker === 'filters'} onPress={() => setPicker('filters')} />
           <Popover anchor={filtersAnchor} open={picker === 'filters'} close={closePicker} width={300} ink={ink}>{filterContents}</Popover>
         </View> : null}
         {!compact && (picking || nightPicking) && !selection.selecting ? button((picking ?? nightPicking)!.label, selection.start) : null}

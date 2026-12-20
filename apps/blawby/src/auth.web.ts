@@ -1,4 +1,5 @@
 import { networkFetch } from './network'
+import { VIEWER_TIMEZONE_COOKIE } from '../../../shared/calendar-date'
 import { createAuthClient } from 'better-auth/react'
 import { adminClient } from 'better-auth/client/plugins/admin'
 import { organizationClient } from 'better-auth/client/plugins/organization'
@@ -28,7 +29,19 @@ export const authClient = createAuthClient({
 const session = readDashboardPage()?.paint?.session
 if (session) authClient.hydrateSession(session as Parameters<typeof authClient.hydrateSession>[0])
 
+// Read when first asked, not while the page's first screen is evaluated: building a DateTimeFormat costs that draw.
+let timeZone: string | undefined
+const readerTimeZone = () => timeZone ??= Intl.DateTimeFormat().resolvedOptions().timeZone
+
+// A page navigation sends no header: the cookie names the reader's zone to the next page the server draws (server/utils/request-scope.ts).
+// It is written once the page is idle, since a cookie write blocks the thread drawing the first screen.
+const rememberTimeZone = () => {
+  document.cookie = `${VIEWER_TIMEZONE_COOKIE}=${encodeURIComponent(readerTimeZone())}; path=/; max-age=31536000; samesite=lax${location.protocol === 'https:' ? '; secure' : ''}`
+}
+if (typeof requestIdleCallback === 'function') requestIdleCallback(rememberTimeZone)
+else setTimeout(rememberTimeZone, 0)
+
 /** The browser sends the session cookie and its languages itself; the server reads the day in the reader's own timezone. */
 export async function requestInit(): Promise<{ credentials: RequestCredentials; headers: Record<string, string> }> {
-  return { credentials: 'same-origin', headers: { 'x-blawby-timezone': Intl.DateTimeFormat().resolvedOptions().timeZone } }
+  return { credentials: 'same-origin', headers: { 'x-blawby-timezone': readerTimeZone() } }
 }

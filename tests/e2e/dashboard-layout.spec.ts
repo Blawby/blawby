@@ -877,6 +877,19 @@ test('All Homes and selected-night pricing render from the calendar at phone and
   await page.setViewportSize(desktop)
   await shot('selected-price-1280')
 
+  // The gear on All Homes opens Settings listing the homes the host manages, each with its cover photo, then the workspace's availability.
+  await page.setViewportSize(phone)
+  await open(page, gridPath)
+  await page.getByRole('button', { name: 'Calendar settings', exact: true }).click()
+  await page.waitForURL(url => url.pathname === `${root}/calendar/settings`)
+  const homeRow = page.getByTestId(`catalog-${home.id}`)
+  await expect(homeRow).toBeVisible()
+  await expect(homeRow.locator('img')).toHaveAttribute('src', /\S/)
+  await expect(page.getByTestId('catalog-availability')).toBeVisible()
+  await shot('calendar-settings-homes-375')
+  await homeRow.click()
+  await expect(page.getByTestId('catalog-nightly')).toBeVisible()
+
   const windowPath = `${root}/calendar/settings/stay/availability-window?product_id=${home.id}&category=availability`
   await open(page, windowPath)
   const twoYears = page.getByRole('radio', { name: '24 months', exact: true })

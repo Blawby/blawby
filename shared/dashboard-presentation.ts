@@ -12,6 +12,9 @@ export const dashboardButton: z.infer<typeof dashboardButtonSchema> = {
 
 export const dashboardFontFamily = 'Poppins'
 
+/** Every calendar view's header actions (view, add, settings, search, filters): filled circles, five beside a whole short month label at 375. */
+export const dashboardHeaderButton = { size: 40, icon: 20 } as const
+
 /** The common filter pill, used by the dashboard renderer and its first frame. */
 export const dashboardFilterChip = {
   min_height: 44, padding_x: 16, radius: 22, border_width: 1,

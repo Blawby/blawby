@@ -1,6 +1,6 @@
 import { homeCalendarToday } from '~/shared/home-calendar-viewport'
 import { icons } from '@iconify-json/lucide'
-import { allHomesBreakpoints, allHomesColumns, allHomesDateLabels, allHomesGeometry, allHomesVisual as visual, barParts, dueLabelPlace, calendarNightSelects, calendarOpensReservation, nightWords, reservationCorners, staysInView } from '~/shared/all-homes-layout'
+import { allHomesBreakpoints, allHomesColumns, allHomesDateLabels, allHomesGeometry, allHomesVisual as visual, barParts, dueLabelPlace, type BarDue, calendarNightSelects, calendarOpensReservation, nightWords, reservationCorners, staysInView } from '~/shared/all-homes-layout'
 import { calendarDayOffset } from '~/shared/calendar-date'
 import type { CatalogScreenDocument } from '~/shared/catalog-screen'
 import { dashboardFrameId } from '~/shared/dashboard-frame'
@@ -110,11 +110,13 @@ export function calendarFrame(value: unknown, url: URL) {
           return to > from ? [{ due, from, to, place: dueLabelPlace(bar, due, part, cellWidth) }] : []
         })
         const stripes = dues.map(({ due, from, to }) => `<span class="cf-due-stripes${due.owed ? ' cf-owed' : ''}" style="left:${px(from - part.left)};width:${px(to - from)}"></span>`).join('')
-        const amounts = dues.map(({ due, place }) => place ? `<span class="cf-due" style="${'left' in place ? 'left:' + px(place.left - part.left) : 'right:' + px(part.right - place.right)}">${text(due.label, 'cf-due-label' + (due.owed ? ' cf-owed' : ''))}</span>` : '').join('')
+        const amount = (due: BarDue) => text(due.label, 'cf-due-label' + (due.owed ? ' cf-owed' : ''))
+        const amounts = dues.map(({ due, place }) => place && 'left' in place ? `<span class="cf-due" style="left:${px(place.left - part.left)}">${amount(due)}</span>` : '').join('')
+        const inline = dues.map(({ due, place }) => place && 'right' in place ? amount(due) : '').join('')
         const fill = channel && channel !== 'direct' ? STAY_CHANNEL_COLORS[channel] : channel ? 'var(--ink-text)' : 'var(--ink-secondary)'
         const foreground = channel && channel !== 'direct' ? 'var(--ink-on-scrim)' : 'var(--ink-background)'
         return `<a class="cf-bar" href="${stay.to ? destination(stay.to) : destination(row.to, bar.day.date)}" aria-label="${esc([home.internal_name, bar.day.label, stay.accessibility_label, stay.overbooked && labels.overbooked].filter(Boolean).join(', '))}"${index ? ' tabindex="-1"' : ''} data-calendar-reservation="${esc(bar.key)}" style="left:${px(part.left)};top:${px(part.top)};width:${px(width)};height:${px(part.height)};border-radius:${start}px ${end}px ${end}px ${start}px;background:${fill};color:${foreground}">
-          ${stripes}${part === named ? `<div class="cf-caption">${stay.overbooked ? icon('triangle-alert', 12) : ''}${image}${text([name, stay.overbooked && labels.overbooked, stay.total_label, stay.status_label].filter(Boolean).join(' · '), 'cf-guest')}</div>` : ''}
+          ${stripes}${part === named ? `<div class="cf-caption">${stay.overbooked ? icon('triangle-alert', 12) : ''}${image}${text([name, stay.overbooked && labels.overbooked, !stay.dues?.length && stay.total_label, stay.status_label].filter(Boolean).join(' · '), 'cf-guest')}${inline}</div>` : ''}
           ${amounts}
         </a>`
       }).join('')
@@ -187,7 +189,7 @@ ${root} .cf-caption .cf-guest{min-width:0;flex-shrink:1;overflow:hidden;text-ove
 ${root} .cf-due-stripes{position:absolute;top:0;bottom:0;opacity:${visual.dueStripe.upcoming};background:repeating-linear-gradient(-45deg,currentColor 0 ${visual.dueStripe.band}px,transparent ${visual.dueStripe.band}px ${visual.dueStripe.band + visual.dueStripe.gap}px)}
 ${root} .cf-due-stripes.cf-owed{opacity:${visual.dueStripe.owed};color:var(--ink-accent)}
 ${root} .cf-due{display:flex;${css(visual.reservationDue)}}
-${root} .cf-due-label{${css(visual.reservationDueLabel)};white-space:nowrap;background:var(--ink-closed-fill);color:var(--ink-text)}
+${root} .cf-due-label{${css(visual.reservationDueLabel)};flex-shrink:0;white-space:nowrap;background:var(--ink-closed-fill);color:var(--ink-text)}
 ${root} .cf-due-label.cf-owed{background:var(--ink-accent);color:var(--ink-on-accent)}
 ${root} .cf-crowd{justify-content:center;border-radius:5px;background:var(--ink-secondary);color:var(--ink-background);font-size:12px;font-weight:600}
 @media(min-width:${allHomesBreakpoints.compactFit}px){${root} .cf-calendar{--cf-home:min(${compact}px,calc(100dvw - ${allHomesBreakpoints.compactDays * cellWidth}px))}}

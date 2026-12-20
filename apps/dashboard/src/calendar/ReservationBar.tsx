@@ -22,7 +22,8 @@ export function ReservationBar({ bar, parts, offset, start, cellWidth, home, ove
   const { stay, key: barKey, day, left } = bar
   const channel = stay.channel
   const name = stay.label
-  const labels = [name, ...(stay.overbooked && overbooked ? [overbooked] : []), ...(stay.total_label ? [stay.total_label] : []), ...(stay.status_label ? [stay.status_label] : [])]
+  // Money still to pay is written on the bar's bubbles, so the caption leaves out the total then.
+  const labels = [name, ...(stay.overbooked && overbooked ? [overbooked] : []), ...(stay.total_label && !stay.dues?.length ? [stay.total_label] : []), ...(stay.status_label ? [stay.status_label] : [])]
   // A channel's bar is its own colour with white words; a direct stay is the palette's text colour, and a held night its secondary, each with the background's words on it.
   const fill = channel && channel !== 'direct' ? STAY_CHANNEL_COLORS[channel] : channel ? colors.text : colors.secondary
   const foreground = channel && channel !== 'direct' ? colors.on_scrim : colors.background
@@ -65,8 +66,11 @@ export function ReservationBar({ bar, parts, offset, start, cellWidth, home, ove
         {channel === 'booking_com' ? <Text style={[styles.initial, { color: foreground }]}>B.</Text>
           : channel ? <Image accessible={false} source={marks[channel]} resizeMode="contain" style={{ width: mark, height: mark, borderRadius: mark / 2 }} /> : null}
         <Text testID="calendar-reservation-caption" aria-hidden numberOfLines={1} ellipsizeMode="tail" style={[styles.name, { color: foreground, flexShrink: 1, minWidth: 0 }]}><Text>{name}</Text>{labels.slice(1).map(label => <Text key={label}>{` · ${label}`}</Text>)}</Text>
+        {/* A due from the first night is written after the caption, and moves with it, so the guest's name is shortened rather than covered. */}
+        {dues.map(({ due, id, place }) => place && 'right' in place ? <Text key={id} testID={`stay-due-${stay.booking_id}`} numberOfLines={1}
+          style={[styles.dueLabel, styles.dueInline, due.owed ? { backgroundColor: colors.accent, color: colors.on_accent } : { backgroundColor: colors.closed_fill, color: colors.text }]}>{due.label}</Text> : null)}
       </Animated.View> : null}
-      {dues.map(({ due, id, place }) => place ? <View key={id} pointerEvents="none" testID={`stay-due-${stay.booking_id}`} style={[styles.due, 'left' in place ? { left: place.left - part.left } : { right: part.right - place.right }]}>
+      {dues.map(({ due, id, place }) => place && 'left' in place ? <View key={id} pointerEvents="none" testID={`stay-due-${stay.booking_id}`} style={[styles.due, { left: place.left - part.left }]}>
         <Text numberOfLines={1} style={[styles.dueLabel, due.owed ? { backgroundColor: colors.accent, color: colors.on_accent } : { backgroundColor: colors.closed_fill, color: colors.text }]}>{due.label}</Text>
       </View> : null)}
     </Pressable>
@@ -81,5 +85,6 @@ const styles = StyleSheet.create({
   stripes: { position: 'absolute', top: 0 },
   due: allHomesVisual.reservationDue,
   dueLabel: allHomesVisual.reservationDueLabel,
+  dueInline: { flexShrink: 0 },
 })
 const stripe = allHomesVisual.dueStripe

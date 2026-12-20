@@ -48,7 +48,7 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
       </DocumentSheet>
     </>
   }
-  if (row.map) return <MapCard row={{ ...row, map: row.map }} ink={ink} press={press} />
+  if (row.map) return <MapCard row={{ ...row, map: row.map }} ink={ink} press={press} card={card} />
   // A heading row is the record's bold title, with the line under it that names who it belongs to, and their faces at the size the document sets.
   const face = row.image_size ?? 36
   if (row.heading) return <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingVertical: 8 }}>

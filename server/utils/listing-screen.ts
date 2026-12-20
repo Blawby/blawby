@@ -2,7 +2,7 @@ import { stayAvailabilityWindowLabel, stayRequestExceptionField, type LodgingCon
 import { HTTPError, type H3Event } from 'nitro'
 import type { MemberResources } from '~/server/utils/dashboard-context'
 import { applicationLocale } from '~/server/utils/localization'
-import { mapPin } from '~/utils/location-map'
+import { MAP_STYLE, mapPin } from '~/utils/location-map'
 import { formatPostalAddress } from '~/utils/postal-address'
 import { isStayAmenity, type StayAmenity, parseStayMapSharing, stayAdditionalCancellationOptions, stayCancellationPolicies, stayListingTypes, stayLongTermCancellationPolicies, stayPropertySizeUnits, stayPropertyTypeGroups, stayPropertyTypes, stayAmenities, stayAmenityGroups, STAY_ALARM_AMENITIES, STAY_ALARM_DETAIL_KEYS, stayAmenityAvailability } from '~/shared/stay-listing'
 import { formatTime, timezoneLabel } from '~/utils/timezone'
@@ -17,11 +17,11 @@ import { stayHomeAccessibilityDefinitions, isStayHomeAccessibilityFeature, stayR
 import { MAX_STAY_BEDS_PER_TYPE, stayBedTypes, stayPhotoRoomName, stayPhotoRoomTypes } from '~/shared/stay-photos'
 import { uniqueMediaAssets, mediaStillUrl } from '~/shared/media-placement-contract'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
-import { MAP_STYLE } from '~/server/utils/stay-setup-screen'
 import { platformText } from '~/shared/platform-locales'
 import { listingScreenEndpoint, locationsScreenEndpoint, type CatalogField, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
 
-import { stayPriceHelp, type CalendarSettingsContext } from '~/server/utils/stay-home-screen'
+import { homesAtLocationQuery, stayPriceHelp, type CalendarSettingsContext } from '~/server/utils/stay-home-screen'
+import { sharedLocationLine } from '~/server/utils/locations-screen'
 import { BATCH_VIEWER } from '~/server/utils/member-access'
 import { airbnbCalendarMappingsQuery, type AirbnbCalendarMapping } from '~/server/integrations/channex/ari'
 
@@ -30,16 +30,17 @@ const PRODUCT_SCREENS = new Set(['description', 'accessibility', 'location', 'in
 /** The home's cancellation policies, each opening its editor under the listing, or under the calendar's settings when `calendar` places them there. */
 export function stayCancellationRows(slug: string, productId: string, locale: string, stay: Pick<NonNullable<DashboardProductRead['product']['stay']>, 'cancellation_policy' | 'long_term_cancellation_policy' | 'non_refundable_option'>, calendar?: CalendarSettingsContext): CatalogRow[] {
   const t = (key: string) => platformText(locale, `cms.${key}`)
-  const row = (id: string, label: string, summary: string, value: string): CatalogRow => ({
-    id, label, summary, value,
+  // Airbnb's policy cards: the stays each covers under its name, then the policy in force in large type.
+  const row = (id: string, label: string, summary: string, value: string | undefined): CatalogRow => ({
+    id, label, summary, outlined: true, ...value === undefined ? { badge: { tone: 'neutral' as const, label: t('add') } } : { value },
     ...calendar?.link(`cancellation-${id}`) ?? {
       to: `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}/cancellation/${id}`,
       document: { kind: 'catalog_screen' as const, endpoint: listingScreenEndpoint(slug, productId, `cancellation/${id}`) },
     },
   })
   return [
-    row('standard', t('short_term_stays'), t('for_less_than_28_nights'), stay.cancellation_policy ? stayCancellationPolicies(locale)[stay.cancellation_policy].label : t('not_set')),
-    row('long-term', t('long_term_stays'), t('for_28_nights_or_more'), stay.long_term_cancellation_policy ? stayLongTermCancellationPolicies(locale)[stay.long_term_cancellation_policy].label : t('not_set')),
+    row('standard', t('short_term_stays'), t('for_less_than_28_nights'), stay.cancellation_policy ? stayCancellationPolicies(locale)[stay.cancellation_policy].label : undefined),
+    row('long-term', t('long_term_stays'), t('for_28_nights_or_more'), stay.long_term_cancellation_policy ? stayLongTermCancellationPolicies(locale)[stay.long_term_cancellation_policy].label : undefined),
     row('additional', t('additional_policy_options'), t('for_less_than_28_nights'), stayAdditionalCancellationOptions(locale)[stay.non_refundable_option ? 'non_refundable' : 'none'].label),
   ]
 }
@@ -55,6 +56,15 @@ const NOTICE_DAYS = [24, 48, 72, 168]
  * A home's availability rules, as its listing's Availability and the calendar's settings show and edit them: each its field, the value it reads as,
  * the fields that follow it on its editor and the field its request exception belongs to.
  */
+/** A home's map as guests see it: with the general location, the public area around its pin and no pin; with the specific location, the pin. No pin, no map. */
+export function stayLocationMap(place: Parameters<typeof mapPin>[0] & { stay_map_sharing: unknown }, locale: string): CatalogRow['map'] {
+  const pin = mapPin(place)
+  if (!pin) return undefined
+  const t = (key: string) => platformText(locale, `cms.${key}`)
+  return { pin, approximate: parseStayMapSharing(place.stay_map_sharing) === 'general',
+    style_url: MAP_STYLE, adjust_label: t('adjust'), loading_label: t('loading_map'), failed_label: t('the_map_could_not_load') }
+}
+
 export function stayAvailabilitySettings(stay: { min_nights: number; calendar_rules: StayCalendarRules | null; confirmation_mode: LodgingConfirmationMode }, locale: string, mapped: boolean) {
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const rules = stay.calendar_rules
@@ -91,13 +101,13 @@ export function stayAvailabilitySettings(stay: { min_nights: number; calendar_ru
   const sameDayNotice: CatalogField = { key: 'stay.calendar_rules.booking_lead_time', label: t('same_day_advance_notice'), kind: 'select', value: sameDay ? String(lead) : '0',
     visible_when: [{ field: notice.key, values: ['same_day'] }],
     choices: Array.from({ length: 24 }, (_, hours) => ({ value: String(hours), label: beforeCheckIn(hours), body: { booking_lead_time: hours } })) }
-  // A check-in day's own minimum, kept under the minimum it departs from, as Airbnb's Customize by check-in day.
+  // A check-in day's own minimum, kept under the minimum it departs from, as Airbnb's Customize by check-in day: a day without one shows the
+  // minimum it inherits, quietly, as its placeholder.
   const days = weekdays.map((saved, day) => {
     const weekday = new Intl.DateTimeFormat(locale, { weekday: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(2024, 0, 1 + day)))
-    const label = t('minimum_nights_when_checking_in_on_value_1', { value_1: weekday })
-    const entry = nightRule(`check-in-day/${day}`, `stay.calendar_rules.day_of_week_min_nights.${day}`, 'minimum_nights', saved > 0 ? saved : undefined, MAX_STAY_NIGHTS,
-      { placeholder: t('value_1_default', { value_1: inNights(stay.min_nights) }) })
-    return { ...entry, weekday, field: { ...entry.field, label } }
+    const field = number(`stay.calendar_rules.day_of_week_min_nights.${day}`, weekday, saved > 0 ? saved : null, 1, MAX_STAY_NIGHTS,
+      { optional: true, whole_number: true, placeholder: numberFormat.format(stay.min_nights) })
+    return { weekday, field, summary: saved > 0 ? inNights(saved) : '' }
   })
   const entries: Entry[] = [
     nightRule('minimum-nights', 'stay.min_nights', 'minimum_nights', stay.min_nights, MAX_STAY_NIGHTS, { optional: false, hint: t('date_specific_minimums_take_precedence_over_this_default') }),
@@ -115,7 +125,6 @@ export function stayAvailabilitySettings(stay: { min_nights: number; calendar_ru
     }),
     nightRule('gap-nights', 'stay.calendar_rules.gap_nights', 'stay_gap_nights', rules?.gap_nights, STAY_GAP_NIGHTS.max, { hint: t('stay_gap_nights_detail') }),
     window, lastMinimum,
-    ...days,
   ]
   return { entries, days, window, lastMinimum, weekdays, inNights }
 }
@@ -156,14 +165,13 @@ if (screen === 'availability' || screen.startsWith('availability/')) {
       rows: [...entries.filter(entry => leading.includes(entry.id)).map(entry => ({ ...card(entry), group: 'main' })),
         { id: 'open-nightly-calendar', label: t('find_more_availability_settings_like_these_in_the_calendar'), summary: '', icon: 'i-lucide-calendar-days', group: 'main',
           to: `/dashboard/${encodeURIComponent(slug)}/calendar?product_id=${encodeURIComponent(productId)}` },
-        ...entries.filter(entry => !leading.includes(entry.id) && !entry.id.startsWith('check-in-day/')).map(entry => ({ ...card(entry), group: 'more' }))],
+        ...entries.filter(entry => !leading.includes(entry.id)).map(entry => ({ ...card(entry), group: 'more' }))],
     }
     const minimumTo = calendar?.link('minimum-nights').to ?? `${index}/minimum-nights`
-    const checkInDays = calendar?.link('check-in-day').to ?? `${index}/check-in-day`
-    if (screen === 'availability/check-in-day') return {
-      title: t('customize_by_check_in_day'), lead: t('value_1_default', { value_1: inNights(stay.min_nights) }), presentation: dashboardPresentation, fields: [], back_to: minimumTo, row_style: 'cards',
-      rows: days.map(entry => ({ ...card(entry), label: entry.weekday })),
-    }
+    // Airbnb's Customize by check-in day: the seven check-in days in one sheet, saved together.
+    if (screen === 'availability/check-in-day') return form(t('customize_by_check_in_day'), minimumTo, days.map(day => day.field),
+      { stay: { calendar_rules: { ...rules, day_of_week_min_nights: weekdays } } },
+      { allow_unchanged: false, lead: t('minimum_nights_by_check_in_day_lead', { value_1: inNights(stay.min_nights) }), ...inCalendar, back_to: minimumTo })
     const entry = entries.find(({ id }) => screen === `availability/${id}`)
     if (!entry) throw new HTTPError({ statusCode: 404, message: 'Availability setting not found' })
     const { id, field } = entry
@@ -173,20 +181,18 @@ if (screen === 'availability' || screen.startsWith('availability/')) {
     const companion = entry === window ? lastMinimum.field : window.field
     const fields = lastMinute && companion.value === '' ? [field, { ...companion, figure: undefined }]
       : [field, ...entry.more ?? [], ...stayRequestExceptionField(stay, entry.exception ?? field, locale)]
-    const calendarRules = { ...rules, ...(id.startsWith('check-in-day/') && { day_of_week_min_nights: weekdays }) }
     const rows: CatalogRow[] = lastMinute && fields.length === 1 ? [{
       id: 'clear', label: t('clear'), action: { kind: 'request', label: t('clear'), return_to: settings, requests: [{
         path: `/api/editor/organizations/${encodeURIComponent(product.organization_id)}/products/${encodeURIComponent(productId)}`, method: 'PATCH',
-        body: { updated_at: product.updated_at, stay: { calendar_rules: { ...calendarRules, last_minute_days: null, last_minute_min_nights: null } } },
+        body: { updated_at: product.updated_at, stay: { calendar_rules: { ...rules, last_minute_days: null, last_minute_min_nights: null } } },
       }] },
     }] : []
     // The minimum is per stay, and opens the check-in days that depart from it.
     const minimum = id === 'minimum-nights'
-    const returns = id.startsWith('check-in-day/') ? checkInDays : settings
-    return form(field.label, returns, fields, field.key.startsWith('stay.calendar_rules.') ? { stay: { calendar_rules: calendarRules } } : {}, {
-      allow_unchanged: false, back_to: returns, ...(!field.figure && field.hint ? { lead: field.hint } : minimum && !calendar ? { lead: t('per_stay') } : {}),
-      rows: minimum ? [{ ...open('check-in-day', t('customize_by_check_in_day'), days.some(day => day.field.value !== '') ? days.filter(day => day.field.value !== '').map(day => `${day.weekday} · ${day.summary}`).join('\n') : '', 'check-in-day') }] : rows,
-      ...inCalendar, ...(calendar && { back_to: returns }),
+    return form(field.label, settings, fields, field.key.startsWith('stay.calendar_rules.') ? { stay: { calendar_rules: { ...rules } } } : {}, {
+      allow_unchanged: false, ...(!field.figure && field.hint ? { lead: field.hint } : minimum && !calendar ? { lead: t('per_stay') } : {}),
+      rows: minimum ? [{ ...open('check-in-day', t('customize_by_check_in_day'), days.filter(day => day.summary).map(day => t('value_1_dot_value_2', { value_1: day.weekday, value_2: day.summary })).join('\n'), 'check-in-day') }] : rows,
+      ...inCalendar, back_to: settings,
     })
 }
 
@@ -216,16 +222,17 @@ export function productLeafScreen(event: H3Event, slug: string, productId: strin
   const availability = screen === 'availability' || screen.startsWith('availability/')
   const mappings = screen === 'cancellation/additional' ? airbnbCalendarMappingsQuery('', [productId]) : null
   // Resolve the mapping query's organization argument from the viewer in the same screen batch.
-  return { statements: availability ? [{ query: `SELECT 1 FROM product_airbnb_listings WHERE organization_id = ${BATCH_VIEWER.organization} AND product_id = ? LIMIT 1`, params: [productId] }]
+  return { statements: screen === 'location' ? [homesAtLocationQuery(productId)] : availability ? [{ query: `SELECT 1 FROM product_airbnb_listings WHERE organization_id = ${BATCH_VIEWER.organization} AND product_id = ? LIMIT 1`, params: [productId] }]
     : mappings ? [{ query: mappings.query.replace('l.organization_id = ?', `l.organization_id = ${BATCH_VIEWER.organization}`), params: mappings.params!.slice(1) }] : [],
     read: ({ product, locations, custom_link_url }, { organization, rows }) => {
       const mapped = mappings ? (rows.at(-1)!.results as AirbnbCalendarMapping[]).some(mapping => mapping.active === 1)
         : availability && rows.at(-1)!.results.length > 0
-      return productLeaf(event, slug, productId, screen, section, safety, product, locations, organization, mapped, custom_link_url)
+      const atLocation = screen === 'location' ? rows.at(-1)!.results[0] as { homes: number; opens: number } : { homes: 0, opens: 0 }
+      return productLeaf(event, slug, productId, screen, section, safety, product, locations, organization, mapped, custom_link_url, { homes: Number(atLocation.homes), opens: atLocation.opens === 1 })
     } }
 }
 
-function productLeaf(event: H3Event, slug: string, productId: string, screen: string, section: string | null, safety: boolean, product: DashboardProductRead['product'], locations: DashboardProductRead['locations'], organization: MemberResources['organization'], mapped: boolean, publicUrl: string | null): CatalogScreenDocument {
+function productLeaf(event: H3Event, slug: string, productId: string, screen: string, section: string | null, safety: boolean, product: DashboardProductRead['product'], locations: DashboardProductRead['locations'], organization: MemberResources['organization'], mapped: boolean, publicUrl: string | null, atLocation: { homes: number; opens: boolean }): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const stay = product.stay
@@ -242,11 +249,10 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
       document: { kind: 'catalog_screen', endpoint: listingScreenEndpoint(slug, productId, to.slice(base.length + 1) + (group ? `/${group}` : '')) } })
   const photos = uniqueMediaAssets([...(product.image ? [product.image] : []), ...product.gallery]).filter(photo => photo.kind === 'image')
   const wholeHours = STAY_QUIET_HOUR_TIMES.map(value => ({ value, label: formatTime(value, locale) }))
-  // A feature is yes with its photos, no, or not specified; its definition says what it means and how to photograph it.
+  // A feature is yes with its photos or no; one not answered yet has neither chosen. Its definition says what it means and how to photograph it.
   const accessibilityFields = (answer: { available: boolean | null; photo_ids: string[] }, definition: { label: string; guidelines: readonly string[] }, among?: string[]): CatalogField[] => [
-    { key: 'accessibility.available', label: definition.label, kind: 'radio', value: answer.available === null ? 'unset' : answer.available ? 'yes' : 'no', choices: [
-      { value: 'yes', label: t('yes'), body: { available: true } }, { value: 'no', label: t('no'), body: { available: false, photo_ids: [] } },
-      { value: 'unset', label: t('this_feature_hasn_t_been_specified'), body: { available: null, photo_ids: [] } }] },
+    { key: 'accessibility.available', label: definition.label, kind: 'radio', value: answer.available === null ? '' : answer.available ? 'yes' : 'no', optional: true, choices: [
+      { value: 'yes', label: t('yes'), body: { available: true } }, { value: 'no', label: t('no'), body: { available: false, photo_ids: [] } }] },
     { key: 'accessibility.photo_ids', label: t('photos'), kind: 'tags', value: '', values: answer.photo_ids, visible_when: [{ field: 'accessibility.available', values: ['yes'] }],
       hint: definition.guidelines.join('\n'),
       choices: photos.filter(photo => !among || among.includes(photo.asset_id)).map((photo, index) => ({ value: photo.asset_id, label: photo.alt_text || `${t('photo_55c64d')} ${index + 1}`, image: mediaStillUrl(photo) })) }]
@@ -282,7 +288,7 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
             : t('choose_the_type_of_beds_in_this_room_value_1_of_the_listing_s_value_2_beds_are_available_to_assign_here', { value_1: amount.format(Math.max(0, total - elsewhere)), value_2: amount.format(total) }),
           rows: [
             { ...link('rooms', t('edit_listing_bed_count'), total === null ? t('not_set') : amount.format(total), `${base}/rooms`), icon: 'i-lucide-bed-double' },
-            ...room.sleeping_arrangements === null ? [{ id: 'none', label: t('no_beds_in_this_room'), summary: t('sleeping_arrangements_aren_t_specified'), action: { kind: 'request' as const, label: t('no_beds_in_this_room'),
+            ...room.sleeping_arrangements === null ? [{ id: 'none', label: t('no_beds_in_this_room'), action: { kind: 'request' as const, label: t('no_beds_in_this_room'),
               requests: [{ path: `/api/dashboard/stay-homes/${encodeURIComponent(productId)}/rooms/${encodeURIComponent(room.id)}?org=${encodeURIComponent(slug)}`, method: 'PATCH' as const, body: { expected_details_version: room.details_version, sleeping_arrangements: [] } }],
               return_to: roomBase } }] : [{ id: 'clear', label: t('clear_details'), value: t('clear_details'), action: { kind: 'request' as const, label: t('clear_details'),
             requests: [{ path: `/api/dashboard/stay-homes/${encodeURIComponent(productId)}/rooms/${encodeURIComponent(room.id)}?org=${encodeURIComponent(slug)}`, method: 'PATCH' as const, body: { expected_details_version: room.details_version, sleeping_arrangements: null } }],
@@ -291,8 +297,9 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
     }
     if (leaf === 'privacy') {
       if (room.type !== 'bedroom') throw new HTTPError({ statusCode: 404, message: 'Bedroom not found' })
-      return roomForm(t('bedroom_privacy'), [{ key: 'private_attached_bathroom', label: t('private_attached_bathroom'), kind: 'radio', value: room.private_attached_bathroom === null ? 'unset' : room.private_attached_bathroom ? 'yes' : 'no', choices: [
-        { value: 'unset', label: t('privacy_details_aren_t_specified'), body: { private_attached_bathroom: null } }, { value: 'yes', label: t('yes'), body: { private_attached_bathroom: true } }, { value: 'no', label: t('no'), body: { private_attached_bathroom: false } }] }],
+      // An unanswered question has no answer chosen, as Airbnb's: the host picks Yes or No.
+      return roomForm(t('bedroom_privacy'), [{ key: 'private_attached_bathroom', label: t('private_attached_bathroom'), kind: 'radio', value: room.private_attached_bathroom === null ? '' : room.private_attached_bathroom ? 'yes' : 'no', optional: true, choices: [
+        { value: 'yes', label: t('yes'), body: { private_attached_bathroom: true } }, { value: 'no', label: t('no'), body: { private_attached_bathroom: false } }] }],
       {}, { lead: t('is_there_a_bathroom_attached_to_this_bedroom_that_s_just_for') })
     }
     if (leaf === 'amenities') {
@@ -366,9 +373,10 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
     case 'property-type': {
       const groups = Object.entries(stayPropertyTypeGroups(locale)), types = stayPropertyTypes(locale)
       const unset = { value: '', label: t('not_set') }
+      // Airbnb's one grid: a home with no type yet simply has no tile chosen.
       return form(t('property_type'), base, [
         { key: 'stay.property_type_group', label: t('which_is_most_like_your_place'), kind: 'radio', choice_layout: 'tiles', value: stay.property_type_group ?? '', clears: ['stay.property_type'], optional: true, empty_as_null: true,
-          choices: [{ ...unset, body: { property_type_group: null, property_type: null } }, ...groups.map(([value, entry]) => ({ value, label: entry.label, icon: entry.icon, body: { property_type_group: value } }))] },
+          choices: groups.map(([value, entry]) => ({ value, label: entry.label, icon: entry.icon, body: { property_type_group: value } })) },
         { key: 'stay.property_type', label: t('property_type'), kind: 'radio', choice_layout: 'cards', value: stay.property_type ?? '',
           visible_when: [{ field: 'stay.property_type_group', values: groups.map(([group]) => group) }],
           choices_by_field: { field: 'stay.property_type_group', values: Object.fromEntries(groups.map(([group, entry]) => [group, [...entry.types]])) },
@@ -395,21 +403,23 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
       const names = (group: keyof ReturnType<typeof stayAmenityGroups>) => stay.amenities.filter(code => (stayAmenityGroups(locale)[group].amenities as readonly string[]).includes(code)).map(code => stayAmenities(locale)[code].label).join(', ')
       const sharing = parseStayMapSharing(place.stay_map_sharing)
       const pin = mapPin(place)
-      return { title: t('location'), presentation: dashboardPresentation, fields: [], back_to: base, lead: platformText(locale, 'cms.every_place_to_stay_at_value_1_uses_this_address', { value_1: place.title }), rows: [
+      const map = stayLocationMap(place, locale)
+      const shared = sharedLocationLine(atLocation.homes, place.title, locale)
+      return { title: t('location'), presentation: dashboardPresentation, fields: [], back_to: base, ...shared ? { lead: shared } : {}, rows: [
         // The map leads, as Airbnb's: the pin or the area guests are shown, and Adjust to move the pin.
         // Without a pin there is no map, as Airbnb shows one only once there is a location: the row says so and opens the pin editor.
         { ...link('pin', t('saved_location_pin'), pin ? `${pin.latitude}, ${pin.longitude}` : t('no_map_pin_set'), `${base}/location/pin`),
-          ...pin ? { map: { pin, approximate: sharing === 'general',
-            style_url: MAP_STYLE, adjust_label: t('adjust'), loading_label: t('loading_map'), failed_label: t('the_map_could_not_load') } } : {} },
-        // The address is the location's, edited in the location's one address editor with every line it keeps.
+          ...map ? { map } : {} },
+        // The address is the location's, edited in the location's one address editor with every line it keeps, opened inside the listing as Airbnb's.
+        // A viewer who cannot open the location reads it without a link, as the time zone below.
         { id: 'address', label: t('address'), summary: formatPostalAddress(place.address) || t('add_address'),
-          to: `/dashboard/${encodeURIComponent(slug)}/locations/${encodeURIComponent(place.slug)}/address`,
-          document: { kind: 'catalog_screen', endpoint: locationsScreenEndpoint(slug, 'address', { location_slug: place.slug }) } },
+          ...atLocation.opens ? { to: `${base}/location/address/${encodeURIComponent(place.slug)}`,
+            document: { kind: 'catalog_screen' as const, endpoint: locationsScreenEndpoint(slug, 'address', { location_slug: place.slug, product_id: productId }) } } : {} },
         link('sharing', t('location_sharing'), sharing === 'specific' ? t('show_specific_location') : t('show_general_location'), `${base}/location/sharing`),
         // The home's time zone is its location's, edited where the location keeps it.
         { id: 'timezone', label: t('timezone'), summary: place.timezone ? timezoneLabel(place.timezone) : t('select_time_zone'),
-          to: `/dashboard/${encodeURIComponent(slug)}/locations/${encodeURIComponent(place.slug)}/hours/timezone`,
-          document: { kind: 'catalog_screen', endpoint: locationsScreenEndpoint(slug, 'hours/timezone', { location_slug: place.slug }) } },
+          ...atLocation.opens ? { to: `/dashboard/${encodeURIComponent(slug)}/locations/${encodeURIComponent(place.slug)}/hours/timezone`,
+            document: { kind: 'catalog_screen' as const, endpoint: locationsScreenEndpoint(slug, 'hours/timezone', { location_slug: place.slug }) } } : {} },
         link('features', t('location_features'), names('location') || t('add_details'), `${base}/amenities/add`, 'location'),
         ...productDetailFields('stay', locale).filter(field => STAY_LOCATION_DETAIL_KEYS.some(key => key === field.key)).map(field => {
           const saved = product.details[field.key]
@@ -465,7 +475,7 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
       return form(t('additional_rules'), base, [{ key: 'details.house_rules', label: t('additional_rules'), kind: 'textarea', value: typeof product.details.house_rules === 'string' ? product.details.house_rules : '',
         optional: true, empty_as_null: true, max_length: PRODUCT_LIMITS.description, text_editor: {} }], { details_mode: 'merge' }, { allow_unchanged: false })
     case 'cancellation':
-      return { title: t('cancellation_policy'), presentation: dashboardPresentation, fields: [], back_to: base, rows: stayCancellationRows(slug, productId, locale, stay) }
+      return { title: t('cancellation_policy'), presentation: dashboardPresentation, fields: [], back_to: base, row_style: 'cards', rows: stayCancellationRows(slug, productId, locale, stay) }
   }
   if (safety) {
     const id = screen.slice('guest-safety/'.length)

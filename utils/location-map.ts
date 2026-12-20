@@ -39,6 +39,9 @@ interface MapLocation {
   area_label?: string | null
 }
 
+/** The map style every Blawby map draws with: the dashboard's pin and area maps and the public stay page's area map. */
+export const MAP_STYLE = 'https://tiles.openfreemap.org/styles/bright'
+
 export const calculateMapEmbedUrl = (loc: MapLocation, generalLocation = false) => {
   const coordinates = coordinatesFailure(loc)
   if (coordinates) throw new TypeError(coordinates.error)

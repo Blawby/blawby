@@ -7,6 +7,8 @@ import { acceptOrganizationInvitation, authRequestHeaders, loginAs } from './hel
 import { mcpRequest, publishOwnHostProfile } from './helpers/mcp'
 import { localSql, readLocalTenant } from './test-env'
 import type { Product } from '../../server/types/products'
+import { listingScreenEndpoint, type CatalogScreenDocument } from '../../shared/catalog-screen'
+import { publicArea } from '../../shared/public-area'
 import type { PublicStayCalendar, StayQuote } from '../../server/domain/stays'
 
 // A host's place to stay, end to end through the surfaces that own it: the
@@ -369,11 +371,16 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
   await visibility.getByRole('button', { name: 'Save', exact: true }).click()
   expect((await visibilitySaved).status()).toBe(200)
   await expect(page).toHaveURL(`${baseURL}${publicationPath}`)
-  await expect(savedVisibility.getByText('Listed', { exact: true })).toBeVisible()
-  await expect(savedVisibility).toContainText('Your listing is visible on your website.')
+  // A published listing's status is Airbnb's two equal cards, the one in force marked Current.
+  const listedCard = publicationOverview.getByTestId('catalog-visibility-listed')
+  const unlistedCard = publicationOverview.getByTestId('catalog-visibility-unlisted')
+  await expect(listedCard.getByText('Listed', { exact: true })).toBeVisible()
+  await expect(listedCard).toContainText('Your listing is visible on your website.')
+  await expect(listedCard.getByText('Current', { exact: true })).toBeVisible()
+  await expect(unlistedCard.getByText('Current', { exact: true })).toHaveCount(0)
   await page.setViewportSize({ width: 375, height: 844 })
   await page.reload()
-  await expect(savedVisibility.getByText('Listed', { exact: true })).toBeVisible()
+  await expect(listedCard.getByText('Current', { exact: true })).toBeVisible()
   await expect(page.getByTestId('catalog-artwork')).toBeVisible()
   await page.screenshot({ path: testInfo.outputPath('listing-editor-row-07-listing-status-375.png'), animations: 'disabled' })
   await page.setViewportSize({ width: 1440, height: 900 })
@@ -470,6 +477,8 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
       const removed = await readLocalTenant(anonymousListing.request, slug, path)
       await expectStatus(removed, 404)
     }
+    // The home's pin, shared as the general location (the default): guests see its area, never the pin.
+    await expectStatus(await request.patch(`/api/dashboard/stay-homes/${productId}?org=${slug}`, { headers, data: { latitude: 8.0326, longitude: 98.8225 } }), 200)
     const homesIndex = await guest.goto(new URL('/stays', previewURL).href)
     expect(homesIndex!.status()).toBe(200)
     const homeCard = guest.locator(`main article a[href="/stays/${pricedProduct.data!.product.slug}"]`)
@@ -479,6 +488,19 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
     await expect(guest.locator('header a[href^="/locations"], footer a[href^="/locations"]')).toHaveCount(0)
     await homeCard.click()
     await expect(guest.getByRole('button', { name: 'Check availability', exact: true }).last()).toBeVisible()
+    // The page and its JSON carry the area around the pin and never the pin itself; the area is the one the host's sharing preview draws.
+    expect(await guest.content()).not.toMatch(/8\.0326|98\.8225/)
+    const stayRead = await readLocalTenant(anonymousListing.request, slug, `/api/public/stays/${pricedProduct.data!.product.slug}`)
+    await expectStatus(stayRead, 200)
+    const stayText = await stayRead.text()
+    expect(stayText).not.toMatch(/8\.0326|98\.8225/)
+    const [stayLocation] = (JSON.parse(stayText) as { locations: Array<{ id: string; latitude: number | null; longitude: number | null; public_area: unknown }> }).locations.filter(entry => entry.id === location.id)
+    expect(stayLocation).toBeDefined()
+    const sharing = await request.get(listingScreenEndpoint(slug, productId, 'location/sharing'))
+    await expectStatus(sharing, 200)
+    const previewPin = JSON.parse(((await sharing.json()) as CatalogScreenDocument).fields.find(field => field.key === 'preview')!.value) as { latitude: number; longitude: number }
+    const area = publicArea(previewPin)
+    expect(stayLocation).toMatchObject({ latitude: null, longitude: null, public_area: { approximate: true, center: { latitude: area.latitude, longitude: area.longitude }, radius_meters: area.radius_meters } })
     const sitemap = await readLocalTenant(anonymousListing.request, slug, '/sitemap.xml')
     await expectStatus(sitemap, 200)
     expect(await sitemap.text()).not.toContain('/locations')
@@ -718,24 +740,39 @@ test('a home with or without a check-in method saves and shows its instructions'
   const checkIn = `/dashboard/${slug}/products/${productId}/check-in-method`
   // A home with no method yet, as an imported one, still saves its instructions.
   expect((await (await request.get(`/api/dashboard/stay-homes/${productId}?org=${slug}&view=editor`)).json()).home.check_in_method).toBeNull()
-  await page.goto(`${checkIn}/method`)
+  await page.goto(`${checkIn}/instructions`)
   await page.getByRole('textbox', { name: 'Check-in instructions', exact: true }).fill('Ring the bell at the gate.')
   await commitListingLeaf(page)
   await expect(page).toHaveURL(url => url.pathname === checkIn)
   await page.reload()
-  await expect(page.getByTestId('catalog-check-in-method-choice')).toContainText('Ring the bell at the gate.')
+  await expect(page.getByTestId('catalog-check-in-instructions')).toContainText('Ring the bell at the gate.')
   const unset = await request.get(`/api/dashboard/stay-homes/${productId}?org=${slug}&view=editor`)
   await expectStatus(unset, 200)
   expect((await unset.json()).home).toMatchObject({ check_in_method: null, check_in_instructions: 'Ring the bell at the gate.' })
+  // The check-in photos as the instructions sheet reads them, a different path from the save.
+  const photoIds = async () => {
+    const read = await request.get(listingScreenEndpoint(slug, productId, 'check-in-method/instructions'))
+    await expectStatus(read, 200)
+    return ((await read.json()) as CatalogScreenDocument).fields.find(field => field.key === 'check_in_photo_ids')!.values
+  }
+  const photosBefore = await photoIds()
+  // The method and the instructions are separate sheets: choosing a method keeps the saved instructions and photos.
   await page.goto(`${checkIn}/method`)
   await page.getByRole('radio', { name: 'Lockbox', exact: true }).click()
+  await commitListingLeaf(page)
+  await expect(page).toHaveURL(url => url.pathname === checkIn)
+  const methodSaved = await request.get(`/api/dashboard/stay-homes/${productId}?org=${slug}&view=editor`)
+  await expectStatus(methodSaved, 200)
+  expect((await methodSaved.json()).home).toMatchObject({ check_in_method: 'lockbox', check_in_instructions: 'Ring the bell at the gate.' })
+  expect(await photoIds()).toEqual(photosBefore)
+  // Saving the instructions keeps the chosen method.
+  await page.goto(`${checkIn}/instructions`)
   await page.getByRole('textbox', { name: 'Check-in instructions', exact: true }).fill('Collect the key beside the entrance.')
   await commitListingLeaf(page)
   await expect(page).toHaveURL(url => url.pathname === checkIn)
   await page.reload()
-  await expect(page.getByText('Collect the key beside the entrance.', { exact: true })).toBeVisible()
-  await expect(page.getByText('Lockbox', { exact: true })).toBeVisible()
-  await expect(page.getByTestId('catalog-check-in-method-choice')).toContainText('Collect the key beside the entrance.')
+  await expect(page.getByTestId('catalog-check-in-method-choice')).toContainText('Lockbox')
+  await expect(page.getByTestId('catalog-check-in-instructions')).toContainText('Collect the key beside the entrance.')
   const reloaded = await request.get(`/api/dashboard/stay-homes/${productId}?org=${slug}&view=editor`)
   await expectStatus(reloaded, 200)
   expect((await reloaded.json()).home).toMatchObject({ check_in_method: 'lockbox', check_in_instructions: 'Collect the key beside the entrance.' })
@@ -1036,13 +1073,14 @@ test('guided home setup exits to its business Catalog on direct loads and resume
   }
 })
 
-test('same-unit homes share availability in both calendars at 375 px', async ({ page, baseURL }, testInfo) => {
+test('homes that share availability close each other\'s nights in both calendars at 375 px', async ({ page, baseURL }, testInfo) => {
   test.setTimeout(180_000)
   test.skip(!['localhost', '127.0.0.1'].includes(new URL(baseURL!).hostname), 'Requires isolated CI D1')
   const { request, headers, slug, organizationId, location, call, productId: a, ownerMemberId } = await createStayHome(page, baseURL!, { internalName: 'Home A' })
   await page.setViewportSize({ width: 375, height: 812 })
   await page.goto(`/dashboard/${slug}/products/${a}/unit`)
-  await expect(page.getByText('Only homes in the same time zone can share availability, and none of this business’s other homes is in this home’s time zone.', { exact: true })).toBeVisible()
+  await expect(page.getByText('Only homes in the same time zone can share availability. None of your other homes is in this home’s time zone.', { exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Add home', exact: true })).toBeVisible()
   await page.screenshot({ path: testInfo.outputPath('calendar-walk40-unit-empty-375.png') })
   const response = await request.post(`/api/editor/organizations/${organizationId}/products`, { headers, data: {
     kind: 'stay', name: 'Home B', active: true, idempotency_key: `${slug}-sibling`, stay: { internal_name: 'Home B', location_id: location.id, assigned_member_id: ownerMemberId, check_in_time: '15:00', check_out_time: '11:00', max_guests: 4, min_nights: 1 },
@@ -1053,15 +1091,18 @@ test('same-unit homes share availability in both calendars at 375 px', async ({ 
   await page.setViewportSize({ width: 375, height: 812 })
   const editor = `/dashboard/${slug}/products/${b}`
   await page.goto(editor)
-  await page.getByRole('link', { name: /Same unit as/ }).scrollIntoViewIfNeeded()
-  await expect(page.getByTestId('catalog-unit')).toContainText('A night taken on one home is unavailable on the others.')
+  // A home that shares availability with none has no card for it, as Airbnb has none: the host adds it from Add detail.
+  await expect(page.getByTestId('catalog-unit')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Add detail', exact: true }).click()
+  await page.getByRole('menuitem', { name: /Shared availability/ }).scrollIntoViewIfNeeded()
   await page.screenshot({ path: testInfo.outputPath('listing-editor-unit-row-375.png') })
-  await page.getByRole('link', { name: /Same unit as/ }).click()
-  await expect(page.getByText('A night taken on one of these homes is unavailable on the others. Prices, minimum stays and content stay separate for each home.')).toBeVisible()
+  await page.getByRole('menuitem', { name: /Shared availability/ }).click()
+  await expect(page.getByText('Choose the homes that share availability with this one. A night taken on any of them is closed on the others. Prices, minimum stays and content stay separate for each home.')).toBeVisible()
   await page.screenshot({ path: testInfo.outputPath('listing-editor-unit-picker-375.png') })
   await page.getByTestId(`catalog-${a}`).click()
   await expect(page).toHaveURL(editor)
   await expect(page.getByTestId('catalog-unit')).toContainText('Home A')
+  await expect(page.getByTestId('catalog-unit')).toContainText('A night taken on a home that shares availability with this one is closed here too.')
   const reservation = await call<{ booking_id: string; version: number }>('create_product_booking', { product_id: a, idempotency_key: `${slug}-unit-stay`, check_in_date: localDay(2), check_out_date: localDay(4), adults: 1, guest_name: 'Guest', total_minor: 20000 })
   expect(reservation.error).toBeNull()
   const calendar = await call<{ nights: Array<{ available: boolean; sibling_closure: { booking_id: string; code: string } | null }> }>('get_stay_calendar', { product_id: b, from: localDay(2), to: localDay(4) })
@@ -1105,7 +1146,7 @@ test('same-unit homes share availability in both calendars at 375 px', async ({ 
   await page.goto(`${editor}/unit`)
   await page.getByRole('button', { name: 'Remove', exact: true }).click()
   await expect(page).toHaveURL(editor)
-  await expect(page.getByTestId('catalog-unit')).not.toContainText('Home A')
+  await expect(page.getByTestId('catalog-unit')).toHaveCount(0)
   const reopened = await call<{ nights: Array<{ available: boolean }> }>('get_stay_calendar', { product_id: b, from: localDay(2), to: localDay(4) })
   expect(reopened.error).toBeNull()
   expect(reopened.data!.nights.every(night => night.available)).toBe(true)
@@ -1503,7 +1544,7 @@ test('calendar settings show the home link and the reason an external calendar c
     mask: [link], maskColor: '#e5e7eb' })
 })
 
-test('a villa location-sharing preview requests the roadmap at 375 px', async ({ page, baseURL }, info) => {
+test('a villa location-sharing preview shows the general area without its pin at 375 px', async ({ page, baseURL }, info) => {
   const { request, headers, slug, productId, call } = await createStayHome(page, baseURL!, { internalName: 'Villa' })
   const typed = await call('update_product', { product_id: productId, stay: { property_type_group: 'houses', property_type: 'villa' } })
   expect(typed.error).toBeNull()
@@ -1512,17 +1553,18 @@ test('a villa location-sharing preview requests the roadmap at 375 px', async ({
   await expectStatus(saved, 200)
   await page.setViewportSize({ width: 375, height: 812 })
   await page.goto(`/dashboard/${slug}/products/${productId}/location/sharing`)
-  const frame = page.locator('iframe')
-  await expect(frame).toBeVisible()
-  const url = new URL((await frame.getAttribute('src'))!)
-  expect(url.searchParams.get('t')).toBe('m')
-  expect(url.searchParams.get('z')).toBe('12')
-  await expect.poll(() => page.frameLocator('iframe').locator('img').evaluateAll(nodes => nodes.some(node => (node as HTMLImageElement).naturalWidth >= 256 && (node as HTMLImageElement).naturalHeight >= 256)), { timeout: 30_000 }).toBe(true)
-  await expect(page.frameLocator('iframe').getByText('Sorry, we have no imagery here.', { exact: true })).toHaveCount(0)
-  await page.screenshot({ path: info.outputPath('account-setup-villa-roadmap-375.png') })
-  await page.getByText('Show specific location', { exact: true }).click()
-  await expect(frame).toHaveAttribute('src', 'https://maps.google.com/maps?q=8.0326,98.8225&output=embed')
-  await expect.poll(() => page.frameLocator('iframe').locator('img').evaluateAll(nodes => nodes.some(node => (node as HTMLImageElement).naturalWidth >= 256 && (node as HTMLImageElement).naturalHeight >= 256)), { timeout: 30_000 }).toBe(true)
-  await expect(page.frameLocator('iframe').getByText('Sorry, we have no imagery here.', { exact: true })).toHaveCount(0)
-  await page.screenshot({ path: info.outputPath('account-setup-villa-specific-roadmap-375.png') })
+  // The general location is the public listing's approximate area: a circle, and no pin anywhere on the map. The sheet opens over the Location
+  // page, whose card draws the same area; while the sheet is open that page is inert, so the sheet's map is the only one a reader reaches.
+  const sheet = page.getByRole('dialog', { name: 'Location sharing' })
+  await expect(sheet.getByRole('radio', { name: /^Show general location/ })).toBeChecked()
+  await expect(sheet.getByTestId('map-area')).toBeVisible()
+  await expect(page.getByTestId('map-area')).toHaveCount(2)
+  await expect(page.locator('[inert]').getByTestId('map-area')).toHaveCount(1)
+  await expect(page.getByTestId('map-pin')).toHaveCount(0)
+  await expect(page.locator('iframe')).toHaveCount(0)
+  await page.screenshot({ path: info.outputPath('listing-location-sharing-general-375.png') })
+  await sheet.getByText('Show specific location', { exact: true }).click()
+  await expect(sheet.getByTestId('map-pin')).toBeVisible()
+  await expect(sheet.getByTestId('map-area')).toHaveCount(0)
+  await page.screenshot({ path: info.outputPath('listing-location-sharing-specific-375.png') })
 })

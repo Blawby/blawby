@@ -18,7 +18,7 @@ import type { H3Event } from 'nitro'
 import { getRouterParam, readBody } from 'nitro/h3'
 import { qaEditQuery, updateQa } from '~/server/utils/location-qa'
 import { jsonResponse } from '~/server/utils/api-response'
-import { executeBatch, mergeStatements, MERGED_SET, type BatchQuery, type DbClient } from '~/server/db'
+import { executeBatch, mergeStatements, MERGED_SET, presentProductSql, type BatchQuery, type DbClient } from '~/server/db'
 import type { OrganizationAccessRow } from '~/server/utils/location-access'
 import {
   BATCH_VIEWER,
@@ -125,6 +125,8 @@ export interface LocationContentCounts {
   reviews: number
   /** The site's own questions, which this location's page also answers from. */
   organization_qa: number
+  /** The homes at this location, whose address and map sharing are this location's. */
+  homes: number
 }
 
 /** The selected location and its visible index share the caller's authorized batch. */
@@ -140,7 +142,9 @@ export function prepareDashboardLocationOverview(target: { id: string } | { slug
     (SELECT count(*) FROM content_documents WHERE kind = 'social_post' AND row_role = 'root' AND organization_id = ${organizationScope.sql} AND location_id = ${locationScope.sql} AND status = 'published') AS posts,
     (SELECT count(*) FROM content_documents WHERE kind = 'qa' AND row_role = 'root' AND organization_id = ${organizationScope.sql} AND location_id = ${locationScope.sql}) AS qa,
     (SELECT count(*) FROM reviews WHERE organization_id = ${organizationScope.sql} AND location_id = ${locationScope.sql}) AS reviews,
-    (SELECT count(*) FROM content_documents WHERE kind = 'qa' AND row_role = 'root' AND organization_id = ${organizationScope.sql} AND location_id IS NULL) AS organization_qa`, params: [] }
+    (SELECT count(*) FROM content_documents WHERE kind = 'qa' AND row_role = 'root' AND organization_id = ${organizationScope.sql} AND location_id IS NULL) AS organization_qa,
+    (SELECT count(*) FROM product_stay_configs c JOIN products p ON p.organization_id = c.organization_id AND p.id = c.product_id
+      WHERE c.organization_id = ${organizationScope.sql} AND c.location_id = ${locationScope.sql} AND ${presentProductSql('p')}) AS homes`, params: [] }
   const media = mediaPlacementsQuery({ organizationId: organizationScope, ownerType: 'business_location',
     owners: { sql: 'SELECT id FROM editor_location' }, includeOrganizationFallback: true })
   const galleryQuery = gallery ? listMediaAssetsQuery(organizationScope, { ownerType: 'business_location', ownerId: locationScope, slot: 'gallery', limit: 100 }) : null

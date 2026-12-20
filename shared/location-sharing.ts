@@ -2,6 +2,7 @@ import { parseStayMapSharing, type StayMapSharing } from '~/shared/stay-listing'
 import type { PublicLocationDisclosure, PublicLocationArea } from '~/types/public-location'
 import { calculateMapEmbedUrl, coordinatesFailure, mapPin } from '~/utils/location-map'
 import { getPhoneCountry } from '~/utils/phone'
+import { publicArea as areaAround } from '~/shared/public-area'
 import type { PostalAddress } from '~/utils/postal-address'
 
 export interface PublicLocationPrivacySource {
@@ -58,18 +59,15 @@ export function projectPublicLocation<T extends LocationInput>(location: T, sour
   if (regionCode && !country) throw new TypeError('Public location country is invalid')
   const label = [...new Set([locality, administrativeArea, country].filter((part): part is string => Boolean(part)))].join(', ') || null
   const approximate = privacy.mode === 'general' || pin === null
-  // A fixed cell center does not expose the original point or change between requests.
-  const center = pin && approximate ? {
-    latitude: Number(Math.min(89.99, Math.max(-89.99, Math.floor(pin.latitude / 0.02) * 0.02 + 0.01)).toFixed(2)),
-    longitude: Number(Math.min(179.99, Math.max(-179.99, Math.floor(pin.longitude / 0.02) * 0.02 + 0.01)).toFixed(2)),
-  } : pin
+  const area = pin && approximate ? areaAround(pin) : null
+  const center = area ? { latitude: area.latitude, longitude: area.longitude } : pin
   const publicArea: PublicLocationArea = {
     label,
     locality,
     administrative_area: administrativeArea,
     region_code: regionCode,
     center,
-    radius_meters: approximate && center ? 2000 : null,
+    radius_meters: area?.radius_meters ?? null,
     approximate,
   }
   const mapEmbedUrl = center

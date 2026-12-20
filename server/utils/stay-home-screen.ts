@@ -1,13 +1,13 @@
 import { HTTPError, type H3Event } from 'nitro'
 import type { MemberPane } from '~/server/utils/dashboard-context'
-import { BATCH_VIEWER, memberAccessPrincipal } from '~/server/utils/member-access'
+import { BATCH_VIEWER, locationAccessSql, memberAccessPrincipal } from '~/server/utils/member-access'
+import { presentProductSql, type BatchQuery } from '~/server/db'
 import { mediaLinks, type LinkedMediaAsset } from '~/server/utils/private-media'
 import { photoUpload } from '~/server/utils/media-mime'
 import { MAX_ORDERED_MEDIA_ASSETS } from '~/shared/media-placement-contract'
 import { applicationLocale } from '~/server/utils/localization'
 import { prepareDashboardProductRead } from '~/server/utils/dashboard-editor-resources'
-import { addressSearch } from '~/server/utils/locations-screen'
-import { MAP_STYLE } from '~/server/utils/stay-setup-screen'
+import { addressSearch, sharedLocationLine } from '~/server/utils/locations-screen'
 import { AIRBNB_DISCOUNT_WINDOWS, prepareStayHomeCore, prepareStayHomeCores, stayAccessFor, type StayAccess } from '~/server/domain/stays'
 import { stayCheckoutTasks, stayCheckInMethods, type StayCheckoutTask } from '~/shared/stay-listing'
 import { STAY_CHECKOUT_DETAILS_LIMIT, isStayCheckoutTask, STAY_ARRIVAL_TEXT_LIMITS } from '~/shared/stay-arrival'
@@ -15,8 +15,7 @@ import { changeNightPrice, STAY_PRICING_RULE_TYPES, STAY_WEEKEND_ADJUSTMENT_MAX,
 import { calendarSettingsLink } from '~/shared/calendar-settings'
 import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
 import { formatMinorAmount, minorAmountToMajor } from '~/shared/prices'
-import { mapPin } from '~/utils/location-map'
-import { projectPublicLocation } from '~/shared/location-sharing'
+import { MAP_STYLE, mapPin } from '~/utils/location-map'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
 import { listingScreenEndpoint, type CatalogField, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
@@ -24,7 +23,7 @@ import { listingScreenEndpoint, type CatalogField, type CatalogRow, type Catalog
 type StayHomeRead = ReturnType<ReturnType<typeof prepareStayHomeCore>['read']>
 type ListingRead = Awaited<ReturnType<ReturnType<typeof prepareDashboardProductRead>['read']>>
 
-const STAY_HOME_LEAVES = new Set(['unit', 'location/pin', 'location/sharing', 'wifi', 'house-manual', 'directions', 'check-in-method', 'check-in-method/method'])
+const STAY_HOME_LEAVES = new Set(['unit', 'location/pin', 'location/sharing', 'wifi', 'house-manual', 'directions', 'check-in-method', 'check-in-method/method', 'check-in-method/instructions'])
 
 /** A home's arrival and location leaves, read from the home's settings statement and saved through the stay home operation. */
 export function stayHomeScreenPane(event: H3Event, slug: string, productId: string, screen: string): MemberPane<CatalogScreenDocument> | null {
@@ -33,9 +32,11 @@ export function stayHomeScreenPane(event: H3Event, slug: string, productId: stri
   const units = screen === 'unit' ? prepareStayHomeCores(null, true) : null
   // Location sharing previews the listing's saved location as guests would see it.
   const listing = screen === 'location/sharing' ? prepareDashboardProductRead(productId) : null
-  // The check-in instructions show the home's check-in photos; they are private, so their links are signed for this read.
-  const photos = screen === 'check-in-method/method' ? checkInPhotosQuery(productId) : null
-  return { slug, statements: [...plan.queries, ...units?.queries ?? [], ...listing?.queries ?? [], ...photos ? [photos] : []], read: async resources => {
+  // The check-in instructions show the home's check-in photos; they are private, so their links are signed for this read. The method's cards only count them.
+  const photos = screen === 'check-in-method/instructions' ? checkInPhotosQuery(productId) : screen === 'check-in-method' ? checkInPhotosQuery(productId, true) : null
+  // Location sharing is the location's, so the sheet says when other homes share it.
+  const homes = listing ? homesAtLocationQuery(productId) : null
+  return { slug, statements: [...plan.queries, ...units?.queries ?? [], ...listing?.queries ?? [], ...photos ? [photos] : [], ...homes ? [homes] : []], read: async resources => {
     const access = await stayAccessFor(memberAccessPrincipal(resources.organization, { env: resources.env, event }))
     const home = plan.read(resources.rows)
     if (units) {
@@ -52,29 +53,46 @@ export function stayHomeScreenPane(event: H3Event, slug: string, productId: stri
             ...(home.unit_id ? [{ id: 'remove', label: t('remove'), action: patch(null) }] : []),
           ] : []),
         ]
+      // The host's own choice of homes that share availability with this one; with none to choose, the host is told why and can add one.
       return { title: t('same_unit_as'), presentation: dashboardPresentation, back_to: base, fields: [], lead: t('same_unit_explanation'), rows,
-        ...(!rows.length ? { empty_title: canManage ? t('same_unit_no_homes_in_timezone') : platformText(applicationLocale(event), 'cms.only_owners_and_admins_can_change_these_value_1', { value_1: t('settings') }) } : {}) } satisfies CatalogScreenDocument
+        ...(!rows.length ? canManage
+          ? { empty_title: t('same_unit_no_homes_in_timezone'), empty_illustration: '/images/empty-states/homes.webp', empty_action: { label: t('add_home'), to: `/dashboard/${encodeURIComponent(slug)}/products/new?kind=stay&setup=guided` } }
+          : { empty_title: platformText(applicationLocale(event), 'cms.only_owners_and_admins_can_change_these_value_1', { value_1: t('settings') }) } : {}) } satisfies CatalogScreenDocument
     }
     const sharing = listing ? await listing.read(resources.rows.slice(plan.queries.length), { ...resources, locale: applicationLocale(event) }, null) : undefined
-    const checkInPhotos = photos ? await Promise.all((resources.rows[plan.queries.length]!.results as unknown as LinkedMediaAsset[])
+    const photoRows = photos ? resources.rows[plan.queries.length]!.results : []
+    const counted = screen === 'check-in-method'
+    const checkInPhotos = photos && !counted ? await Promise.all((photoRows as unknown as LinkedMediaAsset[])
       .map(async asset => ({ id: asset.id, url: (await mediaLinks(resources.env, asset, { owner_type: 'product', slot: 'check_in' })).url }))) : []
-    return stayHomeScreen(event, slug, productId, screen, home, access, sharing, { organizationId: resources.organization.id, photos: checkInPhotos })
+    const sharedHomes = homes ? Number((resources.rows.at(-1)!.results[0] as { homes: number }).homes) : 0
+    return stayHomeScreen(event, slug, productId, screen, home, access, sharing, { organizationId: resources.organization.id, photos: checkInPhotos,
+      count: counted ? Number((photoRows[0] as { photos: number }).photos) : checkInPhotos.length }, sharedHomes)
   } }
 }
 
+/** How many homes share this home's location, and so its address and location sharing, read in the screen's batch. */
+export function homesAtLocationQuery(productId: string): BatchQuery {
+  const location = `(SELECT location_id FROM product_stay_configs WHERE organization_id = ${BATCH_VIEWER.organization} AND product_id = ?)`
+  // `opens`: whether the viewer can open the location itself, where its address and time zone are edited.
+  return { query: `SELECT (SELECT COUNT(*) FROM product_stay_configs c JOIN products p ON p.organization_id = c.organization_id AND p.id = c.product_id
+      WHERE c.organization_id = ${BATCH_VIEWER.organization} AND ${presentProductSql('p')} AND c.location_id = ${location}) AS homes,
+    EXISTS (SELECT 1 FROM business_locations bl WHERE bl.organization_id = ${BATCH_VIEWER.organization} AND bl.id = ${location} AND ${locationAccessSql(BATCH_VIEWER, 'bl')}) AS opens`,
+  params: [productId, productId] }
+}
+
 /** A home's check-in photos in order, as what their links are made from. */
-function checkInPhotosQuery(productId: string) {
-  return { query: `SELECT ma.id, ma.kind, ma.provider, ma.cloudflare_image_id, ma.public_url, ma.thumbnail_url
+function checkInPhotosQuery(productId: string, count = false) {
+  return { query: `SELECT ${count ? 'COUNT(*) AS photos' : 'ma.id, ma.kind, ma.provider, ma.cloudflare_image_id, ma.public_url, ma.thumbnail_url'}
     FROM media_placements mp JOIN media_assets ma ON ma.organization_id = mp.organization_id AND ma.id = mp.asset_id AND ma.status = 'active'
     WHERE mp.organization_id = ${BATCH_VIEWER.organization} AND mp.owner_type = 'product' AND mp.owner_id = ? AND mp.slot = 'check_in' AND mp.status = 'active'
-    ORDER BY mp.sort_order`, params: [productId] }
+    ${count ? '' : 'ORDER BY mp.sort_order'}`, params: [productId] }
 }
 
 /** The leaf `screen` of a home, from its stay home read. */
 function stayHomeScreen(event: H3Event, slug: string, productId: string, screen: string, home: StayHomeRead, access: StayAccess, sharing: ListingRead | undefined,
-  privatePhotos: { organizationId: string; photos: Array<{ id: string; url: string }> }): CatalogScreenDocument {
+  privatePhotos: { organizationId: string; photos: Array<{ id: string; url: string }>; count: number }, sharedHomes: number): CatalogScreenDocument {
   const locale = applicationLocale(event)
-  const t = (key: string) => platformText(locale, `cms.${key}`)
+  const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const base = `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}`
   const form = stayHomeForm(slug, productId, access, t)
   const text = (key: keyof typeof STAY_ARRIVAL_TEXT_LIMITS, label: string, kind: 'text' | 'textarea', extra: Partial<CatalogField> = {}) =>
@@ -126,43 +144,51 @@ function stayHomeScreen(event: H3Event, slug: string, productId: string, screen:
       const { product: listing, locations } = sharing!
       const place = locations?.find(entry => entry.id === listing.stay?.location_id)
       if (!place) throw new Error(t('the_listing_s_saved_location_could_not_be_found'))
-      // What each choice would show guests, projected the way the public page projects it.
-      const preview = (mode: 'general' | 'specific') => {
-        const shown = projectPublicLocation(place, { is_stay_location: 1, stay_map_sharing: mode })
-        return { embed_url: shown.map_embed_url ?? null, title: t(shown.public_area?.approximate ? 'general_location_preview' : 'specific_location_preview'),
-          caption: mode === 'specific' && !shown.public_area?.center ? t('add_a_map_pin_to_show_your_home_s_specific_location_until') : t(shown.public_area?.approximate ? 'your_listing_shows_the_approximate_area_your_exact_pin_and_street_address' : 'your_listing_shows_a_precise_pin_your_street_address_stays_private') }
-      }
-      return form(t('location_sharing'), `${base}/location`, [{ key: 'stay_map_sharing', label: t('location_sharing'), kind: 'radio', value: home.stay_map_sharing,
-        map_preview: { previews: { general: preview('general'), specific: preview('specific') }, empty: t('add_an_address_or_map_pin_to_preview_the_location_guests_will') }, choices: [
-        { value: 'general', label: t('show_general_location') },
-        { value: 'specific', label: t('show_specific_location'), description: t('show_a_precise_pin_on_your_public_map_your_street_address_stays') }] }],
-        { lead: platformText(locale, 'cms.every_place_to_stay_at_value_1_uses_this_setting', { value_1: place.title }) })
+      // The map guests see, as Airbnb's: the general choice draws the public listing's own approximate area (its center and radius, projected
+      // the way the public page projects it) and no pin; the specific choice draws the pin.
+      const pin = mapPin(place)
+      return form(t('location_sharing'), `${base}/location`, [
+        ...pin ? [{ key: 'preview', label: t('location'), hide_label: true as const, kind: 'pin' as const, value: JSON.stringify(pin), display_only: true as const, pin: { target: '', interactive: false, style_url: MAP_STYLE,
+          approximate_when: { field: 'stay_map_sharing', value: 'general' },
+          move_label: t('location'), loading_label: t('loading_map'), failed_label: t('the_map_could_not_load'), lookup_failed_label: t('the_map_could_not_load') } }] : [],
+        { key: 'stay_map_sharing', label: t('location_sharing'), hide_label: true, kind: 'radio', value: home.stay_map_sharing,
+          ...pin ? {} : { note: t('add_an_address_or_map_pin_to_preview_the_location_guests_will') }, choices: [
+          { value: 'general', label: t('show_general_location'), description: t('your_listing_shows_the_approximate_area_your_exact_pin_and_street_address') },
+          { value: 'specific', label: t('show_specific_location'), description: t(pin ? 'show_a_precise_pin_on_your_public_map_your_street_address_stays' : 'add_a_map_pin_to_show_your_home_s_specific_location_until') }] }],
+        { lead: [sharedLocationLine(sharedHomes, place.title, locale), t('location_sharing_lead')].filter(Boolean).join(' ') })
     }
     case 'wifi':
       return form(t('wifi_details'), base, [text('wifi_network', t('wifi_network'), 'text'), text('wifi_password', t('wifi_password'), 'text', shared)])
     case 'house-manual': return form(t('house_manual'), base, [text('house_manual', t('house_manual'), 'textarea', shared)])
     case 'directions': return form(t('directions'), base, [text('directions', t('directions'), 'textarea',
       { placeholder: t('let_guests_know_how_to_get_to_your_place_include_any_tips_for_parking'), ...shared })])
-    // Airbnb's method sheet: how guests get inside, then the words and photos that go with it.
+    // Airbnb's method sheet: how guests get inside.
     case 'check-in-method/method':
       // An imported home may have no method yet: its instructions and photos still save, and the method stays empty until one is chosen.
-      return form(t('check_in_method'), checkIn, [{ key: 'check_in_method', label: t('check_in_method'), kind: 'radio', value: home.check_in_method ?? '', optional: true, empty_as_null: true,
-        choices: Object.entries(methods).map(([value, method]) => ({ value, label: method.label, description: method.description, icon: method.icon })) },
-      text('check_in_instructions', t('check_in_instructions'), 'textarea',
-      { hint: t('shared_with_guests_who_book_directly_once_confirmed_and_messaged_to_every_confirmed_guest') }),
-      // Airbnb's Add photo beside the words: a picture of a hard-to-find door or lockbox, private to the guests who can read the instructions.
+      return form(t('check_in_method'), checkIn, [{ key: 'check_in_method', label: t('check_in_method'), hide_label: true, kind: 'radio', value: home.check_in_method ?? '', optional: true, empty_as_null: true,
+        choices: Object.entries(methods).map(([value, method]) => ({ value, label: method.label, description: method.description, icon: method.icon })) }], { allow_unchanged: false })
+    // Airbnb 135: the instructions are their own sheet, the words and the photos that go with them.
+    case 'check-in-method/instructions':
+      return form(t('check_in_instructions'), checkIn, [text('check_in_instructions', t('check_in_instructions'), 'textarea',
+        { hide_label: true, placeholder: t('add_the_details_guests_need_to_get_inside'), hint: t('shared_with_guests_who_book_directly_once_confirmed_and_messaged_to_every_confirmed_guest') }),
+      // Airbnb's Add a photo beside the words: a picture of a hard-to-find door or lockbox, private to the guests who can read the instructions.
       { key: 'check_in_photo_ids', label: t('photos_5e3147'), kind: 'photos', value: '', optional: true, values: privatePhotos.photos.map(photo => photo.id), max_items: MAX_ORDERED_MEDIA_ASSETS,
-        display_urls: Object.fromEntries(privatePhotos.photos.map(photo => [photo.id, photo.url])), hint: t('shared_with_guests_who_book_directly_once_their_booking_is_confirmed'),
+        display_urls: Object.fromEntries(privatePhotos.photos.map(photo => [photo.id, photo.url])),
         upload: { ...photoUpload(locale, privatePhotos.organizationId), path: `/api/editor/organizations/${encodeURIComponent(privatePhotos.organizationId)}/media/upload?check_in_product_id=${encodeURIComponent(productId)}`,
-          choose_label: t('add_photo') } }])
+          choose_label: t('add_photo') } }], { allow_unchanged: false })
     case 'check-in-method': {
       const method = home.check_in_method ? methods[home.check_in_method] : null
-      // Airbnb 167: one card for how guests get inside, its picture beside the method and the saved words under it.
-      return { title: t('check_in_method'), presentation: dashboardPresentation, fields: [], back_to: base, row_style: 'cards', rows: [{
-        id: 'check-in-method-choice', label: method?.label ?? t('how_will_guests_get_inside'), to: `${checkIn}/method`, image: null, image_size: 56, icon: method?.icon ?? 'i-lucide-key-round', summary_lines: 4,
-        lines: [...method ? [method.description] : [], home.check_in_instructions ?? t('add_the_details_guests_need_to_get_inside')],
-        ...(access.manage ? { value: method ? t('edit') : t('add'), value_align: 'end' as const } : {}),
-        document: { kind: 'catalog_screen', endpoint: listingScreenEndpoint(slug, productId, 'check-in-method/method') } }] }
+      const instructions = home.check_in_instructions
+      const count = privatePhotos.count
+      const open = (leaf: string) => ({ to: `${checkIn}/${leaf}`, document: { kind: 'catalog_screen' as const, endpoint: listingScreenEndpoint(slug, productId, `check-in-method/${leaf}`) } })
+      // Airbnb 167: how guests get inside is its own card with its picture; the check-in instructions are a separate card, their words in full.
+      return { title: t('check_in_method'), presentation: dashboardPresentation, fields: [], back_to: base, row_style: 'cards', rows: [
+        { id: 'check-in-method-choice', label: method?.label ?? t('how_will_guests_get_inside'), outlined: true, image: null, image_size: 56, icon: method?.icon ?? 'i-lucide-key-round',
+          ...method ? { summary: method.description } : access.manage ? { badge: { tone: 'neutral' as const, label: t('add') } } : {}, ...open('method') },
+        { id: 'check-in-instructions', label: t('check_in_instructions'), outlined: true, summary: instructions ?? t('add_the_details_guests_need_to_get_inside'),
+          ...count ? { lines: [t(count === 1 ? 'value_1_photo' : 'value_1_photos', { value_1: count })] } : {},
+          ...instructions || count || !access.manage ? {} : { badge: { tone: 'neutral' as const, label: t('add') } }, ...open('instructions') },
+      ] }
     }
   }
   throw new HTTPError({ statusCode: 404, message: 'Listing screen not found' })

@@ -1,5 +1,6 @@
 import type { CatalogField } from '../../../../shared/catalog-screen'
 import type { CatalogInk } from './ink'
+import { publicArea } from '../../../../shared/public-area'
 
 export interface PinProps { field: CatalogField; value: string; setValue(next: string): void; draft: Record<string, string>; disabled: boolean; ink: CatalogInk }
 export type Coordinates = { latitude: number; longitude: number }
@@ -28,9 +29,20 @@ export async function findTown(city: string, region: string, country: string): P
   throw new Error('Invalid town lookup response')
 }
 
-/** Where the map first looks: the saved pin, else the town the address names, else the world. */
+/** The radius, in points, of the circle an approximate map draws. */
+export const AREA_RADIUS = 56
+
+/**
+ * Where the map first looks: the saved pin, else the town the address names, else the world. An approximate map looks at the area guests are shown,
+ * zoomed so the circle drawn over it covers the area's radius (a 512-point world tile, as MapLibre's zoom counts).
+ */
 export function startingView(field: CatalogField, value: string, draft: Record<string, string>) {
-  const pin = readPin(value) ?? readPin(draft[field.pin!.center_key ?? ''] ?? '')
-  const approximate = Boolean(field.pin!.approximate_when && draft[field.pin!.approximate_when.field] === field.pin!.approximate_when.value)
-  return { pin, approximate, town: field.pin!.town ?? { city: draft[field.pin!.city_key ?? ''] ?? '', region: draft[field.pin!.region_key ?? ''] ?? '', country: draft[field.pin!.country_key ?? ''] ?? '' } }
+  const config = field.pin!
+  const approximate = Boolean(config.approximate_when && draft[config.approximate_when.field] === config.approximate_when.value)
+  const saved = readPin(value) ?? readPin(draft[config.center_key ?? ''] ?? '')
+  // The area guests are shown is the one the public listing projects from the pin: its center and its radius.
+  const area = approximate && saved ? publicArea(saved) : null
+  const pin = area ? { latitude: area.latitude, longitude: area.longitude } : saved
+  const zoom = area ? Math.log2(AREA_RADIUS * 40_075_016.686 * Math.cos(area.latitude * Math.PI / 180) / (512 * area.radius_meters)) : approximate ? 12 : 16
+  return { pin, approximate, zoom, town: config.town ?? { city: draft[config.city_key ?? ''] ?? '', region: draft[config.region_key ?? ''] ?? '', country: draft[config.country_key ?? ''] ?? '' } }
 }

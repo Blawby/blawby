@@ -172,7 +172,6 @@ const SPECIAL_FLAGS: Readonly<Record<string, SpecialFlags>> = {
   'calendar/settings/stay/early-bird': { id: 'calendar-early-bird', index: true },
   'calendar/settings/stay/last-minute': { id: 'calendar-last-minute', index: true },
   'calendar/settings/stay/trip-length': { id: 'calendar-trip-length', index: true },
-  'calendar/settings/stay/check-in-day': { id: 'calendar-check-in-days', index: true },
   'calendar/settings/stay/:field/:rule': { id: 'calendar-discount-rule', index: false },
   'calendar/settings/stay/fees': { id: 'calendar-stay-fees', index: true },
   'calendar/settings/stay/fees/:fee': { id: 'calendar-stay-fee', index: false },
@@ -237,7 +236,6 @@ const SPECIAL = ([
   ['calendar/settings/stay/early-bird', (context, slug) => catalog(calendarSettingsLink(slug, context.query, '/stay/early-bird').document.endpoint, slug)],
   ['calendar/settings/stay/last-minute', (context, slug) => catalog(calendarSettingsLink(slug, context.query, '/stay/last-minute').document.endpoint, slug)],
   ['calendar/settings/stay/trip-length', (context, slug) => catalog(calendarSettingsLink(slug, context.query, '/stay/trip-length').document.endpoint, slug)],
-  ['calendar/settings/stay/check-in-day', (context, slug) => catalog(calendarSettingsLink(slug, context.query, '/stay/check-in-day').document.endpoint, slug)],
   ['calendar/settings/stay/:field/:rule', (context, slug) => catalog(calendarSettingsLink(slug, context.query, `/stay/${encodeURIComponent(context.params.field!)}/${encodeURIComponent(context.params.rule!)}`).document.endpoint, slug)],
   ['calendar/settings/stay/fees', (context, slug) => catalog(calendarSettingsLink(slug, context.query, '/stay/fees').document.endpoint, slug)],
   ['calendar/settings/stay/fees/:fee', (context, slug) => catalog(calendarSettingsLink(slug, context.query, '/stay/fees/' + encodeURIComponent(context.params.fee!)).document.endpoint, slug)],
@@ -291,14 +289,15 @@ function product(context: RouteContext, slug: string, productId: string, rest: s
     const documentPath = kind === 'stay' && context.query.setup === 'guided' ? stayHomeSetupEndpoint(slug) + (context.query.return_to ? `&${new URLSearchParams({ return_to: context.query.return_to })}` : '') : productCreateEndpoint(slug, { kind, location_id: context.query.location_id, collection_id: context.query.collection_id })
     return { route: catalog(documentPath, slug), flags: { id, index: true, frame: true } }
   }
-  if (productId === 'new') {
-    const address = /^\/address\/([^/]+)$/.exec(rest)?.[1]
-    if (!address) return undefined
+  // A location's one address editor, opened from the offering being created or from a listing's Location, and returning there.
+  const address = /^(\/location)?\/address\/([^/]+)$/.exec(rest)
+  if (address && (productId === 'new') === !address[1]) {
     const { kind, location_id, collection_id } = context.query
-    const scope = { ...(kind && { kind }), ...(location_id && { location_id }), ...(collection_id && { collection_id }) }
-    return { route: catalog(locationsScreenEndpoint(slug, 'address', { ...scope, location_slug: decodeURIComponent(address), from_new: 'true' }), slug),
-      flags: { id: 'new-product-location-address', index: false } }
+    const scope = productId === 'new' ? { ...(kind && { kind }), ...(location_id && { location_id }), ...(collection_id && { collection_id }), from_new: 'true' } : { product_id: productId }
+    return { route: catalog(locationsScreenEndpoint(slug, 'address', { ...scope, location_slug: decodeURIComponent(address[2]!) }), slug),
+      flags: { id: productId === 'new' ? 'new-product-location-address' : 'product-location-address', index: false }, under: `products/${productId}${address[1] ?? ''}` }
   }
+  if (productId === 'new') return undefined
   // The product's editor is addressed by the business's slug, so the page's batch carries it.
   if (!rest) return { route: catalog(listingScreenEndpoint(slug, productId, context.query.guide === 'arrival' ? context.query.editMode === 'preview' ? 'arrival-preview' : 'arrival' : 'index', locationScope(context)), slug), flags: { id, index: true, frame: true, preview: true, pane: 'editor' } }
   // An offering's booking holds questions of the same shape as the website's inquiry form, edited by the same screens.

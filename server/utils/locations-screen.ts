@@ -92,11 +92,14 @@ function locationDocument(event: H3Event, slug: string, leaf: string, query: Rec
   const link = (to: string, endpoint: string) => ({ to, document: { kind: 'catalog_screen' as const, endpoint } })
   const loc = overview.location.location
   const place = `${root}/${encodeURIComponent(loc.slug)}`
-  const returnTo = leaf === 'address' && query.from_new === 'true' ? productCreatePath(slug, query) : place
+  // The address editor returns to what opened it: the offering being created, or the listing's Location, which its route sits under, so its
+  // Back is the route's own.
+  const listing = leaf === 'address' && typeof query.product_id === 'string' && query.product_id ? `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(query.product_id)}/location` : null
+  const returnTo = leaf !== 'address' ? place : query.from_new === 'true' ? productCreatePath(slug, query) : listing ?? place
   const endpoint = (target: LocationLeaf, params: Record<string, string> = {}) => locationsScreenEndpoint(slug, target, { location_slug: loc.slug, ...params })
   const to = (suffix: string, target: LocationLeaf, params: Record<string, string> = {}) => link(`${place}${suffix}`, endpoint(target, params))
   const patch = `/api/dashboard/locations/${encodeURIComponent(loc.id)}${org}`
-  const screen = (title: string, extra: Partial<CatalogScreenDocument> = {}): CatalogScreenDocument => ({ title, presentation: dashboardPresentation, fields: [], rows: [], back_to: returnTo, ...extra })
+  const screen = (title: string, extra: Partial<CatalogScreenDocument> = {}): CatalogScreenDocument => ({ title, presentation: dashboardPresentation, fields: [], rows: [], ...listing ? {} : { back_to: returnTo }, ...extra })
   const form = (title: string, fields: CatalogField[], base: Record<string, unknown> = {}, extra: Partial<CatalogScreenDocument> = {}) => screen(title, { fields, save_label: t('save'), cancel_label: t('cancel'),
     commit: { kind: 'submit_request', path: patch, method: 'PATCH', ...(Object.keys(base).length ? { base } : {}), return_to: returnTo }, ...extra })
   const text = (key: string, label: string, value: string | null, extra: Partial<CatalogField> = {}): CatalogField => ({ key, label, kind: 'text', value: value ?? '', trim: true, ...extra })
@@ -162,10 +165,14 @@ function locationDocument(event: H3Event, slug: string, leaf: string, query: Rec
         text('address.locality', t('city_or_town'), a?.locality ?? '', { optional: true }),
         text('address.administrativeArea', t('state_or_territory'), a?.administrativeArea ?? '', { optional: true }),
         text('address.postalCode', t('postal_code'), a?.postalCode ?? '', { optional: true }),
-      ] satisfies CatalogField[]).map(field => ({ ...field, joined: true as const, clears: ['latitude', 'longitude'] }))
+      ] satisfies CatalogField[]).map(field => ({ ...field, joined: true as const,
+        // A changed address no longer places the pin, except the unit line, which does not move it. Where there is a pin, the host is told at the
+        // change that saving removes it from every home's map, and the search below places it again.
+        ...field.key === 'address.addressLines.1' ? {} : { clears: ['latitude', 'longitude'], ...loc.latitude !== null ? { clears_note: t('address_change_removes_map_pin') } : {} } }))
+      const shared = sharedLocationLine(overview.counts.homes, loc.title, locale)
       return form(t('address'), a ? [...fields, search] : [search, ...fields],
-      { updated_at: loc.updated_at }, a ? { rows: [{ id: 'clear', label: t('clear_address'),
-        action: { kind: 'request', label: t('clear_address'), return_to: returnTo, requests: [{ path: patch, method: 'PATCH', body: { address: null, latitude: null, longitude: null, updated_at: loc.updated_at } }] } }] } : {})
+      { updated_at: loc.updated_at }, { ...shared ? { lead: shared } : {}, ...a ? { rows: [{ id: 'clear', label: t('clear_address'),
+        action: { kind: 'request', label: t('clear_address'), return_to: returnTo, requests: [{ path: patch, method: 'PATCH', body: { address: null, latitude: null, longitude: null, updated_at: loc.updated_at } }] } }] } : {} })
     }
     case 'photos': {
       const media = (overview.gallery?.media ?? []) as MediaAsset[]
@@ -237,6 +244,11 @@ function locationDocument(event: H3Event, slug: string, leaf: string, query: Rec
       throw new HTTPError({ statusCode: 404, message: 'Page not found' })
     }
   }
+}
+
+/** A line saying the location's address and sharing are every one of its homes', when it holds more than one. */
+export function sharedLocationLine(homes: number, place: string, locale: string) {
+  return homes > 1 ? platformText(locale, 'cms.this_address_and_location_sharing_apply_to_all_value_1_homes_at_value_2', { value_1: homes, value_2: place }) : undefined
 }
 
 /** The address picker shared by location editing and pin placement. */
